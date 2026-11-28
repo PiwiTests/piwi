@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { requireAuth } from '../../utils/auth';
 import { streamMultipart } from '../../utils/multipart-stream';
 import { sanitizeFilename } from '../../utils/sanitize-filename';
@@ -61,7 +60,7 @@ export default eventHandler(async (event) => {
       throw apiError({ statusCode: 400, message: 'Missing required fields: projectName, archive' });
     }
 
-    const archive = { filename: sanitizeFilename(part.filename), data: await readFile(part.path) };
+    const archive = { filename: sanitizeFilename(part.filename), path: part.path };
     return await importArchive({ user, projectName, archive, environment, label, importGroup });
   } finally {
     await multipart.cleanup();

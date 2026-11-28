@@ -236,7 +236,7 @@ import {
 import type { DbClient } from '../../database';
 import { stat, readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, resolve as resolvePath, relative as relativePath, basename } from 'node:path';
-import { importArchive } from '../import-archive';
+import { importLocalArchive } from '../import-archive';
 import { sanitizeFilename } from '../sanitize-filename';
 import { resolveMaxImportBytes } from '../upload-limits';
 import { formatBytes } from '#shared/utils/format-bytes';
@@ -3856,11 +3856,10 @@ const DESKTOP_HANDLERS: Record<DesktopMcpToolName, McpToolHandler> = {
     const maxBytes = resolveMaxImportBytes();
     if (info.size > maxBytes) throw new Error(`archive too large (max ${formatBytes(maxBytes)})`);
 
-    const data = await readFile(path);
-    return importArchive({
+    return importLocalArchive({
       user: ctx.user,
       projectName,
-      archive: { filename: sanitizeFilename(basename(path)), data },
+      archive: { filename: sanitizeFilename(basename(path)), path },
       environment,
       label,
       importGroup: null,

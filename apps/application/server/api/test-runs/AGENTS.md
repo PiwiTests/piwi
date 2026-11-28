@@ -57,6 +57,10 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   report through `storage.writeFileFrom`, a trace through `upsertTraceFileAt`, which hashes it as a stream and reads its
   ZIP by position (`openZipFile`, `server/utils/trace-zip.ts`), a compressed report through `decompressDirectory`'s
   path (`tests/unit/upload-files-from-disk.test.ts`).
+- **An import never holds its archive whole**: `importArchive` takes a private file (an upload's temp file, or the copy
+  `importLocalArchive` makes of a path of this machine), hashes it as a stream and reads it by position
+  (`openZipFile`, `openArchiveFile`), each entry it stores read at once, and a trace imported on its own is stored from
+  the file (`tests/unit/import-archive.test.ts`).
 
 ## Timed-out tests fold into `failedTests`
 

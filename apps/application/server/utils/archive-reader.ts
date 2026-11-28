@@ -5,11 +5,18 @@
  * imports so demo mode can run them in a service worker against
  * `DecompressionStream`. This module is the server's half: the central
  * directory is walked once, and entries are inflated one at a time only when
- * the parser asks for them, so a large archive never lands in memory whole a
- * second time.
+ * the parser asks for them, from a buffer or, for an import, from the archive's
+ * file by position.
  */
 
-import { parseZipDirectory, decompressEntry, type ZipEntryMeta } from './trace-zip';
+import {
+  parseZipDirectory,
+  decompressEntry,
+  decompressFileEntry,
+  readZipDirectory,
+  type ZipEntryMeta,
+  type ZipFile,
+} from './trace-zip';
 
 export interface OpenedArchive {
   /** Every file entry in the archive, in central-directory order. */
@@ -39,17 +46,38 @@ export function openArchive(data: Buffer): OpenedArchive {
   } catch (error) {
     throw new ArchiveError(`Not a readable ZIP archive: ${(error as Error).message}`);
   }
+  return archiveOf(directory, (meta) => decompressEntry(data, meta));
+}
 
+/**
+ * {@link openArchive} for an archive in a file of this server's disk, read by position: its central directory once,
+ * then each entry the parser asks for, so the archive is never in memory whole.
+ */
+export async function openArchiveFile(file: ZipFile): Promise<OpenedArchive> {
+  let directory: ZipEntryMeta[];
+  try {
+    directory = await readZipDirectory(file, { maxInflatedBytes: MAX_IMPORT_INFLATED_BYTES });
+  } catch (error) {
+    if (isReadFailure(error)) throw error;
+    throw new ArchiveError(`Not a readable ZIP archive: ${(error as Error).message}`);
+  }
+  return archiveOf(directory, (meta) => decompressFileEntry(file, meta));
+}
+
+/** A failure to read the archive's file, which a corrupt archive or entry is not. */
+const isReadFailure = (error: unknown) => typeof (error as { syscall?: unknown } | null)?.syscall === 'string';
+
+function archiveOf(directory: ZipEntryMeta[], inflate: (meta: ZipEntryMeta) => Promise<Buffer>): OpenedArchive {
   const entries = new Map(directory.map((meta) => [meta.name, meta]));
-
   return {
     entryNames: directory.map((meta) => meta.name),
     async readEntry(name) {
       const meta = entries.get(name);
       if (!meta) return null;
       try {
-        return await decompressEntry(data, meta);
-      } catch {
+        return await inflate(meta);
+      } catch (error) {
+        if (isReadFailure(error)) throw error;
         // Unsupported compression or a corrupt entry — the caller decides
         // whether that entry mattered.
         return null;

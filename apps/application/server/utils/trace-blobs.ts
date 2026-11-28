@@ -201,7 +201,8 @@ function sha256(data: Buffer): string {
   return createHash('sha256').update(data).digest('hex');
 }
 
-async function sha256File(path: string): Promise<{ hash: string; size: number }> {
+/** The SHA-256 and the size of a file of this server's disk, read as a stream. */
+export async function sha256File(path: string): Promise<{ hash: string; size: number }> {
   const hash = createHash('sha256');
   let size = 0;
   for await (const chunk of createReadStream(path)) {
