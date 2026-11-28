@@ -52,12 +52,13 @@ const DEBUG_AT_CURSOR = 'Piwi: Debug the test at the cursor';
 const COPY_RUNS_MCP = "Piwi: Copy the runs' MCP server configuration for agents";
 
 /**
- * Brings `file` up in VS Code's editor, focused, as a person does: a click on its tab when it has one, else Quick Open
- * on its name (`shop.spec`), Enter once its row leads the list.
+ * Brings `file` up in VS Code's editor, as a person does: nothing when its tab is the active one, a click on its tab
+ * when it has one, else Quick Open on its name (`shop.spec`), Enter once its row leads the list.
  */
 async function openFile(vscode, gesture, file) {
   const name = file.split('/').pop();
   const tab = vscode.locator('.editor-group-container.active .tab', { hasText: name }).first();
+  if (await vscode.locator('.editor-group-container.active .tab.active', { hasText: name }).count()) return;
   if (await tab.count()) await gesture.click('vscode', tab);
   else {
     await gesture.press('vscode', 'Control+P');
@@ -286,7 +287,7 @@ export const STORY = [
     },
     async run({ dashboard, vscode, gesture, set, state, say }) {
       await gesture.click('dashboard', dashboard.getByRole('tab', { name: /Source/ }));
-      await say('debug');
+      await say('debug', { hold: false });
       const links = set.editorLinks.length;
       await gesture.click('dashboard', dashboard.getByRole('button', { name: 'Debug in my editor' }).first());
       state.debugLink = await waitFor(() => set.editorLinks[links], 'the link the dashboard handed to VS Code');
@@ -505,8 +506,9 @@ export const STORY = [
     lines: {
       en: [
         'End the paused run: it still has the old code.',
-        { text: 'Then debug the fixed test again, to the order summary.', at: 'debug' },
-        { text: 'It stops there. Pick the order card to check all it shows.', at: 'assert' },
+        { text: 'Then put a breakpoint on the order summary check,', at: 'debug' },
+        { text: 'and debug the fixed test again, up to it.', at: 'rerun' },
+        { text: 'It stops there. Pick the order card to check all it shows:', at: 'assert' },
         { text: 'Piwi writes one assertion of everything the card shows.', at: 'written' },
       ],
     },
@@ -518,6 +520,7 @@ export const STORY = [
       await openFile(vscode, gesture, SPEC);
       await goToLine(vscode, gesture, SUMMARY_LINE);
       await gesture.press('vscode', 'F9');
+      await say('rerun', { hold: false });
       // Debug with Piwi runs the test headed and stops at the editor's breakpoints, which a plain run passes.
       await palette(DEBUG_AT_CURSOR);
       await runCard(runs).getByText(`${SPEC}:${SUMMARY_LINE}`).waitFor({ timeout: 120_000 });
@@ -525,7 +528,7 @@ export const STORY = [
         .locator('.codelens-decoration', { hasText: 'Stopped at a breakpoint · Expect' })
         .first()
         .waitFor({ timeout: 30_000 });
-      await say('assert');
+      await say('assert', { hold: false });
       // Assert a region is folded under More, beside the stop's other code tools.
       await gesture.click('runs', runCard(runs).getByRole('button', { name: 'More', exact: true }));
       await gesture.click('runs', runCard(runs).getByRole('button', { name: 'Assert a region' }));
@@ -556,8 +559,10 @@ export const STORY = [
     title: 'Green',
     seconds: 8,
     focus: ['runs', 'vscode'],
-    lines: { en: ['Resume: the test passes, and the editor shows it.'] },
-    async run({ runs, gesture, vscode, palette }) {
+    lines: {
+      en: ['Resume: the test passes.', { text: 'The editor’s Testing view shows it green.', at: 'tree' }],
+    },
+    async run({ runs, gesture, vscode, palette, say }) {
       await gesture.click('runs', runCard(runs).getByRole('button', { name: 'Resume' }));
       await runEnded(runs);
       await palette('Testing: Focus on Test Explorer View');
@@ -571,7 +576,7 @@ export const STORY = [
           if ((await item.getAttribute('aria-expanded')) !== 'true') await gesture.press('vscode', 'ArrowRight');
         }
       }
-      await gesture.look('vscode', tree.getByRole('treeitem', { name: 'places an order (Passed)' }));
+      await gesture.look('vscode', tree.getByRole('treeitem', { name: 'places an order (Passed)' }), () => say('tree'));
     },
     async check({ vscode, instance, state }) {
       const tree = vscode.getByRole('tree', { name: 'Test Explorer' });
@@ -600,7 +605,8 @@ export const STORY = [
     budget: 240_000,
     lines: {
       en: [
-        'Run it once more, headless: the editor marks the line it runs,',
+        'Run the test once more, headless, from the editor.',
+        { text: 'The editor marks the line it is running,', at: 'running' },
         { text: 'and Watch shows its page live, beside the code.', at: 'watch' },
       ],
     },
@@ -614,6 +620,7 @@ export const STORY = [
         await gesture.press('vscode', 'Control+Shift+Alt+K');
         // The editor marks the line of the call the test is in, once the test reaches the spec's own calls.
         state.runningLines = await runningLineShown(vscode);
+        await say('running', { hold: false });
         await palette("Piwi: Watch a worker's test");
         const view = await waitFor(() => workerView(vscode), "the worker's panel beside the editor");
         const image = view.locator(`img#page[alt="${WORKER_IMAGE}"]`);
@@ -665,7 +672,7 @@ export const STORY = [
     lines: {
       en: [
         'The fix is pushed, and CI runs the suite on three workers.',
-        'Watch all shows each worker’s page, live.',
+        { text: 'Watch all shows each worker’s page, live.', at: 'all' },
         { text: 'Fails only on CI? Pause the test live, and look at its page.', at: 'paused' },
       ],
     },
@@ -688,6 +695,7 @@ export const STORY = [
       await recordWatch(dashboard);
       // The run page offers Watch all once a worker of the run is in its live view.
       await gesture.click('dashboard', dashboard.getByTestId('watch-all-toggle'), { timeout: 120_000 });
+      await say('all', { hold: false });
       await waitFor(
         async () => tileProblems(await readWatchLog(dashboard)).length === 0,
         `the page of ${CI_WORKERS} workers in Watch all`,
@@ -727,8 +735,10 @@ export const STORY = [
     seconds: 8,
     focus: ['dashboard'],
     budget: 180_000,
-    lines: { en: ['Resume, and the CI run goes on to green.'] },
-    async run({ dashboard, gesture, state }) {
+    lines: {
+      en: ['Resume: the paused test goes on, and the run ends.', { text: 'Green, on CI too.', at: 'green' }],
+    },
+    async run({ dashboard, gesture, state, say }) {
       await gesture.click('dashboard', dashboard.getByTestId('lane-panel').getByTestId('live-control-resume'));
       state.ciExit = await state.ci;
       // The view stays open through the run's end, and says how the run ended.
@@ -739,6 +749,8 @@ export const STORY = [
       ).catch(() => null);
       state.watchLog = await readWatchLog(dashboard);
       await gesture.press('dashboard', 'Escape');
+      const passed = dashboard.locator('[data-shot="run-header"]').getByText('Passed', { exact: true });
+      await gesture.look('dashboard', passed, () => say('green'));
     },
     async check({ dashboard, instance, state }) {
       expect(state.ciExit === 0, `the fix's CI run passed (exit ${state.ciExit})`);
@@ -907,10 +919,10 @@ export const STORY = [
       });
       await vscode.locator('.view-line', { hasText: 'Your orders' }).waitFor({ timeout: 30_000 });
       await gesture.look('vscode', codeLine(vscode, "name: 'Orders' }).click()"), () => say('writes'));
+      await say('done', { hold: false });
       await call('run_control', { run, stop, action: 'resume' }, 'resume the run', () => ({ result: 'resumed' }));
       await runEnded(runs);
       await tell({ reply: 'Done: the test opens the orders and checks that their page shows. Its run passed.' });
-      await say('done');
       // The person keeps what the agent wrote once it is done.
       await palette('File: Save All');
     },
