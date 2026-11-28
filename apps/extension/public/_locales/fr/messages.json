@@ -46,7 +46,7 @@
     }
   },
   "common_healthWireToolTooOld": {
-    "message": "$host$ attend un Piwi Picker plus récent : mettez Piwi Picker à jour, sinon $host$ risque de ne pas lire tout ce qu’il envoie.",
+    "message": "$host$ attend un Piwi Picker plus récent : mettez Piwi Picker à jour, sinon $host$ risque de ne pas lire tout ce que Piwi Picker envoie.",
     "placeholders": {
       "host": {
         "content": "$1",

@@ -7,12 +7,12 @@ defineRouteMeta({
     tags: ['System'],
     summary: 'Get server version and runtime info',
     description:
-      'Returns the dashboard application version, build provenance, and live runtime info (Node version, operating system and architecture, database backend), for Settings → About, external monitors and client tools. `wireVersion` is the version of the contract between the dashboard and its tools (the reporter, the editors, Piwi Picker, the desktop app and Piwi Runner), and `oldestWireVersion` the oldest it still reads; every answer also carries both in its `Piwi-Wire` header. With authentication on, a caller signed in by neither a session nor an API key gets every field null but these two.',
+      'Returns the dashboard application version, build provenance, and live runtime info (Node version, operating system and architecture, database backend), for Settings → About, external monitors and client tools. `wireVersion` is the version of the contract between the dashboard and its tools (the reporter, the editors, Piwi Picker, the desktop app and Piwi Runner), and `oldestWireVersion` the oldest it still reads; each answer of a route also carries both in its `Piwi-Wire` header. With authentication on, a caller signed in by neither a session nor an API key gets every field null but these two.',
     security: [],
   },
 });
 
-/** What the version route answers: every field null for a caller who may not know it. */
+/** What the version route answers: every field but the wire versions null for a caller who may not know it. */
 interface VersionInfo {
   appVersion: string | null;
   buildSha: string | null;

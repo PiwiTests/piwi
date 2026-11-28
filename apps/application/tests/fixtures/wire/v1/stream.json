@@ -8,7 +8,7 @@
       "runToken": null,
       "body": {
         "projectName": "wire-payloads",
-        "startTime": "2026-11-28T21:41:26.710Z",
+        "startTime": "2026-11-28T22:20:51.165Z",
         "environment": null,
         "label": null,
         "keep": false,
@@ -17,7 +17,7 @@
           "piwiOrigin": {
             "kind": "local"
           },
-          "piwiRunRef": "local-2044-1795902086710",
+          "piwiRunRef": "local-recorded",
           "htmlReport": {
             "workers": 4,
             "fullyParallel": false,
@@ -25,7 +25,7 @@
             "serialFiles": []
           }
         },
-        "instanceId": "40cc6fffdfc08827",
+        "instanceId": "0123456789abcdef",
         "playwrightVersion": "1.50.0",
         "reporterVersion": "0.78.0",
         "isFullRun": true,
@@ -41,7 +41,7 @@
             "tzVariable": null,
             "locale": "en-US",
             "langVariables": null,
-            "os": "linux 6.18 · Ubuntu 24.04.5 LTS",
+            "os": "linux",
             "arch": "x64",
             "nodeVersion": "v24.22.3",
             "icuVersion": "78.3",
@@ -49,7 +49,7 @@
             "container": null,
             "cpuModel": "Example CPU",
             "cores": 4,
-            "memoryBytes": 16868675584,
+            "memoryBytes": 8589934592,
             "hostname": "runner"
           }
         ]
@@ -65,7 +65,7 @@
           {
             "type": "begin",
             "title": "adds an item to the cart",
-            "location": "../../../../../repo/tests/checkout.spec.ts:3:1",
+            "location": "tests/checkout.spec.ts:3:1",
             "timeout": null,
             "retries": 0,
             "maxRetries": 0,
@@ -116,7 +116,7 @@
           {
             "type": "complete",
             "title": "adds an item to the cart",
-            "location": "../../../../../repo/tests/checkout.spec.ts:3:1",
+            "location": "tests/checkout.spec.ts:3:1",
             "status": "passed",
             "duration": 120,
             "timeout": null,
@@ -177,7 +177,7 @@
           {
             "type": "begin",
             "title": "applies a coupon",
-            "location": "../../../../../repo/tests/checkout.spec.ts:9:1",
+            "location": "tests/checkout.spec.ts:9:1",
             "timeout": null,
             "retries": 0,
             "maxRetries": 0,
@@ -228,11 +228,11 @@
           {
             "type": "complete",
             "title": "applies a coupon",
-            "location": "../../../../../repo/tests/checkout.spec.ts:9:1",
+            "location": "tests/checkout.spec.ts:9:1",
             "status": "failed",
             "duration": 340,
             "timeout": null,
-            "error": null,
+            "error": "Error: expect(received).toBe(expected)\n\nExpected: \"10%\"\nReceived: \"0%\"\n    at tests/checkout.spec.ts:11:30",
             "retries": 0,
             "repeatEachIndex": 0,
             "attempts": [
@@ -289,7 +289,7 @@
           {
             "type": "begin",
             "title": "shows the total",
-            "location": "../../../../../repo/tests/checkout.spec.ts:15:1",
+            "location": "tests/checkout.spec.ts:15:1",
             "timeout": null,
             "retries": 0,
             "maxRetries": 1,
@@ -340,11 +340,11 @@
           {
             "type": "complete",
             "title": "shows the total",
-            "location": "../../../../../repo/tests/checkout.spec.ts:15:1",
+            "location": "tests/checkout.spec.ts:15:1",
             "status": "failed",
             "duration": 210,
             "timeout": null,
-            "error": null,
+            "error": "Error: expect(received).toBe(expected)\n\nExpected: \"10%\"\nReceived: \"0%\"\n    at tests/checkout.spec.ts:11:30",
             "retries": 0,
             "repeatEachIndex": 0,
             "attempts": [
@@ -401,7 +401,7 @@
           {
             "type": "begin",
             "title": "shows the total",
-            "location": "../../../../../repo/tests/checkout.spec.ts:15:1",
+            "location": "tests/checkout.spec.ts:15:1",
             "timeout": null,
             "retries": 1,
             "maxRetries": 1,
@@ -452,7 +452,7 @@
           {
             "type": "complete",
             "title": "shows the total",
-            "location": "../../../../../repo/tests/checkout.spec.ts:15:1",
+            "location": "tests/checkout.spec.ts:15:1",
             "status": "passed",
             "duration": 190,
             "timeout": null,
@@ -519,7 +519,7 @@
           {
             "type": "begin",
             "title": "pays with a card",
-            "location": "../../../../../repo/tests/checkout.spec.ts:21:1",
+            "location": "tests/checkout.spec.ts:21:1",
             "timeout": null,
             "retries": 0,
             "maxRetries": 0,
@@ -570,7 +570,7 @@
           {
             "type": "complete",
             "title": "pays with a card",
-            "location": "../../../../../repo/tests/checkout.spec.ts:21:1",
+            "location": "tests/checkout.spec.ts:21:1",
             "status": "didnotrun",
             "duration": 0,
             "timeout": null,
@@ -624,7 +624,7 @@
             "resources": null,
             "didNotRunReason": "previous-failure",
             "expectedStatus": "passed",
-            "blockedBy": "../../../../../repo/tests/checkout.spec.ts:9:1",
+            "blockedBy": "tests/checkout.spec.ts:9:1",
             "stdout": null,
             "stderr": null
           }
@@ -639,7 +639,7 @@
       "body": {
         "streamToken": "{{streamToken}}",
         "status": "failed",
-        "startTime": "2026-11-28T21:41:26.710Z",
+        "startTime": "2026-11-28T22:20:51.165Z",
         "duration": 5,
         "totalTests": 4,
         "passedTests": 2,
@@ -656,7 +656,7 @@
           "piwiOrigin": {
             "kind": "local"
           },
-          "piwiRunRef": "local-2044-1795902086710",
+          "piwiRunRef": "local-recorded",
           "htmlReport": {
             "workers": 4,
             "fullyParallel": false,
@@ -710,7 +710,7 @@
             "tzVariable": null,
             "locale": "en-US",
             "langVariables": null,
-            "os": "linux 6.18 · Ubuntu 24.04.5 LTS",
+            "os": "linux",
             "arch": "x64",
             "nodeVersion": "v24.22.3",
             "icuVersion": "78.3",
@@ -718,7 +718,7 @@
             "container": null,
             "cpuModel": "Example CPU",
             "cores": 4,
-            "memoryBytes": 16868675584,
+            "memoryBytes": 8589934592,
             "hostname": "runner"
           }
         ]

@@ -2,7 +2,7 @@ import * as http from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { WIRE_VERSION } from '@piwitests/core/wire-version';
-import { hasProxy, instanceFetch, isLoopback, onWireGap } from '../src/http.js';
+import { hasProxy, instanceFetch, isLoopback, onWireGap, setWireTool } from '../src/http.js';
 
 describe('the requests to an instance', () => {
   test('name a proxy through the environment, upper or lower case', () => {
@@ -80,10 +80,12 @@ describe('the wire version', () => {
     onWireGap((warning) => told.push(warning));
     const agreeing = await instance(`${WIRE_VERSION}; min=${WIRE_VERSION}`);
     const failing = await instance(null, 502);
-    const older = await instance(null);
+    const unversioned = await instance(null);
+    const older = await instance('0; min=0');
     try {
       await instanceFetch(`${agreeing.url}/api/version`, { headers: { 'X-API-Key': 'pd_x' } });
       await instanceFetch(`${failing.url}/api/version`);
+      await instanceFetch(`${unversioned.url}/api/version`);
       await instanceFetch(`${older.url}/api/version`);
       await instanceFetch(`${older.url}/api/version`);
       expect(agreeing.seen).toEqual([String(WIRE_VERSION)]);
@@ -91,7 +93,23 @@ describe('the wire version', () => {
         `The dashboard at ${older.url} is older than this Piwi editor extension: update the dashboard, or it may not read all of what is sent to it.`,
       ]);
     } finally {
-      await Promise.all([agreeing.close(), failing.close(), older.close()]);
+      await Promise.all([agreeing.close(), failing.close(), unversioned.close(), older.close()]);
+    }
+  });
+
+  test('names the app the service runs in', async () => {
+    const told: string[] = [];
+    onWireGap((warning) => told.push(warning));
+    setWireTool('Piwi Runner');
+    const newer = await instance(`${WIRE_VERSION + 2}; min=${WIRE_VERSION + 1}`);
+    try {
+      await instanceFetch(`${newer.url}/api/version`);
+      expect(told).toEqual([
+        `The dashboard at ${newer.url} expects a newer Piwi Runner: update Piwi Runner, or the dashboard may not read all of what is sent to it.`,
+      ]);
+    } finally {
+      setWireTool('Piwi editor extension');
+      await newer.close();
     }
   });
 });

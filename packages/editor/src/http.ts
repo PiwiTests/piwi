@@ -103,6 +103,14 @@ function carriedKeys(headers: RequestInit['headers'] | undefined): string[] {
 /** Who is told of a gap between this service's wire version and an instance's: stderr, unless a host sets another. */
 let wireGapSink: (warning: string) => void = (warning) => console.warn(`[Piwi] ${warning}`);
 
+/** The tool a gap's warning names: the editor extension, unless the app this service runs in names itself. */
+let wireTool = 'Piwi editor extension';
+
+/** Names the app this service runs in, in the warning of a gap with an instance. */
+export function setWireTool(tool: string): void {
+  wireTool = tool;
+}
+
 /** Sets who is told of a gap between this service's wire version and an instance's, once per instance. */
 export function onWireGap(sink: (warning: string) => void): void {
   wireGapSink = sink;
@@ -122,7 +130,7 @@ function noteWire(url: string, response: Response): void {
   if (wireChecked.has(origin)) return;
   wireChecked.add(origin);
   const gap = wireGap(parseDashboardWire(response.headers.get(WIRE_HEADER)));
-  if (gap) wireGapSink(wireGapWarning(gap, 'Piwi editor extension', origin));
+  if (gap) wireGapSink(wireGapWarning(gap, wireTool, origin));
 }
 
 /**

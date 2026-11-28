@@ -7,7 +7,12 @@ import {
   takeRecordStartError,
 } from '../shared/recording-storage.js';
 import { CONNECTION_KEY, getConnectionSettings, isConnected, mappedProjects } from '../shared/connection-settings.js';
-import { CONNECTION_HEALTH_KEY, getConnectionHealth, healthSentence } from '../shared/connection-health.js';
+import {
+  CONNECTION_HEALTH_KEY,
+  getConnectionHealth,
+  healthSentence,
+  wireGapSentence,
+} from '../shared/connection-health.js';
 import { getWireGap, WIRE_GAPS_KEY } from '../shared/wire-gap.js';
 import { getActiveProjectOverride, setActiveProjectOverride, resolveActiveProject } from '../shared/active-project.js';
 import { workerState } from '../shared/worker-status.js';
@@ -40,6 +45,7 @@ const coverageHint = document.getElementById('coverage-hint')!;
 const screenshotBtn = document.getElementById('screenshot') as HTMLButtonElement;
 const replayBtn = document.getElementById('replay') as HTMLButtonElement;
 const healthLine = document.getElementById('connection-health') as HTMLElement;
+const wireLine = document.getElementById('wire-gap') as HTMLElement;
 const runsButton = document.getElementById('runs') as HTMLButtonElement;
 const runsHint = document.getElementById('runs-hint')!;
 /** The status line, filled only when a tool cannot run here: why, after a warning icon. */
@@ -267,12 +273,14 @@ async function renderConnectionHealth(): Promise<void> {
   const connection = await getConnectionSettings();
   const health = await getConnectionHealth(connection.instanceUrl);
   const wireGap = await getWireGap(connection.instanceUrl).catch(() => null);
+  wireLine.hidden = !health || health.outcome !== 'ok' || !wireGap;
+  wireLine.textContent = !wireLine.hidden && wireGap ? wireGapSentence(wireGap, connection.instanceUrl) : '';
   healthLine.hidden = !health;
   if (!health) {
     healthLine.replaceChildren();
     return;
   }
-  const failing = health.outcome !== 'ok' || wireGap !== null;
+  const failing = health.outcome !== 'ok';
   healthLine.classList.toggle('failing', failing);
   const settingsLink = (text: string) => {
     const link = document.createElement('a');
@@ -284,11 +292,7 @@ async function renderConnectionHealth(): Promise<void> {
     });
     return link;
   };
-  iconText(
-    healthLine,
-    failing ? 'alert' : 'check-circle',
-    ...healthSentence(health, Date.now(), settingsLink, wireGap),
-  );
+  iconText(healthLine, failing ? 'alert' : 'check-circle', ...healthSentence(health, Date.now(), settingsLink));
   healthLine.title = healthLine.textContent ?? '';
 }
 

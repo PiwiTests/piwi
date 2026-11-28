@@ -42,7 +42,7 @@ describe('the wire version', () => {
     }
   });
 
-  it('warns once of a dashboard older than this reporter, or one that names no version', async () => {
+  it('warns once of a dashboard older than this reporter, and not of one released before the header', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     for (const wire of [`${WIRE_VERSION - 1}; min=${WIRE_VERSION - 1}`, null]) {
       const server = await dashboard(wire);
@@ -54,7 +54,8 @@ describe('the wire version', () => {
         await server.close();
       }
     }
-    expect(warn).toHaveBeenCalledTimes(2);
+    // A dashboard that names no version speaks the first one, this reporter's.
+    expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toContain('is older than this @piwitests/reporter: update the dashboard');
   });
 

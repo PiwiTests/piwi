@@ -175,7 +175,12 @@ export async function cliFetch(input: string | URL, init?: RequestInit): Promise
     headers: withWireHeader(init?.headers),
     ...(carriesDesktopKey ? { redirect: 'error' as const } : {}),
   });
-  const wireWarning = wireWarningFor(String(input), response.status, response.headers.get(WIRE_HEADER));
+  const wireWarning = wireWarningFor(
+    String(input),
+    response.status,
+    response.headers.get(WIRE_HEADER),
+    response.redirected,
+  );
   if (wireWarning) console.error(`piwi: ${wireWarning}`);
   return response;
 }

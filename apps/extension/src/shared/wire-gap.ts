@@ -31,17 +31,26 @@ async function readGaps(): Promise<Record<string, WireGap>> {
   );
 }
 
-/** Keeps the gap a dashboard's answer that succeeded shows, or that it shows none: a write only when it changed. */
-export async function noteWireAnswer(url: string, response: Response): Promise<void> {
-  if (!response.ok) return;
+// The reads and writes of this context, one after another, so two answers at once do not drop either's gap.
+let writing: Promise<void> = Promise.resolve();
+
+/**
+ * Keeps the gap a dashboard's answer that succeeded shows, or that it shows none: a write only when it changed. An
+ * answer that came through a redirect is no dashboard's, and is not read.
+ */
+export function noteWireAnswer(url: string, response: Response): Promise<void> {
+  if (!response.ok || response.redirected) return Promise.resolve();
   const origin = originOf(url);
-  if (!origin) return;
+  if (!origin) return Promise.resolve();
   const gap = wireGap(parseDashboardWire(response.headers.get(WIRE_HEADER)));
-  const gaps = await readGaps();
-  if ((gaps[origin] ?? null) === gap) return;
-  if (gap) gaps[origin] = gap;
-  else delete gaps[origin];
-  await chrome.storage.local.set({ [WIRE_GAPS_KEY]: gaps });
+  writing = writing.then(async () => {
+    const gaps = await readGaps();
+    if ((gaps[origin] ?? null) === gap) return;
+    if (gap) gaps[origin] = gap;
+    else delete gaps[origin];
+    await chrome.storage.local.set({ [WIRE_GAPS_KEY]: gaps });
+  });
+  return writing;
 }
 
 /** The gap last seen with the dashboard at `instanceUrl`, or null. */

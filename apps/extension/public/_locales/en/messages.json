@@ -56,7 +56,7 @@
     }
   },
   "common_healthWireToolTooOld": {
-    "message": "$host$ expects a newer Piwi Picker: update Piwi Picker, or $host$ may not read all that it sends.",
+    "message": "$host$ expects a newer Piwi Picker: update Piwi Picker, or $host$ may not read all that Piwi Picker sends.",
     "description": "Popup, after common_healthOk on the same line: the connected instance expects a newer version of this extension, and may not read all it sends. $host$ is the instance's host name. One sentence.",
     "placeholders": {
       "host": {

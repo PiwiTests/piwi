@@ -5,7 +5,10 @@ export function wireHeaders(): Record<string, string> {
   return { [WIRE_HEADER]: String(WIRE_VERSION) };
 }
 
-const checked = new Set<string>();
+// The dashboards read in this process, shared by the reporter's bundle and its global setup's, which each hold a copy
+// of this module.
+const CHECKED = Symbol.for('piwitests.reporter.wireChecked');
+const checked = ((globalThis as Record<symbol, unknown>)[CHECKED] ??= new Set<string>()) as Set<string>;
 
 function originOf(serverUrl: string): string {
   try {
@@ -17,15 +20,16 @@ function originOf(serverUrl: string): string {
 
 /**
  * The warning for a gap between this reporter and a dashboard, read from the dashboard's first answer that succeeded,
- * once per dashboard in a process: null when they agree, for an answer that did not succeed (which a proxy may have
- * given), and for a dashboard already read.
+ * once per dashboard in a process: null when they agree, for an answer that did not succeed or came through a
+ * redirect (which a proxy or a sign-in page may have given), and for a dashboard already read.
  */
 export function wireWarningFor(
   serverUrl: string,
   status: number,
   header: string | string[] | null | undefined,
+  redirected = false,
 ): string | null {
-  if (status < 200 || status >= 300) return null;
+  if (status < 200 || status >= 300 || redirected) return null;
   const origin = originOf(serverUrl);
   if (checked.has(origin)) return null;
   checked.add(origin);

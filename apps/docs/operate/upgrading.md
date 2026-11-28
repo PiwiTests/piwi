@@ -119,9 +119,9 @@ Three ways, in increasing order of automation:
 
 - **Settings → About** shows the running version, the build SHA, the Node.js version, the database backend, the
   operating system, and the latest run's reporter and Playwright versions.
-- The version endpoint returns the version, build SHA, running Node.js version, database backend, platform and
-  architecture as JSON, with authentication on to a signed-in caller only (anyone else gets every field `null`); here
-  with an API key:
+- The version endpoint returns the version, build SHA, running Node.js version, database backend, platform,
+  architecture and wire versions as JSON, with authentication on to a signed-in caller only (anyone else gets the wire
+  versions alone); here with an API key:
 
   ```bash
   node -e "fetch('http://localhost:3000/api/version',{headers:{'X-API-Key':'pd_your_key'}}).then(r=>r.text()).then(console.log)"
@@ -138,7 +138,9 @@ In the startup logs, the lines worth grepping for are `Running <dialect> migrati
 
 The reporter, the editor extensions, Piwi Picker, the desktop app and Piwi Runner each speak a _wire version_ to
 the dashboard, which names its own and the oldest it still reads in its [version endpoint](#verifying-the-upgrade-landed).
-They need not match: a tool and a dashboard of different versions keep working, and the tool warns once.
+They need not match: a tool and a dashboard of different versions keep working. The reporter, the `piwi` commands
+and the editor extensions warn once of a gap, Piwi Picker says it under its connection line, and the desktop app and
+Piwi Runner note it in their log.
 
 - An **older tool** keeps working for at least three months after the release that replaced its wire version.
 - A **newer tool against an older dashboard** works too, but the dashboard may not keep what it does not know yet.

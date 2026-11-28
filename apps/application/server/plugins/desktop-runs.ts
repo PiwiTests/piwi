@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../database';
 import { projects } from '../database/schema';
-import { setRunTargetVersion } from '@piwitests/editor/run-target';
+import { setRunTargetKind, setRunTargetVersion } from '@piwitests/editor/run-target';
 import { startDesktopRuns } from '../utils/desktop-runs';
 import { dashboardVersion } from '../utils/app-version';
 
@@ -13,6 +13,7 @@ export default defineNitroPlugin((nitroApp) => {
   const token = process.env.PIWI_DESKTOP_TOKEN;
   if (!token) return;
   const version = dashboardVersion();
+  setRunTargetKind('desktop');
   setRunTargetVersion(version);
   const opening = startDesktopRuns({
     token,

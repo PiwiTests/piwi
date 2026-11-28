@@ -30,15 +30,20 @@ export function dashboardWireHeader(version: number = WIRE_VERSION, min: number 
 }
 
 /**
- * A dashboard's `Piwi-Wire` header read: null when it has none, which a dashboard older than wire versions answers,
- * or one that cannot be read.
+ * A dashboard's `Piwi-Wire` header read: its version, then its parameters, of which `min` is read (in any letter
+ * case) and the others are left for a later version. Null when it has none, which a dashboard released before the
+ * header answers, or when its version cannot be read.
  */
 export function parseDashboardWire(value: string | null | undefined): DashboardWire | null {
-  const match = /^\s*(\d{1,6})\s*(?:;\s*min\s*=\s*(\d{1,6})\s*)?$/.exec(value ?? '');
-  if (!match) return null;
-  const version = Number(match[1]);
-  const min = match[2] === undefined ? version : Number(match[2]);
-  return min <= version ? { version, min } : null;
+  const [first = '', ...parameters] = (value ?? '').split(';');
+  const version = parseClientWire(first);
+  if (version === null) return null;
+  let min = version;
+  for (const parameter of parameters) {
+    const match = /^\s*min\s*=\s*(\d{1,6})\s*$/i.exec(parameter);
+    if (match) min = Math.min(Number(match[1]), version);
+  }
+  return { version, min };
 }
 
 /** A tool's `Piwi-Wire` header read: the version it speaks, or null for none or one that cannot be read. */
@@ -49,12 +54,16 @@ export function parseClientWire(value: string | null | undefined): number | null
 
 /**
  * How a tool stands with a dashboard: `tool-too-old` below the oldest version the dashboard reads, `dashboard-too-old`
- * above the dashboard's own version (or for a dashboard that names none), null when they agree.
+ * above the dashboard's own version, null when they agree. A dashboard that names none was released before the
+ * header, and speaks the first wire version.
  */
 export type WireGap = 'tool-too-old' | 'dashboard-too-old';
 
+/** What a dashboard released before the header speaks. */
+const FIRST_WIRE: DashboardWire = { version: 1, min: 1 };
+
 export function wireGap(dashboard: DashboardWire | null, tool: number = WIRE_VERSION): WireGap | null {
-  const { version, min } = dashboard ?? { version: 0, min: 0 };
+  const { version, min } = dashboard ?? FIRST_WIRE;
   if (tool < min) return 'tool-too-old';
   if (tool > version) return 'dashboard-too-old';
   return null;

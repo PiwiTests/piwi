@@ -9,8 +9,8 @@
       "body": {
         "projectName": "wire-payloads",
         "status": "failed",
-        "startTime": "2026-11-28T21:41:26.679Z",
-        "duration": 16,
+        "startTime": "2026-11-28T22:20:51.134Z",
+        "duration": 18,
         "totalTests": 4,
         "passedTests": 2,
         "failedTests": 1,
@@ -25,7 +25,7 @@
           "piwiOrigin": {
             "kind": "local"
           },
-          "piwiRunRef": "local-2044-1795902086680",
+          "piwiRunRef": "local-recorded",
           "htmlReport": {
             "workers": 4,
             "fullyParallel": false,
@@ -64,7 +64,7 @@
             "totalWastedTimeMs": 0
           }
         },
-        "instanceId": "40cc6fffdfc08827",
+        "instanceId": "0123456789abcdef",
         "playwrightVersion": "1.50.0",
         "reporterVersion": "0.78.0",
         "isFullRun": true,
@@ -79,7 +79,7 @@
             "tzVariable": null,
             "locale": "en-US",
             "langVariables": null,
-            "os": "linux 6.18 · Ubuntu 24.04.5 LTS",
+            "os": "linux",
             "arch": "x64",
             "nodeVersion": "v24.22.3",
             "icuVersion": "78.3",
@@ -87,16 +87,16 @@
             "container": null,
             "cpuModel": "Example CPU",
             "cores": 4,
-            "memoryBytes": 16868675584,
+            "memoryBytes": 8589934592,
             "hostname": "runner"
           }
         ],
-        "deliveryKey": "6e4500c5-f552-4b9a-873d-518ab8f39779",
+        "deliveryKey": "81a2aa8c-99ec-4506-b9f6-bc733065bc12",
         "testCases": [
           {
             "type": "complete",
             "title": "adds an item to the cart",
-            "location": "../../../../../repo/tests/checkout.spec.ts:3:1",
+            "location": "tests/checkout.spec.ts:3:1",
             "status": "passed",
             "duration": 120,
             "timeout": null,
@@ -157,11 +157,11 @@
           {
             "type": "complete",
             "title": "applies a coupon",
-            "location": "../../../../../repo/tests/checkout.spec.ts:9:1",
+            "location": "tests/checkout.spec.ts:9:1",
             "status": "failed",
             "duration": 340,
             "timeout": null,
-            "error": null,
+            "error": "Error: expect(received).toBe(expected)\n\nExpected: \"10%\"\nReceived: \"0%\"\n    at tests/checkout.spec.ts:11:30",
             "retries": 0,
             "repeatEachIndex": 0,
             "attempts": [
@@ -218,11 +218,11 @@
           {
             "type": "complete",
             "title": "shows the total",
-            "location": "../../../../../repo/tests/checkout.spec.ts:15:1",
+            "location": "tests/checkout.spec.ts:15:1",
             "status": "failed",
             "duration": 210,
             "timeout": null,
-            "error": null,
+            "error": "Error: expect(received).toBe(expected)\n\nExpected: \"10%\"\nReceived: \"0%\"\n    at tests/checkout.spec.ts:11:30",
             "retries": 0,
             "repeatEachIndex": 0,
             "attempts": [
@@ -279,7 +279,7 @@
           {
             "type": "complete",
             "title": "shows the total",
-            "location": "../../../../../repo/tests/checkout.spec.ts:15:1",
+            "location": "tests/checkout.spec.ts:15:1",
             "status": "passed",
             "duration": 190,
             "timeout": null,
@@ -346,7 +346,7 @@
           {
             "type": "complete",
             "title": "pays with a card",
-            "location": "../../../../../repo/tests/checkout.spec.ts:21:1",
+            "location": "tests/checkout.spec.ts:21:1",
             "status": "didnotrun",
             "duration": 0,
             "timeout": null,
@@ -400,7 +400,7 @@
             "resources": null,
             "didNotRunReason": "previous-failure",
             "expectedStatus": "passed",
-            "blockedBy": "../../../../../repo/tests/checkout.spec.ts:9:1",
+            "blockedBy": "tests/checkout.spec.ts:9:1",
             "stdout": null,
             "stderr": null
           }

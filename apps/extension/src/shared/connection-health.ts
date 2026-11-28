@@ -186,20 +186,12 @@ export function healthSentence(
   health: ConnectionHealth,
   now: number = Date.now(),
   settings: (text: string) => Node | string = (text) => text,
-  wireGap: WireGap | null = null,
 ): Array<Node | string> {
   const host = instanceHost(health.instanceUrl);
   const since = clockTime(health.since, now);
   switch (health.outcome) {
-    case 'ok': {
-      const ok = t('common_healthOk', { host, time: timeAgo(health.checkedAt, now) });
-      if (!wireGap) return [ok];
-      return [
-        ok,
-        ' ',
-        t(wireGap === 'tool-too-old' ? 'common_healthWireToolTooOld' : 'common_healthWireDashboardTooOld', { host }),
-      ];
-    }
+    case 'ok':
+      return [t('common_healthOk', { host, time: timeAgo(health.checkedAt, now) })];
     case 'unauthorized':
       return tNodes('common_healthUnauthorized', {
         host,
@@ -211,6 +203,15 @@ export function healthSentence(
     default:
       return tNodes('common_healthError', { host, time: since, settings: settings(t('common_healthCheck')) });
   }
+}
+
+/**
+ * The popup's line under that of a connection that works, when the instance's wire version and Piwi Picker's differ:
+ * which of the two to update.
+ */
+export function wireGapSentence(gap: WireGap, instanceUrl: string): string {
+  const host = instanceHost(instanceUrl);
+  return t(gap === 'tool-too-old' ? 'common_healthWireToolTooOld' : 'common_healthWireDashboardTooOld', { host });
 }
 
 /** The settings page's pill: a few words, after the instance's address. */

@@ -12,7 +12,7 @@ import { migrateToLatest } from './temp-db';
 
 /**
  * The payloads a reporter of each wire version this dashboard still reads sent, replayed against the ingest routes:
- * a run in a batch, and a run streamed. Each was recorded once from the reporter of its version
+ * a run in a batch, one streamed from `/start` and one streamed from the global setup. Each was recorded once from the reporter of its version
  * (`packages/reporter/tests/wire-payloads.spec.ts`, `PIWI_RECORD_WIRE_PAYLOADS=1`) and is never recorded again, so a
  * change to the routes that an older reporter's run would not survive fails here.
  */
@@ -48,6 +48,8 @@ type Route = (event: RouteEvent) => Promise<Record<string, any>>;
 const ROUTES: Record<string, Route> = {
   submit: (await import('../../server/api/test-runs/submit.post')).default as unknown as Route,
   start: (await import('../../server/api/test-runs/start.post')).default as unknown as Route,
+  setup: (await import('../../server/api/test-runs/setup.post')).default as unknown as Route,
+  begin: (await import('../../server/api/test-runs/[id]/begin.post')).default as unknown as Route,
   events: (await import('../../server/api/test-runs/[id]/events.post')).default as unknown as Route,
   finish: (await import('../../server/api/test-runs/[id]/finish.post')).default as unknown as Route,
 };
@@ -68,25 +70,32 @@ const versions = Array.from(
   (_, index) => OLDEST_WIRE_VERSION + index,
 );
 
-function fixture(version: number, name: 'batch' | 'stream'): Recorded[] {
+/** The runs recorded for each version: in a batch, streamed from `/start`, and streamed from the global setup. */
+const RUNS = ['batch', 'stream', 'setup'] as const;
+
+function fixture(version: number, name: (typeof RUNS)[number]): Recorded[] {
   const file = path.join(FIXTURES, `v${version}`, `${name}.json`);
   return (JSON.parse(fs.readFileSync(file, 'utf8')) as { requests: Recorded[] }).requests;
 }
 
 /** The route a recorded request reaches, and its run id when the path names one. */
 function routeOf(recordedPath: string): { route: Route; id?: string } {
-  const match = /^\/api\/test-runs\/(?:(submit|start)|\{\{runId\}\}\/(events|finish))$/.exec(recordedPath);
+  const match = /^\/api\/test-runs\/(?:(submit|start|setup)|\{\{runId\}\}\/(begin|events|finish))$/.exec(recordedPath);
   if (!match) throw new Error(`No route replays ${recordedPath}`);
   return match[1] ? { route: ROUTES[match[1]]! } : { route: ROUTES[match[2]!]!, id: '{{runId}}' };
 }
 
-/** Replays a run's requests in order, the run's id and stream token taken from the dashboard's own answers. */
+/** Replays a run's requests in order, the run's id and tokens taken from the dashboard's own answers. */
 async function replay(requests: Recorded[]): Promise<number> {
   let runId: number | null = null;
+  let setupToken = '';
   let streamToken = '';
   for (const request of requests) {
     const fill = (text: string) =>
-      text.replaceAll('{{runId}}', String(runId)).replaceAll('{{streamToken}}', streamToken);
+      text
+        .replaceAll('{{runId}}', String(runId))
+        .replaceAll('{{setupToken}}', setupToken)
+        .replaceAll('{{streamToken}}', streamToken);
     const { route, id } = routeOf(request.path);
     const answer = await route({
       params: id ? { id: fill(id) } : {},
@@ -94,6 +103,7 @@ async function replay(requests: Recorded[]): Promise<number> {
       body: JSON.parse(fill(JSON.stringify(request.body))),
     });
     if (answer.runId !== undefined) runId = answer.runId as number;
+    if (typeof answer.setupToken === 'string') setupToken = answer.setupToken;
     if (typeof answer.streamToken === 'string') streamToken = answer.streamToken;
   }
   if (runId === null) throw new Error('No request of the run answered its id');
@@ -115,8 +125,8 @@ beforeEach(async () => {
 });
 
 /**
- * What the recorded run stores: four tests, one passed, one failed, one flaky after a retry (counted with the passed)
- * and one skipped without running, each attempt a row.
+ * What the recorded run stores: four tests of one file, one passed, one failed, one flaky after a retry (counted with
+ * the passed) and one skipped without running, each attempt a row, the failed attempts with their error.
  */
 const STORED = {
   status: 'failed',
@@ -125,14 +135,24 @@ const STORED = {
   failedTests: 1,
   flakyTests: 1,
   attempts: ['didnotrun', 'failed', 'failed', 'passed', 'passed'],
+  tests: [
+    'tests/checkout.spec.ts adds an item to the cart',
+    'tests/checkout.spec.ts applies a coupon',
+    'tests/checkout.spec.ts pays with a card',
+    'tests/checkout.spec.ts shows the total',
+  ],
+  errors: [true, true],
 };
 
 async function storedRun(runId: number) {
   const [run] = await db.select().from(schema.testRuns).where(eq(schema.testRuns.id, runId));
   const cases = await db
-    .select({ status: schema.testRunsCases.status })
+    .select({ status: schema.testRunsCases.status, error: schema.testRunsCases.error })
     .from(schema.testRunsCases)
     .where(eq(schema.testRunsCases.testRunId, runId));
+  const tests = await db
+    .select({ filePath: schema.testCases.filePath, title: schema.testCases.title })
+    .from(schema.testCases);
   const { status, totalTests, passedTests, failedTests, flakyTests } = run!;
   return {
     status,
@@ -141,24 +161,26 @@ async function storedRun(runId: number) {
     failedTests,
     flakyTests,
     attempts: cases.map((row) => row.status).sort(),
+    tests: tests.map((test) => `${test.filePath} ${test.title}`).sort(),
+    errors: cases
+      .filter((row) => row.status === 'failed')
+      .map((row) => (row.error ?? '').includes('expect(received).toBe(expected)')),
   };
 }
 
 describe('the payloads of each wire version this dashboard reads', () => {
   test('are recorded for every version from the oldest it reads to its own', () => {
     for (const version of versions) {
-      expect(fs.existsSync(path.join(FIXTURES, `v${version}`, 'batch.json')), `v${version} batch`).toBe(true);
-      expect(fs.existsSync(path.join(FIXTURES, `v${version}`, 'stream.json')), `v${version} stream`).toBe(true);
+      for (const name of RUNS) {
+        expect(fs.existsSync(path.join(FIXTURES, `v${version}`, `${name}.json`)), `v${version} ${name}`).toBe(true);
+      }
     }
   });
 
-  test.each(versions)('a run in a batch of wire version %i is stored whole', async (version) => {
-    const stored = await storedRun(await replay(fixture(version, 'batch')));
-    expect(stored).toEqual(STORED);
-  });
-
-  test.each(versions)('a streamed run of wire version %i is stored whole', async (version) => {
-    const stored = await storedRun(await replay(fixture(version, 'stream')));
-    expect(stored).toEqual(STORED);
-  });
+  test.each(versions.flatMap((version) => RUNS.map((name) => [name, version] as const)))(
+    'a run (%s) of wire version %i is stored whole',
+    async (name, version) => {
+      expect(await storedRun(await replay(fixture(version, name)))).toEqual(STORED);
+    },
+  );
 });

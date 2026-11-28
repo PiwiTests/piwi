@@ -379,7 +379,7 @@ export default defineNuxtConfig({
       meta: {
         title: 'Piwi API',
         description:
-          "REST API for storing and querying Playwright test results, traces, failure diagnoses, and project statistics. Every answer names the dashboard's wire version and the oldest it still reads in its `Piwi-Wire` header (`1; min=1`), and a client names the one it speaks in the same header: a client of an older wire version keeps working for at least three months after the release that replaced it, and nothing is refused for a gap.",
+          "REST API for storing and querying Playwright test results, traces, failure diagnoses, and project statistics. Each answer of a route names the dashboard's wire version and the oldest it still reads in its `Piwi-Wire` header (`1; min=1`), and a client names the one it speaks in the same header: a client of an older wire version keeps working for at least three months after the release that replaced it, and nothing is refused for a gap.",
         version: pkg.version as string,
         // Security scheme definitions for endpoint-level `security` annotations,
         // rendered by the in-app reference (app/pages/docs.vue).

@@ -439,6 +439,13 @@ destination (the base URL it may be sent under) and the projects that may use it
 an AI role, a Jira or Zephyr Scale connection and a Slack channel of the instance name one; every use is checked against
 it and logged. See [Credentials](/operate/credentials).
 
+### Wire version
+
+**The number of the contract between a dashboard and the tools that talk to it**: the reporter, the editor
+extensions, Piwi Picker, the desktop app and Piwi Runner. A tool names its own on each request, and the dashboard its
+own and the oldest it still reads; a gap is warned of, never refused. See
+[Upgrading the reporter and the other tools](/operate/upgrading#upgrading-the-reporter-and-the-other-tools).
+
 ## Words kept to one meaning
 
 Some words name two things across the docs, the dashboard and the tools. Each keeps the meaning in the middle column

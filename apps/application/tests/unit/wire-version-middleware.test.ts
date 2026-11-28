@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { OLDEST_WIRE_VERSION, WIRE_VERSION } from '@piwitests/core/wire-version';
 
-// The wire version middleware: every answer names the dashboard's wire versions, and a tool outside them is logged
-// once per version, never refused.
+// The wire version middleware: each answer names the dashboard's wire versions, and a tool outside them is logged
+// once per side, never refused.
 
 const sent = vi.hoisted(() => ({ headers: new Map<string, string>() }));
 vi.mock('h3', async (original) => ({
@@ -32,7 +32,7 @@ describe('the wire version on every answer', () => {
     expect(sent.headers.get('Piwi-Wire')).toBe(`${WIRE_VERSION}; min=${OLDEST_WIRE_VERSION}`);
   });
 
-  test('logs a tool outside the range once per version, and one inside it or naming none not at all', () => {
+  test('logs a tool below the range once and one above it once, and one inside it or naming none not at all', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     middleware(request(String(WIRE_VERSION)));
     middleware(request());
@@ -41,6 +41,8 @@ describe('the wire version on every answer', () => {
 
     middleware(request(String(WIRE_VERSION + 1)));
     middleware(request(String(WIRE_VERSION + 1)));
+    // Another newer version logs nothing more, whoever sends it.
+    middleware(request(String(WIRE_VERSION + 2)));
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]![0]).toContain('Update this dashboard');
 
