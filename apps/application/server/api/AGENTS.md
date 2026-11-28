@@ -175,7 +175,7 @@ The early check only proves the user holds the permission _somewhere_. The proje
 - **A change to who may sign in or what they may do is recorded in the audit log**: the shared access handlers take
   the request's actor (`requestAuditActor`, `server/utils/audit.ts`) and record it themselves, and a route that changes
   a sign-in, a password, a key or a grant calls `recordAuditEvent` once the change is made, with details that never
-  hold a secret (`tests/unit/audit-events.test.ts`, design record `proposals/audit-log.md`).
+  hold a secret (`tests/unit/audit-events.test.ts`, design record `adr/audit-log.md`).
 - **Changing a user's instance role, or signing out, bumps `sessionEpoch`** and so ends their sessions. Project role
   and group changes need no such step: access is loaded on every request.
 

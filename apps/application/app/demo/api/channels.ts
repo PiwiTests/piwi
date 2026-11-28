@@ -130,22 +130,30 @@ export async function deleteDemoChannel(
   db: DrizzleDB,
   id: number,
   deleteCredential = false,
-): Promise<{ success: true; credentialDeleted: boolean }> {
+): Promise<{
+  success: true;
+  credentialDeleted: boolean;
+  deleted: { id: number; name: string; type: string; userId: number | null };
+}> {
   if (id === DEMO_CHANNEL.id) {
     throw demoHttpError(
       400,
       'Cannot delete your personal email channel. Remove your email in Account settings to disconnect it.',
     );
   }
-  const deleted = await db
-    .delete(notificationChannels)
-    .where(eq(notificationChannels.id, id))
-    .returning({ id: notificationChannels.id, config: notificationChannels.config });
+  const deleted = await db.delete(notificationChannels).where(eq(notificationChannels.id, id)).returning({
+    id: notificationChannels.id,
+    name: notificationChannels.name,
+    type: notificationChannels.type,
+    userId: notificationChannels.userId,
+    config: notificationChannels.config,
+  });
   if (!deleted.length) throw demoHttpError(404, 'Channel not found');
   const credentialId = (deleted[0]!.config as { credentialId?: unknown } | null)?.credentialId;
   const credentialDeleted =
     deleteCredential && typeof credentialId === 'number' ? await deleteCredentialIfUnused(db, credentialId) : false;
-  return { success: true, credentialDeleted };
+  const { config: _config, ...channel } = deleted[0]!;
+  return { success: true, credentialDeleted, deleted: channel };
 }
 
 /** Every channel a report schedule can name, as the server's `loadReportChannels` lists them. */

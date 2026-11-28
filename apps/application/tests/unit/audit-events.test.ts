@@ -9,8 +9,11 @@ import {
   AUDIT_CATEGORIES,
   AUDIT_CATEGORY_LABELS,
   auditActorLabel,
+  channelAuditEvent,
+  connectionAuditEvent,
   describeAuditEvent,
   parseAuditEventsFilter,
+  settingsChangedEvent,
   type AuditActor,
   type AuditEventEntry,
 } from '#shared/audit-events';
@@ -24,6 +27,9 @@ const { deleteUserAccount, replaceProjectMembers, setProjectAccessCell, updateUs
   await import('../../shared/handlers/project-access');
 const { createGroup, deleteGroup, setGroupMembers } = await import('../../shared/handlers/groups');
 const { createUserApiKeyRecord, deleteUserApiKeyRecord } = await import('../../shared/handlers/users');
+const { credentialAuditEvent, insertCredential, loadCredentialRecord, updateCredential } =
+  await import('../../shared/handlers/credentials');
+const { projectSettingsSnapshot, projectUpdatedEvent, updateProject } = await import('../../shared/handlers/projects');
 
 const ADMIN = buildAccessSummary(InstanceRole.ADMINISTRATOR, []);
 const avery: AuditActor = { kind: 'user', userId: 1, name: 'avery', ip: '203.0.113.5' };
@@ -280,6 +286,108 @@ describe('the access changes record themselves', () => {
   });
 });
 
+describe('settings, credentials, connections and channels', () => {
+  test('a credential’s change names its fields and a replaced secret, never the secret', async () => {
+    const id = await insertCredential(
+      db,
+      {
+        name: 'Jenkins',
+        description: null,
+        service: 'ci-server',
+        user: 'bot',
+        destination: 'https://ci.example.com/job/',
+        scope: { allProjects: true },
+        allowedInputs: null,
+        customRequests: false,
+        disabled: false,
+      },
+      'sealed-secret',
+      1,
+    );
+    const before = (await loadCredentialRecord(db, id))!;
+    await updateCredential(db, id, { disabled: true, name: 'Jenkins bot' }, 'sealed-again');
+    const after = (await loadCredentialRecord(db, id))!;
+    const event = credentialAuditEvent('credential.updated', after, { before, secretReplaced: true });
+    expect(event).toMatchObject({
+      subject: { type: 'credential', id, name: 'Jenkins bot' },
+      details: { service: 'ci-server', host: 'ci.example.com', changed: ['name', 'disabled', 'secret'] },
+    });
+    expect(JSON.stringify(event)).not.toContain('sealed');
+    expect(describeAuditEvent({ ...entryOf(event), action: 'credential.updated' })).toBe(
+      'Changed the credential “Jenkins bot”: name, disabled, secret',
+    );
+  });
+
+  test('a project’s change names the fields that differ, never a run variable’s value', async () => {
+    const before = (await projectSettingsSnapshot(db, 10))!;
+    await updateProject(db, 10, {
+      label: 'Web shop',
+      runVariables: [{ name: 'API_TOKEN', value: 'hunter2' }],
+      description: null,
+    });
+    const after = (await projectSettingsSnapshot(db, 10))!;
+    const event = projectUpdatedEvent(10, before, after, ['label', 'runVariables', 'description'])!;
+    expect(event).toMatchObject({
+      action: 'project.updated',
+      projectId: 10,
+      details: { project: 'Web shop', changed: ['label', 'runVariables'] },
+    });
+    expect(JSON.stringify(event)).not.toContain('hunter2');
+    expect(projectUpdatedEvent(10, after, after, ['label'])).toBeNull();
+  });
+
+  test('a settings page names the fields that changed, and nothing when none did', () => {
+    expect(settingsChangedEvent('auto-heal', { enabled: false, maxPrs: 3 }, { enabled: true, maxPrs: 3 })).toEqual({
+      action: 'settings.changed',
+      subject: { type: 'instance' },
+      details: { area: 'auto-heal', changed: ['enabled'] },
+    });
+    expect(settingsChangedEvent('default-dashboard', 'overview', 'overview')).toBeNull();
+    expect(settingsChangedEvent('default-dashboard', null, 'saved:4')?.details).toEqual({
+      area: 'default-dashboard',
+      changed: [],
+    });
+  });
+
+  test('a connection and a channel keep a host and a type, never a token or a webhook address', () => {
+    const connection = connectionAuditEvent('connection.created', {
+      id: 3,
+      name: 'Jira',
+      provider: 'jira',
+      baseUrl: 'https://acme.atlassian.net/?token=abc',
+    });
+    expect(connection.details).toEqual({ provider: 'jira', host: 'acme.atlassian.net' });
+    expect(describeAuditEvent(entryOf(connection))).toBe('Connected Jira as “Jira”, at acme.atlassian.net');
+    const channel = channelAuditEvent('channel.created', { id: 5, name: 'Alerts', type: 'slack', userId: null });
+    expect(channel.details).toEqual({ type: 'slack', everyone: true });
+    expect(describeAuditEvent(entryOf(channel))).toBe('Created the Slack channel “Alerts” for everyone');
+  });
+});
+
+/** An event as the log lists it, from what a handler records. */
+function entryOf(event: {
+  action: string;
+  subject?: { type: string; id?: number | null; name?: string | null };
+  details?: Record<string, unknown>;
+}): AuditEventEntry {
+  return {
+    id: 1,
+    action: event.action,
+    actorKind: 'user',
+    actorUserId: 1,
+    actorName: 'avery',
+    apiKeyName: null,
+    subjectType: event.subject?.type ?? null,
+    subjectId: event.subject?.id ?? null,
+    subjectName: event.subject?.name ?? null,
+    projectId: null,
+    projectName: null,
+    details: event.details ?? null,
+    ip: null,
+    createdAt: new Date(0).toISOString(),
+  };
+}
+
 describe('what the log shows', () => {
   const entry = (fields: Partial<AuditEventEntry>): AuditEventEntry => ({
     id: 1,
@@ -330,7 +438,9 @@ describe('what the log shows', () => {
 
   test('the docs list every kind of event the filter offers, by its label', () => {
     const page = readFileSync(fileURLToPath(new URL('../../../docs/operate/audit-log.md', import.meta.url)), 'utf8');
-    const kinds = [...page.matchAll(/^\| ([^|]+?) \| [^|]+ \|$/gm)].map((m) => m[1]).filter((kind) => kind !== 'Kind');
+    const kinds = [...page.matchAll(/^\| ([^|]+?) +\| [^|]+ \|$/gm)]
+      .map((m) => m[1]!.trim())
+      .filter((kind) => kind !== 'Kind' && !kind.startsWith('---'));
     expect(kinds).toEqual(AUDIT_CATEGORIES.map((category) => AUDIT_CATEGORY_LABELS[category]));
   });
 

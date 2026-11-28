@@ -228,6 +228,60 @@ export function changedFields(
   return keys.filter((key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null));
 }
 
+/** The audit event of a tracker connection: about the connection, naming its provider and host, never its token. */
+export function connectionAuditEvent(
+  action:
+    | 'connection.created'
+    | 'connection.updated'
+    | 'connection.deleted'
+    | 'connection.webhook-token-set'
+    | 'connection.webhook-token-cleared',
+  connection: { id: number; name: string; provider: string; baseUrl?: string | null },
+  details: Record<string, unknown> = {},
+): AuditEventInput {
+  return {
+    action,
+    subject: { type: 'connection', id: connection.id, name: connection.name },
+    details: { provider: connection.provider, host: urlHost(connection.baseUrl), ...details },
+  };
+}
+
+/**
+ * The audit event of a notification channel created or deleted: about the channel, naming its type and whether it
+ * is everyone's (no owner), never its token, secret or webhook address.
+ */
+export function channelAuditEvent(
+  action: 'channel.created' | 'channel.deleted',
+  channel: { id: number; name: string; type: string; userId: number | null },
+): AuditEventInput {
+  return {
+    action,
+    subject: { type: 'channel', id: channel.id, name: channel.name },
+    details: { type: channel.type, ...(channel.userId === null ? { everyone: true } : {}) },
+  };
+}
+
+/** The fields of a connection a `connection.updated` event compares; a typed token is named apart. */
+export const AUDITED_CONNECTION_FIELDS = ['name', 'baseUrl', 'config', 'credentialId'] as const;
+
+/**
+ * The audit event of an instance settings page saved: the fields whose values differ between the settings before
+ * and after (a single value compares as itself), by name only. Null when nothing differs.
+ */
+export function settingsChangedEvent(area: AuditSettingsArea, before: unknown, after: unknown): AuditEventInput | null {
+  const asRecord = (value: unknown): Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : { value };
+  const changed = changedFields(asRecord(before), asRecord(after));
+  if (changed.length === 0) return null;
+  return {
+    action: 'settings.changed',
+    subject: { type: 'instance' },
+    details: { area, changed: changed.filter((key) => key !== 'value') },
+  };
+}
+
 /** A field's key as words: `defaultBranch` reads `default branch`. */
 export function fieldWords(key: string): string {
   return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
@@ -244,6 +298,14 @@ export function urlHost(url: string | null | undefined): string | null {
 }
 
 const SIGN_IN_METHODS: Record<string, string> = { password: 'a password', github: 'GitHub', google: 'Google' };
+const TRACKERS: Record<string, string> = { jira: 'Jira', 'zephyr-scale': 'Zephyr Scale' };
+const CHANNEL_TYPES: Record<string, string> = {
+  slack: 'Slack',
+  teams: 'Microsoft Teams',
+  webhook: 'webhook',
+  email: 'email',
+  browser: 'browser',
+};
 const signInMethod = (method: unknown) => SIGN_IN_METHODS[String(method)] ?? String(method ?? 'a provider');
 const provider = (id: unknown) => (id === 'password' ? 'a password' : signInMethod(id));
 
@@ -423,7 +485,7 @@ export function describeAuditEvent(event: AuditEventEntry): string {
         ? `Removed the own token of ${String(d.owner)} for the credential “${subject}”`
         : `Removed everyone’s own token for the credential “${subject}”`;
     case 'connection.created':
-      return `Connected ${String(d.provider ?? 'a tracker')} as “${subject}”${d.host ? `, at ${String(d.host)}` : ''}`;
+      return `Connected ${TRACKERS[String(d.provider)] ?? String(d.provider ?? 'a tracker')} as “${subject}”${d.host ? `, at ${String(d.host)}` : ''}`;
     case 'connection.updated':
       return `Changed the connection “${subject}”${fields(d.changed)}`;
     case 'connection.deleted':
@@ -433,7 +495,7 @@ export function describeAuditEvent(event: AuditEventEntry): string {
     case 'connection.webhook-token-cleared':
       return `Removed the webhook token of the connection “${subject}”`;
     case 'channel.created': {
-      const kind = d.type ? `${String(d.type)} ` : '';
+      const kind = d.type ? `${CHANNEL_TYPES[String(d.type)] ?? String(d.type)} ` : '';
       return `Created the ${kind}channel “${subject}”${d.everyone ? ' for everyone' : ''}`;
     }
     case 'channel.deleted':

@@ -1,10 +1,15 @@
 # Audit log
 
+- Status: accepted
+- Date: 2026-11-28
+
 **Status.** Proposed and step 1 built on 2026-11-28: the `audit_events` table, the events of sign-in, passwords,
 users, roles, groups, project access, API keys, MCP clients and the operator's token, Settings → Audit log, a
-project's access history in its Members section, the Excel export, the read routes, the retention variable, the demo
-and the docs (`operate/audit-log.md`). Step 2 (settings, credentials, connections) remains. It widens section 10.2 of
-[roles-and-groups.md](roles-and-groups.md), the access change log, to every security event.
+project's history in its Members section, the Excel export, the read routes, the retention variable, the demo and the
+docs (`operate/audit-log.md`). Step 2 built the same day: the instance's settings pages, a project's settings,
+environments, capabilities, URL patterns and bindings, credentials and people's own tokens, tracker connections and
+notification channels. It widens section 10.2 of [roles-and-groups.md](../proposals/roles-and-groups.md), the access change log,
+to every security event.
 
 **Scope:** `shared/audit-events.ts` (actions, actor, filters, sentences), `shared/handlers/audit-events.ts` (write,
 read, prune), the shared access handlers (`project-access.ts`, `groups.ts`, `role-bindings.ts`, `users.ts`), the sign-in,
@@ -68,9 +73,15 @@ project, small details (names, roles, counts) and the client's address.
 
 ## 3. Step 2: settings, credentials, connections
 
-Instance and project settings, credentials (created, changed, deleted, shared), Jira and Zephyr Scale connections,
-notification channels and CI actions. Each is recorded by the handler that saves it, with the subject types they need
-(`credential`, `connection`, `channel`, `setting`), and a project's settings appear in its history.
-
-**Done when.** A change to a credential's scope, a connection or a project's settings appears once in the log with its
-actor, and a project admin sees their project's settings changes in its history.
+- **Instance settings** are one `settings.changed` per page saved (`area`), naming the fields whose values differ
+  between the settings read before and after (`settingsChangedEvent`), and an AI key typed (`<role>Key`).
+- **A project's settings** are one `project.updated` naming the fields the request sent whose values differ
+  (`projectSettingsSnapshot`, `projectUpdatedEvent`), never a run variable's value; its capabilities, URL patterns and
+  bindings name their section, and its environments have events of their own. They carry the project, so its history
+  shows them.
+- **Credentials** are about the credential (`credentialAuditEvent`): service, host, the fields changed and `secret`
+  when it was replaced; a person's own token saved or removed names whose.
+- **Connections and channels** are about the connection or channel, naming the provider and host, or the type and
+  whether it is everyone's: never a token, a secret or a webhook address.
+- **What is left out:** tags, a project created by a run's upload, and a person's own subscriptions, which change no
+  one's access.

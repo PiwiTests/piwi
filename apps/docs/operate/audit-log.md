@@ -7,9 +7,9 @@ lang: en-US
 # Audit log
 
 The audit log records who signed in, failed to sign in or signed out, who changed a password, and every change to
-users, roles, groups, project access, API keys and MCP clients: who made it, when, and from which address.
-Administrators read it under **Settings → Audit log**, and a project's admins read the history of their project's
-access in its Members section.
+users, roles, groups, project access, API keys, MCP clients, settings, credentials, tracker connections and
+notification channels: who made it, when, and from which address. Administrators read it under **Settings → Audit
+log**, and a project's admins read the history of their project's access and settings in its Members section.
 
 Without [authentication](./authentication) nobody signs in: the log still records each change, made by someone not
 signed in.
@@ -24,6 +24,11 @@ signed in.
 | Project access         | each role given, changed or removed, on one project or on all projects: from the permission grid, a project's Members, a user's projects or the API, and the roles a deleted user or group held                                                                                  |
 | API keys               | created or revoked, by their name and prefix, the key a connected app receives included                                                                                                                                                                                          |
 | MCP clients            | allowed by a user to act for them; disconnected by that user, by the client, or by Piwi when its authorization code or an old refresh token is presented again or its refresh token expires                                                                                      |
+| Settings               | an instance settings page saved (AI, AI context limits, source control, auto-heal, pull request feedback, timeout hygiene, wasted waits, CI cost, localization, default dashboard, capabilities), naming the fields that changed and an AI key typed                             |
+| Projects               | created, its settings changed (naming the fields, never a run variable's value), its capabilities, URL patterns, issue tracker or test management binding changed, an environment created, changed or deleted, the project deleted                                               |
+| Credentials            | created, changed (naming the fields, and its secret when replaced), deleted, by name, service and host; a person's own token saved or removed                                                                                                                                    |
+| Connections            | a Jira or Zephyr Scale connection created, changed (its token when typed again), removed, its webhook token created or removed                                                                                                                                                   |
+| Notification channels  | created, by type and whether it is everyone's, or deleted, never its token or webhook address                                                                                                                                                                                    |
 | Operator               | what was changed with the operator token                                                                                                                                                                                                                                         |
 
 Each event names who made it: a user, with the API key they used while that key exists; the operator; someone not
@@ -58,9 +63,10 @@ subject, project and period: see the [API reference](https://piwitests.dev/demo/
 
 ## Project history
 
-**Project → Settings → Members** ends with **Access history**, newest first: every role given, changed or removed on that
+**Project → Settings → Members** ends with **Project history**, newest first: every role given, changed or removed on that
 project or on all projects, whoever made the change and from wherever (the section, the grid, a user's projects, the
-API), the roles a deleted user or group held, and the members who joined or left a group that holds a role there now.
+API), the roles a deleted user or group held, the members who joined or left a group that holds a role there now,
+and every change of the project's settings and environments.
 Its Project admins (`project:members`) read it, without the addresses and the API keys.
 
 ## Retention
@@ -73,7 +79,7 @@ them forever ([configuration reference](/reference/configuration#piwi-retention-
 - **It starts with the upgrade that adds it.** Changes made before are not in it.
 - **It is a table of Piwi's database**, so whoever can write to the database can change it. Export it, or read it
   through the API, to keep a copy elsewhere.
-- **Changes made in the dashboard to settings, credentials and connections are not recorded here.** The
+- **Only the changes are recorded, not their values.** An event names the fields that changed, and the
   [credential log](./credentials#the-log) records every use of a credential.
 - **A failure to record an event never undoes the change.** It is written once the change is made, and a failure to
   write it is logged in the server's output.

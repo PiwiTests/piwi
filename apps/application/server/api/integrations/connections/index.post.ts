@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { getDatabase } from '../../../database';
+import { connectionAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireAuth } from '../../../utils/auth';
 import {
   connectionBaseUrl,
@@ -70,6 +73,15 @@ export default eventHandler(async (event) => {
       credentialId: parsed.data.credentialId ?? null,
       createdBy: user.id || null,
     }),
+  );
+  await recordAuditEvent(
+    db,
+    requestAuditActor(event, user),
+    connectionAuditEvent(
+      'connection.created',
+      { id: connection.id, name: parsed.data.name, provider, baseUrl: endpoint.baseUrl },
+      hasTypedToken(parsed.data.credentials) ? { token: true } : { credentialId: parsed.data.credentialId ?? null },
+    ),
   );
   return { connection };
 });

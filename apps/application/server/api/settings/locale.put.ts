@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { resolveLocaleSettings } from '../../utils/locale-settings';
@@ -17,7 +20,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const db = await getDatabase();
 
   const current = await resolveLocaleSettings(db);
@@ -53,6 +56,8 @@ export default eventHandler(async (event) => {
   }
 
   const resolved = await resolveLocaleSettings(db);
+  const changed = settingsChangedEvent('localization', current, resolved);
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   // Report schedules fire in the instance time zone: move their next firings onto the new one.
   if (body.timeZone !== undefined && resolved.timeZone !== current.timeZone) {
     await rescheduleReportSchedules(db as any, scheduleTimeZone(resolved.timeZone));

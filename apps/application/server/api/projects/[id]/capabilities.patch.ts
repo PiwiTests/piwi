@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { projectSectionEvent } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../utils/audit';
 import { getDatabase } from '../../../database';
 import { requireProjectAccess, requireRouteId } from '../../../utils/project-access';
 import { getProjectCapabilities, setProjectDecisions } from '#shared/handlers/capabilities';
@@ -20,7 +23,7 @@ const bodySchema = z.object({
 
 export default eventHandler(async (event) => {
   const projectId = requireRouteId(event, 'id', 'project ID');
-  await requireProjectAccess(event, projectId);
+  const user = await requireProjectAccess(event, projectId);
   const db = await getDatabase();
 
   const validation = bodySchema.safeParse(await readBody(event));
@@ -34,5 +37,8 @@ export default eventHandler(async (event) => {
     if (e?.message === 'Project not found') throw apiError({ statusCode: 404, message: 'Project not found' });
     throw e;
   }
+  await recordAuditEvent(db, requestAuditActor(event, user), () =>
+    projectSectionEvent(db, projectId, { action: 'project.updated', changed: ['capabilities'] }),
+  );
   return getProjectCapabilities(db, projectId);
 });

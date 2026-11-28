@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { resolveWastedSettings } from '../../utils/wasted-settings';
@@ -19,7 +22,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const db = await getDatabase();
 
   const runtimeConfig = useRuntimeConfig();
@@ -31,6 +34,7 @@ export default eventHandler(async (event) => {
   }
 
   const body = (await readBody(event)) as { patterns?: string[] | string | null };
+  const before = await resolveWastedSettings(db);
 
   if (body.patterns === null) {
     // Reset to defaults.
@@ -41,5 +45,7 @@ export default eventHandler(async (event) => {
   }
 
   const resolved = await resolveWastedSettings(db);
+  const changed = settingsChangedEvent('wasted-waits', before, resolved);
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return { ...resolved, defaults: [...DEFAULT_WASTED_WAIT_PATTERNS] };
 });

@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { channelAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { notificationChannels } from '../../database/schema';
 import { getRequestAccess, requireAuth, isAuthEnabled } from '../../utils/auth';
 import { encryptSecret, getEncryptionKey } from '../../utils/crypto';
@@ -97,6 +100,8 @@ export default eventHandler(async (event) => {
       verified,
     })
     .returning();
+  if (channel)
+    await recordAuditEvent(db, requestAuditActor(event, user), channelAuditEvent('channel.created', channel));
 
   return {
     success: true,

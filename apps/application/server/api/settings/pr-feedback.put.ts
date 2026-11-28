@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { getPrFeedbackSettings } from '../../utils/scm/pr-feedback-settings';
@@ -20,8 +23,9 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const db = await getDatabase();
+  const before = await getPrFeedbackSettings(db);
 
   const body = (await readBody(event)) as { settings?: Partial<PrFeedbackSettings> | null };
 
@@ -34,6 +38,8 @@ export default eventHandler(async (event) => {
   }
 
   const settings = await getPrFeedbackSettings(db);
+  const changed = settingsChangedEvent('pr-feedback', before, settings);
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return {
     settings,
     defaults: DEFAULT_PR_FEEDBACK,

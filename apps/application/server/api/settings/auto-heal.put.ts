@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { getAutoHealSettings } from '../../utils/heal/settings';
@@ -15,8 +18,9 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const db = await getDatabase();
+  const before = await getAutoHealSettings(db);
 
   const body = (await readBody(event)) as { settings?: Partial<AutoHealSettings> | null };
 
@@ -28,8 +32,11 @@ export default eventHandler(async (event) => {
     await setAppSetting(db, AUTO_HEAL_KEY, resolveAutoHealSettings(body.settings));
   }
 
+  const settings = await getAutoHealSettings(db);
+  const changed = settingsChangedEvent('auto-heal', before, settings);
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return {
-    settings: await getAutoHealSettings(db),
+    settings,
     defaults: DEFAULT_AUTO_HEAL,
     siteUrlConfigured: Boolean(process.env.PIWI_SITE_URL?.trim()),
   };

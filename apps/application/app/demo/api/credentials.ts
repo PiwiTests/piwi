@@ -7,6 +7,8 @@
  * credential is checked as the server checks it, and its test takes it as the
  * account its user name names, without sending anything.
  */
+import type { AuditActor } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
 import { and, eq } from 'drizzle-orm';
 import { can } from '#shared/permissions';
 import { credentialUserTokens, users } from '../../../server/database/schema';
@@ -26,6 +28,7 @@ import {
   credentialReferences,
   credentialScopeRefusal,
   credentialSummary,
+  credentialAuditEvent,
   deleteCredential,
   insertCredential,
   listCredentialOptions,
@@ -85,7 +88,13 @@ async function summaryOf(db: DemoDB, viewer: CredentialViewer, id: number) {
 }
 
 /** `POST /api/credentials` in the demo: the server's checks, and the record without its secret. */
-export async function demoCreateCredential(db: DemoDB, viewer: CredentialViewer, body: unknown, userId: number | null) {
+export async function demoCreateCredential(
+  db: DemoDB,
+  viewer: CredentialViewer,
+  body: unknown,
+  userId: number | null,
+  actor: AuditActor,
+) {
   const parsed = parseCredentialInput(body, { partial: false });
   if (!parsed.value) throw demoHttpError(400, parsed.error);
   const input = parsed.value as CredentialInput;
@@ -136,6 +145,9 @@ export async function demoCreateCredential(db: DemoDB, viewer: CredentialViewer,
     null,
     userId,
   );
+  await recordAuditEvent(db as never, actor, async () =>
+    credentialAuditEvent('credential.created', (await loadCredentialRecord(db as never, id))!),
+  );
   return { credential: await summaryOf(db, viewer, id) };
 }
 
@@ -146,7 +158,13 @@ export async function demoGetCredential(db: DemoDB, viewer: CredentialViewer, id
 }
 
 /** `PATCH /api/credentials/:id` in the demo: the server's checks; a typed secret only moves the rotation date. */
-export async function demoUpdateCredential(db: DemoDB, viewer: CredentialViewer, id: number, body: unknown) {
+export async function demoUpdateCredential(
+  db: DemoDB,
+  viewer: CredentialViewer,
+  id: number,
+  body: unknown,
+  actor: AuditActor,
+) {
   const record = await manageable(db, viewer, id);
   if (record.managedBy === 'env') {
     throw demoHttpError(409, 'This credential is set by environment variables: change them instead.');
@@ -228,12 +246,20 @@ export async function demoUpdateCredential(db: DemoDB, viewer: CredentialViewer,
     can(viewer.access, 'credentials:manage') && record.createdBy !== viewer.userId ? viewer.userId : undefined;
   await updateCredential(db as never, id, patch, secret || patch.secretEnv ? '' : undefined, owner);
   const otherApp = patch.oauthClientId !== undefined && patch.oauthClientId !== record.oauthClientId;
-  if (record.perUser && (moved || otherApp)) await deleteUserTokens(db as never, id, null);
+  const tokensRemoved = record.perUser && (moved || otherApp);
+  if (tokensRemoved) await deleteUserTokens(db as never, id, null);
+  await recordAuditEvent(db as never, actor, async () =>
+    credentialAuditEvent('credential.updated', (await loadCredentialRecord(db as never, id))!, {
+      before: record,
+      secretReplaced: Boolean(secret || patch.secretEnv),
+      tokensRemoved,
+    }),
+  );
   return { credential: await summaryOf(db, viewer, id) };
 }
 
 /** `DELETE /api/credentials/:id` in the demo, refused while something names it. */
-export async function demoDeleteCredential(db: DemoDB, viewer: CredentialViewer, id: number) {
+export async function demoDeleteCredential(db: DemoDB, viewer: CredentialViewer, id: number, actor: AuditActor) {
   const record = await manageable(db, viewer, id);
   if (record.managedBy === 'env') {
     throw demoHttpError(409, 'This credential is set by environment variables: unset them instead.');
@@ -244,6 +270,7 @@ export async function demoDeleteCredential(db: DemoDB, viewer: CredentialViewer,
     throw demoHttpError(409, `Still named by ${names}: pick another credential in each first.`);
   }
   await deleteCredential(db as never, id);
+  await recordAuditEvent(db as never, actor, credentialAuditEvent('credential.deleted', record));
   return { ok: true };
 }
 
@@ -283,7 +310,13 @@ export async function demoMyCredentials(db: DemoDB, viewer: CredentialViewer) {
 }
 
 /** `PUT /api/credentials/:id/token` in the demo: the server's checks, a test that takes the user name as the account, no secret kept. */
-export async function demoSaveUserToken(db: DemoDB, viewer: CredentialViewer, id: number, body: unknown) {
+export async function demoSaveUserToken(
+  db: DemoDB,
+  viewer: CredentialViewer,
+  id: number,
+  body: unknown,
+  actor: AuditActor,
+) {
   const { holder, entry } = await myEntry(db, viewer, id);
   if (!entry.usable) throw demoHttpError(404, 'Credential not found');
   const raw = (body ?? {}) as { user?: unknown; secret?: unknown };
@@ -317,6 +350,11 @@ export async function demoSaveUserToken(db: DemoDB, viewer: CredentialViewer, id
       .insert(credentialUserTokens)
       .values({ ...fields, credentialId: id, userId: holder.userId, createdAt: now });
   }
+  await recordAuditEvent(db as never, actor, {
+    action: 'credential.token-saved',
+    subject: { type: 'credential', id, name: entry.name },
+    details: { owner: actor.name ?? null, ...(entry.method === 'oauth' ? { authorized: true } : {}) },
+  });
   return { credential: await myCredential(db as never, holder, id) };
 }
 
@@ -333,9 +371,17 @@ export async function demoTestUserToken(db: DemoDB, viewer: CredentialViewer, id
 }
 
 /** `DELETE /api/credentials/:id/token` in the demo. */
-export async function demoRemoveUserToken(db: DemoDB, viewer: CredentialViewer, id: number) {
-  const { holder } = await myEntry(db, viewer, id);
-  return { removed: await deleteUserTokens(db as never, id, holder.userId) };
+export async function demoRemoveUserToken(db: DemoDB, viewer: CredentialViewer, id: number, actor: AuditActor) {
+  const { holder, entry } = await myEntry(db, viewer, id);
+  const removed = await deleteUserTokens(db as never, id, holder.userId);
+  if (removed > 0) {
+    await recordAuditEvent(db as never, actor, {
+      action: 'credential.tokens-removed',
+      subject: { type: 'credential', id, name: entry.name },
+      details: { owner: actor.name ?? null },
+    });
+  }
+  return { removed };
 }
 
 async function perUserCredential(db: DemoDB, id: number) {
@@ -351,7 +397,19 @@ export async function demoListUserTokens(db: DemoDB, id: number) {
 }
 
 /** `DELETE /api/credentials/:id/tokens` and `.../tokens/:userId` in the demo. */
-export async function demoRemoveUserTokens(db: DemoDB, id: number, userId: number | null) {
-  await perUserCredential(db, id);
-  return { removed: await deleteUserTokens(db as never, id, userId) };
+export async function demoRemoveUserTokens(db: DemoDB, id: number, userId: number | null, actor: AuditActor) {
+  const record = await perUserCredential(db, id);
+  const removed = await deleteUserTokens(db as never, id, userId);
+  if (removed > 0) {
+    await recordAuditEvent(db as never, actor, async () => {
+      const [owner] =
+        userId === null ? [] : await db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+      return {
+        action: 'credential.tokens-removed',
+        subject: { type: 'credential', id, name: record.name },
+        details: userId === null ? { count: removed } : { owner: owner?.username ?? `#${userId}` },
+      };
+    });
+  }
+  return { removed };
 }

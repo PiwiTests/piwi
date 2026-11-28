@@ -3,6 +3,7 @@ import { hasCiActions, resolveCiActionsSettings } from '#shared/ci-actions';
 import { settleCiActionEnvironments } from './environments';
 import { parseRunVariables } from '@piwitests/core/run-variables';
 import { storedRunVariables, type RunVariable } from '#shared/run-variables';
+import { changedFields, type AuditEventInput } from '#shared/audit-events';
 import {
   projects,
   environments,
@@ -951,6 +952,89 @@ export async function updateProject(
       tags: projectTagRows.map((r: any) => r.tag),
     },
   };
+}
+
+/**
+ * A project's settings as its audit events compare them: its row without the legacy tokens, its CI actions and run
+ * variables read as `updateProject` answers them, and its tag ids. Null for a project that does not exist.
+ */
+export async function projectSettingsSnapshot(db: DrizzleDB, id: number): Promise<Record<string, unknown> | null> {
+  const [row] = await db.select().from(projects).where(eq(projects.id, id));
+  if (!row) return null;
+  const tagRows = await db.select({ tagId: projectTags.tagId }).from(projectTags).where(eq(projectTags.projectId, id));
+  const { scmToken: _scmToken, ciServerToken: _ciServerToken, ...settings } = row;
+  return {
+    ...settings,
+    ciRerun: settings.ciRerun == null ? null : resolveCiActionsSettings(settings.ciRerun),
+    runVariables: storedRunVariables(settings.runVariables),
+    tagIds: tagRows.map((tag) => tag.tagId).sort((a, b) => a - b),
+  };
+}
+
+/**
+ * The audit event of a project's settings changed: the fields `sent` names whose values differ between the two
+ * snapshots, by name only (a run variable's value is never kept). Null when none differs.
+ */
+export function projectUpdatedEvent(
+  id: number,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  sent: readonly string[],
+): AuditEventInput | null {
+  const changed = changedFields(before, after, sent);
+  if (changed.length === 0) return null;
+  const name = String(after.label || after.name);
+  return {
+    action: 'project.updated',
+    subject: { type: 'project', id, name },
+    projectId: id,
+    details: { project: name, changed },
+  };
+}
+
+/** The audit event of a project created. */
+export function projectCreatedEvent(project: { id: number; name: string; label?: string | null }): AuditEventInput {
+  const name = project.label || project.name;
+  return {
+    action: 'project.created',
+    subject: { type: 'project', id: project.id, name },
+    projectId: project.id,
+    details: { project: name },
+  };
+}
+
+/** The audit event of a project deleted: about the project, which no row references any more. */
+export function projectDeletedEvent(id: number, name: string): AuditEventInput {
+  return { action: 'project.deleted', subject: { type: 'project', id, name }, details: { project: name } };
+}
+
+/** A project as its audit events name it: its label, or its name. Null for a project that does not exist. */
+export async function projectAuditName(db: DrizzleDB, id: number): Promise<string | null> {
+  const [row] = await db
+    .select({ name: projects.name, label: projects.label })
+    .from(projects)
+    .where(eq(projects.id, id));
+  return row ? row.label || row.name : null;
+}
+
+/**
+ * The audit event of a project's settings changed outside its row (`changed` names the section: `capabilities`,
+ * `urlPatterns`, `tracker`…), or of one of its environments created, changed or deleted.
+ */
+export async function projectSectionEvent(
+  db: DrizzleDB,
+  id: number,
+  change:
+    | { action: 'project.updated'; changed: string[] }
+    | {
+        action: 'project.environment-created' | 'project.environment-updated' | 'project.environment-deleted';
+        environment: string;
+        changed?: string[];
+      },
+): Promise<AuditEventInput> {
+  const name = (await projectAuditName(db, id)) ?? `#${id}`;
+  const { action, ...details } = change;
+  return { action, subject: { type: 'project', id, name }, projectId: id, details: { project: name, ...details } };
 }
 
 // ─── deleteProjectData ───────────────────────────────────────────

@@ -1,4 +1,7 @@
 import { getDatabase } from '../../../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { projectSectionEvent } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../../utils/audit';
 import { requireProjectAccess, requireRouteId } from '../../../../utils/project-access';
 import { writeTestManagementBinding } from '../../../../utils/integrations/test-management/binding';
 import { getConnectionRow, listTestManagementConnections } from '../../../../utils/integrations/connections';
@@ -18,7 +21,7 @@ defineRouteMeta({
 
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
   const db = await getDatabase();
 
   const body = (await readBody(event)) as Record<string, unknown> | null;
@@ -41,5 +44,8 @@ export default eventHandler(async (event) => {
   }
 
   const binding = await writeTestManagementBinding(db, id, body);
+  await recordAuditEvent(db, requestAuditActor(event, user), () =>
+    projectSectionEvent(db, id, { action: 'project.updated', changed: ['testManagement'] }),
+  );
   return { binding, connections: await listTestManagementConnections(db) };
 });

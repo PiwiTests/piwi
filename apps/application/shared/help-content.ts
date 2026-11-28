@@ -1353,12 +1353,12 @@ export const HELP_TOPICS = {
   },
   'project.members-history': {
     title: 'Members history',
-    text: 'Every role given, changed or removed on this project or on all projects, and every member who joined or left a group holding a role here, newest first, with who made the change. **Export** saves it as a workbook.',
+    text: 'Every role given, changed or removed on this project or on all projects, every member who joined or left a group holding a role here, and every change of the project’s settings and environments, newest first, with who made the change. **Export** saves it as a workbook.',
     doc: 'operate/audit-log#project-history',
   },
   'settings.audit-log': {
     title: 'Audit log',
-    text: 'Who signed in and who changed who may do what, newest first, with the address each request came from.\n\n- **Kinds** — sign-ins and passwords, users, groups, project access, API keys, MCP clients\n- **Export** — saves every event the filters keep as a workbook\n- **A project’s history** — its admins read it in the project’s Members section, without the addresses\n- **Retention** — `PIWI_RETENTION_AUDIT_DAYS` days',
+    text: 'Who signed in, who changed who may do what, and who changed a setting, a credential or a connection, newest first, with the address each request came from.\n\n- **Kinds** — sign-ins and passwords, users, groups, project access, API keys, MCP clients, settings, projects, credentials, connections, notification channels\n- **Export** — saves every event the filters keep as a workbook\n- **A project’s history** — its admins read it in the project’s Members section, without the addresses\n- **Retention** — `PIWI_RETENTION_AUDIT_DAYS` days',
     doc: 'operate/audit-log',
     envVars: ['PIWI_RETENTION_AUDIT_DAYS'],
   },
