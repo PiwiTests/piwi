@@ -21,6 +21,11 @@ process.env.PIWI_AUTH_ENABLED = 'true';
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 const state = vi.hoisted(() => ({ db: null as unknown, caller: null as unknown }));
 vi.mock('../../server/database', () => ({ getDatabase: async () => state.db }));
+vi.mock('../../server/utils/audit', () => ({
+  auditClientIp: () => null,
+  requestAuditActor: (_event: unknown, user: { id: number; username?: string } | null) =>
+    user && user.id > 0 ? { kind: 'user', userId: user.id, name: user.username ?? null } : { kind: 'anonymous' },
+}));
 vi.mock('#shared/handlers/capabilities', () => ({ isOptInCapabilityOn: async () => true }));
 vi.mock('../../server/utils/auth', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../server/utils/auth')>();

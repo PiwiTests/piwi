@@ -16,15 +16,15 @@ signed in.
 
 ## What is recorded
 
-| Kind | Events |
-|---|---|
+| Kind                   | Events                                                                                                                                                                                                                                                                           |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-ins and passwords | a sign-in with a password, GitHub or Google; a failed sign-in; a sign-out; the setup of the first administrator; a password changed, a reset link asked for, a password set from a reset or an invitation link; an email address verified; a sign-in provider linked or unlinked |
-| Users | created by an administrator or at a first provider sign-in, invited, changed (name, email address, instance role), deleted |
-| Groups | created, renamed or described again, members added or removed (from the group, a user's page, or a user deleted), deleted |
-| Project access | each role given, changed or removed, on one project or on all projects: from the permission grid, a project's Members, a user's projects or the API, and the roles a deleted user or group held |
-| API keys | created or revoked, by their name and prefix, the key a connected app receives included |
-| MCP clients | allowed by a user to act for them; disconnected by that user, by the client, or by Piwi when its authorization code or an old refresh token is presented again or its refresh token expires |
-| Operator | what was changed with the operator token |
+| Users                  | created by an administrator or at a first provider sign-in, invited, changed (name, email address, instance role), deleted                                                                                                                                                       |
+| Groups                 | created, renamed or described again, members added or removed (from the group, a user's page, or a user deleted), deleted                                                                                                                                                        |
+| Project access         | each role given, changed or removed, on one project or on all projects: from the permission grid, a project's Members, a user's projects or the API, and the roles a deleted user or group held                                                                                  |
+| API keys               | created or revoked, by their name and prefix, the key a connected app receives included                                                                                                                                                                                          |
+| MCP clients            | allowed by a user to act for them; disconnected by that user, by the client, or by Piwi when its authorization code or an old refresh token is presented again or its refresh token expires                                                                                      |
+| Operator               | what was changed with the operator token                                                                                                                                                                                                                                         |
 
 Each event names who made it: a user, with the API key they used while that key exists; the operator; someone not
 signed in (a failed sign-in, the setup, a reset link asked for); or Piwi itself.
@@ -58,7 +58,7 @@ subject, project and period: see the [API reference](https://piwitests.dev/demo/
 
 ## Project history
 
-**Project → Settings → Members** ends with **History**, newest first: every role given, changed or removed on that
+**Project → Settings → Members** ends with **Access history**, newest first: every role given, changed or removed on that
 project or on all projects, whoever made the change and from wherever (the section, the grid, a user's projects, the
 API), the roles a deleted user or group held, and the members who joined or left a group that holds a role there now.
 Its Project admins (`project:members`) read it, without the addresses and the API keys.

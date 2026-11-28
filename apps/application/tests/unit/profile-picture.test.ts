@@ -22,6 +22,11 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('../../server/database', () => ({ getDatabase: async () => state.db }));
+vi.mock('../../server/utils/audit', () => ({
+  auditClientIp: () => null,
+  requestAuditActor: (_event: unknown, user: { id: number; username?: string } | null) =>
+    user && user.id > 0 ? { kind: 'user', userId: user.id, name: user.username ?? null } : { kind: 'anonymous' },
+}));
 vi.mock('../../server/storage', () => ({
   getStorage: () => ({
     writeFile: async (path: string, data: Buffer) => {
