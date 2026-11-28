@@ -715,7 +715,8 @@ export const STORY = [
       await row.waitFor({ timeout: 30_000 });
       state.pausedRow = { reason: await row.getAttribute('data-reason'), text: (await row.innerText()).trim() };
       state.pausedTest = (await instance.run(live.id)).testCases?.find((c) => c.title === 'places an order')?.status;
-      await gesture.look('dashboard', panel, () => say('paused'));
+      // The lane's Paused line, which the camera frames with the lane around it.
+      await gesture.look('dashboard', pausedBy, () => say('paused'));
     },
     async check({ dashboard, state }) {
       const problems = tileProblems(await readWatchLog(dashboard));
