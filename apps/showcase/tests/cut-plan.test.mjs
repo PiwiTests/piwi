@@ -255,7 +255,11 @@ describe('the parts', () => {
       ],
     );
     assert.equal(crossing[1].opacity, 1);
+    assert.equal(crossing[1].content, 0, 'its words wait until the title card is gone');
+    assert.ok(at(title.end + 0.9).cards[0].content > 0.4, 'then fade in');
+    assert.equal(at(title.end + 0.9).cards.length, 1);
     assert.ok(at(second.start + 0.3).cards[0].opacity < 0.6, 'the second part’s card fades in');
+    assert.equal(at(second.start + 0.3).cards[0].content, 1, 'whole, over the beat before it');
     assert.equal(at((second.start + second.end) / 2).cards[0].opacity, 1);
     assert.ok(at(fixed.start + 0.3).cards[0].opacity < 0.6, 'and fades out over its beat');
   });

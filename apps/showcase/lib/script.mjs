@@ -177,48 +177,52 @@ export class Gestures {
     return contentOnScreen(await screenMetrics(page), this.scale);
   }
 
+  /**
+   * Where `locator` is on the screen once it shows: its box, and the point Playwright acts at, in device pixels; both
+   * null when it has no box.
+   */
+  async locate(window, locator, options = {}) {
+    const page = this.windows[window]();
+    await locator.waitFor({ state: 'visible', timeout: options.timeout });
+    // A paced take scrolls the element into view first, as the click does, so its box is where the pointer goes.
+    if (this.pace.before) await locator.scrollIntoViewIfNeeded({ timeout: options.timeout }).catch(() => {});
+    const rect = await locator.boundingBox();
+    if (!rect) return { box: null, point: null };
+    const view = await this.view(page).catch(() => ({
+      x: 0,
+      y: 0,
+      width: Infinity,
+      height: Infinity,
+      dpr: this.scale,
+    }));
+    const s = view.dpr;
+    const box = {
+      x: Math.round(view.x + rect.x * s),
+      y: Math.round(view.y + rect.y * s),
+      width: Math.round(rect.width * s),
+      height: Math.round(rect.height * s),
+    };
+    // Where Playwright acts: the given position, else the middle of the box's part inside the window (an editor's
+    // lines run far past it), within the window.
+    const middle = (start, size, limit) => {
+      const from = Math.max(start, 0);
+      const to = Math.min(start + size, limit);
+      return to > from ? (from + to) / 2 : start + size / 2;
+    };
+    const at = options.position
+      ? { x: rect.x + options.position.x, y: rect.y + options.position.y }
+      : { x: middle(rect.x, rect.width, view.width / s), y: middle(rect.y, rect.height, view.height / s) };
+    const inside = (v, size) => Math.min(Math.max(v, 0), size);
+    const point = {
+      x: Math.round(view.x + inside(at.x * s, view.width)),
+      y: Math.round(view.y + inside(at.y * s, view.height)),
+    };
+    return { box, point };
+  }
+
   async record(kind, window, locator, extra = {}, options = {}) {
     await this.prepare?.(window);
-    let box = null;
-    let point = null;
-    if (locator) {
-      const page = this.windows[window]();
-      await locator.waitFor({ state: 'visible', timeout: options.timeout });
-      // A paced take scrolls the element into view first, as the click does, so its box is where the pointer goes.
-      if (this.pace.before) await locator.scrollIntoViewIfNeeded({ timeout: options.timeout }).catch(() => {});
-      const rect = await locator.boundingBox();
-      const view = await this.view(page).catch(() => ({
-        x: 0,
-        y: 0,
-        width: Infinity,
-        height: Infinity,
-        dpr: this.scale,
-      }));
-      if (rect) {
-        const s = view.dpr;
-        box = {
-          x: Math.round(view.x + rect.x * s),
-          y: Math.round(view.y + rect.y * s),
-          width: Math.round(rect.width * s),
-          height: Math.round(rect.height * s),
-        };
-        // Where Playwright acts: the given position, else the middle of the box's part inside the window (an editor's
-        // lines run far past it), within the window.
-        const middle = (start, size, limit) => {
-          const from = Math.max(start, 0);
-          const to = Math.min(start + size, limit);
-          return to > from ? (from + to) / 2 : start + size / 2;
-        };
-        const at = options.position
-          ? { x: rect.x + options.position.x, y: rect.y + options.position.y }
-          : { x: middle(rect.x, rect.width, view.width / s), y: middle(rect.y, rect.height, view.height / s) };
-        const inside = (v, size) => Math.min(Math.max(v, 0), size);
-        point = {
-          x: Math.round(view.x + inside(at.x * s, view.width)),
-          y: Math.round(view.y + inside(at.y * s, view.height)),
-        };
-      }
-    }
+    const { box, point } = locator ? await this.locate(window, locator, options) : { box: null, point: null };
     const entry = { t: Date.now(), beat: this.beat, kind, window, box, point, ...extra };
     this.log.push(entry);
     if (this.pace.before) await new Promise((resolve) => setTimeout(resolve, this.pace.before));
@@ -251,11 +255,23 @@ export class Gestures {
   }
 
   /**
-   * Looks at `locator` in `window` (null: the whole window) while `during` runs, then `pace.look` ms more: logged as a
-   * gesture is, without acting, for the cut to frame its box closely until `until`. Resolves with what `during` does.
+   * Looks at `locator` in `window` (several: all of them; null: the whole window) while `during` runs, then
+   * `pace.look` ms more: logged as a gesture is, without acting, for the cut to frame its box closely until `until`.
+   * Resolves with what `during` does.
    */
   async look(window, locator, during = null) {
-    const entry = await this.record('look', window, locator);
+    const [first, ...more] = Array.isArray(locator) ? locator : [locator];
+    const boxes = [];
+    for (const other of more) boxes.push((await this.locate(window, other)).box);
+    const entry = await this.record('look', window, first);
+    const all = [entry.box, ...boxes].filter(Boolean);
+    if (all.length > 1) {
+      const x = Math.min(...all.map((b) => b.x));
+      const y = Math.min(...all.map((b) => b.y));
+      const right = Math.max(...all.map((b) => b.x + b.width));
+      const bottom = Math.max(...all.map((b) => b.y + b.height));
+      entry.box = { x, y, width: right - x, height: bottom - y };
+    }
     try {
       return await during?.();
     } finally {

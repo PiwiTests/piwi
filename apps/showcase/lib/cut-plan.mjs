@@ -557,7 +557,8 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       }
     }
     // The cards shown: each fades out over what comes after it, but the last; one after a beat fades in over it, one
-    // after a card lies under it, shown whole, as that one fades out. A card's lines each fade in as they are read.
+    // after a card lies under it as that one fades out, its content (`content`) fading in only once that one is gone,
+    // so that two cards' words never show together. A card's lines each fade in as they are read.
     const cardsShown = [];
     for (const card of cardSegments) {
       const last = card === segments.at(-1);
@@ -566,13 +567,15 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       const fadeIn = before?.kind === 'beat' ? (time - card.start) / FADE.card : 1;
       const fadeOut = last ? 1 : 1 - (time - card.end) / FADE.card;
       const opacity = Math.max(0, Math.min(1, fadeIn, fadeOut));
-      if (card.kind === 'part') cardsShown.push({ id: 'part', part: card.part, opacity });
+      const content = before && before.kind !== 'beat' ? (time - card.start - FADE.card) / FADE.card : 1;
+      const shown = { opacity, content: Math.max(0, Math.min(1, content)) };
+      if (card.kind === 'part') cardsShown.push({ id: 'part', part: card.part, ...shown });
       else {
         const lines = card.lines.map((line) => ({
           text: line.text,
           opacity: Math.max(0, Math.min(1, (time - line.start) / FADE.window)),
         }));
-        cardsShown.push({ id: card.id, opacity, lines });
+        cardsShown.push({ id: card.id, ...shown, lines });
       }
     }
     const under = 1 - Math.max(0, ...cardsShown.map((c) => c.opacity));

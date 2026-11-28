@@ -209,8 +209,8 @@ export const STORY = [
     lines: {
       en: [
         'The checkout was redesigned, and CI went red on main.',
-        { text: 'Piwi kept the failure: its page, its timeline, its steps.', at: 'failure' },
-        { text: 'And it names the fix: the button is now “Pay now”.', at: 'fix' },
+        { text: 'Piwi kept the failure: the button the test clicks is gone,', at: 'failure' },
+        { text: 'and it names the fix: the button is now “Pay now”.', at: 'fix' },
       ],
     },
     async run({ dashboard, gesture, instance, state, say }) {
@@ -228,9 +228,15 @@ export const STORY = [
         .or(dashboard.getByText('was not found on the page'))
         .first()
         .waitFor();
-      await say('failure');
-      // Most likely names the locator that matches the button now.
-      await gesture.look('dashboard', dashboard.locator('[data-shot="most-likely"]').first(), () => say('fix'));
+      // The headline names the locator that broke, and Most likely the one that matches the button now.
+      const mostLikely = [
+        dashboard.locator('[data-shot="most-likely"]').first(),
+        dashboard.getByText('Most likely', { exact: true }).first(),
+      ];
+      await gesture.look('dashboard', mostLikely, async () => {
+        await say('failure');
+        await say('fix');
+      });
     },
     async check({ dashboard, state, instance }) {
       const run = state.redRun;
@@ -366,14 +372,14 @@ export const STORY = [
     lines: {
       en: [
         { text: 'The test stops at the failing line.', at: 'stopped' },
-        { text: 'The editor, the page and Piwi Picker show the same stop.', at: 'same' },
+        { text: 'Piwi Picker shows it too, with the run’s controls.', at: 'controls' },
       ],
     },
     async run({ vscode, runs, gesture, say }) {
       await runCard(runs).getByText('Stopped at a breakpoint').waitFor({ timeout: 90_000 });
       const row = vscode.locator('.codelens-decoration', { hasText: 'Stopped at a breakpoint' }).first();
       await gesture.look('vscode', row, () => say('stopped'));
-      await say('same');
+      await gesture.look('runs', runCard(runs), () => say('controls'));
     },
     async check({ vscode, runs, testPage, set }) {
       const row = vscode
@@ -438,7 +444,8 @@ export const STORY = [
     lines: {
       en: [
         'To confirm “Pay now”, pick the button on the live page.',
-        { text: 'The locator chosen is written at the line that failed.', at: 'written' },
+        { text: 'Piwi Picker lists the locators that find it, steadiest first.', at: 'choices' },
+        { text: 'The one chosen is written at the line that failed.', at: 'written' },
       ],
     },
     async run({ runs, testPage, vscode, gesture, palette, say }) {
@@ -446,6 +453,7 @@ export const STORY = [
       const page = await testPage();
       await gesture.click('test-browser', page.getByRole('button', { name: 'Pay now' }));
       await gesture.click('test-browser', page.getByRole('button', { name: 'Skip (Esc)' }));
+      await gesture.look('test-browser', page.locator('#__piwi_picker_choices > div').first(), () => say('choices'));
       await gesture.click('test-browser', page.getByRole('button', { name: new RegExp(escaped(FIXED)) }));
       await vscode.locator('.view-line', { hasText: "name: 'Pay now'" }).waitFor({ timeout: 30_000 });
       await gesture.look('vscode', codeLine(vscode, "name: 'Pay now'"), () => say('written'));
@@ -469,7 +477,7 @@ export const STORY = [
     lines: {
       en: [
         'The redesign also added a box to tick.',
-        { text: 'Record at the stop: the click becomes a step above the line.', at: 'recorded' },
+        { text: 'Record from the paused test: the tick is written above the line.', at: 'recorded' },
       ],
     },
     async run({ vscode, testPage, gesture, palette, say }) {
@@ -478,6 +486,7 @@ export const STORY = [
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording · 1 step' }).waitFor({ timeout: 30_000 });
       await gesture.click('test-browser', page.getByLabel('I accept the terms'));
+      await gesture.look('test-browser', page.getByText('I accept the terms').first());
       await vscode.locator('.view-line', { hasText: 'I accept the terms' }).waitFor({ timeout: 30_000 });
       await gesture.look('vscode', codeLine(vscode, 'I accept the terms'), () => say('recorded'));
       // Stop above the block in the editor: the page's own bar is in a closed shadow root, out of a script's reach.
@@ -509,7 +518,7 @@ export const STORY = [
         { text: 'Then put a breakpoint on the order summary check,', at: 'debug' },
         { text: 'and debug the fixed test again, up to it.', at: 'rerun' },
         { text: 'It stops there. Pick the order card to check all it shows:', at: 'assert' },
-        { text: 'Piwi writes one assertion of everything the card shows.', at: 'written' },
+        { text: 'Piwi writes one check of the whole card: heading, items, total.', at: 'written' },
       ],
     },
     budget: 240_000,
@@ -605,12 +614,12 @@ export const STORY = [
     budget: 240_000,
     lines: {
       en: [
-        'Run the test once more, headless, from the editor.',
-        { text: 'The editor marks the line it is running,', at: 'running' },
-        { text: 'and Watch shows its page live, beside the code.', at: 'watch' },
+        'Most runs are headless, with no window to look at. Run one:',
+        { text: 'the editor marks the line it is running,', at: 'running' },
+        { text: 'and Piwi’s Watch view shows its page live, beside the code.', at: 'watch' },
       ],
     },
-    async run({ vscode, runs, gesture, palette, repo, instance, state, say }) {
+    async run({ set, dashboard, vscode, runs, gesture, palette, repo, instance, state, say }) {
       state.beforeWatched = (await instance.runs()).map((r) => r.id);
       // The Testing view the last beat opened gives its room back to the code and the worker's panel.
       await palette('View: Close Primary Side Bar');
@@ -645,6 +654,8 @@ export const STORY = [
         await runEnded(runs);
       });
       await closeWorkerPanel(vscode, gesture);
+      // Behind the tiles, the dashboard goes back to the project's runs, where the next beat's push shows.
+      await dashboard.goto(`${instance.base}/projects/${set.projectId}`, { waitUntil: 'domcontentloaded' });
     },
     async check({ instance, state }) {
       // The worker, then the call as its call log names it: `Worker 1 · Click getByRole('link', { name: 'Cart' })`.
@@ -672,7 +683,7 @@ export const STORY = [
     lines: {
       en: [
         'The fix is pushed, and CI runs the suite on three workers.',
-        { text: 'Watch all shows each worker’s page, live.', at: 'all' },
+        { text: 'On the run page, Watch all shows each worker’s page, live.', at: 'all' },
         { text: 'Fails only on CI? Pause the test live, and look at its page.', at: 'paused' },
       ],
     },
@@ -780,8 +791,8 @@ export const STORY = [
     budget: 180_000,
     lines: {
       en: [
-        'A new test, its last check still to write.',
-        { text: 'Debug it to the line where that check goes.', at: 'debug' },
+        'A new test to finish: after the order, it should open the orders.',
+        { text: 'Debug it to the line where those steps go.', at: 'debug' },
       ],
     },
     async run({ editor, vscode, runs, gesture, palette, repo, state, say }) {
@@ -826,14 +837,14 @@ export const STORY = [
   beat({
     id: 'agent',
     title: 'The agent finishes it',
-    seconds: 16,
+    seconds: 20,
     focus: ['vscode', 'agent'],
     budget: 180_000,
     lines: {
       en: [
-        'Piwi serves its runs to agents over MCP: copy its setup into yours,',
-        { text: 'and ask it to finish the test.', at: 'ask' },
-        { text: 'Through Piwi, it reads the stopped page and clicks Orders,', at: 'works' },
+        'A coding agent can drive these runs too, through Piwi’s MCP server.',
+        { text: 'Copy its setup into your agent, and ask it to finish the test.', at: 'ask' },
+        { text: 'A script plays the agent here: it reads the page, clicks Orders,', at: 'works' },
         { text: 'writes the click and the check into the test,', at: 'writes' },
         { text: 'then resumes the run: the new test passes.', at: 'done' },
       ],
@@ -886,7 +897,7 @@ export const STORY = [
 
       await say('ask');
       await tell({
-        user: `Finish the test stopped at ${stoppedAt}: after the order, open the orders and check that their page shows.`,
+        user: `Finish the test stopped at ${stoppedAt}: after the order, open the orders and check that the orders page shows.`,
       });
       await agent.connect();
       // The chat, close enough to read, while the agent works; then the lines it wrote, in the editor.
@@ -920,10 +931,12 @@ export const STORY = [
       });
       await vscode.locator('.view-line', { hasText: 'Your orders' }).waitFor({ timeout: 30_000 });
       await gesture.look('vscode', codeLine(vscode, "name: 'Orders' }).click()"), () => say('writes'));
-      await say('done', { hold: false });
-      await call('run_control', { run, stop, action: 'resume' }, 'resume the run', () => ({ result: 'resumed' }));
-      await runEnded(runs);
-      await tell({ reply: 'Done: the test opens the orders and checks that their page shows. Its run passed.' });
+      await gesture.look('agent', null, async () => {
+        await say('done', { hold: false });
+        await call('run_control', { run, stop, action: 'resume' }, 'resume the run', () => ({ result: 'resumed' }));
+        await runEnded(runs);
+        await tell({ reply: 'Done: the test opens the orders and checks that their page shows. Its run passed.' });
+      });
       // The person keeps what the agent wrote once it is done.
       await palette('File: Save All');
     },

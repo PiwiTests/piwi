@@ -83,16 +83,15 @@ from F1), `state` (what a beat leaves the next ones) and `skip(bug, what)`.
 
 `Gestures` acts through Playwright, which is trusted input in Chromium and Electron, and logs each move: when it starts
 (`t`) and when it acts (`act`), the window, the element's box and the point Playwright acts at in device pixels (the
-window's content origin from `screenX`/`screenY`, times the scale; a position given to the click, else the box's
-middle, within the window), the text, the key or the palette's command. Its `pace` (a wait before each move, a delay
-between keys) is zero in check mode; a take's (`FILM_PACE`, 750 ms and 45 ms) gives the cut's pointer the time to
-travel, and scrolls the element into view before its box is read. A look (`gesture.look(window, locator, during)`)
-acts on nothing: it logs an element's box, or none for the agent's chat, while `during` runs (the line said about what
-it shows) and `FILM_PACE.look` (0.7 s) more, its end as `until`, for the cut to frame it closely. An agent's tool calls
-and the push are notes. The
-agent's (`agent`) are the person's prompt, a reply, a call's start (its tool and what it is for) or its end (what came
-back, and the code it wrote); `gesture.tell` logs one after the take's pace, as a gesture acts, which leaves the time
-to read the one before.
+window's content origin from `screenX`/`screenY`, times the scale; a position given to the click, else the box's middle,
+within the window), the text, the key or the palette's command. Its `pace` (a wait before each move, a delay between
+keys) is zero in check mode; a take's (`FILM_PACE`, 750 ms and 45 ms) gives the cut's pointer the time to travel, and
+scrolls the element into view before its box is read. A look (`gesture.look(window, locator, during)`) acts on nothing:
+it logs an element's box (several elements: the box holding them all), or none for the agent's chat, while `during` runs
+(the line said about what it shows) and `FILM_PACE.look` (0.7 s) more, its end as `until`, for the cut to frame it
+closely. An agent's tool calls and the push are notes. The agent's (`agent`) are the person's prompt, a reply, a call's
+start (its tool and what it is for) or its end (what came back, and the code it wrote); `gesture.tell` logs one after
+the take's pace, as a gesture acts, which leaves the time to read the one before.
 
 ## The beats
 
@@ -223,13 +222,13 @@ that fails stops the others, and the work folder goes once their encoders have e
 - **The pointer and the keys** (`lib/cursor.mjs`): the pointer leaves for a gesture's point when it starts, along an
   arc, arrives within 0.65 s and before it acts, a ring grows where it clicks, and it fades after 2.5 s idle. The key
   strip shows a key's caps, a palette command (`F1` and its title), an agent's tool call or a note, for 1.6 s.
-- **The cards and the rail**: the title card (the logo and Piwi's line); the introduction, its lines appearing as
-  they are read, the one before dimmed; the first part's card, the story's contents, the part to come named large with
-  its line, the rest dimmed; each part's card after it, that part alone, the rail keeping the others; and the end card
-  (the dashboard's and the reporter's install lines, the optional editors and Piwi Picker, and `piwitests.dev`). Each card
+- **The cards and the rail**: the title card (the logo and Piwi's line); the introduction, its lines appearing as they
+  are read, the one before dimmed; the first part's card, the story's contents, the part to come named large with its
+  line, the rest dimmed; each part's card after it, that part alone, the rail keeping the others; and the end card (the
+  dashboard's and the reporter's install lines, the optional editors and Piwi Picker, and `piwitests.dev`). Each card
   fades out over what follows it; one after a beat fades in over it, one after a card lies under it as that one fades
-  out. The parts' rail runs across the top through the beats, each part done ticked, the one shown with its progress
-  through its beats and the beat's title.
+  out, its words fading in only once that one is gone. The parts' rail runs across the top through the beats, each part
+  done ticked, the one shown with its progress through its beats and the beat's title.
 - **The agent's chat** (`agentPanel`): a window the stage draws itself, docked beside the editor over the right
   column, named as scripted here and with the agents that read its setup, up as the person's prompt is typed into its
   box (`AGENT.typeS`). Then the

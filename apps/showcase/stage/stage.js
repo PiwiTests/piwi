@@ -264,6 +264,7 @@
       const shown = state.cards.find((c) => c.id === id);
       const opacity = shown?.opacity ?? 0;
       Object.assign(card.style, { display: opacity > 0 ? 'flex' : 'none', opacity: String(opacity) });
+      for (const child of card.children) child.style.opacity = String(shown?.content ?? 1);
       if (id === 'part' && shown) {
         const items = card.querySelector('.contents').children;
         card.querySelector('.eyebrow').textContent = `Part ${shown.part} of ${items.length}`;
