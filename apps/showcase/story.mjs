@@ -690,7 +690,8 @@ export const STORY = [
       const pausedBy = panel.getByTestId('live-paused-by');
       await pausedBy.waitFor({ timeout: 60_000 });
       state.pausedSaid = (await pausedBy.innerText()).trim();
-      const row = dashboard.getByTestId('live-paused').first();
+      // The test's row in the run's list: the page keeps other copies of it hidden.
+      const row = dashboard.getByTestId('live-paused').filter({ visible: true }).first();
       await row.waitFor({ timeout: 30_000 });
       state.pausedRow = { reason: await row.getAttribute('data-reason'), text: (await row.innerText()).trim() };
       state.pausedTest = (await instance.run(live.id)).testCases?.find((c) => c.title === 'places an order')?.status;
