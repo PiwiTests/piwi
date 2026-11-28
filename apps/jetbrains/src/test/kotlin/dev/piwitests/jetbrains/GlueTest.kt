@@ -2576,7 +2576,7 @@ class GlueTest {
         assertEquals("the instance refused the key (401)", Glue.connectFailure(Exception(), 401, null))
         assertEquals("the instance answered 502", Glue.connectFailure(Exception(), 502, null))
         assertEquals(
-            "the instance is read-only for now: it takes no new connection until it is writable again",
+            "the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead",
             Glue.connectFailure(Exception(), 409, null, "READ_ONLY"),
         )
         assertEquals("the instance answered 409", Glue.connectFailure(Exception(), 409, null))

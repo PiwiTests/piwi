@@ -21,8 +21,8 @@ export function refusalCode(text: string): string | null {
 }
 
 /**
- * What a failed request's body says: the dashboard's `message` and its `data.errorCode`, each null when the body is
- * not the dashboard's or lacks it.
+ * What a failed request's body says: its `message` and its `data.errorCode`, each null when the body is not JSON or
+ * lacks it. The code names a refusal of the dashboard; a `message` may come from any JSON body, a proxy's too.
  */
 export function refusalOf(text: string): { message: string | null; code: string | null } {
   try {

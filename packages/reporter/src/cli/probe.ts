@@ -105,7 +105,10 @@ export async function runProbe(argv: string[]): Promise<number> {
   let plan: ProbePlan;
   try {
     const res = await cliFetch(planUrl, { headers: authHeaders });
-    if (!res.ok) throw new Error((await refusalText(res)) ?? `dashboard returned ${res.status}`);
+    if (!res.ok) {
+      const said = await refusalText(res);
+      throw new Error(`dashboard returned ${res.status}${said ? `: ${said}` : ''}`);
+    }
     plan = (await res.json()) as ProbePlan;
   } catch (e) {
     console.error(`piwi probe: could not fetch the probe plan — ${(e as Error).message}`);
@@ -173,7 +176,10 @@ export async function runProbe(argv: string[]): Promise<number> {
       headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ runId, results }),
     });
-    if (!res.ok) throw new Error((await refusalText(res)) ?? `dashboard returned ${res.status}`);
+    if (!res.ok) {
+      const said = await refusalText(res);
+      throw new Error(`dashboard returned ${res.status}${said ? `: ${said}` : ''}`);
+    }
     const body = (await res.json()) as { recorded?: number };
     const noticed = results.filter((r) => r.outcome === 'noticed').length;
     const notNoticed = results.filter((r) => r.outcome === 'not-noticed').length;
