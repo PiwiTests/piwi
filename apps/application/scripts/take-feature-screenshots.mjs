@@ -4280,6 +4280,25 @@ const SCENES = [
       await shoot();
     },
   },
+  {
+    name: 'audit-log-settings',
+    description:
+      'Settings → Audit log at 1280 px, filtered to sign-ins and passwords: sign-ins, a failed sign-in, a password change and the setup, each with who and from which address',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/settings/audit-log',
+    viewport: { width: 1280, height: 800 },
+    of: '[data-shot="audit-log"]',
+    async run({ page, shoot, settle }) {
+      const log = page.locator('[data-shot="audit-log"]');
+      await log.getByTestId('audit-event').first().waitFor({ timeout: 90000 });
+      await log.getByRole('combobox', { name: 'Filter the log by kind of event' }).click();
+      await page.getByRole('option', { name: 'Sign-ins and passwords' }).click();
+      await log.getByTestId('audit-event').filter({ hasText: 'Failed to sign in' }).waitFor();
+      await settle();
+      await shoot();
+    },
+  },
   ...[
     { name: 'settings-audit-log', width: 1280, height: 1000 },
     { name: 'settings-audit-log-mobile', width: 375, height: 1500 },

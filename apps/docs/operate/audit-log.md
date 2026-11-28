@@ -44,6 +44,11 @@ Piwi does keep no address. Only administrators see the addresses.
 
 ## Reading the log
 
+<figure>
+  <img src="/screenshots/audit-log-settings.png" alt="Settings → Audit log filtered to sign-ins and passwords: sign-ins with a password, a failed sign-in for a wrong password, a password change and the first administrator's setup, each with its time, who made it and the address it came from">
+  <figcaption>Settings → Audit log, filtered to sign-ins and passwords.</figcaption>
+</figure>
+
 Filter by kind of event and by period; **Show older events** reads the next page. **Export** saves every event the
 filters keep as an Excel workbook, its times in UTC, with who, the address, the sentence the page shows, the action's
 name and the project.
