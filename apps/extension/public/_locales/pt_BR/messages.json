@@ -175,7 +175,7 @@
     }
   },
   "common_instanceReadOnly": {
-    "message": "A instância está somente leitura por enquanto: ela não aceita nada novo até voltar a aceitar alterações."
+    "message": "A instância está em modo somente leitura por enquanto: ela não aceita nada novo até voltar a aceitar alterações."
   },
   "common_instanceQuotaFiles": {
     "message": "O armazenamento da instância está cheio, então ela não aceita capturas de tela por enquanto: envie o relatório de bug sem elas."
