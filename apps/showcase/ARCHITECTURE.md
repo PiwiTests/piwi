@@ -267,5 +267,5 @@ Xvfb at 3840 × 2160 in a step of its own, runs the take as the step's own proce
 cancel or the job's timeout reaches it; `xvfb-run` would not pass it on), and uploads `results/` when the take fails
 or is stopped, for two weeks, the master left out. Run by hand with its `film` input, the job installs ffmpeg and the
 stage's fonts (Inter, JetBrains Mono), films the virtual take in place of the check, renders the cut and uploads
-`results/cut/` as `showcase-cut`, for two weeks. Its `voice` input (on by default) installs kokoro-onnx in a virtual
+`results/cut/` as `showcase-cut`, for two weeks. Its `voice` input (off by default) installs kokoro-onnx in a virtual
 environment outside the checkout, caches the model by `lib/voice.mjs`'s hash, and films with `--voice`.

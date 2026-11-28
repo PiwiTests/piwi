@@ -18,7 +18,7 @@ on:
       voice:
         description: Voice the film, Kokoro reading every line (with film)
         type: boolean
-        default: true
+        default: false
 
 permissions:
   contents: read

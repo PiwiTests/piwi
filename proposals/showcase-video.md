@@ -79,10 +79,11 @@ files, and the subtitled cut, the teaser and the clips stay muted. The `person` 
 writes (`piwi-showcase.cues.csv`) and `--voice-track <recording>`, which voices the cut with a person's recording in its
 place. Measured here: the 31 lines read in about 40 s on four cores, 108 s spoken against 110 s estimated. The build
 differs from the text in these ways. Piper, the first engine tried, read too robotically for the video. The `hosted`
-provider and the music bed are not built. The nightly job's `voice` input films with the voice by default, kokoro-onnx
-installed in a virtual environment outside the checkout. The story's last part is two beats, a new test debugged to the
-line where its check goes, then the agent finishing it, and the cut draws the agent as a chat docked beside the editor:
-the person's prompt, its replies, each tool call with what came back and the code it wrote.
+provider and the music bed are not built. The video ships without the voice for now, which read too synthetically still:
+the nightly job's `voice` input, off by default, films with it, kokoro-onnx installed in a virtual environment outside
+the checkout. The story's last part is two beats, a new test debugged to the line where its check goes, then the agent
+finishing it, and the cut draws the agent as a chat docked beside the editor: the person's prompt, its replies, each
+tool call with what came back and the code it wrote.
 
 **Summary.**
 
