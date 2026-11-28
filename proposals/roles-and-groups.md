@@ -15,15 +15,15 @@ QA lead can manage their own projects without being an instance administrator.
 
 One name per concept, used as is in code, UI copy and docs.
 
-| Term               | Meaning                                                                                                                                                                     |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Permission**     | One action on one kind of resource, named `resource:action` (`issue:create`, `run:submit`). The unit every route, MCP tool and UI control checks. Never shown to end users. |
-| **Role**           | A fixed, named set of permissions (`Viewer`, `Contributor`, ...). What an administrator assigns.                                                                            |
-| **Instance role**  | The role a user holds on the whole instance: `Administrator` or `Member`. Stored on the user.                                                                               |
-| **Project role**   | The role a user or a group holds inside projects: `Viewer`, `Contributor`, `Maintainer`, `Project admin`, `Uploader`.                                                       |
-| **Group**          | A named set of users (`QA`, `Product owners`, `CI`). Receives project roles like a user does.                                                                               |
-| **Role binding**   | One row saying "this user or this group holds this project role on this project, or on all projects". Replaces a project assignment.                                        |
-| **Effective role** | The highest project role a user holds on one project, across their own role bindings and their groups' role bindings.                                                       |
+| Term | Meaning |
+| --- | --- |
+| **Permission** | One action on one kind of resource, named `resource:action` (`issue:create`, `run:submit`). The unit every route, MCP tool and UI control checks. Never shown to end users. |
+| **Role** | A fixed, named set of permissions (`Viewer`, `Contributor`, ...). What an administrator assigns. |
+| **Instance role** | The role a user holds on the whole instance: `Administrator` or `Member`. Stored on the user. |
+| **Project role** | The role a user or a group holds inside projects: `Viewer`, `Contributor`, `Maintainer`, `Project admin`, `Uploader`. |
+| **Group** | A named set of users (`QA`, `Product owners`, `CI`). Receives project roles like a user does. |
+| **Role binding** | One row saying "this user or this group holds this project role on this project, or on all projects". Replaces a project assignment. |
+| **Effective role** | The highest project role a user holds on one project, across their own role bindings and their groups' role bindings. |
 
 ---
 
@@ -41,12 +41,12 @@ flowchart LR
 - **Three global roles** (`shared/types.ts` `Role`). Each route declares the roles it accepts in its
   `x-required-roles` OpenAPI meta, read by `requireAuth` (`server/utils/auth.ts`):
 
-  | Roles accepted                      | Routes | What they cover                                                                                                                                        |
-  | ----------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-  | administrator, reporter, user       | 164    | reading anything in an assigned project                                                                                                                |
-  | administrator, reporter             | 70     | uploading runs **and** triage **and** Jira issues, links, share links, report schedules, AI diagnosis, quarantine, markers, test functions, selections |
-  | administrator                       | 68     | users, instance settings, Jira connections, project settings and members, deleting runs and projects, tags                                             |
-  | none (any signed-in user or public) | 32     | auth, channels, subscriptions, run lifecycle with a run token                                                                                          |
+  | Roles accepted | Routes | What they cover |
+  | --- | --- | --- |
+  | administrator, reporter, user | 164 | reading anything in an assigned project |
+  | administrator, reporter | 70 | uploading runs **and** triage **and** Jira issues, links, share links, report schedules, AI diagnosis, quarantine, markers, test functions, selections |
+  | administrator | 68 | users, instance settings, Jira connections, project settings and members, deleting runs and projects, tags |
+  | none (any signed-in user or public) | 32 | auth, channels, subscriptions, run lifecycle with a run token |
 
 - **Project access** (`server/utils/project-access.ts`): a non-admin sees only the projects in `project_assignments`
   (one row per project, or one global row). The role is the same in every project the user can open.
@@ -55,7 +55,7 @@ flowchart LR
 
 ### Why it does not fit a real team
 
-1. **`reporter` mixes two different actors.** It is the role of the CI machine that uploads results _and_ the role of
+1. **`reporter` mixes two different actors.** It is the role of the CI machine that uploads results *and* the role of
    the human who triages. Giving a product owner the right to file a Jira issue means also letting them upload runs,
    quarantine tests, close clusters and spend AI tokens. That is the reported problem.
 2. **The role is global, the access is per project.** Someone cannot be QA lead on project A and read-only on project
@@ -75,12 +75,12 @@ rights listed in point 1.
 
 ## 3. Choosing the authorization model
 
-| Model                                                        | What it is                                                                                                                                                                         | Fit for Piwi                                                                                                                                                                                                                                                                                    |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Flat RBAC** (today)                                        | A user holds one role for the whole system.                                                                                                                                        | Too coarse: points 1 to 3 above.                                                                                                                                                                                                                                                                |
-| **Scoped RBAC with groups** (recommended)                    | A user or a group holds a role _on a scope_ (the instance, one project, all projects). The model of GitLab, GitHub repository roles, Grafana, Sentry and Kubernetes `RoleBinding`. | Matches Piwi's resource tree exactly: instance → project → everything else, since every entity already resolves to its project (`resolve*ProjectId`). Readable on a grid, explainable in one docs page.                                                                                         |
-| **ABAC** (attribute-based, e.g. Cedar, OPA, Casbin policies) | Rules over attributes of the user, the resource and the request ("branch = main and env = prod").                                                                                  | Powerful but the rules become a second language to maintain and test, cannot be shown as a grid, and no current need requires conditions. We keep **two or three attribute checks in code** (owner of a dashboard, author of a bug report, owner of an API key), as today.                      |
-| **ReBAC** (relationship-based, Zanzibar: OpenFGA, SpiceDB)   | Permissions derived from a graph of relations (user member of team, team viewer of folder, folder parent of document).                                                             | Built for deep, user-shared hierarchies. Piwi has two levels. It would add a service to deploy, which breaks the single-container image, the desktop app and SQLite. Not justified. A role binding row is already a (subject, relation, object) tuple, so a move to ReBAC later stays possible. |
+| Model | What it is | Fit for Piwi |
+| --- | --- | --- |
+| **Flat RBAC** (today) | A user holds one role for the whole system. | Too coarse: points 1 to 3 above. |
+| **Scoped RBAC with groups** (recommended) | A user or a group holds a role *on a scope* (the instance, one project, all projects). The model of GitLab, GitHub repository roles, Grafana, Sentry and Kubernetes `RoleBinding`. | Matches Piwi's resource tree exactly: instance → project → everything else, since every entity already resolves to its project (`resolve*ProjectId`). Readable on a grid, explainable in one docs page. |
+| **ABAC** (attribute-based, e.g. Cedar, OPA, Casbin policies) | Rules over attributes of the user, the resource and the request ("branch = main and env = prod"). | Powerful but the rules become a second language to maintain and test, cannot be shown as a grid, and no current need requires conditions. We keep **two or three attribute checks in code** (owner of a dashboard, author of a bug report, owner of an API key), as today. |
+| **ReBAC** (relationship-based, Zanzibar: OpenFGA, SpiceDB) | Permissions derived from a graph of relations (user member of team, team viewer of folder, folder parent of document). | Built for deep, user-shared hierarchies. Piwi has two levels. It would add a service to deploy, which breaks the single-container image, the desktop app and SQLite. Not justified. A role binding row is already a (subject, relation, object) tuple, so a move to ReBAC later stays possible. |
 
 **Decision:** scoped RBAC with groups, permissions checked in code, roles as fixed sets of permissions. Allow-only:
 no "deny" rules, the effective role is the highest one granted. No nested groups.
@@ -157,24 +157,24 @@ flowchart LR
 
 ### 4.3 Permission matrix
 
-| Permission          | Covers (today's routes)                                                                                                       | Viewer | Contributor | Maintainer | Project admin | Uploader |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------- | :----: | :---------: | :--------: | :-----------: | :------: |
-| `project:read`      | every project read (the 164 routes)                                                                                           |   ✓    |      ✓      |     ✓      |       ✓       |    ✓     |
-| `issue:create`      | `POST /integrations/issues`, issue draft, Jira projects / issue types / fields / assignable users, Piwi Picker `canCreate`    |        |      ✓      |     ✓      |       ✓       |          |
-| `link:write`        | entity links (create, edit, refresh, delete)                                                                                  |        |      ✓      |     ✓      |       ✓       |          |
-| `bug-report:write`  | `PATCH /bug-reports/{id}`                                                                                                     |        |      ✓      |     ✓      |       ✓       |          |
-| `report:write`      | report snapshots, report schedules                                                                                            |        |      ✓      |     ✓      |       ✓       |          |
-| `share:create`      | share links, sharing a dashboard with the instance                                                                            |        |             |     ✓      |       ✓       |          |
-| `marker:write`      | timeline markers                                                                                                              |        |      ✓      |     ✓      |       ✓       |          |
-| `triage:write`      | cluster status, assignee, snooze, base commit, bulk actions, merge suggestions, gap triage, flaky classification              |        |             |     ✓      |       ✓       |          |
-| `quarantine:write`  | quarantine, release, dismiss                                                                                                  |        |             |     ✓      |       ✓       |          |
-| `ai:run`            | diagnosis, agent diagnosis, step resolution, test-function extraction (spends AI tokens)                                      |        |             |     ✓      |       ✓       |          |
-| `run:control`       | rerun, bisect, fix attempts, flake lab, probes                                                                                |        |             |     ✓      |       ✓       |          |
-| `test-assets:write` | selections, test functions, surface manifest, locator index rebuild                                                           |        |             |     ✓      |       ✓       |          |
-| `run:submit`        | run setup, start, upload, submit, trace check, surface manifest, probe and flake lab results, AI step resolution during a run |        |             |     ✓      |       ✓       |    ✓     |
-| `project:manage`    | project settings, capabilities, URL patterns, project ↔ Jira binding, the project's share links                               |        |             |            |       ✓       |          |
-| `project:members`   | read and edit the project's role bindings (users and groups)                                                                  |        |             |            |       ✓       |          |
-| `run:delete`        | delete a run, release a kept run                                                                                              |        |             |            |       ✓       |          |
+| Permission | Covers (today's routes) | Viewer | Contributor | Maintainer | Project admin | Uploader |
+| --- | --- | :-: | :-: | :-: | :-: | :-: |
+| `project:read` | every project read (the 164 routes) | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `issue:create` | `POST /integrations/issues`, issue draft, Jira projects / issue types / fields / assignable users, Piwi Picker `canCreate` | | ✓ | ✓ | ✓ | |
+| `link:write` | entity links (create, edit, refresh, delete) | | ✓ | ✓ | ✓ | |
+| `bug-report:write` | `PATCH /bug-reports/{id}` | | ✓ | ✓ | ✓ | |
+| `report:write` | report snapshots, report schedules | | ✓ | ✓ | ✓ | |
+| `share:create` | share links, sharing a dashboard with the instance | | | ✓ | ✓ | |
+| `marker:write` | timeline markers | | ✓ | ✓ | ✓ | |
+| `triage:write` | cluster status, assignee, snooze, base commit, bulk actions, merge suggestions, gap triage, flaky classification | | | ✓ | ✓ | |
+| `quarantine:write` | quarantine, release, dismiss | | | ✓ | ✓ | |
+| `ai:run` | diagnosis, agent diagnosis, step resolution, test-function extraction (spends AI tokens) | | | ✓ | ✓ | |
+| `run:control` | rerun, bisect, fix attempts, flake lab, probes | | | ✓ | ✓ | |
+| `test-assets:write` | selections, test functions, surface manifest, locator index rebuild | | | ✓ | ✓ | |
+| `run:submit` | run setup, start, upload, submit, trace check, surface manifest, probe and flake lab results, AI step resolution during a run | | | ✓ | ✓ | ✓ |
+| `project:manage` | project settings, capabilities, URL patterns, project ↔ Jira binding, the project's share links | | | | ✓ | |
+| `project:members` | read and edit the project's role bindings (users and groups) | | | | ✓ | |
+| `run:delete` | delete a run, release a kept run | | | | ✓ | |
 
 `Maintainer` keeps `run:submit` because developers upload local runs with their own key. `Uploader` also reads the
 project, because the reporter reads it during a run (project menu, locator and code indexes, selections, quarantine). Creating a project on first
@@ -250,11 +250,11 @@ errors.
 `shared/permissions.ts`, pure and dependency-free, used by the server, the MCP tools, the demo router and the UI:
 
 ```ts
-export const PROJECT_ROLES = ["viewer", "contributor", "maintainer", "project_admin", "uploader"] as const;
+export const PROJECT_ROLES = ['viewer', 'contributor', 'maintainer', 'project_admin', 'uploader'] as const;
 export type ProjectRole = (typeof PROJECT_ROLES)[number];
-export type Permission = "project:read" | "issue:create" | /* ... */ "run:delete";
+export type Permission = 'project:read' | 'issue:create' | /* ... */ 'run:delete';
 
-export const ROLE_PERMISSIONS: Record<ProjectRole, readonly Permission[]> = {/* the matrix in section 4.3 */};
+export const ROLE_PERMISSIONS: Record<ProjectRole, readonly Permission[]> = { /* the matrix in section 4.3 */ };
 export function roleGrants(role: ProjectRole, permission: Permission): boolean;
 export function highestRole(roles: ProjectRole[]): ProjectRole | null; // Uploader is merged as a union, not ranked
 ```
@@ -403,7 +403,6 @@ pipeline every permission on the instance; a Maintainer's personal key used in a
 tokens. Today the only way to limit a key is a dedicated account.
 
 **Design.**
-
 - Two optional limits on a key, chosen when it is created and never widened afterwards (a new key is the way to get
   more): a **role cap** (`api_keys.role_cap`, a `ProjectRole`, null = no cap) and a **project list** (new
   `api_key_projects (api_key_id, project_id)`, no row = every project the owner can open).
@@ -430,7 +429,6 @@ transaction" below: an event is written once its change is made. The design as f
 person do that, and since when" needs an answer.
 
 **Design.**
-
 - New table `access_events`: id, created_at, actor (user id, and API key id when the change came through a key),
   action (`binding.set`, `binding.removed`, `group.created`, `group.renamed`, `group.deleted`,
   `group.members.changed`, `user.created`, `user.deleted`, `user.instance_role.changed`, `api_key.created`,
@@ -465,17 +463,17 @@ for it.
 ### 10.4 Custom roles (not decided)
 
 **Question.** Today the five project roles are fixed: what each one may do is the matrix of section 4.3, defined in
-`shared/permissions.ts`. An administrator chooses _who_ holds which role, not _what_ a role allows. Should an
+`shared/permissions.ts`. An administrator chooses *who* holds which role, not *what* a role allows. Should an
 administrator be able to define what a role allows?
 
 Two ways to do it:
 
-|                     | Edit the five roles                                                                         | Add custom roles next to them (recommended if needed)                                                                                                                                   |
-| ------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| What it is          | Settings → Roles lets an administrator tick or untick permissions on Viewer, Contributor... | Settings → Roles lets an administrator create a role (name, description, ticked permissions); the five built-in roles stay as they are                                                  |
-| Docs, support, demo | "Contributor" means something different on each instance                                    | The five roles mean the same everywhere; a custom role is visibly local                                                                                                                 |
-| Upgrade             | A new permission added in a release needs a default on every edited role                    | A new permission goes into the built-in roles; custom roles get it only if an administrator ticks it                                                                                    |
-| Effort              | Smaller                                                                                     | A `roles` table, role bindings referring to built-in or custom roles, the access loader reading definitions (cached), Settings → Roles, grid and members selectors listing custom roles |
+| | Edit the five roles | Add custom roles next to them (recommended if needed) |
+| --- | --- | --- |
+| What it is | Settings → Roles lets an administrator tick or untick permissions on Viewer, Contributor... | Settings → Roles lets an administrator create a role (name, description, ticked permissions); the five built-in roles stay as they are |
+| Docs, support, demo | "Contributor" means something different on each instance | The five roles mean the same everywhere; a custom role is visibly local |
+| Upgrade | A new permission added in a release needs a default on every edited role | A new permission goes into the built-in roles; custom roles get it only if an administrator ticks it |
+| Effort | Smaller | A `roles` table, role bindings referring to built-in or custom roles, the access loader reading definitions (cached), Settings → Roles, grid and members selectors listing custom roles |
 
 Rules for either: only project permissions can be ticked (instance permissions stay with the Administrator); a role
 in use cannot be deleted until its bindings are moved; a Project admin may grant a custom role on their projects.
