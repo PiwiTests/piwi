@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { eq } from 'drizzle-orm';
 import * as schema from '../../server/database/schema.sqlite';
 import { openTempDb, type TempDb } from './temp-db';
+import type { AuditActor } from '#shared/audit-events';
 import { buildAccessSummary, InstanceRole, ProjectRole, type AccessSummary } from '#shared/permissions';
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set,
@@ -27,6 +28,8 @@ let db: TempDb;
 let close: () => Promise<void>;
 
 const ADMIN = buildAccessSummary(InstanceRole.ADMINISTRATOR, []);
+/** The actor of a change: a signed-in user, or nobody (an instance without sign-in). */
+const by = (userId: number | null): AuditActor => (userId ? { kind: 'user', userId } : { kind: 'anonymous' });
 const member = (...grants: { projectId: number | null; role: ProjectRole }[]): AccessSummary =>
   buildAccessSummary(InstanceRole.MEMBER, grants);
 
@@ -116,18 +119,18 @@ describe('getProjectAccessGrid', () => {
 describe('setProjectAccessCell', () => {
   test("sets, replaces and removes one cell, idempotently, returning the subject's bindings", async () => {
     const subject = { type: 'user' as const, id: 3 };
-    await setProjectAccessCell(db, { subject, projectId: 10, role: ProjectRole.VIEWER }, 1);
-    const again = await setProjectAccessCell(db, { subject, projectId: 10, role: ProjectRole.VIEWER }, 1);
+    await setProjectAccessCell(db, { subject, projectId: 10, role: ProjectRole.VIEWER }, by(1));
+    const again = await setProjectAccessCell(db, { subject, projectId: 10, role: ProjectRole.VIEWER }, by(1));
     expect(again).toEqual([{ subject, projectId: 10, role: ProjectRole.VIEWER }]);
 
-    const replaced = await setProjectAccessCell(db, { subject, projectId: 10, role: ProjectRole.MAINTAINER }, 1);
+    const replaced = await setProjectAccessCell(db, { subject, projectId: 10, role: ProjectRole.MAINTAINER }, by(1));
     expect(replaced).toEqual([{ subject, projectId: 10, role: ProjectRole.MAINTAINER }]);
 
-    const withAll = await setProjectAccessCell(db, { subject, projectId: null, role: ProjectRole.VIEWER }, 1);
+    const withAll = await setProjectAccessCell(db, { subject, projectId: null, role: ProjectRole.VIEWER }, by(1));
     expect(withAll).toHaveLength(2);
 
-    await setProjectAccessCell(db, { subject, projectId: null, role: null }, 1);
-    expect(await setProjectAccessCell(db, { subject, projectId: null, role: null }, 1)).toEqual([
+    await setProjectAccessCell(db, { subject, projectId: null, role: null }, by(1));
+    expect(await setProjectAccessCell(db, { subject, projectId: null, role: null }, by(1))).toEqual([
       { subject, projectId: 10, role: ProjectRole.MAINTAINER },
     ]);
     const [row] = await db.select().from(schema.roleBindings);
@@ -138,14 +141,14 @@ describe('setProjectAccessCell', () => {
     const bindings = await setProjectAccessCell(
       db,
       { subject: { type: 'group', id: 101 }, projectId: 11, role: ProjectRole.CONTRIBUTOR },
-      null,
+      by(null),
     );
     expect(bindings).toEqual([{ subject: { type: 'group', id: 101 }, projectId: 11, role: ProjectRole.CONTRIBUTOR }]);
   });
 
   test('refuses an administrator, and unknown users, groups and projects', async () => {
     const cell = (type: 'user' | 'group', id: number, projectId: number | null = 10) =>
-      setProjectAccessCell(db, { subject: { type, id }, projectId, role: ProjectRole.VIEWER }, null);
+      setProjectAccessCell(db, { subject: { type, id }, projectId, role: ProjectRole.VIEWER }, by(null));
     expect(await refusal(cell('user', 1))).toEqual({
       statusCode: 400,
       message: 'Administrators can open every project',
@@ -205,7 +208,7 @@ describe('project members', () => {
         { subject: { type: 'user', id: 3 }, role: ProjectRole.MAINTAINER },
         { subject: { type: 'group', id: 100 }, role: ProjectRole.CONTRIBUTOR },
       ],
-      { userId: 1, access: ADMIN },
+      { ...by(1), access: ADMIN },
     );
     expect(await storedBindings()).toEqual([
       { userId: null, groupId: 100, projectId: null, role: 'maintainer' },
@@ -218,7 +221,7 @@ describe('project members', () => {
 
   test('refuses unknown users and groups, and administrators, before changing anything', async () => {
     const replace = (entries: Parameters<typeof replaceProjectMembers>[2]) =>
-      refusal(replaceProjectMembers(db, 10, entries, { userId: 1, access: ADMIN }));
+      refusal(replaceProjectMembers(db, 10, entries, { ...by(1), access: ADMIN }));
     expect(await replace([{ subject: { type: 'user', id: 98 }, role: ProjectRole.VIEWER }])).toEqual({
       statusCode: 400,
       message: 'User(s) not found: 98',
@@ -230,7 +233,7 @@ describe('project members', () => {
     expect(await replace([{ subject: { type: 'user', id: 1 }, role: ProjectRole.VIEWER }])).toMatchObject({
       statusCode: 400,
     });
-    expect(await refusal(replaceProjectMembers(db, 99, [], { userId: 1, access: ADMIN }))).toMatchObject({
+    expect(await refusal(replaceProjectMembers(db, 99, [], { ...by(1), access: ADMIN }))).toMatchObject({
       statusCode: 404,
     });
     expect(await storedBindings()).toHaveLength(5);
@@ -245,7 +248,7 @@ describe('project members', () => {
         { subject: { type: 'user', id: 2 }, role: ProjectRole.PROJECT_ADMIN },
         { subject: { type: 'user', id: 4 }, role: ProjectRole.VIEWER },
       ],
-      { userId: 2, access: quinn },
+      { ...by(2), access: quinn },
     );
     expect((await storedBindings()).filter((b) => b.projectId === 10)).toEqual([
       { userId: 2, groupId: null, projectId: 10, role: 'project_admin' },
@@ -257,13 +260,13 @@ describe('project members', () => {
     const maintainer = member({ projectId: 10, role: ProjectRole.MAINTAINER });
     const refused = await refusal(
       replaceProjectMembers(db, 10, [{ subject: { type: 'user', id: 3 }, role: ProjectRole.VIEWER }], {
-        userId: 3,
+        ...by(3),
         access: maintainer,
       }),
     );
     expect(refused.statusCode).toBe(403);
     // Quinn is Project admin of web only.
-    expect((await refusal(replaceProjectMembers(db, 11, [], { userId: 2, access: quinn }))).statusCode).toBe(403);
+    expect((await refusal(replaceProjectMembers(db, 11, [], { ...by(2), access: quinn }))).statusCode).toBe(403);
     expect((await storedBindings()).filter((b) => b.projectId === 11)).toHaveLength(1);
   });
 
@@ -271,7 +274,7 @@ describe('project members', () => {
     await bind({ groupId: 100, projectId: 11, role: 'project_admin' });
     const viaGroup = member({ projectId: 11, role: ProjectRole.PROJECT_ADMIN });
     await replaceProjectMembers(db, 11, [{ subject: { type: 'group', id: 101 }, role: ProjectRole.VIEWER }], {
-      userId: 2,
+      ...by(2),
       access: viaGroup,
     });
     expect((await storedBindings()).filter((b) => b.projectId === 11)).toEqual([
@@ -295,7 +298,7 @@ describe("a user's own project roles", () => {
           { projectId: 11, role: ProjectRole.MAINTAINER },
         ],
       },
-      1,
+      by(1),
     );
     expect(result).toEqual({
       allProjects: ProjectRole.VIEWER,
@@ -308,7 +311,7 @@ describe("a user's own project roles", () => {
       { userId: 3, groupId: null, projectId: 11, role: 'maintainer' },
     ]);
 
-    await setUserProjectRoles(db, 3, { allProjects: null, projects: [] }, 1);
+    await setUserProjectRoles(db, 3, { allProjects: null, projects: [] }, by(1));
     expect(await getUserProjectRoles(db, 3)).toEqual({
       allProjects: null,
       projects: [],
@@ -318,18 +321,20 @@ describe("a user's own project roles", () => {
 
   test('null for an unknown user; refuses an administrator and an unknown project', async () => {
     expect(await getUserProjectRoles(db, 99)).toBeNull();
-    expect((await refusal(setUserProjectRoles(db, 1, { allProjects: null, projects: [] }, null))).statusCode).toBe(400);
+    expect((await refusal(setUserProjectRoles(db, 1, { allProjects: null, projects: [] }, by(null)))).statusCode).toBe(
+      400,
+    );
     expect(
       await refusal(
         setUserProjectRoles(
           db,
           3,
           { allProjects: null, projects: [{ projectId: 99, role: ProjectRole.VIEWER }] },
-          null,
+          by(null),
         ),
       ),
     ).toEqual({ statusCode: 400, message: 'Project(s) not found: 99' });
-    expect((await refusal(setUserProjectRoles(db, 99, { allProjects: null, projects: [] }, null))).statusCode).toBe(
+    expect((await refusal(setUserProjectRoles(db, 99, { allProjects: null, projects: [] }, by(null)))).statusCode).toBe(
       404,
     );
   });
@@ -386,31 +391,31 @@ describe('users', () => {
         email: 'jordan@example.com',
         groupIds: [100, 101],
       },
-      1,
+      by(1),
     );
     expect(created).toMatchObject({ username: 'jordan', instanceRole: InstanceRole.MEMBER, groupIds: [100, 101] });
     expect(
-      await refusal(createUserAccount(db, { username: 'jordan', password: 'x', role: InstanceRole.MEMBER }, 1)),
+      await refusal(createUserAccount(db, { username: 'jordan', password: 'x', role: InstanceRole.MEMBER }, by(1))),
     ).toEqual({ statusCode: 409, message: 'Username already exists' });
     expect(
       await refusal(
         createUserAccount(
           db,
           { username: 'kim', password: 'x', role: InstanceRole.MEMBER, email: 'Jordan@example.com' },
-          1,
+          by(1),
         ),
       ),
     ).toEqual({ statusCode: 409, message: 'Email already in use' });
     expect(
       await refusal(
-        createUserAccount(db, { username: 'kim', password: 'x', role: InstanceRole.MEMBER, groupIds: [7] }, 1),
+        createUserAccount(db, { username: 'kim', password: 'x', role: InstanceRole.MEMBER, groupIds: [7] }, by(1)),
       ),
     ).toEqual({ statusCode: 400, message: 'Group(s) not found: 7' });
     expect((await listUserItems(db)).some((u) => u.username === 'kim')).toBe(false);
   });
 
   describe('updateUserAccount', () => {
-    const asAdmin = { userId: 1, access: ADMIN };
+    const asAdmin = { ...by(1), access: ADMIN };
     const guard = { guardLastAdministrator: true };
 
     test('the last administrator cannot be demoted while authentication is on', async () => {
@@ -454,7 +459,7 @@ describe('users', () => {
     });
 
     test('anyone changes their own name; only an administrator another user, a role or groups', async () => {
-      const sam = { userId: 3, access: member({ projectId: 10, role: ProjectRole.PROJECT_ADMIN }) };
+      const sam = { ...by(3), access: member({ projectId: 10, role: ProjectRole.PROJECT_ADMIN }) };
       expect((await updateUserAccount(db, 3, { name: 'Samuel' }, sam, guard)).user.name).toBe('Samuel');
       expect((await refusal(updateUserAccount(db, 2, { name: 'Q' }, sam, guard))).statusCode).toBe(403);
       expect(
@@ -481,26 +486,26 @@ describe('users', () => {
 
   test('deleting a user removes their bindings and memberships; the lockout guards hold', async () => {
     await bind({ userId: 3, projectId: 10, role: 'viewer' });
-    await deleteUserAccount(db, 3, 1, { guard: true });
+    await deleteUserAccount(db, 3, by(1), { guard: true });
     expect(await storedBindings()).toEqual([]);
     expect(await db.select().from(schema.groupMembers).where(eq(schema.groupMembers.userId, 3))).toEqual([]);
 
-    expect(await refusal(deleteUserAccount(db, 1, 1, { guard: true }))).toEqual({
+    expect(await refusal(deleteUserAccount(db, 1, by(1), { guard: true }))).toEqual({
       statusCode: 400,
       message: 'You cannot delete your own account',
     });
-    expect(await refusal(deleteUserAccount(db, 1, 2, { guard: true }))).toEqual({
+    expect(await refusal(deleteUserAccount(db, 1, by(2), { guard: true }))).toEqual({
       statusCode: 400,
       message: 'Cannot delete the last administrator',
     });
-    expect((await refusal(deleteUserAccount(db, 99, 1, { guard: true }))).statusCode).toBe(404);
+    expect((await refusal(deleteUserAccount(db, 99, by(1), { guard: true }))).statusCode).toBe(404);
   });
 
   test('two administrators deleted at once leave one administrator', async () => {
     await db.update(schema.users).set({ role: 'administrator' }).where(eq(schema.users.id, 4));
     const results = await Promise.allSettled([
-      deleteUserAccount(db, 1, 2, { guard: true }),
-      deleteUserAccount(db, 4, 2, { guard: true }),
+      deleteUserAccount(db, 1, by(2), { guard: true }),
+      deleteUserAccount(db, 4, by(2), { guard: true }),
     ]);
     expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
     const admins = await db.select().from(schema.users).where(eq(schema.users.role, 'administrator'));

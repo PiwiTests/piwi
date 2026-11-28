@@ -1165,6 +1165,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'operate/api-keys',
       },
       {
+        title: 'Audit log',
+        summary:
+          'Who signed in, who changed a password, and who gave, changed or removed access, with the address each change came from; a project’s admins read its access history.',
+        needs: ['admin'],
+        where: 'Settings → Audit log; Project → Settings → Members',
+        doc: 'operate/audit-log',
+      },
+      {
         title: 'Choose what you use',
         summary:
           'Turn on the capabilities the instance and each project use and decline the rest, so the dashboard stops showing what nobody set up.',

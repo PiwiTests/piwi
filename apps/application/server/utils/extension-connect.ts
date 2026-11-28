@@ -11,6 +11,7 @@ import {
 import type { DbClient } from '../database';
 import { generateApiKey } from './auth';
 import { hashToken } from './token-hash';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
 import { cleanClientLabel } from './client-label';
 import { getInstanceDecisions } from '#shared/handlers/setup-status';
 import { can, holdsAnywhere, type AccessSummary } from '#shared/permissions';
@@ -403,5 +404,15 @@ export async function pollDeviceConnect(
     }
   }
   await db.update(extensionDeviceCodes).set({ apiKeyId: key!.id }).where(eq(extensionDeviceCodes.id, row.id));
+  // The owner approved the request: the key is theirs, minted as the client collects it.
+  await recordAuditEvent(
+    db,
+    { kind: 'user', userId: row.userId, name: owner.username },
+    {
+      action: 'api-key.created',
+      subject: { type: 'user', id: row.userId, name: owner.username },
+      details: { keyId: key!.id, key: row.clientName, prefix, client: kind },
+    },
+  );
   return { status: 'approved', apiKey: plaintext, user: { name: owner.name || owner.username } };
 }

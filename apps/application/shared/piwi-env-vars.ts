@@ -423,6 +423,16 @@ export const PIWI_ENV_VARS = {
     since: '0.59.0',
     docs: 'features/assistant#privacy',
   },
+  PIWI_RETENTION_AUDIT_DAYS: {
+    description:
+      'Days the audit log (sign-ins, password changes, changes to users, roles, groups, project access, API keys and MCP clients, with the address each came from; Settings → Audit log) is kept before the nightly sweep deletes it (default 180; 0 keeps it forever).',
+    category: 'database',
+    type: 'number',
+    default: '180',
+    min: 0,
+    since: '0.79.0',
+    docs: 'operate/audit-log#retention',
+  },
   PIWI_RETENTION_CREDENTIAL_LOG_DAYS: {
     description:
       'Days the log of every credential use (Settings → Credentials) is kept before the nightly sweep deletes it (default 365; 0 keeps it forever).',
@@ -588,7 +598,7 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_TRUST_PROXY: {
     description:
-      'Set to "true" when a reverse proxy sits in front of Piwi, so per-IP rate limits on the auth endpoints key on the client address your proxy appends to X-Forwarded-For instead of on the proxy\'s own address (which would pool every client into one bucket). Leave off when clients connect directly: the header is client-controlled then, and trusting it would let a caller choose its own bucket.',
+      'Set to "true" when a reverse proxy sits in front of Piwi, so per-IP rate limits on the auth endpoints key on the client address your proxy appends to X-Forwarded-For instead of on the proxy\'s own address (which would pool every client into one bucket), and the audit log keeps that address. Leave off when clients connect directly: the header is client-controlled then, and trusting it would let a caller choose its own bucket.',
     category: 'auth',
     type: 'boolean',
     default: 'false',

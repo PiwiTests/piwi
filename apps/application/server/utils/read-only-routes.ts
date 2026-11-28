@@ -3,8 +3,10 @@
  * a reporter's and an MCP client's sign-in included, so a run in progress stops being taken too. These pass, each by
  * its method and path:
  *
- * - signing in and out (`/api/auth/login`, `/api/auth/logout`); a sign-in through an OAuth provider is a GET;
- * - the operator's routes (`/api/operator/`), the one way to make the instance writable again;
+ * - signing in and out (`/api/auth/login`, `/api/auth/logout`), which write their session and their audit log row; a
+ *   sign-in through an OAuth provider is a GET, which writes the same;
+ * - the operator's routes (`/api/operator/`), the one way to make the instance writable again, each recording what it
+ *   changed in the audit log;
  * - the reads sent as POST because their question does not fit a URL: a widget's preview, a selection's preview and
  *   impact, a report schedule's preview, a pass reuse plan's source commits, an issue automation's preview, a
  *   connection's check before it is saved, the trace blobs a project holds and an AI step's next action. Each of them

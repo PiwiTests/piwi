@@ -2,6 +2,8 @@ import { getDatabase } from '../../database';
 import { isAuthEnabled } from '../../utils/auth';
 import { isEmailConfigured, renderInviteEmail, renderOperatorInviteNoticeEmail, sendEmail } from '../../utils/email';
 import { requireOperator } from '../../utils/operator';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { operatorAuditActor } from '../../utils/audit';
 import { AdminInviteRefused, adminInviteSchema, inviteAdministrator } from '../../utils/operator-invite';
 
 defineRouteMeta({
@@ -42,7 +44,8 @@ export default eventHandler(async (event) => {
   if (!parsed.success) throw apiError({ statusCode: 400, message: 'Invalid invitation', data: parsed.error.issues });
 
   try {
-    const { expiresAt } = await inviteAdministrator(await getDatabase(), parsed.data, {
+    const db = await getDatabase();
+    const invited = await inviteAdministrator(db, parsed.data, {
       async sendInvite(to, token, username) {
         const { html, text } = renderInviteEmail(token, username, 'the operator of this instance');
         await sendEmail({ to, subject: "You've been invited to Piwi", html, text });
@@ -52,8 +55,13 @@ export default eventHandler(async (event) => {
         await sendEmail({ to, subject: 'An administrator was invited to Piwi', html, text });
       },
     });
+    await recordAuditEvent(db, operatorAuditActor(event), {
+      action: 'operator.admin-invited',
+      subject: { type: 'user', id: invited.userId, name: invited.username },
+      details: { created: invited.created },
+    });
     setResponseStatus(event, 201);
-    return { invited: true as const, expiresAt: expiresAt.toISOString() };
+    return { invited: true as const, expiresAt: invited.expiresAt.toISOString() };
   } catch (error) {
     if (error instanceof AdminInviteRefused) {
       throw apiError({ statusCode: error.statusCode, errorCode: error.errorCode, message: error.message });

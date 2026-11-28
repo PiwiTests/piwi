@@ -247,6 +247,7 @@ export const selfHostingSidebar: SidebarGroup[] = [
       { text: 'Authentication', link: '/operate/authentication' },
       { text: 'Access, roles and groups', link: '/operate/project-access' },
       { text: 'API keys', link: '/operate/api-keys' },
+      { text: 'Audit log', link: '/operate/audit-log' },
       { text: 'Credentials', link: '/operate/credentials' },
       { text: 'Per-user credentials', link: '/operate/per-user-credentials' },
       { text: 'Localization', link: '/operate/localization' },

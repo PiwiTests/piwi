@@ -1429,6 +1429,13 @@
       "when": 1795820372304,
       "tag": "0203_storage_total_results_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1795866069756,
+      "tag": "0204_audit_events",
+      "breakpoints": true
     }
   ]
 }

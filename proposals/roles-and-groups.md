@@ -1,6 +1,6 @@
 # Roles, groups and project-scoped permissions
 
-**Status:** phases 1 to 3 shipped 2026-10-05 (#762); phase 4 (section 10: API key cap, access change log, identity provider group sync, custom roles) not started (decisions in section 9) · **Scope:** authorization on the server (route meta, `requireAuth`,
+**Status:** phases 1 to 3 shipped 2026-10-05 (#762); phase 4 (section 10: API key cap, identity provider group sync, custom roles) not started (decisions in section 9); its access change log (10.2) is built as the [audit log](audit-log.md), which widens it · **Scope:** authorization on the server (route meta, `requireAuth`,
 `requireProjectAccess`, project scope), the MCP write tools, the demo router, the dashboard UI (`useAuth`, Settings →
 Users / Permissions, project Members) and the docs (`operate/authentication.md`, `operate/project-access.md`) ·
 **Replaces:** the three global roles and the `project_assignments` table
@@ -421,6 +421,9 @@ administrator; a key limited to project A gets "No access to this project" on pr
 recommends a capped key for CI.
 
 ### 10.2 Access change log
+
+Built on 2026-11-28 as the [audit log](audit-log.md), which records every security event and drops the "same
+transaction" below: an event is written once its change is made. The design as first proposed:
 
 **Problem.** Nothing records who granted or removed access. With groups and delegated project admins, "why can this
 person do that, and since when" needs an answer.

@@ -1,5 +1,6 @@
 import { requireSessionAuth, revokeUserSessions, setUserSession } from '../../../../utils/auth';
 import { unlinkProvider } from '../../../../utils/oauth';
+import { requestAuditActor } from '../../../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -20,7 +21,7 @@ export default eventHandler(async (event) => {
     throw apiError({ statusCode: 400, message: 'Provider is required' });
   }
 
-  await unlinkProvider(user.id, provider);
+  await unlinkProvider(user.id, provider, requestAuditActor(event, user));
 
   // Removing a sign-in method revokes other sessions; keep the current device in.
   const epoch = await revokeUserSessions(user.id);

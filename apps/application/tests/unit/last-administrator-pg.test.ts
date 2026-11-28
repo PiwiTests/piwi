@@ -60,7 +60,7 @@ describe.skipIf(!postgresUrl)('the last administrator on PostgreSQL', async () =
       () => 'done',
       (error: { statusCode?: number }) => error.statusCode ?? 'error',
     );
-  const actor = { userId: 99, access: ADMIN_ACCESS };
+  const actor = { kind: 'anonymous' as const, access: ADMIN_ACCESS };
 
   test('demoting every administrator at once leaves one', async () => {
     for (let round = 0; round < 10; round++) {
@@ -79,7 +79,7 @@ describe.skipIf(!postgresUrl)('the last administrator on PostgreSQL', async () =
 
   test('deleting every administrator at once leaves one', async () => {
     const outcomes = await Promise.all(
-      [1, 2, 3].map((id) => outcome(deleteUserAccount(db as never, id, 99, { guard: true }))),
+      [1, 2, 3].map((id) => outcome(deleteUserAccount(db as never, id, { kind: 'anonymous' }, { guard: true }))),
     );
     expect(await administrators()).toBe(1);
     expect(outcomes.filter((o) => o === 'done')).toHaveLength(2);

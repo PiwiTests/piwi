@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq, inArray, lt, ne, notExists, or } from 'drizzle-orm';
+import { and, eq, inArray, lt, ne, notExists, or, type SQL } from 'drizzle-orm';
 import type { H3Event } from 'h3';
 import { apiKeys, oauthAuthorizationRequests, oauthClients, oauthGrants, users } from '../database/schema';
 import type { OAuthClient, OAuthGrant, User } from '../database/schema';
@@ -11,6 +11,8 @@ import { publicBaseUrl } from './public-base-url';
 import { timingSafeEqualStr } from './timing-safe';
 import { hashToken } from './token-hash';
 import { isReadOnly } from './operator-limits';
+import { SYSTEM_ACTOR, type AuditActor, type AuditEventInput } from '#shared/audit-events';
+import { recordAuditEvent, recordAuditEvents } from '#shared/handlers/audit-events';
 import {
   ACCESS_TOKEN_PREFIX,
   ACCESS_TOKEN_TTL_MS,
@@ -320,6 +322,7 @@ export async function pruneMcpOAuth(db: DbClient, now = new Date()): Promise<num
   await db
     .delete(oauthAuthorizationRequests)
     .where(lt(oauthAuthorizationRequests.expiresAt, new Date(now.getTime() - PRUNE_AFTER_MS)));
+  const expiring = await grantsForAudit(db, lt(oauthGrants.refreshExpiresAt, now));
   // Deleting the API key deletes its grant.
   const ended = await db
     .delete(apiKeys)
@@ -330,6 +333,12 @@ export async function pruneMcpOAuth(db: DbClient, now = new Date()): Promise<num
       ),
     )
     .returning({ id: apiKeys.id });
+  const endedKeys = new Set(ended.map((key) => key.id));
+  await recordAuditEvents(
+    db,
+    SYSTEM_ACTOR,
+    expiring.filter((grant) => endedKeys.has(grant.apiKeyId)).map((grant) => grantRevokedEvent(grant, 'expired')),
+  );
   await db
     .delete(oauthClients)
     .where(
@@ -467,13 +476,65 @@ function newTokens(now: Date) {
   };
 }
 
-/** Revokes a grant by deleting its API key, which deletes the grant with it. */
-async function revokeGrant(db: DbClient, grantId: number): Promise<void> {
+/**
+ * Why a grant ends before its user revokes it: its code or its refresh token presented again (copied), its refresh
+ * token expired, or its client revoking its own token.
+ */
+type GrantRevocation = 'code-replayed' | 'token-replayed' | 'expired' | 'client';
+
+/**
+ * Revokes a grant by deleting its API key, which deletes the grant with it, and records it: as the grant's user for
+ * a revocation its client asked, as Piwi otherwise.
+ */
+async function revokeGrant(db: DbClient, grantId: number, reason: GrantRevocation): Promise<void> {
+  const [grant] = await grantsForAudit(db, eq(oauthGrants.id, grantId));
   await db
     .delete(apiKeys)
     .where(
       inArray(apiKeys.id, db.select({ id: oauthGrants.apiKeyId }).from(oauthGrants).where(eq(oauthGrants.id, grantId))),
     );
+  if (!grant) return;
+  const actor: AuditActor =
+    reason === 'client' ? { kind: 'user', userId: grant.userId, name: grant.username } : SYSTEM_ACTOR;
+  await recordAuditEvent(db, actor, grantRevokedEvent(grant, reason));
+}
+
+interface GrantForAudit {
+  apiKeyId: number;
+  userId: number;
+  client: string;
+  username: string;
+}
+
+/**
+ * The grants `where` keeps, with what their end's audit event names: read before the grants go, and none when the read
+ * fails, so a revocation never waits on its record.
+ */
+async function grantsForAudit(db: DbClient, where: SQL): Promise<GrantForAudit[]> {
+  try {
+    return await db
+      .select({
+        apiKeyId: oauthGrants.apiKeyId,
+        userId: oauthGrants.userId,
+        client: oauthClients.clientName,
+        username: users.username,
+      })
+      .from(oauthGrants)
+      .innerJoin(oauthClients, eq(oauthClients.id, oauthGrants.clientId))
+      .innerJoin(users, eq(users.id, oauthGrants.userId))
+      .where(where);
+  } catch (error) {
+    console.error(`[Audit] Could not read the MCP grants that end: ${error instanceof Error ? error.message : error}`);
+    return [];
+  }
+}
+
+function grantRevokedEvent(grant: GrantForAudit, reason: GrantRevocation): AuditEventInput {
+  return {
+    action: 'mcp-client.revoked',
+    subject: { type: 'user', id: grant.userId, name: grant.username },
+    details: { client: grant.client, reason },
+  };
 }
 
 /** The token endpoint (RFC 6749 §3.2): redeems a code, or renews a grant's tokens with its refresh token. */
@@ -508,7 +569,7 @@ async function redeemCode(
   if (!request || request.clientId !== client.id) return invalid;
   // A code presented twice was intercepted, or replayed: the grant it created goes too (RFC 6749 §4.1.2).
   if (request.status === 'consumed') {
-    if (request.grantId != null) await revokeGrant(db, request.grantId);
+    if (request.grantId != null) await revokeGrant(db, request.grantId, 'code-replayed');
     return invalid;
   }
   if (request.status !== 'approved' || request.userId == null) return invalid;
@@ -523,7 +584,10 @@ async function redeemCode(
     return oauthError('invalid_target', `This server issues tokens for ${mcpOAuthUrls(baseUrl).resource} only`);
   }
 
-  const [owner] = await db.select({ id: users.id }).from(users).where(eq(users.id, request.userId));
+  const [owner] = await db
+    .select({ id: users.id, username: users.username })
+    .from(users)
+    .where(eq(users.id, request.userId));
   if (!owner) return invalid;
 
   // The grant is created first and the code claimed with it in one conditional
@@ -570,15 +634,35 @@ async function redeemCode(
   // Signing in again replaces this client's earlier connection for the user. A
   // client identified by its metadata document is every installation of it, so
   // each sign-in is a connection of its own, which ends 30 days after its last use.
-  if (isClientMetadataUrl(client.clientId)) return tokens.body(request.scope);
-  await db.delete(apiKeys).where(
-    inArray(
-      apiKeys.id,
-      db
-        .select({ id: oauthGrants.apiKeyId })
-        .from(oauthGrants)
-        .where(and(eq(oauthGrants.clientId, client.id), eq(oauthGrants.userId, owner.id), ne(oauthGrants.id, grantId))),
-    ),
+  const replaced = isClientMetadataUrl(client.clientId)
+    ? []
+    : await db
+        .delete(apiKeys)
+        .where(
+          inArray(
+            apiKeys.id,
+            db
+              .select({ id: oauthGrants.apiKeyId })
+              .from(oauthGrants)
+              .where(
+                and(eq(oauthGrants.clientId, client.id), eq(oauthGrants.userId, owner.id), ne(oauthGrants.id, grantId)),
+              ),
+          ),
+        )
+        .returning({ id: apiKeys.id });
+  // The user allowed the client on the consent page; the grant is made as the client redeems the code.
+  await recordAuditEvent(
+    db,
+    { kind: 'user', userId: owner.id, name: owner.username },
+    {
+      action: 'mcp-client.authorized',
+      subject: { type: 'user', id: owner.id, name: owner.username },
+      details: {
+        client: client.clientName,
+        scope: request.scope,
+        ...(replaced.length > 0 ? { replaced: replaced.length } : {}),
+      },
+    },
   );
   return tokens.body(request.scope);
 }
@@ -624,11 +708,11 @@ async function refreshGrant(
     // grant ends for whoever holds it (OAuth 2.1 §4.3.1).
     const replay = graceResponse(grant, token, now);
     if (replay) return replay;
-    await revokeGrant(db, grant.id);
+    await revokeGrant(db, grant.id, 'token-replayed');
     return invalid;
   }
   if (grant.refreshExpiresAt.getTime() <= now.getTime()) {
-    await revokeGrant(db, grant.id);
+    await revokeGrant(db, grant.id, 'expired');
     return invalid;
   }
 
@@ -664,7 +748,7 @@ export async function revokeToken(db: DbClient, token: unknown, creds: ClientCre
     .select({ id: oauthGrants.id, clientId: oauthGrants.clientId })
     .from(oauthGrants)
     .where(or(eq(oauthGrants.accessTokenHash, hash), eq(oauthGrants.refreshTokenHash, hash)));
-  if (grant && grant.clientId === client.id) await revokeGrant(db, grant.id);
+  if (grant && grant.clientId === client.id) await revokeGrant(db, grant.id, 'client');
   return null;
 }
 

@@ -44,6 +44,8 @@ import { NOTIFICATION_EVENTS } from '#shared/notification-events';
 import { digestAtSchema, subscriptionFiltersError, subscriptionFiltersSchema } from '#shared/subscription-filters';
 import { MARKER_CATEGORY_IDS } from '#shared/marker-categories';
 import { getUserAccess } from '#shared/handlers/role-bindings';
+import { parseAuditEventsFilter, type AuditActor } from '#shared/audit-events';
+import { listAuditEvents, listProjectAuditEvents } from '#shared/handlers/audit-events';
 import { accountPictureVersion } from '#shared/user-avatar';
 import { createGroup, deleteGroup, setGroupMembers, updateGroup } from '#shared/handlers/groups';
 import {
@@ -619,6 +621,14 @@ async function resolveDemoAccess(actingUserId: number | null): Promise<AccessSum
   const [user] = await db.select({ id: users.id, role: users.role }).from(users).where(eq(users.id, actingUserId));
   if (!user) return ADMIN_ACCESS;
   return getUserAccess(db, user);
+}
+
+/** Who the acting user is in the audit log, as `requestAuditActor` names a request's user on the server. */
+async function demoAuditActor(ctx: DemoCtx | undefined): Promise<AuditActor> {
+  if (!ctx?.actingUserId) return { kind: 'anonymous' };
+  const db = await getDemoDb();
+  const [user] = await db.select({ username: users.username }).from(users).where(eq(users.id, ctx.actingUserId));
+  return user ? { kind: 'user', userId: ctx.actingUserId, name: user.username } : { kind: 'anonymous' };
 }
 
 /** Whether the acting user holds `permission` (on `projectId` for a project permission). */
@@ -3801,7 +3811,7 @@ const routes: RouteEntry[] = [
         createUserAccount(
           await getDemoDb(),
           { username, password: password ?? '', role: requestedInstanceRole(role), name, email, groupIds },
-          ctx?.actingUserId ?? null,
+          await demoAuditActor(ctx),
         ),
       );
       return { success: true, user };
@@ -3813,7 +3823,7 @@ const routes: RouteEntry[] = [
     permission: 'users:manage',
     handler: async (m, _b, _q, ctx) =>
       demoAccessCall(async () =>
-        deleteUserAccount(await getDemoDb(), +m[1]!, ctx?.actingUserId ?? null, { guard: Boolean(ctx?.actingUserId) }),
+        deleteUserAccount(await getDemoDb(), +m[1]!, await demoAuditActor(ctx), { guard: Boolean(ctx?.actingUserId) }),
       ),
   },
   {
@@ -3862,9 +3872,9 @@ const routes: RouteEntry[] = [
   {
     method: 'POST',
     pattern: /^\/api\/users\/(\d+)\/api-keys$/,
-    handler: (m, body, _q, ctx) => {
+    handler: async (m, body, _q, ctx) => {
       assertDemoSelfOrAdmin(ctx, +m[1]!);
-      return apiCreateUserApiKey(+m[1]!, body as Parameters<typeof apiCreateUserApiKey>[1]);
+      return apiCreateUserApiKey(+m[1]!, body as Parameters<typeof apiCreateUserApiKey>[1], await demoAuditActor(ctx));
     },
   },
   {
@@ -3873,7 +3883,7 @@ const routes: RouteEntry[] = [
     handler: async (m, _b, _q, ctx) => {
       assertDemoSelfOrAdmin(ctx, +m[1]!);
       try {
-        return await deleteUserApiKeyRecord(await getDemoDb(), +m[1]!, +m[2]!);
+        return await deleteUserApiKeyRecord(await getDemoDb(), +m[1]!, +m[2]!, await demoAuditActor(ctx));
       } catch (err) {
         if (err instanceof Error && err.message === 'API key not found') throw demoHttpError(404, err.message);
         throw err;
@@ -3899,7 +3909,7 @@ const routes: RouteEntry[] = [
     handler: async (m, body, _q, ctx) => {
       const roles = demoBody(userProjectRolesSchema, body);
       const result = await demoAccessCall(async () =>
-        setUserProjectRoles(await getDemoDb(), +m[1]!, roles, ctx?.actingUserId ?? null),
+        setUserProjectRoles(await getDemoDb(), +m[1]!, roles, await demoAuditActor(ctx)),
       );
       return { success: true, ...result };
     },
@@ -3920,7 +3930,7 @@ const routes: RouteEntry[] = [
       const input = demoBody(groupCreateSchema, body);
       const db = await getDemoDb();
       const group = await demoAccessCall(async () => {
-        const created = await createGroup(db, { ...input, createdBy: ctx?.actingUserId ?? null });
+        const created = await createGroup(db, input, await demoAuditActor(ctx));
         return getGroupView(db, created.id);
       });
       return { success: true, group };
@@ -3936,11 +3946,11 @@ const routes: RouteEntry[] = [
     method: 'PATCH',
     pattern: /^\/api\/groups\/(\d+)$/,
     permission: 'groups:manage',
-    handler: async (m, body) => {
+    handler: async (m, body, _q, ctx) => {
       const patch = demoBody(groupPatchSchema, body);
       const db = await getDemoDb();
       const group = await demoAccessCall(async () => {
-        await updateGroup(db, +m[1]!, patch);
+        await updateGroup(db, +m[1]!, patch, await demoAuditActor(ctx));
         return getGroupView(db, +m[1]!);
       });
       return { success: true, group };
@@ -3950,8 +3960,8 @@ const routes: RouteEntry[] = [
     method: 'DELETE',
     pattern: /^\/api\/groups\/(\d+)$/,
     permission: 'groups:manage',
-    handler: async (m) => {
-      await demoAccessCall(async () => deleteGroup(await getDemoDb(), +m[1]!));
+    handler: async (m, _b, _q, ctx) => {
+      await demoAccessCall(async () => deleteGroup(await getDemoDb(), +m[1]!, await demoAuditActor(ctx)));
       return { success: true };
     },
   },
@@ -3963,7 +3973,7 @@ const routes: RouteEntry[] = [
       const { userIds } = demoBody(groupMembersSchema, body);
       const db = await getDemoDb();
       const group = await demoAccessCall(async () => {
-        await setGroupMembers(db, +m[1]!, userIds, ctx?.actingUserId ?? null);
+        await setGroupMembers(db, +m[1]!, userIds, await demoAuditActor(ctx));
         return getGroupView(db, +m[1]!);
       });
       return { success: true, group };
@@ -3990,14 +4000,29 @@ const routes: RouteEntry[] = [
       assertDemoScope(ctx, +m[1]!);
       const { entries } = demoBody(projectMembersUpdateSchema, body);
       const db = await getDemoDb();
+      const actor = await demoAuditActor(ctx);
       await demoAccessCall(() =>
-        replaceProjectMembers(db, +m[1]!, entries, {
-          userId: ctx?.actingUserId ?? null,
-          access: ctx?.access ?? ADMIN_ACCESS,
-        }),
+        replaceProjectMembers(db, +m[1]!, entries, { ...actor, access: ctx?.access ?? ADMIN_ACCESS }),
       );
       return { success: true, members: await getProjectMemberViews(db, +m[1]!) };
     },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/projects\/(\d+)\/audit-events$/,
+    permission: 'project:members',
+    handler: async (m, _b, query, ctx) => {
+      assertDemoScope(ctx, +m[1]!);
+      const filter = parseAuditEventsFilter(Object.fromEntries(query ?? []));
+      return listProjectAuditEvents(await getDemoDb(), +m[1]!, filter);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/audit-events$/,
+    permission: 'users:manage',
+    handler: async (_m, _b, query) =>
+      listAuditEvents(await getDemoDb(), parseAuditEventsFilter(Object.fromEntries(query ?? []))),
   },
 
   // The permission grid (every user and group × every project)
@@ -4014,7 +4039,7 @@ const routes: RouteEntry[] = [
     handler: async (_m, body, _q, ctx) => {
       const update = demoBody(projectAccessUpdateSchema, body);
       const bindings = await demoAccessCall(async () =>
-        setProjectAccessCell(await getDemoDb(), update, ctx?.actingUserId ?? null),
+        setProjectAccessCell(await getDemoDb(), update, await demoAuditActor(ctx)),
       );
       return { bindings };
     },
@@ -4812,7 +4837,7 @@ routes.push(
           await getDemoDb(),
           +m[1]!,
           patch,
-          { userId: ctx?.actingUserId ?? null, access: ctx?.access ?? ADMIN_ACCESS },
+          { ...(await demoAuditActor(ctx)), access: ctx?.access ?? ADMIN_ACCESS },
           { guardLastAdministrator: Boolean(ctx?.actingUserId) },
         ),
       );

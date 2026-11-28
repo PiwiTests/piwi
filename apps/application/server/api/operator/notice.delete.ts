@@ -1,5 +1,7 @@
 import { getDatabase } from '../../database';
 import { requireOperator } from '../../utils/operator';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { operatorAuditActor } from '../../utils/audit';
 import { clearOperatorNotice } from '../../utils/operator-notice';
 
 defineRouteMeta({
@@ -15,6 +17,11 @@ defineRouteMeta({
 export default eventHandler(async (event) => {
   requireOperator(event);
   setResponseHeader(event, 'Cache-Control', 'no-store');
-  await clearOperatorNotice(await getDatabase());
+  const db = await getDatabase();
+  await clearOperatorNotice(db);
+  await recordAuditEvent(db, operatorAuditActor(event), {
+    action: 'operator.notice-cleared',
+    subject: { type: 'instance' },
+  });
   return { notice: null };
 });

@@ -23,7 +23,7 @@ Rules for the Nitro routes (`server/api/`, `server/routes/`) and the authorizati
   the AI settings answer "API key presence", the SMTP settings `configured`.
 - **Read-only mode refuses every write under `/api/` and `/oauth/`** (`server/middleware/read-only.ts`,
   `readOnlyRefuses` in `server/utils/read-only-routes.ts`): a POST that only reads is listed there by method and path,
-  a GET that writes as a side effect skips its write while `isReadOnly()` (or refuses when the write is its purpose),
+  a GET that writes as a side effect skips its write while `isReadOnly()` (or refuses when the write is its purpose; a provider sign-in's audit log row is written all the same),
   and a scheduled task, a plugin or a startup pass that writes asks `readOnlyNow` first (`tests/unit/read-only.test.ts`).
 - **A limit the operator can set is read through its one helper**, never from its `PIWI_*` variable:
   `storageQuotaBytes`, `resolveMaxUploadBytes`, `resolveMaxSubmitBytes`, `retentionDays`, `isReadOnly`, which take the
@@ -172,6 +172,10 @@ The early check only proves the user holds the permission _somewhere_. The proje
   delivery is queued (`match.ts`) and again when the outbox sends it, digests included, with the subscription's mute
   and active state, and a quality report's against every project of its snapshot (`undeliverableReason` in
   `dispatch.ts`, `tests/unit/notification-dispatch-access.test.ts`).
+- **A change to who may sign in or what they may do is recorded in the audit log**: the shared access handlers take
+  the request's actor (`requestAuditActor`, `server/utils/audit.ts`) and record it themselves, and a route that changes
+  a sign-in, a password, a key or a grant calls `recordAuditEvent` once the change is made, with details that never
+  hold a secret (`tests/unit/audit-events.test.ts`, design record `proposals/audit-log.md`).
 - **Changing a user's instance role, or signing out, bumps `sessionEpoch`** and so ends their sessions. Project role
   and group changes need no such step: access is loaded on every request.
 

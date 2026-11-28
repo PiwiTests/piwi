@@ -1,6 +1,8 @@
 import { applyOperatorLimits, operatorLimitsInputSchema } from '#shared/operator-limits';
 import { getDatabase } from '../../database';
 import { requireOperator } from '../../utils/operator';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { operatorAuditActor } from '../../utils/audit';
 import { instanceLimits, updateOperatorLimits } from '../../utils/operator-limits';
 
 defineRouteMeta({
@@ -39,5 +41,10 @@ export default eventHandler(async (event) => {
   const db = await getDatabase();
   const now = new Date();
   await updateOperatorLimits(db, (stored) => applyOperatorLimits(stored, parsed.data, process.env, now));
+  await recordAuditEvent(db, operatorAuditActor(event), {
+    action: 'operator.limits-set',
+    subject: { type: 'instance' },
+    details: { ...parsed.data },
+  });
   return { limits: instanceLimits(now) };
 });

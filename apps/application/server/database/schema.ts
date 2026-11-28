@@ -109,6 +109,7 @@ export const {
   credentials,
   credentialProjects,
   credentialUses,
+  auditEvents,
   credentialUserTokens,
   credentialAuthorizations,
 } = schema;

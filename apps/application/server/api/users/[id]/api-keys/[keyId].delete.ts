@@ -5,6 +5,7 @@ import { publishToRunTarget } from '../../../../utils/run-target-events';
 import { deleteUserApiKeyRecord } from '#shared/handlers/users';
 import { getRequestAccess, requireAuth } from '../../../../utils/auth';
 import { requireRouteId } from '../../../../utils/project-access';
+import { requestAuditActor } from '../../../../utils/audit';
 import { can } from '#shared/permissions';
 
 defineRouteMeta({
@@ -35,7 +36,7 @@ export default eventHandler(async (event) => {
   try {
     const db = await getDatabase();
     const [target] = await db.select({ id: runTargets.id }).from(runTargets).where(eq(runTargets.apiKeyId, keyId));
-    const deleted = await deleteUserApiKeyRecord(db, targetId, keyId);
+    const deleted = await deleteUserApiKeyRecord(db, targetId, keyId, requestAuditActor(event, currentUser));
     // A connected app's stream closes as its key goes.
     if (target) publishToRunTarget(target.id, { type: 'revoked' });
     return deleted;

@@ -4281,6 +4281,25 @@ const SCENES = [
     },
   },
   ...[
+    { name: 'settings-audit-log', width: 1280, height: 1000 },
+    { name: 'settings-audit-log-mobile', width: 375, height: 1500 },
+  ].map(({ name, width, height }) => ({
+    name,
+    description: `Settings → Audit log filtered to sign-ins and passwords: sign-ins with a password and GitHub, a failed sign-in, a password change and the first administrator's setup, each with who and from which address, at ${width} px`,
+    route: '/settings/audit-log',
+    viewport: { width, height },
+    of: '[data-shot="audit-log"]',
+    async run({ page, shoot, settle }) {
+      const log = page.locator('[data-shot="audit-log"]');
+      await log.getByTestId('audit-event').first().waitFor({ timeout: 90000 });
+      await log.getByRole('combobox', { name: 'Filter the log by kind of event' }).click();
+      await page.getByRole('option', { name: 'Sign-ins and passwords' }).click();
+      await log.getByTestId('audit-event').filter({ hasText: 'Failed to sign in' }).waitFor();
+      await settle();
+      await shoot();
+    },
+  })),
+  ...[
     { name: 'settings-credentials-log', width: 1280, height: 900 },
     { name: 'settings-credentials-log-mobile', width: 375, height: 1400 },
   ].map(({ name, width, height }) => ({

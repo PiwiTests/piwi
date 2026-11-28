@@ -38,6 +38,7 @@ export function useSettingsEnvState() {
     groups: false,
     permissions: false,
     roles: false,
+    'audit-log': false,
     notifications: false,
     tags: false,
     storage: false,

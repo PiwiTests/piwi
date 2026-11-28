@@ -1,5 +1,6 @@
 import { getDatabase } from '../../../database';
 import { requireAuth } from '../../../utils/auth';
+import { requestAuditActor } from '../../../utils/audit';
 import { accessRefusal, setUserProjectRoles, userProjectRolesSchema } from '#shared/handlers/project-access';
 import { requireRouteId } from '../../../utils/project-access';
 
@@ -57,7 +58,12 @@ export default eventHandler(async (event) => {
 
   try {
     // With authentication off the caller is a virtual administrator with no users row.
-    const roles = await setUserProjectRoles(await getDatabase(), id, parsed.data, currentUser.id || null);
+    const roles = await setUserProjectRoles(
+      await getDatabase(),
+      id,
+      parsed.data,
+      requestAuditActor(event, currentUser),
+    );
     return { success: true as const, ...roles };
   } catch (err) {
     const refusal = accessRefusal(err);

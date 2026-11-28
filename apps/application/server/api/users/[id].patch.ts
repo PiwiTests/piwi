@@ -1,6 +1,7 @@
 import { getDatabase } from '../../database';
 import { accessRefusal, updateUserAccount, updateUserSchema } from '#shared/handlers/project-access';
 import { getRequestAccess, isAuthEnabled, refuseApiKey, requireAuth, revokeUserSessions } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 import { requireRouteId } from '../../utils/project-access';
 
 defineRouteMeta({
@@ -47,7 +48,7 @@ export default eventHandler(async (event) => {
       await getDatabase(),
       id,
       parsed.data,
-      { userId: currentUser.id, access: await getRequestAccess(event) },
+      { ...requestAuditActor(event, currentUser), access: await getRequestAccess(event) },
       // Only meaningful when authentication is enabled.
       { guardLastAdministrator: isAuthEnabled(event) },
     );

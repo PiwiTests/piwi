@@ -1,5 +1,6 @@
 import { getDatabase } from '../database';
 import { requireAuth } from '../utils/auth';
+import { requestAuditActor } from '../utils/audit';
 import { accessRefusal, projectAccessUpdateSchema, setProjectAccessCell } from '#shared/handlers/project-access';
 
 defineRouteMeta({
@@ -46,7 +47,11 @@ export default eventHandler(async (event) => {
 
   try {
     // With authentication off the caller is a virtual administrator with no users row.
-    const bindings = await setProjectAccessCell(await getDatabase(), parsed.data, currentUser.id || null);
+    const bindings = await setProjectAccessCell(
+      await getDatabase(),
+      parsed.data,
+      requestAuditActor(event, currentUser),
+    );
     return { bindings };
   } catch (err) {
     const refusal = accessRefusal(err);

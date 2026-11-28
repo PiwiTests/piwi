@@ -3,6 +3,8 @@ import { getDatabase } from '../../database';
 import { users } from '../../database/schema';
 import { validateAccountToken, consumeAccountToken } from '../../utils/account-tokens';
 import { refuseWhileReadOnly } from '../../utils/operator-limits';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { auditClientIp } from '../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -29,9 +31,15 @@ export default eventHandler(async (event) => {
     .update(users)
     .set({ emailVerified: true, updatedAt: new Date() })
     .where(and(eq(users.id, validated.userId), eq(users.email, validated.email)))
-    .returning({ id: users.id });
+    .returning({ id: users.id, username: users.username });
   if (!verified.length) throw apiError({ statusCode: 400, message: 'Invalid or expired verification link' });
   await consumeAccountToken(db, validated.tokenId);
+  const account = verified[0]!;
+  await recordAuditEvent(
+    db,
+    { kind: 'user', userId: account.id, name: account.username, ip: auditClientIp(event) },
+    { action: 'auth.email-verified', subject: { type: 'user', id: account.id, name: account.username } },
+  );
 
   // Redirect to settings with success indicator
   return sendRedirect(event, '/settings/account?verified=1');

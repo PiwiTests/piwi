@@ -5,7 +5,9 @@
  * The roles and what they grant are in `#shared/permissions`.
  */
 import { and, asc, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
-import { groupMembers, groups, roleBindings, users } from '../../server/database/schema';
+import { groupMembers, groups, projects, roleBindings, users } from '../../server/database/schema';
+import type { AuditActor, AuditEventInput } from '#shared/audit-events';
+import { recordAuditEvents } from './audit-events';
 import type { DrizzleDB } from './db';
 import {
   buildAccessSummary,
@@ -225,6 +227,52 @@ export async function replaceSubjectBindings(
         createdBy: createdBy ?? null,
       })),
     );
+  });
+}
+
+/**
+ * Records an `access.changed` event for each binding `after` adds, changes or removes from `before`: the bindings a
+ * change reaches (a subject's, a project's), listed on both sides of it.
+ */
+export async function recordBindingChanges(
+  db: DrizzleDB,
+  actor: AuditActor,
+  before: readonly RoleBindingRow[],
+  after: readonly RoleBindingRow[],
+): Promise<void> {
+  const key = (row: RoleBindingRow) => `${row.subject.kind}:${row.subject.id}:${row.projectId ?? 'all'}`;
+  const was = new Map(before.map((row) => [key(row), row]));
+  const now = new Map(after.map((row) => [key(row), row]));
+  const changes = [...new Set([...was.keys(), ...now.keys()])]
+    .map((k) => ({ row: (now.get(k) ?? was.get(k))!, from: was.get(k)?.role ?? null, to: now.get(k)?.role ?? null }))
+    .filter((change) => change.from !== change.to);
+  if (changes.length === 0) return;
+  await recordAuditEvents(db, actor, async () => {
+    const projectIds = [...new Set(changes.flatMap(({ row }) => (row.projectId === null ? [] : [row.projectId])))];
+    const projectNames = new Map(
+      projectIds.length === 0
+        ? []
+        : (
+            await db
+              .select({ id: projects.id, name: projects.name, label: projects.label })
+              .from(projects)
+              .where(inArray(projects.id, projectIds))
+          ).map((row) => [row.id, row.label || row.name]),
+    );
+    return changes.map(({ row, from, to }): AuditEventInput => ({
+      action: 'access.changed',
+      subject: {
+        type: row.subject.kind,
+        id: row.subject.id,
+        name: row.subject.kind === 'user' ? row.subject.username : row.subject.name,
+      },
+      projectId: row.projectId,
+      details: {
+        from,
+        to,
+        ...(row.projectId === null ? { allProjects: true } : { project: projectNames.get(row.projectId) ?? null }),
+      },
+    }));
   });
 }
 

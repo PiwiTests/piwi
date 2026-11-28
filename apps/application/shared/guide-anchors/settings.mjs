@@ -297,6 +297,27 @@ export const SETTINGS_ANCHORS = [
     sample: { route: '/settings/roles' },
   },
   {
+    id: 'audit-log-page',
+    kind: 'page',
+    pages: ['/settings/audit-log'],
+    describes:
+      'Settings → Audit log: who signed in, who changed a password, and who changed users, roles, groups, project access and keys.',
+    requires: { permission: 'users:manage' },
+    doc: 'operate/audit-log',
+    sample: { route: '/settings/audit-log' },
+  },
+  {
+    id: 'audit-log-events',
+    kind: 'field',
+    pages: ['/settings/audit-log'],
+    describes:
+      'The audit log, newest first: each event with who made it, when and from which address, filtered by kind and period, and its Excel export.',
+    requires: { permission: 'users:manage' },
+    help: 'settings.audit-log',
+    doc: 'operate/audit-log#reading-the-log',
+    sample: { route: '/settings/audit-log' },
+  },
+  {
     id: 'administrator-role',
     kind: 'block',
     pages: ['/settings/roles'],

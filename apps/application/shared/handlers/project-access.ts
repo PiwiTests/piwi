@@ -8,6 +8,8 @@
 import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { groupMembers, groups, projects, roleBindings, users } from '../../server/database/schema';
+import type { AuditActor } from '#shared/audit-events';
+import { actorUserId, recordAuditEvent } from './audit-events';
 import type { DrizzleDB } from './db';
 import {
   can,
@@ -47,6 +49,7 @@ import {
 import {
   getProjectMembers,
   listRoleBindings,
+  recordBindingChanges,
   replaceProjectBindings,
   replaceSubjectBindings,
   setRoleBinding,
@@ -60,6 +63,7 @@ import {
   getUserGroups,
   GroupError,
   listGroups,
+  recordMembershipChanges,
   setUserGroups,
   type GroupDetails,
   type GroupSummary,
@@ -323,7 +327,7 @@ export async function createUserAccount(
     email?: string | null;
     groupIds?: number[];
   },
-  createdBy: number | null,
+  actor: AuditActor,
 ): Promise<UserListItem> {
   if (input.groupIds) await assertGroupsExist(db, input.groupIds);
   let created: Awaited<ReturnType<typeof createUserRecord>>;
@@ -342,7 +346,19 @@ export async function createUserAccount(
     throw error;
   }
   if (!created) throw new Error('Failed to create user');
-  if (input.groupIds?.length) await setUserGroups(db, created.id, input.groupIds, createdBy);
+  const joined = input.groupIds?.length
+    ? (await setUserGroups(db, created.id, input.groupIds, actorUserId(actor))).joined
+    : [];
+  await recordAuditEvent(db, actor, {
+    action: 'user.created',
+    subject: { type: 'user', id: created.id, name: created.username },
+    details: { role: input.role },
+  });
+  await recordMembershipChanges(
+    db,
+    actor,
+    joined.map((groupId) => ({ groupId, added: [created.id], removed: [] })),
+  );
   return userItem(db, created.id);
 }
 
@@ -357,15 +373,18 @@ export async function updateUserAccount(
   db: DrizzleDB,
   userId: number,
   patch: UpdateUserRequest,
-  actor: { userId: number | null; access: AccessSummary },
+  actor: AuditActor & { access: AccessSummary },
   options: { guardLastAdministrator: boolean },
 ): Promise<{ user: UserListItem; instanceRoleChanged: boolean }> {
   const admin = isAdministrator(actor.access);
-  if (!admin && actor.userId !== userId) throw new AccessError(403, 'Insufficient permissions');
+  if (!admin && actorUserId(actor) !== userId) throw new AccessError(403, 'Insufficient permissions');
   if (!admin && patch.role !== undefined) throw new AccessError(403, 'Only administrators can change roles');
   if (!admin && patch.groupIds !== undefined) throw new AccessError(403, 'Only administrators can change groups');
 
-  const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId));
+  const [target] = await db
+    .select({ role: users.role, username: users.username, name: users.name, email: users.email })
+    .from(users)
+    .where(eq(users.id, userId));
   if (!target) throw new AccessError(404, 'User not found');
   const demoted =
     patch.role !== undefined && patch.role !== InstanceRole.ADMINISTRATOR && target.role === InstanceRole.ADMINISTRATOR;
@@ -382,11 +401,27 @@ export async function updateUserAccount(
     if (error instanceof Error && error.message === 'User not found') throw new AccessError(404, error.message);
     throw error;
   }
-  if (groupIds) await setUserGroups(db, userId, groupIds, actor.userId || null);
-  return {
-    user: await userItem(db, userId),
-    instanceRoleChanged: patch.role !== undefined && patch.role !== target.role,
+  const groupChange = groupIds ? await setUserGroups(db, userId, groupIds, actorUserId(actor)) : null;
+  const roleChanged = patch.role !== undefined && patch.role !== target.role;
+  const details = {
+    ...(fields.name !== undefined && (fields.name || null) !== (target.name || null) ? { name: true } : {}),
+    ...(fields.email !== undefined && (fields.email || null) !== (target.email || null) ? { email: true } : {}),
+    ...(roleChanged ? { roleFrom: target.role, roleTo: patch.role } : {}),
   };
+  if (Object.keys(details).length > 0) {
+    await recordAuditEvent(db, actor, {
+      action: 'user.updated',
+      subject: { type: 'user', id: userId, name: target.username },
+      details,
+    });
+  }
+  if (groupChange) {
+    await recordMembershipChanges(db, actor, [
+      ...groupChange.joined.map((groupId) => ({ groupId, added: [userId], removed: [] })),
+      ...groupChange.left.map((groupId) => ({ groupId, added: [], removed: [userId] })),
+    ]);
+  }
+  return { user: await userItem(db, userId), instanceRoleChanged: roleChanged };
 }
 
 /**
@@ -396,11 +431,11 @@ export async function updateUserAccount(
 export async function deleteUserAccount(
   db: DrizzleDB,
   userId: number,
-  actorId: number | null,
+  actor: AuditActor,
   options: { guard: boolean },
 ): Promise<{ success: true }> {
   if (options.guard) {
-    if (actorId === userId) throw new AccessError(400, 'You cannot delete your own account');
+    if (actorUserId(actor) === userId) throw new AccessError(400, 'You cannot delete your own account');
     const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId));
     if (!target) throw new AccessError(404, 'User not found');
     // The administrator role goes first, in one conditional statement, so the last one is never deleted.
@@ -408,12 +443,29 @@ export async function deleteUserAccount(
       throw new AccessError(400, 'Cannot delete the last administrator');
     }
   }
+  const [target] = await db
+    .select({ username: users.username, role: users.role })
+    .from(users)
+    .where(eq(users.id, userId));
+  const bindings = await listRoleBindings(db, { userId });
+  const memberships = await getUserGroups(db, userId);
   try {
     await deleteUserRecord(db, userId);
   } catch (error) {
     if (error instanceof Error && error.message === 'User not found') throw new AccessError(404, error.message);
     throw error;
   }
+  await recordAuditEvent(db, actor, {
+    action: 'user.deleted',
+    subject: { type: 'user', id: userId, name: target?.username ?? null },
+  });
+  await recordBindingChanges(db, actor, bindings, []);
+  await recordMembershipChanges(
+    db,
+    actor,
+    memberships.map((group) => ({ groupId: group.id, added: [], removed: [userId] })),
+    new Map(target ? [[userId, target.username]] : []),
+  );
   return { success: true };
 }
 
@@ -440,7 +492,7 @@ export async function setUserProjectRoles(
   db: DrizzleDB,
   userId: number,
   roles: UserProjectRoles,
-  createdBy: number | null,
+  actor: AuditActor,
 ): Promise<UserProjectRolesResponse> {
   await requireBindableSubject(db, { type: 'user', id: userId });
   const projectIds = [...new Set(roles.projects.map((p) => p.projectId))];
@@ -450,12 +502,14 @@ export async function setUserProjectRoles(
     const missing = projectIds.filter((id) => !foundIds.has(id));
     if (missing.length > 0) throw new AccessError(400, `Project(s) not found: ${missing.join(', ')}`);
   }
+  const before = await listRoleBindings(db, { userId });
   await replaceSubjectBindings(
     db,
     { userId },
     [...(roles.allProjects ? [{ projectId: null, role: roles.allProjects }] : []), ...roles.projects],
-    createdBy,
+    actorUserId(actor),
   );
+  await recordBindingChanges(db, actor, before, await listRoleBindings(db, { userId }));
   return (await getUserProjectRoles(db, userId))!;
 }
 
@@ -511,12 +565,6 @@ export async function getProjectAccessGrid(db: DrizzleDB): Promise<ProjectAccess
   };
 }
 
-/** Every binding of one subject. */
-async function getSubjectBindings(db: DrizzleDB, subject: AccessSubject): Promise<RoleBindingView[]> {
-  const filter = subject.type === 'user' ? { userId: subject.id } : { groupId: subject.id };
-  return (await listRoleBindings(db, filter)).map(toBindingView);
-}
-
 /**
  * Set one cell of the grid: give the subject a role on a project, or on all
  * projects, or remove its binding there (null role). Idempotent. Returns the
@@ -525,17 +573,21 @@ async function getSubjectBindings(db: DrizzleDB, subject: AccessSubject): Promis
 export async function setProjectAccessCell(
   db: DrizzleDB,
   update: ProjectAccessUpdate,
-  createdBy: number | null,
+  actor: AuditActor,
 ): Promise<RoleBindingView[]> {
   await requireBindableSubject(db, update.subject);
   if (update.projectId !== null) await requireProject(db, update.projectId);
+  const filter = update.subject.type === 'user' ? { userId: update.subject.id } : { groupId: update.subject.id };
+  const before = await listRoleBindings(db, filter);
   await setRoleBinding(db, {
     subject: bindingSubject(update.subject),
     projectId: update.projectId,
     role: update.role,
-    createdBy,
+    createdBy: actorUserId(actor),
   });
-  return getSubjectBindings(db, update.subject);
+  const after = await listRoleBindings(db, filter);
+  await recordBindingChanges(db, actor, before, after);
+  return after.map(toBindingView);
 }
 
 // ── A project's members ───────────────────────────────────────────────────────
@@ -603,7 +655,7 @@ export async function replaceProjectMembers(
   db: DrizzleDB,
   projectId: number,
   entries: ProjectMembersUpdate['entries'],
-  granter: { userId: number | null; access: AccessSummary },
+  granter: AuditActor & { access: AccessSummary },
 ): Promise<void> {
   await requireProject(db, projectId);
   const bySubject = new Map(entries.map((entry) => [accessSubjectKey(entry.subject), entry]));
@@ -659,10 +711,12 @@ export async function replaceProjectMembers(
     }
   }
 
+  const before = await listRoleBindings(db, { projectId });
   await replaceProjectBindings(
     db,
     projectId,
     wanted.map((entry) => ({ subject: bindingSubject(entry.subject), role: entry.role })),
-    granter.userId || null,
+    actorUserId(granter),
   );
+  await recordBindingChanges(db, granter, before, await listRoleBindings(db, { projectId }));
 }

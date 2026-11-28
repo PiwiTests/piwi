@@ -13,6 +13,11 @@ import { recordRouteMeta, underRoutePermission, type RouteAccessState, type Rout
 const state = vi.hoisted(
   () => ({ db: null, caller: null, routePermission: [], acted: [] }) as RouteAccessState & { acted: string[] },
 );
+vi.mock('../../server/utils/audit', () => ({
+  auditClientIp: () => null,
+  requestAuditActor: (_event: unknown, user: { id: number; username?: string } | null) =>
+    user && user.id > 0 ? { kind: 'user', userId: user.id, name: user.username ?? null } : { kind: 'anonymous' },
+}));
 vi.mock('../../server/database', () => ({
   // change-password reads the caller's row: a stored password the mocked check accepts.
   getDatabase: async () => ({
