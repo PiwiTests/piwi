@@ -1,6 +1,6 @@
 import { getDatabase } from '../../database';
-import { settingsChangedEvent } from '#shared/audit-events';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { settingsChangedEvent, type AuditEventInput } from '#shared/audit-events';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
 import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { getAppSetting, setAppSetting, deleteAppSetting } from '../../utils/app-settings';
@@ -65,7 +65,7 @@ export default eventHandler(async (event) => {
   const before = await aiSettingsForAudit(db);
   const body = ((await readBody(event)) ?? {}) as SaveAiSettingsBody;
   const saved = await saveAiSettings(body, user.id || null);
-  await recordAuditEvent(db, requestAuditActor(event, user), async () => {
+  await recordAuditEvents(db, requestAuditActor(event, user), async (): Promise<AuditEventInput[]> => {
     const typedKeys = Object.entries(body.roles ?? {})
       .filter(([, cfg]) => typeof cfg?.apiKey === 'string' && cfg.apiKey.trim() !== '')
       .map(([role]) => `${role}Key`);

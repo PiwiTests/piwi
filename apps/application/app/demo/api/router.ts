@@ -4292,7 +4292,7 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/integrations\/connections\/(\d+)$/,
     permission: 'connections:manage',
     handler: async (m, body, _q, ctx) => {
-      const before = getDemoConnection(+m[1]!);
+      const before = getDemoConnection(+m[1]!)?.connection;
       const updated = updateDemoConnection(+m[1]!, body as Partial<ConnectionInput>);
       const typed = Boolean((body as { credentials?: { apiToken?: unknown } } | null)?.credentials?.apiToken);
       const changed = [
@@ -4318,7 +4318,7 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/integrations\/connections\/(\d+)$/,
     permission: 'connections:manage',
     handler: async (m, _b, _q, ctx) => {
-      const connection = getDemoConnection(+m[1]!);
+      const connection = getDemoConnection(+m[1]!)?.connection;
       if (connection) {
         await recordAuditEvent(
           await getDemoDb(),
@@ -4472,7 +4472,7 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/integrations\/connections\/(\d+)\/webhook-token$/,
     permission: 'connections:manage',
     handler: async (m, _b, _q, ctx) => {
-      const connection = getDemoConnection(+m[1]!);
+      const connection = getDemoConnection(+m[1]!)?.connection;
       if (connection) {
         await recordAuditEvent(
           await getDemoDb(),
@@ -4488,7 +4488,7 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/integrations\/connections\/(\d+)\/webhook-token$/,
     permission: 'connections:manage',
     handler: async (m, _b, _q, ctx) => {
-      const connection = getDemoConnection(+m[1]!);
+      const connection = getDemoConnection(+m[1]!)?.connection;
       if (connection) {
         await recordAuditEvent(
           await getDemoDb(),
