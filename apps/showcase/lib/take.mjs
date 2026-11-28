@@ -9,11 +9,14 @@ import { contentOnScreen, lineGroups, lineText, screenMetrics, waitFor } from '.
 import { TEST_BROWSER_CDP, listening } from './set.mjs';
 import { MASTER_FPS, scheduleLines } from './timeline.mjs';
 
-/** A person's pace: a pause before each gesture, where the cut's pointer travels to it, and a delay between keys. */
-export const FILM_PACE = { before: 900, key: 55 };
+/**
+ * A person's pace: a pause before each gesture, where the cut's pointer travels to it, a delay between keys, and how
+ * long a look stays on what it shows once what it was looked at for is done.
+ */
+export const FILM_PACE = { before: 750, key: 45, look: 700 };
 
 /** How long a beat's end stays on screen after its last action, before the next beat starts (ms). */
-export const SETTLE_MS = 1200;
+export const SETTLE_MS = 1000;
 
 /** How long a take holds the action after the lines said at a moment, for the viewer to look, in ms. */
 export const LOOK_MS = 800;
@@ -146,15 +149,15 @@ export async function startFilming({ set, out, story, scale, width, height, take
     },
     /**
      * The lines the run says at the moment `at`: read after any line still being read, the action held until they
-     * have been, and `LOOK_MS` more for the viewer to look.
+     * have been, and `LOOK_MS` more for the viewer to look; not held with `hold` false, read over what follows.
      */
-    async say(b, at) {
+    async say(b, at, { hold = true } = {}) {
       const last = current.lines.at(-1);
       const from = Math.max(Date.now(), last ? last.start + last.ms : 0);
       const lines = scheduleLines(lineGroups(b.lines.en).at.get(at), from, voice?.readings);
       current.lines.push(...lines);
       const end = lines.at(-1);
-      await sleep(end.start + end.ms + LOOK_MS - Date.now());
+      if (hold) await sleep(end.start + end.ms + LOOK_MS - Date.now());
     },
     /** The hold: the beat stays until its lines are read, and its last action's result `SETTLE_MS` more. */
     async ended() {

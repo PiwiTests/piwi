@@ -18,8 +18,9 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
   `story.mjs`); no real company's brand, and no real token in a file or on screen. A literal shaped like a secret is
   built from parts, which push protection otherwise rejects.
 - **A beat acts through `gesture` and waits on state, never on time.** `gesture.click`, `type` and `press` log each
-  move with its box on the screen, which the cut draws; a wait is a locator, a line on disk, the instance's API or
-  `waitFor`, never `waitForTimeout`. ([The script](ARCHITECTURE.md#the-script))
+  move with its box on the screen, which the cut draws, and `gesture.look` what the camera frames closely; a wait is a
+  locator, a line on disk, the instance's API or `waitFor`, never `waitForTimeout`.
+  ([The script](ARCHITECTURE.md#the-script))
 - **Every beat with a `run` has a `check` that fails when its feature breaks**, read from what the feature left: the
   file on disk, the instance's API, the editor's or the Runs window's DOM.
 - **A check skips an assertion only for a known product bug, and only once it has seen that bug's state**
@@ -35,8 +36,8 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
   `lib/take.mjs`), and a run's `say(at)` until that moment's lines are read and `LOOK_MS` more. Check mode has none,
   and a beat still waits on state, whatever the mode.
 - **A run says a line at its moment only where holding the action is safe**: the test paused, a run ended, or before
-  a step starts; never while a test whose run the beat watches or pauses is still going (`watch-running`'s and
-  `back-on-the-team`'s first lines are said from the beat's start for this reason).
+  a step starts; while a test whose run the beat watches or pauses is still going, it reads it unheld
+  (`say(at, { hold: false })`, as `watch-running` does) or from the beat's start.
 - **The stage draws a frame from its state alone** (`stage/stage.js`): every motion, fade and timing is computed in
   `lib/cut-plan.mjs` from the take log, so two renderers draw the same frame alike. No CSS transition, animation or
   timer in the stage. The plan's pure parts are tested (`npm run showcase:test`, run by `ci.yml`).

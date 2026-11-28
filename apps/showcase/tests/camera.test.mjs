@@ -158,6 +158,25 @@ describe('when the camera moves', () => {
     assert.equal(back.length, 1, 'in and straight out is no move');
   });
 
+  test('keeps a look where it would stay wide, joins nothing to it, and moves back out of it', () => {
+    const zoom = { x: 400, y: 200, width: 1920, height: 1080 };
+    const inside = { x: 600, y: 300, width: 800, height: 450 };
+    const far = { x: 6000, y: 0, width: 2000, height: 1125 };
+    const look = { ...shot(5, zoom), look: true };
+    const kept = calmShots([shot(0, whole), look, shot(5.5, inside), shot(9, whole)], { limits, readable: () => true });
+    assert.deepEqual(
+      kept.map((k) => [k.t, Boolean(k.look)]),
+      [
+        [0, false],
+        [5, true],
+        [9, false],
+      ],
+    );
+    const after = calmShots([shot(0, whole), look, shot(5.5, far)], { limits, readable: never });
+    assert.deepEqual(after[1].view, fit(zoom, 0), 'the look whole, the move after it its own');
+    assert.equal(after.length, 3);
+  });
+
   test('joins moves of one beat only', () => {
     const left = { x: 0, y: 0, width: 2000, height: 1125 };
     const right = { x: 6000, y: 0, width: 2000, height: 1125 };

@@ -101,9 +101,9 @@ export function overlap(inner, outer) {
 }
 
 /**
- * The shots (`{ t, view, rect, ids, beat }`, in order: `rect` what the shot shows, `ids` its windows) the camera
- * keeps (`CALM`), each view clamped by `limits`; `readable(view, ids)` tells whether `view` shows the windows `ids`
- * readably.
+ * The shots (`{ t, view, rect, ids, beat, look }`, in order: `rect` what the shot shows, `ids` its windows, `look` set
+ * on a look's) the camera keeps (`CALM`, which a look escapes), each view clamped by `limits`; `readable(view, ids)`
+ * tells whether `view` shows the windows `ids` readably.
  */
 export function calmShots(shots, { limits, readable }) {
   const kept = [];
@@ -113,10 +113,14 @@ export function calmShots(shots, { limits, readable }) {
     (from.width / view.width < CALM.minRatio || readable(from, shot.ids));
   for (const shot of shots) {
     const view = clamp(shot.view, limits);
-    const current = kept.at(-1)?.view;
-    if (current && idle(current, shot, view)) continue;
     const last = kept.at(-1);
-    if (kept.length > 1 && last.beat === shot.beat && shot.t - last.t <= CALM.mergeS) {
+    // A look is kept as it is, and nothing joins it.
+    if (shot.look) {
+      kept.push({ ...shot, view });
+      continue;
+    }
+    if (last && idle(last.view, shot, view)) continue;
+    if (kept.length > 1 && !last.look && last.beat === shot.beat && shot.t - last.t <= CALM.mergeS) {
       const rect = union([last.rect, shot.rect]);
       const merged = { ...last, rect, view: clamp(fit(union([viewRect(last.view), viewRect(view)]), 0), limits) };
       merged.ids = [...new Set([...last.ids, ...shot.ids])];

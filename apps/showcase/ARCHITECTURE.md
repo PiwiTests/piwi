@@ -54,8 +54,10 @@ opens one (`lintLines`). The five parts are the video's contents: **CI is red** 
 (`to-the-editor` to `paused`), **Fix the test** (`right-locator` to `green`), **Watch it run** (`watch-running` to
 `resumed`) and **Hand it to an agent** (`new-test`, `agent`). A line is said at a moment of the beat's run when it
 names one (`{ text, at }`): the run calls `say(at)` there, and that line and the plain lines after it, up to the next
-with a moment, are said together (`lineGroups`); the lines before the first moment are said from the beat's start. A
-run that never reaches a moment of its lines fails, in check mode too. `play` runs the beats in order: it calls
+with a moment, are said together (`lineGroups`); the lines before the first moment are said from the beat's start.
+`say(at, { hold: false })` reads a moment's lines over what the run does next instead of holding it: a line read while
+a test runs, or over the gestures that start one. A run that never reaches a moment of its lines fails, in check mode
+too. `play` runs the beats in order: it calls
 `hooks.started`, raises the beat's first window, runs the beat, its check, then `hooks.ended`, all within the budget;
 check mode has no hooks, and a take's hold its lines there. A failure
 writes `results/failed-<beat>/` (`keepEvidence` in `showcase.mjs`: the screen from ImageMagick's `import`, the VS Code
@@ -83,8 +85,11 @@ from F1), `state` (what a beat leaves the next ones) and `skip(bug, what)`.
 (`t`) and when it acts (`act`), the window, the element's box and the point Playwright acts at in device pixels (the
 window's content origin from `screenX`/`screenY`, times the scale; a position given to the click, else the box's
 middle, within the window), the text, the key or the palette's command. Its `pace` (a wait before each move, a delay
-between keys) is zero in check mode; a take's (`FILM_PACE`, 900 ms and 55 ms) gives the cut's pointer the time to
-travel, and scrolls the element into view before its box is read. An agent's tool calls and the push are notes. The
+between keys) is zero in check mode; a take's (`FILM_PACE`, 750 ms and 45 ms) gives the cut's pointer the time to
+travel, and scrolls the element into view before its box is read. A look (`gesture.look(window, locator, during)`)
+acts on nothing: it logs an element's box, or none for the agent's chat, while `during` runs (the line said about what
+it shows) and `FILM_PACE.look` (0.7 s) more, its end as `until`, for the cut to frame it closely. An agent's tool calls
+and the push are notes. The
 agent's (`agent`) are the person's prompt, a reply, a call's start (its tool and what it is for) or its end (what came
 back, and the code it wrote); `gesture.tell` logs one after the take's pace, as a gesture acts, which leaves the time
 to read the one before.
@@ -95,10 +100,10 @@ to read the one before.
 | --- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | `title`            | a card                                                                                                                                                                                                                                                                                                                 | its line's lint                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 0   | `intro`            | a card: what Piwi does, and the story to come                                                                                                                                                                                                                                                                          | its lines' lint                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| 1   | `red-run`          | the project's runs, the red run, the failure page of `places an order`                                                                                                                                                                                                                                                 | the run is red, CI, on `main`; the headline names `getByRole('button', { name: 'Place order' })` as not found; the healing's candidate is `getByRole('button', { name: 'Pay now' })`                                                                                                                                                                                                                                                                                         |
+| 1   | `red-run`          | the project's runs, the red run, the failure page of `places an order`, a look at its Most likely, which names **Pay now**                                                                                                                                                                                             | the run is red, CI, on `main`; the headline names `getByRole('button', { name: 'Place order' })` as not found; the healing's candidate is `getByRole('button', { name: 'Pay now' })`                                                                                                                                                                                                                                                                                         |
 | 2   | `to-the-editor`    | **Source**, **Debug in my editor**, the prompt's **Debug** in VS Code                                                                                                                                                                                                                                                  | the link names the page object's line 19, the spec and the test, with `debug=1`; VS Code has `checkout-page.ts` open at line 19                                                                                                                                                                                                                                                                                                                                              |
 | 3   | `run-followed`     | the test's browser opens; the Runs window follows                                                                                                                                                                                                                                                                      | the Runs window's run names `acme-shop`, VS Code and `npx playwright test tests/shop.spec.ts:21 --workers=1 --headed`; the test's browser stands at its tile                                                                                                                                                                                                                                                                                                                 |
-| 4   | `paused`           | the run stops at line 19                                                                                                                                                                                                                                                                                               | VS Code's lens `Stopped at a breakpoint · Click getByRole('button', { name: 'Place order' })` and its status bar controls; the pause bar in the page; the Runs window's stop at the line, with the page's image, alike a screenshot of the page without the pause bar (`likeness`, `lib/likeness.mjs`: their luminance on a 40 × 25 grid correlated, 0.95 at least, each tile of 4 × 2 cells within 6 levels of the page's, and their shapes within 2 %), drawn at its shape |
+| 4   | `paused`           | the run stops at line 19, a look at VS Code's stop row                                                                                                                                                                                                                                                                 | VS Code's lens `Stopped at a breakpoint · Click getByRole('button', { name: 'Place order' })` and its status bar controls; the pause bar in the page; the Runs window's stop at the line, with the page's image, alike a screenshot of the page without the pause bar (`likeness`, `lib/likeness.mjs`: their luminance on a 40 × 25 grid correlated, 0.95 at least, each tile of 4 × 2 cells within 6 levels of the page's, and their shapes within 2 %), drawn at its shape |
 | 5   | `right-locator`    | **Pick** in the Runs window, a click on **Pay now**, the candidate chosen, saved                                                                                                                                                                                                                                       | line 19 on disk clicks `getByRole('button', { name: 'Pay now' })`                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 6   | `missing-step`     | **Record at the stop**, a click on the box, **Stop**, saved                                                                                                                                                                                                                                                            | the recorded `check()` of the box stands on line 19, the click on line 20                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 7   | `check-order`      | **End the test** (the stopped test runs its old code), F9 on the spec's summary check, **Debug the test at the cursor** (headed, it stops at the editor's breakpoints, which a plain run passes), **More** and **Assert a region** on the order's card, saved                                                          | a `toMatchAriaSnapshot` above the summary check, read past the thank-you page                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -141,7 +146,7 @@ Each beat's lines are read one after another, each for its length at 15 characte
 with `--voice` its reading's length plus 0.4 s (`spokenMs`): those before its first moment from its start, while it
 acts; those of a moment when its run says it (`hooks.say`), after any line still being read, the action held until
 they have been read and `LOOK_MS` (0.8 s) more, for the viewer to look. Each beat is held (`hooks.ended`) until its
-lines have been read and its last action has shown for `SETTLE_MS` (1.2 s). These holds are
+lines have been read and its last action has shown for `SETTLE_MS` (1 s). These holds are
 the take's, never a beat's: a beat still waits on state. `finish` stops the capture (ffmpeg's `q`, once its encoder has
 written up to the stop's time: `q` drops the grabbed frames still waiting) and writes the take log; a beat that fails
 ends the take as in check mode, the master and the log kept beside the evidence. The take tells the frames the capture
@@ -193,8 +198,8 @@ that fails stops the others, and the work folder goes once their encoders have e
   white and the rest black) ties the wall clock to the master's frames. The cut is each card where the story has it (the
   title card, the introduction, the end card), each beat played from its start to its end, and each part's card before
   the first of its beats, each card as long as its `seconds` or its lines, a part's as its line's reading (the first,
-  which lists them all, longer: `PART_CARD`). A quiet stretch of a beat (no line read, no gesture, no window coming or
-  going) longer than 3 s plays at 4×, but for 0.6 s at each end, with a `▶▶ ×4` badge (`FAST`, `pieces`). Output frame
+  which lists them all, longer: `PART_CARD`). A quiet stretch of a beat (no line read, no gesture, no look, no window
+  coming or going) longer than 2.5 s plays at 8×, but for 0.5 s at each end, with a `▶▶ ×8` badge (`FAST`, `pieces`). Output frame
   `i` (30 a second) shows the master's frame nearest its time (`masterFrame`).
 - **The world.** Each window is drawn at its place on the screen, in a frame of the stage's own (a bar naming it, its
   corners rounded, a shadow): the right column moved off VS Code and the Runs window off the test's browser by a gap
@@ -205,24 +210,29 @@ that fails stops the others, and the work folder goes once their encoders have e
   rail (`RAIL_BAND`). A beat starts on its first window, moved to under a part's card before it; a raise brings
   it to the window raised (before the gesture that needs it waits for its element); a gesture in another window moves it
   there (with the other tiles that gestures act in within 2.5 s); a gesture in a window shown smaller than 0.7 zooms in
-  on its point and back out 1.4 s after it acts; a window that comes up brings the camera to it and the beat's other
+  on its point and back out 1.4 s after it acts; a look frames its box with a margin (`LOOK`), within its window and
+  clamped to the master's pixels (the agent's chat, its newest messages), from its start to its end, then the beat's
+  windows of its layer, unless the next event moves the camera first; a window that comes up brings the camera to it and the beat's other
   tiles; a beat without gestures shows the next window of its focus at each line, its last line all of them when there
   are more windows than lines. Between those, the camera holds still. Of those shots it keeps only the moves that earn
   their place (`calmShots`, `CALM`): a move to what is already on screen is left out when it would come closer by less
   than 1.35× or when the wide view already reads (a page's CSS pixel at an output pixel or more, `windows[id].dpr`),
   and moves of a beat 2.5 s apart or less join into one, to a view holding both, left out when it comes out barely
-  different. `cut.json`'s `camera` lists the moves planned and kept, each with its two scales.
+  different. A look escapes both: it is kept, and nothing joins it. `cut.json`'s `camera` lists the moves planned and
+  kept, each with its two scales.
 - **The pointer and the keys** (`lib/cursor.mjs`): the pointer leaves for a gesture's point when it starts, along an
   arc, arrives within 0.65 s and before it acts, a ring grows where it clicks, and it fades after 2.5 s idle. The key
   strip shows a key's caps, a palette command (`F1` and its title), an agent's tool call or a note, for 1.6 s.
 - **The cards and the rail**: the title card (the logo and Piwi's line); the introduction, its lines appearing as
-  they are read, the one before dimmed; each part's card, the story's contents with the parts done ticked, the part to
-  come named large with its line, the rest dimmed; and the end card (the install lines and `piwitests.dev`). Each card
+  they are read, the one before dimmed; the first part's card, the story's contents, the part to come named large with
+  its line, the rest dimmed; each part's card after it, that part alone, the rail keeping the others; and the end card
+  (the dashboard's and the reporter's install lines, the optional editors and Piwi Picker, and `piwitests.dev`). Each card
   fades out over what follows it; one after a beat fades in over it, one after a card lies under it as that one fades
   out. The parts' rail runs across the top through the beats, each part done ticked, the one shown with its progress
   through its beats and the beat's title.
 - **The agent's chat** (`agentPanel`): a window the stage draws itself, docked beside the editor over the right
-  column, named as scripted for the video, up as the person's prompt is typed into its box (`AGENT.typeS`). Then the
+  column, named as scripted here and with the agents that read its setup, up as the person's prompt is typed into its
+  box (`AGENT.typeS`). Then the
   prompt as a message, the agent's replies, and each tool call, running until its answer came back, then with what came
   back and the code it wrote as added lines; the newest at the bottom, the oldest leaving at the top. The agent's calls
   are not on the key strip.

@@ -132,7 +132,7 @@ describe('the plan', () => {
   });
 
   test('badges the fast stretch, and draws no rail without parts', () => {
-    assert.equal(at(8).fast?.rate, FAST.rate);
+    assert.equal(at(7).fast?.rate, FAST.rate);
     assert.equal(at(4.5).fast, null);
     assert.equal(at(5).rail, null);
   });
@@ -154,6 +154,48 @@ describe('the plan', () => {
     const line = plan.cues[1];
     assert.equal(line.start, 4);
     assert.ok(Math.abs(line.end - (4 + 0.867 - 0.1)) < 1e-9);
+  });
+});
+
+describe('a look', () => {
+  const log = take();
+  const box = { x: 1000, y: 800, width: 900, height: 160 };
+  log.gestures.push({ beat: 'red-run', kind: 'look', window: 'dashboard', t: 4000, act: 4750, until: 8000, box });
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const at = (t) => plan.frames[Math.round(t * 30)];
+  // The beat plays as it was, from the cut's 4 s: a wall ms `w` is the cut's 4 + (w - 2000) / 1000.
+  const cut = (w) => 4 + (w - 2000) / 1000;
+
+  test('frames its box closely while it lasts, at the beat’s pace', () => {
+    for (const w of [5000, 7900]) {
+      assert.ok(at(cut(w)).scale > 0.95, `close at ${w} (${at(cut(w)).scale})`);
+      assert.equal(at(cut(w)).fast, null, `not fast at ${w}`);
+    }
+    const view = at(cut(6000)).windows[0].frame;
+    // The box's middle, moved by the dashboard's place on the stage, is in the middle of the output.
+    const middle = { x: view.x + (box.x + box.width / 2) * at(cut(6000)).scale, y: 0 };
+    assert.ok(Math.abs(middle.x - 960) < 1, `the box in the middle (${middle.x})`);
+  });
+
+  test('moves back to the beat’s windows once it ends, and moves no pointer', () => {
+    assert.ok(at(cut(9500)).scale < 0.5, `the dashboard whole after it (${at(cut(9500)).scale})`);
+    assert.ok(plan.moves.kept.length >= 2, 'in and out');
+  });
+
+  test('of the agent’s chat frames its newest messages', () => {
+    const chat = take();
+    chat.story[1] = { ...chat.story[1], focus: ['vscode', 'agent'] };
+    chat.raises = [{ t: 1500, up: 'tiles', window: 'vscode' }];
+    chat.gestures = [
+      { t: 3000, beat: 'red-run', kind: 'note', what: 'the agent', agent: { user: 'Finish it.' } },
+      { t: 4000, beat: 'red-run', kind: 'look', window: 'agent', box: null, act: 4750, until: 8000 },
+    ];
+    const plan = planCut(chat, { flashFrame: 24, frames: 10_000 });
+    const frame = plan.frames[Math.round(cut(7000) * 30)];
+    const agent = frame.windows.find((w) => w.id === 'agent');
+    assert.ok(agent, 'the chat is up');
+    assert.ok(frame.scale > 0.65, `closer than the tiles whole (${frame.scale})`);
+    assert.ok(agent.content.y + agent.content.height <= 1080 + 1, 'its bottom on screen, where the messages stack');
   });
 });
 
@@ -324,7 +366,7 @@ describe('the agent’s chat', () => {
     const late = plan.frames[Math.round((red.end - 0.1) * 30)];
     const agent = late.windows.find((w) => w.id === 'agent');
     assert.ok(agent, 'the chat is up at the beat’s end');
-    assert.equal(agent.name, 'Coding agent · scripted for this video');
+    assert.equal(agent.name, 'Coding agent, scripted here · Claude Code, Cursor or any MCP agent');
     assert.deepEqual(
       agent.agent.entries.map((e) => e.kind),
       ['user', 'reply', 'tool', 'tool'],

@@ -471,6 +471,11 @@ html.plate #stage {
   color: var(--text);
 }
 
+.card .installs .optional code {
+  font: 500 30px var(--sans);
+  color: var(--muted);
+}
+
 .card .site {
   margin: 0;
   font-size: 46px;
@@ -596,6 +601,11 @@ html.plate #stage {
 
 #card-part li.current .what {
   display: block;
+}
+
+/* A part's card past the first shows that part alone: the rail keeps the others. */
+#card-part.single li:not(.current) {
+  display: none;
 }
 
 #plate {

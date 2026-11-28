@@ -267,6 +267,7 @@
       if (id === 'part' && shown) {
         const items = card.querySelector('.contents').children;
         card.querySelector('.eyebrow').textContent = `Part ${shown.part} of ${items.length}`;
+        card.classList.toggle('single', shown.part > 1);
         markParts(items, shown.part);
       }
       if (id === 'intro' && shown) drawCardLines(card.querySelector('.lines'), shown.lines);

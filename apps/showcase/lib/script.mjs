@@ -158,11 +158,12 @@ export function contentOnScreen(m, scale) {
  * The gestures a beat makes, as a person makes them: each waits for its element, logs its box and the point it acts at
  * on the screen (device pixels, from the window's place on the screen and the element's box in it), waits
  * `pace.before` ms as a person would, then acts through Playwright, typing `pace.key` ms a key. An entry's `t` is when
- * the gesture starts and `act` when it acts. `prepare(window)`, when given, runs first (a take raises the window
- * there). The log is the pointer and the click marks of the cut; check mode plays it at no pace.
+ * the gesture starts and `act` when it acts; a look acts on nothing, and holds `pace.look` ms. `prepare(window)`, when
+ * given, runs first (a take raises the window there). The log is the pointer, the click marks and the camera's looks
+ * of the cut; check mode plays it at no pace.
  */
 export class Gestures {
-  constructor({ windows, scale, pace = { before: 0, key: 0 }, prepare = null }) {
+  constructor({ windows, scale, pace = { before: 0, key: 0, look: 0 }, prepare = null }) {
     this.windows = windows;
     this.scale = scale;
     this.pace = pace;
@@ -178,10 +179,10 @@ export class Gestures {
 
   async record(kind, window, locator, extra = {}, options = {}) {
     await this.prepare?.(window);
-    const page = this.windows[window]();
     let box = null;
     let point = null;
     if (locator) {
+      const page = this.windows[window]();
       await locator.waitFor({ state: 'visible', timeout: options.timeout });
       // A paced take scrolls the element into view first, as the click does, so its box is where the pointer goes.
       if (this.pace.before) await locator.scrollIntoViewIfNeeded({ timeout: options.timeout }).catch(() => {});
@@ -222,6 +223,7 @@ export class Gestures {
     this.log.push(entry);
     if (this.pace.before) await new Promise((resolve) => setTimeout(resolve, this.pace.before));
     entry.act = Date.now();
+    return entry;
   }
 
   /** Clicks `locator` in `window`, once it shows within `options.timeout`. */
@@ -246,6 +248,20 @@ export class Gestures {
   async command(window, title, run) {
     await this.record('command', window, null, { title });
     await run();
+  }
+
+  /**
+   * Looks at `locator` in `window` (null: the whole window) while `during` runs, then `pace.look` ms more: logged as a
+   * gesture is, without acting, for the cut to frame its box closely until `until`. Resolves with what `during` does.
+   */
+  async look(window, locator, during = null) {
+    const entry = await this.record('look', window, locator);
+    try {
+      return await during?.();
+    } finally {
+      if (this.pace.look) await new Promise((resolve) => setTimeout(resolve, this.pace.look));
+      entry.until = Date.now();
+    }
   }
 
   /** Something the script does off screen that the cut tells (a push, an agent's call): logged, not drawn. */
@@ -308,13 +324,14 @@ export async function play({
     const skipped = [];
     context.gesture.beat = b.id;
     context.skip = (bug, what) => skipped.push({ bug, what });
-    // The run says each of its lines with a moment there: a take holds the action while it is spoken.
+    // The run says each of its lines with a moment there: a take holds the action while it is spoken, or, with
+    // `hold: false`, reads it over the action that follows.
     const moments = lineGroups(b.lines?.en ?? []).at;
     const said = new Set();
-    context.say = async (at) => {
+    context.say = async (at, { hold = true } = {}) => {
       if (!moments.has(at)) throw new Error(`${b.id} has no line to say at "${at}"`);
       said.add(at);
-      await hooks.say?.(b, at);
+      await hooks.say?.(b, at, { hold });
     };
     const seconds = () => ((Date.now() - started) / 1000).toFixed(1);
     if (!b.run) {

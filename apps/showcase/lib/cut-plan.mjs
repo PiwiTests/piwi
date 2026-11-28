@@ -16,7 +16,7 @@ export const WINDOW_NAMES = {
   vscode: 'VS Code',
   'test-browser': 'The test’s browser',
   runs: 'Piwi Picker · Runs',
-  agent: 'Coding agent · scripted for this video',
+  agent: 'Coding agent, scripted here · Claude Code, Cursor or any MCP agent',
 };
 
 /** Fades, in seconds: a window coming or going, a card, a beat's title in the rail, the fast-forward badge. */
@@ -26,7 +26,7 @@ const FADE = { window: 0.35, card: 0.6, chapter: 0.4, fast: 0.2 };
  * A part's card lasts its line's reading (`lineMs`) and `hold`, `min` seconds at least; the first, which opens the
  * story's contents, `perPart` more for each part it lists.
  */
-export const PART_CARD = { min: 3, hold: 0.3, perPart: 0.6 };
+export const PART_CARD = { min: 2.2, hold: 0.3, perPart: 0.4 };
 
 /** The band at the top of the output the parts' rail takes, in output pixels of 1080: the camera frames below it. */
 export const RAIL_BAND = 78;
@@ -38,10 +38,16 @@ const ZOOM = { below: 0.7, scale: 0.75, holdS: 1.4 };
 const SHOT = { leadS: 0.15, groupS: 2.5 };
 
 /**
+ * A look frames its box with a margin of `pad` of its size on each side, closer than the window by `gain` at least; a
+ * look at the agent's chat, which has no box, its newest messages: the lower `chat` of its height.
+ */
+export const LOOK = { pad: 0.12, gain: 1.2, chat: 0.6 };
+
+/**
  * A quiet stretch of a beat (no line read, no gesture, no window coming or going) longer than `afterMs` plays at
  * `rate`, but for `keepMs` at each end.
  */
-export const FAST = { rate: 4, afterMs: 3000, keepMs: 600 };
+export const FAST = { rate: 8, afterMs: 2500, keepMs: 500 };
 
 /** A cue ends this long before the next line starts, in seconds. */
 const CUE_GAP_S = 0.1;
@@ -249,6 +255,36 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
   const band = parts.length ? RAIL_BAND / 1080 : 0;
   const fitOf = (ids) => fit(union(ids.map((id) => placed[id].frame)), undefined, band);
   const toWorld = (g) => ({ x: g.point.x + placed[g.window].offset.x, y: g.point.y + placed[g.window].offset.y });
+  // A look's view: its box in the world with `LOOK.pad` around it, within its window's frame where the view fits in
+  // it; none for a look without a box, or one barely closer than its window whole.
+  const lookView = (g) => {
+    if (!placed[g.window]) return null;
+    const { offset, frame, content } = placed[g.window];
+    const chat = { ...content, y: content.y + content.height * (1 - LOOK.chat), height: content.height * LOOK.chat };
+    const given = g.box
+      ? { ...g.box, x: g.box.x + offset.x, y: g.box.y + offset.y }
+      : g.window === 'agent'
+        ? chat
+        : null;
+    if (!given) return null;
+    // The part of the box inside its window: an editor's line runs far past it.
+    const x = Math.max(given.x, content.x);
+    const y = Math.max(given.y, content.y);
+    const right = Math.min(given.x + given.width, content.x + content.width);
+    const bottom = Math.min(given.y + given.height, content.y + content.height);
+    if (right <= x || bottom <= y) return null;
+    const box = { x, y, width: right - x, height: bottom - y };
+    const view = clamp(fit(box, LOOK.pad, band), limits);
+    if (fitOf([g.window]).width / view.width < LOOK.gain) return null;
+    const height = view.width / (16 / 9);
+    const inside = (v, lo, size, w) =>
+      w >= size ? lo + size / 2 : Math.min(Math.max(v, lo + w / 2), lo + size - w / 2);
+    return {
+      ...view,
+      cx: inside(view.cx, frame.x, frame.width, view.width),
+      cy: inside(view.cy, frame.y, frame.height, height),
+    };
+  };
 
   // The timeline.
   const segments = [];
@@ -301,7 +337,11 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       [beat.start, beat.start + 1000],
       [beat.end - 1200, beat.end],
       ...beat.lines.map((l) => [l.start, l.start + l.ms]),
-      ...gestures.map((g) => (g.kind === 'note' ? [g.t - 300, g.t + 1600] : [g.t - 600, (g.act ?? g.t) + 1200])),
+      ...gestures.map((g) => {
+        if (g.kind === 'note') return [g.t - 300, g.t + 1600];
+        if (g.kind === 'look') return [g.t - 600, (g.until ?? g.act ?? g.t) + 1200];
+        return [g.t - 600, (g.act ?? g.t) + 1200];
+      }),
       ...changes.map((e) => [e.t - 400, e.t + 1600]),
     ];
     const segment = { kind: 'beat', id: story.id, title: story.title, number, story, beat, gestures, start: t };
@@ -351,13 +391,13 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     // The beat raises its window as it starts.
     const first = segment.windows.find((id) => showable(id, beat.start + 500)) ?? segment.windows[0];
     let key = first;
-    const shoot = (time, ids, view = fitOf(ids)) => {
+    const shoot = (time, ids, view = fitOf(ids), extra = {}) => {
       const next = view.key ?? ids.join('+');
       if (next === key) return;
       key = next;
       // What the shot shows: its windows, or a zoom's region.
       const rect = view.key ? viewRect(view) : union(ids.map((id) => placed[id].frame));
-      shots.push({ t: time, view, rect, ids, beat: segment.id });
+      shots.push({ t: time, view, rect, ids, beat: segment.id, ...extra });
     };
     // A beat after a part's card is framed once the card covers the stage.
     const before = segments[segments.indexOf(segment) - 1];
@@ -403,10 +443,25 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
         shoot(time, ids);
         return;
       }
+      if (e.kind === 'look') {
+        // A look frames its box, or its window, until it ends; then the beat's windows of its layer, unless the next
+        // event moves the camera first.
+        const view = lookView(e) ?? fitOf([e.window]);
+        shoot(time, [e.window], { ...view, key: `look@${e.t}` }, { look: true });
+        const back = e.until ?? e.act ?? e.t;
+        const next = events[i + 1];
+        if (!next || next.t - SHOT.leadS * 1000 > back) {
+          const ids = segment.windows.filter(
+            (id) => (layer === 'tiles') === TILES.includes(id) && showable(id, back + 1),
+          );
+          shoot(at(back), ids.length ? ids : [e.window]);
+        }
+        return;
+      }
       // Gestures soon after in other tiles share the shot.
       const soon = events
         .slice(i, i + 6)
-        .filter((n) => n.window && !['appear', 'raise'].includes(n.kind) && n.t - e.t <= SHOT.groupS * 1000)
+        .filter((n) => n.window && !['appear', 'raise', 'look'].includes(n.kind) && n.t - e.t <= SHOT.groupS * 1000)
         .map((n) => n.window)
         .filter((id) => (layer === 'tiles') === TILES.includes(id));
       const ids = [...new Set(soon)];
@@ -426,7 +481,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     });
 
     for (const g of gestures) {
-      if (g.point && placed[g.window]) {
+      if (g.point && placed[g.window] && g.kind !== 'look') {
         moves.push({ t: at(g.t), act: at(g.act ?? g.t), to: toWorld(g), click: g.kind === 'click' });
       }
       const shown = strip(g);
