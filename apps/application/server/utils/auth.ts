@@ -1,11 +1,21 @@
 import type { H3Event } from 'h3';
 import { apiError } from './api-error';
-import { useSession, updateSession, clearSession as h3ClearSession, setResponseHeader } from 'h3';
+import {
+  useSession,
+  updateSession,
+  clearSession as h3ClearSession,
+  setResponseHeader,
+  getCookie,
+  setCookie,
+  deleteCookie,
+  sealSession,
+  unsealSession,
+} from 'h3';
 import { getDatabase } from '../database';
 import { users, apiKeys, appSettings } from '../database/schema';
 import { and, eq, ne, notExists, sql } from 'drizzle-orm';
 import type { User } from '../database/schema';
-import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
+import { scrypt, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
   ADMIN_ACCESS,
@@ -279,6 +289,88 @@ export async function setUserSession(event: H3Event, sessionData: SessionData): 
 export async function clearUserSession(event: H3Event): Promise<void> {
   const config = useRuntimeConfig(event);
   await h3ClearSession(event, sessionOptions(config));
+}
+
+/** What a sign-in waiting for its second factor keeps between its two steps. */
+export interface PendingSignIn {
+  userId: number;
+  /** The user's session epoch when the first step passed: a later bump ends the sign-in too. */
+  sessionEpoch: number;
+  /** The first step: `password`, `github` or `google`. */
+  method: string;
+}
+
+/** A browser a person chose to trust: it skips the code for them while their `trustId` stays the same. */
+export interface TrustedBrowser {
+  userId: number;
+  trustId: string;
+}
+
+export const PENDING_SIGN_IN_COOKIE_NAME = '__Host-piwi_two_factor';
+export const TRUSTED_BROWSER_COOKIE_NAME = '__Host-piwi_trusted';
+const PENDING_SIGN_IN_MAX_AGE_SEC = 5 * 60;
+export const TRUSTED_BROWSER_DAYS = 30;
+
+/** Another sealed cookie of the sign-in: the session's key and attributes, its own name and lifetime. */
+function sealedCookieOptions(event: H3Event, name: string, maxAge: number) {
+  return { ...sessionOptions(useRuntimeConfig(event)), name, maxAge, sessionHeader: false as const };
+}
+
+/** The data of a sealed cookie of the sign-in, or null when it is missing, expired or not ours. Sets no cookie. */
+async function readSealedCookie<T>(event: H3Event, name: string, maxAge: number): Promise<T | null> {
+  const sealed = getCookie(event, name);
+  if (!sealed) return null;
+  try {
+    const unsealed = await unsealSession(event, sealedCookieOptions(event, name, maxAge), sealed);
+    return (unsealed?.data as T | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes a sealed cookie of the sign-in afresh, whatever the request held. */
+async function writeSealedCookie(event: H3Event, name: string, maxAge: number, data: object): Promise<void> {
+  const options = sealedCookieOptions(event, name, maxAge);
+  event.context.sessions ??= Object.create(null);
+  event.context.sessions![name] = { id: randomUUID(), createdAt: Date.now(), data: { ...data } };
+  setCookie(event, name, await sealSession(event, options), { ...options.cookie, maxAge });
+}
+
+function clearSealedCookie(event: H3Event, name: string): void {
+  delete event.context.sessions?.[name];
+  deleteCookie(event, name, sessionOptions(useRuntimeConfig(event)).cookie);
+}
+
+/** Remembers a sign-in whose first step passed, for five minutes, until its code is typed. */
+export async function setPendingSignIn(event: H3Event, pending: PendingSignIn): Promise<void> {
+  await writeSealedCookie(event, PENDING_SIGN_IN_COOKIE_NAME, PENDING_SIGN_IN_MAX_AGE_SEC, pending);
+}
+
+export async function getPendingSignIn(event: H3Event): Promise<PendingSignIn | null> {
+  const pending = await readSealedCookie<PendingSignIn>(
+    event,
+    PENDING_SIGN_IN_COOKIE_NAME,
+    PENDING_SIGN_IN_MAX_AGE_SEC,
+  );
+  return pending && typeof pending.userId === 'number' ? pending : null;
+}
+
+export function clearPendingSignIn(event: H3Event): void {
+  clearSealedCookie(event, PENDING_SIGN_IN_COOKIE_NAME);
+}
+
+/** Trusts this browser for a person for 30 days. */
+export async function setTrustedBrowser(event: H3Event, trusted: TrustedBrowser): Promise<void> {
+  await writeSealedCookie(event, TRUSTED_BROWSER_COOKIE_NAME, TRUSTED_BROWSER_DAYS * 24 * 60 * 60, trusted);
+}
+
+export async function getTrustedBrowser(event: H3Event): Promise<TrustedBrowser | null> {
+  const trusted = await readSealedCookie<TrustedBrowser>(
+    event,
+    TRUSTED_BROWSER_COOKIE_NAME,
+    TRUSTED_BROWSER_DAYS * 24 * 60 * 60,
+  );
+  return trusted && typeof trusted.userId === 'number' && typeof trusted.trustId === 'string' ? trusted : null;
 }
 
 /**

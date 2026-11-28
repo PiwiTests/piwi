@@ -3528,6 +3528,25 @@ export const auditEvents = sqliteTable(
   }),
 );
 
+// A person's two-factor sign-in: their authenticator's secret and the hashes of their unused recovery codes. A row
+// without `confirmedAt` is a setup in progress, which the next setup replaces.
+export const userTwoFactor = sqliteTable('user_two_factor', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  secret: text('secret').notNull(), // the TOTP secret, sealed with PIWI_SECRET_KEY (`encryptSecret`)
+  confirmedAt: integer('confirmed_at', { mode: 'timestamp_ms' }),
+  lastStep: integer('last_step'), // the last time step a code was accepted for: a code is accepted once
+  recoveryCodes: text('recovery_codes', { mode: 'json' }).$type<string[]>().notNull(), // SHA-256 hex of each unused code
+  trustId: text('trust_id').notNull(), // what a trusted browser's cookie names; a new one forgets every trusted browser
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 export type CredentialRow = typeof credentials.$inferSelect;
 export type CredentialUseRow = typeof credentialUses.$inferSelect;
 export type CredentialUserTokenRow = typeof credentialUserTokens.$inferSelect;

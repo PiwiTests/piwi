@@ -489,6 +489,16 @@ const authEnabled = computed(() => config.public.authEnabled);
       </SectionCard>
 
       <SectionCard
+        icon="i-lucide-shield-check"
+        title="Two-factor sign-in"
+        help="account.two-factor"
+        data-shot="account-two-factor"
+        data-tour="account-two-factor"
+      >
+        <TwoFactorSettings />
+      </SectionCard>
+
+      <SectionCard
         icon="i-lucide-plug"
         title="Connected apps"
         help="settings.connected-apps"

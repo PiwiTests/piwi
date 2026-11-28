@@ -4,6 +4,7 @@ import { users } from '../../database/schema';
 import { claimAccountToken, releaseAccountToken } from '../../utils/account-tokens';
 import { hashPassword, revokeUserSessions } from '../../utils/auth';
 import { clearUserSession } from '../../utils/auth';
+import { forgetTrustedBrowsers } from '../../utils/two-factor';
 import { checkRateLimit, rateLimitClientIp, rateLimitedError, releaseRateLimit } from '../../utils/rate-limit';
 import { z } from 'zod';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
@@ -64,6 +65,7 @@ export default eventHandler(async (event) => {
   // Revoke every existing session for this account so a stolen session cannot
   // outlive the reset, then clear the current cookie for good measure.
   await revokeUserSessions(validated.userId);
+  await forgetTrustedBrowsers(db, validated.userId);
   await clearUserSession(event).catch(() => {});
 
   const account = updated[0]!;

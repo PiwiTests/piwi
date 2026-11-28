@@ -3480,3 +3480,22 @@ export const auditEvents = pgTable(
     actionIdx: index('idx_audit_events_action').on(t.action, t.createdAt),
   }),
 );
+
+// A person's two-factor sign-in: their authenticator's secret and the hashes of their unused recovery codes. A row
+// without `confirmedAt` is a setup in progress, which the next setup replaces.
+export const userTwoFactor = pgTable('user_two_factor', {
+  userId: integer('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  secret: text('secret').notNull(), // the TOTP secret, sealed with PIWI_SECRET_KEY (`encryptSecret`)
+  confirmedAt: timestamp('confirmed_at', { mode: 'date' }),
+  lastStep: integer('last_step'), // the last time step a code was accepted for: a code is accepted once
+  recoveryCodes: jsonb('recovery_codes').$type<string[]>().notNull(), // SHA-256 hex of each unused code
+  trustId: text('trust_id').notNull(), // what a trusted browser's cookie names; a new one forgets every trusted browser
+  createdAt: timestamp('created_at', { mode: 'date' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: timestamp('updated_at', { mode: 'date' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

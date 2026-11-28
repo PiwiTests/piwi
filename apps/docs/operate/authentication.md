@@ -6,16 +6,16 @@ lang: en-US
 
 # Authentication
 
-This page covers sign-in, instance roles, OAuth and user accounts; project roles are on [Access, roles and groups](./project-access), keys on [API keys](./api-keys). Sign-in is **off by default**: every request then acts as one administrator. Turn it on before anyone else can reach the instance; the [production checklist](./production-checklist) lists the rest.
+This page covers sign-in, instance roles, OAuth and accounts; project roles are on [Access, roles and groups](./project-access), keys on [API keys](./api-keys). Sign-in is **off by default**: every request then acts as one administrator. Turn it on before anyone else can reach the instance; the [production checklist](./production-checklist) lists the rest.
 
 ## Roles
 
 Every account holds one **instance role**:
 
-| Instance role | What it can do |
-|------|-------------|
+| Instance role     | What it can do                                                                                                                                                                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Administrator** | Everything, on every project: users, groups, instance settings, AI providers, Jira connections, storage, tags, creating and deleting projects (a first upload [can create one too](./project-access#all-projects-or-one-project)). Never restricted by project roles. |
-| **Member** | Signs in and manages their own profile, API keys, dashboards, notification channels and subscriptions. Everything else comes from their project roles. |
+| **Member**        | Signs in and manages their own profile, API keys, dashboards, notification channels and subscriptions. Everything else comes from their project roles.                                                                                                                |
 
 A Member's rights inside a project come from the **project roles** granted to them or their groups ([Access, roles and groups](./project-access)). The Administrator role is granted to a user, never to a group.
 
@@ -63,10 +63,10 @@ link to `/login#setup=<token>`, the token percent-encoded, fills it in, and the 
 
 ## Logging in
 
-Sign in at `/login` with your username or your email address (letter case ignored, verified or not). A username wins
+Sign in at `/login` with your username or email address (letter case ignored, verified or not). A username wins
 over another account's email, such as the old address a provider-created account kept as its username.
 
-A session is an encrypted cookie, `__Host-piwi_session`, lasting 7 days, that neighboring subdomains cannot set. It is marked `Secure`, so browser sign-in needs HTTPS, except on `localhost`. Signing out ends the account's sessions in every browser.
+A session is an encrypted cookie, `__Host-piwi_session`, lasting 7 days, that neighboring subdomains cannot set. It is marked `Secure`, so browser sign-in needs HTTPS, except on `localhost`. Signing out ends the account's sessions in every browser. [Two-factor sign-in](./two-factor-sign-in) adds a code.
 
 ## OAuth (Google, GitHub)
 
@@ -110,7 +110,7 @@ A rejected sign-in returns to the login page, saying why.
 
 A first provider sign-in links an existing account or creates one. Email addresses are compared ignoring case, and an address belongs to at most one account.
 
-- If a user with the same **verified** email exists (and isn't linked to a *different* provider), that account is linked. Linking needs proof on both sides: the provider asserts the email is verified, **and** the local account verified it too (a verification link, an accepted invite, or an earlier provider sign-in), so an address someone typed into their own profile cannot capture another person's sign-in.
+- If a user with the same **verified** email exists (and isn't linked to a _different_ provider), that account is linked. Linking needs proof on both sides: the provider asserts the email is verified, **and** the local account verified it too (a verification link, an accepted invite, or an earlier provider sign-in), so an address someone typed into their own profile cannot capture another person's sign-in.
 - If the matching account has **not** verified the address, the sign-in is refused, saying why. The account's owner signs in with its password (or accepts their invite first) and connects the provider from **Settings → Account**.
 - If the matching account is **linked to a different provider**, the sign-in is refused: one provider per account.
 - Otherwise, a new user is created as a **Member** with no project role and no password, so it always signs in through its provider and sees nothing until it is [granted a role](./project-access#default-is-no-access). An email the provider has not verified never links an account, so GitHub accounts with no verified primary email always get a new account.
@@ -131,7 +131,7 @@ Signed-in users link a provider from **Settings → Account → Connected accoun
 ## User management
 
 Administrators manage accounts under **Settings → Users** (`/settings/users`). **Add user** creates one with a
-username, an instance role, an optional display name and email, and a password. Without one, the row's **Send invite email**
+username, instance role, optional display name and email, and password. Without one, the row's **Send invite email**
 button mails the user a link to set their own. Each row shows the user's instance role and
 [groups](./project-access#groups).
 

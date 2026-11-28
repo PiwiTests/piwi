@@ -7,7 +7,7 @@
  */
 import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { groupMembers, groups, projects, roleBindings, users } from '../../server/database/schema';
+import { groupMembers, groups, projects, roleBindings, users, userTwoFactor } from '../../server/database/schema';
 import type { AuditActor } from '#shared/audit-events';
 import { actorUserId, recordAuditEvent } from './audit-events';
 import type { DrizzleDB } from './db';
@@ -204,7 +204,21 @@ async function dropAdministratorRole(db: DrizzleDB, userId: number, role: string
 
 type UserRow = Awaited<ReturnType<typeof listUsers>>['users'][number];
 
-function toUserListItem(row: UserRow, groupIds: number[], invitation: OperatorInvitation | undefined): UserListItem {
+/** The users who have two-factor sign-in on. */
+async function twoFactorUserIds(db: DrizzleDB): Promise<Set<number>> {
+  const rows = await db
+    .select({ userId: userTwoFactor.userId })
+    .from(userTwoFactor)
+    .where(isNotNull(userTwoFactor.confirmedAt));
+  return new Set(rows.map((row) => row.userId));
+}
+
+function toUserListItem(
+  row: UserRow,
+  groupIds: number[],
+  invitation: OperatorInvitation | undefined,
+  twoFactor: boolean,
+): UserListItem {
   return {
     id: row.id,
     username: row.username,
@@ -216,6 +230,7 @@ function toUserListItem(row: UserRow, groupIds: number[], invitation: OperatorIn
     emailVerified: row.emailVerified,
     oauthProvider: row.oauthProvider,
     avatarUploaded: row.avatarKey !== null,
+    twoFactor,
     operatorInvitation: invitation ? { invitedAt: invitation.invitedAt, expiresAt: invitation.expiresAt } : null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -224,12 +239,15 @@ function toUserListItem(row: UserRow, groupIds: number[], invitation: OperatorIn
 
 /** Every user with their instance role and groups: what administrators see. */
 export async function listUserItems(db: DrizzleDB): Promise<UserListItem[]> {
-  const [{ users: rows }, groupIdsByUser, invitations] = await Promise.all([
+  const [{ users: rows }, groupIdsByUser, invitations, twoFactor] = await Promise.all([
     listUsers(db),
     getGroupIdsByUser(db),
     invitationsByUser(db),
+    twoFactorUserIds(db),
   ]);
-  return rows.map((row) => toUserListItem(row, groupIdsByUser.get(row.id) ?? [], invitations.get(row.id)));
+  return rows.map((row) =>
+    toUserListItem(row, groupIdsByUser.get(row.id) ?? [], invitations.get(row.id), twoFactor.has(row.id)),
+  );
 }
 
 type ProjectScope = 'all' | Set<number>;
@@ -310,7 +328,12 @@ async function userItem(db: DrizzleDB, userId: number): Promise<UserListItem> {
   const row = rows.find((r) => r.id === userId);
   if (!row) throw new AccessError(404, 'User not found');
   const groupIds = (await getUserGroups(db, userId)).map((g) => g.id).sort((a, b) => a - b);
-  return toUserListItem(row, groupIds, (await invitationsByUser(db)).get(userId));
+  return toUserListItem(
+    row,
+    groupIds,
+    (await invitationsByUser(db)).get(userId),
+    (await twoFactorUserIds(db)).has(userId),
+  );
 }
 
 /**
