@@ -25,6 +25,7 @@ import {
 } from '@piwitests/core/live-view';
 import { LatestPacer, MAX_VIEW_FPS } from '@piwitests/core/run-view';
 import type { ConnectionSettings } from '../shared/connection-settings.js';
+import { namedRefusal } from '../shared/piwi-client.js';
 import type { CiWatchEnd, RunsAnswer, RunsCiFrame, RunsCiLane } from '../shared/runs.js';
 
 /** The size the Runs window shows a CI lane at, in device pixels: its width at twice the pixels. */
@@ -89,8 +90,13 @@ export function base64Of(bytes: Uint8Array): string {
   return btoa(text);
 }
 
-/** Why the instance refused, in its own words when it gave some, else its status. */
+/**
+ * Why the instance refused: in Piwi Picker's words for a refusal it names (read-only), else in its own words when it
+ * gave some, else its status.
+ */
 async function refusal(response: Response): Promise<RunsAnswer> {
+  const named = await namedRefusal(response);
+  if (named) return { ok: false, message: named, ci: 'refused' };
   let said: unknown = null;
   try {
     said = ((await response.json()) as { message?: unknown } | null)?.message;

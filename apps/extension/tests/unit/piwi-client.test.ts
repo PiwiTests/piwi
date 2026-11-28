@@ -2,6 +2,7 @@ import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  namedRefusal,
   fetchCatalog,
   fetchDesktopHubs,
   fetchLocatorIndex,
@@ -16,6 +17,7 @@ import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import { desktopHealth } from './desktop-health';
 import type * as SecretStore from '../../src/shared/secret-store';
 import { wireHeaders } from '../../src/shared/wire-gap.js';
+import { t } from '../../src/shared/i18n';
 
 // The extension's IndexedDB, in memory: the client reads the key from it.
 const secrets = memorySecretArea();
@@ -394,6 +396,26 @@ describe('the desktop app kept as the instance', () => {
     expect(await fetchCatalog(settings, 1)).toEqual([]);
     expect(calls().map(([url]) => url)).toEqual([`${APP}/api/projects/1/test-functions`]);
     expect(calls()[0]![1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
+  });
+});
+
+describe('a refusal the instance names', () => {
+  const refused = (code: string | null) =>
+    Response.json(
+      { statusCode: 409, message: 'The instance’s own sentence.', data: code ? { errorCode: code } : {} },
+      { status: 409 },
+    );
+
+  test('is said in Piwi Picker’s words: read-only, or no files while its storage is full', async () => {
+    expect(await namedRefusal(refused('READ_ONLY'))).toBe(t('common_instanceReadOnly'));
+    expect(await namedRefusal(refused('STORAGE_QUOTA_FILES_REFUSED'))).toBe(t('common_instanceQuotaFiles'));
+  });
+
+  test('leaves any other answer to the caller, its body unread', async () => {
+    const duplicate = refused(null);
+    expect(await namedRefusal(duplicate)).toBeNull();
+    expect(await duplicate.json()).toMatchObject({ message: 'The instance’s own sentence.' });
+    expect(await namedRefusal(new Response('Bad gateway', { status: 502 }))).toBeNull();
   });
 });
 

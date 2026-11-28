@@ -81,6 +81,8 @@ export function healthOutcome(error: unknown): HealthOutcome {
   ]);
   if ([t('common_apiKeyRejected'), t('common_projectKeyRejected'), ...refused].includes(message)) return 'unauthorized';
   const answered = [
+    t('common_instanceReadOnly'),
+    t('common_instanceQuotaFiles'),
     t('common_noLocatorIndex'),
     t('common_sendForbidden'),
     t('common_sendTooLarge'),

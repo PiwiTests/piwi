@@ -174,6 +174,12 @@
       }
     }
   },
+  "common_instanceReadOnly": {
+    "message": "Die Instanz ist vorerst schreibgeschützt: Sie nimmt nichts Neues an, bis sie wieder beschreibbar ist."
+  },
+  "common_instanceQuotaFiles": {
+    "message": "Der Speicher der Instanz ist voll, daher nimmt sie vorerst keine Screenshots an: Senden Sie den Bug-Report ohne sie."
+  },
   "common_instanceUnreachable": {
     "message": "Piwi Picker konnte die Instanz nicht erreichen: Prüfen Sie die Adresse und ob die Instanz läuft."
   },

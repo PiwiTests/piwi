@@ -6,6 +6,14 @@ import { setInstanceApiKey, type ConnectionSettings } from '../../src/shared/con
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import type * as SecretStore from '../../src/shared/secret-store';
 import { wireHeaders } from '../../src/shared/wire-gap.js';
+import { t } from '../../src/shared/i18n';
+
+/** The answer of an instance that is read-only for now. */
+const READ_ONLY_BODY = {
+  statusCode: 409,
+  message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+  data: { errorCode: 'READ_ONLY' },
+};
 
 // The extension's IndexedDB, in memory: the client reads the key from it.
 const secrets = memorySecretArea();
@@ -208,6 +216,13 @@ describe('the connect and pattern requests', () => {
       vi.fn(async () => respond(429)),
     );
     await expect(startConnect('https://piwi.test', { browser: 'Chrome', os: '' })).rejects.toThrow(/Too many/);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(409, READ_ONLY_BODY)),
+    );
+    await expect(startConnect('https://piwi.test', { browser: 'Chrome', os: '' })).rejects.toThrow(
+      t('common_instanceReadOnly'),
+    );
   });
 
   test('startConnect refuses a verification page that is not a web page', async () => {
@@ -268,6 +283,14 @@ describe('the connect and pattern requests', () => {
       vi.fn(async () => respond(409)),
     );
     await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(/already/);
+    // A read-only instance refuses with 409 too, and says so by its code: nothing about a duplicate.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(409, READ_ONLY_BODY)),
+    );
+    await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(
+      t('common_instanceReadOnly'),
+    );
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => respond(201, { items: [] })),

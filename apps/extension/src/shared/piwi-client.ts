@@ -12,6 +12,7 @@ import type { EditorPairing, EditorSendPayload } from '@piwitests/core/editor-se
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
+import { QUOTA_FILES_CODE, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { liveUrlOf, parseLiveAnswer, type LiveHub } from '@piwitests/core/run-hub';
 import {
   getInstanceApiKey,
@@ -445,7 +446,7 @@ export async function startConnect(instanceUrl: string, client: ClientInfo): Pro
   }
   if (res.status === 404 || res.status === 405) throw new Error(t('options_connectUnsupported'));
   if (res.status === 429) throw new Error(t('options_connectTooMany'));
-  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
+  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_instanceStatus', { status: res.status }));
   const body = ((await instanceJson(res)) ?? {}) as Partial<ConnectStart>;
   if (
     typeof body.deviceCode !== 'string' ||
@@ -546,7 +547,7 @@ export async function addServerPattern(
   if (res.ok) return;
   if (res.status === 401) throw new Error(t('common_apiKeyRejected'));
   if (res.status === 403) throw new Error(t('options_addForbidden'));
-  if (res.status === 409) throw new Error(t('options_addDuplicate'));
+  if (res.status === 409) throw new Error((await namedRefusal(res)) ?? t('options_addDuplicate'));
   if (res.status === 400) throw new Error(t('options_addInvalid'));
   throw new Error(t('common_instanceStatus', { status: res.status }));
 }
@@ -611,7 +612,26 @@ const BUG_REPORT_PARTS = {
 } as const;
 
 /** Why the instance answered a request the way it did, as a sentence to show. */
+/**
+ * The sentence for a refusal the instance names in its answer: that it is read-only for now, or that its storage is
+ * full and it takes no files; null for any other answer. Reads a copy of the body, which stays the caller's to read.
+ */
+export async function namedRefusal(res: Response): Promise<string | null> {
+  if (res.status !== 409) return null;
+  const code = refusalCode(
+    await res
+      .clone()
+      .text()
+      .catch(() => ''),
+  );
+  if (code === READ_ONLY_CODE) return t('common_instanceReadOnly');
+  if (code === QUOTA_FILES_CODE) return t('common_instanceQuotaFiles');
+  return null;
+}
+
 async function refusal(res: Response): Promise<string> {
+  const named = await namedRefusal(res);
+  if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
   if (res.status === 403) return t('common_sendForbidden');
   if (res.status === 404) return t('common_bugReportsUnsupported');
