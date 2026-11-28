@@ -27,6 +27,7 @@ import type { DbClient } from '../../database';
 import { randomBytes } from 'node:crypto';
 import { hashToken } from '../token-hash';
 import { CredentialRefusedError, type CredentialActor } from '../credentials';
+import type { AuditActor } from '#shared/audit-events';
 import { apiError } from '../api-error';
 import { CONNECTION_NOT_FOUND } from '#shared/integrations/connection-access';
 import { JiraClient, parseJiraIssueUrl } from './jira/client';
@@ -305,7 +306,7 @@ async function savedCredentialId(
     typed: Record<string, string>;
     credentialId: number | null;
     selfId: number | null;
-    createdBy: number | null;
+    actor?: AuditActor;
   },
 ): Promise<{ id: number | null; changed: boolean }> {
   if (!isCredentialConnection(input.provider) || !input.endpoint) return { id: null, changed: false };
@@ -316,8 +317,8 @@ async function savedCredentialId(
 export interface ConnectionCredentialInput {
   /** The credential picked in the form; undefined keeps the one the connection names. */
   credentialId?: number | null;
-  /** Who saves it: the owner of a credential the token typed creates. */
-  createdBy?: number | null;
+  /** Who saves it: the owner of a credential the token typed creates, and who its audit events name. */
+  actor?: AuditActor;
 }
 
 export async function createConnection(
@@ -333,7 +334,7 @@ export async function createConnection(
     typed: nonEmptyValues(input.credentials),
     credentialId: input.credentialId ?? null,
     selfId: null,
-    createdBy: input.createdBy ?? null,
+    actor: input.actor,
   });
   const [row] = await db
     .insert(integrationConnections)
@@ -384,7 +385,7 @@ export async function updateConnection(
     typed,
     credentialId: input.credentialId !== undefined ? input.credentialId : row.credentialId,
     selfId: row.id,
-    createdBy: input.createdBy ?? null,
+    actor: input.actor,
   });
   if (saved.id !== row.credentialId || saved.changed) {
     updates.credentialId = saved.id;

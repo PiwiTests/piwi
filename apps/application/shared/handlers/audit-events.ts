@@ -1,8 +1,9 @@
 /**
  * The audit log (`audit_events`): who signed in, failed to sign in or signed out, who changed a password, who changed
- * who may do what, and what the operator did. The code that makes a change records it once the change is made, with
- * the actor of the request; the access changes the demo makes too go through the shared handlers that record them.
- * Administrators read the whole log, and a project's admins the access changes on their project.
+ * who may do what, who changed a setting, a credential, a connection or a channel, and what the operator did. The code
+ * that makes a change records it once the change is made, with the actor of the request; the demo records the same
+ * events through the same shared handlers and builders. Administrators read the whole log, and a project's admins
+ * their project's history.
  */
 
 import { and, desc, eq, gte, inArray, isNull, like, lt, lte, or, type SQL } from 'drizzle-orm';

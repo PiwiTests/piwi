@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { projectAuditName, projectDeletedEvent } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../utils/audit';
 import { projects } from '../../database/schema';
 import { eq } from 'drizzle-orm';
 import { requireProjectAccess, requireRouteId } from '../../utils/project-access';
@@ -18,7 +21,7 @@ defineRouteMeta({
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
 
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
 
   const db = await getDatabase();
   const existing = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, id));
@@ -27,7 +30,9 @@ export default eventHandler(async (event) => {
     throw apiError({ statusCode: 404, message: 'Project not found' });
   }
 
+  const name = await projectAuditName(db, id);
   await deleteProject(id);
+  await recordAuditEvent(db, requestAuditActor(event, user), projectDeletedEvent(id, name ?? `#${id}`));
 
   return { success: true };
 });

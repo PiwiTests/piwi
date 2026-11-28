@@ -18,6 +18,8 @@ import type { AccessSummary } from '#shared/permissions';
 /** The caller and the per-user credential a token route names. */
 export interface UserTokenRoute {
   db: DbClient;
+  /** The signed-in person, for the audit log. */
+  user: { id: number; username: string };
   viewer: { access: AccessSummary; userId: number };
   record: CredentialRecord;
   entry: MyCredentialEntry;
@@ -41,7 +43,7 @@ export async function requireUserTokenRoute(event: H3Event): Promise<UserTokenRo
   const record = await loadCredentialRecord(db, id);
   const entry = record?.perUser ? await myCredential(db, viewer, id) : null;
   if (!record || !entry) throw apiError({ statusCode: 404, message: 'Credential not found' });
-  return { db, viewer, record, entry };
+  return { db, user, viewer, record, entry };
 }
 
 /** Refuse a test past the limit for this person and credential (429). */

@@ -1,4 +1,7 @@
 import { createEnvironment } from '#shared/handlers/environments';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { projectSectionEvent } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../../utils/audit';
 import { environmentInputSchema } from '#shared/environments';
 import { getDatabase } from '../../../../database';
 import { requireProjectAccess, requireRouteId } from '../../../../utils/project-access';
@@ -16,11 +19,16 @@ defineRouteMeta({
 
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
   const parsed = environmentInputSchema.safeParse(await readBody(event));
   if (!parsed.success) throw apiError({ statusCode: 400, message: 'Invalid request body', data: parsed.error.issues });
-  const result = await createEnvironment(await getDatabase(), id, parsed.data);
+  const db = await getDatabase();
+  const result = await createEnvironment(db, id, parsed.data);
   if (!result.ok) throw apiError({ statusCode: result.statusCode, message: result.problems.join(' ') });
+  const created = result.environment;
+  await recordAuditEvent(db, requestAuditActor(event, user), () =>
+    projectSectionEvent(db, id, { action: 'project.environment-created', environment: created.key }),
+  );
   setResponseStatus(event, 201);
   return { environment: result.environment };
 });

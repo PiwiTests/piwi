@@ -1,4 +1,6 @@
 import { getDatabase } from '../../../database';
+import { saveProjectSection } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../utils/audit';
 import { integrationConnections } from '../../../database/schema';
 import { eq } from 'drizzle-orm';
 import { isProviderOfKind } from '#shared/integrations/registry';
@@ -18,7 +20,7 @@ defineRouteMeta({
 
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
   const db = await getDatabase();
 
   const body = (await readBody(event)) as Record<string, unknown> | null;
@@ -38,6 +40,13 @@ export default eventHandler(async (event) => {
     }
   }
 
-  await writeProjectIntegration(db, id, body);
+  await saveProjectSection(
+    db,
+    requestAuditActor(event, user),
+    id,
+    'issueTracker',
+    () => readProjectIntegration(db, id),
+    () => writeProjectIntegration(db, id, body),
+  );
   return await readProjectIntegration(db, id);
 });

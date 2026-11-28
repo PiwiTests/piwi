@@ -8,13 +8,29 @@ defineRouteMeta({
     tags: ['Users'],
     summary: 'Read the audit log',
     description:
-      'Returns the audit log, newest first, 50 events at a time (`limit` up to 1000): sign-ins, failed sign-ins and sign-outs, password changes, and every change to users, roles, groups, project access, API keys and MCP clients, with who made it, from which address, and the operator’s actions. Answers `{ items, nextCursor }`; `nextCursor` is passed back as `before`. `category` (the part of an action before its dot) or `action`, `actorUserId`, `subjectType` (and with it `subjectId`), `projectId`, and `from` and `to` (ISO instants, both included) filter the events. Requires `users:manage` (administrators only).',
+      'Returns the audit log, newest first, 50 events at a time (`limit` up to 1000): sign-ins, failed sign-ins and sign-outs, password changes, and every change to users, roles, groups, project access, API keys, MCP clients, the instance’s and projects’ settings, credentials, tracker connections and notification channels, with who made it, from which address, and the operator’s actions. Answers `{ items, nextCursor }`; `nextCursor` is passed back as `before`. `category` (the part of an action before its dot) or `action`, `actorUserId`, `subjectType` (and with it `subjectId`), `projectId`, and `from` and `to` (ISO instants, both included) filter the events. Requires `users:manage` (administrators only).',
     parameters: [
       {
         name: 'category',
         in: 'query',
         required: false,
-        schema: { type: 'string', enum: ['auth', 'user', 'group', 'access', 'api-key', 'mcp-client', 'operator'] },
+        schema: {
+          type: 'string',
+          enum: [
+            'auth',
+            'user',
+            'group',
+            'access',
+            'api-key',
+            'mcp-client',
+            'settings',
+            'project',
+            'credential',
+            'connection',
+            'channel',
+            'operator',
+          ],
+        },
       },
       { name: 'action', in: 'query', required: false, schema: { type: 'string' } },
       { name: 'actorUserId', in: 'query', required: false, schema: { type: 'integer' } },
@@ -22,7 +38,10 @@ defineRouteMeta({
         name: 'subjectType',
         in: 'query',
         required: false,
-        schema: { type: 'string', enum: ['user', 'group', 'instance'] },
+        schema: {
+          type: 'string',
+          enum: ['user', 'group', 'project', 'credential', 'connection', 'channel', 'instance'],
+        },
       },
       { name: 'subjectId', in: 'query', required: false, schema: { type: 'integer' } },
       { name: 'projectId', in: 'query', required: false, schema: { type: 'integer' } },

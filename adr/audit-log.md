@@ -1,10 +1,16 @@
 # Audit log
 
+- Status: accepted
+- Date: 2026-11-28
+
 **Status.** Proposed and step 1 built on 2026-11-28: the `audit_events` table, the events of sign-in, passwords,
 users, roles, groups, project access, API keys, MCP clients and the operator's token, Settings → Audit log, a
-project's access history in its Members section, the Excel export, the read routes, the retention variable, the demo
-and the docs (`operate/audit-log.md`). Step 2 (settings, credentials, connections) remains. It widens section 10.2 of
-[roles-and-groups.md](roles-and-groups.md), the access change log, to every security event.
+project's history in its Members section, the Excel export, the read routes, the retention variable, the demo and the
+docs (`operate/audit-log.md`). Step 2 built the same day: the instance's settings pages, a project's settings,
+environments, capabilities, URL patterns and bindings, credentials and people's own tokens, tracker connections and
+notification channels. Left out, and planned nowhere: tags, report schedules, a person's own subscriptions and
+dashboards, and a project created by its first run's upload. It widens section 10.2 of [roles-and-groups.md](../proposals/roles-and-groups.md), the access change log,
+to every security event.
 
 **Scope:** `shared/audit-events.ts` (actions, actor, filters, sentences), `shared/handlers/audit-events.ts` (write,
 read, prune), the shared access handlers (`project-access.ts`, `groups.ts`, `role-bindings.ts`, `users.ts`), the sign-in,
@@ -68,9 +74,22 @@ project, small details (names, roles, counts) and the client's address.
 
 ## 3. Step 2: settings, credentials, connections
 
-Instance and project settings, credentials (created, changed, deleted, shared), Jira and Zephyr Scale connections,
-notification channels and CI actions. Each is recorded by the handler that saves it, with the subject types they need
-(`credential`, `connection`, `channel`, `setting`), and a project's settings appear in its history.
-
-**Done when.** A change to a credential's scope, a connection or a project's settings appears once in the log with its
-actor, and a project admin sees their project's settings changes in its history.
+- **Nothing is recorded when nothing changed.** Every event compares what it records before and after the change: a
+  form saved as it was, or a list reordered, writes no row.
+- **Instance settings** are one `settings.changed` per page saved (`area`), naming the fields whose values differ
+  between the settings read before and after (`settingsChangedEvent`). The AI page records what it wrote even when it
+  then refuses the request, since its fields are saved one after the other; the other pages check everything first.
+- **A project's settings** are one `project.updated` naming the fields the request sent whose values differ
+  (`projectSettingsSnapshot`, `recordProjectUpdated`), with the fields they change in turn (the live view's pause, the
+  default environment an environment copy carries), never a run variable's value; its capabilities, URL patterns and
+  bindings name their section (`saveProjectSection`), and its environments have events of their own. They carry the
+  project, so its history shows them.
+- **Credentials** are about the credential: service, host, the fields changed and `secret` when it was replaced, and
+  whether everyone's own tokens went with the change; a person's own token saved or removed names whose. A credential
+  made, rotated or deleted by another form (a connection's token, an AI role's key, a Slack channel's bot token, the
+  delete of a connection or channel) records the same events (`recordCredentialSaved`, `deleteCredentialIfUnused`), so
+  a credential's history is whole. Moving the tokens of older releases into credentials at startup records nothing.
+- **Connections and channels** are about the connection or channel, naming the provider and host, or the type and
+  whether it is everyone's: never a token, a secret or a webhook address.
+- **Done when** a change of each kind appears once in the log with its actor, nothing appears for a save that changed
+  nothing, and a project admin sees their project's settings changes in its history: `tests/unit/audit-events.test.ts`.

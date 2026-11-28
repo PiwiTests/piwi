@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { channelAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { notificationChannels } from '../../database/schema';
 import { getRequestAccess, requireAuth, isAuthEnabled } from '../../utils/auth';
 import { encryptSecret, getEncryptionKey } from '../../utils/crypto';
@@ -75,7 +78,7 @@ export default eventHandler(async (event) => {
       (await saveSlackChannelCredential(db, {
         name,
         token: (config.token as string).trim(),
-        createdBy: user.id || null,
+        actor: requestAuditActor(event, user),
       }));
     storedConfig = { credentialId, channelId: (config.channelId as string).trim() };
   } else if (type === 'slack' && slackDelivery(config) === 'api') {
@@ -97,6 +100,8 @@ export default eventHandler(async (event) => {
       verified,
     })
     .returning();
+  if (channel)
+    await recordAuditEvent(db, requestAuditActor(event, user), channelAuditEvent('channel.created', channel));
 
   return {
     success: true,

@@ -1,4 +1,7 @@
 import { getDatabase } from '../../../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireAuth } from '../../../utils/auth';
 import { getAppSetting, setAppSetting } from '../../../utils/app-settings';
 import { resolveContextLimits, envManagedLimitKeys } from '../../../utils/ai-context-limits';
@@ -21,7 +24,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
 
   const body = (await readBody(event).catch(() => null)) as {
     limits?: Partial<Record<keyof ContextLimits, unknown>>;
@@ -34,6 +37,8 @@ export default eventHandler(async (event) => {
   const next = mergeContextLimitsUpdate(stored, incoming, envManaged);
 
   await setAppSetting(db, CONTEXT_LIMITS_SETTING_KEY, next);
+  const changed = settingsChangedEvent('ai-limits', stored ?? {}, next);
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
 
   return {
     limits: await resolveContextLimits(db),

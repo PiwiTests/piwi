@@ -1,4 +1,7 @@
 import { getDatabase } from '../../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { credentialTokensEvent, loadCredentialRecord } from '#shared/handlers/credentials';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireSessionAuth } from '../../../utils/auth';
 import { authorizedPagePath, finishUserAuthorization, OAUTH_CALLBACK_PATH } from '../../../utils/credential-oauth';
 import { publicBaseUrl } from '../../../utils/public-base-url';
@@ -35,5 +38,17 @@ export default eventHandler(async (event) => {
         redirectUri: `${publicBaseUrl(event)}${OAUTH_CALLBACK_PATH}`,
       })
     : { ok: false, credentialId: null, returnTo: null, reason: 'sign-in' as const };
+  if (outcome.ok && user && outcome.credentialId) {
+    const db = await getDatabase();
+    const credentialId = outcome.credentialId;
+    await recordAuditEvent(db, requestAuditActor(event, user), async () => {
+      const record = await loadCredentialRecord(db, credentialId);
+      return credentialTokensEvent(
+        'credential.token-saved',
+        { id: credentialId, name: record?.name ?? null },
+        { owner: user.username, authorized: true },
+      );
+    });
+  }
   return sendRedirect(event, authorizedPagePath(base, outcome), 302);
 });

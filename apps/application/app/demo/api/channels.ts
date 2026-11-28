@@ -11,11 +11,14 @@ import {
   deleteCredentialIfUnused,
   freeCredentialName,
   insertCredential,
+  recordCredentialSaved,
   slackChannelCredentialProblem,
 } from '#shared/handlers/credentials';
 import { SLACK_API_ENDPOINT } from '#shared/credentials';
 import { loadReportChannels, type ReportChannel } from '#shared/handlers/reports';
 import type { DrizzleDB } from '#shared/handlers/db';
+import type { AuditActor } from '#shared/audit-events';
+import { actorUserId } from '#shared/handlers/audit-events';
 import { DEMO_CHANNEL } from './demo-channel';
 import { demoHttpError } from './http-error';
 
@@ -63,6 +66,7 @@ export async function listDemoChannels(db: DrizzleDB): Promise<DemoChannel[]> {
 export async function createDemoChannel(
   db: DrizzleDB,
   body: unknown,
+  actor: AuditActor,
 ): Promise<{ success: true; channel: DemoChannel }> {
   const b = (body ?? {}) as { name?: unknown; type?: unknown; config?: unknown };
   const name = typeof b.name === 'string' ? b.name : '';
@@ -96,8 +100,9 @@ export async function createDemoChannel(
           disabled: false,
         },
         null,
-        null,
+        actorUserId(actor),
       );
+      await recordCredentialSaved(db, actor, credentialId, null, false);
     }
     stored = { credentialId, channelId: String(stored.channelId ?? '').trim() };
   }
@@ -129,23 +134,34 @@ export async function createDemoChannel(
 export async function deleteDemoChannel(
   db: DrizzleDB,
   id: number,
+  actor: AuditActor,
   deleteCredential = false,
-): Promise<{ success: true; credentialDeleted: boolean }> {
+): Promise<{
+  success: true;
+  credentialDeleted: boolean;
+  deleted: { id: number; name: string; type: string; userId: number | null };
+}> {
   if (id === DEMO_CHANNEL.id) {
     throw demoHttpError(
       400,
       'Cannot delete your personal email channel. Remove your email in Account settings to disconnect it.',
     );
   }
-  const deleted = await db
-    .delete(notificationChannels)
-    .where(eq(notificationChannels.id, id))
-    .returning({ id: notificationChannels.id, config: notificationChannels.config });
+  const deleted = await db.delete(notificationChannels).where(eq(notificationChannels.id, id)).returning({
+    id: notificationChannels.id,
+    name: notificationChannels.name,
+    type: notificationChannels.type,
+    userId: notificationChannels.userId,
+    config: notificationChannels.config,
+  });
   if (!deleted.length) throw demoHttpError(404, 'Channel not found');
   const credentialId = (deleted[0]!.config as { credentialId?: unknown } | null)?.credentialId;
   const credentialDeleted =
-    deleteCredential && typeof credentialId === 'number' ? await deleteCredentialIfUnused(db, credentialId) : false;
-  return { success: true, credentialDeleted };
+    deleteCredential && typeof credentialId === 'number'
+      ? await deleteCredentialIfUnused(db, credentialId, actor)
+      : false;
+  const { config: _config, ...channel } = deleted[0]!;
+  return { success: true, credentialDeleted, deleted: channel };
 }
 
 /** Every channel a report schedule can name, as the server's `loadReportChannels` lists them. */

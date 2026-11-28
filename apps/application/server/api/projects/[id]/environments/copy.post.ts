@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
+import { environmentsCopiedEvents } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../../utils/audit';
 import { copyEnvironments } from '#shared/handlers/environments';
 import { getDatabase } from '../../../../database';
 import { can } from '#shared/permissions';
@@ -20,7 +23,7 @@ const bodySchema = z.object({ fromProjectId: z.number().int().positive() }).stri
 
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
   const parsed = bodySchema.safeParse(await readBody(event));
   if (!parsed.success) throw apiError({ statusCode: 400, message: 'Invalid request body', data: parsed.error.issues });
   const { fromProjectId } = parsed.data;
@@ -29,7 +32,10 @@ export default eventHandler(async (event) => {
   if (!can(access, 'project:read', fromProjectId)) {
     throw apiError({ statusCode: 403, message: 'No access to the project to copy from' });
   }
-  return copyEnvironments(await getDatabase(), fromProjectId, id, {
+  const db = await getDatabase();
+  const result = await copyEnvironments(db, fromProjectId, id, {
     canManageSource: can(access, 'project:manage', fromProjectId),
   });
+  await recordAuditEvents(db, requestAuditActor(event, user), () => environmentsCopiedEvents(db, id, result));
+  return result;
 });

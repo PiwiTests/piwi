@@ -1,4 +1,6 @@
 import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { getRequestAccess, requireAuth } from '../../utils/auth';
 import { requireRouteId } from '../../utils/project-access';
 import { sealCredentialEnv, sealCredentialSecret, withSecretEnvState } from '../../utils/credentials';
@@ -7,6 +9,7 @@ import { ciServerBaseUrlProblem } from '../../utils/ci-server-dispatch';
 import { openRevocationClient, revokeUserTokens } from '../../utils/credentials';
 import {
   canManageCredential,
+  credentialUpdatedEvent,
   credentialNameTaken,
   credentialReferences,
   credentialScopeRefusal,
@@ -167,6 +170,12 @@ export default eventHandler(async (event) => {
   }
   if (forgetsTokens) await revokeUserTokens(db, record, null, revocation);
   const updated = (await loadCredentialRecord(db, id))!;
+  const changed = credentialUpdatedEvent(updated, {
+    before: record,
+    secretReplaced: Boolean(secret || patch.secretEnv),
+    tokensRemoved: Boolean(forgetsTokens),
+  });
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return {
     credential: withSecretEnvState(
       credentialSummary(

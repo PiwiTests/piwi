@@ -27,7 +27,7 @@ import {
 } from '#shared/project-access';
 
 const props = defineProps<{ projectId: number }>();
-// The attributes a parent passes (its guide anchor) belong to the Members card, not to the access history below it.
+// The attributes a parent passes (its guide anchor) belong to the Members card, not to the project history below it.
 defineOptions({ inheritAttrs: false });
 
 const toast = useToast();
@@ -351,8 +351,8 @@ function add() {
     <CollapsibleSectionCard
       v-if="canManage"
       icon="i-lucide-history"
-      title="Access history"
-      subtitle="Who gave, changed or removed a role on this project"
+      title="Project history"
+      subtitle="Who changed this project’s access and settings"
       help="project.members-history"
       storage-key="project-members-history"
       data-testid="project-members-history"

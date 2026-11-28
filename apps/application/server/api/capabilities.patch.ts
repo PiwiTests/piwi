@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { getDatabase } from '../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { getInstanceDecisions } from '#shared/handlers/setup-status';
+import { requestAuditActor } from '../utils/audit';
 import { isAuthEnabled, requireAuth } from '../utils/auth';
 import { getInstanceCapabilities, setInstanceDecisions } from '#shared/handlers/capabilities';
 import { CAPABILITY_BY_ID, isOptInCapability, type CapabilityId } from '#shared/capabilities';
@@ -19,7 +23,7 @@ const bodySchema = z.object({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const db = await getDatabase();
 
   const validation = bodySchema.safeParse(await readBody(event));
@@ -46,6 +50,9 @@ export default eventHandler(async (event) => {
       message: `Turn sign-in on (PIWI_AUTH_ENABLED) before turning on: ${needsSignIn.join(', ')}`,
     });
   }
+  const before = await getInstanceDecisions(db);
   await setInstanceDecisions(db, validation.data.decisions);
+  const changed = settingsChangedEvent('capabilities', before, await getInstanceDecisions(db));
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return getInstanceCapabilities(db);
 });

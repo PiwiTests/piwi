@@ -1,5 +1,8 @@
 import { z } from 'zod';
 import { getDatabase } from '../../../database';
+import { connectionAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireAuth } from '../../../utils/auth';
 import {
   connectionBaseUrl,
@@ -60,6 +63,7 @@ export default eventHandler(async (event) => {
     );
     if (problem) throw apiError({ statusCode: 400, message: problem });
   }
+  const actor = requestAuditActor(event, user);
   const connection = await refuseSharedChange(() =>
     createConnection(db, {
       provider,
@@ -68,7 +72,17 @@ export default eventHandler(async (event) => {
       config,
       credentials: parsed.data.credentials ?? null,
       credentialId: parsed.data.credentialId ?? null,
-      createdBy: user.id || null,
+      actor,
+    }),
+  );
+  await recordAuditEvent(
+    db,
+    actor,
+    connectionAuditEvent('connection.created', {
+      id: connection.id,
+      name: parsed.data.name,
+      provider,
+      baseUrl: endpoint.baseUrl,
     }),
   );
   return { connection };

@@ -1,7 +1,9 @@
 import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { z } from 'zod';
 import { requireAuth } from '../../utils/auth';
-import { createProject } from '#shared/handlers/projects';
+import { createProject, projectCreatedEvent } from '#shared/handlers/projects';
 
 defineRouteMeta({
   openAPI: {
@@ -21,7 +23,7 @@ const createProjectSchema = z.object({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
 
   const body = await readBody(event);
   const validation = createProjectSchema.safeParse(body);
@@ -38,7 +40,9 @@ export default eventHandler(async (event) => {
   const db = await getDatabase();
 
   try {
-    return await createProject(db, name, label, description, tagIds);
+    const created = await createProject(db, name, label, description, tagIds);
+    await recordAuditEvent(db, requestAuditActor(event, user), projectCreatedEvent(created.project));
+    return created;
   } catch (e: any) {
     if (e?.message === 'A project with this name already exists') {
       throw apiError({ statusCode: 409, message: e.message });

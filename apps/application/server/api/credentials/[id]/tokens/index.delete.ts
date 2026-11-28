@@ -1,8 +1,10 @@
 import { getDatabase } from '../../../../database';
 import { requireSessionAuth } from '../../../../utils/auth';
 import { requireRouteId } from '../../../../utils/project-access';
-import { loadCredentialRecord } from '#shared/handlers/credentials';
+import { credentialTokensEvent, loadCredentialRecord } from '#shared/handlers/credentials';
 import { revokeUserTokens } from '../../../../utils/credentials';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -16,10 +18,18 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireSessionAuth(event);
+  const user = await requireSessionAuth(event);
   const id = requireRouteId(event, 'id', 'credential ID');
   const db = await getDatabase();
   const record = await loadCredentialRecord(db, id);
   if (!record?.perUser) throw apiError({ statusCode: 404, message: 'Credential not found' });
-  return { removed: await revokeUserTokens(db, record, null) };
+  const removed = await revokeUserTokens(db, record, null);
+  if (removed > 0) {
+    await recordAuditEvent(
+      db,
+      requestAuditActor(event, user),
+      credentialTokensEvent('credential.tokens-removed', record, { count: removed }),
+    );
+  }
+  return { removed };
 });

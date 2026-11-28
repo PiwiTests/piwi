@@ -1,6 +1,11 @@
 import { getDatabase } from '../../../../database';
+import { saveProjectSection } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../../utils/audit';
 import { requireProjectAccess, requireRouteId } from '../../../../utils/project-access';
-import { writeTestManagementBinding } from '../../../../utils/integrations/test-management/binding';
+import {
+  readTestManagementBinding,
+  writeTestManagementBinding,
+} from '../../../../utils/integrations/test-management/binding';
 import { getConnectionRow, listTestManagementConnections } from '../../../../utils/integrations/connections';
 import { isProviderOfKind } from '#shared/integrations/registry';
 import { testManagementBindingProblem } from '#shared/integrations/test-management-binding';
@@ -18,7 +23,7 @@ defineRouteMeta({
 
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
   const db = await getDatabase();
 
   const body = (await readBody(event)) as Record<string, unknown> | null;
@@ -40,6 +45,13 @@ export default eventHandler(async (event) => {
     if (problem) throw apiError({ statusCode: 400, message: problem });
   }
 
-  const binding = await writeTestManagementBinding(db, id, body);
+  const binding = await saveProjectSection(
+    db,
+    requestAuditActor(event, user),
+    id,
+    'testManagement',
+    () => readTestManagementBinding(db, id),
+    () => writeTestManagementBinding(db, id, body),
+  );
   return { binding, connections: await listTestManagementConnections(db) };
 });

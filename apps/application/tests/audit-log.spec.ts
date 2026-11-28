@@ -3,10 +3,11 @@ import { test, expect } from './fixtures';
 import { waitForHydration } from './utils';
 
 // Settings → Audit log end to end: a group created, given a member and deleted through the API shows in the log as
-// sentences, the kind filter keeps them, and Export saves a workbook. Auth is off on this server, so the events are
-// made by someone not signed in.
+// sentences, a channel's events keep its type and never its address, the kind filter keeps them, and Export saves a
+// workbook. Auth is off on this server, so the events are made by someone not signed in.
 
 const GROUP = 'audit-log-spec-group';
+const CHANNEL = 'audit-log-spec-channel';
 const MEMBER = { username: 'audit-log-spec-member', password: 'auditlogpassword123', role: 'member' };
 
 async function cleanUp(request: APIRequestContext) {
@@ -14,6 +15,9 @@ async function cleanUp(request: APIRequestContext) {
   for (const group of groups) if (group.name === GROUP) await request.delete(`/api/groups/${group.id}`);
   const { items } = (await (await request.get('/api/users')).json()) as { items: { id: number; username: string }[] };
   for (const user of items) if (user.username === MEMBER.username) await request.delete(`/api/users/${user.id}`);
+  const channels = (await (await request.get('/api/channels')).json()) as { items: { id: number; name: string }[] };
+  for (const channel of channels.items)
+    if (channel.name === CHANNEL) await request.delete(`/api/channels/${channel.id}`);
 }
 
 test.describe.serial('Audit log', () => {
@@ -45,6 +49,22 @@ test.describe.serial('Audit log', () => {
       ['group.created', GROUP],
     ]);
     expect(items.every((item) => item.actorKind === 'anonymous')).toBe(true);
+  });
+
+  test('a channel created and deleted is in the log by its type, never by its webhook address', async ({ request }) => {
+    const created = await request.post('/api/channels', {
+      data: { name: CHANNEL, type: 'webhook', config: { url: 'https://hooks.example.com/piwi?token=hidden' } },
+    });
+    expect(created.ok()).toBeTruthy();
+    const id = ((await created.json()) as { channel: { id: number } }).channel.id;
+    expect((await request.delete(`/api/channels/${id}`)).ok()).toBeTruthy();
+    const answer = await request.get('/api/audit-events', { params: { subjectType: 'channel', subjectId: id } });
+    const { items } = (await answer.json()) as { items: { action: string; details: Record<string, unknown> }[] };
+    expect(items.map((item) => [item.action, item.details])).toEqual([
+      ['channel.deleted', { type: 'webhook', everyone: true }],
+      ['channel.created', { type: 'webhook', everyone: true }],
+    ]);
+    expect(JSON.stringify(items)).not.toContain('hooks.example.com');
   });
 
   test('the page shows the events as sentences, filters them and exports them', async ({ page }) => {

@@ -3,6 +3,9 @@ import { hasCiActions, resolveCiActionsSettings } from '#shared/ci-actions';
 import { settleCiActionEnvironments } from './environments';
 import { parseRunVariables } from '@piwitests/core/run-variables';
 import { storedRunVariables, type RunVariable } from '#shared/run-variables';
+import { changedFields, type AuditActor, type AuditEventInput } from '#shared/audit-events';
+import type { EnvironmentRecord } from '#shared/environments';
+import { recordAuditEvents } from './audit-events';
 import {
   projects,
   environments,
@@ -951,6 +954,185 @@ export async function updateProject(
       tags: projectTagRows.map((r: any) => r.tag),
     },
   };
+}
+
+/**
+ * A project's settings as its audit events compare them: its row without the legacy tokens, its CI actions and run
+ * variables read as `updateProject` answers them, and its tag ids. Null for a project that does not exist.
+ */
+export async function projectSettingsSnapshot(db: DrizzleDB, id: number): Promise<Record<string, unknown> | null> {
+  const [row] = await db.select().from(projects).where(eq(projects.id, id));
+  if (!row) return null;
+  const tagRows = await db.select({ tagId: projectTags.tagId }).from(projectTags).where(eq(projectTags.projectId, id));
+  const { scmToken: _scmToken, ciServerToken: _ciServerToken, ...settings } = row;
+  return {
+    ...settings,
+    ciRerun: settings.ciRerun == null ? null : resolveCiActionsSettings(settings.ciRerun),
+    runVariables: storedRunVariables(settings.runVariables),
+    tagIds: tagRows.map((tag) => tag.tagId).sort((a, b) => a - b),
+  };
+}
+
+/**
+ * The audit event of a project's settings changed: the fields `sent` names whose values differ between the two
+ * snapshots, by name only (a run variable's value is never kept). Null when none differs.
+ */
+function projectUpdatedEvent(
+  id: number,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  sent: readonly string[],
+): AuditEventInput | null {
+  const changed = changedFields(before, after, sent);
+  if (changed.length === 0) return null;
+  const name = String(after.label || after.name);
+  return {
+    action: 'project.updated',
+    subject: { type: 'project', id, name },
+    projectId: id,
+    details: { project: name, changed },
+  };
+}
+
+/** The audit event of a project created. */
+export function projectCreatedEvent(project: { id: number; name: string; label?: string | null }): AuditEventInput {
+  const name = project.label || project.name;
+  return {
+    action: 'project.created',
+    subject: { type: 'project', id: project.id, name },
+    projectId: project.id,
+    details: { project: name },
+  };
+}
+
+/** The audit event of a project deleted: about the project, which no row references any more. */
+export function projectDeletedEvent(id: number, name: string): AuditEventInput {
+  return { action: 'project.deleted', subject: { type: 'project', id, name }, details: { project: name } };
+}
+
+/** A project as its audit events name it: its label, or its name. Null for a project that does not exist. */
+export async function projectAuditName(db: DrizzleDB, id: number): Promise<string | null> {
+  const [row] = await db
+    .select({ name: projects.name, label: projects.label })
+    .from(projects)
+    .where(eq(projects.id, id));
+  return row ? row.label || row.name : null;
+}
+
+/**
+ * Records the settings a project PATCH changed, against the snapshot taken before it: the fields `body` sends whose
+ * values differ, and the pause of the live view, which turning its hold off turns off.
+ */
+export async function recordProjectUpdated(
+  db: DrizzleDB,
+  actor: AuditActor,
+  id: number,
+  before: Record<string, unknown> | null,
+  body: Record<string, unknown> | null | undefined,
+): Promise<void> {
+  if (!before) return;
+  const sent = Object.keys(body ?? {}).filter((key) => body![key] !== undefined);
+  if (sent.includes('liveViewHold')) sent.push('liveViewPause');
+  await recordAuditEvents(db, actor, async () => {
+    const after = await projectSettingsSnapshot(db, id);
+    const event = after && projectUpdatedEvent(id, before, after, sent);
+    return event ? [event] : [];
+  });
+}
+
+/**
+ * Saves a section of a project's settings kept outside its row (`capabilities`, `urlPatterns`, `issueTracker`,
+ * `testManagement`) and records it as `project.updated` when what `read` answers differs after the save.
+ */
+export async function saveProjectSection<T>(
+  db: DrizzleDB,
+  actor: AuditActor,
+  projectId: number,
+  section: string,
+  read: () => Promise<unknown>,
+  save: () => Promise<T>,
+): Promise<T> {
+  const before = await read().then(
+    (value) => JSON.stringify(value),
+    () => null,
+  );
+  const saved = await save();
+  await recordAuditEvents(db, actor, async () =>
+    JSON.stringify(await read()) === before
+      ? []
+      : [await projectSectionEvent(db, projectId, { action: 'project.updated', changed: [section] })],
+  );
+  return saved;
+}
+
+/** The fields of an environment its `project.environment-updated` event compares: its place in the list is not one. */
+const AUDITED_ENVIRONMENT_FIELDS = [
+  'key',
+  'name',
+  'description',
+  'aliases',
+  'runVariables',
+  'appFromCheckout',
+  'protected',
+  'requiredTags',
+  'envFile',
+  'archived',
+] as const;
+
+/** The audit event of an environment changed: the fields that differ, by name only. Null when none does. */
+export async function environmentUpdatedEvent(
+  db: DrizzleDB,
+  projectId: number,
+  before: EnvironmentRecord,
+  after: EnvironmentRecord,
+): Promise<AuditEventInput | null> {
+  const changed = changedFields(
+    before as unknown as Record<string, unknown>,
+    after as unknown as Record<string, unknown>,
+    AUDITED_ENVIRONMENT_FIELDS,
+  );
+  if (changed.length === 0) return null;
+  return projectSectionEvent(db, projectId, { action: 'project.environment-updated', environment: after.key, changed });
+}
+
+/** The audit events of environments copied into a project: one per environment, and the default environment it took. */
+export async function environmentsCopiedEvents(
+  db: DrizzleDB,
+  projectId: number,
+  result: { copied: { key: string }[]; defaultEnvironment: unknown },
+): Promise<AuditEventInput[]> {
+  const events: AuditEventInput[] = [];
+  for (const copied of result.copied) {
+    events.push(
+      await projectSectionEvent(db, projectId, { action: 'project.environment-created', environment: copied.key }),
+    );
+  }
+  if (result.defaultEnvironment) {
+    events.push(
+      await projectSectionEvent(db, projectId, { action: 'project.updated', changed: ['defaultEnvironmentId'] }),
+    );
+  }
+  return events;
+}
+
+/**
+ * The audit event of a project's settings changed outside its row (`changed` names the section: `capabilities`,
+ * `urlPatterns`, `issueTracker`…), or of one of its environments created, changed or deleted.
+ */
+export async function projectSectionEvent(
+  db: DrizzleDB,
+  id: number,
+  change:
+    | { action: 'project.updated'; changed: string[] }
+    | {
+        action: 'project.environment-created' | 'project.environment-updated' | 'project.environment-deleted';
+        environment: string;
+        changed?: string[];
+      },
+): Promise<AuditEventInput> {
+  const name = (await projectAuditName(db, id)) ?? `#${id}`;
+  const { action, ...details } = change;
+  return { action, subject: { type: 'project', id, name }, projectId: id, details: { project: name, ...details } };
 }
 
 // ─── deleteProjectData ───────────────────────────────────────────

@@ -91,7 +91,13 @@ const uses = () => db.select().from(schema.credentialUses).orderBy(asc(schema.cr
 
 /** An OpenAI-compatible diagnosis role, its key saved in a credential. */
 async function savedRole(key = 'sk-team', endpoint = OPENAI): Promise<number> {
-  const id = await saveAiRoleKey(db as never, { role: 'diagnosis', endpoint, key, credentialId: null, createdBy: 1 });
+  const id = await saveAiRoleKey(db as never, {
+    role: 'diagnosis',
+    endpoint,
+    key,
+    credentialId: null,
+    actor: { kind: 'user', userId: 1 },
+  });
   await setAppSetting(db as never, 'ai', {
     roles: { diagnosis: { provider: 'openai', baseUrl: endpoint, model: 'm', credentialId: id } },
   });

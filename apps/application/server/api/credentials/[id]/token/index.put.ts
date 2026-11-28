@@ -3,6 +3,9 @@ import { testCiServerUserToken } from '../../../../utils/ci-server-dispatch';
 import { getEncryptionKey } from '../../../../utils/crypto';
 import { limitUserTokenTests, requireUserTokenRoute } from '../../../../utils/user-tokens';
 import { myCredential } from '#shared/handlers/credentials';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { credentialTokensEvent } from '#shared/handlers/credentials';
+import { requestAuditActor } from '../../../../utils/audit';
 import { USER_TOKEN_TEST_REASONS, userTokenInputProblem } from '#shared/credentials';
 
 defineRouteMeta({
@@ -32,7 +35,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  const { db, viewer, record, entry } = await requireUserTokenRoute(event);
+  const { db, user: signedIn, viewer, record, entry } = await requireUserTokenRoute(event);
   if (!entry.usable) throw apiError({ statusCode: 404, message: 'Credential not found' });
   if (entry.method === 'oauth') {
     throw apiError({
@@ -69,5 +72,10 @@ export default eventHandler(async (event) => {
     { user, secret },
   );
   if (!saved.saved) throw apiError({ statusCode: 409, message: saved.message });
+  await recordAuditEvent(
+    db,
+    requestAuditActor(event, signedIn),
+    credentialTokensEvent('credential.token-saved', record, { owner: signedIn.username }),
+  );
   return { credential: await myCredential(db, viewer, record.id) };
 });

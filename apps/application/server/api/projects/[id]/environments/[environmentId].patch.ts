@@ -1,4 +1,7 @@
-import { updateEnvironment } from '#shared/handlers/environments';
+import { listProjectEnvironments, updateEnvironment } from '#shared/handlers/environments';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
+import { environmentUpdatedEvent } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../../utils/audit';
 import { environmentPatchSchema } from '#shared/environments';
 import { getDatabase } from '../../../../database';
 import { requireProjectAccess, requireRouteId } from '../../../../utils/project-access';
@@ -20,10 +23,19 @@ defineRouteMeta({
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
   const environmentId = requireRouteId(event, 'environmentId', 'environment ID');
-  await requireProjectAccess(event, id);
+  const user = await requireProjectAccess(event, id);
   const parsed = environmentPatchSchema.safeParse(await readBody(event));
   if (!parsed.success) throw apiError({ statusCode: 400, message: 'Invalid request body', data: parsed.error.issues });
-  const result = await updateEnvironment(await getDatabase(), id, environmentId, parsed.data);
+  const db = await getDatabase();
+  const before = (await listProjectEnvironments(db, id, { canManage: true })).find((e) => e.id === environmentId);
+  const result = await updateEnvironment(db, id, environmentId, parsed.data);
   if (!result.ok) throw apiError({ statusCode: result.statusCode, message: result.problems.join(' ') });
+  const updated = result.environment;
+  if (before) {
+    await recordAuditEvents(db, requestAuditActor(event, user), async () => {
+      const changed = await environmentUpdatedEvent(db, id, before, updated);
+      return changed ? [changed] : [];
+    });
+  }
   return { environment: result.environment };
 });
