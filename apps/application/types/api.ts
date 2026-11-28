@@ -1494,6 +1494,11 @@ export interface AuthUser {
 export interface AuthState {
   authenticated: boolean;
   user: AuthUser | null;
+  /**
+   * The instance requires two-factor sign-in of the signed-in person, who has not turned it on: until they do, their
+   * session serves only turning it on (`/two-factor-setup`) and signing out.
+   */
+  twoFactorSetupRequired?: boolean;
 }
 
 // ============================================================================

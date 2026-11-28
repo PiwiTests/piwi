@@ -1175,7 +1175,7 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
       {
         title: 'Two-factor sign-in',
         summary:
-          'A code from an authenticator app at every sign-in, after the password or GitHub or Google, with recovery codes, a trusted browser for 30 days and an administrator’s reset.',
+          'A code from an authenticator app at every sign-in, after the password or GitHub or Google, with recovery codes, a trusted browser for 30 days, an administrator’s reset, and a requirement of administrators or everyone.',
         needs: [],
         where: 'Settings → Account; Settings → Users',
         doc: 'operate/two-factor-sign-in',

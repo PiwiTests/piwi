@@ -1,4 +1,5 @@
 import { canOpenSettingsPath } from '~/utils/settings-metadata';
+import { TWO_FACTOR_SETUP_PATH } from '~/utils/two-factor-setup';
 
 // Pages that must work without a session: signing in, and the account-recovery
 // pages reached from emailed links.
@@ -12,9 +13,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const { authState, fetchUser, isAdmin, can, access } = useAuth();
   const config = useRuntimeConfig();
 
-  // Check if auth is enabled
+  // Check if auth is enabled. Without it nobody signs in, and nobody has two-factor to turn on.
   if (!config.public.authEnabled) {
-    return;
+    return to.path === TWO_FACTOR_SETUP_PATH ? navigateTo('/') : undefined;
   }
 
   // Fetch user if not already loaded. The demo signs nobody in: its "act as"
@@ -27,6 +28,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
       return navigateTo(to.fullPath === '/' ? '/login' : { path: '/login', query: { redirect: to.fullPath } });
     }
   }
+
+  if (authState.value.twoFactorSetupRequired) {
+    if (to.path === TWO_FACTOR_SETUP_PATH) return;
+    return navigateTo({ path: TWO_FACTOR_SETUP_PATH, query: to.fullPath === '/' ? {} : { redirect: to.fullPath } });
+  }
+  if (to.path === TWO_FACTOR_SETUP_PATH) return navigateTo('/');
 
   // Edit pages: a project's needs `project:manage` on that project, any other
   // one an administrator.

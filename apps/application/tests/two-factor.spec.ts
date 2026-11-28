@@ -1,14 +1,21 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForHydration } from './utils';
 import { totpCode, totpStep } from '../server/utils/totp';
 
-// Two-factor sign-in end to end, on the auth-enabled server: a member turns it on from their account, then signs in
-// with a recovery code and trusts the browser, signs in again without a code, and an administrator resets it.
+// Two-factor sign-in end to end: a member turns it on from their account, then signs in with a recovery code and
+// trusts the browser, signs in again without a code, and an administrator resets it. Then the instance requires it of
+// administrators, and an administrator without it is sent to turn it on.
+//
+// A requirement holds every administrator of its server, so the spec runs against a server of its own, on port 3093,
+// which only CI starts (see playwright.config.ts); it is skipped elsewhere. To run it locally, start an auth-enabled
+// server with PIWI_SECRET_KEY set and point PIWI_TWO_FACTOR_TEST_URL at it.
 
-const AUTH_BASE = 'http://localhost:3097';
+const AUTH_BASE = process.env.PIWI_TWO_FACTOR_TEST_URL ?? 'http://localhost:3093';
 const ADMIN = { username: 'admin', password: 'adminpassword123' };
 const MEMBER = { username: 'two-factor-spec-member', password: 'TwoFactorSpec123!', role: 'member' };
+// The administrator the requirement sends to turn it on.
+const NEWCOMER = { username: 'two-factor-spec-newcomer', password: 'TwoFactorSpec123!', role: 'administrator' };
 
 /** Clicks Verify and answers the verify route's status and error code. */
 async function verify(page: Page): Promise<{ status: number; errorCode?: string }> {
@@ -19,18 +26,33 @@ async function verify(page: Page): Promise<{ status: number; errorCode?: string 
   return { status: response.status(), errorCode: body.data?.errorCode };
 }
 
-async function signInWithPassword(page: Page) {
+async function signInWithPassword(page: Page, account: { username: string; password: string } = MEMBER) {
   await page.goto(`${AUTH_BASE}/login`);
   await waitForHydration(page);
-  await page.getByLabel('Username or email').fill(MEMBER.username);
-  await page.getByLabel('Password').fill(MEMBER.password);
+  await page.getByLabel('Username or email').fill(account.username);
+  await page.getByLabel('Password').fill(account.password);
   await page.getByRole('button', { name: 'Login' }).click();
 }
 
+/** Turns two-factor on in an account card or on the setup page, and answers its secret once the codes show. */
+async function turnOn(page: Page): Promise<string> {
+  const card = page.getByTestId('two-factor-settings');
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  const secret = (await card.getByTestId('two-factor-secret').textContent())!.trim();
+  await card.getByLabel('Code from the app').fill(totpCode(secret, totpStep()));
+  await card.getByRole('button', { name: 'Turn on' }).click();
+  await expect(card.getByTestId('two-factor-recovery-codes').getByRole('listitem')).toHaveCount(10);
+  return secret;
+}
+
 test.describe.serial('Two-factor sign-in', () => {
-  test.skip(!process.env.CI, 'The auth-enabled server runs in CI only (see playwright.config.ts webServer)');
+  test.skip(
+    !process.env.CI && !process.env.PIWI_TWO_FACTOR_TEST_URL,
+    'The two-factor server only runs in CI (see playwright.config.ts webServer), or at PIWI_TWO_FACTOR_TEST_URL',
+  );
 
   let memberId: number;
+  let adminKey = '';
   let secret = '';
   let recoveryCodes: string[] = [];
 
@@ -44,10 +66,31 @@ test.describe.serial('Two-factor sign-in', () => {
     const api = await playwright.request.newContext({ baseURL: AUTH_BASE });
     expect((await api.post('/api/auth/login', { data: ADMIN })).ok()).toBeTruthy();
     const { items } = (await (await api.get('/api/users')).json()) as { items: { id: number; username: string }[] };
-    for (const user of items) if (user.username === MEMBER.username) await api.delete(`/api/users/${user.id}`);
-    const created = await api.post('/api/users', { data: MEMBER });
-    expect(created.ok(), await created.text()).toBeTruthy();
-    memberId = ((await created.json()) as { user: { id: number } }).user.id;
+    const ours = [MEMBER, NEWCOMER].map((account) => account.username);
+    for (const user of items) if (ours.includes(user.username)) await api.delete(`/api/users/${user.id}`);
+    const ids: number[] = [];
+    for (const account of [MEMBER, NEWCOMER]) {
+      const created = await api.post('/api/users', { data: account });
+      expect(created.ok(), await created.text()).toBeTruthy();
+      ids.push(((await created.json()) as { user: { id: number } }).user.id);
+    }
+    memberId = ids[0]!;
+    const adminId = items.find((user) => user.username === ADMIN.username)!.id;
+    const key = await api.post(`/api/users/${adminId}/api-keys`, { data: { name: 'two-factor-spec' } });
+    adminKey = ((await key.json()) as { key: string }).key;
+    await api.dispose();
+  });
+
+  // The requirement is set and lifted with the administrator's API key, which it never holds back: lifted here too,
+  // whatever ended the run, so a retry starts on an instance that requires nothing.
+  const setRequirement = (request: APIRequestContext, requirement: string) =>
+    request.put(`${AUTH_BASE}/api/settings/two-factor`, {
+      data: { requirement },
+      headers: { Authorization: `Bearer ${adminKey}` },
+    });
+  test.afterAll(async ({ playwright }) => {
+    const api = await playwright.request.newContext();
+    if (adminKey) expect((await setRequirement(api, 'optional')).ok()).toBeTruthy();
     await api.dispose();
   });
 
@@ -57,13 +100,8 @@ test.describe.serial('Two-factor sign-in', () => {
     await page.goto(`${AUTH_BASE}/settings/account`);
     await waitForHydration(page);
     const card = page.getByTestId('two-factor-settings');
-    await card.getByRole('button', { name: 'Turn on' }).click();
-    secret = (await card.getByTestId('two-factor-secret').textContent())!.trim();
-    await card.getByLabel('Code from the app').fill(totpCode(secret, totpStep()));
-    await card.getByRole('button', { name: 'Turn on' }).click();
-    const list = card.getByTestId('two-factor-recovery-codes');
-    await expect(list.getByRole('listitem')).toHaveCount(10);
-    recoveryCodes = await list.getByRole('listitem').allTextContents();
+    secret = await turnOn(page);
+    recoveryCodes = await card.getByTestId('two-factor-recovery-codes').getByRole('listitem').allTextContents();
     await card.getByRole('button', { name: 'Done' }).click();
     await expect(card).toContainText('10 recovery codes left');
   });
@@ -159,5 +197,78 @@ test.describe.serial('Two-factor sign-in', () => {
     await signInWithPassword(again);
     await expect(again).not.toHaveURL(/\/login/);
     await later.close();
+  });
+
+  test('an instance requiring it of administrators sends one without it to turn it on, and lets them in once it is', async ({
+    browser,
+    playwright,
+  }) => {
+    const started = new Date(Date.now() - 1000).toISOString();
+    const admin = await playwright.request.newContext({ baseURL: AUTH_BASE });
+    expect((await admin.post('/api/auth/login', { data: ADMIN })).ok()).toBeTruthy();
+    expect((await setRequirement(admin, 'administrators')).ok()).toBeTruthy();
+    try {
+      // An administrator without two-factor is refused everything but turning it on; their API key keeps working.
+      const refused = await admin.get('/api/projects');
+      expect(refused.status()).toBe(403);
+      expect(((await refused.json()) as { data: { errorCode: string } }).data.errorCode).toBe(
+        'TWO_FACTOR_SETUP_REQUIRED',
+      );
+      expect(
+        ((await (await admin.get('/api/auth/me')).json()) as { twoFactorSetupRequired: boolean })
+          .twoFactorSetupRequired,
+      ).toBe(true);
+      const withKey = await admin.get('/api/projects', { headers: { Authorization: `Bearer ${adminKey}` } });
+      expect(withKey.status()).toBe(200);
+
+      // A session the new administrator opened elsewhere with the password alone is held back too.
+      const elsewhere = await playwright.request.newContext({ baseURL: AUTH_BASE });
+      expect((await elsewhere.post('/api/auth/login', { data: NEWCOMER })).ok()).toBeTruthy();
+      expect((await elsewhere.get('/api/projects')).status()).toBe(403);
+
+      // A new administrator signs in, lands on the setup, and is kept there from any other page.
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await signInWithPassword(page, NEWCOMER);
+      await expect(page).toHaveURL(/\/two-factor-setup/);
+      await page.goto(`${AUTH_BASE}/settings/users`);
+      await expect(page).toHaveURL(/\/two-factor-setup\?redirect=/);
+      await waitForHydration(page);
+      await expect(page.getByTestId('two-factor-setup')).toContainText('This instance requires it of your account');
+
+      // Once it is on, Done goes on to the page asked for, where the requirement and the mark show.
+      await turnOn(page);
+      await page.getByTestId('two-factor-settings').getByRole('button', { name: 'Done' }).click();
+      await expect(page).toHaveURL(/\/settings\/users$/);
+      // Turning it on signed out that other session, which no code opened.
+      expect((await elsewhere.get('/api/projects')).status()).toBe(401);
+      await elsewhere.dispose();
+      await expect(page.getByTestId('two-factor-setup')).toHaveCount(0);
+      await expect(page.locator('[data-tour="users-two-factor"]')).toContainText('Administrators');
+      await expect(page.getByRole('row', { name: new RegExp(NEWCOMER.username) })).toContainText(
+        'Two-factor sign-in on',
+      );
+      await expect(page.getByRole('row', { name: new RegExp(`@${ADMIN.username}\\b`) })).not.toContainText(
+        'Two-factor sign-in on',
+      );
+
+      // While it is required of them, their account card has no Turn off.
+      await page.goto(`${AUTH_BASE}/settings/account`);
+      const card = page.getByTestId('two-factor-settings');
+      await expect(card).toContainText('This instance requires it of you, so it stays on.');
+      await expect(card.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
+      await context.close();
+    } finally {
+      expect((await setRequirement(admin, 'optional')).ok()).toBeTruthy();
+    }
+    // Lifted, the administrator without two-factor is served again, and the change is in the audit log.
+    expect((await admin.get('/api/projects')).status()).toBe(200);
+    const { items } = (await (
+      await admin.get('/api/audit-events', { params: { action: 'settings.changed', from: started } })
+    ).json()) as {
+      items: { details: { area?: string } | null }[];
+    };
+    expect(items.filter((item) => item.details?.area === 'two-factor')).toHaveLength(2);
+    await admin.dispose();
   });
 });

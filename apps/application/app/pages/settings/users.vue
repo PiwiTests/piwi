@@ -431,6 +431,10 @@ async function confirmResetTwoFactor() {
                 <p class="text-sm font-semibold text-highlighted break-words">{{ displayName(user) }}</p>
                 <p class="text-xs text-muted break-words">
                   @{{ user.username }}<template v-if="user.email"> · {{ user.email }}</template>
+                  <span v-if="user.twoFactor" title="Two-factor sign-in on">
+                    <UIcon name="i-lucide-shield-check" class="size-3.5 align-text-bottom" />
+                    <span class="sr-only">Two-factor sign-in on</span>
+                  </span>
                 </p>
                 <OperatorInvitationMark v-if="user.operatorInvitation" :invitation="user.operatorInvitation" />
               </div>
@@ -500,6 +504,10 @@ async function confirmResetTwoFactor() {
                     class="size-3.5 shrink-0 text-success-500"
                     title="Email verified"
                   />
+                  <span v-if="row.original.twoFactor" class="inline-flex shrink-0" title="Two-factor sign-in on">
+                    <UIcon name="i-lucide-shield-check" class="size-3.5" />
+                    <span class="sr-only">Two-factor sign-in on</span>
+                  </span>
                 </span>
                 <OperatorInvitationMark
                   v-if="row.original.operatorInvitation"
@@ -572,6 +580,8 @@ async function confirmResetTwoFactor() {
         <UButton v-if="isAdmin" label="Add user" icon="i-lucide-user-plus" @click="isAddUserModalOpen = true" />
       </EmptyState>
     </SectionCard>
+
+    <TwoFactorRequirementCard v-if="isAdmin" />
   </div>
 
   <!-- Add user -->

@@ -183,6 +183,7 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     fields: [
       { id: 'users.list', label: 'Users & roles', help: 'settings.users' },
       { id: 'users.api-keys', label: 'API keys', help: 'settings.api-keys' },
+      { id: 'users.two-factor', label: 'Two-factor sign-in', help: 'settings.two-factor-requirement' },
     ],
   },
   {

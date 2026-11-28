@@ -4315,6 +4315,40 @@ const SCENES = [
     },
   },
   ...[
+    { name: 'two-factor-setup', width: 1280 },
+    { name: 'two-factor-setup-mobile', width: 390 },
+  ].map(({ name, width }) => ({
+    name,
+    description: `The page a person the instance requires two-factor of is sent to until it is on: Turn on, and Sign out, at ${width} px. Signs in as PIWI_SCREENS_LOGIN, an account the instance requires two-factor of that has it off`,
+    route: '/two-factor-setup',
+    prepare: signInForScene,
+    viewport: { width, height: 800 },
+    of: '[data-shot="two-factor-setup"]',
+    async run({ page, shoot, settle }) {
+      await page
+        .getByTestId('two-factor-settings')
+        .getByRole('button', { name: 'Turn on' })
+        .waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
+  })),
+  {
+    name: 'users-two-factor',
+    description:
+      'Settings → Users → Two-factor sign-in: who must sign in with a code, Nobody, Administrators or Everyone',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/settings/users',
+    viewport: { width: 1280, height: 800 },
+    of: '[data-shot="users-two-factor"]',
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-shot="users-two-factor"]').getByRole('combobox').waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
+  },
+  ...[
     { name: 'settings-audit-log', width: 1280, height: 1000 },
     { name: 'settings-audit-log-mobile', width: 375, height: 1500 },
   ].map(({ name, width, height }) => ({

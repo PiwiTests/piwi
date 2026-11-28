@@ -224,6 +224,12 @@ export const SETUP_EXEMPTIONS = [
   },
   {
     rule: 'page',
+    key: '/two-factor-setup',
+    reason:
+      'The two-factor setup page has no dashboard layout and shows only to someone required to turn two-factor on, who reaches nothing else.',
+  },
+  {
+    rule: 'page',
     key: '/forgot-password',
     reason: 'The password reset request page has no dashboard layout and shows only to someone signed out.',
   },

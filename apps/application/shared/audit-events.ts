@@ -218,6 +218,7 @@ export const AUDIT_SETTINGS_AREAS = {
   localization: 'localization',
   'default-dashboard': 'default dashboard',
   capabilities: 'capabilities',
+  'two-factor': 'two-factor sign-in',
 } as const;
 export type AuditSettingsArea = keyof typeof AUDIT_SETTINGS_AREAS;
 
