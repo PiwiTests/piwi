@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForHydration } from './utils';
 import { totpCode, totpStep } from '../server/utils/totp';
@@ -14,8 +14,6 @@ import { totpCode, totpStep } from '../server/utils/totp';
 const AUTH_BASE = process.env.PIWI_TWO_FACTOR_TEST_URL ?? 'http://localhost:3093';
 const ADMIN = { username: 'admin', password: 'adminpassword123' };
 const MEMBER = { username: 'two-factor-spec-member', password: 'TwoFactorSpec123!', role: 'member' };
-// The administrator who has two-factor on, and so sets the requirement and lifts it again.
-const KEEPER = { username: 'two-factor-spec-keeper', password: 'TwoFactorSpec123!', role: 'administrator' };
 // The administrator the requirement sends to turn it on.
 const NEWCOMER = { username: 'two-factor-spec-newcomer', password: 'TwoFactorSpec123!', role: 'administrator' };
 
@@ -68,10 +66,10 @@ test.describe.serial('Two-factor sign-in', () => {
     const api = await playwright.request.newContext({ baseURL: AUTH_BASE });
     expect((await api.post('/api/auth/login', { data: ADMIN })).ok()).toBeTruthy();
     const { items } = (await (await api.get('/api/users')).json()) as { items: { id: number; username: string }[] };
-    const ours = [MEMBER, KEEPER, NEWCOMER].map((account) => account.username);
+    const ours = [MEMBER, NEWCOMER].map((account) => account.username);
     for (const user of items) if (ours.includes(user.username)) await api.delete(`/api/users/${user.id}`);
     const ids: number[] = [];
-    for (const account of [MEMBER, KEEPER, NEWCOMER]) {
+    for (const account of [MEMBER, NEWCOMER]) {
       const created = await api.post('/api/users', { data: account });
       expect(created.ok(), await created.text()).toBeTruthy();
       ids.push(((await created.json()) as { user: { id: number } }).user.id);
@@ -80,6 +78,19 @@ test.describe.serial('Two-factor sign-in', () => {
     const adminId = items.find((user) => user.username === ADMIN.username)!.id;
     const key = await api.post(`/api/users/${adminId}/api-keys`, { data: { name: 'two-factor-spec' } });
     adminKey = ((await key.json()) as { key: string }).key;
+    await api.dispose();
+  });
+
+  // The requirement is set and lifted with the administrator's API key, which it never holds back: lifted here too,
+  // whatever ended the run, so a retry starts on an instance that requires nothing.
+  const setRequirement = (request: APIRequestContext, requirement: string) =>
+    request.put(`${AUTH_BASE}/api/settings/two-factor`, {
+      data: { requirement },
+      headers: { Authorization: `Bearer ${adminKey}` },
+    });
+  test.afterAll(async ({ playwright }) => {
+    const api = await playwright.request.newContext();
+    if (adminKey) expect((await setRequirement(api, 'optional')).ok()).toBeTruthy();
     await api.dispose();
   });
 
@@ -193,22 +204,9 @@ test.describe.serial('Two-factor sign-in', () => {
     playwright,
   }) => {
     const started = new Date(Date.now() - 1000).toISOString();
-    // The keeper turns two-factor on through the API, so it sets the requirement and lifts it again.
-    const keeper = await playwright.request.newContext({ baseURL: AUTH_BASE });
-    expect((await keeper.post('/api/auth/login', { data: KEEPER })).ok()).toBeTruthy();
-    const { secret: keeperSecret } = (await (await keeper.post('/api/auth/two-factor/setup')).json()) as {
-      secret: string;
-    };
-    const enabled = await keeper.post('/api/auth/two-factor/enable', {
-      data: { code: totpCode(keeperSecret, totpStep()) },
-    });
-    expect(enabled.ok(), await enabled.text()).toBeTruthy();
-
     const admin = await playwright.request.newContext({ baseURL: AUTH_BASE });
     expect((await admin.post('/api/auth/login', { data: ADMIN })).ok()).toBeTruthy();
-    expect(
-      (await keeper.put('/api/settings/two-factor', { data: { requirement: 'administrators' } })).ok(),
-    ).toBeTruthy();
+    expect((await setRequirement(admin, 'administrators')).ok()).toBeTruthy();
     try {
       // An administrator without two-factor is refused everything but turning it on; their API key keeps working.
       const refused = await admin.get('/api/projects');
@@ -222,6 +220,11 @@ test.describe.serial('Two-factor sign-in', () => {
       ).toBe(true);
       const withKey = await admin.get('/api/projects', { headers: { Authorization: `Bearer ${adminKey}` } });
       expect(withKey.status()).toBe(200);
+
+      // A session the new administrator opened elsewhere with the password alone is held back too.
+      const elsewhere = await playwright.request.newContext({ baseURL: AUTH_BASE });
+      expect((await elsewhere.post('/api/auth/login', { data: NEWCOMER })).ok()).toBeTruthy();
+      expect((await elsewhere.get('/api/projects')).status()).toBe(403);
 
       // A new administrator signs in, lands on the setup, and is kept there from any other page.
       const context = await browser.newContext();
@@ -237,6 +240,9 @@ test.describe.serial('Two-factor sign-in', () => {
       await turnOn(page);
       await page.getByTestId('two-factor-settings').getByRole('button', { name: 'Done' }).click();
       await expect(page).toHaveURL(/\/settings\/users$/);
+      // Turning it on signed out that other session, which no code opened.
+      expect((await elsewhere.get('/api/projects')).status()).toBe(401);
+      await elsewhere.dispose();
       await expect(page.getByTestId('two-factor-setup')).toHaveCount(0);
       await expect(page.locator('[data-tour="users-two-factor"]')).toContainText('Administrators');
       await expect(page.getByRole('row', { name: new RegExp(NEWCOMER.username) })).toContainText(
@@ -253,8 +259,7 @@ test.describe.serial('Two-factor sign-in', () => {
       await expect(card.getByRole('button', { name: 'Turn off' })).toHaveCount(0);
       await context.close();
     } finally {
-      expect((await keeper.put('/api/settings/two-factor', { data: { requirement: 'optional' } })).ok()).toBeTruthy();
-      await keeper.dispose();
+      expect((await setRequirement(admin, 'optional')).ok()).toBeTruthy();
     }
     // Lifted, the administrator without two-factor is served again, and the change is in the audit log.
     expect((await admin.get('/api/projects')).status()).toBe(200);

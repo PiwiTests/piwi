@@ -1617,7 +1617,7 @@ export const HELP_TOPICS = {
   },
   'settings.two-factor-requirement': {
     title: 'Two-factor requirement',
-    text: 'Who must sign in with a code from an authenticator app as well as their password or provider.\n\n- **Nobody** — each person chooses, in Settings → Account\n- **Administrators** — every account with the Administrator role\n- **Everyone** — every account\n- **Not on yet** — someone it names is sent to turn it on at their next page, and reaches nothing else until they do; their API keys keep working',
+    text: 'Who must sign in with a code from an authenticator app as well as their password or provider.\n\n- **Nobody** — each person chooses, in Settings → Account\n- **Administrators** — every account with the Administrator role\n- **Everyone** — every account\n- **Not on yet** — someone it names is sent to turn it on when Piwi next loads a page for them, and reaches nothing else until they do; their API keys keep working',
     doc: 'operate/two-factor-sign-in#requiring-it',
     envVars: ['PIWI_AUTH_TWO_FACTOR'],
   },

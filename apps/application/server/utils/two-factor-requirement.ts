@@ -26,9 +26,10 @@ export function envTwoFactorRequirement(): TwoFactorRequirement | null {
 }
 
 // Every request of a session without two-factor reads the requirement: it is kept here for a few seconds, and forgotten
-// when this server saves it.
+// when this server saves it. A read that began before the last save is not kept.
 const CACHE_MS = 10_000;
 let cached: { requirement: TwoFactorRequirement; at: number } | null = null;
+let saves = 0;
 
 /** The instance's requirement: `PIWI_AUTH_TWO_FACTOR`, else the one saved in Settings → Users, else `optional`. */
 export async function resolveTwoFactorRequirement(
@@ -36,16 +37,18 @@ export async function resolveTwoFactorRequirement(
 ): Promise<{ requirement: TwoFactorRequirement; envManaged: boolean }> {
   const pinned = envTwoFactorRequirement();
   if (pinned) return { requirement: pinned, envManaged: true };
-  if (!cached || Date.now() - cached.at > CACHE_MS) {
-    const stored = await getAppSetting<unknown>(db, TWO_FACTOR_REQUIREMENT_KEY);
-    cached = { requirement: isTwoFactorRequirement(stored) ? stored : 'optional', at: Date.now() };
-  }
-  return { requirement: cached.requirement, envManaged: false };
+  if (cached && Date.now() - cached.at <= CACHE_MS) return { requirement: cached.requirement, envManaged: false };
+  const savesBefore = saves;
+  const stored = await getAppSetting<unknown>(db, TWO_FACTOR_REQUIREMENT_KEY);
+  const requirement = isTwoFactorRequirement(stored) ? stored : 'optional';
+  if (saves === savesBefore) cached = { requirement, at: Date.now() };
+  return { requirement, envManaged: false };
 }
 
 /** Saves the requirement of Settings → Users. */
 export async function saveTwoFactorRequirement(db: DrizzleDB, requirement: TwoFactorRequirement): Promise<void> {
   await setAppSetting(db, TWO_FACTOR_REQUIREMENT_KEY, requirement);
+  saves++;
   cached = null;
 }
 

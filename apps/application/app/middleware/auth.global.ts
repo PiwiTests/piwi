@@ -1,11 +1,9 @@
 import { canOpenSettingsPath } from '~/utils/settings-metadata';
+import { TWO_FACTOR_SETUP_PATH } from '~/utils/two-factor-setup';
 
 // Pages that must work without a session: signing in, and the account-recovery
 // pages reached from emailed links.
 const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password'];
-
-// Where a person the instance requires to turn two-factor on goes until they have: their session serves nothing else.
-const TWO_FACTOR_SETUP_PATH = '/two-factor-setup';
 
 export default defineNuxtRouteMiddleware(async (to) => {
   if (PUBLIC_PATHS.includes(to.path)) {
@@ -15,9 +13,9 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const { authState, fetchUser, isAdmin, can, access } = useAuth();
   const config = useRuntimeConfig();
 
-  // Check if auth is enabled
+  // Check if auth is enabled. Without it nobody signs in, and nobody has two-factor to turn on.
   if (!config.public.authEnabled) {
-    return;
+    return to.path === TWO_FACTOR_SETUP_PATH ? navigateTo('/') : undefined;
   }
 
   // Fetch user if not already loaded. The demo signs nobody in: its "act as"

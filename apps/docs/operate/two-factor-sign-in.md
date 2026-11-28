@@ -17,6 +17,7 @@ database.
 Under **Settings → Account → Two-factor sign-in**, **Turn on** shows a QR code and the key it holds. Scan it with any
 authenticator app (one that reads six-digit, 30-second codes, as nearly all do), type the code the app shows, and Piwi
 shows ten **recovery codes**, this once. Keep them apart from the app: each one signs in once in place of a code.
+Turning it on signs out your other sessions, which were opened without a code.
 
 <figure>
   <img src="/screenshots/two-factor-sign-in.png" alt="The Two-factor sign-in step: a Code field for the six digits of the authenticator app or a recovery code, a Remember this browser for 30 days checkbox, and Verify">
@@ -47,10 +48,20 @@ each person chooses), **Administrators** or **Everyone**.
 sets it instead, and the card then shows it locked. Requiring it needs `PIWI_SECRET_KEY`: without it the card offers
 only Nobody, and the server does not start with the variable set to require it.
 
+<figure>
+  <img src="/screenshots/users-two-factor.png" alt="The Two-factor sign-in card of Settings → Users: a Required of select set to Nobody, with Administrators and Everyone as the other choices">
+  <figcaption>Who must sign in with two-factor, under Settings → Users.</figcaption>
+</figure>
+
 Someone it names who has not turned two-factor on still signs in, then sees only **Turn on two-factor sign-in**: the
 same QR code, code and recovery codes as the Account card, and **Sign out**. Every other page, and every other request
-their session makes, waits until it is on. A page they already had open says to reload Piwi. Their API keys keep
-working. While it is required of them, their Account card has no **Turn off**.
+their session makes, waits until it is on. A page they already had open sends them there when it next loads what it
+shows, or says to reload Piwi. Their API keys keep working. While it is required of them, their Account card has no
+**Turn off**.
+
+Whoever signs in first with an account's password can turn it on for that account, with their own app: change a
+password someone else may know before requiring it. If `PIWI_SECRET_KEY` is unset later, those it names cannot turn it
+on; set the key again, or set `PIWI_AUTH_TWO_FACTOR=optional`.
 
 A shield beside an account in Settings → Users marks two-factor on, so you can see who has it before requiring it.
 

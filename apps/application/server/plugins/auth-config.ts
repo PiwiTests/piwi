@@ -15,6 +15,8 @@ const MIN_AUTH_SECRET_LENGTH = 32;
 // and server-side enforcement in `utils/auth.ts` reads the same env.
 export default defineNitroPlugin(() => {
   const config = useRuntimeConfig();
+  // A two-factor requirement it cannot read is refused, with sign-in on or off.
+  const requirement = envTwoFactorRequirement();
   const authEnabled = process.env.PIWI_AUTH_ENABLED === 'true' || String(config.authEnabled) === 'true';
   if (!authEnabled) return;
 
@@ -35,9 +37,8 @@ export default defineNitroPlugin(() => {
     );
   }
 
-  // A two-factor requirement nobody could meet locks everyone it names out: refuse a value it cannot read, and one
-  // that requires it while authenticator keys cannot be stored.
-  const requirement = envTwoFactorRequirement();
+  // A two-factor requirement nobody could meet locks everyone it names out: refuse one while authenticator keys
+  // cannot be stored.
   if (requirement && requirement !== 'optional' && !canEncryptSecrets()) {
     throw new Error(
       `PIWI_AUTH_TWO_FACTOR=${requirement} requires two-factor sign-in, which needs PIWI_SECRET_KEY to keep the authenticator keys encrypted. Set PIWI_SECRET_KEY, or unset PIWI_AUTH_TWO_FACTOR.`,

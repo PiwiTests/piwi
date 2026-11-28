@@ -4,6 +4,7 @@
  * administrators or everyone), saved as it is picked, or pinned by `PIWI_AUTH_TWO_FACTOR`.
  */
 import type { ApiResponse } from '~~/types/api';
+import { goToTwoFactorSetup } from '~/utils/two-factor-setup';
 import {
   TWO_FACTOR_REQUIREMENT_LABELS,
   TWO_FACTOR_REQUIREMENTS,
@@ -13,6 +14,8 @@ import {
 type Requirement = ApiResponse<typeof import('~~/server/api/settings/two-factor.get').default>;
 
 const toast = useToast();
+const config = useRuntimeConfig();
+const { fetchUser } = useAuth();
 const {
   data,
   status,
@@ -45,6 +48,10 @@ async function save(requirement: TwoFactorRequirement) {
           : `Two-factor sign-in is required of ${TWO_FACTOR_REQUIREMENT_LABELS[requirement].toLowerCase()}`,
       color: 'success',
     });
+    // A requirement that names the administrator who saved it, while they have two-factor off, takes them to turn it on.
+    if (config.public.authEnabled && !config.public.demoMode && (await fetchUser()).twoFactorSetupRequired) {
+      await goToTwoFactorSetup();
+    }
   } catch (e) {
     toast.add({
       title: 'The requirement did not change',
@@ -61,7 +68,7 @@ async function save(requirement: TwoFactorRequirement) {
   <SectionCard
     icon="i-lucide-shield-check"
     title="Two-factor sign-in"
-    subtitle="Who must sign in with a code from an authenticator app. Someone it names who has not turned it on is sent to turn it on, and reaches nothing else until they do; their API keys keep working."
+    subtitle="Who must sign in with a code from an authenticator app as well as their password or provider."
     data-shot="users-two-factor"
     data-tour="users-two-factor"
   >

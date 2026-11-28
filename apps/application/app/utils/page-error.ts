@@ -1,5 +1,6 @@
 import type { NuxtError } from '#app';
 import { capitalize } from '~/utils/bug-reports';
+import { goToTwoFactorSetup } from '~/utils/two-factor-setup';
 
 /** What the error page shows when a page's entity does not load. */
 export interface PageLoadErrorView {
@@ -68,6 +69,12 @@ export function describePageLoadError(
  * template never renders without its setup state.
  */
 export function showPageLoadError(error: NuxtError, entity: string): void {
+  // The server holds back the session of a person who must turn two-factor on first: the setup is where they go.
+  const errorCode = (error.data as { data?: { errorCode?: string } } | undefined)?.data?.errorCode;
+  if (errorCode === 'TWO_FACTOR_SETUP_REQUIRED' && import.meta.client) {
+    void goToTwoFactorSetup();
+    return;
+  }
   const view = describePageLoadError(
     error.statusCode,
     entity,

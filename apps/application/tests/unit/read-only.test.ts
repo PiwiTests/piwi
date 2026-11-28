@@ -115,7 +115,8 @@ describe('the requests read-only mode refuses', () => {
     expect(refused('POST', '/api/assistant/conversations')).toBe(true);
     expect(refused('POST', '/api/auth/setup')).toBe(true);
     expect(refused('POST', '/api/auth/reset-password')).toBe(true);
-    expect(refused('POST', '/api/auth/two-factor/enable')).toBe(true);
+    expect(refused('POST', '/api/auth/two-factor/disable')).toBe(true);
+    expect(refused('POST', '/api/auth/two-factor/recovery-codes')).toBe(true);
     expect(refused('POST', '/api/test-runs/12/gate')).toBe(true);
     expect(refused('POST', '/api/test-runs/12/live-view/control')).toBe(true);
     expect(refused('POST', '/api/oauth/authorizations/abc/decision')).toBe(true);
@@ -127,10 +128,12 @@ describe('the requests read-only mode refuses', () => {
     }
   });
 
-  test('not signing in or out, the operator’s routes, a read sent as POST or a run’s live view', () => {
+  test('not signing in or out, turning two-factor on, the operator’s routes, a read sent as POST or a run’s live view', () => {
     for (const [method, path] of [
       ['POST', '/api/auth/login'],
       ['POST', '/api/auth/two-factor/verify'],
+      ['POST', '/api/auth/two-factor/setup'],
+      ['POST', '/api/auth/two-factor/enable'],
       ['POST', '/api/auth/logout'],
       ['PUT', '/api/operator/limits'],
       ['DELETE', '/api/operator/notice'],

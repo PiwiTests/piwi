@@ -66,7 +66,10 @@ Piwi.
   with 403 `TWO_FACTOR_SETUP_REQUIRED` except turning it on (`requireAuth`'s `beforeTwoFactorSetup`), reading who is
   signed in and signing out; `getCurrentUser` reads such a session as nobody. `/api/auth/me` and the password sign-in
   answer `twoFactorSetupRequired`, and the dashboard takes them to `/two-factor-setup` until they have. Their API keys
-  keep working. The requirement is read once per ten seconds at most, and again as soon as it is saved.
+  keep working. The requirement is read once per ten seconds at most, and again as soon as it is saved. Read-only mode
+  lets turning it on through, the one thing such a person can do.
+- **Turning it on ends the account's other sessions** (`sessionEpoch`) and issues the current one again: a session
+  opened with the password alone, such as one someone else opened while it was required, stays shut once it is on.
 - **Settings → Users shows** who has two-factor on, with a shield beside the account.
 
 ## 4. What the audit log records
