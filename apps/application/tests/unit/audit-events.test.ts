@@ -330,7 +330,9 @@ describe('what the log shows', () => {
 
   test('the docs list every kind of event the filter offers, by its label', () => {
     const page = readFileSync(fileURLToPath(new URL('../../../docs/operate/audit-log.md', import.meta.url)), 'utf8');
-    const kinds = [...page.matchAll(/^\| ([^|]+?) \| [^|]+ \|$/gm)].map((m) => m[1]).filter((kind) => kind !== 'Kind');
+    const kinds = [...page.matchAll(/^\| ([^|]+?) +\| [^|]+ \|$/gm)]
+      .map((m) => m[1]!.trim())
+      .filter((kind) => kind !== 'Kind' && !kind.startsWith('---'));
     expect(kinds).toEqual(AUDIT_CATEGORIES.map((category) => AUDIT_CATEGORY_LABELS[category]));
   });
 
