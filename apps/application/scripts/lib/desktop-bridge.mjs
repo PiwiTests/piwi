@@ -32,7 +32,8 @@ export const READY_INSPECTION = {
  * `desktop_suggest_project_folders` finds for a project, else none),
  * `folderCheck` (what `desktop_check_project_folder` answers for any folder,
  * else that the folder picked fits), `localRunId` (the shell's id of a
- * local run `desktop_run_local_tests` starts, which then goes on until the
+ * local run `desktop_run_local_tests` or a reproduction
+ * `desktop_reproduce_here` starts, which then goes on until the
  * scene ends; a list gives each start the next id of it, the last one again
  * once they are used; else none starts), and `serverPort` and `activePort` (the port
  * the settings name and the one the server listens on, else both 3000), and
@@ -142,6 +143,7 @@ export function bridgeScript(shape = {}) {
                   : null,
               });
             case 'desktop_run_local_tests':
+            case 'desktop_reproduce_here':
               window.__runArgs = args;
               return Promise.resolve(localRunIds[Math.min(localRunsStarted++, localRunIds.length - 1)]);
             case 'desktop_open_output_window':

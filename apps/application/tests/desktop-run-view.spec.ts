@@ -923,6 +923,83 @@ test.describe('Desktop run live view', () => {
     ).toBeVisible();
   });
 
+  test('names the editor that follows a run in the run’s header, then says where its test waits', async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    await installBridge(page);
+    await playHub(page);
+    const terminal = 'terminal-4242-1700000000000';
+    const start = await retryPost(request, '/api/test-runs/start', {
+      data: {
+        projectName: PROJECT.DESKTOP_RUN_VIEW,
+        startTime: new Date().toISOString(),
+        metadata: { piwiOrigin: { kind: 'terminal', ref: terminal } },
+      },
+    });
+    expect(start.ok()).toBeTruthy();
+    const live = (await start.json()) as { runId: number; streamToken: string };
+    try {
+      const begun = await retryPost(request, `/api/test-runs/${live.runId}/events`, {
+        data: {
+          streamToken: live.streamToken,
+          testCases: [
+            {
+              type: 'begin',
+              title: 'pays',
+              location: 'tests/checkout.spec.ts:3:1',
+              workerIndex: 0,
+              startedAt: Date.now(),
+              browser: { projectName: 'chromium' },
+            },
+          ],
+        },
+      });
+      expect(begun.ok()).toBeTruthy();
+      // The server observes the editor's run that follows the terminal's and reports to this page; each connection of
+      // the window's stream hears it as it stands.
+      const observed = (worker: Record<string, unknown>) => ({
+        type: 'editor-runs',
+        runs: [
+          {
+            client: 'Visual Studio Code',
+            session: {
+              ...session(worker).session,
+              ref: terminal,
+              terminal: true,
+              page: { id: live.runId, url: `${baseURL}/test-runs/${live.runId}` },
+            },
+          },
+        ],
+      });
+      let message = observed(RUNNING);
+      await page.route('**/api/desktop/events', (route) =>
+        route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify(message)}\n\n` }),
+      );
+      await page.goto(`/test-runs/${live.runId}`);
+      await waitForHydration(page);
+      const header = page.locator('[data-shot="run-header"]');
+      await expect(header.getByTestId('desktop-editor-run-follows')).toHaveText(
+        'Visual Studio Code follows this run: a test that stops waits there for you.',
+      );
+
+      // Its test stops: the row names the worker, the test, its place and the editor that answers it.
+      message = observed(stopped('s1', { reason: 'breakpoint' }));
+      const waits = header.getByTestId('desktop-editor-run-waits');
+      await expect(waits).toBeVisible({ timeout: 20_000 });
+      await expect(waits.getByRole('term')).toHaveText('Worker 1');
+      await expect(waits.getByRole('definition')).toContainText('checkout › pays waits at');
+      await expect(waits.getByRole('definition')).toContainText('tests/checkout.spec.ts:5');
+      await expect(waits.getByRole('definition')).toContainText('answer it in Visual Studio Code');
+      await expect(header.getByTestId('desktop-editor-run-follows')).toHaveCount(0);
+    } finally {
+      await request.post(`/api/test-runs/${live.runId}/finish`, {
+        data: { streamToken: live.streamToken, status: 'passed', totalTests: 1 },
+      });
+    }
+  });
+
   test('watches a running worker’s page, through a stop and between tests, and offers no Watch to an older reporter', async ({
     page,
   }) => {
