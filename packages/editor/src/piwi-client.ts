@@ -16,6 +16,7 @@ import type { PiwiConnection } from '@piwitests/core/dotenv';
 import type { BisectResultBody } from '@piwitests/core/bisect';
 import type { DesktopJobRequest, DesktopJobVerdict, FlakeLabJobPlan } from '@piwitests/core/desktop-job';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
+import { READ_ONLY_CODE, refusalOf } from '@piwitests/core/refusal';
 import { parseEnvironmentForRun, type EnvironmentForRun } from '@piwitests/core/environments';
 import { parseRunVariables, RUN_VARIABLE_LIMITS, type RunVariable } from '@piwitests/core/run-variables';
 
@@ -43,14 +44,27 @@ const DOWNLOAD_TIMEOUT_MS = 5 * 60_000;
 const CATALOG_PAGE = 1_000;
 const MAX_CATALOG_PAGES = 10;
 
+/** An answer the instance refused, with its status and the code of its refusal (`data.errorCode`), null without one. */
 export class PiwiHttpError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = 'PiwiHttpError';
   }
+}
+
+/** Whether the instance refused a write because it is read-only for now: it takes none until it is writable again. */
+export function refusedAsReadOnly(error: unknown): boolean {
+  return error instanceof PiwiHttpError && error.status === 409 && error.code === READ_ONLY_CODE;
+}
+
+/** The error of a write the instance refused: its own sentence and code when its answer gives them. */
+async function refusedWrite(path: string, response: Response): Promise<PiwiHttpError> {
+  const { message, code } = refusalOf(await response.text().catch(() => ''));
+  return new PiwiHttpError(message ?? `${path} answered ${response.status}`, response.status, code);
 }
 
 /**
@@ -571,7 +585,7 @@ export class PiwiClient {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) throw new PiwiHttpError(`${path} answered ${response.status}`, response.status);
+    if (!response.ok) throw await refusedWrite(path, response);
     return (await response.json()) as T;
   }
 

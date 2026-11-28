@@ -416,6 +416,50 @@ describe('a key the instance revoked', () => {
   });
 });
 
+describe('connecting to a read-only instance', () => {
+  /** An instance whose device flow refuses `refused` as read-only, answering the rest as a sign-in that waits. */
+  async function readOnlyAt(refused: '/api/extension/connect' | '/api/extension/connect/token') {
+    const server = http.createServer((req, res) => {
+      if (req.url === refused) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            statusCode: 409,
+            message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+            data: { errorCode: 'READ_ONLY' },
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deviceCode: 'dev', userCode: 'ABCD-EFGH', interval: 1, expiresIn: 600 }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { url, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  }
+
+  test('says so in its own words, as connect is refused', async () => {
+    const readOnly = await readOnlyAt('/api/extension/connect');
+    try {
+      expect(await connectRunTarget(readOnly.url)).toMatchObject({ state: 'none', errorCode: 'read-only' });
+    } finally {
+      await readOnly.close();
+    }
+  });
+
+  test('stops waiting for the sign-in once the instance refuses it, and says why', async () => {
+    const readOnly = await readOnlyAt('/api/extension/connect/token');
+    try {
+      expect(await connectRunTarget(readOnly.url)).toMatchObject({ state: 'signing-in' });
+      await until(() => runTargetConnection().errorCode === 'read-only');
+      expect(runTargetConnection()).toMatchObject({ state: 'none', errorCode: 'read-only' });
+    } finally {
+      await readOnly.close();
+    }
+  });
+});
+
 describe('connecting to another instance', () => {
   test('tells it none of the folders linked for the one before, until the shell hands its own', async () => {
     const other = await fakeInstance();

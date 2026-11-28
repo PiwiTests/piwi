@@ -24,7 +24,7 @@ import {
   type CoverageScope,
 } from '@piwitests/core/coverage-scope';
 import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
-import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
+import { cliFetch, refusalText, resolveCliConnection } from '../internal/support/connection.js';
 import { hashPaths, readCheckout, readInventory } from '../internal/coverage-upload/git-inventory.js';
 import {
   expandPattern,
@@ -381,8 +381,8 @@ export async function uploadCoverage(
       body: JSON.stringify(part),
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`The dashboard refused the upload (${res.status})${text ? `: ${text.slice(0, 400)}` : ''}`);
+      const said = await refusalText(res);
+      throw new Error(`The dashboard refused the upload (${res.status})${said ? `: ${said}` : ''}`);
     }
     const answer = (await res.json()) as { report?: { files?: number }; superseded?: { by?: string | null } };
     if (typeof answer.report?.files === 'number') summary.reportFiles = answer.report.files;

@@ -108,6 +108,9 @@
   "runui_connectionErrorDenied": {
     "message": "La connexion a été refusée sur l’instance."
   },
+  "runui_connectionErrorReadOnly": {
+    "message": "L’instance est en lecture seule pour l’instant : elle n’accepte aucune nouvelle connexion avant de redevenir modifiable."
+  },
   "runui_yourTeamInstance": {
     "message": "votre instance d’équipe"
   },

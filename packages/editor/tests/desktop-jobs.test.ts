@@ -120,6 +120,7 @@ const PLAN = {
 };
 let planAnswer: { status?: number; body: unknown } = { body: PLAN };
 let resultsAnswer: { status?: number; body: unknown } = { body: { experimentId: 77, verdict: 'reproduced' } };
+let bisectAnswer: { status?: number; body: unknown } | null = null;
 
 const REPORT: FlakeLabJobReport = {
   verdict: 'reproduced',
@@ -164,7 +165,7 @@ beforeAll(async () => {
       };
     }
     if (req.method === 'POST' && req.url === '/api/failure-clusters/214/bisect') {
-      return { body: { ok: true, bisectedCommit: { ...(req.body as object), commitUrl: null } } };
+      return bisectAnswer ?? { body: { ok: true, bisectedCommit: { ...(req.body as object), commitUrl: null } } };
     }
     if (req.method === 'GET' && req.url.startsWith('/api/test-cases/9/flake-plan?')) return planAnswer;
     if (req.method === 'POST' && req.url === '/api/projects/7/flake-lab/results') return resultsAnswer;
@@ -252,6 +253,17 @@ describe('a job passed to the desktop app', () => {
     const reads = desktop.received.length;
     await jobs.poll();
     expect(desktop.received.length).toBe(reads);
+
+    // A read-only instance takes no bisect for now, and the job keeps its verdict to share again.
+    bisectAnswer = {
+      status: 409,
+      body: { statusCode: 409, message: 'This instance is read-only.', data: { errorCode: 'READ_ONLY' } },
+    };
+    expect(await jobs.share('f00d')).toEqual({
+      ok: false,
+      message: `${host} is read-only for now, so the bisect was not shared: share it again once it is writable.`,
+    });
+    bisectAnswer = null;
 
     const shared = await jobs.share('f00d');
     expect(shared).toEqual({
@@ -460,6 +472,18 @@ describe('a Flake Lab job passed to the desktop app', () => {
     expect(await start()).toMatchObject({ ok: true, message: expect.stringContaining('Open the Piwi desktop app') });
     jobState = { status: 'done', jobVerdict: { kind: 'lab', report: REPORT } };
     await jobs.poll();
+    resultsAnswer = {
+      status: 409,
+      body: {
+        statusCode: 409,
+        message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+        data: { errorCode: 'READ_ONLY' },
+      },
+    };
+    expect(await jobs.share('f00d')).toEqual({
+      ok: false,
+      message: `${host()} is read-only for now, so the results were not shared: share them again once it is writable.`,
+    });
     resultsAnswer = { status: 409, body: { message: 'This experiment already has its results' } };
     expect(await jobs.share('f00d')).toEqual({
       ok: false,

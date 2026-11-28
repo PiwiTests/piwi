@@ -25,6 +25,7 @@
     "./test-meta": "./src/test-meta.ts",
     "./wire": "./src/wire.ts",
     "./wire-version": "./src/wire-version.ts",
+    "./refusal": "./src/refusal.ts",
     "./recording": "./src/recording.ts",
     "./ide-recorder": "./src/ide-recorder.ts",
     "./run-channel": "./src/run-channel.ts",

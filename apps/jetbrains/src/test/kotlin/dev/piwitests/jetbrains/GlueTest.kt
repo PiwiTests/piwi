@@ -2576,6 +2576,15 @@ class GlueTest {
         assertEquals("the instance refused the key (401)", Glue.connectFailure(Exception(), 401, null))
         assertEquals("the instance answered 502", Glue.connectFailure(Exception(), 502, null))
         assertEquals(
+            "the instance is read-only for now: it takes no new connection until it is writable again",
+            Glue.connectFailure(Exception(), 409, null, "READ_ONLY"),
+        )
+        assertEquals("the instance answered 409", Glue.connectFailure(Exception(), 409, null))
+        assertEquals("READ_ONLY", Glue.refusalCode("""{"statusCode":409,"message":"Read-only","data":{"errorCode":"READ_ONLY"}}"""))
+        assertEquals(null, Glue.refusalCode("Bad gateway"))
+        assertEquals(null, Glue.refusalCode("""{"data":null}"""))
+        assertEquals(null, Glue.refusalCode(null))
+        assertEquals(
             "nothing answers there. Is the instance running, on that port?",
             Glue.connectFailure(java.net.ConnectException("Connection refused"), null, "http://localhost:3000"),
         )

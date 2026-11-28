@@ -18,6 +18,7 @@ import type {
   RunRequestOffer,
   RunRequestOutcome,
 } from '@piwitests/core/run-request';
+import { READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { RUN_REQUEST_ID } from '@piwitests/core/run-request';
 import type { EnvironmentForRun } from '@piwitests/core/environments';
 import type { RunVariable } from '@piwitests/core/run-variables';
@@ -757,8 +758,9 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
   }
   const { answer } = started;
   if (started.status !== 200 || typeof answer.deviceCode !== 'string' || typeof answer.userCode !== 'string') {
-    state.error =
-      typeof answer.message === 'string'
+    state.error = refusedAsReadOnly(started)
+      ? errorOf('read-only')
+      : typeof answer.message === 'string'
         ? { text: answer.message, code: null, args: {} }
         : errorOf('answered-status', { status: started.status });
     tellConnection();
@@ -778,6 +780,12 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
   pollFlow(instance, state.flow);
   tellConnection();
   return runTargetConnection();
+}
+
+/** Whether the instance refused a call of the device flow because it is read-only for now. */
+function refusedAsReadOnly(call: { status: number; answer: Record<string, unknown> }): boolean {
+  const data = call.answer.data as { errorCode?: unknown } | null | undefined;
+  return call.status === 409 && data?.errorCode === READ_ONLY_CODE;
 }
 
 function pollFlow(instance: string, flow: DeviceFlow): void {
@@ -804,10 +812,10 @@ function pollFlow(instance: string, flow: DeviceFlow): void {
       startHost(instance, polled.answer.apiKey);
       return;
     }
-    if (status === 'denied' || status === 'expired') {
+    if (status === 'denied' || status === 'expired' || (polled && refusedAsReadOnly(polled))) {
       state.flow = null;
       state.status = 'none';
-      state.error = errorOf(status === 'denied' ? 'denied' : 'sign-in-expired');
+      state.error = errorOf(status === 'denied' ? 'denied' : status === 'expired' ? 'sign-in-expired' : 'read-only');
       tellConnection();
       return;
     }

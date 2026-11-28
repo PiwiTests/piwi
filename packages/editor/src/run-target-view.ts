@@ -10,7 +10,7 @@ import type { RequestCheckArgs, RequestCheckCode } from './request-run';
  * Why connecting to the team instance failed, in the app's own words: the instance disconnected it without a word
  * (`disconnected`), did not answer (`no-answer`), answered connect with an unexpected status (`answered-status`, its
  * `status`), the sign-in ran out of time (`sign-in-timed-out`) or the instance said it expired (`sign-in-expired`), or
- * it was denied there (`denied`).
+ * it was denied there (`denied`), or the instance is read-only for now and takes no new connection (`read-only`).
  */
 export type RunTargetErrorCode =
   | 'disconnected'
@@ -18,7 +18,8 @@ export type RunTargetErrorCode =
   | 'answered-status'
   | 'sign-in-timed-out'
   | 'sign-in-expired'
-  | 'denied';
+  | 'denied'
+  | 'read-only';
 
 /** What an error of `code` says in English, with the values of `args`: what `RunTargetConnectionView.error` holds. */
 export function runTargetErrorSentence(
@@ -38,6 +39,8 @@ export function runTargetErrorSentence(
       return 'The sign-in expired.';
     case 'denied':
       return 'The connection was denied on the instance.';
+    case 'read-only':
+      return 'The instance is read-only for now: it takes no new connection until it is writable again.';
   }
 }
 

@@ -231,7 +231,7 @@ class PiwiConnectPanel(private val project: Project, parent: Disposable, private
         } catch (_: ProcessCanceledException) {
             return false
         } catch (e: Exception) {
-            val reason = Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url)
+            val reason = Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url, (e as? PiwiInstance.HttpStatus)?.code)
             Messages.showErrorDialog(component, Glue.testConnectionFailure(url, reason), "Piwi: Connect")
             return false
         }
@@ -342,7 +342,7 @@ class PiwiConnectPanel(private val project: Project, parent: Disposable, private
                     projectsState.text = Glue.escapeHtml(Glue.projectsStateText(url, projects.size))
                 }.onFailure { e ->
                     projectsState.text = Glue.escapeHtml(
-                        Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url)),
+                        Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url, (e as? PiwiInstance.HttpStatus)?.code)),
                     )
                 }
             }
@@ -371,7 +371,7 @@ class PiwiConnectPanel(private val project: Project, parent: Disposable, private
                     tested.text = Glue.escapeHtml(Glue.testConnectionText(it.url, it.needsKey))
                     loadProjects()
                 }.onFailure { e ->
-                    tested.text = Glue.escapeHtml(Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url)))
+                    tested.text = Glue.escapeHtml(Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url, (e as? PiwiInstance.HttpStatus)?.code)))
                 }
             }
         }
@@ -424,7 +424,7 @@ class PiwiConnectPanel(private val project: Project, parent: Disposable, private
                     signingIn = null
                     signInState.text = Glue.escapeHtml(
                         if ((e as? PiwiInstance.HttpStatus)?.status == 404) Glue.SIGN_IN_TOO_OLD
-                        else Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url)),
+                        else Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url, (e as? PiwiInstance.HttpStatus)?.code)),
                     )
                 }.onSuccess { signIn -> waitForSignIn(url, signIn, cancelled) }
             }
@@ -453,7 +453,7 @@ class PiwiConnectPanel(private val project: Project, parent: Disposable, private
                     signInState.text = Glue.escapeHtml(Glue.signInAnswerText(url, it.status, apiKey != null))
                     if (it.status == "approved" && apiKey != null) changeKey(url, PiwiProjectService.KeyChange.Set(apiKey))
                 }.onFailure { e ->
-                    signInState.text = Glue.escapeHtml(Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url)))
+                    signInState.text = Glue.escapeHtml(Glue.testConnectionFailure(url, Glue.connectFailure(e, (e as? PiwiInstance.HttpStatus)?.status, url, (e as? PiwiInstance.HttpStatus)?.code)))
                 }
             }
         }

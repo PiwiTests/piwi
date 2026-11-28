@@ -6,10 +6,15 @@
  */
 
 import { connectFailureWords } from '@piwitests/editor/connect-failures';
+import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { WIRE_HEADER, WIRE_VERSION } from '@piwitests/core/wire-version';
 
+/** An answer the instance refused: its status, and the code of its refusal (`data.errorCode`), null without one. */
 export class InstanceError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly code: string | null = null,
+  ) {
     super(`the instance answered ${status}`);
     this.name = 'InstanceError';
   }
@@ -50,6 +55,7 @@ export function connectFailure(e: unknown, url: string | null, editor = 'VS Code
   }
   if (e instanceof InstanceError) {
     if (e.status === 401 || e.status === 403) return connectFailureWords('refused-key', { status: e.status });
+    if (e.status === 409 && e.code === READ_ONLY_CODE) return connectFailureWords('read-only');
     if (e.status === 404) return connectFailureWords('not-piwi');
     return connectFailureWords('status', { status: e.status });
   }
@@ -130,7 +136,7 @@ async function send<T>(base: string, path: string, init: { apiKey?: string | nul
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     signal: AbortSignal.timeout(CONNECT_TIMEOUT_S * 1000),
   });
-  if (!response.ok) throw new InstanceError(response.status);
+  if (!response.ok) throw new InstanceError(response.status, refusalCode(await response.text().catch(() => '')));
   return (await response.json()) as T;
 }
 

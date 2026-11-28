@@ -135,6 +135,10 @@
     "message": "The connection was denied on the instance.",
     "description": "Under the state of the connection: the person denied the app on the instance's page."
   },
+  "runui_connectionErrorReadOnly": {
+    "message": "The instance is read-only for now: it takes no new connection until it is writable again.",
+    "description": "Under the state of the connection: the instance is read-only for now (its administrator set it so), and refused the connection."
+  },
   "runui_yourTeamInstance": {
     "message": "your team instance",
     "description": "Names the team instance in a sentence when its address is unknown."

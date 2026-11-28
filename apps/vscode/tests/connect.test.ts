@@ -114,6 +114,10 @@ describe('connectFailure', () => {
       "not a Piwi instance: nothing answers Piwi's requests at this address (404)",
     );
     expect(connectFailure(new InstanceError(502), url)).toBe('the instance answered 502');
+    expect(connectFailure(new InstanceError(409, 'READ_ONLY'), url)).toBe(
+      'the instance is read-only for now: it takes no new connection until it is writable again',
+    );
+    expect(connectFailure(new InstanceError(409), url)).toBe('the instance answered 409');
   });
 
   test('names a certificate the editor does not trust by its host, and where to trust it', () => {

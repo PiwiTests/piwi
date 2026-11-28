@@ -16,6 +16,7 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { resolvePiwiConnection, type PiwiConnection } from '@piwitests/core/dotenv';
 import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests/core/desktop-proof';
+import { refusalOf } from '@piwitests/core/refusal';
 import { WIRE_HEADER } from '@piwitests/core/wire-version';
 import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from '../config/desktop.js';
 import { readDotEnv } from '../config/dotenv.js';
@@ -150,6 +151,15 @@ function withWireHeader(headers: RequestInit['headers']): NonNullable<RequestIni
   }
   if (Array.isArray(headers)) return [...Object.entries(wireHeaders()), ...headers];
   return { ...wireHeaders(), ...headers };
+}
+
+/**
+ * What a dashboard's refusal says, for a command's line: the dashboard's own sentence (that it is read-only, or past
+ * its storage quota), else the start of a body that is not the dashboard's, else null.
+ */
+export async function refusalText(response: Response): Promise<string | null> {
+  const text = await response.text().catch(() => '');
+  return refusalOf(text).message ?? (text.trim().slice(0, 400) || null);
 }
 
 /**

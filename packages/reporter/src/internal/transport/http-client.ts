@@ -6,7 +6,7 @@ import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests
 import { REQUEST_TOKEN_PREFIX } from '@piwitests/core/run-request';
 import { RUN_TOKEN_HEADER } from '@piwitests/core/wire';
 import { Logger } from '../support/logger.js';
-import { READ_ONLY_CODE, refusalCode } from './refusal-code.js';
+import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { wireHeaders, wireWarningFor } from './wire-check.js';
 
 export { FormData };

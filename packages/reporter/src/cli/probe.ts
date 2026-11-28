@@ -9,7 +9,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
+import { cliFetch, refusalText, resolveCliConnection } from '../internal/support/connection.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
 import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
 import { PIWI_ENV_KEYS, PIWI_PROBE_ENV } from '../internal/config/env.js';
@@ -105,7 +105,7 @@ export async function runProbe(argv: string[]): Promise<number> {
   let plan: ProbePlan;
   try {
     const res = await cliFetch(planUrl, { headers: authHeaders });
-    if (!res.ok) throw new Error(`dashboard returned ${res.status}`);
+    if (!res.ok) throw new Error((await refusalText(res)) ?? `dashboard returned ${res.status}`);
     plan = (await res.json()) as ProbePlan;
   } catch (e) {
     console.error(`piwi probe: could not fetch the probe plan — ${(e as Error).message}`);
@@ -173,7 +173,7 @@ export async function runProbe(argv: string[]): Promise<number> {
       headers: { 'Content-Type': 'application/json', ...authHeaders },
       body: JSON.stringify({ runId, results }),
     });
-    if (!res.ok) throw new Error(`dashboard returned ${res.status}`);
+    if (!res.ok) throw new Error((await refusalText(res)) ?? `dashboard returned ${res.status}`);
     const body = (await res.json()) as { recorded?: number };
     const noticed = results.filter((r) => r.outcome === 'noticed').length;
     const notNoticed = results.filter((r) => r.outcome === 'not-noticed').length;
