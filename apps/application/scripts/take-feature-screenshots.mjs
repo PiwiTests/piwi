@@ -8812,7 +8812,7 @@ const SCENES = [
   {
     name: 'desktop-editor-run-note',
     description:
-      'Run page in the desktop app while an editor follows a run that reports to the app: the run’s header names the editor, then says which worker waits at a stop, its test and its place, which opens in the IDE, also at 390 px; then the same two states in the Local runs tray, for a job the app runs on the editor’s run channel (desktop shell)',
+      'Run page in the desktop app while an editor follows a run that reports to the app: the run’s header names the editor, then says which worker waits at a stop, its test and its place, which opens in the IDE, also at 390 px; then the same two states in the Local runs tray, for a reproduction the app runs on the editor’s run channel (desktop shell)',
     mode: 'desktop',
     link: { path: '/home/dev/code/acme-checkout', exists: true },
     localRunId: 41,
@@ -8922,27 +8922,44 @@ const SCENES = [
         await page.setViewportSize({ width: 390, height: 800 });
         await capture('desktop-editor-run-waits', 'waits-narrow');
 
-        // A job the app runs in a throwaway checkout on the editor's run channel: the tray names the editor, then
-        // says where the job waits, as the window's stream hears it on its next connection.
+        // A reproduction the app runs in a throwaway checkout, on the run channel of the editor open on the linked
+        // folder: the tray names the editor, then says where the reproduction waits, as the window's stream hears it
+        // on its next connection. The checkout sits outside the editor's workspace, so its run names no folder.
         await page.setViewportSize({ width: 1280, height: 800 });
-        const onChannel = (worker) => editorRun({ ref: 'desktop-41-at-abc1234', workers: [worker] });
-        observed = onChannel(running);
-        await goto('/test-runs/2');
-        await page
-          .getByRole('button', { name: /^Re-run \d+ failed tests?/ })
-          .first()
-          .click();
+        const checkout = 'file:///home/dev/.local/share/io.piwitests.dashboard/worktrees/1/9f3c2ab41d07-41';
+        const reproduction = (worker) =>
+          editorRun({
+            ref: 'desktop-41-at-9f3c2ab41d07',
+            root: null,
+            label: null,
+            workers: [
+              {
+                ...worker,
+                test: { ...worker.test, uri: `${checkout}/tests/checkout.spec.ts` },
+                stop: worker.stop && {
+                  ...worker.stop,
+                  reason: 'failure',
+                  title: 'Failed: Error: expect(locator).toBeVisible() failed',
+                  error: 'Error: expect(locator).toBeVisible() failed',
+                  uri: `${checkout}/tests/checkout.spec.ts`,
+                },
+              },
+            ],
+          });
+        observed = reproduction(running);
+        await goto('/test-run-cases/705');
+        await openFixSection(page, 'reproduce');
+        await page.getByRole('button', { name: 'Reproduce here' }).click();
         const tray = page.getByRole('region', { name: 'Local runs' });
         const captureTray = async (testId, name) => {
           await tray.getByTestId(testId).waitFor({ timeout: 60_000 });
           await settle();
-          await shoot(name, { of: '[aria-label="Local runs"]', pad: 0 });
+          await shoot(name, { of: '[data-shot="desktop-runs-tray"]', pad: 0 });
         };
         await captureTray('desktop-editor-run-follows', 'tray');
-        observed = onChannel(stopped);
+        observed = reproduction(stopped);
         await captureTray('desktop-editor-run-waits', 'tray-waits');
       } finally {
-        await page.unrouteAll();
         await finish();
       }
     },

@@ -34,7 +34,7 @@ const stopped = computed(() =>
 </script>
 
 <template>
-  <div class="space-y-1.5" data-shot="desktop-editor-run-note">
+  <div class="space-y-3">
     <template v-for="{ run, title, editor, workers } in stopped" :key="run.session.ref">
       <p v-if="!workers.length" class="text-xs text-muted" data-testid="desktop-editor-run-follows">
         {{ title }} follows this run: a test that stops waits there for you.
@@ -42,7 +42,7 @@ const stopped = computed(() =>
       <!-- From lg the page's summary does not scroll: the rows scroll inside, so the tabs below keep their room. -->
       <dl
         v-else
-        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 lg:max-h-40 lg:overflow-y-auto"
+        class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 lg:max-h-[40dvh] lg:overflow-y-auto"
         data-testid="desktop-editor-run-waits"
       >
         <template v-for="{ worker, stop, link, place } in workers" :key="worker.worker">
