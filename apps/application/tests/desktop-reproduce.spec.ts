@@ -232,6 +232,80 @@ test.describe('Desktop reproduce & bisect', () => {
     expect(invoked!.args!.args).toEqual(['tests/checkout.spec.ts:42', '--project=chromium']);
   });
 
+  test('a reproduction on an editor’s run channel names the editor, then says where it failed, with no Hold failures', async ({
+    page,
+  }) => {
+    await installFakeBridge(page);
+    // The server observes the editor's run of the reproduction, the shell's run 11, in a throwaway checkout outside
+    // the editor's workspace; each connection of the window's stream hears it as it stands.
+    const spec = 'file:///home/dev/.piwi-data/worktrees/1/bad00002-11/tests/checkout.spec.ts';
+    const observed = (stop: Record<string, unknown> | null) => ({
+      type: 'editor-runs',
+      runs: [
+        {
+          client: 'Visual Studio Code',
+          session: {
+            ref: 'desktop-11-at-bad00002',
+            root: null,
+            label: null,
+            command: null,
+            project: 'Acme',
+            ended: false,
+            workers: [
+              {
+                worker: 0,
+                parallelIndex: 0,
+                state: stop ? 'stopped' : 'running',
+                pausing: false,
+                intents: [],
+                test: { id: 't1', title: ['checkout completes'], uri: spec, line: 41, project: 'chromium', retry: 0 },
+                stop,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    let message = observed(null);
+    await page.route('**/api/desktop/events', (route) =>
+      route.fulfill({ contentType: 'text/event-stream', body: `data: ${JSON.stringify(message)}\n\n` }),
+    );
+    await page.goto(`/test-run-cases/${executionId}`);
+    await waitForHydration(page);
+    await openReproduce(page);
+
+    await page.getByRole('button', { name: 'Reproduce here' }).click();
+    await spawned(page, 'desktop_reproduce_here');
+    await expect(tray(page).getByTestId('desktop-editor-run-follows')).toHaveText(
+      'Visual Studio Code follows this run: a test that stops waits there for you.',
+    );
+    // The editor holds its failures: the tray offers no switch of its own.
+    await expect(tray(page).getByRole('switch', { name: 'Hold failures' })).toHaveCount(0);
+
+    // Its test fails and waits: the row names the worker, the test, its place in the checkout and the editor.
+    message = observed({
+      reason: 'failure',
+      title: 'Failed: TimeoutError: locator.click: Timeout 30000ms exceeded.',
+      error: 'TimeoutError: locator.click: Timeout 30000ms exceeded.',
+      uri: spec,
+      line: 44,
+      character: 2,
+      locator: null,
+      bar: false,
+      since: 's1',
+    });
+    const waits = tray(page).getByTestId('desktop-editor-run-waits');
+    await expect(waits).toBeVisible({ timeout: 20_000 });
+    await expect(waits.getByRole('term')).toHaveText('Worker 1');
+    await expect(waits.getByRole('definition')).toContainText('checkout completes failed at');
+    await expect(waits.getByRole('definition')).toContainText(
+      '/home/dev/.piwi-data/worktrees/1/bad00002-11/tests/checkout.spec.ts:45',
+    );
+    await expect(waits.getByRole('definition')).toContainText('answer it in Visual Studio Code');
+    await expect(tray(page).getByTestId('desktop-editor-run-follows')).toHaveCount(0);
+    await expect(tray(page).getByRole('switch', { name: 'Hold failures' })).toHaveCount(0);
+  });
+
   test('a failing phase leaves the run failed', async ({ page }) => {
     await installFakeBridge(page);
     await page.goto(`/test-run-cases/${executionId}`);

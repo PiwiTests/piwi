@@ -250,9 +250,14 @@ const desktopSessions = useDesktopRunSessions(() => ({
 }));
 // The runs of an editor of this machine that report to this page, as the desktop app's server observes them: the
 // page says where their tests wait, which the editor answers. Matched by the run's page on this app's own server.
+// None until the page has mounted: the server renders none, and the shell's stream may answer before hydration.
 const editorRuns = useDesktopEditorRuns();
+const editorRunsMounted = ref(false);
+onMounted(() => {
+  editorRunsMounted.value = true;
+});
 const editorRunsHere = computed(() =>
-  isDesktop && import.meta.client
+  editorRunsMounted.value
     ? editorRuns.value.filter((run) => desktopEditorRunOf(run.session, Number(runId), window.location.origin))
     : [],
 );
@@ -1616,7 +1621,11 @@ const moreMenuItems = computed(() => {
               :stopped="runReadEnded !== null"
               @toggle-status="handleFilterStatus"
               @label-updated="reloadRunAsked"
-            />
+            >
+              <template #notes>
+                <DesktopEditorRunNote v-if="isLive && editorRunsHere.length" :runs="editorRunsHere" />
+              </template>
+            </RunHeader>
             <p
               v-if="continuedRoute"
               class="mt-3 text-sm text-highlighted leading-relaxed max-sm:px-4"
@@ -1631,7 +1640,6 @@ const moreMenuItems = computed(() => {
               >
             </p>
             <DesktopRunHome v-if="isDesktop && isLive && testRun" :run-id="testRun.id" :sessions="desktopSessions" />
-            <DesktopEditorRunNote v-if="isLive && editorRunsHere.length" :runs="editorRunsHere" />
           </template>
 
           <template #tab-tests>
