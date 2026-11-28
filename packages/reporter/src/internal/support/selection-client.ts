@@ -8,6 +8,7 @@
 import type { LocatorIndex, LocatorIndexTest } from '@piwitests/core/locator-index';
 import type { BaseLineChange } from '@piwitests/core/suspect-lines';
 import { cliFetch } from './connection.js';
+import { wireHeaders } from '../transport/wire-check.js';
 
 export interface SelectionResolution {
   key: string | null;
@@ -212,7 +213,7 @@ export interface PlanDiff {
 async function planRequest<T>(url: string, init: RequestInit, apiKey: string | null | undefined, what: string) {
   const res = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...authHeaders(apiKey) },
+    headers: { 'Content-Type': 'application/json', ...wireHeaders(), ...authHeaders(apiKey) },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };

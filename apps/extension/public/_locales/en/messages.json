@@ -45,6 +45,26 @@
       }
     }
   },
+  "common_healthWireDashboardTooOld": {
+    "message": "$host$ is older than this Piwi Picker: update the dashboard, or it may not read all that Piwi Picker sends.",
+    "description": "Popup, after common_healthOk on the same line: the connected instance is older than this extension, and may not read all it sends. $host$ is the instance's host name. One sentence.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
+  "common_healthWireToolTooOld": {
+    "message": "$host$ expects a newer Piwi Picker: update Piwi Picker, or $host$ may not read all that it sends.",
+    "description": "Popup, after common_healthOk on the same line: the connected instance expects a newer version of this extension, and may not read all it sends. $host$ is the instance's host name. One sentence.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "common_healthUnreachable": {
     "message": "$host$ has not answered since $time$, $settings$.",
     "description": "Popup, one line under the Active project row: nothing has answered at the instance's address since $time$ (a clock time, or a date and a time). $settings$ is a link that opens the settings, common_healthCheck. One line.",

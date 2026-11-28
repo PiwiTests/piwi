@@ -134,18 +134,17 @@ In the startup logs, the lines worth grepping for are `Running <dialect> migrati
 `migrations completed successfully` — plus `Migration history repaired` after a
 [repair](./database#a-database-that-ran-another-build).
 
-## Upgrading the reporter
+## Upgrading the reporter and the other tools
 
-The reporter and the dashboard version independently, and you do **not** have to upgrade them in
-lockstep:
+The reporter, the editor extensions, Piwi Picker, the desktop app and Piwi Runner each speak a _wire version_ to
+the dashboard, which names its own and the oldest it still reads in its [version endpoint](#verifying-the-upgrade-landed).
+They need not match: a tool and a dashboard of different versions keep working, and the tool warns once.
 
-- A **newer reporter against an older server** degrades gracefully — if the server doesn't understand
-  streaming, the reporter falls back to batch submission on its own.
-- An **older reporter against a newer server** keeps working; wire fields are added, not repurposed.
+- An **older tool** keeps working for at least three months after the release that replaced its wire version.
+- A **newer tool against an older dashboard** works too, but the dashboard may not keep what it does not know yet.
 
-That said, features land in pairs. Locator healing needs both a reporter that captures snapshots and a
-server that ranks them, so if a new capability doesn't appear, matching the two versions is the first
-thing to try.
+Upgrade the dashboard first, then the tools. Features land in pairs: when a new capability does not appear, matching
+the two versions is the first thing to try.
 
 ```bash
 npm install --save-dev @piwitests/reporter@latest

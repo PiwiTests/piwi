@@ -168,7 +168,7 @@ import {
   type RunVariablesRead,
 } from './piwi-client.js';
 import { testCard } from './test-card.js';
-import { requireDesktopProof } from './http.js';
+import { onWireGap, requireDesktopProof } from './http.js';
 import {
   isTestLocation,
   locationSpec,
@@ -1195,6 +1195,8 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   let folders: string[] = [];
   /** A sentence for the client to show once (`piwi/notice`), its `key` kept as sent. */
   const sendNotice = (notice: Notice) => void connection.sendNotification(NOTICE_NOTIFICATION, notice);
+  // A gap between this service's wire version and an instance's is shown to the developer, once per instance.
+  onWireGap((warning) => void connection.window.showWarningMessage(warning));
   const appAnalyses = new Map<string, AppAnalysis>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   let refreshTimer: ReturnType<typeof setInterval> | null = null;

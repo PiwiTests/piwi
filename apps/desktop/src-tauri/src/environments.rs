@@ -56,6 +56,10 @@ const MAX_ENV_FILE_BYTES: u64 = 1024 * 1024;
 /// How long a read of the team instance may take.
 const TEAM_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// The wire version this shell speaks to a team instance, sent in `Piwi-Wire` on each request: `WIRE_VERSION` of
+/// `@piwitests/core/wire-version`, which `wire-version-drift.test.ts` holds it to.
+const WIRE_VERSION: u32 = 1;
+
 /// The environment a run is for, as the window names it: an id of the desktop project's environments, or with `team`
 /// of the environments of the team project the project's folder is also linked to, named by its instance and id as the
 /// window read them. `confirmed` is the key of a protected environment the person confirmed this run against.
@@ -544,6 +548,7 @@ impl TeamLink {
             .get(url)
             .bearer_auth(&self.key)
             .header("Accept", "application/json")
+            .header("Piwi-Wire", WIRE_VERSION.to_string())
             .send()
             .await
             .map_err(|_| format!("{} cannot be reached", self.host()))?;

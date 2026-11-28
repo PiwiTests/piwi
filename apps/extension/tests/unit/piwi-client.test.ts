@@ -15,6 +15,7 @@ import { clearDesktopSettings, setDesktopSettings } from '../../src/shared/deskt
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import { desktopHealth } from './desktop-health';
 import type * as SecretStore from '../../src/shared/secret-store';
+import { wireHeaders } from '../../src/shared/wire-gap.js';
 
 // The extension's IndexedDB, in memory: the client reads the key from it.
 const secrets = memorySecretArea();
@@ -141,7 +142,7 @@ describe('responses as the dashboard sends them', () => {
     expect(await fetchLocatorIndex(settings, 1)).toEqual(index);
     const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     expect(call[0]).toBe('https://piwi.example.com/api/projects/1/locator-index');
-    expect((call[1] as RequestInit).headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect((call[1] as RequestInit).headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
   });
 
   test('fetchLocatorIndex asks for a branch, and reads an index without branches as every branch', async () => {
@@ -163,11 +164,11 @@ describe('responses as the dashboard sends them', () => {
   test('the key goes only to the instance it was given for', async () => {
     answer({ items: [] });
     await fetchProjects({ ...settings, instanceUrl: 'https://piwi.example.com/' });
-    expect(lastCall()[1].headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect(lastCall()[1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
     // The stored address changed behind the settings page's back: the request goes keyless.
     await fetchProjects({ ...settings, instanceUrl: 'https://elsewhere.example.com' });
     expect(lastCall()[0]).toBe('https://elsewhere.example.com/api/projects/menu');
-    expect(lastCall()[1].headers).toEqual({});
+    expect(lastCall()[1].headers).toEqual(wireHeaders());
   });
 
   test('a key typed and not kept yet is what Save and test sends', async () => {
@@ -175,7 +176,7 @@ describe('responses as the dashboard sends them', () => {
     expect(await testConnection({ ...settings, instanceUrl: 'https://new.example.com' }, 'pd_typed')).toEqual({
       ok: true,
     });
-    expect(lastCall()[1].headers).toEqual({ 'X-API-Key': 'pd_typed' });
+    expect(lastCall()[1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_typed' });
   });
 
   test('no request to the instance or the desktop app follows a redirect', async () => {
@@ -342,7 +343,7 @@ describe('the desktop app kept as the instance', () => {
     let calls = programHolding(TOKEN);
     expect(await fetchCatalog(settings, 1)).toEqual([]);
     expect(calls().map(([url]) => url)).toEqual([`${APP}/api/health`, `${APP}/api/projects/1/test-functions`]);
-    expect(calls()[1]![1].headers).toEqual({ 'X-API-Key': TOKEN });
+    expect(calls()[1]![1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': TOKEN });
     // Every request proves it again, a key typed and not kept yet too.
     calls = programHolding(TOKEN);
     expect(await testConnection(settings, TOKEN)).toEqual({ ok: true });
@@ -392,7 +393,7 @@ describe('the desktop app kept as the instance', () => {
     const calls = programHolding('pd_other');
     expect(await fetchCatalog(settings, 1)).toEqual([]);
     expect(calls().map(([url]) => url)).toEqual([`${APP}/api/projects/1/test-functions`]);
-    expect(calls()[0]![1].headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect(calls()[0]![1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
   });
 });
 

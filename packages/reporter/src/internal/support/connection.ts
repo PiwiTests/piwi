@@ -16,10 +16,12 @@ import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { resolvePiwiConnection, type PiwiConnection } from '@piwitests/core/dotenv';
 import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests/core/desktop-proof';
+import { WIRE_HEADER } from '@piwitests/core/wire-version';
 import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from '../config/desktop.js';
 import { readDotEnv } from '../config/dotenv.js';
 import { PIWI_DESKTOP_CONFIG_ENV, PIWI_ENV_KEYS, desktopAppMode } from '../config/env.js';
 import { DesktopNotProvenError } from '../transport/http-client.js';
+import { wireHeaders, wireWarningFor } from '../transport/wire-check.js';
 import { detectCi } from './ci.js';
 
 const CONFIG_NAMES = ['playwright.config.ts', 'playwright.config.js', 'playwright.config.mjs', 'playwright.config.cjs'];
@@ -139,10 +141,22 @@ function keyAt(serverUrl: string, key: string): string {
   }
 }
 
+/** A request's headers, in the form they were given, with the wire version the commands speak added. */
+function withWireHeader(headers: RequestInit['headers']): NonNullable<RequestInit['headers']> {
+  if (headers instanceof Headers) {
+    const added = new Headers(headers);
+    for (const [name, value] of Object.entries(wireHeaders())) if (!added.has(name)) added.set(name, value);
+    return added;
+  }
+  if (Array.isArray(headers)) return [...Object.entries(wireHeaders()), ...headers];
+  return { ...wireHeaders(), ...headers };
+}
+
 /**
  * `fetch` for the commands. A request that carries the desktop app's key, in `X-API-Key` or as a bearer token, goes
  * out only after the server behind the URL proved it holds that key, a proof of its own for each request; otherwise it
- * throws and nothing is sent, and a redirect is not followed. Any other request is `fetch`.
+ * throws and nothing is sent, and a redirect is not followed. Any other request is `fetch`. Each request names the wire
+ * version the commands speak, and a gap with the dashboard is told on stderr, once per dashboard.
  */
 export async function cliFetch(input: string | URL, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
@@ -156,5 +170,12 @@ export async function cliFetch(input: string | URL, init?: RequestInit): Promise
     const proof = await proofsInFlight(target, () => proveDesktopServer(serverUrl, key));
     if (proof !== 'proven') throw new DesktopNotProvenError(serverUrl, proof);
   }
-  return fetch(input, carriesDesktopKey ? { ...init, redirect: 'error' } : init);
+  const response = await fetch(input, {
+    ...init,
+    headers: withWireHeader(init?.headers),
+    ...(carriesDesktopKey ? { redirect: 'error' as const } : {}),
+  });
+  const wireWarning = wireWarningFor(String(input), response.status, response.headers.get(WIRE_HEADER));
+  if (wireWarning) console.error(`piwi: ${wireWarning}`);
+  return response;
 }

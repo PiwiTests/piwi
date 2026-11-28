@@ -1,7 +1,8 @@
 import * as http from 'node:http';
 import type { AddressInfo, Socket } from 'node:net';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { hasProxy, instanceFetch, isLoopback } from '../src/http.js';
+import { WIRE_VERSION } from '@piwitests/core/wire-version';
+import { hasProxy, instanceFetch, isLoopback, onWireGap } from '../src/http.js';
 
 describe('the requests to an instance', () => {
   test('name a proxy through the environment, upper or lower case', () => {
@@ -57,5 +58,40 @@ describe('the requests to an instance', () => {
       expect(await on.json()).toEqual({ via: 'direct' });
       expect(proxied).toHaveLength(1);
     });
+  });
+});
+
+describe('the wire version', () => {
+  /** An instance answering `wire` in its `Piwi-Wire` header, recording the header of each request. */
+  async function instance(wire: string | null, status = 200) {
+    const seen: Array<string | undefined> = [];
+    const server = http.createServer((req, res) => {
+      seen.push(req.headers['piwi-wire'] as string | undefined);
+      res.writeHead(status, wire ? { 'Piwi-Wire': wire } : {});
+      res.end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { url, seen, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  }
+
+  test('is named on each request, and a gap is told once per instance, from an answer that succeeded', async () => {
+    const told: string[] = [];
+    onWireGap((warning) => told.push(warning));
+    const agreeing = await instance(`${WIRE_VERSION}; min=${WIRE_VERSION}`);
+    const failing = await instance(null, 502);
+    const older = await instance(null);
+    try {
+      await instanceFetch(`${agreeing.url}/api/version`, { headers: { 'X-API-Key': 'pd_x' } });
+      await instanceFetch(`${failing.url}/api/version`);
+      await instanceFetch(`${older.url}/api/version`);
+      await instanceFetch(`${older.url}/api/version`);
+      expect(agreeing.seen).toEqual([String(WIRE_VERSION)]);
+      expect(told).toEqual([
+        `The dashboard at ${older.url} is older than this Piwi editor extension: update the dashboard, or it may not read all of what is sent to it.`,
+      ]);
+    } finally {
+      await Promise.all([agreeing.close(), failing.close(), older.close()]);
+    }
   });
 });

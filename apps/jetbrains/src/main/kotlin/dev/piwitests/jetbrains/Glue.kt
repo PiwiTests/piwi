@@ -42,6 +42,13 @@ object Glue {
     /** How many times **Verify ×3** runs a test. */
     const val VERIFY_REPEAT = 3
 
+    /**
+     * The wire version the plugin speaks to an instance, sent in [WIRE_HEADER] on each request it makes itself:
+     * `WIRE_VERSION` of `@piwitests/core/wire-version`, which `wire-version-drift.test.ts` holds it to.
+     */
+    const val WIRE_VERSION = 1
+    const val WIRE_HEADER = "Piwi-Wire"
+
     /** The actions the notification after a recording offers for the test that holds the block. */
     const val RUN_RECORDED = "Run"
     const val VERIFY_RECORDED = "Verify ×3"

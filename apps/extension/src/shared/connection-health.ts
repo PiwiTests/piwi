@@ -1,3 +1,4 @@
+import type { WireGap } from '@piwitests/core/wire-version';
 import { t, tNodes, uiLanguage } from './i18n.js';
 
 /**
@@ -185,12 +186,20 @@ export function healthSentence(
   health: ConnectionHealth,
   now: number = Date.now(),
   settings: (text: string) => Node | string = (text) => text,
+  wireGap: WireGap | null = null,
 ): Array<Node | string> {
   const host = instanceHost(health.instanceUrl);
   const since = clockTime(health.since, now);
   switch (health.outcome) {
-    case 'ok':
-      return [t('common_healthOk', { host, time: timeAgo(health.checkedAt, now) })];
+    case 'ok': {
+      const ok = t('common_healthOk', { host, time: timeAgo(health.checkedAt, now) });
+      if (!wireGap) return [ok];
+      return [
+        ok,
+        ' ',
+        t(wireGap === 'tool-too-old' ? 'common_healthWireToolTooOld' : 'common_healthWireDashboardTooOld', { host }),
+      ];
+    }
     case 'unauthorized':
       return tNodes('common_healthUnauthorized', {
         host,

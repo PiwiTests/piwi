@@ -6,6 +6,7 @@
  * RegExp patterns – the same routes the Nuxt server exposes.
  */
 
+import { OLDEST_WIRE_VERSION, WIRE_VERSION } from '@piwitests/core/wire-version';
 import { mergeTestCases } from '#shared/handlers/test-case-merge';
 import { resolveCiActionsSettings } from '#shared/ci-actions';
 import { parseCiDispatchRequest, parseCiDispatchSource } from '#shared/ci-dispatch-request';
@@ -4918,6 +4919,8 @@ const routes: RouteEntry[] = [
         platform: 'N/A (browser demo)',
         arch: null,
         dbBackend: 'sql.js (in-browser)',
+        wireVersion: WIRE_VERSION,
+        oldestWireVersion: OLDEST_WIRE_VERSION,
       }),
   },
 

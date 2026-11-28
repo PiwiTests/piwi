@@ -187,6 +187,11 @@ How the server merges shards:
 
 ## Adding a field to test run data
 
+- **A change a reporter of the current wire version would not survive raises `WIRE_VERSION`**
+  (`@piwitests/core/wire-version`) and records its payloads once (`packages/reporter/tests/wire-payloads.spec.ts`,
+  `PIWI_RECORD_WIRE_PAYLOADS=1`); `tests/unit/wire-payloads.test.ts` replays every version from `OLDEST_WIRE_VERSION`
+  up, which moves no sooner than three months after the release that replaced it. Never record an existing version again.
+
 The full chain, in order:
 
 1. **Wire contract**, `shared/types.ts`: `TestCasePayload` and `StreamEventPayload` for a per-case field;

@@ -1,3 +1,4 @@
+import { OLDEST_WIRE_VERSION, WIRE_VERSION } from '@piwitests/core/wire-version';
 import { dashboardVersion } from '../utils/app-version';
 import { isAuthEnabled, optionalCaller } from '../utils/auth';
 
@@ -6,7 +7,7 @@ defineRouteMeta({
     tags: ['System'],
     summary: 'Get server version and runtime info',
     description:
-      'Returns the dashboard application version, build provenance, and live runtime info (Node version, operating system and architecture, database backend), for Settings → About, external monitors and client tools. With authentication on, a caller signed in by neither a session nor an API key gets every field null.',
+      'Returns the dashboard application version, build provenance, and live runtime info (Node version, operating system and architecture, database backend), for Settings → About, external monitors and client tools. `wireVersion` is the version of the contract between the dashboard and its tools (the reporter, the editors, Piwi Picker, the desktop app and Piwi Runner), and `oldestWireVersion` the oldest it still reads; every answer also carries both in its `Piwi-Wire` header. With authentication on, a caller signed in by neither a session nor an API key gets every field null but these two.',
     security: [],
   },
 });
@@ -20,9 +21,13 @@ interface VersionInfo {
   platform: string | null;
   arch: string | null;
   dbBackend: 'postgresql' | 'sqlite' | null;
+  wireVersion: number;
+  oldestWireVersion: number;
 }
 
 const UNTOLD: VersionInfo = {
+  wireVersion: WIRE_VERSION,
+  oldestWireVersion: OLDEST_WIRE_VERSION,
   appVersion: null,
   buildSha: null,
   buildTime: null,
@@ -43,5 +48,7 @@ export default eventHandler(async (event): Promise<VersionInfo> => {
     platform: process.platform as string,
     arch: process.arch as string | null,
     dbBackend: process.env.PIWI_DATABASE_URL ? 'postgresql' : 'sqlite',
+    wireVersion: WIRE_VERSION,
+    oldestWireVersion: OLDEST_WIRE_VERSION,
   };
 });

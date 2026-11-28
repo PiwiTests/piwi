@@ -12,6 +12,7 @@ import { setConnectionSettings, setInstanceApiKey } from '../../src/shared/conne
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import { desktopHealth } from './desktop-health';
 import type * as SecretStore from '../../src/shared/secret-store';
+import { wireHeaders } from '../../src/shared/wire-gap.js';
 
 // The extension's IndexedDB, in memory: the worker reads the key from it.
 const secrets = memorySecretArea();
@@ -59,7 +60,7 @@ describe('the project a bug report from a tab goes to', () => {
     const calls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls;
     const [url, init] = calls[calls.length - 1] as [string, RequestInit];
     expect(url).toBe(`${INSTANCE}/api/projects/2/bug-reports`);
-    expect(init.headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect(init.headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
   });
 });
 

@@ -8,6 +8,7 @@ import {
 } from '../shared/recording-storage.js';
 import { CONNECTION_KEY, getConnectionSettings, isConnected, mappedProjects } from '../shared/connection-settings.js';
 import { CONNECTION_HEALTH_KEY, getConnectionHealth, healthSentence } from '../shared/connection-health.js';
+import { getWireGap, WIRE_GAPS_KEY } from '../shared/wire-gap.js';
 import { getActiveProjectOverride, setActiveProjectOverride, resolveActiveProject } from '../shared/active-project.js';
 import { workerState } from '../shared/worker-status.js';
 import { initI18n, localizeDocument, t, tn, tNodes, formatNumber } from '../shared/i18n.js';
@@ -265,12 +266,13 @@ function renderAddSite(url: string | undefined, unmatched: boolean): void {
 async function renderConnectionHealth(): Promise<void> {
   const connection = await getConnectionSettings();
   const health = await getConnectionHealth(connection.instanceUrl);
+  const wireGap = await getWireGap(connection.instanceUrl).catch(() => null);
   healthLine.hidden = !health;
   if (!health) {
     healthLine.replaceChildren();
     return;
   }
-  const failing = health.outcome !== 'ok';
+  const failing = health.outcome !== 'ok' || wireGap !== null;
   healthLine.classList.toggle('failing', failing);
   const settingsLink = (text: string) => {
     const link = document.createElement('a');
@@ -282,12 +284,16 @@ async function renderConnectionHealth(): Promise<void> {
     });
     return link;
   };
-  iconText(healthLine, failing ? 'alert' : 'check-circle', ...healthSentence(health, Date.now(), settingsLink));
+  iconText(
+    healthLine,
+    failing ? 'alert' : 'check-circle',
+    ...healthSentence(health, Date.now(), settingsLink, wireGap),
+  );
   healthLine.title = healthLine.textContent ?? '';
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (CONNECTION_HEALTH_KEY in changes || CONNECTION_KEY in changes)) {
+  if (area === 'local' && (CONNECTION_HEALTH_KEY in changes || CONNECTION_KEY in changes || WIRE_GAPS_KEY in changes)) {
     void renderConnectionHealth().catch(() => undefined);
   }
 });

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { OLDEST_WIRE_VERSION, WIRE_VERSION } from '@piwitests/core/wire-version';
 import { apiError } from '../../server/utils/api-error';
 
 /**
@@ -41,11 +42,18 @@ describe('GET /api/version', () => {
     });
   });
 
-  test('tells nothing to a caller not signed in when authentication is on', async () => {
+  test('tells a caller not signed in when authentication is on the wire versions alone', async () => {
     state.authEnabled = true;
-    const answer = (await version({ path: '/api/version' })) as Record<string, unknown>;
-    expect(Object.keys(answer).length).toBeGreaterThan(0);
-    expect(Object.values(answer).every((value) => value === null)).toBe(true);
+    const { wireVersion, oldestWireVersion, ...rest } = (await version({ path: '/api/version' })) as Record<
+      string,
+      unknown
+    >;
+    expect({ wireVersion, oldestWireVersion }).toEqual({
+      wireVersion: WIRE_VERSION,
+      oldestWireVersion: OLDEST_WIRE_VERSION,
+    });
+    expect(Object.keys(rest).length).toBeGreaterThan(0);
+    expect(Object.values(rest).every((value) => value === null)).toBe(true);
   });
 
   test('tells everything to a signed-in caller', async () => {
