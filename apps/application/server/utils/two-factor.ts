@@ -58,36 +58,61 @@ export async function beginTwoFactorSetup(
   const secret = newTotpSecret();
   const sealed = encryptSecret(secret, getEncryptionKey());
   const values = { secret: sealed, confirmedAt: null, lastStep: null, recoveryCodes: [], trustId: newTrustId() };
-  await db
+  // A setup replaces another in progress, never two-factor turned on meanwhile.
+  const written = await db
     .insert(userTwoFactor)
     .values({ userId: user.id, ...values })
-    .onConflictDoUpdate({ target: userTwoFactor.userId, set: { ...values, updatedAt: new Date() } });
+    .onConflictDoUpdate({
+      target: userTwoFactor.userId,
+      set: { ...values, updatedAt: new Date() },
+      setWhere: isNull(userTwoFactor.confirmedAt),
+    })
+    .returning({ userId: userTwoFactor.userId });
+  if (written.length === 0) {
+    throw apiError({ statusCode: 409, message: 'Two-factor sign-in is already on: turn it off first.' });
+  }
   return { secret, otpauthUrl: otpauthUrl(secret, user.username, host) };
 }
 
+const NO_SETUP = 'Start turning two-factor sign-in on again.';
+
 /**
- * Turns two-factor on once a code from the new secret is typed, and answers the recovery codes, shown once. Answers
- * 400 for a wrong code and 409 when no setup is in progress.
+ * Turns two-factor on once a code from the new secret is typed, and answers the recovery codes, shown once; null for
+ * a wrong code. Answers 409 when no setup is in progress, or when another request turned it on first.
  */
-export async function confirmTwoFactorSetup(db: DrizzleDB, userId: number, code: string): Promise<string[]> {
+export async function confirmTwoFactorSetup(db: DrizzleDB, userId: number, code: string): Promise<string[] | null> {
   const [row] = await db
     .select()
     .from(userTwoFactor)
     .where(and(eq(userTwoFactor.userId, userId), isNull(userTwoFactor.confirmedAt)));
-  if (!row) throw apiError({ statusCode: 409, message: 'Start turning two-factor sign-in on first.' });
-  const step = matchTotpCode(decryptSecret(row.secret, getEncryptionKey()), code, null);
-  if (step === null) throw apiError({ statusCode: 400, errorCode: 'WRONG_CODE', message: 'That code is not right.' });
+  if (!row) throw apiError({ statusCode: 409, message: NO_SETUP });
+  let secret: string;
+  try {
+    secret = decryptSecret(row.secret, getEncryptionKey());
+  } catch {
+    throw apiError({ statusCode: 409, message: NO_SETUP });
+  }
+  const step = matchTotpCode(secret, code, null);
+  if (step === null) return null;
   const codes = newRecoveryCodes();
-  await db
+  const confirmed = await db
     .update(userTwoFactor)
     .set({
       confirmedAt: new Date(),
       lastStep: step,
-      recoveryCodes: codes.map(hashRecoveryCode),
+      recoveryCodes: codes.map((recoveryCode) => hashRecoveryCode(userId, recoveryCode)),
       trustId: newTrustId(),
       updatedAt: new Date(),
     })
-    .where(and(eq(userTwoFactor.userId, userId), isNull(userTwoFactor.confirmedAt)));
+    .where(
+      and(
+        eq(userTwoFactor.userId, userId),
+        isNull(userTwoFactor.confirmedAt),
+        eq(userTwoFactor.updatedAt, row.updatedAt),
+      ),
+    )
+    .returning({ userId: userTwoFactor.userId });
+  if (confirmed.length === 0) throw apiError({ statusCode: 409, message: NO_SETUP });
   return codes;
 }
 
@@ -96,7 +121,8 @@ export type SecondFactor = 'code' | 'recovery-code';
 
 /**
  * Checks a code typed as a person's second factor: a recovery code is used up, and an authenticator code is accepted
- * once. Answers what was given, with the recovery codes left, or null for a wrong code.
+ * once. Answers what was given, with the recovery codes left, or null for a wrong code; 409 for an authenticator code
+ * while their secret cannot be opened, when a recovery code still works.
  */
 export async function checkSecondFactor(
   db: DrizzleDB,
@@ -106,7 +132,7 @@ export async function checkSecondFactor(
   const row = await confirmedRow(db, userId);
   if (!row) return null;
   if (looksLikeRecoveryCode(typed)) {
-    const hash = hashRecoveryCode(typed);
+    const hash = hashRecoveryCode(userId, typed);
     if (!row.recoveryCodes.includes(hash)) return null;
     const left = row.recoveryCodes.filter((code) => code !== hash);
     // Only the row as it was read is changed, so a code used twice at once is accepted once.
@@ -125,7 +151,11 @@ export async function checkSecondFactor(
       `[two-factor] The authenticator secret of user ${userId} cannot be opened (was PIWI_SECRET_KEY changed?): only a recovery code signs them in.`,
       error instanceof Error ? error.message : error,
     );
-    return null;
+    throw apiError({
+      statusCode: 409,
+      message:
+        'This server cannot check authenticator codes for your account, since its encryption key changed: type one of your recovery codes.',
+    });
   }
   const step = matchTotpCode(secret, typed, row.lastStep);
   if (step === null) return null;
@@ -137,13 +167,15 @@ export async function checkSecondFactor(
   return changed.length > 0 ? { factor: 'code', recoveryCodesLeft: row.recoveryCodes.length } : null;
 }
 
-/** New recovery codes in place of the old ones, shown once. */
+/** New recovery codes in place of the old ones, shown once. Answers 409 when two-factor was turned off meanwhile. */
 export async function regenerateRecoveryCodes(db: DrizzleDB, userId: number): Promise<string[]> {
   const codes = newRecoveryCodes();
-  await db
+  const written = await db
     .update(userTwoFactor)
-    .set({ recoveryCodes: codes.map(hashRecoveryCode), updatedAt: new Date() })
-    .where(eq(userTwoFactor.userId, userId));
+    .set({ recoveryCodes: codes.map((code) => hashRecoveryCode(userId, code)), updatedAt: new Date() })
+    .where(and(eq(userTwoFactor.userId, userId), isNotNull(userTwoFactor.confirmedAt)))
+    .returning({ userId: userTwoFactor.userId });
+  if (written.length === 0) throw apiError({ statusCode: 409, message: 'Two-factor sign-in is off.' });
   return codes;
 }
 
@@ -196,15 +228,15 @@ export async function finishFirstStep(
 const CODE_WINDOW_MS = 15 * 60 * 1000;
 
 /**
- * Checks a typed code against the code limits: ten wrong codes per account and twenty per address in fifteen minutes,
- * shared by the sign-in's second step and the account's own two-factor changes. A right code gives its slots back.
+ * Runs an attempt at a code within the code limits: ten wrong codes per account and twenty per address in fifteen
+ * minutes, shared by the sign-in's second step and the account's own two-factor changes. An attempt that answers
+ * something gives its slots back; null is a wrong code, which keeps them.
  */
-export async function checkCodeWithinLimits(
+export async function withinCodeLimits<T>(
   event: H3Event,
-  db: DrizzleDB,
   userId: number,
-  typed: string,
-): Promise<{ factor: SecondFactor; recoveryCodesLeft: number } | null> {
+  attempt: () => Promise<T | null>,
+): Promise<T | null> {
   const slots = takeRateLimitSlots(
     event,
     [
@@ -217,10 +249,20 @@ export async function checkCodeWithinLimits(
   const giveBack = () => {
     for (const slot of slots) releaseRateLimit(slot);
   };
-  const checked = await checkSecondFactor(db, userId, typed).catch((error: unknown) => {
+  const answer = await attempt().catch((error: unknown) => {
     giveBack();
     throw error;
   });
-  if (checked) giveBack();
-  return checked;
+  if (answer !== null) giveBack();
+  return answer;
+}
+
+/** Checks a typed code as a person's second factor (`checkSecondFactor`) within the code limits. */
+export function checkCodeWithinLimits(
+  event: H3Event,
+  db: DrizzleDB,
+  userId: number,
+  typed: string,
+): Promise<{ factor: SecondFactor; recoveryCodesLeft: number } | null> {
+  return withinCodeLimits(event, userId, () => checkSecondFactor(db, userId, typed));
 }

@@ -15,5 +15,7 @@ defineRouteMeta({
 
 export default eventHandler(async (event) => {
   const user = await requireSessionAuth(event);
-  return beginTwoFactorSetup(await getDatabase(), user, new URL(publicBaseUrl(event)).host);
+  const setup = await beginTwoFactorSetup(await getDatabase(), user, new URL(publicBaseUrl(event)).host);
+  setResponseHeader(event, 'cache-control', 'no-store');
+  return setup;
 });

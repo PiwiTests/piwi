@@ -350,7 +350,9 @@ describe('HttpClient (against fake http.Server)', () => {
       });
       try {
         const client = new HttpClient(url, new Logger(false));
-        await expect(client.login('u', 'p')).rejects.toThrow(/signs in with two-factor: give the reporter an API key/);
+        const refused = client.login('u', 'p');
+        await expect(refused).rejects.toThrow(/signs in with two-factor: give the reporter an API key/);
+        await expect(refused).rejects.toMatchObject({ name: 'HttpError', status: 401 });
       } finally {
         await new Promise<void>((r) => server.close(() => r()));
       }

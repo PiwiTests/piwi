@@ -15,7 +15,7 @@ import { getDatabase } from '../database';
 import { users, apiKeys, appSettings } from '../database/schema';
 import { and, eq, ne, notExists, sql } from 'drizzle-orm';
 import type { User } from '../database/schema';
-import { scrypt, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, scrypt, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
   ADMIN_ACCESS,
@@ -311,9 +311,14 @@ export const TRUSTED_BROWSER_COOKIE_NAME = '__Host-piwi_trusted';
 const PENDING_SIGN_IN_MAX_AGE_SEC = 5 * 60;
 export const TRUSTED_BROWSER_DAYS = 30;
 
-/** Another sealed cookie of the sign-in: the session's key and attributes, its own name and lifetime. */
+/**
+ * Another sealed cookie of the sign-in: the session's attributes, its own name and lifetime, and a key of its own
+ * derived from the session's, so no cookie of the sign-in unseals as another, the session above all.
+ */
 function sealedCookieOptions(event: H3Event, name: string, maxAge: number) {
-  return { ...sessionOptions(useRuntimeConfig(event)), name, maxAge, sessionHeader: false as const };
+  const session = sessionOptions(useRuntimeConfig(event));
+  const password = createHash('sha256').update(`piwi-sealed-cookie:${name}:${session.password}`).digest('hex');
+  return { ...session, password, name, maxAge, sessionHeader: false as const };
 }
 
 /** The data of a sealed cookie of the sign-in, or null when it is missing, expired or not ours. Sets no cookie. */

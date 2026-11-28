@@ -17,6 +17,8 @@ defineProps<{
   inviting?: boolean;
   removingPicture?: boolean;
   resettingTwoFactor?: boolean;
+  /** Whether this row is the viewer's own account, whose two-factor they turn off from their account. */
+  isSelf?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -74,7 +76,7 @@ const emit = defineEmits<{
       @click="emit('remove-picture')"
     />
     <UButton
-      v-if="canManage && user.twoFactor"
+      v-if="canManage && user.twoFactor && !isSelf"
       icon="i-lucide-shield-off"
       color="neutral"
       variant="ghost"

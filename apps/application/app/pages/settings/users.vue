@@ -369,12 +369,16 @@ async function confirmResetTwoFactor() {
   if (!user) return;
   resettingTwoFactorUserId.value = user.id;
   try {
-    await $fetch<ApiResponse<typeof import('~~/server/api/users/[id]/two-factor.delete').default>>(
+    const { reset } = await $fetch<ApiResponse<typeof import('~~/server/api/users/[id]/two-factor.delete').default>>(
       `/api/users/${user.id}/two-factor`,
       { method: 'DELETE' },
     );
     patchUserRow(user.id, { twoFactor: false });
-    toast.add({ title: `Two-factor sign-in of ${user.username} reset`, color: 'success' });
+    toast.add(
+      reset
+        ? { title: `Two-factor sign-in of ${user.username} reset`, color: 'success' }
+        : { title: `${user.username} had already turned two-factor sign-in off`, color: 'neutral' },
+    );
   } catch (e) {
     toast.add({
       title: 'Failed to reset two-factor sign-in',
@@ -438,6 +442,7 @@ async function confirmResetTwoFactor() {
               :inviting="invitingUserId === user.id"
               :removing-picture="removingPictureUserId === user.id"
               :resetting-two-factor="resettingTwoFactorUserId === user.id"
+              :is-self="user.id === authState.user?.id"
               class="shrink-0"
               @invite="handleInviteUser(user)"
               @project-roles="openRolesModal(user)"
@@ -548,6 +553,7 @@ async function confirmResetTwoFactor() {
               :inviting="invitingUserId === row.original.id"
               :removing-picture="removingPictureUserId === row.original.id"
               :resetting-two-factor="resettingTwoFactorUserId === row.original.id"
+              :is-self="row.original.id === authState.user?.id"
               @invite="handleInviteUser(row.original)"
               @project-roles="openRolesModal(row.original)"
               @api-keys="openApiKeysModal(row.original)"

@@ -313,9 +313,11 @@ export class HttpClient {
       this.logger.debugError(`Login response: ${res.text}`);
       throw new HttpError(res.status, `Login failed with status ${res.status}`);
     }
-    // An account with two-factor sign-in on answers that its code is still to come, and opens no session.
+    // An account with two-factor sign-in on answers that its code is still to come, and opens no session: a refusal,
+    // which the stream does not ask again.
     if (/"twoFactor"\s*:\s*true/.test(res.text)) {
-      throw new Error(
+      throw new HttpError(
+        401,
         `The account ${username} signs in with two-factor: give the reporter an API key (apiKey, or PIWI_API_KEY) instead of a username and password.`,
       );
     }

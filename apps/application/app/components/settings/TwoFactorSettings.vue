@@ -16,6 +16,7 @@ const { saveBlob } = useDesktopDownload();
 const {
   data: status,
   status: fetchStatus,
+  error: fetchError,
   refresh,
 } = useFetch<Status>('/api/auth/two-factor', { key: 'two-factor-status', server: false, lazy: true });
 
@@ -23,8 +24,10 @@ const busy = ref(false);
 const setup = ref<Setup | null>(null);
 const setupCode = ref('');
 const recoveryCodes = ref<string[] | null>(null);
-// The change a current code confirms: new recovery codes, or turning it off.
-const confirming = ref<'recovery-codes' | 'disable' | null>(null);
+// The change a current code confirms: new recovery codes, or turning it off. It outlives the modal's closing, so the
+// modal keeps its words while it fades out.
+const confirming = ref<'recovery-codes' | 'disable'>('recovery-codes');
+const confirmOpen = ref(false);
 const confirmCode = ref('');
 
 const qrSvg = computed(() => (setup.value ? renderSVG(setup.value.otpauthUrl, { border: 1 }) : ''));
@@ -66,11 +69,11 @@ async function finishSetup() {
 function openConfirm(change: 'recovery-codes' | 'disable') {
   confirming.value = change;
   confirmCode.value = '';
+  confirmOpen.value = true;
 }
 
 async function confirmChange() {
   const change = confirming.value;
-  if (!change) return;
   busy.value = true;
   try {
     const code = confirmCode.value.trim();
@@ -81,11 +84,14 @@ async function confirmChange() {
       recoveryCodes.value = answer.recoveryCodes;
       toast.add({ title: 'New recovery codes made', description: 'The old ones no longer work.', color: 'success' });
     } else {
-      await $fetch('/api/auth/two-factor/disable', { method: 'POST', body: { code } });
+      await $fetch<ApiResponse<typeof import('~~/server/api/auth/two-factor/disable.post').default>>(
+        '/api/auth/two-factor/disable',
+        { method: 'POST', body: { code } },
+      );
       recoveryCodes.value = null;
       toast.add({ title: 'Two-factor sign-in is off', color: 'success' });
     }
-    confirming.value = null;
+    confirmOpen.value = false;
     await refresh();
   } catch (e) {
     failed(e, change === 'disable' ? 'Two-factor sign-in is still on' : 'The recovery codes did not change');
@@ -103,7 +109,13 @@ async function downloadCodes() {
 
 <template>
   <div class="space-y-4" data-testid="two-factor-settings">
-    <LoadingState v-if="fetchStatus === 'idle' || fetchStatus === 'pending'" />
+    <LoadingState v-if="!status && (fetchStatus === 'idle' || fetchStatus === 'pending')" />
+
+    <ErrorState v-else-if="!status && fetchError" text="Could not read your two-factor sign-in.">
+      <template #action>
+        <UButton size="sm" color="neutral" variant="outline" @click="() => refresh()">Try again</UButton>
+      </template>
+    </ErrorState>
 
     <!-- The recovery codes, shown once after turning it on or making new ones. -->
     <div v-else-if="recoveryCodes" class="space-y-3" data-testid="two-factor-recovery-codes">
@@ -151,6 +163,7 @@ async function downloadCodes() {
           variant="ghost"
           icon="i-lucide-copy"
           aria-label="Copy the key"
+          title="Copy the key"
           @click="copy(setup.secret, { toast: 'Key copied' })"
         />
       </div>
@@ -171,12 +184,14 @@ async function downloadCodes() {
     </form>
 
     <div v-else-if="status?.enabled" class="space-y-3">
-      <p class="text-sm text-highlighted leading-relaxed">
-        Every sign-in asks for a code from your authenticator app.
-        <span class="text-muted">
+      <div>
+        <p class="text-sm text-highlighted leading-relaxed">
+          Every sign-in asks for a code from your authenticator app.
+        </p>
+        <p class="text-xs text-muted">
           {{ status.recoveryCodesLeft }} recovery code{{ status.recoveryCodesLeft === 1 ? '' : 's' }} left.
-        </span>
-      </p>
+        </p>
+      </div>
       <div class="flex flex-wrap gap-2">
         <UButton color="neutral" variant="outline" @click="openConfirm('recovery-codes')">New recovery codes</UButton>
         <UButton color="neutral" variant="outline" @click="openConfirm('disable')">Turn off</UButton>
@@ -196,9 +211,8 @@ async function downloadCodes() {
     </div>
 
     <UModal
-      :open="confirming !== null"
+      v-model:open="confirmOpen"
       :title="confirming === 'disable' ? 'Turn two-factor sign-in off' : 'Make new recovery codes'"
-      @update:open="(open: boolean) => !open && (confirming = null)"
     >
       <template #body>
         <form id="two-factor-confirm" class="space-y-3" method="post" @submit.prevent="confirmChange">
@@ -212,7 +226,7 @@ async function downloadCodes() {
       </template>
       <template #footer>
         <div class="flex justify-end gap-2 w-full">
-          <UButton color="neutral" variant="outline" :disabled="busy" @click="confirming = null">Cancel</UButton>
+          <UButton color="neutral" variant="outline" :disabled="busy" @click="confirmOpen = false">Cancel</UButton>
           <UButton type="submit" form="two-factor-confirm" :loading="busy" :disabled="busy || !confirmCode.trim()">
             {{ confirming === 'disable' ? 'Turn off' : 'Make new codes' }}
           </UButton>

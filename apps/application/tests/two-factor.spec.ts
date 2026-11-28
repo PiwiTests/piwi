@@ -10,6 +10,15 @@ const AUTH_BASE = 'http://localhost:3097';
 const ADMIN = { username: 'admin', password: 'adminpassword123' };
 const MEMBER = { username: 'two-factor-spec-member', password: 'TwoFactorSpec123!', role: 'member' };
 
+/** Clicks Verify and answers the verify route's status and error code. */
+async function verify(page: Page): Promise<{ status: number; errorCode?: string }> {
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/auth/two-factor/verify'));
+  await page.getByTestId('two-factor-step').getByRole('button', { name: 'Verify' }).click();
+  const response = await answer;
+  const body = (await response.json().catch(() => ({}))) as { data?: { errorCode?: string } };
+  return { status: response.status(), errorCode: body.data?.errorCode };
+}
+
 async function signInWithPassword(page: Page) {
   await page.goto(`${AUTH_BASE}/login`);
   await waitForHydration(page);
@@ -22,6 +31,7 @@ test.describe.serial('Two-factor sign-in', () => {
   test.skip(!process.env.CI, 'The auth-enabled server runs in CI only (see playwright.config.ts webServer)');
 
   let memberId: number;
+  let secret = '';
   let recoveryCodes: string[] = [];
 
   test.beforeAll(async ({ playwright }) => {
@@ -48,7 +58,7 @@ test.describe.serial('Two-factor sign-in', () => {
     await waitForHydration(page);
     const card = page.getByTestId('two-factor-settings');
     await card.getByRole('button', { name: 'Turn on' }).click();
-    const secret = (await card.getByTestId('two-factor-secret').textContent())!.trim();
+    secret = (await card.getByTestId('two-factor-secret').textContent())!.trim();
     await card.getByLabel('Code from the app').fill(totpCode(secret, totpStep()));
     await card.getByRole('button', { name: 'Turn on' }).click();
     const list = card.getByTestId('two-factor-recovery-codes');
@@ -58,7 +68,9 @@ test.describe.serial('Two-factor sign-in', () => {
     await expect(card).toContainText('10 recovery codes left');
   });
 
-  test('a sign-in then asks for the code; a wrong one is refused and a recovery code works once', async ({ page }) => {
+  test('a sign-in then asks for the code; a wrong one is refused, an authenticator code and a recovery code work', async ({
+    page,
+  }) => {
     await signInWithPassword(page);
     const step = page.getByTestId('two-factor-step');
     await expect(step).toBeVisible();
@@ -66,13 +78,29 @@ test.describe.serial('Two-factor sign-in', () => {
     const before = (await (await page.request.get(`${AUTH_BASE}/api/auth/me`)).json()) as { authenticated: boolean };
     expect(before.authenticated).toBe(false);
 
-    await step.getByLabel('Code').fill('000000');
-    await step.getByRole('button', { name: 'Verify' }).click();
-    await expect(step).toContainText('That code is not right.');
+    // The pending sign-in's cookie is sealed with a key of its own: sent as the session cookie, it signs nobody in.
+    const pending = (await page.context().cookies(AUTH_BASE)).find((c) => c.name === '__Host-piwi_two_factor');
+    expect(pending).toBeTruthy();
+    const replayed = await page.request.get(`${AUTH_BASE}/api/auth/me`, {
+      headers: { cookie: `__Host-piwi_session=${pending!.value}` },
+    });
+    expect(((await replayed.json()) as { authenticated: boolean }).authenticated).toBe(false);
 
+    await step.getByLabel('Code').fill('000000');
+    expect(await verify(page)).toEqual({ status: 401, errorCode: 'WRONG_CODE' });
+
+    // The next step's code: the one that turned it on is spent.
+    await step.getByLabel('Code').fill(totpCode(secret, totpStep() + 1));
+    expect((await verify(page)).status).toBe(200);
+    await expect(page).not.toHaveURL(/\/login/);
+
+    // Without Remember, the next sign-in asks again; a recovery code works in place of a code.
+    await page.request.post(`${AUTH_BASE}/api/auth/logout`);
+    await signInWithPassword(page);
+    await expect(step).toBeVisible();
     await step.getByLabel('Code').fill(recoveryCodes[0]!);
     await step.getByLabel('Remember this browser for 30 days').check();
-    await step.getByRole('button', { name: 'Verify' }).click();
+    expect((await verify(page)).status).toBe(200);
     await expect(page).not.toHaveURL(/\/login/);
     const me = (await (await page.request.get(`${AUTH_BASE}/api/auth/me`)).json()) as {
       user: { username: string } | null;
@@ -82,6 +110,14 @@ test.describe.serial('Two-factor sign-in', () => {
       recoveryCodesLeft: number;
     };
     expect(status.recoveryCodesLeft).toBe(9);
+
+    // The trusted browser's cookie does not sign in on its own either.
+    const trusted = (await page.context().cookies(AUTH_BASE)).find((c) => c.name === '__Host-piwi_trusted');
+    expect(trusted).toBeTruthy();
+    const asSession = await page.request.get(`${AUTH_BASE}/api/auth/me`, {
+      headers: { cookie: `__Host-piwi_session=${trusted!.value}` },
+    });
+    expect(((await asSession.json()) as { authenticated: boolean }).authenticated).toBe(false);
 
     // The trusted browser skips the code at the next sign-in.
     await page.request.post(`${AUTH_BASE}/api/auth/logout`);
@@ -96,10 +132,8 @@ test.describe.serial('Two-factor sign-in', () => {
     const fresh = await browser.newContext();
     const page = await fresh.newPage();
     await signInWithPassword(page);
-    const step = page.getByTestId('two-factor-step');
-    await step.getByLabel('Code').fill(recoveryCodes[0]!);
-    await step.getByRole('button', { name: 'Verify' }).click();
-    await expect(step).toContainText('That code is not right.');
+    await page.getByTestId('two-factor-step').getByLabel('Code').fill(recoveryCodes[0]!);
+    expect(await verify(page)).toEqual({ status: 401, errorCode: 'WRONG_CODE' });
     await fresh.close();
 
     const api = await playwright.request.newContext({ baseURL: AUTH_BASE });

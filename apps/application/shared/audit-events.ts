@@ -391,11 +391,12 @@ const environment = (d: Record<string, unknown>) =>
   d.environment ? `the environment ${String(d.environment)}` : 'an environment';
 /** ` and an authenticator code` for a sign-in that passed its second step, and how. */
 function secondFactor(d: Record<string, unknown>): string {
-  if (d.secondFactor === 'code') return ' and an authenticator code';
   if (d.secondFactor === 'trusted-browser') return ', on a browser trusted for two-factor';
+  const trusts = d.trustedBrowser ? ', and trusted this browser for 30 days' : '';
+  if (d.secondFactor === 'code') return ` and an authenticator code${trusts}`;
   if (d.secondFactor === 'recovery-code') {
     const left = Number(d.recoveryCodesLeft ?? 0);
-    return ` and a recovery code (${left} left)`;
+    return ` and a recovery code (${left} left)${trusts}`;
   }
   return '';
 }

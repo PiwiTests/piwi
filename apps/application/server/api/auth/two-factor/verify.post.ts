@@ -84,6 +84,7 @@ export default eventHandler(async (event) => {
       details: {
         method: pending.method,
         secondFactor: checked.factor,
+        ...(parsed.data.remember ? { trustedBrowser: true } : {}),
         ...(checked.factor === 'recovery-code' ? { recoveryCodesLeft: checked.recoveryCodesLeft } : {}),
       },
     },

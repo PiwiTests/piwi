@@ -1,12 +1,13 @@
 # Two-factor sign-in
 
-**Status.** Proposed on 2026-11-28. Step 1 (codes, recovery codes, the code step at every sign-in, a trusted browser,
-an administrator's reset) is being built; step 2 (the requirement) is not started.
+**Status.** Proposed on 2026-11-28, and step 1 built the same day: codes, recovery codes, the code step at every
+sign-in, a trusted browser and an administrator's reset (`operate/two-factor-sign-in.md`). Step 2 (the requirement) is
+not started.
 
 **Scope:** the sign-in routes (`server/api/auth/login.post.ts`, the provider callback in `server/utils/oauth.ts`), a
 new `user_two_factor` table, the routes under `server/api/auth/two-factor/` and `server/api/users/[id]/two-factor`,
 the sign-in page, Settings → Account and Settings → Users, the audit log's events, and the docs
-(`operate/authentication.md`).
+(`operate/two-factor-sign-in.md`, linked from `operate/authentication.md`).
 
 **Goal:** a person can protect their account with a code from an authenticator app, an administrator can require it
 of administrators or of everyone, and a stolen password or a taken-over GitHub or Google account alone no longer opens
@@ -33,14 +34,17 @@ Piwi.
 - **One row per person in `user_two_factor`** (cascade on the user): the TOTP secret sealed with `PIWI_SECRET_KEY`
   (`encryptSecret`, as every stored secret, so turning it on answers 409 without the key), when it was confirmed (an
   unconfirmed row is a setup in progress, replaced by the next one), the last time step a code was accepted for (a code
-  is accepted once), the SHA-256 hashes of the unused recovery codes (each 50 random bits, so a plain hash suffices), and
-  a random `trust_id`.
+  is accepted once), the SHA-256 of the person's id and each unused recovery code (80 random bits each, out of reach of an
+  offline search, the id making each person's a search of its own), and a random `trust_id`.
 - **A sign-in that needs the code opens no session.** The password check, or the provider's callback, sets a sealed
-  `__Host-piwi_two_factor` cookie for five minutes (the user, their session epoch, the first step's method) and answers
+  `__Host-piwi_two_factor` cookie for five minutes, sealed with a key of its own so that it never reads as a session (the user, their session epoch, the first step's method) and answers
   `{ twoFactor: true }`, or redirects to `/login?step=code`. `POST /api/auth/two-factor/verify` takes the code from that
   cookie's holder, accepts the current time step and one on either side, opens the session, and records `auth.sign-in`
-  with the second factor used. Wrong codes count against the sign-in rate limits of the account and the address.
-- **A trusted browser** holds a sealed `__Host-piwi_trusted` cookie for 30 days naming the user and their `trust_id`.
+  with the second factor used. Wrong codes have limits of their own: ten per account and twenty per address in fifteen
+  minutes, shared with turning it on, new recovery codes and turning it off. The account's limit holds whatever the
+  address, since someone who has the password must not be able to try codes from many.
+- **A trusted browser** holds a sealed `__Host-piwi_trusted` cookie for 30 days naming the user and their `trust_id`,
+  sealed with a key of its own too.
   A new `trust_id` (password changed, two-factor turned off, reset or turned on again) forgets every trusted browser.
 - **Nothing else changes for API keys and MCP clients.** A key is its own credential, made by a signed-in person; an
   MCP client's grant and an app's key are approved in a signed-in browser, which passed the code.
@@ -73,6 +77,8 @@ change is a `settings.changed`.
 | D4  | The secret is sealed with `PIWI_SECRET_KEY`                      | A key derived from `PIWI_AUTH_SECRET`: rotating the session secret would then lock everyone out                  |
 | D5  | The requirement is an administrator's setting a variable can pin | A variable alone: an instance owner without shell access could not set it                                        |
 
-**Done when** a person turns two-factor on, signs in with a password and with a provider through the code step,
-signs in with a recovery code once and not twice, an administrator resets it, and an instance requiring it of
-administrators sends an administrator without it to the setup: `tests/two-factor.spec.ts`.
+**Done when** a person turns two-factor on, signs in with a password through the code step, with a code and with a
+recovery code once and not twice, the cookies of the step and of a trusted browser sign nobody in as a session, an
+administrator resets it (`tests/two-factor.spec.ts`), a provider's sign-in takes the same first step
+(`finishFirstStep`, `tests/unit/two-factor.test.ts`; the suite has no provider to sign in with), and an instance
+requiring it of administrators sends an administrator without it to the setup (step 2).

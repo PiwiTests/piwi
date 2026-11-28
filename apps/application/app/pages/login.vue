@@ -175,6 +175,8 @@ async function handleLogin() {
     const answer = await login(state.username, state.password);
     if (answer.twoFactor) {
       codeStep.value = true;
+      // In the address too, so a reload stays on the code step while the sign-in waits for it.
+      void router.replace({ query: { ...route.query, step: 'code' } });
       return;
     }
     toast.add({
@@ -211,7 +213,8 @@ async function handleCode() {
     const data =
       err && typeof err === 'object' && 'data' in err ? (err.data as { message?: string; errorCode?: string }) : {};
     if (data?.errorCode === 'TWO_FACTOR_EXPIRED') backToPassword();
-    error.value = data?.message || 'That code is not right.';
+    error.value = data?.message || 'The code could not be checked. Try again.';
+    toast.add({ title: 'Login failed', description: error.value, color: 'error' });
   } finally {
     loading.value = false;
   }
@@ -221,6 +224,7 @@ async function handleCode() {
 function backToPassword() {
   codeStep.value = false;
   codeState.code = '';
+  error.value = '';
   state.password = '';
   if (route.query.step) void router.replace({ query: { ...route.query, step: undefined } });
 }

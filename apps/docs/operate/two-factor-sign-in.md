@@ -23,11 +23,11 @@ shows ten **recovery codes**, this once. Keep them apart from the app: each one 
 </figure>
 
 From then on, every sign-in shows a **Two-factor sign-in** step. Type the app's code, or a recovery code. A code is
-accepted once, and ten wrong codes for an account lock its code step for fifteen minutes. The step lasts five minutes,
-after which you sign in again.
+accepted once. After ten wrong codes for an account within fifteen minutes, counting those typed on its Account card,
+more are refused until the fifteen minutes end. The step lasts five minutes, after which you sign in again.
 
-**Remember this browser for 30 days** skips the step on that browser for that account, until the 30 days pass, the
-password changes, or two-factor is turned off or reset.
+**Remember this browser for 30 days** skips the step on that browser until the 30 days pass, the password changes, or
+two-factor is turned off or reset. A browser remembers one account: choosing it for another forgets the first.
 
 ## Recovery codes and turning it off
 
@@ -35,19 +35,21 @@ On the same card, **New recovery codes** replaces the ten codes, and **Turn off*
 a current code or a recovery code, since an account that signs in through a provider has no password to ask for. The
 card shows how many recovery codes are left; making new ones is the way to get more.
 
-If the key in `PIWI_SECRET_KEY` changes, the authenticator codes stop working, since their key can no longer be
-opened. Recovery codes still work: sign in with one, turn two-factor off, and turn it on again.
+If `PIWI_SECRET_KEY` changes or is unset, the code step refuses authenticator codes and says so, since their key can
+no longer be opened. Recovery codes still work: sign in with one, turn two-factor off, and turn it on again.
 
 ## Lost both
 
 Someone who lost their authenticator and their recovery codes asks an administrator: under **Settings → Users**, the
 row's **Reset two-factor sign-in** button turns it off for them. They then sign in without a code, and can turn it on
-again. The button shows only for an account that has it on.
+again. The button shows only for an account that has it on, and not on your own row: you turn yours off from your
+account, with a code. An instance whose only administrator lost both has nobody to reset it, so keep a second
+administrator, or the recovery codes somewhere safe.
 
 ## What it does not cover
 
-- **API keys** are credentials of their own: a key works without a code, as before. A person creates one while signed
-  in, so after their code.
+- **API keys** are credentials of their own: a key works without a code, one made before two-factor was turned on
+  included. A person makes one while signed in, so after their code, or an administrator makes one for them.
 - **MCP clients, the extension and the editors** connect through a page a signed-in browser approves, which passed the
   code.
 - **The reporter's `username` and `password`** cannot pass the code: for an account with two-factor on, give it an

@@ -31,6 +31,7 @@ export default eventHandler(async (event) => {
     throw apiError({ statusCode: 400, errorCode: 'WRONG_CODE', message: 'That code is not right.' });
   }
   const recoveryCodes = await regenerateRecoveryCodes(db, user.id);
+  setResponseHeader(event, 'cache-control', 'no-store');
   await recordAuditEvent(db, requestAuditActor(event, user), {
     action: 'auth.recovery-codes-generated',
     subject: { type: 'user', id: user.id, name: user.username },

@@ -6,6 +6,7 @@ import {
   base32Encode,
   hashRecoveryCode,
   looksLikeRecoveryCode,
+  newRecoveryCodes,
   matchTotpCode,
   otpauthUrl,
   totpCode,
@@ -81,9 +82,13 @@ describe('authenticator codes', () => {
     expect(matchTotpCode(SECRET_ASCII, 'abcdef', null, now)).toBeNull();
   });
 
-  test('a recovery code reads without its dash, spaces or letter case', () => {
-    expect(hashRecoveryCode('abcde-fghij')).toBe(hashRecoveryCode(' ABCDEfghij '));
-    expect(looksLikeRecoveryCode('abcde-fg2ij')).toBe(true);
+  test('a recovery code holds 80 random bits and reads without its dashes, spaces or letter case', () => {
+    const [code] = newRecoveryCodes();
+    expect(code).toMatch(/^[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}$/);
+    expect(hashRecoveryCode(2, 'abcd-efgh-ijkl-mn2p')).toBe(hashRecoveryCode(2, ' ABCDefghIJKLmn2p '));
+    // Each person's hashes are their own.
+    expect(hashRecoveryCode(2, 'abcd-efgh-ijkl-mn2p')).not.toBe(hashRecoveryCode(3, 'abcd-efgh-ijkl-mn2p'));
+    expect(looksLikeRecoveryCode('abcd-efgh-ijkl-mn2p')).toBe(true);
     expect(looksLikeRecoveryCode('123456')).toBe(false);
   });
 
@@ -120,15 +125,15 @@ describe('a person’s two-factor sign-in', () => {
   /** Turns it on for robin and answers the secret and the recovery codes. */
   async function turnOn() {
     const { secret } = await beginTwoFactorSetup(db, robin, 'piwi.example.com');
-    const recoveryCodes = await confirmTwoFactorSetup(db, robin.id, totpCode(secret, totpStep()));
+    const recoveryCodes = (await confirmTwoFactorSetup(db, robin.id, totpCode(secret, totpStep())))!;
     return { secret, recoveryCodes };
   }
 
   test('is on once a code from the new secret is typed, with ten recovery codes', async () => {
     const { secret } = await beginTwoFactorSetup(db, robin, 'piwi.example.com');
     expect(await twoFactorStatus(db, robin.id)).toEqual({ enabled: false, recoveryCodesLeft: 0 });
-    await expect(confirmTwoFactorSetup(db, robin.id, '000000')).rejects.toMatchObject({ statusCode: 400 });
-    const codes = await confirmTwoFactorSetup(db, robin.id, totpCode(secret, totpStep()));
+    expect(await confirmTwoFactorSetup(db, robin.id, '000000')).toBeNull();
+    const codes = (await confirmTwoFactorSetup(db, robin.id, totpCode(secret, totpStep())))!;
     expect(codes).toHaveLength(10);
     expect(new Set(codes).size).toBe(10);
     expect(await twoFactorStatus(db, robin.id)).toEqual({ enabled: true, recoveryCodesLeft: 10 });
@@ -137,6 +142,11 @@ describe('a person’s two-factor sign-in', () => {
     expect(JSON.stringify(row)).not.toContain(secret);
     expect(JSON.stringify(row)).not.toContain(codes[0]);
     await expect(beginTwoFactorSetup(db, robin, 'piwi.example.com')).rejects.toMatchObject({ statusCode: 409 });
+    // A second confirmation, as a double submit sends, answers no recovery codes it did not store.
+    await expect(confirmTwoFactorSetup(db, robin.id, totpCode(secret, totpStep()))).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(await twoFactorStatus(db, robin.id)).toEqual({ enabled: true, recoveryCodesLeft: 10 });
   });
 
   test('cannot be turned on without PIWI_SECRET_KEY', async () => {
@@ -192,6 +202,12 @@ describe('a person’s two-factor sign-in', () => {
     expect(await finishFirstStep({} as never, db, robin, 'password')).toBe('code-needed');
   });
 
+  test('new recovery codes are refused once two-factor is off', async () => {
+    await turnOn();
+    await removeTwoFactor(db, robin.id);
+    await expect(regenerateRecoveryCodes(db, robin.id)).rejects.toMatchObject({ statusCode: 409 });
+  });
+
   test('turned off or reset, it is gone, and the user list says who has it', async () => {
     await turnOn();
     expect((await listUserItems(db)).map((user) => [user.username, user.twoFactor])).toEqual([
@@ -232,6 +248,9 @@ describe('what the audit log says', () => {
         entry('auth.sign-in', { method: 'github', secondFactor: 'recovery-code', recoveryCodesLeft: 4 }),
       ),
     ).toBe('Signed in with GitHub and a recovery code (4 left)');
+    expect(
+      describeAuditEvent(entry('auth.sign-in', { method: 'password', secondFactor: 'code', trustedBrowser: true })),
+    ).toBe('Signed in with a password and an authenticator code, and trusted this browser for 30 days');
     expect(describeAuditEvent(entry('auth.sign-in', { method: 'google', secondFactor: 'trusted-browser' }))).toBe(
       'Signed in with Google, on a browser trusted for two-factor',
     );

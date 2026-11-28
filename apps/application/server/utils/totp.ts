@@ -91,20 +91,25 @@ export function otpauthUrl(secret: string, account: string, host: string): strin
 
 export const RECOVERY_CODE_COUNT = 10;
 
-/** New recovery codes, ten groups of `xxxxx-xxxxx` in base32 (50 random bits each). */
+/** New recovery codes: ten of `xxxx-xxxx-xxxx-xxxx` in base32, 80 random bits each. */
 export function newRecoveryCodes(): string[] {
-  return Array.from({ length: RECOVERY_CODE_COUNT }, () => {
-    const code = base32Encode(randomBytes(7)).slice(0, 10).toLowerCase();
-    return `${code.slice(0, 5)}-${code.slice(5)}`;
-  });
+  return Array.from({ length: RECOVERY_CODE_COUNT }, () =>
+    base32Encode(randomBytes(10)).toLowerCase().match(/.{4}/g)!.join('-'),
+  );
 }
 
-/** What is stored of a recovery code: its SHA-256, the code read without its dash, spaces or letter case. */
-export function hashRecoveryCode(code: string): string {
-  return createHash('sha256').update(code.replace(/[\s-]/g, '').toLowerCase()).digest('hex');
+/**
+ * What is stored of a person's recovery code: the SHA-256 of their id and the code read without its dashes, spaces or
+ * letter case. 80 random bits put it out of reach of an offline search, and the id makes each person's a search of
+ * its own.
+ */
+export function hashRecoveryCode(userId: number, code: string): string {
+  return createHash('sha256')
+    .update(`${userId}:${code.replace(/[\s-]/g, '').toLowerCase()}`)
+    .digest('hex');
 }
 
 /** Whether a typed text has the shape of a recovery code rather than of an authenticator code. */
 export function looksLikeRecoveryCode(typed: string): boolean {
-  return /^[a-z2-7]{5}-?[a-z2-7]{5}$/i.test(typed.replace(/\s/g, ''));
+  return /^[a-z2-7]{16}$/i.test(typed.replace(/[\s-]/g, ''));
 }
