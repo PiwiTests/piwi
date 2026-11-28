@@ -138,6 +138,12 @@ const WATCH_MS = 5000;
 /** The workers of the fix's CI run: one for each test of the shop's suite, so Watch all shows them side by side. */
 const CI_WORKERS = 3;
 
+/**
+ * How slowly the fix's CI run plays its tests, in ms an action: slow enough that each of its workers is still running
+ * when a take, paced as a person, has opened the run page and Watch all.
+ */
+const CI_SLOW_MO = '2000';
+
 /** The name of the image of the page in VS Code's worker panel ("Piwi: worker N"). */
 const WORKER_IMAGE = "The page of the worker's test";
 
@@ -656,7 +662,7 @@ export const STORY = [
       state.fixCommit = push(repo.shop, 'Fix the checkout test for the redesign');
       const before = (await instance.runs()).map((r) => r.id);
       // A CI run slowed enough to watch, as a long suite's run is, each of its tests on a worker of its own.
-      state.ci = set.ci(state.fixCommit, 'ci-fix', { SLOW_MO: '1000' }, [`--workers=${CI_WORKERS}`]);
+      state.ci = set.ci(state.fixCommit, 'ci-fix', { SLOW_MO: CI_SLOW_MO }, [`--workers=${CI_WORKERS}`]);
       const live = await waitFor(
         async () => (await instance.runs()).find((r) => !before.includes(r.id)),
         'the CI run of the fix on the instance',
