@@ -2,6 +2,7 @@ import {
   credentialUserTokens,
   users,
   apiKeys,
+  oauthClients,
   oauthGrants,
   scenarioGaps,
   testRuns,
@@ -16,6 +17,8 @@ import { eq, and, desc, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { deleteAssistantConversationsOf } from './assistant';
 import { deleteAssistantNudgeDismissalsOf } from './assistant-nudges';
 import { deleteProjectStarsOf } from './project-stars';
+import type { AuditActor, AuditEventInput } from '#shared/audit-events';
+import { recordAuditEvent } from './audit-events';
 import type { DrizzleDB } from './db';
 import { isOptInCapabilityOn } from './capabilities';
 import { getUserAccess } from './role-bindings';
@@ -193,18 +196,45 @@ export async function listConnectedApps(
   }));
 }
 
+/** The audit event of an API key created or revoked: about its owner, naming the key by its name and prefix. */
+async function apiKeyAuditEvent(
+  db: DrizzleDB,
+  action: 'api-key.created' | 'api-key.revoked',
+  ownerId: number,
+  key: { id: number; name: string; prefix: string; expiresAt?: Date | null },
+): Promise<AuditEventInput> {
+  const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, ownerId));
+  return {
+    action,
+    subject: { type: 'user', id: ownerId, name: owner?.username ?? null },
+    details: {
+      keyId: key.id,
+      key: key.name,
+      prefix: key.prefix,
+      ...(action === 'api-key.created' ? { expiresAt: key.expiresAt?.toISOString() ?? null } : {}),
+    },
+  };
+}
+
 export async function createUserApiKeyRecord(
   db: DrizzleDB,
   userId: number,
   data: { name: string; hash: string; prefix: string; expiresAt?: Date | null },
+  actor: AuditActor,
 ) {
-  await db.insert(apiKeys).values({
-    userId,
-    name: data.name,
-    keyHash: data.hash,
-    keyPrefix: data.prefix,
-    expiresAt: data.expiresAt ?? null,
-  });
+  const [row] = await db
+    .insert(apiKeys)
+    .values({
+      userId,
+      name: data.name,
+      keyHash: data.hash,
+      keyPrefix: data.prefix,
+      expiresAt: data.expiresAt ?? null,
+    })
+    .returning({ id: apiKeys.id });
+  if (row) {
+    await recordAuditEvent(db, actor, () => apiKeyAuditEvent(db, 'api-key.created', userId, { id: row.id, ...data }));
+  }
   return { success: true };
 }
 
@@ -230,12 +260,30 @@ export async function updateUserRecord(
   return updated[0] ?? null;
 }
 
-export async function deleteUserApiKeyRecord(db: DrizzleDB, userId: number, keyId: number) {
+export async function deleteUserApiKeyRecord(db: DrizzleDB, userId: number, keyId: number, actor: AuditActor) {
   const keyResults = await db
     .select()
     .from(apiKeys)
     .where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, userId)));
-  if (!keyResults[0]) throw new Error('API key not found');
+  const key = keyResults[0];
+  if (!key) throw new Error('API key not found');
+  // The key of an MCP client's grant: revoking it disconnects the client.
+  const [grant] = await db
+    .select({ client: oauthClients.clientName })
+    .from(oauthGrants)
+    .innerJoin(oauthClients, eq(oauthClients.id, oauthGrants.clientId))
+    .where(eq(oauthGrants.apiKeyId, keyId));
   await db.delete(apiKeys).where(eq(apiKeys.id, keyId));
+  await recordAuditEvent(db, actor, async () => {
+    if (!grant) {
+      return apiKeyAuditEvent(db, 'api-key.revoked', userId, { id: key.id, name: key.name, prefix: key.keyPrefix });
+    }
+    const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+    return {
+      action: 'mcp-client.revoked',
+      subject: { type: 'user', id: userId, name: owner?.username ?? null },
+      details: { client: grant.client, reason: 'user' },
+    };
+  });
   return { success: true };
 }

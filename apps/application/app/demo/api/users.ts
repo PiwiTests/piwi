@@ -6,6 +6,7 @@
  */
 
 import { getDemoDb } from '../db.client';
+import type { AuditActor } from '#shared/audit-events';
 import { createUserApiKeyRecord } from '#shared/handlers/users';
 import { demoHttpError } from './http-error';
 
@@ -21,7 +22,11 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 /** POST /api/users/:id/api-keys — same shape and rules as the server route. */
-export async function apiCreateUserApiKey(userId: number, body: { name?: string; expiresAt?: string | null }) {
+export async function apiCreateUserApiKey(
+  userId: number,
+  body: { name?: string; expiresAt?: string | null },
+  actor: AuditActor,
+) {
   const db = await getDemoDb();
   const name = typeof body.name === 'string' ? body.name : '';
   if (name.length < 1 || name.length > 100) throw demoHttpError(400, 'name must be between 1 and 100 characters');
@@ -38,6 +43,6 @@ export async function apiCreateUserApiKey(userId: number, body: { name?: string;
   const plaintext = `pd_${randomHex(32)}`;
   const prefix = plaintext.slice(3, 11);
   const hash = await sha256Hex(plaintext);
-  await createUserApiKeyRecord(db, userId, { name, hash, prefix, expiresAt });
+  await createUserApiKeyRecord(db, userId, { name, hash, prefix, expiresAt }, actor);
   return { key: plaintext, prefix, name };
 }

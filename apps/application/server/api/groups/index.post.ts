@@ -1,5 +1,6 @@
 import { getDatabase } from '../../database';
 import { requireAuth } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 import { createGroup } from '#shared/handlers/groups';
 import { accessRefusal, getGroupView, groupCreateSchema } from '#shared/handlers/project-access';
 
@@ -35,7 +36,7 @@ export default eventHandler(async (event) => {
   const db = await getDatabase();
   try {
     // With authentication off the caller is a virtual administrator with no users row.
-    const group = await createGroup(db, { ...parsed.data, createdBy: currentUser.id || null });
+    const group = await createGroup(db, parsed.data, requestAuditActor(event, currentUser));
     setResponseStatus(event, 201);
     return { success: true as const, group: await getGroupView(db, group.id) };
   } catch (err) {

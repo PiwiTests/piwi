@@ -3,6 +3,7 @@ import { getDatabase } from '../../database';
 import { runTargets } from '../../database/schema';
 import { accessRefusal, deleteUserAccount } from '#shared/handlers/project-access';
 import { requireAuth, isAuthEnabled } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 import { requireRouteId } from '../../utils/project-access';
 import { deleteUserProfilePictures } from '../../utils/profile-picture';
 import { publishToRunTarget } from '../../utils/run-target-events';
@@ -30,7 +31,9 @@ export default eventHandler(async (event) => {
     // Their OAuth tokens are opened while the account exists, and revoked at their hosts once it is gone.
     const revokeTokens = await prepareUserTokenRevocation(db, id);
     // The lockout guards are only meaningful when authentication is enabled.
-    const result = await deleteUserAccount(db, id, currentUser.id, { guard: isAuthEnabled(event) });
+    const result = await deleteUserAccount(db, id, requestAuditActor(event, currentUser), {
+      guard: isAuthEnabled(event),
+    });
     await revokeTokens();
     // Their connected apps' streams close as their keys go.
     for (const target of targets) publishToRunTarget(target.id, { type: 'revoked' });

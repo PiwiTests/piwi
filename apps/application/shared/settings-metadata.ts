@@ -32,6 +32,7 @@ export type SettingsPageId =
   | 'groups'
   | 'permissions'
   | 'roles'
+  | 'audit-log'
   | 'notifications'
   | 'tags'
   | 'storage'
@@ -216,6 +217,17 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     authOnly: true,
     introHelp: 'settings.roles',
     fields: [{ id: 'roles.matrix', label: 'What each role can do', help: 'settings.roles' }],
+  },
+  {
+    id: 'audit-log',
+    label: 'Audit log',
+    icon: 'i-lucide-scroll-text',
+    to: '/settings/audit-log',
+    group: 'instance',
+    permission: 'users:manage',
+    authOnly: true,
+    introHelp: 'settings.audit-log',
+    fields: [{ id: 'audit-log.events', label: 'Audit log', help: 'settings.audit-log' }],
   },
   {
     id: 'notifications',

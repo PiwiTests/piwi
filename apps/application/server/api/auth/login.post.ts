@@ -2,6 +2,8 @@ import { getDatabase } from '../../database';
 import { authUserView, findLoginAccount, verifyUser, setUserSession, isAuthEnabled } from '../../utils/auth';
 import { rateLimitClientIp, releaseRateLimit, resetRateLimit, takeRateLimitSlots } from '../../utils/rate-limit';
 import { LOGIN_IDENTIFIER_MAX_LENGTH } from '#shared/project-access';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { auditClientIp } from '../../utils/audit';
 import { z } from 'zod';
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -75,6 +77,19 @@ export default eventHandler(async (event) => {
     throw error;
   });
   if (!user) {
+    // A failed sign-in names the account the text typed reached, and never keeps the text itself.
+    await recordAuditEvent(
+      db,
+      { kind: 'anonymous', ip: auditClientIp(event) },
+      {
+        action: 'auth.sign-in-failed',
+        subject: found ? { type: 'user', id: found.id, name: found.username } : undefined,
+        details: {
+          method: 'password',
+          reason: !found ? 'unknown-account' : found.password ? 'wrong-password' : 'no-password',
+        },
+      },
+    );
     throw apiError({
       statusCode: 401,
       message: 'Invalid username or password',
@@ -94,6 +109,15 @@ export default eventHandler(async (event) => {
     userId: user.id,
     sessionEpoch: user.sessionEpoch,
   });
+  await recordAuditEvent(
+    db,
+    { kind: 'user', userId: user.id, name: user.username, ip: auditClientIp(event) },
+    {
+      action: 'auth.sign-in',
+      subject: { type: 'user', id: user.id, name: user.username },
+      details: { method: 'password' },
+    },
+  );
 
   return {
     success: true,

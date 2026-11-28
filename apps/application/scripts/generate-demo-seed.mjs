@@ -4211,6 +4211,124 @@ const credentialUse = (id, at, fields) => ({
   last_at: ts(at) * 1000,
   ...fields,
 });
+// The audit log: how the demo's access came to be, a few sign-ins and a failed one. Who acted, from which address (the
+// documentation ranges), about whom; `created_at` is a timestamp_ms column.
+const userNamed = (username) => DEMO_USERS.find((u) => u.username === username);
+let auditEventId = 1;
+function auditEvent(at, action, actor, fields = {}) {
+  const by = actor === null ? null : userNamed(actor);
+  return {
+    id: auditEventId++,
+    action,
+    actor_kind: fields.actor_kind ?? (by ? 'user' : 'anonymous'),
+    actor_user_id: by?.id ?? null,
+    actor_api_key_id: null,
+    actor_name: by?.username ?? null,
+    subject_type: fields.subject_type ?? null,
+    subject_id: fields.subject_id ?? null,
+    subject_name: fields.subject_name ?? null,
+    project_id: fields.project_id ?? null,
+    details: fields.details ?? null,
+    ip: fields.ip ?? '203.0.113.10',
+    created_at: ts(at) * 1000,
+  };
+}
+const aboutUser = (username) => ({ subject_type: 'user', subject_id: userNamed(username).id, subject_name: username });
+const aboutGroup = (id) => ({
+  subject_type: 'group',
+  subject_id: id,
+  subject_name: DEMO_GROUPS.find((g) => g.id === id).name,
+});
+const AUDIT_EVENTS = [
+  auditEvent('2025-02-01T09:00:00', 'auth.setup', null, aboutUser('demo-admin')),
+  auditEvent('2025-02-01T09:01:00', 'auth.sign-in', 'demo-admin', {
+    ...aboutUser('demo-admin'),
+    details: { method: 'password' },
+  }),
+  ...['quinn-qa-lead', 'jordan-qa', 'priya-api', 'ci-uploader', 'sam-checkout'].map((username, i) =>
+    auditEvent(`2025-02-01T09:0${i + 2}:00`, 'user.created', 'demo-admin', {
+      ...aboutUser(username),
+      details: { role: 'member' },
+    }),
+  ),
+  ...DEMO_GROUPS.flatMap((g, i) => [
+    auditEvent(`2025-02-10T10:${i}0:00`, 'group.created', 'demo-admin', aboutGroup(g.id)),
+    auditEvent(`2025-02-10T10:${i}1:00`, 'group.members-changed', 'demo-admin', {
+      ...aboutGroup(g.id),
+      details: { added: g.memberIds.map((id) => DEMO_USERS.find((u) => u.id === id).username), removed: [] },
+    }),
+    ...g.bindings.map((b, j) =>
+      auditEvent(`2025-02-10T10:${i}${j + 2}:00`, 'access.changed', 'demo-admin', {
+        ...aboutGroup(g.id),
+        project_id: b.projectId,
+        details: {
+          from: null,
+          to: b.role,
+          ...(b.projectId === null
+            ? { allProjects: true }
+            : { project: PROJECTS.find((p) => p.id === b.projectId).name }),
+        },
+      }),
+    ),
+  ]),
+  auditEvent('2025-02-10T11:00:00', 'access.changed', 'demo-admin', {
+    ...aboutUser('quinn-qa-lead'),
+    project_id: 1,
+    details: { from: null, to: 'project_admin', project: 'e2e-checkout' },
+  }),
+  auditEvent('2025-02-10T11:05:00', 'access.changed', 'demo-admin', {
+    ...aboutUser('ci-uploader'),
+    details: { from: null, to: 'uploader', allProjects: true },
+  }),
+  ...CONNECTED_APP_KEYS.map((key) =>
+    auditEvent('2025-02-12T08:15:00', 'api-key.created', DEMO_USERS.find((u) => u.id === key.user_id).username, {
+      ...aboutUser(DEMO_USERS.find((u) => u.id === key.user_id).username),
+      ip: null,
+      details: { keyId: key.id, key: key.name, prefix: key.key_prefix, client: key.client_kind },
+    }),
+  ),
+  auditEvent('2025-03-05T14:20:00', 'access.changed', 'quinn-qa-lead', {
+    ...aboutUser('sam-checkout'),
+    project_id: 1,
+    ip: '198.51.100.7',
+    details: { from: null, to: 'contributor', project: 'e2e-checkout' },
+  }),
+  auditEvent('2025-04-02T08:45:00', 'mcp-client.authorized', 'priya-api', {
+    ...aboutUser('priya-api'),
+    ip: null,
+    details: { client: 'Claude Code', scope: 'mcp' },
+  }),
+  auditEvent('2025-04-18T16:30:00', 'auth.password-changed', 'priya-api', {
+    ...aboutUser('priya-api'),
+    ip: '2001:db8:4:12::31',
+  }),
+  auditEvent('2025-04-22T10:12:00', 'access.changed', 'quinn-qa-lead', {
+    ...aboutUser('sam-checkout'),
+    project_id: 1,
+    ip: '198.51.100.7',
+    details: { from: 'contributor', to: 'viewer', project: 'e2e-checkout' },
+  }),
+  auditEvent('2025-02-01T09:07:00', 'user.created', 'demo-admin', {
+    ...aboutUser('noah-newcomer'),
+    details: { role: 'member' },
+  }),
+  auditEvent('2025-04-23T09:01:00', 'user.invited', 'demo-admin', aboutUser('noah-newcomer')),
+  auditEvent('2025-04-24T07:58:00', 'auth.sign-in-failed', null, {
+    ...aboutUser('sam-checkout'),
+    ip: '198.51.100.23',
+    details: { method: 'password', reason: 'wrong-password' },
+  }),
+  auditEvent('2025-04-24T07:59:00', 'auth.sign-in', 'sam-checkout', {
+    ...aboutUser('sam-checkout'),
+    ip: '198.51.100.23',
+    details: { method: 'password' },
+  }),
+  auditEvent('2025-04-25T08:20:00', 'auth.sign-in', 'demo-admin', {
+    ...aboutUser('demo-admin'),
+    details: { method: 'password' },
+  }),
+];
+
 const CREDENTIAL_USES = [
   credentialUse(1, '2025-04-22T10:05:00', {
     feature: 'ci-check',
@@ -6526,6 +6644,7 @@ const REBASE_SQL = [
   // last_used_at is nullable; NULL + delta stays NULL.
   `UPDATE credentials SET created_at = created_at + ${D_MS}, rotated_at = rotated_at + ${D_MS}, last_used_at = last_used_at + ${D_MS};`,
   `UPDATE credential_uses SET created_at = created_at + ${D_MS}, last_at = last_at + ${D_MS};`,
+  `UPDATE audit_events SET created_at = created_at + ${D_MS};`,
   `UPDATE credential_user_tokens SET created_at = created_at + ${D_MS}, tested_at = tested_at + ${D_MS}, last_used_at = last_used_at + ${D_MS};`,
   `UPDATE role_bindings SET created_at = created_at + ${D_MS};`,
   `UPDATE project_stars SET created_at = created_at + ${D_MS};`,
@@ -8226,6 +8345,9 @@ const lines = [
   insert('credential_projects', CREDENTIAL_PROJECTS),
   insert('credential_user_tokens', CREDENTIAL_USER_TOKENS),
   insert('credential_uses', CREDENTIAL_USES),
+  '',
+  '-- The audit log',
+  insert('audit_events', AUDIT_EVENTS),
   '',
   '-- Starred projects (of the identity the demo opens as)',
   insert('project_stars', PROJECT_STARS),

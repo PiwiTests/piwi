@@ -163,7 +163,7 @@ export async function inviteAdministrator(
   db: DrizzleDB,
   input: z.infer<typeof adminInviteSchema>,
   mail: AdminInviteMail,
-): Promise<{ expiresAt: Date }> {
+): Promise<{ expiresAt: Date; userId: number; username: string; created: boolean }> {
   const link = newAccountToken('invite');
   const existing = await findUserByEmail(db, input.email);
   let invitee: { userId: number; username: string; email: string };
@@ -215,5 +215,5 @@ export async function inviteAdministrator(
   const results = await Promise.allSettled(administrators.map((email) => mail.tellAdministrator(email, invitee.email)));
   const failed = results.filter((result) => result.status === 'rejected').length;
   if (failed) console.error(`[operator/admin-invite] ${failed} administrator(s) could not be told by email`);
-  return { expiresAt: link.expiresAt };
+  return { expiresAt: link.expiresAt, userId: invitee.userId, username: invitee.username, created: !existing };
 }

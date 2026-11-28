@@ -3449,3 +3449,34 @@ export const credentialUses = pgTable(
     apiKeyIdx: index('idx_credential_uses_api_key').on(t.apiKeyId),
   }),
 );
+
+// The audit log: one row per sign-in, failed sign-in and sign-out, password change, and change to who may do what (a
+// user, a role, a group, a project's access, an API key, an MCP client), and per action of the operator. Written after
+// the change it records, never holding a secret. Kept PIWI_RETENTION_AUDIT_DAYS days.
+export const auditEvents = pgTable(
+  'audit_events',
+  {
+    id: serial('id').primaryKey(),
+    action: text('action').notNull(), // AuditAction, such as 'auth.sign-in' or 'group.members-changed'
+    actorKind: text('actor_kind').notNull(), // 'user' | 'operator' | 'anonymous' | 'system'
+    actorUserId: integer('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorApiKeyId: integer('actor_api_key_id'), // the key the actor used, kept after it is revoked
+    actorName: text('actor_name'), // the actor's username at the time, kept after a delete
+    subjectType: text('subject_type'), // 'user' | 'group' | 'api-key' | 'project' | 'instance'
+    subjectId: integer('subject_id'),
+    subjectName: text('subject_name'), // the subject's name at the time, kept after a delete
+    projectId: integer('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    details: jsonb('details').$type<Record<string, unknown>>(), // small values, never a secret
+    ip: text('ip'), // the client's address, for an event a request made
+    createdAt: timestamp('created_at', { mode: 'date' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => ({
+    createdIdx: index('idx_audit_events_created').on(t.createdAt),
+    projectIdx: index('idx_audit_events_project').on(t.projectId, t.createdAt),
+    actorIdx: index('idx_audit_events_actor').on(t.actorUserId, t.createdAt),
+    subjectIdx: index('idx_audit_events_subject').on(t.subjectType, t.subjectId),
+    actionIdx: index('idx_audit_events_action').on(t.action, t.createdAt),
+  }),
+);

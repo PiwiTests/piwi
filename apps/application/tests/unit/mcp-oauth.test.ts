@@ -372,6 +372,27 @@ describe('tokens', () => {
     });
     expect(await oauth.resolveOAuthAccessToken(anyDb(), first.access_token, T0)).toBeNull();
     expect(await db.select().from(schema.apiKeys)).toEqual([]);
+    // The audit log keeps the grant, made as its user, and its end, made by Piwi.
+    const events = await db
+      .select({
+        action: schema.auditEvents.action,
+        actorKind: schema.auditEvents.actorKind,
+        details: schema.auditEvents.details,
+      })
+      .from(schema.auditEvents)
+      .orderBy(schema.auditEvents.id);
+    expect(events).toEqual([
+      {
+        action: 'mcp-client.authorized',
+        actorKind: 'user',
+        details: expect.objectContaining({ client: expect.any(String) }),
+      },
+      {
+        action: 'mcp-client.revoked',
+        actorKind: 'system',
+        details: expect.objectContaining({ reason: 'code-replayed' }),
+      },
+    ]);
   });
 
   test('another client cannot redeem the code', async () => {
@@ -509,6 +530,15 @@ describe('tokens', () => {
     expect(await db.select().from(schema.oauthGrants)).toEqual([]);
     expect(await db.select().from(schema.apiKeys)).toEqual([]);
     expect(await oauth.resolveOAuthAccessToken(anyDb(), other.access_token, T0)).toBeNull();
+    // Both ends are recorded as Piwi's: the refresh presented too late, then the grant the sweep ended.
+    const ended = await db
+      .select({ actorKind: schema.auditEvents.actorKind, details: schema.auditEvents.details })
+      .from(schema.auditEvents)
+      .where(eq(schema.auditEvents.action, 'mcp-client.revoked'));
+    expect(ended).toEqual([
+      { actorKind: 'system', details: expect.objectContaining({ reason: 'expired' }) },
+      { actorKind: 'system', details: expect.objectContaining({ reason: 'expired' }) },
+    ]);
   });
 
   test('revoking a token, or deleting its API key, ends the grant', async () => {

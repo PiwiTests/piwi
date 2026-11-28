@@ -27,6 +27,8 @@ import {
 } from '#shared/project-access';
 
 const props = defineProps<{ projectId: number }>();
+// The attributes a parent passes (its guide anchor) belong to the Members card, not to the access history below it.
+defineOptions({ inheritAttrs: false });
 
 const toast = useToast();
 const { can, refreshDemoAccess } = useAuth();
@@ -157,6 +159,9 @@ watch(addSearch, lookUpUsername);
 watch(() => props.projectId, load, { immediate: true });
 
 // ── Saving: every change replaces the direct roles at once ─────────────────
+/** Bumped by each save, so the history reads the change it made. */
+const historyVersion = ref(0);
+
 async function save(entries: ProjectMembersUpdate['entries'], done: string) {
   saving.value = true;
   try {
@@ -165,6 +170,7 @@ async function save(entries: ProjectMembersUpdate['entries'], done: string) {
       body: { entries },
     });
     if (response.value) response.value = { ...response.value, members: result.members };
+    historyVersion.value += 1;
     announcement.value = done;
     void refreshDemoAccess();
   } catch (err) {
@@ -246,96 +252,113 @@ function add() {
 </script>
 
 <template>
-  <SectionCard
-    icon="i-lucide-users"
-    title="Members"
-    help="project.members"
-    subtitle="Who holds a role on this project"
-    data-shot="project-members"
-  >
-    <LoadingState v-if="loading" text="Loading members…" />
-    <ErrorState v-else-if="loadError" :text="`Couldn't load the members: ${errorMessage(loadError)}`">
-      <template #action>
-        <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" @click="load()">
-          Retry
-        </UButton>
-      </template>
-    </ErrorState>
+  <div class="space-y-4">
+    <SectionCard
+      v-bind="$attrs"
+      icon="i-lucide-users"
+      title="Members"
+      help="project.members"
+      subtitle="Who holds a role on this project"
+      data-shot="project-members"
+    >
+      <LoadingState v-if="loading" text="Loading members…" />
+      <ErrorState v-else-if="loadError" :text="`Couldn't load the members: ${errorMessage(loadError)}`">
+        <template #action>
+          <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-refresh-cw" @click="load()">
+            Retry
+          </UButton>
+        </template>
+      </ErrorState>
 
-    <div v-else class="space-y-4">
-      <div v-if="canManage" class="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <USelectMenu
-          v-model="addKey"
-          v-model:search-term="addSearch"
-          :items="addItems"
-          ignore-filter
-          value-key="value"
-          placeholder="Add a user or a group…"
-          :search-input="{ placeholder: 'Filter, or type a whole username…' }"
-          aria-label="User or group to add"
-          class="w-full sm:w-72"
-        >
-          <template #empty="{ searchTerm }">
-            <template v-if="!searchTerm">Nobody to add.</template>
-            <template v-else-if="can('users:manage')">No match.</template>
-            <template v-else>
-              No match. Someone who shares no project with you is found by their whole username.
+      <div v-else class="space-y-4">
+        <div v-if="canManage" class="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <USelectMenu
+            v-model="addKey"
+            v-model:search-term="addSearch"
+            :items="addItems"
+            ignore-filter
+            value-key="value"
+            placeholder="Add a user or a group…"
+            :search-input="{ placeholder: 'Filter, or type a whole username…' }"
+            aria-label="User or group to add"
+            class="w-full sm:w-72"
+          >
+            <template #empty="{ searchTerm }">
+              <template v-if="!searchTerm">Nobody to add.</template>
+              <template v-else-if="can('users:manage')">No match.</template>
+              <template v-else>
+                No match. Someone who shares no project with you is found by their whole username.
+              </template>
             </template>
-          </template>
-        </USelectMenu>
-        <USelect v-model="addRole" :items="roleItems" aria-label="Role to give" class="w-full sm:w-44" />
-        <UButton label="Add" icon="i-lucide-plus" :disabled="!addKey || saving" @click="add" />
+          </USelectMenu>
+          <USelect v-model="addRole" :items="roleItems" aria-label="Role to give" class="w-full sm:w-44" />
+          <UButton label="Add" icon="i-lucide-plus" :disabled="!addKey || saving" @click="add" />
+        </div>
+
+        <p v-if="rows.length === 0" class="text-sm text-muted">Nobody holds a role on this project yet.</p>
+        <ul v-else class="divide-y divide-default">
+          <li
+            v-for="row in rows"
+            :key="row.key"
+            class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+            :data-member="row.key"
+          >
+            <div class="min-w-0">
+              <p class="text-sm text-highlighted break-words">{{ row.name }}</p>
+              <p v-if="rowMeta(row)" class="text-xs text-muted break-words">{{ rowMeta(row) }}</p>
+            </div>
+
+            <div v-if="canEdit(row)" class="flex items-center gap-1 sm:shrink-0">
+              <USelect
+                :model-value="row.direct ?? undefined"
+                :items="roleItems"
+                size="sm"
+                :disabled="saving"
+                :aria-label="`Role of ${row.name} on this project`"
+                class="w-full sm:w-44"
+                @update:model-value="(value) => setRole(row, value as ProjectRole)"
+              />
+              <UButton
+                icon="i-lucide-x"
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                :disabled="saving"
+                :title="`Remove the role of ${row.name} on this project`"
+                :aria-label="`Remove ${row.name}`"
+                @click="remove(row)"
+              />
+            </div>
+            <span
+              v-else
+              class="text-sm sm:shrink-0"
+              :class="row.direct ? 'text-highlighted' : 'text-muted'"
+              :title="row.admin ? 'Administrators can do everything on every project' : undefined"
+              >{{ shownRole(row) }}</span
+            >
+          </li>
+        </ul>
+
+        <p class="text-xs text-muted">
+          Roles held on all projects or through a group are set in Settings → Permissions and Groups by an
+          administrator.
+        </p>
       </div>
 
-      <p v-if="rows.length === 0" class="text-sm text-muted">Nobody holds a role on this project yet.</p>
-      <ul v-else class="divide-y divide-default">
-        <li
-          v-for="row in rows"
-          :key="row.key"
-          class="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-          :data-member="row.key"
-        >
-          <div class="min-w-0">
-            <p class="text-sm text-highlighted break-words">{{ row.name }}</p>
-            <p v-if="rowMeta(row)" class="text-xs text-muted break-words">{{ rowMeta(row) }}</p>
-          </div>
+      <p class="sr-only" aria-live="polite">{{ announcement }}</p>
+    </SectionCard>
 
-          <div v-if="canEdit(row)" class="flex items-center gap-1 sm:shrink-0">
-            <USelect
-              :model-value="row.direct ?? undefined"
-              :items="roleItems"
-              size="sm"
-              :disabled="saving"
-              :aria-label="`Role of ${row.name} on this project`"
-              class="w-full sm:w-44"
-              @update:model-value="(value) => setRole(row, value as ProjectRole)"
-            />
-            <UButton
-              icon="i-lucide-x"
-              color="neutral"
-              variant="ghost"
-              size="sm"
-              :disabled="saving"
-              :title="`Remove the role of ${row.name} on this project`"
-              :aria-label="`Remove ${row.name}`"
-              @click="remove(row)"
-            />
-          </div>
-          <span
-            v-else
-            class="text-sm sm:shrink-0"
-            :class="row.direct ? 'text-highlighted' : 'text-muted'"
-            :title="row.admin ? 'Administrators can do everything on every project' : undefined"
-            >{{ shownRole(row) }}</span
-          >
-        </li>
-      </ul>
-
-      <p class="text-xs text-muted">
-        Roles held on all projects or through a group are set in Settings → Permissions and Groups by an administrator.
-      </p>
-    </div>
-
-    <p class="sr-only" aria-live="polite">{{ announcement }}</p>
-  </SectionCard>
+    <CollapsibleSectionCard
+      v-if="canManage"
+      icon="i-lucide-history"
+      title="Access history"
+      subtitle="Who gave, changed or removed a role on this project"
+      help="project.members-history"
+      storage-key="project-members-history"
+      data-testid="project-members-history"
+      data-tour="project-members-history"
+    >
+      <AuditEventList :project-id="projectId" :version="historyVersion" />
+    </CollapsibleSectionCard>
+  </div>
 </template>

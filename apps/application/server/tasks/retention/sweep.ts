@@ -25,6 +25,8 @@ import { endStaleRequests, pruneRunRequests } from '../../utils/run-requests';
 import { endUnreportedCiDispatches, pruneCiDispatches } from '../../utils/ci-dispatches';
 import { CI_DISPATCH_RETENTION_DAYS } from '#shared/ci-dispatches';
 import { DEFAULT_CREDENTIAL_LOG_DAYS, pruneCredentialUses } from '../../utils/credentials';
+import { DEFAULT_AUDIT_RETENTION_DAYS } from '#shared/audit-events';
+import { pruneAuditEvents } from '#shared/handlers/audit-events';
 
 /** Days of retained rollup rows the sweep recomputes before pruning. */
 const RECONCILE_DAYS = 7;
@@ -40,7 +42,7 @@ export default defineTask({
   meta: {
     name: 'retention:sweep',
     description:
-      'Reconcile the recent daily rollups, prune old test runs and hand-back outcomes (opt-in via the operator’s retention or PIWI_RETENTION_DAYS, a lowered one applying 14 days after it is set; kept runs and the newest PIWI_RETENTION_MIN_RUNS per project stay, and the pruned numbers stay in the rollups), settled notification deliveries, stored test cases of a test management project no binding names any more, report snapshots older than PIWI_RETENTION_REPORT_DAYS, assistant conversations idle for PIWI_ASSISTANT_RETENTION_DAYS, excess diagnosis versions, the credential log older than PIWI_RETENTION_CREDENTIAL_LOG_DAYS, run requests that ended or expired, CI dispatches older than 90 days (and those no run answered, marked unreported), trace blobs no execution has linked for a day, and expired MCP OAuth connections. Skipped while the instance is read-only',
+      'Reconcile the recent daily rollups, prune old test runs and hand-back outcomes (opt-in via the operator’s retention or PIWI_RETENTION_DAYS, a lowered one applying 14 days after it is set; kept runs and the newest PIWI_RETENTION_MIN_RUNS per project stay, and the pruned numbers stay in the rollups), settled notification deliveries, stored test cases of a test management project no binding names any more, report snapshots older than PIWI_RETENTION_REPORT_DAYS, assistant conversations idle for PIWI_ASSISTANT_RETENTION_DAYS, excess diagnosis versions, the credential log older than PIWI_RETENTION_CREDENTIAL_LOG_DAYS, the audit log older than PIWI_RETENTION_AUDIT_DAYS, run requests that ended or expired, CI dispatches older than 90 days (and those no run answered, marked unreported), trace blobs no execution has linked for a day, and expired MCP OAuth connections. Skipped while the instance is read-only',
   },
   async run() {
     const db = await getDatabase();
@@ -135,6 +137,12 @@ export default defineTask({
     if (credentialLogDays > 0) {
       const pruned = await pruneCredentialUses(db, credentialLogDays);
       if (pruned > 0) result.credentialUsesPruned = pruned;
+    }
+
+    const auditDays = envInt('PIWI_RETENTION_AUDIT_DAYS') ?? DEFAULT_AUDIT_RETENTION_DAYS;
+    if (auditDays > 0) {
+      const pruned = await pruneAuditEvents(db, auditDays);
+      if (pruned > 0) result.auditEventsPruned = pruned;
     }
 
     // …and for run requests that ended or expired, after ending those nobody can act on any more.

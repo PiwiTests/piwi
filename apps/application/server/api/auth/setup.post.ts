@@ -13,6 +13,8 @@ import {
   usernameTaken,
 } from '../../utils/auth';
 import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { auditClientIp } from '../../utils/audit';
 import { isUniqueViolation } from '../../utils/db-errors';
 import { checkRateLimit, rateLimitClientIp, rateLimitedError, releaseRateLimit } from '../../utils/rate-limit';
 import { z } from 'zod';
@@ -106,6 +108,11 @@ export default eventHandler(async (event) => {
   try {
     const user = await createUser(event, username, password, InstanceRole.ADMINISTRATOR, name, email);
     await completeInitialSetup();
+    await recordAuditEvent(
+      await getDatabase(),
+      { kind: 'anonymous', ip: auditClientIp(event) },
+      { action: 'auth.setup', subject: { type: 'user', id: user.id, name: user.username } },
+    );
 
     return {
       success: true,

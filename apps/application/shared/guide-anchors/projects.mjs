@@ -490,6 +490,19 @@ export const PROJECTS_ANCHORS = [
     sample: { route: '/projects/1?tab=settings&section=members', persona: 1, expect: PROJECT_1 },
   },
   {
+    id: 'project-members-history',
+    kind: 'block',
+    pages: ['/projects/[id]'],
+    reveal: [{ query: { tab: 'settings', section: 'members' } }],
+    describes:
+      'The Access history under the project’s Members: every role given, changed or removed on it, and its groups’ members, by whom.',
+    shownWhen: 'When authentication is on, to whoever manages the project’s members.',
+    requires: { permission: 'project:members' },
+    help: 'project.members-history',
+    doc: 'operate/audit-log#project-history',
+    sample: { route: '/projects/1?tab=settings&section=members', persona: 1, expect: PROJECT_1 },
+  },
+  {
     id: 'project-settings-source-control',
     kind: 'tab',
     pages: ['/projects/[id]'],

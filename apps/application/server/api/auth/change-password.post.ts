@@ -3,6 +3,8 @@ import { getDatabase } from '../../database';
 import { users } from '../../database/schema';
 import { requireSessionAuth, hashPassword, verifyPassword, revokeUserSessions, setUserSession } from '../../utils/auth';
 import { rateLimitClientIp, releaseRateLimit, takeRateLimitSlots } from '../../utils/rate-limit';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { z } from 'zod';
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -77,6 +79,10 @@ export default eventHandler(async (event) => {
     sessionEpoch: epoch,
   });
 
+  await recordAuditEvent(db, requestAuditActor(event, user), {
+    action: 'auth.password-changed',
+    subject: { type: 'user', id: user.id, name: user.username },
+  });
   console.info('[auth/change-password] Password changed for user %d', user.id);
   return { success: true };
 });

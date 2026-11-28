@@ -1,6 +1,8 @@
 import { operatorNoticeInputSchema, sameNotice, type OperatorNotice } from '#shared/operator-notice';
 import { getDatabase } from '../../database';
 import { requireOperator } from '../../utils/operator';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { operatorAuditActor } from '../../utils/audit';
 import { readOperatorNotice, writeOperatorNotice } from '../../utils/operator-notice';
 
 defineRouteMeta({
@@ -66,5 +68,10 @@ export default eventHandler(async (event) => {
   const showing = current && (!current.expiresAt || Date.parse(current.expiresAt) > now.getTime());
   if (current && showing && sameNotice(current, notice)) notice.setAt = current.setAt;
   await writeOperatorNotice(db, notice);
+  await recordAuditEvent(db, operatorAuditActor(event), {
+    action: 'operator.notice-set',
+    subject: { type: 'instance' },
+    details: { level, audience, text, expiresAt: notice.expiresAt },
+  });
   return { notice };
 });

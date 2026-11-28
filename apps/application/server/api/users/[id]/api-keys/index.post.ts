@@ -4,6 +4,7 @@ import { createUserApiKeyRecord } from '#shared/handlers/users';
 import { getRequestAccess, requireSessionAuth, generateApiKey } from '../../../../utils/auth';
 import { can } from '#shared/permissions';
 import { requireRouteId } from '../../../../utils/project-access';
+import { requestAuditActor } from '../../../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -47,12 +48,17 @@ export default eventHandler(async (event) => {
   }
   const { plaintext, hash, prefix } = generateApiKey();
 
-  await createUserApiKeyRecord(await getDatabase(), targetId, {
-    name,
-    hash,
-    prefix,
-    expiresAt: expiresAt ? new Date(expiresAt) : null,
-  });
+  await createUserApiKeyRecord(
+    await getDatabase(),
+    targetId,
+    {
+      name,
+      hash,
+      prefix,
+      expiresAt: expiresAt ? new Date(expiresAt) : null,
+    },
+    requestAuditActor(event, currentUser),
+  );
 
   return {
     key: plaintext,

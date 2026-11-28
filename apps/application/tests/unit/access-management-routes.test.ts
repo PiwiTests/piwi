@@ -20,6 +20,11 @@ const state = vi.hoisted(
   () => ({ db: null, caller: null, routePermission: [], revoked: [] }) as RouteAccessState & { revoked: number[] },
 );
 vi.mock('../../server/database', () => ({ getDatabase: async () => state.db }));
+vi.mock('../../server/utils/audit', () => ({
+  auditClientIp: () => null,
+  requestAuditActor: (_event: unknown, user: { id: number; username?: string } | null) =>
+    user && user.id > 0 ? { kind: 'user', userId: user.id, name: user.username ?? null } : { kind: 'anonymous' },
+}));
 vi.mock('../../server/utils/auth', async () => ({
   ...(await import('./route-access')).authMock(state),
   hashPassword: async (_event: unknown, password: string) => `hashed:${password}`,
@@ -64,6 +69,8 @@ const listGroups = await loadRoute('../../server/api/groups/index.get');
 const getMembers = await loadRoute('../../server/api/projects/[id]/members.get');
 const putMembers = await loadRoute('../../server/api/projects/[id]/members.put');
 const removeUserPicture = await loadRoute('../../server/api/users/[id]/avatar.delete');
+const readAuditLog = await loadRoute('../../server/api/audit-events.get');
+const readProjectHistory = await loadRoute('../../server/api/projects/[id]/audit-events.get');
 
 const asUser = (id: number, role: string) => ({ id, role, username: `user${id}`, name: null }) as unknown as User;
 const caller = (id: number, role: InstanceRole, ...grants: { projectId: number | null; role: ProjectRole }[]) =>
@@ -186,6 +193,40 @@ test('GET /api/groups lets a Project admin read the groups, not a Viewer', async
   expect((await listGroups({})).groups).toEqual([{ id: 100, name: 'QA', description: null, memberCount: 0 }]);
   state.caller = sam;
   expect(await status(listGroups({}))).toBe(403);
+});
+
+describe('the audit log', () => {
+  test("a Project admin reads their project's history without the addresses; only an administrator the whole log", async () => {
+    state.caller = quinn;
+    await putMembers({
+      params: { id: '10' },
+      body: { entries: [{ subject: { type: 'group', id: 100 }, role: 'viewer' }] },
+    });
+    await db
+      .insert(schema.auditEvents)
+      .values({ action: 'auth.sign-in', actorKind: 'user', actorUserId: 3, ip: '198.51.100.4' });
+
+    const history = await readProjectHistory({ params: { id: '10' } });
+    expect(
+      history.items.map((e: { action: string; subjectName: string; ip: string | null }) => [
+        e.action,
+        e.subjectName,
+        e.ip,
+      ]),
+    ).toEqual([
+      ['access.changed', 'QA', null],
+      ['access.changed', 'quinn', null],
+    ]);
+    expect(await status(readProjectHistory({ params: { id: '11' } }))).toBe(403);
+    expect(await status(readAuditLog({}))).toBe(403);
+
+    state.caller = sam;
+    expect(await status(readProjectHistory({ params: { id: '10' } }))).toBe(403);
+
+    state.caller = avery;
+    const log = await readAuditLog({ query: { category: 'auth' } });
+    expect(log.items).toEqual([expect.objectContaining({ action: 'auth.sign-in', ip: '198.51.100.4' })]);
+  });
 });
 
 describe('project members', () => {

@@ -7,6 +7,11 @@ import { ADMIN_ACCESS } from '#shared/permissions';
 const stored = vi.hoisted(() => ({ keys: [] as Array<{ expiresAt: Date | null }> }));
 
 vi.mock('../../server/database', () => ({ getDatabase: async () => ({}) }));
+vi.mock('../../server/utils/audit', () => ({
+  auditClientIp: () => null,
+  requestAuditActor: (_event: unknown, user: { id: number; username?: string } | null) =>
+    user && user.id > 0 ? { kind: 'user', userId: user.id, name: user.username ?? null } : { kind: 'anonymous' },
+}));
 vi.mock('../../server/utils/auth', () => ({
   requireSessionAuth: async () => ({ id: 1 }),
   getRequestAccess: async () => ADMIN_ACCESS,

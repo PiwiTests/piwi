@@ -1351,6 +1351,17 @@ export const HELP_TOPICS = {
     text: 'Every group and user against every project: pick a role in a cell to grant it there, or none to remove it. Each change saves at once. All projects also covers projects created later, and a role held only through a group or All projects shows faint.',
     doc: 'operate/project-access#permission-grid',
   },
+  'project.members-history': {
+    title: 'Members history',
+    text: 'Every role given, changed or removed on this project or on all projects, and every member who joined or left a group holding a role here, newest first, with who made the change. **Export** saves it as a workbook.',
+    doc: 'operate/audit-log#project-history',
+  },
+  'settings.audit-log': {
+    title: 'Audit log',
+    text: 'Who signed in and who changed who may do what, newest first, with the address each request came from.\n\n- **Kinds** — sign-ins and passwords, users, groups, project access, API keys, MCP clients\n- **Export** — saves every event the filters keep as a workbook\n- **A project’s history** — its admins read it in the project’s Members section, without the addresses\n- **Retention** — `PIWI_RETENTION_AUDIT_DAYS` days',
+    doc: 'operate/audit-log',
+    envVars: ['PIWI_RETENTION_AUDIT_DAYS'],
+  },
   'settings.api-keys': {
     title: 'API keys',
     text: 'Tokens (prefixed pd_) that let the reporter or scripts authenticate without a password. Shown once at creation; revoke anytime.',

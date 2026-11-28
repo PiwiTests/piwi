@@ -1,5 +1,6 @@
 import { getDatabase } from '../../../database';
 import { requireAuth } from '../../../utils/auth';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireRouteId } from '../../../utils/project-access';
 import { setGroupMembers } from '#shared/handlers/groups';
 import { accessRefusal, getGroupView, groupMembersSchema } from '#shared/handlers/project-access';
@@ -38,7 +39,7 @@ export default eventHandler(async (event) => {
   const db = await getDatabase();
   try {
     // With authentication off the caller is a virtual administrator with no users row.
-    await setGroupMembers(db, id, parsed.data.userIds, currentUser.id || null);
+    await setGroupMembers(db, id, parsed.data.userIds, requestAuditActor(event, currentUser));
     return { success: true as const, group: await getGroupView(db, id) };
   } catch (err) {
     const refusal = accessRefusal(err);
