@@ -63,6 +63,7 @@ export default eventHandler(async (event) => {
     );
     if (problem) throw apiError({ statusCode: 400, message: problem });
   }
+  const actor = requestAuditActor(event, user);
   const connection = await refuseSharedChange(() =>
     createConnection(db, {
       provider,
@@ -71,17 +72,18 @@ export default eventHandler(async (event) => {
       config,
       credentials: parsed.data.credentials ?? null,
       credentialId: parsed.data.credentialId ?? null,
-      createdBy: user.id || null,
+      actor,
     }),
   );
   await recordAuditEvent(
     db,
-    requestAuditActor(event, user),
-    connectionAuditEvent(
-      'connection.created',
-      { id: connection.id, name: parsed.data.name, provider, baseUrl: endpoint.baseUrl },
-      hasTypedToken(parsed.data.credentials) ? { token: true } : { credentialId: parsed.data.credentialId ?? null },
-    ),
+    actor,
+    connectionAuditEvent('connection.created', {
+      id: connection.id,
+      name: parsed.data.name,
+      provider,
+      baseUrl: endpoint.baseUrl,
+    }),
   );
   return { connection };
 });

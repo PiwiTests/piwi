@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The audit log, newest first, a page at a time: the whole log for an administrator, filtered by kind of event and
- * period, or one project's access history (`projectId`), for its admins, without the client's address. Export reads
+ * period, or one project's history (`projectId`), for its admins, without the client's address. Export reads
  * every event the filters keep into a workbook.
  */
 import {

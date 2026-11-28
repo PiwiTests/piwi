@@ -36,13 +36,14 @@ export default eventHandler(async (event) => {
   }
 
   await deleteConnection(db, id);
+  const actor = requestAuditActor(event, user);
   const credentialDeleted =
     getQuery(event).deleteCredential === 'true' && row.credentialId != null
-      ? await deleteCredentialIfUnused(db, row.credentialId)
+      ? await deleteCredentialIfUnused(db, row.credentialId, actor)
       : false;
   await recordAuditEvent(
     db,
-    requestAuditActor(event, user),
+    actor,
     connectionAuditEvent('connection.deleted', row, credentialDeleted ? { credentialDeleted: true } : {}),
   );
   return { success: true, credentialDeleted };

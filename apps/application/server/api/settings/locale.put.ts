@@ -26,33 +26,30 @@ export default eventHandler(async (event) => {
   const current = await resolveLocaleSettings(db);
   const body = (await readBody(event)) as { locale?: string | null; timeZone?: string | null };
 
-  if (body.locale !== undefined) {
-    if (current.localeEnvManaged) {
-      throw apiError({ statusCode: 409, message: 'The locale is managed by the PIWI_LOCALE environment variable' });
-    }
-    if (body.locale === null) {
-      await deleteAppSetting(db, LOCALE_SETTING_KEY);
-    } else {
-      const locale = coerceLocale(body.locale);
-      if (!locale) throw apiError({ statusCode: 400, message: `Invalid locale: ${body.locale}` });
-      await setAppSetting(db, LOCALE_SETTING_KEY, { value: locale });
-    }
+  // Both fields are checked before either is written.
+  if (body.locale !== undefined && current.localeEnvManaged) {
+    throw apiError({ statusCode: 409, message: 'The locale is managed by the PIWI_LOCALE environment variable' });
+  }
+  if (body.timeZone !== undefined && current.timeZoneEnvManaged) {
+    throw apiError({
+      statusCode: 409,
+      message: 'The time zone is managed by the PIWI_TIME_ZONE environment variable',
+    });
+  }
+  const locale = body.locale == null ? null : coerceLocale(body.locale);
+  if (body.locale != null && !locale) throw apiError({ statusCode: 400, message: `Invalid locale: ${body.locale}` });
+  const timeZone = body.timeZone == null ? null : coerceTimeZone(body.timeZone);
+  if (body.timeZone != null && !timeZone) {
+    throw apiError({ statusCode: 400, message: `Invalid time zone: ${body.timeZone}` });
   }
 
+  if (body.locale !== undefined) {
+    if (locale) await setAppSetting(db, LOCALE_SETTING_KEY, { value: locale });
+    else await deleteAppSetting(db, LOCALE_SETTING_KEY);
+  }
   if (body.timeZone !== undefined) {
-    if (current.timeZoneEnvManaged) {
-      throw apiError({
-        statusCode: 409,
-        message: 'The time zone is managed by the PIWI_TIME_ZONE environment variable',
-      });
-    }
-    if (body.timeZone === null) {
-      await deleteAppSetting(db, TIME_ZONE_SETTING_KEY);
-    } else {
-      const timeZone = coerceTimeZone(body.timeZone);
-      if (!timeZone) throw apiError({ statusCode: 400, message: `Invalid time zone: ${body.timeZone}` });
-      await setAppSetting(db, TIME_ZONE_SETTING_KEY, { value: timeZone });
-    }
+    if (timeZone) await setAppSetting(db, TIME_ZONE_SETTING_KEY, { value: timeZone });
+    else await deleteAppSetting(db, TIME_ZONE_SETTING_KEY);
   }
 
   const resolved = await resolveLocaleSettings(db);

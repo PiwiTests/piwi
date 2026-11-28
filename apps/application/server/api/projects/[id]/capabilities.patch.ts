@@ -1,10 +1,9 @@
 import { z } from 'zod';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
-import { projectSectionEvent } from '#shared/handlers/projects';
+import { saveProjectSection } from '#shared/handlers/projects';
 import { requestAuditActor } from '../../../utils/audit';
 import { getDatabase } from '../../../database';
 import { requireProjectAccess, requireRouteId } from '../../../utils/project-access';
-import { getProjectCapabilities, setProjectDecisions } from '#shared/handlers/capabilities';
+import { getProjectCapabilities, getProjectDecisions, setProjectDecisions } from '#shared/handlers/capabilities';
 
 defineRouteMeta({
   openAPI: {
@@ -32,13 +31,17 @@ export default eventHandler(async (event) => {
   }
 
   try {
-    await setProjectDecisions(db, projectId, validation.data.decisions);
+    await saveProjectSection(
+      db,
+      requestAuditActor(event, user),
+      projectId,
+      'capabilities',
+      () => getProjectDecisions(db, projectId),
+      () => setProjectDecisions(db, projectId, validation.data.decisions),
+    );
   } catch (e: any) {
     if (e?.message === 'Project not found') throw apiError({ statusCode: 404, message: 'Project not found' });
     throw e;
   }
-  await recordAuditEvent(db, requestAuditActor(event, user), () =>
-    projectSectionEvent(db, projectId, { action: 'project.updated', changed: ['capabilities'] }),
-  );
   return getProjectCapabilities(db, projectId);
 });

@@ -78,7 +78,7 @@ export default eventHandler(async (event) => {
       (await saveSlackChannelCredential(db, {
         name,
         token: (config.token as string).trim(),
-        createdBy: user.id || null,
+        actor: requestAuditActor(event, user),
       }));
     storedConfig = { credentialId, channelId: (config.channelId as string).trim() };
   } else if (type === 'slack' && slackDelivery(config) === 'api') {

@@ -4327,6 +4327,41 @@ const AUDIT_EVENTS = [
     ...aboutUser('demo-admin'),
     details: { method: 'password' },
   }),
+  auditEvent('2025-04-25T08:22:00', 'credential.created', 'demo-admin', {
+    subject_type: 'credential',
+    subject_id: CREDENTIALS[0].id,
+    subject_name: CREDENTIALS[0].name,
+    details: { service: CREDENTIALS[0].service, host: new URL(CREDENTIALS[0].destination).host },
+  }),
+  auditEvent('2025-04-25T08:24:00', 'connection.created', 'demo-admin', {
+    subject_type: 'connection',
+    subject_id: DEMO_TEST_MANAGEMENT_CONNECTION_ID,
+    subject_name: DEMO_TEST_MANAGEMENT_CONNECTION.name,
+    details: {
+      provider: DEMO_TEST_MANAGEMENT_CONNECTION.provider,
+      host: new URL(DEMO_TEST_MANAGEMENT_CONNECTION.baseUrl).host,
+    },
+  }),
+  auditEvent('2025-04-25T08:26:00', 'settings.changed', 'demo-admin', {
+    subject_type: 'instance',
+    details: { area: 'localization', changed: ['timeZone'] },
+  }),
+  auditEvent('2025-04-25T08:28:00', 'project.environment-updated', 'quinn-qa-lead', {
+    subject_type: 'project',
+    subject_id: 1,
+    subject_name: 'E2E Checkout',
+    project_id: 1,
+    ip: '198.51.100.7',
+    details: { project: 'E2E Checkout', environment: 'staging', changed: ['description'] },
+  }),
+  auditEvent('2025-04-25T08:30:00', 'project.updated', 'quinn-qa-lead', {
+    subject_type: 'project',
+    subject_id: 1,
+    subject_name: 'E2E Checkout',
+    project_id: 1,
+    ip: '198.51.100.7',
+    details: { project: 'E2E Checkout', changed: ['description'] },
+  }),
 ];
 
 const CREDENTIAL_USES = [

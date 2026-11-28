@@ -45,7 +45,7 @@ export default eventHandler(async (event) => {
   }
 
   const resolved = await resolveWastedSettings(db);
-  const changed = settingsChangedEvent('wasted-waits', before, resolved);
+  const changed = settingsChangedEvent('wasted-waits', { patterns: before.patterns }, { patterns: resolved.patterns });
   if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return { ...resolved, defaults: [...DEFAULT_WASTED_WAIT_PATTERNS] };
 });

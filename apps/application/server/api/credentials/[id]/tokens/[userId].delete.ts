@@ -1,7 +1,7 @@
 import { getDatabase } from '../../../../database';
 import { requireSessionAuth } from '../../../../utils/auth';
 import { requireRouteId } from '../../../../utils/project-access';
-import { loadCredentialRecord } from '#shared/handlers/credentials';
+import { credentialTokensEvent, loadCredentialRecord } from '#shared/handlers/credentials';
 import { revokeUserTokens } from '../../../../utils/credentials';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
 import { requestAuditActor } from '../../../../utils/audit';
@@ -33,11 +33,7 @@ export default eventHandler(async (event) => {
   if (removed > 0) {
     await recordAuditEvent(db, requestAuditActor(event, user), async () => {
       const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, userId));
-      return {
-        action: 'credential.tokens-removed',
-        subject: { type: 'credential', id: record.id, name: record.name },
-        details: { owner: owner?.username ?? `#${userId}` },
-      };
+      return credentialTokensEvent('credential.tokens-removed', record, { owner: owner?.username ?? `#${userId}` });
     });
   }
   return { removed };

@@ -20,7 +20,8 @@ import {
   users,
 } from '../../server/database/schema';
 import { can, type AccessSummary } from '#shared/permissions';
-import { changedFields, urlHost, type AuditEventInput } from '#shared/audit-events';
+import { changedFields, urlHost, type AuditActor, type AuditEventInput } from '#shared/audit-events';
+import { recordAuditEvent, recordAuditEvents } from './audit-events';
 import { resolveCiActionsSettings } from '#shared/ci-actions';
 import { isUnderBaseUrl } from '#shared/ci-server';
 import {
@@ -475,25 +476,13 @@ const AUDITED_CREDENTIAL_FIELDS = [
 ] as const;
 
 /**
- * The audit event of a credential created, changed or deleted: about the credential, naming its service and its
- * destination's host, and for a change the fields that differ between `before` and the credential (`secret` when its
- * secret was replaced). Never its secret.
+ * The audit event of a credential created or deleted: about the credential, naming its service and its destination's
+ * host. Never its secret.
  */
 export function credentialAuditEvent(
-  action: 'credential.created' | 'credential.updated' | 'credential.deleted',
+  action: 'credential.created' | 'credential.deleted',
   credential: CredentialRecord,
-  change?: { before: CredentialRecord; secretReplaced: boolean; tokensRemoved?: boolean },
 ): AuditEventInput {
-  const changed = change
-    ? [
-        ...changedFields(
-          change.before as unknown as Record<string, unknown>,
-          credential as unknown as Record<string, unknown>,
-          AUDITED_CREDENTIAL_FIELDS,
-        ),
-        ...(change.secretReplaced ? ['secret'] : []),
-      ]
-    : undefined;
   return {
     action,
     subject: { type: 'credential', id: credential.id, name: credential.name },
@@ -501,10 +490,70 @@ export function credentialAuditEvent(
       service: credential.service,
       host: urlHost(credential.destination),
       ...(credential.perUser ? { perUser: true } : {}),
-      ...(changed ? { changed } : {}),
-      ...(change?.tokensRemoved ? { tokensRemoved: true } : {}),
     },
   };
+}
+
+/**
+ * The audit event of a credential changed: the fields that differ between `before` and the credential, `secret` when
+ * its secret was replaced, and whether everyone's own tokens were removed with the change. Null when nothing differs.
+ */
+export function credentialUpdatedEvent(
+  credential: CredentialRecord,
+  change: { before: CredentialRecord; secretReplaced: boolean; tokensRemoved?: boolean },
+): AuditEventInput | null {
+  const changed = [
+    ...changedFields(
+      change.before as unknown as Record<string, unknown>,
+      credential as unknown as Record<string, unknown>,
+      AUDITED_CREDENTIAL_FIELDS,
+    ),
+    ...(change.secretReplaced ? ['secret'] : []),
+  ];
+  if (changed.length === 0 && !change.tokensRemoved) return null;
+  return {
+    action: 'credential.updated',
+    subject: { type: 'credential', id: credential.id, name: credential.name },
+    details: {
+      service: credential.service,
+      host: urlHost(credential.destination),
+      changed,
+      ...(change.tokensRemoved ? { tokensRemoved: true } : {}),
+    },
+  };
+}
+
+/**
+ * The audit event of a person's own token saved for a credential, or of own tokens removed: one person's (`owner`,
+ * their username) or everyone's (`count`).
+ */
+export function credentialTokensEvent(
+  action: 'credential.token-saved' | 'credential.tokens-removed',
+  credential: { id: number; name: string | null },
+  details: { owner: string | null; authorized?: boolean } | { count: number },
+): AuditEventInput {
+  return { action, subject: { type: 'credential', id: credential.id, name: credential.name }, details };
+}
+
+/**
+ * Records a credential a form other than the Credentials page saved (a connection's token, an AI role's key, a Slack
+ * channel's bot token): `credential.created` when there was none before, else `credential.updated` against `before`.
+ */
+export async function recordCredentialSaved(
+  db: DrizzleDB,
+  actor: AuditActor,
+  id: number,
+  before: CredentialRecord | null,
+  secretReplaced: boolean,
+): Promise<void> {
+  await recordAuditEvents(db, actor, async () => {
+    const record = await loadCredentialRecord(db, id);
+    if (!record) return [];
+    const event = before
+      ? credentialUpdatedEvent(record, { before, secretReplaced })
+      : credentialAuditEvent('credential.created', record);
+    return event ? [event] : [];
+  });
 }
 
 /**
@@ -608,13 +657,14 @@ export async function slackChannelCredentialProblem(db: DrizzleDB, credentialId:
 /**
  * Delete the credential a deleted connection or channel named, when the
  * person asked for it: only one saved in the database that nothing names any
- * more. Returns whether it was deleted.
+ * more, recorded as `actor`'s. Returns whether it was deleted.
  */
-export async function deleteCredentialIfUnused(db: DrizzleDB, id: number): Promise<boolean> {
+export async function deleteCredentialIfUnused(db: DrizzleDB, id: number, actor: AuditActor): Promise<boolean> {
   const record = await loadCredentialRecord(db, id);
   if (!record || record.managedBy !== 'db') return false;
   if (((await credentialReferences(db)).get(id) ?? []).length > 0) return false;
   await deleteCredential(db, id);
+  await recordAuditEvent(db, actor, credentialAuditEvent('credential.deleted', record));
   return true;
 }
 

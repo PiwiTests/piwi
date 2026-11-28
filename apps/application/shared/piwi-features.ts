@@ -1167,7 +1167,7 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
       {
         title: 'Audit log',
         summary:
-          'Who signed in, who changed a password, and who gave, changed or removed access, with the address each change came from; a project’s admins read its access history.',
+          'Who signed in, who changed a password, who gave, changed or removed access, and who changed settings, credentials and connections, with the address each change came from; a project’s admins read its history.',
         needs: ['admin'],
         where: 'Settings → Audit log; Project → Settings → Members',
         doc: 'operate/audit-log',

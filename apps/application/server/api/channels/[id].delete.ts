@@ -51,11 +51,16 @@ export default eventHandler(async (event) => {
         ? eq(notificationChannels.id, id)
         : and(eq(notificationChannels.id, id), eq(notificationChannels.userId, user.id)),
     );
+  const actor = requestAuditActor(event, user);
   const credentialId = channelCredentialId(channel.config as Record<string, unknown> | null);
   const credentialDeleted =
     isAdmin && credentialId != null && getQuery(event).deleteCredential === 'true'
-      ? await deleteCredentialIfUnused(db, credentialId)
+      ? await deleteCredentialIfUnused(db, credentialId, actor)
       : false;
-  await recordAuditEvent(db, requestAuditActor(event, user), channelAuditEvent('channel.deleted', channel));
+  await recordAuditEvent(
+    db,
+    actor,
+    channelAuditEvent('channel.deleted', channel, credentialDeleted ? { credentialDeleted: true } : {}),
+  );
   return { success: true, credentialDeleted };
 });

@@ -1,5 +1,5 @@
 import { getDatabase } from '../../database';
-import { settingsChangedEvent, type AuditEventInput } from '#shared/audit-events';
+import { settingsChangedEvent, type AuditActor } from '#shared/audit-events';
 import { recordAuditEvents } from '#shared/handlers/audit-events';
 import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
@@ -62,29 +62,26 @@ async function aiSettingsForAudit(db: Awaited<ReturnType<typeof getDatabase>>): 
 export default eventHandler(async (event) => {
   const user = await requireAuth(event);
   const db = await getDatabase();
+  const actor = requestAuditActor(event, user);
   const before = await aiSettingsForAudit(db);
   const body = ((await readBody(event)) ?? {}) as SaveAiSettingsBody;
-  const saved = await saveAiSettings(body, user.id || null);
-  await recordAuditEvents(db, requestAuditActor(event, user), async (): Promise<AuditEventInput[]> => {
-    const typedKeys = Object.entries(body.roles ?? {})
-      .filter(([, cfg]) => typeof cfg?.apiKey === 'string' && cfg.apiKey.trim() !== '')
-      .map(([role]) => `${role}Key`);
-    const sourceControlOnly = Object.keys(body).every((key) => key === 'scmCredentialIds');
-    const changed = settingsChangedEvent(
-      sourceControlOnly ? 'source-control' : 'ai',
-      before,
-      await aiSettingsForAudit(db),
-    );
-    if (!changed && typedKeys.length === 0) return [];
-    const area = sourceControlOnly ? 'source-control' : 'ai';
-    const fields = [...((changed?.details?.changed as string[] | undefined) ?? []), ...typedKeys];
-    return [{ action: 'settings.changed', subject: { type: 'instance' }, details: { area, changed: fields } }];
-  });
-  return saved;
+  try {
+    return await saveAiSettings(body, actor);
+  } finally {
+    // Recorded even when the save is refused: what it wrote before the refusal stays written.
+    const area = Object.keys(body).every((key) => key === 'scmCredentialIds') ? 'source-control' : 'ai';
+    await recordAuditEvents(db, actor, async () => {
+      const changed = settingsChangedEvent(area, before, await aiSettingsForAudit(db));
+      return changed ? [changed] : [];
+    });
+  }
 });
 
-/** Saves what the body carries, as the route describes, and answers the effective settings. */
-async function saveAiSettings(body: SaveAiSettingsBody, savedBy: number | null) {
+/**
+ * Saves what the body carries, as the route describes, and answers the effective settings; a key typed is saved as a
+ * credential `actor` creates or rotates.
+ */
+async function saveAiSettings(body: SaveAiSettingsBody, actor: AuditActor) {
   const runtimeConfig = useRuntimeConfig();
   const envAi = runtimeConfig.ai as { provider?: string } | undefined;
 
@@ -302,7 +299,7 @@ async function saveAiSettings(body: SaveAiSettingsBody, savedBy: number | null) 
     }
 
     for (const typed of typedKeys) {
-      const id = await saveAiRoleKey(db, { ...typed, createdBy: savedBy });
+      const id = await saveAiRoleKey(db, { ...typed, actor });
       out[typed.role] = { ...out[typed.role], credentialId: id };
     }
 

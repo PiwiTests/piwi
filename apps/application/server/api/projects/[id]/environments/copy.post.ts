@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
-import { projectSectionEvent } from '#shared/handlers/projects';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
+import { environmentsCopiedEvents } from '#shared/handlers/projects';
 import { requestAuditActor } from '../../../../utils/audit';
 import { copyEnvironments } from '#shared/handlers/environments';
 import { getDatabase } from '../../../../database';
@@ -36,10 +36,6 @@ export default eventHandler(async (event) => {
   const result = await copyEnvironments(db, fromProjectId, id, {
     canManageSource: can(access, 'project:manage', fromProjectId),
   });
-  for (const copied of result.copied) {
-    await recordAuditEvent(db, requestAuditActor(event, user), () =>
-      projectSectionEvent(db, id, { action: 'project.environment-created', environment: copied.key }),
-    );
-  }
+  await recordAuditEvents(db, requestAuditActor(event, user), () => environmentsCopiedEvents(db, id, result));
   return result;
 });

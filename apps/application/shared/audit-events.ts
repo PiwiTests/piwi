@@ -7,6 +7,7 @@
 import { formatBytes } from '#shared/utils/format-bytes';
 import { MAX_SERIAL_ID } from '#shared/route-id';
 import { INSTANCE_ROLE_LABELS, isProjectRole, PROJECT_ROLE_LABELS, type InstanceRole } from '#shared/permissions';
+import { CREDENTIAL_SERVICE_LABELS, type CredentialService } from '#shared/credentials';
 
 export const AUDIT_ACTIONS = [
   'auth.sign-in',
@@ -253,16 +254,30 @@ export function connectionAuditEvent(
 export function channelAuditEvent(
   action: 'channel.created' | 'channel.deleted',
   channel: { id: number; name: string; type: string; userId: number | null },
+  details: Record<string, unknown> = {},
 ): AuditEventInput {
   return {
     action,
     subject: { type: 'channel', id: channel.id, name: channel.name },
-    details: { type: channel.type, ...(channel.userId === null ? { everyone: true } : {}) },
+    details: { type: channel.type, ...(channel.userId === null ? { everyone: true } : {}), ...details },
   };
 }
 
-/** The fields of a connection a `connection.updated` event compares; a typed token is named apart. */
-export const AUDITED_CONNECTION_FIELDS = ['name', 'baseUrl', 'config', 'credentialId'] as const;
+/** The fields of a connection a `connection.updated` event compares: never its token, which its credential holds. */
+const AUDITED_CONNECTION_FIELDS = ['name', 'baseUrl', 'config', 'credentialId'] as const;
+
+/** The audit event of a connection changed: the fields that differ between `before` and `after`. Null when none does. */
+export function connectionUpdatedEvent(
+  before: { id: number; name: string; provider: string; baseUrl?: string | null },
+  after: { id: number; name: string; provider: string; baseUrl?: string | null },
+): AuditEventInput | null {
+  const changed = changedFields(
+    before as unknown as Record<string, unknown>,
+    after as unknown as Record<string, unknown>,
+    AUDITED_CONNECTION_FIELDS,
+  );
+  return changed.length > 0 ? connectionAuditEvent('connection.updated', after, { changed }) : null;
+}
 
 /**
  * The audit event of an instance settings page saved: the fields whose values differ between the settings before
@@ -282,9 +297,35 @@ export function settingsChangedEvent(area: AuditSettingsArea, before: unknown, a
   };
 }
 
-/** A field's key as words: `defaultBranch` reads `default branch`. */
+/** Fields whose key does not read as their name once split into words. */
+const FIELD_NAMES: Record<string, string> = { ciRerun: 'CI actions', openApiUrl: 'OpenAPI URL', tagIds: 'tags' };
+const WORDS: Record<string, string> = {
+  ai: 'AI',
+  api: 'API',
+  ci: 'CI',
+  id: 'ID',
+  mcp: 'MCP',
+  pr: 'PR',
+  prs: 'PRs',
+  scm: 'SCM',
+  url: 'URL',
+  urls: 'URLs',
+};
+
+/**
+ * A field's key as words: `defaultBranch` reads `default branch`, `maxOpenPrs` `max open PRs`, `green-samples` `green
+ * samples`. A trailing id or unit is dropped: `defaultEnvironmentId` reads `default environment`.
+ */
 export function fieldWords(key: string): string {
-  return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+  if (FIELD_NAMES[key]) return FIELD_NAMES[key];
+  const words = key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[-_]/g, ' ')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length > 1 && ['id', 'ids', 'ms'].includes(words.at(-1)!)) words.pop();
+  return words.map((word) => WORDS[word] ?? word).join(' ');
 }
 
 /** The host of a URL, which an event keeps in place of the URL: a path or a query may hold a token. */
@@ -306,6 +347,9 @@ const CHANNEL_TYPES: Record<string, string> = {
   email: 'email',
   browser: 'browser',
 };
+/** A detail as text, or `fallback` when the event keeps none. */
+const text = (value: unknown, fallback: string) =>
+  value === null || value === undefined || value === '' ? fallback : String(value);
 const signInMethod = (method: unknown) => SIGN_IN_METHODS[String(method)] ?? String(method ?? 'a provider');
 const provider = (id: unknown) => (id === 'password' ? 'a password' : signInMethod(id));
 
@@ -320,7 +364,7 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   'read-only': 'the instance is read-only',
   'oauth-failed': 'the provider’s answer could not be used',
 };
-const failure = (reason: unknown) => SIGN_IN_FAILURES[String(reason)] ?? String(reason);
+const failure = (reason: unknown) => SIGN_IN_FAILURES[String(reason)] ?? text(reason, 'no reason given');
 
 const MCP_REVOCATIONS: Record<string, string> = {
   'code-replayed': 'its authorization code was presented twice',
@@ -334,6 +378,12 @@ function roleLabel(role: unknown): string {
   return INSTANCE_ROLE_LABELS[role as InstanceRole] ?? String(role);
 }
 
+/** ` “CI” (pd_ab12…)` for the API key an event names. */
+const apiKey = (d: Record<string, unknown>) =>
+  `${d.key ? ` “${String(d.key)}”` : ''}${d.prefix ? ` (${String(d.prefix)}…)` : ''}`;
+/** The environment an event names: `the environment staging`. */
+const environment = (d: Record<string, unknown>) =>
+  d.environment ? `the environment ${String(d.environment)}` : 'an environment';
 const list = (values: unknown) => (Array.isArray(values) ? values.map(String).join(', ') : '');
 /** `: name, default branch` for the fields an event names as changed; nothing when it names none. */
 const fields = (changed: unknown) =>
@@ -419,7 +469,7 @@ export function describeAuditEvent(event: AuditEventEntry): string {
       return `Created the group ${subject}`;
     case 'group.updated':
       if (!d.to) return `Changed the description of the group ${subject}`;
-      return `Renamed the group ${String(d.from)} to ${String(d.to)}${d.description ? ' and changed its description' : ''}`;
+      return `Renamed the group ${text(d.from, subject)} to ${String(d.to)}${d.description ? ' and changed its description' : ''}`;
     case 'group.deleted': {
       const members = Number(d.members ?? 0);
       return `Deleted the group ${subject}, which had ${members} member${members === 1 ? '' : 's'}`;
@@ -437,25 +487,26 @@ export function describeAuditEvent(event: AuditEventEntry): string {
       return `Changed ${who} from ${roleLabel(d.from)} to ${roleLabel(d.to)} on ${where}`;
     }
     case 'api-key.created':
-      return `Created the API key “${String(d.key)}” (${String(d.prefix)}…) of ${subject}`;
+      return `Created the API key${apiKey(d)} of ${subject}`;
     case 'api-key.revoked':
-      return `Revoked the API key “${String(d.key)}” (${String(d.prefix)}…) of ${subject}`;
+      return `Revoked the API key${apiKey(d)} of ${subject}`;
     case 'mcp-client.authorized':
-      return `Allowed ${String(d.client)} to use the MCP server as ${subject}${d.replaced ? ', replacing its earlier connection' : ''}`;
+      return `Allowed ${text(d.client, 'an MCP client')} to use the MCP server as ${subject}${d.replaced ? ', replacing its earlier connection' : ''}`;
     case 'mcp-client.revoked':
-      if (d.reason === 'client') return `${String(d.client)} ended its own connection for ${subject}`;
-      if (d.reason === 'user') return `Disconnected ${String(d.client)} from the MCP server for ${subject}`;
-      return `Ended the MCP connection of ${String(d.client)} for ${subject}: ${MCP_REVOCATIONS[String(d.reason)] ?? String(d.reason)}`;
+      if (d.reason === 'client') return `${text(d.client, 'An MCP client')} ended its own connection for ${subject}`;
+      if (d.reason === 'user')
+        return `Disconnected ${text(d.client, 'an MCP client')} from the MCP server for ${subject}`;
+      return `Ended the MCP connection of ${text(d.client, 'an MCP client')} for ${subject}: ${MCP_REVOCATIONS[String(d.reason)] ?? text(d.reason, 'no reason given')}`;
     case 'operator.limits-set':
       return `Set the instance’s limits: ${limitsPhrase(d)}`;
     case 'operator.notice-set':
-      return `Showed a notice: “${String(d.text)}”`;
+      return d.text ? `Showed a notice: “${String(d.text)}”` : 'Showed a notice';
     case 'operator.notice-cleared':
       return 'Removed the notice';
     case 'operator.admin-invited':
       return `Invited ${subject} as an administrator`;
     case 'settings.changed': {
-      const area = AUDIT_SETTINGS_AREAS[d.area as AuditSettingsArea] ?? String(d.area);
+      const area = AUDIT_SETTINGS_AREAS[d.area as AuditSettingsArea] ?? text(d.area, 'instance');
       return `Changed the ${area} settings${fields(d.changed)}`;
     }
     case 'project.created':
@@ -465,25 +516,26 @@ export function describeAuditEvent(event: AuditEventEntry): string {
     case 'project.deleted':
       return `Deleted the project ${subject}`;
     case 'project.environment-created':
-      return `Created the environment ${String(d.environment)} of ${subject}`;
+      return `Created ${environment(d)} of ${subject}`;
     case 'project.environment-updated':
-      return `Changed the environment ${String(d.environment)} of ${subject}${fields(d.changed)}`;
+      return `Changed ${environment(d)} of ${subject}${fields(d.changed)}`;
     case 'project.environment-deleted':
-      return `Deleted the environment ${String(d.environment)} of ${subject}`;
+      return `Deleted ${environment(d)} of ${subject}`;
     case 'credential.created': {
-      const what = [d.service, d.host ? `for ${String(d.host)}` : null].filter(Boolean).join(', ');
+      const service = CREDENTIAL_SERVICE_LABELS[d.service as CredentialService] ?? d.service;
+      const what = [service, d.host ? `for ${String(d.host)}` : null].filter(Boolean).join(', ');
       return `Created the credential “${subject}”${what ? ` (${what})` : ''}`;
     }
     case 'credential.updated':
-      return `Changed the credential “${subject}”${fields(d.changed)}`;
+      return `Changed the credential “${subject}”${fields(d.changed)}${d.tokensRemoved ? '; everyone’s own tokens were removed' : ''}`;
     case 'credential.deleted':
       return `Deleted the credential “${subject}”`;
     case 'credential.token-saved':
-      return `Saved the own token of ${String(d.owner)} for the credential “${subject}”`;
+      return `Saved ${text(d.owner, 'someone')}’s own token for the credential “${subject}”`;
     case 'credential.tokens-removed':
       return d.owner
-        ? `Removed the own token of ${String(d.owner)} for the credential “${subject}”`
-        : `Removed everyone’s own token for the credential “${subject}”`;
+        ? `Removed ${text(d.owner, 'someone')}’s own token for the credential “${subject}”`
+        : `Removed everyone’s own tokens for the credential “${subject}”`;
     case 'connection.created':
       return `Connected ${TRACKERS[String(d.provider)] ?? String(d.provider ?? 'a tracker')} as “${subject}”${d.host ? `, at ${String(d.host)}` : ''}`;
     case 'connection.updated':
@@ -491,7 +543,7 @@ export function describeAuditEvent(event: AuditEventEntry): string {
     case 'connection.deleted':
       return `Removed the connection “${subject}”${d.credentialDeleted ? ' and its credential' : ''}`;
     case 'connection.webhook-token-set':
-      return `Created a webhook token for the connection “${subject}”`;
+      return `Set a new webhook token for the connection “${subject}”`;
     case 'connection.webhook-token-cleared':
       return `Removed the webhook token of the connection “${subject}”`;
     case 'channel.created': {
@@ -499,7 +551,7 @@ export function describeAuditEvent(event: AuditEventEntry): string {
       return `Created the ${kind}channel “${subject}”${d.everyone ? ' for everyone' : ''}`;
     }
     case 'channel.deleted':
-      return `Deleted the channel “${subject}”`;
+      return `Deleted the channel “${subject}”${d.credentialDeleted ? ' and its credential' : ''}`;
     default:
       return event.action;
   }

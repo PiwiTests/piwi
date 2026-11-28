@@ -1,6 +1,6 @@
 import { getDatabase } from '../../../database';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
-import { loadCredentialRecord } from '#shared/handlers/credentials';
+import { credentialTokensEvent, loadCredentialRecord } from '#shared/handlers/credentials';
 import { requestAuditActor } from '../../../utils/audit';
 import { requireSessionAuth } from '../../../utils/auth';
 import { authorizedPagePath, finishUserAuthorization, OAUTH_CALLBACK_PATH } from '../../../utils/credential-oauth';
@@ -43,11 +43,11 @@ export default eventHandler(async (event) => {
     const credentialId = outcome.credentialId;
     await recordAuditEvent(db, requestAuditActor(event, user), async () => {
       const record = await loadCredentialRecord(db, credentialId);
-      return {
-        action: 'credential.token-saved',
-        subject: { type: 'credential', id: credentialId, name: record?.name ?? null },
-        details: { owner: user.username, authorized: true },
-      };
+      return credentialTokensEvent(
+        'credential.token-saved',
+        { id: credentialId, name: record?.name ?? null },
+        { owner: user.username, authorized: true },
+      );
     });
   }
   return sendRedirect(event, authorizedPagePath(base, outcome), 302);

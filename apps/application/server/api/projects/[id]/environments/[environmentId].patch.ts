@@ -1,6 +1,6 @@
-import { updateEnvironment } from '#shared/handlers/environments';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
-import { projectSectionEvent } from '#shared/handlers/projects';
+import { listProjectEnvironments, updateEnvironment } from '#shared/handlers/environments';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
+import { environmentUpdatedEvent } from '#shared/handlers/projects';
 import { requestAuditActor } from '../../../../utils/audit';
 import { environmentPatchSchema } from '#shared/environments';
 import { getDatabase } from '../../../../database';
@@ -27,12 +27,15 @@ export default eventHandler(async (event) => {
   const parsed = environmentPatchSchema.safeParse(await readBody(event));
   if (!parsed.success) throw apiError({ statusCode: 400, message: 'Invalid request body', data: parsed.error.issues });
   const db = await getDatabase();
+  const before = (await listProjectEnvironments(db, id, { canManage: true })).find((e) => e.id === environmentId);
   const result = await updateEnvironment(db, id, environmentId, parsed.data);
   if (!result.ok) throw apiError({ statusCode: result.statusCode, message: result.problems.join(' ') });
   const updated = result.environment;
-  const changed = Object.keys(parsed.data).filter((key) => (parsed.data as Record<string, unknown>)[key] !== undefined);
-  await recordAuditEvent(db, requestAuditActor(event, user), () =>
-    projectSectionEvent(db, id, { action: 'project.environment-updated', environment: updated.key, changed }),
-  );
+  if (before) {
+    await recordAuditEvents(db, requestAuditActor(event, user), async () => {
+      const changed = await environmentUpdatedEvent(db, id, before, updated);
+      return changed ? [changed] : [];
+    });
+  }
   return { environment: result.environment };
 });

@@ -1,7 +1,6 @@
 import { INVALID_EXTERNAL_ID_URL } from '#shared/external-id-link';
 import { generatedSpecSettingsSchema } from '#shared/handlers/bug-reports';
 import { getDatabase } from '../../database';
-import { recordAuditEvents } from '#shared/handlers/audit-events';
 import { requestAuditActor } from '../../utils/audit';
 import { z } from 'zod';
 import { requireProjectAccess, requireRouteId } from '../../utils/project-access';
@@ -17,7 +16,7 @@ import {
   InvalidDefaultEnvironmentError,
   InvalidTagKeysError,
   projectSettingsSnapshot,
-  projectUpdatedEvent,
+  recordProjectUpdated,
   updateProject,
 } from '#shared/handlers/projects';
 import { recountProjectCoverage } from '../../utils/coverage-summary';
@@ -354,16 +353,13 @@ export default eventHandler(async (event) => {
           if (declaredChanged) await computeScenarioGaps(db, id, { closeTriaged: false });
         }).catch((err) => console.warn('[projects] OpenAPI refresh failed', err));
       }
-      if (settingsBefore) {
-        const sent = Object.keys(validation.data).filter(
-          (key) => (validation.data as Record<string, unknown>)[key] !== undefined,
-        );
-        await recordAuditEvents(db, requestAuditActor(event, user), async () => {
-          const after = await projectSettingsSnapshot(db, id);
-          const changed = after && projectUpdatedEvent(id, settingsBefore, after, sent);
-          return changed ? [changed] : [];
-        });
-      }
+      await recordProjectUpdated(
+        db,
+        requestAuditActor(event, user),
+        id,
+        settingsBefore,
+        validation.data as Record<string, unknown>,
+      );
       return project;
     });
   } catch (e: any) {

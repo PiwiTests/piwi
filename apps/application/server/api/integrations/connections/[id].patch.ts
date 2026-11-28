@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getDatabase } from '../../../database';
-import { AUDITED_CONNECTION_FIELDS, changedFields, connectionAuditEvent } from '#shared/audit-events';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { connectionUpdatedEvent } from '#shared/audit-events';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
 import { requestAuditActor } from '../../../utils/audit';
 import { requireAuth } from '../../../utils/auth';
 import { getConnectionRow, updateConnection } from '../../../utils/integrations/connections';
@@ -85,18 +85,11 @@ export default eventHandler(async (event) => {
     if (problem) throw apiError({ statusCode: 400, message: problem });
   }
 
-  const connection = await refuseSharedChange(() => updateConnection(db, id, { ...input, createdBy: user.id || null }));
-  await recordAuditEvent(db, requestAuditActor(event, user), async () => {
-    const after = (await getConnectionRow(db, id)) ?? row;
-    const changed = [
-      ...changedFields(
-        row as unknown as Record<string, unknown>,
-        after as unknown as Record<string, unknown>,
-        AUDITED_CONNECTION_FIELDS,
-      ),
-      ...(hasTypedToken(parsed.data.credentials) ? ['token'] : []),
-    ];
-    return connectionAuditEvent('connection.updated', after, { changed });
+  const actor = requestAuditActor(event, user);
+  const connection = await refuseSharedChange(() => updateConnection(db, id, { ...input, actor }));
+  await recordAuditEvents(db, actor, async () => {
+    const changed = connectionUpdatedEvent(row, (await getConnectionRow(db, id)) ?? row);
+    return changed ? [changed] : [];
   });
   return { connection };
 });

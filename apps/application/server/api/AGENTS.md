@@ -172,10 +172,11 @@ The early check only proves the user holds the permission _somewhere_. The proje
   delivery is queued (`match.ts`) and again when the outbox sends it, digests included, with the subscription's mute
   and active state, and a quality report's against every project of its snapshot (`undeliverableReason` in
   `dispatch.ts`, `tests/unit/notification-dispatch-access.test.ts`).
-- **A change to who may sign in or what they may do is recorded in the audit log**: the shared access handlers take
-  the request's actor (`requestAuditActor`, `server/utils/audit.ts`) and record it themselves, and a route that changes
-  a sign-in, a password, a key or a grant calls `recordAuditEvent` once the change is made, with details that never
-  hold a secret (`tests/unit/audit-events.test.ts`, design record `adr/audit-log.md`).
+- **A change to who may sign in, what they may do, or a setting, a credential, a connection or a channel is recorded
+  in the audit log** once it is made, with the request's actor (`requestAuditActor`, `server/utils/audit.ts`), only
+  when something changed, and with details that never hold a secret, a token or a setting's value (a changed setting
+  is named by its field): through the shared handlers that take the actor, or the builders the route and its demo
+  handler both call (`tests/unit/audit-events.test.ts`, design record `adr/audit-log.md`).
 - **Changing a user's instance role, or signing out, bumps `sessionEpoch`** and so ends their sessions. Project role
   and group changes need no such step: access is loaded on every request.
 

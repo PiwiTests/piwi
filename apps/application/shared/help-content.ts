@@ -1352,7 +1352,7 @@ export const HELP_TOPICS = {
     doc: 'operate/project-access#permission-grid',
   },
   'project.members-history': {
-    title: 'Members history',
+    title: 'Project history',
     text: 'Every role given, changed or removed on this project or on all projects, every member who joined or left a group holding a role here, and every change of the project’s settings and environments, newest first, with who made the change. **Export** saves it as a workbook.',
     doc: 'operate/audit-log#project-history',
   },

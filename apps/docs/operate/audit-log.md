@@ -1,6 +1,6 @@
 ---
 title: Audit log
-description: "Read who signed in, who changed a password, and who gave, changed or removed access on your Piwi instance, with the address each change came from."
+description: "Read who signed in, who changed a password, who gave, changed or removed access, and who changed settings, credentials and connections on your Piwi instance, with the address each change came from."
 lang: en-US
 ---
 
@@ -24,11 +24,11 @@ signed in.
 | Project access         | each role given, changed or removed, on one project or on all projects: from the permission grid, a project's Members, a user's projects or the API, and the roles a deleted user or group held                                                                                  |
 | API keys               | created or revoked, by their name and prefix, the key a connected app receives included                                                                                                                                                                                          |
 | MCP clients            | allowed by a user to act for them; disconnected by that user, by the client, or by Piwi when its authorization code or an old refresh token is presented again or its refresh token expires                                                                                      |
-| Settings               | an instance settings page saved (AI, AI context limits, source control, auto-heal, pull request feedback, timeout hygiene, wasted waits, CI cost, localization, default dashboard, capabilities), naming the fields that changed and an AI key typed                             |
+| Settings               | an instance settings page saved (AI, AI context limits, source control, auto-heal, pull request feedback, timeout hygiene, wasted waits, CI cost, localization, default dashboard, capabilities), naming the fields that changed                                                 |
 | Projects               | created, its settings changed (naming the fields, never a run variable's value), its capabilities, URL patterns, issue tracker or test management binding changed, an environment created, changed or deleted, the project deleted                                               |
-| Credentials            | created, changed (naming the fields, and its secret when replaced), deleted, by name, service and host; a person's own token saved or removed                                                                                                                                    |
-| Connections            | a Jira or Zephyr Scale connection created, changed (its token when typed again), removed, its webhook token created or removed                                                                                                                                                   |
-| Notification channels  | created, by type and whether it is everyone's, or deleted, never its token or webhook address                                                                                                                                                                                    |
+| Credentials            | created, changed (naming the fields, and its secret when replaced), deleted, by name, service and host, from the Credentials page or by a token typed for a connection, an AI role or a Slack channel; a person's own token saved or removed                                     |
+| Connections            | a Jira or Zephyr Scale connection created, changed (naming the fields), removed (with its credential when asked), its webhook token set or removed                                                                                                                               |
+| Notification channels  | created, by type and whether it is everyone's, or deleted (with its credential when asked), never its token or webhook address                                                                                                                                                   |
 | Operator               | what was changed with the operator token                                                                                                                                                                                                                                         |
 
 Each event names who made it: a user, with the API key they used while that key exists; the operator; someone not
@@ -79,8 +79,11 @@ them forever ([configuration reference](/reference/configuration#piwi-retention-
 - **It starts with the upgrade that adds it.** Changes made before are not in it.
 - **It is a table of Piwi's database**, so whoever can write to the database can change it. Export it, or read it
   through the API, to keep a copy elsewhere.
-- **Only the changes are recorded, not their values.** An event names the fields that changed, and the
-  [credential log](./credentials#the-log) records every use of a credential.
+- **A change of settings names its fields, not their values.** A settings, project, environment, credential or
+  connection event lists the fields that changed; the [credential log](./credentials#the-log) records every use of a
+  credential.
+- **Not every change is recorded.** Tags, report schedules, a person's own subscriptions and dashboards, and a project
+  created by its first run's upload are not.
 - **A failure to record an event never undoes the change.** It is written once the change is made, and a failure to
   write it is logged in the server's output.
 

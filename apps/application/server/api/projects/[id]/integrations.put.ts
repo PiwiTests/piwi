@@ -1,6 +1,5 @@
 import { getDatabase } from '../../../database';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
-import { projectSectionEvent } from '#shared/handlers/projects';
+import { saveProjectSection } from '#shared/handlers/projects';
 import { requestAuditActor } from '../../../utils/audit';
 import { integrationConnections } from '../../../database/schema';
 import { eq } from 'drizzle-orm';
@@ -41,9 +40,13 @@ export default eventHandler(async (event) => {
     }
   }
 
-  await writeProjectIntegration(db, id, body);
-  await recordAuditEvent(db, requestAuditActor(event, user), () =>
-    projectSectionEvent(db, id, { action: 'project.updated', changed: ['issueTracker'] }),
+  await saveProjectSection(
+    db,
+    requestAuditActor(event, user),
+    id,
+    'issueTracker',
+    () => readProjectIntegration(db, id),
+    () => writeProjectIntegration(db, id, body),
   );
   return await readProjectIntegration(db, id);
 });

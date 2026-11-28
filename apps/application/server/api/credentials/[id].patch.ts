@@ -9,7 +9,7 @@ import { ciServerBaseUrlProblem } from '../../utils/ci-server-dispatch';
 import { openRevocationClient, revokeUserTokens } from '../../utils/credentials';
 import {
   canManageCredential,
-  credentialAuditEvent,
+  credentialUpdatedEvent,
   credentialNameTaken,
   credentialReferences,
   credentialScopeRefusal,
@@ -170,15 +170,12 @@ export default eventHandler(async (event) => {
   }
   if (forgetsTokens) await revokeUserTokens(db, record, null, revocation);
   const updated = (await loadCredentialRecord(db, id))!;
-  await recordAuditEvent(
-    db,
-    requestAuditActor(event, user),
-    credentialAuditEvent('credential.updated', updated, {
-      before: record,
-      secretReplaced: Boolean(secret || patch.secretEnv),
-      tokensRemoved: Boolean(forgetsTokens),
-    }),
-  );
+  const changed = credentialUpdatedEvent(updated, {
+    before: record,
+    secretReplaced: Boolean(secret || patch.secretEnv),
+    tokensRemoved: Boolean(forgetsTokens),
+  });
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return {
     credential: withSecretEnvState(
       credentialSummary(

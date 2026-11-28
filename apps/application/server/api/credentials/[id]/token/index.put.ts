@@ -4,6 +4,7 @@ import { getEncryptionKey } from '../../../../utils/crypto';
 import { limitUserTokenTests, requireUserTokenRoute } from '../../../../utils/user-tokens';
 import { myCredential } from '#shared/handlers/credentials';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { credentialTokensEvent } from '#shared/handlers/credentials';
 import { requestAuditActor } from '../../../../utils/audit';
 import { USER_TOKEN_TEST_REASONS, userTokenInputProblem } from '#shared/credentials';
 
@@ -71,11 +72,10 @@ export default eventHandler(async (event) => {
     { user, secret },
   );
   if (!saved.saved) throw apiError({ statusCode: 409, message: saved.message });
-  const actor = requestAuditActor(event, signedIn);
-  await recordAuditEvent(db, actor, {
-    action: 'credential.token-saved',
-    subject: { type: 'credential', id: record.id, name: record.name },
-    details: { owner: actor.name ?? null },
-  });
+  await recordAuditEvent(
+    db,
+    requestAuditActor(event, signedIn),
+    credentialTokensEvent('credential.token-saved', record, { owner: signedIn.username }),
+  );
   return { credential: await myCredential(db, viewer, record.id) };
 });

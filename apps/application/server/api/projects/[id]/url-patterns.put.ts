@@ -1,9 +1,8 @@
 import { requireProjectAccess, requireRouteId } from '../../../utils/project-access';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
-import { projectSectionEvent } from '#shared/handlers/projects';
+import { saveProjectSection } from '#shared/handlers/projects';
 import { requestAuditActor } from '../../../utils/audit';
 import { getDatabase } from '../../../database';
-import { replaceProjectUrlPatterns, urlPatternListSchema } from '#shared/handlers/url-patterns';
+import { replaceProjectUrlPatterns, urlPatternListSchema, urlPatternsForAudit } from '#shared/handlers/url-patterns';
 import { urlPatternWriteError } from '../../../utils/url-pattern-errors';
 
 defineRouteMeta({
@@ -23,10 +22,14 @@ export default eventHandler(async (event) => {
   const parsed = urlPatternListSchema.safeParse(await readBody(event));
   if (!parsed.success) throw apiError({ statusCode: 400, message: 'Invalid request body', data: parsed.error.issues });
   const db = await getDatabase();
-  const result = await replaceProjectUrlPatterns(db, id, parsed.data.items);
-  if (!result.ok) throw urlPatternWriteError(result);
-  await recordAuditEvent(db, requestAuditActor(event, user), () =>
-    projectSectionEvent(db, id, { action: 'project.updated', changed: ['urlPatterns'] }),
+  const result = await saveProjectSection(
+    db,
+    requestAuditActor(event, user),
+    id,
+    'urlPatterns',
+    () => urlPatternsForAudit(db, id),
+    () => replaceProjectUrlPatterns(db, id, parsed.data.items),
   );
+  if (!result.ok) throw urlPatternWriteError(result);
   return { items: result.items };
 });

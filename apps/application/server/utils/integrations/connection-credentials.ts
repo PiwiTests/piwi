@@ -23,8 +23,11 @@ import {
   credentialReferences,
   insertCredential,
   loadCredentialRecord,
+  recordCredentialSaved,
   updateCredential,
 } from '#shared/handlers/credentials';
+import { actorUserId } from '#shared/handlers/audit-events';
+import type { AuditActor } from '#shared/audit-events';
 import { isUnderBaseUrl, normalizeCiServerBaseUrl } from '#shared/ci-server';
 import { connectionBaseUrl } from '#shared/integrations/registry';
 import { normalizeJiraSiteUrl } from '#shared/integrations/jira-setup';
@@ -179,9 +182,11 @@ async function namedElsewhere(db: DbClient, credentialId: number, selfId: number
  * the database, sent under the connection's endpoint, named by nothing else),
  * and otherwise makes a new one shared with all projects, named after the
  * connection; an e-mail alone changes the user of the connection's own
- * credential, and is refused for one something else names. Returns the
- * credential the connection names next (null when nothing usable was typed
- * and it names none that fits), and whether its token or user changed.
+ * credential, and is refused for one something else names. A credential
+ * created or changed is recorded as `actor`'s (none for the import, which
+ * records nothing). Returns the credential the connection names next (null
+ * when nothing usable was typed and it names none that fits), and whether its
+ * token or user changed.
  */
 export async function saveConnectionCredential(
   db: DbClient,
@@ -193,9 +198,10 @@ export async function saveConnectionCredential(
     credentialId: number | null;
     /** The connection being saved, which the credential may name; null for a new one. */
     selfId: number | null;
-    createdBy: number | null;
+    actor?: AuditActor;
   },
 ): Promise<{ id: number | null; changed: boolean }> {
+  const createdBy = input.actor ? actorUserId(input.actor) : null;
   const named = input.credentialId ? await loadCredentialRecord(db, input.credentialId) : null;
   const fits = named && named.service === input.provider && isUnderBaseUrl(named.destination, input.endpoint);
   const ours = fits && named.managedBy === 'db' && !(await namedElsewhere(db, named.id, input.selfId)) ? named : null;
@@ -207,12 +213,16 @@ export async function saveConnectionCredential(
         `The credential "${named!.name}" is named elsewhere too: type the token as well, to save one of this connection's own.`,
       );
     }
-    if (newUser) await updateCredential(db, ours!.id, { user }, undefined, input.createdBy);
+    if (newUser) {
+      await updateCredential(db, ours!.id, { user }, undefined, createdBy);
+      if (input.actor) await recordCredentialSaved(db, input.actor, ours!.id, ours, false);
+    }
     return { id: fits ? named!.id : null, changed: newUser };
   }
   if (ours) {
     const sealed = sealCredentialSecret(ours.destination, secret);
-    await updateCredential(db, ours.id, user ? { user } : {}, sealed, input.createdBy);
+    await updateCredential(db, ours.id, user ? { user } : {}, sealed, createdBy);
+    if (input.actor) await recordCredentialSaved(db, input.actor, ours.id, ours, true);
     return { id: ours.id, changed: true };
   }
   const account = user ?? (fits ? named!.user : null);
@@ -231,8 +241,9 @@ export async function saveConnectionCredential(
       disabled: false,
     },
     sealCredentialSecret(input.endpoint, secret),
-    input.createdBy,
+    createdBy,
   );
+  if (input.actor) await recordCredentialSaved(db, input.actor, id, null, false);
   return { id, changed: true };
 }
 
@@ -347,7 +358,6 @@ export async function importConnectionCredentials(db: DbClient): Promise<number>
           typed: values,
           credentialId: null,
           selfId: row.id,
-          createdBy: null,
         });
         await tx.update(integrationConnections).set({ credentialId: id }).where(eq(integrationConnections.id, row.id));
         return true;

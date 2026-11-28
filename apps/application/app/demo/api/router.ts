@@ -46,10 +46,9 @@ import { digestAtSchema, subscriptionFiltersError, subscriptionFiltersSchema } f
 import { MARKER_CATEGORY_IDS } from '#shared/marker-categories';
 import { getUserAccess } from '#shared/handlers/role-bindings';
 import {
-  AUDITED_CONNECTION_FIELDS,
-  changedFields,
   channelAuditEvent,
   connectionAuditEvent,
+  connectionUpdatedEvent,
   parseAuditEventsFilter,
   settingsChangedEvent,
   type AuditActor,
@@ -239,8 +238,11 @@ import {
   projectCreatedEvent,
   projectDeletedEvent,
   projectSectionEvent,
+  environmentsCopiedEvents,
+  environmentUpdatedEvent,
   projectSettingsSnapshot,
-  projectUpdatedEvent,
+  recordProjectUpdated,
+  saveProjectSection,
   updateProject,
   createProject,
   getProjectMenu,
@@ -475,6 +477,7 @@ import { getInstanceDefaultDashboard } from '#shared/handlers/dashboards';
 import {
   getInstanceCapabilities,
   getProjectCapabilities,
+  getProjectDecisions,
   setInstanceDecisions,
   setProjectDecisions,
 } from '#shared/handlers/capabilities';
@@ -534,6 +537,7 @@ import {
   suggestUrlPatterns,
   urlPatternInputSchema,
   urlPatternListSchema,
+  urlPatternsForAudit,
   type UrlPatternWriteResult,
 } from '#shared/handlers/url-patterns';
 import { apiDeleteTestRun } from './test-runs';
@@ -579,7 +583,12 @@ import {
   demoTestUserToken,
   demoUpdateCredential,
 } from './credentials';
-import { ciActionsCredentialProblem, projectScmCredentialProblem } from '#shared/handlers/credentials';
+import {
+  ciActionsCredentialProblem,
+  INSTANCE_SCM_CREDENTIALS_SETTING,
+  projectScmCredentialProblem,
+} from '#shared/handlers/credentials';
+import { CONTEXT_LIMITS_SETTING_KEY } from '#shared/ai-context-limits';
 import {
   apiGetWastedWaits,
   apiPutWastedWaits,
@@ -653,7 +662,10 @@ async function demoAuditActor(ctx: DemoCtx | undefined): Promise<AuditActor> {
   return user ? { kind: 'user', userId: ctx.actingUserId, name: user.username } : { kind: 'anonymous' };
 }
 
-/** Saves an instance settings page and records what it changed, as the server's settings routes do. */
+/**
+ * Saves an instance settings page and records what it changed, as the server's settings routes do: `read` answers
+ * the settings the server's route compares.
+ */
 async function withDemoSettingsAudit<T>(
   ctx: DemoCtx | undefined,
   area: AuditSettingsArea,
@@ -665,6 +677,17 @@ async function withDemoSettingsAudit<T>(
   const changed = settingsChangedEvent(area, before, await read());
   if (changed) await recordAuditEvent(await getDemoDb(), await demoAuditActor(ctx), changed);
   return saved;
+}
+
+/** Saves a section of a project's settings and records it when it changed, as the server's routes do. */
+async function saveDemoProjectSection<T>(
+  ctx: DemoCtx | undefined,
+  projectId: number,
+  section: string,
+  read: () => Promise<unknown>,
+  save: () => Promise<T>,
+): Promise<T> {
+  return saveProjectSection(await getDemoDb(), await demoAuditActor(ctx), projectId, section, read, save);
 }
 
 /** Records a change of a project's settings or environments, as the server's routes do. */
@@ -1193,16 +1216,13 @@ const routes: RouteEntry[] = [
         if (update?.coverageScope !== undefined || update?.coverageAreas !== undefined) {
           await recountProjectCoverage(await getDemoDb(), +m[1]!);
         }
-        if (settingsBefore) {
-          const sent = Object.keys(update ?? {}).filter(
-            (key) => (update as Record<string, unknown>)[key] !== undefined,
-          );
-          await recordAuditEvents(db, await demoAuditActor(ctx), async () => {
-            const after = await projectSettingsSnapshot(db, +m[1]!);
-            const changed = after && projectUpdatedEvent(+m[1]!, settingsBefore, after, sent);
-            return changed ? [changed] : [];
-          });
-        }
+        await recordProjectUpdated(
+          db,
+          await demoAuditActor(ctx),
+          +m[1]!,
+          settingsBefore,
+          update as Record<string, unknown> | undefined,
+        );
         return project;
       } catch (e) {
         if (
@@ -1477,9 +1497,14 @@ const routes: RouteEntry[] = [
     permission: 'project:manage',
     handler: async (m, body, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'project', +m[1]!);
-      const saved = await saveDemoTestManagement(await getDemoDb(), +m[1]!, body);
-      await recordDemoProjectEvent(ctx, +m[1]!, { action: 'project.updated', changed: ['testManagement'] });
-      return saved;
+      const db = await getDemoDb();
+      return saveDemoProjectSection(
+        ctx,
+        +m[1]!,
+        'testManagement',
+        () => demoTestManagementSettings(db, +m[1]!),
+        () => saveDemoTestManagement(db, +m[1]!, body),
+      );
     },
   },
   {
@@ -2401,7 +2426,12 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/settings\/ai$/,
     permission: 'settings:manage',
     handler: (_, body, _q, ctx) =>
-      withDemoSettingsAudit(ctx, 'source-control', apiGetAiSettings, () => apiPutAiSettings(body)),
+      withDemoSettingsAudit(
+        ctx,
+        Object.keys(body ?? {}).every((key) => key === 'scmCredentialIds') ? 'source-control' : 'ai',
+        async () => ({ scmCredentials: await getAppSetting(await getDemoDb(), INSTANCE_SCM_CREDENTIALS_SETTING) }),
+        () => apiPutAiSettings(body),
+      ),
   },
   {
     method: 'POST',
@@ -2527,7 +2557,13 @@ const routes: RouteEntry[] = [
     method: 'PUT',
     pattern: /^\/api\/settings\/ai\/limits$/,
     permission: 'settings:manage',
-    handler: (_, body, _q, ctx) => withDemoSettingsAudit(ctx, 'ai-limits', apiGetAiLimits, () => apiPutAiLimits(body)),
+    handler: (_, body, _q, ctx) =>
+      withDemoSettingsAudit(
+        ctx,
+        'ai-limits',
+        async () => (await getAppSetting(await getDemoDb(), CONTEXT_LIMITS_SETTING_KEY)) ?? {},
+        () => apiPutAiLimits(body),
+      ),
   },
   {
     method: 'POST',
@@ -4264,15 +4300,10 @@ const routes: RouteEntry[] = [
     permission: 'connections:manage',
     handler: async (_, body, _q, ctx) => {
       const created = createDemoConnection(body as ConnectionInput);
-      const input = body as { credentials?: { apiToken?: unknown }; credentialId?: number | null } | null;
       await recordAuditEvent(
         await getDemoDb(),
         await demoAuditActor(ctx),
-        connectionAuditEvent(
-          'connection.created',
-          created.connection,
-          input?.credentials?.apiToken ? { token: true } : { credentialId: input?.credentialId ?? null },
-        ),
+        connectionAuditEvent('connection.created', created.connection),
       );
       return created;
     },
@@ -4294,22 +4325,8 @@ const routes: RouteEntry[] = [
     handler: async (m, body, _q, ctx) => {
       const before = getDemoConnection(+m[1]!)?.connection;
       const updated = updateDemoConnection(+m[1]!, body as Partial<ConnectionInput>);
-      const typed = Boolean((body as { credentials?: { apiToken?: unknown } } | null)?.credentials?.apiToken);
-      const changed = [
-        ...(before
-          ? changedFields(
-              before as unknown as Record<string, unknown>,
-              updated.connection as unknown as Record<string, unknown>,
-              AUDITED_CONNECTION_FIELDS,
-            )
-          : []),
-        ...(typed ? ['token'] : []),
-      ];
-      await recordAuditEvent(
-        await getDemoDb(),
-        await demoAuditActor(ctx),
-        connectionAuditEvent('connection.updated', updated.connection, { changed }),
-      );
+      const changed = before ? connectionUpdatedEvent(before, updated.connection) : null;
+      if (changed) await recordAuditEvent(await getDemoDb(), await demoAuditActor(ctx), changed);
       return updated;
     },
   },
@@ -4514,9 +4531,13 @@ const routes: RouteEntry[] = [
     permission: 'project:manage',
     handler: async (m, body, _q, ctx) => {
       assertDemoScope(ctx, +m[1]!);
-      const saved = saveDemoProjectIntegration((body ?? {}) as Partial<ResolvedProjectIntegration>);
-      await recordDemoProjectEvent(ctx, +m[1]!, { action: 'project.updated', changed: ['issueTracker'] });
-      return saved;
+      return saveDemoProjectSection(
+        ctx,
+        +m[1]!,
+        'issueTracker',
+        async () => getDemoProjectIntegration(),
+        async () => saveDemoProjectIntegration((body ?? {}) as Partial<ResolvedProjectIntegration>),
+      );
     },
   },
   {
@@ -4656,15 +4677,11 @@ const routes: RouteEntry[] = [
       if (!demoCan(ctx, 'project:read', fromProjectId)) {
         throw demoHttpError(403, 'No access to the project to copy from');
       }
-      const result = await copyEnvironments(await getDemoDb(), fromProjectId, projectId, {
+      const db = await getDemoDb();
+      const result = await copyEnvironments(db, fromProjectId, projectId, {
         canManageSource: demoCan(ctx, 'project:manage', fromProjectId),
       });
-      for (const copied of result.copied) {
-        await recordDemoProjectEvent(ctx, projectId, {
-          action: 'project.environment-created',
-          environment: copied.key,
-        });
-      }
+      await recordAuditEvents(db, await demoAuditActor(ctx), () => environmentsCopiedEvents(db, projectId, result));
       return result;
     },
   },
@@ -4676,13 +4693,17 @@ const routes: RouteEntry[] = [
       await assertDemoEntityScope(ctx, 'project', +m[1]!);
       const parsed = environmentPatchSchema.safeParse(body);
       if (!parsed.success) throw demoHttpError(400, 'Invalid request body');
-      const result = await updateEnvironment(await getDemoDb(), +m[1]!, +m[2]!, parsed.data);
+      const db = await getDemoDb();
+      const before = (await listProjectEnvironments(db, +m[1]!, { canManage: true })).find((e) => e.id === +m[2]!);
+      const result = await updateEnvironment(db, +m[1]!, +m[2]!, parsed.data);
       if (!result.ok) throw demoHttpError(result.statusCode, result.problems.join(' '));
-      await recordDemoProjectEvent(ctx, +m[1]!, {
-        action: 'project.environment-updated',
-        environment: result.environment.key,
-        changed: Object.keys(parsed.data).filter((key) => (parsed.data as Record<string, unknown>)[key] !== undefined),
-      });
+      const updated = result.environment;
+      if (before) {
+        await recordAuditEvents(db, await demoAuditActor(ctx), async () => {
+          const changed = await environmentUpdatedEvent(db, +m[1]!, before, updated);
+          return changed ? [changed] : [];
+        });
+      }
       return { environment: result.environment };
     },
   },
@@ -4807,9 +4828,15 @@ const routes: RouteEntry[] = [
       await assertDemoEntityScope(ctx, 'project', +m[1]!);
       const parsed = urlPatternListSchema.safeParse(body);
       if (!parsed.success) throw demoHttpError(400, 'Invalid request body');
-      const items = demoUrlPatternItems(await replaceProjectUrlPatterns(await getDemoDb(), +m[1]!, parsed.data.items));
-      await recordDemoProjectEvent(ctx, +m[1]!, { action: 'project.updated', changed: ['urlPatterns'] });
-      return { items };
+      const db = await getDemoDb();
+      const result = await saveDemoProjectSection(
+        ctx,
+        +m[1]!,
+        'urlPatterns',
+        () => urlPatternsForAudit(db, +m[1]!),
+        () => replaceProjectUrlPatterns(db, +m[1]!, parsed.data.items),
+      );
+      return { items: demoUrlPatternItems(result) };
     },
   },
   {
@@ -4820,9 +4847,15 @@ const routes: RouteEntry[] = [
       await assertDemoEntityScope(ctx, 'project', +m[1]!);
       const parsed = urlPatternInputSchema.safeParse(body);
       if (!parsed.success) throw demoHttpError(400, 'Invalid request body');
-      const items = demoUrlPatternItems(await addProjectUrlPattern(await getDemoDb(), +m[1]!, parsed.data));
-      await recordDemoProjectEvent(ctx, +m[1]!, { action: 'project.updated', changed: ['urlPatterns'] });
-      return { items };
+      const db = await getDemoDb();
+      const result = await saveDemoProjectSection(
+        ctx,
+        +m[1]!,
+        'urlPatterns',
+        () => urlPatternsForAudit(db, +m[1]!),
+        () => addProjectUrlPattern(db, +m[1]!, parsed.data),
+      );
+      return { items: demoUrlPatternItems(result) };
     },
   },
   {
@@ -4858,8 +4891,13 @@ const routes: RouteEntry[] = [
     handler: async (m, body, __, ctx) => {
       await assertDemoEntityScope(ctx, 'project', +m[1]!);
       const db = await getDemoDb();
-      await setProjectDecisions(db, +m[1]!, (body as { decisions?: Record<string, unknown> })?.decisions ?? {});
-      await recordDemoProjectEvent(ctx, +m[1]!, { action: 'project.updated', changed: ['capabilities'] });
+      await saveDemoProjectSection(
+        ctx,
+        +m[1]!,
+        'capabilities',
+        () => getProjectDecisions(db, +m[1]!),
+        () => setProjectDecisions(db, +m[1]!, (body as { decisions?: Record<string, unknown> })?.decisions ?? {}),
+      );
       return getProjectCapabilities(db, +m[1]!);
     },
   },
@@ -5067,8 +5105,11 @@ routes.push(
     pattern: /^\/api\/settings\/wasted-waits$/,
     permission: 'settings:manage',
     handler: (_, body, _q, ctx) =>
-      withDemoSettingsAudit(ctx, 'wasted-waits', apiGetWastedWaits, () =>
-        apiPutWastedWaits(body as Parameters<typeof apiPutWastedWaits>[0]),
+      withDemoSettingsAudit(
+        ctx,
+        'wasted-waits',
+        async () => ({ patterns: (await apiGetWastedWaits()).patterns }),
+        () => apiPutWastedWaits(body as Parameters<typeof apiPutWastedWaits>[0]),
       ),
   },
   {
@@ -5082,8 +5123,11 @@ routes.push(
     pattern: /^\/api\/settings\/timeout-hygiene$/,
     permission: 'settings:manage',
     handler: (_, body, _q, ctx) =>
-      withDemoSettingsAudit(ctx, 'timeout-hygiene', apiGetTimeoutHygiene, () =>
-        apiPutTimeoutHygiene(body as Parameters<typeof apiPutTimeoutHygiene>[0]),
+      withDemoSettingsAudit(
+        ctx,
+        'timeout-hygiene',
+        async () => (await apiGetTimeoutHygiene()).thresholds,
+        () => apiPutTimeoutHygiene(body as Parameters<typeof apiPutTimeoutHygiene>[0]),
       ),
   },
   {
@@ -5112,8 +5156,11 @@ routes.push(
     pattern: /^\/api\/settings\/pr-feedback$/,
     permission: 'settings:manage',
     handler: (_, body, _q, ctx) =>
-      withDemoSettingsAudit(ctx, 'pr-feedback', apiGetPrFeedback, () =>
-        apiPutPrFeedback(body as Parameters<typeof apiPutPrFeedback>[0]),
+      withDemoSettingsAudit(
+        ctx,
+        'pr-feedback',
+        async () => (await apiGetPrFeedback()).settings,
+        () => apiPutPrFeedback(body as Parameters<typeof apiPutPrFeedback>[0]),
       ),
   },
   {
@@ -5127,8 +5174,11 @@ routes.push(
     pattern: /^\/api\/settings\/auto-heal$/,
     permission: 'settings:manage',
     handler: (_, body, _q, ctx) =>
-      withDemoSettingsAudit(ctx, 'auto-heal', apiGetAutoHeal, () =>
-        apiPutAutoHeal(body as Parameters<typeof apiPutAutoHeal>[0]),
+      withDemoSettingsAudit(
+        ctx,
+        'auto-heal',
+        async () => (await apiGetAutoHeal()).settings,
+        () => apiPutAutoHeal(body as Parameters<typeof apiPutAutoHeal>[0]),
       ),
   },
 );
@@ -5166,8 +5216,9 @@ routes.push(
     pattern: /^\/api\/channels$/,
     handler: async (_, body, _q, ctx) => {
       const db = await getDemoDb();
-      const created = await createDemoChannel(db, body);
-      await recordAuditEvent(db, await demoAuditActor(ctx), channelAuditEvent('channel.created', created.channel));
+      const actor = await demoAuditActor(ctx);
+      const created = await createDemoChannel(db, body, actor);
+      await recordAuditEvent(db, actor, channelAuditEvent('channel.created', created.channel));
       return created;
     },
   },
@@ -5177,8 +5228,13 @@ routes.push(
     handler: async (m, _body, query, ctx) => {
       const id = parseInt(m[1]!);
       const db = await getDemoDb();
-      const { deleted, ...result } = await deleteDemoChannel(db, id, query?.get('deleteCredential') === 'true');
-      await recordAuditEvent(db, await demoAuditActor(ctx), channelAuditEvent('channel.deleted', deleted));
+      const actor = await demoAuditActor(ctx);
+      const { deleted, ...result } = await deleteDemoChannel(db, id, actor, query?.get('deleteCredential') === 'true');
+      await recordAuditEvent(
+        db,
+        actor,
+        channelAuditEvent('channel.deleted', deleted, result.credentialDeleted ? { credentialDeleted: true } : {}),
+      );
       // Like the server, a channel's subscriptions go with it.
       for (let i = _demoSubs.length - 1; i >= 0; i--) if (_demoSubs[i]!.channelId === id) _demoSubs.splice(i, 1);
       return result;

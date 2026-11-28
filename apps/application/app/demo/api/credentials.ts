@@ -8,7 +8,7 @@
  * account its user name names, without sending anything.
  */
 import type { AuditActor } from '#shared/audit-events';
-import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { recordAuditEvent, recordAuditEvents } from '#shared/handlers/audit-events';
 import { and, eq } from 'drizzle-orm';
 import { can } from '#shared/permissions';
 import { credentialUserTokens, users } from '../../../server/database/schema';
@@ -29,6 +29,8 @@ import {
   credentialScopeRefusal,
   credentialSummary,
   credentialAuditEvent,
+  credentialTokensEvent,
+  credentialUpdatedEvent,
   deleteCredential,
   insertCredential,
   listCredentialOptions,
@@ -248,13 +250,14 @@ export async function demoUpdateCredential(
   const otherApp = patch.oauthClientId !== undefined && patch.oauthClientId !== record.oauthClientId;
   const tokensRemoved = record.perUser && (moved || otherApp);
   if (tokensRemoved) await deleteUserTokens(db as never, id, null);
-  await recordAuditEvent(db as never, actor, async () =>
-    credentialAuditEvent('credential.updated', (await loadCredentialRecord(db as never, id))!, {
+  await recordAuditEvents(db as never, actor, async () => {
+    const changed = credentialUpdatedEvent((await loadCredentialRecord(db as never, id))!, {
       before: record,
       secretReplaced: Boolean(secret || patch.secretEnv),
       tokensRemoved,
-    }),
-  );
+    });
+    return changed ? [changed] : [];
+  });
   return { credential: await summaryOf(db, viewer, id) };
 }
 
@@ -350,11 +353,15 @@ export async function demoSaveUserToken(
       .insert(credentialUserTokens)
       .values({ ...fields, credentialId: id, userId: holder.userId, createdAt: now });
   }
-  await recordAuditEvent(db as never, actor, {
-    action: 'credential.token-saved',
-    subject: { type: 'credential', id, name: entry.name },
-    details: { owner: actor.name ?? null, ...(entry.method === 'oauth' ? { authorized: true } : {}) },
-  });
+  await recordAuditEvent(
+    db as never,
+    actor,
+    credentialTokensEvent(
+      'credential.token-saved',
+      { id, name: entry.name },
+      { owner: actor.name ?? null, ...(entry.method === 'oauth' ? { authorized: true } : {}) },
+    ),
+  );
   return { credential: await myCredential(db as never, holder, id) };
 }
 
@@ -375,11 +382,11 @@ export async function demoRemoveUserToken(db: DemoDB, viewer: CredentialViewer, 
   const { holder, entry } = await myEntry(db, viewer, id);
   const removed = await deleteUserTokens(db as never, id, holder.userId);
   if (removed > 0) {
-    await recordAuditEvent(db as never, actor, {
-      action: 'credential.tokens-removed',
-      subject: { type: 'credential', id, name: entry.name },
-      details: { owner: actor.name ?? null },
-    });
+    await recordAuditEvent(
+      db as never,
+      actor,
+      credentialTokensEvent('credential.tokens-removed', { id, name: entry.name }, { owner: actor.name ?? null }),
+    );
   }
   return { removed };
 }
@@ -404,11 +411,11 @@ export async function demoRemoveUserTokens(db: DemoDB, id: number, userId: numbe
     await recordAuditEvent(db as never, actor, async () => {
       const [owner] =
         userId === null ? [] : await db.select({ username: users.username }).from(users).where(eq(users.id, userId));
-      return {
-        action: 'credential.tokens-removed',
-        subject: { type: 'credential', id, name: record.name },
-        details: userId === null ? { count: removed } : { owner: owner?.username ?? `#${userId}` },
-      };
+      return credentialTokensEvent(
+        'credential.tokens-removed',
+        record,
+        userId === null ? { count: removed } : { owner: owner?.username ?? `#${userId}` },
+      );
     });
   }
   return { removed };
