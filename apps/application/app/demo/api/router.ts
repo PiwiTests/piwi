@@ -5037,6 +5037,23 @@ routes.push(
   },
   { method: 'DELETE', pattern: /^\/api\/auth\/avatar$/, handler: () => Promise.resolve({ removed: false }) },
   { method: 'POST', pattern: /^\/api\/auth\/send-verify-email$/, handler: () => Promise.resolve({ success: true }) },
+  // Two-factor sign-in: the demo signs nobody in, so it is off and cannot be turned on.
+  {
+    method: 'GET',
+    pattern: /^\/api\/auth\/two-factor$/,
+    handler: () => Promise.resolve({ enabled: false, recoveryCodesLeft: 0, canStoreSecrets: true }),
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/auth\/two-factor\/(?:setup|enable|recovery-codes|disable|verify)$/,
+    handler: () => Promise.reject(demoHttpError(403, 'Two-factor sign-in is not available in the demo')),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/api\/users\/(\d+)\/two-factor$/,
+    permission: 'users:manage',
+    handler: () => Promise.resolve({ reset: false }),
+  },
   { method: 'GET', pattern: /^\/api\/auth\/verify-email$/, handler: () => Promise.resolve({ success: true }) },
   {
     method: 'DELETE',

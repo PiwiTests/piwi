@@ -340,6 +340,24 @@ describe('HttpClient (against fake http.Server)', () => {
       }
     });
 
+    it('names the API key for an account with two-factor sign-in, whose answer opens no session', async () => {
+      const { server, url } = await startServer((_req, res) => {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Set-Cookie': ['__Host-piwi_two_factor=sealed; Path=/; Secure'],
+        });
+        res.end(JSON.stringify({ success: true, twoFactor: true }));
+      });
+      try {
+        const client = new HttpClient(url, new Logger(false));
+        const refused = client.login('u', 'p');
+        await expect(refused).rejects.toThrow(/signs in with two-factor: give the reporter an API key/);
+        await expect(refused).rejects.toMatchObject({ name: 'HttpError', status: 401 });
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
     it('rejects with "Login failed with status N" on non-2xx', async () => {
       const { server, url } = await startServer((_req, res) => jsonRes(res, 401, { error: 'bad' }));
       try {

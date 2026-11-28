@@ -1,5 +1,6 @@
 import { getDatabase } from '../../database';
-import { authUserView, findLoginAccount, verifyUser, setUserSession, isAuthEnabled } from '../../utils/auth';
+import { authUserView, findLoginAccount, verifyUser, isAuthEnabled } from '../../utils/auth';
+import { finishFirstStep } from '../../utils/two-factor';
 import { rateLimitClientIp, releaseRateLimit, resetRateLimit, takeRateLimitSlots } from '../../utils/rate-limit';
 import { LOGIN_IDENTIFIER_MAX_LENGTH } from '#shared/project-access';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
@@ -13,7 +14,7 @@ defineRouteMeta({
     tags: ['Auth'],
     summary: 'Login',
     description:
-      "Authenticates a user with a password and creates a session. `username` takes the account's username or its email address, letter case ignored for the email; a username wins over another account's email. Returns the user as `GET /api/auth/me` does.",
+      "Authenticates a user with a password and creates a session. `username` takes the account's username or its email address, letter case ignored for the email; a username wins over another account's email. Returns the user as `GET /api/auth/me` does. For an account with two-factor sign-in on, it creates no session, unless this browser is trusted for the account: it answers `{ success: true, twoFactor: true }`, and `POST /api/auth/two-factor/verify` takes the code within five minutes.",
     security: [],
   },
 });
@@ -102,25 +103,20 @@ export default eventHandler(async (event) => {
   releaseRateLimit(accountKey);
   resetRateLimit(accountAddressKey);
 
-  const view = await authUserView(db, user);
-
-  // Set session
-  await setUserSession(event, {
-    userId: user.id,
-    sessionEpoch: user.sessionEpoch,
-  });
+  const step = await finishFirstStep(event, db, user, 'password');
+  if (step === 'code-needed') return { success: true, twoFactor: true as const };
   await recordAuditEvent(
     db,
     { kind: 'user', userId: user.id, name: user.username, ip: auditClientIp(event) },
     {
       action: 'auth.sign-in',
       subject: { type: 'user', id: user.id, name: user.username },
-      details: { method: 'password' },
+      details: { method: 'password', ...(step === 'trusted-browser' ? { secondFactor: step } : {}) },
     },
   );
 
   return {
     success: true,
-    user: view,
+    user: await authUserView(db, user),
   };
 });

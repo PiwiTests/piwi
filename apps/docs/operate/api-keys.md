@@ -121,7 +121,8 @@ Invoke-RestMethod -Method Post -Uri https://your-dashboard.example.com/api/test-
 
 As an alternative to API keys, give the reporter the credentials of a dedicated [CI account](./project-access#ci-accounts),
 created in **Settings → Users**: set `PIWI_USERNAME` (its username or email address) and `PIWI_PASSWORD` as secrets in
-your CI provider (or the `username` and `password` options). An API key wins when both are set.
+your CI provider (or the `username` and `password` options). An API key wins when both are set. An account with
+[two-factor sign-in](./two-factor-sign-in) on cannot sign the reporter in this way: give it an API key.
 
 The reporter signs in once per run, when it opens the run's stream (at the end of the run with `streaming: false`), and
 uses the session for every request of the run; the global setup step signs in once more, in its own process, when it

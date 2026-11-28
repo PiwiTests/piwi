@@ -4299,6 +4299,21 @@ const SCENES = [
       await shoot();
     },
   },
+  {
+    name: 'two-factor-sign-in',
+    description:
+      'The sign-in’s Two-factor sign-in step at 1280 px: the code from the authenticator app or a recovery code, and Remember this browser for 30 days',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/login?step=code',
+    viewport: { width: 1280, height: 800 },
+    of: '[data-shot="two-factor-step"]',
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-shot="two-factor-step"]').waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
+  },
   ...[
     { name: 'settings-audit-log', width: 1280, height: 1000 },
     { name: 'settings-audit-log-mobile', width: 375, height: 1500 },

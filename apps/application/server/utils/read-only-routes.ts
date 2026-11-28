@@ -3,8 +3,9 @@
  * a reporter's and an MCP client's sign-in included, so a run in progress stops being taken too. These pass, each by
  * its method and path:
  *
- * - signing in and out (`/api/auth/login`, `/api/auth/logout`), which write their session and their audit log row; a
- *   sign-in through an OAuth provider is a GET, which writes the same;
+ * - signing in and out (`/api/auth/login`, its two-factor code `/api/auth/two-factor/verify`, `/api/auth/logout`),
+ *   which write their session and their audit log row, and the code's use; a sign-in through an OAuth provider is a
+ *   GET, which writes the same;
  * - the operator's routes (`/api/operator/`), the one way to make the instance writable again, each recording what it
  *   changed in the audit log;
  * - the reads sent as POST because their question does not fit a URL: a widget's preview, a selection's preview and
@@ -24,7 +25,7 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const WRITE_PREFIXES = ['/api/', '/oauth/'];
 
 const OPEN_WHILE_READ_ONLY: { method: string | null; path: RegExp }[] = [
-  { method: 'POST', path: /^\/api\/auth\/(?:login|logout)$/ },
+  { method: 'POST', path: /^\/api\/auth\/(?:login|logout|two-factor\/verify)$/ },
   { method: null, path: /^\/api\/operator\// },
   { method: 'POST', path: /^\/api\/widgets\/preview$/ },
   { method: 'POST', path: /^\/api\/projects\/[^/]+\/selections\/(?:preview|impact)$/ },

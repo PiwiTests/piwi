@@ -6,7 +6,7 @@ lang: en-US
 
 # Authentication
 
-This page covers sign-in, instance roles, OAuth and user accounts; project roles are on [Access, roles and groups](./project-access), keys on [API keys](./api-keys). Sign-in is **off by default**: every request then acts as one administrator. Turn it on before anyone else can reach the instance; the [production checklist](./production-checklist) lists the rest.
+This page covers sign-in, instance roles, OAuth and accounts; project roles are on [Access, roles and groups](./project-access), keys on [API keys](./api-keys). Sign-in is **off by default**: every request then acts as one administrator. Turn it on before anyone else can reach the instance; the [production checklist](./production-checklist) lists the rest.
 
 ## Roles
 
@@ -63,10 +63,10 @@ link to `/login#setup=<token>`, the token percent-encoded, fills it in, and the 
 
 ## Logging in
 
-Sign in at `/login` with your username or your email address (letter case ignored, verified or not). A username wins
+Sign in at `/login` with your username or email address (letter case ignored, verified or not). A username wins
 over another account's email, such as the old address a provider-created account kept as its username.
 
-A session is an encrypted cookie, `__Host-piwi_session`, lasting 7 days, that neighboring subdomains cannot set. It is marked `Secure`, so browser sign-in needs HTTPS, except on `localhost`. Signing out ends the account's sessions in every browser.
+A session is an encrypted cookie, `__Host-piwi_session`, lasting 7 days, that neighboring subdomains cannot set. It is marked `Secure`, so browser sign-in needs HTTPS, except on `localhost`. Signing out ends the account's sessions in every browser. [Two-factor sign-in](./two-factor-sign-in) adds a code.
 
 ## OAuth (Google, GitHub)
 
@@ -131,7 +131,7 @@ Signed-in users link a provider from **Settings → Account → Connected accoun
 ## User management
 
 Administrators manage accounts under **Settings → Users** (`/settings/users`). **Add user** creates one with a
-username, an instance role, an optional display name and email, and a password. Without one, the row's **Send invite email**
+username, instance role, optional display name and email, and password. Without one, the row's **Send invite email**
 button mails the user a link to set their own. Each row shows the user's instance role and
 [groups](./project-access#groups).
 

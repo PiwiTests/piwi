@@ -18,12 +18,13 @@ export const MAX_EVENT_BATCH_BYTES = 10 * 1024 * 1024;
 // up to the operator's limit or `PIWI_SUBMIT_MAX_BYTES` (`maxSubmitBytesSetting`).
 const SUBMIT_PATHS = ['/api/test-runs/submit', '/api/test-runs/upload/results'];
 
-// The routes that take a small body: those that read it before checking any credential (sign-in, the first
-// administrator, the password reset, the OAuth registration, token and revocation endpoints of MCP clients, the connect
-// request of Piwi Picker and the editors and its poll, the desktop app's pairing request, and a streaming run's
-// heartbeat, whose body carries its stream token), the desktop app's run-target routes, and the operator's routes.
+// The routes that take a small body: those that read it before checking any credential (sign-in and its two-factor
+// code, the first administrator, the password reset, the OAuth registration, token and revocation endpoints of MCP
+// clients, the connect request of Piwi Picker and the editors and its poll, the desktop app's pairing request, and a
+// streaming run's heartbeat, whose body carries its stream token), the desktop app's run-target routes, and the
+// operator's routes.
 const OPEN_ROUTE_PATHS = [
-  /^\/api\/auth\/(?:login|setup|forgot-password|reset-password)$/,
+  /^\/api\/auth\/(?:login|setup|forgot-password|reset-password|two-factor\/verify)$/,
   /^\/oauth\/(?:register|token|revoke)$/,
   /^\/api\/extension\/connect(?:\/token)?$/,
   /^\/api\/desktop\/picker-pairings$/,

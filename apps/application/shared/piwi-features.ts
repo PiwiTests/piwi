@@ -1173,6 +1173,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'operate/audit-log',
       },
       {
+        title: 'Two-factor sign-in',
+        summary:
+          'A code from an authenticator app at every sign-in, after the password or GitHub or Google, with recovery codes, a trusted browser for 30 days and an administrator’s reset.',
+        needs: [],
+        where: 'Settings → Account; Settings → Users',
+        doc: 'operate/two-factor-sign-in',
+      },
+      {
         title: 'Choose what you use',
         summary:
           'Turn on the capabilities the instance and each project use and decline the rest, so the dashboard stops showing what nobody set up.',

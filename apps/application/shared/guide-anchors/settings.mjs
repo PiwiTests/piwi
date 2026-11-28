@@ -88,6 +88,17 @@ export const SETTINGS_ANCHORS = [
     sample: { route: '/settings/account' },
   },
   {
+    id: 'account-two-factor',
+    kind: 'field',
+    pages: ['/settings/account'],
+    describes:
+      'The Two-factor sign-in card: off with Turn on, or on with the recovery codes left, New recovery codes and Turn off.',
+    shownWhen: 'When authentication is on.',
+    help: 'account.two-factor',
+    doc: 'operate/two-factor-sign-in',
+    sample: { route: '/settings/account' },
+  },
+  {
     id: 'account-connected-apps',
     kind: 'field',
     pages: ['/settings/account'],
@@ -201,7 +212,7 @@ export const SETTINGS_ANCHORS = [
     kind: 'field',
     pages: ['/settings/users'],
     describes:
-      'A user’s actions in the Users table: send an invite, edit their project roles, manage their API keys, remove their profile picture or delete them.',
+      'A user’s actions: send an invite, edit their project roles, manage their API keys, remove their picture, reset their two-factor or delete them.',
     shownWhen: 'When the instance has at least one user.',
     requires: { permission: 'users:manage' },
     help: 'settings.api-keys',

@@ -1,4 +1,4 @@
-import type { AuthUser, AuthState } from '~~/types/api';
+import type { ApiResponse, AuthUser, AuthState } from '~~/types/api';
 import {
   InstanceRole,
   can as accessCan,
@@ -103,8 +103,9 @@ export const useAuth = () => {
     }
   };
 
+  /** Signs in with a password: answers `twoFactor` when the account's code is still to come (`verifyTwoFactor`). */
   const login = async (username: string, password: string) => {
-    const data = await $fetch<{ success: boolean; user: AuthUser }>('/api/auth/login', {
+    const data = await $fetch<{ success: boolean; user?: AuthUser; twoFactor?: true }>('/api/auth/login', {
       method: 'POST',
       body: { username, password },
     });
@@ -116,6 +117,16 @@ export const useAuth = () => {
       };
     }
 
+    return data;
+  };
+
+  /** Finishes a sign-in with its two-factor code or a recovery code; `remember` trusts this browser for 30 days. */
+  const verifyTwoFactor = async (code: string, remember: boolean) => {
+    const data = await $fetch<ApiResponse<typeof import('~~/server/api/auth/two-factor/verify.post').default>>(
+      '/api/auth/two-factor/verify',
+      { method: 'POST', body: { code, remember } },
+    );
+    authState.value = { authenticated: true, user: data.user as AuthUser };
     return data;
   };
 
@@ -190,6 +201,7 @@ export const useAuth = () => {
     authState,
     fetchUser,
     login,
+    verifyTwoFactor,
     logout,
     access,
     isAdmin,

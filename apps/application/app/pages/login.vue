@@ -4,7 +4,7 @@ import { accountEmailSchema } from '#shared/account-email';
 import { USERNAME_MAX_LENGTH } from '#shared/project-access';
 import { READ_ONLY_MESSAGE } from '#shared/operator-limits';
 
-const { login } = useAuth();
+const { login, verifyTwoFactor } = useAuth();
 const router = useRouter();
 const route = useRoute();
 const toast = useToast();
@@ -17,6 +17,10 @@ const state = reactive({
 
 const loading = ref(false);
 const error = ref('');
+
+// The second step of a sign-in for an account with two-factor on: after the password, or back from GitHub or Google.
+const codeStep = ref(route.query.step === 'code');
+const codeState = reactive({ code: '', remember: false });
 
 // The account a password was just set for: `/reset-password` hands its username over in the history entry's state.
 onMounted(() => {
@@ -168,7 +172,13 @@ async function handleLogin() {
   error.value = '';
 
   try {
-    await login(state.username, state.password);
+    const answer = await login(state.username, state.password);
+    if (answer.twoFactor) {
+      codeStep.value = true;
+      // In the address too, so a reload stays on the code step while the sign-in waits for it.
+      void router.replace({ query: { ...route.query, step: 'code' } });
+      return;
+    }
     toast.add({
       title: 'Login successful',
       color: 'success',
@@ -186,6 +196,37 @@ async function handleLogin() {
   } finally {
     loading.value = false;
   }
+}
+
+async function handleCode() {
+  if (!codeState.code.trim()) {
+    error.value = 'Type the code your authenticator app shows, or a recovery code';
+    return;
+  }
+  loading.value = true;
+  error.value = '';
+  try {
+    await verifyTwoFactor(codeState.code.trim(), codeState.remember);
+    toast.add({ title: 'Login successful', color: 'success' });
+    router.push(redirectTarget());
+  } catch (err: unknown) {
+    const data =
+      err && typeof err === 'object' && 'data' in err ? (err.data as { message?: string; errorCode?: string }) : {};
+    if (data?.errorCode === 'TWO_FACTOR_EXPIRED') backToPassword();
+    error.value = data?.message || 'The code could not be checked. Try again.';
+    toast.add({ title: 'Login failed', description: error.value, color: 'error' });
+  } finally {
+    loading.value = false;
+  }
+}
+
+/** Leaves the code step for the password form, as an expired sign-in must. */
+function backToPassword() {
+  codeStep.value = false;
+  codeState.code = '';
+  error.value = '';
+  state.password = '';
+  if (route.query.step) void router.replace({ query: { ...route.query, step: undefined } });
 }
 
 function startOAuth(provider: string) {
@@ -301,6 +342,39 @@ definePageMeta({
 
         <UButton type="submit" block :loading="setupLoading" :disabled="setupLoading"> Create admin account </UButton>
       </form>
+    </UCard>
+
+    <UCard v-else-if="codeStep" class="w-full max-w-md" data-testid="two-factor-step" data-shot="two-factor-step">
+      <template #header>
+        <h1 class="text-xl font-semibold">Two-factor sign-in</h1>
+      </template>
+
+      <UAlert v-if="error" color="error" :title="error" variant="subtle" class="mb-4" />
+
+      <form class="space-y-4" method="post" @submit.prevent="handleCode">
+        <UFormField
+          label="Code"
+          name="code"
+          description="The six digits your authenticator app shows, or one of your recovery codes."
+          required
+        >
+          <UInput
+            v-model="codeState.code"
+            type="text"
+            autocomplete="one-time-code"
+            placeholder="123456"
+            :disabled="loading"
+            autofocus
+            class="w-full"
+          />
+        </UFormField>
+        <UCheckbox v-model="codeState.remember" label="Remember this browser for 30 days" :disabled="loading" />
+        <UButton type="submit" block :loading="loading" :disabled="loading"> Verify </UButton>
+      </form>
+
+      <div class="mt-4 text-center">
+        <UButton variant="link" color="neutral" size="sm" @click="backToPassword"> Back to sign in </UButton>
+      </div>
     </UCard>
 
     <UCard v-else class="w-full max-w-md">

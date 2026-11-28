@@ -152,6 +152,7 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
       { id: 'account.email', label: 'Email address', help: 'account.email' },
       { id: 'account.connected-accounts', label: 'Connected accounts', help: 'account.connected-accounts' },
       { id: 'account.password', label: 'Password', help: 'account.password' },
+      { id: 'account.two-factor', label: 'Two-factor sign-in', help: 'account.two-factor' },
       { id: 'account.connected-apps', label: 'Connected apps', help: 'settings.connected-apps' },
       { id: 'account.run-requests', label: 'Your runs on my machine', help: 'settings.run-requests' },
       { id: 'account.api-keys', label: 'API keys', help: 'settings.api-keys' },

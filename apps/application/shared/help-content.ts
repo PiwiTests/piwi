@@ -1610,6 +1610,11 @@ export const HELP_TOPICS = {
     text: 'Change the password you sign in with. OAuth-only accounts manage their password through their provider.',
     doc: 'operate/authentication#user-management',
   },
+  'account.two-factor': {
+    title: 'Two-factor sign-in',
+    text: 'Every sign-in also asks for a code from an authenticator app, after your password or after GitHub or Google.\n\n- **Recovery codes** — ten codes shown once when you turn it on, each signing you in once if you lose the app\n- **Remember this browser** — skips the code there for 30 days, until your password changes or two-factor is turned off or reset\n- **Lost both** — an administrator resets it from Settings → Users',
+    doc: 'operate/two-factor-sign-in',
+  },
   'notifications.test-email': {
     title: 'Send test email',
     text: 'Send a test message through the configured SMTP server to verify delivery. Uses the environment-configured SMTP connection.',

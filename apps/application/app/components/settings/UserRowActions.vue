@@ -2,8 +2,8 @@
 /**
  * The per-user actions of Settings → Users, shared by the table and the phone
  * card list: send an invite, edit the user's project roles, manage their API
- * keys, remove their uploaded profile picture, delete them. The page owns what
- * each one does.
+ * keys, remove their uploaded profile picture, reset their two-factor sign-in,
+ * delete them. The page owns what each one does.
  */
 import { InstanceRole } from '#shared/permissions';
 import type { UserListItem } from '#shared/project-access';
@@ -16,6 +16,9 @@ defineProps<{
   canManageKeys: boolean;
   inviting?: boolean;
   removingPicture?: boolean;
+  resettingTwoFactor?: boolean;
+  /** Whether this row is the viewer's own account, whose two-factor they turn off from their account. */
+  isSelf?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -23,6 +26,7 @@ const emit = defineEmits<{
   'project-roles': [];
   'api-keys': [];
   'remove-picture': [];
+  'reset-two-factor': [];
   delete: [];
 }>();
 </script>
@@ -70,6 +74,17 @@ const emit = defineEmits<{
       :aria-label="`Remove the profile picture of ${user.username}`"
       :loading="removingPicture"
       @click="emit('remove-picture')"
+    />
+    <UButton
+      v-if="canManage && user.twoFactor && !isSelf"
+      icon="i-lucide-shield-off"
+      color="neutral"
+      variant="ghost"
+      size="sm"
+      title="Reset two-factor sign-in"
+      :aria-label="`Reset the two-factor sign-in of ${user.username}`"
+      :loading="resettingTwoFactor"
+      @click="emit('reset-two-factor')"
     />
     <UButton
       v-if="canManage"

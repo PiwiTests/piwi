@@ -358,6 +358,37 @@ async function confirmRemovePicture() {
     removingPictureUserId.value = null;
   }
 }
+
+// ── Two-factor sign-in ──────────────────────────────────────────────────────
+const resettingTwoFactorUserId = ref<number | null>(null);
+const twoFactorToReset = ref<UserListItem | null>(null);
+
+async function confirmResetTwoFactor() {
+  const user = twoFactorToReset.value;
+  twoFactorToReset.value = null;
+  if (!user) return;
+  resettingTwoFactorUserId.value = user.id;
+  try {
+    const { reset } = await $fetch<ApiResponse<typeof import('~~/server/api/users/[id]/two-factor.delete').default>>(
+      `/api/users/${user.id}/two-factor`,
+      { method: 'DELETE' },
+    );
+    patchUserRow(user.id, { twoFactor: false });
+    toast.add(
+      reset
+        ? { title: `Two-factor sign-in of ${user.username} reset`, color: 'success' }
+        : { title: `${user.username} had already turned two-factor sign-in off`, color: 'neutral' },
+    );
+  } catch (e) {
+    toast.add({
+      title: 'Failed to reset two-factor sign-in',
+      description: errorMessage(e, 'An error occurred'),
+      color: 'error',
+    });
+  } finally {
+    resettingTwoFactorUserId.value = null;
+  }
+}
 </script>
 
 <template>
@@ -410,11 +441,14 @@ async function confirmRemovePicture() {
               :can-manage-keys="canManageApiKeys(user)"
               :inviting="invitingUserId === user.id"
               :removing-picture="removingPictureUserId === user.id"
+              :resetting-two-factor="resettingTwoFactorUserId === user.id"
+              :is-self="user.id === authState.user?.id"
               class="shrink-0"
               @invite="handleInviteUser(user)"
               @project-roles="openRolesModal(user)"
               @api-keys="openApiKeysModal(user)"
               @remove-picture="pictureToRemove = user"
+              @reset-two-factor="twoFactorToReset = user"
               @delete="handleDeleteUser(user)"
             />
           </div>
@@ -518,10 +552,13 @@ async function confirmRemovePicture() {
               :can-manage-keys="canManageApiKeys(row.original)"
               :inviting="invitingUserId === row.original.id"
               :removing-picture="removingPictureUserId === row.original.id"
+              :resetting-two-factor="resettingTwoFactorUserId === row.original.id"
+              :is-self="row.original.id === authState.user?.id"
               @invite="handleInviteUser(row.original)"
               @project-roles="openRolesModal(row.original)"
               @api-keys="openApiKeysModal(row.original)"
               @remove-picture="pictureToRemove = row.original"
+              @reset-two-factor="twoFactorToReset = row.original"
               @delete="handleDeleteUser(row.original)"
             />
           </template>
@@ -663,6 +700,28 @@ async function confirmRemovePicture() {
       <template #footer>
         <UButton color="neutral" variant="ghost" label="Cancel" @click="pictureToRemove = null" />
         <UButton color="error" label="Remove picture" icon="i-lucide-image-off" @click="confirmRemovePicture" />
+      </template>
+    </UModal>
+  </ClientOnly>
+
+  <!-- Two-factor reset confirmation -->
+  <ClientOnly>
+    <UModal
+      :open="twoFactorToReset !== null"
+      title="Reset two-factor sign-in"
+      @update:open="(open: boolean) => !open && (twoFactorToReset = null)"
+    >
+      <template #body>
+        <p>
+          Turn off the two-factor sign-in of <strong>{{ twoFactorToReset?.username }}</strong
+          >? Do it only for someone who lost their authenticator and their recovery codes: they then sign in without a
+          code, and can turn it on again from their account.
+        </p>
+      </template>
+
+      <template #footer>
+        <UButton color="neutral" variant="ghost" label="Cancel" @click="twoFactorToReset = null" />
+        <UButton color="error" label="Reset two-factor" icon="i-lucide-shield-off" @click="confirmResetTwoFactor" />
       </template>
     </UModal>
   </ClientOnly>

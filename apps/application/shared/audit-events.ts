@@ -20,6 +20,10 @@ export const AUDIT_ACTIONS = [
   'auth.email-verified',
   'auth.provider-linked',
   'auth.provider-unlinked',
+  'auth.two-factor-enabled',
+  'auth.two-factor-disabled',
+  'auth.two-factor-reset',
+  'auth.recovery-codes-generated',
   'user.created',
   'user.invited',
   'user.updated',
@@ -362,6 +366,7 @@ const SIGN_IN_FAILURES: Record<string, string> = {
   'org-not-allowed': 'not a member of an allowed organization',
   'domain-not-allowed': 'the email domain is not allowed',
   'read-only': 'the instance is read-only',
+  'wrong-code': 'wrong two-factor code',
   'oauth-failed': 'the provider’s answer could not be used',
 };
 const failure = (reason: unknown) => SIGN_IN_FAILURES[String(reason)] ?? text(reason, 'no reason given');
@@ -384,6 +389,17 @@ const apiKey = (d: Record<string, unknown>) =>
 /** The environment an event names: `the environment staging`. */
 const environment = (d: Record<string, unknown>) =>
   d.environment ? `the environment ${String(d.environment)}` : 'an environment';
+/** ` and an authenticator code` for a sign-in that passed its second step, and how. */
+function secondFactor(d: Record<string, unknown>): string {
+  if (d.secondFactor === 'trusted-browser') return ', on a browser trusted for two-factor';
+  const trusts = d.trustedBrowser ? ', and trusted this browser for 30 days' : '';
+  if (d.secondFactor === 'code') return ` and an authenticator code${trusts}`;
+  if (d.secondFactor === 'recovery-code') {
+    const left = Number(d.recoveryCodesLeft ?? 0);
+    return ` and a recovery code (${left} left)${trusts}`;
+  }
+  return '';
+}
 const list = (values: unknown) => (Array.isArray(values) ? values.map(String).join(', ') : '');
 /** `: name, default branch` for the fields an event names as changed; nothing when it names none. */
 const fields = (changed: unknown) =>
@@ -424,8 +440,11 @@ export function describeAuditEvent(event: AuditEventEntry): string {
   const where = d.allProjects ? 'all projects' : (event.projectName ?? 'a deleted project');
   switch (event.action as AuditAction) {
     case 'auth.sign-in':
-      return `Signed in with ${signInMethod(d.method)}`;
+      return `Signed in with ${signInMethod(d.method)}${secondFactor(d)}`;
     case 'auth.sign-in-failed': {
+      if (d.reason === 'wrong-code') {
+        return `Failed to sign in as ${subject} with ${signInMethod(d.method)}: ${failure(d.reason)}`;
+      }
       if (d.method !== 'password') {
         const as = d.login ? ` as ${String(d.login)}` : '';
         return `Failed to sign in with ${signInMethod(d.method)}${as}: ${failure(d.reason)}`;
@@ -450,6 +469,14 @@ export function describeAuditEvent(event: AuditEventEntry): string {
       return `Linked ${provider(d.provider)} to ${subject}${d.by === 'email' ? ' by its verified email address' : ''}`;
     case 'auth.provider-unlinked':
       return `Unlinked ${provider(d.provider)} from ${subject}`;
+    case 'auth.two-factor-enabled':
+      return `Turned two-factor sign-in on for ${subject}`;
+    case 'auth.two-factor-disabled':
+      return `Turned two-factor sign-in off for ${subject}`;
+    case 'auth.two-factor-reset':
+      return `Reset the two-factor sign-in of ${subject}`;
+    case 'auth.recovery-codes-generated':
+      return `Made new recovery codes for ${subject}`;
     case 'user.created':
       return d.provider
         ? `Created ${subject} as ${roleLabel(d.role)} at a first sign-in with ${provider(d.provider)}`

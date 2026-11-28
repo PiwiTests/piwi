@@ -11,8 +11,8 @@ import { findUserByEmail } from '#shared/handlers/users';
 import type { AuditActor } from '#shared/audit-events';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
 import { auditClientIp } from './audit';
-import { setUserSession, isAuthEnabled, getCurrentUser } from './auth';
-import type { SessionData } from './auth';
+import { isAuthEnabled, getCurrentUser } from './auth';
+import { finishFirstStep } from './two-factor';
 import type { User } from '../database/schema';
 import {
   safeReturnPath,
@@ -672,16 +672,15 @@ export async function handleOAuthCallback(event: H3Event, provider: string): Pro
     const db = await getDatabase();
     const user = await findOrCreateOAuthUser(profile, db, auditClientIp(event));
 
-    // Set session
-    const sessionData: SessionData = {
-      userId: user.id,
-      sessionEpoch: user.sessionEpoch,
-    };
-    await setUserSession(event, sessionData);
+    const step = await finishFirstStep(event, db, user, provider);
+    if (step === 'code-needed') {
+      const back = returnTo && returnTo !== '/' ? `&redirect=${encodeURIComponent(returnTo)}` : '';
+      return `/login?step=code${back}`;
+    }
     await recordAuditEvent(db, accountActor(user, auditClientIp(event)), {
       action: 'auth.sign-in',
       subject: { type: 'user', id: user.id, name: user.username },
-      details: { method: provider },
+      details: { method: provider, ...(step === 'trusted-browser' ? { secondFactor: step } : {}) },
     });
 
     return returnTo ?? '/';
