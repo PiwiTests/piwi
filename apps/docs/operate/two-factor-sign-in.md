@@ -17,6 +17,11 @@ Under **Settings → Account → Two-factor sign-in**, **Turn on** shows a QR co
 authenticator app (one that reads six-digit, 30-second codes, as nearly all do), type the code the app shows, and Piwi
 shows ten **recovery codes**, this once. Keep them apart from the app: each one signs in once in place of a code.
 
+<figure>
+  <img src="/screenshots/two-factor-sign-in.png" alt="The Two-factor sign-in step: a Code field for the six digits of the authenticator app or a recovery code, a Remember this browser for 30 days checkbox, and Verify">
+  <figcaption>The step every sign-in shows once two-factor is on.</figcaption>
+</figure>
+
 From then on, every sign-in shows a **Two-factor sign-in** step. Type the app's code, or a recovery code. A code is
 accepted once, and ten wrong codes for an account lock its code step for fifteen minutes. The step lasts five minutes,
 after which you sign in again.

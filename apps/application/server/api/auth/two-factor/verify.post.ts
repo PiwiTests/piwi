@@ -12,7 +12,7 @@ import {
   setTrustedBrowser,
   setUserSession,
 } from '../../../utils/auth';
-import { checkCodeWithinLimits, currentTrustId } from '../../../utils/two-factor';
+import { checkCodeWithinLimits, currentTrustId, twoFactorStatus } from '../../../utils/two-factor';
 
 defineRouteMeta({
   openAPI: {
@@ -50,8 +50,10 @@ export default eventHandler(async (event) => {
   if (!pending) throw expired();
   const db = await getDatabase();
   const [user] = await db.select().from(users).where(eq(users.id, pending.userId));
-  // A password change, a sign-out everywhere or a deleted account since the first step ends the sign-in.
+  // A password change, a sign-out everywhere, a deleted account or two-factor turned off since the first step ends
+  // the sign-in: signing in again opens the session the first step now opens.
   if (!user || (user.sessionEpoch ?? 0) !== pending.sessionEpoch) throw expired();
+  if (!(await twoFactorStatus(db, user.id)).enabled) throw expired();
 
   const checked = await checkCodeWithinLimits(event, db, user.id, parsed.data.code);
   if (!checked) {

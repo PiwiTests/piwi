@@ -340,7 +340,7 @@ definePageMeta({
       </form>
     </UCard>
 
-    <UCard v-else-if="codeStep" class="w-full max-w-md" data-testid="two-factor-step">
+    <UCard v-else-if="codeStep" class="w-full max-w-md" data-testid="two-factor-step" data-shot="two-factor-step">
       <template #header>
         <h1 class="text-xl font-semibold">Two-factor sign-in</h1>
       </template>
