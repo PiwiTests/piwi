@@ -20,7 +20,8 @@ vi.mock('#shared/handlers/audit-events', () => ({
 }));
 vi.mock('../../server/utils/auth', () => ({
   isAuthEnabled: () => state.authEnabled,
-  getCurrentUser: async () => state.user,
+  // The session as signing out reads it: whoever it signs in, a person the two-factor requirement holds back included.
+  readSession: async () => (state.user ? { user: state.user, twoFactorOn: false } : null),
   revokeUserSessions: async (userId: number) => {
     state.calls.push(`revoke:${userId}`);
     return 1;
