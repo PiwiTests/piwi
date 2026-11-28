@@ -36,6 +36,24 @@
       }
     }
   },
+  "common_healthWireDashboardTooOld": {
+    "message": "$host$ é mais antigo que este Piwi Picker: atualize o painel, ou ele pode não ler tudo o que o Piwi Picker envia.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
+  "common_healthWireToolTooOld": {
+    "message": "$host$ espera um Piwi Picker mais recente: atualize o Piwi Picker, ou $host$ pode não ler tudo o que o Piwi Picker envia.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "common_healthUnreachable": {
     "message": "$host$ não responde desde $time$, $settings$.",
     "placeholders": {

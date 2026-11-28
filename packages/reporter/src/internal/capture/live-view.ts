@@ -58,6 +58,7 @@ import {
   type WatchedLane,
 } from './lane-layers.js';
 import type { PageFrame } from './page-view.js';
+import { wireHeaders } from '../transport/wire-check.js';
 
 /**
  * The worker's connection to the team instance for the run page's live view (`@piwitests/core/live-view`), when the
@@ -702,6 +703,7 @@ function connect(own: Link): void {
       Accept: 'text/event-stream',
       Authorization: `Bearer ${own.address.key}`,
       'Cache-Control': 'no-cache',
+      ...wireHeaders(),
     },
   });
   own.stream = request;
@@ -1470,6 +1472,7 @@ function sendBody(own: Link, body: string | Uint8Array, type: string): Promise<n
         'Content-Type': type,
         'Content-Length': typeof body === 'string' ? Buffer.byteLength(body) : body.length,
         Authorization: `Bearer ${own.address.key}`,
+        ...wireHeaders(),
       },
     });
     request.on('socket', (socket) => socket.unref());

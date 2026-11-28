@@ -2,6 +2,7 @@
 import { createRequire } from 'node:module';
 import { detectCi } from '../src/internal/support/ci.js';
 import { playwrightVersionAtLeast } from '../src/internal/support/playwright-version.js';
+import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
 
 export interface RecordedReq {
   method: string;
@@ -29,6 +30,8 @@ export type RouteHandler = (req: RecordedReq, res: http.ServerResponse) => void;
 export function startServer(handler: RouteHandler): Promise<FakeServer> {
   const requests: RecordedReq[] = [];
   const server = http.createServer((req, res) => {
+    // A fake dashboard answers as one of this wire version does.
+    res.setHeader(WIRE_HEADER, dashboardWireHeader());
     const chunks: Buffer[] = [];
     req.on('data', (chunk: Buffer) => {
       chunks.push(chunk);
@@ -77,6 +80,8 @@ export async function startServerOnTestPort(handler: RouteHandler): Promise<Fake
   for (let port = TEST_PORTS.first; port <= TEST_PORTS.last; port++) {
     const requests: RecordedReq[] = [];
     const server = http.createServer((req, res) => {
+      // A fake dashboard answers as one of this wire version does.
+      res.setHeader(WIRE_HEADER, dashboardWireHeader());
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => {
         chunks.push(chunk);

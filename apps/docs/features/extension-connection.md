@@ -34,10 +34,11 @@ own a key, and none is needed.
 
 ### Is the connection working?
 
-The popup says how the last request to your instance went, under **Active project** ("Connected to
-piwi.example.com, checked 5 minutes ago"), or since when nothing answers, the key is refused or the instance answers
-with errors, with a link to the settings, which show the same beside the address. A revoked key thus shows at the
-next request, before a tool fails: click **Connect** again.
+The popup says, under **Active project**, when the last request to your instance worked, or since when nothing
+answers, the key is refused or the instance answers with errors, with a link to the settings, which show the same
+beside the address. A revoked key shows at the next
+request: click **Connect** again. A line below says when the instance or Piwi Picker needs an
+[update](/operate/upgrading#upgrading-the-reporter-and-the-other-tools).
 
 ### Use an API key instead
 

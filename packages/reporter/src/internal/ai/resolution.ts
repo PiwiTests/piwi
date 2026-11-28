@@ -20,6 +20,7 @@ import { groundElement } from './ground.js';
 import { assertPostcondition, buildLocator, executeStep } from './interpreter.js';
 import { extractPlaceholders, isParametric, maskValues, type ParamValues } from './params.js';
 import { DesktopNotProvenError } from '../transport/http-client.js';
+import { wireHeaders } from '../transport/wire-check.js';
 
 /** ARIA snapshots can be large; cap what we send so cost/latency stay bounded. */
 const MAX_SNAPSHOT_CHARS = 24_000;
@@ -107,7 +108,7 @@ export class ServerStepResolver implements StepResolver {
     if (carriesDesktopToken) await this.requireProof();
     const res = await fetch(url, {
       method: 'POST',
-      headers,
+      headers: { ...wireHeaders(), ...headers },
       body: JSON.stringify(request),
       ...(carriesDesktopToken ? { redirect: 'error' as const } : {}),
     });

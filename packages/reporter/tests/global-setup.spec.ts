@@ -20,6 +20,7 @@ import {
   loadAriaSampleSet,
   resetAriaSampleCache,
 } from '../src/internal/support/aria-sampling.js';
+import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
 
 vi.mock('../src/internal/support/run-log.js', async (importOriginal) => {
   const actual = await importOriginal<typeof RunLog>();
@@ -37,6 +38,8 @@ function startServer(
 ): Promise<{ server: http.Server; url: string; requests: RecordedReq[] }> {
   const requests: RecordedReq[] = [];
   const server = http.createServer((req, res) => {
+    // A fake dashboard answers as one of this wire version does.
+    res.setHeader(WIRE_HEADER, dashboardWireHeader());
     let body = '';
     req.on('data', (chunk) => {
       body += chunk;

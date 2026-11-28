@@ -158,6 +158,8 @@ responsibilities.
   streaming routes build their own run bodies: `/setup` in `public/global-setup.ts`, `/finish` in
   `internal/submit/run-submitter.ts`, `/start` and `/begin` in `internal/streaming/stream-manager.ts`, so a run-level
   field the server reads while streaming is added there too.
+- **Every request to a dashboard names the wire version** (`wireHeaders()`, `internal/transport/wire-check.ts`), and
+  `HttpClient` and `cliFetch` warn once per dashboard of a gap, never refusing (`tests/wire-check.spec.ts`).
 - **A streaming request carries its run's token twice**: in its body and in the `RUN_TOKEN_HEADER` header
   (`runTokenHeaders`, `internal/transport/http-client.ts`), the setup token to `/begin`, the stream token to `/events`,
   `/finish` and `/live-resources`. The dashboard refuses a run of this reporter (the `reporterVersion` `/setup` and

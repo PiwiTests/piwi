@@ -7,7 +7,13 @@ import {
   takeRecordStartError,
 } from '../shared/recording-storage.js';
 import { CONNECTION_KEY, getConnectionSettings, isConnected, mappedProjects } from '../shared/connection-settings.js';
-import { CONNECTION_HEALTH_KEY, getConnectionHealth, healthSentence } from '../shared/connection-health.js';
+import {
+  CONNECTION_HEALTH_KEY,
+  getConnectionHealth,
+  healthSentence,
+  wireGapSentence,
+} from '../shared/connection-health.js';
+import { getWireGap, WIRE_GAPS_KEY } from '../shared/wire-gap.js';
 import { getActiveProjectOverride, setActiveProjectOverride, resolveActiveProject } from '../shared/active-project.js';
 import { workerState } from '../shared/worker-status.js';
 import { initI18n, localizeDocument, t, tn, tNodes, formatNumber } from '../shared/i18n.js';
@@ -39,6 +45,7 @@ const coverageHint = document.getElementById('coverage-hint')!;
 const screenshotBtn = document.getElementById('screenshot') as HTMLButtonElement;
 const replayBtn = document.getElementById('replay') as HTMLButtonElement;
 const healthLine = document.getElementById('connection-health') as HTMLElement;
+const wireLine = document.getElementById('wire-gap') as HTMLElement;
 const runsButton = document.getElementById('runs') as HTMLButtonElement;
 const runsHint = document.getElementById('runs-hint')!;
 /** The status line, filled only when a tool cannot run here: why, after a warning icon. */
@@ -265,6 +272,9 @@ function renderAddSite(url: string | undefined, unmatched: boolean): void {
 async function renderConnectionHealth(): Promise<void> {
   const connection = await getConnectionSettings();
   const health = await getConnectionHealth(connection.instanceUrl);
+  const wireGap = await getWireGap(connection.instanceUrl).catch(() => null);
+  wireLine.hidden = !health || health.outcome !== 'ok' || !wireGap;
+  wireLine.textContent = !wireLine.hidden && wireGap ? wireGapSentence(wireGap, connection.instanceUrl) : '';
   healthLine.hidden = !health;
   if (!health) {
     healthLine.replaceChildren();
@@ -287,7 +297,7 @@ async function renderConnectionHealth(): Promise<void> {
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (CONNECTION_HEALTH_KEY in changes || CONNECTION_KEY in changes)) {
+  if (area === 'local' && (CONNECTION_HEALTH_KEY in changes || CONNECTION_KEY in changes || WIRE_GAPS_KEY in changes)) {
     void renderConnectionHealth().catch(() => undefined);
   }
 });

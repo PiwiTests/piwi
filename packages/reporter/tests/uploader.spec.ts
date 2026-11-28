@@ -8,6 +8,7 @@ import { FileHandler } from '../src/internal/files/file-handler.js';
 import { HttpClient } from '../src/internal/transport/http-client.js';
 import { Logger } from '../src/internal/support/logger.js';
 import type { CollectedTestCase } from '../src/types.js';
+import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
 
 interface RecordedReq {
   method: string;
@@ -20,6 +21,8 @@ function startServer(
 ): Promise<{ server: http.Server; url: string; requests: RecordedReq[] }> {
   const requests: RecordedReq[] = [];
   const server = http.createServer((req, res) => {
+    // A fake dashboard answers as one of this wire version does.
+    res.setHeader(WIRE_HEADER, dashboardWireHeader());
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {

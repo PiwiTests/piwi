@@ -6,6 +6,7 @@
  */
 
 import { connectFailureWords } from '@piwitests/editor/connect-failures';
+import { WIRE_HEADER, WIRE_VERSION } from '@piwitests/core/wire-version';
 
 export class InstanceError extends Error {
   constructor(readonly status: number) {
@@ -122,6 +123,7 @@ async function send<T>(base: string, path: string, init: { apiKey?: string | nul
   const response = await fetch(`${base}${path}`, {
     method: init.body === undefined ? 'GET' : 'POST',
     headers: {
+      [WIRE_HEADER]: String(WIRE_VERSION),
       ...(init.apiKey ? { 'X-API-Key': init.apiKey } : {}),
       ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },

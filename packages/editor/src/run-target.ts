@@ -28,6 +28,7 @@ import {
   RequestHostError,
   type RequestHostStatus,
 } from './request-host';
+import { setWireTool } from './http';
 import { planRequestedRun, requiredTagsFilterArg, type RequestPlan, type RequestRunVariables } from './request-run';
 import {
   runTargetErrorSentence,
@@ -318,9 +319,13 @@ export function setRunTargetVersion(version: string): void {
 
 let appKind: 'runner' | 'desktop' = 'desktop';
 
-/** Which app serves the target, named to the instance in the device flow: `desktop` unless set by Piwi Runner. */
+/**
+ * Which app serves the target, named to the instance in the device flow (`desktop` unless set by Piwi Runner), and in
+ * the warning of a gap between wire versions.
+ */
 export function setRunTargetKind(kind: 'runner' | 'desktop'): void {
   appKind = kind;
+  setWireTool(kind === 'runner' ? 'Piwi Runner' : 'Piwi desktop app');
 }
 
 function platformName(): string {
@@ -1082,6 +1087,7 @@ export function resetDesktopRunTarget(): void {
   shutdownRunTarget();
   appVersion = '0.0.0';
   appKind = 'desktop';
+  setWireTool('Piwi editor extension');
   state.links = new Map();
   state.linksFor = null;
 }

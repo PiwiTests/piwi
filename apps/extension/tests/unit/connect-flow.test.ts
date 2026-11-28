@@ -5,6 +5,7 @@ import { addServerPattern, fetchServerPatterns, pollConnect, startConnect } from
 import { setInstanceApiKey, type ConnectionSettings } from '../../src/shared/connection-settings';
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import type * as SecretStore from '../../src/shared/secret-store';
+import { wireHeaders } from '../../src/shared/wire-gap.js';
 
 // The extension's IndexedDB, in memory: the client reads the key from it.
 const secrets = memorySecretArea();
@@ -253,7 +254,7 @@ describe('the connect and pattern requests', () => {
     expect(answer.items).toHaveLength(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://piwi.test/api/extension/url-patterns');
-    expect(init.headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect(init.headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
   });
 
   test('addServerPattern explains a refusal', async () => {

@@ -197,6 +197,13 @@
       .connection-health a {
         color: var(--accent-fg);
       }
+      /* Under the line of a connection that works: the dashboard's wire version and Piwi Picker's differ. It wraps. */
+      .wire-gap {
+        margin: -4px 0 8px 18px;
+        font-size: 11.5px;
+        line-height: 16px;
+        color: var(--fg);
+      }
       .grid {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -514,6 +521,7 @@
 
       <!-- Whether the connected instance answered its last request, and when: filled from chrome.storage.local. -->
       <p id="connection-health" class="connection-health" role="status" hidden></p>
+      <p id="wire-gap" class="wire-gap" role="status" hidden></p>
 
       <div class="grid actions">
         <button id="record" class="tile" type="button" aria-keyshortcuts="1">

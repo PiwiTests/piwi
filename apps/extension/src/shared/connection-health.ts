@@ -1,3 +1,4 @@
+import type { WireGap } from '@piwitests/core/wire-version';
 import { t, tNodes, uiLanguage } from './i18n.js';
 
 /**
@@ -202,6 +203,15 @@ export function healthSentence(
     default:
       return tNodes('common_healthError', { host, time: since, settings: settings(t('common_healthCheck')) });
   }
+}
+
+/**
+ * The popup's line under that of a connection that works, when the instance's wire version and Piwi Picker's differ:
+ * which of the two to update.
+ */
+export function wireGapSentence(gap: WireGap, instanceUrl: string): string {
+  const host = instanceHost(instanceUrl);
+  return t(gap === 'tool-too-old' ? 'common_healthWireToolTooOld' : 'common_healthWireDashboardTooOld', { host });
 }
 
 /** The settings page's pill: a few words, after the instance's address. */

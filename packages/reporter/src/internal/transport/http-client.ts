@@ -7,6 +7,7 @@ import { REQUEST_TOKEN_PREFIX } from '@piwitests/core/run-request';
 import { RUN_TOKEN_HEADER } from '@piwitests/core/wire';
 import { Logger } from '../support/logger.js';
 import { READ_ONLY_CODE, refusalCode } from './refusal-code.js';
+import { wireHeaders, wireWarningFor } from './wire-check.js';
 
 export { FormData };
 
@@ -481,7 +482,7 @@ export class HttpClient {
       }
       const url = new URL(pathname, this.serverUrl);
       const transport = url.protocol === 'https:' ? https : http;
-      const headers: Record<string, string | number> = { ...opts.headers };
+      const headers: Record<string, string | number> = { ...wireHeaders(), ...opts.headers };
       this.applyAuth(headers, opts.auth);
 
       const req = transport.request(
@@ -493,6 +494,8 @@ export class HttpClient {
           headers,
         },
         (res) => {
+          const wireWarning = wireWarningFor(this.serverUrl, res.statusCode ?? 0, res.headers['piwi-wire']);
+          if (wireWarning) this.logger.warn(wireWarning);
           // Decoded once whole: a character can span two chunks.
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => {

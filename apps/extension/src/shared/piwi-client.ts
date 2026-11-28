@@ -25,6 +25,7 @@ import { desktopOrigin, getDesktopSettings, type DesktopSettings } from './deskt
 import type { PiwiSteps } from '@piwitests/core/steps';
 import { bugReportUrl, normalizeBaseUrl } from './instance-links.js';
 import { proveEditor, type EditorProof } from './editor-proof.js';
+import { noteWireAnswer, wireHeaders } from './wire-gap.js';
 import { t } from './i18n.js';
 
 /**
@@ -80,8 +81,22 @@ async function authHeaders(settings: ConnectionSettings, apiKey?: string): Promi
   return { 'X-API-Key': key };
 }
 
-/** `fetch` that refuses a redirect rather than following it with the request's headers. */
-function request(url: string, init: RequestInit): Promise<Response> {
+/**
+ * `fetch` to a dashboard (an instance or the desktop app) that refuses a redirect rather than following it with the
+ * request's headers. It names the wire version Piwi Picker speaks, and keeps the gap the answer shows (`noteWireAnswer`).
+ */
+async function request(url: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(url, {
+    ...init,
+    headers: { ...wireHeaders(), ...(init.headers as Record<string, string> | undefined) },
+    redirect: 'error',
+  });
+  void noteWireAnswer(url, response).catch(() => undefined);
+  return response;
+}
+
+/** `fetch` to a paired editor, which is no dashboard, refusing a redirect. */
+function editorRequest(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, { ...init, redirect: 'error' });
 }
 
@@ -406,8 +421,8 @@ export interface ConnectStart {
   expiresIn: number;
 }
 
-async function postJson(url: string, body: unknown): Promise<Response> {
-  return request(url, {
+async function postJson(url: string, body: unknown, to: 'dashboard' | 'editor' = 'dashboard'): Promise<Response> {
+  return (to === 'editor' ? editorRequest : request)(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -561,7 +576,7 @@ export async function postToEditor(
   if (proof === 'outdated') return { ok: false, error: t('common_editorOutdated') };
   if (proof !== 'proven') return { ok: false, error: t('common_editorNotProven') };
   try {
-    const res = await request(pairing.url, {
+    const res = await editorRequest(pairing.url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${pairing.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1021,7 +1036,7 @@ export async function findEditors(bases: readonly string[]): Promise<FoundEditor
   const found = await Promise.all(
     [...new Set(bases)].map(async (base): Promise<FoundEditor | null> => {
       try {
-        const res = await request(`${base}${EDITOR_HELLO_PATH}`, {
+        const res = await editorRequest(`${base}${EDITOR_HELLO_PATH}`, {
           signal: AbortSignal.timeout(EDITOR_HELLO_TIMEOUT_MS),
         });
         const hello = res.ok ? parseEditorHello(await res.json()) : null;
@@ -1041,7 +1056,7 @@ export async function findEditors(bases: readonly string[]): Promise<FoundEditor
 export async function startEditorPairing(base: string, client: ClientInfo): Promise<EditorPairingStart> {
   let res: Response;
   try {
-    res = await postJson(`${base}${EDITOR_PAIRINGS_PATH}`, client);
+    res = await postJson(`${base}${EDITOR_PAIRINGS_PATH}`, client, 'editor');
   } catch {
     throw new Error(t('options_editorPairUnreachable', { url: base }));
   }
@@ -1065,7 +1080,7 @@ export async function pollEditorPairing(
   pairing: EditorPairingStart,
   code: string,
 ): Promise<EditorPairingPollAnswer> {
-  const res = await request(`${base}${EDITOR_PAIRINGS_PATH}/${pairing.id}`, {
+  const res = await editorRequest(`${base}${EDITOR_PAIRINGS_PATH}/${pairing.id}`, {
     headers: { [EDITOR_PAIRING_SECRET_HEADER]: pairing.secret },
     signal: timeout(),
   });

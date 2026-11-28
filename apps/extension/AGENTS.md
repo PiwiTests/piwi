@@ -85,6 +85,8 @@ each rule below ends with the section to read there.
   `src/options/` and the worker only (`piwi-client.ts`, and `run-hubs.ts` and `hub-connection.ts` for the editor's
   runs); content scripts and the Runs window ask the worker. `piwi-client.test.ts` fails on a file of `src/content/`
   importing `piwi-client.ts`. (see "The requests and who makes them")
+- **A dashboard request goes through `request()` of `piwi-client.ts`, which names the wire version; an editor's
+  through `editorRequest()`.** (`wire-gap.test.ts`; see "Connection health")
 - **Connected mode is opt-in, off by default, and never sends a recording or anything read from a page on its own.** A bug report, a replay
   verdict or steps for the desktop app go only from a preview the user confirms; a new feature that sends recorded data
   needs the same opt-in, separation and preview. (see "What is read and what is sent")

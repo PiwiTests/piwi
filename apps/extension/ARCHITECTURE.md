@@ -739,6 +739,10 @@ that imports `piwi-client.ts` directly. Keep it that way.
 - The popup's line under the project row and the settings page's pill beside the address read it for the instance kept
   only, and redraw on `chrome.storage.onChanged`. Disconnect clears it.
 - A new request to the instance goes through the same wrapper.
+- `src/shared/wire-gap.ts` keeps, by origin (`piwiWireGaps`, no secret), the gap between the wire version a dashboard
+  answered with and Piwi Picker's, from each answer of `request()` that succeeded without a redirect, one write at a
+  time. The popup shows the instance's on a line of its own under the connection's (`#wire-gap`), while the connection
+  works. A dashboard that names no version was released before the header, and speaks the first.
 
 ### Cache freshness
 

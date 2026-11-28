@@ -17,6 +17,7 @@ import { defaultDesktopConfigPath, readDesktopConfig, readDesktopHub, sinceBoot 
 import { editorsFolder, folderOnDisk, realFolder, stillServing } from '../internal/config/hub.js';
 import { PIWI_DESKTOP_CONFIG_ENV } from '../internal/config/env.js';
 import { getReporterVersion } from '../internal/support/reporter-version.js';
+import { wireHeaders } from '../internal/transport/wire-check.js';
 
 /** The MCP versions the router speaks, the newest first. */
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -108,6 +109,7 @@ async function postToHost(host: RouterHost, body: RpcMessage, ms: number, signal
     headers: {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
+      ...wireHeaders(),
       ...host.headers,
     },
     body: JSON.stringify(body),

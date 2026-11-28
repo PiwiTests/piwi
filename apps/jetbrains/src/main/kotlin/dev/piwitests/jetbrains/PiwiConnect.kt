@@ -117,6 +117,7 @@ object PiwiInstance {
         val request = HttpRequest.newBuilder(URI("$url$path")).timeout(Duration.ofSeconds(Glue.ANSWER_TIMEOUT_S.toLong()))
         if (json == null) request.GET() else request.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json))
         if (!key.isNullOrEmpty()) request.header("X-API-Key", key)
+        request.header(Glue.WIRE_HEADER, Glue.WIRE_VERSION.toString())
         val client = if (Glue.isLoopback(url)) loopback else http
         val response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
         if (response.statusCode() !in 200..299) throw HttpStatus(response.statusCode())
