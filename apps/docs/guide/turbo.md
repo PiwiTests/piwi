@@ -140,7 +140,8 @@ README](https://github.com/PiwiTests/piwi/tree/main/packages/turbo#experimental-
 - `fastScreenshots` (Chromium) encodes PNG screenshots for speed, and `screenshotMatches` passes a screenshot
   assertion whose capture is known to match without decoding the images.
 - `retryIntervals` shortens the waits of Playwright's retry loop, and `skipStabilityWait` stops pointer actions waiting
-  for the element to keep still: keep it off for apps that ignore input while animating.
+  for the element to keep still: keep it off for apps that ignore input while animating, or that slide a dialog
+  in as it opens.
 - `fastActions` cuts the round trips an action makes with the browser: one to find its element in place of three, and
   on Chromium the click point asked for with the scroll.
 - `failFast` ends a failing assertion once nothing can change the page; keep it off for a test changing the page

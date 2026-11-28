@@ -231,7 +231,9 @@ withOptimizations(config, {
   off for a test that changes the page from its own Node code while an assertion waits, and for a page that waits on
   something else, such as another browser context or a browser prompt.
 - **`skipStabilityWait`**: clicks, hovers, taps and drags stop waiting for the element to keep still. The visible,
-  enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate.
+  enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those that
+  move what they have just shown: a button of a dialog that slides in as it opens can be pressed where it stands and
+  released beside it, which clicks nothing. One such test lost its click in 5 of 168 runs.
 - **`fastReset`** (Chromium, with `reuseContext`): between tests, the storage of every origin the test visited, the
   tab's session storage included, is cleared through CDP once Playwright's reset has moved the tab to `about:blank`,
   where Playwright's reset loads each origin again to clear it. The mouse is moved away from the tab only after a test

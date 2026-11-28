@@ -81,8 +81,9 @@ export interface Optimizations {
     failFast?: boolean;
     /**
      * Clicks, hovers, taps and drags stop waiting for the element to keep still for two animation frames. The visible,
-     * enabled and hit-target checks stay, so an element still moving under the pointer is retried. Leave it off for
-     * apps that ignore input while they animate.
+     * enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those
+     * that move what they have just shown: an element can be pressed where it stands and released beside it, which
+     * clicks nothing.
      */
     skipStabilityWait?: boolean;
     /**

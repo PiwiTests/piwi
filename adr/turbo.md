@@ -98,7 +98,7 @@ out.
 | `retryIntervals` | Reference workload: −6.0% wall, lower in all five rounds, for +3.2% CPU. |
 | `fastScreenshots` | Flashwright's screenshot suite: `max` 1.34× against 1.14× without it. No measurable change on the reference workload, where screenshots are 2% of the test time. |
 | `failFast` | Reference workload, red run of six failing assertions: −22% (25.2 s to 19.6 s), with the same failures and no false one. |
-| `skipStabilityWait` | One worker: TodoMVC 1.11× vs 1.03×, Shop 1.20× vs 1.10×, Inventory 1.06× vs 0.99×. |
+| `skipStabilityWait` | One worker: TodoMVC 1.11× vs 1.03×, Shop 1.20× vs 1.10×, Inventory 1.06× vs 0.99×. It lost a click on a button of a dialog that slides in, in 5 of 168 runs of one test of the shop suite (below). |
 | `fastReset` | noop 0.93× vs 0.83×, TodoMVC 1.41× vs 1.21×, Shop 1.28× vs 1.27×. |
 | `fastStackTraces` | noop 1.04× vs 0.96×, TodoMVC 1.37× vs 1.30×, Shop 1.28× vs 1.29×. The server's stack at each evaluation left out, on top: TodoMVC 5,082 to 4,761 ms, SVGOMG 2,128 to 2,044 ms (5 runs each). The errors prepared for each call's timeout (two a call, for the instrumentation before and after it, and a third for a call with a timeout) and each command's failure, on Playwright 1.65.1: a profile of a test of 3,600 fills, clicks and assertions gave 370 ms to the commands' errors, of 6.2 s not spent waiting for the browser; on TodoMVC they were under 1% of a run. A command's error keeps one frame, without which Playwright leaves its message out of its stack: 40 frames deep under an async chain, making one took 2.8 µs, against 1.4 µs with no frame and 20 µs with 200. Each part alone, on and off in alternation over 30 rounds of 150 `locator.isVisible()` calls, two runs: 1.2 and 2.5% less time per call for the commands, 0.6 and 4.9% for the timeouts, within the 5% the same call varies by from run to run; nothing measurable on a fill. |
 | `fastReset`, the tab's second reset left out | On Flashwright's TodoMVC, Playwright's reset of a reused context took 31 ms, 17 of them in the tab's own reset: a second load of `about:blank`, then the viewport and media applied again, then the mouse moved away. Without the first two when the test changed neither, left no fake clock or WebAuthn credentials installed (their scripts leave the context only after its reset loaded `about:blank`, so that document still runs them), and the next test asks for the same context options: 14 ms, and the suite (one worker, 5 runs, `max`) 4,285 to 4,148 ms. |
@@ -172,8 +172,45 @@ such a suite.
 
 The failing test is always the same, at the same step: `dashboards.spec.ts` clicks a row's menu button and no menu item
 appears. It failed in 3 of 5 runs of the shard with `max` and in none of 6 with stock or `fast`; alone, repeated 24
-times, and with the spec files before it, it passed with `max`, and the hook behind it is not known. Playwright 1.65.1
-stays out of `TESTED_VERSIONS` until it is.
+times, and with the spec files before it, it passed with `max`. A probe in the page, run on the shard, showed a race in
+the test: the list is server-rendered, and the test clicked the button with no wait for hydration. On four failing
+attempts the click reached the page 108 to 134 ms after its `load` event, while Nuxt was hydrating, which ended 390
+and 510 ms after `load` in the two attempts that recorded it. Stock and `fast` have the same race and win it by 10 to
+93 ms (four runs): their click reached the page 344 to 446 ms after `load`. In the `fast` run whose calls were logged,
+it waited 220 ms behind the ARIA snapshot that Piwi's capture fixtures take of the row; in the `max` run, the click
+was sent 43 ms after it started, ahead of that snapshot. No single hook is behind it:
+without `skipStabilityWait`, and without `earlyInjection`, the attempt failed the same way. The test now waits for
+hydration, and two runs of the shard with `max` passed, the click after it in both.
+
+Flashwright's whole matrix on the same day, on a 4-CPU machine: stock, `max` through `piwi-turbo`, and Flashwright
+1.64.1-flashwright.12, stock and turbo on Playwright 1.65.1, 5 alternating runs each, one worker unless said:
+
+| Scenario | Stock | turbo `max` | Flashwright |
+|---|---:|---:|---:|
+| todomvc | 7,499 ms | 4,246 ms (1.77×) | 3,196 ms (2.35×) |
+| todomvc, 4 workers | 3,887 ms | 2,559 ms (1.52×) | 1,989 ms (1.95×) |
+| svgomg | 3,018 ms | 1,845 ms (1.64×) | 1,522 ms (1.98×) |
+| svgomg, 4 workers | 2,228 ms | 1,727 ms (1.29×) | 1,374 ms (1.62×) |
+| shop | 8,662 ms | 5,761 ms (1.50×) | 4,367 ms (1.98×) |
+| shop, 4 workers | 4,250 ms | 3,187 ms (1.33×) | 2,305 ms (1.84×) |
+| inventory | 11,647 ms | 11,091 ms (1.05×) | 6,184 ms (1.88×) |
+| inventory, 4 workers | 5,250 ms | 4,761 ms (1.10×) | 2,941 ms (1.79×) |
+| noop | 2,049 ms | 1,345 ms (1.52×) | 884 ms (2.32×) |
+| interaction | 2,875 ms | 1,565 ms (1.84×) | 1,116 ms (2.58×) |
+| assertion | 2,456 ms | 1,676 ms (1.47×) | 1,056 ms (2.33×) |
+| navigation | 2,636 ms | 1,643 ms (1.60×) | 1,126 ms (2.34×) |
+| setup | 2,556 ms | 1,443 ms (1.77×) | 941 ms (2.72×) |
+| backend | 3,714 ms | 2,290 ms (1.62×) | 1,673 ms (2.22×) |
+| failure | 6,079 ms | 2,130 ms (2.85×) | 2,319 ms (2.62×) |
+| broken | 6,715 ms | 4,198 ms (1.60×) | 2,340 ms (2.87×) |
+| screenshot | 4,347 ms | 2,038 ms (2.13×) | 1,877 ms (2.32×) |
+| capture | 3,729 ms | 2,144 ms (1.74×) | 1,819 ms (2.05×) |
+
+One `max` run of the shop suite at four workers failed a test, which Flashwright's and stock's runs did not: a click
+on a button of a dialog that slides in 20 px as it opens. The button was pressed where it stood and released 5 ms
+later, once the dialog had moved, beside it: the page got a click on the dialog, not on the button. The test failed
+in 5 of 168 runs with `max` and in none of 96 with `skipStabilityWait` off, the wait that hook leaves out being the
+one that lets the dialog arrive.
 
 Where the rest of an action's time goes, measured after `fastActions` on the same machine: one raw `Runtime.evaluate`
 round trip with Chromium takes 0.19 ms and `Input.insertText` 0.4 ms, where `page.evaluate(() => 1)` takes 0.59 ms,
