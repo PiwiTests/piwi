@@ -1493,7 +1493,7 @@ object Glue {
         "not-piwi" to "not a Piwi instance: nothing answers Piwi's requests at this address (404)",
         "not-piwi-page" to "not a Piwi instance: the address answers with a page, not Piwi's requests",
         "status" to "the instance answered {status}",
-        "read-only" to "the instance is read-only for now: it takes no new connection until it is writable again",
+        "read-only" to "the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead",
         "untrusted" to "{client} does not trust the certificate of {host}. {trust}",
         "expired" to "the certificate of {host} has expired",
         "not-yet-valid" to "the certificate of {host} is not valid yet: check this machine's clock",

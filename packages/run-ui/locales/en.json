@@ -137,7 +137,7 @@
   },
   "runui_connectionErrorReadOnly": {
     "message": "The instance is read-only for now: it takes no new connection until it is writable again.",
-    "description": "Under the state of the connection: the instance is read-only for now (its administrator set it so), and refused the connection."
+    "description": "Under the state of the connection: the instance is read-only for now (as whoever runs it set it), and refused the connection."
   },
   "runui_yourTeamInstance": {
     "message": "your team instance",

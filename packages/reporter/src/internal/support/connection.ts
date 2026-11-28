@@ -154,12 +154,16 @@ function withWireHeader(headers: RequestInit['headers']): NonNullable<RequestIni
 }
 
 /**
- * What a dashboard's refusal says, for a command's line: the dashboard's own sentence (that it is read-only, or past
- * its storage quota), else the start of a body that is not the dashboard's, else null.
+ * What a refusal says, for a command's line: the `message` of a JSON body (the dashboard's own sentence, that it is
+ * read-only or past its storage quota), else the first line of a plain text body, else null (no body, or a page such
+ * as a proxy's error page).
  */
 export async function refusalText(response: Response): Promise<string | null> {
-  const text = await response.text().catch(() => '');
-  return refusalOf(text).message ?? (text.trim().slice(0, 400) || null);
+  const text = (await response.text().catch(() => '')).trim();
+  const message = refusalOf(text).message;
+  if (message) return message.slice(0, 400);
+  if (!text || text.startsWith('<')) return null;
+  return text.split(/\r?\n/, 1)[0]!.slice(0, 400);
 }
 
 /**

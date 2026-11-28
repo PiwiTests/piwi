@@ -61,10 +61,11 @@ export function refusedAsReadOnly(error: unknown): boolean {
   return error instanceof PiwiHttpError && error.status === 409 && error.code === READ_ONLY_CODE;
 }
 
-/** The error of a write the instance refused: its own sentence and code when its answer gives them. */
+/** The error of a write the instance refused: its status, with its own sentence and code when its answer gives them. */
 async function refusedWrite(path: string, response: Response): Promise<PiwiHttpError> {
   const { message, code } = refusalOf(await response.text().catch(() => ''));
-  return new PiwiHttpError(message ?? `${path} answered ${response.status}`, response.status, code);
+  const answered = `${path} answered ${response.status}`;
+  return new PiwiHttpError(message ? `${answered}: ${message}` : answered, response.status, code);
 }
 
 /**
