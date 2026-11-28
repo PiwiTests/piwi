@@ -1,10 +1,13 @@
 import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { getRequestAccess, requireAuth } from '../../utils/auth';
 import { requireRouteId } from '../../utils/project-access';
 import {
   canManageCredential,
   credentialReferences,
   deleteCredential,
+  credentialAuditEvent,
   loadCredentialRecord,
 } from '#shared/handlers/credentials';
 import { can } from '#shared/permissions';
@@ -51,5 +54,6 @@ export default eventHandler(async (event) => {
   // People's OAuth tokens are revoked at the host while the credential's application still opens.
   if (record.perUser) await revokeUserTokens(db, record, null);
   await deleteCredential(db, id);
+  await recordAuditEvent(db, requestAuditActor(event, user), credentialAuditEvent('credential.deleted', record));
   return { ok: true };
 });

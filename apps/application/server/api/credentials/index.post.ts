@@ -1,4 +1,6 @@
 import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { getRequestAccess, isAuthEnabled, requireAuth } from '../../utils/auth';
 import { sealCredentialEnv, sealCredentialSecret, withSecretEnvState } from '../../utils/credentials';
 import { isUniqueViolation } from '../../utils/db-errors';
@@ -10,6 +12,7 @@ import {
   credentialScopeRefusal,
   credentialSummary,
   insertCredential,
+  credentialAuditEvent,
   loadCredentialRecord,
 } from '#shared/handlers/credentials';
 import { credentialServiceProblem, jenkinsRoot, parseCredentialInput, type CredentialInput } from '#shared/credentials';
@@ -126,6 +129,7 @@ export default eventHandler(async (event) => {
     throw e;
   }
   const record = (await loadCredentialRecord(db, id))!;
+  await recordAuditEvent(db, requestAuditActor(event, user), credentialAuditEvent('credential.created', record));
   setResponseStatus(event, 201);
   return {
     credential: withSecretEnvState(credentialSummary(record, (await credentialReferences(db)).get(id) ?? [], viewer)),

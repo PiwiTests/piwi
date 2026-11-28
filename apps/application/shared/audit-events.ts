@@ -36,14 +36,54 @@ export const AUDIT_ACTIONS = [
   'operator.notice-set',
   'operator.notice-cleared',
   'operator.admin-invited',
+  'settings.changed',
+  'project.created',
+  'project.updated',
+  'project.deleted',
+  'project.environment-created',
+  'project.environment-updated',
+  'project.environment-deleted',
+  'credential.created',
+  'credential.updated',
+  'credential.deleted',
+  'credential.token-saved',
+  'credential.tokens-removed',
+  'connection.created',
+  'connection.updated',
+  'connection.deleted',
+  'connection.webhook-token-set',
+  'connection.webhook-token-cleared',
+  'channel.created',
+  'channel.deleted',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** The kinds of event the log's filter offers: the part of an action before its dot. */
-export const AUDIT_CATEGORIES = ['auth', 'user', 'group', 'access', 'api-key', 'mcp-client', 'operator'] as const;
+export const AUDIT_CATEGORIES = [
+  'auth',
+  'user',
+  'group',
+  'access',
+  'api-key',
+  'mcp-client',
+  'settings',
+  'project',
+  'credential',
+  'connection',
+  'channel',
+  'operator',
+] as const;
 export type AuditCategory = (typeof AUDIT_CATEGORIES)[number];
 
-export const AUDIT_SUBJECT_TYPES = ['user', 'group', 'instance'] as const;
+export const AUDIT_SUBJECT_TYPES = [
+  'user',
+  'group',
+  'project',
+  'credential',
+  'connection',
+  'channel',
+  'instance',
+] as const;
 export type AuditSubjectType = (typeof AUDIT_SUBJECT_TYPES)[number];
 
 /**
@@ -67,7 +107,7 @@ export const SYSTEM_ACTOR: AuditActor = { kind: 'system' };
 export interface AuditEventInput {
   action: AuditAction;
   subject?: { type: AuditSubjectType; id?: number | null; name?: string | null };
-  /** The project the event is about, for a change of access to one project. */
+  /** The project the event is about (a change of its access or its settings), shown in its history. */
   projectId?: number | null;
   /** Small values that say what changed: names, roles, counts. Never a secret, a token or a password. */
   details?: Record<string, unknown>;
@@ -86,7 +126,7 @@ export interface AuditEventsFilter {
   action?: AuditAction;
   /** The person who acted. */
   actorUserId?: number;
-  /** The user or group the events are about; `subjectId` is read with `subjectType` only. */
+  /** What the events are about (a user, a group, a credential…); `subjectId` is read with `subjectType` only. */
   subjectType?: AuditSubjectType;
   subjectId?: number;
   projectId?: number;
@@ -152,8 +192,56 @@ export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {
   access: 'Project access',
   'api-key': 'API keys',
   'mcp-client': 'MCP clients',
+  settings: 'Settings',
+  project: 'Projects',
+  credential: 'Credentials',
+  connection: 'Connections',
+  channel: 'Notification channels',
   operator: 'Operator',
 };
+
+/** The settings pages a `settings.changed` event names, by the `area` it keeps. */
+export const AUDIT_SETTINGS_AREAS = {
+  ai: 'AI',
+  'ai-limits': 'AI context limits',
+  'source-control': 'source control',
+  'auto-heal': 'auto-heal',
+  'pr-feedback': 'pull request feedback',
+  'timeout-hygiene': 'timeout hygiene',
+  'wasted-waits': 'wasted waits',
+  'ci-cost': 'CI cost',
+  localization: 'localization',
+  'default-dashboard': 'default dashboard',
+  capabilities: 'capabilities',
+} as const;
+export type AuditSettingsArea = keyof typeof AUDIT_SETTINGS_AREAS;
+
+/**
+ * The keys whose values differ between two states of one thing, as JSON compares them: what an `*.updated` or
+ * `settings.changed` event names. Only `keys` are compared when given.
+ */
+export function changedFields(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  keys: readonly string[] = [...new Set([...Object.keys(before), ...Object.keys(after)])],
+): string[] {
+  return keys.filter((key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null));
+}
+
+/** A field's key as words: `defaultBranch` reads `default branch`. */
+export function fieldWords(key: string): string {
+  return key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase();
+}
+
+/** The host of a URL, which an event keeps in place of the URL: a path or a query may hold a token. */
+export function urlHost(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).host || null;
+  } catch {
+    return null;
+  }
+}
 
 const SIGN_IN_METHODS: Record<string, string> = { password: 'a password', github: 'GitHub', google: 'Google' };
 const signInMethod = (method: unknown) => SIGN_IN_METHODS[String(method)] ?? String(method ?? 'a provider');
@@ -185,6 +273,9 @@ function roleLabel(role: unknown): string {
 }
 
 const list = (values: unknown) => (Array.isArray(values) ? values.map(String).join(', ') : '');
+/** `: name, default branch` for the fields an event names as changed; nothing when it names none. */
+const fields = (changed: unknown) =>
+  Array.isArray(changed) && changed.length > 0 ? `: ${changed.map((key) => fieldWords(String(key))).join(', ')}` : '';
 
 /** What the operator's limits were set to, one phrase per limit. */
 function limitsPhrase(details: Record<string, unknown>): string {
@@ -301,6 +392,52 @@ export function describeAuditEvent(event: AuditEventEntry): string {
       return 'Removed the notice';
     case 'operator.admin-invited':
       return `Invited ${subject} as an administrator`;
+    case 'settings.changed': {
+      const area = AUDIT_SETTINGS_AREAS[d.area as AuditSettingsArea] ?? String(d.area);
+      return `Changed the ${area} settings${fields(d.changed)}`;
+    }
+    case 'project.created':
+      return `Created the project ${subject}`;
+    case 'project.updated':
+      return `Changed the settings of the project ${subject}${fields(d.changed)}`;
+    case 'project.deleted':
+      return `Deleted the project ${subject}`;
+    case 'project.environment-created':
+      return `Created the environment ${String(d.environment)} of ${subject}`;
+    case 'project.environment-updated':
+      return `Changed the environment ${String(d.environment)} of ${subject}${fields(d.changed)}`;
+    case 'project.environment-deleted':
+      return `Deleted the environment ${String(d.environment)} of ${subject}`;
+    case 'credential.created': {
+      const what = [d.service, d.host ? `for ${String(d.host)}` : null].filter(Boolean).join(', ');
+      return `Created the credential “${subject}”${what ? ` (${what})` : ''}`;
+    }
+    case 'credential.updated':
+      return `Changed the credential “${subject}”${fields(d.changed)}`;
+    case 'credential.deleted':
+      return `Deleted the credential “${subject}”`;
+    case 'credential.token-saved':
+      return `Saved the own token of ${String(d.owner)} for the credential “${subject}”`;
+    case 'credential.tokens-removed':
+      return d.owner
+        ? `Removed the own token of ${String(d.owner)} for the credential “${subject}”`
+        : `Removed everyone’s own token for the credential “${subject}”`;
+    case 'connection.created':
+      return `Connected ${String(d.provider ?? 'a tracker')} as “${subject}”${d.host ? `, at ${String(d.host)}` : ''}`;
+    case 'connection.updated':
+      return `Changed the connection “${subject}”${fields(d.changed)}`;
+    case 'connection.deleted':
+      return `Removed the connection “${subject}”${d.credentialDeleted ? ' and its credential' : ''}`;
+    case 'connection.webhook-token-set':
+      return `Created a webhook token for the connection “${subject}”`;
+    case 'connection.webhook-token-cleared':
+      return `Removed the webhook token of the connection “${subject}”`;
+    case 'channel.created': {
+      const kind = d.type ? `${String(d.type)} ` : '';
+      return `Created the ${kind}channel “${subject}”${d.everyone ? ' for everyone' : ''}`;
+    }
+    case 'channel.deleted':
+      return `Deleted the channel “${subject}”`;
     default:
       return event.action;
   }

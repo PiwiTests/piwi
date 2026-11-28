@@ -20,6 +20,7 @@ import {
   users,
 } from '../../server/database/schema';
 import { can, type AccessSummary } from '#shared/permissions';
+import { changedFields, urlHost, type AuditEventInput } from '#shared/audit-events';
 import { resolveCiActionsSettings } from '#shared/ci-actions';
 import { isUnderBaseUrl } from '#shared/ci-server';
 import {
@@ -455,6 +456,55 @@ async function writeScope(db: DrizzleDB, id: number, scope: CredentialInput['sco
   const known = await db.select({ id: projects.id }).from(projects).where(inArray(projects.id, scope.projectIds));
   if (known.length === 0) return;
   await db.insert(credentialProjects).values(known.map((p) => ({ credentialId: id, projectId: p.id })));
+}
+
+/** The fields of a credential a `credential.updated` event compares, never its secret. */
+const AUDITED_CREDENTIAL_FIELDS = [
+  'name',
+  'description',
+  'user',
+  'destination',
+  'allProjects',
+  'projectIds',
+  'allowedInputs',
+  'customRequests',
+  'disabled',
+  'tokenHelpUrl',
+  'oauthClientId',
+  'secretEnv',
+] as const;
+
+/**
+ * The audit event of a credential created, changed or deleted: about the credential, naming its service and its
+ * destination's host, and for a change the fields that differ between `before` and the credential (`secret` when its
+ * secret was replaced). Never its secret.
+ */
+export function credentialAuditEvent(
+  action: 'credential.created' | 'credential.updated' | 'credential.deleted',
+  credential: CredentialRecord,
+  change?: { before: CredentialRecord; secretReplaced: boolean; tokensRemoved?: boolean },
+): AuditEventInput {
+  const changed = change
+    ? [
+        ...changedFields(
+          change.before as unknown as Record<string, unknown>,
+          credential as unknown as Record<string, unknown>,
+          AUDITED_CREDENTIAL_FIELDS,
+        ),
+        ...(change.secretReplaced ? ['secret'] : []),
+      ]
+    : undefined;
+  return {
+    action,
+    subject: { type: 'credential', id: credential.id, name: credential.name },
+    details: {
+      service: credential.service,
+      host: urlHost(credential.destination),
+      ...(credential.perUser ? { perUser: true } : {}),
+      ...(changed ? { changed } : {}),
+      ...(change?.tokensRemoved ? { tokensRemoved: true } : {}),
+    },
+  };
 }
 
 /**

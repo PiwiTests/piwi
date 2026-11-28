@@ -1,5 +1,7 @@
 import { requireUserTokenRoute } from '../../../../utils/user-tokens';
 import { revokeUserTokens } from '../../../../utils/credentials';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -13,6 +15,15 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  const { db, viewer, record } = await requireUserTokenRoute(event);
-  return { removed: await revokeUserTokens(db, record, viewer.userId) };
+  const { db, user, viewer, record } = await requireUserTokenRoute(event);
+  const removed = await revokeUserTokens(db, record, viewer.userId);
+  if (removed > 0) {
+    const actor = requestAuditActor(event, user);
+    await recordAuditEvent(db, actor, {
+      action: 'credential.tokens-removed',
+      subject: { type: 'credential', id: record.id, name: record.name },
+      details: { owner: actor.name ?? null },
+    });
+  }
+  return { removed };
 });

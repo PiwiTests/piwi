@@ -3,6 +3,10 @@ import { requireSessionAuth } from '../../../../utils/auth';
 import { requireRouteId } from '../../../../utils/project-access';
 import { loadCredentialRecord } from '#shared/handlers/credentials';
 import { revokeUserTokens } from '../../../../utils/credentials';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../../utils/audit';
+import { eq } from 'drizzle-orm';
+import { users } from '../../../../database/schema';
 
 defineRouteMeta({
   openAPI: {
@@ -19,11 +23,22 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireSessionAuth(event);
+  const user = await requireSessionAuth(event);
   const id = requireRouteId(event, 'id', 'credential ID');
   const userId = requireRouteId(event, 'userId', 'user ID');
   const db = await getDatabase();
   const record = await loadCredentialRecord(db, id);
   if (!record?.perUser) throw apiError({ statusCode: 404, message: 'Credential not found' });
-  return { removed: await revokeUserTokens(db, record, userId) };
+  const removed = await revokeUserTokens(db, record, userId);
+  if (removed > 0) {
+    await recordAuditEvent(db, requestAuditActor(event, user), async () => {
+      const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+      return {
+        action: 'credential.tokens-removed',
+        subject: { type: 'credential', id: record.id, name: record.name },
+        details: { owner: owner?.username ?? `#${userId}` },
+      };
+    });
+  }
+  return { removed };
 });
