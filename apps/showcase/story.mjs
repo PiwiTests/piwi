@@ -317,7 +317,7 @@ export const STORY = [
     focus: ['test-browser', 'runs'],
     lines: {
       en: [
-        { text: "The test's browser opens beside the editor,", at: 'browser' },
+        { text: 'The test’s browser opens beside the editor,', at: 'browser' },
         { text: 'and Piwi Picker, the browser extension, follows the run.', at: 'followed' },
       ],
     },
@@ -618,9 +618,9 @@ export const STORY = [
         await openFile(vscode, gesture, SPEC);
         await goToLine(vscode, gesture, testLine(repo, 'places an order'));
         await gesture.press('vscode', 'Control+Shift+Alt+K');
+        await say('running', { hold: false });
         // The editor marks the line of the call the test is in, once the test reaches the spec's own calls.
         state.runningLines = await runningLineShown(vscode);
-        await say('running', { hold: false });
         await palette("Piwi: Watch a worker's test");
         const view = await waitFor(() => workerView(vscode), "the worker's panel beside the editor");
         const image = view.locator(`img#page[alt="${WORKER_IMAGE}"]`);
