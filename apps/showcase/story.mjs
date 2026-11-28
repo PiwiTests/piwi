@@ -840,14 +840,23 @@ export const STORY = [
         const id = ++calls;
         await tell({ tool: name, detail, id });
         const answer = await agent.tool(name, args);
-        await tell({ done: id, ...outcome(answer) });
+        await tell({ done: id, ...(await outcome(answer)) });
         return answer;
       };
       const summary = ({ page }) => {
         const { heading, elements } = pageSummary(page);
         return { result: heading ? `“${heading}”, ${elements} elements` : `${elements} elements` };
       };
-      const written = ({ page }) => ({ result: 'written in the test', code: codeOf(page) });
+      // The code a call wrote: given back in its answer, or, as the editor writes it itself, its line in the editor.
+      const written =
+        (seek) =>
+        async ({ page }) => {
+          const given = codeOf(page);
+          if (given.length) return { result: 'written in the test', code: given };
+          const line = vscode.locator('.editor-group-container.active .view-line', { hasText: seek }).first();
+          await line.waitFor({ timeout: 30_000 });
+          return { result: 'written in the test', code: [(await line.innerText()).replace(/\u00a0/g, ' ').trim()] };
+        };
 
       await say('ask');
       await tell({
@@ -871,12 +880,12 @@ export const STORY = [
       const { page: after } = await call('page_snapshot', { run }, 'the page now', summary);
       const heading = refOf(after, 'heading', 'Your orders');
       await tell({ reply: 'That’s the orders page. I’ll write the click and a check into the test.' });
-      await call('code_write', { run, stop, kind: 'steps' }, 'the steps taken', written);
+      await call('code_write', { run, stop, kind: 'steps' }, 'the steps taken', written("name: 'Orders' }).click()"));
       await call(
         'code_write',
         { run, stop, kind: 'assertion', target: heading, assertion: 'visible' },
         'a check on “Your orders”',
-        written,
+        written("{ name: 'Your orders'"),
       );
       await vscode.locator('.view-line', { hasText: 'Your orders' }).waitFor({ timeout: 30_000 });
       await call('run_control', { run, stop, action: 'resume' }, 'resume the run', () => ({ result: 'resumed' }));
