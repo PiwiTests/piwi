@@ -12,8 +12,8 @@ import {
   unsealSession,
 } from 'h3';
 import { getDatabase } from '../database';
-import { users, apiKeys, appSettings } from '../database/schema';
-import { and, eq, ne, notExists, sql } from 'drizzle-orm';
+import { users, apiKeys, appSettings, userTwoFactor } from '../database/schema';
+import { and, eq, isNotNull, ne, notExists, sql } from 'drizzle-orm';
 import type { User } from '../database/schema';
 import { createHash, scrypt, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -35,6 +35,7 @@ import { isReadOnly } from './operator-limits';
 import { bearerToken } from './bearer';
 import { createConcurrencyLimit } from './concurrency-limit';
 import { clientNetwork, rateLimitClientIp } from './rate-limit';
+import { mustTurnOnTwoFactor } from './two-factor-requirement';
 
 declare module 'h3' {
   interface H3EventContext {
@@ -387,26 +388,49 @@ export async function optionalCaller(event: H3Event): Promise<User | null> {
   return key ? getUserByApiKey(key) : getCurrentUser(event);
 }
 
-// Get current user from session
-export async function getCurrentUser(event: H3Event): Promise<User | null> {
+/** The person a session signs in, and whether they have two-factor on. */
+export interface SignedInSession {
+  user: User;
+  twoFactorOn: boolean;
+}
+
+/**
+ * The person this request's session signs in, with whether they have two-factor on: null without a session, or for
+ * one revoked. It serves a person the instance requires to turn two-factor on who has not, as `getCurrentUser` does
+ * not: only for signing out and telling who is signed in.
+ */
+export async function readSession(event: H3Event): Promise<SignedInSession | null> {
   const session = await getUserSession(event);
   if (!session) {
     return null;
   }
 
   const db = await getDatabase();
-  const userResults = await db.select().from(users).where(eq(users.id, session.userId));
-  const user = userResults[0];
-  if (!user) {
+  const [row] = await db
+    .select({ user: users, twoFactorSince: userTwoFactor.confirmedAt })
+    .from(users)
+    .leftJoin(userTwoFactor, and(eq(userTwoFactor.userId, users.id), isNotNull(userTwoFactor.confirmedAt)))
+    .where(eq(users.id, session.userId));
+  if (!row) {
     return null;
   }
 
   // A session minted before the user's epoch was last bumped is revoked.
-  if ((session.sessionEpoch ?? 0) !== (user.sessionEpoch ?? 0)) {
+  if ((session.sessionEpoch ?? 0) !== (row.user.sessionEpoch ?? 0)) {
     return null;
   }
 
-  return user;
+  return { user: row.user, twoFactorOn: row.twoFactorSince !== null };
+}
+
+/**
+ * The person this request's session signs in, or null: also null for a person the instance requires to turn
+ * two-factor on who has not, whom only the routes that turn it on serve (`requireAuth`'s `beforeTwoFactorSetup`).
+ */
+export async function getCurrentUser(event: H3Event): Promise<User | null> {
+  const session = await readSession(event);
+  if (!session || (await mustTurnOnTwoFactor(await getDatabase(), session))) return null;
+  return session.user;
 }
 
 /**
@@ -768,6 +792,14 @@ export function requiredPermissionsFor(
   return override === undefined ? getRouteRequiredPermissions(event) : routePermissionList(override);
 }
 
+export interface RequireAuthOptions {
+  /**
+   * Serve a person the instance requires to turn two-factor on who has not yet: only the routes that turn it on, and
+   * read whether it is on, pass it.
+   */
+  beforeTwoFactorSetup?: boolean;
+}
+
 /**
  * Identify the caller (API key first, then session cookie), load their access
  * into `event.context.access`, and refuse with 403 unless they pass the early
@@ -777,7 +809,11 @@ export function requiredPermissionsFor(
  * permission is held on some project at this point; the handler checks it on
  * the project it acts on (`requireProjectAccess`).
  */
-export async function requireAuth(event: H3Event, permission?: RoutePermission | RoutePermission[]): Promise<User> {
+export async function requireAuth(
+  event: H3Event,
+  permission?: RoutePermission | RoutePermission[],
+  options: RequireAuthOptions = {},
+): Promise<User> {
   if (!isAuthEnabled(event)) {
     event.context.access = ADMIN_ACCESS;
     return virtualAdministrator();
@@ -808,14 +844,23 @@ export async function requireAuth(event: H3Event, permission?: RoutePermission |
     event.context.apiKeyId = resolved.keyId;
   } else {
     // 2. Fall back to session cookie
-    const sessionUser = await getCurrentUser(event);
-    if (!sessionUser) {
+    const session = await readSession(event);
+    if (!session) {
       throw apiError({
         statusCode: 401,
         message: 'Authentication required',
       });
     }
-    user = sessionUser;
+    // A person the instance requires to turn two-factor on reaches only the routes that turn it on until they have.
+    if (!options.beforeTwoFactorSetup && (await mustTurnOnTwoFactor(await getDatabase(), session))) {
+      throw apiError({
+        statusCode: 403,
+        errorCode: 'TWO_FACTOR_SETUP_REQUIRED',
+        message:
+          'This instance requires two-factor sign-in of you: reload Piwi to turn it on. An API key keeps working without it.',
+      });
+    }
+    user = session.user;
   }
 
   const access = await getUserAccessCached(await getDatabase(), user);
@@ -859,8 +904,9 @@ export function isSignedInPerson(event: H3Event): boolean {
 export async function requireSessionAuth(
   event: H3Event,
   permission?: RoutePermission | RoutePermission[],
+  options: RequireAuthOptions = {},
 ): Promise<User> {
-  const user = await requireAuth(event, permission);
+  const user = await requireAuth(event, permission, options);
   refuseApiKey(event);
   return user;
 }

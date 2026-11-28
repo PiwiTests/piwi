@@ -103,9 +103,17 @@ export const useAuth = () => {
     }
   };
 
-  /** Signs in with a password: answers `twoFactor` when the account's code is still to come (`verifyTwoFactor`). */
+  /**
+   * Signs in with a password: answers `twoFactor` when the account's code is still to come (`verifyTwoFactor`), and
+   * `twoFactorSetupRequired` when the instance requires the person to turn two-factor on first.
+   */
   const login = async (username: string, password: string) => {
-    const data = await $fetch<{ success: boolean; user?: AuthUser; twoFactor?: true }>('/api/auth/login', {
+    const data = await $fetch<{
+      success: boolean;
+      user?: AuthUser;
+      twoFactor?: true;
+      twoFactorSetupRequired?: boolean;
+    }>('/api/auth/login', {
       method: 'POST',
       body: { username, password },
     });
@@ -114,6 +122,7 @@ export const useAuth = () => {
       authState.value = {
         authenticated: true,
         user: data.user,
+        twoFactorSetupRequired: Boolean(data.twoFactorSetupRequired),
       };
     }
 

@@ -204,6 +204,25 @@ const baseConfig = defineConfig({
                 reuseExistingServer: false,
                 timeout: 90 * 1000,
               },
+              // Two-factor server used by two-factor.spec.ts: a two-factor requirement holds every administrator its
+              // server signs in, so the spec has a server and a database of its own, and no other spec meets it.
+              {
+                command: serverCommand,
+                url: 'http://localhost:3093/api/auth/me',
+                env: {
+                  ...authServerEnv('test-auth-secret-key-for-two-factor-tests'),
+                  PIWI_DATABASE_PATH: join(process.cwd(), '.test-temp', 'two-factor-test.db'),
+                  PIWI_STORAGE_PATH: join(process.cwd(), '.test-temp', 'two-factor-test-storage'),
+                  NITRO_PORT: '3093',
+                  PIWI_BUILD_DIR: join(process.cwd(), '.test-temp', 'nuxt-build-two-factor'),
+                  // Pin to isolated SQLite + local storage so the CI storage/db matrix
+                  // (inherited via process.env) can't repoint this server's backend.
+                  PIWI_DATABASE_URL: '',
+                  PIWI_STORAGE_TYPE: 'local',
+                },
+                reuseExistingServer: false,
+                timeout: 90 * 1000,
+              },
               // Operator notice server used by operator-notice.spec.ts: a notice shows on every page its server
               // renders, so the spec has a server and a database of its own, and no other spec meets its banner.
               {

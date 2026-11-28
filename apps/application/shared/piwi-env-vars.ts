@@ -539,6 +539,19 @@ export const PIWI_ENV_VARS = {
     requiredWhen: { PIWI_AUTH_ENABLED: 'true' },
     notes: 'The server refuses to start when auth is enabled and this is unset or shorter than 32 characters.',
   },
+  PIWI_AUTH_TWO_FACTOR: {
+    description:
+      'Who must sign in with two-factor (an authenticator code after the password or provider): "optional" (nobody), "administrators" or "everyone". Set, it pins the choice of Settings → Users. A person it names who has not turned two-factor on is sent to turn it on and reaches nothing else until they do; their API keys keep working.',
+    category: 'auth',
+    type: 'enum',
+    enum: ['optional', 'administrators', 'everyone'],
+    default: 'optional',
+    relevantWhen: { PIWI_AUTH_ENABLED: 'true' },
+    since: '0.79.0',
+    docs: 'operate/two-factor-sign-in#requiring-it',
+    notes:
+      'The server refuses to start on any other value, and on "administrators" or "everyone" while PIWI_SECRET_KEY is unset, since nobody could then turn two-factor on.',
+  },
   PIWI_SETUP_TOKEN: {
     description:
       "A token the first-admin form asks for (`setupToken` in `POST /api/auth/setup`), so only whoever can read the server's settings creates the first administrator. A link to `/login#setup=<token>` fills it in. The one-click deploy templates generate it. Unset, the first visitor to an instance with no administrator can create one.",

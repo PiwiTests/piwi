@@ -1,13 +1,16 @@
 <script setup lang="ts">
 /**
- * Settings → Account → Two-factor sign-in: turning it on (a QR code for the authenticator app, then a code from it,
- * then ten recovery codes shown once), new recovery codes and turning it off, each of which asks for a current code.
+ * Settings → Account → Two-factor sign-in, and the setup page of a person the instance requires it of: turning it on
+ * (a QR code for the authenticator app, then a code from it, then ten recovery codes shown once), new recovery codes
+ * and turning it off, each of which asks for a current code. `done` is emitted once the recovery codes are put away.
  */
 import { renderSVG } from 'uqr';
 import type { ApiResponse } from '~~/types/api';
 
 type Status = ApiResponse<typeof import('~~/server/api/auth/two-factor/index.get').default>;
 type Setup = ApiResponse<typeof import('~~/server/api/auth/two-factor/setup.post').default>;
+
+const emit = defineEmits<{ done: [] }>();
 
 const toast = useToast();
 const { copy } = useCopy();
@@ -100,6 +103,11 @@ async function confirmChange() {
   }
 }
 
+function codesSaved() {
+  recoveryCodes.value = null;
+  emit('done');
+}
+
 async function downloadCodes() {
   if (!recoveryCodes.value) return;
   const text = `Piwi recovery codes for ${window.location.host}\nEach one signs in once in place of a code.\n\n${recoveryCodes.value.join('\n')}\n`;
@@ -136,7 +144,7 @@ async function downloadCodes() {
           Copy
         </UButton>
         <UButton color="neutral" variant="outline" icon="i-lucide-download" @click="downloadCodes">Download</UButton>
-        <UButton @click="recoveryCodes = null">Done</UButton>
+        <UButton @click="codesSaved">Done</UButton>
       </div>
     </div>
 
@@ -191,10 +199,13 @@ async function downloadCodes() {
         <p class="text-xs text-muted">
           {{ status.recoveryCodesLeft }} recovery code{{ status.recoveryCodesLeft === 1 ? '' : 's' }} left.
         </p>
+        <p v-if="status.required" class="text-xs text-muted">This instance requires it of you, so it stays on.</p>
       </div>
       <div class="flex flex-wrap gap-2">
         <UButton color="neutral" variant="outline" @click="openConfirm('recovery-codes')">New recovery codes</UButton>
-        <UButton color="neutral" variant="outline" @click="openConfirm('disable')">Turn off</UButton>
+        <UButton v-if="!status.required" color="neutral" variant="outline" @click="openConfirm('disable')">
+          Turn off
+        </UButton>
       </div>
     </div>
 

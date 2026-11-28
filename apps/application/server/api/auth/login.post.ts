@@ -1,6 +1,7 @@
 import { getDatabase } from '../../database';
 import { authUserView, findLoginAccount, verifyUser, isAuthEnabled } from '../../utils/auth';
 import { finishFirstStep } from '../../utils/two-factor';
+import { isTwoFactorRequiredOf } from '../../utils/two-factor-requirement';
 import { rateLimitClientIp, releaseRateLimit, resetRateLimit, takeRateLimitSlots } from '../../utils/rate-limit';
 import { LOGIN_IDENTIFIER_MAX_LENGTH } from '#shared/project-access';
 import { recordAuditEvent } from '#shared/handlers/audit-events';
@@ -14,7 +15,7 @@ defineRouteMeta({
     tags: ['Auth'],
     summary: 'Login',
     description:
-      "Authenticates a user with a password and creates a session. `username` takes the account's username or its email address, letter case ignored for the email; a username wins over another account's email. Returns the user as `GET /api/auth/me` does. For an account with two-factor sign-in on, it creates no session, unless this browser is trusted for the account: it answers `{ success: true, twoFactor: true }`, and `POST /api/auth/two-factor/verify` takes the code within five minutes.",
+      "Authenticates a user with a password and creates a session. `username` takes the account's username or its email address, letter case ignored for the email; a username wins over another account's email. Returns the user as `GET /api/auth/me` does. For an account with two-factor sign-in on, it creates no session, unless this browser is trusted for the account: it answers `{ success: true, twoFactor: true }`, and `POST /api/auth/two-factor/verify` takes the code within five minutes. `twoFactorSetupRequired` is true for a person the instance requires to turn two-factor on who has not: their session serves only turning it on and signing out until they do.",
     security: [],
   },
 });
@@ -118,5 +119,7 @@ export default eventHandler(async (event) => {
   return {
     success: true,
     user: await authUserView(db, user),
+    // Only a person without two-factor reaches here without a code.
+    twoFactorSetupRequired: step === 'signed-in' && (await isTwoFactorRequiredOf(db, user)),
   };
 });

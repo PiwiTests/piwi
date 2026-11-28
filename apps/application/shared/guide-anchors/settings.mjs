@@ -220,6 +220,18 @@ export const SETTINGS_ANCHORS = [
     sample: { route: '/settings/users' },
   },
   {
+    id: 'users-two-factor',
+    kind: 'field',
+    pages: ['/settings/users'],
+    describes:
+      'The Two-factor sign-in card: who must sign in with a code from an authenticator app, Nobody, Administrators or Everyone.',
+    shownWhen: 'For an administrator.',
+    requires: { permission: 'users:manage' },
+    help: 'settings.two-factor-requirement',
+    doc: 'operate/two-factor-sign-in#requiring-it',
+    sample: { route: '/settings/users' },
+  },
+  {
     id: 'add-user',
     kind: 'action',
     pages: ['/settings/users'],

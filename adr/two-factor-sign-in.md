@@ -1,8 +1,13 @@
 # Two-factor sign-in
 
+- Status: accepted
+- Date: 2026-11-28
+
 **Status.** Proposed on 2026-11-28, and step 1 built the same day: codes, recovery codes, the code step at every
-sign-in, a trusted browser and an administrator's reset (`operate/two-factor-sign-in.md`). Step 2 (the requirement) is
-not started.
+sign-in, a trusted browser and an administrator's reset (`operate/two-factor-sign-in.md`). Step 2 built the same day:
+the requirement of Settings → Users and `PIWI_AUTH_TWO_FACTOR`, the setup page (`/two-factor-setup`) a person it names
+is sent to, and the shield marking who has it on. Passkeys (D2) are left for a change of their own, planned nowhere
+yet.
 
 **Scope:** the sign-in routes (`server/api/auth/login.post.ts`, the provider callback in `server/utils/oauth.ts`), a
 new `user_two_factor` table, the routes under `server/api/auth/two-factor/` and `server/api/users/[id]/two-factor`,
@@ -52,13 +57,17 @@ Piwi.
 
 ## 3. Step 2: the requirement
 
-- **Settings → Users → Two-factor sign-in**: required of nobody (the default), of administrators, or of everyone.
-  `PIWI_AUTH_TWO_FACTOR` (`optional`, `administrators`, `everyone`) pins it, as a hosting provider pins it per plan.
-  Setting it without `PIWI_SECRET_KEY` is refused, since nobody could turn two-factor on.
+- **Settings → Users → Two-factor sign-in**: required of nobody (the default), of administrators, or of everyone
+  (`app_settings`, `two-factor-requirement`). `PIWI_AUTH_TWO_FACTOR` (`optional`, `administrators`, `everyone`) pins
+  it. Setting it without `PIWI_SECRET_KEY` is refused (409 `SECRET_KEY_NOT_CONFIGURED`), since nobody could turn
+  two-factor on; the server refuses to start with the variable set to require it without the key, or set to any other
+  value.
 - **Someone required to have it who has not turned it on** is signed in, but every request of their session is refused
-  with `TWO_FACTOR_SETUP_REQUIRED` except turning it on and signing out, and the dashboard takes them to the setup until
-  they have. Their API keys keep working.
-- **Settings → Users shows** who has two-factor on.
+  with 403 `TWO_FACTOR_SETUP_REQUIRED` except turning it on (`requireAuth`'s `beforeTwoFactorSetup`), reading who is
+  signed in and signing out; `getCurrentUser` reads such a session as nobody. `/api/auth/me` and the password sign-in
+  answer `twoFactorSetupRequired`, and the dashboard takes them to `/two-factor-setup` until they have. Their API keys
+  keep working. The requirement is read once per ten seconds at most, and again as soon as it is saved.
+- **Settings → Users shows** who has two-factor on, with a shield beside the account.
 
 ## 4. What the audit log records
 
@@ -81,4 +90,5 @@ change is a `settings.changed`.
 recovery code once and not twice, the cookies of the step and of a trusted browser sign nobody in as a session, an
 administrator resets it (`tests/two-factor.spec.ts`), a provider's sign-in takes the same first step
 (`finishFirstStep`, `tests/unit/two-factor.test.ts`; the suite has no provider to sign in with), and an instance
-requiring it of administrators sends an administrator without it to the setup (step 2).
+requiring it of administrators sends an administrator without it to the setup (`tests/two-factor.spec.ts`, on a
+server of its own, so the requirement reaches no other spec).

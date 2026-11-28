@@ -321,6 +321,13 @@ export class HttpClient {
         `The account ${username} signs in with two-factor: give the reporter an API key (apiKey, or PIWI_API_KEY) instead of a username and password.`,
       );
     }
+    // An account the dashboard requires to turn two-factor on, which has not, gets a session that serves nothing else.
+    if (/"twoFactorSetupRequired"\s*:\s*true/.test(res.text)) {
+      throw new HttpError(
+        401,
+        `The account ${username} must turn on two-factor sign-in, which the dashboard requires of it: give the reporter an API key (apiKey, or PIWI_API_KEY) instead of a username and password.`,
+      );
+    }
     const setCookie = res.headers['set-cookie'];
     if (!setCookie || setCookie.length === 0) {
       throw new Error('Login succeeded but no session cookie was returned');

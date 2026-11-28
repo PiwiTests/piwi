@@ -4,7 +4,9 @@ import { DEFAULT_INSECURE_SECRET } from '../../server/utils/crypto';
 /**
  * The startup check of the session secret: with authentication on, the server
  * refuses to start without one, with the built-in default, or with one shorter
- * than the 32 characters the session cookie's sealing needs.
+ * than the 32 characters the session cookie's sealing needs. And of the
+ * two-factor requirement: a value it cannot read, or one that requires
+ * two-factor while authenticator keys cannot be stored.
  */
 
 vi.stubGlobal('defineNitroPlugin', (plugin: unknown) => plugin);
@@ -36,6 +38,36 @@ describe('auth secret startup check', () => {
   test('accepts a secret of 32 characters', () => {
     vi.stubEnv('PIWI_AUTH_ENABLED', 'true');
     vi.stubEnv('PIWI_AUTH_SECRET', 'x'.repeat(32));
+    expect(plugin).not.toThrow();
+  });
+});
+
+describe('two-factor requirement startup check', () => {
+  const signedIn = () => {
+    vi.stubEnv('PIWI_AUTH_ENABLED', 'true');
+    vi.stubEnv('PIWI_AUTH_SECRET', 'x'.repeat(32));
+  };
+
+  test('refuses a value it cannot read', () => {
+    signedIn();
+    vi.stubEnv('PIWI_SECRET_KEY', 'a-test-key-for-two-factor-secrets');
+    vi.stubEnv('PIWI_AUTH_TWO_FACTOR', 'admins');
+    expect(plugin).toThrow(/PIWI_AUTH_TWO_FACTOR must be one of optional, administrators, everyone/);
+  });
+
+  test('refuses a requirement while PIWI_SECRET_KEY is unset, and takes optional', () => {
+    signedIn();
+    vi.stubEnv('PIWI_SECRET_KEY', '');
+    vi.stubEnv('PIWI_AUTH_TWO_FACTOR', 'everyone');
+    expect(plugin).toThrow(/needs PIWI_SECRET_KEY/);
+    vi.stubEnv('PIWI_AUTH_TWO_FACTOR', 'optional');
+    expect(plugin).not.toThrow();
+  });
+
+  test('accepts a requirement once PIWI_SECRET_KEY is set', () => {
+    signedIn();
+    vi.stubEnv('PIWI_SECRET_KEY', 'a-test-key-for-two-factor-secrets');
+    vi.stubEnv('PIWI_AUTH_TWO_FACTOR', 'administrators');
     expect(plugin).not.toThrow();
   });
 });

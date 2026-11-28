@@ -26,6 +26,7 @@ const auth = vi.hoisted(() => ({
 
 vi.mock('../../server/database', () => ({ getDatabase: async () => ({}) }));
 vi.mock('../../server/utils/two-factor', () => ({ finishFirstStep: async () => 'signed-in' }));
+vi.mock('../../server/utils/two-factor-requirement', () => ({ isTwoFactorRequiredOf: async () => false }));
 vi.mock('../../server/utils/auth', () => ({
   isAuthEnabled: () => true,
   authUserView: async () => ({ id: 1, username: 'ada', role: 'member' }),

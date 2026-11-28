@@ -1,9 +1,11 @@
-import { DEFAULT_INSECURE_SECRET } from '../utils/crypto';
+import { DEFAULT_INSECURE_SECRET, canEncryptSecrets } from '../utils/crypto';
+import { envTwoFactorRequirement } from '../utils/two-factor-requirement';
 
 /** The shortest session secret the cookie sealing accepts (iron's minimum password length). */
 const MIN_AUTH_SECRET_LENGTH = 32;
 
-// Fail closed at startup when authentication is enabled without a secure secret.
+// Fail closed at startup when authentication is enabled without a secure secret, or with a two-factor requirement
+// nobody could meet.
 //
 // An enabled dashboard whose session secret is missing or the built-in default
 // has forgeable administrator sessions, so the server refuses to start rather
@@ -30,6 +32,15 @@ export default defineNitroPlugin(() => {
       `Authentication is enabled but PIWI_AUTH_SECRET is shorter than ${MIN_AUTH_SECRET_LENGTH} characters: ` +
         `the session cookie needs at least ${MIN_AUTH_SECRET_LENGTH}. ` +
         generate,
+    );
+  }
+
+  // A two-factor requirement nobody could meet locks everyone it names out: refuse a value it cannot read, and one
+  // that requires it while authenticator keys cannot be stored.
+  const requirement = envTwoFactorRequirement();
+  if (requirement && requirement !== 'optional' && !canEncryptSecrets()) {
+    throw new Error(
+      `PIWI_AUTH_TWO_FACTOR=${requirement} requires two-factor sign-in, which needs PIWI_SECRET_KEY to keep the authenticator keys encrypted. Set PIWI_SECRET_KEY, or unset PIWI_AUTH_TWO_FACTOR.`,
     );
   }
 });

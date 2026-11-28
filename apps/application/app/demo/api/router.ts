@@ -5041,12 +5041,24 @@ routes.push(
   {
     method: 'GET',
     pattern: /^\/api\/auth\/two-factor$/,
-    handler: () => Promise.resolve({ enabled: false, recoveryCodesLeft: 0, canStoreSecrets: true }),
+    handler: () => Promise.resolve({ enabled: false, recoveryCodesLeft: 0, required: false, canStoreSecrets: true }),
   },
   {
     method: 'POST',
     pattern: /^\/api\/auth\/two-factor\/(?:setup|enable|recovery-codes|disable|verify)$/,
     handler: () => Promise.reject(demoHttpError(403, 'Two-factor sign-in is not available in the demo')),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/settings\/two-factor$/,
+    permission: 'users:manage',
+    handler: () => Promise.resolve({ requirement: 'optional' as const, envManaged: false, canStoreSecrets: true }),
+  },
+  {
+    method: 'PUT',
+    pattern: /^\/api\/settings\/two-factor$/,
+    permission: 'users:manage',
+    handler: () => Promise.reject(demoHttpError(403, 'Requiring two-factor sign-in is not available in the demo')),
   },
   {
     method: 'DELETE',

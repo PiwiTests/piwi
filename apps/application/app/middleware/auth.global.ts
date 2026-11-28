@@ -4,6 +4,9 @@ import { canOpenSettingsPath } from '~/utils/settings-metadata';
 // pages reached from emailed links.
 const PUBLIC_PATHS = ['/login', '/forgot-password', '/reset-password'];
 
+// Where a person the instance requires to turn two-factor on goes until they have: their session serves nothing else.
+const TWO_FACTOR_SETUP_PATH = '/two-factor-setup';
+
 export default defineNuxtRouteMiddleware(async (to) => {
   if (PUBLIC_PATHS.includes(to.path)) {
     return;
@@ -27,6 +30,12 @@ export default defineNuxtRouteMiddleware(async (to) => {
       return navigateTo(to.fullPath === '/' ? '/login' : { path: '/login', query: { redirect: to.fullPath } });
     }
   }
+
+  if (authState.value.twoFactorSetupRequired) {
+    if (to.path === TWO_FACTOR_SETUP_PATH) return;
+    return navigateTo({ path: TWO_FACTOR_SETUP_PATH, query: to.fullPath === '/' ? {} : { redirect: to.fullPath } });
+  }
+  if (to.path === TWO_FACTOR_SETUP_PATH) return navigateTo('/');
 
   // Edit pages: a project's needs `project:manage` on that project, any other
   // one an administrator.

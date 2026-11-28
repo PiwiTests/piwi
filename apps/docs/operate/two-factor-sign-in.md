@@ -1,6 +1,6 @@
 ---
 title: Two-factor sign-in
-description: "Ask for a code from an authenticator app at every Piwi sign-in, with recovery codes, a trusted browser for 30 days and an administrator's reset."
+description: "Ask for a code from an authenticator app at every Piwi sign-in, with recovery codes, a trusted browser for 30 days, an administrator's reset, and a requirement of administrators or everyone."
 lang: en-US
 ---
 
@@ -8,8 +8,9 @@ lang: en-US
 
 Two-factor sign-in asks for a code from an authenticator app at every sign-in, after the password or after GitHub or
 Google, so a stolen password or a taken-over provider account alone does not open Piwi. Each person turns it on for
-their own account; it needs [authentication](./authentication) on and `PIWI_SECRET_KEY` set, which keeps the
-authenticator's key encrypted in the database.
+their own account, and an administrator can [require it](#requiring-it) of administrators or of everyone. It needs
+[authentication](./authentication) on and `PIWI_SECRET_KEY` set, which keeps the authenticator's key encrypted in the
+database.
 
 ## Turning it on
 
@@ -38,11 +39,26 @@ card shows how many recovery codes are left; making new ones is the way to get m
 If `PIWI_SECRET_KEY` changes or is unset, the code step refuses authenticator codes and says so, since their key can
 no longer be opened. Recovery codes still work: sign in with one, turn two-factor off, and turn it on again.
 
+## Requiring it
+
+Under **Settings → Users → Two-factor sign-in**, an administrator chooses who must have it: **Nobody** (the default:
+each person chooses), **Administrators** or **Everyone**.
+[`PIWI_AUTH_TWO_FACTOR`](/reference/configuration#piwi-auth-two-factor) (`optional`, `administrators` or `everyone`)
+sets it instead, and the card then shows it locked. Requiring it needs `PIWI_SECRET_KEY`: without it the card offers
+only Nobody, and the server does not start with the variable set to require it.
+
+Someone it names who has not turned two-factor on still signs in, then sees only **Turn on two-factor sign-in**: the
+same QR code, code and recovery codes as the Account card, and **Sign out**. Every other page, and every other request
+their session makes, waits until it is on. A page they already had open says to reload Piwi. Their API keys keep
+working. While it is required of them, their Account card has no **Turn off**.
+
+A shield beside an account in Settings → Users marks two-factor on, so you can see who has it before requiring it.
+
 ## Lost both
 
 Someone who lost their authenticator and their recovery codes asks an administrator: under **Settings → Users**, the
 row's **Reset two-factor sign-in** button turns it off for them. They then sign in without a code, and can turn it on
-again. The button shows only for an account that has it on, and not on your own row: you turn yours off from your
+again; where it is required of them, they are sent to turn it on at once. The button shows only for an account that has it on, and not on your own row: you turn yours off from your
 account, with a code. An instance whose only administrator lost both has nobody to reset it, so keep a second
 administrator, or the recovery codes somewhere safe.
 
@@ -52,14 +68,14 @@ administrator, or the recovery codes somewhere safe.
   included. A person makes one while signed in, so after their code, or an administrator makes one for them.
 - **MCP clients, the extension and the editors** connect through a page a signed-in browser approves, which passed the
   code.
-- **The reporter's `username` and `password`** cannot pass the code: for an account with two-factor on, give it an
-  [API key](./api-keys) instead.
+- **The reporter's `username` and `password`** cannot pass the code: for an account with two-factor on, or one it is
+  required of, give it an [API key](./api-keys) instead.
 
 ## What the audit log records
 
-Turning two-factor on or off, an administrator's reset and new recovery codes; each sign-in names its second step (an
-authenticator code, a recovery code and how many are left, or a trusted browser), and a wrong code is a failed
-sign-in ([audit log](./audit-log)).
+Turning two-factor on or off, an administrator's reset, new recovery codes and a change to who it is required of; each
+sign-in names its second step (an authenticator code, a recovery code and how many are left, or a trusted browser), and
+a wrong code is a failed sign-in ([audit log](./audit-log)).
 
 ## Related
 
