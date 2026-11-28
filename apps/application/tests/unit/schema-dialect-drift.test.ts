@@ -64,6 +64,14 @@ const KNOWN_DIALECT_DIFFS: Record<string, [string, string]> = {
   'test_runs.results_bytes': ['int', 'bigint'],
 };
 
+/**
+ * Columns whose default presence differs by dialect, with the reason, as `table.column`. Anything not listed must match.
+ */
+const KNOWN_DEFAULT_DIFFS = new Set([
+  // A SQLite integer primary key is the rowid, which Drizzle counts as a default; the row always names its user.
+  'user_two_factor.user_id',
+]);
+
 interface ColumnShape {
   type: string;
   notNull: boolean;
@@ -181,7 +189,14 @@ describe('schema dialect drift', () => {
         }
         expect(pgColumn.notNull, `${key} notNull differs`).toBe(sqliteColumn.notNull);
         expect(pgColumn.primary, `${key} primary-key membership differs`).toBe(sqliteColumn.primary);
-        expect(pgColumn.hasDefault, `${key} default presence differs`).toBe(sqliteColumn.hasDefault);
+        if (KNOWN_DEFAULT_DIFFS.has(key)) {
+          expect(
+            [sqliteColumn.hasDefault, pgColumn.hasDefault],
+            `${key} no longer matches its KNOWN_DEFAULT_DIFFS entry`,
+          ).toEqual([true, false]);
+        } else {
+          expect(pgColumn.hasDefault, `${key} default presence differs`).toBe(sqliteColumn.hasDefault);
+        }
       }
 
       expect(pg!.indexes, `${tableName} index inventory differs`).toEqual(sqlite.indexes);
