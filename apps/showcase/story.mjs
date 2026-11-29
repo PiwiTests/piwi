@@ -193,10 +193,10 @@ export const STORY = [
   beat({
     id: 'intro',
     title: 'Introduction',
-    seconds: 6,
+    seconds: 3,
     focus: ['card'],
     lines: {
-      en: ['Piwi keeps every CI report, and explains each failure.', 'Here is one, followed from CI to the fix.'],
+      en: ['Here is one CI failure, followed to its fix.'],
     },
   }),
 
@@ -287,7 +287,7 @@ export const STORY = [
     focus: ['dashboard', 'vscode'],
     lines: {
       en: [
-        { text: 'Debug in my editor: VS Code opens the failing line,', at: 'debug' },
+        { text: '“Debug in my editor” opens VS Code at the failing line,', at: 'debug' },
         { text: 'and runs the test there, headed, stopping at it.', at: 'running' },
       ],
     },
@@ -444,7 +444,7 @@ export const STORY = [
     lines: {
       en: [
         'To confirm “Pay now”, pick the button on the live page.',
-        { text: 'Piwi Picker lists the locators that find it, steadiest first.', at: 'choices' },
+        { text: 'Piwi Picker lists the locators that find it, most stable first.', at: 'choices' },
         { text: 'The one chosen is written at the line that failed.', at: 'written' },
       ],
     },
@@ -477,7 +477,7 @@ export const STORY = [
     lines: {
       en: [
         'The redesign also added a box to tick.',
-        { text: 'Record from the paused test: the tick is written above the line.', at: 'recorded' },
+        { text: 'Record from the paused test: the click is written as a new step.', at: 'recorded' },
       ],
     },
     async run({ vscode, testPage, gesture, palette, say }) {
@@ -515,10 +515,10 @@ export const STORY = [
     lines: {
       en: [
         'End the paused run: it still has the old code.',
-        { text: 'Then put a breakpoint on the order summary check,', at: 'debug' },
-        { text: 'and debug the fixed test again, up to it.', at: 'rerun' },
-        { text: 'It stops there. Pick the order card to check all it shows:', at: 'assert' },
-        { text: 'Piwi writes one check of the whole card: heading, items, total.', at: 'written' },
+        { text: 'Then debug the fixed test again, to the order page,', at: 'debug' },
+        { text: 'to check what that page shows, now that the order goes through.', at: 'rerun' },
+        { text: 'Pick the order card there: Piwi writes one check of all of it,', at: 'assert' },
+        { text: 'its heading, items and total.', at: 'written' },
       ],
     },
     budget: 240_000,
@@ -684,7 +684,7 @@ export const STORY = [
       en: [
         'The fix is pushed, and CI runs the suite on three workers.',
         { text: 'On the run page, Watch all shows each worker’s page, live.', at: 'all' },
-        { text: 'Fails only on CI? Pause the test live, and look at its page.', at: 'paused' },
+        { text: 'Pause a CI test live, before a step you doubt, and look at its page.', at: 'paused' },
       ],
     },
     async run({ set, repo, dashboard, instance, gesture, state, say }) {
@@ -748,7 +748,7 @@ export const STORY = [
     focus: ['dashboard'],
     budget: 180_000,
     lines: {
-      en: ['Resume: the paused test goes on, and the run ends.', { text: 'Green, on CI too.', at: 'green' }],
+      en: ['Resume: the paused test goes on, and the run ends.', { text: 'The fix’s CI run is green.', at: 'green' }],
     },
     async run({ dashboard, gesture, state, say }) {
       await gesture.click('dashboard', dashboard.getByTestId('lane-panel').getByTestId('live-control-resume'));
@@ -967,7 +967,7 @@ export const STORY = [
     lines: {
       en: [
         'Run the dashboard, add the reporter: that is all it needs.',
-        'The editors and Piwi Picker come on top, if you want them.',
+        'The editors and Piwi Picker are optional extras.',
         'piwitests.dev',
       ],
     },
