@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import { masterFrame } from '../lib/timeline.mjs';
 import {
   AGENT,
+  RAISE_PAINT_MS,
   STILL_END_MS,
   FAST,
   LOOK,
@@ -227,6 +228,31 @@ describe('a look', () => {
     assert.ok(agent, 'the chat is up');
     assert.ok(frame.scale > 0.65, `closer than the tiles whole (${frame.scale})`);
     assert.ok(agent.content.y + agent.content.height <= 1080 + 1, 'its bottom on screen, where the messages stack');
+  });
+});
+
+describe('a raise', () => {
+  const log = take();
+  log.raises.push({ from: 6000, t: 6300, up: 'tiles', window: 'vscode' });
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const frameOf = (w) => masterFrame(23.5 / 24 + (w - 1000) / 1000, { fps: 24 });
+  const before = frameOf(6000 - 1000 / 24);
+  const held = plan.frames.filter((f) => f.frame === before);
+
+  test('holds the frame before it until its windows are painted, never one of the raise', () => {
+    const after = frameOf(6300 + RAISE_PAINT_MS);
+    assert.ok(!plan.frames.some((f) => f.frame > before && f.frame < after), 'no frame of the windows coming up');
+    assert.ok(held.length >= 15, `held through the raise (${held.length} frames)`);
+  });
+
+  test('shows the layer below whole while it holds, and lets it go once the windows are painted', () => {
+    const dashboard = (f) => f.windows.find((w) => w.id === 'dashboard')?.opacity ?? 0;
+    assert.ok(
+      held.every((f) => dashboard(f) === 1),
+      'the dashboard whole over the held frames',
+    );
+    const next = plan.frames[plan.frames.indexOf(held.at(-1)) + 1];
+    assert.ok(dashboard(next) < 1, 'then fading out');
   });
 });
 

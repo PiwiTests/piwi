@@ -35,6 +35,13 @@ export const PART_CARD = { min: 1.8, hold: 0.2, perPart: 0.3 };
  */
 export const STILL_END_MS = 400;
 
+/**
+ * A raise's windows are painted this long after the take logs them up. From the raise's start (`from`) until then, the
+ * cut holds the master's frame before it, the windows half drawn, white, on the frames between, and its layer shows
+ * from then on.
+ */
+export const RAISE_PAINT_MS = 200;
+
 /** The band at the top of the output the parts' rail takes, in output pixels of 1080: the camera frames below it. */
 export const RAIL_BAND = 78;
 
@@ -253,7 +260,10 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     ...(log.presence ?? []),
     ...agentNotes.slice(0, 1).map((n) => ({ t: n.t - AGENT.typeS * 1000 - 300, window: 'agent', open: true })),
   ].sort((a, b) => a.t - b.t);
-  const layerAt = (w) => lastAt(raises, w)?.up ?? 'dashboard';
+  // A raise logged with its start holds the frame before it until its windows are painted, its layer up from then.
+  const raising = raises.filter((r) => r.from).map((r) => ({ a: r.from - 1000 / fps, b: r.t + RAISE_PAINT_MS }));
+  const layers = raises.map((r) => (r.from ? { ...r, t: r.t + RAISE_PAINT_MS } : r));
+  const layerAt = (w) => lastAt(layers, w)?.up ?? 'dashboard';
   const openAt = (id, w) =>
     lastAt(
       presence.filter((p) => p.window === id),
@@ -555,6 +565,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       if (segment.kind === 'beat') ({ w: wall, rate } = wallAt(beat, time));
       else wall = beat === next ? beat.wall.start : beat.wall.end;
       wall = Math.min(wall, Math.max(beat.wall.start, beat.wall.end - STILL_END_MS));
+      wall = raising.find((r) => wall > r.a && wall < r.b)?.a ?? wall;
     }
     const view = viewAt(camera, time, { limits, span });
     const fastStep = 1 / OUTPUT_FPS / FADE.fast;

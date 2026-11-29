@@ -122,10 +122,14 @@ export async function startFilming({ set, out, story, scale, width, height, take
   }, 250);
 
   let up = null;
-  /** Raises `window`: the dashboard's window over the screen, or every tile over it. */
+  /**
+   * Raises `window`: the dashboard's window over the screen, or every tile over it; logged with `from`, when the raise
+   * began, and `t`, once its windows are up.
+   */
   const raise = async (window) => {
     if (!window || window === 'card') return;
     const want = window === 'dashboard' ? 'dashboard' : 'tiles';
+    const from = Date.now();
     if (want === 'dashboard') await set.dashboard.bringToFront();
     else {
       await set.editor.raise();
@@ -134,7 +138,7 @@ export async function startFilming({ set, out, story, scale, width, height, take
         await set.attached.page.bringToFront().catch(() => {});
       }
     }
-    if (want !== up) log.raises.push({ t: Date.now(), up: want, window });
+    if (want !== up) log.raises.push({ from, t: Date.now(), up: want, window });
     up = want;
   };
 

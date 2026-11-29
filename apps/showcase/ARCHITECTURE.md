@@ -136,8 +136,8 @@ The assertions a check skips, each only once it saw the bug's state. None does: 
   white for a second, timed at the frame after the one that drew it, then closes;
 - follows the test's browser: its debugging port polled every 250 ms says when its window is up (`presence`);
 - raises, before each gesture (`prepare`), the layer its window is in: the dashboard's window, which covers the screen,
-  or every tile over it (`raise`). Raising needs no window manager. Each raise is logged: the cut shows a window only
-  while the master shows it.
+  or every tile over it (`raise`). Raising needs no window manager. Each raise is logged, when it began (`from`) and
+  once its windows are up (`t`): the cut shows a window only while the master shows it.
 
 Each beat's lines are read one after another, each for its length at 15 characters a second plus 0.4 s (`lineMs`), or
 with `--voice` its reading's length plus 0.4 s (`spokenMs`): those before its first moment from its start, while it
@@ -165,7 +165,7 @@ an error, or a master holding fewer than 95 % of the frames of the time since it
 | `beats`    | each beat played: `id`, `start`, `end` (after its hold), its `lines` with their `text`, `start` and length (`ms`)                                                                                                                      |
 | `story`    | every beat of the story, cards included: `id`, `title`, `card`, `part`, `seconds`, `focus`, its lines' texts                                                                                                                           |
 | `gestures` | the gestures' log (`t`, `act`, `beat`, `kind`, `window`, `box`, `point`, and the `key`, `text`, `title`, or a note's `what` and an agent's `call`)                                                                                     |
-| `raises`   | `{ t, up, window }`: the layer raised (`dashboard` or `tiles`) and the window it was raised for                                                                                                                                        |
+| `raises`   | `{ from, t, up, window }`: when the raise began and when its windows were up, the layer raised (`dashboard` or `tiles`) and the window it was raised for                                                                               |
 | `presence` | `{ t, window, open }`: the test's browser's window coming up or going                                                                                                                                                                  |
 | `voice`    | with `--voice`: the voice's `name`, the folder of its readings (`dir`, in the take's results) and each line's reading by its text (`readings`: `file`, `ms`)                                                                           |
 | `outcomes` | each beat's outcome, as `outcomes.json`                                                                                                                                                                                                |
@@ -199,7 +199,9 @@ renderer that fails stops the others, and the work folder goes once their encode
   the first of its beats, each card as long as its `seconds` or its lines, a part's as its line's reading (the first,
   which lists them all, longer: `PART_CARD`). A quiet stretch of a beat (no line read, no gesture, no look, no window
   coming or going) longer than 2 s plays at 10×, but for 0.4 s at each end, with a `▶▶ ×10` badge (`FAST`, `pieces`).
-  Output frame `i` (30 a second) shows the master's frame nearest its time (`masterFrame`).
+  Output frame `i` (30 a second) shows the master's frame nearest its time (`masterFrame`), but for two holds where the
+  master shows windows half drawn: a beat's last 0.4 s show the frame at their start, which a card after it holds
+  (`STILL_END_MS`), and a raise holds the frame before it until 0.2 s after its windows were up (`RAISE_PAINT_MS`).
 - **The world.** Each window is drawn at its place on the screen, in a frame of the stage's own (a bar naming it, its
   corners rounded, a shadow): the right column moved off VS Code and the Runs window off the test's browser by a gap
   (`world`). VS Code keeps its own title bar: its command center drops Quick Open and the command palette over it. A beat shows the windows of its focus and
