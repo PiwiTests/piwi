@@ -61,6 +61,12 @@ export function refusedAsReadOnly(error: unknown): boolean {
   return error instanceof PiwiHttpError && error.status === 409 && error.code === READ_ONLY_CODE;
 }
 
+/** The error of a read the instance did not answer: its status, and the code its answer names, null without one. */
+async function refusedRead(path: string, response: Response): Promise<PiwiHttpError> {
+  const { code } = refusalOf(await response.text().catch(() => ''));
+  return new PiwiHttpError(`${path} answered ${response.status}`, response.status, code);
+}
+
 /** The error of a write the instance refused: its status, with its own sentence and code when its answer gives them. */
 async function refusedWrite(path: string, response: Response): Promise<PiwiHttpError> {
   const { message, code } = refusalOf(await response.text().catch(() => ''));
@@ -468,7 +474,7 @@ export class PiwiClient {
       headers: this.connection.apiKey ? { 'X-API-Key': this.connection.apiKey } : {},
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) throw new PiwiHttpError(`${path} answered ${response.status}`, response.status);
+    if (!response.ok) throw await refusedRead(path, response);
     return (await response.json()) as T;
   }
 
@@ -572,7 +578,7 @@ export class PiwiClient {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.status === 304 && known) return known;
-    if (!response.ok) throw new PiwiHttpError(`${path} answered ${response.status}`, response.status);
+    if (!response.ok) throw await refusedRead(path, response);
     return { value: (await response.json()) as T, etag: response.headers.get('etag') };
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { QUOTA_FILES_CODE, QUOTA_RUNS_CODE, READ_ONLY_CODE } from '@piwitests/core/refusal';
+import { NOT_RUNNING_CODE, QUOTA_FILES_CODE, QUOTA_RUNS_CODE, READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { readOnlyError } from '../../server/utils/operator-limits';
 import { filesRefusedError, runsRefusedError } from '../../server/utils/storage-quota';
 
@@ -19,11 +19,12 @@ describe('the codes a refusal is read by', () => {
     expect(codeOf(runsRefusedError())).toBe(QUOTA_RUNS_CODE);
   });
 
-  test('the JetBrains plugin keeps the read-only code as core does', () => {
+  test('the JetBrains plugin keeps the read-only and not-running codes as core does', () => {
     const glue = readFileSync(
       join(__dirname, '../../../jetbrains/src/main/kotlin/dev/piwitests/jetbrains/Glue.kt'),
       'utf8',
     );
     expect(glue).toContain(`const val READ_ONLY_CODE = "${READ_ONLY_CODE}"`);
+    expect(glue).toContain(`const val NOT_RUNNING_CODE = "${NOT_RUNNING_CODE}"`);
   });
 });

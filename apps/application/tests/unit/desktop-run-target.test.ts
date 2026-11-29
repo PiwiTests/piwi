@@ -448,6 +448,22 @@ describe('connecting to a read-only instance', () => {
     }
   });
 
+  test('says in its own words that the instance is not running, when a page in front of it says so', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ statusCode: 503, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      expect(await connectRunTarget(url)).toMatchObject({ state: 'none', errorCode: 'not-running' });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
   test('stops waiting for the sign-in once the instance refuses it, and says why', async () => {
     const readOnly = await readOnlyAt('/api/extension/connect/token');
     try {

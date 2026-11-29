@@ -102,6 +102,7 @@ describe('the host’s sentences, by their code', () => {
       'sign-in-expired',
       'denied',
       'read-only',
+      'not-running',
     ];
     for (const code of codes as Array<Parameters<typeof runTargetErrorSentence>[0]>) {
       const errorArgs = { status: 502 };

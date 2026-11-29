@@ -139,6 +139,10 @@ describe('connectFailure', () => {
       'the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead',
     );
     expect(connectFailure(new InstanceError(409), url)).toBe('the instance answered 409');
+    expect(connectFailure(new InstanceError(503, 'INSTANCE_NOT_RUNNING'), url)).toBe(
+      'the instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute',
+    );
+    expect(connectFailure(new InstanceError(503), url)).toBe('the instance answered 503');
   });
 
   test('names a certificate the editor does not trust by its host, and where to trust it', () => {

@@ -111,6 +111,9 @@
   "runui_connectionErrorReadOnly": {
     "message": "L’instance est en lecture seule pour l’instant : elle n’accepte aucune nouvelle connexion avant de redevenir modifiable."
   },
+  "runui_connectionErrorNotRunning": {
+    "message": "L’instance n’est pas en service : elle démarre, ou la personne qui la gère l’a arrêtée. Réessayez dans une minute."
+  },
   "runui_yourTeamInstance": {
     "message": "votre instance d’équipe"
   },

@@ -2580,6 +2580,11 @@ class GlueTest {
             Glue.connectFailure(Exception(), 409, null, "READ_ONLY"),
         )
         assertEquals("the instance answered 409", Glue.connectFailure(Exception(), 409, null))
+        assertEquals(
+            "the instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute",
+            Glue.connectFailure(Exception(), 503, null, "INSTANCE_NOT_RUNNING"),
+        )
+        assertEquals("the instance answered 503", Glue.connectFailure(Exception(), 503, null))
         assertEquals("READ_ONLY", Glue.refusalCode("""{"statusCode":409,"message":"Read-only","data":{"errorCode":"READ_ONLY"}}"""))
         assertEquals(null, Glue.refusalCode("Bad gateway"))
         assertEquals(null, Glue.refusalCode("""{"data":null}"""))

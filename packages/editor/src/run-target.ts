@@ -18,7 +18,7 @@ import type {
   RunRequestOffer,
   RunRequestOutcome,
 } from '@piwitests/core/run-request';
-import { READ_ONLY_CODE } from '@piwitests/core/refusal';
+import { notRunning, READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { RUN_REQUEST_ID } from '@piwitests/core/run-request';
 import type { EnvironmentForRun } from '@piwitests/core/environments';
 import type { RunVariable } from '@piwitests/core/run-variables';
@@ -760,9 +760,11 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
   if (started.status !== 200 || typeof answer.deviceCode !== 'string' || typeof answer.userCode !== 'string') {
     state.error = refusedAsReadOnly(started)
       ? errorOf('read-only')
-      : typeof answer.message === 'string'
-        ? { text: answer.message, code: null, args: {} }
-        : errorOf('answered-status', { status: started.status });
+      : notRunning(started.status, (answer.data as { errorCode?: string } | null | undefined)?.errorCode)
+        ? errorOf('not-running')
+        : typeof answer.message === 'string'
+          ? { text: answer.message, code: null, args: {} }
+          : errorOf('answered-status', { status: started.status });
     tellConnection();
     return runTargetConnection();
   }

@@ -6,7 +6,7 @@
  */
 
 import { connectFailureWords } from '@piwitests/editor/connect-failures';
-import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
+import { notRunning, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { WIRE_HEADER, WIRE_VERSION } from '@piwitests/core/wire-version';
 
 /** An answer the instance refused: its status, and the code of its refusal (`data.errorCode`), null without one. */
@@ -56,6 +56,7 @@ export function connectFailure(e: unknown, url: string | null, editor = 'VS Code
   if (e instanceof InstanceError) {
     if (e.status === 401 || e.status === 403) return connectFailureWords('refused-key', { status: e.status });
     if (e.status === 409 && e.code === READ_ONLY_CODE) return connectFailureWords('read-only');
+    if (notRunning(e.status, e.code)) return connectFailureWords('not-running');
     if (e.status === 404) return connectFailureWords('not-piwi');
     return connectFailureWords('status', { status: e.status });
   }
