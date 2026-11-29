@@ -448,6 +448,19 @@ describe('connecting to a read-only instance', () => {
     }
   });
 
+  test('stops waiting for the sign-in once the instance refuses it, and says why', async () => {
+    const readOnly = await readOnlyAt('/api/extension/connect/token');
+    try {
+      expect(await connectRunTarget(readOnly.url)).toMatchObject({ state: 'signing-in' });
+      await until(() => runTargetConnection().errorCode === 'read-only');
+      expect(runTargetConnection()).toMatchObject({ state: 'none', errorCode: 'read-only' });
+    } finally {
+      await readOnly.close();
+    }
+  });
+});
+
+describe('connecting to an instance that is not running', () => {
   test('says in its own words that the instance is not running, when a page in front of it says so', async () => {
     const server = http.createServer((_req, res) => {
       res.writeHead(503, { 'Content-Type': 'application/json' });
@@ -461,17 +474,6 @@ describe('connecting to a read-only instance', () => {
       expect(await connectRunTarget(url)).toMatchObject({ state: 'none', errorCode: 'not-running' });
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
-    }
-  });
-
-  test('stops waiting for the sign-in once the instance refuses it, and says why', async () => {
-    const readOnly = await readOnlyAt('/api/extension/connect/token');
-    try {
-      expect(await connectRunTarget(readOnly.url)).toMatchObject({ state: 'signing-in' });
-      await until(() => runTargetConnection().errorCode === 'read-only');
-      expect(runTargetConnection()).toMatchObject({ state: 'none', errorCode: 'read-only' });
-    } finally {
-      await readOnly.close();
     }
   });
 });

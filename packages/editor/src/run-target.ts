@@ -756,9 +756,9 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
     tellConnection();
     return runTargetConnection();
   }
-  const { answer } = started;
+  const answer: Record<string, unknown> = started.answer ?? {};
   if (started.status !== 200 || typeof answer.deviceCode !== 'string' || typeof answer.userCode !== 'string') {
-    state.error = refusedAsReadOnly(started)
+    state.error = refusedAsReadOnly({ status: started.status, answer })
       ? errorOf('read-only')
       : notRunning(started.status, (answer.data as { errorCode?: string } | null | undefined)?.errorCode)
         ? errorOf('not-running')
@@ -785,8 +785,8 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
 }
 
 /** Whether the instance refused a call of the device flow because it is read-only for now. */
-function refusedAsReadOnly(call: { status: number; answer: Record<string, unknown> }): boolean {
-  const data = call.answer.data as { errorCode?: unknown } | null | undefined;
+function refusedAsReadOnly(call: { status: number; answer: Record<string, unknown> | null }): boolean {
+  const data = call.answer?.data as { errorCode?: unknown } | null | undefined;
   return call.status === 409 && data?.errorCode === READ_ONLY_CODE;
 }
 

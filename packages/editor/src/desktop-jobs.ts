@@ -19,6 +19,11 @@ import { PiwiClient, PiwiHttpError, refusedAsReadOnly } from './piwi-client.js';
 import type { BranchFailure, FlakePlan, FlakeResultsBody } from './piwi-client.js';
 import type { DesktopJobKind, DesktopJobResult, DesktopJobUpdate, ShareDesktopJobResult } from './protocol.js';
 
+/** An error as a sentence says it: its message, without its class's name. */
+function errorWords(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
 /** How often a job's state is read from the app. */
 const POLL_MS = 3_000;
 /** Reads in a row the app may fail to answer before the job counts as gone. */
@@ -202,7 +207,7 @@ export class DesktopJobs {
     } catch (e) {
       return {
         ok: false,
-        message: `Could not read the failure from ${host(source.client.connection.serverUrl)}: ${String(e)}`,
+        message: `Could not read the failure from ${host(source.client.connection.serverUrl)}: ${errorWords(e)}`,
       };
     }
     const { desktop: repro, bisectReason } = context;
@@ -248,7 +253,7 @@ export class DesktopJobs {
         ok: false,
         message: refused
           ? `${where} refused: running Flake Lab needs a reporter or administrator key.`
-          : `Could not read the test's Flake Lab plan from ${where}: ${String(e)}`,
+          : `Could not read the test's Flake Lab plan from ${where}: ${errorWords(e)}`,
       };
     }
     const commit = plan.failureCommit?.toLowerCase() ?? null;
@@ -293,7 +298,7 @@ export class DesktopJobs {
         e instanceof PiwiHttpError && (e.status === 404 || (e.status === 400 && request.kind === 'flake-lab'));
       const reason = tooOld
         ? `it is too old to take ${request.kind === 'flake-lab' ? 'Flake Lab jobs' : 'jobs'} from the editor`
-        : String(e);
+        : errorWords(e);
       return { ok: false, message: `The desktop app refused the job: ${reason}` };
     }
     this.jobs.set(created.id, {
@@ -339,7 +344,7 @@ export class DesktopJobs {
           ? `${where} refused: recording a bisect needs a reporter or administrator key.`
           : refusedAsReadOnly(e)
             ? `${where} is read-only for now, so the bisect was not shared: share it again once it is writable.`
-            : `Could not share on ${where}: ${String(e)}`,
+            : `Could not share on ${where}: ${errorWords(e)}`,
       };
     }
     job.shared = true;
@@ -372,7 +377,7 @@ export class DesktopJobs {
               ? `${where} is read-only for now, so the results were not shared: share them again once it is writable.`
               : status === 409
                 ? `${where} already holds this experiment's results.`
-                : `Could not share on ${where}: ${String(e)}`,
+                : `Could not share on ${where}: ${errorWords(e)}`,
       };
     }
     job.shared = true;

@@ -25,6 +25,7 @@ import {
 } from '@piwitests/core/live-view';
 import { LANE_TEXTS_PER_SECOND, readLaneLayers, type LaneLayer } from '@piwitests/core/live-layers';
 import type { LaneLayerData } from '@piwitests/core/run-channel';
+import { notRunning, refusalOf } from '@piwitests/core/refusal';
 import { FrameSender } from './client-page-view.js';
 import type { PiwiClient } from './piwi-client.js';
 import type {
@@ -153,15 +154,12 @@ function sameConnection(a: PiwiClient, b: PiwiClient): boolean {
   return a.connection.serverUrl === b.connection.serverUrl && a.connection.apiKey === b.connection.apiKey;
 }
 
-/** Why the instance refused, in its own words when it gave some, else by its status. */
+/** Why the instance refused: that it is not running, else in its own words when it gave some, else by its status. */
 async function refusal(response: Response): Promise<string> {
-  let said: unknown = null;
-  try {
-    said = ((await response.json()) as { message?: unknown } | null)?.message;
-  } catch {
-    // No JSON: the status says it.
-  }
-  if (typeof said === 'string' && said.trim()) {
+  const { message: said, code } = refusalOf(await response.text().catch(() => ''));
+  if (notRunning(response.status, code))
+    return 'The instance is not running: it is starting, or whoever runs it stopped it.';
+  if (said?.trim()) {
     const text = said.trim().slice(0, MAX_REFUSAL);
     return /[.!?…]$/.test(text) ? text : `${text}.`;
   }

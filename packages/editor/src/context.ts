@@ -15,6 +15,7 @@ import { notRunning } from '@piwitests/core/refusal';
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import type { LocatorHealingResult } from '@piwitests/core/locator-healing-types';
 import {
+  NOT_RUNNING_WORDS,
   PiwiClient,
   PiwiHttpError,
   type ResponseCache,
@@ -708,10 +709,7 @@ export class PiwiContext {
       } else if (e instanceof DesktopNotProvenError && e.proof === 'unproven') {
         this.fail('desktop-unproven', e.message);
       } else if (e instanceof PiwiHttpError && notRunning(e.status, e.code)) {
-        this.fail(
-          'unreachable',
-          `${connection.serverUrl} is not running: it is starting, or whoever runs it stopped it`,
-        );
+        this.fail('unreachable', `${connection.serverUrl}: ${NOT_RUNNING_WORDS}`);
       } else {
         this.fail('unreachable', `Could not reach ${connection.serverUrl}: ${(e as Error).message}`);
       }

@@ -1253,7 +1253,7 @@ object Glue {
         val unproven = contexts.firstOrNull { it.problemKind == "desktop-unproven" }
         val c = contexts.firstOrNull { it.connected }
             ?: return if (unreachable != null) {
-                "The instance does not answer. ${unreachable.problem ?: ""} Piwi reads it again on its own.$hint"
+                "The instance does not answer. ${asSentence(unreachable.problem)}Piwi reads it again on its own.$hint"
             } else if (unproven != null) {
                 "Not connected. " + (unproven.problem ?: "") + hint
             } else {
@@ -1261,6 +1261,13 @@ object Glue {
             }
         val branch = c.branch?.let { " on $it" } ?: ""
         return "Connected to ${c.projectName ?: "Piwi"}$branch at ${c.serverUrl}, from ${sourceLabel(c.source)}.$hint"
+    }
+
+    /** `text` as a sentence followed by a space, a period added where it has no closing mark; empty for none. */
+    private fun asSentence(text: String?): String {
+        val said = text?.trim().orEmpty()
+        if (said.isEmpty()) return ""
+        return if (said.last() in ".!?…") "$said " else "$said. "
     }
 
     /**

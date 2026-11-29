@@ -5062,7 +5062,9 @@ describe('what keeps a context from the instance’s data', () => {
       await gateClient.sendRequest('piwi/refresh');
       const stopped = await waitFor(() => (last()?.problem?.includes('is not running') ? last() : undefined));
       expect(stopped).toMatchObject({ problemKind: 'unreachable' });
-      expect(stopped!.problem).toBe(`${gateUrl} is not running: it is starting, or whoever runs it stopped it`);
+      expect(stopped!.problem).toBe(
+        `${gateUrl}: the instance is not running: it is starting, or whoever runs it stopped it`,
+      );
 
       // No refresh asked: the service reads the instance again on its own, soon.
       mode = 'up';

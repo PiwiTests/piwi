@@ -285,7 +285,21 @@ class GlueTest {
             ),
             Glue.statusView(status, null),
         )
-        assertEquals("The instance does not answer. $problem Piwi reads it again on its own.", Glue.connectionSummary(status))
+        assertEquals("The instance does not answer. $problem. Piwi reads it again on its own.", Glue.connectionSummary(status))
+        val stopped = StatusResult(
+            listOf(
+                ContextStatus(
+                    root = "/w",
+                    problem = "http://piwi: the instance is not running: it is starting, or whoever runs it stopped it",
+                    problemKind = "unreachable",
+                ),
+            ),
+        )
+        assertEquals(
+            "The instance does not answer. http://piwi: the instance is not running: it is starting, or whoever runs it " +
+                "stopped it. Piwi reads it again on its own.",
+            Glue.connectionSummary(stopped),
+        )
         val refused = StatusResult(listOf(ContextStatus(root = "/w", problem = "Refused.", problemKind = "refused")))
         assertEquals(Glue.StatusAction.CONNECT, Glue.statusView(refused, null).action)
     }
