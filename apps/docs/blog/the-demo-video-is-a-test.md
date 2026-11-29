@@ -3,7 +3,7 @@ title: The demo video is also a test
 description: "How Piwi's showcase video is made: a script plays one story on the real tools, checks every step, and renders the cut from the recording, with no hand editing."
 date: 2026-11-23
 author: Fabien Ménager
-excerpt: 'Piwi films its own demo. A script plays one story on the dashboard, VS Code, the browser extension and a real Playwright run, asserts what each step left, and renders the video from the recording. Every night it runs as the only test of all the tools together.'
+excerpt: "Piwi films its own demo. A script plays one story on the dashboard, VS Code, the browser extension and a real Playwright run, asserts what each step left, and renders the video from the recording. Every night it runs as the only test of all the tools together."
 sidebar: false
 ---
 
@@ -16,14 +16,14 @@ Editing it by hand again each time was never going to happen.
 
 There was a plainer reason too: I had never made a video like this one, and I am not familiar with video editing.
 Writing it as a script is what made it possible, and it also made it the most accurate picture of what Piwi can do:
-every frame comes from the real tools running on one commit, nothing mocked up or retouched afterwards.
+every frame of the tools comes from them running on one commit, nothing mocked up or retouched afterwards.
 
 So the video is not edited. A script plays one story on the real tools, checks what each step left, and a second script
 renders the video from the recording. Played without the camera, the same script is a test, and it runs every night.
 
 <figure>
-  <video src="/videos/showcase-teaser.mp4" poster="/screenshots/showcase-teaser-poster.jpg" autoplay loop muted playsinline controls aria-label="The showcase's teaser: a red CI run on the dashboard, Debug in my editor opening VS Code at the failing line, the test paused there, the right locator picked on the page, a missing step recorded, and the test passing."></video>
-  <figcaption>The teaser, cut from the latest take: from a red CI run to a fixed test, without leaving the tools.</figcaption>
+  <video src="/videos/showcase-teaser.mp4" poster="/screenshots/showcase-teaser-poster.jpg" autoplay loop muted playsinline controls aria-label="The showcase's teaser: a red CI run on the dashboard, Debug in my editor opening VS Code at the failing line, the test paused there, the right locator picked on the page, and a missing step recorded."></video>
+  <figcaption>The teaser, cut from the latest take: from a red CI run to the fix written, without leaving the tools.</figcaption>
 </figure>
 
 ## One story in six parts
@@ -42,7 +42,8 @@ tick was added. CI went red on `main`. From there the script plays twelve beats,
 6. **Hand it to an agent.** A coding agent finishes a new test through Piwi's run tools. Its moves are scripted; the
    tool calls it makes and what they answer are real.
 
-Everything on screen is real: this commit's dashboard on a seeded database, the reporter built from source, VS Code
+Everything on screen but the agent's chat, which the video draws from its scripted moves, is real: this commit's
+dashboard on a seeded database, the reporter built from source, VS Code
 with the packaged extension, Chromium with the built Piwi Picker, and a real Playwright suite against a real app. The
 "CI" runs are real headless runs of a fresh clone, told they run in CI. Only two parts of the machine are stood in for,
 because a bare X server has none: the system's handler of `vscode://` links, and the browser's permission prompt that
@@ -81,7 +82,7 @@ went, and a white square flashed once to tie the clock to the recording's frames
 The cut is not a video editor's timeline. A page renders each output frame from the recording and the log alone:
 the camera moves to the window a gesture needs and eases there, but only when the move earns it (closer by at least
 1.35×, never when the wide view already reads); the cursor is drawn from the logged points, with a ring where it clicks;
-the subtitles are the beats' own lines; a quiet stretch plays at four times its speed with a badge. Because every
+the subtitles are the beats' own lines; a quiet stretch plays at ten times its speed with a badge. Because every
 frame is computed from data, two renderers draw the same frame alike, and the motion is tested like any other function.
 
 A recording of real windows has its own artifacts, and the cut hides them from the log rather than by eye. A window
@@ -101,8 +102,8 @@ Piwi** does, as a debugger's Run and Debug do); the run controls had moved from 
 the editor spelled a spec by its whole path. Each was a deliberate change, and each would have left a hand-made video
 quietly wrong.
 
-It also found what no unit test would: a pairing step that passed by accident, because a check for the word *Paired*
-also matched *Not paired*; and four real bugs, each filed and fixed since:
+It also found what no unit test would: a pairing step that passed by accident, because a check for the word _Paired_
+also matched _Not paired_; and four real bugs, each filed and fixed since:
 
 - the running line of a worker nobody watches named its call with Playwright's internal selector
   ([#1564](https://github.com/PiwiTests/piwi/issues/1564));
@@ -123,23 +124,24 @@ so the skip disappears by itself when the bug is fixed, and the video shows the 
 
 ## Making it readable
 
-A video that moves between this many tools is easy to get lost in, so it carries its own table of contents. A card
-before each part lists them all, ticks the ones done and names the next with a line on what it shows; a rail across
-the top keeps the parts in view through the beats, the current one filling as it plays, with the beat's name beside
-it. The same parts are the video's chapters, written in the form a video site reads from a description.
+A video that moves between this many tools is easy to get lost in, so it carries its own table of contents. The first
+part's card lists all six, and each later one names its part with a line on what it shows; a rail across the top keeps
+the parts in view through the beats, ticking the ones done and filling the current one as it plays, with the beat's
+name beside it. The same parts are the video's chapters, written in the form a video site reads from a description.
 
 A 1080p video of a 4K screen leaves little room for chrome, so the showcase's VS Code shows the code and Piwi's marks,
 little else: no activity bar, menu or breadcrumbs, no squiggles, Piwi's item alone in the status bar, the terminal
-shrunk to a strip, and no notification but the one question the story answers. These are display settings of the
-window, the same ones anyone can set; the tools and what they show are untouched.
+shrunk to a strip, and no notification but the one question the story answers. These are the window's display
+settings, the same ones anyone can set, and one style rule that hides the other notifications; Piwi's tools and what
+they show are untouched.
 
 ## Sound
 
-The video plays over Debussy's *Clair de lune*, in Laurens Goedhart's 2011 recording, which he released into the public
-domain. A piano piece like this one runs from a whisper to a climax, 15.6 LU apart, too wide for music meant to stay
+The video plays over Debussy's _Clair de lune_, in Laurens Goedhart's 2011 recording, which he published under
+[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). A piano piece like this one runs from a whisper to a climax, 15.6 LU apart, too wide for music meant to stay
 behind a screen: the cut levels it first (a slow leveler, then a gentle compressor, to about 7 LU) and plays it at
 −25 LUFS, faded in on the title card and out on the end card. The recording is kept in the repository with Git LFS, so
-a film never waits on a download.
+a film never depends on another site.
 
 A voice is built too. Kokoro, a neural voice that runs locally, reads every line before the take, and each beat holds
 as long as its reading; under the voice, the music plays lower and dips for each line. It is off for now: it still
