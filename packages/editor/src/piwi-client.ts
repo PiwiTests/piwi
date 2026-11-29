@@ -666,9 +666,14 @@ export class PiwiClient {
     return this.askKnown(`/api/projects/${projectId}/coverage?${query}`, known);
   }
 
+  /**
+   * A spec's cases in the catalog, with their latest results, which each run that ends moves: read from the instance,
+   * never from an answer shared for a moment.
+   */
   async testCases(projectId: number, file: string): Promise<CatalogCase[]> {
     const body = await this.get<{ items?: CatalogCase[] }>(
       `/api/projects/${projectId}/test-cases?limit=1000&file=${encodeURIComponent(file)}`,
+      true,
     );
     return body.items ?? [];
   }

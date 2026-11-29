@@ -191,6 +191,9 @@ const ROW_FAILURE = {
 /** What the instance answers with the runs laid over run #41, once a test sets it; with none laid over it otherwise. */
 let laidOver: unknown = null;
 
+/** The latest result of `removes a row` in the catalog, which a run that passes it sets. */
+let rowsCatalogStatus = 'failed';
+
 /** The fixture repository's one commit, which run #41 ran at: the files the failures are followed from. */
 let fixtureCommit = '';
 
@@ -478,7 +481,7 @@ beforeAll(async () => {
               id: 3,
               title: 'removes a row',
               filePath: 'tests/rows.spec.ts',
-              status: 'failed',
+              status: rowsCatalogStatus,
               totalRuns: 9,
               passedRuns: 6,
               lastDuration: 777,
@@ -3555,6 +3558,47 @@ describe('runs as they happen', () => {
       failed: 0,
       verdict: { title: 'CI run #66 on main', text: '3 passed, 0 failed', failing: false },
     });
+  });
+
+  test('a test failing in the latest run passes on its line once a newer run of the branch passed it', async () => {
+    const kept = runsLaidOver;
+    const rowLine = async () =>
+      (
+        (await runsClient.sendRequest('piwi/fileSummary', { uri: uri('tests/rows.spec.ts') })) as FileSummary
+      ).lines.find((l) => l.testCaseId === 3);
+    try {
+      // Run #41 fails `removes a row`, the catalog's latest result too.
+      runsLaidOver = { run: { ...MAIN_RUN, origin: 'ci' }, overlays: [], failures: [ROW_FAILURE], resolved: [] };
+      await runsClient.sendRequest('piwi/refreshRun');
+      expect(await rowLine()).toMatchObject({ status: 'failed', failure: { line: 6 } });
+
+      // A newer CI run of main passes every test, and the catalog's latest result with it.
+      runsLaidOver = {
+        run: {
+          ...MAIN_RUN,
+          id: 70,
+          status: 'passed',
+          origin: 'ci',
+          startTime: '2026-09-27T13:00:00.000Z',
+          passedTests: 3,
+          failedTests: 0,
+          flakyTests: 0,
+        },
+        overlays: [],
+        failures: [],
+        resolved: [],
+      };
+      rowsCatalogStatus = 'passed';
+      pushInstanceEvent({ type: 'run-finished', runId: 70, projectId: 7, status: 'passed' });
+      await waitFor(() => statuses.find((s) => s.contexts[0]?.run?.id === 70));
+      const line = await rowLine();
+      expect(line).toMatchObject({ status: 'passed', title: expect.stringMatching(/^passed in its latest run · /) });
+      expect(line?.failure).toBeUndefined();
+    } finally {
+      runsLaidOver = kept;
+      rowsCatalogStatus = 'failed';
+      await runsClient.sendRequest('piwi/refreshRun');
+    }
   });
 
   test('a teammate’s run of the branch in progress is named beside a test’s result, never drawn as running', async () => {

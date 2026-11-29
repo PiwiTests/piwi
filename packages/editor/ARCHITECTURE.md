@@ -460,7 +460,8 @@ leaves out the brittle locators' diagnostics.
 
 On a spec, `piwi/fileSummary` gives each test's line:
 
-- its latest result (`status`), which the clients draw in the gutter;
+- its latest result (`status`), which the clients draw in the gutter: its failure or its fix in the latest run read,
+  else the catalog's, which is read again once that read changes ([Background reads](#background-reads));
 - its summary (`title`), the mark's tooltip after `Piwi:` in both clients: the latest result and the run it is from,
   named as the failure's other lines name it (`testVerdict`: `running in your run #130`, `failing in run #124 on main`),
   or the catalog's result, which names no run (`didn't run in its latest run`, `flaky in recent runs`, `never run`), in
@@ -547,8 +548,8 @@ are one test until the listing sees the spec again. Each test comes with the cat
   and the open specs `uris` names;
 - before a config's first listing, or for one never listed, the catalog's specs the workspace holds
   (`PiwiContext.allCases`: the whole catalog, a thousand cases a request and ten requests at most, read once per
-  refresh, each stored path found as a run's path is, `resolveReportedFile`, under the context whose folder holds it)
-  and the specs `uris` names (`casesOf`), known to the catalog or not;
+  refresh and once the latest run read changes, each stored path found as a run's path is, `resolveReportedFile`,
+  under the context whose folder holds it) and the specs `uris` names (`casesOf`), known to the catalog or not;
 - with `catalog` false, the specs `uris` names alone, each with the folders above it, which the client puts in place in
   the tree it holds.
 
@@ -2222,11 +2223,12 @@ credentials (`refreshAll`). What an index gives every request (each file's call 
 computed once per index (`callSitesOf`, `stabilityOf` in `src/analysis.ts`).
 
 What belongs to one file (a spec's cases, a file's stored alternatives) or to one failure (its healing, fix plan, linked
-issues, evidence) is fetched once, when first needed, and kept: a file's for five minutes and until the next refresh, a
-failure's healing, fix plan and issues while the latest run stays the same. Only the diagnostics or the quick fix that
-need it wait for it, and a quick fix or a hover waits 1.5 s at most (`within`, `LOOKUP_WAIT_MS`); the fetch goes on for
-the next ask. A fetch that failed without the instance refusing it (no answer, a 5xx, a 408 or a 429) is asked again
-next time (`once` in `src/context.ts`). A canceled quick fix or hover is not answered further.
+issues, evidence) is fetched once, when first needed, and kept: a file's for five minutes and until the next refresh (a
+spec's cases, whose results the runs move, also until the latest run read changes), a failure's healing, fix plan and
+issues while the latest run stays the same. Only the diagnostics or the quick fix that need it wait for it, and a quick
+fix or a hover waits 1.5 s at most (`within`, `LOOKUP_WAIT_MS`); the fetch goes on for the next ask. A fetch that
+failed without the instance refusing it (no answer, a 5xx, a 408 or a 429) is asked again next time (`once` in
+`src/context.ts`). A canceled quick fix or hover is not answered further.
 
 Other reads:
 
@@ -2288,8 +2290,9 @@ The shared answers give way as follows:
 - Each wave of reads the server starts reads afresh (`forgetShared`): a refresh, a poll, `piwi/refreshRun`, a move of
   `HEAD`. Its contexts share within the wave, and an answer with an `ETag` is asked with it.
 - A read that failed is shared only by the callers that joined it.
-- A run as it moves (`runDetails`, `latestRunByRef`, a desktop job) keeps no answer, and the read after a run ended
-  takes none (`refreshRun(true)`); an answer with an `ETag` is asked with it all the same.
+- A run as it moves (`runDetails`, `latestRunByRef`, a desktop job) and a spec's cases (`testCases`) keep no answer,
+  and the read after a run ended takes none (`refreshRun(true)`); an answer with an `ETag` is asked with it all the
+  same.
 - The map keeps 16 indexes and 64 plain answers at most; the plain answers past their time without an `ETag` go first
   (`trim`).
 

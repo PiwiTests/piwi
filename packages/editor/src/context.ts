@@ -520,8 +520,9 @@ export class PiwiContext {
   private readonly downloads = new Map<string, Promise<string | null>>();
   /** Where stored files are downloaded: {@link EVIDENCE_ROOT}. */
   evidenceFolder = EVIDENCE_ROOT;
+  /** Each spec's cases, by its path relative to the config: read again once the latest run read changes. */
   private readonly catalog = new Map<string, { at: number; items: CatalogCase[] }>();
-  /** The whole catalog, read once per refresh, and its read on the way. */
+  /** The whole catalog, read once per refresh and once the latest run read changes, and its read on the way. */
   private allCatalog: { at: number; items: CatalogCase[] } | null = null;
   private allCatalogRead: Promise<CatalogCase[]> | null = null;
   private readonly alternatives = new Map<string, { at: number; items: CallSiteAlternatives[] }>();
@@ -923,6 +924,11 @@ export class PiwiContext {
         [...next.failures, ...(next.resolved ?? []), ...(next.flaky ?? [])].map((f) => f.executionId),
       );
       for (const id of this.failureAnchors.keys()) if (!listed.has(id)) this.failureAnchors.delete(id);
+      // The catalog's results move with the runs: its cases are read again once the latest run read changes.
+      if (changed) {
+        this.catalog.clear();
+        this.allCatalog = null;
+      }
       this.runBranch = branch;
       this.checkedOutBranch = checkedOut;
       this.baselineLabel = label;
@@ -1154,8 +1160,8 @@ export class PiwiContext {
   }
 
   /**
-   * Every case of the catalog, read once per refresh and kept five minutes at most; what was read before stands in when
-   * a read fails.
+   * Every case of the catalog, read once per refresh and once the latest run read changes, and kept five minutes at
+   * most; what was read before stands in when a read fails.
    */
   async allCases(): Promise<CatalogCase[]> {
     const client = this.client;
