@@ -383,9 +383,13 @@ async function followContext(context: BrowserContext): Promise<ContextCalls | nu
   return state;
 }
 
-/** The part of Playwright's server-side instrumentation a listener needs. */
+/**
+ * The part of Playwright's server-side instrumentation a listener needs. A listener added with `order: 'last'` hears
+ * a call after the debugger's (Playwright 1.61 and later); an earlier Playwright calls its listeners in the order they
+ * were added, the debugger's first.
+ */
 interface ServerInstrumentation {
-  addListener(listener: object, context: unknown): void;
+  addListener(listener: object, context: unknown, options?: { order: 'last' }): void;
   removeListener(listener: object): void;
 }
 
@@ -410,11 +414,11 @@ function isMetadata(value: unknown): value is CallMetadata {
 }
 
 /**
- * A hook's call metadata, and the point an input action acts on: Playwright 1.64 hands a hook the call's progress, which
- * holds its metadata, then the object called and the point; an earlier one hands it the object called and the metadata,
- * which holds the point.
+ * A hook's call metadata, and the point an input action acts on: Playwright 1.63 and later hand a hook the call's
+ * progress, which holds its metadata, then the object called and the point; an earlier one hands it the object called
+ * and the metadata, which holds the point.
  */
-function hookCall(args: unknown[]): { meta: CallMetadata; point: unknown } | null {
+export function hookCall(args: unknown[]): { meta: CallMetadata; point: unknown } | null {
   const progress = args[0] as { metadata?: unknown } | null;
   if (progress && typeof progress === 'object' && isMetadata(progress.metadata)) {
     return { meta: progress.metadata, point: args[2] };
@@ -422,18 +426,26 @@ function hookCall(args: unknown[]): { meta: CallMetadata; point: unknown } | nul
   return isMetadata(args[1]) ? { meta: args[1], point: args[1].point } : null;
 }
 
-/** The in-process server object of a context, and its instrumentation; null for a connected browser's, or another shape. */
-function serverInstrumentationOf(
-  context: BrowserContext,
-): { impl: object; instrumentation: ServerInstrumentation } | null {
-  const connection = (context as unknown as { _connection?: { toImpl?: unknown } })._connection;
+/**
+ * The in-process server object of a Playwright object (a context, a page): Playwright internal, feature-checked; null
+ * for one of a connected browser, or another shape.
+ */
+export function inProcessImpl(owner: object): object | null {
+  const connection = (owner as { _connection?: { toImpl?: unknown } })._connection;
   if (typeof connection?.toImpl !== 'function') return null;
-  let impl: unknown;
   try {
-    impl = (connection.toImpl as (object: unknown) => unknown)(context);
+    const impl = (connection.toImpl as (object: unknown) => unknown)(owner);
+    return impl && typeof impl === 'object' ? impl : null;
   } catch {
     return null;
   }
+}
+
+/** The in-process server object of a context, and its instrumentation; null for a connected browser's, or another shape. */
+export function serverInstrumentationOf(
+  context: BrowserContext,
+): { impl: object; instrumentation: ServerInstrumentation } | null {
+  const impl = inProcessImpl(context);
   const instrumentation = (impl as { instrumentation?: Partial<ServerInstrumentation> } | null)?.instrumentation;
   if (
     !impl ||

@@ -3,6 +3,7 @@ import type { Frame, Locator, Page } from '@playwright/test';
 import { SECRET_FIELD_SELECTOR } from '@piwitests/core/mask';
 import { fitViewSize } from '@piwitests/core/run-view';
 import { locatorOn } from './chain-locator.js';
+import { pageImage } from './page-images.js';
 import type { FrameBox, PageFrame } from './page-view.js';
 import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
 
@@ -527,14 +528,16 @@ export async function maskedImage(
   const before = await secretBoxes(page);
   if (!before) return null;
   const screenshot = (style?: string) =>
-    internalCall(page, () =>
-      page.screenshot({
-        type: 'jpeg',
-        quality: options.quality,
-        scale: 'css',
-        timeout: options.timeout,
-        ...(style ? { style } : {}),
-      }),
+    pageImage(page, () =>
+      internalCall(page, () =>
+        page.screenshot({
+          type: 'jpeg',
+          quality: options.quality,
+          scale: 'css',
+          timeout: options.timeout,
+          ...(style ? { style } : {}),
+        }),
+      ),
     );
   const shot = await (options.withoutBar ? withoutPauseBar(page, screenshot) : screenshot()).catch(() => null);
   if (!shot) return null;
@@ -658,8 +661,10 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
       if (page.isClosed()) return null;
       const at = Date.now();
       const take = (quality: number) =>
-        internalCall(page, () =>
-          page.screenshot({ type: 'jpeg', quality, scale: 'css', caret: 'initial', timeout: 5000 }),
+        pageImage(page, () =>
+          internalCall(page, () =>
+            page.screenshot({ type: 'jpeg', quality, scale: 'css', caret: 'initial', timeout: 5000 }),
+          ),
         ).catch(() => null);
       let shot = await take(options.quality);
       // A page too heavy for an image at the view's quality goes at the lighter one, as the view's own images do.

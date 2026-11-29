@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import { FrameAcks, LatestPacer, isViewSize } from '@piwitests/core/run-view';
 import { barHiddenShots, jpegCodec, jpegSize, thumbnailOf, within } from './live-mask.js';
+import { pageImage } from './page-images.js';
 import { callMethod, internalCall } from './quiet-capture.js';
 
 /**
@@ -14,7 +15,9 @@ import { callMethod, internalCall } from './quiet-capture.js';
  * image of the page every `shotMs`, its caret as the page shows it. Every image the view takes itself is at the size it
  * asks of the screencast: a screenshot that `screen` scales down as it paints it, the lighter one scaled here. A test
  * that starts or stops a screencast while a view holds the page's client (`guardScreencast`) ends that client first,
- * and the view goes on with images, as every later view of that page does. A frame the same as the one before is
+ * and the view goes on with images, as every later view of that page does. Each image is taken apart from every change
+ * of the page's viewport (`pageImage`): Chromium puts back, as a screenshot ends, the viewport it began with. A frame
+ * the same as the one before is
  * dropped, unless none went for that one; one longer than `maxFrameBytes` is too, an image of the page at
  * `lightQuality` taken in its place, one at a time and `shotMs` apart, and when that one is too long as well, the view
  * says once why no frame goes (`refuse`), until a frame goes again. Frames go at most `fps` a
@@ -452,8 +455,10 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
    */
   const takeImage = async (quality: number): Promise<PageImage | null> => {
     if (closed) return null;
-    const shot = await internalCall(page, () =>
-      page.screenshot({ type: 'jpeg', quality, scale: 'css', caret: 'initial', timeout: 5000 }),
+    const shot = await pageImage(page, () =>
+      internalCall(page, () =>
+        page.screenshot({ type: 'jpeg', quality, scale: 'css', caret: 'initial', timeout: 5000 }),
+      ),
     ).catch(() => null);
     if (!shot) return null;
     const size = shownSize(shot);

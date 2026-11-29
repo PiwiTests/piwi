@@ -281,10 +281,26 @@ What the package does to a user's run, process by process.
   while it was taken, and the frame the screencast paints again, the same, as a screenshot is taken goes nowhere. A
   timed image the same as one the mask did not send goes to it again, three times at most too
   (`tests/page-view-still.spec.ts`). Every image a view takes itself (on a timer, the lighter one, a still page's) is
-  a screenshot through an internal call, which leaves the page's emulation as the test set it, and goes at the size
+  a screenshot through an internal call, which leaves the page's emulation as the test set it, taken apart from every
+  change of the page's viewport (**Images apart from viewport changes**, below), and goes at the size
   the view asks: one larger names that size (`PageFrame.fit`), and the mask scales it down in the pass that paints it,
   one decode and one encode with Playwright's `jpeg-js` (40 to 260 ms of the worker's time an image); the lighter one
   is scaled before it, as its length is told before the mask. An image the same as the one before goes no further.
+- **Images apart from viewport changes** (`page-images.ts`): every image a view or an agent takes
+  of a page (the view's own, the mask's in place of a frame, `maskedImage`) goes through
+  `pageImage`. Chromium ends a clipped `Page.captureScreenshot`, as every page screenshot of
+  Playwright's is, by putting back the device emulation it began with, so a viewport set while
+  one is taken is undone in the page while Playwright holds it as set and never sends it again.
+  So each context is heard through a listener on its in-process server instrumentation
+  (`hearResizes`), added as the fixtures instrument the context in a worker with a run connection
+  or a live view key, else at the first image of one of its pages (a context the fixtures skip,
+  or one opened before the key came), with `order: 'last'` so it hears a call
+  after the debugger's (Playwright 1.61 and later; an earlier one calls its listeners in the
+  order they were added, the debugger's first): a `setViewportSize` about to run waits in
+  `onBeforeCall` for the images being taken of its page, and an image of the page waits until
+  its `onAfterCall`, 5 s at most each. A call the debugger stops at holds no image, and the
+  caller's call keeps its name, frames and promise. A connected browser has no in-process
+  server, so nothing is heard there.
 - **The lane** (`lane-feed.ts`): the test the worker runs, the page it shows (its `page`
   fixture's once it opens, else the page its latest call or wait landed on, which the
   resource ledger tells as it follows each call (`onTestCallPage`, `laneCalled`), else the
@@ -582,7 +598,7 @@ What the package does to a user's run, process by process.
   object (`context._connection.toImpl(context).instrumentation`, each member checked first) with
   that context as its scope, hearing each call begin (`onBeforeCall`, its selector in its params),
   log (`onCallLog`, the `api` log alone), act at its point (`onBeforeInputAction`) and end
-  (`onAfterCall`), Playwright 1.64's progress argument or an earlier one's metadata, synchronously,
+  (`onAfterCall`), Playwright 1.63's progress argument or an earlier one's metadata, synchronously,
   pausing nothing, removed as the context closes, each hook's body in a `try` so none throws into
   the call; what it hears is kept as heard, and hidden as a view is told it (`settle`): the title,
   the runner's step for the call's id (`layersTitleOf`), the log's lines and the error. In a worker
@@ -668,7 +684,9 @@ What the package does to a user's run, process by process.
   connection or a live view connection), `instrumentPage` hands the test `page.screencast`
   behind a proxy (`guardScreencast`): the test's `start` or `stop` first ends the client a
   view holds, and that view goes on with an image of the page every second, its caret as
-  the page shows it, as does any later view of that page.
+  the page shows it, as does any later view of that page. Each image is taken apart from
+  every change of the page's viewport, through the listener a worker with a live view key
+  adds to each context (**Images apart from viewport changes**, under the run connection).
 - The view stops as nobody watches, as the test ends (the worker posts `ended`, to a full view) and as its
   page closes; a viewer that joins gets the latest frame again, and one that joins while no
   test runs (a `beforeAll`, between tests) hears why no image shows. Each stop the

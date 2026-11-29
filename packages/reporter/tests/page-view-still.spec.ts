@@ -16,7 +16,8 @@ import { openPageView, type PageFrame, type PageViewOptions } from '../src/inter
  * the same as the one that did not go, three times at most. Every image a view takes goes at the size it asks: a still
  * page's and a timed one name it for `screen` to scale them down to, and a lighter one is scaled down with `jpeg-js`,
  * which then goes where the whole page's would be too long, the view saying once why none goes where it is too long
- * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen).
+ * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen), a
+ * viewport the test sets while they are taken included (`pageImage`), and goes on while the test stands at that call.
  */
 
 const STILL = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; padding: 20px; font: 16px sans-serif }</style>
@@ -508,4 +509,74 @@ describe('a live view of a still page', () => {
       TIMEOUT,
     );
   }
+
+  /** The page's viewport as the page sees it. */
+  const viewportOf = (page: Page) =>
+    page.evaluate(() => {
+      const view = globalThis as unknown as { innerWidth: number; innerHeight: number };
+      return { width: view.innerWidth, height: view.innerHeight };
+    });
+
+  it(
+    'keeps each viewport the test sets while it takes its images',
+    () =>
+      onStillPage(async (page) => {
+        noScreencast(page);
+        // One image after the other, each a clipped screenshot, as the test resizes the page.
+        const { options, seen } = viewOptions(() => 'send', 0);
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.sent.length > 0, 5000);
+          const sizes: Array<{ set: { width: number; height: number }; read: { width: number; height: number } }> = [];
+          for (let i = 0; i < 10; i++) {
+            const set = i % 2 ? VIEWPORT : { width: 800, height: 600 };
+            await page.setViewportSize(set);
+            await sleep(50);
+            sizes.push({ set, read: await viewportOf(page) });
+          }
+          expect(sizes.filter(({ set, read: own }) => set.width !== own.width || set.height !== own.height)).toEqual([]);
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
+
+  it(
+    'takes its images while the test stands at its `page.setViewportSize`, the page keeping that viewport after',
+    () =>
+      onStillPage(async (page) => {
+        type Debugger = {
+          requestPause(): Promise<void>;
+          resume(): Promise<void>;
+          pausedDetails(): unknown;
+          on(event: 'pausedstatechanged', listener: () => void): void;
+        };
+        const debug = (page.context() as unknown as { debugger: Debugger }).debugger;
+        noScreencast(page);
+        const { options, seen } = viewOptions(() => 'send', 300);
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.sent.length > 0, 5000);
+          const stopped = new Promise<void>((resolve) =>
+            debug.on('pausedstatechanged', () => {
+              if (debug.pausedDetails()) resolve();
+            }),
+          );
+          await debug.requestPause();
+          const resized = page.setViewportSize({ width: 800, height: 600 });
+          await stopped;
+          // An image of the page taken now goes while the test stands at the call.
+          const before = seen.sent.length;
+          view!.refresh();
+          await waitFor(() => seen.sent.length > before, 3000);
+          await debug.resume();
+          await resized;
+          expect(await viewportOf(page)).toEqual({ width: 800, height: 600 });
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
 });

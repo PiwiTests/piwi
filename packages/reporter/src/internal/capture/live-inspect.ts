@@ -42,6 +42,7 @@ import {
   layersTitleOf,
   shownTitle,
 } from './lane-layers.js';
+import { inProcessImpl } from './live-call-log.js';
 import { callMethod, internalCall } from './quiet-capture.js';
 
 /**
@@ -265,15 +266,9 @@ async function namesIn(file: string, names: ReadonlySet<string>, found: Set<stri
  * the context that names it.
  */
 function writtenResources(context: BrowserContext): Set<string> | null {
-  const connection = (context as unknown as { _connection?: { toImpl?: unknown } })._connection;
-  if (typeof connection?.toImpl !== 'function') return null;
-  try {
-    const impl = (connection.toImpl as (object: unknown) => unknown)(context) as { tracing?: unknown } | null;
-    const written = (impl?.tracing as { _allResources?: unknown } | undefined)?._allResources;
-    return written instanceof Set ? (written as Set<string>) : null;
-  } catch {
-    return null;
-  }
+  const impl = inProcessImpl(context) as { tracing?: unknown } | null;
+  const written = (impl?.tracing as { _allResources?: unknown } | undefined)?._allResources;
+  return written instanceof Set ? (written as Set<string>) : null;
 }
 
 /**

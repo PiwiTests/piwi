@@ -50,6 +50,12 @@ responsibilities.
      (`<outputDir>/.playwright-artifacts-<workerIndex>/traces/`, `lane-layers.ts`; never its screencast images), of
      the page's ARIA snapshot through `internalCall` when asked where the trace writes none, and of the secret fields of
      every page of its context through `internalCall`;
+   - the listener `internal/capture/page-images.ts` adds last (after the debugger's) to a context's in-process server
+     instrumentation, as the fixtures instrument it in a worker with a run connection or a live view key, else at the
+     first image a view or an agent takes of one of its pages (`pageImage`), until it closes: a `setViewportSize` of
+     one of its pages, whoever calls it, waits as it is about to run for the images being taken of that page, and none
+     begins while it runs (5 s at most each), since Chromium undoes a viewport set during a clipped screenshot. The
+     call stays the caller's own: its name, frames and promise (`tests/page-view-still.spec.ts`);
    - the proxy every API request context is handed out behind (`internal/capture/api-requests.ts`: the `request`
      fixture's, any `playwright.request.newContext()`'s and `page.request`);
    - the editor's breakpoints (`internal/capture/pause-at.ts`, with `PIWI_PAUSE_AT` in a headed local run): the pause
@@ -171,9 +177,10 @@ responsibilities.
   is `keptTitle`'s, shown with `shownTitle` (`lane-layers.ts`); hidden twice, a value that holds one hidden before
   shows its rest (`tests/lane-layers.spec.ts`, `tests/live-view-worker.spec.ts`). A stop's `locator` and `error` go
   with them hidden too, so a locator that holds one is not the call's own and matches nothing on the page.
-- **A view's images of its page go through Playwright's screenshot (`internalCall`), never a DevTools session of
-  Piwi's own**: a scaled `Page.captureScreenshot` there resets the page's device emulation (its device scale factor,
-  screen and a phone's layout) for the test to see, and runs alongside the test's own screenshots.
+- **A view's or an agent's images of a page go through Playwright's screenshot (`internalCall`) inside `pageImage`,
+  never a DevTools session of Piwi's own**: a scaled `Page.captureScreenshot` there resets the page's device
+  emulation (its device scale factor, screen and a phone's layout) for the test to see, and runs alongside the test's
+  own screenshots; outside `pageImage` (`page-images.ts`), one taken as the test resizes the page undoes the resize.
   `tests/page-view-still.spec.ts` checks the page sees nothing change.
 - **A private temp file goes through `internal/support/private-file.ts`**: in `privateTempDir()`, never `os.tmpdir()`
   itself (on Windows, `%LOCALAPPDATA%\piwi\tmp`: a service account's `os.tmpdir()` is shared), written and read with
