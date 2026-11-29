@@ -862,7 +862,7 @@ export const STORY = [
       en: [
         'A coding agent can drive these runs too, through Piwi’s MCP server.',
         { text: 'Copy Piwi’s MCP setup into your agent, and ask it to finish the test.', at: 'ask' },
-        { text: 'A script stands in for Claude Code or Cursor here. It reads the page.', at: 'works' },
+        { text: 'Through Piwi’s tools, it reads the stopped page.', at: 'works' },
         { text: 'It clicks Orders, and writes the click and the check into the test.', at: 'writes' },
         { text: 'Then it resumes the run, and the new test passes.', at: 'done' },
       ],
