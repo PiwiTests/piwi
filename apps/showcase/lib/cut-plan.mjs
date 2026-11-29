@@ -26,7 +26,7 @@ const FADE = { window: 0.35, card: 0.6, chapter: 0.4, fast: 0.2 };
  * A part's card lasts its line's reading (`lineMs`) and `hold`, `min` seconds at least; the first, which opens the
  * story's contents, `perPart` more for each part it lists.
  */
-export const PART_CARD = { min: 2.2, hold: 0.3, perPart: 0.4 };
+export const PART_CARD = { min: 1.8, hold: 0.2, perPart: 0.3 };
 
 /** The band at the top of the output the parts' rail takes, in output pixels of 1080: the camera frames below it. */
 export const RAIL_BAND = 78;
@@ -47,7 +47,7 @@ export const LOOK = { pad: 0.12, gain: 1.2, chat: 0.6 };
  * A quiet stretch of a beat (no line read, no gesture, no window coming or going) longer than `afterMs` plays at
  * `rate`, but for `keepMs` at each end.
  */
-export const FAST = { rate: 8, afterMs: 2500, keepMs: 500 };
+export const FAST = { rate: 10, afterMs: 2000, keepMs: 400 };
 
 /** A cue ends this long before the next line starts, in seconds. */
 const CUE_GAP_S = 0.1;

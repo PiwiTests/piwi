@@ -11,10 +11,10 @@ export const MASTER_FPS = 24;
 export const OUTPUT_FPS = 30;
 
 /**
- * The beats the teaser is made of, in order: the story's first half, from the red run to the green test, with no step
+ * The beats the teaser is made of, in order: the story's first half, from the red run to the fix written, with no step
  * left out between two of them that the next one needs (the way from the failure page to the editor, the box ticked).
  */
-export const TEASER_BEATS = ['red-run', 'to-the-editor', 'paused', 'right-locator', 'missing-step', 'green'];
+export const TEASER_BEATS = ['red-run', 'to-the-editor', 'paused', 'right-locator', 'missing-step'];
 
 /** The teaser's length in seconds, about which its beats' parts grow or shrink. */
 export const TEASER_SECONDS = 45;

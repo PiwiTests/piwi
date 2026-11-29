@@ -13,13 +13,13 @@ import { MASTER_FPS, scheduleLines } from './timeline.mjs';
  * A person's pace: a pause before each gesture, where the cut's pointer travels to it, a delay between keys, and how
  * long a look stays on what it shows once what it was looked at for is done.
  */
-export const FILM_PACE = { before: 750, key: 45, look: 700 };
+export const FILM_PACE = { before: 600, key: 40, look: 500 };
 
 /** How long a beat's end stays on screen after its last action, before the next beat starts (ms). */
-export const SETTLE_MS = 1000;
+export const SETTLE_MS = 800;
 
 /** How long a take holds the action after the lines said at a moment, for the viewer to look, in ms. */
-export const LOOK_MS = 800;
+export const LOOK_MS = 600;
 
 /** The master's file in a take's results. */
 export const MASTER_FILE = 'master.mkv';

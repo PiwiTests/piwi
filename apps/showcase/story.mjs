@@ -22,9 +22,6 @@ const FAILING_LINE = 19;
 const BROKEN = "getByRole('button', { name: 'Place order' })";
 const FIXED = "getByRole('button', { name: 'Pay now' })";
 
-/** The spec's line that checks the order's summary, past the thank-you page. */
-const SUMMARY_LINE = 29;
-
 /** The step the recording writes for the box the redesign added. */
 const TERMS = "getByRole('checkbox', { name: 'I accept the terms' })";
 
@@ -282,7 +279,7 @@ export const STORY = [
   beat({
     id: 'to-the-editor',
     title: 'To the editor',
-    part: { title: 'Debug in VS Code', what: 'The CI failure, run again in the editor.' },
+    part: { title: 'Debug in VS Code', what: 'The CI failure, rerun in the editor.' },
     seconds: 14,
     focus: ['dashboard', 'vscode'],
     lines: {
@@ -322,16 +319,12 @@ export const STORY = [
     seconds: 10,
     focus: ['test-browser', 'runs'],
     lines: {
-      en: [
-        { text: 'The test’s browser opens beside the editor,', at: 'browser' },
-        { text: 'and Piwi Picker, the browser extension, follows the run.', at: 'followed' },
-      ],
+      en: [{ text: 'The test’s browser opens beside the editor.', at: 'browser' }],
     },
     async run({ runs, testPage, say }) {
       await testPage();
       await say('browser');
       await runCard(runs).getByText('shop › places an order').waitFor({ timeout: 60_000 });
-      await say('followed');
     },
     async check({ runs, testPage }) {
       const card = runCard(runs);
@@ -372,7 +365,7 @@ export const STORY = [
     lines: {
       en: [
         { text: 'The test stops at the failing line.', at: 'stopped' },
-        { text: 'Piwi Picker shows it too, with the run’s controls.', at: 'controls' },
+        { text: 'Piwi Picker, the browser extension, shows the stop and its controls.', at: 'controls' },
       ],
     },
     async run({ vscode, runs, gesture, say }) {
@@ -438,7 +431,7 @@ export const STORY = [
   beat({
     id: 'right-locator',
     title: 'The right locator',
-    part: { title: 'Fix the test', what: 'Confirm the locator, add a step, check.' },
+    part: { title: 'Fix the test', what: 'Confirm the locator, record a step.' },
     seconds: 18,
     focus: ['runs', 'test-browser', 'vscode'],
     lines: {
@@ -478,9 +471,10 @@ export const STORY = [
       en: [
         'The redesign also added a box to tick.',
         { text: 'Record from the paused test: the click is written as a new step.', at: 'recorded' },
+        { text: 'The fix is written. End the paused run: it has the old code.', at: 'end' },
       ],
     },
-    async run({ vscode, testPage, gesture, palette, say }) {
+    async run({ vscode, runs, testPage, gesture, palette, say }) {
       await palette('Piwi: Record at the stop');
       const page = await testPage();
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
@@ -493,6 +487,9 @@ export const STORY = [
       await gesture.click('vscode', vscode.locator('.codelens-decoration a', { hasText: /^Stop$/ }).first());
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording' }).waitFor({ state: 'hidden' });
       await palette('File: Save All');
+      await say('end', { hold: false });
+      await gesture.click('runs', runCard(runs).getByRole('button', { name: 'End the test' }));
+      await runEnded(runs);
     },
     async check({ repo }) {
       const lines = read(repo.shop, PAGE_OBJECT).split('\n');
@@ -508,121 +505,25 @@ export const STORY = [
   }),
 
   beat({
-    id: 'check-order',
-    title: 'Check the order',
-    seconds: 18,
-    focus: ['runs', 'vscode', 'test-browser', 'vscode'],
-    lines: {
-      en: [
-        'End the paused run: it still has the old code.',
-        { text: 'Then debug the fixed test again, to the order page,', at: 'debug' },
-        { text: 'to check what that page shows, now that the order goes through.', at: 'rerun' },
-        { text: 'Pick the order card there: Piwi writes one check of all of it,', at: 'assert' },
-        { text: 'its heading, items and total.', at: 'written' },
-      ],
-    },
-    budget: 240_000,
-    async run({ runs, vscode, testPage, gesture, palette, say }) {
-      await gesture.click('runs', runCard(runs).getByRole('button', { name: 'End the test' }));
-      await runEnded(runs);
-      await say('debug', { hold: false });
-      await openFile(vscode, gesture, SPEC);
-      await goToLine(vscode, gesture, SUMMARY_LINE);
-      await gesture.press('vscode', 'F9');
-      await say('rerun', { hold: false });
-      // Debug with Piwi runs the test headed and stops at the editor's breakpoints, which a plain run passes.
-      await palette(DEBUG_AT_CURSOR);
-      await runCard(runs).getByText(`${SPEC}:${SUMMARY_LINE}`).waitFor({ timeout: 120_000 });
-      await vscode
-        .locator('.codelens-decoration', { hasText: 'Stopped at a breakpoint · Expect' })
-        .first()
-        .waitFor({ timeout: 30_000 });
-      await say('assert', { hold: false });
-      // Assert a region is folded under More, beside the stop's other code tools.
-      await gesture.click('runs', runCard(runs).getByRole('button', { name: 'More', exact: true }));
-      await gesture.click('runs', runCard(runs).getByRole('button', { name: 'Assert a region' }));
-      const page = await testPage();
-      // The order's card, by its corner: the picker takes the element under the pointer.
-      await gesture.click('test-browser', page.locator('main .card'), { position: { x: 12, y: 12 } });
-      await gesture.click('test-browser', page.locator('#__piwi_picker_choices button').first());
-      await vscode.locator('.view-line', { hasText: 'toMatchAriaSnapshot' }).waitFor({ timeout: 30_000 });
-      await gesture.look('vscode', codeLine(vscode, 'toMatchAriaSnapshot'), () => say('written'));
-      await palette('File: Save All');
-    },
-    async check({ repo }) {
-      const lines = read(repo.shop, SPEC).split('\n');
-      const at = lines.findIndex((line) => line.includes('toMatchAriaSnapshot('));
-      const summary = lines.findIndex((line) => line.includes("page.locator('#summary')"));
-      expect(at >= 0, 'a toMatchAriaSnapshot in the spec');
-      expect(at < summary, `the region's check stands above the summary check (lines ${at + 1} and ${summary + 1})`);
-      const snapshot = lines.slice(at, summary).join('\n');
-      expect(
-        snapshot.includes('- heading "Thank you, Alice Martin!" [level=1]'),
-        `the region was read past the thank-you page:\n${snapshot}`,
-      );
-    },
-  }),
-
-  beat({
-    id: 'green',
-    title: 'Green',
-    seconds: 8,
-    focus: ['runs', 'vscode'],
-    lines: {
-      en: ['Resume: the test passes.', { text: 'The editor’s Testing view shows it green.', at: 'tree' }],
-    },
-    async run({ runs, gesture, vscode, palette, say }) {
-      await gesture.click('runs', runCard(runs).getByRole('button', { name: 'Resume' }));
-      await runEnded(runs);
-      await palette('Testing: Focus on Test Explorer View');
-      const tree = vscode.getByRole('tree', { name: 'Test Explorer' });
-      // Down to the spec's describe block, the last of the tree's items named shop (its root is the checkout's).
-      for (const name of [/^tests \(/, /^shop\.spec\.ts \(/, /^shop \(/]) {
-        const item = tree.getByRole('treeitem', { name }).last();
-        await item.waitFor({ timeout: 30_000 });
-        if ((await item.getAttribute('aria-expanded')) !== 'true') {
-          await gesture.click('vscode', item);
-          if ((await item.getAttribute('aria-expanded')) !== 'true') await gesture.press('vscode', 'ArrowRight');
-        }
-      }
-      await gesture.look('vscode', tree.getByRole('treeitem', { name: 'places an order (Passed)' }), () => say('tree'));
-    },
-    async check({ vscode, instance, state }) {
-      const tree = vscode.getByRole('tree', { name: 'Test Explorer' });
-      await waitFor(
-        () => tree.getByRole('treeitem', { name: 'places an order (Passed)' }).isVisible(),
-        "the test green in VS Code's Testing view",
-      );
-      // The Testing view lists the tests through the checkout's own Playwright, linked from this repository.
-      const refused = await tree.getByText(/Playwright is not installed/).count();
-      expect(refused === 0, "the Testing view found the checkout's Playwright");
-      const [latest] = await instance.runs();
-      expect(latest.id !== state.redRun.id, 'the run from the editor reached the instance');
-      const run = await instance.run(latest.id);
-      expect(run.origin !== 'ci', `the run is the developer's, not CI's (${run.origin})`);
-      const test = run.testCases.find((c) => c.title === 'places an order');
-      expect(test?.status === 'passed', `places an order passed there (${test?.status})`);
-    },
-  }),
-
-  beat({
     id: 'watch-running',
     title: 'In the editor',
-    part: { title: 'Watch it run', what: 'Each worker’s page, live, wherever it runs.' },
+    part: { title: 'Watch it run', what: 'Each worker’s page, live.' },
     seconds: 14,
     focus: ['vscode'],
     budget: 240_000,
     lines: {
       en: [
-        'Most runs are headless, with no window to look at. Run one:',
+        'Run the fixed test again, headless, with no window to look at:',
         { text: 'the editor marks the line it is running,', at: 'running' },
         { text: 'and Piwi’s Watch view shows its page live, beside the code.', at: 'watch' },
+        { text: 'The fixed test passes.', at: 'passed' },
       ],
     },
     async run({ set, dashboard, vscode, runs, gesture, palette, repo, instance, state, say }) {
       state.beforeWatched = (await instance.runs()).map((r) => r.id);
-      // The Testing view the last beat opened gives its room back to the code and the worker's panel.
-      await palette('View: Close Primary Side Bar');
+      // A side bar left open gives its room back to the code and the worker's panel.
+      if (await vscode.locator('#workbench\\.parts\\.sidebar').isVisible())
+        await palette('View: Close Primary Side Bar');
       await slowedDown(repo.shop, async () => {
         await openFile(vscode, gesture, SPEC);
         await goToLine(vscode, gesture, testLine(repo, 'places an order'));
@@ -652,6 +553,7 @@ export const STORY = [
         });
         state.watchedRunning = looks;
         await runEnded(runs);
+        await say('passed');
       });
       await closeWorkerPanel(vscode, gesture);
       // Behind the tiles, the dashboard goes back to the project's runs, where the next beat's push shows.
@@ -962,14 +864,10 @@ export const STORY = [
   beat({
     id: 'end',
     title: 'Get Piwi',
-    seconds: 9,
+    seconds: 7,
     focus: ['card'],
     lines: {
-      en: [
-        'Run the dashboard, add the reporter: that is all it needs.',
-        'The editors and Piwi Picker are optional extras.',
-        'piwitests.dev',
-      ],
+      en: ['Run the dashboard, add the reporter: that is all it needs.', 'The rest is optional. piwitests.dev'],
     },
   }),
 ];

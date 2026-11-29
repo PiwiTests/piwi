@@ -50,9 +50,9 @@ all, the WebM encodes the longest (6 to 7 minutes each); the full cut 43 MB in M
 filmed story is a checked one. Before its capture, a take opens the dashboard's run and failure pages once: the dev
 server builds a page on its first visit, which filmed 20 s of a loading page. The developer's browser runs in the dark
 scheme, in check mode too, so the dashboard and Piwi Picker are dark; the shop stays light. A beat holds until its lines
-are read from its start, one after another, and 1 s past its last action. The master is never decoded to files: a
+are read from its start, one after another, and 0.8 s past its last action. The master is never decoded to files: a
 decoder per renderer streams its frames to the stage as JPEG, in order, so the cut needs no disk but its outputs. A
-quiet stretch of a beat (no line, gesture, look or window coming up) longer than 2.5 s plays at 8× with a badge, which
+quiet stretch of a beat (no line, gesture, look or window coming up) longer than 2 s plays at 10× with a badge, which
 the text does not have: a run the editor starts takes 7 to 13 s to open its browser. A beat looks at what it shows
 (`gesture.look`: the failure page's Most likely, a line the editor wrote, the agent's chat), and the camera frames it
 closely while its line is read. The stage names each window in a frame of
@@ -62,7 +62,7 @@ VS Code shows little but the code and Piwi's marks (`lib/editor.mjs`). The camer
 gesture needs another window, zooms on a gesture only into the dashboard (shown whole at half the master's pixels) and
 into what a beat looks at, and never zooms in a 4K cut, whose output pixels are the master's own. The subtitles are the stage's own plates, overlaid by ffmpeg, so
 one render gives the cut with and without them; the cards show their own lines, which the burned subtitles leave out.
-The teaser is the story from the red run to the green test, no step the next one needs left out, about 45 s at the full
+The teaser is the story from the red run to the fix written, no step the next one needs left out, about 45 s at the full
 cut's 1920 × 1080 and about its bitrate, within 7 MB: past D10's size for a committed file, so it is published as the
 full cut is until that decision is taken again. The clips carry no subtitles, as Part 4 burns them into the social cut
 only. After the first cut was watched, the camera moves only when the move earns it (64 moves of the first take's cut
@@ -303,7 +303,7 @@ ffmpeg encodes H.264 for the MP4, VP9 or AV1 for the WebM, Opus or AAC for the v
 | --- | --- | --- |
 | The full cut, 1080p MP4 and WebM, subtitles burned in or not, with or without voice | ≈ 3 min | A release asset; the maintainers post it where they choose |
 | The 4K master cut | ≈ 3 min | A release asset |
-| The teaser: the red run to the green test (`TEASER_BEATS`), muted, subtitled | ≈ 45 s, 7 MB at most | `apps/docs/public/`, the landing page and the README beside or in place of `demo-live-run.mp4` |
+| The teaser: the red run to the fix written (`TEASER_BEATS`), muted, subtitled | ≈ 45 s, 7 MB at most | `apps/docs/public/`, the landing page and the README beside or in place of `demo-live-run.mp4` |
 | One clip per beat, muted | 10–20 s each | The docs page of its feature (`editor-run-control.md`, the Runs window's page, the failure timeline) |
 | Posters, the chapter list, the cue sheet, the subtitles | | Beside the cut; posters and subtitles committed |
 
