@@ -1,19 +1,20 @@
-import type { Page } from '@playwright/test';
-import { hookCall, serverInstrumentationOf } from './live-call-log.js';
+import type { BrowserContext, Page } from '@playwright/test';
+import { hookCall, inProcessImpl, serverInstrumentationOf } from './live-call-log.js';
 
 /**
- * The images a view takes of a page, kept apart from every change of its viewport. Chromium ends a clipped
+ * The images a view or an agent takes of a page, kept apart from every change of its viewport. Chromium ends a clipped
  * `Page.captureScreenshot`, which every page screenshot of Playwright's is, by putting back the device emulation it
  * began with: a viewport set while one is taken is undone in the page, though Playwright holds it as set and never
- * sends it again. So each image of a view goes through `pageImage`, which first hears the page's context through
- * Playwright's in-process server instrumentation: a `setViewportSize` of one of its pages, whoever calls it, waits as it
- * is about to run until the images being taken of that page ended (`RESIZE_WAIT_MS` at most), and no image of the page
- * begins until it ran. The listener is added last, after the debugger's, so a call the debugger stops at holds no
+ * sends it again. So each such image goes through `pageImage`, and the page's context is heard through Playwright's
+ * in-process server instrumentation (`hearResizes`: as the context opens in a worker that can show a view, else at the
+ * first image of one of its pages): a `setViewportSize` of one of its pages, whoever calls it, waits as it is about to
+ * run until the images being taken of that page ended, and an image of the page waits until it ran, each
+ * `RESIZE_WAIT_MS` at most. The listener is added last, after the debugger's, so a call the debugger stops at holds no
  * image while it stands. The call stays the caller's own: its name, its frames, its promise. A browser of another
  * process (`connectOptions`), which has no in-process server, is not heard.
  */
 
-/** The longest a change of a page's viewport waits for the images being taken of the page. */
+/** The longest a change of a page's viewport waits for its images, and an image for the changes. */
 const RESIZE_WAIT_MS = 5000;
 
 /** The images of a page being taken, and the changes of its viewport running. */
@@ -24,7 +25,7 @@ interface PageImages {
 
 /** Each page's images and viewport changes, by its in-process server object, else by the page itself. */
 const PAGES = new WeakMap<object, PageImages>();
-/** The contexts whose calls `pageImage` hears. */
+/** The contexts heard. */
 const HEARD = new WeakSet<object>();
 
 function imagesOf(key: object): PageImages {
@@ -56,22 +57,9 @@ async function within(run: Promise<unknown>, ms: number): Promise<void> {
   clearTimeout(timer);
 }
 
-/** A page's in-process server object; null for a page of a connected browser, or another shape. */
-function serverPageOf(page: Page): object | null {
-  const connection = (page as unknown as { _connection?: { toImpl?: unknown } })._connection;
-  if (typeof connection?.toImpl !== 'function') return null;
-  try {
-    const impl = (connection.toImpl as (object: unknown) => unknown)(page);
-    return impl && typeof impl === 'object' ? impl : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Hear the viewport changes of `page`'s context from now until it closes, once per context. */
-function hearResizes(page: Page): void {
-  const context = typeof page.context === 'function' ? page.context() : null;
-  if (!context || HEARD.has(context)) return;
+/** Hear the viewport changes of `context`'s pages from now until it closes, once per context. */
+export function hearResizes(context: BrowserContext): void {
+  if (HEARD.has(context)) return;
   HEARD.add(context);
   const server = serverInstrumentationOf(context);
   if (!server) return;
@@ -83,7 +71,7 @@ function hearResizes(page: Page): void {
       try {
         const call = hookCall(args);
         if (!call || call.meta.method !== 'setViewportSize') return;
-        // Playwright 1.64 and later hand the hook the call's progress, then the page; an earlier one the page first.
+        // Playwright 1.63 and later hand the hook the call's progress, then the page; an earlier one the page first.
         const target = call.meta === args[1] ? args[0] : args[1];
         if (!target || typeof target !== 'object') return;
         const images = imagesOf(target);
@@ -129,13 +117,14 @@ function hearResizes(page: Page): void {
 }
 
 /**
- * Take an image of `page` for a view (`take`: Playwright's screenshot, through an internal call) once no change of its
- * viewport runs, and hold each change that is about to run until the image ended.
+ * Take an image of `page` (`take`: Playwright's screenshot, through an internal call) once no change of its viewport
+ * runs, `RESIZE_WAIT_MS` at most, and hold each change that is about to run until the image ended.
  */
 export async function pageImage<T>(page: Page, take: () => Promise<T>): Promise<T> {
-  hearResizes(page);
-  const images = imagesOf(serverPageOf(page) ?? page);
-  while (images.resizing.size) await Promise.all(images.resizing);
+  if (typeof page.context === 'function') hearResizes(page.context());
+  const images = imagesOf(inProcessImpl(page) ?? page);
+  const until = Date.now() + RESIZE_WAIT_MS;
+  while (images.resizing.size && Date.now() < until) await within(Promise.all(images.resizing), until - Date.now());
   const taken = take();
   heldIn(images.taking, taken);
   return taken;

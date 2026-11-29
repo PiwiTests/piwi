@@ -281,10 +281,25 @@ What the package does to a user's run, process by process.
   while it was taken, and the frame the screencast paints again, the same, as a screenshot is taken goes nowhere. A
   timed image the same as one the mask did not send goes to it again, three times at most too
   (`tests/page-view-still.spec.ts`). Every image a view takes itself (on a timer, the lighter one, a still page's) is
-  a screenshot through an internal call, which leaves the page's emulation as the test set it, and goes at the size
+  a screenshot through an internal call, which leaves the page's emulation as the test set it, taken apart from every
+  change of the page's viewport (**Images apart from viewport changes**, below), and goes at the size
   the view asks: one larger names that size (`PageFrame.fit`), and the mask scales it down in the pass that paints it,
   one decode and one encode with Playwright's `jpeg-js` (40 to 260 ms of the worker's time an image); the lighter one
   is scaled before it, as its length is told before the mask. An image the same as the one before goes no further.
+- **Images apart from viewport changes** (`page-images.ts`): every image a view or an agent takes
+  of a page (the view's own, the mask's in place of a frame, `maskedImage`) goes through
+  `pageImage`. Chromium ends a clipped `Page.captureScreenshot`, as every page screenshot of
+  Playwright's is, by putting back the device emulation it began with, so a viewport set while
+  one is taken is undone in the page while Playwright holds it as set and never sends it again.
+  So each context is heard through a listener on its in-process server instrumentation
+  (`hearResizes`), added as the context opens in a worker with a run connection or a live view
+  key, else at the first image of one of its pages, with `order: 'last'` so it hears a call
+  after the debugger's (Playwright 1.61 and later; an earlier one calls its listeners in the
+  order they were added, the debugger's first): a `setViewportSize` about to run waits in
+  `onBeforeCall` for the images being taken of its page, and an image of the page waits until
+  its `onAfterCall`, 5 s at most each. A call the debugger stops at holds no image, and the
+  caller's call keeps its name, frames and promise. A connected browser has no in-process
+  server, so nothing is heard there.
 - **The lane** (`lane-feed.ts`): the test the worker runs, the page it shows (its `page`
   fixture's once it opens, else the page its latest call or wait landed on, which the
   resource ledger tells as it follows each call (`onTestCallPage`, `laneCalled`), else the
@@ -669,17 +684,6 @@ What the package does to a user's run, process by process.
   behind a proxy (`guardScreencast`): the test's `start` or `stop` first ends the client a
   view holds, and that view goes on with an image of the page every second, its caret as
   the page shows it, as does any later view of that page.
-- Every image a view takes of a page goes through `pageImage` (`page-images.ts`). Chromium
-  ends a clipped `Page.captureScreenshot`, as every page screenshot of Playwright's is, by
-  putting back the device emulation it began with, so a viewport set while one is taken is
-  undone in the page while Playwright holds it as set and never sends it again. The first
-  image of a page adds a listener to its context's in-process server instrumentation, with
-  `order: 'last'` so it hears a call after the debugger's (an earlier Playwright calls its
-  listeners in the order they were added, the debugger's first): a `setViewportSize` about to
-  run waits in `onBeforeCall` for the images being taken of its page (5 s at most), and no
-  image begins until its `onAfterCall`. A call the debugger stops at holds no image, and the
-  test's call keeps its name, frames and promise. A connected browser has no in-process
-  server, so nothing is heard there.
 - The view stops as nobody watches, as the test ends (the worker posts `ended`, to a full view) and as its
   page closes; a viewer that joins gets the latest frame again, and one that joins while no
   test runs (a `beforeAll`, between tests) hears why no image shows. Each stop the

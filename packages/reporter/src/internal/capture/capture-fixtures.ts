@@ -176,6 +176,7 @@ import {
 import { followsCallStream, listenCalls, trackCalls } from './live-call-log.js';
 import { laneCalled, laneSawPage, lanePage, laneTestBegan, laneTestEnded } from './lane-feed.js';
 import { guardTracing } from './live-inspect.js';
+import { hearResizes } from './page-images.js';
 import { guardScreencast } from './page-view.js';
 import type { LiveCall } from '@piwitests/core/live-view';
 import { stepLabel } from '@piwitests/core/step-analysis';
@@ -3632,6 +3633,8 @@ function instrumentContext(context: BrowserContext): void {
   if (runChannelOpen() || liveViewMayPause()) listenCalls(context, layersTitleOf);
   // Inspect may trace the context itself: the test's own `tracing.start` stops Piwi's trace first.
   if (liveViewOpen()) guardTracing(context);
+  // A view may take images of the context's pages: a change of a page's viewport runs between two of them.
+  if (runChannelOpen() || liveViewOpen()) hearResizes(context);
 
   // Seed the probe for every document this context loads, so a capture ships a
   // stub call instead of the probe's source. Best-effort: `probeElement` falls

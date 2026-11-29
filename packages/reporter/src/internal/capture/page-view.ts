@@ -455,15 +455,13 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
    */
   const takeImage = async (quality: number): Promise<PageImage | null> => {
     if (closed) return null;
-    // The viewport is read before the image ends, so a resize waiting for it changes neither.
-    const taken = await pageImage(page, async () => {
-      const data = await internalCall(page, () =>
+    const shot = await pageImage(page, () =>
+      internalCall(page, () =>
         page.screenshot({ type: 'jpeg', quality, scale: 'css', caret: 'initial', timeout: 5000 }),
-      );
-      return { data, size: shownSize(data) };
-    }).catch(() => null);
-    if (!taken) return null;
-    const { data: shot, size } = taken;
+      ),
+    ).catch(() => null);
+    if (!shot) return null;
+    const size = shownSize(shot);
     const asked = options.size(size);
     const own = jpegSize(shot);
     const larger = !!own && (own.width > asked.width || own.height > asked.height);
