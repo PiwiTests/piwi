@@ -41,7 +41,7 @@ import { test, expect } from '@piwitests/turbo/test';
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `safe` | Nothing a test observes changes. Traces the config records are kept for failures (recorded on the first retry when it retries), screenshots are taken of failed tests only, video on the first retry. Node's compile cache shortens the start of each test worker.                               |
 | `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests, in place of a new context for each test.                                                                                                           |
-| `max`  | `fast`, plus every experimental hook but `keepStaticCache`: faster PNG encoding, a shorter retry backoff, assertions that fail once the page is idle, pointer actions that skip the wait for a still element, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces that do not request the script bodies they leave out, and actions that take fewer round trips with the browser. |
+| `max`  | `fast`, plus the experimental hooks but `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, assertions that fail once the page is idle, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces that do not request the script bodies they leave out, and actions that take fewer round trips with the browser. |
 
 A preset only lowers costs your config has: it never turns on traces, screenshots or video the config leaves off. An
 option named beside the preset wins over it.
@@ -56,10 +56,10 @@ Wall time against stock Playwright, on the suites of Flashwright's benchmark, on
 
 | Suite                                      | `fast` | `max` |
 | ------------------------------------------ | -----: | ----: |
-| 15 trivial tests                           | +10%   | −12%  |
-| TodoMVC                                    | −14%   | −34%  |
-| A shop with a saved sign-in and a slow API | −10%   | −27%  |
-| An inventory page of 8,500 elements        | −2%    | −9%   |
+| 15 trivial tests                           | +12%   | −14%  |
+| TodoMVC                                    | −16%   | −35%  |
+| A shop with a saved sign-in and a slow API | −12%   | −22%  |
+| An inventory page of 8,500 elements        | +1%    | −4%   |
 
 On the trivial tests, `fast` is slower than stock: resetting a reused context takes longer than creating one when a test
 does almost nothing. Turn reuse off for such a suite with `reuseContext: false`.
@@ -197,7 +197,7 @@ Every preset is a set of these options; name one to override it.
 
 ### Experimental hooks
 
-`max` turns these on, all but `keepStaticCache`; name them under `experimental` to pick some, or set one for a file
+`max` turns these on, all but `keepStaticCache` and `skipStabilityWait`; name them under `experimental` to pick some, or set one for a file
 with `test.use()`.
 
 ```ts
@@ -230,7 +230,7 @@ withOptimizations(config, {
   file system, decoding or WebAssembly work. It shortens red runs and does nothing on a page that polls. It must stay
   off for a test that changes the page from its own Node code while an assertion waits, and for a page that waits on
   something else, such as another browser context or a browser prompt.
-- **`skipStabilityWait`**: clicks, hovers, taps and drags stop waiting for the element to keep still. The visible,
+- **`skipStabilityWait`** (not part of `max`): clicks, hovers, taps and drags stop waiting for the element to keep still. The visible,
   enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those that
   move what they have just shown: a button of a dialog that slides in as it opens can be pressed where it stands and
   released beside it, which clicks nothing. One such test lost its click in 5 of 168 runs.
@@ -310,7 +310,7 @@ The hooks wrap Playwright's server inside each test worker: the server `Page.pro
 first page the frame class, its selectors, the handle and element handle classes, the page's handling of a file
 chooser, Chromium's CDP session and the trace recorder, from the first document the execution context class, and the
 worker's `Error.prepareStackTrace`. They refuse to run, with an error that names the reason, on a `playwright-core`
-version they were not tested with (`TESTED_VERSIONS`, currently 1.64.1), on an internal with another shape, or when the
+version they were not tested with (`TESTED_VERSIONS`, currently 1.64.1 and 1.65.1), on an internal with another shape, or when the
 browser runs outside the worker: a shape found at a test's first action ends that action with the error. `PIWI_TURBO_ALLOW_UNTESTED=1` runs them on another version, at your own risk. What each lever was
 measured to save is in the
 [decision record](https://github.com/PiwiTests/piwi/blob/main/adr/turbo.md).

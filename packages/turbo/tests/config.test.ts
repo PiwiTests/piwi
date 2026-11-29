@@ -115,13 +115,12 @@ describe('presets', () => {
     expect(result.use).not.toHaveProperty('retryIntervals');
   });
 
-  test('max adds every hook but keepStaticCache', () => {
+  test('max adds every hook but keepStaticCache and skipStabilityWait', () => {
     const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'max' });
     expect(result.use).toMatchObject({
       fastScreenshots: true,
       retryIntervals: [10, 20, 40, 50],
       failFast: true,
-      skipStabilityWait: true,
       fastReset: true,
       fastStackTraces: true,
       screenshotMatches: true,
@@ -131,6 +130,15 @@ describe('presets', () => {
       instantAnimations: true,
     });
     expect(result.use).not.toHaveProperty('keepStaticCache');
+    expect(result.use).not.toHaveProperty('skipStabilityWait');
+  });
+
+  test('skipStabilityWait joins max when named', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      {},
+      { preset: 'max', experimental: { skipStabilityWait: true } },
+    );
+    expect(result.use).toMatchObject({ skipStabilityWait: true, fastActions: true });
   });
 
   test('keepStaticCache joins max when named', () => {

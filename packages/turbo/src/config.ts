@@ -14,7 +14,8 @@ type Matcher = string | RegExp | Array<string | RegExp>;
  * - `safe`: nothing a test observes changes. Traces and video for failures or retries only, and failure screenshots.
  * - `fast`: `safe`, plus changes to what the page does: reduced motion and instant animations, and one browser context
  *   per worker, reset between tests.
- * - `max`: `fast`, plus every hook into Playwright's internals but `keepStaticCache`, which a project turns on itself.
+ * - `max`: `fast`, plus the hooks into Playwright's internals, but `keepStaticCache` and `skipStabilityWait`, which a
+ *   project turns on itself.
  */
 export type Preset = 'safe' | 'fast' | 'max';
 
@@ -83,7 +84,7 @@ export interface Optimizations {
      * Clicks, hovers, taps and drags stop waiting for the element to keep still for two animation frames. The visible,
      * enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those
      * that move what they have just shown: an element can be pressed where it stands and released beside it, which
-     * clicks nothing.
+     * clicks nothing. Not part of the `max` preset.
      */
     skipStabilityWait?: boolean;
     /**
@@ -214,7 +215,6 @@ export function presetOptions(preset: Preset, config: AnyConfig): Optimizations 
         fastScreenshots: true,
         retryIntervals: EXPERIMENTAL_RETRY_INTERVALS,
         failFast: true,
-        skipStabilityWait: true,
         fastReset: true,
         fastStackTraces: true,
         screenshotMatches: true,

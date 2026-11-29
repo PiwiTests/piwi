@@ -75,7 +75,7 @@ the page it last acted on. Name `failureScreenshots: false` to keep that one.
 |---|---|
 | `safe` | Nothing a test observes changes: traces the config records are kept for failures (on the first retry when it retries), screenshots are taken of failed tests only, video on the first retry. Node's compile cache shortens the start of each test worker. |
 | `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests. |
-| `max` | `fast`, plus the [experimental hooks](#experimental-hooks) but `keepStaticCache`. |
+| `max` | `fast`, plus the [experimental hooks](#experimental-hooks) but `keepStaticCache` and `skipStabilityWait`. |
 
 A preset only lowers costs your config has: it never turns on traces, screenshots or video the config leaves off. An
 option you name beside the preset wins over it. On the package's reference suite, against a typical unoptimized setup,
@@ -134,7 +134,7 @@ surface races that slower runs hid: measure on your own suite before keeping any
 ## Experimental hooks
 
 **Experimental.** Eleven options reach into Playwright's internals inside each test worker. `max` turns on all but
-`keepStaticCache`; name them under `experimental` to pick some. The [package
+`keepStaticCache` and `skipStabilityWait`; name them under `experimental` to pick some. The [package
 README](https://github.com/PiwiTests/piwi/tree/main/packages/turbo#experimental-hooks) describes each one and its limits:
 
 - `fastScreenshots` (Chromium) encodes PNG screenshots for speed, and `screenshotMatches` passes a screenshot

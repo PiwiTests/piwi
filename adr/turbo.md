@@ -21,10 +21,12 @@ tell a real gain from noise.
    `withOptimizations(config, options)` and gives tests a `test` from `@piwitests/turbo/test`. It contains no Playwright
    or Flashwright code; the techniques it takes from Flashwright are credited in its README.
 2. **Presets first, levers second.** `safe` changes nothing a test observes and only lowers costs the config already
-   has; `fast` adds reduced motion, instant animations and context reuse; `max` adds every experimental hook but
-   `keepStaticCache`. That one is the hook whose mistake nothing reports: a response it keeps that should have been
-   cleared reaches the next test as it was, which then runs on stale content without a sign of why, where the other
-   hooks throw or only cost time. A project names it once its own pages fit its limits. An option named beside a
+   has; `fast` adds reduced motion, instant animations and context reuse; `max` adds the experimental hooks but
+   `keepStaticCache` and `skipStabilityWait`. The first is the hook whose mistake nothing reports: a response it keeps
+   that should have been cleared reaches the next test as it was, which then runs on stale content without a sign of
+   why, where the other hooks throw or only cost time. The second lost clicks on an element that moves as it appears,
+   in 5 of 168 runs of one test, and left `max` on 2026-11-29. A project names either once its own pages fit its
+   limits. An option named beside a
    preset wins, and one left `undefined` keeps the preset's value.
 3. **Public levers**: `trace`, `lightTraces`, `failureScreenshots`, `videoOnRetry`, `reducedMotion`,
    `instantAnimations`, `reuseContext` and `compileCache`. `signIn` and `blockRequests` need the suite's own paths and
@@ -212,6 +214,37 @@ later, once the dialog had moved, beside it: the page got a click on the dialog,
 in 5 of 168 runs with `max` and in none of 96 with `skipStabilityWait` off, the wait that hook leaves out being the
 one that lets the dialog arrive.
 
+`skipStabilityWait` left `max` for it, and the matrix was run again the next day, when the machine ran every engine
+slower (stock's TodoMVC 7,911 ms against 7,499): no run of `max` failed, and its geometric mean over the 18 cells is
+1.58× stock, against 1.59× with the hook the day before and 2.32× for Flashwright. The cells made of clicks lost the
+most (interaction 1.84× to 1.49×, shop 1.50× to 1.36×), and the others moved within what the same cell varies by
+between the two days, as Flashwright's did (2.18× to 2.32× overall):
+
+| Scenario | `max` with `skipStabilityWait`, 11-28 | `max`, 11-29 | Flashwright, 11-29 |
+|---|---:|---:|---:|
+| todomvc | 1.77× | 1.74× | 2.86× |
+| todomvc, 4 workers | 1.52× | 1.48× | 2.03× |
+| svgomg | 1.64× | 1.57× | 2.20× |
+| svgomg, 4 workers | 1.29× | 1.35× | 1.81× |
+| shop | 1.50× | 1.36× | 2.02× |
+| shop, 4 workers | 1.33× | 1.34× | 1.89× |
+| inventory | 1.05× | 1.08× | 1.99× |
+| inventory, 4 workers | 1.10× | 1.12× | 1.85× |
+| noop | 1.52× | 1.64× | 2.49× |
+| interaction | 1.84× | 1.49× | 2.69× |
+| assertion | 1.47× | 1.66× | 2.19× |
+| navigation | 1.60× | 1.55× | 2.53× |
+| setup | 1.77× | 1.80× | 2.71× |
+| backend | 1.62× | 1.55× | 2.60× |
+| failure | 2.85× | 2.69× | 2.56× |
+| broken | 1.60× | 1.52× | 3.09× |
+| screenshot | 2.13× | 2.35× | 2.46× |
+| capture | 1.74× | 1.86× | 2.36× |
+
+The same day, the presets on the four suites of the package's README, without `piwi-turbo` (one worker, 5 alternating
+runs, Playwright 1.65.1), each against stock: `fast` 0.89×, 1.20×, 1.14× and 0.99× on the 15 trivial tests, TodoMVC,
+Shop and Inventory, and `max` 1.16×, 1.54×, 1.28× and 1.04×.
+
 Where the rest of an action's time goes, measured after `fastActions` on the same machine: one raw `Runtime.evaluate`
 round trip with Chromium takes 0.19 ms and `Input.insertText` 0.4 ms, where `page.evaluate(() => 1)` takes 0.59 ms,
 `locator.isVisible()` 0.87 ms and a fill 2.8 ms. A fill's three remaining round trips are about a third of it; the rest
@@ -342,7 +375,7 @@ take there. A mouse move is answered at the browser's next frame, 16.7 ms, which
 
 ## Consequences
 
-- **The hooks tie the package to the Playwright versions they were tested with** (1.64.1). A new version
+- **The hooks tie the package to the Playwright versions they were tested with** (1.64.1 and 1.65.1). A new version
   needs the hooks' end-to-end suite and the benchmark before it joins `TESTED_VERSIONS`; `PIWI_TURBO_ALLOW_UNTESTED=1`
   lets a user try one. The first update, to 1.65.1, changed no internal a hook wraps but one event a hook relied on:
   Playwright now reports a request as failed once its document is gone, so a keepalive request still on its way no
