@@ -120,7 +120,7 @@ async function shardedRunsInSetup(db: DbClient, threshold: Date): Promise<number
  */
 export async function settleStaleFinalizingRuns(db: DbClient, now = Date.now(), reachableSince = 0): Promise<number[]> {
   const staleRuns = await db
-    .select({ id: testRuns.id, projectId: testRuns.projectId, metadata: testRuns.metadata })
+    .select({ id: testRuns.id, projectId: testRuns.projectId })
     .from(testRuns)
     .where(and(eq(testRuns.status, 'finalizing'), quietSince(quietFor(FINALIZING_TIMEOUT_MS, now, reachableSince))));
 
