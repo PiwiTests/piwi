@@ -314,7 +314,8 @@ opening the cluster's page it answers or saying which ticket is linked already.
 - The commands that read the instance (Refresh the latest run, Open the latest run, Open in dashboard, Compare with…,
   Group by…, Run a saved selection…, Run the tests that reach this file) show in the palette and the view's title only while a
   context is connected (`piwi.active`); reached otherwise, from a key, each says why (`notConnectedNotice`): an instance
-  that does not answer, with **Retry**, one still being read, or `NOT_CONNECTED` with **Connect**. Re-run the failing
+  that does not answer, in the service's sentence (that it is not running, or what reaching it failed on), with
+  **Retry**, one still being read, or `NOT_CONNECTED` with **Connect**. Re-run the failing
   tests shows while the view lists failures (`piwi.failuresView == failures`), the instance answering or not.
   `tests/menus.test.ts` holds the gates.
 - While the tree draws no node, the view says its state (`failuresViewEmpty`): for `clear`, `norun`, `unreachable`,

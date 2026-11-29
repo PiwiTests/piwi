@@ -836,6 +836,7 @@ export async function requireAuth(
     if (resolved.permissions) {
       throw apiError({
         statusCode: 403,
+        errorCode: 'APP_KEY_ONLY',
         message: 'This key belongs to a connected app and serves only that app’s routes',
       });
     }

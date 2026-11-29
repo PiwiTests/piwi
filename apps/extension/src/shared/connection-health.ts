@@ -1,4 +1,4 @@
-import { notRunning, refusalCode } from '@piwitests/core/refusal';
+import { APP_KEY_ONLY_CODE, notRunning, refusalCode } from '@piwitests/core/refusal';
 import type { WireGap } from '@piwitests/core/wire-version';
 import { t, tNodes, uiLanguage } from './i18n.js';
 
@@ -123,9 +123,9 @@ export async function recordConnectionHealth(
 
 /**
  * Runs `request` to the instance at `instanceUrl` and records its outcome:
- * `ok` when it resolves (`not-running` when it resolves with the answer of a
- * page that says no instance runs behind it), the outcome its error stands for
- * when it throws, and nothing for a request the extension aborted itself
+ * `ok` when it resolves, what its answer says when it resolves with a
+ * `Response` (`answerOutcome`), the outcome its error stands for when it
+ * throws, and nothing for a request the extension aborted itself
  * (`AbortError`). The answer or the error is passed on unchanged.
  */
 export async function withConnectionHealth<T>(instanceUrl: string, request: () => Promise<T>): Promise<T> {
@@ -142,7 +142,12 @@ export async function withConnectionHealth<T>(instanceUrl: string, request: () =
   return result;
 }
 
-/** The outcome of a request resolved with `response`: any answer is Piwi's but a page's that says it is not running. */
+/**
+ * The outcome of a request resolved with `response`, read from its status and the code of its refusal: a 401 refuses
+ * the key, and a 403 only when it names the key (`APP_KEY_ONLY_CODE`), as one that refuses a watch or a control leaves
+ * the key accepted. Another refusal of the dashboard's own (a body with a code) is `ok`, and an answer without one,
+ * from something else at the address, is `error`.
+ */
 async function answerOutcome(response: Response): Promise<HealthOutcome> {
   if (response.ok) return 'ok';
   const code = refusalCode(
@@ -151,7 +156,9 @@ async function answerOutcome(response: Response): Promise<HealthOutcome> {
       .text()
       .catch(() => ''),
   );
-  return notRunning(response.status, code) ? 'not-running' : 'ok';
+  if (notRunning(response.status, code)) return 'not-running';
+  if (response.status === 401 || (response.status === 403 && code === APP_KEY_ONLY_CODE)) return 'unauthorized';
+  return code ? 'ok' : 'error';
 }
 
 export async function clearConnectionHealth(): Promise<void> {
