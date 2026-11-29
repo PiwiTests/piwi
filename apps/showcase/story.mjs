@@ -767,6 +767,12 @@ export const STORY = [
       await gesture.click('dashboard', project);
       const trend = dashboard.locator('[data-shot="run-trend"]').first();
       await gesture.look('dashboard', trend, () => say('trend'));
+      // What the Runs tab shows, before the flaky tests take its place: the trend, and the runs it counts.
+      const runsTab = await dashboard
+        .getByText(/^Runs \(\d+\)$/)
+        .first()
+        .innerText();
+      state.history = { trend: await trend.isVisible(), runs: Number(runsTab.match(/\d+/)[0]) };
       const header = dashboard.locator('[data-shot="project-header"]').first();
       const figures = [
         header.getByText('Failures', { exact: true }).first(),
@@ -782,8 +788,10 @@ export const STORY = [
     },
     async check({ dashboard, state }) {
       expect(state.flakyRows > 0, `the project lists its flaky tests (${state.flakyRows})`);
-      const bars = await dashboard.locator('[data-shot="run-trend"] svg rect, [data-shot="run-trend"] canvas').count();
-      expect(bars > 0, 'the run trend draws the project’s runs');
+      expect(
+        state.history.trend && state.history.runs >= 7,
+        `the run trend shows a week of runs: ${JSON.stringify(state.history)}`,
+      );
       const suspect = await dashboard
         .locator('[data-tour="flaky-test-row"] [data-tour-part="top-suspect"]')
         .first()
