@@ -1,6 +1,6 @@
 /* The stage the cut is drawn on, 1920 × 1080 CSS pixels (a 4K cut renders it at device scale 2): Piwi's dark
-   background, the windows cut from the master in frames of the stage's own, the pointer, the key strip, the chapter's
-   label, the cards, the subtitle plate and the contact sheet. Everything moves from what `stage.js` is given per
+   background, the windows cut from the master in frames of the stage's own, the pointer, the key strip, the parts'
+   rail, the cards, the subtitle plate and the contact sheet. Everything moves from what `stage.js` is given per
    frame: nothing here animates on its own. */
 :root {
   --violet: #7c3aed;
@@ -92,6 +92,140 @@ html.plate #stage {
   left: 0;
 }
 
+/*
+ * The agent's chat, docked beside the editor: its sizes in em of a font size the stage sets from the camera's scale
+ * (44 master pixels). The messages stack from the bottom, above the input box.
+ */
+.window .agent {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  flex-direction: column;
+  padding: 0.6em 0.8em 0.7em;
+  background: #0f1222;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.agent .chat {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 0.55em;
+}
+
+.agent .message {
+  max-width: 88%;
+  margin: 0;
+}
+
+.agent .message.user {
+  align-self: flex-end;
+  padding: 0.5em 0.75em;
+  border-radius: 0.7em 0.7em 0.2em 0.7em;
+  background: rgb(124 58 237 / 0.32);
+  border: 1px solid rgb(167 139 250 / 0.4);
+}
+
+.agent .message.reply .who {
+  display: block;
+  font-size: 0.62em;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+
+.agent .message.reply .text {
+  margin: 0.1em 0 0;
+}
+
+.agent .call {
+  padding: 0.35em 0.6em;
+  border-radius: 0.45em;
+  background: rgb(255 255 255 / 0.05);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  font-size: 0.78em;
+  color: var(--muted);
+}
+
+.agent .call .head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.agent .call .mark {
+  color: var(--teal);
+}
+
+.agent .call.running .mark {
+  color: var(--violet-light);
+}
+
+.agent .call .tool {
+  font-family: var(--mono);
+  color: var(--text);
+}
+
+.agent .call .result {
+  margin-left: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.agent .diff {
+  margin: 0.35em 0 0.1em;
+  padding: 0.3em 0.5em;
+  border-radius: 0.3em;
+  background: rgb(47 217 174 / 0.12);
+  font: 0.92em/1.4 var(--mono);
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.agent .diff .added {
+  display: block;
+  color: #9ef0d6;
+}
+
+.agent .input {
+  display: flex;
+  align-items: center;
+  gap: 0.5em;
+  margin-top: 0.7em;
+  padding: 0.55em 0.75em;
+  border-radius: 0.6em;
+  background: rgb(255 255 255 / 0.06);
+  border: 1px solid rgb(255 255 255 / 0.16);
+}
+
+.agent .input .typed {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.agent .input .typed.placeholder {
+  direction: ltr;
+  color: rgb(185 182 211 / 0.6);
+}
+
+.agent .input .send {
+  color: var(--violet-light);
+}
+
 #rings {
   position: absolute;
   inset: 0;
@@ -121,39 +255,113 @@ html.plate #stage {
   stroke-linejoin: round;
 }
 
-#chapter {
+#rail {
   position: absolute;
   z-index: 102;
   left: 40px;
-  top: 34px;
+  right: 40px;
+  top: 14px;
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 18px 9px 10px;
-  border-radius: 999px;
+  gap: 18px;
+  padding: 9px 18px 11px;
+  border-radius: 14px;
   background: rgb(10 13 26 / 0.72);
   border: 1px solid rgb(255 255 255 / 0.12);
-  font-size: 21px;
-  font-weight: 600;
   backdrop-filter: blur(6px);
 }
 
-#chapter .number {
+#rail .part {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+#rail .part.current {
+  flex-grow: 2.2;
+}
+
+#rail .label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: rgb(244 243 255 / 0.45);
+}
+
+#rail .n {
+  flex: none;
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--violet);
-  font-size: 16px;
+  border: 1.5px solid rgb(255 255 255 / 0.28);
+  font-size: 12px;
   font-weight: 700;
+}
+
+#rail .name {
+  flex: none;
+}
+
+#rail .beat {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+#rail .beat::before {
+  content: '·';
+  margin-right: 9px;
+}
+
+#rail .done .label {
+  color: var(--muted);
+}
+
+#rail .done .n {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+#rail .current .label {
+  color: var(--text);
+}
+
+#rail .current .n {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: #fff;
+}
+
+#rail .bar {
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.14);
+  overflow: hidden;
+}
+
+#rail .fill {
+  height: 100%;
+  background: var(--violet-light);
+}
+
+#rail .done .fill {
+  background: var(--teal);
 }
 
 #fast {
   position: absolute;
   z-index: 102;
   right: 40px;
-  top: 34px;
+  top: 92px;
   padding: 9px 16px;
   border-radius: 999px;
   background: rgb(10 13 26 / 0.72);
@@ -263,11 +471,161 @@ html.plate #stage {
   color: var(--text);
 }
 
+.card .installs .optional code {
+  font: 500 30px var(--sans);
+  color: var(--muted);
+}
+
+.card .also {
+  margin: 0;
+  max-width: 1300px;
+  font-size: 26px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--muted);
+}
+
 .card .site {
   margin: 0;
   font-size: 46px;
   font-weight: 700;
   color: var(--teal);
+}
+
+.card .credit {
+  position: absolute;
+  bottom: 44px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  font-size: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+
+#card-intro {
+  gap: 40px;
+}
+
+#card-intro img {
+  height: 84px;
+}
+
+#card-intro .lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 20px;
+  max-width: 1400px;
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  letter-spacing: -0.01em;
+}
+
+#card-intro .lines .earlier {
+  color: var(--muted);
+}
+
+#card-intro .tags {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--teal);
+}
+
+#card-part .block {
+  display: grid;
+  gap: 40px;
+}
+
+#card-part .eyebrow {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--teal);
+}
+
+#card-part .contents {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 22px;
+  min-width: 920px;
+}
+
+#card-part li {
+  display: grid;
+  grid-template-columns: 52px auto;
+  column-gap: 26px;
+  align-items: center;
+  color: rgb(244 243 255 / 0.4);
+}
+
+#card-part li .n {
+  grid-row: 1 / span 2;
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2px solid rgb(255 255 255 / 0.25);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+#card-part li .name {
+  font-size: 36px;
+  font-weight: 600;
+  line-height: 52px;
+}
+
+#card-part li .what {
+  display: none;
+  margin: 2px 0 0;
+  font-size: 29px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+#card-part li.done {
+  color: var(--muted);
+}
+
+#card-part li.done .n {
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+#card-part li.current {
+  color: var(--text);
+}
+
+#card-part li.current .n {
+  background: var(--violet);
+  border-color: var(--violet);
+  color: #fff;
+}
+
+#card-part li.current .name {
+  font-size: 48px;
+  font-weight: 700;
+}
+
+#card-part li.current .what {
+  display: block;
+}
+
+/* A part's card past the first shows that part alone: the rail keeps the others. */
+#card-part.single li:not(.current) {
+  display: none;
 }
 
 #plate {

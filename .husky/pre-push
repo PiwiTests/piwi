@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+# Uploads the Git LFS objects the pushed commits point to (the showcase's videos and music, see .gitattributes), as
+# git-lfs's own pre-push hook does. Without git-lfs on the PATH, it uploads nothing and lets the push go on.
+command -v git-lfs >/dev/null 2>&1 || exit 0
+git lfs pre-push "$@"

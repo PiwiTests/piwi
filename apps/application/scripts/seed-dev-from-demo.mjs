@@ -107,12 +107,17 @@ const REBASE_START = 'CREATE TEMP TABLE _rebase';
 const rebaseAt = sql.indexOf(REBASE_START);
 if (rebaseAt === -1) throw new Error(`no timestamp rebase block in ${sqlPath} — regenerate it with app:seed:demo`);
 
+// The data follows the schema, from the seed's `BEGIN TRANSACTION;` on. The schema's statements (the `INSERT INTO …
+// SELECT` of SQLite's table rebuilds, a migration's `INSERT … VALUES … ON CONFLICT DO NOTHING`) build the demo SPA's
+// database; the migrations run them here.
+const DATA_START = 'BEGIN TRANSACTION;';
+const dataAt = sql.indexOf(DATA_START);
+if (dataAt === -1 || dataAt > rebaseAt)
+  throw new Error(`no data section in ${sqlPath} — regenerate it with app:seed:demo`);
+
 // Data rows are `INSERT INTO … VALUES (…)`, and a project's default environment an `UPDATE` once its environments
-// exist (a project row cannot name an environment inserted after it). The seed's schema section also
-// carries `INSERT INTO … SELECT` statements that copy rows into the `__new_*`
-// tables of SQLite's table-rebuild dance; those belong to the demo SPA's own
-// schema build and have no counterpart here.
-const statements = splitSqlStatements(sql.slice(0, rebaseAt))
+// exist (a project row cannot name an environment inserted after it).
+const statements = splitSqlStatements(sql.slice(dataAt + DATA_START.length, rebaseAt))
   .map((s) => s.trim())
   .filter(
     (s) =>

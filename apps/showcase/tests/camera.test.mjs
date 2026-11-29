@@ -45,6 +45,14 @@ describe('a shot', () => {
     assert.ok(rect.width >= 1600 * 1.1 && rect.height >= 1000 * 1.1);
   });
 
+  test('leaves a band at the top free, the window below it with its margin', () => {
+    const view = fit({ x: 0, y: 0, width: 1600, height: 1000 }, 0.05, 0.1);
+    const rect = viewRect(view);
+    assert.ok(rect.y + rect.height * 0.1 + 1000 * 0.05 <= 0 + 1e-9, `the window's top under the band (${rect.y})`);
+    assert.ok(rect.y + rect.height >= 1000 * 1.05 - 1e-9, 'its bottom margin');
+    assert.ok(rect.x <= -80 + 1e-9 && rect.x + rect.width >= 1680 - 1e-9, 'its side margins');
+  });
+
   test('of several windows holds them all', () => {
     const all = union([
       { x: 0, y: 0, width: 100, height: 100 },
@@ -148,6 +156,25 @@ describe('when the camera moves', () => {
     const zoom = { x: 400, y: 200, width: 1920, height: 1080 };
     const back = calmShots([shot(0, whole), shot(5, zoom), shot(6, whole)], { limits, readable: never });
     assert.equal(back.length, 1, 'in and straight out is no move');
+  });
+
+  test('keeps a look where it would stay wide, joins nothing to it, and moves back out of it', () => {
+    const zoom = { x: 400, y: 200, width: 1920, height: 1080 };
+    const inside = { x: 600, y: 300, width: 800, height: 450 };
+    const far = { x: 6000, y: 0, width: 2000, height: 1125 };
+    const look = { ...shot(5, zoom), look: true };
+    const kept = calmShots([shot(0, whole), look, shot(5.5, inside), shot(9, whole)], { limits, readable: () => true });
+    assert.deepEqual(
+      kept.map((k) => [k.t, Boolean(k.look)]),
+      [
+        [0, false],
+        [5, true],
+        [9, false],
+      ],
+    );
+    const after = calmShots([shot(0, whole), look, shot(5.5, far)], { limits, readable: never });
+    assert.deepEqual(after[1].view, fit(zoom, 0), 'the look whole, the move after it its own');
+    assert.equal(after.length, 3);
   });
 
   test('joins moves of one beat only', () => {

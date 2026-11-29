@@ -2222,7 +2222,7 @@
     }
   },
   "pick_overlayBanner": {
-    "message": "Piwi inspector — click any element to generate locators for it",
+    "message": "Piwi Picker — click any element to generate locators for it",
     "description": "Picking overlay: the banner at the top of the page while an element is picked (Pick an element, Multi-pick, Assertions, Agent context)."
   },
   "pick_overlayKeys": {

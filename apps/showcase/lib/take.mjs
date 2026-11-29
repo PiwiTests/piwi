@@ -5,15 +5,21 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { captureProblem, startCapture, syncFlash } from './capture.mjs';
-import { contentOnScreen, screenMetrics, waitFor } from './script.mjs';
+import { contentOnScreen, lineGroups, lineText, screenMetrics, waitFor } from './script.mjs';
 import { TEST_BROWSER_CDP, listening } from './set.mjs';
 import { MASTER_FPS, scheduleLines } from './timeline.mjs';
 
-/** A person's pace: a pause before each gesture, where the cut's pointer travels to it, and a delay between keys. */
-export const FILM_PACE = { before: 900, key: 55 };
+/**
+ * A person's pace: a pause before each gesture, where the cut's pointer travels to it, a delay between keys, and how
+ * long a look stays on what it shows once what it was looked at for is done.
+ */
+export const FILM_PACE = { before: 600, key: 40, look: 500 };
 
 /** How long a beat's end stays on screen after its last action, before the next beat starts (ms). */
-export const SETTLE_MS = 1200;
+export const SETTLE_MS = 800;
+
+/** How long a take holds the action after the lines said at a moment, for the viewer to look, in ms. */
+export const LOOK_MS = 600;
 
 /** The master's file in a take's results. */
 export const MASTER_FILE = 'master.mkv';
@@ -71,7 +77,7 @@ async function warmDashboard(set) {
  * Resolves with what the take plays through: `hooks` for `play`, `raise` for the context, `prepare` for the gestures,
  * and `finish`, which ends the capture and writes the take log.
  */
-export async function startFilming({ set, out, story, scale, width, height, take = 'virtual', say }) {
+export async function startFilming({ set, out, story, scale, width, height, take = 'virtual', voice = null, say }) {
   const log = {
     version: TAKE_VERSION,
     take,
@@ -80,6 +86,8 @@ export async function startFilming({ set, out, story, scale, width, height, take
     beats: [],
     raises: [],
     presence: [],
+    // The voice's reading of each line, read before the take: a beat holds until its lines are spoken.
+    ...(voice && { voice }),
   };
   say('the dashboard’s pages, opened once before the capture');
   await warmDashboard(set).catch((why) =>
@@ -114,10 +122,14 @@ export async function startFilming({ set, out, story, scale, width, height, take
   }, 250);
 
   let up = null;
-  /** Raises `window`: the dashboard's window over the screen, or every tile over it. */
+  /**
+   * Raises `window`: the dashboard's window over the screen, or every tile over it; logged with `from`, when the raise
+   * began, and `t`, once its windows are up.
+   */
   const raise = async (window) => {
     if (!window || window === 'card') return;
     const want = window === 'dashboard' ? 'dashboard' : 'tiles';
+    const from = Date.now();
     if (want === 'dashboard') await set.dashboard.bringToFront();
     else {
       await set.editor.raise();
@@ -126,7 +138,7 @@ export async function startFilming({ set, out, story, scale, width, height, take
         await set.attached.page.bringToFront().catch(() => {});
       }
     }
-    if (want !== up) log.raises.push({ t: Date.now(), up: want, window });
+    if (want !== up) log.raises.push({ from, t: Date.now(), up: want, window });
     up = want;
   };
 
@@ -135,8 +147,21 @@ export async function startFilming({ set, out, story, scale, width, height, take
   let current = null;
   const hooks = {
     started(b) {
-      current = { id: b.id, start: Date.now(), lines: scheduleLines(b.lines.en, Date.now()) };
+      const { start } = lineGroups(b.lines.en);
+      current = { id: b.id, start: Date.now(), lines: scheduleLines(start, Date.now(), voice?.readings) };
       log.beats.push(current);
+    },
+    /**
+     * The lines the run says at the moment `at`: read after any line still being read, the action held until they
+     * have been, and `LOOK_MS` more for the viewer to look; not held with `hold` false, read over what follows.
+     */
+    async say(b, at, { hold = true } = {}) {
+      const last = current.lines.at(-1);
+      const from = Math.max(Date.now(), last ? last.start + last.ms : 0);
+      const lines = scheduleLines(lineGroups(b.lines.en).at.get(at), from, voice?.readings);
+      current.lines.push(...lines);
+      const end = lines.at(-1);
+      if (hold) await sleep(end.start + end.ms + LOOK_MS - Date.now());
     },
     /** The hold: the beat stays until its lines are read, and its last action's result `SETTLE_MS` more. */
     async ended() {
@@ -172,9 +197,10 @@ export async function startFilming({ set, out, story, scale, width, height, take
         id: b.id,
         title: b.title,
         card: !b.run,
+        part: b.part ?? null,
         seconds: b.seconds,
         focus: b.focus,
-        lines: b.lines.en,
+        lines: b.lines.en.map(lineText),
       }));
       log.outcomes = outcomes;
       log.gestures = gestures;

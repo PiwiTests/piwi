@@ -352,7 +352,7 @@ options (`split`, `deviceScaleFactor`, `outputWidth`, …) are listed in the scr
   drift test fails on it.
 
 Images from other pipelines, which the harness's `--check` leaves alone (`EXTERNAL_DOCS_IMAGES` and the `picker-`,
-`vscode-`, `jetbrains-` and `runner-` prefixes):
+`vscode-`, `jetbrains-`, `runner-` and `showcase-` prefixes):
 
 - the landing page's live-run video (`demo-live-run.mp4`) and its poster, from `scripts/record-demo-video.mjs` in
   `apps/application/`. It records a run of the demo's run simulator, on the live demo unless `--url` points it at a

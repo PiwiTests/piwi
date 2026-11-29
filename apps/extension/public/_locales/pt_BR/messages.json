@@ -1838,7 +1838,7 @@
     }
   },
   "pick_overlayBanner": {
-    "message": "Inspetor do Piwi: clique em um elemento para gerar os locators dele"
+    "message": "Piwi Picker: clique em um elemento para gerar os locators dele"
   },
   "pick_overlayKeys": {
     "message": "Enter escolhe o elemento em foco · ↑ pai · ↓ filho · Esc pular"

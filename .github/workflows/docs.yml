@@ -35,6 +35,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The site serves the showcase's videos, Git LFS files (.gitattributes), never their pointers. A deploy fetches the
+      # site's LFS files alone, from the cache while their objects stay the same.
+      - name: List the site's LFS files
+        run: git lfs ls-files --long --include "apps/docs/public/**" > .docs-lfs-files
+      - name: Cache the site's LFS files
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git/lfs/objects
+          key: docs-lfs-${{ hashFiles('.docs-lfs-files') }}
+      - name: Fetch the site's LFS files
+        run: git lfs pull --include "apps/docs/public/**"
+
       # ── Build VitePress docs ──────────────────────────────────────────────
       - name: Set up the docs workspace
         uses: ./.github/actions/setup-workspace

@@ -13,9 +13,20 @@
       <svg id="pointer" viewBox="0 0 28 36" width="34" height="44" aria-hidden="true">
         <path d="M3 2 L3 29 L10 22.5 L14.6 33 L19.4 31 L14.9 20.8 L24.5 20.8 Z" />
       </svg>
-      <div id="chapter"><span class="number"></span><span class="title"></span></div>
+      <div id="rail"></div>
       <div id="fast"></div>
       <div id="keys"></div>
+      <section id="card-part" class="card">
+        <div class="block">
+          <p class="eyebrow"></p>
+          <ol class="contents"></ol>
+        </div>
+      </section>
+      <section id="card-intro" class="card">
+        <img src="assets/logo-wide-dark.svg" alt="Piwi" />
+        <ol class="lines"></ol>
+        <p class="tags">Free · self-hosted · zero telemetry</p>
+      </section>
       <section id="card-title" class="card">
         <img src="assets/logo-wide-dark.svg" alt="Piwi" />
         <p class="line"></p>
@@ -23,11 +34,15 @@
       <section id="card-end" class="card">
         <img src="assets/logo-wide-dark.svg" alt="Piwi" />
         <ul class="installs">
+          <li><span>The dashboard</span><code>npx @piwitests/server</code></li>
           <li><span>The reporter</span><code>npx @piwitests/reporter init</code></li>
-          <li><span>Your editor</span><code>Piwi for VS Code · JetBrains</code></li>
-          <li><span>Your browser</span><code>Piwi Picker for Chrome · Firefox</code></li>
+          <li class="optional"><span>Optional</span><code>VS Code · JetBrains · Piwi Picker</code></li>
         </ul>
+        <p class="also">
+          Analytics · quality reports · Slack, Teams and email alerts · AI diagnosis · MCP server · REST API
+        </p>
         <p class="site">piwitests.dev</p>
+        <p class="credit"></p>
       </section>
       <div id="plate"></div>
       <div id="sheet"></div>

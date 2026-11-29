@@ -93,7 +93,7 @@ made the edit.
 
 ## Inspect the failing page live (local runs)
 
-With `inspectOnFailure: true` (or `PIWI_INSPECT_ON_FAIL=true`), a failing test opens **Piwi's own inspector overlay**
+With `inspectOnFailure: true` (or `PIWI_INSPECT_ON_FAIL=true`), a failing test opens **Piwi Picker's overlay**
 on its still-open page right before the browser closes. Click any element to get ranked, uniqueness-checked locators
 for it; one you confirm is recorded like a pick. It is not Playwright's inspector, so what you confirm flows back into
 the healing data when the failure names a locator to replace.

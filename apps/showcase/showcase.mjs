@@ -7,8 +7,14 @@
 // lines are read, and the take log the cut reads; the cut renders the video from a take's results.
 //
 //   xvfb-run -a -s "-screen 0 3840x2160x24" node showcase.mjs --mode check [--until <beat>] [--out <dir>] [--keep]
-//   xvfb-run -a -s "-screen 0 3840x2160x24" node showcase.mjs --take virtual [--until <beat>] [--out <dir>]
+//   xvfb-run -a -s "-screen 0 3840x2160x24" node showcase.mjs --take virtual [--voice] [--until <beat>] [--out <dir>]
 //   node showcase.mjs --cut <take's results> [--out <dir>] [--size 1080|2160] [--renderers <n>] [--beats <id,…>]
+//     [--voice-track <recording>] [--video-only]
+//
+// `--voice` has Kokoro read every line before the take (`lib/voice.mjs`), each beat held while its lines are spoken, and
+// the cut voices the full cut with those readings; `--voice-track` voices it with a person's recording of the cue sheet.
+// `--video-only` encodes the one video to watch (the voiced cut, else the subtitled one), its subtitles, chapters and
+// contact sheet, and nothing else.
 //
 // It needs the reporter, the Nitro integration, the VS Code extension (with the editor service) and Piwi Picker built,
 // VS Code downloaded into apps/vscode/.vscode-test (the extension's suites download it), and Playwright's Chromium;
@@ -20,7 +26,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkTools } from './lib/capture.mjs';
 import { prepareOut } from './lib/results.mjs';
-import { Gestures, captureScreen, lintLines, play } from './lib/script.mjs';
+import { Gestures, captureScreen, lineText, lintLines, play } from './lib/script.mjs';
 import { SCALE, TILES, buildSet, createSet } from './lib/set.mjs';
 import { FILM_PACE, startFilming } from './lib/take.mjs';
 import { STORY } from './story.mjs';
@@ -84,8 +90,13 @@ if (cutFrom) {
     console.error(`--cut ${cutFrom}: no take.json there, which a take writes in its results`);
     process.exit(2);
   }
+  const voiceTrack = option('--voice-track');
+  if (voiceTrack && !fs.statSync(voiceTrack, { throwIfNoEntry: false })?.isFile()) {
+    console.error(`--voice-track ${voiceTrack}: no such file`);
+    process.exit(2);
+  }
   needTools();
-  results(out, { keep: takeDir });
+  results(out, { keep: takeDir, reads: voiceTrack ? [voiceTrack] : [] });
   const { cut } = await import('./lib/cut.mjs');
   // A cut stopped from outside ends its renderers and encoders and removes its work folder, then exits with the
   // signal's code.
@@ -98,7 +109,17 @@ if (cutFrom) {
     });
   }
   try {
-    await cut({ take: takeDir, out, size, renderers, beats: option('--beats')?.split(','), say, signal: stop.signal });
+    await cut({
+      take: takeDir,
+      out,
+      size,
+      renderers,
+      beats: option('--beats')?.split(','),
+      voiceTrack,
+      videoOnly: args.includes('--video-only'),
+      say,
+      signal: stop.signal,
+    });
   } catch (error) {
     if (stop.signal.aborted) process.exit(128 + os.constants.signals[stop.signal.reason]);
     console.error(error);
@@ -127,6 +148,17 @@ for (const name of Object.keys(process.env)) {
 
 if (mode === 'film') needTools();
 results(out);
+
+// The voice reads every line before the take, so that each beat holds as long as its lines are spoken.
+let voice = null;
+if (mode === 'film' && args.includes('--voice')) {
+  const { VOICE, ensureVoice, readLines } = await import('./lib/voice.mjs');
+  say('Reading the lines with the voice');
+  const files = ensureVoice(undefined, (step) => say(`  ${step}`));
+  const texts = STORY.flatMap((b) => b.lines.en.map(lineText));
+  const readings = readLines(texts, { files, dir: path.join(out, 'voice'), say: (step) => say(`  ${step}`) });
+  voice = { name: `kokoro ${VOICE.name}`, dir: 'voice', readings };
+}
 const logs = path.join(out, 'logs');
 fs.mkdirSync(logs, { recursive: true });
 
@@ -189,6 +221,7 @@ try {
         scale: SCALE,
         width: TILES.dashboard.width * SCALE,
         height: TILES.dashboard.height * SCALE,
+        voice,
         say: (step) => say(`  ${step}`),
       });
     }

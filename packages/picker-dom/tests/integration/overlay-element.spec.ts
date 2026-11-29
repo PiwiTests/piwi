@@ -76,7 +76,7 @@ test.describe('installPickerOverlay — global transport (live page)', () => {
     await page.setContent(FIXTURE);
     await install(page, { transport: 'global', failing: null });
     const banner = page.locator('#__piwi_picker_banner');
-    await expect(banner).toContainText('Piwi inspector — click any element to generate locators for it');
+    await expect(banner).toContainText('Piwi Picker — click any element to generate locators for it');
     await expect(page.locator('#__piwi_picker_foot')).toHaveText(
       'Enter picks the focused element · ↑ parent · ↓ child · Esc skip',
     );
@@ -87,13 +87,13 @@ test.describe('installPickerOverlay — global transport (live page)', () => {
       transport: 'global',
       failing: null,
       strings: {
-        banner: 'Inspecteur Piwi, cliquez sur un élément',
+        banner: 'Piwi Picker, cliquez sur un élément',
         keys: '↑ parent · ↓ enfant',
         keysHovering: 'cliquez pour choisir',
         analyzing: 'Analyse…',
       },
     });
-    await expect(banner).toHaveText(/^Inspecteur Piwi, cliquez sur un élément/);
+    await expect(banner).toHaveText(/^Piwi Picker, cliquez sur un élément/);
     const foot = page.locator('#__piwi_picker_foot');
     await expect(foot).toHaveText('↑ parent · ↓ enfant');
     await page.hover('#submit');
@@ -105,7 +105,7 @@ test.describe('installPickerOverlay — global transport (live page)', () => {
   test('a text the host leaves empty keeps its English', async ({ page }) => {
     await page.setContent(FIXTURE);
     await install(page, { transport: 'global', failing: null, strings: { banner: '', keys: 'keys only' } });
-    await expect(page.locator('#__piwi_picker_banner')).toContainText('Piwi inspector — click any element');
+    await expect(page.locator('#__piwi_picker_banner')).toContainText('Piwi Picker — click any element');
     await expect(page.locator('#__piwi_picker_foot')).toHaveText('keys only');
   });
 

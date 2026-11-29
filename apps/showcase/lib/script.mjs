@@ -7,6 +7,9 @@ import * as path from 'node:path';
 /** A subtitle row's width, and how many rows a line may take. */
 export const ROW_CHARS = 42;
 export const MAX_ROWS = 2;
+/** The longest a part's title and its line may be, in characters: the rail and the part's card show them on one row. */
+export const PART_TITLE_CHARS = 22;
+export const PART_LINE_CHARS = 60;
 /** The fastest a line may be read, in characters a second. */
 export const MAX_READING_CPS = 17;
 
@@ -14,7 +17,8 @@ export const MAX_READING_CPS = 17;
  * A beat of the story. `title` names its chapter; `lines` are its subtitles, by language; `focus` the windows the
  * camera moves through, in order (`vscode`, `test-browser`, `runs`, `dashboard`, `card`); `seconds` its length in the
  * cut; `run` plays it through the gestures; `check` asserts what it left. A card has no `run`. `budget` bounds `run`
- * and `check` together, in ms.
+ * and `check` together, in ms. `part` (`{ title, what }`) opens a part of the story there, which the beats after it
+ * join until the next: the cut opens it with its card and keeps the parts in a rail at the top.
  */
 export function beat(definition) {
   return { focus: [], budget: 180_000, ...definition };
@@ -60,11 +64,50 @@ export function wrap(line, width = ROW_CHARS) {
   return rows;
 }
 
-/** What is wrong with the lines of `beats` in `language`: a line over two rows, a beat whose lines read too fast. */
+/** A line's text: a line is its text, or `{ text, at }` when the beat's run says it at the moment `at`. */
+export const lineText = (line) => (typeof line === 'string' ? line : line.text);
+
+/**
+ * A beat's lines in the groups it says them in: those before its first line with a moment (`at`) from its start, then
+ * each line with a moment and the lines after it up to the next, said together when the run reaches that moment
+ * (`context.say(at)`). Texts, by group.
+ */
+export function lineGroups(lines) {
+  const groups = { start: [], at: new Map() };
+  let current = groups.start;
+  for (const line of lines) {
+    if (typeof line !== 'string' && line.at) {
+      current = [];
+      groups.at.set(line.at, current);
+    }
+    current.push(lineText(line));
+  }
+  return groups;
+}
+
+/**
+ * What is wrong with the lines of `beats` in `language`: a line over two rows, a beat whose lines read too fast, a
+ * moment named twice.
+ */
 export function lintLines(beats, language = 'en') {
   const problems = [];
+  const played = beats.filter((b) => b.run);
+  if (played.length && !played[0].part) problems.push(`${played[0].id}: no part, which the story's first beat opens`);
+  for (const b of played.filter((p) => p.part)) {
+    if (!b.part.title || b.part.title.length > PART_TITLE_CHARS) {
+      problems.push(`${b.id}: its part's title takes 1 to ${PART_TITLE_CHARS} characters: "${b.part.title ?? ''}"`);
+    }
+    if (!b.part.what || b.part.what.length > PART_LINE_CHARS) {
+      problems.push(`${b.id}: its part's line takes 1 to ${PART_LINE_CHARS} characters: "${b.part.what ?? ''}"`);
+    }
+  }
   for (const b of beats) {
-    const lines = b.lines?.[language] ?? [];
+    const given = b.lines?.[language] ?? [];
+    const lines = given.map(lineText);
+    const moments = given.filter((line) => typeof line !== 'string').map((line) => line.at);
+    for (const at of new Set(moments.filter((m, i) => moments.indexOf(m) !== i))) {
+      problems.push(`${b.id}: two lines are said at the moment "${at}"`);
+    }
     if (!b.title) problems.push(`${b.id}: no title, which names its chapter`);
     if (!lines.length) problems.push(`${b.id}: no line in ${language}`);
     for (const line of lines) {
@@ -115,11 +158,12 @@ export function contentOnScreen(m, scale) {
  * The gestures a beat makes, as a person makes them: each waits for its element, logs its box and the point it acts at
  * on the screen (device pixels, from the window's place on the screen and the element's box in it), waits
  * `pace.before` ms as a person would, then acts through Playwright, typing `pace.key` ms a key. An entry's `t` is when
- * the gesture starts and `act` when it acts. `prepare(window)`, when given, runs first (a take raises the window
- * there). The log is the pointer and the click marks of the cut; check mode plays it at no pace.
+ * the gesture starts and `act` when it acts; a look acts on nothing, and holds `pace.look` ms. `prepare(window)`, when
+ * given, runs first (a take raises the window there). The log is the pointer, the click marks and the camera's looks
+ * of the cut; check mode plays it at no pace.
  */
 export class Gestures {
-  constructor({ windows, scale, pace = { before: 0, key: 0 }, prepare = null }) {
+  constructor({ windows, scale, pace = { before: 0, key: 0, look: 0 }, prepare = null }) {
     this.windows = windows;
     this.scale = scale;
     this.pace = pace;
@@ -133,52 +177,57 @@ export class Gestures {
     return contentOnScreen(await screenMetrics(page), this.scale);
   }
 
+  /**
+   * Where `locator` is on the screen once it shows: its box, and the point Playwright acts at, in device pixels; both
+   * null when it has no box.
+   */
+  async locate(window, locator, options = {}) {
+    const page = this.windows[window]();
+    await locator.waitFor({ state: 'visible', timeout: options.timeout });
+    // A paced take scrolls the element into view first, as the click does, so its box is where the pointer goes.
+    if (this.pace.before) await locator.scrollIntoViewIfNeeded({ timeout: options.timeout }).catch(() => {});
+    const rect = await locator.boundingBox();
+    if (!rect) return { box: null, point: null };
+    const view = await this.view(page).catch(() => ({
+      x: 0,
+      y: 0,
+      width: Infinity,
+      height: Infinity,
+      dpr: this.scale,
+    }));
+    const s = view.dpr;
+    const box = {
+      x: Math.round(view.x + rect.x * s),
+      y: Math.round(view.y + rect.y * s),
+      width: Math.round(rect.width * s),
+      height: Math.round(rect.height * s),
+    };
+    // Where Playwright acts: the given position, else the middle of the box's part inside the window (an editor's
+    // lines run far past it), within the window.
+    const middle = (start, size, limit) => {
+      const from = Math.max(start, 0);
+      const to = Math.min(start + size, limit);
+      return to > from ? (from + to) / 2 : start + size / 2;
+    };
+    const at = options.position
+      ? { x: rect.x + options.position.x, y: rect.y + options.position.y }
+      : { x: middle(rect.x, rect.width, view.width / s), y: middle(rect.y, rect.height, view.height / s) };
+    const inside = (v, size) => Math.min(Math.max(v, 0), size);
+    const point = {
+      x: Math.round(view.x + inside(at.x * s, view.width)),
+      y: Math.round(view.y + inside(at.y * s, view.height)),
+    };
+    return { box, point };
+  }
+
   async record(kind, window, locator, extra = {}, options = {}) {
     await this.prepare?.(window);
-    const page = this.windows[window]();
-    let box = null;
-    let point = null;
-    if (locator) {
-      await locator.waitFor({ state: 'visible', timeout: options.timeout });
-      // A paced take scrolls the element into view first, as the click does, so its box is where the pointer goes.
-      if (this.pace.before) await locator.scrollIntoViewIfNeeded({ timeout: options.timeout }).catch(() => {});
-      const rect = await locator.boundingBox();
-      const view = await this.view(page).catch(() => ({
-        x: 0,
-        y: 0,
-        width: Infinity,
-        height: Infinity,
-        dpr: this.scale,
-      }));
-      if (rect) {
-        const s = view.dpr;
-        box = {
-          x: Math.round(view.x + rect.x * s),
-          y: Math.round(view.y + rect.y * s),
-          width: Math.round(rect.width * s),
-          height: Math.round(rect.height * s),
-        };
-        // Where Playwright acts: the given position, else the middle of the box's part inside the window (an editor's
-        // lines run far past it), within the window.
-        const middle = (start, size, limit) => {
-          const from = Math.max(start, 0);
-          const to = Math.min(start + size, limit);
-          return to > from ? (from + to) / 2 : start + size / 2;
-        };
-        const at = options.position
-          ? { x: rect.x + options.position.x, y: rect.y + options.position.y }
-          : { x: middle(rect.x, rect.width, view.width / s), y: middle(rect.y, rect.height, view.height / s) };
-        const inside = (v, size) => Math.min(Math.max(v, 0), size);
-        point = {
-          x: Math.round(view.x + inside(at.x * s, view.width)),
-          y: Math.round(view.y + inside(at.y * s, view.height)),
-        };
-      }
-    }
+    const { box, point } = locator ? await this.locate(window, locator, options) : { box: null, point: null };
     const entry = { t: Date.now(), beat: this.beat, kind, window, box, point, ...extra };
     this.log.push(entry);
     if (this.pace.before) await new Promise((resolve) => setTimeout(resolve, this.pace.before));
     entry.act = Date.now();
+    return entry;
   }
 
   /** Clicks `locator` in `window`, once it shows within `options.timeout`. */
@@ -205,9 +254,44 @@ export class Gestures {
     await run();
   }
 
+  /**
+   * Looks at `locator` in `window` (several: all of them; null: the whole window) while `during` runs, then
+   * `pace.look` ms more: logged as a gesture is, without acting, for the cut to frame its box closely until `until`.
+   * Resolves with what `during` does.
+   */
+  async look(window, locator, during = null) {
+    const [first, ...more] = Array.isArray(locator) ? locator : [locator];
+    const boxes = [];
+    for (const other of more) boxes.push((await this.locate(window, other)).box);
+    const entry = await this.record('look', window, first);
+    const all = [entry.box, ...boxes].filter(Boolean);
+    if (all.length > 1) {
+      const x = Math.min(...all.map((b) => b.x));
+      const y = Math.min(...all.map((b) => b.y));
+      const right = Math.max(...all.map((b) => b.x + b.width));
+      const bottom = Math.max(...all.map((b) => b.y + b.height));
+      entry.box = { x, y, width: right - x, height: bottom - y };
+    }
+    try {
+      return await during?.();
+    } finally {
+      if (this.pace.look) await new Promise((resolve) => setTimeout(resolve, this.pace.look));
+      entry.until = Date.now();
+    }
+  }
+
   /** Something the script does off screen that the cut tells (a push, an agent's call): logged, not drawn. */
   note(what, extra = {}) {
     this.log.push({ t: Date.now(), beat: this.beat, kind: 'note', what, ...extra });
+  }
+
+  /**
+   * A note the cut shows as it comes (an agent's message, a tool call it makes): logged after `pace.before`, as a
+   * gesture acts, so that a take leaves the time to read the one before.
+   */
+  async tell(what, extra = {}) {
+    if (this.pace.before) await new Promise((resolve) => setTimeout(resolve, this.pace.before));
+    this.note(what, extra);
   }
 }
 
@@ -256,6 +340,15 @@ export async function play({
     const skipped = [];
     context.gesture.beat = b.id;
     context.skip = (bug, what) => skipped.push({ bug, what });
+    // The run says each of its lines with a moment there: a take holds the action while it is spoken, or, with
+    // `hold: false`, reads it over the action that follows.
+    const moments = lineGroups(b.lines?.en ?? []).at;
+    const said = new Set();
+    context.say = async (at, { hold = true } = {}) => {
+      if (!moments.has(at)) throw new Error(`${b.id} has no line to say at "${at}"`);
+      said.add(at);
+      await hooks.say?.(b, at, { hold });
+    };
     const seconds = () => ((Date.now() - started) / 1000).toFixed(1);
     if (!b.run) {
       outcomes.push({ id: b.id, outcome: 'card' });
@@ -268,6 +361,8 @@ export async function play({
             await hooks.started?.(b);
             await context.raise?.(b.focus[0]);
             await b.run(context);
+            const unsaid = [...moments.keys()].filter((at) => !said.has(at));
+            if (unsaid.length) throw new Error(`the run never reached the moment of its lines: ${unsaid.join(', ')}`);
             if (b.check) await b.check(context);
             await hooks.ended?.(b);
           })(),

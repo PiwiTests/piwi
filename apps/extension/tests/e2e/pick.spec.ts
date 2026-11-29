@@ -609,7 +609,7 @@ test.describe('pick.js in another language', () => {
     await page.setContent(AMBIGUOUS);
     await page.addScriptTag({ path: path.join(DIST, 'pick.js') });
     await expect(page.locator('#__piwi_picker_banner')).toContainText(
-      'Inspecteur Piwi, cliquez sur un élément pour générer ses locators',
+      'Piwi Picker, cliquez sur un élément pour générer ses locators',
     );
     await expect(page.locator('#__piwi_picker_foot')).toHaveText(
       'Entrée choisit l’élément qui a le focus · ↑ parent · ↓ enfant · Échap pour passer',

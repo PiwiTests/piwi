@@ -1,8 +1,8 @@
 // The cut: renders a take's video from its master and its log. The stage page (`stage/`) draws each output frame from
 // the plan (`cut-plan.mjs`) on the master's frame, which a decoder feeds it in order; Playwright screenshots it and
 // ffmpeg encodes the frames, in time ranges side by side. From that render come the full cut (MP4 and WebM, with and
-// without the subtitles burned in), the teaser, a clip per beat, the posters, the subtitles, the chapters and the
-// contact sheet.
+// without the subtitles burned in, over the music, voiced when the take was), the voice track, the teaser, a clip per
+// beat, the posters, the subtitles, the cue sheet, the chapters and the contact sheet.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import * as fs from 'node:fs';
@@ -17,11 +17,14 @@ import {
   chapterTime,
   chaptersText,
   chaptersVtt,
+  cueSheet,
   subtitleRows,
   teaserParts,
   toSrt,
   toVtt,
 } from './timeline.mjs';
+import { MUSIC, musicFile, soundArguments } from './music.mjs';
+import { mixArguments } from './voice.mjs';
 import { REPO_ROOT } from './workspace.mjs';
 
 const STAGE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'stage');
@@ -30,8 +33,11 @@ const LOGOS = path.join(REPO_ROOT, 'apps', 'docs', 'public');
 /** The outputs' names. */
 const NAME = 'piwi-showcase';
 
-/** The teaser's size limit, the size it aims at, its frame and the crossfade between its parts. */
-const TEASER = { limit: 1_000_000, aim: 930_000, width: 1280, height: 720, fade: 0.4 };
+/**
+ * The teaser's size limit, the size it aims at, its frame and the crossfade between its parts: the full cut's frame, at
+ * about the full cut's bitrate.
+ */
+const TEASER = { limit: 7_000_000, aim: 6_000_000, width: 1920, height: 1080, fade: 0.4 };
 
 /** The master's frames, as JPEG, are kept this many ahead of the frame a renderer draws. */
 const AHEAD = 8;
@@ -203,11 +209,11 @@ function serve() {
   });
 }
 
-/** A stage page of renderer `id`, set up for `plan`'s title. */
-async function stagePage(browser, server, id, { dpr, title }) {
+/** A stage page of renderer `id`, set up with `setup` (the title card's line and the story's parts). */
+async function stagePage(browser, server, id, { dpr, setup }) {
   const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: dpr });
   await page.goto(`${server.url}/r${id}/stage.html`);
-  await page.evaluate((setup) => window.stage.setup(setup), { title, frame: { bar: TITLE_BAR } });
+  await page.evaluate((given) => window.stage.setup(given), { ...setup, frame: { bar: TITLE_BAR } });
   return { page };
 }
 
@@ -217,8 +223,8 @@ async function stagePage(browser, server, id, { dpr, title }) {
  * throwing, once `halt.reason` is set (another range failed, or the cut was stopped), its screenshot in progress
  * ending as `halt.signal` aborts, and returns only once its encoder has ended.
  */
-async function renderRange({ browser, server, plan, id, from, to, master, frames, fps, dpr, title, file, halt }) {
-  const { page } = await stagePage(browser, server, id, { dpr, title });
+async function renderRange({ browser, server, plan, id, from, to, master, frames, fps, dpr, setup, file, halt }) {
+  const { page } = await stagePage(browser, server, id, { dpr, setup });
   const cdp = await page.context().newCDPSession(page);
   const first = plan.frames.slice(from, to).find((s) => s.frame !== null)?.frame ?? 0;
   const decoder = new Decoder(master, first, fps, frames);
@@ -316,19 +322,34 @@ const sizeOf = (file) => fs.statSync(file).size;
 
 /**
  * Cuts the take in `take` (its results folder: `take.json` and its master) into `out`: at `size` (1080 or 2160 lines),
- * its frames rendered by `renderers` stage pages side by side, the beats `beats` alone when given. `say` hears each
+ * its frames rendered by `renderers` stage pages side by side, the beats `beats` alone when given. The full cut is
+ * voiced by `voiceTrack` (a person's recording of the cue sheet) when given, else by the voice's readings when the take
+ * was voiced. With `videoOnly`, the one video to watch is encoded (the voiced full cut, else the subtitled one) beside
+ * the subtitle files, the chapters and the contact sheet: no other video, teaser, clip or poster. `say` hears each
  * step. Resolves with the summary it writes to `out/cut.json`.
  */
-export async function cut({ take, out, size = 1080, renderers = 2, beats = null, say = () => {}, signal = null }) {
+export async function cut({
+  take,
+  out,
+  size = 1080,
+  renderers = 2,
+  beats = null,
+  voiceTrack = null,
+  videoOnly = false,
+  say = () => {},
+  signal = null,
+}) {
   const started = Date.now();
   const log = JSON.parse(fs.readFileSync(path.join(take, 'take.json'), 'utf8'));
+  // The music, checked before anything renders: a checkout without Git LFS's objects holds a pointer in its place.
+  const music = musicFile();
   const master = path.join(take, log.master.file);
   const frames = frameCountOf(master);
   const flashFrame = await findFlash(master, log.flash.box);
   if (flashFrame === null) throw new Error(`no frame of ${master} shows the sync flash`);
   const dpr = size / 1080;
   const plan = planCut(log, { flashFrame, frames, dpr, only: beats });
-  const title = log.story[0].lines[0];
+  const setup = { title: log.story[0].lines[0], parts: plan.parts, credit: MUSIC.credit };
   for (const family of ['Inter', 'JetBrains Mono']) {
     const found = String(execFileSync('fc-match', ['-f', '%{family}', family])).split(',')[0];
     if (found !== family) say(`  ${family} is not installed: the stage draws in ${found} instead`);
@@ -342,6 +363,8 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
   fs.writeFileSync(path.join(out, `${NAME}.en.srt`), toSrt(cues));
   fs.writeFileSync(path.join(out, `${NAME}.chapters.txt`), chaptersText(plan.chapters, plan.duration));
   fs.writeFileSync(path.join(out, `${NAME}.chapters.vtt`), chaptersVtt(plan.chapters, plan.duration));
+  // The cue sheet, for a person who reads the lines in place of the voice.
+  fs.writeFileSync(path.join(out, `${NAME}.cues.csv`), cueSheet(plan.cues));
 
   const work = path.join(out, '.work');
   fs.mkdirSync(path.join(work, 'plates'), { recursive: true });
@@ -356,7 +379,15 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
   };
   signal?.addEventListener('abort', stop, { once: true });
   if (signal?.aborted) stop();
-  const summary = { take, size, duration: plan.duration, frames: plan.frames.length, flashFrame, master: log.master };
+  const summary = {
+    take,
+    size,
+    duration: plan.duration,
+    frames: plan.frames.length,
+    flashFrame,
+    master: log.master,
+    music: MUSIC.credit,
+  };
   try {
     // The frames, in `renderers` ranges side by side.
     const count = plan.frames.length;
@@ -370,7 +401,7 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
     const fps = log.master.fps;
     const settled = await Promise.allSettled(
       ranges.map(([from, to], id) =>
-        renderRange({ browser, server, plan, id, from, to, master, frames, dpr, title, halt, fps, file: parts[id] }),
+        renderRange({ browser, server, plan, id, from, to, master, frames, dpr, setup, halt, fps, file: parts[id] }),
       ),
     );
     const failed = settled.find((r) => r.status === 'rejected');
@@ -391,7 +422,7 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
 
     // The subtitles' plates, burned into the subtitled cut and the teaser: the cards show their lines themselves.
     const burned = plan.cues.filter((cue) => !cue.card);
-    const { page } = await stagePage(browser, server, 'plates', { dpr, title });
+    const { page } = await stagePage(browser, server, 'plates', { dpr, setup });
     const plates = path.join(work, 'plates');
     await page.evaluate(() => window.stage.plate([]));
     await page.screenshot({ path: path.join(plates, 'blank.png'), omitBackground: true });
@@ -406,8 +437,8 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
     const input = ['-f', 'concat', '-safe', '0', '-i', stage];
     const withPlates = [...input, '-f', 'concat', '-safe', '0', '-i', platesFile];
     const burn = `[1:v]fps=${OUTPUT_FPS},format=yuva420p[s];[0:v][s]overlay=0:0:eof_action=pass,format=yuv420p[v]`;
-    const h264 = flags('-c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart -an');
-    const vp9 = flags('-c:v libvpx-vp9 -crf 34 -b:v 0 -deadline good -cpu-used 4 -row-mt 1 -tile-columns 2 -an');
+    const h264 = flags('-c:v libx264 -preset slow -crf 20 -pix_fmt yuv420p -movflags +faststart');
+    const vp9 = flags('-c:v libvpx-vp9 -crf 34 -b:v 0 -deadline good -cpu-used 4 -row-mt 1 -tile-columns 2');
     const subtitled = ['-filter_complex', burn, '-map', '[v]'];
     const outputs = {};
     const timed = async (name, run) => {
@@ -417,19 +448,67 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
       say(`  ${name}: ${(outputs[name].bytes / 1e6).toFixed(2)} MB in ${outputs[name].seconds} s`);
     };
 
-    // The full cut.
-    await timed(`${NAME}.mp4`, () => ffmpeg([...input, ...h264, path.join(out, `${NAME}.mp4`)]));
-    await timed(`${NAME}-subtitled.mp4`, () =>
-      ffmpeg([...withPlates, ...subtitled, ...h264, path.join(out, `${NAME}-subtitled.mp4`)]),
-    );
-    await timed(`${NAME}.webm`, () => ffmpeg([...input, ...vp9, path.join(out, `${NAME}.webm`)]));
-    await timed(`${NAME}-subtitled.webm`, () =>
-      ffmpeg([...withPlates, ...subtitled, ...vp9, path.join(out, `${NAME}-subtitled.webm`)]),
-    );
+    // The voice track: each line's reading at its cue, or a person's recording, at the web's loudness.
+    const readings = log.voice
+      ? plan.cues.map((cue) => ({
+          file: path.join(take, log.voice.dir, log.voice.readings[cue.text].file),
+          start: cue.start,
+        }))
+      : [];
+    const voiced = voiceTrack ? [{ file: path.resolve(voiceTrack), start: 0 }] : readings;
+    const voice = voiced.length ? path.join(out, `${NAME}-voice.m4a`) : null;
+    if (voice) {
+      const mix = mixArguments(voiced, plan.duration);
+      await timed(`${NAME}-voice.m4a`, () =>
+        ffmpeg([...mix, '-map', '[voice]', ...flags('-c:a aac -b:a 160k'), voice]),
+      );
+    }
+    // The sound: the music, under the voice when the take was voiced, which ducks it for each line.
+    const soundtrack = path.join(work, 'sound.wav');
+    await ffmpeg([...soundArguments({ file: music, seconds: plan.duration, voice }), '-map', '[sound]', soundtrack]);
+    // The full cut: voiced, its captions in the subtitle files, when the take was voiced; the subtitled cut with them
+    // burned in. Both over the music.
+    const withSound = ['-i', soundtrack];
+    const audio = (at, codec) => ['-map', `${at}:a`, ...flags(codec)];
+    const aac = '-c:a aac -b:a 160k';
+    const opus = '-c:a libopus -b:a 96k';
+    if (!videoOnly || voice) {
+      await timed(`${NAME}.mp4`, () =>
+        ffmpeg([...input, ...withSound, '-map', '0:v', ...audio(1, aac), ...h264, path.join(out, `${NAME}.mp4`)]),
+      );
+    }
+    if (!videoOnly || !voice) {
+      await timed(`${NAME}-subtitled.mp4`, () =>
+        ffmpeg([
+          ...withPlates,
+          ...withSound,
+          ...subtitled,
+          ...audio(2, aac),
+          ...h264,
+          path.join(out, `${NAME}-subtitled.mp4`),
+        ]),
+      );
+    }
+    if (!videoOnly) {
+      await timed(`${NAME}.webm`, () =>
+        ffmpeg([...input, ...withSound, '-map', '0:v', ...audio(1, opus), ...vp9, path.join(out, `${NAME}.webm`)]),
+      );
+      await timed(`${NAME}-subtitled.webm`, () =>
+        ffmpeg([
+          ...withPlates,
+          ...withSound,
+          ...subtitled,
+          ...audio(2, opus),
+          ...vp9,
+          path.join(out, `${NAME}-subtitled.webm`),
+        ]),
+      );
+    }
 
     // The teaser: its beats' parts, crossfaded, subtitled, muted, within its size.
     const beatSegments = plan.segments.filter((s) => s.kind === 'beat');
-    const teaser = teaserParts(beatSegments);
+    // The teaser's parts and the clips start where their beat shows clear of a part card.
+    const teaser = videoOnly ? [] : teaserParts(beatSegments.map((s) => ({ ...s, start: s.clear })));
     if (teaser.length) {
       const fade = TEASER.fade;
       const lengths = teaser.map((p) => p.end - p.start);
@@ -481,16 +560,19 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
 
     // A clip per beat, muted, and the posters: the full cut's title card, the teaser's first frame, each clip's
     // frame at the middle of its lines.
-    fs.mkdirSync(path.join(out, 'clips'), { recursive: true });
-    fs.mkdirSync(path.join(out, 'posters'), { recursive: true });
+    const clipped = videoOnly ? [] : beatSegments;
+    if (!videoOnly) {
+      fs.mkdirSync(path.join(out, 'clips'), { recursive: true });
+      fs.mkdirSync(path.join(out, 'posters'), { recursive: true });
+    }
     const clipScale = flags('-vf scale=1920:1080:flags=lanczos');
     const still = flags('-frames:v 1 -q:v 3');
-    for (const [i, s] of beatSegments.entries()) {
+    for (const [i, s] of clipped.entries()) {
       const name = `${String(i + 1).padStart(2, '0')}-${s.id}`;
       await timed(`clips/${name}.mp4`, () =>
         ffmpeg([
           ...input,
-          ...flags(`-ss ${s.start.toFixed(3)} -to ${s.end.toFixed(3)}`),
+          ...flags(`-ss ${s.clear.toFixed(3)} -to ${s.end.toFixed(3)}`),
           ...clipScale,
           ...flags('-c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart -an'),
           path.join(out, 'clips', `${name}.mp4`),
@@ -502,7 +584,7 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
       );
     }
     const titleCard = plan.segments.find((s) => s.kind === 'card');
-    if (titleCard) {
+    if (titleCard && !videoOnly) {
       const at = ((titleCard.start + titleCard.end) / 2).toFixed(3);
       await timed(`posters/${NAME}.jpg`, () =>
         ffmpeg(['-ss', at, ...input, ...clipScale, ...still, path.join(out, 'posters', `${NAME}.jpg`)]),
@@ -514,19 +596,22 @@ export async function cut({ take, out, size = 1080, renderers = 2, beats = null,
       );
     }
 
-    // The contact sheet: a frame of the subtitled cut per beat and card, at the middle of its lines.
+    // The contact sheet: a frame of the subtitled cut per beat and card, at the middle of its lines; the parts' cards
+    // left out.
     const sheet = [];
     for (const [i, s] of plan.segments.entries()) {
+      if (s.kind === 'part') continue;
       const at = (s.linesStart + s.linesEnd) / 2;
       const file = path.join(work, `sheet-${i}.jpg`);
       await ffmpeg([
         ...flags(`-ss ${at.toFixed(3)} -i`),
-        path.join(out, `${NAME}-subtitled.mp4`),
+        path.join(out, videoOnly && voice ? `${NAME}.mp4` : `${NAME}-subtitled.mp4`),
         ...flags('-frames:v 1 -vf scale=640:360:flags=lanczos -q:v 3'),
         file,
       ]);
       server.files.set(`/sheet/${i}.jpg`, fs.readFileSync(file));
-      const number = s.kind === 'card' ? (i === 0 ? 'Title' : 'End') : String(s.number);
+      const number =
+        s.kind === 'card' ? (i === 0 ? 'Title' : i === plan.segments.length - 1 ? 'End' : s.title) : String(s.number);
       sheet.push({ src: `/sheet/${i}.jpg`, number, title: s.title, time: chapterTime(at) });
     }
     const contact = await browser.newPage({ viewport: { width: 1920, height: 1080 } });

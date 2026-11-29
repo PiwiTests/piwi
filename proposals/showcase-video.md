@@ -9,9 +9,11 @@ one for quick re-films, or a maintainer's own Windows machine for the release (t
 recording, the same script is a check that the tools still work together, which no test does today.
 
 **Status.** Proposed 2026-10-27. V1 and V4 are built, in check mode: `apps/showcase/` builds the set and plays
-beats 1 to 10 with their checks (`xvfb-run … npm run showcase:check`, about four minutes after the builds), nightly in
+twelve beats in six parts with their checks (`xvfb-run … npm run showcase:check`, about four minutes after the builds), nightly in
 `nightly-showcase.yml`, on the pieces of [`run-control.md`](../adr/run-control.md) the story needs, all merged. V2,
-capture and the cut, is built for the virtual take (below); voice and publishing (V3) and the native take (V5) remain.
+capture and the cut, is built for the virtual take (below). V3's voice and music bed are built (below), and the video is
+published on the site, the full cut on the home page and the teaser in its blog post (D10); V3's hosted provider and the
+docs' clips remain, and the native take (V5).
 Decided from the open questions: VS Code only, the coding agent as the coda, English, the dark look. The build differs from the text in these ways. `apps/showcase/` is a folder of scripts on
 the root's `node_modules`, not yet a workspace, whose `package-lock.json` entry an `npm install` writes (left to a later
 change). The "CI" runs set `CI=true` beside `PIWI_ORIGIN=ci`: the origin alone names the
@@ -22,16 +24,17 @@ click cut short by the test timeout has no frame in its stack, so the failure pa
 by. Every gesture goes through Playwright (VS Code, Chromium and the test's browser); the script stands in for two
 parts a bare X server lacks, the `vscode://` handler (VS Code's command line with the window's profile) and the host
 grant **Pair** asks for. Beat 6 writes the recorder's `getByRole('checkbox', { name: 'I accept the terms' }).check()`,
-and its recording is stopped from the editor's lens, the page's bar being out of a script's reach. Beat 7 cannot run
-on in the stopped test, which goes on with the code it started with: it ends the test (**End the test**) and runs it
-again to the spec's summary check (a breakpoint at the caret, **Run the test at the cursor**), where **Assert a region**
-reads the order's card. Beat 8's Runs window says the run ended (run-control PR 3 gives it no verdict) and the Testing
-view shows the test passed. In beat 10 the developer pastes a new test and runs it to its last line, and the agent, a
-client of the runs' MCP server configured from **Copy the runs' MCP server configuration**, clicks **Orders** by its
-ref, writes the steps and a check and resumes. One product bug found on the way is skipped where the check meets
-it, and only there ([`apps/showcase/ARCHITECTURE.md`](../apps/showcase/ARCHITECTURE.md#known-bugs)): the healing has
-no candidate for the story's failure (the reporter keeps no element of a click that navigates at once), so **Most
-likely** does not name **Pay now** either. Nothing here is on [`ROADMAP.md`](../ROADMAP.md).
+and its recording is stopped from the editor's lens, the page's bar being out of a script's reach; the stopped test,
+which goes on with the code it started with, is ended there (**End the test**), and CI runs the fix next. In beat 11
+the developer pastes a new test and runs it to its last line (**Debug the test at the cursor**, since a plain run
+passes the editor's breakpoints), and in beat 12 the agent, a client of the runs' MCP server configured from **Copy the
+runs' MCP server configuration**, clicks **Orders** by its ref, writes the steps and a check and resumes. The watch beats show the
+live view where the team meets it: `back-on-the-team` runs the fix's CI on three workers,
+**Watch all** shows each worker's page, and one tile in full is paused from the run page
+([`ci-run-control.md`](../adr/ci-run-control.md), its project's `liveViewHold` and `liveViewPause` on), and `resumed`
+resumes it until the run is green. No assertion is skipped: the bugs found on the way are fixed or filed
+([`apps/showcase/ARCHITECTURE.md`](../apps/showcase/ARCHITECTURE.md#known-bugs)). Nothing here is on
+[`ROADMAP.md`](../ROADMAP.md).
 
 **V2, as built.** `--take virtual` (`npm run showcase:film`) films the story on the same set, and `--cut` (`npm run
 showcase:cut`) renders the cut and Part 6's outputs but the voice: the full cut in MP4 and WebM with and without burned
@@ -45,20 +48,42 @@ all, the WebM encodes the longest (6 to 7 minutes each); the full cut 43 MB in M
 filmed story is a checked one. Before its capture, a take opens the dashboard's run and failure pages once: the dev
 server builds a page on its first visit, which filmed 20 s of a loading page. The developer's browser runs in the dark
 scheme, in check mode too, so the dashboard and Piwi Picker are dark; the shop stays light. A beat holds until its lines
-are read from its start, one after another, and 1.2 s past its last action. The master is never decoded to files: a
+are read from its start, one after another, and 0.8 s past its last action. The master is never decoded to files: a
 decoder per renderer streams its frames to the stage as JPEG, in order, so the cut needs no disk but its outputs. A
-quiet stretch of a beat (no line, gesture or window coming up) longer than 3 s plays at 4× with a badge, which the text
-does not have: a run the editor starts takes 7 to 13 s to open its browser. The stage names each window in a frame of
-its own and cuts VS Code's own title bar off, which reads `[Extension Development Host] … [Superuser]` on this set. The
-camera holds still during a line except where a gesture needs another window, zooms only into the dashboard (shown whole
-at half the master's pixels), and never zooms in a 4K cut, whose output pixels are the master's own. The subtitles are
-the stage's own plates, overlaid by ffmpeg, so one render gives the cut with and without them; the cards show their own
-lines, which the burned subtitles leave out. The teaser is 1280 × 720 to stay within 1 MB, and the clips carry no
-subtitles, as Part 4 burns them into the social cut only. After the first cut was watched, the camera moves only when
-the move earns it (64 moves of the first take's cut come down to 21, and 61 of the second's to 18): never to come closer
-by less than 1.35×, nor closer when the wide view already reads, and moves 2.5 s apart join into one. The dashboard,
-which read tiny at 2× across the whole screen, is zoomed to 125 % (a 1536 × 794 viewport at 2.5 device pixels a CSS
-pixel); a device scale factor of 2.5 would also have shrunk the Runs window, which the same browser holds.
+quiet stretch of a beat (no line, gesture, look or window coming up) longer than 2 s plays at 10× with a badge, which
+the text does not have: a run the editor starts takes 7 to 13 s to open its browser. A beat looks at what it shows
+(`gesture.look`: the failure page's Most likely, a line the editor wrote, the agent's chat), and the camera frames it
+closely while its line is read. The stage names each window in a frame of
+its own, and VS Code keeps its own title bar, where its palette drops; it names the folder, `[Superuser]` after it on a
+take run as root, and the extension is the packaged one, installed, so no `[Extension Development Host]` precedes it.
+VS Code shows little but the code and Piwi's marks (`lib/editor.mjs`). The camera holds still during a line except where a
+gesture needs another window, zooms on a gesture only into the dashboard (shown whole at half the master's pixels) and
+into what a beat looks at, up to 1.5 output pixels a master pixel, the only zoom of a 4K cut, whose output pixels are the master's own. The subtitles are the stage's own plates, overlaid by ffmpeg, so
+one render gives the cut with and without them; the cards show their own lines, which the burned subtitles leave out.
+The teaser is the story from the red run to the fix written, no step the next one needs left out, about 45 s at the full
+cut's 1920 × 1080 and about its bitrate, within 7 MB, committed in Git LFS (D10). The clips carry no subtitles, as Part 4 burns them into the social cut
+only. After the first cut was watched, the camera moves only when the move earns it (64 moves of the first take's cut
+come down to 21, and 61 of the second's to 18): never to come closer by less than 1.35×, nor closer when the wide view
+already reads, and moves 2.5 s apart join into one. The dashboard, which read tiny at 2× across the whole screen, is
+zoomed to 125 % (a 1536 × 794 viewport at 2.5 device pixels a CSS pixel); a device scale factor of 2.5 would also have
+shrunk the Runs window, which the same browser holds.
+
+**V3's voice, as built.** `--voice` (`lib/voice.mjs`) is the `local` provider: Kokoro (Kokoro-82M, Apache-2.0), run in a
+Python environment of its own, reads every line before the take with `am_michael`, a young US man's voice, its model
+files checked by SHA-256, and each beat holds for its readings plus 0.4 s. A line naming a moment of the beat's run is
+said there, the action held while it is spoken and 0.6 s more for the viewer to look; the others are said from the
+beat's start. The cut mixes the readings at their cues, the cards' too, into `piwi-showcase-voice.m4a` at −16 LUFS and
+voices the full cut (AAC in MP4, Opus in WebM); the voiced cut burns no subtitles in, its captions in the subtitle
+files; the subtitled cut has the same sound, and the teaser and the clips stay muted. The `person` provider is the cue sheet the cut always
+writes (`piwi-showcase.cues.csv`) and `--voice-track <recording>`, which voices the cut with a person's recording in its
+place. Measured here: the 31 lines read in about 40 s on four cores, 108 s spoken against 110 s estimated. The build
+differs from the text in these ways. Piper, the first engine tried, read too robotically for the video. The `hosted`
+provider is not built. The music bed is one recording under CC BY 3.0 (`lib/music.mjs`, in Git LFS), credited on the end
+card, under both full cuts. The video ships without the voice for now, which read too synthetically still:
+the nightly job's `voice` input, off by default, films with it, kokoro-onnx installed in a virtual environment outside
+the checkout. The story's last part is two beats, a new test debugged to the line where its check goes, then the agent
+finishing it, and the cut draws the agent as a chat docked beside the editor: the person's prompt, its replies, each
+tool call with what came back and the code it wrote.
 
 **Summary.**
 
@@ -84,20 +109,20 @@ pixel); a device scale factor of 2.5 would also have shrunk the Runs window, whi
 on `main`: **Place order** becomes **Pay now**, and the shipping form gains a required **I accept the terms** box. The
 suite's `places an order` test (`@critical`) fails in CI on the button. The developer fixes it without reading a trace:
 
-| # | Beat | What the viewer sees | Surfaces | Needs | ≈ s |
-| --- | --- | --- | --- | --- | --- |
-| 0 | Title | Piwi's logo; "From a red run to a fixed test, without leaving your flow." | card | | 4 |
-| 1 | The red run | The project's runs; CI run on `main`, red; the failure page of `places an order`: the screenshot, the timeline, **Most likely** naming the missing button, the healing panel's candidate `getByRole('button', { name: 'Pay now' })` | dashboard | shipped | 22 |
-| 2 | To the editor | **Debug in my editor**: VS Code opens `checkout-page.ts` at the failing line and runs the test headed with a breakpoint there | dashboard, VS Code | run-control PR 7 (first cut: **Open in IDE**, then the breakpoint and the run from the editor) | 14 |
-| 3 | The run, followed | The test's browser opens beside the editor; the Piwi Picker Runs window follows it: the test, its last call | VS Code, test browser, Piwi Picker | run-control PR 3 | 10 |
-| 4 | Paused | The test stops at the line: the execution point and its inlay in VS Code, Piwi's pause bar in the page, the stop in the Runs window with an image | all three | run-control PRs 2–3 | 14 |
-| 5 | The right locator | **Pick** in the Runs window; the picker in the test's window; a click on **Pay now**; the line in VS Code becomes `getByRole('button', { name: 'Pay now' })` | Piwi Picker, test browser, VS Code | shipped (the pick), PR 3 (from the Runs window) | 18 |
-| 6 | The missing step | **Record here**: a click on **I accept the terms**; VS Code writes `await this.page.getByLabel('I accept the terms').check();` above the line in the page object | test browser, VS Code | shipped | 18 |
-| 7 | Check the order | **Run to Cursor** on the spec's summary check, past the thank-you page; **Assert a region** on the order summary: a `toMatchAriaSnapshot` lands in the spec | Piwi Picker, VS Code | run-control PRs 2 and 4 | 18 |
-| 8 | Green | **Resume**: the test passes; the Runs window's verdict; VS Code's test tree green | VS Code, Piwi Picker | run-control PRs 2–3 | 8 |
-| 9 | Back on the team | The change pushed; the CI run on the dashboard; **Watch** on its worker: the page streaming beside its step; the run turns green | dashboard | run-control PR 8 (first cut: the run page's **Live activity**) | 22 |
-| 10 | Coda (one of) | A coding agent finishes a test through Piwi's tools (run-control PR 9), or the desktop app's Flake Lab reproduces a flaky test (run-control PR 6) | VS Code or desktop | PR 9 or PR 6 | 18 |
-| 11 | End | Install lines: the reporter, VS Code and JetBrains, Chrome and Firefox; `piwitests.dev` | card | | 6 |
+| #   | Beat              | What the viewer sees                                                                                                                                                                                                                | Surfaces                           | Needs                                                                                          | ≈ s |
+| --- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------------------- | --- |
+| 0   | Title             | Piwi's logo; "From a red run to a fixed test, without leaving your flow."                                                                                                                                                           | card                               |                                                                                                | 4   |
+| 1   | The red run       | The project's runs; CI run on `main`, red; the failure page of `places an order`: the screenshot, the timeline, **Most likely** naming the missing button, the healing panel's candidate `getByRole('button', { name: 'Pay now' })` | dashboard                          | shipped                                                                                        | 22  |
+| 2   | To the editor     | **Debug in my editor**: VS Code opens `checkout-page.ts` at the failing line and runs the test headed with a breakpoint there                                                                                                       | dashboard, VS Code                 | run-control PR 7 (first cut: **Open in IDE**, then the breakpoint and the run from the editor) | 14  |
+| 3   | The run, followed | The test's browser opens beside the editor; the Piwi Picker Runs window follows it: the test, its last call                                                                                                                         | VS Code, test browser, Piwi Picker | run-control PR 3                                                                               | 10  |
+| 4   | Paused            | The test stops at the line: the execution point and its inlay in VS Code, Piwi's pause bar in the page, the stop in the Runs window with an image                                                                                   | all three                          | run-control PRs 2–3                                                                            | 14  |
+| 5   | The right locator | **Pick** in the Runs window; the picker in the test's window; a click on **Pay now**; the line in VS Code becomes `getByRole('button', { name: 'Pay now' })`                                                                        | Piwi Picker, test browser, VS Code | shipped (the pick), PR 3 (from the Runs window)                                                | 18  |
+| 6   | The missing step  | **Record here**: a click on **I accept the terms**; VS Code writes `await this.page.getByLabel('I accept the terms').check();` above the line in the page object                                                                    | test browser, VS Code              | shipped                                                                                        | 18  |
+| 7   | Check the order   | **Run to Cursor** on the spec's summary check, past the thank-you page; **Assert a region** on the order summary: a `toMatchAriaSnapshot` lands in the spec                                                                         | Piwi Picker, VS Code               | run-control PRs 2 and 4                                                                        | 18  |
+| 8   | Green             | **Resume**: the test passes; the Runs window's verdict; VS Code's test tree green                                                                                                                                                   | VS Code, Piwi Picker               | run-control PRs 2–3                                                                            | 8   |
+| 9   | Back on the team  | The change pushed; the CI run on the dashboard; **Watch** on its worker: the page streaming beside its step; the run turns green                                                                                                    | dashboard                          | run-control PR 8 (first cut: the run page's **Live activity**)                                 | 22  |
+| 10  | Coda (one of)     | A coding agent finishes a test through Piwi's tools (run-control PR 9), or the desktop app's Flake Lab reproduces a flaky test (run-control PR 6)                                                                                   | VS Code or desktop                 | PR 9 or PR 6                                                                                   | 18  |
+| 11  | End               | Install lines: the reporter, VS Code and JetBrains, Chrome and Firefox; `piwitests.dev`                                                                                                                                             | card                               |                                                                                                | 6   |
 
 About three minutes. Each beat is also a short clip of its own (Part 6). Caption drafts, one or two per beat, live
 with the script (Part 2); for example, beat 4: "The test stops at your breakpoint. The editor, the page and Piwi
@@ -105,33 +130,33 @@ Picker show the same place."
 
 ## What exists
 
-| Piece | Where | What it gives this plan |
-| --- | --- | --- |
-| The landing page's video | `apps/application/scripts/record-demo-video.mjs`, `apps/docs/public/demo-live-run.mp4` | Playwright's `recordVideo` of the demo's run simulator, turned into H.264 by ffmpeg: 12.6 s, 245 KB, committed. One surface, no zoom, no text. |
-| Feature screenshots | `apps/application/scripts/take-feature-screenshots.mjs` (`SCENES`), `npm run app:screens` | Scenes against a seeded local dashboard, recaptured as the UI changes; the model for "re-film on every release". |
-| VS Code, driven | `apps/vscode/scripts/take-screenshots.mjs`, `lib/vscode-window.mjs`, `lib/editor-fixture.mjs` | `_electron.launch` of a downloaded VS Code with the built extension, under Xvfb at 2×, quiet settings, the palette driven through the DOM ([`real-editor-checks.md`](real-editor-checks.md) §3). |
-| JetBrains, driven | `apps/jetbrains/scripts/take-screenshots.mjs`, `scripts/xinput.py` | WebStorm under Xvfb at 2×, input through XTEST, a written keymap; the license is the cost ([`real-editor-checks.md`](real-editor-checks.md) §2). |
-| Piwi Picker, driven | `apps/extension` e2e (`launchWithExtension`, the docs-screenshots spec) | The built extension in a persistent Chromium context at 2×, its popup and pages driven by Playwright. |
-| The sample app | `examples/sample-app` (Nitro backend, `tests/shop.spec.ts`, page objects) | A real shop and a real suite that reports to a dashboard, backend logs included. |
-| A local dashboard with data | the run-app skill, the demo seed (`generate-demo-seed.mjs`) | A dev server and seeded history; a real run reaches it through the reporter. |
-| A display in CI | `.github/workflows/nightly-vscode.yml` (`xvfb-run`) | The nightly pattern for a job that needs a screen. |
-| Tools on the machine | ffmpeg (libx264, SVT-AV1, VP9, Opus, AAC, libass), Xvfb, ImageMagick | Capture, subtitles, encoding; no TTS installed. |
+| Piece                       | Where                                                                                         | What it gives this plan                                                                                                                                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The landing page's video    | `apps/application/scripts/record-demo-video.mjs`, `apps/docs/public/demo-live-run.mp4`        | Playwright's `recordVideo` of the demo's run simulator, turned into H.264 by ffmpeg: 12.6 s, 245 KB, committed. One surface, no zoom, no text.                                                   |
+| Feature screenshots         | `apps/application/scripts/take-feature-screenshots.mjs` (`SCENES`), `npm run app:screens`     | Scenes against a seeded local dashboard, recaptured as the UI changes; the model for "re-film on every release".                                                                                 |
+| VS Code, driven             | `apps/vscode/scripts/take-screenshots.mjs`, `lib/vscode-window.mjs`, `lib/editor-fixture.mjs` | `_electron.launch` of a downloaded VS Code with the built extension, under Xvfb at 2×, quiet settings, the palette driven through the DOM ([`real-editor-checks.md`](real-editor-checks.md) §3). |
+| JetBrains, driven           | `apps/jetbrains/scripts/take-screenshots.mjs`, `scripts/xinput.py`                            | WebStorm under Xvfb at 2×, input through XTEST, a written keymap; the license is the cost ([`real-editor-checks.md`](real-editor-checks.md) §2).                                                 |
+| Piwi Picker, driven         | `apps/extension` e2e (`launchWithExtension`, the docs-screenshots spec)                       | The built extension in a persistent Chromium context at 2×, its popup and pages driven by Playwright.                                                                                            |
+| The sample app              | `examples/sample-app` (Nitro backend, `tests/shop.spec.ts`, page objects)                     | A real shop and a real suite that reports to a dashboard, backend logs included.                                                                                                                 |
+| A local dashboard with data | the run-app skill, the demo seed (`generate-demo-seed.mjs`)                                   | A dev server and seeded history; a real run reaches it through the reporter.                                                                                                                     |
+| A display in CI             | `.github/workflows/nightly-vscode.yml` (`xvfb-run`)                                           | The nightly pattern for a job that needs a screen.                                                                                                                                               |
+| Tools on the machine        | ffmpeg (libx264, SVT-AV1, VP9, Opus, AAC, libass), Xvfb, ImageMagick                          | Capture, subtitles, encoding; no TTS installed.                                                                                                                                                  |
 
 ## Decisions
 
-| | Decision | Why |
-| --- | --- | --- |
-| D1 | The video is made by a script, from beats written as code, and re-made on release. | A hand-edited video is stale at the next UI change; the screenshots already follow the UI this way. |
-| D2 | Everything on screen is real: the sample app and its suite, a local dashboard, the built VS Code extension and editor service, the built Piwi Picker, the reporter, the test's browser. Only the "CI" run is made by the script, a real headless run of the redesign's commit reported with `PIWI_ORIGIN=ci`. | The video then proves what it shows, and the script can check it (D9). Stubs (the editor fixture's stub instance) look the same but test nothing together. |
-| D3 | The virtual take: one Xvfb screen at 3840 × 2160, every app at device scale 2, recorded whole by ffmpeg's `x11grab` at 24 frames a second; the cut is 1920 × 1080. | Playwright's `recordVideo` and `page.screencast` record at the page's CSS size, 960 × 600 for a 2× page asked for 1920 × 1200 (appendix): a zoom would blur. The X screen holds every window on one clock. 4K at 30 fps dropped to 23.7 here. |
-| D4 | The windows are tiled without overlap, each at a fixed place; the cut composes them. | Capture stays simple and every window is always fully visible in the master; the stage can still move, scale and overlap them on its own background (Part 4). No window manager: on a bare X server the keys go to the window under the pointer (to check per app in V1). |
-| D5 | What the viewer sees done is done as a person does it, through Playwright's input in Chromium and Electron (clicks at the element, keys typed at a person's pace), and through the operating system's input only where Playwright cannot reach (XTEST for a JetBrains IDE on Linux). Every gesture is logged with its time and its box on the screen. Waits and reads go through Playwright, the DOM and the editor's API. | Playwright's input is trusted input to the page, which the picker and the recorder need, and it works the same on Linux and Windows. The cut draws its own cursor from the log (Part 4), so the screen's pointer does not need to move. The script stays robust because it waits on state, never on time. |
-| D6 | The cut is rendered by a stage page, frame by frame: the master's frame, the camera, a cursor and click marks from the input log, subtitles, cards; Playwright screenshots each frame and ffmpeg encodes. | Eased zooms, rounded window frames with shadows, a large cursor and branded cards are CSS. ffmpeg's `zoompan` and `drawtext` cannot ease or lay out; Remotion does all this but needs a company license past three people. 0.29 s a frame measured (appendix). |
-| D7 | Timing comes from the lines: before filming, each line's voice (or its reading time without one) sets the least a beat holds. | Picture and voice then line up without retiming; a beat that runs longer than its line simply shows more. |
-| D8 | Subtitles always (burned into the social cut, a `.vtt`/`.srt` beside the others); a voice on request: none by default, a local TTS, a hosted one with a key from the environment, or a person reading the exported cue sheet. | The landing page plays muted; a synthetic voice is fine for review, maybe not for the release; the choice stays the maintainers'. |
-| D9 | The script has two modes: **film** (capture, holds, the cut) and **check** (no capture, no holds, every beat's assertions). Check runs nightly. | Nothing else runs the dashboard, the editor service, both editors' clients, the extension and the reporter together. |
-| D10 | Large files never go into git: the full cut is a release asset (and wherever the maintainers post it); only the teaser (as small as `demo-live-run.mp4`), the posters and the subtitles are committed. | The repository already keeps its one video at 245 KB. |
-| D11 | The release cut is a native take: the same script on a maintainer's Windows desktop, recorded by ffmpeg's `ddagrab` (the Desktop Duplication API), the apps at the display's own scaling; the stage, the subtitles and the voice are the same as for the virtual take. | A real desktop gives real window frames and fonts, a real Google Chrome with the store's Piwi Picker, the maintainer's WebStorm license and the real desktop app, and a machine fast enough for 30 frames a second at 2×. Windows is the machine the project has; the stage frames each window on its own background, so the cut does not depend on the OS's look. |
+|     | Decision                                                                                                                                                                                                                                                                                                                                                                                                                   | Why                                                                                                                                                                                                                                                                                                                                                                |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| D1  | The video is made by a script, from beats written as code, and re-made on release.                                                                                                                                                                                                                                                                                                                                         | A hand-edited video is stale at the next UI change; the screenshots already follow the UI this way.                                                                                                                                                                                                                                                                |
+| D2  | Everything on screen is real: the sample app and its suite, a local dashboard, the built VS Code extension and editor service, the built Piwi Picker, the reporter, the test's browser. Only the "CI" run is made by the script, a real headless run of the redesign's commit reported with `PIWI_ORIGIN=ci`.                                                                                                              | The video then proves what it shows, and the script can check it (D9). Stubs (the editor fixture's stub instance) look the same but test nothing together.                                                                                                                                                                                                         |
+| D3  | The virtual take: one Xvfb screen at 3840 × 2160, every app at device scale 2, recorded whole by ffmpeg's `x11grab` at 24 frames a second; the cut is 1920 × 1080.                                                                                                                                                                                                                                                         | Playwright's `recordVideo` and `page.screencast` record at the page's CSS size, 960 × 600 for a 2× page asked for 1920 × 1200 (appendix): a zoom would blur. The X screen holds every window on one clock. 4K at 30 fps dropped to 23.7 here.                                                                                                                      |
+| D4  | The windows are tiled without overlap, each at a fixed place; the cut composes them.                                                                                                                                                                                                                                                                                                                                       | Capture stays simple and every window is always fully visible in the master; the stage can still move, scale and overlap them on its own background (Part 4). No window manager: on a bare X server the keys go to the window under the pointer (to check per app in V1).                                                                                          |
+| D5  | What the viewer sees done is done as a person does it, through Playwright's input in Chromium and Electron (clicks at the element, keys typed at a person's pace), and through the operating system's input only where Playwright cannot reach (XTEST for a JetBrains IDE on Linux). Every gesture is logged with its time and its box on the screen. Waits and reads go through Playwright, the DOM and the editor's API. | Playwright's input is trusted input to the page, which the picker and the recorder need, and it works the same on Linux and Windows. The cut draws its own cursor from the log (Part 4), so the screen's pointer does not need to move. The script stays robust because it waits on state, never on time.                                                          |
+| D6  | The cut is rendered by a stage page, frame by frame: the master's frame, the camera, a cursor and click marks from the input log, subtitles, cards; Playwright screenshots each frame and ffmpeg encodes.                                                                                                                                                                                                                  | Eased zooms, rounded window frames with shadows, a large cursor and branded cards are CSS. ffmpeg's `zoompan` and `drawtext` cannot ease or lay out; Remotion does all this but needs a company license past three people. 0.29 s a frame measured (appendix).                                                                                                     |
+| D7  | Timing comes from the lines: before filming, each line's voice (or its reading time without one) sets the least a beat holds.                                                                                                                                                                                                                                                                                              | Picture and voice then line up without retiming; a beat that runs longer than its line simply shows more.                                                                                                                                                                                                                                                          |
+| D8  | Subtitles always (burned into the social cut, a `.vtt`/`.srt` beside the others); a voice on request: none by default, a local TTS, a hosted one with a key from the environment, or a person reading the exported cue sheet.                                                                                                                                                                                              | The landing page plays muted; a synthetic voice is fine for review, maybe not for the release; the choice stays the maintainers'.                                                                                                                                                                                                                                  |
+| D9  | The script has two modes: **film** (capture, holds, the cut) and **check** (no capture, no holds, every beat's assertions). Check runs nightly.                                                                                                                                                                                                                                                                            | Nothing else runs the dashboard, the editor service, both editors' clients, the extension and the reporter together.                                                                                                                                                                                                                                               |
+| D10 | A video goes into git through Git LFS only: the full cut the home page plays and the teaser the blog post plays, beside the showcase's music; the posters and the subtitles are plain files.                                                                                                                                                                                                                               | The site serves the video itself, and LFS keeps the repository's history light.                                                                                                                                                                                                                                                                                    |
+| D11 | The release cut is a native take: the same script on a maintainer's Windows desktop, recorded by ffmpeg's `ddagrab` (the Desktop Duplication API), the apps at the display's own scaling; the stage, the subtitles and the voice are the same as for the virtual take.                                                                                                                                                     | A real desktop gives real window frames and fonts, a real Google Chrome with the store's Piwi Picker, the maintainer's WebStorm license and the real desktop app, and a machine fast enough for 30 frames a second at 2×. Windows is the machine the project has; the stage frames each window on its own background, so the cut does not depend on the OS's look. |
 
 ## Part 1: The set
 
@@ -174,16 +199,16 @@ A beat is a function and its text:
 
 ```ts
 beat({
-  id: 'pick',
-  lines: { en: ['Pick the button on the page.', 'The locator is written at the line where the test stopped.'] },
-  focus: ['runs', 'test-browser', 'vscode'],          // the windows the camera moves through, in order
+  id: "pick",
+  lines: { en: ["Pick the button on the page.", "The locator is written at the line where the test stopped."] },
+  focus: ["runs", "test-browser", "vscode"], // the windows the camera moves through, in order
   async run({ runs, testBrowser, vscode, gesture }) {
-    await gesture.click(runs.getByRole('button', { name: 'Pick' }));
-    await gesture.click(testBrowser.getByRole('button', { name: 'Pay now' }));
-    await vscode.waitForLine('tests/pages/checkout-page.ts', /getByRole\('button', \{ name: 'Pay now' \}\)/);
+    await gesture.click(runs.getByRole("button", { name: "Pick" }));
+    await gesture.click(testBrowser.getByRole("button", { name: "Pay now" }));
+    await vscode.waitForLine("tests/pages/checkout-page.ts", /getByRole\('button', \{ name: 'Pay now' \}\)/);
   },
   async check({ workspace }) {
-    expect(workspace.read('tests/pages/checkout-page.ts')).toContain("getByRole('button', { name: 'Pay now' })");
+    expect(workspace.read("tests/pages/checkout-page.ts")).toContain("getByRole('button', { name: 'Pay now' })");
   },
 });
 ```
@@ -265,20 +290,20 @@ ffmpeg encodes H.264 for the MP4, VP9 or AV1 for the WebM, Opus or AAC for the v
 - **Providers**: `none` (default); `local` (a neural TTS such as Piper, offline; check the voice model's license);
   `hosted` (a provider's API with a key from the environment, never committed); `person`: the script writes a cue sheet
   (line, start, length) for someone to read, and their recording replaces the track.
-- **Mixing**: the lines at their start times, a music bed if one is supplied (CC0 or owned), ducked under the voice;
+- **Mixing**: the lines at their start times, a music bed (CC0, CC BY or owned), ducked under the voice;
   loudness normalized for the web (−16 LUFS).
 - **Subtitles out**: `.vtt` for the docs' player, `.srt` for video sites; English first, other languages from
   translated lines with the same cues (Open question 3).
 
 ## Part 6: What comes out, and where it goes
 
-| Output | Size | Where |
-| --- | --- | --- |
-| The full cut, 1080p MP4 and WebM, subtitles burned in or not, with or without voice | ≈ 3 min | A release asset; the maintainers post it where they choose |
-| The 4K master cut | ≈ 3 min | A release asset |
-| The teaser: beats 1, 4, 5 and 8, muted, subtitled | ≈ 30 s, 1 MB at most | `apps/docs/public/`, the landing page and the README beside or in place of `demo-live-run.mp4` |
-| One clip per beat, muted | 10–20 s each | The docs page of its feature (`editor-run-control.md`, the Runs window's page, the failure timeline) |
-| Posters, the chapter list, the cue sheet, the subtitles | | Beside the cut; posters and subtitles committed |
+| Output                                                                              | Size                 | Where                                                                                                |
+| ----------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------- |
+| The full cut, 1080p MP4 and WebM, subtitles burned in or not, with or without voice | ≈ 3 min              | A release asset; the maintainers post it where they choose                                           |
+| The 4K master cut                                                                   | ≈ 3 min              | A release asset                                                                                      |
+| The teaser: the red run to the fix written (`TEASER_BEATS`), muted, subtitled       | ≈ 45 s, 7 MB at most | `apps/docs/public/`, the landing page and the README beside or in place of `demo-live-run.mp4`       |
+| One clip per beat, muted                                                            | 10–20 s each         | The docs page of its feature (`editor-run-control.md`, the Runs window's page, the failure timeline) |
+| Posters, the chapter list, the cue sheet, the subtitles                             |                      | Beside the cut; posters and subtitles committed                                                      |
 
 ## Part 7: As a check
 
@@ -295,13 +320,13 @@ ffmpeg encodes H.264 for the MP4, VP9 or AV1 for the WebM, Opus or AAC for the v
 
 Each PR is usable on its own; sizes are relative (S, M, L).
 
-| PR | Content | Size | Needs |
-| --- | --- | --- | --- |
-| V1 | The set and the script in check mode: the workspace and its history, the instance and its "CI" runs, VS Code, Piwi Picker paired, gestures through XTEST, the beats of today's tools (1, 3–6, 8 and 9 as **Live activity**), each checked; the nightly job. | L | run-control PR 3 |
-| V2 | Capture and the cut: the master, the stage, the camera, the cursor, subtitles, cards; the full cut, the teaser, the clips, the posters. | M | V1 |
-| V3 | Voice and publishing: the providers, lines-first timing, mixing, the cue sheet; the teaser on the landing page; the docs' clips. | S | V2 |
-| V4 | The story complete: **Debug in my editor**, **Assert a region**, **Watch**, the coda; a JetBrains cut if wanted. | M | run-control PRs 4, 7, 8 (and 6 or 9) |
-| V5 | The native take on Windows: `ddagrab` capture, the scaling read from the system, Chrome on its own profile attached over CDP, the window placement, the desktop app through WebView2, `--prepare`; the first native release cut. | M | V2; filmed on the maintainer's machine |
+| PR  | Content                                                                                                                                                                                                                                                     | Size | Needs                                  |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | -------------------------------------- |
+| V1  | The set and the script in check mode: the workspace and its history, the instance and its "CI" runs, VS Code, Piwi Picker paired, gestures through XTEST, the beats of today's tools (1, 3–6, 8 and 9 as **Live activity**), each checked; the nightly job. | L    | run-control PR 3                       |
+| V2  | Capture and the cut: the master, the stage, the camera, the cursor, subtitles, cards; the full cut, the teaser, the clips, the posters.                                                                                                                     | M    | V1                                     |
+| V3  | Voice and publishing: the providers, lines-first timing, mixing, the cue sheet; the teaser on the landing page; the docs' clips.                                                                                                                            | S    | V2                                     |
+| V4  | The story complete: **Debug in my editor**, **Assert a region**, **Watch**, the coda; a JetBrains cut if wanted.                                                                                                                                            | M    | run-control PRs 4, 7, 8 (and 6 or 9)   |
+| V5  | The native take on Windows: `ddagrab` capture, the scaling read from the system, Chrome on its own profile attached over CDP, the window placement, the desktop app through WebView2, `--prepare`; the first native release cut.                            | M    | V2; filmed on the maintainer's machine |
 
 The script lives in `apps/showcase/` (a private workspace, never published), with its own guide.
 

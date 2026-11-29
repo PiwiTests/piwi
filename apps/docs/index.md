@@ -26,6 +26,19 @@ hero:
 # label above its heading is its data-eyebrow (theme/custom.css, Home page).
 ---
 
+<div class="home-section" data-eyebrow="In five minutes">
+
+## One CI failure, followed to its fix
+
+<p class="home-lead">A red run on the dashboard, the failing line in VS Code, the right locator picked on the live page, the fix watched as CI runs it, then a week of kept runs and a coding agent finishing a test. The tools on screen are the real ones, played and checked by a script every night. The agent at the end is not a model: its moves are scripted, and the tools it calls are real.</p>
+
+<figure class="home-shot home-video home-showcase">
+  <video src="/videos/showcase-full.mp4" controls preload="none" playsinline poster="/screenshots/showcase-poster.jpg" aria-label="Piwi's five-minute showcase, subtitled: a red CI run on the dashboard, debugged in VS Code, fixed with Piwi Picker, watched as CI runs the fix, then a week of runs, analytics and a coding agent finishing a test"></video>
+</figure>
+<p class="home-shot-caption">Subtitled, over Debussy's <em>Clair de lune</em> played by Laurens Goedhart (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). <a href="/blog/the-demo-video-is-a-test">How the video is made</a>.</p>
+
+</div>
+
 <div class="home-section" data-eyebrow="Kept">
 
 ## Every run stays, with its evidence

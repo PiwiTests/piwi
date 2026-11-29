@@ -10,19 +10,37 @@ export const LINE_PAUSE_S = 0.4;
 export const MASTER_FPS = 24;
 export const OUTPUT_FPS = 30;
 
-/** The beats the teaser is made of, in order. */
-export const TEASER_BEATS = ['red-run', 'paused', 'right-locator', 'green'];
+/**
+ * The beats the teaser is made of, in order: the story's first half, from the red run to the fix written, with no step
+ * left out between two of them that the next one needs (the way from the failure page to the editor, the box ticked).
+ */
+export const TEASER_BEATS = ['red-run', 'to-the-editor', 'paused', 'right-locator', 'missing-step'];
+
+/** The teaser's length in seconds, about which its beats' parts grow or shrink. */
+export const TEASER_SECONDS = 45;
 
 /** How long a line holds: its reading time at `READING_CPS`, then `LINE_PAUSE_S`. In ms. */
 export function lineMs(text) {
   return Math.round((text.length / READING_CPS + LINE_PAUSE_S) * 1000);
 }
 
-/** The lines of a beat read one after another from `start` (ms): each with its start and length, in ms. */
-export function scheduleLines(lines, start) {
+/**
+ * How long a line holds when the voice read it, `readings` (`lib/voice.mjs`'s, by text) holding its reading: the
+ * reading, then `LINE_PAUSE_S`; else its reading time at `READING_CPS` (`lineMs`). In ms.
+ */
+export function spokenMs(text, readings = null) {
+  const reading = readings?.[text];
+  return reading ? reading.ms + Math.round(LINE_PAUSE_S * 1000) : lineMs(text);
+}
+
+/**
+ * The lines of a beat read one after another from `start` (ms), each as long as `spokenMs` with the voice's
+ * `readings`: each with its start and length, in ms.
+ */
+export function scheduleLines(lines, start, readings = null) {
   let at = start;
   return lines.map((text) => {
-    const line = { text, start: at, ms: lineMs(text) };
+    const line = { text, start: at, ms: spokenMs(text, readings) };
     at += line.ms;
     return line;
   });
@@ -141,6 +159,25 @@ export function chaptersText(chapters, end) {
     .join('\n')}\n`;
 }
 
+/**
+ * The cue sheet of `cues` (`{ start, end, text, beat }`, in seconds), one a row of CSV after its header: when each line
+ * starts and ends (`M:SS.ss` and seconds), its beat and its text, for a person who reads them in place of the voice.
+ */
+export function cueSheet(cues) {
+  const field = (value) => (/[",\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
+  // Both columns from the same hundredths, so that they agree.
+  const hundredths = (seconds) => Math.round(seconds * 100);
+  const clock = (seconds) => {
+    const h = hundredths(seconds);
+    return `${chapterTime(Math.floor(h / 100))}.${String(h % 100).padStart(2, '0')}`;
+  };
+  const plain = (seconds) => (hundredths(seconds) / 100).toFixed(2);
+  const rows = cues.map((c) =>
+    [clock(c.start), clock(c.end), plain(c.start), plain(c.end), c.beat ?? '', c.text].map(field).join(','),
+  );
+  return `${['start', 'end', 'start_s', 'end_s', 'beat', 'line'].join(',')}\n${rows.join('\n')}\n`;
+}
+
 /** WebVTT chapters (a `<track kind="chapters">`) of `chapters`, each ending where the next starts, the last at `end`. */
 export function chaptersVtt(chapters, end) {
   const blocks = chapters.map(
@@ -155,7 +192,7 @@ export function chaptersVtt(chapters, end) {
  * `target` seconds grow, evenly, toward their beat's end; longer than `target` by more than `slack`, they shrink,
  * evenly, from their end. The parts keep the order of `ids`.
  */
-export function teaserParts(beats, { ids = TEASER_BEATS, target = 30, tail = 0.6, slack = 0.1 } = {}) {
+export function teaserParts(beats, { ids = TEASER_BEATS, target = TEASER_SECONDS, tail = 0.6, slack = 0.1 } = {}) {
   const parts = ids
     .map((id) => beats.find((b) => b.id === id))
     .filter(Boolean)

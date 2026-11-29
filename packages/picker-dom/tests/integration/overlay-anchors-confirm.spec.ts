@@ -125,6 +125,45 @@ test.describe('showAnchorPicker', () => {
     expect(box!.x + box!.width).toBeLessThanOrEqual(320);
   });
 
+  test('keeps its own layout under the page’s styles', async ({ page }) => {
+    await page.setContent(`<!doctype html><html><head><style>
+      body { text-align: center; white-space: nowrap; text-transform: uppercase; }
+      label { font-size: 20px; font-weight: 600; }
+      input, select, textarea { width: 100%; min-height: 2.5rem; padding: 0.5rem 0.75rem; }
+      code { white-space: nowrap; padding: 0.1em 0.35em; background: #eee; }
+      button { display: inline-flex; min-height: 4rem; width: 100%; }
+    </style></head><body>
+      <section data-testid="checkout-shipping-section-of-the-redesigned-page">
+        <form aria-label="Shipping address of the order"><button id="target">Pay now</button></form>
+      </section>
+    </body></html>`);
+    await page.evaluate(() => {
+      (globalThis as any).__piwiPickedElement = document.getElementById('target');
+    });
+    await page.evaluate(showAnchorPicker, {
+      tagRoles: { button: 'button', form: 'form', section: 'region' },
+      inputRoles: {},
+      roleSources: 'button,form,section',
+      leafRole: 'button',
+      leafLevel: null,
+      leafTestId: null,
+    });
+
+    const panel = page.locator('#__piwi_anchor_panel');
+    await expect(panel).toContainText('data-testid="checkout-shipping-section-of-the-redesigned-page"');
+    const row = panel.locator('label').first();
+    expect((await row.locator('input[type="checkbox"]').boundingBox())!.width).toBeLessThan(24);
+    const style = await row.evaluate((n) => {
+      const s = getComputedStyle(n);
+      return { fontSize: s.fontSize, fontWeight: s.fontWeight, textTransform: s.textTransform };
+    });
+    expect(style).toEqual({ fontSize: '12px', fontWeight: '400', textTransform: 'none' });
+    const overflow = await panel.evaluate((n) => n.scrollWidth - n.clientWidth);
+    expect(overflow).toBe(0);
+    const skip = await page.getByRole('button', { name: 'Skip (Esc)' }).boundingBox();
+    expect(skip!.height).toBeLessThan(40);
+  });
+
   test('reads each parent’s test id, and counts the leaf’s, from the project’s attribute', async ({ page }) => {
     await page.setContent(`<!doctype html><html><body>
       <section data-test="cart" data-testid="lib-cart"><div><button id="target" data-test="rm">Remove</button></div></section>
@@ -258,6 +297,26 @@ test.describe('showPickerChoices', () => {
     await expect(buttons).toHaveCount(3);
     await buttons.nth(1).click();
     expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(1);
+  });
+
+  test('keeps its own layout whatever the page styles its buttons and code with', async ({ page }) => {
+    await page.setContent(`<!doctype html><html><head><style>
+      * { box-sizing: content-box; } body { text-align: center; }
+      button { display: inline-flex; min-height: 4rem; padding: 1rem 2rem; }
+      code { background: #eee; padding: 0.1em 0.35em; }
+      span { display: block; padding: 6px; text-transform: uppercase; }
+    </style></head><body></body></html>`);
+    await page.evaluate(showPickerChoices, {
+      failing: `locator('.primary')`,
+      choices: [{ locator: `getByRole('button', { name: 'Pay now' })`, score: 90 }],
+    });
+    const list = page.locator('#__piwi_picker_choices > div');
+    expect(await list.evaluate((n) => n.scrollWidth - n.clientWidth)).toBe(0);
+    const choice = page.getByRole('button', { name: /Pay now/ });
+    expect((await choice.boundingBox())!.height).toBeLessThan(50);
+    expect(await choice.evaluate((n) => getComputedStyle(n).textAlign)).toBe('left');
+    const failing = page.getByText('Replaces').locator('code');
+    expect(await failing.evaluate((n) => getComputedStyle(n).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   });
 
   test('skip resolves to -1', async ({ page }) => {
