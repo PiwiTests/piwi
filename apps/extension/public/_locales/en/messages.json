@@ -209,6 +209,10 @@
     "message": "The instance is read-only for now: it takes nothing new until it is writable again.",
     "description": "When the instance refuses a request because it is read-only for now (as whoever runs it set it): nothing was sent."
   },
+  "common_instanceNotRunning": {
+    "message": "The instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute.",
+    "description": "When a page in front of the instance answers that it is not running: it is starting, or whoever runs it stopped it. Nothing was sent; try again later."
+  },
   "common_instanceQuotaFiles": {
     "message": "The instance’s storage is full, so it takes no screenshots for now: send the bug report without them.",
     "description": "When the instance refuses a bug report's screenshots because its storage quota is reached: the report goes once they are left out."

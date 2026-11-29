@@ -177,6 +177,9 @@
   "common_instanceReadOnly": {
     "message": "La instancia es de solo lectura por ahora: no acepta nada nuevo hasta que vuelva a admitir cambios."
   },
+  "common_instanceNotRunning": {
+    "message": "La instancia no está en funcionamiento: se está iniciando, o quien la administra la detuvo. Vuelve a intentarlo en un minuto."
+  },
   "common_instanceQuotaFiles": {
     "message": "El almacenamiento de la instancia está lleno, así que por ahora no acepta capturas de pantalla: envía el informe de bug sin ellas."
   },

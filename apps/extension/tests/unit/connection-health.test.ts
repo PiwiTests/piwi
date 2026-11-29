@@ -47,6 +47,7 @@ describe('the outcome a request’s error stands for', () => {
     expect(healthOutcome(new Error(t('common_instanceUnreachable')))).toBe('unreachable');
     expect(healthOutcome(new Error(t('common_instanceRedirects')))).toBe('unreachable');
     expect(healthOutcome(new Error(t('common_desktopUnreachable')))).toBe('unreachable');
+    expect(healthOutcome(new Error(t('common_instanceNotRunning')))).toBe('unreachable');
     expect(healthOutcome(new Error(t('common_desktopNotProven')))).toBe('unauthorized');
     expect(healthOutcome(new Error(t('common_apiKeyRejected')))).toBe('unauthorized');
     expect(healthOutcome(new Error(t('common_projectKeyRejected')))).toBe('unauthorized');

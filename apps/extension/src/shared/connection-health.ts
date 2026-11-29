@@ -69,7 +69,12 @@ function fillsIn(message: string, template: string): boolean {
  */
 export function healthOutcome(error: unknown): HealthOutcome {
   const message = error instanceof Error ? error.message : String(error);
-  const unreachable = [t('common_instanceUnreachable'), t('common_instanceRedirects'), t('common_desktopUnreachable')];
+  const unreachable = [
+    t('common_instanceUnreachable'),
+    t('common_instanceRedirects'),
+    t('common_desktopUnreachable'),
+    t('common_instanceNotRunning'),
+  ];
   if (unreachable.includes(message)) return 'unreachable';
   // The desktop app kept as the instance: the program at its address did not prove it holds the token.
   if (message === t('common_desktopNotProven')) return 'unauthorized';

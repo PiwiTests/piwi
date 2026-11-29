@@ -177,6 +177,9 @@
   "common_instanceReadOnly": {
     "message": "L’instance est en lecture seule pour l’instant : elle n’accepte rien de nouveau avant de redevenir modifiable."
   },
+  "common_instanceNotRunning": {
+    "message": "L’instance n’est pas en service : elle démarre, ou la personne qui la gère l’a arrêtée. Réessayez dans une minute."
+  },
   "common_instanceQuotaFiles": {
     "message": "Le stockage de l’instance est plein, elle n’accepte donc aucune capture d’écran pour l’instant : envoyez le rapport de bug sans elles."
   },

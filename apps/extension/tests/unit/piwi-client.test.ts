@@ -122,6 +122,15 @@ describe('responses as the dashboard sends them', () => {
     expect(await fetchProjects(settings)).toEqual([{ id: 2, name: 'api', label: 'API' }]);
   });
 
+  test('a page in front of the instance saying it is not running is said in Piwi Picker’s words', async () => {
+    answer({ statusCode: 503, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } }, 503);
+    expect(await testConnection(settings)).toEqual({ ok: false, error: t('common_instanceNotRunning') });
+    await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_instanceNotRunning'));
+    await expect(fetchProjects(settings)).rejects.toThrow(t('common_instanceNotRunning'));
+    answer({ message: 'Overloaded' }, 503);
+    await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_catalogFailed', { status: 503 }));
+  });
+
   test('fetchCatalog reads the entries out of { items }', async () => {
     const entry = { id: 5, name: 'login', kind: 'helper' };
     answer({ items: [{ id: 5, name: 'login', entry }] });
@@ -411,11 +420,23 @@ describe('a refusal the instance names', () => {
     expect(await namedRefusal(refused('STORAGE_QUOTA_FILES_REFUSED'))).toBe(t('common_instanceQuotaFiles'));
   });
 
+  test('says that the instance is not running, when a page in front of it answers so', async () => {
+    const notRunning = (status: number) =>
+      Response.json(
+        { statusCode: status, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } },
+        { status },
+      );
+    expect(await namedRefusal(notRunning(503))).toBe(t('common_instanceNotRunning'));
+    expect(await namedRefusal(notRunning(409))).toBeNull();
+    expect(await namedRefusal(notRunning(502))).toBeNull();
+  });
+
   test('leaves any other answer to the caller, its body unread', async () => {
     const duplicate = refused(null);
     expect(await namedRefusal(duplicate)).toBeNull();
     expect(await duplicate.json()).toMatchObject({ message: 'The instance’s own sentence.' });
     expect(await namedRefusal(new Response('Bad gateway', { status: 502 }))).toBeNull();
+    expect(await namedRefusal(new Response('Service unavailable', { status: 503 }))).toBeNull();
   });
 });
 
