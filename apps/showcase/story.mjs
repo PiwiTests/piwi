@@ -227,8 +227,11 @@ export const STORY = [
         const element = dashboard.locator(selector).first();
         return (await element.isVisible()) ? element.innerText() : null;
       };
-      const panel = await waitFor(text('[data-shot="alternative-locators"]'), "the failure page's healing panel");
-      expect(panel.includes("'Pay now'"), `the healing panel's candidate is ${FIXED}: ${panel.slice(0, 200)}`);
+      // The healing's candidate, as the failure page's next step shows it.
+      const change = await waitFor(text('[data-shot="next-step-change"]'), "the failure page's next step");
+      expect(change.includes("'Pay now'"), `the next step's change is ${FIXED}: ${change.slice(0, 200)}`);
+      const source = await waitFor(text('[data-shot="next-step-source"]'), "the next step's source");
+      expect(/locator healing/i.test(source), `the next step comes from the locator healing: ${source}`);
       const mostLikely = await waitFor(text('[data-shot="most-likely"]'), "the failure page's Most likely");
       expect(/Pay now|Place order/.test(mostLikely), `Most likely names the button: ${mostLikely.slice(0, 200)}`);
     },
