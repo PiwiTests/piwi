@@ -130,6 +130,12 @@ describe('HttpClient (against fake http.Server)', () => {
             data: { errorCode: 'STORAGE_QUOTA_FILES_REFUSED' },
           }),
         '/uncoded': (res) => jsonRes(res, 409, { statusCode: 409, message: 'The run has ended.' }),
+        '/not-running': (res) =>
+          jsonRes(res, 503, {
+            statusCode: 503,
+            message: 'This instance is not running: it is starting, or whoever runs it stopped it.',
+            data: { errorCode: 'INSTANCE_NOT_RUNNING' },
+          }),
         '/plain': (res) => {
           res.writeHead(409, { 'Content-Type': 'text/plain' });
           res.end('{"data":');
@@ -148,6 +154,13 @@ describe('HttpClient (against fake http.Server)', () => {
           'Request failed with status 409: The storage quota is reached.',
         ]);
         expect((await refusal('/uncoded', client)).errorCode).toBeNull();
+        // A page in front of the dashboard that says it is not running: its sentence is the log's.
+        const stopped = await refusal('/not-running', client);
+        expect([stopped.status, stopped.errorCode, stopped.message]).toEqual([
+          503,
+          'INSTANCE_NOT_RUNNING',
+          'Request failed with status 503: This instance is not running: it is starting, or whoever runs it stopped it.',
+        ]);
         expect((await refusal('/plain', client)).errorCode).toBeNull();
         const form = new FormData();
         form.append('field', 'value');

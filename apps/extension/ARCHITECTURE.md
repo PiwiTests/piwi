@@ -741,7 +741,10 @@ that imports `piwi-client.ts` directly. Keep it that way.
   that it is read-only for now, or that its storage is full and it takes no screenshots. It is read first in a refused
   bug report, replay verdict and URL pattern, so a read-only instance never reads as a duplicate pattern; Connect says
   instead that an API key still connects, ending its wait (`refused`); a CI control answers `read-only`, which the Runs
-  window words.
+  window words. A page in front of the instance that answers 503 `INSTANCE_NOT_RUNNING` (a starting instance, or one
+  whoever runs it stopped) is said so (`namedRefusal`, and `failedAnswer` where no sentence of the request's own
+  comes first), and counts as `not-running`, from a request that resolves with that answer too (`withConnectionHealth`):
+  the popup and the pill say since when, with nothing to change in the settings. A CI control answers `not-running`.
 - The popup's line under the project row and the settings page's pill beside the address read it for the instance kept
   only, and redraw on `chrome.storage.onChanged`. Disconnect clears it.
 - A new request to the instance goes through the same wrapper.

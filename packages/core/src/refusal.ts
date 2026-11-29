@@ -13,6 +13,17 @@ export const QUOTA_FILES_CODE = 'STORAGE_QUOTA_FILES_REFUSED';
 export const QUOTA_RUNS_CODE = 'STORAGE_QUOTA_EXCEEDED';
 
 /**
+ * The code a page in front of a dashboard answers with (503, in a refusal's body) while no dashboard answers behind it:
+ * one that is starting, or that whoever runs it stopped. The dashboard never sends it; a proxy's maintenance page may.
+ */
+export const NOT_RUNNING_CODE = 'INSTANCE_NOT_RUNNING';
+
+/** Whether an answer of `status` whose body names `code` says that the instance is not running. */
+export function notRunning(status: number, code: string | null | undefined): boolean {
+  return status === 503 && code === NOT_RUNNING_CODE;
+}
+
+/**
  * The code the dashboard names a failed request with: the `data.errorCode` of its JSON body (`text`), as every refusal
  * of its own carries one (`{ statusCode, message, data: { errorCode } }`). Null for any other body.
  */

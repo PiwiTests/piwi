@@ -25,7 +25,7 @@ import {
 } from '@piwitests/core/live-view';
 import { LatestPacer, MAX_VIEW_FPS } from '@piwitests/core/run-view';
 import type { ConnectionSettings } from '../shared/connection-settings.js';
-import { READ_ONLY_CODE, refusalOf } from '@piwitests/core/refusal';
+import { notRunning, READ_ONLY_CODE, refusalOf } from '@piwitests/core/refusal';
 import type { CiWatchEnd, RunsAnswer, RunsCiFrame, RunsCiLane } from '../shared/runs.js';
 
 /** The size the Runs window shows a CI lane at, in device pixels: its width at twice the pixels. */
@@ -91,12 +91,13 @@ export function base64Of(bytes: Uint8Array): string {
 }
 
 /**
- * Why the instance refused: that it is read-only for now (`read-only`, worded by the window), else in its own words when
- * it gave some, else its status.
+ * Why the instance refused: that it is read-only for now (`read-only`) or not running (`not-running`), both worded by
+ * the window, else in its own words when it gave some, else its status.
  */
 async function refusal(response: Response): Promise<RunsAnswer> {
   const { message: said, code } = refusalOf(await response.text().catch(() => ''));
   if (response.status === 409 && code === READ_ONLY_CODE) return { ok: false, message: '', ci: 'read-only' };
+  if (notRunning(response.status, code)) return { ok: false, message: '', ci: 'not-running' };
   if (said?.trim()) {
     const text = said.trim().slice(0, MAX_REFUSAL);
     return { ok: false, message: /[.!?…]$/.test(text) ? text : `${text}.`, ci: 'refused' };

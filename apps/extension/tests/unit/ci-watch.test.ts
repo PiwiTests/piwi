@@ -176,6 +176,14 @@ describe('the watch of a CI lane', () => {
       ),
     );
     expect(await watch.control(LANE, worker, 'pause')).toEqual({ ok: false, message: '', ci: 'read-only' });
+    // So is an instance that a page in front of it says is not running.
+    setControl(async () =>
+      Response.json(
+        { statusCode: 503, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } },
+        { status: 503 },
+      ),
+    );
+    expect(await watch.control(LANE, worker, 'pause')).toEqual({ ok: false, message: '', ci: 'not-running' });
   });
 
   it('refuses the controls on a watch the instance did not say is a controller’s', async () => {

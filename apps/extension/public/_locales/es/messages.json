@@ -71,6 +71,19 @@
       }
     }
   },
+  "common_healthNotRunning": {
+    "message": "$host$ no está en funcionamiento desde $time$: se está iniciando, o quien la administra la detuvo.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "common_healthUnauthorized": {
     "message": "$host$ rechaza la clave de API desde $time$, $settings$.",
     "placeholders": {
@@ -176,6 +189,9 @@
   },
   "common_instanceReadOnly": {
     "message": "La instancia es de solo lectura por ahora: no acepta nada nuevo hasta que vuelva a admitir cambios."
+  },
+  "common_instanceNotRunning": {
+    "message": "La instancia no está en funcionamiento: se está iniciando, o quien la administra la detuvo. Vuelve a intentarlo en un minuto."
   },
   "common_instanceQuotaFiles": {
     "message": "El almacenamiento de la instancia está lleno, así que por ahora no acepta capturas de pantalla: envía el informe de bug sin ellas."
@@ -628,6 +644,15 @@
   },
   "options_healthUnreachable": {
     "message": "Sin respuesta desde $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "options_healthNotRunning": {
+    "message": "Sin funcionar desde $time$",
     "placeholders": {
       "time": {
         "content": "$1",

@@ -11,7 +11,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { originEnv } from '../internal/config/env.js';
 import { failureDetail } from '../internal/transport/http-client.js';
-import { cliFetch, connectionFolders, gitRoot, resolveCliConnection } from '../internal/support/connection.js';
+import {
+  cliFetch,
+  connectionFolders,
+  failedAnswerText,
+  gitRoot,
+  resolveCliConnection,
+} from '../internal/support/connection.js';
 import { resolvePlaywrightCli, spawnPlaywright } from '../internal/support/playwright-spawn.js';
 
 const EXIT_OK = 0;
@@ -137,7 +143,7 @@ async function fetchBugSpec(
     const detail = failureDetail({ text: await res.text().catch(() => ''), headers: { 'content-type': contentType } });
     throw new Error(`the dashboard refused the request (403)${detail ? `: ${detail}` : ''}`);
   }
-  if (!res.ok) throw new Error(`the dashboard answered ${res.status}`);
+  if (!res.ok) throw new Error(await failedAnswerText(`the dashboard answered ${res.status}`, res));
   const body = (await res.json()) as Partial<BugSpec>;
   if (typeof body.code !== 'string' || typeof body.path !== 'string') throw new Error('the dashboard sent no spec');
   return { code: body.code, path: body.path, warnings: Array.isArray(body.warnings) ? body.warnings : [] };

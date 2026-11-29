@@ -111,6 +111,9 @@
   "runui_connectionErrorReadOnly": {
     "message": "A instância está em modo somente leitura por enquanto: ela não aceita nova conexão até voltar a aceitar alterações."
   },
+  "runui_connectionErrorNotRunning": {
+    "message": "A instância não está em execução: ela está iniciando, ou quem a administra a parou. Tente de novo em um minuto."
+  },
   "runui_yourTeamInstance": {
     "message": "sua instância da equipe"
   },

@@ -16,7 +16,7 @@ import type { PiwiConnection } from '@piwitests/core/dotenv';
 import type { BisectResultBody } from '@piwitests/core/bisect';
 import type { DesktopJobRequest, DesktopJobVerdict, FlakeLabJobPlan } from '@piwitests/core/desktop-job';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
-import { READ_ONLY_CODE, refusalOf } from '@piwitests/core/refusal';
+import { notRunning, READ_ONLY_CODE, refusalOf } from '@piwitests/core/refusal';
 import { parseEnvironmentForRun, type EnvironmentForRun } from '@piwitests/core/environments';
 import { parseRunVariables, RUN_VARIABLE_LIMITS, type RunVariable } from '@piwitests/core/run-variables';
 
@@ -61,11 +61,26 @@ export function refusedAsReadOnly(error: unknown): boolean {
   return error instanceof PiwiHttpError && error.status === 409 && error.code === READ_ONLY_CODE;
 }
 
+/** What a page in front of the instance says, in the service's words, when no instance answers behind it. */
+export const NOT_RUNNING_WORDS = 'the instance is not running: it is starting, or whoever runs it stopped it';
+
+/** The error of a read the instance did not answer: its status, and the code its answer names, null without one. */
+async function refusedRead(path: string, response: Response): Promise<PiwiHttpError> {
+  const { code } = refusalOf(await response.text().catch(() => ''));
+  const answered = `${path} answered ${response.status}`;
+  return new PiwiHttpError(
+    notRunning(response.status, code) ? `${answered}: ${NOT_RUNNING_WORDS}` : answered,
+    response.status,
+    code,
+  );
+}
+
 /** The error of a write the instance refused: its status, with its own sentence and code when its answer gives them. */
 async function refusedWrite(path: string, response: Response): Promise<PiwiHttpError> {
   const { message, code } = refusalOf(await response.text().catch(() => ''));
   const answered = `${path} answered ${response.status}`;
-  return new PiwiHttpError(message ? `${answered}: ${message}` : answered, response.status, code);
+  const said = notRunning(response.status, code) ? NOT_RUNNING_WORDS : message;
+  return new PiwiHttpError(said ? `${answered}: ${said}` : answered, response.status, code);
 }
 
 /**
@@ -468,7 +483,7 @@ export class PiwiClient {
       headers: this.connection.apiKey ? { 'X-API-Key': this.connection.apiKey } : {},
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) throw new PiwiHttpError(`${path} answered ${response.status}`, response.status);
+    if (!response.ok) throw await refusedRead(path, response);
     return (await response.json()) as T;
   }
 
@@ -572,7 +587,7 @@ export class PiwiClient {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (response.status === 304 && known) return known;
-    if (!response.ok) throw new PiwiHttpError(`${path} answered ${response.status}`, response.status);
+    if (!response.ok) throw await refusedRead(path, response);
     return { value: (await response.json()) as T, etag: response.headers.get('etag') };
   }
 

@@ -285,7 +285,21 @@ class GlueTest {
             ),
             Glue.statusView(status, null),
         )
-        assertEquals("The instance does not answer. $problem Piwi reads it again on its own.", Glue.connectionSummary(status))
+        assertEquals("The instance does not answer. $problem. Piwi reads it again on its own.", Glue.connectionSummary(status))
+        val stopped = StatusResult(
+            listOf(
+                ContextStatus(
+                    root = "/w",
+                    problem = "http://piwi: the instance is not running: it is starting, or whoever runs it stopped it",
+                    problemKind = "unreachable",
+                ),
+            ),
+        )
+        assertEquals(
+            "The instance does not answer. http://piwi: the instance is not running: it is starting, or whoever runs it " +
+                "stopped it. Piwi reads it again on its own.",
+            Glue.connectionSummary(stopped),
+        )
         val refused = StatusResult(listOf(ContextStatus(root = "/w", problem = "Refused.", problemKind = "refused")))
         assertEquals(Glue.StatusAction.CONNECT, Glue.statusView(refused, null).action)
     }
@@ -2580,6 +2594,11 @@ class GlueTest {
             Glue.connectFailure(Exception(), 409, null, "READ_ONLY"),
         )
         assertEquals("the instance answered 409", Glue.connectFailure(Exception(), 409, null))
+        assertEquals(
+            "the instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute",
+            Glue.connectFailure(Exception(), 503, null, "INSTANCE_NOT_RUNNING"),
+        )
+        assertEquals("the instance answered 503", Glue.connectFailure(Exception(), 503, null))
         assertEquals("READ_ONLY", Glue.refusalCode("""{"statusCode":409,"message":"Read-only","data":{"errorCode":"READ_ONLY"}}"""))
         assertEquals(null, Glue.refusalCode("Bad gateway"))
         assertEquals(null, Glue.refusalCode("""{"data":null}"""))

@@ -1,3 +1,4 @@
+import { notRunning, refusalCode } from '@piwitests/core/refusal';
 import type { WireGap } from '@piwitests/core/wire-version';
 import { t, tNodes, uiLanguage } from './i18n.js';
 
@@ -15,11 +16,12 @@ export const CONNECTION_HEALTH_KEY = 'piwiConnectionHealth';
 /**
  * How a request to the instance went: `ok` when it answered as Piwi with the
  * key accepted, `unauthorized` when it refused the key, `unreachable` when
- * nothing answered, `error` for any other answer.
+ * nothing answered, `not-running` when a page in front of it said that no
+ * instance runs behind it, `error` for any other answer.
  */
-export type HealthOutcome = 'ok' | 'unauthorized' | 'unreachable' | 'error';
+export type HealthOutcome = 'ok' | 'unauthorized' | 'unreachable' | 'not-running' | 'error';
 
-const OUTCOMES: readonly HealthOutcome[] = ['ok', 'unauthorized', 'unreachable', 'error'];
+const OUTCOMES: readonly HealthOutcome[] = ['ok', 'unauthorized', 'unreachable', 'not-running', 'error'];
 
 export interface ConnectionHealth {
   /** The instance address the request went to, as `ConnectionSettings.instanceUrl` names it. */
@@ -71,6 +73,7 @@ export function healthOutcome(error: unknown): HealthOutcome {
   const message = error instanceof Error ? error.message : String(error);
   const unreachable = [t('common_instanceUnreachable'), t('common_instanceRedirects'), t('common_desktopUnreachable')];
   if (unreachable.includes(message)) return 'unreachable';
+  if (message === t('common_instanceNotRunning')) return 'not-running';
   // The desktop app kept as the instance: the program at its address did not prove it holds the token.
   if (message === t('common_desktopNotProven')) return 'unauthorized';
   const refused = [401, 403].flatMap((status) => [
@@ -120,9 +123,10 @@ export async function recordConnectionHealth(
 
 /**
  * Runs `request` to the instance at `instanceUrl` and records its outcome:
- * `ok` when it resolves, the outcome its error stands for when it throws, and
- * nothing for a request the extension aborted itself (`AbortError`). The
- * answer or the error is passed on unchanged.
+ * `ok` when it resolves (`not-running` when it resolves with the answer of a
+ * page that says no instance runs behind it), the outcome its error stands for
+ * when it throws, and nothing for a request the extension aborted itself
+ * (`AbortError`). The answer or the error is passed on unchanged.
  */
 export async function withConnectionHealth<T>(instanceUrl: string, request: () => Promise<T>): Promise<T> {
   let result: T;
@@ -134,8 +138,20 @@ export async function withConnectionHealth<T>(instanceUrl: string, request: () =
     }
     throw error;
   }
-  await recordConnectionHealth(instanceUrl, 'ok');
+  await recordConnectionHealth(instanceUrl, result instanceof Response ? await answerOutcome(result) : 'ok');
   return result;
+}
+
+/** The outcome of a request resolved with `response`: any answer is Piwi's but a page's that says it is not running. */
+async function answerOutcome(response: Response): Promise<HealthOutcome> {
+  if (response.ok) return 'ok';
+  const code = refusalCode(
+    await response
+      .clone()
+      .text()
+      .catch(() => ''),
+  );
+  return notRunning(response.status, code) ? 'not-running' : 'ok';
 }
 
 export async function clearConnectionHealth(): Promise<void> {
@@ -202,6 +218,8 @@ export function healthSentence(
       });
     case 'unreachable':
       return tNodes('common_healthUnreachable', { host, time: since, settings: settings(t('common_healthCheck')) });
+    case 'not-running':
+      return [t('common_healthNotRunning', { host, time: since })];
     default:
       return tNodes('common_healthError', { host, time: since, settings: settings(t('common_healthCheck')) });
   }
@@ -225,6 +243,8 @@ export function healthPill(health: ConnectionHealth, now: number = Date.now()): 
       return t('options_healthUnauthorized', { time: clockTime(health.since, now) });
     case 'unreachable':
       return t('options_healthUnreachable', { time: clockTime(health.since, now) });
+    case 'not-running':
+      return t('options_healthNotRunning', { time: clockTime(health.since, now) });
     default:
       return t('options_healthError', { time: clockTime(health.since, now) });
   }

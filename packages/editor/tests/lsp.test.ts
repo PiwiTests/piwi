@@ -4978,7 +4978,7 @@ describe('the desktop app chosen with Connect', () => {
 
 describe('what keeps a context from the instance’s data', () => {
   /** An instance between the service and the stub: down, refusing every key, or the stub with an ETag on its index. */
-  let mode: 'down' | 'refused' | 'up' = 'refused';
+  let mode: 'down' | 'not-running' | 'refused' | 'up' = 'refused';
   /** The failures' healing: an error of the instance, held until released, or answered by the stub. */
   let healing: 'down' | 'held' | 'up' = 'up';
   let releaseHealing: (() => void) | null = null;
@@ -4988,6 +4988,10 @@ describe('what keeps a context from the instance’s data', () => {
 
   beforeAll(async () => {
     gate = http.createServer((req, res) => {
+      if (mode === 'not-running') {
+        res.statusCode = 503;
+        return res.end(JSON.stringify({ statusCode: 503, data: { errorCode: 'INSTANCE_NOT_RUNNING' } }));
+      }
       if (mode !== 'up') {
         res.statusCode = mode === 'down' ? 503 : 401;
         return res.end('{}');
@@ -5052,6 +5056,15 @@ describe('what keeps a context from the instance’s data', () => {
       await gateClient.sendRequest('piwi/refresh');
       const down = await waitFor(() => (last()?.problemKind === 'unreachable' ? last() : undefined));
       expect(down!.problem).toContain(`Could not reach ${gateUrl}`);
+
+      // A page in front of the instance that says it is not running: said so, and read again soon too.
+      mode = 'not-running';
+      await gateClient.sendRequest('piwi/refresh');
+      const stopped = await waitFor(() => (last()?.problem?.includes('is not running') ? last() : undefined));
+      expect(stopped).toMatchObject({ problemKind: 'unreachable' });
+      expect(stopped!.problem).toBe(
+        `${gateUrl}: the instance is not running: it is starting, or whoever runs it stopped it`,
+      );
 
       // No refresh asked: the service reads the instance again on its own, soon.
       mode = 'up';

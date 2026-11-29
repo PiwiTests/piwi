@@ -18,7 +18,7 @@ import type {
   RunRequestOffer,
   RunRequestOutcome,
 } from '@piwitests/core/run-request';
-import { READ_ONLY_CODE } from '@piwitests/core/refusal';
+import { notRunning, READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { RUN_REQUEST_ID } from '@piwitests/core/run-request';
 import type { EnvironmentForRun } from '@piwitests/core/environments';
 import type { RunVariable } from '@piwitests/core/run-variables';
@@ -756,13 +756,15 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
     tellConnection();
     return runTargetConnection();
   }
-  const { answer } = started;
+  const answer: Record<string, unknown> = started.answer ?? {};
   if (started.status !== 200 || typeof answer.deviceCode !== 'string' || typeof answer.userCode !== 'string') {
-    state.error = refusedAsReadOnly(started)
+    state.error = refusedAsReadOnly({ status: started.status, answer })
       ? errorOf('read-only')
-      : typeof answer.message === 'string'
-        ? { text: answer.message, code: null, args: {} }
-        : errorOf('answered-status', { status: started.status });
+      : notRunning(started.status, (answer.data as { errorCode?: string } | null | undefined)?.errorCode)
+        ? errorOf('not-running')
+        : typeof answer.message === 'string'
+          ? { text: answer.message, code: null, args: {} }
+          : errorOf('answered-status', { status: started.status });
     tellConnection();
     return runTargetConnection();
   }
@@ -783,8 +785,8 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
 }
 
 /** Whether the instance refused a call of the device flow because it is read-only for now. */
-function refusedAsReadOnly(call: { status: number; answer: Record<string, unknown> }): boolean {
-  const data = call.answer.data as { errorCode?: unknown } | null | undefined;
+function refusedAsReadOnly(call: { status: number; answer: Record<string, unknown> | null }): boolean {
+  const data = call.answer?.data as { errorCode?: unknown } | null | undefined;
   return call.status === 409 && data?.errorCode === READ_ONLY_CODE;
 }
 
