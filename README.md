@@ -13,6 +13,7 @@
 
 <p align="center">
   <a href="https://piwitests.dev/demo/">Live demo</a> ·
+  <a href="https://youtu.be/ugsqKraU1KY">Five-minute video</a> ·
   <a href="https://piwitests.dev">Documentation</a> ·
   <a href="https://piwitests.dev/guide/getting-started">Getting started</a> ·
   <a href="./ROADMAP.md">Roadmap</a> ·

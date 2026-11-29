@@ -35,7 +35,7 @@ hero:
 <figure class="home-shot home-video home-showcase">
   <video src="/videos/showcase-full.mp4" controls preload="none" playsinline poster="/screenshots/showcase-poster.jpg" aria-label="Piwi's five-minute showcase, subtitled: a red CI run on the dashboard, debugged in VS Code, fixed with Piwi Picker, watched as CI runs the fix, then a week of runs, analytics and a coding agent finishing a test"></video>
 </figure>
-<p class="home-shot-caption">Subtitled, over Debussy's <em>Clair de lune</em> played by Laurens Goedhart (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). <a href="/blog/the-demo-video-is-a-test">How the video is made</a>.</p>
+<p class="home-shot-caption">Subtitled, over Debussy's <em>Clair de lune</em> played by Laurens Goedhart (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>). <a href="/blog/the-demo-video-is-a-test">How the video is made</a> · <a href="https://youtu.be/ugsqKraU1KY">on YouTube</a>.</p>
 
 </div>
 
