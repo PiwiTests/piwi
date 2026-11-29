@@ -68,17 +68,17 @@ async function openFile(vscode, gesture, file) {
 
 /**
  * Puts the active editor's cursor on `line`, as a person does: a click on the line when the editor shows it whole, into
- * its code or else at its start, wherever nothing of the editor's covers it (a failure's note); else Go to Line (Ctrl+G)
- * and its number.
+ * its code or else at its start, wherever nothing of the editor's covers it (a failure's note); else, or with `keys`
+ * (a line whose failure's hover would open under the pointer), Go to Line (Ctrl+G) and its number.
  */
-async function goToLine(vscode, gesture, line) {
+async function goToLine(vscode, gesture, line, { keys = false } = {}) {
   const editor = vscode.locator('.editor-group-container.active .monaco-editor').first();
   const number = editor.locator('.line-numbers', { hasText: new RegExp(`^\\s*${line}\\s*$`) }).first();
   const view = await editor.locator('.editor-scrollable').first().boundingBox();
   const box = (await number.count()) ? await number.boundingBox() : null;
   const lines = editor.locator('.view-lines').first();
   let position = null;
-  if (box && view && box.y >= view.y && box.y + 2 * box.height <= view.y + view.height) {
+  if (!keys && box && view && box.y >= view.y && box.y + 2 * box.height <= view.y + view.height) {
     const area = await lines.boundingBox();
     // Into the line's code, else at its start.
     for (const x of [Math.min(240, view.width / 3), 8]) {
@@ -540,7 +540,8 @@ export const STORY = [
         await palette('View: Close Primary Side Bar');
       await slowedDown(repo.shop, async () => {
         await openFile(vscode, gesture, SPEC);
-        await goToLine(vscode, gesture, testLine(repo, 'places an order'));
+        // The test's line carries the CI failure's note, whose hover opens under a pointer resting there.
+        await goToLine(vscode, gesture, testLine(repo, 'places an order'), { keys: true });
         await gesture.press('vscode', 'Control+Shift+Alt+K');
         await say('running', { hold: false });
         // The editor marks the line of the call the test is in, once the test reaches the spec's own calls.
