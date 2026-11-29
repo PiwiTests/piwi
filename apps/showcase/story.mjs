@@ -125,6 +125,12 @@ const CI_WORKERS = 3;
  */
 const CI_SLOW_MO = '2000';
 
+/**
+ * The test timeout of the fix's CI run, in ms: the slow motion adds `CI_SLOW_MO` to each of its actions, and
+ * `places an order` takes about 14, past Playwright's default of 30 s.
+ */
+const CI_TIMEOUT = 90_000;
+
 export const STORY = [
   beat({
     id: 'title',
@@ -501,7 +507,10 @@ export const STORY = [
       state.fixCommit = push(repo.shop, 'Fix the checkout test for the redesign');
       const before = (await instance.runs()).map((r) => r.id);
       // A CI run slowed enough to watch, as a long suite's run is, each of its tests on a worker of its own.
-      state.ci = set.ci(state.fixCommit, 'ci-fix', { SLOW_MO: CI_SLOW_MO }, [`--workers=${CI_WORKERS}`]);
+      state.ci = set.ci(state.fixCommit, 'ci-fix', { SLOW_MO: CI_SLOW_MO }, [
+        `--workers=${CI_WORKERS}`,
+        `--timeout=${CI_TIMEOUT}`,
+      ]);
       const live = await waitFor(
         async () => (await instance.runs()).find((r) => !before.includes(r.id)),
         'the CI run of the fix on the instance',
