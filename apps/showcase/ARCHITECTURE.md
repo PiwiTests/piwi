@@ -249,8 +249,8 @@ which ffmpeg makes the outputs; the subtitles are the stage's plates (PNG with t
 
 | Output (in `cut/`)                                   | What it is                                                                                                      |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `piwi-showcase.mp4`, `piwi-showcase-subtitled.mp4`   | the full cut, H.264 (CRF 20): voiced (AAC) when the take was, else silent; with the subtitles burned in, silent |
-| `piwi-showcase.webm`, `piwi-showcase-subtitled.webm` | the same, VP9 (CRF 34), the voice in Opus                                                                       |
+| `piwi-showcase.mp4`, `piwi-showcase-subtitled.mp4`   | the full cut, H.264 (CRF 20), over the music (AAC): voiced when the take was; with the subtitles burned in      |
+| `piwi-showcase.webm`, `piwi-showcase-subtitled.webm` | the same, VP9 (CRF 34), the sound in Opus                                                                       |
 | `piwi-showcase-voice.m4a`                            | the voice track, when the take was voiced or `--voice-track` was given                                          |
 | `piwi-showcase.cues.csv`                             | the cue sheet: each line's start and end, its beat and its text, for a person who reads them                    |
 | `piwi-showcase.en.vtt`, `.en.srt`                    | every line, the cards' too (the burned subtitles leave those to the cards)                                      |
@@ -264,8 +264,16 @@ which ffmpeg makes the outputs; the subtitles are the stage's plates (PNG with t
 The voice track lays each line's reading at its cue, the cards' too (`mixArguments`: `adelay`, `amix`), as long as the
 cut, at −16 LUFS and a true peak of −1.5 dBTP (`loudnorm`, `LOUDNESS`), 48 kHz; a line plays at its own speed, as the
 cut never plays a line fast. `--voice-track <recording>` takes a person's recording of the cue sheet in its place, laid
-from the cut's start. The voiced cut burns no subtitles in, its captions in the subtitle files; the subtitled cut, the
-teaser and the clips are muted.
+from the cut's start. The voiced cut burns no subtitles in, its captions in the subtitle files; the teaser and the
+clips are muted.
+
+Both full cuts play the music under them (`lib/music.mjs`): one track, `MUSIC`, pinned by its SHA-256 and downloaded
+once into `~/.cache/piwi-showcase/music` (`SHOWCASE_MUSIC_CACHE`), its length and loudness measured once beside it. The
+sound (`soundArguments`) plays it from the title card, crossfaded into itself only when it would end more than 8 s
+before the cut (`plays`), at −25 LUFS by a fixed gain, faded in over 2 s and out over 4 s. Under the voice it plays 5 dB
+lower and each line ducks it further (`sidechaincompress`); the voice, one channel, plays at its own level in both. Its
+license asks for a credit, which the end card shows (`MUSIC.credit`, `setup`) and which goes with the video wherever it
+is published.
 
 The teaser takes each of its beats from its start through its lines and 0.6 s more, grown or shrunk evenly to about
 45 s (`teaserParts`), crossfades them, and is encoded in two passes at about the full cut's bitrate (6 MB), lower until

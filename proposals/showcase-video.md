@@ -11,8 +11,8 @@ recording, the same script is a check that the tools still work together, which 
 **Status.** Proposed 2026-10-27. V1 and V4 are built, in check mode: `apps/showcase/` builds the set and plays
 beats 1 to 10 with their checks (`xvfb-run … npm run showcase:check`, about four minutes after the builds), nightly in
 `nightly-showcase.yml`, on the pieces of [`run-control.md`](../adr/run-control.md) the story needs, all merged. V2,
-capture and the cut, is built for the virtual take (below). V3's voice is built (below); its hosted provider, the music
-bed and publishing (the teaser on the landing page, the docs' clips) remain, and the native take (V5).
+capture and the cut, is built for the virtual take (below). V3's voice and music bed are built (below); its hosted provider
+and publishing (the teaser on the landing page, the docs' clips) remain, and the native take (V5).
 Decided from the open questions: VS Code only, the coding agent as the coda, English, the dark look. The build differs from the text in these ways. `apps/showcase/` is a folder of scripts on
 the root's `node_modules`, not yet a workspace, whose `package-lock.json` entry an `npm install` writes (left to a later
 change). The "CI" runs set `CI=true` beside `PIWI_ORIGIN=ci`: the origin alone names the
@@ -80,7 +80,8 @@ files, and the subtitled cut, the teaser and the clips stay muted. The `person` 
 writes (`piwi-showcase.cues.csv`) and `--voice-track <recording>`, which voices the cut with a person's recording in its
 place. Measured here: the 31 lines read in about 40 s on four cores, 108 s spoken against 110 s estimated. The build
 differs from the text in these ways. Piper, the first engine tried, read too robotically for the video. The `hosted`
-provider and the music bed are not built. The video ships without the voice for now, which read too synthetically still:
+provider is not built. The music bed is one CC BY track (`lib/music.mjs`), credited on the end card, under both full
+cuts. The video ships without the voice for now, which read too synthetically still:
 the nightly job's `voice` input, off by default, films with it, kokoro-onnx installed in a virtual environment outside
 the checkout. The story's last part is two beats, a new test debugged to the line where its check goes, then the agent
 finishing it, and the cut draws the agent as a chat docked beside the editor: the person's prompt, its replies, each
@@ -291,7 +292,7 @@ ffmpeg encodes H.264 for the MP4, VP9 or AV1 for the WebM, Opus or AAC for the v
 - **Providers**: `none` (default); `local` (a neural TTS such as Piper, offline; check the voice model's license);
   `hosted` (a provider's API with a key from the environment, never committed); `person`: the script writes a cue sheet
   (line, start, length) for someone to read, and their recording replaces the track.
-- **Mixing**: the lines at their start times, a music bed if one is supplied (CC0 or owned), ducked under the voice;
+- **Mixing**: the lines at their start times, a music bed (CC0, CC BY or owned), ducked under the voice;
   loudness normalized for the web (−16 LUFS).
 - **Subtitles out**: `.vtt` for the docs' player, `.srt` for video sites; English first, other languages from
   translated lines with the same cues (Open question 3).

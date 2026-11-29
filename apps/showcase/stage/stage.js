@@ -276,9 +276,13 @@
   }
 
   window.stage = {
-    /** The title card's line, the story's parts (`{ title, what }`) for the rail and their card, and the sizes of the stage's frames. */
-    setup({ title, frame, parts = [] }) {
+    /**
+     * The title card's line, the story's parts (`{ title, what }`) for the rail and their card, the end card's credit
+     * and the sizes of the stage's frames.
+     */
+    setup({ title, frame, parts = [], credit = '' }) {
       $('card-title').querySelector('.line').textContent = title;
+      $('card-end').querySelector('.credit').textContent = credit;
       const element = (tag, className, text = '') =>
         Object.assign(document.createElement(tag), { className, textContent: text });
       $('rail').replaceChildren(

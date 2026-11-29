@@ -55,6 +55,9 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
 - **The voice is a model whose license allows this use, pinned and checked**: `VOICE` in `lib/voice.mjs` names its
   files' release and each one's SHA-256, and Kokoro runs in a Python environment of its own, never bundled. A reading
   is never committed; it lives in the take's results.
+- **The music is a track whose license allows this use and redistribution (CC0 or CC BY, never NC, ND or SA), pinned
+  and checked, its credit on the end card**: `MUSIC` in `lib/music.mjs` names its URL, SHA-256, length and loudness;
+  the track is downloaded at the cut, never committed.
 - **The checkout's packages are linked from this repository, never installed** (`linkPackages` in
   `lib/workspace.mjs`): a run tests this commit's reporter.
 - **A label a beat finds by its name is part of the check**: renaming a button or a command title a beat clicks (the

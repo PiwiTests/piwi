@@ -1,8 +1,8 @@
 // The cut: renders a take's video from its master and its log. The stage page (`stage/`) draws each output frame from
 // the plan (`cut-plan.mjs`) on the master's frame, which a decoder feeds it in order; Playwright screenshots it and
 // ffmpeg encodes the frames, in time ranges side by side. From that render come the full cut (MP4 and WebM, with and
-// without the subtitles burned in, voiced when the take was), the voice track, the teaser, a clip per beat, the
-// posters, the subtitles, the cue sheet, the chapters and the contact sheet.
+// without the subtitles burned in, over the music, voiced when the take was), the voice track, the teaser, a clip per
+// beat, the posters, the subtitles, the cue sheet, the chapters and the contact sheet.
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import * as fs from 'node:fs';
@@ -23,6 +23,7 @@ import {
   toSrt,
   toVtt,
 } from './timeline.mjs';
+import { MUSIC, ensureMusic, soundArguments } from './music.mjs';
 import { mixArguments } from './voice.mjs';
 import { REPO_ROOT } from './workspace.mjs';
 
@@ -342,7 +343,7 @@ export async function cut({
   if (flashFrame === null) throw new Error(`no frame of ${master} shows the sync flash`);
   const dpr = size / 1080;
   const plan = planCut(log, { flashFrame, frames, dpr, only: beats });
-  const setup = { title: log.story[0].lines[0], parts: plan.parts };
+  const setup = { title: log.story[0].lines[0], parts: plan.parts, credit: MUSIC.credit };
   for (const family of ['Inter', 'JetBrains Mono']) {
     const found = String(execFileSync('fc-match', ['-f', '%{family}', family])).split(',')[0];
     if (found !== family) say(`  ${family} is not installed: the stage draws in ${found} instead`);
@@ -372,7 +373,15 @@ export async function cut({
   };
   signal?.addEventListener('abort', stop, { once: true });
   if (signal?.aborted) stop();
-  const summary = { take, size, duration: plan.duration, frames: plan.frames.length, flashFrame, master: log.master };
+  const summary = {
+    take,
+    size,
+    duration: plan.duration,
+    frames: plan.frames.length,
+    flashFrame,
+    master: log.master,
+    music: MUSIC.credit,
+  };
   try {
     // The frames, in `renderers` ranges side by side.
     const count = plan.frames.length;
@@ -448,25 +457,46 @@ export async function cut({
         ffmpeg([...mix, '-map', '[voice]', ...flags('-c:a aac -b:a 160k'), voice]),
       );
     }
-    // The full cut: voiced, its captions in the subtitle files, when the take was voiced; with the subtitles burned in,
-    // silent.
-    const sound = (codec) => (voice ? ['-i', voice, '-map', '0:v', '-map', '1:a', ...flags(codec)] : ['-an']);
+    // The sound: the music, under the voice when the take was voiced, which ducks it for each line.
+    const music = ensureMusic(undefined, (step) => say(`  ${step}`));
+    const soundtrack = path.join(work, 'sound.wav');
+    await ffmpeg([...soundArguments({ file: music, seconds: plan.duration, voice }), '-map', '[sound]', soundtrack]);
+    // The full cut: voiced, its captions in the subtitle files, when the take was voiced; the subtitled cut with them
+    // burned in. Both over the music.
+    const withSound = ['-i', soundtrack];
+    const audio = (at, codec) => ['-map', `${at}:a`, ...flags(codec)];
+    const aac = '-c:a aac -b:a 160k';
+    const opus = '-c:a libopus -b:a 96k';
     if (!videoOnly || voice) {
       await timed(`${NAME}.mp4`, () =>
-        ffmpeg([...input, ...sound('-c:a aac -b:a 160k'), ...h264, path.join(out, `${NAME}.mp4`)]),
+        ffmpeg([...input, ...withSound, '-map', '0:v', ...audio(1, aac), ...h264, path.join(out, `${NAME}.mp4`)]),
       );
     }
     if (!videoOnly || !voice) {
       await timed(`${NAME}-subtitled.mp4`, () =>
-        ffmpeg([...withPlates, ...subtitled, '-an', ...h264, path.join(out, `${NAME}-subtitled.mp4`)]),
+        ffmpeg([
+          ...withPlates,
+          ...withSound,
+          ...subtitled,
+          ...audio(2, aac),
+          ...h264,
+          path.join(out, `${NAME}-subtitled.mp4`),
+        ]),
       );
     }
     if (!videoOnly) {
       await timed(`${NAME}.webm`, () =>
-        ffmpeg([...input, ...sound('-c:a libopus -b:a 96k'), ...vp9, path.join(out, `${NAME}.webm`)]),
+        ffmpeg([...input, ...withSound, '-map', '0:v', ...audio(1, opus), ...vp9, path.join(out, `${NAME}.webm`)]),
       );
       await timed(`${NAME}-subtitled.webm`, () =>
-        ffmpeg([...withPlates, ...subtitled, '-an', ...vp9, path.join(out, `${NAME}-subtitled.webm`)]),
+        ffmpeg([
+          ...withPlates,
+          ...withSound,
+          ...subtitled,
+          ...audio(2, opus),
+          ...vp9,
+          path.join(out, `${NAME}-subtitled.webm`),
+        ]),
       );
     }
 

@@ -492,6 +492,17 @@ html.plate #stage {
   color: var(--teal);
 }
 
+.card .credit {
+  position: absolute;
+  bottom: 44px;
+  left: 0;
+  right: 0;
+  margin: 0;
+  font-size: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+
 #card-intro {
   gap: 40px;
 }
