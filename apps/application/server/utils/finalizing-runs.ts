@@ -1,9 +1,9 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { testRuns } from '../database/schema';
 import type { DbClient } from '../database';
 import { runEventBus } from './run-events';
 import { runFinalizeSideEffects } from './run-finalize-side-effects';
-import { runCommit, runOrigin } from '#shared/run-eligibility';
+import { updateRunMetadata } from './run-metadata';
 
 /**
  * The metadata key where a `finalizing` run keeps the status its reporter sent
@@ -36,39 +36,41 @@ export function readPendingStatus(metadata: unknown): string | undefined {
  * Give a `finalizing` run the status its reporter sent to `/finish`, or with its
  * results (`/upload/results`), announce its end and fire the finish-time side
  * effects, as `/finish` does for a run with no uploads pending. A settled run
- * holds no stream token, so it takes no more files. The update applies only
- * while the run is still finalizing, so when the report upload and the
- * stale-run sweep reach the same run, only one of them settles it. Returns the
- * status set, or null when the run had already left `finalizing`.
+ * holds no stream token, so it takes no more files. The status and metadata
+ * come from the run as stored when it settles, with only the pending status
+ * taken out, so what another request wrote to its metadata meanwhile stays
+ * (`updateRunMetadata`). The update applies only while the run is still
+ * finalizing, so when the report upload and the stale-run sweep reach the same
+ * run, only one of them settles it. Returns the status set, or null when the
+ * run had already left `finalizing`.
  */
 export async function settleFinalizingRun(
   db: DbClient,
-  run: { id: number; projectId: number; metadata: unknown },
+  run: { id: number; projectId: number },
 ): Promise<string | null> {
-  const status = readPendingStatus(run.metadata) ?? UNKNOWN_FINAL_STATUS;
-  const metadata = metadataCopy(run.metadata);
-  delete metadata[PENDING_STATUS_KEY];
+  let status = UNKNOWN_FINAL_STATUS;
+  const metadata = await updateRunMetadata(
+    db,
+    run.id,
+    (stored) => {
+      status = readPendingStatus(stored) ?? UNKNOWN_FINAL_STATUS;
+      const next = metadataCopy(stored);
+      delete next[PENDING_STATUS_KEY];
+      return next;
+    },
+    () => ({ status, streamToken: null, updatedAt: new Date() }),
+    eq(testRuns.status, 'finalizing'),
+  );
+  if (!metadata) return null;
 
-  const settled = await db
-    .update(testRuns)
-    .set({
-      status,
-      metadata,
-      origin: runOrigin(metadata),
-      commit: runCommit(metadata),
-      streamToken: null,
-      updatedAt: new Date(),
-    })
-    .where(and(eq(testRuns.id, run.id), eq(testRuns.status, 'finalizing')))
-    .returning({ id: testRuns.id, isFullRun: testRuns.isFullRun });
-  if (settled.length === 0) return null;
+  const [settled] = await db.select({ isFullRun: testRuns.isFullRun }).from(testRuns).where(eq(testRuns.id, run.id));
 
   runEventBus.publish(run.id, { type: 'run-finished', data: { status } });
   runEventBus.publishGlobal({ type: 'run-finished', runId: run.id, projectId: run.projectId, status });
   await runFinalizeSideEffects(db, run.id, {
     projectId: run.projectId,
     metadata,
-    isFullRun: settled[0]!.isFullRun,
+    isFullRun: settled?.isFullRun ?? null,
     status,
   });
   runEventBus.cleanup(run.id);

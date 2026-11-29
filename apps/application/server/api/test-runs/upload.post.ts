@@ -266,7 +266,6 @@ async function handleUpload(
   let project: Project | undefined;
   let attachingToExistingRun = false;
   let existingRunStatus: string | undefined;
-  let existingRunMetadata: unknown;
 
   if (existingTestRunId) {
     const existingRunRows = await db.select().from(testRuns).where(eq(testRuns.id, existingTestRunId));
@@ -281,7 +280,6 @@ async function handleUpload(
     }
     attachingToExistingRun = true;
     existingRunStatus = existingRun.status;
-    existingRunMetadata = existingRun.metadata;
   }
 
   if (!project) {
@@ -457,11 +455,7 @@ async function handleUpload(
     if (attachingToExistingRun) {
       const settledStatus =
         existingRunStatus === 'finalizing'
-          ? await settleFinalizingRun(db, {
-              id: testRun.id,
-              projectId: testRun.projectId,
-              metadata: existingRunMetadata,
-            })
+          ? await settleFinalizingRun(db, { id: testRun.id, projectId: testRun.projectId })
           : null;
 
       if (!settledStatus) {
