@@ -38,10 +38,10 @@ export function around(point, width) {
 
 /**
  * `view` no closer than `minWidth` of the world (the output's width in master pixels: one output pixel a master
- * pixel at most), nor wider than `maxWidth`.
+ * pixel at most), or than its own `minWidth` when it has one (a look's, closer), nor wider than `maxWidth`.
  */
 export function clamp(view, { minWidth, maxWidth = Number.POSITIVE_INFINITY }) {
-  return { ...view, width: Math.min(maxWidth, Math.max(minWidth, view.width)) };
+  return { ...view, width: Math.min(maxWidth, Math.max(view.minWidth ?? minWidth, view.width)) };
 }
 
 /** How long the move from `from` to `to` takes, in seconds, for a world `span` wide. */

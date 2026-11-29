@@ -38,10 +38,11 @@ const ZOOM = { below: 0.7, scale: 0.75, holdS: 1.4 };
 const SHOT = { leadS: 0.15, groupS: 2.5 };
 
 /**
- * A look frames its box with a margin of `pad` of its size on each side, closer than the window by `gain` at least; a
- * look at the agent's chat, which has no box, its newest messages: the lower `chat` of its height.
+ * A look frames its box with a margin of `pad` of its size on each side, closer than the window by `gain` at least, and
+ * up to `upscale` output pixels a master pixel, past the master's own; a look at the agent's chat, which has no box,
+ * its newest messages: the lower `chat` of its height.
  */
-export const LOOK = { pad: 0.12, gain: 1.2, chat: 0.6 };
+export const LOOK = { pad: 0.12, gain: 1.2, chat: 0.6, upscale: 1.5 };
 
 /**
  * A quiet stretch of a beat (no line read, no gesture, no window coming or going) longer than `afterMs` plays at
@@ -274,7 +275,8 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     const bottom = Math.min(given.y + given.height, content.y + content.height);
     if (right <= x || bottom <= y) return null;
     const box = { x, y, width: right - x, height: bottom - y };
-    const view = clamp(fit(box, LOOK.pad, band), limits);
+    const close = { ...limits, minWidth: limits.minWidth / LOOK.upscale };
+    const view = { ...clamp(fit(box, LOOK.pad, band), close), minWidth: close.minWidth };
     if (fitOf([g.window]).width / view.width < LOOK.gain) return null;
     const height = view.width / (16 / 9);
     const inside = (v, lo, size, w) =>

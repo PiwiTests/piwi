@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import {
   AGENT,
   FAST,
+  LOOK,
   RAIL_BAND,
   TITLE_BAR,
   agentPanel,
@@ -175,6 +176,16 @@ describe('a look', () => {
     // The box's middle, moved by the dashboard's place on the stage, is in the middle of the output.
     const middle = { x: view.x + (box.x + box.width / 2) * at(cut(6000)).scale, y: 0 };
     assert.ok(Math.abs(middle.x - 960) < 1, `the box in the middle (${middle.x})`);
+  });
+
+  test('comes closer than the master’s own pixels, up to its upscale', () => {
+    // The box, 900 master pixels wide with its margin, takes the output's 1920 at no more than `LOOK.upscale` a pixel.
+    assert.ok(Math.abs(at(cut(6000)).scale - LOOK.upscale) < 1e-6, `${at(cut(6000)).scale}`);
+    const wide = take();
+    wide.gestures.push({ ...log.gestures.at(-1), box: { x: 400, y: 600, width: 2600, height: 160 } });
+    const plan = planCut(wide, { flashFrame: 24, frames: 10_000 });
+    const scale = plan.frames[Math.round(cut(6000) * 30)].scale;
+    assert.ok(scale < 1 && scale > 0.45, `a wide box framed whole (${scale})`);
   });
 
   test('moves back to the beat’s windows once it ends, and moves no pointer', () => {

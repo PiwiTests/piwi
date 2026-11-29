@@ -60,7 +60,7 @@ its own, and VS Code keeps its own title bar, where its palette drops; it names 
 take run as root, and the extension is the packaged one, installed, so no `[Extension Development Host]` precedes it.
 VS Code shows little but the code and Piwi's marks (`lib/editor.mjs`). The camera holds still during a line except where a
 gesture needs another window, zooms on a gesture only into the dashboard (shown whole at half the master's pixels) and
-into what a beat looks at, and never zooms in a 4K cut, whose output pixels are the master's own. The subtitles are the stage's own plates, overlaid by ffmpeg, so
+into what a beat looks at, up to 1.5 output pixels a master pixel, the only zoom of a 4K cut, whose output pixels are the master's own. The subtitles are the stage's own plates, overlaid by ffmpeg, so
 one render gives the cut with and without them; the cards show their own lines, which the burned subtitles leave out.
 The teaser is the story from the red run to the fix written, no step the next one needs left out, about 45 s at the full
 cut's 1920 × 1080 and about its bitrate, within 7 MB: past D10's size for a committed file, so it is published as the

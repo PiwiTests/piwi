@@ -118,6 +118,21 @@ const testLine = (repo, title) =>
     .split('\n')
     .findIndex((text) => text.includes(`test('${title}'`)) + 1;
 
+/** The text of the active editor's line that a running test's mark (`Worker 1 · …`) follows, or null. */
+const markedLine = (vscode) =>
+  vscode.evaluate(() => {
+    for (const span of document.querySelectorAll('.editor-group-container.active .view-line span')) {
+      if (!/^"Worker \d+/.test(getComputedStyle(span, '::after').content)) continue;
+      return (
+        span
+          .closest('.view-line')
+          ?.textContent?.replace(/\u00a0/g, ' ')
+          .trim() || null
+      );
+    }
+    return null;
+  });
+
 /** Waits until VS Code marks the line a running test is in, and gives the marks. */
 const runningLineShown = (vscode) =>
   waitFor(
@@ -220,7 +235,7 @@ export const STORY = [
     lines: {
       en: [
         'The checkout was redesigned, and CI went red on main.',
-        { text: 'Piwi kept the failure: the button the test clicks is gone,', at: 'failure' },
+        { text: 'Piwi’s failure page says why: the button the test clicks is gone,', at: 'failure' },
         { text: 'and it names the fix: the button is now “Pay now”.', at: 'fix' },
       ],
     },
@@ -239,15 +254,19 @@ export const STORY = [
         .or(dashboard.getByText('was not found on the page'))
         .first()
         .waitFor();
-      // The headline names the locator that broke, and Most likely the one that matches the button now.
+      // Most likely says why; the next step's change, from the failing line to the locator that matches now.
       const mostLikely = [
         dashboard.locator('[data-shot="most-likely"]').first(),
         dashboard.getByText('Most likely', { exact: true }).first(),
       ];
-      await gesture.look('dashboard', mostLikely, async () => {
-        await say('failure');
-        await say('fix');
-      });
+      await gesture.look('dashboard', mostLikely, () => say('failure'));
+      const change = dashboard.locator('[data-shot="next-step-change"] [data-diff]').first();
+      const diff = [
+        change.getByText('checkout-page.ts:19').first(),
+        change.getByText("'Place order'").first(),
+        change.getByText("'Pay now'").first(),
+      ];
+      await gesture.look('dashboard', diff, () => say('fix'));
     },
     async check({ dashboard, state, instance }) {
       const run = state.redRun;
@@ -298,15 +317,16 @@ export const STORY = [
     focus: ['dashboard', 'vscode'],
     lines: {
       en: [
-        { text: '“Debug in my editor” opens VS Code at the failing line,', at: 'debug' },
-        { text: 'and runs the test there, headed, stopping at it.', at: 'running' },
+        { text: 'With Piwi’s VS Code extension, “Debug in my editor”', at: 'debug' },
+        { text: 'opens the failing line and runs the test there, headed.', at: 'running' },
       ],
     },
     async run({ dashboard, vscode, gesture, set, state, say }) {
       await gesture.click('dashboard', dashboard.getByRole('tab', { name: /Source/ }));
-      await say('debug', { hold: false });
+      const debug = dashboard.getByRole('button', { name: 'Debug in my editor' }).first();
+      await gesture.look('dashboard', debug, () => say('debug'));
       const links = set.editorLinks.length;
-      await gesture.click('dashboard', dashboard.getByRole('button', { name: 'Debug in my editor' }).first());
+      await gesture.click('dashboard', debug);
       state.debugLink = await waitFor(() => set.editorLinks[links], 'the link the dashboard handed to VS Code');
       const prompt = vscode.locator('.notification-toast', { hasText: 'Debug this test here?' });
       await gesture.click('vscode', prompt.getByRole('button', { name: 'Debug' }));
@@ -379,7 +399,7 @@ export const STORY = [
     lines: {
       en: [
         { text: 'The test stops at the failing line.', at: 'stopped' },
-        { text: 'Piwi Picker, the browser extension, shows the stop and its controls.', at: 'controls' },
+        { text: 'Piwi Picker, a browser extension, shows the paused test and its controls.', at: 'controls' },
       ],
     },
     async run({ vscode, runs, gesture, say }) {
@@ -483,14 +503,18 @@ export const STORY = [
     focus: ['vscode', 'test-browser', 'vscode'],
     lines: {
       en: [
-        'The redesign also added a box to tick.',
+        { text: 'The redesign also added a box to tick, which the test misses.', at: 'box' },
         { text: 'Record from the paused test: the click is written as a new step.', at: 'recorded' },
-        { text: 'The fix is written. End the paused run: it has the old code.', at: 'end' },
+        { text: 'The fix is written. Stop the paused run: it still runs the old code.', at: 'end' },
       ],
     },
     async run({ vscode, runs, testPage, gesture, palette, say }) {
-      await palette('Piwi: Record at the stop');
       const page = await testPage();
+      // The cursor off the line of a locator, whose matches the paused page outlines, over the box's label.
+      await goToLine(vscode, gesture, FAILING_LINE - 4);
+      const box = [page.getByLabel('I accept the terms'), page.getByText('I accept the terms').first()];
+      await gesture.look('test-browser', box, () => say('box'));
+      await palette('Piwi: Record at the stop');
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording · 1 step' }).waitFor({ timeout: 30_000 });
       await gesture.click('test-browser', page.getByLabel('I accept the terms'));
@@ -543,9 +567,11 @@ export const STORY = [
         // The test's line carries the CI failure's note, whose hover opens under a pointer resting there.
         await goToLine(vscode, gesture, testLine(repo, 'places an order'), { keys: true });
         await gesture.press('vscode', 'Control+Shift+Alt+K');
-        await say('running', { hold: false });
         // The editor marks the line of the call the test is in, once the test reaches the spec's own calls.
         state.runningLines = await runningLineShown(vscode);
+        const marked = await markedLine(vscode);
+        if (marked) await gesture.look('vscode', codeLine(vscode, marked), () => say('running', { hold: false }));
+        else await say('running', { hold: false });
         await palette("Piwi: Watch a worker's test");
         const view = await waitFor(() => workerView(vscode), "the worker's panel beside the editor");
         const image = view.locator(`img#page[alt="${WORKER_IMAGE}"]`);
@@ -601,7 +627,8 @@ export const STORY = [
       en: [
         'The fix is pushed, and CI runs the suite on three workers.',
         { text: 'On the run page, Watch all shows each worker’s page, live.', at: 'all' },
-        { text: 'Pause a CI test live, before a step you doubt, and look at its page.', at: 'paused' },
+        { text: 'Open one, and pause it live:', at: 'pause' },
+        { text: 'the CI test waits on its page until you resume it.', at: 'paused' },
       ],
     },
     async run({ set, repo, dashboard, instance, gesture, state, say }) {
@@ -634,7 +661,9 @@ export const STORY = [
       await gesture.click('dashboard', tile);
       const panel = dashboard.getByTestId('lane-panel');
       await panel.getByTestId('live-frame').waitFor({ timeout: 60_000 });
-      await gesture.click('dashboard', panel.getByTestId('live-control-pause'), { timeout: 30_000 });
+      const pause = panel.getByTestId('live-control-pause');
+      await gesture.look('dashboard', pause, () => say('pause', { hold: false }));
+      await gesture.click('dashboard', pause, { timeout: 30_000 });
       const pausedBy = panel.getByTestId('live-paused-by');
       await pausedBy.waitFor({ timeout: 60_000 });
       state.pausedSaid = (await pausedBy.innerText()).trim();
@@ -709,7 +738,7 @@ export const STORY = [
     lines: {
       en: [
         'A new test to finish: after the order, it should open the orders.',
-        { text: 'Debug it to the line where those steps go.', at: 'debug' },
+        { text: 'Debug it, stopping where those steps go.', at: 'debug' },
       ],
     },
     async run({ editor, vscode, runs, gesture, palette, repo, state, say }) {
@@ -760,10 +789,10 @@ export const STORY = [
     lines: {
       en: [
         'A coding agent can drive these runs too, through Piwi’s MCP server.',
-        { text: 'Copy its setup into your agent, and ask it to finish the test.', at: 'ask' },
-        { text: 'A script plays the agent here: it reads the page, clicks Orders,', at: 'works' },
+        { text: 'Copy Piwi’s MCP setup into your agent, and ask it to finish the test.', at: 'ask' },
+        { text: 'Scripted here, as any MCP agent would: it reads the page, clicks Orders,', at: 'works' },
         { text: 'writes the click and the check into the test,', at: 'writes' },
-        { text: 'then resumes the run: the new test passes.', at: 'done' },
+        { text: 'then resumes the run, and the new test passes.', at: 'done' },
       ],
     },
     async run({ editor, vscode, runs, gesture, palette, state, say }) {
@@ -849,10 +878,10 @@ export const STORY = [
       await vscode.locator('.view-line', { hasText: 'Your orders' }).waitFor({ timeout: 30_000 });
       await gesture.look('vscode', codeLine(vscode, "name: 'Orders' }).click()"), () => say('writes'));
       await gesture.look('agent', null, async () => {
-        await say('done', { hold: false });
         await call('run_control', { run, stop, action: 'resume' }, 'resume the run', () => ({ result: 'resumed' }));
         await runEnded(runs);
         await tell({ reply: 'Done: the test opens the orders and checks that their page shows. Its run passed.' });
+        await say('done');
       });
       // The person keeps what the agent wrote once it is done.
       await palette('File: Save All');

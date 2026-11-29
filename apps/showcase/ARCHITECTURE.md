@@ -183,7 +183,7 @@ story's 31 lines read in about 40 s on four cores, 108 s spoken against the 110 
 ## The cut
 
 `--cut <take's results>` (`npm run showcase:cut`) renders the video into `<take>/cut/`, or `--out`. `--size 2160`
-renders the 4K cut (the camera then never zooms: the master's own pixels are the limit), `--renderers` the number of
+renders the 4K cut (the camera then zooms only on a look, past the master's own pixels), `--renderers` the number of
 stage pages side by side (2), `--beats a,b` those beats alone, without the cards (the parts' included). The cut
 refuses an `--out` that is, or holds, the take it reads (`refusal`, `lib/results.mjs`), and a master that ends before
 the take's last beat. A signal stops it: every ffmpeg ends, the browser closes and its work folder goes; a renderer
@@ -203,17 +203,17 @@ that fails stops the others, and the work folder goes once their encoders have e
   (`world`). VS Code keeps its own title bar: its command center drops Quick Open and the command palette over it. A beat shows the windows of its focus and
   of its gestures, each while the master shows it (its layer raised, the test's browser up), fading in and out.
 - **The camera** (`lib/camera.mjs`): a view of the world at 16:9, eased (cubic, in and out) over 0.6 to 0.9 s from
-  wherever it is, never closer than one output pixel a master pixel, a window shown whole framed below the parts' rail
-  (`RAIL_BAND`). A beat starts on its first window, moved to under a part's card before it; a raise brings it to the
-  window raised (before the gesture that needs it waits for its element); a gesture in another window moves it there
-  (with the other tiles that gestures act in within 2.5 s); a gesture in a window shown smaller than 0.7 zooms in on its
-  point and back out 1.4 s after it acts; a look frames its box with a margin (`LOOK`), within its window and clamped to
-  the master's pixels (the agent's chat, its newest messages), from its start to its end, then the beat's windows of its
-  layer, unless the next event moves the camera first; a window that comes up brings the camera to it and the beat's
-  other tiles; a beat without gestures shows the next window of its focus at each line, its last line all of them when
-  there are more windows than lines. Between those, the camera holds still. Of those shots it keeps only the moves that
-  earn their place (`calmShots`, `CALM`): a move to what is already on screen is left out when it would come closer by
-  less than 1.35× or when the wide view already reads (a page's CSS pixel at an output pixel or more,
+  wherever it is, never closer than one output pixel a master pixel but on a look, a window shown whole framed below the
+  parts' rail (`RAIL_BAND`). A beat starts on its first window, moved to under a part's card before it; a raise brings
+  it to the window raised (before the gesture that needs it waits for its element); a gesture in another window moves it
+  there (with the other tiles that gestures act in within 2.5 s); a gesture in a window shown smaller than 0.7 zooms in
+  on its point and back out 1.4 s after it acts; a look frames its box with a margin (`LOOK`), within its window, up to
+  1.5 output pixels a master pixel (the agent's chat, its newest messages), from its start to its end, then the beat's
+  windows of its layer, unless the next event moves the camera first; a window that comes up brings the camera to it and
+  the beat's other tiles; a beat without gestures shows the next window of its focus at each line, its last line all of
+  them when there are more windows than lines. Between those, the camera holds still. Of those shots it keeps only the
+  moves that earn their place (`calmShots`, `CALM`): a move to what is already on screen is left out when it would come
+  closer by less than 1.35× or when the wide view already reads (a page's CSS pixel at an output pixel or more,
   `windows[id].dpr`), and moves of a beat 2.5 s apart or less join into one, to a view holding both, left out when it
   comes out barely different. A look escapes both: it is kept, and nothing joins it. `cut.json`'s `camera` lists the
   moves planned and kept, each with its two scales.
