@@ -10,6 +10,7 @@ import type { Page } from '@playwright/test';
 import { PROJECT } from '#shared/test-project-names';
 import { ProjectRole } from '#shared/permissions';
 import type { DashboardView } from '#shared/handlers/dashboards';
+import { waitForHydration } from './utils';
 import { createMember } from './utils/access';
 
 let openProjectId = 0;
@@ -232,6 +233,8 @@ test.describe('Dashboards UI', () => {
     await expect(page.getByTestId('dashboard-meta')).toContainText('The checkout suite, week by week.');
 
     await page.goto('/analytics/dashboards');
+    // The list is server-rendered: its row menus open once the page has hydrated.
+    await waitForHydration(page);
     const row = page.getByTestId(`dashboard-row-${view.id}`);
     await expect(row).toContainText('Checkout health', { timeout: 30_000 });
     await row.getByRole('button', { name: 'Actions: Checkout health' }).click();
