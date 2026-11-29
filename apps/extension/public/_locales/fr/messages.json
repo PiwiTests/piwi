@@ -36,6 +36,24 @@
       }
     }
   },
+  "common_healthWireDashboardTooOld": {
+    "message": "$host$ est plus ancien que ce Piwi Picker : mettez le tableau de bord à jour, sinon il risque de ne pas lire tout ce que Piwi Picker envoie.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
+  "common_healthWireToolTooOld": {
+    "message": "$host$ attend un Piwi Picker plus récent : mettez Piwi Picker à jour, sinon $host$ risque de ne pas lire tout ce que Piwi Picker envoie.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "common_healthUnreachable": {
     "message": "$host$ ne répond plus depuis $time$, $settings$.",
     "placeholders": {
@@ -49,6 +67,19 @@
       },
       "time": {
         "content": "$3",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "common_healthNotRunning": {
+    "message": "L’instance $host$ n’est pas en service depuis $time$ : elle démarre, ou la personne qui la gère l’a arrêtée.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
         "example": "10:42 AM"
       }
     }
@@ -155,6 +186,15 @@
         "example": "500"
       }
     }
+  },
+  "common_instanceReadOnly": {
+    "message": "L’instance est en lecture seule pour l’instant : elle n’accepte rien de nouveau avant de redevenir modifiable."
+  },
+  "common_instanceNotRunning": {
+    "message": "L’instance n’est pas en service : elle démarre, ou la personne qui la gère l’a arrêtée. Réessayez dans une minute."
+  },
+  "common_instanceQuotaFiles": {
+    "message": "Le stockage de l’instance est plein, elle n’accepte donc aucune capture d’écran pour l’instant : envoyez le rapport de bug sans elles."
   },
   "common_instanceUnreachable": {
     "message": "Piwi Picker n’a pas pu joindre l’instance : vérifiez l’adresse, et qu’elle est démarrée."
@@ -611,6 +651,15 @@
       }
     }
   },
+  "options_healthNotRunning": {
+    "message": "Hors service depuis $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "options_healthUnauthorized": {
     "message": "Clé refusée depuis $time$",
     "placeholders": {
@@ -1033,6 +1082,9 @@
   },
   "options_connectExpired": {
     "message": "Le code a expiré avant d’être autorisé. Cliquez sur Se connecter pour recommencer."
+  },
+  "options_connectReadOnly": {
+    "message": "L’instance est en lecture seule pour l’instant et ne connecte aucun nouveau navigateur avant de redevenir modifiable : utilisez plutôt une clé d’API."
   },
   "options_connectCancelled": {
     "message": "Connexion annulée."

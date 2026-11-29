@@ -53,6 +53,7 @@ export interface LandingCard {
 export const RECIPES_BY_GROUP: Record<string, SidebarItem[]> = {
   'Explain the failures': [
     { text: 'Regression or flake?', link: '/recipes/regression-or-flaky' },
+    { text: 'Fails on CI, passes locally', link: '/recipes/fails-on-ci' },
     { text: 'Triage a run gone red', link: '/recipes/mass-failure' },
     { text: 'Cut costly flakiness', link: '/recipes/flaky-cleanup' },
   ],
@@ -204,7 +205,7 @@ export const guideSidebar: SidebarGroup[] = [
   {
     text: 'Set up',
     items: [
-      { text: 'Reporter', link: '/guide/reporter' },
+      { text: 'Reporter', link: '/guide/reporter', items: [{ text: 'Bun', link: '/guide/bun' }] },
       { text: 'Capture fixtures', link: '/guide/capture-fixtures' },
       { text: 'CI & sharding', link: '/guide/ci' },
       { text: 'Source control', link: '/guide/source-control' },
@@ -244,9 +245,12 @@ export const selfHostingSidebar: SidebarGroup[] = [
     text: 'Configure',
     items: [
       { text: 'Authentication', link: '/operate/authentication' },
+      { text: 'Two-factor sign-in', link: '/operate/two-factor-sign-in' },
       { text: 'Access, roles and groups', link: '/operate/project-access' },
       { text: 'API keys', link: '/operate/api-keys' },
+      { text: 'Audit log', link: '/operate/audit-log' },
       { text: 'Credentials', link: '/operate/credentials' },
+      { text: 'Per-user credentials', link: '/operate/per-user-credentials' },
       { text: 'Localization', link: '/operate/localization' },
       { text: 'Choose what you use', link: '/operate/capabilities' },
     ],
@@ -302,6 +306,7 @@ export const referenceSidebar: SidebarGroup[] = [
       { text: 'Configuration generator', link: '/reference/configuration/generator' },
       { text: 'Reporter options', link: '/reference/reporter-options' },
       { text: 'Coverage cost', link: '/reference/coverage-cost' },
+      { text: 'S3 permissions', link: '/reference/s3-permissions' },
     ],
   },
   {

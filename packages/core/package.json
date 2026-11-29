@@ -1,8 +1,8 @@
 {
   "name": "@piwitests/core",
-  "version": "0.75.0",
+  "version": "0.78.0",
   "license": "MIT",
-  "description": "Pure cross-cutting logic and wire shapes shared by the Piwi Dashboard app and the Playwright reporter",
+  "description": "Pure cross-cutting logic and wire shapes shared by the dashboard and the Playwright reporter",
   "private": true,
   "type": "module",
   "exports": {
@@ -24,6 +24,8 @@
     "./step-tree": "./src/step-tree.ts",
     "./test-meta": "./src/test-meta.ts",
     "./wire": "./src/wire.ts",
+    "./wire-version": "./src/wire-version.ts",
+    "./refusal": "./src/refusal.ts",
     "./recording": "./src/recording.ts",
     "./ide-recorder": "./src/ide-recorder.ts",
     "./run-channel": "./src/run-channel.ts",

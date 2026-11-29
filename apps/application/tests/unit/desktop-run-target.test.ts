@@ -11,6 +11,7 @@ import type { RunTargetMessage } from '@piwitests/editor/run-target-view';
 import { apiError } from '../../server/utils/api-error';
 import {
   answerRunRequest,
+  compareWithTeam,
   connectRunTarget,
   disconnectRunTarget,
   instanceUrlOf,
@@ -63,6 +64,8 @@ let verifyAt: string | null = null;
 let heldOnInstance: { id: string; state: string }[] = [];
 /** The project names the instance gives, in its snapshot and its describe answer. */
 let namesOnInstance: { id: number; name: string }[] = [{ id: 3, name: 'Checkout' }];
+/** Whether the describe answer says the key compares; left out when undefined. */
+let comparesOnInstance: boolean | undefined;
 
 function offer(): RunRequestOffer {
   return {
@@ -114,7 +117,9 @@ async function fakeInstance() {
       } else if (url === '/api/run-targets/requests') {
         res.end(JSON.stringify({ requests: [], stops: [], held: heldOnInstance }));
       } else if (url === '/api/run-targets/self') {
-        res.end(JSON.stringify({ projects: namesOnInstance }));
+        res.end(JSON.stringify({ projects: namesOnInstance, compares: comparesOnInstance }));
+      } else if (url.startsWith('/api/run-targets/projects/3/test-comparison?')) {
+        res.end(JSON.stringify({ testCase: { id: 12 } }));
       } else if (url.endsWith('/claim')) {
         const { expiresAt: _expiresAt, ...request } = offer();
         res.end(JSON.stringify(request));
@@ -165,6 +170,7 @@ afterEach(async () => {
   verifyAt = null;
   heldOnInstance = [];
   namesOnInstance = [{ id: 3, name: 'Checkout' }];
+  comparesOnInstance = undefined;
   resetDesktopRunTarget();
   await instance.close();
   fs.rmSync(folder, { recursive: true, force: true });
@@ -195,6 +201,31 @@ describe('the values the routes take', () => {
     expect(outcomeOf(null, false)).toBe('error');
     expect(outcomeOf(0, true)).toBe('stopped');
     expect(outcomeOf(null, true)).toBe('stopped');
+  });
+});
+
+describe('Compare with team instance', () => {
+  const query = { filePath: 'tests/checkout.spec.ts', title: 'pays with a saved card' };
+
+  test('asks about the project the folder is linked to, with the key, and says whether the key compares', async () => {
+    comparesOnInstance = true;
+    useKeptKey(instance.url, KEY, new Map([[3, folder]]));
+    await until(() => runTargetConnection().compares === true);
+
+    const answer = await compareWithTeam(path.join(folder, 'tests', '..'), query);
+    expect(answer).toEqual({ ok: true, instance: instance.url, projectId: 3, answer: { testCase: { id: 12 } } });
+    const asked = instance.calls.find((c) => c.path.startsWith('/api/run-targets/projects/3/test-comparison?'))!;
+    expect(new URL(asked.path, instance.url).searchParams.get('title')).toBe('pays with a saved card');
+
+    expect(await compareWithTeam(os.tmpdir(), query)).toMatchObject({ ok: false, problem: 'no-team-project' });
+  });
+
+  test('a key made before it could compare reads false; with no connection, nothing is asked', async () => {
+    expect(await compareWithTeam(folder, query)).toMatchObject({ ok: false, problem: 'not-connected' });
+    comparesOnInstance = false;
+    useKeptKey(instance.url, KEY, new Map([[3, folder]]));
+    await until(() => runTargetConnection().compares === false);
+    expect(instance.calls.some((c) => c.path.includes('/test-comparison'))).toBe(false);
   });
 });
 
@@ -382,6 +413,68 @@ describe('a key the instance revoked', () => {
     expect(heard[heard.length - 1]).toMatchObject({ type: 'run-target', connection: { state: 'revoked' } });
 
     expect(await connectRunTarget(instance.url)).toMatchObject({ state: 'signing-in', error: null, errorCode: null });
+  });
+});
+
+describe('connecting to a read-only instance', () => {
+  /** An instance whose device flow refuses `refused` as read-only, answering the rest as a sign-in that waits. */
+  async function readOnlyAt(refused: '/api/extension/connect' | '/api/extension/connect/token') {
+    const server = http.createServer((req, res) => {
+      if (req.url === refused) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            statusCode: 409,
+            message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+            data: { errorCode: 'READ_ONLY' },
+          }),
+        );
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ deviceCode: 'dev', userCode: 'ABCD-EFGH', interval: 1, expiresIn: 600 }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { url, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
+  }
+
+  test('says so in its own words, as connect is refused', async () => {
+    const readOnly = await readOnlyAt('/api/extension/connect');
+    try {
+      expect(await connectRunTarget(readOnly.url)).toMatchObject({ state: 'none', errorCode: 'read-only' });
+    } finally {
+      await readOnly.close();
+    }
+  });
+
+  test('stops waiting for the sign-in once the instance refuses it, and says why', async () => {
+    const readOnly = await readOnlyAt('/api/extension/connect/token');
+    try {
+      expect(await connectRunTarget(readOnly.url)).toMatchObject({ state: 'signing-in' });
+      await until(() => runTargetConnection().errorCode === 'read-only');
+      expect(runTargetConnection()).toMatchObject({ state: 'none', errorCode: 'read-only' });
+    } finally {
+      await readOnly.close();
+    }
+  });
+});
+
+describe('connecting to an instance that is not running', () => {
+  test('says in its own words that the instance is not running, when a page in front of it says so', async () => {
+    const server = http.createServer((_req, res) => {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ statusCode: 503, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      expect(await connectRunTarget(url)).toMatchObject({ state: 'none', errorCode: 'not-running' });
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });
 

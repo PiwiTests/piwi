@@ -5,6 +5,8 @@ import { requireAuth } from '../../../utils/auth';
 import { mintAccountToken } from '../../../utils/account-tokens';
 import { isEmailConfigured, sendEmail, renderInviteEmail } from '../../../utils/email';
 import { requireRouteId } from '../../../utils/project-access';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -34,7 +36,11 @@ export default eventHandler(async (event) => {
   const { html, text } = renderInviteEmail(token, user.username, admin.name || admin.username);
 
   try {
-    await sendEmail({ to: user.email, subject: "You've been invited to Piwi Dashboard", html, text });
+    await sendEmail({ to: user.email, subject: "You've been invited to Piwi", html, text });
+    await recordAuditEvent(db, requestAuditActor(event, admin), {
+      action: 'user.invited',
+      subject: { type: 'user', id: user.id, name: user.username },
+    });
     console.info('[users/invite] Invite sent to user %d (%s)', user.id, user.email);
     return { success: true };
   } catch (err) {

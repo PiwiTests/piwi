@@ -124,6 +124,11 @@ export interface PiwiEnvVarMeta {
   requiredWhen?: PiwiEnvVarCondition;
   /** Docs-site page (+ optional `#anchor`) with the full story, e.g. 'storage#s3'. */
   docs?: string;
+  /**
+   * Left out of the configuration reference and its generator: a setting for whoever runs instances for others, who
+   * documents it where they run them. The variable is registered all the same, and the app shows it where it applies.
+   */
+  unlisted?: true;
   /** Behavioral fine print appended to the description in the reference table. */
   notes?: string;
   /**
@@ -243,7 +248,7 @@ export const PIWI_ENV_CATEGORIES: Record<PiwiEnvVarCategory, PiwiEnvVarCategoryM
     order: 13,
     intro:
       'Connect an issue tracker so pinned links unfurl and stay in sync. Setting `PIWI_JIRA_BASE_URL`, `PIWI_JIRA_EMAIL` and `PIWI_JIRA_API_TOKEN` creates a read-only, environment-managed Jira Cloud connection, and `PIWI_ZEPHYR_API_TOKEN` one for Zephyr Scale Cloud; otherwise connections are managed from **Settings → Integrations**.',
-    note: 'A connection base URL is administrator-supplied and trusted, so a self-hosted Jira on a private host works. See [Jira Cloud](/operate/integrations).',
+    note: 'A Jira site or an AI base URL set in Settings reaches a private address only on a host the environment sets or `PIWI_PRIVATE_HOSTS` lists. See [Private hosts](/operate/production-checklist#private-hosts).',
   },
   clustering: {
     title: 'Failure clustering',
@@ -418,6 +423,16 @@ export const PIWI_ENV_VARS = {
     since: '0.59.0',
     docs: 'features/assistant#privacy',
   },
+  PIWI_RETENTION_AUDIT_DAYS: {
+    description:
+      'Days the audit log (sign-ins, password changes, changes to users, roles, groups, project access, API keys and MCP clients, with the address each came from; Settings → Audit log) is kept before the nightly sweep deletes it (default 180; 0 keeps it forever).',
+    category: 'database',
+    type: 'number',
+    default: '180',
+    min: 0,
+    since: '0.79.0',
+    docs: 'operate/audit-log#retention',
+  },
   PIWI_RETENTION_CREDENTIAL_LOG_DAYS: {
     description:
       'Days the log of every credential use (Settings → Credentials) is kept before the nightly sweep deletes it (default 365; 0 keeps it forever).',
@@ -445,6 +460,17 @@ export const PIWI_ENV_VARS = {
     enum: ['local', 's3'],
     default: 'local',
     notes: 'Only the exact value `s3` selects S3; any other value falls back to local storage.',
+  },
+  PIWI_STORAGE_QUOTA_BYTES: {
+    description:
+      'The stored bytes Piwi keeps within: the stored files and the traces Settings → Storage totals, and the results the reporter sent for each run. At 80% and 95% of it, Piwi emails every administrator and shows them a banner. At the quota, Piwi keeps taking results and refuses every file (traces, screenshots, videos, attachments, reports, a bug report’s screenshots, imports), and each run says how many of its files were not kept. Past a ceiling, the bytes stored when the instance went over plus 10% of the quota, it refuses new runs too, while the runs in progress finish. Administrators are told by email and a banner at the quota and at the ceiling too, and both refusals stop once the usage falls below the quota. Unset, there is no quota.',
+    category: 'storage',
+    type: 'number',
+    min: 1024 * 1024,
+    since: '0.79.0',
+    unlisted: true,
+    notes:
+      'A refused file answers 409 with `errorCode` `STORAGE_QUOTA_FILES_REFUSED`, a refused run 409 with `STORAGE_QUOTA_EXCEEDED`.',
   },
   PIWI_STORAGE_PATH: {
     description: 'Directory for local file storage (when PIWI_STORAGE_TYPE is "local").',
@@ -513,13 +539,37 @@ export const PIWI_ENV_VARS = {
     requiredWhen: { PIWI_AUTH_ENABLED: 'true' },
     notes: 'The server refuses to start when auth is enabled and this is unset or shorter than 32 characters.',
   },
+  PIWI_AUTH_TWO_FACTOR: {
+    description:
+      'Who must sign in with two-factor (an authenticator code after the password or provider): "optional" (nobody), "administrators" or "everyone". Set, it pins the choice of Settings → Users. A person it names who has not turned two-factor on is sent to turn it on and reaches nothing else until they do; their API keys keep working.',
+    category: 'auth',
+    type: 'enum',
+    enum: ['optional', 'administrators', 'everyone'],
+    default: 'optional',
+    relevantWhen: { PIWI_AUTH_ENABLED: 'true' },
+    since: '0.79.0',
+    docs: 'operate/two-factor-sign-in#requiring-it',
+    notes:
+      'The server refuses to start on any other value, and on "administrators" or "everyone" while PIWI_SECRET_KEY is unset, since nobody could then turn two-factor on.',
+  },
   PIWI_SETUP_TOKEN: {
     description:
-      "A token the first-admin form asks for (`setupToken` in `POST /api/auth/setup`), so only whoever can read the server's settings creates the first administrator. The one-click deploy templates generate it. Unset, the first visitor to an instance with no administrator can create one.",
+      "A token the first-admin form asks for (`setupToken` in `POST /api/auth/setup`), so only whoever can read the server's settings creates the first administrator. A link to `/login#setup=<token>` fills it in. The one-click deploy templates generate it. Unset, the first visitor to an instance with no administrator can create one.",
     category: 'auth',
     secret: true,
     relevantWhen: { PIWI_AUTH_ENABLED: 'true' },
     since: '0.55.1',
+  },
+  PIWI_OPERATOR_TOKEN: {
+    description:
+      "A token that opens the operator routes to whoever runs the instance without an account in it, such as a hosting provider or a deployment script: GET /api/operator/usage (the instance's usage and what it is doing now, in counts only), /api/operator/notice (the banner signed-in users see), /api/operator/limits (the storage quota, the largest upload and results document and the retention, each in place of its variable, and read-only mode) and POST /api/operator/admin-invite (an administrator account for an address, whose one-time link goes to that address only). Sent as a Bearer token; never accepted as a session or an API key. Unset, the operator routes answer 404.",
+    category: 'auth',
+    secret: true,
+    example: 'a 64-char random hex string',
+    since: '0.79.0',
+    unlisted: true,
+    notes:
+      "At least 32 characters, with no space: a token it cannot take leaves the routes closed, and the first request to them logs a warning. The right token always passes; a client network that sends ten wrong tokens in 15 minutes is refused until the window ends, the network being the reverse proxy's unless PIWI_TRUST_PROXY is set. Generate one with `node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\"`.",
   },
   PIWI_METRICS_ENABLED: {
     description:
@@ -561,7 +611,7 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_TRUST_PROXY: {
     description:
-      'Set to "true" when a reverse proxy sits in front of Piwi, so per-IP rate limits on the auth endpoints key on the client address your proxy appends to X-Forwarded-For instead of on the proxy\'s own address (which would pool every client into one bucket). Leave off when clients connect directly: the header is client-controlled then, and trusting it would let a caller choose its own bucket.',
+      'Set to "true" when a reverse proxy sits in front of Piwi, so per-IP rate limits on the auth endpoints key on the client address your proxy appends to X-Forwarded-For instead of on the proxy\'s own address (which would pool every client into one bucket), and the audit log keeps that address. Leave off when clients connect directly: the header is client-controlled then, and trusting it would let a caller choose its own bucket.',
     category: 'auth',
     type: 'boolean',
     default: 'false',
@@ -1115,7 +1165,7 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_IMPORT_MAX_BYTES: {
     description:
-      'Max size of a single multipart upload, in bytes: one report or the files of one test, which the reporter sends in a request of their own, or an imported blob report or trace. Lower it to match a reverse proxy that rejects large bodies, so the import page rejects an oversized archive before uploading it. An import reads its archive whole, so it takes archives under 2 GiB whatever this allows.',
+      'Max size of a single multipart upload, in bytes: one report or the files of one test, which the reporter sends in a request of their own, or an imported blob report or trace. Lower it to match a reverse proxy that rejects large bodies, so the import page rejects an oversized archive before uploading it. A report, a trace, an attachment or an imported archive is read from its temp file, never whole into memory; an import reads each entry of its archive at once, so it takes archives under 2 GiB whatever this allows.',
     category: 'ingest',
     type: 'number',
     default: String(500 * 1024 * 1024),
@@ -1384,7 +1434,7 @@ export const PIWI_ENV_VARS = {
   PIWI_SMTP_FROM_NAME: {
     description: 'Display name for the from address (optional).',
     category: 'smtp',
-    default: 'Piwi Dashboard',
+    default: 'Piwi',
     relevantWhen: { PIWI_SMTP_HOST: '*' },
   },
   PIWI_SMTP_SECURE: {
@@ -1414,7 +1464,7 @@ export const PIWI_ENV_VARS = {
     type: 'url',
     example: 'https://jenkins.example.com/',
     since: '0.67.0',
-    docs: 'features/ci-rerun',
+    docs: 'features/ci-actions',
   },
   PIWI_CI_SERVER_USER: {
     description:
@@ -1434,13 +1484,22 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_CI_SERVER_HOSTS: {
     description:
-      'CI server hosts (comma-separated, e.g. jenkins.internal:8080) a CI re-run may reach on a private address, besides the host and port of PIWI_CI_SERVER_URL. A name without a port allows every port of that host. Any other host must resolve to public addresses only. A listed host may also be reached over http.',
+      'CI server hosts (comma-separated, e.g. jenkins.internal:8080) that every request to a CI server may reach on a private address, besides the host and port of PIWI_CI_SERVER_URL: a re-run or Flake Lab dispatch, a CI action’s Check and job listings, and a per-user token test. A name without a port allows every port of that host. Any other host must resolve to public addresses only, or the request is refused before it is sent; the desktop app reaches any host. A listed host may also be reached over http.',
     category: 'integrations',
     destination: 'Your CI server',
     type: 'list',
     example: 'jenkins.internal:8080',
     since: '0.67.0',
-    docs: 'features/ci-rerun',
+    docs: 'features/ci-actions',
+  },
+  PIWI_PRIVATE_HOSTS: {
+    description:
+      'Hosts (comma-separated, e.g. ollama:11434,jira.lan) a Jira site or an AI base URL set in Settings may reach on a private address: a loopback, private, link-local or reserved one. A name without a port allows every port of that host. The host of an address the environment sets (PIWI_JIRA_BASE_URL, PIWI_AI_BASE_URL and the AI roles’ base URLs) is allowed without being listed, and so is any address in the desktop app. Any other address must resolve to public addresses only.',
+    category: 'integrations',
+    type: 'list',
+    example: 'ollama:11434,jira.lan',
+    since: '0.79.0',
+    docs: 'operate/production-checklist#private-hosts',
   },
   PIWI_CI_SERVER_ALLOWED_INPUTS: {
     description:
@@ -1450,7 +1509,7 @@ export const PIWI_ENV_VARS = {
     example: 'TARGET_ENV,SUITE',
     since: '0.70.0',
     relevantWhen: { PIWI_CI_SERVER_URL: '*' },
-    docs: 'features/ci-rerun',
+    docs: 'features/ci-actions',
   },
   PIWI_JIRA_BASE_URL: {
     description: 'Base URL of the Jira Cloud site to connect (e.g. https://your-team.atlassian.net).',

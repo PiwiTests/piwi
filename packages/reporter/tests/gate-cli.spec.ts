@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseGateArgs, runGate } from '../src/cli/gate.js';
+import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
 
 const EMPTY_ENV = {} as NodeJS.ProcessEnv;
 const NO_DESKTOP = { PIWI_DESKTOP_CONFIG: '/nonexistent/desktop.json' } as NodeJS.ProcessEnv;
@@ -38,10 +39,9 @@ describe('parseGateArgs', () => {
     expect(parseGateArgs([...base, '--max-reused', '300'], EMPTY_ENV).policy).toMatchObject({ maxReused: 300 });
     expect(parseGateArgs([...base, '--max-reused', '25%'], EMPTY_ENV).policy).toMatchObject({ maxReusedPercent: 25 });
     expect(() => parseGateArgs([...base, '--max-reused', '120%'], EMPTY_ENV)).toThrow(/percentage/);
-    expect(parseGateArgs([...base, '--require-executed', '@critical, smoke'], EMPTY_ENV).policy.requireExecuted).toEqual([
-      'critical',
-      'smoke',
-    ]);
+    expect(
+      parseGateArgs([...base, '--require-executed', '@critical, smoke'], EMPTY_ENV).policy.requireExecuted,
+    ).toEqual(['critical', 'smoke']);
   });
 
   it('accepts the --flag=value form', () => {
@@ -189,7 +189,13 @@ function stubFetch(response: { ok: boolean; status?: number; json: () => unknown
   const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), init });
-    return { ok: response.ok, status: response.status ?? 200, json: async () => response.json() } as Response;
+    // Answered as a dashboard of this wire version answers.
+    return {
+      ok: response.ok,
+      status: response.status ?? 200,
+      headers: new Headers({ [WIRE_HEADER]: dashboardWireHeader() }),
+      json: async () => response.json(),
+    } as Response;
   }) as typeof fetch;
   return { calls, restore: () => void (globalThis.fetch = original) };
 }

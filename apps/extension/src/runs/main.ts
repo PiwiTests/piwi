@@ -1397,6 +1397,10 @@ function ciRefusalText(answer: RunsAnswer): string {
       return t('runs_ciRefusedOlder');
     case 'refused':
       return t('runs_ciRefusedStatus', { status: String(answer.status ?? 0) });
+    case 'read-only':
+      return t('common_instanceReadOnly');
+    case 'not-running':
+      return t('common_instanceNotRunning');
     default:
       return t('runs_ciRefusedOffline');
   }

@@ -8,10 +8,10 @@ import { detectCi, resolveRunLabel } from '../internal/support/ci.js';
 import { resolveShardInfo } from '../internal/support/shard-info.js';
 import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
 import { isLiveViewKey } from '@piwitests/core/live-view';
-import { writeSetupFailure, writeSetupInfo } from '../internal/support/setup-file.js';
+import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../internal/support/setup-file.js';
 import { answeredRunUrl } from '../internal/support/run-url.js';
 import { ariaSampleIdentity, clearAriaSampleFile, writeAriaSampleFile } from '../internal/support/aria-sampling.js';
-import { isUiMode, isListMode } from '../internal/support/run-mode.js';
+import { isUiMode, isListMode, runnerArgv } from '../internal/support/run-mode.js';
 import { checkBaseUrls, remoteBrowserNote } from '../internal/support/base-url-check.js';
 import { readCommittedManifest, fetchInstrumentationManifest } from '../internal/manifest/collect.js';
 import { configDirFromConfig } from '../internal/support/test-paths.js';
@@ -21,13 +21,15 @@ import { isPiwiReporterModule } from '../internal/support/reporter-entry.js';
 import { getReporterVersion } from '../internal/support/reporter-version.js';
 import { relayRunLog } from '../internal/support/run-log.js';
 import { announceLiveRun } from '../internal/support/ci-output.js';
+import { StorageQuota, quotaRefusesRun } from '../internal/submit/storage-quota.js';
+import { sayWhenReadOnly } from '../internal/submit/read-only.js';
 
 /** Whether this process relays its workers' lines to the run's log already. */
 let relaying = false;
 
 /**
  * Create a Playwright `globalSetup` function that registers a test run on the
- * Piwi Dashboard server at the start of the run.  An optional `userSetup` is
+ * Piwi server at the start of the run.  An optional `userSetup` is
  * called afterward so existing setup logic is preserved.
  *
  * The server-run ID and a one-time token are written to a temp file so the
@@ -37,7 +39,7 @@ let relaying = false;
  * and the setup throws, stopping the run before any worker starts, when one
  * does not answer.
  *
- * @param options   Piwi Dashboard options (uses `serverUrl`, `projectName`, …).
+ * @param options   Piwi options (uses `serverUrl`, `projectName`, …).
  * @param userSetup An existing global setup to chain after the Piwi registration.
  */
 export function createGlobalSetup(
@@ -64,7 +66,7 @@ export function createGlobalSetup(
     // run, so registering here would leave orphaned "initializing" runs (one at
     // UI launch, one per manual run). Skip registration but still chain
     // userSetup so the user's own setup keeps working under the UI.
-    if (isUiMode()) {
+    if (isUiMode(runnerArgv(config))) {
       logger.debug('UI mode detected — skipping run registration.');
       if (userSetup) return userSetup(config);
       return;
@@ -72,7 +74,7 @@ export function createGlobalSetup(
 
     // A list run (`playwright test --list`) registers no run, here as in the
     // reporter; the user's own setup is still chained.
-    if (isListMode()) {
+    if (isListMode(runnerArgv(config))) {
       logger.debug('List mode detected — skipping run registration.');
       if (userSetup) return userSetup(config);
       return;
@@ -116,6 +118,9 @@ export function createGlobalSetup(
     // own, so with streaming off nothing is registered: no run waits for a stream that never comes.
     const registers = opts.streaming !== false;
     let registered = false;
+    // A read-only dashboard is said here once a run when the reporter's stream hears of it through the setup file;
+    // with streaming off, the reporter says it as it meets it.
+    if (registers) sayWhenReadOnly(httpClient, logger);
 
     try {
       const auth = await httpClient.resolveAuth(opts);
@@ -182,10 +187,19 @@ export function createGlobalSetup(
         }
       }
     } catch (error) {
-      logger.warn(`Could not register global setup: ${errorMessage(error)}`);
+      // A dashboard that refuses the run for its storage quota is said here once: the reporter sends nothing of it.
+      const quotaRefused = registers && !registered && quotaRefusesRun(error);
+      if (quotaRefused) new StorageQuota(logger).refuseRun();
+      else if (!httpClient.readOnly) logger.warn(`Could not register global setup: ${errorMessage(error)}`);
       // The reporter says why the run has no live view: the instance did not take its registration.
-      if (registers && !registered && opts.projectName) writeSetupFailure(opts.projectName, errorMessage(error));
+      if (registers && !registered && opts.projectName && !httpClient.readOnly) {
+        writeSetupFailure(opts.projectName, errorMessage(error), quotaRefused ? 'storage-quota' : null);
+      }
     }
+    // The dashboard is read-only, as the global setup said: the reporter sends nothing, saying only that it saved the
+    // run's copy. A run registered already is never begun, and keeps its registration, which that copy names as the
+    // run it replaces.
+    if (registers && httpClient.readOnly && opts.projectName) markSetupReadOnly(opts.projectName);
 
     if (userSetup) return userSetup(config);
   };

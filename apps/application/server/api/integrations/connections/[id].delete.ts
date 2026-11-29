@@ -1,4 +1,7 @@
 import { getDatabase } from '../../../database';
+import { connectionAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireAuth } from '../../../utils/auth';
 import { deleteConnection, getConnectionRow } from '../../../utils/integrations/connections';
 import { requireRouteId } from '../../../utils/project-access';
@@ -19,7 +22,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const id = requireRouteId(event, 'id', 'connection ID');
 
   const db = await getDatabase();
@@ -33,9 +36,15 @@ export default eventHandler(async (event) => {
   }
 
   await deleteConnection(db, id);
+  const actor = requestAuditActor(event, user);
   const credentialDeleted =
     getQuery(event).deleteCredential === 'true' && row.credentialId != null
-      ? await deleteCredentialIfUnused(db, row.credentialId)
+      ? await deleteCredentialIfUnused(db, row.credentialId, actor)
       : false;
+  await recordAuditEvent(
+    db,
+    actor,
+    connectionAuditEvent('connection.deleted', row, credentialDeleted ? { credentialDeleted: true } : {}),
+  );
   return { success: true, credentialDeleted };
 });

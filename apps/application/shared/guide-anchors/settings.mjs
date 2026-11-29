@@ -24,6 +24,16 @@ export const SETTINGS_ANCHORS = [
     doc: 'features/desktop',
     sample: { route: '/settings/desktop', surface: 'desktop' },
   },
+  {
+    id: 'team-instance-settings-page',
+    kind: 'page',
+    pages: ['/settings/team-instance'],
+    describes:
+      'Settings → Team instance: the connection to a team instance, and the team project each project’s folder is linked to, for Run on my machine and Team CI.',
+    requires: { permission: 'settings:manage', desktop: true },
+    doc: 'features/compare-with-team',
+    sample: { route: '/settings/team-instance', surface: 'desktop' },
+  },
 
   // Account
   {
@@ -75,6 +85,17 @@ export const SETTINGS_ANCHORS = [
     shownWhen: 'When authentication is on and the account has a password, not only a Google or GitHub sign-in.',
     help: 'account.password',
     doc: 'operate/authentication#user-management',
+    sample: { route: '/settings/account' },
+  },
+  {
+    id: 'account-two-factor',
+    kind: 'field',
+    pages: ['/settings/account'],
+    describes:
+      'The Two-factor sign-in card: off with Turn on, or on with the recovery codes left, New recovery codes and Turn off.',
+    shownWhen: 'When authentication is on.',
+    help: 'account.two-factor',
+    doc: 'operate/two-factor-sign-in',
     sample: { route: '/settings/account' },
   },
   {
@@ -191,11 +212,23 @@ export const SETTINGS_ANCHORS = [
     kind: 'field',
     pages: ['/settings/users'],
     describes:
-      'A user’s actions in the Users table: send an invite, edit their project roles, manage their API keys, remove their profile picture or delete them.',
+      'A user’s actions: send an invite, edit their project roles, manage their API keys, remove their picture, reset their two-factor or delete them.',
     shownWhen: 'When the instance has at least one user.',
     requires: { permission: 'users:manage' },
     help: 'settings.api-keys',
     doc: 'operate/api-keys',
+    sample: { route: '/settings/users' },
+  },
+  {
+    id: 'users-two-factor',
+    kind: 'field',
+    pages: ['/settings/users'],
+    describes:
+      'The Two-factor sign-in card: who must sign in with a code from an authenticator app, Nobody, Administrators or Everyone.',
+    shownWhen: 'For an administrator.',
+    requires: { permission: 'users:manage' },
+    help: 'settings.two-factor-requirement',
+    doc: 'operate/two-factor-sign-in#requiring-it',
     sample: { route: '/settings/users' },
   },
   {
@@ -285,6 +318,27 @@ export const SETTINGS_ANCHORS = [
     help: 'settings.roles',
     doc: 'operate/project-access#what-each-role-can-do',
     sample: { route: '/settings/roles' },
+  },
+  {
+    id: 'audit-log-page',
+    kind: 'page',
+    pages: ['/settings/audit-log'],
+    describes:
+      'Settings → Audit log: who signed in, who changed a password, and who changed users, roles, groups, project access and keys.',
+    requires: { permission: 'users:manage' },
+    doc: 'operate/audit-log',
+    sample: { route: '/settings/audit-log' },
+  },
+  {
+    id: 'audit-log-events',
+    kind: 'field',
+    pages: ['/settings/audit-log'],
+    describes:
+      'The audit log, newest first: each event with who made it, when and from which address, filtered by kind and period, and its Excel export.',
+    requires: { permission: 'users:manage' },
+    help: 'settings.audit-log',
+    doc: 'operate/audit-log#reading-the-log',
+    sample: { route: '/settings/audit-log' },
   },
   {
     id: 'administrator-role',
@@ -513,10 +567,10 @@ export const SETTINGS_ANCHORS = [
     kind: 'block',
     pages: ['/settings/integrations'],
     describes:
-      'The note under the Jira card: a connection’s base URL is trusted as an administrator’s, so a self-hosted tracker on a private host works.',
+      'The note under the Jira card: a site on a private address is reached only when the environment sets it, PIWI_PRIVATE_HOSTS lists it, or in the desktop app.',
     requires: { capability: 'integrations', permission: 'connections:manage' },
     help: 'settings.integrations.private-host',
-    doc: 'operate/integrations#trusted-base-urls-and-private-hosts',
+    doc: 'operate/production-checklist#private-hosts',
     sample: { route: '/settings/integrations' },
   },
 
@@ -550,6 +604,17 @@ export const SETTINGS_ANCHORS = [
     requires: { permission: 'storage:manage' },
     help: 'settings.storage-backend',
     doc: 'operate/storage#storage-architecture',
+    sample: { route: '/settings/storage' },
+  },
+  {
+    id: 'storage-limits',
+    kind: 'field',
+    pages: ['/settings/storage'],
+    describes:
+      'The Limits card: the storage quota, the largest upload and results document and the days of runs kept, each by its variable or the operator.',
+    requires: { permission: 'storage:manage' },
+    help: 'settings.limits',
+    doc: 'operate/production-checklist#optional-and-worth-a-thought',
     sample: { route: '/settings/storage' },
   },
   {
@@ -916,7 +981,7 @@ export const SETTINGS_ANCHORS = [
     kind: 'page',
     pages: ['/settings/about'],
     describes:
-      'Settings → About: the version and build, the Node.js, database and platform, the reporter and Playwright of the latest run, and docs links.',
+      'Settings → About: the version and build, the Node.js, database and platform, the latest run’s reporter and Playwright, the runs in progress, docs links.',
     doc: 'operate/upgrading#verifying-the-upgrade-landed',
     sample: { route: '/settings/about' },
   },
@@ -924,6 +989,56 @@ export const SETTINGS_ANCHORS = [
 
 /** @type {readonly import('./index.d.mts').GuideAnchorExemption[]} */
 export const SETTINGS_EXEMPTIONS = [
+  {
+    rule: 'page',
+    key: '/authorized',
+    reason: 'The page a person lands on after authorizing a credential at its host, in a popup that closes itself.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.destination',
+    reason:
+      'The help of the Destination field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.identity',
+    reason:
+      'The help of the Who it acts as field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.inputs',
+    reason: 'The help of the Inputs field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.oauth-application',
+    reason:
+      'The help of the OAuth client id field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.projects',
+    reason: 'The help of the Projects field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.stored-secret',
+    reason:
+      'The help of the Secret and Variable field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.service',
+    reason: 'The help of the Service field of the credential form, a modal its New credential and Edit buttons open.',
+  },
+  {
+    rule: 'help',
+    key: 'settings.credentials.token-help-url',
+    reason:
+      'The help of the Where a person creates their token field of the credential form, a modal its New credential and Edit buttons open.',
+  },
   {
     rule: 'field',
     key: 'account.connected-accounts',

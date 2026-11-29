@@ -1,4 +1,7 @@
 import { getDatabase } from '../../../../database';
+import { connectionAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../../../utils/audit';
 import { requireAuth } from '../../../../utils/auth';
 import { clearWebhookToken, getConnectionRow } from '../../../../utils/integrations/connections';
 import { providerHasCapability } from '#shared/integrations/registry';
@@ -16,7 +19,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const id = requireRouteId(event, 'id', 'connection ID');
 
   const db = await getDatabase();
@@ -27,5 +30,10 @@ export default eventHandler(async (event) => {
   }
 
   await clearWebhookToken(db, id);
+  await recordAuditEvent(
+    db,
+    requestAuditActor(event, user),
+    connectionAuditEvent('connection.webhook-token-cleared', row),
+  );
   return { success: true };
 });

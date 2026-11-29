@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { settingsChangedEvent, type AuditActor } from '#shared/audit-events';
+import { recordAuditEvents } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { getAppSetting, setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { INSTANCE_SCM_CREDENTIALS_SETTING, instanceScmCredentialsProblem } from '#shared/handlers/credentials';
@@ -38,13 +41,49 @@ function parseTemperature(role: AiModelRole, value: number | null | undefined): 
   return value;
 }
 
+/** The AI and source control settings as their audit event compares them: one field per role, never a key. */
+async function aiSettingsForAudit(db: Awaited<ReturnType<typeof getDatabase>>): Promise<Record<string, unknown>> {
+  const stored = (await getAppSetting<RawStoredAi>(db, 'ai')) ?? {};
+  const { apiKey: _apiKey, ...roles } = storedRoles(stored) as Record<string, unknown>;
+  return {
+    customInstructions: await getAppSetting(db, 'ai_instructions'),
+    language: await getAppSetting(db, 'ai_language'),
+    scmCredentials: await getAppSetting(db, INSTANCE_SCM_CREDENTIALS_SETTING),
+    autoDiagnose: Boolean(stored.autoDiagnose),
+    ...Object.fromEntries(
+      Object.entries(roles).map(([role, value]) => {
+        const { apiKey: _key, ...rest } = (value ?? {}) as Record<string, unknown>;
+        return [role, rest];
+      }),
+    ),
+  };
+}
+
 export default eventHandler(async (event) => {
   const user = await requireAuth(event);
+  const db = await getDatabase();
+  const actor = requestAuditActor(event, user);
+  const before = await aiSettingsForAudit(db);
+  const body = ((await readBody(event)) ?? {}) as SaveAiSettingsBody;
+  try {
+    return await saveAiSettings(body, actor);
+  } finally {
+    // Recorded even when the save is refused: what it wrote before the refusal stays written.
+    const area = Object.keys(body).every((key) => key === 'scmCredentialIds') ? 'source-control' : 'ai';
+    await recordAuditEvents(db, actor, async () => {
+      const changed = settingsChangedEvent(area, before, await aiSettingsForAudit(db));
+      return changed ? [changed] : [];
+    });
+  }
+});
 
+/**
+ * Saves what the body carries, as the route describes, and answers the effective settings; a key typed is saved as a
+ * credential `actor` creates or rotates.
+ */
+async function saveAiSettings(body: SaveAiSettingsBody, actor: AuditActor) {
   const runtimeConfig = useRuntimeConfig();
   const envAi = runtimeConfig.ai as { provider?: string } | undefined;
-
-  const body = (await readBody(event)) as SaveAiSettingsBody;
 
   const db = await getDatabase();
 
@@ -260,7 +299,7 @@ export default eventHandler(async (event) => {
     }
 
     for (const typed of typedKeys) {
-      const id = await saveAiRoleKey(db, { ...typed, createdBy: user.id || null });
+      const id = await saveAiRoleKey(db, { ...typed, actor });
       out[typed.role] = { ...out[typed.role], credentialId: id };
     }
 
@@ -269,4 +308,4 @@ export default eventHandler(async (event) => {
   }
 
   return readAiSettings(db);
-});
+}

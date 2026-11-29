@@ -34,8 +34,11 @@ import {
   credentialReferences,
   insertCredential,
   loadCredentialRecord,
+  recordCredentialSaved,
   updateCredential,
 } from '#shared/handlers/credentials';
+import { actorUserId } from '#shared/handlers/audit-events';
+import type { AuditActor } from '#shared/audit-events';
 import { isUnderBaseUrl } from '#shared/ci-server';
 import { aiEndpoint } from '#shared/credentials';
 
@@ -58,12 +61,14 @@ export function aiRoleName(role: AiModelRole): string {
  * Save a key typed for a role: it rotates the credential the role names while
  * that is the role's own (an `ai` key saved in the database, sent under the
  * role's endpoint, named by nothing else), and otherwise creates one shared
- * with all projects, named after the role. Returns the credential's id.
+ * with all projects, named after the role, recorded as `actor`'s (none for the
+ * import, which records nothing). Returns the credential's id.
  */
 export async function saveAiRoleKey(
   db: DbClient,
-  input: { role: AiModelRole; endpoint: string; key: string; credentialId: number | null; createdBy: number | null },
+  input: { role: AiModelRole; endpoint: string; key: string; credentialId: number | null; actor?: AuditActor },
 ): Promise<number> {
+  const createdBy = input.actor ? actorUserId(input.actor) : null;
   const named = input.credentialId ? await loadCredentialRecord(db, input.credentialId) : null;
   if (
     named &&
@@ -72,12 +77,13 @@ export async function saveAiRoleKey(
     isUnderBaseUrl(named.destination, input.endpoint) &&
     !(await namedByOthers(db, named.id, input.role))
   ) {
-    await updateCredential(db, named.id, {}, sealCredentialSecret(named.destination, input.key), input.createdBy);
+    await updateCredential(db, named.id, {}, sealCredentialSecret(named.destination, input.key), createdBy);
+    if (input.actor) await recordCredentialSaved(db, input.actor, named.id, named, true);
     return named.id;
   }
   const sealed = sealCredentialSecret(input.endpoint, input.key);
   const host = new URL(input.endpoint).host;
-  return insertCredential(
+  const id = await insertCredential(
     db,
     {
       name: await freeName(db, `${aiRoleName(input.role)} · ${host}`),
@@ -91,8 +97,10 @@ export async function saveAiRoleKey(
       disabled: false,
     },
     sealed,
-    input.createdBy,
+    createdBy,
   );
+  if (input.actor) await recordCredentialSaved(db, input.actor, id, null, false);
+  return id;
 }
 
 /** Whether something besides the role names the credential: another role, a connection, a channel. */
@@ -344,7 +352,6 @@ export async function importAiKeys(db: DbClient): Promise<number> {
             endpoint,
             key,
             credentialId: null,
-            createdBy: null,
           });
           made.set(dedupe, id);
         }

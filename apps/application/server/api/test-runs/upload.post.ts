@@ -2,7 +2,7 @@ import { getDatabase } from '../../database';
 import { projects, testRuns, files } from '../../database/schema';
 import type { Project } from '../../database/schema';
 import { eq } from 'drizzle-orm';
-import { upsertTraceFile } from '../../utils/trace-blobs';
+import { upsertTraceFileAt } from '../../utils/trace-blobs';
 import { join, posix } from 'path';
 import { randomBytes } from 'node:crypto';
 import { decompressDirectory } from '../../utils/compression';
@@ -13,11 +13,13 @@ import { uploadDirectory } from '../../utils/storage-helpers';
 import { sanitizeFilename } from '../../utils/sanitize-filename';
 import { attachmentStoragePaths } from '../../utils/attachment-paths';
 import { tmpdir } from 'os';
-import { rm, mkdtemp, readdir, readFile } from 'fs/promises';
+import { rm, mkdtemp, readdir } from 'fs/promises';
 import { persistRunCases } from '../../utils/persist-run-cases';
 import { mapWireCaseToRunCase } from '../../utils/map-wire-case';
 import { deriveTraceEvidence } from '../../utils/trace-fallback-evidence';
 import { recordIngestHealth } from '../../utils/ingest-health';
+import { refuseRunsPastCeiling, storageQuotaState } from '../../utils/storage-quota';
+import { reportedNotKept, type IngestHealth } from '#shared/ingest-health';
 import { sanitizeMetadata } from '../../utils/sanitize';
 import { checkUploadRun } from '../../utils/batch-payload';
 import { resolveRunBranch } from '../../utils/run-branch';
@@ -56,7 +58,7 @@ defineRouteMeta({
     tags: ['Test Runs'],
     summary: 'Upload test results with reports, traces, and attachments',
     description:
-      'Upload Playwright test run results as multipart form data, including HTML reports, trace files, and other attachments. Supports both new runs and attaching files to existing streaming runs. The answer names the run’s page (`runUrl`): under `PIWI_SITE_URL` when it is set, else as a path under the address the client reached. For a new run, a `testRun` or `testCases` field of the wrong type answers 400 naming the first such field.',
+      'Upload Playwright test run results as multipart form data, including HTML reports, trace files, and other attachments. Supports both new runs and attaching files to existing streaming runs. The answer names the run’s page (`runUrl`): under `PIWI_SITE_URL` when it is set, else as a path under the address the client reached. For a new run, a `testRun` or `testCases` field of the wrong type answers 400 naming the first such field. Once the stored bytes reach `PIWI_STORAGE_QUOTA_BYTES`, the results are stored and every file part (reports, traces, attachments) is skipped: the answer adds `filesNotKept`, `{ count, errorCode }` with `errorCode` `STORAGE_QUOTA_FILES_REFUSED`, and the run’s ingest health counts them by kind. Past the quota’s ceiling, an upload that would create a run answers 409 with `errorCode` `STORAGE_QUOTA_EXCEEDED`; one that attaches files to a run (`runId`) goes on.',
     'x-required-permission': 'run:submit',
     requestBody: {
       content: {
@@ -108,6 +110,9 @@ export default eventHandler(async (event) => {
     throw apiError({ statusCode: 413, message: `Upload too large (max ${formatBytes(maxUploadBytes)})` });
   }
 
+  // Once the storage quota is reached, the file parts are read past and not kept.
+  const filesRefused = (await storageQuotaState(await getDatabase()))?.filesRefused ?? false;
+
   // Stream the request to temp files, within the upload cap counted on the bytes
   // read: the reporter sends chunked bodies, which declare no length. Each file
   // is read back from disk only when it is stored.
@@ -117,9 +122,10 @@ export default eventHandler(async (event) => {
     maxTotalFieldBytes: maxUploadBytes,
     maxFields: MAX_UPLOAD_PARTS,
     maxFiles: MAX_UPLOAD_PARTS,
+    discardFiles: filesRefused,
   });
   try {
-    return await handleUpload(user, runReporterId(event, user), multipart);
+    return await handleUpload(user, runReporterId(event, user), multipart, filesRefused);
   } finally {
     await multipart.cleanup();
   }
@@ -139,6 +145,7 @@ async function handleUpload(
   user: Awaited<ReturnType<typeof requireAuth>>,
   reporterId: number | null,
   multipart: StreamedMultipart,
+  filesRefused: boolean,
 ) {
   // Parse form fields
   let projectName: string | undefined;
@@ -152,6 +159,8 @@ async function handleUpload(
   // Non-trace attachments: test case index -> array of { name, contentType, originalName }
   const attachmentMeta: Map<number, { name: string; contentType: string; originalName: string }[]> = new Map();
   const attachmentFiles: Map<number, UploadedFile[]> = new Map();
+  // The size of the results as sent (the `testRun` and `testCases` fields), which a run counts toward the storage quota.
+  let resultsBytes = 0;
 
   for (const part of multipart.files) {
     const file = { filename: sanitizeFilename(part.filename), path: part.path, size: part.size };
@@ -181,6 +190,7 @@ async function handleUpload(
     } else if (name === 'projectName') {
       projectName = value;
     } else if (name === 'testRun') {
+      resultsBytes += Buffer.byteLength(value);
       try {
         testRunData = JSON.parse(value);
       } catch {
@@ -190,6 +200,7 @@ async function handleUpload(
         });
       }
     } else if (name === 'testCases') {
+      resultsBytes += Buffer.byteLength(value);
       try {
         testCasesData = JSON.parse(value);
       } catch {
@@ -224,6 +235,19 @@ async function handleUpload(
     }
   }
 
+  // At the storage quota, every file part goes unkept: counted by kind for the run's ingest health, then dropped.
+  const notKept: IngestHealth = {};
+  if (filesRefused) {
+    notKept.reportsNotKept = reportFiles.size;
+    notKept.tracesNotKept = traceFiles.size;
+    notKept.attachmentsNotKept = [...attachmentFiles.values()].reduce((sum, list) => sum + list.length, 0);
+    reportFiles.clear();
+    traceFiles.clear();
+    attachmentFiles.clear();
+    attachmentMeta.clear();
+  }
+  const notKeptCount = (notKept.reportsNotKept ?? 0) + (notKept.tracesNotKept ?? 0) + (notKept.attachmentsNotKept ?? 0);
+
   // Validate required fields
   if (!projectName || !testRunData) {
     throw apiError({
@@ -242,7 +266,6 @@ async function handleUpload(
   let project: Project | undefined;
   let attachingToExistingRun = false;
   let existingRunStatus: string | undefined;
-  let existingRunMetadata: unknown;
 
   if (existingTestRunId) {
     const existingRunRows = await db.select().from(testRuns).where(eq(testRuns.id, existingTestRunId));
@@ -257,11 +280,12 @@ async function handleUpload(
     }
     attachingToExistingRun = true;
     existingRunStatus = existingRun.status;
-    existingRunMetadata = existingRun.metadata;
   }
 
   if (!project) {
-    project = await resolveIngestProject(db, scope, projectName, testRunData.projectDescription);
+    project = await resolveIngestProject(db, scope, projectName, testRunData.projectDescription, {
+      beforeCreate: () => refuseRunsPastCeiling(db),
+    });
   }
 
   // A repeated delivery (the reporter gave up waiting and sent the run again)
@@ -280,7 +304,7 @@ async function handleUpload(
         const tempDir = await mkdtemp(join(tmpdir(), `piwi-report-${type}-`));
 
         try {
-          await decompressDirectory(await readFile(report.path), tempDir);
+          await decompressDirectory(report.path, tempDir);
 
           // Determine the correct entry file for this report type.
           // Blob reports contain .zip archives rather than HTML; find the first one.
@@ -313,7 +337,7 @@ async function handleUpload(
     /** Store a report as the single file it was uploaded as. */
     async function storeReportFile(report: UploadedFile): Promise<{ path: string; size: number }> {
       const path = posix.join(projectPath, uniqueReportName(report.filename));
-      await storage.writeFile(path, await readFile(report.path));
+      await storage.writeFileFrom(path, report.path);
       return { path, size: report.size };
     }
 
@@ -338,9 +362,10 @@ async function handleUpload(
       await saveEnvironmentSnapshots(db, run.id, testRunData.environments);
       await applyReporterKeep(db, run.id, testRunData.keep);
     } else {
-      // Create a new test run (standard batch upload). Like `/submit`, it replaces the instance's run still in flight:
-      // the stream that fell back to this upload, or a run registered for it, which would otherwise wait until the
-      // stale-run sweep marks it interrupted.
+      // Create a new test run (standard batch upload), unless the storage is past its quota's ceiling. Like
+      // `/submit`, it replaces the instance's run still in flight: the stream that fell back to this upload, or a run
+      // registered for it, which would otherwise wait until the stale-run sweep marks it interrupted.
+      await refuseRunsPastCeiling(db);
       await cancelInstanceRuns(db, project.id, instanceId, undefined, !!(shardTotal && shardTotal > 1));
       const metadata = sanitizeMetadata(testRunData.metadata || null);
       const testRunResult = await db
@@ -369,6 +394,7 @@ async function handleUpload(
           filterDetails: testRunData.filterDetails || null,
           ...(testRunData.setupSteps && { setupSteps: testRunData.setupSteps }),
           runErrors: storableRunErrors(testRunData.runErrors),
+          resultsBytes,
         })
         .returning();
 
@@ -393,9 +419,8 @@ async function handleUpload(
     }
 
     // Store all reports once the run exists, and collect their metadata. Reports
-    // are processed one at a time — each `.gz` report is inflated fully into
-    // memory before being written to disk, so decompressing them in parallel
-    // would stack every report's peak at once.
+    // are processed one at a time: a `.gz` report is inflated to a temp
+    // directory, one of its files in memory at a time, then copied to storage.
     const storedReports: { type: string; label: string; path: string; size: number }[] = [];
 
     for (const [type, report] of [...reportFiles.entries()]) {
@@ -430,11 +455,7 @@ async function handleUpload(
     if (attachingToExistingRun) {
       const settledStatus =
         existingRunStatus === 'finalizing'
-          ? await settleFinalizingRun(db, {
-              id: testRun.id,
-              projectId: testRun.projectId,
-              metadata: existingRunMetadata,
-            })
+          ? await settleFinalizingRun(db, { id: testRun.id, projectId: testRun.projectId })
           : null;
 
       if (!settledStatus) {
@@ -453,6 +474,16 @@ async function handleUpload(
         });
       }
     }
+
+    // Written once a held run settled, which rewrites its metadata. The files skipped here add up; those its reporter
+    // says it did not send, on any upload to a run (a new run took them with its metadata), count as the larger of the
+    // stored and the sent counts, so an upload sent again adds nothing.
+    await recordIngestHealth(
+      db,
+      testRun.id,
+      notKept,
+      attachingToExistingRun ? reportedNotKept(testRunData.metadata) : {},
+    );
 
     // Create the run's directory for attachments
     const testRunPath = `project-${project.id}/run-${testRun.id}`;
@@ -481,7 +512,7 @@ async function handleUpload(
           const testRunsCaseId = inserted.id;
 
           try {
-            const blob = await upsertTraceFile(project!.id, await readFile(traceFile.path));
+            const blob = await upsertTraceFileAt(project!.id, traceFile.path);
             console.log(`[Upload] Stored trace for case #${testRunsCaseId} at ${blob.path}`);
             await db.insert(files).values({
               testRunsCaseId,
@@ -523,7 +554,7 @@ async function handleUpload(
             const storagePath = storagePaths[fi]!;
 
             try {
-              await storage.writeFile(storagePath, await readFile(fileEntry.path));
+              await storage.writeFileFrom(storagePath, fileEntry.path);
               await db.insert(files).values({
                 testRunsCaseId,
                 testRunId: testRun.id,
@@ -574,7 +605,7 @@ async function handleUpload(
     }
 
     if (isBatchShard) {
-      await addBatchShard(db, testRun.id, batchShardTally(testRunData, testCasesData));
+      await addBatchShard(db, testRun.id, batchShardTally(testRunData, testCasesData, resultsBytes));
       if (!(await finalizeShardedRun(db, testRun.id, 'run-submitted'))) await publishShardProgress(db, testRun.id);
     } else if (!attachingToExistingRun) {
       // Once stored, the run takes the place of the run its reporter streamed, which it names, finalizing too.
@@ -602,6 +633,9 @@ async function handleUpload(
       runUrl: publicRunUrl(testRun.id),
       projectId: project.id,
       reports: storedReports.map((r) => ({ type: r.type, label: r.label, path: r.path })),
+      ...(notKeptCount > 0 && {
+        filesNotKept: { count: notKeptCount, errorCode: 'STORAGE_QUOTA_FILES_REFUSED' as const },
+      }),
     };
   });
   if (!('duplicate' in delivered)) return delivered;

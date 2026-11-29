@@ -103,7 +103,7 @@ jobs:
       # The screen the take plays on, for the rest of the job (the runner ends it with the job).
       - name: Start the screen
         run: |
-          Xvfb :99 -screen 0 3840x2160x24 -nolisten tcp &
+          Xvfb :99 -screen 0 3840x2160x24 -noreset -nolisten tcp &
           for _ in $(seq 100); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
           test -S /tmp/.X11-unix/X99
           echo "DISPLAY=:99" >> "$GITHUB_ENV"

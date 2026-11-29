@@ -146,6 +146,9 @@ form exists show a bash and a PowerShell version. The mappings and the VitePress
   `npx @piwitests/reporter init` writes, and what the connect wizard (`GetStartedWizard`) shows. The bare reporter
   entry appears only as the fallback for a config that cannot be wrapped, saying what it gives up. The wizard's
   snippets come from `app/utils/setup-snippets.ts`, which `tests/unit/setup-snippets.test.ts` holds to `init`'s output.
+- **The product is called Piwi.** "Piwi Dashboard" stays only where something matches on it: the reporter's
+  `[Piwi Dashboard]` log prefix, the markers of Piwi's pull-request comments and the desktop app's former install
+  name. `apps/application/tests/unit/product-name.test.ts` scans what people read.
 - **Repository links point at `https://github.com/PiwiTests/piwi`**: docs, package metadata (`repository`,
   `RepositoryUrl`), app links, the desktop updater endpoints. Two names stay as they are: the container image
   `ghcr.io/piwitests/platform`, which users pull by name, and the links release-please already wrote into
@@ -202,7 +205,9 @@ and `tagline`), `apps/docs/.vitepress/config.mts` (`description` and the `og:` t
   reading that reports defects with the input that triggers them. Verify each finding against the code, fix the real
   ones, and open the pull request after.
 - **Screenshots go in the pull request**: one that changes what people see embeds in its description the screenshots
-  already captured for it (the docs images it updates, the scenes it ran), not only the chat.
+  already captured for it (the docs images it updates, the scenes it ran), not only the chat. Upload them with
+  `gh pr create` or `gh pr edit --attach` (gh 2.99+, `.claude/skills/playwright-cli/references/pr-attachments.md`); where
+  that gh cannot run, link a committed docs image by its raw URL at the commit's SHA, never at the branch.
 - **Report what you find**: bugs, inconsistencies and tech debt discovered along the way go in your final report and
   in a GitHub issue on `PiwiTests/piwi`, after searching open and closed issues: comment on a match instead of opening
   a duplicate. A security finding never goes in an issue or a comment: describe it to the user and let them decide.

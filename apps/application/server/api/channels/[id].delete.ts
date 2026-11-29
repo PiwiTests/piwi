@@ -1,5 +1,8 @@
 import { eq, and } from 'drizzle-orm';
 import { getDatabase } from '../../database';
+import { channelAuditEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { notificationChannels } from '../../database/schema';
 import { getRequestAccess, requireAuth } from '../../utils/auth';
 import { isAdministrator } from '#shared/permissions';
@@ -48,10 +51,16 @@ export default eventHandler(async (event) => {
         ? eq(notificationChannels.id, id)
         : and(eq(notificationChannels.id, id), eq(notificationChannels.userId, user.id)),
     );
+  const actor = requestAuditActor(event, user);
   const credentialId = channelCredentialId(channel.config as Record<string, unknown> | null);
   const credentialDeleted =
     isAdmin && credentialId != null && getQuery(event).deleteCredential === 'true'
-      ? await deleteCredentialIfUnused(db, credentialId)
+      ? await deleteCredentialIfUnused(db, credentialId, actor)
       : false;
+  await recordAuditEvent(
+    db,
+    actor,
+    channelAuditEvent('channel.deleted', channel, credentialDeleted ? { credentialDeleted: true } : {}),
+  );
   return { success: true, credentialDeleted };
 });

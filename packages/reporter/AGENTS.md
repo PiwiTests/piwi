@@ -158,6 +158,8 @@ responsibilities.
   streaming routes build their own run bodies: `/setup` in `public/global-setup.ts`, `/finish` in
   `internal/submit/run-submitter.ts`, `/start` and `/begin` in `internal/streaming/stream-manager.ts`, so a run-level
   field the server reads while streaming is added there too.
+- **Every request to a dashboard names the wire version** (`wireHeaders()`, `internal/transport/wire-check.ts`), and
+  `HttpClient` and `cliFetch` warn once per dashboard of a gap, never refusing (`tests/wire-check.spec.ts`).
 - **A streaming request carries its run's token twice**: in its body and in the `RUN_TOKEN_HEADER` header
   (`runTokenHeaders`, `internal/transport/http-client.ts`), the setup token to `/begin`, the stream token to `/events`,
   `/finish` and `/live-resources`. The dashboard refuses a run of this reporter (the `reporterVersion` `/setup` and
@@ -179,10 +181,24 @@ responsibilities.
   its path checked before it is opened, never written through a link nor waited on as a named pipe, read back only
   when this user owns it; on Windows the owner and mode checks are no-ops and only that path check refuses a link
   (`tests/private-file.spec.ts`).
+- **The resource ledger counts the contexts and pages the worker opens, and no other**: a context from the
+  instrumentation's `runAfterCreateBrowserContext`, never `browser.on('context')`, which also reports those another
+  client opens on a browser the worker shares (`browser.bind`, as a stop shares it with Playwright's tools); a page from
+  `context.on('page')` only when it is a popup of a page the ledger counts (`opener()`), has no opener and was not
+  created on `about:blank` (a modifier click's tab: its main frame's first URL, `_initializer.url`, is empty, while its
+  `url()` already reads `about:blank` as it arrives on 1.59), or arrives while a `newPage` call of the worker runs
+  (`onPage`, `internal/capture/resource-ledger.ts`). `tests/resource-ledger.spec.ts` checks both in a real browser, on
+  the floor too (`reporter-floor`).
 - **Playwright from the floor up.** The lower bound of the peer range on `@playwright/test` is the oldest Playwright
   the reporter supports: an API added after it is feature-checked, and a spec that needs it skips itself below that
   version (`playwrightAtLeast`, `tests/_helpers.ts`). CI's `reporter-floor` job runs the suite on the floor
   (`scripts/playwright-floor.mjs`), and `docs-drift.test.ts` holds the docs' stated minimum to it.
+- **`preprocess` never throws, and reads `testRun` before it returns**: Playwright awaits it unguarded, so an error
+  thrown there fails the run, and its `TestRun` answers only during the call (`readSuiteModes` in
+  `internal/collect/metadata-collector.ts` keeps what it read; `tests/suite-modes-run.spec.ts`).
+- **A shard that cannot read its pass reuse plan runs the whole suite** (`skipSharding` in `runWithoutPlan`,
+  `public/reporter.ts`): Playwright splits a suite holding skipped tests apart from one without, so a shard that skipped
+  none of the plan's tests would not line up with the others (`tests/preprocess-edits-run.spec.ts`).
 
 ## Workflow
 

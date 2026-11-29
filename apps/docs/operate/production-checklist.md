@@ -16,7 +16,7 @@ A fresh Piwi instance starts as an **open dashboard with authentication off** �
    <<< @/snippets/secret.sh{bash}
 
 3. **Terminate TLS.** Put the dashboard behind an HTTPS reverse proxy: browser sign-in needs HTTPS, and a proxy's defaults get the **upload size** and **event-stream buffering** wrong. See [Deployment → Reverse proxy (HTTPS)](./deployment#reverse-proxy-https).
-4. **Tell Piwi its address and that it is behind a proxy.** Set `PIWI_SITE_URL` to the public HTTPS address: the links in emails, notifications and pull-request comments, and the OAuth callbacks, are built from it. Unset, emails and notifications link to `http://localhost:3000`, no pull-request comment is posted, and OAuth callbacks follow the request's host. Set `PIWI_TRUST_PROXY=true` so the per-client rate limits on the auth endpoints key on the real client address from `X-Forwarded-For` instead of pooling every request into the proxy's one address; while it is unset, the server logs a warning the first time a request carries that header. Leave it off when clients connect directly — see the [configuration reference](/reference/configuration#authentication).
+4. **Tell Piwi its address and that it is behind a proxy.** Set `PIWI_SITE_URL` to the public HTTPS address: the links in emails, notifications and pull-request comments, and the OAuth callbacks, are built from it. Unset, emails and notifications link to `http://localhost:3000`, no pull-request comment is posted, and OAuth callbacks follow the request's host. Set `PIWI_TRUST_PROXY=true` so the per-client rate limits on the auth endpoints key on the real client address from `X-Forwarded-For` instead of pooling every request into the proxy's one address, and the [audit log](./audit-log) keeps that address; while it is unset, the server logs a warning the first time a request carries that header. Leave it off when clients connect directly — see the [configuration reference](/reference/configuration#authentication).
 5. **Persist and back up the data.** Mount `/app/.data` (or your configured database and storage paths) on a persistent volume, and set up a backup before you accumulate history you care about. See [Backup & restore](./backup-restore).
 6. **Pin a version.** Running `latest` lets an unattended `docker pull` move you across a breaking change. Pin an exact tag and bump it deliberately — migrations are forward-only, so the rollback path is *restore a backup*, not "pull the old tag." See [Upgrading](./upgrading).
 
@@ -32,6 +32,23 @@ The defaults are conservative, so the checklist above is short. Without any extr
   `frame-ancestors 'self'`. Status badges and report charts are images, so a README or a wiki still shows them.
 - Stored credentials are encrypted with **AES-256-GCM**, API keys kept only as hashes, and secrets set by environment variable never written to the database: [Secrets at rest](/guide/privacy#secrets-at-rest).
 - Database **migrations are forward-only** and run on startup, before any request reaches the database; if one fails, every database call fails and `/api/health` returns `503` rather than serving a half-migrated schema.
+
+## Private hosts
+
+An address an administrator sets in the dashboard, a Jira site in **Settings → Integrations** or an AI base URL in
+**Settings → AI**, reaches only public addresses. A name that resolves to a loopback, private (RFC 1918), link-local or
+reserved address is refused when the connection opens, and so is a redirect to one. Three things let it reach a private
+address:
+
+- the address is set in the environment (`PIWI_JIRA_BASE_URL`, `PIWI_AI_BASE_URL` or a role's base URL): its host
+  and port are allowed;
+- `PIWI_PRIVATE_HOSTS` lists the host, or `host:port` for one port only: `PIWI_PRIVATE_HOSTS=ollama:11434,jira.lan`;
+- the dashboard runs in the [desktop app](/features/desktop), which reaches any address.
+
+A server whose DNS answers public names with private addresses, or that reaches the internet only through a proxy set
+for Node, lists the hosts it calls in `PIWI_PRIVATE_HOSTS`: a listed host is reached as any other request is. A
+webhook, and a link someone pins outside a connection's site, go through a stricter guard, which allows no private
+address at all.
 
 ## Optional, and worth a thought
 

@@ -727,18 +727,36 @@ that imports `piwi-client.ts` directly. Keep it that way.
 `src/shared/connection-health.ts` keeps whether the instance answers (`piwiConnectionHealth` in
 `chrome.storage.local`, no secret).
 
-- `withConnectionHealth` records `ok`, `unauthorized`, `unreachable` or `error`, with the time and the instance
-  address, and passes the answer or the error on unchanged. A request the extension aborted itself (`AbortError`)
-  records nothing; a wait it gave up on aborts as a `TimeoutError`, which counts.
+- `withConnectionHealth` records `ok`, `unauthorized`, `unreachable`, `not-running` or `error`, with the time and the
+  instance address, and passes the answer or the error on unchanged. A request the extension aborted itself
+  (`AbortError`) records nothing; a wait it gave up on aborts as a `TimeoutError`, which counts as `unreachable`, as
+  does a `fetch` that reached nothing (`TypeError`), which the Runs window's CI requests pass on unchanged.
 - It wraps every request of `project-refresh.ts`, the requests of `bug-reports.ts` that send, list or read reports and
   share a verdict, and the settings page's read of the URL patterns. Two best-effort reads catch their own errors and
   are not wrapped: the project's bug-report intake (`fetchBugReportIntake`) and a replayed step's screenshot
   (`fetchBugReportStepShot`). The settings page's other requests show their outcome in their card's status line.
 - `piwi-client.ts` throws sentences, so `healthOutcome` tells the outcomes apart by the catalog's own messages. An
-  answer that shows the instance works and the key is accepted (no locator index, a role that cannot send) is `ok`.
+  answer that shows the instance works and the key is accepted (no locator index, a role that cannot send, a refusal
+  it names) is `ok`.
+- A refusal the instance names by its code (`@piwitests/core/refusal`) is said in Piwi Picker's words (`namedRefusal`):
+  that it is read-only for now, or that its storage is full and it takes no screenshots. It is read first in a refused
+  bug report, replay verdict and URL pattern, so a read-only instance never reads as a duplicate pattern; Connect says
+  instead that an API key still connects, ending its wait (`refused`); a CI control answers `read-only`, which the Runs
+  window words. A page in front of the instance that answers 503 `INSTANCE_NOT_RUNNING` (a starting instance, or one
+  whoever runs it stopped) is said so (`namedRefusal`, and `failedAnswer` where no sentence of the request's own
+  comes first), and counts as `not-running`, from a request that resolves with that answer too (`withConnectionHealth`):
+  the popup and the pill say since when, with nothing to change in the settings. A CI control answers `not-running`.
+- The Runs window's CI stream, watch, Let it go and controls resolve with their `Response` whatever its status, and
+  `answerOutcome` reads it: a 401 is `unauthorized`, a 403 only when it names the key (`APP_KEY_ONLY`, a connected
+  app's key), as the live view refuses one watch or one control (`run:control`, a viewer who may only watch) with a 403
+  on a key it accepts. Another refusal with a code of the dashboard's is `ok`, an answer without one `error`.
 - The popup's line under the project row and the settings page's pill beside the address read it for the instance kept
   only, and redraw on `chrome.storage.onChanged`. Disconnect clears it.
 - A new request to the instance goes through the same wrapper.
+- `src/shared/wire-gap.ts` keeps, by origin (`piwiWireGaps`, no secret), the gap between the wire version a dashboard
+  answered with and Piwi Picker's, from each answer of `request()` that succeeded without a redirect, one write at a
+  time. The popup shows the instance's on a line of its own under the connection's (`#wire-gap`), while the connection
+  works. A dashboard that names no version was released before the header, and speaks the first.
 
 ### Cache freshness
 

@@ -45,6 +45,26 @@
       }
     }
   },
+  "common_healthWireDashboardTooOld": {
+    "message": "$host$ is older than this Piwi Picker: update the dashboard, or it may not read all that Piwi Picker sends.",
+    "description": "Popup, after common_healthOk on the same line: the connected instance is older than this extension, and may not read all it sends. $host$ is the instance's host name. One sentence.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
+  "common_healthWireToolTooOld": {
+    "message": "$host$ expects a newer Piwi Picker: update Piwi Picker, or $host$ may not read all that Piwi Picker sends.",
+    "description": "Popup, after common_healthOk on the same line: the connected instance expects a newer version of this extension, and may not read all it sends. $host$ is the instance's host name. One sentence.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "common_healthUnreachable": {
     "message": "$host$ has not answered since $time$, $settings$.",
     "description": "Popup, one line under the Active project row: nothing has answered at the instance's address since $time$ (a clock time, or a date and a time). $settings$ is a link that opens the settings, common_healthCheck. One line.",
@@ -59,6 +79,20 @@
       },
       "time": {
         "content": "$3",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "common_healthNotRunning": {
+    "message": "$host$ has not been running since $time$: it is starting, or whoever runs it stopped it.",
+    "description": "Popup, one line under the Active project row: since $time$ (a clock time, or a date and a time), a page in front of the instance has answered that it is not running: it is starting, or whoever runs it stopped it. Nothing to change in the settings. One line.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
         "example": "10:42 AM"
       }
     }
@@ -184,6 +218,18 @@
         "example": "500"
       }
     }
+  },
+  "common_instanceReadOnly": {
+    "message": "The instance is read-only for now: it takes nothing new until it is writable again.",
+    "description": "When the instance refuses a request because it is read-only for now (as whoever runs it set it): nothing was sent."
+  },
+  "common_instanceNotRunning": {
+    "message": "The instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute.",
+    "description": "Wherever a request to the instance fails because a page in front of it answers that it is not running: it is starting, or whoever runs it stopped it. Nothing to change in the settings. One or two sentences."
+  },
+  "common_instanceQuotaFiles": {
+    "message": "The instance’s storage is full, so it takes no screenshots for now: send the bug report without them.",
+    "description": "When the instance refuses a bug report's screenshots because its storage quota is reached: the report goes once they are left out."
   },
   "common_instanceUnreachable": {
     "message": "Piwi Picker could not reach the instance: check the address, and that it is running.",
@@ -751,6 +797,16 @@
       }
     }
   },
+  "options_healthNotRunning": {
+    "message": "Not running since $time$",
+    "description": "Settings page, a pill beside the instance's address: since $time$ (a clock time, or a date and a time), a page in front of the instance has answered that it is not running. A few words.",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "options_healthUnauthorized": {
     "message": "Key refused since $time$",
     "description": "Settings page, a pill beside the instance's address: the instance has refused the API key since $time$. A few words.",
@@ -1260,6 +1316,10 @@
   "options_connectExpired": {
     "message": "The code expired before it was allowed. Click Connect to start again.",
     "description": "Settings page: nobody allowed the connection within ten minutes. Names the Connect button (options_connect)."
+  },
+  "options_connectReadOnly": {
+    "message": "The instance is read-only for now and connects no new browser until it is writable again: use an API key instead.",
+    "description": "Under Connect: the instance is read-only for now (as whoever runs it set it) and refused to connect the browser; an API key it already holds still connects."
   },
   "options_connectCancelled": {
     "message": "Connecting was cancelled.",

@@ -8,12 +8,12 @@
 // desktop guard only the app's own window (token cookie) can call this; that
 // caller already owns the machine, so reading a user-chosen local file adds no
 // reach it does not have.
-import { stat, readFile } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { isAbsolute, basename } from 'node:path';
 import { requireAuth } from '../../utils/auth';
 import { sanitizeFilename } from '../../utils/sanitize-filename';
 import { resolveMaxImportBytes } from '../../utils/upload-limits';
-import { importArchive } from '../../utils/import-archive';
+import { importLocalArchive } from '../../utils/import-archive';
 import { formatBytes } from '#shared/utils/format-bytes';
 
 defineRouteMeta({
@@ -78,11 +78,10 @@ export default eventHandler(async (event) => {
     throw apiError({ statusCode: 413, message: `Archive too large (max ${formatBytes(maxUploadBytes)})` });
   }
 
-  const data = await readFile(path);
-  return importArchive({
+  return importLocalArchive({
     user,
     projectName,
-    archive: { filename: sanitizeFilename(basename(path)), data },
+    archive: { filename: sanitizeFilename(basename(path)), path },
     environment,
     label,
     importGroup,

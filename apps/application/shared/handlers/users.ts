@@ -1,6 +1,8 @@
 import {
+  credentialUserTokens,
   users,
   apiKeys,
+  oauthClients,
   oauthGrants,
   scenarioGaps,
   testRuns,
@@ -15,6 +17,8 @@ import { eq, and, desc, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { deleteAssistantConversationsOf } from './assistant';
 import { deleteAssistantNudgeDismissalsOf } from './assistant-nudges';
 import { deleteProjectStarsOf } from './project-stars';
+import type { AuditActor, AuditEventInput } from '#shared/audit-events';
+import { recordAuditEvent } from './audit-events';
 import type { DrizzleDB } from './db';
 import { isOptInCapabilityOn } from './capabilities';
 import { getUserAccess } from './role-bindings';
@@ -100,6 +104,7 @@ export async function deleteUserRecord(db: DrizzleDB, id: number) {
   // Deleted explicitly rather than through the foreign keys' cascade, which the demo's database does not enforce.
   await db.delete(roleBindings).where(eq(roleBindings.userId, id));
   await db.delete(groupMembers).where(eq(groupMembers.userId, id));
+  await db.delete(credentialUserTokens).where(eq(credentialUserTokens.userId, id));
   // A user's assistant conversations, dismissed nudges and starred projects are theirs alone, so they go with them.
   await deleteAssistantConversationsOf(db, id);
   await deleteAssistantNudgeDismissalsOf(db, id);
@@ -134,8 +139,8 @@ export async function listUserApiKeys(db: DrizzleDB, userId: number) {
 
 /**
  * The apps a user connected through the device flow (Piwi Picker, an editor, the desktop app, Piwi Runner): each is
- * a key it holds. One that runs tests adds its device and when it was last seen, and `isOnline` says whether it is
- * online now. Revoking the key disconnects the app.
+ * a key it holds. One that runs tests adds its device, when it was last seen, whether its key may compare a test with
+ * the team's CI, and `isOnline` says whether it is online now. Revoking the key disconnects the app.
  */
 export async function listConnectedApps(
   db: DrizzleDB,
@@ -147,6 +152,7 @@ export async function listConnectedApps(
       id: apiKeys.id,
       name: apiKeys.name,
       kind: apiKeys.clientKind,
+      permissions: apiKeys.permissions,
       createdAt: apiKeys.createdAt,
       lastUsedAt: apiKeys.lastUsedAt,
       targetId: runTargets.id,
@@ -172,7 +178,7 @@ export async function listConnectedApps(
       );
     }
   }
-  return rows.map(({ targetId, platform, version, lastSeenAt, projectIds, ...app }) => ({
+  return rows.map(({ targetId, platform, version, lastSeenAt, projectIds, permissions, ...app }) => ({
     ...app,
     kind: app.kind as ConnectedApp['kind'],
     target:
@@ -185,22 +191,50 @@ export async function listConnectedApps(
             projectIds: Array.isArray(projectIds) ? (projectIds as number[]).filter((id) => receivable.get(id)) : [],
             lastSeenAt,
             online: isOnline(targetId, lastSeenAt),
+            compares: Array.isArray(permissions) && (permissions as unknown[]).includes('project:read'),
           },
   }));
+}
+
+/** The audit event of an API key created or revoked: about its owner, naming the key by its name and prefix. */
+async function apiKeyAuditEvent(
+  db: DrizzleDB,
+  action: 'api-key.created' | 'api-key.revoked',
+  ownerId: number,
+  key: { id: number; name: string; prefix: string; expiresAt?: Date | null },
+): Promise<AuditEventInput> {
+  const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, ownerId));
+  return {
+    action,
+    subject: { type: 'user', id: ownerId, name: owner?.username ?? null },
+    details: {
+      keyId: key.id,
+      key: key.name,
+      prefix: key.prefix,
+      ...(action === 'api-key.created' ? { expiresAt: key.expiresAt?.toISOString() ?? null } : {}),
+    },
+  };
 }
 
 export async function createUserApiKeyRecord(
   db: DrizzleDB,
   userId: number,
   data: { name: string; hash: string; prefix: string; expiresAt?: Date | null },
+  actor: AuditActor,
 ) {
-  await db.insert(apiKeys).values({
-    userId,
-    name: data.name,
-    keyHash: data.hash,
-    keyPrefix: data.prefix,
-    expiresAt: data.expiresAt ?? null,
-  });
+  const [row] = await db
+    .insert(apiKeys)
+    .values({
+      userId,
+      name: data.name,
+      keyHash: data.hash,
+      keyPrefix: data.prefix,
+      expiresAt: data.expiresAt ?? null,
+    })
+    .returning({ id: apiKeys.id });
+  if (row) {
+    await recordAuditEvent(db, actor, () => apiKeyAuditEvent(db, 'api-key.created', userId, { id: row.id, ...data }));
+  }
   return { success: true };
 }
 
@@ -226,12 +260,30 @@ export async function updateUserRecord(
   return updated[0] ?? null;
 }
 
-export async function deleteUserApiKeyRecord(db: DrizzleDB, userId: number, keyId: number) {
+export async function deleteUserApiKeyRecord(db: DrizzleDB, userId: number, keyId: number, actor: AuditActor) {
   const keyResults = await db
     .select()
     .from(apiKeys)
     .where(and(eq(apiKeys.id, keyId), eq(apiKeys.userId, userId)));
-  if (!keyResults[0]) throw new Error('API key not found');
+  const key = keyResults[0];
+  if (!key) throw new Error('API key not found');
+  // The key of an MCP client's grant: revoking it disconnects the client.
+  const [grant] = await db
+    .select({ client: oauthClients.clientName })
+    .from(oauthGrants)
+    .innerJoin(oauthClients, eq(oauthClients.id, oauthGrants.clientId))
+    .where(eq(oauthGrants.apiKeyId, keyId));
   await db.delete(apiKeys).where(eq(apiKeys.id, keyId));
+  await recordAuditEvent(db, actor, async () => {
+    if (!grant) {
+      return apiKeyAuditEvent(db, 'api-key.revoked', userId, { id: key.id, name: key.name, prefix: key.keyPrefix });
+    }
+    const [owner] = await db.select({ username: users.username }).from(users).where(eq(users.id, userId));
+    return {
+      action: 'mcp-client.revoked',
+      subject: { type: 'user', id: userId, name: owner?.username ?? null },
+      details: { client: grant.client, reason: 'user' },
+    };
+  });
   return { success: true };
 }

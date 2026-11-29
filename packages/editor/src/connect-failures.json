@@ -3,6 +3,8 @@
   "not-piwi": "not a Piwi instance: nothing answers Piwi's requests at this address (404)",
   "not-piwi-page": "not a Piwi instance: the address answers with a page, not Piwi's requests",
   "status": "the instance answered {status}",
+  "read-only": "the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead",
+  "not-running": "the instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute",
   "untrusted": "{client} does not trust the certificate of {host}. {trust}",
   "expired": "the certificate of {host} has expired",
   "not-yet-valid": "the certificate of {host} is not valid yet: check this machine's clock",

@@ -1,4 +1,7 @@
 import { getDatabase } from '../../database';
+import { settingsChangedEvent } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { getTimeoutThresholds } from '../../utils/timeout-thresholds';
@@ -20,8 +23,9 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const user = await requireAuth(event);
   const db = await getDatabase();
+  const before = await getTimeoutThresholds(db);
 
   const body = (await readBody(event)) as { thresholds?: Partial<TimeoutThresholds> | null };
 
@@ -34,5 +38,7 @@ export default eventHandler(async (event) => {
   }
 
   const thresholds = await getTimeoutThresholds(db);
+  const changed = settingsChangedEvent('timeout-hygiene', before, thresholds);
+  if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   return { thresholds, defaults: DEFAULT_TIMEOUT_THRESHOLDS };
 });

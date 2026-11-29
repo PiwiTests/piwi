@@ -17,6 +17,9 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   `environment.incident` event in place of its verdicts (regression signals, analysis, AI diagnosis, notifications,
   pull-request feedback, auto-heal). The comment on the helper lists the order of the rest and the use each step
   follows.
+- **A finalizing run settles from its metadata as stored**: `settleFinalizingRun` takes out only the pending status
+  through `updateRunMetadata` (`server/utils/run-metadata.ts`), never writing back a copy its caller read, so what
+  `recordIngestHealth` wrote meanwhile stays (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`).
 
 ## Writing run cases
 
@@ -33,6 +36,34 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
 - **Every write of a run's label goes through `resolveRunEnvironment`** (`shared/handlers/environments.ts`), which
   trims it and sets `environment_id` to the environment of the project it resolves to, discovering one for a new
   label: spread its result, never set `environment` on its own (`tests/unit/run-environment-column.test.ts`).
+
+## The storage quota
+
+- **A path that creates a run calls `refuseRunsPastCeiling` before it cancels or writes anything, a new project
+  included (`resolveIngestProject`'s `beforeCreate`), and one that stores files refuses them at the quota**
+  (`server/utils/storage-quota.ts`: `refuseFilesAtQuota`, `refuseImportAtQuota`, `storageQuotaState`), never a check
+  of its own; a run in progress, a shard joining its run, a repeated delivery and a re-import go on, and `begin`,
+  `events`, `heartbeat` and `finish` never answer a quota code (`tests/unit/storage-quota-ingest.test.ts`).
+- **`test_runs.results_bytes`, which the storage total counts, adds only the results a run stored**: the
+  `Content-Length` of a `submit` or `upload/results` body that creates the run or adds a shard, that of an `events`
+  batch times the share of its complete results inserted, and the `testRun` and `testCases` fields of an `upload` that
+  creates the run or adds a shard. Nothing else counts: `setup`, `start`, `begin`, `finish`, a repeated delivery, an
+  upload with `runId`, an import.
+- **The reporter's counts of files not kept stay apart from the server's**: `ingestHealth.reporterNotKept` takes the
+  larger of the stored and the sent count on every write (`withReportedNotKept`, `carryIngestHealth`), added only shard
+  by shard, while the parts an upload skipped add up in `tracesNotKept` and the rest; readers show the sum
+  (`describeIngestHealth`; `tests/unit/storage-quota-ingest.test.ts`).
+
+## Uploaded files
+
+- **A file an upload streamed to a temp file goes to storage from that file, never read whole**: an attachment or a
+  report through `storage.writeFileFrom`, a trace through `upsertTraceFileAt`, which hashes it as a stream and reads its
+  ZIP by position (`openZipFile`, `server/utils/trace-zip.ts`), a compressed report through `decompressDirectory`'s
+  path (`tests/unit/upload-files-from-disk.test.ts`).
+- **An import never holds its archive whole**: `importArchive` takes a private file (an upload's temp file, or the copy
+  `importLocalArchive` makes of a path of this machine), hashes it as a stream and reads it by position
+  (`openZipFile`, `openArchiveFile`), each entry it stores read at once, and a trace imported on its own is stored from
+  the file (`tests/unit/import-archive.test.ts`).
 
 ## Timed-out tests fold into `failedTests`
 
@@ -58,8 +89,9 @@ How a run is identified:
   `resolveShardInfo` (`packages/reporter/src/internal/support/shard-info.ts`) for `/setup`, `/start` and `/finish`. A
   run with no shard identity starts non-sharded and cancels every run of its instance id still initializing or
   running, never a finalizing one, which holds all its results (`tests/unit/finalizing-runs.test.ts`). A batch
-  delivery also cancels the run its reporter streamed, a finalizing one too, when it names it with that run's stream
-  token (`replacesRun`, `cancelReplacedRun`), which `/finish` leaves on a run it holds for its reports.
+  delivery also cancels the run its reporter streamed, a finalizing or interrupted one too, when it names it with that
+  run's stream token, which `/finish` leaves on a run it holds for its reports, and a run its global setup registered
+  that never began, named with its setup token (`replacesRun`, `cancelReplacedRun`).
 
 How the server merges shards:
 
@@ -161,6 +193,12 @@ How the server merges shards:
   running run listing one the hour of a run in its global setup (`tests/unit/sharded-run-setup.test.ts`).
 
 ## Adding a field to test run data
+
+- **The ingest routes read every wire version from `OLDEST_WIRE_VERSION` up**, held by
+  `tests/unit/wire-payloads.test.ts`, which replays each version's recorded payloads. A change that a reporter of the
+  current version would not read whole raises `WIRE_VERSION` (`@piwitests/core/wire-version`) and records the new
+  version once (`packages/reporter/tests/wire-payloads.spec.ts`, `PIWI_RECORD_WIRE_PAYLOADS=1`); never record an
+  existing version again, and move `OLDEST_WIRE_VERSION` no sooner than three months after the release that replaced it.
 
 The full chain, in order:
 

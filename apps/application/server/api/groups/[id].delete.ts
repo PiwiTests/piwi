@@ -1,5 +1,6 @@
 import { getDatabase } from '../../database';
 import { requireAuth } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 import { requireRouteId } from '../../utils/project-access';
 import { deleteGroup } from '#shared/handlers/groups';
 import { accessRefusal } from '#shared/handlers/project-access';
@@ -16,11 +17,11 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const currentUser = await requireAuth(event);
   const id = requireRouteId(event, 'id', 'group ID');
 
   try {
-    await deleteGroup(await getDatabase(), id);
+    await deleteGroup(await getDatabase(), id, requestAuditActor(event, currentUser));
     return { success: true as const };
   } catch (err) {
     const refusal = accessRefusal(err);

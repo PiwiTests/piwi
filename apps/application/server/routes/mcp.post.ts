@@ -29,8 +29,12 @@ import { resolveInstanceStates, getInstanceDecisions } from '#shared/handlers/se
 import { CAPABILITY_MODULES, type CapabilityModule } from '#shared/capabilities';
 import { narrowToolsByModule } from '../utils/mcp/filter';
 import { logMcpToolCall } from '../utils/mcp/write-log';
+import { isReadOnly } from '../utils/operator-limits';
+import { isMcpWriteTool } from '#shared/mcp-write-log';
+import { READ_ONLY_MESSAGE } from '#shared/operator-limits';
 import { callDesktopRunTool, desktopRunTools, isDesktopRunTool } from '../utils/mcp/run-tools';
 import { DESKTOP_AGENT_WORDS } from '../utils/desktop-runs';
+import { dashboardVersion } from '../utils/app-version';
 
 // The desktop app's bundled server (launched with PIWI_DESKTOP_TOKEN) advertises
 // the shared catalog plus the desktop-only tools that read and write files on the
@@ -177,7 +181,7 @@ async function handleRequest(
 }
 
 function serverInfo(event: H3Event) {
-  return mcpServerInfo(useRuntimeConfig(event).public.appVersion as string, { desktop: IS_DESKTOP });
+  return mcpServerInfo(dashboardVersion(event), { desktop: IS_DESKTOP });
 }
 
 /** What the server says it is for and how to use it, in `initialize` and `server/discover` alike. */
@@ -185,7 +189,7 @@ function instructions(event: H3Event): string {
   // `?runs=off` lists no run tool, so the instructions name none.
   const runsOff = getRequestURL(event).searchParams.get('runs') === 'off';
   return (
-    `${IS_DESKTOP ? 'Piwi desktop app' : 'Piwi Dashboard'} MCP server — query Playwright test results, failure clusters, AI diagnoses, and SCM diffs. ` +
+    `${IS_DESKTOP ? 'Piwi desktop app' : 'Piwi'} MCP server — query Playwright test results, failure clusters, AI diagnoses, and SCM diffs. ` +
     'Start with list_projects to discover project IDs. ' +
     'Paginated list tools return {items, nextCursor}; pass nextCursor back (when non-null) to page. ' +
     'IDs: testCaseId = stable test identity; executionId/testRunsCaseId = one per-run execution. ' +
@@ -270,6 +274,11 @@ async function dispatch(ctx: McpContext, req: JsonRpcRequest, event: H3Event, db
         return rpcErr(id, RPC.INVALID_PARAMS, `Unknown tool: ${p?.name}`);
       }
 
+      // While the instance is read-only, a write tool answers what a write request does, and nothing is logged.
+      if (isMcpWriteTool(tool.name) && isReadOnly()) {
+        return ok(id, { content: [{ type: 'text', text: `Error: ${READ_ONLY_MESSAGE}` }], isError: true });
+      }
+
       const args = p?.arguments ?? {};
       try {
         const data = await tool.handler(db, args, ctx);
@@ -312,7 +321,7 @@ async function dispatch(ctx: McpContext, req: JsonRpcRequest, event: H3Event, db
         baseUrl,
         authEnabled: isAuthEnabled(event),
         args: p.arguments ?? {},
-        version: String(useRuntimeConfig(event).public.appVersion ?? ''),
+        version: dashboardVersion(event),
       });
       return ok(id, result);
     }

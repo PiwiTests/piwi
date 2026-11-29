@@ -3,11 +3,11 @@ import { getDatabase, type DbClient } from '../../../database';
 import { testRuns } from '../../../database/schema';
 import { runEventBus } from '../../../utils/run-events';
 import { sanitizeMetadata } from '../../../utils/sanitize';
-import { carryIngestHealth } from '#shared/ingest-health';
+import { carryIngestHealth, reportedNotKept, withIngestHealth } from '#shared/ingest-health';
 import { carryExternalIdDuplicates } from '#shared/external-id-duplicates';
 import { carryTagsTruncated } from '#shared/tags-truncated';
 import { resolveRunBranch } from '../../../utils/run-branch';
-import { carryRequestOrigin, runCommit, runOrigin } from '#shared/run-eligibility';
+import { carryCiRerunOrigin, carryRequestOrigin, runCommit, runOrigin } from '#shared/run-eligibility';
 import { validateAndReviveRun } from '../../../utils/revive-run';
 import { matchesShardToken, readShardTokensFromMeta, withoutShardToken } from '../../../utils/shard-tokens';
 import { finalizeShardedRun, publishShardProgress } from '../../../utils/sharded-runs';
@@ -62,7 +62,7 @@ defineRouteMeta({
               runErrors: {
                 type: 'array',
                 description:
-                  'The errors Playwright reported outside any test (a global setup that threw, a spec that did not load, a worker fixture whose teardown threw): the first 20 are kept, each message and stack cut to 4,000 characters, with what may be a secret hidden. A shard adds its own to the run’s.',
+                  'The errors Playwright reported outside any test (a global setup that threw, a spec that did not load, a worker fixture whose teardown threw): the first 20 are kept, each message and stack cut to 4,000 characters, with what may be a secret hidden, and an error of a worker with its lane (`parallelIndex`, from 0), its `shardIndex` and its `playwrightProject`. A shard adds its own to the run’s.',
                 items: {
                   type: 'object',
                   properties: {
@@ -77,6 +77,9 @@ defineRouteMeta({
                         column: { type: 'integer' },
                       },
                     },
+                    parallelIndex: { type: 'integer' },
+                    shardIndex: { type: 'integer' },
+                    playwrightProject: { type: 'string' },
                   },
                   required: ['message'],
                 },
@@ -177,14 +180,17 @@ export default eventHandler(async (event) => {
     : testRun.failedTests;
 
   // The reporter's final metadata, when it sends one, replaces the stored one
-  // and keeps the incident flag and the ingest health the server recorded.
+  // and keeps the incident flag, the ingest health and the origin the server recorded.
   const reportedMetadata = body.metadata
     ? keepIncidentMetadata(
         testRun.metadata,
-        carryRequestOrigin(
-          carryTagsTruncated(
-            carryExternalIdDuplicates(
-              carryIngestHealth(sanitizeMetadata(body.metadata), testRun.metadata),
+        carryCiRerunOrigin(
+          carryRequestOrigin(
+            carryTagsTruncated(
+              carryExternalIdDuplicates(
+                carryIngestHealth(sanitizeMetadata(body.metadata), testRun.metadata),
+                testRun.metadata,
+              ),
               testRun.metadata,
             ),
             testRun.metadata,
@@ -312,7 +318,8 @@ export default eventHandler(async (event) => {
 /**
  * One shard of a sharded run reports its end. The shard's token leaves the
  * run's shard tokens in the same write that records its test durations, its
- * span, its suite setup steps and its errors outside any test, and sets the
+ * span, its suite setup steps, its errors outside any test and the files its
+ * reporter did not send (`reportedNotKept`), and sets the
  * run's start and duration from its shards' spans (`recordShardEnd`), so a
  * replayed `/finish` finds the token gone and changes nothing. The run's test
  * counters are not touched: every case (synthesized didnotrun ones included)
@@ -328,7 +335,13 @@ async function finishShard(db: DbClient, id: number, body: Record<string, any>) 
     span,
     (metadata) => {
       const remaining = withoutShardToken(metadata, body.streamToken);
-      return remaining && withShardDurations(remaining, Array.isArray(body.durations) ? body.durations : []);
+      return (
+        remaining &&
+        withShardDurations(
+          withIngestHealth(remaining, reportedNotKept(body.metadata)),
+          Array.isArray(body.durations) ? body.durations : [],
+        )
+      );
     },
     {},
     Array.isArray(body.setupSteps) ? body.setupSteps : [],

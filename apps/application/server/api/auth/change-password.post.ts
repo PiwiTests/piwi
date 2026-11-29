@@ -3,6 +3,9 @@ import { getDatabase } from '../../database';
 import { users } from '../../database/schema';
 import { requireSessionAuth, hashPassword, verifyPassword, revokeUserSessions, setUserSession } from '../../utils/auth';
 import { rateLimitClientIp, releaseRateLimit, takeRateLimitSlots } from '../../utils/rate-limit';
+import { forgetTrustedBrowsers } from '../../utils/two-factor';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { requestAuditActor } from '../../utils/audit';
 import { z } from 'zod';
 
 const WINDOW_MS = 15 * 60 * 1000;
@@ -72,11 +75,16 @@ export default eventHandler(async (event) => {
   // Revoke every existing session, then re-issue one for the current device so
   // the password change signs out other devices without signing out this one.
   const epoch = await revokeUserSessions(user.id);
+  await forgetTrustedBrowsers(db, user.id);
   await setUserSession(event, {
     userId: user.id,
     sessionEpoch: epoch,
   });
 
+  await recordAuditEvent(db, requestAuditActor(event, user), {
+    action: 'auth.password-changed',
+    subject: { type: 'user', id: user.id, name: user.username },
+  });
   console.info('[auth/change-password] Password changed for user %d', user.id);
   return { success: true };
 });

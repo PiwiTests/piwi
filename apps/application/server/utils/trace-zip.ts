@@ -1,5 +1,14 @@
+import { open } from 'node:fs/promises';
 import { inflateRaw, inflateRawSync, deflateRawSync } from 'zlib';
 import { promisify } from 'util';
+import {
+  locateZipDirectory,
+  locateZipDirectoryAt,
+  zip64EntryValues,
+  ZIP64_COUNT,
+  ZIP64_LOCATOR_BYTES,
+  ZIP64_RECORD_BYTES,
+} from '#shared/zip-directory';
 
 const inflateRawAsync = promisify(inflateRaw);
 
@@ -112,6 +121,85 @@ function crc32(buf: Buffer): number {
   return (c ^ 0xffffffff) >>> 0;
 }
 
+/** A central directory record of a file entry: what the entry's own local header is checked against. */
+interface DirectoryRecord {
+  name: string;
+  method: number;
+  compressedSize: number;
+  uncompressedSize: number;
+  localOffset: number;
+}
+
+/** The records of the file entries of a central directory (`directory`, from its first record on), one by one. */
+function* directoryRecords(directory: Buffer, entryCount: number): Generator<DirectoryRecord> {
+  let pos = 0;
+  for (let i = 0; i < entryCount; i++) {
+    if (pos + 46 > directory.length) throw new Error('Truncated central directory');
+    if (directory.readUInt32LE(pos) !== 0x02014b50) throw new Error('Invalid CD entry signature');
+
+    const method = directory.readUInt16LE(pos + 10);
+    const nameLen = directory.readUInt16LE(pos + 28);
+    const extraLen = directory.readUInt16LE(pos + 30);
+    const commentLen = directory.readUInt16LE(pos + 32);
+    const name = directory.toString('utf8', pos + 46, pos + 46 + nameLen);
+    const extraStart = pos + 46 + nameLen;
+    const values = {
+      compressedSize: directory.readUInt32LE(pos + 20),
+      uncompressedSize: directory.readUInt32LE(pos + 24),
+      localOffset: directory.readUInt32LE(pos + 42),
+    };
+
+    pos += 46 + nameLen + extraLen + commentLen;
+
+    if (name.endsWith('/')) continue;
+    const { compressedSize, uncompressedSize, localOffset } = zip64EntryValues(
+      values,
+      directory.subarray(extraStart, extraStart + extraLen),
+      name,
+    );
+    yield { name, method, compressedSize, uncompressedSize, localOffset };
+  }
+}
+
+/**
+ * Collects each entry's metadata as its record is read, from the record and the first 30 bytes of its local header
+ * (fewer for a header past the archive's `length` bytes), with the checks of {@link parseZipDirectory}: an entry over
+ * the budget is refused as soon as it is read, before any later record.
+ */
+function entryCollector(length: number, maxInflatedBytes: number) {
+  const metas: ZipEntryMeta[] = [];
+  // Where each entry's local header starts and its data ends.
+  const spans: Array<{ start: number; end: number }> = [];
+  let declaredBytes = 0;
+  return {
+    add({ name, method, compressedSize, uncompressedSize, localOffset }: DirectoryRecord, header: Buffer): void {
+      if (header.length < 30) throw new Error(`Bad local offset for "${name}"`);
+      if (header.readUInt32LE(0) !== 0x04034b50) throw new Error(`Bad local header for "${name}"`);
+
+      const localNameLen = header.readUInt16LE(26);
+      const localExtraLen = header.readUInt16LE(28);
+      const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+
+      // An entry whose data runs past the archive is never read (see readableEntry).
+      if (dataStart + compressedSize <= length) {
+        declaredBytes += method === 0 ? compressedSize : uncompressedSize;
+        if (declaredBytes > maxInflatedBytes) {
+          throw new ZipLimitError(`ZIP entries inflate past ${maxInflatedBytes} bytes`);
+        }
+        spans.push({ start: localOffset, end: dataStart + compressedSize });
+      }
+      metas.push({ name, method, compressedSize, uncompressedSize, dataStart });
+    },
+    finish(): ZipEntryMeta[] {
+      spans.sort((a, b) => a.start - b.start);
+      for (let i = 1; i < spans.length; i++) {
+        if (spans[i]!.start < spans[i - 1]!.end) throw new ZipLimitError('ZIP entries share or overlap their bytes');
+      }
+      return metas;
+    },
+  };
+}
+
 /**
  * Read the ZIP central directory and return entry metadata without decompressing
  * any data.  Use this when you only need file names and byte offsets, e.g. to
@@ -125,67 +213,83 @@ export function parseZipDirectory(
   data: Buffer,
   { maxInflatedBytes = MAX_ARCHIVE_INFLATED_BYTES }: { maxInflatedBytes?: number } = {},
 ): ZipEntryMeta[] {
-  const scanFrom = Math.max(0, data.length - 22 - 65535);
-  let eocdOffset = -1;
-  for (let i = data.length - 22; i >= scanFrom; i--) {
-    if (data.readUInt32LE(i) === 0x06054b50) {
-      eocdOffset = i;
-      break;
-    }
+  const { entryCount, cdOffset, cdEnd } = locateZipDirectory(data);
+  const entries = entryCollector(data.length, maxInflatedBytes);
+  for (const record of directoryRecords(data.subarray(cdOffset, cdEnd), entryCount)) {
+    entries.add(record, data.subarray(record.localOffset, record.localOffset + 30));
   }
-  if (eocdOffset < 0) throw new Error('Not a valid ZIP (EOCD not found)');
+  return entries.finish();
+}
 
-  const entryCount = data.readUInt16LE(eocdOffset + 10);
-  const cdOffset = data.readUInt32LE(eocdOffset + 16);
-  if (cdOffset > data.length) throw new Error('Invalid central directory offset');
+/** A ZIP archive in a file of this server's disk, read by position: only what is asked for is read. */
+export interface ZipFile {
+  readonly size: number;
+  /** A copy of the `length` bytes from `start`, fewer past the file's end. */
+  read(start: number, length: number): Promise<Buffer>;
+  close(): Promise<void>;
+}
 
-  const metas: ZipEntryMeta[] = [];
-  // Where each entry's local header starts and its data ends.
-  const spans: Array<{ start: number; end: number }> = [];
-  let declaredBytes = 0;
-  let pos = cdOffset;
+/**
+ * The bytes {@link openZipFile} reads ahead for a smaller read: the headers and small entries that follow are then
+ * read from memory, one read of the file serving thousands of them.
+ */
+const READ_AHEAD_BYTES = 1024 * 1024; // 1 MiB
 
-  for (let i = 0; i < entryCount; i++) {
-    if (pos + 46 > data.length) throw new Error('Truncated central directory');
-    if (data.readUInt32LE(pos) !== 0x02014b50) throw new Error('Invalid CD entry signature');
-
-    const method = data.readUInt16LE(pos + 10);
-    const compressedSize = data.readUInt32LE(pos + 20);
-    const uncompressedSize = data.readUInt32LE(pos + 24);
-    const nameLen = data.readUInt16LE(pos + 28);
-    const extraLen = data.readUInt16LE(pos + 30);
-    const commentLen = data.readUInt16LE(pos + 32);
-    const localOffset = data.readUInt32LE(pos + 42);
-    const name = data.toString('utf8', pos + 46, pos + 46 + nameLen);
-
-    pos += 46 + nameLen + extraLen + commentLen;
-
-    if (name.endsWith('/') || compressedSize === 0xffffffff) continue;
-
-    if (localOffset + 30 > data.length) throw new Error(`Bad local offset for "${name}"`);
-    if (data.readUInt32LE(localOffset) !== 0x04034b50) throw new Error(`Bad local header for "${name}"`);
-
-    const localNameLen = data.readUInt16LE(localOffset + 26);
-    const localExtraLen = data.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-
-    // An entry whose data runs past the archive is never read (see compressedBytes).
-    if (dataStart + compressedSize <= data.length) {
-      declaredBytes += method === 0 ? compressedSize : uncompressedSize;
-      if (declaredBytes > maxInflatedBytes) {
-        throw new ZipLimitError(`ZIP entries inflate past ${maxInflatedBytes} bytes`);
+/** Opens a ZIP archive on this server's disk for {@link readZipDirectory} and {@link decompressFileEntry}. */
+export async function openZipFile(path: string): Promise<ZipFile> {
+  const handle = await open(path, 'r');
+  try {
+    const { size } = await handle.stat();
+    const readAt = async (start: number, length: number) => {
+      const buffer = Buffer.alloc(length);
+      let filled = 0;
+      while (filled < length) {
+        const { bytesRead } = await handle.read(buffer, filled, length - filled, start + filled);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
       }
-      spans.push({ start: localOffset, end: dataStart + compressedSize });
-    }
-    metas.push({ name, method, compressedSize, uncompressedSize, dataStart });
+      return buffer.subarray(0, filled);
+    };
+    let ahead: { start: number; bytes: Buffer } | null = null;
+    return {
+      size,
+      async read(start, length) {
+        const end = Math.min(start + length, size);
+        if (end <= start) return Buffer.alloc(0);
+        if (end - start >= READ_AHEAD_BYTES) return readAt(start, end - start);
+        if (!ahead || start < ahead.start || end > ahead.start + ahead.bytes.length) {
+          ahead = { start, bytes: await readAt(start, Math.min(READ_AHEAD_BYTES, size - start)) };
+        }
+        return Buffer.from(ahead.bytes.subarray(start - ahead.start, end - ahead.start));
+      },
+      close: () => handle.close(),
+    };
+  } catch (error) {
+    await handle.close();
+    throw error;
   }
+}
 
-  spans.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < spans.length; i++) {
-    if (spans[i]!.start < spans[i - 1]!.end) throw new ZipLimitError('ZIP entries share or overlap their bytes');
+/** The most bytes a central directory read from a file may span: far more than the directory of any real trace. */
+const MAX_DIRECTORY_BYTES = 16 * 1024 * 1024; // 16 MiB
+
+/**
+ * {@link parseZipDirectory} for an archive on disk: reads its last bytes, its central directory and each entry's
+ * local header, never the entries themselves. Also throws for a central directory over 16 MiB.
+ */
+export async function readZipDirectory(
+  file: ZipFile,
+  { maxInflatedBytes = MAX_ARCHIVE_INFLATED_BYTES }: { maxInflatedBytes?: number } = {},
+): Promise<ZipEntryMeta[]> {
+  const { entryCount, cdOffset, cdEnd } = await locateZipDirectoryAt(file.size, (start, length) =>
+    file.read(start, length),
+  );
+  if (cdEnd - cdOffset > MAX_DIRECTORY_BYTES) throw new Error('ZIP central directory too large');
+  const entries = entryCollector(file.size, maxInflatedBytes);
+  for (const record of directoryRecords(await file.read(cdOffset, cdEnd - cdOffset), entryCount)) {
+    entries.add(record, await file.read(record.localOffset, 30));
   }
-
-  return metas;
+  return entries.finish();
 }
 
 /** The output cap for inflating one entry: its declared size, within the per-entry ceiling. */
@@ -193,14 +297,32 @@ function inflateCap(meta: ZipEntryMeta, maxBytes = MAX_ENTRY_BYTES): number {
   return Math.min(meta.uncompressedSize, maxBytes, MAX_ENTRY_BYTES);
 }
 
-/** The compressed bytes of one entry, checked against the archive's length. */
-function compressedBytes(data: Buffer, meta: ZipEntryMeta): Buffer {
-  if (meta.dataStart + meta.compressedSize > data.length) {
+/**
+ * The most bytes deflate writes for `size` bytes of input, with room to spare: zlib's `deflateBound`, plus a margin
+ * for another deflater's block framing.
+ */
+const deflatedBound = (size: number) => size + (size >> 12) + (size >> 14) + (size >> 25) + 64;
+
+/**
+ * Throws unless the entry's data lies within an archive of `length` bytes, by a method this module inflates, and,
+ * deflated, is no larger than deflate makes the size it declares: so no read of an entry takes more bytes than it may
+ * inflate to.
+ */
+function readableEntry(meta: ZipEntryMeta, length: number): void {
+  if (meta.dataStart + meta.compressedSize > length) {
     throw new Error(`Truncated data for "${meta.name}"`);
   }
   if (meta.method !== 0 && meta.method !== 8) {
     throw new Error(`Unsupported ZIP compression method ${meta.method} for "${meta.name}"`);
   }
+  if (meta.method === 8 && meta.compressedSize > deflatedBound(meta.uncompressedSize)) {
+    throw new Error(`Deflated data of "${meta.name}" is larger than its declared size allows`);
+  }
+}
+
+/** The compressed bytes of one entry, checked against the archive's length. */
+function compressedBytes(data: Buffer, meta: ZipEntryMeta): Buffer {
+  readableEntry(meta, data.length);
   return data.subarray(meta.dataStart, meta.dataStart + meta.compressedSize);
 }
 
@@ -211,6 +333,15 @@ function compressedBytes(data: Buffer, meta: ZipEntryMeta): Buffer {
 export async function decompressEntry(data: Buffer, meta: ZipEntryMeta): Promise<Buffer> {
   const compressed = compressedBytes(data, meta);
   if (meta.method === 0) return Buffer.from(compressed);
+  if (meta.uncompressedSize === 0) return Buffer.alloc(0);
+  return inflateRawAsync(compressed, { maxOutputLength: inflateCap(meta) });
+}
+
+/** {@link decompressEntry} for an archive on disk: reads that entry's bytes alone. */
+export async function decompressFileEntry(file: ZipFile, meta: ZipEntryMeta): Promise<Buffer> {
+  readableEntry(meta, file.size);
+  const compressed = await file.read(meta.dataStart, meta.compressedSize);
+  if (meta.method === 0) return compressed;
   if (meta.uncompressedSize === 0) return Buffer.alloc(0);
   return inflateRawAsync(compressed, { maxOutputLength: inflateCap(meta) });
 }
@@ -285,7 +416,9 @@ export function buildZip(entries: ZipEntry[], options: { compress?: boolean } = 
   const methods: number[] = [];
   const crcs: number[] = [];
 
-  let total = 22; // EOCD
+  // An archive of 65535 entries or more also carries the ZIP64 end-of-directory record and locator.
+  const zip64 = entries.length >= ZIP64_COUNT;
+  let total = 22 + (zip64 ? ZIP64_RECORD_BYTES + ZIP64_LOCATOR_BYTES : 0); // EOCD
   for (let i = 0; i < entries.length; i++) {
     const raw = entries[i]!.data;
     if (!Number.isSafeInteger(raw.length) || raw.length < 0) {
@@ -372,8 +505,29 @@ export function buildZip(entries: ZipEntry[], options: { compress?: boolean } = 
   }
   const cdSize = pos - cdStart;
 
+  if (zip64) {
+    // ZIP64 end of central directory record (56 bytes), then its locator (20 bytes).
+    const recordOffset = pos;
+    out.writeUInt32LE(0x06064b50, pos); // signature
+    out.writeBigUInt64LE(BigInt(ZIP64_RECORD_BYTES - 12), pos + 4); // size of the rest of the record
+    out.writeUInt16LE(45, pos + 12); // version made by (4.5)
+    out.writeUInt16LE(45, pos + 14); // version needed (4.5)
+    out.writeUInt32LE(0, pos + 16); // disk number
+    out.writeUInt32LE(0, pos + 20); // disk with central directory
+    out.writeBigUInt64LE(BigInt(entries.length), pos + 24); // entries on this disk
+    out.writeBigUInt64LE(BigInt(entries.length), pos + 32); // total entries
+    out.writeBigUInt64LE(BigInt(cdSize), pos + 40); // central directory size
+    out.writeBigUInt64LE(BigInt(cdStart), pos + 48); // central directory offset
+    pos += ZIP64_RECORD_BYTES;
+    out.writeUInt32LE(0x07064b50, pos); // signature
+    out.writeUInt32LE(0, pos + 4); // disk with the ZIP64 record
+    out.writeBigUInt64LE(BigInt(recordOffset), pos + 8); // ZIP64 record offset
+    out.writeUInt32LE(1, pos + 16); // total disks
+    pos += ZIP64_LOCATOR_BYTES;
+  }
+
   // End of central directory record (22 bytes).
-  const entryCount16 = Math.min(entries.length, 0xffff);
+  const entryCount16 = Math.min(entries.length, ZIP64_COUNT);
   out.writeUInt32LE(0x06054b50, pos); // signature
   out.writeUInt16LE(0, pos + 4); // disk number
   out.writeUInt16LE(0, pos + 6); // disk with central directory

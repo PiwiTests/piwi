@@ -7,7 +7,8 @@
  */
 import type { LocatorIndex, LocatorIndexTest } from '@piwitests/core/locator-index';
 import type { BaseLineChange } from '@piwitests/core/suspect-lines';
-import { cliFetch } from './connection.js';
+import { cliFetch, failedAnswerText } from './connection.js';
+import { wireHeaders } from '../transport/wire-check.js';
 
 export interface SelectionResolution {
   key: string | null;
@@ -57,7 +58,8 @@ export async function resolveProjectId(options: SelectionClientOptions): Promise
   if (/^\d+$/.test(options.project)) return Number(options.project);
 
   const res = await cliFetch(`${options.serverUrl}/api/projects/menu`, { headers: authHeaders(options.apiKey) });
-  if (!res.ok) throw new Error(`Could not list projects (dashboard returned ${res.status})`);
+  if (!res.ok)
+    throw new Error(await failedAnswerText(`Could not list projects (dashboard returned ${res.status})`, res));
   const body = (await res.json()) as { items?: Array<{ id: number; name: string }> };
   const match = body.items?.find((p) => p.name.toLowerCase() === options.project.toLowerCase());
   if (!match) throw new Error(`No project named "${options.project}" on this dashboard`);
@@ -148,7 +150,7 @@ export async function fetchCodeIndex(
   const res = await cliFetch(`${options.serverUrl}/api/projects/${projectId}/code-index${query}`, {
     headers: authHeaders(options.apiKey),
   });
-  if (!res.ok) throw new Error(`Dashboard returned ${res.status} fetching the code index`);
+  if (!res.ok) throw new Error(await failedAnswerText(`Dashboard returned ${res.status} fetching the code index`, res));
   return (await res.json()) as CodeIndex;
 }
 
@@ -192,7 +194,14 @@ export interface StoredPlan extends PlanSummary {
   args: string[];
   /** The Playwright test list lines of the reused tests, for `--test-list-invert`. */
   skip: string[];
-  reused: Array<{ testCaseId: number; sourceRunId: number; sourceCommit: string; projects: string[] }>;
+  /** Each reused test, with its own lines of `skip`; an older dashboard names no lines. */
+  reused: Array<{
+    testCaseId: number;
+    sourceRunId: number;
+    sourceCommit: string;
+    projects: string[];
+    skip?: string[];
+  }>;
 }
 
 /** One source commit's change to the working tree, as `piwi run impact` computes it. */
@@ -205,7 +214,7 @@ export interface PlanDiff {
 async function planRequest<T>(url: string, init: RequestInit, apiKey: string | null | undefined, what: string) {
   const res = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...authHeaders(apiKey) },
+    headers: { 'Content-Type': 'application/json', ...wireHeaders(), ...authHeaders(apiKey) },
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => ({}))) as { message?: string };

@@ -586,7 +586,17 @@ export interface FlakeArmResultInput {
 }
 
 export interface FlakeResultsInput {
-  experimentId: string;
+  /**
+   * The experiment the plan recorded, or null for a reproduce plan that recorded
+   * none (read while the instance was read-only): the experiment is then
+   * recorded with its results, for `testCaseId`.
+   */
+  experimentId: string | null;
+  /** With no `experimentId`: the test the plan was for, the commit of its latest failure, and where it ran. */
+  testCaseId?: number | null;
+  failureCommit?: string | null;
+  source?: FlakeExperimentSource;
+  machine?: string | null;
   commit?: string | null;
   playwrightProject?: string | null;
   arms: FlakeArmResultInput[];
@@ -666,9 +676,10 @@ function judgeVerify(
 /**
  * Store the counts of an experiment's arms and the verdicts computed from them,
  * and finish the experiment. The experiment must belong to the project and be
- * unfinished; the arms must include the control (and the `verify` arm for a
- * verify experiment), with failures that fit in their runs and conditions a
- * plan file accepts. A `verified` verify records the `flake-verify` hand-back
+ * unfinished; with no `experimentId`, a reproduce experiment of `testCaseId`,
+ * a test of the project, is recorded with the arms. The arms must include the
+ * control (and the `verify` arm for a verify experiment), with failures that
+ * fit in their runs and conditions a plan file accepts. A `verified` verify records the `flake-verify` hand-back
  * as `verified`.
  */
 export async function recordFlakeResults(
@@ -677,13 +688,7 @@ export async function recordFlakeResults(
   input: FlakeResultsInput,
   opts: { now?: Date; actor?: HandbackActor } = {},
 ): Promise<{ experimentId: number; kind: FlakeExperimentKind; verdict: string; arms: FlakeArmOutcome[] }> {
-  const id = Number(input.experimentId);
-  if (!Number.isInteger(id) || id <= 0) throw new FlakeResultsRejected(400, 'experimentId must be a numeric id');
-  const [experiment] = await db.select().from(flakeExperiments).where(eq(flakeExperiments.id, id));
-  if (!experiment || experiment.projectId !== projectId) {
-    throw new FlakeResultsRejected(404, 'Experiment not found in this project');
-  }
-  if (experiment.finishedAt) throw new FlakeResultsRejected(409, 'This experiment already has its results');
+  const experiment = await resultsExperiment(db, projectId, input);
 
   const keys = new Set<string>();
   const conditionsById = new Map<string, PlanCondition[]>();
@@ -727,7 +732,24 @@ export async function recordFlakeResults(
   }
 
   const now = opts.now ?? new Date();
-  await db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
+    let experimentId = experiment.id;
+    if (experimentId == null) {
+      const [row] = await tx
+        .insert(flakeExperiments)
+        .values({
+          projectId,
+          testCaseId: experiment.testCaseId,
+          kind: 'reproduce',
+          failureCommit: input.failureCommit ?? null,
+          source: input.source ?? 'cli',
+          machine: input.machine ?? null,
+          playwrightProject: input.playwrightProject ?? null,
+          createdAt: now,
+        })
+        .returning({ id: flakeExperiments.id });
+      experimentId = row!.id;
+    }
     let reproducingArmId: number | null = null;
     for (const [position, arm] of input.arms.entries()) {
       const outcome = outcomes[position]!;
@@ -735,7 +757,7 @@ export async function recordFlakeResults(
       const [row] = await tx
         .insert(flakeArms)
         .values({
-          experimentId: id,
+          experimentId,
           armKey: arm.id,
           position,
           suspectId: arm.suspectId ?? null,
@@ -761,7 +783,8 @@ export async function recordFlakeResults(
         ...(input.commit ? { commit: input.commit } : {}),
         ...(input.playwrightProject !== undefined ? { playwrightProject: input.playwrightProject } : {}),
       })
-      .where(eq(flakeExperiments.id, id));
+      .where(eq(flakeExperiments.id, experimentId));
+    return experimentId;
   });
   if (experiment.kind === 'verify' && verdict === 'verified') {
     await recordOutcome(db, {
@@ -778,6 +801,38 @@ export async function recordFlakeResults(
     });
   }
   return { experimentId: id, kind: experiment.kind as FlakeExperimentKind, verdict, arms: outcomes };
+}
+
+/** The experiment a results post finishes: the recorded one, or the reproduce experiment it records (`id` null). */
+async function resultsExperiment(
+  db: DrizzleDB,
+  projectId: number,
+  input: FlakeResultsInput,
+): Promise<{
+  id: number | null;
+  kind: string;
+  testCaseId: number;
+  commit: string | null;
+  verifiesArmId: number | null;
+}> {
+  if (input.experimentId == null) {
+    const testCaseId = input.testCaseId;
+    if (testCaseId == null) throw new FlakeResultsRejected(400, 'Results need an experimentId or a testCaseId');
+    const [tc] = await db
+      .select({ projectId: testCases.projectId })
+      .from(testCases)
+      .where(eq(testCases.id, testCaseId));
+    if (!tc || tc.projectId !== projectId) throw new FlakeResultsRejected(404, 'Test case not found in this project');
+    return { id: null, kind: 'reproduce', testCaseId, commit: null, verifiesArmId: null };
+  }
+  const id = Number(input.experimentId);
+  if (!Number.isInteger(id) || id <= 0) throw new FlakeResultsRejected(400, 'experimentId must be a numeric id');
+  const [experiment] = await db.select().from(flakeExperiments).where(eq(flakeExperiments.id, id));
+  if (!experiment || experiment.projectId !== projectId) {
+    throw new FlakeResultsRejected(404, 'Experiment not found in this project');
+  }
+  if (experiment.finishedAt) throw new FlakeResultsRejected(409, 'This experiment already has its results');
+  return experiment;
 }
 
 // ─── Reading experiments ──────────────────────────────────────────────────────

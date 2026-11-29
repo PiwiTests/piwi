@@ -1,4 +1,9 @@
 import { deleteEnvironment } from '#shared/handlers/environments';
+import { and, eq } from 'drizzle-orm';
+import { environments } from '../../../../database/schema';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { projectSectionEvent } from '#shared/handlers/projects';
+import { requestAuditActor } from '../../../../utils/audit';
 import { getDatabase } from '../../../../database';
 import { requireProjectAccess, requireRouteId } from '../../../../utils/project-access';
 
@@ -24,8 +29,19 @@ defineRouteMeta({
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'project ID');
   const environmentId = requireRouteId(event, 'environmentId', 'environment ID');
-  await requireProjectAccess(event, id);
-  const result = await deleteEnvironment(await getDatabase(), id, environmentId);
+  const user = await requireProjectAccess(event, id);
+  const db = await getDatabase();
+  const [deleting] = await db
+    .select({ key: environments.key })
+    .from(environments)
+    .where(and(eq(environments.id, environmentId), eq(environments.projectId, id)));
+  const result = await deleteEnvironment(db, id, environmentId);
   if (!result.ok) throw apiError({ statusCode: result.statusCode, message: result.problems.join(' ') });
+  await recordAuditEvent(db, requestAuditActor(event, user), () =>
+    projectSectionEvent(db, id, {
+      action: 'project.environment-deleted',
+      environment: deleting?.key ?? `#${environmentId}`,
+    }),
+  );
   return { deleted: true };
 });

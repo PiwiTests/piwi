@@ -41,7 +41,7 @@ jobs:
 
       - name: Run the suite in the real VS Code
         working-directory: apps/vscode
-        run: xvfb-run -a -s "-screen 0 1920x1200x24" npm run vscode:test:e2e
+        run: xvfb-run -a -s "-screen 0 1920x1200x24 -noreset" npm run vscode:test:e2e
 
       # A job stopped by its timeout counts as cancelled: a hang leaves its report too.
       - name: Upload the report

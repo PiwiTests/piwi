@@ -64,6 +64,8 @@ import { assetText, bundledChangelog } from '../bundled-assets';
 import { dropNulls } from './json';
 import { serveableTools } from './served';
 import type { McpContext } from './tools';
+import { dashboardVersion } from '../app-version';
+import { retentionDays } from '../retention';
 
 // ── Bundled material ──────────────────────────────────────────────────────────
 
@@ -100,7 +102,7 @@ function optionalString(raw: unknown): string | null {
 }
 
 function appVersion(): string {
-  return String(useRuntimeConfig().public.appVersion ?? '');
+  return dashboardVersion();
 }
 
 /** The feature catalog's words for a list of prerequisites; an empty list means the reporter alone. */
@@ -145,7 +147,7 @@ interface AdminFacts {
 }
 
 export async function adminFacts(db: DbClient): Promise<AdminFacts> {
-  const days = Number(process.env.PIWI_RETENTION_DAYS);
+  const days = Number(retentionDays());
   return {
     storage: process.env.PIWI_STORAGE_TYPE === 's3' ? 'S3-compatible bucket' : 'local disk',
     retention:

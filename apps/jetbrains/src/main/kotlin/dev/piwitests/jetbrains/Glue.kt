@@ -42,6 +42,13 @@ object Glue {
     /** How many times **Verify ×3** runs a test. */
     const val VERIFY_REPEAT = 3
 
+    /**
+     * The wire version the plugin speaks to an instance, sent in [WIRE_HEADER] on each request it makes itself:
+     * `WIRE_VERSION` of `@piwitests/core/wire-version`, which `wire-version-drift.test.ts` holds it to.
+     */
+    const val WIRE_VERSION = 1
+    const val WIRE_HEADER = "Piwi-Wire"
+
     /** The actions the notification after a recording offers for the test that holds the block. */
     const val RUN_RECORDED = "Run"
     const val VERIFY_RECORDED = "Verify ×3"
@@ -1246,7 +1253,7 @@ object Glue {
         val unproven = contexts.firstOrNull { it.problemKind == "desktop-unproven" }
         val c = contexts.firstOrNull { it.connected }
             ?: return if (unreachable != null) {
-                "The instance does not answer. ${unreachable.problem ?: ""} Piwi reads it again on its own.$hint"
+                "The instance does not answer. ${asSentence(unreachable.problem)}Piwi reads it again on its own.$hint"
             } else if (unproven != null) {
                 "Not connected. " + (unproven.problem ?: "") + hint
             } else {
@@ -1254,6 +1261,13 @@ object Glue {
             }
         val branch = c.branch?.let { " on $it" } ?: ""
         return "Connected to ${c.projectName ?: "Piwi"}$branch at ${c.serverUrl}, from ${sourceLabel(c.source)}.$hint"
+    }
+
+    /** `text` as a sentence followed by a space, a period added where it has no closing mark; empty for none. */
+    private fun asSentence(text: String?): String {
+        val said = text?.trim().orEmpty()
+        if (said.isEmpty()) return ""
+        return if (said.last() in ".!?…") "$said " else "$said. "
     }
 
     /**
@@ -1462,6 +1476,23 @@ object Glue {
         if (project.isBlank()) "Reading the desktop app while it runs, on the project linked there to this folder."
         else "Reading the desktop app while it runs, project $project."
 
+    /**
+     * The code of the instance's refusal of a write while it is read-only: `READ_ONLY_CODE` of `@piwitests/core/refusal`,
+     * which `refusal-codes.test.ts` holds this copy to.
+     */
+    const val READ_ONLY_CODE = "READ_ONLY"
+
+    /**
+     * The code a page in front of an instance answers with (503) while no instance answers behind it: `NOT_RUNNING_CODE`
+     * of `@piwitests/core/refusal`, which `refusal-codes.test.ts` holds this copy to.
+     */
+    const val NOT_RUNNING_CODE = "INSTANCE_NOT_RUNNING"
+
+    /** The code a refusal of the instance names: the `data.errorCode` of its JSON body, null for any other body. */
+    fun refusalCode(body: String?): String? = runCatching {
+        JsonParser.parseString(body ?: "").asJsonObject.getAsJsonObject("data")?.get("errorCode")?.asString
+    }.getOrNull()?.takeIf { it.isNotEmpty() }
+
     /** What Test connection says of an address it could not use, in Connect's words. */
     fun testConnectionFailure(url: String, reason: String): String = "Could not connect to $url: $reason"
 
@@ -1475,6 +1506,8 @@ object Glue {
         "not-piwi" to "not a Piwi instance: nothing answers Piwi's requests at this address (404)",
         "not-piwi-page" to "not a Piwi instance: the address answers with a page, not Piwi's requests",
         "status" to "the instance answered {status}",
+        "read-only" to "the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead",
+        "not-running" to "the instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute",
         "untrusted" to "{client} does not trust the certificate of {host}. {trust}",
         "expired" to "the certificate of {host} has expired",
         "not-yet-valid" to "the certificate of {host} is not valid yet: check this machine's clock",
@@ -1504,12 +1537,14 @@ object Glue {
      * answered, if any. A certificate the IDE does not trust names the host and where to trust it, whatever exception
      * carries it; one expired, not valid yet or for another name says so; any other TLS failure gives its own message.
      */
-    fun connectFailure(e: Throwable, status: Int?, url: String?): String {
+    fun connectFailure(e: Throwable, status: Int?, url: String?, code: String? = null): String {
         val host = url?.let { runCatching { java.net.URI(it).host }.getOrNull() } ?: "the instance"
         val chain = generateSequence(e) { it.cause }.take(10).toList()
         val says = { text: String -> chain.any { it.message.orEmpty().contains(text, ignoreCase = true) } }
         return when {
             status == 401 || status == 403 -> connectFailureWords("refused-key", "status" to status)
+            status == 409 && code == READ_ONLY_CODE -> connectFailureWords("read-only")
+            status == 503 && code == NOT_RUNNING_CODE -> connectFailureWords("not-running")
             status == 404 -> connectFailureWords("not-piwi")
             status != null -> connectFailureWords("status", "status" to status)
             chain.any { it is com.google.gson.JsonParseException } -> connectFailureWords("not-piwi-page")

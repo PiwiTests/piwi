@@ -13,6 +13,11 @@ import { recordRouteMeta, underRoutePermission, type RouteAccessState, type Rout
 const state = vi.hoisted(
   () => ({ db: null, caller: null, routePermission: [], acted: [] }) as RouteAccessState & { acted: string[] },
 );
+vi.mock('../../server/utils/audit', () => ({
+  auditClientIp: () => null,
+  requestAuditActor: (_event: unknown, user: { id: number; username?: string } | null) =>
+    user && user.id > 0 ? { kind: 'user', userId: user.id, name: user.username ?? null } : { kind: 'anonymous' },
+}));
 vi.mock('../../server/database', () => ({
   // change-password reads the caller's row: a stored password the mocked check accepts.
   getDatabase: async () => ({
@@ -56,6 +61,7 @@ vi.mock('../../server/utils/rate-limit', () => ({
 }));
 vi.mock('../../server/utils/extension-connect', () => ({
   CONNECT_RATE_LIMITS: { lookupMiss: { limit: 10, windowMs: 1000 } },
+  targetAbilitiesOf: async () => ({ receive: false, compare: false }),
   decideDeviceConnect: async () => {
     state.acted.push('extension-connect');
     return 'approved';
@@ -90,6 +96,31 @@ vi.mock('#shared/handlers/run-requests', async (importOriginal) => ({
   },
 }));
 vi.mock('../../server/utils/public-base-url', () => ({ publicBaseUrl: () => 'http://localhost' }));
+vi.mock('../../server/utils/two-factor', () => ({
+  forgetTrustedBrowsers: async () => {},
+  twoFactorStatus: async () => {
+    state.acted.push('two-factor-status');
+    return { enabled: true, recoveryCodesLeft: 10 };
+  },
+  beginTwoFactorSetup: async () => {
+    state.acted.push('two-factor-setup');
+    return { secret: 'SECRET', otpauthUrl: 'otpauth://totp/Piwi' };
+  },
+  confirmTwoFactorSetup: async () => {
+    state.acted.push('two-factor-enable');
+    return ['abcd-efgh-ijkl-mnop'];
+  },
+  withinCodeLimits: async (_event: unknown, _userId: number, attempt: () => Promise<unknown>) => attempt(),
+  checkCodeWithinLimits: async () => ({ factor: 'code', recoveryCodesLeft: 10 }),
+  regenerateRecoveryCodes: async () => {
+    state.acted.push('two-factor-recovery-codes');
+    return ['abcd-efgh-ijkl-mnop'];
+  },
+  removeTwoFactor: async () => {
+    state.acted.push('two-factor-disable');
+    return true;
+  },
+}));
 vi.mock('../../server/utils/profile-picture', () => ({
   saveProfilePicture: async () => {
     state.acted.push('picture');
@@ -115,6 +146,7 @@ vi.stubGlobal('eventHandler', (handler: unknown) => handler);
 vi.stubGlobal('readBody', async (event: FakeEvent) => event.body);
 vi.stubGlobal('getRouterParam', (event: FakeEvent, name: string) => event.params?.[name]);
 vi.stubGlobal('apiError', apiError);
+vi.stubGlobal('setResponseHeader', () => {});
 
 type Handler = (event: FakeEvent) => Promise<unknown>;
 
@@ -164,6 +196,36 @@ const ROUTES: Array<{ name: string; handler: Handler; event: FakeEvent; acts: st
     handler: await loadRoute('../../server/api/oauth/authorizations/[id]/decision.post'),
     event: { params: { id: 'request' }, body: { allow: true } },
     acts: 'mcp-oauth',
+  },
+  {
+    name: 'GET /api/auth/two-factor',
+    handler: await loadRoute('../../server/api/auth/two-factor/index.get'),
+    event: {},
+    acts: 'two-factor-status',
+  },
+  {
+    name: 'POST /api/auth/two-factor/setup',
+    handler: await loadRoute('../../server/api/auth/two-factor/setup.post'),
+    event: {},
+    acts: 'two-factor-setup',
+  },
+  {
+    name: 'POST /api/auth/two-factor/enable',
+    handler: await loadRoute('../../server/api/auth/two-factor/enable.post'),
+    event: { body: { code: '123456' } },
+    acts: 'two-factor-enable',
+  },
+  {
+    name: 'POST /api/auth/two-factor/recovery-codes',
+    handler: await loadRoute('../../server/api/auth/two-factor/recovery-codes.post'),
+    event: { body: { code: '123456' } },
+    acts: 'two-factor-recovery-codes',
+  },
+  {
+    name: 'POST /api/auth/two-factor/disable',
+    handler: await loadRoute('../../server/api/auth/two-factor/disable.post'),
+    event: { body: { code: '123456' } },
+    acts: 'two-factor-disable',
   },
   {
     name: 'POST /api/run-requests',

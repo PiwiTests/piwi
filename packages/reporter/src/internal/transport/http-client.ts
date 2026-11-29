@@ -6,6 +6,8 @@ import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests
 import { REQUEST_TOKEN_PREFIX } from '@piwitests/core/run-request';
 import { RUN_TOKEN_HEADER } from '@piwitests/core/wire';
 import { Logger } from '../support/logger.js';
+import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
+import { wireHeaders, wireWarningFor } from './wire-check.js';
 
 export { FormData };
 
@@ -13,12 +15,14 @@ export { FormData };
  * An HTTP response with a non-2xx status. Carries the numeric `status` so
  * callers can branch on a specific code (401, 404, 409, 422, …) via
  * `error instanceof HttpError && error.status === …` instead of sniffing the
- * message string.
+ * message string, and the dashboard's `errorCode` when its answer names one.
  */
 export class HttpError extends Error {
   constructor(
     readonly status: number,
     message: string = `Request failed with status ${status}`,
+    /** The `data.errorCode` of the dashboard's JSON answer; null when it names none. */
+    readonly errorCode: string | null = null,
   ) {
     super(message);
     this.name = 'HttpError';
@@ -72,10 +76,22 @@ export function failureDetail(res: Pick<HttpResponse, 'text' | 'headers'>): stri
   return line.length > FAILURE_DETAIL_MAX ? `${line.slice(0, FAILURE_DETAIL_MAX - 1)}…` : line;
 }
 
-/** The error of an answer with a non-2xx status: it names the status, and the server's word on it when there is one. */
+/** Whether the dashboard refused a request as it is read-only (409, `READ_ONLY_CODE`). */
+export function refusedAsReadOnly(error: unknown): boolean {
+  return error instanceof HttpError && error.status === 409 && error.errorCode === READ_ONLY_CODE;
+}
+
+/**
+ * The error of an answer with a non-2xx status: it names the status, and the server's word on it when there is one,
+ * and carries the dashboard's error code.
+ */
 function failedRequest(res: HttpResponse): HttpError {
   const detail = failureDetail(res);
-  return new HttpError(res.status, `Request failed with status ${res.status}${detail ? `: ${detail}` : ''}`);
+  return new HttpError(
+    res.status,
+    `Request failed with status ${res.status}${detail ? `: ${detail}` : ''}`,
+    refusalCode(res.text),
+  );
 }
 
 /**
@@ -150,7 +166,7 @@ function abortError(signal: AbortSignal): Error {
 }
 
 /**
- * Low-level HTTP client for communicating with the Piwi Dashboard server.
+ * Low-level HTTP client for communicating with the Piwi server.
  * Supports JSON requests, multipart form-data uploads, and session-based login.
  *
  * All three public methods (`login`, `postJSON`, `postFormData`) delegate to a
@@ -163,9 +179,17 @@ export class HttpClient {
   private readonly inFlight = new Set<http.ClientRequest>();
   /** Set by `close`: every later request fails with this reason. */
   private closedReason: string | null = null;
+  /**
+   * The dashboard's first refusal of a request as read-only (`refusedAsReadOnly`), or `markReadOnly`'s: every later
+   * write (`postJSON`, `putJSON`, `postFormData`) fails with it at once, unsent; a GET and a login still go. Null while
+   * the dashboard takes writes.
+   */
+  private readOnlyRefusal: HttpError | null = null;
+  /** Called once, as the dashboard first refuses a request as read-only; never for `markReadOnly`. */
+  onReadOnly: (() => void) | null = null;
 
   /**
-   * @param serverUrl Base URL of the Piwi Dashboard server (e.g. `http://localhost:3000`).
+   * @param serverUrl Base URL of the Piwi server (e.g. `http://localhost:3000`).
    * @param logger    Prefixed logger for verbose diagnostics.
    * @param timeout   Socket inactivity timeout in ms (default 30s), so a hung
    *                  server fails fast rather than stalling the reporter.
@@ -212,7 +236,7 @@ export class HttpClient {
     );
   }
 
-  /** Base URL of the Piwi Dashboard server this client talks to (used to print run links). */
+  /** Base URL of the Piwi server this client talks to (used to print run links). */
   get baseUrl(): string {
     return this.serverUrl;
   }
@@ -220,6 +244,31 @@ export class HttpClient {
   /** Whether `close` was called. */
   get closed(): boolean {
     return this.closedReason !== null;
+  }
+
+  /** Whether the dashboard refused a request as read-only, or `markReadOnly` said it is: no write is sent. */
+  get readOnly(): boolean {
+    return this.readOnlyRefusal !== null;
+  }
+
+  /** The dashboard is read-only, as another client heard: no write is sent, and `onReadOnly` is not called. */
+  markReadOnly(): void {
+    this.readOnlyRefusal ??= new HttpError(409, 'The dashboard is read-only', READ_ONLY_CODE);
+  }
+
+  /** Fail a write at once, unsent, once the dashboard is read-only (`readOnly`). */
+  private refuseWriteWhenReadOnly(): void {
+    if (this.readOnlyRefusal) throw this.readOnlyRefusal;
+  }
+
+  /** The error of a failed answer (`failedRequest`): the first read-only refusal is kept, and `onReadOnly` called. */
+  private refusal(res: HttpResponse): HttpError {
+    const error = failedRequest(res);
+    if (!this.readOnlyRefusal && refusedAsReadOnly(error)) {
+      this.readOnlyRefusal = error;
+      this.onReadOnly?.();
+    }
+    return error;
   }
 
   /** Abort every request in flight and fail every later one with `reason`. */
@@ -265,6 +314,21 @@ export class HttpClient {
       this.logger.debugError(`Login response: ${res.text}`);
       throw new HttpError(res.status, `Login failed with status ${res.status}`);
     }
+    // An account with two-factor sign-in on answers that its code is still to come, and opens no session: a refusal,
+    // which the stream does not ask again.
+    if (/"twoFactor"\s*:\s*true/.test(res.text)) {
+      throw new HttpError(
+        401,
+        `The account ${username} signs in with two-factor: give the reporter an API key (apiKey, or PIWI_API_KEY) instead of a username and password.`,
+      );
+    }
+    // An account the dashboard requires to turn two-factor on, which has not, gets a session that serves nothing else.
+    if (/"twoFactorSetupRequired"\s*:\s*true/.test(res.text)) {
+      throw new HttpError(
+        401,
+        `The account ${username} must turn on two-factor sign-in, which the dashboard requires of it: give the reporter an API key (apiKey, or PIWI_API_KEY) instead of a username and password.`,
+      );
+    }
     const setCookie = res.headers['set-cookie'];
     if (!setCookie || setCookie.length === 0) {
       throw new Error('Login succeeded but no session cookie was returned');
@@ -299,6 +363,19 @@ export class HttpClient {
   }
 
   /**
+   * Send a GET request and resolve to the answer's JSON, as `postJSON` does: a non-2xx status or an answer that is not
+   * JSON fails, naming why, and `signal` ends the request.
+   */
+  async readJSON(pathname: string, auth?: string | null, signal?: AbortSignal): Promise<any> {
+    const res = await this.request('GET', pathname, { auth, signal });
+    if (res.status < 200 || res.status >= 300) {
+      this.logger.debugError(`Response: ${res.text}`);
+      throw this.refusal(res);
+    }
+    return parseAnswer(pathname, res);
+  }
+
+  /**
    * Send a JSON POST request. `auth` can be an API key (prefix `pd_`) or a session cookie string. Resolves to the
    * answer's JSON; an answer that is not JSON fails, and `signal` ends the request. With `upload`, the answer may come
    * as late as a multipart upload's: the body is a run's results, which the dashboard stores before it answers.
@@ -311,6 +388,7 @@ export class HttpClient {
     signal?: AbortSignal,
     { upload = false, headers = {} }: { upload?: boolean; headers?: Record<string, string> } = {},
   ): Promise<any> {
+    this.refuseWriteWhenReadOnly();
     const body = JSON.stringify(payload);
     const res = await this.request('POST', pathname, {
       headers: {
@@ -325,13 +403,14 @@ export class HttpClient {
     });
     if (res.status < 200 || res.status >= 300) {
       this.logger.debugError(`Response: ${res.text}`);
-      throw failedRequest(res);
+      throw this.refusal(res);
     }
     return parseAnswer(pathname, res);
   }
 
   /** Send a JSON PUT request. Used for the declared-surface manifest upload. An answer that is not JSON fails. */
   async putJSON(pathname: string, payload: unknown, auth?: string | null): Promise<any> {
+    this.refuseWriteWhenReadOnly();
     const body = JSON.stringify(payload);
     const res = await this.request('PUT', pathname, {
       headers: {
@@ -343,7 +422,7 @@ export class HttpClient {
     });
     if (res.status < 200 || res.status >= 300) {
       this.logger.debugError(`Response: ${res.text}`);
-      throw failedRequest(res);
+      throw this.refusal(res);
     }
     return parseAnswer(pathname, res);
   }
@@ -353,11 +432,12 @@ export class HttpClient {
    * `signal` ends the upload.
    */
   async postFormData(pathname: string, form: FormData, auth?: string | null, signal?: AbortSignal): Promise<any> {
+    this.refuseWriteWhenReadOnly();
     const headers = form.getHeaders() as Record<string, string>;
     const res = await this.request('POST', pathname, { headers, form, auth, timeout: this.uploadTimeout, signal });
     if (res.status < 200 || res.status >= 300) {
       this.logger.debugError(`Response: ${res.text}`);
-      throw failedRequest(res);
+      throw this.refusal(res);
     }
     return parseAnswer(pathname, res);
   }
@@ -402,7 +482,7 @@ export class HttpClient {
       }
       const url = new URL(pathname, this.serverUrl);
       const transport = url.protocol === 'https:' ? https : http;
-      const headers: Record<string, string | number> = { ...opts.headers };
+      const headers: Record<string, string | number> = { ...wireHeaders(), ...opts.headers };
       this.applyAuth(headers, opts.auth);
 
       const req = transport.request(
@@ -414,6 +494,8 @@ export class HttpClient {
           headers,
         },
         (res) => {
+          const wireWarning = wireWarningFor(this.serverUrl, res.statusCode ?? 0, res.headers['piwi-wire']);
+          if (wireWarning) this.logger.warn(wireWarning);
           // Decoded once whole: a character can span two chunks.
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => {

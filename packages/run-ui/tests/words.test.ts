@@ -94,7 +94,16 @@ describe('the host’s sentences, by their code', () => {
 
   test('word the connection’s errors as the host does, and show the instance’s own as it came', async () => {
     const { runTargetErrorSentence } = await import('@piwitests/editor/run-target-view');
-    const codes = ['disconnected', 'no-answer', 'answered-status', 'sign-in-timed-out', 'sign-in-expired', 'denied'];
+    const codes = [
+      'disconnected',
+      'no-answer',
+      'answered-status',
+      'sign-in-timed-out',
+      'sign-in-expired',
+      'denied',
+      'read-only',
+      'not-running',
+    ];
     for (const code of codes as Array<Parameters<typeof runTargetErrorSentence>[0]>) {
       const errorArgs = { status: 502 };
       const error = runTargetErrorSentence(code, errorArgs);

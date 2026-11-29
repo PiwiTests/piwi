@@ -70,6 +70,13 @@ pull-request feedback and the AI diagnosis all read it, and so do the environmen
 failing execution. Which run it is, and what happens when none passed: [The baseline](/features/run-changes#the-baseline).
 The default and base branches it falls back to: [Branches](/features/branches).
 
+### Closest CI pass
+
+**The passing CI execution of the same test a run of the desktop app is compared with**, read on the team instance:
+in the run's environment and on its commit first, then in its environment, then on its commit, then any, each on the
+same branch first. [Compare with team instance](/features/compare-with-team) lists what differs between their
+environments.
+
 ### New regression, newly flaky
 
 **What a test did differently from the [baseline](#baseline-last-green-run)**: a **new regression** fails here and
@@ -431,6 +438,13 @@ on all of them. A **group** is a named set of users that receives project roles 
 destination (the base URL it may be sent under) and the projects that may use it. A CI server action, source control,
 an AI role, a Jira or Zephyr Scale connection and a Slack channel of the instance name one; every use is checked against
 it and logged. See [Credentials](/operate/credentials).
+
+### Wire version
+
+**The number of the contract between a dashboard and the tools that talk to it**: the reporter, the editor
+extensions, Piwi Picker, the desktop app and Piwi Runner. A tool names its own on each request, and the dashboard its
+own and the oldest it still reads; a gap is warned of, never refused. See
+[Upgrading the reporter and the other tools](/operate/upgrading#upgrading-the-reporter-and-the-other-tools).
 
 ## Words kept to one meaning
 

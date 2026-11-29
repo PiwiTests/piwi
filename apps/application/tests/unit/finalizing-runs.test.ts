@@ -12,14 +12,16 @@ import { migrateToLatest } from './temp-db';
 // so clear it before the route modules (which import the barrel) are loaded.
 delete process.env.PIWI_DATABASE_URL;
 
-const state = vi.hoisted(() => ({ db: null as unknown }));
+const state = vi.hoisted(() => ({ db: null as unknown, whileStoring: null as null | (() => Promise<void>) }));
 vi.mock('../../server/database', () => ({ getDatabase: async () => state.db }));
 vi.mock('../../server/utils/auth', () => ({
   requireAuth: async () => ({ id: 0, role: 'administrator' }),
   isAuthEnabled: () => false,
 }));
-vi.mock('../../server/storage', () => ({ getStorage: () => ({ mkdir: async () => {}, writeFile: async () => {} }) }));
-vi.mock('../../server/utils/trace-blobs', () => ({ upsertTraceBlob: vi.fn(), findTraceBlob: vi.fn() }));
+vi.mock('../../server/storage', () => ({
+  getStorage: () => ({ mkdir: async () => {}, writeFile: async () => {}, writeFileFrom: () => state.whileStoring?.() }),
+}));
+vi.mock('../../server/utils/trace-blobs', () => ({ upsertTraceFileAt: vi.fn(), findTraceBlob: vi.fn() }));
 vi.mock('../../server/utils/trace-fallback-evidence', () => ({ deriveTraceEvidence: vi.fn() }));
 const runFinalizeSideEffects = vi.fn(async (_db: unknown, _id: number, _run: unknown) => {});
 vi.mock('../../server/utils/run-finalize-side-effects', () => ({ runFinalizeSideEffects }));
@@ -47,16 +49,22 @@ const start = (await import('../../server/api/test-runs/start.post')).default as
 const submit = (await import('../../server/api/test-runs/submit.post')).default as unknown as Handler;
 const uploadResults = (await import('../../server/api/test-runs/upload/results.post')).default as unknown as Handler;
 const { settleFinalizingRun } = await import('../../server/utils/finalizing-runs');
+const { streamTokenDigest } = await import('../../server/utils/shard-tokens');
+const { recordIngestHealth } = await import('../../server/utils/ingest-health');
+const { settleStaleFinalizingRuns } = await import('../../server/utils/stale-runs');
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 let db: Db;
+let client: ReturnType<typeof createClient>;
 const lastEvent = new Date('2026-09-30T09:00:00Z');
 
 beforeEach(async () => {
-  db = drizzle(createClient({ url: ':memory:' }), { schema });
+  client = createClient({ url: ':memory:' });
+  db = drizzle(client, { schema });
   await migrateToLatest(db);
   state.db = db;
   runFinalizeSideEffects.mockClear();
+  state.whileStoring = null;
   await db.insert(schema.projects).values({ id: 1, name: 'finalizing-project' });
   await db.insert(schema.testRuns).values({
     id: 1,
@@ -120,7 +128,7 @@ describe('a run finishing with its report upload pending', () => {
 
   test('an upload after the run was settled leaves its status and fires nothing again', async () => {
     await finishWithPendingUploads({ status: 'failed' });
-    await settleFinalizingRun(db as never, { id: 1, projectId: 1, metadata: (await runRow()).metadata });
+    await settleFinalizingRun(db as never, { id: 1, projectId: 1 });
     runFinalizeSideEffects.mockClear();
 
     await upload({
@@ -137,15 +145,68 @@ describe('a run finishing with its report upload pending', () => {
 
   test('when the upload and the stale-run sweep settle the run at once, only one of them does', async () => {
     await finishWithPendingUploads();
-    const { metadata } = await runRow();
 
     const results = await Promise.all([
-      settleFinalizingRun(db as never, { id: 1, projectId: 1, metadata }),
-      settleFinalizingRun(db as never, { id: 1, projectId: 1, metadata }),
+      settleFinalizingRun(db as never, { id: 1, projectId: 1 }),
+      settleFinalizingRun(db as never, { id: 1, projectId: 1 }),
     ]);
 
     expect(results.filter((status) => status !== null)).toEqual(['passed']);
     expect(runFinalizeSideEffects).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a finalizing run settled while its metadata is written', () => {
+  test('the report upload keeps what was recorded while its report streamed in', async () => {
+    await finishWithPendingUploads({ metadata: { ci: { provider: 'github' } } });
+    // A `case-files` upload of the same run records a skipped trace while the report is being stored.
+    state.whileStoring = () => recordIngestHealth(db as never, 1, { tracesSkipped: 1 });
+
+    await upload({
+      parts: [
+        field('runId', '1'),
+        field('projectName', 'finalizing-project'),
+        field('testRun', { status: 'passed', startTime: '2026-09-30T08:55:00Z' }),
+        { name: 'report_blob', filename: 'report.zip', data: Buffer.from('zip') },
+      ],
+    });
+
+    const run = await runRow();
+    expect(run.status).toBe('passed');
+    expect(run.metadata).toEqual({ ci: { provider: 'github' }, ingestHealth: { tracesSkipped: 1 } });
+    expect(runFinalizeSideEffects.mock.calls[0]![2]).toMatchObject({
+      metadata: { ci: { provider: 'github' }, ingestHealth: { tracesSkipped: 1 } },
+    });
+  });
+
+  test('the stale-run sweep keeps what was recorded between its read and its settle', async () => {
+    await finishWithPendingUploads({ status: 'failed' });
+    // The database the sweep uses records a skipped trace just before the sweep's first write to the run reaches it.
+    let recorded = false;
+    const racingClient = new Proxy(client, {
+      get(target, key) {
+        if (key !== 'execute') return Reflect.get(target, key, target);
+        return async (stmt: { sql: string }) => {
+          if (!recorded && /^update "test_runs"/i.test(stmt.sql)) {
+            recorded = true;
+            await recordIngestHealth(db as never, 1, { tracesSkipped: 2 });
+          }
+          return target.execute(stmt as never);
+        };
+      },
+    });
+
+    const settled = await settleStaleFinalizingRuns(
+      drizzle(racingClient, { schema }) as never,
+      Date.now() + 24 * 60 * 60 * 1000,
+    );
+
+    expect(recorded).toBe(true);
+    expect(settled).toEqual([1]);
+    const run = await runRow();
+    expect(run.status).toBe('failed');
+    expect(run.streamToken).toBeNull();
+    expect(run.metadata).toEqual({ baseUrl: 'https://app.test', ingestHealth: { tracesSkipped: 2 } });
   });
 });
 
@@ -247,6 +308,43 @@ describe('the batch upload a streamed run fell back to after its /finish', () =>
     await deliver(batchRun(undefined));
 
     expect((await runRow()).status).toBe('finalizing');
+  });
+
+  test('a recovery copy a later run replays replaces the streamed run the stale-run sweep interrupted', async () => {
+    await db.update(schema.testRuns).set({ status: 'interrupted' }).where(eq(schema.testRuns.id, 1));
+
+    await submit({ body: { ...batchRun({ runId: 1, streamToken: 'stream-token' }), instanceId: 'ci-77' } });
+
+    const replaced = await runRow();
+    expect(replaced.status).toBe('cancelled');
+    expect(replaced.streamToken).toBeNull();
+  });
+
+  test.each(['initializing', 'interrupted'])(
+    'a copy naming an %s run its global setup registered, by its setup token, replaces it',
+    async (status) => {
+      await db
+        .update(schema.testRuns)
+        .set({ status, streamToken: streamTokenDigest('setup-token') })
+        .where(eq(schema.testRuns.id, 1));
+
+      await submit({ body: { ...batchRun({ runId: 1, setupToken: 'setup-token' }), instanceId: 'ci-77' } });
+
+      expect((await runRow()).status).toBe('cancelled');
+    },
+  );
+
+  test('a setup token never replaces a run that began, nor another token a run that never did', async () => {
+    await submit({ body: { ...batchRun({ runId: 1, setupToken: 'stream-token' }), instanceId: 'ci-77' } });
+    expect((await runRow()).status).toBe('running');
+
+    await db
+      .update(schema.testRuns)
+      .set({ status: 'interrupted', streamToken: streamTokenDigest('setup-token') })
+      .where(eq(schema.testRuns.id, 1));
+    const another = { ...batchRun({ runId: 1, setupToken: 'another-token' }), instanceId: 'ci-78' };
+    await submit({ body: { ...another, deliveryKey: 'delivery-key-of-the-batch-0002' } });
+    expect((await runRow()).status).toBe('interrupted');
   });
 
   test('a batch never replaces a sharded run, which its other shards share', async () => {

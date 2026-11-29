@@ -24,7 +24,7 @@ import {
   type CoverageScope,
 } from '@piwitests/core/coverage-scope';
 import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
-import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
+import { cliFetch, failedAnswerText, refusalText, resolveCliConnection } from '../internal/support/connection.js';
 import { hashPaths, readCheckout, readInventory } from '../internal/coverage-upload/git-inventory.js';
 import {
   expandPattern,
@@ -284,7 +284,8 @@ function authHeaders(apiKey: string | null): Record<string, string> {
 /** The project's coverage scope from the dashboard; the default when the project names none. */
 async function fetchScope(args: CoverageUploadArgs, projectId: number): Promise<CoverageScope> {
   const res = await cliFetch(`${args.serverUrl}/api/projects/${projectId}`, { headers: authHeaders(args.apiKey) });
-  if (!res.ok) throw new Error(`Could not read the project (dashboard returned ${res.status})`);
+  if (!res.ok)
+    throw new Error(await failedAnswerText(`Could not read the project (dashboard returned ${res.status})`, res));
   const body = (await res.json()) as { coverageScope?: unknown; project?: { coverageScope?: unknown } };
   const raw = body.coverageScope ?? body.project?.coverageScope;
   return (raw ? parseCoverageScope(raw) : null) ?? DEFAULT_COVERAGE_SCOPE;
@@ -381,8 +382,8 @@ export async function uploadCoverage(
       body: JSON.stringify(part),
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`The dashboard refused the upload (${res.status})${text ? `: ${text.slice(0, 400)}` : ''}`);
+      const said = await refusalText(res);
+      throw new Error(`The dashboard refused the upload (${res.status})${said ? `: ${said}` : ''}`);
     }
     const answer = (await res.json()) as { report?: { files?: number }; superseded?: { by?: string | null } };
     if (typeof answer.report?.files === 'number') summary.reportFiles = answer.report.files;

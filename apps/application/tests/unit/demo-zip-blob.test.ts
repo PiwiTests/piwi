@@ -1,6 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { openZipBlob, readZipDirectory, readZipEntries } from '../../app/demo/trace-zip.client';
 import { buildBlobReport, buildTraceArchive } from '../utils/blob-report-fixture';
+import { yazlZip, zip64ExtraField, zip64Offsets } from '../utils/yazl-zip';
 
 /**
  * The demo imports an archive by slicing the uploaded `File` rather than
@@ -71,5 +72,54 @@ describe('openZipBlob', () => {
 
     const archive = await openZipBlob(new Blob([commented, comment]));
     expect(archive.entryNames).toEqual(readZipDirectory(new Uint8Array(zip)).map((meta) => meta.name));
+  });
+});
+
+describe('ZIP64 in the demo reader', () => {
+  test('reads every entry of an archive of more than 65,535 entries, the last one included', async () => {
+    const entries = Array.from({ length: 65_536 }, (_, i) => ({ name: `resources/${i}.txt`, data: Buffer.from('x') }));
+    entries.push({ name: 'report.jsonl', data: Buffer.from('{"method":"onEnd"}\n') });
+    const zip = await yazlZip(entries);
+
+    const metas = readZipDirectory(new Uint8Array(zip));
+    expect(metas).toHaveLength(65_537);
+    expect(metas.at(-1)!.name).toBe('report.jsonl');
+
+    const archive = await openZipBlob(toBlob(zip));
+    expect(archive.entryNames).toHaveLength(65_537);
+    expect(new TextDecoder().decode((await archive.readEntry('report.jsonl'))!)).toBe('{"method":"onEnd"}\n');
+  }, 60_000);
+
+  test('reads a ZIP64 archive as zip tools write one, its sizes and offsets in extra fields', async () => {
+    const entries = [
+      { name: 'test.trace', data: Buffer.from('{"type":"context-options"}\n'.repeat(200)) },
+      { name: 'resources/a.bin', data: Buffer.from(Array.from({ length: 4096 }, (_, i) => i % 251)) },
+    ];
+    const zip = await yazlZip(entries, { zip64: true, compress: true });
+    const viaBuffer = await readZipEntries(new Uint8Array(zip), () => true);
+    expect(viaBuffer.map((entry) => entry.name)).toEqual(entries.map((entry) => entry.name));
+    const archive = await openZipBlob(toBlob(zip));
+    for (const [i, entry] of entries.entries()) {
+      expect(Buffer.from(viaBuffer[i]!.data).equals(entry.data)).toBe(true);
+      expect(Buffer.from((await archive.readEntry(entry.name))!).equals(entry.data)).toBe(true);
+    }
+  });
+
+  test('refuses a malformed ZIP64 record or extra field', async () => {
+    const zip = await yazlZip([{ name: 'a.txt', data: Buffer.from('hello') }], { zip64: true });
+    const { locator, record, directory } = zip64Offsets(zip);
+    const extra = zip64ExtraField(zip, directory);
+    const cases: [(copy: Buffer) => void, RegExp][] = [
+      [(copy) => copy.writeUInt32LE(0, locator), /ZIP64 end of central directory locator not found/],
+      [(copy) => copy.writeUInt32LE(0, record), /Invalid ZIP64 end of central directory record/],
+      [(copy) => copy.writeBigUInt64LE(2n ** 60n, record + 40), /Invalid ZIP64 value/],
+      [(copy) => copy.writeUInt16LE(8, extra + 2), /Invalid ZIP64 extra field for "a.txt"/],
+    ];
+    for (const [change, refusal] of cases) {
+      const copy = Buffer.from(zip);
+      change(copy);
+      expect(() => readZipDirectory(new Uint8Array(copy))).toThrow(refusal);
+      await expect(openZipBlob(toBlob(copy))).rejects.toThrow(refusal);
+    }
   });
 });

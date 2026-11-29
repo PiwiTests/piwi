@@ -120,6 +120,7 @@ const PLAN = {
 };
 let planAnswer: { status?: number; body: unknown } = { body: PLAN };
 let resultsAnswer: { status?: number; body: unknown } = { body: { experimentId: 77, verdict: 'reproduced' } };
+let bisectAnswer: { status?: number; body: unknown } | null = null;
 
 const REPORT: FlakeLabJobReport = {
   verdict: 'reproduced',
@@ -164,7 +165,7 @@ beforeAll(async () => {
       };
     }
     if (req.method === 'POST' && req.url === '/api/failure-clusters/214/bisect') {
-      return { body: { ok: true, bisectedCommit: { ...(req.body as object), commitUrl: null } } };
+      return bisectAnswer ?? { body: { ok: true, bisectedCommit: { ...(req.body as object), commitUrl: null } } };
     }
     if (req.method === 'GET' && req.url.startsWith('/api/test-cases/9/flake-plan?')) return planAnswer;
     if (req.method === 'POST' && req.url === '/api/projects/7/flake-lab/results') return resultsAnswer;
@@ -252,6 +253,17 @@ describe('a job passed to the desktop app', () => {
     const reads = desktop.received.length;
     await jobs.poll();
     expect(desktop.received.length).toBe(reads);
+
+    // A read-only instance takes no bisect for now, and the job keeps its verdict to share again.
+    bisectAnswer = {
+      status: 409,
+      body: { statusCode: 409, message: 'This instance is read-only.', data: { errorCode: 'READ_ONLY' } },
+    };
+    expect(await jobs.share('f00d')).toEqual({
+      ok: false,
+      message: `${host} is read-only for now, so the bisect was not shared: share it again once it is writable.`,
+    });
+    bisectAnswer = null;
 
     const shared = await jobs.share('f00d');
     expect(shared).toEqual({
@@ -460,6 +472,18 @@ describe('a Flake Lab job passed to the desktop app', () => {
     expect(await start()).toMatchObject({ ok: true, message: expect.stringContaining('Open the Piwi desktop app') });
     jobState = { status: 'done', jobVerdict: { kind: 'lab', report: REPORT } };
     await jobs.poll();
+    resultsAnswer = {
+      status: 409,
+      body: {
+        statusCode: 409,
+        message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+        data: { errorCode: 'READ_ONLY' },
+      },
+    };
+    expect(await jobs.share('f00d')).toEqual({
+      ok: false,
+      message: `${host()} is read-only for now, so the results were not shared: share them again once it is writable.`,
+    });
     resultsAnswer = { status: 409, body: { message: 'This experiment already has its results' } };
     expect(await jobs.share('f00d')).toEqual({
       ok: false,
@@ -471,21 +495,99 @@ describe('a Flake Lab job passed to the desktop app', () => {
   test("records each arm with the plan's conditions, and leaves out an arm the plan does not hold", () => {
     const combined = { ...PLAN.arms[0]!, id: 'combined', label: 'all at once', suspectId: null, rank: null };
     const plan = { ...jobPlan, combined } as FlakeLabJobPlan;
-    const body = labResults(plan, {
-      ...REPORT,
-      verdict: 'not-reproduced',
-      reproducingArm: null,
-      arms: [
-        ...REPORT.arms,
-        { id: 'combined', runs: 10, matchingFailures: 0, otherFailures: 0, discardedRounds: 1, stoppedEarly: false },
-        { id: 'suspect-9', runs: 10, matchingFailures: 9, otherFailures: 0, discardedRounds: 0, stoppedEarly: false },
-      ],
-    });
+    const body = labResults(
+      plan,
+      {
+        ...REPORT,
+        verdict: 'not-reproduced',
+        reproducingArm: null,
+        arms: [
+          ...REPORT.arms,
+          { id: 'combined', runs: 10, matchingFailures: 0, otherFailures: 0, discardedRounds: 1, stoppedEarly: false },
+          { id: 'suspect-9', runs: 10, matchingFailures: 9, otherFailures: 0, discardedRounds: 0, stoppedEarly: false },
+        ],
+      },
+      'dev-box',
+    );
     expect(body.arms.map((a) => [a.id, a.label, a.conditions])).toEqual([
       ['control', 'control', []],
       ['suspect-1', 'delay GET /api/cart 1.8 s', [DELAY]],
       ['combined', 'all at once', [DELAY]],
     ]);
+    expect(body).not.toHaveProperty('testCaseId');
+    const unrecorded = labResults({ ...plan, experimentId: null }, REPORT, 'm'.repeat(300));
+    expect(unrecorded).toMatchObject({ experimentId: null, testCaseId: 9, source: 'desktop' });
+    expect(unrecorded.machine).toHaveLength(128);
+  });
+
+  test('shares the results of a plan a read-only instance did not record, which records the experiment then', async () => {
+    const updates: DesktopJobUpdate[] = [];
+    const jobs = new DesktopJobs({ PIWI_DESKTOP_CONFIG: discovery }, (u) => updates.push(u), 60_000);
+    planAnswer = { body: { ...PLAN, experimentId: null } };
+    expect(await jobs.startFlakeLab({ client: instance() }, { testCaseId: 9 })).toMatchObject({ ok: true });
+    jobState = { status: 'done', jobVerdict: { kind: 'lab', report: REPORT } };
+    await jobs.poll();
+    expect(updates[updates.length - 1]).toMatchObject({ status: 'done', share: { label: `Share on ${host()}` } });
+
+    // Still read-only: refused, and the job keeps its results to share again.
+    resultsAnswer = {
+      status: 409,
+      body: {
+        statusCode: 409,
+        message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+        data: { errorCode: 'READ_ONLY' },
+      },
+    };
+    expect(await jobs.share('f00d')).toEqual({
+      ok: false,
+      message: `${host()} is read-only for now, so the results were not shared: share them again once it is writable.`,
+    });
+
+    // A current instance's own refusal reads in its words.
+    resultsAnswer = { status: 400, body: { message: 'Arm "control" is listed twice' } };
+    expect(await jobs.share('f00d')).toEqual({
+      ok: false,
+      message: `Could not share on ${host()}: /api/projects/7/flake-lab/results answered 400: Arm "control" is listed twice`,
+    });
+
+    // Two shares at once post once: each post records a new experiment.
+    resultsAnswer = { body: { experimentId: 78, verdict: 'reproduced' } };
+    const both = await Promise.all([jobs.share('f00d'), jobs.share('f00d')]);
+    expect(both).toEqual([
+      {
+        ok: true,
+        message: `Shared on ${host()}: the test's Flakiness tab shows the experiment.`,
+        url: `${team.url}/test-cases/9?tab=flakiness`,
+      },
+      {
+        ok: true,
+        message: `Shared on ${host()}: the test's Flakiness tab shows the experiment.`,
+        url: `${team.url}/test-cases/9?tab=flakiness`,
+      },
+    ]);
+    const uploads = team.received.filter((r) => r.method === 'POST');
+    expect(uploads).toHaveLength(3);
+    expect(uploads[2]!.body).toMatchObject({
+      experimentId: null,
+      testCaseId: 9,
+      failureCommit: BAD,
+      source: 'desktop',
+      machine: os.hostname(),
+      commit: BAD,
+      playwrightProject: 'chromium',
+    });
+
+    // An instance too old to record the experiment says so.
+    const again = new DesktopJobs({ PIWI_DESKTOP_CONFIG: discovery }, () => {}, 60_000);
+    await again.startFlakeLab({ client: instance() }, { testCaseId: 9 });
+    await again.poll();
+    resultsAnswer = { status: 400, body: { message: 'Invalid flake-lab results' } };
+    expect(await again.share('f00d')).toEqual({
+      ok: false,
+      message: `${host()} recorded no experiment for this run, as it was read-only, and is too old to record one with the results.`,
+    });
+    again.dispose();
+    jobs.dispose();
   });
 
   test('reads every lab verdict as one sentence', () => {

@@ -13,9 +13,13 @@
  * for, and the archive never has to exist in the JS heap at all.
  *
  * Built on DataView + DecompressionStream('deflate-raw') instead of Buffer +
- * node:zlib so it runs in the worker. Corrupt or unsupported entries are
- * skipped rather than crashing (same posture as the server's `parseZip`).
+ * node:zlib so it runs in the worker. An entry whose data is corrupt or uses
+ * an unsupported method is skipped rather than crashing (same posture as the
+ * server's `parseZip`); a directory that cannot be read, a malformed ZIP64
+ * record or extra field included, refuses the archive.
  */
+
+import { locateZipDirectory, locateZipDirectoryAt, zip64EntryValues } from '#shared/zip-directory';
 
 export interface DemoZipEntry {
   name: string;
@@ -41,19 +45,8 @@ interface CentralEntry {
   localOffset: number;
 }
 
-/** Where the end-of-central-directory record says the directory lives. */
-interface ZipDirectoryLocation {
-  entryCount: number;
-  cdOffset: number;
-  cdSize: number;
-}
-
-const EOCD_SIGNATURE = 0x06054b50;
 const CD_SIGNATURE = 0x02014b50;
 const LOCAL_SIGNATURE = 0x04034b50;
-
-/** EOCD is 22 bytes, and a ZIP comment can push it 65535 further from the end. */
-const EOCD_MAX_OFFSET = 22 + 65535;
 
 /** Fixed size of a local file header, before its name and extra fields. */
 const LOCAL_HEADER_SIZE = 30;
@@ -61,25 +54,6 @@ const LOCAL_HEADER_SIZE = 30;
 async function inflateRaw(compressed: Blob): Promise<Uint8Array> {
   const stream = compressed.stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-/**
- * Locate the central directory from the tail of the archive. The offsets the
- * EOCD record carries are from the start of the file, so they need no rebasing.
- */
-function findDirectory(tail: Uint8Array): ZipDirectoryLocation {
-  const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
-
-  for (let i = tail.length - 22; i >= 0; i--) {
-    if (view.getUint32(i, true) !== EOCD_SIGNATURE) continue;
-    return {
-      entryCount: view.getUint16(i + 10, true),
-      cdSize: view.getUint32(i + 12, true),
-      cdOffset: view.getUint32(i + 16, true),
-    };
-  }
-
-  throw new Error('Not a valid ZIP (EOCD not found)');
 }
 
 /** Parse the central directory's own bytes into one record per entry. */
@@ -94,17 +68,26 @@ function parseDirectory(cd: Uint8Array, entryCount: number): CentralEntry[] {
     if (view.getUint32(pos, true) !== CD_SIGNATURE) throw new Error('Invalid CD entry signature');
 
     const method = view.getUint16(pos + 10, true);
-    const compressedSize = view.getUint32(pos + 20, true);
     const nameLen = view.getUint16(pos + 28, true);
     const extraLen = view.getUint16(pos + 30, true);
     const commentLen = view.getUint16(pos + 32, true);
-    const localOffset = view.getUint32(pos + 42, true);
     const name = decoder.decode(cd.subarray(pos + 46, pos + 46 + nameLen));
+    const extraStart = pos + 46 + nameLen;
+    const values = {
+      compressedSize: view.getUint32(pos + 20, true),
+      uncompressedSize: view.getUint32(pos + 24, true),
+      localOffset: view.getUint32(pos + 42, true),
+    };
 
     pos += 46 + nameLen + extraLen + commentLen;
 
-    // Directories and ZIP64 sentinels are never entries we can read.
-    if (name.endsWith('/') || compressedSize === 0xffffffff) continue;
+    // Directories are never entries we can read.
+    if (name.endsWith('/')) continue;
+    const { compressedSize, localOffset } = zip64EntryValues(
+      values,
+      cd.subarray(extraStart, extraStart + extraLen),
+      name,
+    );
 
     entries.push({ name, method, compressedSize, localOffset });
   }
@@ -133,9 +116,9 @@ function resolveDataStart(header: DataView, entry: CentralEntry, archiveSize: nu
  * Throws when the buffer is not a ZIP at all.
  */
 export function readZipDirectory(bytes: Uint8Array<ArrayBuffer>): DemoZipEntryMeta[] {
-  const { entryCount, cdOffset, cdSize } = findDirectory(bytes.subarray(Math.max(0, bytes.length - EOCD_MAX_OFFSET)));
+  const { entryCount, cdOffset, cdEnd } = locateZipDirectory(bytes);
 
-  const cd = bytes.subarray(cdOffset, cdOffset + cdSize);
+  const cd = bytes.subarray(cdOffset, cdEnd);
   const metas: DemoZipEntryMeta[] = [];
 
   for (const entry of parseDirectory(cd, entryCount)) {
@@ -202,10 +185,12 @@ export interface DemoZipBlobArchive {
  * a time rather than the whole archive.
  */
 export async function openZipBlob(blob: Blob): Promise<DemoZipBlobArchive> {
-  const tail = new Uint8Array(await blob.slice(Math.max(0, blob.size - EOCD_MAX_OFFSET)).arrayBuffer());
-  const { entryCount, cdOffset, cdSize } = findDirectory(tail);
+  const { entryCount, cdOffset, cdEnd } = await locateZipDirectoryAt(
+    blob.size,
+    async (start, length) => new Uint8Array(await blob.slice(start, start + length).arrayBuffer()),
+  );
 
-  const cd = new Uint8Array(await blob.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
+  const cd = new Uint8Array(await blob.slice(cdOffset, cdEnd).arrayBuffer());
   const byName = new Map(parseDirectory(cd, entryCount).map((entry) => [entry.name, entry]));
 
   return {

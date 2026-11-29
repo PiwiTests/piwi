@@ -327,6 +327,27 @@ describe('uploadCoverage', () => {
     } as never);
     await expect(uploadCoverage(args, EMPTY_ENV, repo)).rejects.toThrow(/refused the upload \(403\): Insufficient/);
   });
+
+  it('says the dashboard’s own sentence when it refuses a part as read-only', async () => {
+    server = await startServerOnTestPort((req, res) => {
+      if (req.url === '/api/projects/menu') jsonRes(res, 200, { items: [{ id: 7, name: 'shop' }] });
+      else if (req.url === '/api/projects/7') jsonRes(res, 200, { id: 7 });
+      else {
+        jsonRes(res, 409, {
+          statusCode: 409,
+          message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+          data: { errorCode: 'READ_ONLY' },
+        });
+      }
+    });
+    const args = parseCoverageUploadArgs(['apps/web/coverage/lcov.info', '--suite', 'unit'], {
+      PIWI_DASHBOARD_URL: server.url,
+      PIWI_PROJECT_NAME: 'shop',
+    } as never);
+    await expect(uploadCoverage(args, EMPTY_ENV, repo)).rejects.toThrow(
+      'The dashboard refused the upload (409): This instance is read-only: changes and uploads are refused until it is writable again.',
+    );
+  });
 });
 
 describe('runCoverage', () => {

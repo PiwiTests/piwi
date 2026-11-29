@@ -93,6 +93,11 @@ function cleanPrefix(value: string | null | undefined): string | null {
   return result.ok ? result.prefix : null;
 }
 
+/** A project's URL patterns as its audit event compares them: without their ids, which a replace renews. */
+export async function urlPatternsForAudit(db: DrizzleDB, projectId: number): Promise<Omit<UrlPatternItem, 'id'>[]> {
+  return (await listProjectUrlPatterns(db, projectId)).map(({ id: _id, ...item }) => item);
+}
+
 export async function listProjectUrlPatterns(db: DrizzleDB, projectId: number): Promise<UrlPatternItem[]> {
   return db
     .select({

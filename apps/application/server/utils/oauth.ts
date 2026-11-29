@@ -1,13 +1,18 @@
 import { publicBaseUrl } from './public-base-url';
 import type { H3Event } from 'h3';
 import { apiError } from './api-error';
+import { isReadOnly } from './operator-limits';
+import { READ_ONLY_MESSAGE } from '#shared/operator-limits';
 import { getDatabase } from '../database';
 import { users } from '../database/schema';
 import { eq, and, inArray } from 'drizzle-orm';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { findUserByEmail } from '#shared/handlers/users';
-import { setUserSession, isAuthEnabled, getCurrentUser } from './auth';
-import type { SessionData } from './auth';
+import type { AuditActor } from '#shared/audit-events';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { auditClientIp } from './audit';
+import { isAuthEnabled, getCurrentUser } from './auth';
+import { finishFirstStep } from './two-factor';
 import type { User } from '../database/schema';
 import {
   safeReturnPath,
@@ -390,12 +395,29 @@ async function enforceAllowlists(
 // Find existing OAuth user or create a new one
 // ---------------------------------------------------------------------------
 
+/** The refusal of a sign-in or a link that would write an account while the instance is read-only. */
+function readOnlySignInError() {
+  return apiError({
+    statusCode: 409,
+    errorCode: 'READ_ONLY',
+    data: { oauthError: 'read-only' },
+    message: READ_ONLY_MESSAGE,
+  });
+}
+
 /**
  * The account a provider sign-in opens: the one linked to this identity, the
  * one linked by a verified email, or a new one (`resolveProvisioningAction`
- * decides which). A new account takes the first free username.
+ * decides which). A new account takes the first free username. While the
+ * instance is read-only, the account linked to this identity signs in as it is
+ * stored, and a sign-in that would link or create one is refused. A link or a
+ * new account is recorded in the audit log, from `ip`.
  */
-export async function findOrCreateOAuthUser(profile: OAuthProfile, db: DrizzleDB): Promise<User> {
+export async function findOrCreateOAuthUser(
+  profile: OAuthProfile,
+  db: DrizzleDB,
+  ip: string | null = null,
+): Promise<User> {
   const { provider, providerId } = profile;
 
   // Look up the two candidate accounts the decision depends on: one already
@@ -436,15 +458,28 @@ export async function findOrCreateOAuthUser(profile: OAuthProfile, db: DrizzleDB
 
     case 'refresh':
     case 'link': {
+      if (isReadOnly()) {
+        if (action.kind === 'refresh' && identityMatch) return identityMatch;
+        throw readOnlySignInError();
+      }
       const updated = await db
         .update(users)
         .set({ ...action.set, updatedAt: new Date() })
         .where(eq(users.id, action.userId))
         .returning();
-      return updated[0]!;
+      const user = updated[0]!;
+      if (action.kind === 'link') {
+        await recordAuditEvent(db, accountActor(user, ip), {
+          action: 'auth.provider-linked',
+          subject: { type: 'user', id: user.id, name: user.username },
+          details: { provider, by: 'email' },
+        });
+      }
+      return user;
     }
 
     case 'create': {
+      if (isReadOnly()) throw readOnlySignInError();
       const taken = await db
         .select({ username: users.username })
         .from(users)
@@ -463,9 +498,19 @@ export async function findOrCreateOAuthUser(profile: OAuthProfile, db: DrizzleDB
       }
       // Signal for operators: a brand-new account was auto-provisioned via OAuth.
       console.info(`[OAuth] New account provisioned: ${user.username} via ${provider} (role: ${user.role})`);
+      await recordAuditEvent(db, accountActor(user, ip), {
+        action: 'user.created',
+        subject: { type: 'user', id: user.id, name: user.username },
+        details: { role: user.role, provider },
+      });
       return user;
     }
   }
+}
+
+/** An account acting for itself in the audit log: signing in, linking a provider. */
+function accountActor(user: User, ip: string | null): AuditActor {
+  return { kind: 'user', userId: user.id, name: user.username, ip };
 }
 
 // ---------------------------------------------------------------------------
@@ -473,6 +518,7 @@ export async function findOrCreateOAuthUser(profile: OAuthProfile, db: DrizzleDB
 // ---------------------------------------------------------------------------
 
 export async function linkProviderToUser(userId: number, profile: OAuthProfile, database?: DrizzleDB): Promise<User> {
+  if (isReadOnly()) throw readOnlySignInError();
   const db = database ?? (await getDatabase());
   const { provider, providerId } = profile;
 
@@ -514,7 +560,7 @@ export async function linkProviderToUser(userId: number, profile: OAuthProfile, 
 // Unlink a provider from the current user (callable from the unlink endpoint)
 // ---------------------------------------------------------------------------
 
-export async function unlinkProvider(userId: number, provider: string): Promise<void> {
+export async function unlinkProvider(userId: number, provider: string, actor: AuditActor): Promise<void> {
   const db = await getDatabase();
   const u = (await db.select().from(users).where(eq(users.id, userId)))[0];
 
@@ -533,6 +579,11 @@ export async function unlinkProvider(userId: number, provider: string): Promise<
     .update(users)
     .set({ oauthProvider: null, oauthProviderId: null, updatedAt: new Date() })
     .where(eq(users.id, userId));
+  await recordAuditEvent(db, actor, {
+    action: 'auth.provider-unlinked',
+    subject: { type: 'user', id: userId, name: u?.username ?? null },
+    details: { provider },
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -579,12 +630,15 @@ export async function handleOAuthCallback(event: H3Event, provider: string): Pro
     return `${failBase}?error=missing-code`;
   }
 
+  // The account the provider named, once it did: a failure before that is not recorded.
+  let named: { login: string | null } | null = null;
   try {
     // Exchange code for access token (with PKCE verifier when present)
     const token = await exchangeCode(event, provider, query.code, verifier);
 
     // Fetch user info from provider
     const providerUser = await fetchProviderUser(event, provider, token.access_token);
+    named = { login: providerUser.login ?? null };
 
     // Enforce optional access-control allowlists before provisioning a session.
     await enforceAllowlists(event, provider, providerUser, token.access_token);
@@ -605,24 +659,48 @@ export async function handleOAuthCallback(event: H3Event, provider: string): Pro
       if (!current) {
         return '/login?error=link-requires-login';
       }
-      await linkProviderToUser(current.id, profile);
+      const linked = await linkProviderToUser(current.id, profile);
+      await recordAuditEvent(await getDatabase(), accountActor(linked, auditClientIp(event)), {
+        action: 'auth.provider-linked',
+        subject: { type: 'user', id: linked.id, name: linked.username },
+        details: { provider },
+      });
       return '/settings/account?linked=1';
     }
 
     // Find or create local user
-    const user = await findOrCreateOAuthUser(profile, await getDatabase());
+    const db = await getDatabase();
+    const user = await findOrCreateOAuthUser(profile, db, auditClientIp(event));
 
-    // Set session
-    const sessionData: SessionData = {
-      userId: user.id,
-      sessionEpoch: user.sessionEpoch,
-    };
-    await setUserSession(event, sessionData);
+    const step = await finishFirstStep(event, db, user, provider);
+    if (step === 'code-needed') {
+      const back = returnTo && returnTo !== '/' ? `&redirect=${encodeURIComponent(returnTo)}` : '';
+      return `/login?step=code${back}`;
+    }
+    await recordAuditEvent(db, accountActor(user, auditClientIp(event)), {
+      action: 'auth.sign-in',
+      subject: { type: 'user', id: user.id, name: user.username },
+      details: { method: provider, ...(step === 'trusted-browser' ? { secondFactor: step } : {}) },
+    });
 
     return returnTo ?? '/';
   } catch (err) {
     console.error(`[OAuth] ${provider} callback failed:`, err);
     const oauthError = (err as { data?: { oauthError?: string } })?.data?.oauthError;
+    if (!isLink && named) {
+      await recordAuditEvent(
+        await getDatabase(),
+        { kind: 'anonymous', ip: auditClientIp(event) },
+        {
+          action: 'auth.sign-in-failed',
+          details: {
+            method: provider,
+            reason: oauthError ?? 'oauth-failed',
+            ...(named.login ? { login: named.login } : {}),
+          },
+        },
+      );
+    }
     return `${failBase}?error=${oauthError ?? 'oauth-failed'}`;
   }
 }

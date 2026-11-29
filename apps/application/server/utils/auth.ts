@@ -1,11 +1,21 @@
 import type { H3Event } from 'h3';
 import { apiError } from './api-error';
-import { useSession, updateSession, clearSession as h3ClearSession, setResponseHeader } from 'h3';
+import {
+  useSession,
+  updateSession,
+  clearSession as h3ClearSession,
+  setResponseHeader,
+  getCookie,
+  setCookie,
+  deleteCookie,
+  sealSession,
+  unsealSession,
+} from 'h3';
 import { getDatabase } from '../database';
-import { users, apiKeys, appSettings } from '../database/schema';
-import { and, eq, ne, notExists, sql } from 'drizzle-orm';
+import { users, apiKeys, appSettings, userTwoFactor } from '../database/schema';
+import { and, eq, isNotNull, ne, notExists, sql } from 'drizzle-orm';
 import type { User } from '../database/schema';
-import { scrypt, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, scrypt, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import {
   ADMIN_ACCESS,
@@ -21,9 +31,11 @@ import { findUserByEmail } from '#shared/handlers/users';
 import { accountPictureVersion } from '#shared/user-avatar';
 import { getRouteRequiredPermissions } from './route-required-permission';
 import { hashToken } from './token-hash';
+import { isReadOnly } from './operator-limits';
 import { bearerToken } from './bearer';
 import { createConcurrencyLimit } from './concurrency-limit';
 import { clientNetwork, rateLimitClientIp } from './rate-limit';
+import { mustTurnOnTwoFactor } from './two-factor-requirement';
 
 declare module 'h3' {
   interface H3EventContext {
@@ -213,11 +225,14 @@ function getSessionPassword(config: ReturnType<typeof useRuntimeConfig>): string
 const SESSION_MAX_AGE_SEC = 60 * 60 * 24 * 7; // 7 days
 
 /**
- * Name of the sealed session cookie. It names Piwi, not the framework (h3's
- * default is `h3`), and is part of the public contract documented in the
- * OpenAPI `sessionCookie` scheme in nuxt.config.ts.
+ * Name of the sealed session cookie. The `__Host-` prefix makes the browser
+ * keep it only when it is `Secure`, with `Path=/` and no `Domain`, so another
+ * host under the same domain cannot plant one this server would read; the
+ * unprefixed name, which any of them could set, is never read. It names Piwi,
+ * not the framework (h3's default is `h3`), and is part of the public contract
+ * documented in the OpenAPI `sessionCookie` scheme in nuxt.config.ts.
  */
-export const SESSION_COOKIE_NAME = 'piwi_session';
+export const SESSION_COOKIE_NAME = '__Host-piwi_session';
 
 /**
  * Config for the sealed session cookie, shared by every session operation so its
@@ -277,26 +292,145 @@ export async function clearUserSession(event: H3Event): Promise<void> {
   await h3ClearSession(event, sessionOptions(config));
 }
 
-// Get current user from session
-export async function getCurrentUser(event: H3Event): Promise<User | null> {
+/** What a sign-in waiting for its second factor keeps between its two steps. */
+export interface PendingSignIn {
+  userId: number;
+  /** The user's session epoch when the first step passed: a later bump ends the sign-in too. */
+  sessionEpoch: number;
+  /** The first step: `password`, `github` or `google`. */
+  method: string;
+}
+
+/** A browser a person chose to trust: it skips the code for them while their `trustId` stays the same. */
+export interface TrustedBrowser {
+  userId: number;
+  trustId: string;
+}
+
+export const PENDING_SIGN_IN_COOKIE_NAME = '__Host-piwi_two_factor';
+export const TRUSTED_BROWSER_COOKIE_NAME = '__Host-piwi_trusted';
+const PENDING_SIGN_IN_MAX_AGE_SEC = 5 * 60;
+export const TRUSTED_BROWSER_DAYS = 30;
+
+/**
+ * Another sealed cookie of the sign-in: the session's attributes, its own name and lifetime, and a key of its own
+ * derived from the session's, so no cookie of the sign-in unseals as another, the session above all.
+ */
+function sealedCookieOptions(event: H3Event, name: string, maxAge: number) {
+  const session = sessionOptions(useRuntimeConfig(event));
+  const password = createHash('sha256').update(`piwi-sealed-cookie:${name}:${session.password}`).digest('hex');
+  return { ...session, password, name, maxAge, sessionHeader: false as const };
+}
+
+/** The data of a sealed cookie of the sign-in, or null when it is missing, expired or not ours. Sets no cookie. */
+async function readSealedCookie<T>(event: H3Event, name: string, maxAge: number): Promise<T | null> {
+  const sealed = getCookie(event, name);
+  if (!sealed) return null;
+  try {
+    const unsealed = await unsealSession(event, sealedCookieOptions(event, name, maxAge), sealed);
+    return (unsealed?.data as T | undefined) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Writes a sealed cookie of the sign-in afresh, whatever the request held. */
+async function writeSealedCookie(event: H3Event, name: string, maxAge: number, data: object): Promise<void> {
+  const options = sealedCookieOptions(event, name, maxAge);
+  event.context.sessions ??= Object.create(null);
+  event.context.sessions![name] = { id: randomUUID(), createdAt: Date.now(), data: { ...data } };
+  setCookie(event, name, await sealSession(event, options), { ...options.cookie, maxAge });
+}
+
+function clearSealedCookie(event: H3Event, name: string): void {
+  delete event.context.sessions?.[name];
+  deleteCookie(event, name, sessionOptions(useRuntimeConfig(event)).cookie);
+}
+
+/** Remembers a sign-in whose first step passed, for five minutes, until its code is typed. */
+export async function setPendingSignIn(event: H3Event, pending: PendingSignIn): Promise<void> {
+  await writeSealedCookie(event, PENDING_SIGN_IN_COOKIE_NAME, PENDING_SIGN_IN_MAX_AGE_SEC, pending);
+}
+
+export async function getPendingSignIn(event: H3Event): Promise<PendingSignIn | null> {
+  const pending = await readSealedCookie<PendingSignIn>(
+    event,
+    PENDING_SIGN_IN_COOKIE_NAME,
+    PENDING_SIGN_IN_MAX_AGE_SEC,
+  );
+  return pending && typeof pending.userId === 'number' ? pending : null;
+}
+
+export function clearPendingSignIn(event: H3Event): void {
+  clearSealedCookie(event, PENDING_SIGN_IN_COOKIE_NAME);
+}
+
+/** Trusts this browser for a person for 30 days. */
+export async function setTrustedBrowser(event: H3Event, trusted: TrustedBrowser): Promise<void> {
+  await writeSealedCookie(event, TRUSTED_BROWSER_COOKIE_NAME, TRUSTED_BROWSER_DAYS * 24 * 60 * 60, trusted);
+}
+
+export async function getTrustedBrowser(event: H3Event): Promise<TrustedBrowser | null> {
+  const trusted = await readSealedCookie<TrustedBrowser>(
+    event,
+    TRUSTED_BROWSER_COOKIE_NAME,
+    TRUSTED_BROWSER_DAYS * 24 * 60 * 60,
+  );
+  return trusted && typeof trusted.userId === 'number' && typeof trusted.trustId === 'string' ? trusted : null;
+}
+
+/**
+ * The user an API key or a session signs in, refusing no one: null for a caller signed in by neither, for a route
+ * that tells a visitor less rather than nothing.
+ */
+export async function optionalCaller(event: H3Event): Promise<User | null> {
+  const key = extractApiKey(event);
+  return key ? getUserByApiKey(key) : getCurrentUser(event);
+}
+
+/** The person a session signs in, and whether they have two-factor on. */
+export interface SignedInSession {
+  user: User;
+  twoFactorOn: boolean;
+}
+
+/**
+ * The person this request's session signs in, with whether they have two-factor on: null without a session, or for
+ * one revoked. It serves a person the instance requires to turn two-factor on who has not, as `getCurrentUser` does
+ * not: only for signing out and telling who is signed in.
+ */
+export async function readSession(event: H3Event): Promise<SignedInSession | null> {
   const session = await getUserSession(event);
   if (!session) {
     return null;
   }
 
   const db = await getDatabase();
-  const userResults = await db.select().from(users).where(eq(users.id, session.userId));
-  const user = userResults[0];
-  if (!user) {
+  const [row] = await db
+    .select({ user: users, twoFactorSince: userTwoFactor.confirmedAt })
+    .from(users)
+    .leftJoin(userTwoFactor, and(eq(userTwoFactor.userId, users.id), isNotNull(userTwoFactor.confirmedAt)))
+    .where(eq(users.id, session.userId));
+  if (!row) {
     return null;
   }
 
   // A session minted before the user's epoch was last bumped is revoked.
-  if ((session.sessionEpoch ?? 0) !== (user.sessionEpoch ?? 0)) {
+  if ((session.sessionEpoch ?? 0) !== (row.user.sessionEpoch ?? 0)) {
     return null;
   }
 
-  return user;
+  return { user: row.user, twoFactorOn: row.twoFactorSince !== null };
+}
+
+/**
+ * The person this request's session signs in, or null: also null for a person the instance requires to turn
+ * two-factor on who has not, whom only the routes that turn it on serve (`requireAuth`'s `beforeTwoFactorSetup`).
+ */
+export async function getCurrentUser(event: H3Event): Promise<User | null> {
+  const session = await readSession(event);
+  if (!session || (await mustTurnOnTwoFactor(await getDatabase(), session))) return null;
+  return session.user;
 }
 
 /**
@@ -396,6 +530,7 @@ export async function createUser(
   password: string,
   role: InstanceRole,
   name?: string,
+  email?: string,
 ): Promise<User> {
   const db = await getDatabase();
   const hashedPassword = await hashPassword(event, password);
@@ -407,6 +542,7 @@ export async function createUser(
       password: hashedPassword,
       role,
       name: name || null,
+      email: email || null,
     })
     .returning();
 
@@ -570,9 +706,10 @@ export async function resolveApiKey(plaintext: string): Promise<ResolvedApiKey |
     return null;
   }
 
-  // Update last used at most once per hour to avoid excessive write load
+  // Update last used at most once per hour to avoid excessive write load, and never while the instance is read-only
   const ONE_HOUR_MS = 60 * 60 * 1000;
-  if (!key.lastUsedAt || new Date().getTime() - key.lastUsedAt.getTime() > ONE_HOUR_MS) {
+  const stale = !key.lastUsedAt || new Date().getTime() - key.lastUsedAt.getTime() > ONE_HOUR_MS;
+  if (stale && !isReadOnly()) {
     await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, key.id));
   }
 
@@ -655,6 +792,14 @@ export function requiredPermissionsFor(
   return override === undefined ? getRouteRequiredPermissions(event) : routePermissionList(override);
 }
 
+export interface RequireAuthOptions {
+  /**
+   * Serve a person the instance requires to turn two-factor on who has not yet: only the routes that turn it on, and
+   * read whether it is on, pass it.
+   */
+  beforeTwoFactorSetup?: boolean;
+}
+
 /**
  * Identify the caller (API key first, then session cookie), load their access
  * into `event.context.access`, and refuse with 403 unless they pass the early
@@ -664,7 +809,11 @@ export function requiredPermissionsFor(
  * permission is held on some project at this point; the handler checks it on
  * the project it acts on (`requireProjectAccess`).
  */
-export async function requireAuth(event: H3Event, permission?: RoutePermission | RoutePermission[]): Promise<User> {
+export async function requireAuth(
+  event: H3Event,
+  permission?: RoutePermission | RoutePermission[],
+  options: RequireAuthOptions = {},
+): Promise<User> {
   if (!isAuthEnabled(event)) {
     event.context.access = ADMIN_ACCESS;
     return virtualAdministrator();
@@ -687,6 +836,7 @@ export async function requireAuth(event: H3Event, permission?: RoutePermission |
     if (resolved.permissions) {
       throw apiError({
         statusCode: 403,
+        errorCode: 'APP_KEY_ONLY',
         message: 'This key belongs to a connected app and serves only that app’s routes',
       });
     }
@@ -695,14 +845,23 @@ export async function requireAuth(event: H3Event, permission?: RoutePermission |
     event.context.apiKeyId = resolved.keyId;
   } else {
     // 2. Fall back to session cookie
-    const sessionUser = await getCurrentUser(event);
-    if (!sessionUser) {
+    const session = await readSession(event);
+    if (!session) {
       throw apiError({
         statusCode: 401,
         message: 'Authentication required',
       });
     }
-    user = sessionUser;
+    // A person the instance requires to turn two-factor on reaches only the routes that turn it on until they have.
+    if (!options.beforeTwoFactorSetup && (await mustTurnOnTwoFactor(await getDatabase(), session))) {
+      throw apiError({
+        statusCode: 403,
+        errorCode: 'TWO_FACTOR_SETUP_REQUIRED',
+        message:
+          'This instance requires two-factor sign-in of you: reload Piwi to turn it on. An API key keeps working without it.',
+      });
+    }
+    user = session.user;
   }
 
   const access = await getUserAccessCached(await getDatabase(), user);
@@ -746,8 +905,9 @@ export function isSignedInPerson(event: H3Event): boolean {
 export async function requireSessionAuth(
   event: H3Event,
   permission?: RoutePermission | RoutePermission[],
+  options: RequireAuthOptions = {},
 ): Promise<User> {
-  const user = await requireAuth(event, permission);
+  const user = await requireAuth(event, permission, options);
   refuseApiKey(event);
   return user;
 }

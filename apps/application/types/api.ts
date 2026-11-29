@@ -5,6 +5,8 @@ import type { Serialize, Simplify } from 'nitropack/types';
  */
 
 import type { IngestHealth } from '#shared/ingest-health';
+import type { StorageQuotaState } from '#shared/storage-quota';
+import type { InstanceLimits } from '#shared/operator-limits';
 import type {
   FilterDetails,
   KeepSource,
@@ -451,6 +453,8 @@ export interface ProjectWithTestRuns {
   scmCredentialId?: number | null;
   /** The instance's CI server (`PIWI_CI_SERVER_URL`), which an action with no base URL and no credential dispatches to; null unless the caller has `project:manage`. */
   ciServerInstanceUrl?: string | null;
+  /** The action inputs a request carrying the instance's CI server credential may send; null unless `ciServerInstanceUrl` is set. */
+  ciServerInstanceAllowedInputs?: string[] | null;
   /** The repository the project's SCM calls read: pinned by its first run that names one, or set by a project admin. */
   repositoryUrl?: string | null;
   defaultBranch?: string | null;
@@ -516,6 +520,8 @@ export interface ProjectDetails {
   scmCredentialId?: number | null;
   /** The instance's CI server (`PIWI_CI_SERVER_URL`), which an action with no base URL and no credential dispatches to; null unless the caller has `project:manage`. */
   ciServerInstanceUrl?: string | null;
+  /** The action inputs a request carrying the instance's CI server credential may send; null unless `ciServerInstanceUrl` is set. */
+  ciServerInstanceAllowedInputs?: string[] | null;
   defaultBranch?: string | null;
   /** The project's CI actions (secrets excluded). */
   ciRerun?: import('#shared/ci-actions').CiActionsSettings | null;
@@ -1060,6 +1066,7 @@ export interface ConsoleEntry {
   type: string;
   text: string;
   timestamp: number;
+  /** `url:line:column`, both 0-based as Playwright places a console message. */
   location?: string | null;
 }
 
@@ -1487,6 +1494,11 @@ export interface AuthUser {
 export interface AuthState {
   authenticated: boolean;
   user: AuthUser | null;
+  /**
+   * The instance requires two-factor sign-in of the signed-in person, who has not turned it on: until they do, their
+   * session serves only turning it on (`/two-factor-setup`) and signing out.
+   */
+  twoFactorSetupRequired?: boolean;
 }
 
 // ============================================================================
@@ -1528,6 +1540,8 @@ export interface ConnectedApp {
     projectIds: number[];
     lastSeenAt: Date | null;
     online: boolean;
+    /** Its key holds `project:read`: the desktop app may compare a test with the team's CI (Compare with team instance). */
+    compares: boolean;
   } | null;
 }
 
@@ -1641,6 +1655,13 @@ export interface StorageAnalysis extends StorageAnalysisData {
   databaseLocation: string;
   /** Where files live: a resolved local storage path, or a label for S3. */
   storageLocation: string;
+  /**
+   * The storage quota (`PIWI_STORAGE_QUOTA_BYTES`) against the bytes it counts (`totalBytes` and the results of runs),
+   * and what it refuses; null without one.
+   */
+  quota: StorageQuotaState | null;
+  /** The limits that apply, each with where it comes from: its variable, the operator or the default. */
+  limits: InstanceLimits;
 }
 
 // ============================================================================

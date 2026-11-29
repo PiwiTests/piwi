@@ -12,6 +12,7 @@ import type { EditorPairing, EditorSendPayload } from '@piwitests/core/editor-se
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
+import { notRunning, QUOTA_FILES_CODE, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { liveUrlOf, parseLiveAnswer, type LiveHub } from '@piwitests/core/run-hub';
 import {
   getInstanceApiKey,
@@ -25,6 +26,7 @@ import { desktopOrigin, getDesktopSettings, type DesktopSettings } from './deskt
 import type { PiwiSteps } from '@piwitests/core/steps';
 import { bugReportUrl, normalizeBaseUrl } from './instance-links.js';
 import { proveEditor, type EditorProof } from './editor-proof.js';
+import { noteWireAnswer, wireHeaders } from './wire-gap.js';
 import { t } from './i18n.js';
 
 /**
@@ -80,8 +82,22 @@ async function authHeaders(settings: ConnectionSettings, apiKey?: string): Promi
   return { 'X-API-Key': key };
 }
 
-/** `fetch` that refuses a redirect rather than following it with the request's headers. */
-function request(url: string, init: RequestInit): Promise<Response> {
+/**
+ * `fetch` to a dashboard (an instance or the desktop app) that refuses a redirect rather than following it with the
+ * request's headers. It names the wire version Piwi Picker speaks, and keeps the gap the answer shows (`noteWireAnswer`).
+ */
+async function request(url: string, init: RequestInit): Promise<Response> {
+  const response = await fetch(url, {
+    ...init,
+    headers: { ...wireHeaders(), ...(init.headers as Record<string, string> | undefined) },
+    redirect: 'error',
+  });
+  void noteWireAnswer(url, response).catch(() => undefined);
+  return response;
+}
+
+/** `fetch` to a paired editor, which is no dashboard, refusing a redirect. */
+function editorRequest(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, { ...init, redirect: 'error' });
 }
 
@@ -149,7 +165,7 @@ export async function testConnection(settings: ConnectionSettings, apiKey?: stri
     return { ok: false, error: await unreachableReason(err, url) };
   }
   if (res.status === 401 || res.status === 403) return { ok: false, error: t('common_apiKeyRejected') };
-  if (!res.ok) return { ok: false, error: t('common_instanceStatus', { status: res.status }) };
+  if (!res.ok) return { ok: false, error: await failedAnswer(res) };
   try {
     await instanceJson(res);
     return { ok: true };
@@ -164,7 +180,7 @@ export async function fetchProjects(settings: ConnectionSettings): Promise<Proje
     headers: await authHeaders(settings),
     signal: timeout(),
   });
-  if (!res.ok) throw new Error(t('common_projectsFailed', { status: res.status }));
+  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_projectsFailed', { status: res.status }));
   return listItems<ProjectOption>(await instanceJson(res));
 }
 
@@ -206,7 +222,7 @@ export async function fetchActiveRuns(settings: ConnectionSettings): Promise<Act
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
+  if (!res.ok) throw new Error(await failedAnswer(res));
   return listItems<ActiveRun>(await instanceJson(res)).filter(
     (run) =>
       typeof run?.id === 'number' &&
@@ -231,7 +247,7 @@ export async function fetchRunMetadata(settings: ConnectionSettings, runId: numb
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
+  if (!res.ok) throw new Error(await failedAnswer(res));
   return ((await instanceJson(res)) as { metadata?: unknown } | null)?.metadata ?? null;
 }
 
@@ -338,7 +354,7 @@ export async function fetchCatalog(settings: ConnectionSettings, projectId: numb
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(t('common_catalogFailed', { status: res.status }));
+  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_catalogFailed', { status: res.status }));
   const body = (await instanceJson(res)) as { testFunctions?: unknown } | null;
   const rows = listItems<{ entry: TestFunctionEntry }>(Array.isArray(body?.testFunctions) ? body.testFunctions : body);
   return rows.map((row) => row?.entry).filter(Boolean);
@@ -376,7 +392,7 @@ export async function fetchLocatorIndex(
   }
   if (res.status === 401 || res.status === 403) throw new Error(t('common_projectKeyRejected'));
   if (res.status === 404) throw new Error(t('common_noLocatorIndex'));
-  if (!res.ok) throw new Error(t('common_locatorIndexStatus', { status: res.status }));
+  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_locatorIndexStatus', { status: res.status }));
   const body = (await instanceJson(res)) as LocatorIndex | null;
   const wellFormed =
     !!body &&
@@ -406,8 +422,8 @@ export interface ConnectStart {
   expiresIn: number;
 }
 
-async function postJson(url: string, body: unknown): Promise<Response> {
-  return request(url, {
+async function postJson(url: string, body: unknown, to: 'dashboard' | 'editor' = 'dashboard'): Promise<Response> {
+  return (to === 'editor' ? editorRequest : request)(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -430,7 +446,8 @@ export async function startConnect(instanceUrl: string, client: ClientInfo): Pro
   }
   if (res.status === 404 || res.status === 405) throw new Error(t('options_connectUnsupported'));
   if (res.status === 429) throw new Error(t('options_connectTooMany'));
-  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
+  if (await refusedConnectAsReadOnly(res)) throw new Error(t('options_connectReadOnly'));
+  if (!res.ok) throw new Error(await failedAnswer(res));
   const body = ((await instanceJson(res)) ?? {}) as Partial<ConnectStart>;
   if (
     typeof body.deviceCode !== 'string' ||
@@ -449,11 +466,15 @@ export async function startConnect(instanceUrl: string, client: ClientInfo): Pro
   };
 }
 
-/** One poll of a connect request. Throws on a network error or an unexpected answer, which the caller retries. */
+/**
+ * One poll of a connect request. Throws on a network error or an unexpected answer, which the caller retries; a refusal
+ * as read-only ends the wait (`refused`).
+ */
 export async function pollConnect(instanceUrl: string, deviceCode: string): Promise<ConnectPoll> {
   const res = await postJson(`${normalizeBaseUrl(instanceUrl)}/api/extension/connect/token`, { deviceCode });
   if (res.status === 429) return { status: 'slow_down', interval: 30 };
-  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
+  if (await refusedConnectAsReadOnly(res)) return { status: 'refused', message: t('options_connectReadOnly') };
+  if (!res.ok) throw new Error(await failedAnswer(res));
   const body = ((await instanceJson(res)) ?? {}) as {
     status?: unknown;
     interval?: unknown;
@@ -495,7 +516,7 @@ export async function fetchServerPatterns(settings: ConnectionSettings): Promise
   }
   if (res.status === 401 || res.status === 403) throw new Error(t('common_apiKeyRejected'));
   if (res.status === 404) throw new Error(t('options_serverUnsupported'));
-  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
+  if (!res.ok) throw new Error(await failedAnswer(res));
   const body = ((await instanceJson(res)) ?? {}) as Partial<ServerPatternsAnswer>;
   return {
     user: body.user && typeof body.user.name === 'string' ? { name: body.user.name } : null,
@@ -531,9 +552,9 @@ export async function addServerPattern(
   if (res.ok) return;
   if (res.status === 401) throw new Error(t('common_apiKeyRejected'));
   if (res.status === 403) throw new Error(t('options_addForbidden'));
-  if (res.status === 409) throw new Error(t('options_addDuplicate'));
+  if (res.status === 409) throw new Error((await namedRefusal(res)) ?? t('options_addDuplicate'));
   if (res.status === 400) throw new Error(t('options_addInvalid'));
-  throw new Error(t('common_instanceStatus', { status: res.status }));
+  throw new Error(await failedAnswer(res));
 }
 
 /**
@@ -561,7 +582,7 @@ export async function postToEditor(
   if (proof === 'outdated') return { ok: false, error: t('common_editorOutdated') };
   if (proof !== 'proven') return { ok: false, error: t('common_editorNotProven') };
   try {
-    const res = await request(pairing.url, {
+    const res = await editorRequest(pairing.url, {
       method: 'POST',
       headers: { Authorization: `Bearer ${pairing.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -595,8 +616,39 @@ const BUG_REPORT_PARTS = {
   stepShot: 'stepShot',
 } as const;
 
+/**
+ * The sentence for a refusal the instance names in its answer: that it is read-only for now, that its storage is full
+ * and it takes no files, or (a page in front of it says) that it is not running; null for any other answer. Reads a
+ * copy of the body, which stays the caller's to read.
+ */
+export async function namedRefusal(res: Response): Promise<string | null> {
+  if (res.status !== 409 && res.status !== 503) return null;
+  const code = refusalCode(
+    await res
+      .clone()
+      .text()
+      .catch(() => ''),
+  );
+  if (res.status === 409 && code === READ_ONLY_CODE) return t('common_instanceReadOnly');
+  if (res.status === 409 && code === QUOTA_FILES_CODE) return t('common_instanceQuotaFiles');
+  if (notRunning(res.status, code)) return t('common_instanceNotRunning');
+  return null;
+}
+
+/** The sentence for an answer that is not a success: the refusal it names, else its status. */
+async function failedAnswer(res: Response): Promise<string> {
+  return (await namedRefusal(res)) ?? t('common_instanceStatus', { status: res.status });
+}
+
+/** Whether the instance refused a connect request because it is read-only for now: an API key still connects. */
+async function refusedConnectAsReadOnly(res: Response): Promise<boolean> {
+  return (await namedRefusal(res)) === t('common_instanceReadOnly');
+}
+
 /** Why the instance answered a request the way it did, as a sentence to show. */
 async function refusal(res: Response): Promise<string> {
+  const named = await namedRefusal(res);
+  if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
   if (res.status === 403) return t('common_sendForbidden');
   if (res.status === 404) return t('common_bugReportsUnsupported');
@@ -1021,7 +1073,7 @@ export async function findEditors(bases: readonly string[]): Promise<FoundEditor
   const found = await Promise.all(
     [...new Set(bases)].map(async (base): Promise<FoundEditor | null> => {
       try {
-        const res = await request(`${base}${EDITOR_HELLO_PATH}`, {
+        const res = await editorRequest(`${base}${EDITOR_HELLO_PATH}`, {
           signal: AbortSignal.timeout(EDITOR_HELLO_TIMEOUT_MS),
         });
         const hello = res.ok ? parseEditorHello(await res.json()) : null;
@@ -1041,7 +1093,7 @@ export async function findEditors(bases: readonly string[]): Promise<FoundEditor
 export async function startEditorPairing(base: string, client: ClientInfo): Promise<EditorPairingStart> {
   let res: Response;
   try {
-    res = await postJson(`${base}${EDITOR_PAIRINGS_PATH}`, client);
+    res = await postJson(`${base}${EDITOR_PAIRINGS_PATH}`, client, 'editor');
   } catch {
     throw new Error(t('options_editorPairUnreachable', { url: base }));
   }
@@ -1065,7 +1117,7 @@ export async function pollEditorPairing(
   pairing: EditorPairingStart,
   code: string,
 ): Promise<EditorPairingPollAnswer> {
-  const res = await request(`${base}${EDITOR_PAIRINGS_PATH}/${pairing.id}`, {
+  const res = await editorRequest(`${base}${EDITOR_PAIRINGS_PATH}/${pairing.id}`, {
     headers: { [EDITOR_PAIRING_SECRET_HEADER]: pairing.secret },
     signal: timeout(),
   });

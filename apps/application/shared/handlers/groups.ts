@@ -5,7 +5,10 @@
  */
 import { and, eq, inArray, ne, sql } from 'drizzle-orm';
 import { groupMembers, groups, roleBindings, users, type Group } from '../../server/database/schema';
+import type { AuditActor } from '#shared/audit-events';
+import { actorUserId, recordAuditEvent, recordAuditEvents } from './audit-events';
 import type { DrizzleDB } from './db';
+import { listRoleBindings, recordBindingChanges } from './role-bindings';
 
 /** A refusal the routes turn into an API error with `statusCode` (409 for a name already taken). */
 export class GroupError extends Error {
@@ -119,11 +122,53 @@ export async function getGroup(db: DrizzleDB, id: number): Promise<GroupDetails 
   return { ...toSummary(row, members.length), members };
 }
 
-/** Create an empty group. Throws a 409 `GroupError` when the name is taken. */
-export async function createGroup(
+/** Members added to and removed from one group, by user id. */
+export interface MembershipChange {
+  groupId: number;
+  added: readonly number[];
+  removed: readonly number[];
+}
+
+/**
+ * Records a `group.members-changed` event for each group whose members `changes` adds or removes, naming the members
+ * by username: as `knownUsernames` gives them (a user already deleted), else as their rows hold them.
+ */
+export async function recordMembershipChanges(
   db: DrizzleDB,
-  input: GroupInput & { createdBy?: number | null },
-): Promise<GroupSummary> {
+  actor: AuditActor,
+  changes: readonly MembershipChange[],
+  knownUsernames: ReadonlyMap<number, string> = new Map(),
+): Promise<void> {
+  const changed = changes.filter((change) => change.added.length > 0 || change.removed.length > 0);
+  if (changed.length === 0) return;
+  await recordAuditEvents(db, actor, async () => {
+    const groupIds = [...new Set(changed.map((change) => change.groupId))];
+    const userIds = [...new Set(changed.flatMap((change) => [...change.added, ...change.removed]))];
+    const groupNames = new Map(
+      (await db.select({ id: groups.id, name: groups.name }).from(groups).where(inArray(groups.id, groupIds))).map(
+        (row) => [row.id, row.name],
+      ),
+    );
+    const usernames = new Map(knownUsernames);
+    const unknown = userIds.filter((id) => !usernames.has(id));
+    if (unknown.length > 0) {
+      const rows = await db
+        .select({ id: users.id, username: users.username })
+        .from(users)
+        .where(inArray(users.id, unknown));
+      for (const row of rows) usernames.set(row.id, row.username);
+    }
+    const name = (id: number) => usernames.get(id) ?? `#${id}`;
+    return changed.map((change) => ({
+      action: 'group.members-changed' as const,
+      subject: { type: 'group' as const, id: change.groupId, name: groupNames.get(change.groupId) ?? null },
+      details: { added: change.added.map(name), removed: change.removed.map(name) },
+    }));
+  });
+}
+
+/** Create an empty group. Throws a 409 `GroupError` when the name is taken. */
+export async function createGroup(db: DrizzleDB, input: GroupInput, actor: AuditActor): Promise<GroupSummary> {
   const name = cleanName(input.name);
   const now = new Date();
   const [row] = await db
@@ -131,19 +176,26 @@ export async function createGroup(
     .values({
       name,
       description: cleanDescription(input.description),
-      createdBy: input.createdBy ?? null,
+      createdBy: actorUserId(actor),
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoNothing({ target: groups.name })
     .returning();
   if (!row) throw nameTaken(name);
+  await recordAuditEvent(db, actor, { action: 'group.created', subject: { type: 'group', id: row.id, name } });
   return toSummary(row, 0);
 }
 
 /** Rename a group or change its description. Throws a 404 or 409 `GroupError`. */
-export async function updateGroup(db: DrizzleDB, id: number, patch: Partial<GroupInput>): Promise<GroupSummary> {
-  if (!(await findGroup(db, id))) throw groupNotFound();
+export async function updateGroup(
+  db: DrizzleDB,
+  id: number,
+  patch: Partial<GroupInput>,
+  actor: AuditActor,
+): Promise<GroupSummary> {
+  const before = await findGroup(db, id);
+  if (!before) throw groupNotFound();
   const set: Partial<typeof groups.$inferInsert> = { updatedAt: new Date() };
   if (patch.name !== undefined) {
     set.name = cleanName(patch.name);
@@ -160,18 +212,38 @@ export async function updateGroup(db: DrizzleDB, id: number, patch: Partial<Grou
     throw error;
   }
   if (!row) throw groupNotFound();
+  const renamed = row.name !== before.name;
+  const described = (row.description ?? null) !== (before.description ?? null);
+  if (renamed || described) {
+    await recordAuditEvent(db, actor, {
+      action: 'group.updated',
+      subject: { type: 'group', id, name: row.name },
+      details: { ...(renamed ? { from: before.name, to: row.name } : {}), ...(described ? { description: true } : {}) },
+    });
+  }
   return toSummary(row, await memberCount(db, id));
 }
 
 /** Delete a group, its memberships and its role bindings. Throws a 404 `GroupError`. */
-export async function deleteGroup(db: DrizzleDB, id: number): Promise<void> {
+export async function deleteGroup(db: DrizzleDB, id: number, actor: AuditActor): Promise<void> {
+  const bindings = await listRoleBindings(db, { groupId: id });
   // Deleted explicitly rather than through the foreign keys' cascade, which the demo's database does not enforce.
-  await db.transaction(async (tx) => {
+  const removed = await db.transaction(async (tx) => {
     await tx.delete(roleBindings).where(eq(roleBindings.groupId, id));
-    await tx.delete(groupMembers).where(eq(groupMembers.groupId, id));
-    const deleted = await tx.delete(groups).where(eq(groups.id, id)).returning({ id: groups.id });
+    const members = await tx
+      .delete(groupMembers)
+      .where(eq(groupMembers.groupId, id))
+      .returning({ userId: groupMembers.userId });
+    const deleted = await tx.delete(groups).where(eq(groups.id, id)).returning({ name: groups.name });
     if (deleted.length === 0) throw groupNotFound();
+    return { name: deleted[0]!.name, members: members.length };
   });
+  await recordAuditEvent(db, actor, {
+    action: 'group.deleted',
+    subject: { type: 'group', id, name: removed.name },
+    details: { members: removed.members },
+  });
+  await recordBindingChanges(db, actor, bindings, []);
 }
 
 /**
@@ -183,9 +255,10 @@ export async function setGroupMembers(
   db: DrizzleDB,
   groupId: number,
   userIds: number[],
-  addedBy?: number | null,
+  actor: AuditActor,
 ): Promise<void> {
-  if (!(await findGroup(db, groupId))) throw groupNotFound();
+  const group = await findGroup(db, groupId);
+  if (!group) throw groupNotFound();
   const wanted = [...new Set(userIds)];
   if (wanted.length > 0) {
     const known = await db.select({ id: users.id }).from(users).where(inArray(users.id, wanted));
@@ -194,7 +267,8 @@ export async function setGroupMembers(
     if (unknown.length > 0) throw new GroupError(400, `Unknown user id: ${unknown.join(', ')}`);
   }
 
-  await db.transaction(async (tx) => {
+  const addedBy = actorUserId(actor);
+  const change = await db.transaction(async (tx) => {
     const current = await tx
       .select({ userId: groupMembers.userId })
       .from(groupMembers)
@@ -211,13 +285,15 @@ export async function setGroupMembers(
     if (added.length > 0) {
       await tx
         .insert(groupMembers)
-        .values(added.map((userId) => ({ groupId, userId, addedBy: addedBy ?? null })))
+        .values(added.map((userId) => ({ groupId, userId, addedBy })))
         .onConflictDoNothing();
     }
     if (removed.length > 0 || added.length > 0) {
       await tx.update(groups).set({ updatedAt: new Date() }).where(eq(groups.id, groupId));
     }
+    return { added, removed };
   });
+  await recordMembershipChanges(db, actor, [{ groupId, ...change }]);
 }
 
 /** Throw a 400 `GroupError` naming the ids of `groupIds` that are not groups. */
@@ -234,16 +310,17 @@ export async function assertGroupsExist(db: DrizzleDB, groupIds: readonly number
  * Make `groupIds` the groups a user belongs to: the user joins the missing
  * ones and leaves the others, and the memberships staying keep when and by
  * whom they were added. Throws a 400 `GroupError` for an unknown group.
+ * Answers the groups joined and left.
  */
 export async function setUserGroups(
   db: DrizzleDB,
   userId: number,
   groupIds: readonly number[],
   addedBy?: number | null,
-): Promise<void> {
+): Promise<{ joined: number[]; left: number[] }> {
   await assertGroupsExist(db, groupIds);
   const wanted = new Set(groupIds);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     const current = await tx
       .select({ groupId: groupMembers.groupId })
       .from(groupMembers)
@@ -264,6 +341,7 @@ export async function setUserGroups(
     if (changed.length > 0) {
       await tx.update(groups).set({ updatedAt: new Date() }).where(inArray(groups.id, changed));
     }
+    return { joined, left };
   });
 }
 

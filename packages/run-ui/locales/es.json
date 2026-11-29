@@ -108,6 +108,12 @@
   "runui_connectionErrorDenied": {
     "message": "La conexión se rechazó en la instancia."
   },
+  "runui_connectionErrorReadOnly": {
+    "message": "La instancia es de solo lectura por ahora: no acepta ninguna conexión nueva hasta que vuelva a admitir cambios."
+  },
+  "runui_connectionErrorNotRunning": {
+    "message": "La instancia no está en funcionamiento: se está iniciando, o quien la administra la detuvo. Vuelve a intentarlo en un minuto."
+  },
   "runui_yourTeamInstance": {
     "message": "la instancia de tu equipo"
   },

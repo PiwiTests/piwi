@@ -7,6 +7,7 @@
  * The desktop app's token goes out only after the server at its address proves it holds the token.
  */
 import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests/core/desktop-proof';
+import { parseDashboardWire, WIRE_HEADER, WIRE_VERSION, wireGap, wireGapWarning } from '@piwitests/core/wire-version';
 import { EnvHttpProxyAgent, fetch as proxiedFetch, type Dispatcher } from 'undici';
 
 /** Whether an environment names a proxy for http or https. */
@@ -99,16 +100,54 @@ function carriedKeys(headers: RequestInit['headers'] | undefined): string[] {
   return [...new Set(keys.filter((key): key is string => !!key))];
 }
 
+/** Who is told of a gap between this service's wire version and an instance's: stderr, unless a host sets another. */
+let wireGapSink: (warning: string) => void = (warning) => console.warn(`[Piwi] ${warning}`);
+
+/** The tool a gap's warning names: the editor extension, unless the app this service runs in names itself. */
+let wireTool = 'Piwi editor extension';
+
+/** Names the app this service runs in, in the warning of a gap with an instance. */
+export function setWireTool(tool: string): void {
+  wireTool = tool;
+}
+
+/** Sets who is told of a gap between this service's wire version and an instance's, once per instance. */
+export function onWireGap(sink: (warning: string) => void): void {
+  wireGapSink = sink;
+}
+
+const wireChecked = new Set<string>();
+
+/** Reads an instance's wire version from its first answer that succeeded, and tells of a gap once per instance. */
+function noteWire(url: string, response: Response): void {
+  if (!response.ok) return;
+  let origin: string;
+  try {
+    origin = new URL(url).origin;
+  } catch {
+    return;
+  }
+  if (wireChecked.has(origin)) return;
+  wireChecked.add(origin);
+  const gap = wireGap(parseDashboardWire(response.headers.get(WIRE_HEADER)));
+  if (gap) wireGapSink(wireGapWarning(gap, wireTool, origin));
+}
+
 /**
  * `fetch` for an instance: through the environment's proxy when it names one and the instance is off this machine.
- * A request that carries the desktop app's token waits for the server's proof first, and follows no redirect.
+ * A request that carries the desktop app's token waits for the server's proof first, and follows no redirect. Each
+ * request names the wire version this service speaks, and a gap with the instance is told once.
  */
 export async function instanceFetch(url: string, init: RequestInit = {}, env = process.env): Promise<Response> {
   let carriesDesktopToken = false;
   for (const key of carriedKeys(init.headers)) {
     if (await requireDesktopProof(url, key)) carriesDesktopToken = true;
   }
-  return send(url, carriesDesktopToken ? { ...init, redirect: 'error' } : init, env);
+  const headers = new Headers(init.headers);
+  if (!headers.has(WIRE_HEADER)) headers.set(WIRE_HEADER, String(WIRE_VERSION));
+  const response = await send(url, { ...init, headers, ...(carriesDesktopToken ? { redirect: 'error' } : {}) }, env);
+  noteWire(url, response);
+  return response;
 }
 
 function send(url: string, init: RequestInit, env: Record<string, string | undefined>): Promise<Response> {

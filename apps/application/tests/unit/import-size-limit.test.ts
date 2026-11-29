@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { apiError } from '../../server/utils/api-error';
 
-/** An archive import reads its archive whole, so it refuses one Node cannot read before the upload. */
+/** An archive import reads each entry of its archive at once, so it refuses one Node cannot read before the upload. */
 
 vi.mock('../../server/utils/auth', () => ({ requireAuth: async () => ({ id: 1, role: 'administrator' }) }));
 

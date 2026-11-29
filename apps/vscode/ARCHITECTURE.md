@@ -314,7 +314,8 @@ opening the cluster's page it answers or saying which ticket is linked already.
 - The commands that read the instance (Refresh the latest run, Open the latest run, Open in dashboard, Compare with…,
   Group by…, Run a saved selection…, Run the tests that reach this file) show in the palette and the view's title only while a
   context is connected (`piwi.active`); reached otherwise, from a key, each says why (`notConnectedNotice`): an instance
-  that does not answer, with **Retry**, one still being read, or `NOT_CONNECTED` with **Connect**. Re-run the failing
+  that does not answer, in the service's sentence (that it is not running, or what reaching it failed on), with
+  **Retry**, one still being read, or `NOT_CONNECTED` with **Connect**. Re-run the failing
   tests shows while the view lists failures (`piwi.failuresView == failures`), the instance answering or not.
   `tests/menus.test.ts` holds the gates.
 - While the tree draws no node, the view says its state (`failuresViewEmpty`): for `clear`, `norun`, `unreachable`,
@@ -1062,7 +1063,7 @@ ring. The API `activate` returns gives what the view shows (`testExplorer`).
    `SecretStorage`.
 
 A failure is said in the JetBrains plugin's words (`connectFailure`, as its `Glue.connectFailure`): a refused key, a 404
-or a page that is not a Piwi instance, a certificate the editor does not trust (its host and `NODE_EXTRA_CA_CERTS`), one
+or a page that is not a Piwi instance, a read-only instance refusing the browser sign-in (its `data.errorCode`), a certificate the editor does not trust (its host and `NODE_EXTRA_CA_CERTS`), one
 expired or issued for another address, HTTPS asked of an HTTP server, no answer, nothing listening, a name not found;
 else the deepest cause's own message, never the bare `fetch failed`. The requests to the instance (`needsKey`,
 `startSignIn`, `waitForSignIn`, `listProjects`) are in `src/connect.ts`, which uses no VS Code API and is tested against

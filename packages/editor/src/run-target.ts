@@ -10,12 +10,15 @@
  * in memory while they are asked about or run. The window never reads the key nor a request token.
  */
 import * as os from 'node:os';
+import { realpath } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type {
   RunRequest,
   RunRequestFolderHints,
   RunRequestOffer,
   RunRequestOutcome,
 } from '@piwitests/core/run-request';
+import { notRunning, READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { RUN_REQUEST_ID } from '@piwitests/core/run-request';
 import type { EnvironmentForRun } from '@piwitests/core/environments';
 import type { RunVariable } from '@piwitests/core/run-variables';
@@ -26,6 +29,7 @@ import {
   RequestHostError,
   type RequestHostStatus,
 } from './request-host';
+import { setWireTool } from './http';
 import { planRequestedRun, requiredTagsFilterArg, type RequestPlan, type RequestRunVariables } from './request-run';
 import {
   runTargetErrorSentence,
@@ -87,6 +91,9 @@ interface DeviceFlow {
   expiresAt: number;
 }
 
+/** Counts the connections: each start of the host with a key, and each end, makes a new one. */
+let generation = 0;
+
 const state: {
   instance: string | null;
   key: string | null;
@@ -109,6 +116,8 @@ const state: {
   localRuns: string[];
   /** The names the instance gave for its projects, by id. */
   projectNames: Map<number, string>;
+  /** Whether the key may compare a test with the instance's CI, as the instance said; null until it says. */
+  compares: boolean | null;
 } = {
   instance: null,
   key: null,
@@ -126,6 +135,7 @@ const state: {
   adopted: new Set(),
   localRuns: [],
   projectNames: new Map(),
+  compares: null,
 };
 
 /** Why the last connect failed: its English sentence, and its code when the app worded it. */
@@ -175,6 +185,7 @@ export function runTargetConnection(): RunTargetConnectionView {
     keyToKeep: state.keyToKeep,
     linkedProjectIds: [...linksHere().keys()].sort((a, b) => a - b),
     projectNames: Object.fromEntries(state.projectNames),
+    compares: state.compares,
   };
 }
 
@@ -309,9 +320,13 @@ export function setRunTargetVersion(version: string): void {
 
 let appKind: 'runner' | 'desktop' = 'desktop';
 
-/** Which app serves the target, named to the instance in the device flow: `desktop` unless set by Piwi Runner. */
+/**
+ * Which app serves the target, named to the instance in the device flow (`desktop` unless set by Piwi Runner), and in
+ * the warning of a gap between wire versions.
+ */
 export function setRunTargetKind(kind: 'runner' | 'desktop'): void {
   appKind = kind;
+  setWireTool(kind === 'runner' ? 'Piwi Runner' : 'Piwi desktop app');
 }
 
 function platformName(): string {
@@ -352,9 +367,11 @@ function expireLater(id: string, held: HeldRequest, afterMs: number): void {
 
 function startHost(instance: string, key: string): void {
   stopHost();
+  generation++;
   if (state.instance !== instance) state.projectNames.clear();
   state.instance = instance;
   state.key = key;
+  state.compares = null;
   state.error = null;
   state.status = 'connecting';
   const host = new RequestHost({
@@ -370,6 +387,11 @@ function startHost(instance: string, key: string): void {
       const changed = projects.some(({ id, name }) => state.projectNames.get(id) !== name);
       for (const { id, name } of projects) state.projectNames.set(id, name);
       if (changed) tellConnection();
+    },
+    onCompares: (compares) => {
+      if (state.host !== host || state.compares === compares) return;
+      state.compares = compares;
+      tellConnection();
     },
     onKeyRevoked: () => tellShell({ type: 'key-revoked', instance }),
     onStatus: (status, detail) => {
@@ -509,6 +531,141 @@ export function useLocalRuns(folders: readonly string[]): void {
   if (changed) void planWaiting();
 }
 
+/**
+ * The connection now, as a number that changes on each start with a key and each disconnect or revoke: what the
+ * host keeps of an answer of the instance serves that connection alone.
+ */
+export function runTargetGeneration(): number {
+  return generation;
+}
+
+/** Why the desktop app cannot compare a test with the team instance's CI now. */
+export type TeamComparisonProblem =
+  /** No team instance connected, or its key was revoked. */
+  | 'not-connected'
+  /** The folder is linked to no project of the connected instance. */
+  | 'no-team-project'
+  /** The key was made before it could compare: connect the app again. */
+  | 'reconnect'
+  /**
+   * The instance refuses the comparison: it or the project declines Compare with team instance, its owner cannot read
+   * the project, or it refuses the question.
+   */
+  | 'refused'
+  /** The instance predates the comparison. */
+  | 'not-supported'
+  /** The instance did not answer. */
+  | 'unreachable';
+
+/** What the team instance answered for a test of the folder, or why there is no answer. */
+export type TeamComparisonAnswer =
+  | { ok: true; instance: string; projectId: number; answer: unknown }
+  | { ok: false; problem: TeamComparisonProblem; message: string };
+
+async function realFolder(folder: string): Promise<string> {
+  return realpath(folder).catch(() => resolve(folder));
+}
+
+/**
+ * The project of the connected instance the shell links `folder` to, compared by real path; the lowest id when
+ * several are. Null without a connected instance or such a link.
+ */
+export async function teamProjectOfFolder(folder: string): Promise<number | null> {
+  const ids = await teamProjectsOfFolder(folder);
+  return ids.length ? ids[0]! : null;
+}
+
+/** Every project of the connected instance the shell links `folder` to, compared by real path, lowest id first. */
+export async function teamProjectsOfFolder(folder: string): Promise<number[]> {
+  if (state.instance === null) return [];
+  const own = await realFolder(folder);
+  const ids: number[] = [];
+  for (const [id, linked] of linksHere()) if ((await realFolder(linked)) === own) ids.push(id);
+  return ids.sort((a, b) => a - b);
+}
+
+/**
+ * Ask the connected instance how a test of `folder` does in the CI of the project that folder is linked to
+ * (Compare with team instance), with the key the shell kept: `query` names the test and what to compare it with. The
+ * answer is the instance's, for the reader to check.
+ */
+export async function compareWithTeam(
+  folder: string,
+  query: Readonly<Record<string, string>>,
+): Promise<TeamComparisonAnswer> {
+  const host = state.host;
+  const instance = state.instance;
+  if (!host || instance === null || state.status === 'revoked') {
+    return { ok: false, problem: 'not-connected', message: 'The app is connected to no team instance.' };
+  }
+  const projectId = await teamProjectOfFolder(folder);
+  if (projectId === null) {
+    return {
+      ok: false,
+      problem: 'no-team-project',
+      message: 'This folder is linked to no project of the team instance.',
+    };
+  }
+  try {
+    return { ok: true, instance, projectId, answer: await host.compare(projectId, query) };
+  } catch (error) {
+    return { ok: false, ...comparisonRefusal(error) };
+  }
+}
+
+/** Why the instance did not answer a question of Compare with team instance, from what its call threw. */
+function comparisonRefusal(error: unknown): { problem: TeamComparisonProblem; message: string } {
+  if (!(error instanceof RequestHostError))
+    return { problem: 'unreachable', message: 'The team instance did not answer.' };
+  if (error.code === 'RUN_TARGET_KEY_CANNOT_COMPARE') return { problem: 'reconnect', message: error.message };
+  if (error.status === 401) return { problem: 'not-connected', message: error.message };
+  if (error.status === 403 || error.status === 400) return { problem: 'refused', message: error.message };
+  if (error.status === 404 || error.status === 405) {
+    return { problem: 'not-supported', message: 'The team instance cannot compare yet: update it.' };
+  }
+  return { problem: 'unreachable', message: error.message };
+}
+
+/** A project of the connected instance, as it names it. */
+export interface TeamProject {
+  id: number;
+  name: string;
+}
+
+/** How many projects of the instance the app reads at most, and the longest name it keeps. */
+const TEAM_PROJECTS_MAX = 1000;
+const TEAM_PROJECT_NAME_MAX = 200;
+
+/**
+ * The projects of the connected instance its owner can read, to link a folder of this machine to: the instance's
+ * answer, kept to the projects it names with a positive id and a name. Why it cannot list them otherwise.
+ */
+export async function teamProjects(): Promise<
+  | { ok: true; instance: string; projects: TeamProject[] }
+  | { ok: false; problem: TeamComparisonProblem; message: string }
+> {
+  const host = state.host;
+  const instance = state.instance;
+  if (!host || instance === null || state.status === 'revoked') {
+    return { ok: false, problem: 'not-connected', message: 'The app is connected to no team instance.' };
+  }
+  try {
+    const answer = (await host.projects()) as { projects?: unknown } | null;
+    const listed = Array.isArray(answer?.projects) ? answer.projects.slice(0, TEAM_PROJECTS_MAX) : [];
+    const seen = new Set<number>();
+    const projects = listed.flatMap((entry: unknown) => {
+      const { id, name } = (entry ?? {}) as { id?: unknown; name?: unknown };
+      if (!Number.isSafeInteger(id) || (id as number) < 1 || typeof name !== 'string' || name.trim() === '') return [];
+      if (seen.has(id as number)) return [];
+      seen.add(id as number);
+      return [{ id: id as number, name: name.slice(0, TEAM_PROJECT_NAME_MAX) }];
+    });
+    return { ok: true, instance, projects };
+  } catch (error) {
+    return { ok: false, ...comparisonRefusal(error) };
+  }
+}
+
 /** The folders the shell links now, each with the id of the instance's project it is linked to. */
 export function linkedFolders(): { id: number; path: string }[] {
   return [...state.links].map(([id, folder]) => ({ id, path: folder }));
@@ -549,6 +706,7 @@ export function keyToKeep(): { instance: string; key: string } | null {
 
 /** Ends the connection, or the sign-in on its way, and forgets its key and its instance. */
 function endConnection(): void {
+  generation++;
   if (state.flowTimer) clearTimeout(state.flowTimer);
   state.flowTimer = null;
   state.flow = null;
@@ -561,6 +719,7 @@ function endConnection(): void {
   state.keyToKeep = false;
   state.error = null;
   state.status = 'none';
+  state.compares = null;
 }
 
 /**
@@ -597,12 +756,15 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
     tellConnection();
     return runTargetConnection();
   }
-  const { answer } = started;
+  const answer: Record<string, unknown> = started.answer ?? {};
   if (started.status !== 200 || typeof answer.deviceCode !== 'string' || typeof answer.userCode !== 'string') {
-    state.error =
-      typeof answer.message === 'string'
-        ? { text: answer.message, code: null, args: {} }
-        : errorOf('answered-status', { status: started.status });
+    state.error = refusedAsReadOnly({ status: started.status, answer })
+      ? errorOf('read-only')
+      : notRunning(started.status, (answer.data as { errorCode?: string } | null | undefined)?.errorCode)
+        ? errorOf('not-running')
+        : typeof answer.message === 'string'
+          ? { text: answer.message, code: null, args: {} }
+          : errorOf('answered-status', { status: started.status });
     tellConnection();
     return runTargetConnection();
   }
@@ -620,6 +782,12 @@ export async function connectRunTarget(instance: string): Promise<RunTargetConne
   pollFlow(instance, state.flow);
   tellConnection();
   return runTargetConnection();
+}
+
+/** Whether the instance refused a call of the device flow because it is read-only for now. */
+function refusedAsReadOnly(call: { status: number; answer: Record<string, unknown> | null }): boolean {
+  const data = call.answer?.data as { errorCode?: unknown } | null | undefined;
+  return call.status === 409 && data?.errorCode === READ_ONLY_CODE;
 }
 
 function pollFlow(instance: string, flow: DeviceFlow): void {
@@ -646,10 +814,10 @@ function pollFlow(instance: string, flow: DeviceFlow): void {
       startHost(instance, polled.answer.apiKey);
       return;
     }
-    if (status === 'denied' || status === 'expired') {
+    if (status === 'denied' || status === 'expired' || (polled && refusedAsReadOnly(polled))) {
       state.flow = null;
       state.status = 'none';
-      state.error = errorOf(status === 'denied' ? 'denied' : 'sign-in-expired');
+      state.error = errorOf(status === 'denied' ? 'denied' : status === 'expired' ? 'sign-in-expired' : 'read-only');
       tellConnection();
       return;
     }
@@ -929,6 +1097,7 @@ export function resetDesktopRunTarget(): void {
   shutdownRunTarget();
   appVersion = '0.0.0';
   appKind = 'desktop';
+  setWireTool('Piwi editor extension');
   state.links = new Map();
   state.linksFor = null;
 }

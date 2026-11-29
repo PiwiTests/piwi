@@ -445,10 +445,19 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
       {
         title: 'Re-run in CI',
         summary:
-          'A cluster’s affected tests re-run in CI from its page: a GitHub, GitLab or Bitbucket pipeline, or a Jenkins job or any CI server one request reaches.',
+          'A cluster’s, a run’s or a test’s tests, or the whole suite, run in CI from the page’s run button: a GitHub, GitLab or Bitbucket pipeline, or a Jenkins job or any CI server one request reaches.',
+        needs: [],
+        where: 'The run button of a project, run, execution, test or cluster',
+        doc: 'features/ci-rerun',
+      },
+      {
+        title: 'CI actions',
+        summary:
+          'The named workflows, pipelines and jobs a project starts CI through, with their inputs, credential and a Check that reads the target without starting it.',
         needs: [],
         where: 'Project → Settings → CI',
-        doc: 'features/ci-rerun',
+        doc: 'features/ci-actions',
+        parent: 'Re-run in CI',
       },
       {
         title: 'CI merge gate',
@@ -977,6 +986,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/desktop',
       },
       {
+        title: 'Run on this computer',
+        summary:
+          "The run button in the desktop app's window: a run's, an execution's, a cluster's or a test's tests run in the project's linked folder in one click, or from the run dialog with their options, beside the project's CI actions.",
+        needs: ['desktop'],
+        where: 'Desktop app → the run button of a run, an execution, a cluster or a test',
+        doc: 'features/run-on-this-computer',
+      },
+      {
         title: 'Desktop app runs',
         summary:
           "The tests the desktop app runs, paused, stepped and watched live from its window, with a pick on the stopped page's image and the code a stop makes, to copy.",
@@ -999,6 +1016,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         needs: ['admin'],
         where: 'Settings → Capabilities; Settings → Account → Connected apps',
         doc: 'features/run-on-my-machine',
+      },
+      {
+        title: 'Compare with team instance',
+        summary:
+          'A test that fails in the desktop app shows how it does in your team instance’s CI: the same error seen there, the results of each environment, and what differs from the closest CI pass.',
+        needs: ['desktop'],
+        where: 'Desktop app → a failing execution → Team CI',
+        doc: 'features/compare-with-team',
       },
       {
         title: 'Piwi Runner',
@@ -1138,6 +1163,22 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         needs: [],
         where: 'Settings → Account; Settings → Users',
         doc: 'operate/api-keys',
+      },
+      {
+        title: 'Audit log',
+        summary:
+          'Who signed in, who changed a password, who gave, changed or removed access, and who changed settings, credentials and connections, with the address each change came from; a project’s admins read its history.',
+        needs: ['admin'],
+        where: 'Settings → Audit log; Project → Settings → Members',
+        doc: 'operate/audit-log',
+      },
+      {
+        title: 'Two-factor sign-in',
+        summary:
+          'A code from an authenticator app at every sign-in, after the password or GitHub or Google, with recovery codes, a trusted browser for 30 days, an administrator’s reset, and a requirement of administrators or everyone.',
+        needs: [],
+        where: 'Settings → Account; Settings → Users',
+        doc: 'operate/two-factor-sign-in',
       },
       {
         title: 'Choose what you use',

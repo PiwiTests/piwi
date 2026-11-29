@@ -33,7 +33,8 @@ object PiwiInstance {
         .proxy(HttpClient.Builder.NO_PROXY)
         .build()
 
-    class HttpStatus(val status: Int) : Exception("the instance answered $status")
+    /** An answer the instance refused: its status, and the code of its refusal (`data.errorCode`), null without one. */
+    class HttpStatus(val status: Int, val code: String? = null) : Exception("the instance answered $status")
 
     /** No address of the instance answered. */
     class Unreachable(tried: List<String>) : Exception(
@@ -117,9 +118,10 @@ object PiwiInstance {
         val request = HttpRequest.newBuilder(URI("$url$path")).timeout(Duration.ofSeconds(Glue.ANSWER_TIMEOUT_S.toLong()))
         if (json == null) request.GET() else request.header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(json))
         if (!key.isNullOrEmpty()) request.header("X-API-Key", key)
+        request.header(Glue.WIRE_HEADER, Glue.WIRE_VERSION.toString())
         val client = if (Glue.isLoopback(url)) loopback else http
         val response = client.send(request.build(), HttpResponse.BodyHandlers.ofString())
-        if (response.statusCode() !in 200..299) throw HttpStatus(response.statusCode())
+        if (response.statusCode() !in 200..299) throw HttpStatus(response.statusCode(), Glue.refusalCode(response.body()))
         return response.body()
     }
 }

@@ -36,6 +36,24 @@
       }
     }
   },
+  "common_healthWireDashboardTooOld": {
+    "message": "$host$ é mais antigo que este Piwi Picker: atualize o painel, ou ele pode não ler tudo o que o Piwi Picker envia.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
+  "common_healthWireToolTooOld": {
+    "message": "$host$ espera um Piwi Picker mais recente: atualize o Piwi Picker, ou $host$ pode não ler tudo o que o Piwi Picker envia.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "common_healthUnreachable": {
     "message": "$host$ não responde desde $time$, $settings$.",
     "placeholders": {
@@ -49,6 +67,19 @@
       },
       "time": {
         "content": "$3",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "common_healthNotRunning": {
+    "message": "$host$ não está em execução desde $time$: ela está iniciando, ou quem a administra a parou.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
         "example": "10:42 AM"
       }
     }
@@ -155,6 +186,15 @@
         "example": "500"
       }
     }
+  },
+  "common_instanceReadOnly": {
+    "message": "A instância está em modo somente leitura por enquanto: ela não aceita nada novo até voltar a aceitar alterações."
+  },
+  "common_instanceNotRunning": {
+    "message": "A instância não está em execução: ela está iniciando, ou quem a administra a parou. Tente de novo em um minuto."
+  },
+  "common_instanceQuotaFiles": {
+    "message": "O armazenamento da instância está cheio, então ela não aceita capturas de tela por enquanto: envie o relatório de bug sem elas."
   },
   "common_instanceUnreachable": {
     "message": "O Piwi Picker não conseguiu acessar a instância: confira o endereço e se ela está em execução."
@@ -611,6 +651,15 @@
       }
     }
   },
+  "options_healthNotRunning": {
+    "message": "Fora de execução desde $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "options_healthUnauthorized": {
     "message": "Chave recusada desde $time$",
     "placeholders": {
@@ -1033,6 +1082,9 @@
   },
   "options_connectExpired": {
     "message": "O código expirou antes de ser autorizado. Clique em Conectar para começar de novo."
+  },
+  "options_connectReadOnly": {
+    "message": "A instância está em modo somente leitura por enquanto e não conecta nenhum navegador novo até voltar a aceitar alterações: use uma chave de API."
   },
   "options_connectCancelled": {
     "message": "A conexão foi cancelada."

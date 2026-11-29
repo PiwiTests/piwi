@@ -32,6 +32,7 @@ export type SettingsPageId =
   | 'groups'
   | 'permissions'
   | 'roles'
+  | 'audit-log'
   | 'notifications'
   | 'tags'
   | 'storage'
@@ -43,6 +44,7 @@ export type SettingsPageId =
   | 'credentials'
   | 'ai'
   | 'desktop'
+  | 'team-instance'
   | 'connect'
   | 'capabilities'
   | 'mcp'
@@ -126,6 +128,19 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     fields: [],
   },
   {
+    // The desktop app's connection to a team instance: Run on my machine takes
+    // its requests, Compare with team instance reads its CI, both for the
+    // folders linked to its projects.
+    id: 'team-instance',
+    label: 'Team instance',
+    icon: 'i-lucide-server',
+    to: '/settings/team-instance',
+    group: 'instance',
+    permission: 'settings:manage',
+    desktopOnly: true,
+    fields: [],
+  },
+  {
     id: 'account',
     label: 'Account',
     icon: 'i-lucide-user-round',
@@ -137,6 +152,7 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
       { id: 'account.email', label: 'Email address', help: 'account.email' },
       { id: 'account.connected-accounts', label: 'Connected accounts', help: 'account.connected-accounts' },
       { id: 'account.password', label: 'Password', help: 'account.password' },
+      { id: 'account.two-factor', label: 'Two-factor sign-in', help: 'account.two-factor' },
       { id: 'account.connected-apps', label: 'Connected apps', help: 'settings.connected-apps' },
       { id: 'account.run-requests', label: 'Your runs on my machine', help: 'settings.run-requests' },
       { id: 'account.api-keys', label: 'API keys', help: 'settings.api-keys' },
@@ -167,6 +183,7 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     fields: [
       { id: 'users.list', label: 'Users & roles', help: 'settings.users' },
       { id: 'users.api-keys', label: 'API keys', help: 'settings.api-keys' },
+      { id: 'users.two-factor', label: 'Two-factor sign-in', help: 'settings.two-factor-requirement' },
     ],
   },
   {
@@ -202,6 +219,17 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     authOnly: true,
     introHelp: 'settings.roles',
     fields: [{ id: 'roles.matrix', label: 'What each role can do', help: 'settings.roles' }],
+  },
+  {
+    id: 'audit-log',
+    label: 'Audit log',
+    icon: 'i-lucide-scroll-text',
+    to: '/settings/audit-log',
+    group: 'instance',
+    permission: 'users:manage',
+    authOnly: true,
+    introHelp: 'settings.audit-log',
+    fields: [{ id: 'audit-log.events', label: 'Audit log', help: 'settings.audit-log' }],
   },
   {
     id: 'notifications',
@@ -265,6 +293,7 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     permission: 'storage:manage',
     fields: [
       { id: 'storage.backend', label: 'Storage backend', help: 'settings.storage-backend', envOnly: true },
+      { id: 'storage.limits', label: 'Limits', help: 'settings.limits', envOnly: true },
       { id: 'storage.stats', label: 'Storage analysis', help: 'settings.storage-stats' },
       { id: 'storage.cleanup', label: 'Cleanup old test runs', help: 'settings.cleanup' },
     ],

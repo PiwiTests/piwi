@@ -180,6 +180,10 @@ export function connectionErrorWords(
       return words.t('runui_connectionErrorSignInExpired');
     case 'denied':
       return words.t('runui_connectionErrorDenied');
+    case 'read-only':
+      return words.t('runui_connectionErrorReadOnly');
+    case 'not-running':
+      return words.t('runui_connectionErrorNotRunning');
     case null:
       return connection.error;
     default:

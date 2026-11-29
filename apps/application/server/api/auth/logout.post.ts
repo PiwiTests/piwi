@@ -1,4 +1,7 @@
-import { clearUserSession, getCurrentUser, isAuthEnabled, revokeUserSessions } from '../../utils/auth';
+import { getDatabase } from '../../database';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { clearUserSession, readSession, isAuthEnabled, revokeUserSessions } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -18,8 +21,15 @@ export default eventHandler(async (event) => {
     });
   }
 
-  const user = await getCurrentUser(event);
-  if (user) await revokeUserSessions(user.id);
+  // A person who must still turn two-factor on signs out too.
+  const user = (await readSession(event))?.user;
+  if (user) {
+    await revokeUserSessions(user.id);
+    await recordAuditEvent(await getDatabase(), requestAuditActor(event, user), {
+      action: 'auth.sign-out',
+      subject: { type: 'user', id: user.id, name: user.username },
+    });
+  }
   await clearUserSession(event);
 
   return {

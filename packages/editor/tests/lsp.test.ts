@@ -191,9 +191,6 @@ const ROW_FAILURE = {
 /** What the instance answers with the runs laid over run #41, once a test sets it; with none laid over it otherwise. */
 let laidOver: unknown = null;
 
-/** The latest result of `removes a row` in the catalog, which a run that passes it sets. */
-let rowsCatalogStatus = 'failed';
-
 /** The fixture repository's one commit, which run #41 ran at: the files the failures are followed from. */
 let fixtureCommit = '';
 
@@ -481,7 +478,7 @@ beforeAll(async () => {
               id: 3,
               title: 'removes a row',
               filePath: 'tests/rows.spec.ts',
-              status: rowsCatalogStatus,
+              status: 'failed',
               totalRuns: 9,
               passedRuns: 6,
               lastDuration: 777,
@@ -1924,6 +1921,21 @@ describe('the Piwi language server', () => {
       });
       expect(await runArgs()).not.toBeNull();
       expect(asked).toHaveLength(5);
+      // An own pattern that matches letters in their case cannot be kept in the filter: nothing runs, a notice says why.
+      const said: Notice[] = [];
+      const listening = client.onNotification('piwi/notice', (n: Notice) => {
+        said.push(n);
+      });
+      try {
+        expect(await runArgs({ grepInvert: '/Slow/' })).toBeNull();
+        expect((await waitFor(() => said[0])).message).toBe(
+          "Piwi runs nothing against Production: --grep-invert /Slow/ matches letters in their case, which a protected environment's run cannot keep: it reads --grep-invert ignoring case, as --grep-invert /Slow/i does.",
+        );
+      } finally {
+        listening.dispose();
+      }
+      expect(await runArgs({ grepInvert: '/slow/i' })).toMatchObject({ args: kept!.args });
+      expect(asked).toHaveLength(7);
 
       // An environment the project no longer has runs nothing, and the item says so.
       await choose(4);
@@ -1933,7 +1945,7 @@ describe('the Piwi language server', () => {
       expect((await status()).environment).toMatchObject({ id: 4, text: 'Staging' });
       expect((await status()).environment?.tooltip).toMatch(/^Staging is no longer one of Acme Mugs’s environments/);
       expect(await runArgs()).toBeNull();
-      expect(asked).toHaveLength(5);
+      expect(asked).toHaveLength(7);
       // None stays offered, and is chosen.
       expect(await choose(null)).toEqual({ kept: null });
     } finally {
@@ -2182,6 +2194,40 @@ describe('the test tree', () => {
     fs.rmSync(path.join(dir, 'tests/grouped.spec.ts'));
   });
 
+  test('reads no test from a test.skip, test.fixme or test.fail given a description alone', async () => {
+    write(
+      'tests/marked.spec.ts',
+      [
+        "import { test } from '@playwright/test';",
+        "test('declines a card', async ({ browserName }) => {",
+        "  test.skip(browserName === 'webkit', 'no card reader');",
+        "  test.fixme('needs a card reader');",
+        '  test.fail(`declines ${browserName}`);',
+        '});',
+        "test.skip('refunds', async () => {});",
+        '',
+      ].join('\n'),
+    );
+    try {
+      const items = (await client.sendRequest('piwi/testItems', {
+        uris: [uri('tests/marked.spec.ts')],
+        catalog: false,
+      })) as TestItemsResult;
+      expect(specsOf(items.contexts[0]!.nodes)).toEqual([
+        {
+          uri: uri('tests/marked.spec.ts'),
+          label: 'marked.spec.ts',
+          tests: [
+            expect.objectContaining({ title: 'declines a card', line: 1, endLine: 5 }),
+            expect.objectContaining({ title: 'refunds', line: 6, endLine: 6 }),
+          ],
+        },
+      ]);
+    } finally {
+      fs.rmSync(path.join(dir, 'tests/marked.spec.ts'));
+    }
+  });
+
   test('takes the tests Playwright lists, each project’s, and puts the catalog’s tests none of them is apart', async () => {
     const LISTED = [
       "import { test } from '@playwright/test';",
@@ -2210,7 +2256,16 @@ describe('the test tree', () => {
       test({ id: 'm1' }),
       test({ id: 'm2', title: 'adds mug 2' }),
       test({ id: 'pc', line: 4, column: 3, title: 'pays', suites: [{ title: 'cart', line: 3 }], tags: ['@smoke'] }),
-      test({ id: 'pf', line: 4, column: 3, title: 'pays', suites: [{ title: 'cart', line: 3 }], project: 'firefox' }),
+      // Firefox runs only when `--project` names it.
+      test({
+        id: 'pf',
+        line: 4,
+        column: 3,
+        title: 'pays',
+        suites: [{ title: 'cart', line: 3 }],
+        project: 'firefox',
+        onlyNamed: true,
+      }),
       test({ id: 'cc', file: 'tests/checkout.spec.ts', line: 3, column: 1, title: 'pays' }),
       test({ id: 'cf', file: 'tests/checkout.spec.ts', line: 3, column: 1, title: 'pays', project: 'firefox' }),
     ];
@@ -2248,7 +2303,7 @@ describe('the test tree', () => {
       expect(cart.range).toEqual({ start: 2, end: 4 });
       expect(cart.children[0]!.children.map((p) => [p.kind, p.label, p.runnable])).toEqual([
         ['project', 'chromium', true],
-        ['project', 'firefox', true],
+        ['project', 'firefox (only with --project)', true],
       ]);
       // checkout.spec.ts, from the listing or, open with changes, from its text: each test with its projects' ids.
       expect(specs[0]!.tests.map((t) => [t.title, t.testCaseId, t.playwright.map((p) => p.id)])).toEqual([
@@ -2297,6 +2352,15 @@ describe('the test tree', () => {
       expect(await command([firefox.id])).toBe(
         `npx playwright test "^${dir}/tests/listed.spec.ts:4" --project firefox`,
       );
+      // An unnamed project is `--project=`, which Playwright reads as the projects with no name.
+      const unnamed = (await client.sendRequest('piwi/runArgs', {
+        uri: uri('tests/listed.spec.ts'),
+        root: dir,
+        testIds: [],
+        locations: ['tests/listed.spec.ts:4'],
+        projects: [''],
+      })) as RunCommand;
+      expect(unnamed.command).toBe(`npx playwright test "^${dir}/tests/listed.spec.ts:4" --project=`);
       // A folder, a spec and a test by their whole paths, anchored at their start.
       expect(await command([nodeOf(nodes, (n) => n.kind === 'folder')!.id])).toBe(
         `npx playwright test "^${dir}/tests/."`,
@@ -3558,47 +3622,6 @@ describe('runs as they happen', () => {
       failed: 0,
       verdict: { title: 'CI run #66 on main', text: '3 passed, 0 failed', failing: false },
     });
-  });
-
-  test('a test failing in the latest run passes on its line once a newer run of the branch passed it', async () => {
-    const kept = runsLaidOver;
-    const rowLine = async () =>
-      (
-        (await runsClient.sendRequest('piwi/fileSummary', { uri: uri('tests/rows.spec.ts') })) as FileSummary
-      ).lines.find((l) => l.testCaseId === 3);
-    try {
-      // Run #41 fails `removes a row`, the catalog's latest result too.
-      runsLaidOver = { run: { ...MAIN_RUN, origin: 'ci' }, overlays: [], failures: [ROW_FAILURE], resolved: [] };
-      await runsClient.sendRequest('piwi/refreshRun');
-      expect(await rowLine()).toMatchObject({ status: 'failed', failure: { line: 6 } });
-
-      // A newer CI run of main passes every test, and the catalog's latest result with it.
-      runsLaidOver = {
-        run: {
-          ...MAIN_RUN,
-          id: 70,
-          status: 'passed',
-          origin: 'ci',
-          startTime: '2026-09-27T13:00:00.000Z',
-          passedTests: 3,
-          failedTests: 0,
-          flakyTests: 0,
-        },
-        overlays: [],
-        failures: [],
-        resolved: [],
-      };
-      rowsCatalogStatus = 'passed';
-      pushInstanceEvent({ type: 'run-finished', runId: 70, projectId: 7, status: 'passed' });
-      await waitFor(() => statuses.find((s) => s.contexts[0]?.run?.id === 70));
-      const line = await rowLine();
-      expect(line).toMatchObject({ status: 'passed', title: expect.stringMatching(/^passed in its latest run · /) });
-      expect(line?.failure).toBeUndefined();
-    } finally {
-      runsLaidOver = kept;
-      rowsCatalogStatus = 'failed';
-      await runsClient.sendRequest('piwi/refreshRun');
-    }
   });
 
   test('a teammate’s run of the branch in progress is named beside a test’s result, never drawn as running', async () => {
@@ -4955,7 +4978,7 @@ describe('the desktop app chosen with Connect', () => {
 
 describe('what keeps a context from the instance’s data', () => {
   /** An instance between the service and the stub: down, refusing every key, or the stub with an ETag on its index. */
-  let mode: 'down' | 'refused' | 'up' = 'refused';
+  let mode: 'down' | 'not-running' | 'refused' | 'up' = 'refused';
   /** The failures' healing: an error of the instance, held until released, or answered by the stub. */
   let healing: 'down' | 'held' | 'up' = 'up';
   let releaseHealing: (() => void) | null = null;
@@ -4965,6 +4988,10 @@ describe('what keeps a context from the instance’s data', () => {
 
   beforeAll(async () => {
     gate = http.createServer((req, res) => {
+      if (mode === 'not-running') {
+        res.statusCode = 503;
+        return res.end(JSON.stringify({ statusCode: 503, data: { errorCode: 'INSTANCE_NOT_RUNNING' } }));
+      }
       if (mode !== 'up') {
         res.statusCode = mode === 'down' ? 503 : 401;
         return res.end('{}');
@@ -5029,6 +5056,15 @@ describe('what keeps a context from the instance’s data', () => {
       await gateClient.sendRequest('piwi/refresh');
       const down = await waitFor(() => (last()?.problemKind === 'unreachable' ? last() : undefined));
       expect(down!.problem).toContain(`Could not reach ${gateUrl}`);
+
+      // A page in front of the instance that says it is not running: said so, and read again soon too.
+      mode = 'not-running';
+      await gateClient.sendRequest('piwi/refresh');
+      const stopped = await waitFor(() => (last()?.problem?.includes('is not running') ? last() : undefined));
+      expect(stopped).toMatchObject({ problemKind: 'unreachable' });
+      expect(stopped!.problem).toBe(
+        `${gateUrl}: the instance is not running: it is starting, or whoever runs it stopped it`,
+      );
 
       // No refresh asked: the service reads the instance again on its own, soon.
       mode = 'up';

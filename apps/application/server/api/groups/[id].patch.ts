@@ -1,5 +1,6 @@
 import { getDatabase } from '../../database';
 import { requireAuth } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 import { requireRouteId } from '../../utils/project-access';
 import { updateGroup } from '#shared/handlers/groups';
 import { accessRefusal, getGroupView, groupPatchSchema } from '#shared/handlers/project-access';
@@ -26,7 +27,7 @@ defineRouteMeta({
 });
 
 export default eventHandler(async (event) => {
-  await requireAuth(event);
+  const currentUser = await requireAuth(event);
   const id = requireRouteId(event, 'id', 'group ID');
 
   const parsed = groupPatchSchema.safeParse(await readBody(event));
@@ -36,7 +37,7 @@ export default eventHandler(async (event) => {
 
   const db = await getDatabase();
   try {
-    await updateGroup(db, id, parsed.data);
+    await updateGroup(db, id, parsed.data, requestAuditActor(event, currentUser));
     return { success: true as const, group: await getGroupView(db, id) };
   } catch (err) {
     const refusal = accessRefusal(err);

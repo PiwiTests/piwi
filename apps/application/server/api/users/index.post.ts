@@ -3,6 +3,7 @@ import { getDatabase } from '../../database';
 import { accessRefusal, createUserAccount, createUserSchema } from '#shared/handlers/project-access';
 import { requestedInstanceRole } from '#shared/project-access';
 import { hashPassword, requireAuth } from '../../utils/auth';
+import { requestAuditActor } from '../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -51,8 +52,7 @@ export default eventHandler(async (event) => {
     const user = await createUserAccount(
       await getDatabase(),
       { username, password: hashedPassword, role: requestedInstanceRole(role), name, email, groupIds },
-      // With authentication off the caller is a virtual administrator with no users row.
-      currentUser.id || null,
+      requestAuditActor(event, currentUser),
     );
     return { success: true as const, user };
   } catch (err) {

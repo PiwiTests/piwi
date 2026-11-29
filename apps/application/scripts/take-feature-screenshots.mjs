@@ -1506,13 +1506,21 @@ const COLORED_RUN_OUTPUT = [
 ];
 
 /**
+ * Opens a section of More ways to fix in its side panel by clicking its button,
+ * unless the section leads as a card of its own or is open already.
+ */
+async function openFixSection(page, key) {
+  const closed = page.locator(`[data-shot="fix"] [data-tour="fix-section-${key}"][aria-expanded="false"]`);
+  if (await closed.count()) await closed.first().click();
+}
+
+/**
  * Opens a cluster page's Diagnosis: it is the card under the situation block when
- * the next step comes from the diagnosis, and otherwise a folded section of More
- * ways to fix, which this unfolds.
+ * the next step comes from the diagnosis, and otherwise a section of More ways to
+ * fix, which this opens in the side panel.
  */
 async function openDiagnosisSection(page) {
-  const folded = page.locator('[data-shot="fix"] [data-shot="fix-diagnosis"] button[aria-expanded="false"]');
-  if (await folded.count()) await folded.first().click();
+  await openFixSection(page, 'diagnosis');
   await page.locator('[data-shot="cluster-diagnosis"]').waitFor({ timeout: 90000 });
 }
 
@@ -1922,7 +1930,11 @@ const SCENE_SERVER_ENV = {
   PIWI_JIRA_BASE_URL: '',
   PIWI_JIRA_EMAIL: '',
   PIWI_JIRA_API_TOKEN: '',
+  // Opens the operator routes, through which the operator-notice scene sets its banner.
+  PIWI_OPERATOR_TOKEN:
+    process.env.PIWI_OPERATOR_TOKEN || createHash('sha256').update('piwi feature screenshots operator').digest('hex'),
 };
+const OPERATOR_HEADERS = { Authorization: `Bearer ${SCENE_SERVER_ENV.PIWI_OPERATOR_TOKEN}` };
 
 /** The db-managed connection the required-fields scenes bind; its dead port means no Jira is contacted. */
 let jiraSceneConnectionId = 0;
@@ -1996,6 +2008,45 @@ const JIRA_SCENE_PEOPLE = [
   { id: 'acct-2', displayName: 'Sam Ortiz', icon: jiraSceneIcon('person') },
   { id: 'acct-3', displayName: 'Lee Park', icon: jiraSceneIcon('person') },
 ];
+
+/** What a GitHub repository's workflows declare, as the CI action editor's listing answers it in its scenes. */
+const CI_PICKER_JOBS = {
+  jobs: [
+    { id: 'e2e.yml', label: 'E2E', description: 'e2e.yml' },
+    { id: 'nightly.yml', label: 'Nightly regression', description: 'nightly.yml' },
+    { id: 'release-smoke.yml', label: 'release-smoke.yml' },
+  ],
+  truncated: false,
+  message: null,
+};
+const CI_PICKER_FIELDS = {
+  fields: [
+    { name: 'args', type: 'string', required: false, default: '', description: 'Playwright arguments' },
+    { name: 'dispatch_id', type: 'string', required: false, description: 'The dispatch Piwi matches the run to' },
+    {
+      name: 'TARGET_ENV',
+      type: 'choice',
+      required: true,
+      description: 'Environment under test',
+      options: ['staging', 'production'],
+    },
+    {
+      name: 'BROWSER',
+      type: 'choice',
+      required: false,
+      default: 'chromium',
+      options: ['chromium', 'firefox', 'webkit'],
+    },
+    { name: 'HEADED', type: 'boolean', required: false, default: 'false', options: ['true', 'false'] },
+  ],
+  message: null,
+};
+
+/** Answer the CI action editor's listings in the page: the scene has no repository to read. */
+async function routeCiPickers(page) {
+  await page.route('**/api/projects/*/ci-actions/jobs', (route) => route.fulfill({ json: CI_PICKER_JOBS }));
+  await page.route('**/api/projects/*/ci-actions/fields', (route) => route.fulfill({ json: CI_PICKER_FIELDS }));
+}
 
 async function routeJiraScreen(page) {
   await page.route('**/api/integrations/connections/*/icon*', (route) => {
@@ -2841,6 +2892,128 @@ function videoMaximizeScene(width, height, suffix) {
   };
 }
 
+/**
+ * What the desktop app's server answers for Compare with team instance, as a team instance with two CI environments
+ * would make it: the CI passed the test on this commit in `development`, failed it in `staging` with another error,
+ * and teammates ran it too. `execution` adds the conclusion and the environment differences of a failing execution.
+ */
+function teamComparisonAnswer(execution) {
+  const commit = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4';
+  const day = 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  let id = 900;
+  const result = (values) => {
+    id += 1;
+    return {
+      executionId: id,
+      runId: id - 700,
+      source: 'ci',
+      status: 'passed',
+      flaky: false,
+      incident: false,
+      startTime: now - (id - 900) * day,
+      environment: 'development',
+      branch: 'main',
+      commit: 'f00dbabe00000000000000000000000000000000',
+      playwrightProject: 'chromium',
+      path: `/test-run-cases/${id}`,
+      ...values,
+    };
+  };
+  const development = [
+    result({ commit }),
+    result(),
+    result({ status: 'failed' }),
+    result(),
+    result({ flaky: true }),
+    result(),
+    result(),
+    result(),
+  ];
+  const staging = [
+    result({ environment: 'staging', status: 'failed' }),
+    ...[1, 2, 3, 4].map(() => result({ environment: 'staging' })),
+  ];
+  const teammates = [
+    result({ source: 'local', environment: null, status: 'failed' }),
+    result({ source: 'local', environment: null }),
+  ];
+  const closestPass = {
+    executionId: development[0].executionId,
+    runId: development[0].runId,
+    startTime: development[0].startTime,
+    environment: 'development',
+    branch: 'main',
+    commit,
+    worktree: 'clean',
+    sameCommit: true,
+    snapshot: { values: {}, inferred: [] },
+    path: development[0].path,
+  };
+  return {
+    status: 'ok',
+    instance: 'https://piwi.example.com',
+    teamProjectId: 3,
+    comparison: {
+      testCase: {
+        id: 41,
+        title: 'should login with valid credentials',
+        filePath: 'tests/auth.spec.ts',
+        suitePath: '',
+        quarantined: false,
+        flakyRootCause: null,
+        path: '/test-cases/41',
+      },
+      defaultBranch: 'main',
+      localEnvironment: execution ? 'development' : null,
+      playwrightProjectMatched: execution ? true : null,
+      history: [...development, ...staging, ...teammates],
+      fingerprintComparable: true,
+      cluster: null,
+      closestPass,
+    },
+    rows: [
+      {
+        source: 'ci',
+        environment: 'development',
+        isLocalEnvironment: true,
+        results: development,
+      },
+      { source: 'ci', environment: 'staging', isLocalEnvironment: false, results: staging },
+      { source: 'local', environment: null, isLocalEnvironment: false, results: teammates },
+    ],
+    conclusion: execution
+      ? {
+          rule: 'passes-on-commit',
+          text: 'Passes in CI on this commit (development): the failure is likely specific to this machine',
+          environment: 'development',
+          result: development[0],
+        }
+      : null,
+    environmentDiff: execution
+      ? [
+          {
+            key: 'runner.timeZone',
+            label: 'Time zone (runner)',
+            group: 'runner',
+            failing: 'Europe/Paris',
+            baseline: 'UTC',
+          },
+          { key: 'runner.locale', label: 'Locale (runner)', group: 'runner', failing: 'fr-FR', baseline: 'en-US' },
+          { key: 'headless', label: 'Headless', group: 'browser', failing: 'no', baseline: 'yes' },
+          {
+            key: 'playwrightVersion',
+            label: 'Playwright version',
+            group: 'run',
+            failing: '1.58.0',
+            baseline: '1.60.0',
+          },
+          { key: 'shardIndex', label: 'Shard index', group: 'run', failing: null, baseline: '2', informational: true },
+        ]
+      : null,
+  };
+}
+
 const SCENES = [
   // ── Report artifacts (gitignored `.screens/`) ─────────────────────────────
   {
@@ -2999,7 +3172,7 @@ const SCENES = [
     name: 'run-on-my-machine',
     mode: 'demo',
     description:
-      'Run on my machine on an execution of the live demo: the menu (what, where, options) at 1280 and 390 px, the request followed while the seeded desktop app runs it and once it passed, the window opened again on that outcome, and Settings → Account → Your runs on my machine',
+      'The run dialog of an execution of the live demo with the seeded desktop app picked: what, where and the run options at 1280 and 390 px, the request followed while the app runs it and once it passed, the dialog opened again on that outcome, and Settings → Account → Your runs on my machine',
     route: '/test-run-cases/37',
     viewport: { width: 1280, height: 860 },
     async run({ page, shoot, settle }) {
@@ -3008,11 +3181,13 @@ const SCENES = [
         localStorage.setItem('piwi-demo-tour', JSON.stringify({ decision: 'dismissed', decidedAt: Date.now() })),
       );
       await page.reload({ waitUntil: 'domcontentloaded' });
-      const button = page.getByRole('button', { name: 'Run on my machine' });
+      const button = page.getByRole('button', { name: 'Run on my machine or CI' });
       await button.waitFor({ timeout: 90_000 });
       await button.click();
       const dialog = page.getByRole('dialog');
-      await dialog.getByRole('radio').first().waitFor({ timeout: 15_000 });
+      // A re-run opens on the project's CI action: this scene is about the app.
+      await dialog.getByTestId('run-dialog-apps').getByRole('radio').first().click({ timeout: 15_000 });
+      await dialog.getByTestId('run-dialog-environment').waitFor();
       await settle();
       await shoot('menu', { of: '[role="dialog"]', pad: 0 });
       await page.setViewportSize({ width: 390, height: 1000 });
@@ -3020,7 +3195,7 @@ const SCENES = [
       await shoot('menu-phone', { of: '[role="dialog"]', pad: 0 });
       await page.setViewportSize({ width: 1280, height: 860 });
       await dialog.getByRole('button', { name: 'Send' }).click();
-      const state = dialog.getByTestId('run-request-state');
+      const state = dialog.getByTestId('run-follow-up-state');
       await state.filter({ hasText: 'Running in' }).waitFor({ timeout: 20_000 });
       await settle();
       await shoot('running', { of: '[role="dialog"]', pad: 0 });
@@ -3031,7 +3206,7 @@ const SCENES = [
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await button.click();
-      await dialog.getByTestId('run-request-state').filter({ hasText: 'Ended' }).waitFor();
+      await dialog.getByTestId('run-follow-up-state').filter({ hasText: 'Ended' }).waitFor();
       await settle();
       await shoot('reopened', { of: '[role="dialog"]', pad: 0 });
       await page.keyboard.press('Escape');
@@ -3048,7 +3223,7 @@ const SCENES = [
         .click();
       await page
         .locator('[data-shot="run-header"]')
-        .getByRole('button', { name: 'Run on my machine' })
+        .getByRole('button', { name: 'Run on my machine or CI' })
         .waitFor({ timeout: 90_000 });
       await settle();
       await shoot('run-header', { of: '[data-shot="run-header"]', pad: 0 });
@@ -3062,6 +3237,112 @@ const SCENES = [
       'run-on-my-machine-reopened.png',
       'run-on-my-machine-list.png',
     ],
+  },
+  {
+    name: 'run-button',
+    mode: 'demo',
+    description:
+      'The run button and its dialog in the live demo: an execution’s dialog on its CI action at 1280 and 390 px and the dispatch followed once sent, a run’s failed tests listed under What, a test’s Flake Lab experiment with the action that takes none disabled, and the project page’s one-click runs',
+    route: '/test-run-cases/37',
+    viewport: { width: 1280, height: 860 },
+    async run({ page, shoot, settle, goto }) {
+      await page.evaluate(() =>
+        localStorage.setItem('piwi-demo-tour', JSON.stringify({ decision: 'dismissed', decidedAt: Date.now() })),
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const dialog = page.getByRole('dialog');
+      const openDialog = async (scope = page) => {
+        await scope.getByRole('button', { name: /^Run on (my machine|CI)( or CI)?$/ }).click({ timeout: 90_000 });
+        await dialog.getByRole('radio').first().waitFor({ timeout: 30_000 });
+        await settle();
+      };
+      await openDialog();
+      await shoot('execution', { of: '[role="dialog"]', pad: 0 });
+      await page.setViewportSize({ width: 390, height: 900 });
+      await settle();
+      await shoot('phone', { of: '[role="dialog"]', pad: 0 });
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await dialog.getByRole('button', { name: 'Send' }).click();
+      await dialog.locator('[data-shot="run-follow-up"]').waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot('follow-up', { of: '[role="dialog"]', pad: 0 });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+
+      const runLink = await page
+        .getByRole('link', { name: /^Run #\d+$/ })
+        .first()
+        .getAttribute('href');
+      await goto(runLink.replace(/^\/demo/, ''));
+      await openDialog(page.locator('[data-shot="run-header"]'));
+      await shoot('run', { of: '[role="dialog"]', pad: 0 });
+      await page.keyboard.press('Escape');
+
+      await goto('/test-cases/9');
+      await openDialog();
+      await dialog.getByRole('radio', { name: 'Flake Lab: reproduce the flake' }).click();
+      await settle();
+      await shoot('flake-lab', { of: '[role="dialog"]', pad: 0 });
+      await page.keyboard.press('Escape');
+
+      await goto('/projects/2');
+      await page.getByRole('button', { name: 'One-click runs' }).click({ timeout: 90_000 });
+      await page.getByRole('menu').waitFor();
+      await settle();
+      await shoot('menu', { clip: { x: 640, y: 40, width: 640, height: 180 } });
+    },
+    outputs: [
+      'run-button-execution.png',
+      'run-button-phone.png',
+      'run-button-follow-up.png',
+      'run-button-run.png',
+      'run-button-flake-lab.png',
+      'run-button-menu.png',
+    ],
+  },
+  {
+    name: 'project-waiting-rows',
+    mode: 'demo',
+    description:
+      'The runs of API Integration in the live demo with what no run answered yet: its whole suite dispatched to its CI action from the project page, which the demo never sends, and a run request sent to the seeded desktop app from an execution, which only its sender sees, at 1280 and 390 px',
+    route: '/projects/2',
+    viewport: { width: 1280, height: 1100 },
+    async run({ page, shoot, settle, goto }) {
+      // The demo's guided tour asks a first-time visitor their role; this scene is about the runs list.
+      await page.evaluate(() =>
+        localStorage.setItem('piwi-demo-tour', JSON.stringify({ decision: 'dismissed', decidedAt: Date.now() })),
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const dialog = page.getByRole('dialog');
+      const send = async () => {
+        await dialog.getByRole('button', { name: 'Send' }).click();
+        await dialog.getByTestId('run-follow-up-state').waitFor({ timeout: 30_000 });
+        await page.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+      };
+      await page.getByRole('button', { name: 'Run on CI' }).click({ timeout: 90_000 });
+      await dialog.getByTestId('run-dialog-ci').waitFor({ timeout: 30_000 });
+      await send();
+      await page.locator('[data-testid="waiting-dispatch"]').waitFor({ timeout: 30_000 });
+
+      // The seeded desktop app answers a request within 15 seconds: the runs are captured before it ends.
+      await goto('/test-run-cases/320');
+      await page.getByRole('button', { name: 'Run on my machine or CI' }).click({ timeout: 90_000 });
+      await dialog.getByTestId('run-dialog-apps').getByRole('radio').first().click({ timeout: 15_000 });
+      await send();
+      await goto('/projects/2');
+      const runs = '[data-shot="runs-table"]';
+      const request = page.locator(`${runs} [data-testid="waiting-request"]`);
+      await request.waitFor({ timeout: 10_000 });
+      await settle();
+      await shoot('wide', { of: runs, pad: 8 });
+      await page.setViewportSize({ width: 390, height: 1600 });
+      await settle();
+      // The request leaves once it ends: a shot without it fails here rather than show only the dispatch.
+      await request.waitFor({ timeout: 1_000 });
+      await shoot('phone', { of: runs, pad: 0 });
+    },
+    outputs: ['project-waiting-rows-wide.png', 'project-waiting-rows-phone.png'],
   },
   {
     name: 'demo-simulator',
@@ -3655,6 +3936,23 @@ const SCENES = [
       await shoot();
     },
   },
+  {
+    name: 'project-ci-action-jenkins-fields',
+    description:
+      'Project → Settings → CI: the editor of the nightly Jenkins action, its job picked from the CI server’s jobs, and the input it sends that the job does not declare named beside the one it does',
+    mode: 'demo',
+    route: '/projects/2?tab=settings&section=ci',
+    viewport: { width: 1280, height: 1600 },
+    of: '[data-shot="ci-action-editor"]',
+    async run({ page, shoot, settle }) {
+      const row = page.getByTestId('ci-action-row').filter({ hasText: 'Nightly · Jenkins' });
+      await row.getByTestId('ci-action-edit').click({ timeout: 90000 });
+      const editor = page.locator('[data-shot="ci-action-editor"]');
+      await editor.getByTestId('ci-action-declared-warnings').waitFor({ timeout: 30000 });
+      await settle();
+      await shoot();
+    },
+  },
   ...[
     { name: 'project-ci-action-check', width: 1280, height: 800 },
     { name: 'project-ci-action-check-mobile', width: 375, height: 1400 },
@@ -3669,6 +3967,114 @@ const SCENES = [
       await row.getByTestId('ci-action-check').click({ timeout: 90000 });
       await row.getByTestId('ci-action-check-result').waitFor({ timeout: 30000 });
       await page.locator('[data-shot="ci-actions"]').evaluate((node) => node.scrollIntoView({ block: 'start' }));
+      await settle();
+      await shoot();
+    },
+  })),
+  {
+    name: 'run-dialog',
+    tags: ['docs'],
+    out: 'docs',
+    description:
+      'The run dialog of a failed run of API Integration: its failed tests or every test under What, the project’s CI actions under Where, the one that takes no re-runs disabled with the reason, and the picked action’s branch and inputs',
+    route: '/test-runs/26',
+    viewport: { width: 1280, height: 900 },
+    async run({ page, shoot, settle }) {
+      await page
+        .locator('[data-shot="run-header"]')
+        .getByRole('button', { name: 'Run on CI' })
+        .click({ timeout: 90_000 });
+      await page.getByRole('dialog').getByTestId('run-dialog-ci').waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot(undefined, { of: '[role="dialog"]', pad: 0 });
+    },
+  },
+  {
+    name: 'run-dialog-tags',
+    tags: ['docs'],
+    out: 'docs',
+    description:
+      'The project page’s run dialog of API Integration on Tests tagged…: two of the project’s tags picked, a test carrying all of them, the nightly action that takes tagged tests and the smoke action disabled with the reason',
+    route: '/projects/2',
+    viewport: { width: 1280, height: 900 },
+    async run({ page, shoot, settle }) {
+      await page.getByRole('button', { name: 'Run on CI' }).first().click({ timeout: 90_000 });
+      const dialog = page.getByRole('dialog');
+      await dialog.getByTestId('run-dialog-ci').waitFor({ timeout: 30_000 });
+      await dialog.getByRole('radio', { name: 'Tests tagged…' }).click();
+      const tags = dialog.getByTestId('run-dialog-tags');
+      await tags.getByRole('button', { name: 'Tags' }).click({ timeout: 30_000 });
+      const options = page.getByRole('listbox').getByRole('option');
+      await options.filter({ hasText: '@api' }).click();
+      await options.filter({ hasText: '@regression' }).click();
+      await page.keyboard.press('Escape');
+      await tags.getByRole('radio', { name: 'All of them' }).click();
+      await settle();
+      await shoot(undefined, { of: '[role="dialog"]', pad: 0 });
+    },
+  },
+  {
+    name: 'run-dialog-tags-demo',
+    mode: 'demo',
+    description:
+      'Tests tagged… in the live demo: API Integration’s run dialog with two tags picked at 390 px, then the dispatch sent and waiting as a row of the runs list at 1280 and 390 px',
+    route: '/projects/2',
+    viewport: { width: 390, height: 1100 },
+    async run({ page, shoot, settle }) {
+      // The demo's guided tour asks a first-time visitor their role; this scene is about the run dialog.
+      await page.evaluate(() =>
+        localStorage.setItem('piwi-demo-tour', JSON.stringify({ decision: 'dismissed', decidedAt: Date.now() })),
+      );
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByRole('button', { name: 'Run on CI' }).first().click({ timeout: 90_000 });
+      const dialog = page.getByRole('dialog');
+      await dialog.getByTestId('run-dialog-ci').waitFor({ timeout: 30_000 });
+      await dialog.getByRole('radio', { name: 'Tests tagged…' }).click();
+      const tags = dialog.getByTestId('run-dialog-tags');
+      await tags.getByRole('button', { name: 'Tags' }).click({ timeout: 30_000 });
+      const options = page.getByRole('listbox').getByRole('option');
+      await options.filter({ hasText: '@api' }).click();
+      await options.filter({ hasText: '@smoke' }).click();
+      await page.keyboard.press('Escape');
+      await settle();
+      await shoot('phone', { of: '[role="dialog"]', pad: 0 });
+      await dialog.getByRole('button', { name: 'Send' }).click();
+      await dialog.getByTestId('run-follow-up-state').waitFor({ timeout: 30_000 });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      const runs = '[data-shot="runs-table"]';
+      await page.locator(`${runs} [data-testid="waiting-dispatch"]`).waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot('waiting-phone', { of: runs, pad: 0 });
+      await page.setViewportSize({ width: 1280, height: 1100 });
+      await settle();
+      await shoot('waiting', { of: runs, pad: 8 });
+    },
+    outputs: [
+      'run-dialog-tags-demo-phone.png',
+      'run-dialog-tags-demo-waiting-phone.png',
+      'run-dialog-tags-demo-waiting.png',
+    ],
+  },
+  ...[
+    { name: 'ci-rerun-last-run', cluster: 6, width: 1600, height: 1400, docs: true },
+    { name: 'cluster-last-rerun-mobile', cluster: 6, width: 390, height: 2400 },
+    { name: 'cluster-last-rerun-unreported', cluster: 3, width: 1280, height: 1400 },
+  ].map(({ name, cluster, width, height, docs }) => ({
+    name,
+    ...(docs ? { tags: ['docs'], out: 'docs' } : {}),
+    description: `Failure cluster → More ways to fix → Verify: the run button and the last re-run in CI, ${
+      cluster === 6 ? 'with the run that answered it and its result' : 'that no run answered'
+    }, at ${width} px`,
+    route: `/failure-clusters/${cluster}`,
+    viewport: { width, height },
+    of: '[data-shot="fix-verify"]',
+    async run({ page, shoot, settle }) {
+      const verify = page.locator('[data-tour="fix-section-verify"]');
+      await verify.waitFor({ timeout: 90000 });
+      if ((await verify.getAttribute('aria-expanded')) !== 'true') await verify.click();
+      await page.getByTestId('ci-rerun-last-dispatch').waitFor({ timeout: 30000 });
+      await page.locator('[data-shot="fix-verify"]').evaluate((node) => node.scrollIntoView({ block: 'center' }));
       await settle();
       await shoot();
     },
@@ -3709,6 +4115,31 @@ const SCENES = [
     },
   })),
   ...[
+    { name: 'project-ci-action-pickers', width: 1280, height: 1400 },
+    { name: 'project-ci-action-pickers-mobile', width: 375, height: 2400 },
+  ].map(({ name, width, height }) => ({
+    name,
+    description: `Project → Settings → CI: a new GitHub action whose workflow is picked from the ones the repository can dispatch, its arguments input and the input the workflow requires filled from what it declares, at ${width} px`,
+    route: '/projects/1?tab=settings&section=ci',
+    viewport: { width, height },
+    of: '[data-shot="ci-action-editor"]',
+    async run({ page, shoot, settle }) {
+      await routeCiPickers(page);
+      const listed = page.waitForResponse('**/api/projects/*/ci-actions/jobs', { timeout: 90000 });
+      await page.getByTestId('ci-action-add').click({ timeout: 90000 });
+      const editor = page.locator('[data-shot="ci-action-editor"]');
+      await editor.getByTestId('ci-action-name').fill('Smoke · staging');
+      // The workflow is a plain input until the listing answers, then a menu.
+      await listed;
+      await editor.locator('input[aria-label="GitHub workflow file"]').waitFor({ state: 'detached', timeout: 30000 });
+      await editor.getByTestId('ci-action-github-workflow').click({ timeout: 30000 });
+      await page.getByRole('option', { name: /^E2E/ }).click();
+      await editor.getByTestId('ci-action-input-declared').first().waitFor({ timeout: 30000 });
+      await settle();
+      await shoot();
+    },
+  })),
+  ...[
     { name: 'project-scm-credential', width: 1280, height: 900 },
     { name: 'project-scm-credential-mobile', width: 375, height: 1300 },
   ].map(({ name, width, height }) => ({
@@ -3736,9 +4167,8 @@ const SCENES = [
     viewport: { width, height },
     of: '[data-shot="ci-action-scm-credential"]',
     async run({ page, shoot, settle }) {
-      // Project 1 has no CI action yet: turn them on (nothing is saved) to add one.
-      await page.getByTestId('ci-actions-enabled').click({ timeout: 90000 });
-      await page.getByTestId('ci-action-add').click();
+      // A new action, added in the form and never saved.
+      await page.getByTestId('ci-action-add').click({ timeout: 90000 });
       await page.locator('[data-shot="ci-action-scm-credential"]').waitFor({ timeout: 30000 });
       await settle();
       await shoot();
@@ -3819,6 +4249,124 @@ const SCENES = [
       await shoot();
     },
   },
+  {
+    name: 'credentials-per-user',
+    description:
+      'Settings → Credentials at 1280 px: a per-user Jenkins credential’s panel, with the people who gave their own token, their Jenkins account and its state, and its log',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/settings/credentials',
+    viewport: { width: 1280, height: 900 },
+    async run({ page, shoot, settle }) {
+      await page.getByTestId('credential-row-7').click({ timeout: 90000 });
+      await page.getByTestId('credential-user-tokens').getByText('quinn', { exact: true }).waitFor({ timeout: 30000 });
+      await page.getByTestId('credential-use').first().waitFor({ timeout: 30000 });
+      await settle();
+      await shoot();
+    },
+  },
+  {
+    name: 'credentials-oauth-form',
+    description:
+      'Settings → Credentials at 1280 px: a per-user GitLab credential’s form, with the OAuth application’s client id and secret and the callback URL to register',
+    route: '/settings/credentials',
+    viewport: { width: 1280, height: 1000 },
+    of: '[data-testid="credential-form"]',
+    async run({ page, shoot, settle }) {
+      await page.getByTestId('credential-row-8').click({ timeout: 90000 });
+      await page.getByRole('button', { name: 'Edit or rotate' }).click();
+      await page.getByTestId('credential-oauth-client-id').waitFor({ timeout: 30000 });
+      await settle();
+      await shoot();
+    },
+  },
+  {
+    name: 'audit-log-settings',
+    description:
+      'Settings → Audit log at 1280 px, filtered to sign-ins and passwords: sign-ins, a failed sign-in, a password change and the setup, each with who and from which address',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/settings/audit-log',
+    viewport: { width: 1280, height: 800 },
+    of: '[data-shot="audit-log"]',
+    async run({ page, shoot, settle }) {
+      const log = page.locator('[data-shot="audit-log"]');
+      await log.getByTestId('audit-event').first().waitFor({ timeout: 90000 });
+      await log.getByRole('combobox', { name: 'Filter the log by kind of event' }).click();
+      await page.getByRole('option', { name: 'Sign-ins and passwords' }).click();
+      await log.getByTestId('audit-event').filter({ hasText: 'Failed to sign in' }).waitFor();
+      await settle();
+      await shoot();
+    },
+  },
+  {
+    name: 'two-factor-sign-in',
+    description:
+      'The sign-in’s Two-factor sign-in step at 1280 px: the code from the authenticator app or a recovery code, and Remember this browser for 30 days',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/login?step=code',
+    viewport: { width: 1280, height: 800 },
+    of: '[data-shot="two-factor-step"]',
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-shot="two-factor-step"]').waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
+  },
+  ...[
+    { name: 'two-factor-setup', width: 1280 },
+    { name: 'two-factor-setup-mobile', width: 390 },
+  ].map(({ name, width }) => ({
+    name,
+    description: `The page a person the instance requires two-factor of is sent to until it is on: Turn on, and Sign out, at ${width} px. Signs in as PIWI_SCREENS_LOGIN, an account the instance requires two-factor of that has it off`,
+    route: '/two-factor-setup',
+    prepare: signInForScene,
+    viewport: { width, height: 800 },
+    of: '[data-shot="two-factor-setup"]',
+    async run({ page, shoot, settle }) {
+      await page
+        .getByTestId('two-factor-settings')
+        .getByRole('button', { name: 'Turn on' })
+        .waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
+  })),
+  {
+    name: 'users-two-factor',
+    description:
+      'Settings → Users → Two-factor sign-in: who must sign in with a code, Nobody, Administrators or Everyone',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/settings/users',
+    viewport: { width: 1280, height: 800 },
+    of: '[data-shot="users-two-factor"]',
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-shot="users-two-factor"]').getByRole('combobox').waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
+  },
+  ...[
+    { name: 'settings-audit-log', width: 1280, height: 1000 },
+    { name: 'settings-audit-log-mobile', width: 375, height: 1500 },
+  ].map(({ name, width, height }) => ({
+    name,
+    description: `Settings → Audit log filtered to sign-ins and passwords: sign-ins with a password and GitHub, a failed sign-in, a password change and the first administrator's setup, each with who and from which address, at ${width} px`,
+    route: '/settings/audit-log',
+    viewport: { width, height },
+    of: '[data-shot="audit-log"]',
+    async run({ page, shoot, settle }) {
+      const log = page.locator('[data-shot="audit-log"]');
+      await log.getByTestId('audit-event').first().waitFor({ timeout: 90000 });
+      await log.getByRole('combobox', { name: 'Filter the log by kind of event' }).click();
+      await page.getByRole('option', { name: 'Sign-ins and passwords' }).click();
+      await log.getByTestId('audit-event').filter({ hasText: 'Failed to sign in' }).waitFor();
+      await settle();
+      await shoot();
+    },
+  })),
   ...[
     { name: 'settings-credentials-log', width: 1280, height: 900 },
     { name: 'settings-credentials-log-mobile', width: 375, height: 1400 },
@@ -4313,6 +4861,77 @@ const SCENES = [
         .catch(() => {});
       await settle();
       await shoot(undefined, { of: '[data-shot="storage-analysis"]', pad: 12 });
+    },
+  },
+  {
+    name: 'operator-notice',
+    description:
+      'The operator’s notice: a warning banner above the Projects page, with its link and its dismiss button',
+    route: '/projects',
+    viewport: { width: 1280, height: 560 },
+    // Set through the operator route for ten minutes at most, and cleared in the same `try` that sets it: every other
+    // scene's server render would show it.
+    async run({ page, base, shoot, settle }) {
+      try {
+        const set = await page.request.put(`${base}/api/operator/notice`, {
+          headers: OPERATOR_HEADERS,
+          data: {
+            level: 'warning',
+            text: 'Maintenance on Sunday from 06:00 to 06:30 UTC: uploads wait until it ends.',
+            link: { url: 'https://status.example.com', label: 'Status page' },
+            expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+          },
+        });
+        if (!set.ok())
+          throw new Error(`setting the notice answered ${set.status()}: is PIWI_OPERATOR_TOKEN the scene's?`);
+        await page.reload();
+        await page.locator('[data-shot="operator-notice"]').waitFor({ timeout: 15000 });
+        await settle();
+        await shoot();
+      } finally {
+        await page.request.delete(`${base}/api/operator/notice`, { headers: OPERATOR_HEADERS });
+      }
+    },
+  },
+  {
+    name: 'operator-limits',
+    description:
+      'Settings → Storage once the operator set limits and made the instance read-only: the banner, then the Limits card with a lowered retention waiting its 14 days',
+    route: '/settings/storage',
+    viewport: { width: 1280, height: 900 },
+    // Set through the operator route and cleared in the same `try` that sets them: every other scene's server would be
+    // read-only.
+    async run({ page, base, shoot, settle }) {
+      try {
+        const set = await page.request.put(`${base}/api/operator/limits`, {
+          headers: OPERATOR_HEADERS,
+          data: {
+            storageQuotaBytes: 20 * 1024 ** 3,
+            importMaxBytes: 200 * 1024 ** 2,
+            retentionDays: 30,
+            readOnly: true,
+          },
+        });
+        if (!set.ok())
+          throw new Error(`setting the limits answered ${set.status()}: is PIWI_OPERATOR_TOKEN the scene's?`);
+        await page.reload();
+        await page.locator('[data-shot="read-only"]').waitFor({ timeout: 15000 });
+        await page.locator('[data-shot="retention-pending"]').waitFor({ timeout: 15000 });
+        await settle();
+        await shoot('banner');
+        await shoot('card', { of: '[data-shot="instance-limits"]', pad: 8 });
+      } finally {
+        await page.request.put(`${base}/api/operator/limits`, {
+          headers: OPERATOR_HEADERS,
+          data: {
+            storageQuotaBytes: null,
+            importMaxBytes: null,
+            submitMaxBytes: null,
+            retentionDays: null,
+            readOnly: null,
+          },
+        });
+      }
     },
   },
   {
@@ -5452,16 +6071,22 @@ const SCENES = [
   },
   {
     name: 'locator-healing',
-    description: 'Locator fix: ranked replacements and a recommended fix in the toolbox',
+    description: 'Locator fix: ranked replacements and a recommended fix, in the side panel of More ways to fix',
     tags: ['docs'],
     out: 'docs',
     // Execution 533 is a strict-mode locator-resolution failure with pre-captured
-    // alternatives; its next step is "replace the locator", so the toolbox opens
-    // the Locator fix section with the panel in full.
+    // alternatives; its Locator fix section opens in the side panel with the
+    // healing panel in full.
     route: '/test-run-cases/533',
     viewport: { width: 1280, height: 1300 },
     of: '[data-shot="alternative-locators"]',
     pad: 12,
+    async run({ page, shoot, settle }) {
+      await openFixSection(page, 'locator-fix');
+      await page.locator('[data-shot="alternative-locators"]').waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
   },
   {
     name: 'next-step-change',
@@ -5840,7 +6465,7 @@ const SCENES = [
   {
     name: 'ai-diagnosis',
     description:
-      'Failure cluster page: the AI diagnosis, as the card under the situation block when the next step comes from it, else unfolded in More ways to fix (dark)',
+      'Failure cluster page: the AI diagnosis, as the card under the situation block when the next step comes from it, else in the side panel of More ways to fix (dark)',
     tags: ['docs'],
     out: 'docs',
     // Cluster 10 ships a stored, "diagnosis-verified" diagnosis in the demo seed.
@@ -6089,8 +6714,10 @@ const SCENES = [
     },
     {
       name: 'tour-locator-healing',
-      description: 'Broken locator: ranked replacements from the last passing run',
+      description:
+        'Broken locator: ranked replacements from the last passing run, in the side panel of More ways to fix',
       route: '/test-run-cases/533',
+      prepareShot: (page) => openFixSection(page, 'locator-fix'),
       scrollTo: '[data-shot="alternative-locators"]',
     },
     {
@@ -6191,8 +6818,8 @@ const SCENES = [
   {
     name: 'run-errors',
     description:
-      'Run page of a run with errors outside its tests: the failure budget that stopped it and its global teardown, under the facts line, wide then narrow',
-    // Seeded run #4 stopped at its failure budget, and its global teardown threw.
+      'Run page of a run with errors outside its tests: the failure budget that stopped it and a worker fixture’s teardown with its worker, under the facts line, wide then narrow',
+    // Seeded run #4 stopped at its failure budget, then a worker fixture's teardown and its global teardown threw.
     route: '/test-runs/4',
     viewport: { width: 1280, height: 900 },
     async run({ page, shoot, settle }) {
@@ -6410,8 +7037,9 @@ const SCENES = [
   },
   {
     name: 'execution-history',
-    description: "Execution page: the History block, this test's recent executions as a strip",
-    route: '/test-run-cases/229',
+    description:
+      "Execution page: the History line of the situation block, this test's recent executions as squares opening each execution, its failing streak and last pass",
+    route: '/test-run-cases/37',
     viewport: { width: 1280, height: 1000 },
     of: '[data-shot="execution-history"]',
     pad: 12,
@@ -7009,6 +7637,7 @@ const SCENES = [
                 status: 'passed',
                 duration: 8_400,
                 workerIndex: 0,
+                parallelIndex: 0,
                 startedAt: now - 16_000,
                 browser,
               },
@@ -7017,6 +7646,7 @@ const SCENES = [
                 title: 'pays with a saved card',
                 location: 'tests/checkout.spec.ts:24:3',
                 workerIndex: 0,
+                parallelIndex: 0,
                 startedAt: now - 7_000,
                 browser,
               },
@@ -7028,12 +7658,13 @@ const SCENES = [
                 stepCategory: 'pw:api',
                 parentTitle: 'pays with a saved card',
                 workerIndex: 0,
+                parallelIndex: 0,
                 startedAt: now - 6_400,
               },
             ],
           },
         });
-        closeStream = holdLiveWorkerStream(base, run.id, run.key);
+        closeStream = holdLiveWorkerStream(base, run.id, run.key, null, 0);
 
         // The image the worker sends: the checkout as the test's page shows it, its button's box measured there.
         const viewport = { width: 1280, height: 800 };
@@ -7050,7 +7681,7 @@ const SCENES = [
           request
             .post(`${base}/api/test-runs/${run.id}/live-view`, {
               headers: { Authorization: `Bearer ${run.key}` },
-              data: { shard: null, worker: 0, ...message },
+              data: { shard: null, worker: 0, slot: 0, ...message },
             })
             .catch(() => undefined);
         const send = () =>
@@ -7074,18 +7705,22 @@ const SCENES = [
           ]);
         sending = setInterval(send, 400);
         await goto(`/test-runs/${run.id}`);
-        await page.getByRole('button', { name: 'Watch worker 0 live' }).first().click({ timeout: 60_000 });
-        const dialog = page.getByRole('dialog');
-        await dialog.getByTestId('live-frame').waitFor({ timeout: 30_000 });
-        await dialog.getByTestId('live-target-box').waitFor({ state: 'attached', timeout: 30_000 });
-        await dialog.getByTestId('live-call-log').waitFor({ timeout: 30_000 });
+        await page.getByRole('button', { name: 'Watch worker 1 live' }).first().click({ timeout: 60_000 });
+        /** The live view in the lane panel: docked beside the run page when wide, a sheet (a dialog) when narrow. */
+        const liveViewIn = async (panel) => {
+          await panel.getByTestId('live-frame').waitFor({ timeout: 30_000 });
+          await panel.getByTestId('live-target-box').waitFor({ state: 'attached', timeout: 30_000 });
+          await panel.getByTestId('live-call-log').waitFor({ timeout: 30_000 });
+        };
+        await liveViewIn(page.getByTestId('lane-panel'));
         // The worker's sends stop, so every image is of the same call log.
         clearInterval(sending);
         await send();
         await settle();
-        await shoot(undefined, { of: '[role="dialog"]', pad: 0 });
+        await shoot(undefined, { of: '[data-testid="lane-panel"]', pad: 0 });
         await page.setViewportSize({ width: 390, height: 844 });
         await send();
+        await liveViewIn(page.getByRole('dialog'));
         await settle();
         await shoot('narrow', { of: '[role="dialog"]', pad: 0 });
       } finally {
@@ -8264,12 +8899,21 @@ const SCENES = [
   {
     name: 'desktop-editor-run-note',
     description:
-      'Run page in the desktop app while a run that follows an editor and reports to the app waits at a stop: In Visual Studio Code, the worker, its test and its place, which opens in the IDE (desktop shell)',
+      'Run page in the desktop app while an editor follows a run that reports to the app: the run’s header names the editor, then says which worker waits at a stop, its test and its place, which opens in the IDE, also at 390 px; then the same two states in the Local runs tray, for a reproduction the app runs on the editor’s run channel (desktop shell)',
     mode: 'desktop',
     link: { path: '/home/dev/code/acme-checkout', exists: true },
+    localRunId: 41,
     route: '/',
     viewport: { width: 1280, height: 800 },
+    outputs: [
+      'desktop-editor-run-note.png',
+      'desktop-editor-run-note-waits.png',
+      'desktop-editor-run-note-waits-narrow.png',
+      'desktop-editor-run-note-tray.png',
+      'desktop-editor-run-note-tray-waits.png',
+    ],
     async run({ page, base, goto, settle, shoot }) {
+      await playDesktopRunHub(page, () => ({}));
       const post = async (path, data) => {
         const res = await page.request.post(`${base}${path}`, { data });
         if (!res.ok()) throw new Error(`POST ${path} answered ${res.status()}`);
@@ -8302,56 +8946,106 @@ const SCENES = [
         // The server observes the editor's run: its stream says where its test waits.
         const root = '/home/dev/code/acme-checkout';
         const uri = `file://${root}/tests/checkout.spec.ts`;
-        const run = {
-          client: 'Visual Studio Code',
-          session: {
-            ref: 'terminal-4242-1700000000000',
-            root,
-            label: 'acme-checkout',
-            command: null,
-            project: 'checkout-web',
-            terminal: true,
-            ended: false,
-            page: { id: started.runId, url: `${base}/test-runs/${started.runId}` },
-            workers: [
-              {
-                worker: 0,
-                parallelIndex: 0,
-                state: 'stopped',
-                pausing: false,
-                intents: [],
-                test: {
-                  id: 't1',
-                  title: ['checkout', 'pays with a saved card'],
-                  uri,
-                  line: 10,
-                  project: 'chromium',
-                  retry: 0,
-                },
-                stop: {
-                  reason: 'breakpoint',
-                  title: "Click getByRole('button', { name: 'Pay now' })",
-                  uri,
-                  line: 17,
-                  character: 4,
-                  locator: "getByRole('button', { name: 'Pay now' })",
-                  bar: false,
-                  since: '1',
-                },
-              },
-            ],
+        const test = {
+          id: 't1',
+          title: ['checkout', 'pays with a saved card'],
+          uri,
+          line: 10,
+          project: 'chromium',
+          retry: 0,
+        };
+        const running = {
+          worker: 0,
+          parallelIndex: 0,
+          state: 'running',
+          pausing: false,
+          intents: [],
+          test,
+          stop: null,
+        };
+        const stopped = {
+          ...running,
+          state: 'stopped',
+          stop: {
+            reason: 'breakpoint',
+            title: "Click getByRole('button', { name: 'Pay now' })",
+            uri,
+            line: 17,
+            character: 4,
+            locator: "getByRole('button', { name: 'Pay now' })",
+            bar: false,
+            since: '1',
           },
         };
+        const editorRun = (session) => ({
+          client: 'Visual Studio Code',
+          session: { root, label: 'acme-checkout', command: null, project: 'checkout-web', ended: false, ...session },
+        });
+        /** The editor's run that follows the terminal's, as it stands with `worker`. */
+        const follows = (worker) =>
+          editorRun({
+            ref: 'terminal-4242-1700000000000',
+            terminal: true,
+            page: { id: started.runId, url: `${base}/test-runs/${started.runId}` },
+            workers: [worker],
+          });
+        let observed = follows(running);
         await page.route('**/api/desktop/events', (route) =>
           route.fulfill({
             contentType: 'text/event-stream',
-            body: `data: ${JSON.stringify({ type: 'snapshot', runs: [] })}\n\ndata: ${JSON.stringify({ type: 'editor-runs', runs: [run] })}\n\n`,
+            body: `data: ${JSON.stringify({ type: 'snapshot', runs: [] })}\n\ndata: ${JSON.stringify({ type: 'editor-runs', runs: [observed] })}\n\n`,
           }),
         );
+        const capture = async (testId, name = '') => {
+          await page.getByTestId(testId).waitFor({ timeout: 60_000 });
+          await settle();
+          await shoot(name, { of: '[data-shot="run-header"]', pad: 8 });
+        };
         await goto(`/test-runs/${started.runId}`);
-        await page.locator('[data-shot="desktop-editor-run-note"]').waitFor({ timeout: 60_000 });
-        await settle();
-        await shoot('', { of: '[data-shot="desktop-editor-run-note"]', pad: 8 });
+        await capture('desktop-editor-run-follows');
+        observed = follows(stopped);
+        await goto(`/test-runs/${started.runId}`);
+        await capture('desktop-editor-run-waits', 'waits');
+        await page.setViewportSize({ width: 390, height: 800 });
+        await capture('desktop-editor-run-waits', 'waits-narrow');
+
+        // A reproduction the app runs in a throwaway checkout, on the run channel of the editor open on the linked
+        // folder: the tray names the editor, then says where the reproduction waits, as the window's stream hears it
+        // on its next connection. The checkout sits outside the editor's workspace, so its run names no folder.
+        await page.setViewportSize({ width: 1280, height: 800 });
+        const checkout = 'file:///home/dev/.local/share/io.piwitests.dashboard/worktrees/1/9f3c2ab41d07-41';
+        const reproduction = (worker) =>
+          editorRun({
+            ref: 'desktop-41-at-9f3c2ab41d07',
+            root: null,
+            label: null,
+            workers: [
+              {
+                ...worker,
+                test: { ...worker.test, uri: `${checkout}/tests/checkout.spec.ts` },
+                stop: worker.stop && {
+                  ...worker.stop,
+                  reason: 'failure',
+                  title: 'Failed: Error: expect(locator).toBeVisible() failed',
+                  error: 'Error: expect(locator).toBeVisible() failed',
+                  uri: `${checkout}/tests/checkout.spec.ts`,
+                },
+              },
+            ],
+          });
+        observed = reproduction(running);
+        await goto('/test-run-cases/705');
+        await openFixSection(page, 'reproduce');
+        await page.getByRole('button', { name: 'Reproduce here' }).click();
+        const tray = page.getByRole('region', { name: 'Local runs' });
+        const captureTray = async (testId, name) => {
+          await tray.getByTestId(testId).waitFor({ timeout: 60_000 });
+          await settle();
+          await shoot(name, { of: '[data-shot="desktop-runs-tray"]', pad: 0 });
+        };
+        await captureTray('desktop-editor-run-follows', 'tray');
+        observed = reproduction(stopped);
+        await captureTray('desktop-editor-run-waits', 'tray-waits');
       } finally {
         await finish();
       }
@@ -11072,11 +11766,10 @@ const SCENES = [
   {
     name: 'desktop-team-instance-card',
     description:
-      'Settings → Desktop app → Run on my machine: connected to a team instance, with a linked folder (desktop shell)',
+      'Settings → Team instance → Connection: connected to a team instance, which takes run requests and compares with its CI (desktop shell)',
     tags: ['desktop'],
     mode: 'desktop',
-    route: '/settings/desktop',
-    requestFolders: { 1: '/home/dev/code/acme-checkout' },
+    route: '/settings/team-instance',
     viewport: { width: 1280, height: 2400 },
     async run({ page, shoot, settle }) {
       const connection = {
@@ -11088,6 +11781,7 @@ const SCENES = [
         keyToKeep: false,
         linkedProjectIds: [1],
         projectNames: { 1: 'Acme Checkout' },
+        compares: true,
       };
       await page.route('**/api/desktop/run-target', (route) => route.fulfill({ json: { connection } }));
       await page.route('**/api/desktop/events', (route) =>
@@ -11104,18 +11798,151 @@ const SCENES = [
       await shoot(undefined, { of: '[data-shot="desktop-team-instance-card"]', pad: 16 });
     },
   },
+  ...[
+    { name: 'desktop-team-project-links', width: 1280, height: 1400 },
+    { name: 'desktop-team-project-links-narrow', width: 390, height: 2200 },
+  ].map(({ name, width, height }) => ({
+    name,
+    description: `Settings → Team instance at ${width} px: each project with a folder on this machine and the team project its folder is linked to, one not linked yet, and a folder a run request linked (desktop shell)`,
+    tags: ['desktop'],
+    mode: 'desktop',
+    route: '/settings/team-instance',
+    requestFolders: { 1: '/home/dev/code/acme-checkout', 3: '/home/dev/code/acme-mobile' },
+    viewport: { width, height },
+    async run({ page, shoot, settle }) {
+      const connection = {
+        state: 'online',
+        instance: 'https://piwi.example.com',
+        userCode: null,
+        verificationUrl: null,
+        error: null,
+        keyToKeep: false,
+        linkedProjectIds: [1, 3],
+        projectNames: { 1: 'Acme Checkout', 3: 'Acme Mobile' },
+        compares: true,
+      };
+      await page.route('**/api/desktop/run-target', (route) => route.fulfill({ json: { connection } }));
+      await page.route('**/api/desktop/events', (route) =>
+        route.fulfill({
+          contentType: 'text/event-stream',
+          body: `data: ${JSON.stringify({ type: 'run-target', connection })}\n\n`,
+        }),
+      );
+      await page.route('**/api/desktop/team/projects', (route) =>
+        route.fulfill({
+          json: {
+            status: 'ok',
+            instance: 'https://piwi.example.com',
+            teamProjects: [
+              { id: 1, name: 'Acme Checkout' },
+              { id: 2, name: 'Acme Back office' },
+            ],
+            folders: [
+              { projectId: 1, projectName: 'Acme Checkout', folder: '/home/dev/code/acme-checkout', teamProjectId: 1 },
+              {
+                projectId: 2,
+                projectName: 'Acme Back office',
+                folder: '/home/dev/code/acme-admin',
+                teamProjectId: null,
+              },
+            ],
+          },
+        }),
+      );
+      await page.reload();
+      const card = page.locator('[data-shot="desktop-team-project-links"]');
+      await card.getByText('/home/dev/code/acme-mobile').waitFor({ timeout: 60_000 });
+      await settle();
+      await shoot();
+    },
+  })),
+  ...[
+    { name: 'desktop-team-ci', width: 1280, height: 1100 },
+    { name: 'desktop-team-ci-narrow', width: 390, height: 1800 },
+  ].map(({ name, width, height }) => ({
+    name,
+    description: `A failing execution in the desktop app, compared with the team instance's CI: the Team CI line's conclusion, one strip per CI environment and the teammates' runs, and the side panel of what differs from the closest CI pass, at ${width} px (desktop shell)`,
+    mode: 'desktop',
+    route: '/test-run-cases/37',
+    viewport: { width, height },
+    outputs: [`${name}.png`, `${name}-differences.png`],
+    async run({ page, shoot, settle }) {
+      await page.route('**/api/desktop/team/executions/*/comparison', (route) =>
+        route.fulfill({ json: teamComparisonAnswer(true) }),
+      );
+      await page.reload();
+      const line = page.locator('[data-shot="team-ci-line"]');
+      await line.waitFor({ timeout: 60_000 });
+      await settle();
+      await shoot('', { of: '[data-shot="situation-block"]', pad: 12 });
+      await page.locator('[data-shot="team-ci-differences"]').click();
+      await page.locator('[data-shot="team-ci-differences-panel"]').waitFor();
+      await settle();
+      await shoot('differences', { of: '[role="dialog"]', pad: 0 });
+    },
+  })),
+  {
+    name: 'desktop-test-team-ci',
+    description:
+      "A test's page in the desktop app: the Team CI card, the test's results on the team instance by CI environment and the teammates' runs (desktop shell)",
+    mode: 'desktop',
+    route: '/test-cases/1',
+    viewport: { width: 1280, height: 1600 },
+    async run({ page, shoot, settle }) {
+      await page.route('**/api/desktop/team/test-cases/*/comparison', (route) =>
+        route.fulfill({ json: teamComparisonAnswer(false) }),
+      );
+      await page.reload();
+      const card = page.locator('[data-shot="test-case-team-ci"]');
+      await card.waitFor({ timeout: 60_000 });
+      await card.scrollIntoViewIfNeeded();
+      await settle();
+      await shoot(undefined, { of: '[data-shot="test-case-team-ci"]', pad: 12 });
+    },
+  },
+  {
+    name: 'desktop-team-ci-unlinked',
+    description:
+      "A failing execution in the desktop app, connected to a team instance, whose project's folder is linked to no team project: the Team CI line says so and links Settings → Team instance (desktop shell)",
+    mode: 'desktop',
+    route: '/test-run-cases/37',
+    viewport: { width: 1280, height: 1600 },
+    async run({ page, shoot, settle }) {
+      await page.route('**/api/desktop/team/executions/*/comparison', (route) =>
+        route.fulfill({
+          json: {
+            status: 'unavailable',
+            problem: 'no-team-project',
+            message: 'This folder is linked to no project of the team instance.',
+          },
+        }),
+      );
+      await page.reload();
+      const line = page.locator('[data-shot="team-ci-line"]');
+      await line.getByText('Link it on Settings → Team instance').waitFor({ timeout: 60_000 });
+      await line.scrollIntoViewIfNeeded();
+      await settle();
+      await shoot(undefined, { of: '[data-shot="situation-block"]', pad: 12 });
+    },
+  },
   {
     name: 'desktop-reproduce-section',
     description:
       "A failure's Reproduce section in the desktop shell, for a linked folder whose Playwright config starts no app (desktop shell)",
     tags: ['desktop'],
     mode: 'desktop',
-    route: '/test-run-cases/682',
+    route: '/test-run-cases/705',
     viewport: { width: 1280, height: 1000 },
     link: { path: READY_INSPECTION.path, exists: true },
     inspection: { ...READY_INSPECTION, webServer: false },
     of: '[data-shot="fix-reproduce-body"]',
     pad: 12,
+    async run({ page, shoot, settle }) {
+      await openFixSection(page, 'reproduce');
+      await page.locator('[data-shot="fix-reproduce-body"]').waitFor({ timeout: 90000 });
+      await settle();
+      await shoot();
+    },
   },
   {
     name: 'desktop-rerun',
@@ -11161,6 +11988,165 @@ const SCENES = [
       await page.locator('[data-shot="local-folder-run-defaults"]').waitFor({ timeout: 60_000 });
       await settle();
       await shoot('defaults', { of: '[data-shot="local-folder-run-defaults"]', pad: 12 });
+    },
+  },
+  {
+    name: 'run-button-desktop',
+    description:
+      "The run button in the desktop shell, at 1280 and 390 px: a red run's header, its menu and its dialog on This computer beside the project's CI action, an execution's, a test's and a cluster's buttons, a selection of the run's tests, the button and its dialog once a CI action was the last Where, and the face of a run of the failed tests going on",
+    tags: ['desktop'],
+    mode: 'desktop',
+    route: '/test-runs/2',
+    viewport: { width: 1280, height: 1100 },
+    link: { path: READY_INSPECTION.path, exists: true },
+    localRunId: 61,
+    outputs: [
+      'run-button-desktop-run.png',
+      'run-button-desktop-run-narrow.png',
+      'run-button-desktop-run-menu.png',
+      'run-button-desktop-run-dialog.png',
+      'run-button-desktop-run-dialog-narrow.png',
+      'run-button-desktop-execution.png',
+      'run-button-desktop-execution-narrow.png',
+      'run-button-desktop-test.png',
+      'run-button-desktop-test-narrow.png',
+      'run-button-desktop-cluster.png',
+      'run-button-desktop-cluster-narrow.png',
+      'run-button-desktop-selection.png',
+      'run-button-desktop-run-running.png',
+      'run-button-desktop-run-ci-kept.png',
+      'run-button-desktop-run-ci-kept-dialog.png',
+    ],
+    async run({ page, base, goto, settle, shoot }) {
+      const wide = () => page.setViewportSize({ width: 1280, height: 1100 });
+      const narrow = () => page.setViewportSize({ width: 390, height: 860 });
+      const header = '[data-shot="run-header"]';
+      const rerun = page.getByRole('button', { name: /^Re-run \d+ failed tests?/ }).first();
+      await rerun.waitFor({ timeout: 60_000 });
+      await settle();
+      await shoot('run', { of: header, pad: 0 });
+      await page.getByRole('button', { name: 'Run options' }).first().click();
+      const menu = page.getByRole('menu');
+      await menu.waitFor();
+      await settle();
+      const menuBox = await menu.boundingBox();
+      await shoot('run-menu', {
+        of: false,
+        clip: { x: menuBox.x - 12, y: menuBox.y - 12, width: menuBox.width + 24, height: menuBox.height + 24 },
+      });
+      await page.getByRole('menuitem', { name: 'Run with options…' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByRole('button', { name: 'Run', exact: true }).waitFor();
+      await settle();
+      await shoot('run-dialog', { of: '[role="dialog"]', pad: 0 });
+      await page.setViewportSize({ width: 390, height: 1400 });
+      await settle();
+      await shoot('run-dialog-narrow', { of: '[role="dialog"]', pad: 0 });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      await narrow();
+      await settle();
+      await shoot('run-narrow', { of: header, pad: 0 });
+
+      const navbar = async (label, path, button) => {
+        await wide();
+        await goto(path);
+        await page.getByRole('button', { name: button }).first().waitFor({ timeout: 60_000 });
+        await settle();
+        await shoot(label, { clip: { x: 0, y: 0, width: 1280, height: 200 } });
+        await narrow();
+        await settle();
+        await shoot(`${label}-narrow`, { clip: { x: 0, y: 0, width: 390, height: 260 } });
+      };
+      await navbar('execution', '/test-run-cases/13', 'Re-run this test');
+      await navbar('test', '/test-cases/9', 'Run this test');
+
+      for (const [label, width] of [
+        ['cluster', 1280],
+        ['cluster-narrow', 390],
+      ]) {
+        await page.setViewportSize({ width, height: 860 });
+        await goto('/failure-clusters/1');
+        const verify = page.locator('[data-tour="fix-section-verify"]');
+        await verify.waitFor({ timeout: 60_000 });
+        if ((await verify.getAttribute('aria-expanded')) === 'false') await verify.click();
+        const inVerify = page.getByRole('button', { name: /^Re-run the \d+ affected tests?/ }).last();
+        await inVerify.waitFor({ timeout: 60_000 });
+        await inVerify.scrollIntoViewIfNeeded();
+        await settle();
+        const box = await inVerify.boundingBox();
+        await shoot(label, {
+          of: false,
+          clip: { x: 0, y: Math.max(0, box.y - 200), width, height: 280 },
+        });
+      }
+
+      await wide();
+      await goto('/test-runs/2');
+      await page.getByRole('checkbox', { name: 'Select all failing tests' }).click({ timeout: 60_000 });
+      const bar = page.locator('[data-shot="test-selection-bar"]');
+      await bar.getByRole('button', { name: /^Re-run \d+ selected tests?/ }).waitFor();
+      await settle();
+      await shoot('selection', { of: '[data-shot="test-selection-bar"]', pad: 0 });
+      await page.getByRole('checkbox', { name: 'Deselect all failing tests' }).click();
+
+      // Sent to a CI action last, the button opens the dialog on it.
+      const offered = await (
+        await page.request.get(`${base}/api/projects/1/ci-actions/offered?runId=2&tests=failed`)
+      ).json();
+      const action = offered.actions.find((a) => a.available);
+      if (!action) throw new Error('run-button-desktop needs a CI action that re-runs run #2 (npm run app:seed:dev)');
+      await page.evaluate((id) => localStorage.setItem('piwi-run-where', JSON.stringify({ 1: `ci:${id}` })), action.id);
+      await goto('/test-runs/2');
+      const either = page.locator(header).getByRole('button', { name: 'Run on this computer or CI' });
+      await either.waitFor({ timeout: 60_000 });
+      await settle();
+      await shoot('run-ci-kept', { of: header, pad: 0 });
+      await either.click();
+      await dialog.getByTestId('run-dialog-branch').waitFor();
+      await settle();
+      await shoot('run-ci-kept-dialog', { of: '[role="dialog"]', pad: 0 });
+      await page.keyboard.press('Escape');
+      await page.evaluate(() => localStorage.removeItem('piwi-run-where'));
+      await goto('/test-runs/2');
+
+      await page
+        .getByRole('button', { name: /^Re-run \d+ failed tests?/ })
+        .first()
+        .click();
+      await page.getByRole('region', { name: 'Local runs' }).waitFor();
+      await page.getByRole('button', { name: 'Close local runs' }).click();
+      await page
+        .locator(header)
+        .getByRole('button', { name: /Running/ })
+        .first()
+        .waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot('run-running', { of: header, pad: 0 });
+    },
+  },
+  {
+    name: 'run-on-this-computer',
+    description:
+      "The run dialog of a failed run in the desktop shell, opened by the run button's Run with options…: its failed tests, flaky tests or every test, This computer picked above the project's CI action, and the linked folder's run options and environment",
+    tags: ['docs', 'desktop'],
+    out: 'docs',
+    mode: 'desktop',
+    route: '/test-runs/2',
+    viewport: { width: 1280, height: 1500 },
+    link: { path: READY_INSPECTION.path, exists: true },
+    async run({ page, settle, shoot }) {
+      await page
+        .getByRole('button', { name: /^Re-run \d+ failed tests?/ })
+        .first()
+        .waitFor({ timeout: 60_000 });
+      await page.getByRole('button', { name: 'Run options' }).first().click();
+      await page.getByRole('menuitem', { name: 'Run with options…' }).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.getByTestId('run-dialog-local-fields').waitFor();
+      await dialog.getByTestId('run-dialog-ci').waitFor();
+      await settle();
+      await shoot('', { of: '[role="dialog"]', pad: 0 });
     },
   },
   {
@@ -11640,7 +12626,7 @@ const SCENES = [
       await request.patch(`${base}/api/capabilities`, { data: { decisions: { notifications: 'declined' } } });
     },
     route: '/settings/capabilities',
-    viewport: { width: 1280, height: 3800 },
+    viewport: { width: 1280, height: 4000 },
     async run({ page, shoot, settle }) {
       // Open the folded Declined group so the reconsider control shows.
       await page
@@ -11650,7 +12636,7 @@ const SCENES = [
         .catch(() => {});
       await settle();
       await shoot('wide', { of: '[data-shot="setup-ladder"]', pad: 12 });
-      await page.setViewportSize({ width: 400, height: 4900 });
+      await page.setViewportSize({ width: 400, height: 5200 });
       await settle();
       await shoot('narrow', { of: '[data-shot="setup-ladder"]', pad: 8 });
     },

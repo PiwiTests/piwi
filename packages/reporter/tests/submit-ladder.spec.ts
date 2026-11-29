@@ -7,10 +7,11 @@ import { RunSubmitter, type CollectedRun } from '../src/internal/submit/run-subm
 import { HttpClient } from '../src/internal/transport/http-client.js';
 import { privateTempDir } from '../src/internal/support/private-file.js';
 import { Uploader } from '../src/internal/submit/uploader.js';
-import { CrashRecovery, recoveryFilePath } from '../src/internal/streaming/crash-recovery.js';
+import { CrashRecovery, recoveryFiles } from '../src/internal/streaming/crash-recovery.js';
 import { FileHandler } from '../src/internal/files/file-handler.js';
 import { Logger } from '../src/internal/support/logger.js';
 import { hashForProject } from '../src/internal/support/instance-id.js';
+import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../src/internal/support/setup-file.js';
 import {
   startServer,
   jsonRes,
@@ -44,12 +45,18 @@ function cleanupProjectArtifacts(projectName: string, server?: FakeServer): void
       }
     }
   }
-  if (server) fs.rmSync(recoveryFilePath(server.url, projectName), { force: true });
+  if (server) for (const file of recoveryFiles(server.url, projectName)) fs.rmSync(file, { force: true });
 }
 
-/** The run the recovery file of `server` holds. */
+/** The runs the recovery files of `server` hold, oldest first. */
+function recoveredRuns(server: FakeServer, projectName: string): any[] {
+  return recoveryFiles(server.url, projectName).map((file) => JSON.parse(fs.readFileSync(file, 'utf8')).payload);
+}
+
+/** The run the latest recovery file of `server` holds. */
 function recoveredRun(server: FakeServer, projectName: string): any {
-  return JSON.parse(fs.readFileSync(recoveryFilePath(server.url, projectName), 'utf8')).payload;
+  const runs = recoveredRuns(server, projectName);
+  return runs[runs.length - 1];
 }
 
 async function runOneTest(reporter: PiwiDashboardReporter, title: string, status = 'passed'): Promise<void> {
@@ -95,7 +102,7 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
     });
     await reporter.onEnd({ status: 'failed' } as any);
     expect(urlsHit(server)).toEqual([]);
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName))).toBe(false);
+    expect(recoveryFiles(server.url, projectName)).toEqual([]);
   });
 
   it('streaming success path: /start → /events → /finish', async () => {
@@ -559,7 +566,7 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
       expect(urlsHit(server)).toEqual(['/api/test-runs/upload']);
     });
 
-    it('a dashboard without /upload/results gets the run in one upload, as before', async () => {
+    it('a dashboard without /upload/results gets the run, its files and its report in one multipart upload', async () => {
       let uploadBody = '';
       await runInParts((req, res) => {
         if (req.url === '/api/test-runs/upload') {
@@ -805,11 +812,8 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
       liveFileUploads: false,
     });
     await runOneTest(failing, 'lost-run-test');
-    expect(
-      fs.existsSync(recoveryFilePath(server.url, projectName)),
-      'expected a recovery file after the failed run',
-    ).toBe(true);
-    const mode = fs.statSync(recoveryFilePath(server.url, projectName)).mode & 0o777;
+    expect(recoveryFiles(server.url, projectName), 'expected a recovery file after the failed run').toHaveLength(1);
+    const mode = fs.statSync(recoveryFiles(server.url, projectName)[0]!).mode & 0o777;
     if (process.platform !== 'win32') expect(mode, 'readable by its owner only').toBe(0o600);
 
     up = true;
@@ -831,9 +835,7 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
     // A run delivered by its usual rung names no fallback.
     expect(second.metadata.ingestHealth).toBeUndefined();
     expect(titles, `submits: ${titles.join(', ')}`).toContain('second-run-test');
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName)), 'recovery file is cleared after the retry').toBe(
-      false,
-    );
+    expect(recoveryFiles(server.url, projectName), 'recovery file is cleared after the retry').toEqual([]);
   });
 
   it('buffer overflow drops results → skips /finish and re-sends the full run via /submit', async () => {
@@ -1068,7 +1070,7 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
     await reporter.onEnd({ status: 'failed' } as any);
 
     expect(finishes).toBe(1);
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName))).toBe(false);
+    expect(recoveryFiles(server.url, projectName)).toEqual([]);
     server.server.closeAllConnections();
   });
 
@@ -1117,7 +1119,7 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
 
     expect(urlsHit(server)).toContain('/api/traces/check');
     expect(finishes).toBe(1);
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName))).toBe(false);
+    expect(recoveryFiles(server.url, projectName)).toEqual([]);
     server.server.closeAllConnections();
   });
 
@@ -1137,7 +1139,7 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
     await runOneTest(reporter, 'unbounded-test');
 
     expect(urlsHit(server)).toContain('/api/test-runs/submit');
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName))).toBe(false);
+    expect(recoveryFiles(server.url, projectName)).toEqual([]);
   });
 
   it('a 401 with no credential stops the ladder and saves a recovery copy, leaving the run result alone', async () => {
@@ -1203,10 +1205,10 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
       expect(warn.mock.calls.map((call) => String(call[0]))).toContain(
         `[Piwi Dashboard] serverUrl "piwi.example.com" is not a URL: give the dashboard's whole address, such as https://piwi.example.com. Nothing is sent to the dashboard.`,
       );
-      expect(fs.existsSync(recoveryFilePath('piwi.example.com', projectName))).toBe(false);
+      expect(recoveryFiles('piwi.example.com', projectName)).toEqual([]);
     } finally {
       warn.mockRestore();
-      fs.rmSync(recoveryFilePath('piwi.example.com', projectName), { force: true });
+      for (const file of recoveryFiles('piwi.example.com', projectName)) fs.rmSync(file, { force: true });
     }
   });
 
@@ -1231,6 +1233,688 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
 
   it('leaves the terminal output to Playwright', () => {
     expect(new PiwiDashboardReporter({ serverUrl: 'http://localhost:1', projectName }).printsToStdio()).toBe(false);
+  });
+});
+
+describe("the dashboard's storage quota and read-only mode", () => {
+  let server: FakeServer;
+  const projectName = 'piwi-quota-' + process.pid;
+  const dirs: string[] = [];
+  let warnings: string[];
+
+  const FREES_SPACE =
+    'A shorter retention on the dashboard frees space, and a higher quota (PIWI_STORAGE_QUOTA_BYTES where the dashboard runs) raises the limit.';
+  const RUN_REFUSED_LINE = `[Piwi Dashboard] The dashboard refused this run: its storage is past its quota, and past the ceiling at which it refuses new runs. The tests and the run's exit code are not affected, and nothing of this run is sent. ${FREES_SPACE}`;
+  const STREAMED_REST_REFUSED_LINE = `[Piwi Dashboard] The dashboard kept what this run streamed and refused the rest: its storage is past its quota. The run's data is saved on this machine for a later run to send once the dashboard has room. ${FREES_SPACE}`;
+
+  /** A refusal of the dashboard, as every one of its own carries its error code. */
+  function refuse(res: Parameters<typeof jsonRes>[0], errorCode: string | null): void {
+    jsonRes(res, 409, {
+      statusCode: 409,
+      message: 'Refused.',
+      ...(errorCode ? { data: { errorCode } } : {}),
+    });
+  }
+
+  function tempDir(): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-quota-'));
+    dirs.push(dir);
+    return dir;
+  }
+
+  /** A report folder on disk. */
+  function reportDir(): string {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'index.html'), '<html>report</html>');
+    return dir;
+  }
+
+  /** A screenshot on disk, attached to a test the way Playwright attaches one. */
+  function screenshot(content: string): any {
+    const file = path.join(tempDir(), `${content}.png`);
+    fs.writeFileSync(file, content);
+    return { name: 'screenshot', path: file, contentType: 'image/png' };
+  }
+
+  /**
+   * Run two failing tests, each with its screenshot, and answer what `onEnd` returns. `afterFirst` runs once the first
+   * test ended.
+   */
+  async function runTwoTests(
+    options: Record<string, unknown>,
+    shard: unknown = null,
+    afterFirst?: () => Promise<void>,
+  ): Promise<unknown> {
+    const reporter = new PiwiDashboardReporter({
+      serverUrl: server.url,
+      projectName,
+      uploadReport: false,
+      uploadTraces: false,
+      liveFileUploads: false,
+      streamingBatchDelay: 20,
+      captureResources: false,
+      ...options,
+    });
+    const suite = fakeSuite();
+    const tests = ['pays', 'ships'].map((t) => fakeTestCase({ title: t, parent: suite }));
+    suite.allTests = () => tests;
+    reporter.onBegin(fakeConfig({ shard }), suite);
+    for (const test of tests) {
+      reporter.onTestBegin(test, fakeResult({ workerIndex: 0 }));
+      reporter.onTestEnd(
+        test,
+        fakeResult({ status: 'failed', workerIndex: 0, attachments: [screenshot(`${test.title}-SHOT`)] }),
+      );
+      if (test === tests[0]) await afterFirst?.();
+    }
+    return reporter.onEnd({ status: 'failed' } as any);
+  }
+
+  const quotaLines = () => warnings.filter((line) => line.includes('storage'));
+  const runRequests = () => urlsHit(server).filter((u) => u.startsWith('/api/test-runs'));
+
+  beforeEach(() => {
+    cleanupProjectArtifacts(projectName);
+    warnings = [];
+    vi.spyOn(console, 'warn').mockImplementation((line: unknown) => void warnings.push(String(line)));
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    if (server) await server.close();
+    cleanupProjectArtifacts(projectName, server);
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  describe('refusing the files', () => {
+    it('a run uploaded in parts sends no file after the refusal, and settles with the counts of what it left out', async () => {
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/upload/results') {
+          jsonRes(res, 200, { success: true, runId: 21, projectId: 2, streamToken: 'held-token' });
+        } else if (req.url === '/api/test-runs/21/case-files') {
+          refuse(res, 'STORAGE_QUOTA_FILES_REFUSED');
+        } else if (req.url === '/api/test-runs/upload') {
+          jsonRes(res, 200, { success: true, runId: 21 });
+        } else {
+          textRes(res, 404, 'nope');
+        }
+      });
+
+      const ended = await runTwoTests({ streaming: false, reports: [{ type: 'custom', dir: reportDir() }] });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual([
+        '/api/test-runs/upload/results',
+        '/api/test-runs/21/case-files',
+        '/api/test-runs/upload',
+      ]);
+      const settle = server.requests.find((r) => r.url === '/api/test-runs/upload')!.body;
+      expect(settle).not.toContain('name="report_');
+      expect(settle).toContain('"ingestHealth":{"attachmentsNotKept":2,"reportsNotKept":1}');
+      expect(quotaLines()).toHaveLength(1);
+      expect(warnings).toHaveLength(1);
+      expect(recoveryFiles(server.url, projectName)).toEqual([]);
+    });
+
+    it('a streamed run counts what it left out in its /finish, which settles it with no report to wait for', async () => {
+      let finishBody: any;
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/start') {
+          jsonRes(res, 200, { runId: 1, streamToken: 'tok' });
+        } else if (req.url === '/api/test-runs/1/events') {
+          jsonRes(res, 200, {});
+        } else if (req.url === '/api/test-runs/1/case-files') {
+          refuse(res, 'STORAGE_QUOTA_FILES_REFUSED');
+        } else if (req.url === '/api/test-runs/1/finish') {
+          finishBody = JSON.parse(req.body);
+          jsonRes(res, 200, {});
+        } else {
+          textRes(res, 404, 'nope');
+        }
+      });
+
+      const ended = await runTwoTests({ streaming: true, reports: [{ type: 'custom', dir: reportDir() }] });
+
+      expect(ended).toBeUndefined();
+      expect(runRequests().filter((u) => u === '/api/test-runs/1/case-files')).toHaveLength(1);
+      expect(runRequests()).not.toContain('/api/test-runs/upload');
+      expect(finishBody.hasPendingUploads).toBe(false);
+      expect(finishBody.metadata.ingestHealth).toEqual({ attachmentsNotKept: 2, reportsNotKept: 1 });
+      expect(quotaLines()).toHaveLength(1);
+    });
+
+    it('a streamed run uploading files live sends none after the refusal, and counts what it left out in its /finish', async () => {
+      let finishBody: any;
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/start') {
+          jsonRes(res, 200, { runId: 1, streamToken: 'tok' });
+        } else if (req.url === '/api/test-runs/1/events') {
+          jsonRes(res, 200, {});
+        } else if (req.url === '/api/test-runs/1/case-files') {
+          refuse(res, 'STORAGE_QUOTA_FILES_REFUSED');
+        } else if (req.url === '/api/test-runs/1/finish') {
+          finishBody = JSON.parse(req.body);
+          jsonRes(res, 200, {});
+        } else {
+          textRes(res, 404, 'nope');
+        }
+      });
+
+      const ended = await runTwoTests(
+        { streaming: true, liveFileUploads: true, reports: [{ type: 'custom', dir: reportDir() }] },
+        null,
+        // The first test's files are refused before the second test ends.
+        () => vi.waitFor(() => expect(quotaLines()).toHaveLength(1), { timeout: 5000 }),
+      );
+
+      expect(ended).toBeUndefined();
+      expect(runRequests().filter((u) => u === '/api/test-runs/1/case-files')).toHaveLength(1);
+      expect(runRequests()).not.toContain('/api/test-runs/upload');
+      expect(finishBody.hasPendingUploads).toBe(false);
+      expect(finishBody.metadata.ingestHealth).toEqual({ attachmentsNotKept: 2, reportsNotKept: 1 });
+      expect(quotaLines()).toHaveLength(1);
+    });
+
+    it('a streamed run that falls back after the refusal sends its results alone, counting every file', async () => {
+      let submitBody: any;
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/start') {
+          jsonRes(res, 200, { runId: 1, streamToken: 'tok' });
+        } else if (req.url === '/api/test-runs/1/events') {
+          jsonRes(res, 200, {});
+        } else if (req.url === '/api/test-runs/1/case-files') {
+          refuse(res, 'STORAGE_QUOTA_FILES_REFUSED');
+        } else if (req.url === '/api/test-runs/1/finish') {
+          jsonRes(res, 400, { message: 'Invalid body' });
+        } else if (req.url === '/api/test-runs/submit') {
+          submitBody = JSON.parse(req.body);
+          jsonRes(res, 200, { runId: 2, projectId: 2 });
+        } else {
+          textRes(res, 404, 'nope');
+        }
+      });
+
+      await runTwoTests({ streaming: true, reports: [{ type: 'custom', dir: reportDir() }] });
+
+      expect(runRequests()).not.toContain('/api/test-runs/upload/results');
+      expect(runRequests()).not.toContain('/api/test-runs/upload');
+      expect(submitBody.metadata.ingestHealth).toEqual({
+        attachmentsNotKept: 2,
+        reportsNotKept: 1,
+        submitFallback: { path: 'submit', reason: 'finish-failed' },
+      });
+      expect(quotaLines()).toHaveLength(1);
+    });
+
+    it('says once when the one upload of a run keeps its results and none of its files', async () => {
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/upload') {
+          jsonRes(res, 200, {
+            success: true,
+            runId: 11,
+            projectId: 2,
+            filesNotKept: { count: 3, errorCode: 'STORAGE_QUOTA_FILES_REFUSED' },
+          });
+        } else {
+          textRes(res, 404, 'nope');
+        }
+      });
+
+      const ended = await runTwoTests(
+        { streaming: false, reports: [{ type: 'custom', dir: reportDir() }] },
+        { current: 1, total: 2 },
+      );
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual(['/api/test-runs/upload']);
+      expect(quotaLines()).toHaveLength(1);
+    });
+  });
+
+  describe('refusing the run', () => {
+    for (const { refused, streaming, reports } of [
+      { refused: '/api/test-runs/start', streaming: true, reports: false },
+      { refused: '/api/test-runs/upload/results', streaming: false, reports: true },
+      { refused: '/api/test-runs/upload', streaming: false, reports: true },
+      { refused: '/api/test-runs/submit', streaming: false, reports: false },
+    ]) {
+      it(`at ${refused}: says so once, and asks nothing more and saves no copy, the run's result unchanged`, async () => {
+        server = await startServer((req, res) =>
+          req.url === refused ? refuse(res, 'STORAGE_QUOTA_EXCEEDED') : textRes(res, 404, 'nope'),
+        );
+
+        const ended = await runTwoTests(
+          { streaming, ...(reports ? { reports: [{ type: 'custom', dir: reportDir() }] } : {}) },
+          refused === '/api/test-runs/upload' ? { current: 1, total: 2 } : null,
+        );
+
+        expect(ended).toBeUndefined();
+        expect(urlsHit(server)).toEqual([refused]);
+        expect(warnings).toEqual([RUN_REFUSED_LINE]);
+        expect(recoveryFiles(server.url, projectName)).toEqual([]);
+      });
+    }
+
+    it('the global setup said so: the reporter sends nothing, replays no saved run and says nothing more', async () => {
+      server = await startServer((_req, res) => jsonRes(res, 200, { runId: 1, streamToken: 'tok' }));
+      new CrashRecovery(server.url, projectName).save({ projectName, testCases: [] });
+      writeSetupFailure(projectName, 'Request failed with status 409: Refused.', 'storage-quota');
+
+      const ended = await runTwoTests({ streaming: true, reports: [{ type: 'custom', dir: reportDir() }] });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual([]);
+      expect(warnings).toEqual([]);
+      expect(recoveredRun(server, projectName)).toEqual({ projectName, testCases: [] });
+    });
+
+    it('the replay of a saved run is refused: the copy stays, and the run is not asked for', async () => {
+      server = await startServer((req, res) =>
+        req.url === '/api/test-runs/submit' ? refuse(res, 'STORAGE_QUOTA_EXCEEDED') : textRes(res, 404, 'nope'),
+      );
+      new CrashRecovery(server.url, projectName).save({ projectName, label: 'saved', testCases: [] });
+
+      const ended = await runTwoTests({ streaming: true });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual(['/api/test-runs/submit']);
+      expect(warnings).toEqual([RUN_REFUSED_LINE]);
+      expect(recoveredRun(server, projectName).label).toBe('saved');
+    });
+
+    it('the replay of a saved run is refused for a run the global setup registered: the copy stays, the run goes on', async () => {
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/submit') refuse(res, 'STORAGE_QUOTA_EXCEEDED');
+        else if (req.url === '/api/test-runs/7/begin') jsonRes(res, 200, { runId: 7, streamToken: 'tok' });
+        else if (req.url?.startsWith('/api/test-runs/7/')) jsonRes(res, 200, {});
+        else textRes(res, 404, 'nope');
+      });
+      new CrashRecovery(server.url, projectName).save({ projectName, label: 'saved', testCases: [] });
+      writeSetupInfo({ runId: 7, setupToken: 'setup', projectName });
+
+      const ended = await runTwoTests({ streaming: true });
+
+      expect(ended).toBeUndefined();
+      expect(runRequests().slice(0, 2)).toEqual(['/api/test-runs/submit', '/api/test-runs/7/begin']);
+      expect(runRequests().slice(-1)).toEqual(['/api/test-runs/7/finish']);
+      expect(quotaLines()).toEqual([]);
+      expect(recoveredRun(server, projectName).label).toBe('saved');
+    });
+
+    for (const { refused, reports } of [
+      { refused: '/api/test-runs/submit', reports: false },
+      { refused: '/api/test-runs/upload/results', reports: true },
+    ]) {
+      it(`at ${refused} after the stream opened: says the streamed run stays, and saves the copy that replaces it`, async () => {
+        server = await startServer((req, res) => {
+          if (req.url === '/api/test-runs/start') jsonRes(res, 200, { runId: 1, streamToken: 'tok' });
+          else if (req.url === '/api/test-runs/1/events' || req.url === '/api/test-runs/1/case-files') {
+            jsonRes(res, 200, {});
+          } else if (req.url === '/api/test-runs/1/finish') jsonRes(res, 400, { message: 'Invalid body' });
+          else if (req.url === refused) refuse(res, 'STORAGE_QUOTA_EXCEEDED');
+          else textRes(res, 404, 'nope');
+        });
+
+        const ended = await runTwoTests({
+          streaming: true,
+          ...(reports ? { reports: [{ type: 'custom', dir: reportDir() }] } : {}),
+        });
+
+        expect(ended).toBeUndefined();
+        expect(runRequests()).toContain('/api/test-runs/1/finish');
+        expect(runRequests().slice(-1)).toEqual([refused]);
+        expect(runRequests().filter((u) => !u.startsWith('/api/test-runs/1/'))).toEqual([
+          '/api/test-runs/start',
+          refused,
+        ]);
+        expect(quotaLines()).toEqual([STREAMED_REST_REFUSED_LINE]);
+        const copy = recoveredRun(server, projectName);
+        expect(copy.replacesRun).toEqual({ runId: 1, streamToken: 'tok' });
+        expect(copy.testCases).toHaveLength(2);
+      });
+    }
+  });
+
+  it("reads an older dashboard's 409 without a code as a plain refusal: the stream gives up, the batch is sent and saved", async () => {
+    server = await startServer((req, res) =>
+      req.url === '/api/test-runs/start' || req.url === '/api/test-runs/submit'
+        ? refuse(res, null)
+        : textRes(res, 404, 'nope'),
+    );
+
+    const ended = await runTwoTests({ streaming: true });
+
+    expect(ended).toBeUndefined();
+    expect(urlsHit(server)).toEqual(['/api/test-runs/start', '/api/test-runs/submit']);
+    expect(quotaLines()).toEqual([]);
+    expect(warnings.join('\n')).toContain('Live streaming is unavailable');
+    expect(recoveredRun(server, projectName).testCases).toHaveLength(2);
+  });
+
+  describe('read-only', () => {
+    const READ_ONLY_LINE =
+      "[Piwi Dashboard] The dashboard is read-only, so it takes no results for now. The tests and the run's exit code are not affected.";
+    const RESULTS_HELD_LINE =
+      "[Piwi Dashboard] The dashboard is read-only, so it takes nothing more for now: it holds this run's results, and what was left to send of the run (traces, videos, screenshots, reports or coverage) was not sent. The tests and the run's exit code are not affected.";
+    const COPY_SAVED_LINE =
+      "[Piwi Dashboard] This run's results are saved on this machine: a later run sends them once the dashboard is writable again.";
+    let infos: string[];
+
+    beforeEach(() => {
+      infos = [];
+      vi.spyOn(console, 'log').mockImplementation((line: unknown) => void infos.push(String(line)));
+    });
+
+    /** Save the copy of an earlier run, written `secondsAgo` seconds ago. */
+    function saveEarlierRun(label: string, secondsAgo: number): void {
+      const before = new Set(recoveryFiles(server.url, projectName));
+      new CrashRecovery(server.url, projectName).save({ projectName, deliveryKey: label, label, testCases: [] });
+      const at = new Date(Date.now() - secondsAgo * 1000);
+      for (const file of recoveryFiles(server.url, projectName)) if (!before.has(file)) fs.utimesSync(file, at, at);
+    }
+
+    /** The answers of a dashboard that takes the run: its stream as run 1, its batch as run 21, held for its files. */
+    function takesTheRun(url: string, res: Parameters<typeof jsonRes>[0]): void {
+      if (url === '/api/test-runs/start') jsonRes(res, 200, { runId: 1, streamToken: 'tok' });
+      else if (url === '/api/test-runs/upload/results') {
+        jsonRes(res, 200, { success: true, runId: 21, projectId: 2, streamToken: 'held' });
+      } else if (url === '/api/test-runs/upload' || url === '/api/test-runs/submit') {
+        jsonRes(res, 200, { success: true, runId: 21, projectId: 2 });
+      } else if (url.startsWith('/api/test-runs/1/') || url.startsWith('/api/test-runs/21/')) jsonRes(res, 200, {});
+      else textRes(res, 404, 'nope');
+    }
+
+    /** A dashboard that takes the run until it is asked `turnsAt`, then refuses that and every later write as read-only. */
+    function readOnlyFrom(turnsAt: string): Promise<FakeServer> {
+      let readOnly = false;
+      return startServer((req, res) => {
+        readOnly ||= req.url === turnsAt;
+        if (readOnly && req.method !== 'GET') refuse(res, 'READ_ONLY');
+        else takesTheRun(req.url, res);
+      });
+    }
+
+    /** Wait until the run said that the dashboard is read-only. */
+    const toldReadOnly = () => vi.waitFor(() => expect(warnings).toContain(READ_ONLY_LINE), { timeout: 5000 });
+
+    for (const { at, streaming, reports, shard } of [
+      { at: '/api/test-runs/start', streaming: true, reports: false, shard: null },
+      { at: '/api/test-runs/upload/results', streaming: false, reports: true, shard: null },
+      { at: '/api/test-runs/upload', streaming: false, reports: true, shard: { current: 1, total: 2 } },
+      { at: '/api/test-runs/submit', streaming: false, reports: false, shard: null },
+    ]) {
+      it(`at ${at}: says so once, sends nothing more and saves the run for a later run, its result unchanged`, async () => {
+        server = await readOnlyFrom(at);
+
+        const ended = await runTwoTests(
+          { streaming, ...(reports ? { reports: [{ type: 'custom', dir: reportDir() }] } : {}) },
+          shard,
+        );
+
+        expect(ended).toBeUndefined();
+        expect(urlsHit(server)).toEqual([at]);
+        expect(warnings).toEqual([READ_ONLY_LINE]);
+        expect(infos).toContain(COPY_SAVED_LINE);
+        const copy = recoveredRun(server, projectName);
+        expect(copy.testCases).toHaveLength(2);
+        expect(copy.replacesRun).toBeUndefined();
+      });
+    }
+
+    for (const { at, streaming, reports } of [
+      { at: '/api/test-runs/upload', streaming: true, reports: true },
+      { at: '/api/test-runs/21/case-files', streaming: false, reports: true },
+    ]) {
+      it(`at ${at} once the dashboard took the run's results: says it holds them, and saves no copy`, async () => {
+        server = await readOnlyFrom(at);
+
+        const ended = await runTwoTests({
+          streaming,
+          ...(reports ? { reports: [{ type: 'custom', dir: reportDir() }] } : {}),
+        });
+
+        expect(ended).toBeUndefined();
+        expect(runRequests().filter((u) => u === at)).toHaveLength(1);
+        expect(runRequests().slice(-1)).toEqual([at]);
+        expect(warnings).toEqual([RESULTS_HELD_LINE]);
+        expect(infos).not.toContain(COPY_SAVED_LINE);
+        expect(recoveryFiles(server.url, projectName)).toEqual([]);
+      });
+    }
+
+    it('names the run the global setup registered, with its setup token, when the global setup said so', async () => {
+      server = await startServer((req, res) => takesTheRun(req.url, res));
+      writeSetupInfo({ runId: 7, setupToken: 'setup', projectName });
+      markSetupReadOnly(projectName);
+
+      const ended = await runTwoTests({ streaming: true });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual([]);
+      expect(warnings).toEqual([]);
+      expect(infos).toContain(COPY_SAVED_LINE);
+      expect(recoveredRun(server, projectName).replacesRun).toEqual({ runId: 7, setupToken: 'setup' });
+    });
+
+    it('names the run the global setup registered, with its setup token, when its /begin is refused so', async () => {
+      server = await readOnlyFrom('/api/test-runs/7/begin');
+      writeSetupInfo({ runId: 7, setupToken: 'setup', projectName });
+
+      const ended = await runTwoTests({ streaming: true });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual(['/api/test-runs/7/begin']);
+      expect(warnings).toEqual([READ_ONLY_LINE]);
+      const copy = recoveredRun(server, projectName);
+      expect(copy.replacesRun).toEqual({ runId: 7, setupToken: 'setup' });
+      expect(copy.testCases).toHaveLength(2);
+    });
+
+    it("saves a shard's copy naming no run to replace, its stream open or its run registered", async () => {
+      const shard = { current: 1, total: 2 };
+      server = await readOnlyFrom('/api/test-runs/1/finish');
+      await runTwoTests({ streaming: true }, shard);
+      expect(runRequests().slice(-1)).toEqual(['/api/test-runs/1/finish']);
+      const streamed = recoveredRun(server, projectName);
+      expect(streamed.shardIndex).toBe(1);
+      expect(streamed.replacesRun).toBeUndefined();
+
+      writeSetupInfo({ runId: 7, setupToken: 'setup', projectName });
+      markSetupReadOnly(projectName);
+      await runTwoTests({ streaming: true }, shard);
+      const registered = recoveredRuns(server, projectName);
+      expect(registered).toHaveLength(2);
+      expect(registered.map((copy) => copy.replacesRun)).toEqual([undefined, undefined]);
+    });
+
+    it("on a streamed run's events: streams nothing more, and saves the copy that replaces the streamed run", async () => {
+      server = await readOnlyFrom('/api/test-runs/1/events');
+
+      const ended = await runTwoTests({ streaming: true }, null, toldReadOnly);
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual(['/api/test-runs/start', '/api/test-runs/1/events']);
+      expect(warnings).toEqual([READ_ONLY_LINE]);
+      const copy = recoveredRun(server, projectName);
+      expect(copy.replacesRun).toEqual({ runId: 1, streamToken: 'tok' });
+      expect(copy.testCases).toHaveLength(2);
+    });
+
+    it("on a test's files uploaded live: sends no other file, event or /finish, and saves the copy", async () => {
+      server = await readOnlyFrom('/api/test-runs/1/case-files');
+
+      const ended = await runTwoTests({ streaming: true, liveFileUploads: true }, null, toldReadOnly);
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual([
+        '/api/test-runs/start',
+        '/api/test-runs/1/events',
+        '/api/test-runs/1/case-files',
+      ]);
+      expect(warnings).toEqual([READ_ONLY_LINE]);
+      expect(recoveredRun(server, projectName).replacesRun).toEqual({ runId: 1, streamToken: 'tok' });
+    });
+
+    for (const at of ['/api/test-runs/1/case-files', '/api/test-runs/1/finish']) {
+      it(`at a streamed run's ${at.split('/').pop()} as it ends: asks nothing more, and saves the copy`, async () => {
+        server = await readOnlyFrom(at);
+
+        const ended = await runTwoTests({ streaming: true });
+
+        expect(ended).toBeUndefined();
+        expect(runRequests().filter((u) => u === at)).toHaveLength(1);
+        expect(runRequests().slice(-1)).toEqual([at]);
+        expect(runRequests().filter((u) => !u.startsWith('/api/test-runs/1/'))).toEqual(['/api/test-runs/start']);
+        expect(warnings).toEqual([READ_ONLY_LINE]);
+        const copy = recoveredRun(server, projectName);
+        expect(copy.replacesRun).toEqual({ runId: 1, streamToken: 'tok' });
+        expect(copy.testCases).toHaveLength(2);
+      });
+    }
+
+    for (const { at, reports } of [
+      { at: '/api/test-runs/submit', reports: false },
+      { at: '/api/test-runs/upload/results', reports: true },
+    ]) {
+      it(`at ${at} after the stream opened: the ladder stops, and the copy names the streamed run`, async () => {
+        server = await startServer((req, res) => {
+          if (req.url === '/api/test-runs/1/finish') jsonRes(res, 400, { message: 'Invalid body' });
+          else if (req.url === at) refuse(res, 'READ_ONLY');
+          else takesTheRun(req.url, res);
+        });
+
+        const ended = await runTwoTests({
+          streaming: true,
+          ...(reports ? { reports: [{ type: 'custom', dir: reportDir() }] } : {}),
+        });
+
+        expect(ended).toBeUndefined();
+        expect(runRequests().filter((u) => !u.startsWith('/api/test-runs/1/'))).toEqual(['/api/test-runs/start', at]);
+        expect(runRequests().slice(-1)).toEqual([at]);
+        expect(warnings.filter((line) => line === READ_ONLY_LINE)).toHaveLength(1);
+        expect(recoveredRun(server, projectName).replacesRun).toEqual({ runId: 1, streamToken: 'tok' });
+      });
+    }
+
+    it('keeps in the copy the counts of the files the storage quota refused before', async () => {
+      server = await startServer((req, res) => {
+        if (req.url === '/api/test-runs/1/case-files') refuse(res, 'STORAGE_QUOTA_FILES_REFUSED');
+        else if (req.url === '/api/test-runs/1/finish') refuse(res, 'READ_ONLY');
+        else takesTheRun(req.url, res);
+      });
+
+      await runTwoTests({ streaming: true, reports: [{ type: 'custom', dir: reportDir() }] });
+
+      expect(quotaLines()).toHaveLength(1);
+      expect(warnings.filter((line) => line === READ_ONLY_LINE)).toHaveLength(1);
+      expect(recoveredRun(server, projectName).metadata.ingestHealth).toEqual({
+        attachmentsNotKept: 2,
+        reportsNotKept: 1,
+      });
+    });
+
+    it('keeps every saved copy its replay was refused, and saves this run’s copy beside them', async () => {
+      server = await readOnlyFrom('/api/test-runs/submit');
+      saveEarlierRun('first', 20);
+      saveEarlierRun('second', 10);
+
+      const ended = await runTwoTests({ streaming: true });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual(['/api/test-runs/submit']);
+      expect(JSON.parse(server.requests[0]!.body).label).toBe('first');
+      expect(warnings).toEqual([READ_ONLY_LINE]);
+      expect(infos).toContain(
+        '[Piwi Dashboard] The dashboard is read-only: the saved test data of earlier runs is not sent, and stays on this machine for a later run.',
+      );
+      expect(infos).toContain(COPY_SAVED_LINE);
+      const copies = recoveredRuns(server, projectName);
+      expect(copies.map((copy) => copy.label)).toEqual(['first', 'second', null]);
+      expect(copies[2].testCases).toHaveLength(2);
+    });
+
+    it('keeps the copy of each run while it stays read-only, and replays them all once it is writable again', async () => {
+      let readOnly = true;
+      server = await startServer((req, res) => {
+        if (readOnly && req.method !== 'GET') refuse(res, 'READ_ONLY');
+        else takesTheRun(req.url, res);
+      });
+
+      await runTwoTests({ streaming: false });
+      await runTwoTests({ streaming: false });
+      expect(recoveredRuns(server, projectName)).toHaveLength(2);
+      const keys = recoveredRuns(server, projectName).map((copy) => copy.deliveryKey);
+      expect(new Set(keys).size).toBe(2);
+
+      readOnly = false;
+      const before = server.requests.length;
+      await runTwoTests({ streaming: false });
+      const sent = server.requests.slice(before).map((request) => JSON.parse(request.body));
+      expect(
+        sent
+          .map((body) => body.deliveryKey)
+          .slice(0, 2)
+          .sort(),
+      ).toEqual([...keys].sort());
+      expect(sent).toHaveLength(3);
+      expect(recoveryFiles(server.url, projectName)).toEqual([]);
+    });
+
+    it('the global setup said so: the reporter sends nothing, says only that it saved the run, beside the copy kept', async () => {
+      server = await startServer((req, res) => takesTheRun(req.url, res));
+      saveEarlierRun('saved', 10);
+      writeSetupFailure(projectName, 'the dashboard is read-only', 'read-only');
+
+      const ended = await runTwoTests({ streaming: true, reports: [{ type: 'custom', dir: reportDir() }] });
+
+      expect(ended).toBeUndefined();
+      expect(urlsHit(server)).toEqual([]);
+      expect(warnings).toEqual([]);
+      expect(infos).toContain(COPY_SAVED_LINE);
+      const copies = recoveredRuns(server, projectName);
+      expect(copies.map((copy) => copy.label)).toEqual(['saved', null]);
+      expect(copies[1].testCases).toHaveLength(2);
+    });
+
+    for (const told of [false, true]) {
+      it(`says nothing more of a shard split refused as read-only${told ? ', as the global setup said' : ''}`, async () => {
+        server = await startServer((req, res) => {
+          if (req.url === '/api/projects/menu') jsonRes(res, 200, { items: [{ id: 7, name: projectName }] });
+          else if (req.method !== 'GET') refuse(res, 'READ_ONLY');
+          else textRes(res, 404, 'nope');
+        });
+        if (told) writeSetupFailure(projectName, 'the dashboard is read-only', 'read-only');
+        const reporter = new PiwiDashboardReporter({ serverUrl: server.url, projectName, balanceShards: true });
+        const project = { ...fakeSuite(), title: 'chromium', suites: [], tests: [] as any[] };
+        const tests = ['pays', 'ships'].map((title) => fakeTestCase({ title, parent: project }));
+        project.tests = tests;
+        project.allTests = () => tests;
+        const root = { ...fakeSuite(), suites: [project], tests: [], allTests: () => tests };
+        const skipSharding = vi.fn();
+        const config = { ...fakeConfig({ shard: { current: 1, total: 2 } }), argv: ['node', 'playwright', 'test'] };
+
+        await reporter.preprocess({ config, suite: root, testRun: { skipSharding, exclude: vi.fn() } as any });
+
+        expect(urlsHit(server)).toEqual(
+          told ? ['/api/projects/menu'] : ['/api/projects/menu', '/api/projects/7/shard-split'],
+        );
+        expect(skipSharding).not.toHaveBeenCalled();
+        expect(warnings).toEqual(told ? [] : [READ_ONLY_LINE]);
+      });
+    }
+
+    for (const at of ['/api/test-runs/1/events', '/api/test-runs/1/finish']) {
+      it(`reads an older dashboard's 409 without a code at ${at.split('/').pop()} as before: the run goes as a batch`, async () => {
+        server = await startServer((req, res) => (req.url === at ? refuse(res, null) : takesTheRun(req.url, res)));
+
+        const ended = await runTwoTests({ streaming: true });
+
+        expect(ended).toBeUndefined();
+        expect(runRequests().slice(-1)).toEqual(['/api/test-runs/submit']);
+        expect(warnings).not.toContain(READ_ONLY_LINE);
+        expect(recoveryFiles(server.url, projectName)).toEqual([]);
+      });
+    }
   });
 });
 
@@ -1319,7 +2003,25 @@ describe('RunSubmitter local copies', () => {
     expect(urlsHit(server)).toEqual(['/api/test-runs/1/finish', '/api/test-runs/1/finish']);
     expect(submitted?.runId).toBe(1);
     expect(sm.discardBuffered).toHaveBeenCalledOnce();
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName))).toBe(false);
+    expect(recoveryFiles(server.url, projectName)).toEqual([]);
+  });
+
+  it('takes a repeat of /finish refused as read-only as the run not finished, and saves the copy that replaces it', async () => {
+    let finishes = 0;
+    server = await startServer((req, res) => {
+      if (req.url !== '/api/test-runs/1/finish') return textRes(res, 404, 'nope');
+      finishes++;
+      // The answer to the first never arrives; the repeat finds the dashboard read-only.
+      if (finishes === 1) return req.raw.socket?.destroy();
+      jsonRes(res, 409, { statusCode: 409, message: 'Read-only.', data: { errorCode: 'READ_ONLY' } });
+    });
+    const sm = streamSession();
+    const submitted = await submitter(server.url, sm).submit(collectedRun(server.url), { status: 'passed' } as any);
+
+    expect(urlsHit(server)).toEqual(['/api/test-runs/1/finish', '/api/test-runs/1/finish']);
+    expect(submitted).toBeNull();
+    expect(sm.discardBuffered).not.toHaveBeenCalled();
+    expect(recoveredRun(server, projectName).replacesRun).toEqual({ runId: 1, streamToken: 'tok' });
   });
 
   it('falls back to the batch submit once every try at /finish failed, naming the run it streamed', async () => {
@@ -1411,7 +2113,7 @@ describe('RunSubmitter local copies', () => {
     const sm = streamSession();
     await submitter(server.url, sm).submit(collectedRun(server.url), { status: 'passed' } as any);
     expect(sm.discardBuffered).not.toHaveBeenCalled();
-    expect(fs.existsSync(recoveryFilePath(server.url, projectName))).toBe(true);
+    expect(recoveryFiles(server.url, projectName)).toHaveLength(1);
   });
 });
 

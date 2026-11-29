@@ -4,8 +4,11 @@ import { users } from '../../database/schema';
 import { claimAccountToken, releaseAccountToken } from '../../utils/account-tokens';
 import { hashPassword, revokeUserSessions } from '../../utils/auth';
 import { clearUserSession } from '../../utils/auth';
+import { forgetTrustedBrowsers } from '../../utils/two-factor';
 import { checkRateLimit, rateLimitClientIp, rateLimitedError, releaseRateLimit } from '../../utils/rate-limit';
 import { z } from 'zod';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { auditClientIp } from '../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -62,8 +65,20 @@ export default eventHandler(async (event) => {
   // Revoke every existing session for this account so a stolen session cannot
   // outlive the reset, then clear the current cookie for good measure.
   await revokeUserSessions(validated.userId);
+  await forgetTrustedBrowsers(db, validated.userId);
   await clearUserSession(event).catch(() => {});
 
+  const account = updated[0]!;
+  // Whoever holds the emailed link acts as the account it was sent for.
+  await recordAuditEvent(
+    db,
+    { kind: 'user', userId: account.id, name: account.username, ip: auditClientIp(event) },
+    {
+      action: 'auth.password-set',
+      subject: { type: 'user', id: account.id, name: account.username },
+      details: { link: validated.purpose },
+    },
+  );
   console.info('[auth/reset-password] Password reset for user %d', validated.userId);
   return { success: true, username: updated[0]!.username };
 });

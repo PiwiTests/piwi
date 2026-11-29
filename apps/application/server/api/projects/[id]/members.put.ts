@@ -1,5 +1,6 @@
 import { getDatabase } from '../../../database';
 import { getRequestAccess } from '../../../utils/auth';
+import { requestAuditActor } from '../../../utils/audit';
 import { requireProjectAccess, requireRouteId } from '../../../utils/project-access';
 import {
   accessRefusal,
@@ -68,8 +69,7 @@ export default eventHandler(async (event) => {
   const db = await getDatabase();
   try {
     await replaceProjectMembers(db, id, parsed.data.entries, {
-      // With authentication off the caller is a virtual administrator with no users row.
-      userId: currentUser.id || null,
+      ...requestAuditActor(event, currentUser),
       access: await getRequestAccess(event),
     });
     return { success: true as const, members: await getProjectMemberViews(db, id) };

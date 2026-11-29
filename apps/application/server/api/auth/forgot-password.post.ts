@@ -4,6 +4,8 @@ import { mintAccountToken } from '../../utils/account-tokens';
 import { isEmailConfigured, sendEmail, renderPasswordResetEmail } from '../../utils/email';
 import { checkRateLimit, rateLimitClientIp, rateLimitedError } from '../../utils/rate-limit';
 import { z } from 'zod';
+import { recordAuditEvent } from '#shared/handlers/audit-events';
+import { auditClientIp } from '../../utils/audit';
 
 defineRouteMeta({
   openAPI: {
@@ -39,9 +41,14 @@ export default eventHandler(async (event) => {
   }
 
   const token = await mintAccountToken(db, user.id, 'reset', user.email);
+  await recordAuditEvent(
+    db,
+    { kind: 'anonymous', ip: auditClientIp(event) },
+    { action: 'auth.password-reset-requested', subject: { type: 'user', id: user.id, name: user.username } },
+  );
   const { html, text } = renderPasswordResetEmail(token, user.username);
 
-  sendEmail({ to: user.email, subject: 'Reset your Piwi Dashboard password', html, text }).catch((e) =>
+  sendEmail({ to: user.email, subject: 'Reset your Piwi password', html, text }).catch((e) =>
     console.error('[auth/forgot-password] Failed to send email:', e),
   );
 

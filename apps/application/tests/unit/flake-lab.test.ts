@@ -430,6 +430,61 @@ describe('recording results', () => {
     });
   });
 
+  test('records the experiment of a plan that recorded none, for a test of the project alone', async () => {
+    const before = (await db.select().from(schema.flakeExperiments)).length;
+    const control = { id: 'control', conditions: [], runs: 10, matchingFailures: 0, otherFailures: 0 };
+    await expect(lab.recordFlakeResults(db as never, 1, { experimentId: null, arms: [control] })).rejects.toMatchObject(
+      {
+        statusCode: 400,
+      },
+    );
+    await expect(
+      lab.recordFlakeResults(db as never, 1, { experimentId: null, testCaseId: OTHER_PROJECT_CASE, arms: [control] }),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    await expect(
+      lab.recordFlakeResults(db as never, 1, {
+        experimentId: null,
+        testCaseId: FLAKY,
+        arms: [{ ...control, id: 'suspect-1', conditions: DELAY }],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(await db.select().from(schema.flakeExperiments)).toHaveLength(before);
+
+    const res = await lab.recordFlakeResults(
+      db as never,
+      1,
+      {
+        experimentId: null,
+        testCaseId: FLAKY,
+        failureCommit: 'abc1234',
+        source: 'desktop',
+        machine: 'dev-box',
+        commit: 'abc1234',
+        playwrightProject: 'chromium',
+        arms: [control, { id: 'suspect-1', conditions: DELAY, runs: 0, matchingFailures: 0, otherFailures: 0 }],
+      },
+      { now: new Date(NOW.getTime() - 365 * DAY) },
+    );
+    expect(res).toMatchObject({ kind: 'reproduce', verdict: 'not-reproduced' });
+    const [experiment] = await db
+      .select()
+      .from(schema.flakeExperiments)
+      .where(eq(schema.flakeExperiments.id, res.experimentId));
+    expect(experiment).toMatchObject({
+      projectId: 1,
+      testCaseId: FLAKY,
+      kind: 'reproduce',
+      failureCommit: 'abc1234',
+      commit: 'abc1234',
+      source: 'desktop',
+      machine: 'dev-box',
+      verifiesArmId: null,
+    });
+    expect(experiment!.finishedAt).toBeInstanceOf(Date);
+    const arms = await db.select().from(schema.flakeArms).where(eq(schema.flakeArms.experimentId, res.experimentId));
+    expect(arms.map((a) => a.armKey)).toEqual(['control', 'suspect-1']);
+  });
+
   test('lists finished experiments newest first, with each suspect’s latest result', async () => {
     const experiments = await lab.listFlakeExperiments(db as never, FLAKY);
     expect(experiments.every((e) => e.finishedAt)).toBe(true);

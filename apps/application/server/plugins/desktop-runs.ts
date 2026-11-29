@@ -1,8 +1,9 @@
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../database';
 import { projects } from '../database/schema';
-import { setRunTargetVersion } from '@piwitests/editor/run-target';
+import { setRunTargetKind, setRunTargetVersion } from '@piwitests/editor/run-target';
 import { startDesktopRuns } from '../utils/desktop-runs';
+import { dashboardVersion } from '../utils/app-version';
 
 // The desktop (Tauri) build only: the hub of the Playwright runs the shell
 // starts (`utils/desktop-runs.ts`), opened as the server starts and closed with
@@ -11,7 +12,8 @@ import { startDesktopRuns } from '../utils/desktop-runs';
 export default defineNitroPlugin((nitroApp) => {
   const token = process.env.PIWI_DESKTOP_TOKEN;
   if (!token) return;
-  const version = String(useRuntimeConfig().public.appVersion ?? '');
+  const version = dashboardVersion();
+  setRunTargetKind('desktop');
   setRunTargetVersion(version);
   const opening = startDesktopRuns({
     token,

@@ -1,7 +1,7 @@
 # Reporter architecture
 
 A map for contributors. The `@piwitests/reporter` package collects Playwright
-test results and sends them to a Piwi Dashboard server. It also ships the `piwi`
+test results and sends them to a Piwi server. It also ships the `piwi`
 command line (`src/cli/`) and the agent skills that `piwi init` installs
 (`templates/skills/`). The rules to follow when you change it are in
 [`AGENTS.md`](AGENTS.md).
@@ -60,7 +60,7 @@ What the package does to a user's run, process by process.
   Actions the unprefixed `::notice` lines naming the run's page as it starts and as it lands (`ci-output.ts`); outside
   CI, in a terminal other than a dumb one, the run's page as an OSC 8 link and its progress as OSC 9;4, cleared as the
   run or its process ends (`internal/support/terminal.ts`, `PIWI_TERMINAL_PROGRESS`).
-  On Windows the private files (the setup file, the stream buffer, the recovery file, the
+  On Windows the private files (the setup file, the stream buffer, the recovery files, the
   workers' resource census, the run's log, the ARIA sample set) live in `%LOCALAPPDATA%\piwi\tmp` instead
   (`privateTempDir`), a folder of this user's alone, whatever account runs the tests; a
   recovery file an older reporter left in `os.tmpdir()` is moved there on the next run.
@@ -87,8 +87,13 @@ What the package does to a user's run, process by process.
 - The boxed stack prefix `internal/capture/quiet-capture.ts` adds for this package's
   `dist/`, so a wrapped action is located at the test's line.
 - The resource ledger's listener on the worker's Playwright instrumentation (its
-  `runBeforeCloseBrowserContext` hook marks when a context's close began), its wrappers on
-  the browser types' `launch`/`connect` (and `connectOverCDP`), and its wrapper on the
+  `runAfterCreateBrowserContext` hook reports each context the worker opens, from inside
+  the call that opened it, and no other: `browser.on('context')`, from Playwright 1.60, also
+  reports the contexts another client opens on a browser the worker shares, through
+  `browser.bind` or a shared browser server; its `runBeforeCloseBrowserContext` hook marks
+  when a context's close began, before its `close` event), its wrappers on
+  the browser types' `launch`/`connect` (and `connectOverCDP`), which have no event for the
+  browsers they open, put back as the ledger uninstalls, and its wrapper on the
   `sendMessageToServer` of the worker's connection and of each browser it connects to,
   put back as that browser disconnects (internal, feature-checked). The wrapper reads each
   call a test makes to know when and from which line it last used each page, context,
@@ -541,7 +546,8 @@ What the package does to a user's run, process by process.
   stops, saying what the instance last answered, until the run is shared again. A 401 (an
   instance started again that does not take the key) or a 404 (the project's live view
   off) skips the quick retries: the instance may take the key back. A 403 or 410 gives the
-  key up at once, for the worker's life, the run channel hearing why. A stream replaced by
+  key up at once, for the worker's life, the run channel hearing why, and so does a post
+  refused as the instance is read-only (409 naming `READ_ONLY`, `@piwitests/core/refusal`). A stream replaced by
   another (shared again at once) or closed for good is done with: nothing is tried again
   for it.
 - The same fixture takes `PIWI_LIVE_VIEW` out of the worker's `process.env` until its
@@ -821,6 +827,28 @@ What the package does to a user's run, process by process.
 Playwright runs the **reporter** in the main process and **fixtures** in each test
 worker. They never share memory: they communicate through `piwi-*` testInfo attachments.
 
+Before `onBegin`, Playwright 1.62 and later call the reporter's `preprocess` with the built suite (unsharded) and the
+`TestRun` that reads and changes what runs, which answers only until the call returns. The reporter reads there what
+it keeps for the rest of the run: each suite's mode (`testRun.mode`, Playwright 1.65 and later), which
+`MetadataCollector.readSuiteModes` keeps by suite, the same objects `onBegin` and `onTestBegin` hand over;
+`getSuiteInfo` and the serial files read it, else `_parallelMode` by the same rule.
+
+It changes the run only when asked, with the dashboard's answers, all asked within one 10-second deadline
+(`internal/support/test-run-edits.ts`, never a setup or teardown project, which `TestRun` refuses to change):
+
+- **Pass reuse** (`PIWI_PLAN` with `PIWI_PLAN_SKIP`, set by `piwi run --plan` on Playwright 1.62 and later,
+  `internal/support/plan-skip.ts`): it reads the plan and skips each reused test with `testRun.skip`, matched by the
+  test list line the plan names it with, its reason the run whose pass stands in for it. The reporter keeps their ids
+  and leaves them out of everything it counts and sends (`reusedTestIds`), and stamps `metadata.piwiPlan`. A plan it
+  cannot read runs every test, and in a shard the whole suite (`skipSharding`): Playwright splits a suite holding
+  skipped tests apart from one without, so a shard that skipped nothing would not line up with the others.
+- **Balanced shards** (`balanceShards`, `internal/support/shard-split.ts`): it lists the tests in a stable order, each
+  with its group (`MetadataCollector.shardGroup`: the tests Playwright keeps in one worker), asks the dashboard for each
+  one's shard, and with an answer that covers them all takes sharding from Playwright and excludes the others, a whole
+  suite at once. The dashboard stores the split by its listing, so every shard reads the same answer. A shard that
+  gets no usable answer lets Playwright split the run, which lines up with the other shards only when they got none
+  either.
+
 ```
             TEST WORKER                                MAIN PROCESS
   ┌───────────────────────────┐            ┌──────────────────────────────────┐
@@ -871,9 +899,15 @@ On `onEnd`, the collected run is handed to `RunSubmitter`, which tries, in order
    large go on to rung 3,
 3. **plain JSON `/submit`**: last resort; an answer that is a repeat of a run held from its results, with a token,
    sends the files and reports as in parts too,
-4. **crash recovery**: on total failure, persist the payload to disk for the next run: one owner-only file per
-   dashboard and project, replayed to that dashboard only and deleted once it took the run (or refused it as
-   invalid).
+4. **crash recovery**: on total failure, persist the payload to disk for a later run
+   (`internal/streaming/crash-recovery.ts`): one owner-only file per run, named by the dashboard and project's key and
+   the run's delivery key, so two runs of a project on one machine never write one file. A dashboard and project keep
+   at most 20 runs and 100 MB of copies: past either, the oldest go, with a warning naming how many runs were dropped.
+   The copies are replayed to their dashboard only, oldest first and one at a time, each deleted once the dashboard
+   took its run (or refused it as invalid); the first other failure (read-only, the storage quota, a sign-in refused,
+   no answer) keeps it and the copies after it for a later run. The single file an older reporter kept per dashboard
+   and project is replayed with them, as the oldest. Two runs that replay one copy at once send it under one delivery
+   key, which the dashboard stores once.
 
 The stream itself opens in the background from `onBegin` (`StreamManager.start`): `/begin`
 for the run the global setup registered (a 409 sets it aside for a `/start`), else `/start`.
@@ -894,21 +928,60 @@ A 401 with no credential configured, or a failed login, stops the ladder at once
 the run goes to crash recovery. Nothing in the ladder throws out of `onEnd`, since Playwright counts a reporter's
 error as a failure of the run. Every rung carries one `deliveryKey` per run, so a dashboard that stored a slow
 upload stores the `/submit` that follows it, or the recovery copy, once. A batch rung that follows a stream names the
-streamed run with its token (`replacesRun`, never for a shard), and the dashboard cancels that run while it has not
-settled, one a `/finish` whose answer was lost holds `finalizing` too, so the run's results land in one run.
+streamed run with its token (`replacesRun: { runId, streamToken }`), and one whose run the global setup registered
+but no stream began names that run with its setup token (`{ runId, setupToken }`, `StreamManager.registeredRun`): the
+dashboard cancels the run named while it has not settled, one a `/finish` whose answer was lost holds `finalizing` too,
+so the run's results land in one run. A shard names none, since the other shards share its run: a shard's copy
+replayed later lands as a run of its own beside the sharded run.
 
 A requested run takes rung 1 alone: its request token starts one streamed run, so it has no `/start` after a
 `/begin` 409, no batch upload, no recovery copy and no replay of a saved run, and it finishes with what reached the
 instance even when results were lost on the way. A run that does not finish there is reported and dropped.
 
 A run delivered by a later rung than its first choice carries `metadata.ingestHealth.submitFallback`
-(`{ path: 'upload' | 'submit', reason }`), and a payload sent from crash recovery carries `{ path: 'recovery' }`,
-so the dashboard can say how the run arrived. A stream the dashboard ends while it runs (a 409 to its events or its
-heartbeat: another run with the same run label started and cancelled it) sends nothing more, and the run skips rung 1
-for the batch, with the reason `run-ended`.
+(`{ path: 'upload' | 'submit', reason }`), and a payload sent from crash recovery carries `{ path: 'recovery' }`
+beside the counts of the files its copy left out, so the dashboard can say how the run arrived. A stream the
+dashboard ends while it runs (a 409 to its events or its heartbeat, read-only aside: another run with the same run label
+started and cancelled it) sends nothing more, and the run skips rung 1 for the batch, with the reason `run-ended`.
+
+The dashboard's storage quota answers with a 409 that names its `errorCode` (`internal/submit/storage-quota.ts`, one
+`StorageQuota` a run, the uploader's, shared with the stream and the global setup's setup file), each said once a run and
+neither changing the run's exit code:
+
+- **`STORAGE_QUOTA_FILES_REFUSED`** to a test's `/case-files`, or an `/upload` answered with `filesNotKept`: the
+  dashboard keeps the results alone. No file goes for the rest of the run (no `/case-files`, no report, no multipart
+  rung: a run not delivered yet goes as JSON), and what the reporter did not send is counted, each test and report
+  once, as `tracesNotKept`, `attachmentsNotKept` and `reportsNotKept` in the run's `metadata.ingestHealth`: in the
+  body of `/finish`, `/submit` or the recovery copy when they follow the refusal, else in the upload that carries no
+  report and settles the run (`uploadReportsAndSettle`). The dashboard counts the files it skipped itself.
+- **`STORAGE_QUOTA_EXCEEDED`** to a request that creates a run (`/setup`, `/start`, `/upload/results`, `/upload`,
+  `/submit`, the replay of a saved run): the dashboard refuses new runs. The stream gives up, the ladder stops with
+  no other rung and no recovery copy, the saved runs' copies are kept, and a refusal the global setup heard is
+  written to the setup file, so the reporter sends nothing and says nothing more. Two refusals leave the run alone: the replay's
+  of a run the global setup registered, which still `/begin`s, and a batch rung's after the run's stream opened,
+  where the dashboard keeps what streamed: the ladder stops, said in a line of its own, with the recovery copy saved,
+  which a later run sends to replace the streamed run (`replacesRun`).
+
+A dashboard switched read-only refuses every write with a 409 named **`READ_ONLY`** (`refusedAsReadOnly`), from any
+route. The run's `HttpClient` keeps the first such answer, and every later write (`postJSON`, `putJSON`,
+`postFormData`) fails with it at once, unsent; a GET and a login still go (`HttpClient.readOnly`). It is said once a
+run (`internal/submit/read-only.ts`, `sayWhenReadOnly`), by the global setup, which writes it to the setup file for the
+reporter (`peekSetupReadOnly`, heeded in `preprocess` and `onBegin`), or by the reporter, and never changes the exit
+code. Then the stream stops for good (no event, heartbeat or file, `stopForReadOnly`, the run keeping its id and
+token), the ladder stops with no other rung, and the recovery copy is saved, said in a line of its own once written
+(`READ_ONLY_COPY_SAVED`): it names the run it replaces (`replacesRun`, the streamed run, else the one the global setup
+registered) and keeps the storage quota's counts. The global setup that hears it after `/setup` registered the run
+keeps that registration beside the mark (`markSetupReadOnly`). A replay of saved runs refused so keeps them all
+beside the run's own copy. A run the dashboard took before (a `/finish` answered, results held) keeps no copy, and
+the warning then says the dashboard holds its results and what was left to send was not (`RunSubmitter.resultsHeld`);
+a requested run keeps no copy either. A run that hears it says nothing more of it: no live view key goes to the
+workers, and a shard split refused so leaves Playwright to split the run without a line.
+
+A 409 without one of these codes (an older dashboard) keeps the meaning it has above.
 
 All HTTP to the dashboard goes through `internal/transport/http-client.ts`, which throws `HttpError`
-(carrying `status`) so callers branch on `error.status`, never the message text. A successful answer that is not
+(carrying `status`, and the dashboard's `errorCode` when its answer names one) so callers branch on `error.status`,
+never the message text. A successful answer that is not
 JSON fails as well, naming its content type (a sign-in page or a proxy answering in the dashboard's place), and a
 batch delivery (`/submit`, `/upload`, the recovery replay) counts only when its answer names the run
 (`deliveredRunId`).
@@ -967,8 +1040,11 @@ src/
                init inspects and edits), add-reporter (`run`'s --add-reporter),
                report (the step results init and skills print)
   internal/
-    submit/     run-submitter, uploader, serializer
-    transport/  http-client (+ HttpError), backend-request
+    submit/     run-submitter, uploader, serializer, storage-quota (the dashboard's
+                storage quota as it answered the run), read-only (the lines said
+                as the dashboard refuses a write as read-only and as the copy is saved)
+    transport/  http-client (+ HttpError, the code a dashboard's refusal names
+                read through @piwitests/core/refusal), backend-request
     streaming/  stream-manager, stream-buffer, bounded-queue, crash-recovery,
                 live-resources (a watched run's CPU, memory and open pages,
                 posted as it runs)
@@ -1043,6 +1119,7 @@ src/
                 system-readers (`/proc`, cgroup and `ps` readers),
                 cli-filters, setup-file, private-file (the temp files and their
                 folder: owner-only, checked before they are read), source-snippet, worker-index, errors,
+                test-run-edits, plan-skip, shard-split (what `preprocess` changes of the run),
                 selection-client, selection-env, shard-info, aria-sampling,
                 run-mode, test-paths, reporter-version, connection (the
                 commands' dashboard), playwright-spawn (how commands start

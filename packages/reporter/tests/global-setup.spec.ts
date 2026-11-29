@@ -7,13 +7,20 @@ import { createGlobalSetup } from '../src/public/global-setup.js';
 import { relayRunLog } from '../src/internal/support/run-log.js';
 import type * as RunLog from '../src/internal/support/run-log.js';
 import { PiwiDashboardReporter } from '../src/public/reporter.js';
-import { getSetupFilePath, peekSetupFailure, readSetupInfo } from '../src/internal/support/setup-file.js';
+import {
+  getSetupFilePath,
+  peekSetupFailure,
+  peekSetupReadOnly,
+  peekSetupRefusedForQuota,
+  readSetupInfo,
+} from '../src/internal/support/setup-file.js';
 import {
   ariaSampleIdentity,
   clearAriaSampleFile,
   loadAriaSampleSet,
   resetAriaSampleCache,
 } from '../src/internal/support/aria-sampling.js';
+import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
 
 vi.mock('../src/internal/support/run-log.js', async (importOriginal) => {
   const actual = await importOriginal<typeof RunLog>();
@@ -31,6 +38,8 @@ function startServer(
 ): Promise<{ server: http.Server; url: string; requests: RecordedReq[] }> {
   const requests: RecordedReq[] = [];
   const server = http.createServer((req, res) => {
+    // A fake dashboard answers as one of this wire version does.
+    res.setHeader(WIRE_HEADER, dashboardWireHeader());
     let body = '';
     req.on('data', (chunk) => {
       body += chunk;
@@ -58,6 +67,9 @@ function jsonRes(res: http.ServerResponse, status: number, body: unknown): void 
 }
 
 const PIWI_REPORTER_ENTRY: [string, Record<string, unknown>] = ['@piwitests/reporter', {}];
+
+const READ_ONLY_LINE =
+  "[Piwi Dashboard] The dashboard is read-only, so it takes no results for now. The tests and the run's exit code are not affected.";
 
 /** Delete a project's setup file if the test didn't consume it via readSetupInfo. */
 function cleanupSetupFile(projectName: string): void {
@@ -391,6 +403,122 @@ describe('createGlobalSetup', () => {
       expect(readSetupInfo('global-setup-http-fail')).toBeNull();
       expect(peekSetupFailure('global-setup-http-fail')).toBeNull();
     } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('says once that the dashboard refused the run for its storage quota, and leaves that for the reporter', async () => {
+    const { server, url, requests } = await startServer((_req, res) =>
+      jsonRes(res, 409, {
+        statusCode: 409,
+        message: 'The storage is past its quota.',
+        data: { errorCode: 'STORAGE_QUOTA_EXCEEDED' },
+      }),
+    );
+    cleanupNames.push('global-setup-quota');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let userSetupCalled = false;
+      const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'global-setup-quota' }, async () => {
+        userSetupCalled = true;
+      });
+      await setupFn({ reporter: [PIWI_REPORTER_ENTRY] });
+
+      expect(userSetupCalled).toBe(true);
+      expect(requests.map((r) => r.url)).toEqual(['/api/test-runs/setup']);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([
+        "[Piwi Dashboard] The dashboard refused this run: its storage is past its quota, and past the ceiling at which it refuses new runs. The tests and the run's exit code are not affected, and nothing of this run is sent. A shorter retention on the dashboard frees space, and a higher quota (PIWI_STORAGE_QUOTA_BYTES where the dashboard runs) raises the limit.",
+      ]);
+      expect(peekSetupRefusedForQuota('global-setup-quota')).toBe(true);
+      expect(peekSetupFailure('global-setup-quota')).toBe(
+        'Request failed with status 409: The storage is past its quota.',
+      );
+    } finally {
+      warn.mockRestore();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('says once that the dashboard is read-only, sends nothing more, and leaves that for the reporter', async () => {
+    const { server, url, requests } = await startServer((_req, res) =>
+      jsonRes(res, 409, { statusCode: 409, message: 'Read-only.', data: { errorCode: 'READ_ONLY' } }),
+    );
+    cleanupNames.push('global-setup-read-only');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      let userSetupCalled = false;
+      const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'global-setup-read-only' }, async () => {
+        userSetupCalled = true;
+      });
+      await setupFn({ reporter: [PIWI_REPORTER_ENTRY] });
+
+      expect(userSetupCalled).toBe(true);
+      expect(requests.map((r) => r.url)).toEqual(['/api/test-runs/setup']);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([READ_ONLY_LINE]);
+      expect(peekSetupReadOnly('global-setup-read-only')).toBe(true);
+      expect(peekSetupRefusedForQuota('global-setup-read-only')).toBe(false);
+      expect(readSetupInfo('global-setup-read-only')).toBeNull();
+    } finally {
+      warn.mockRestore();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('keeps the run it registered beside the mark when the dashboard turns read-only after /setup', async () => {
+    const projectName = 'global-setup-read-only-later';
+    const { server, url, requests } = await startServer((req, res) => {
+      if (req.url === '/api/test-runs/setup') return jsonRes(res, 200, { runId: 44, setupToken: 'tok-44' });
+      if (req.url === '/api/projects/menu') return jsonRes(res, 200, { items: [{ id: 9, name: projectName }] });
+      if (req.method === 'PUT') {
+        return jsonRes(res, 409, { statusCode: 409, message: 'Read-only.', data: { errorCode: 'READ_ONLY' } });
+      }
+      return jsonRes(res, 200, {});
+    });
+    cleanupNames.push(projectName);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-read-only-manifest-'));
+    fs.writeFileSync(
+      path.join(dir, 'piwi.manifest.json'),
+      JSON.stringify({ routes: [{ method: 'GET', pattern: '/' }] }),
+    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      const setupFn = createGlobalSetup({ serverUrl: url, projectName, sampleAriaOnPass: false });
+      await setupFn({ reporter: [PIWI_REPORTER_ENTRY], configFile: path.join(dir, 'playwright.config.ts') });
+
+      expect(requests.map((r) => r.url)).toEqual([
+        '/api/test-runs/setup',
+        '/api/projects/menu',
+        '/api/projects/9/surface/manifest',
+      ]);
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([READ_ONLY_LINE]);
+      expect(
+        info.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('/test-runs/44')),
+      ).toHaveLength(1);
+      expect(peekSetupReadOnly(projectName)).toBe(true);
+      expect(readSetupInfo(projectName)).toMatchObject({ runId: 44, setupToken: 'tok-44', projectName });
+    } finally {
+      warn.mockRestore();
+      info.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it('takes a 409 without a code as any other failure to register the run', async () => {
+    const { server, url } = await startServer((_req, res) => jsonRes(res, 409, { message: 'Conflict' }));
+    cleanupNames.push('global-setup-conflict');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await createGlobalSetup({ serverUrl: url, projectName: 'global-setup-conflict' })({
+        reporter: [PIWI_REPORTER_ENTRY],
+      });
+      expect(warn.mock.calls.map(([line]) => line)).toEqual([
+        '[Piwi Dashboard] Could not register global setup: Request failed with status 409: Conflict',
+      ]);
+      expect(peekSetupRefusedForQuota('global-setup-conflict')).toBe(false);
+    } finally {
+      warn.mockRestore();
       await new Promise<void>((r) => server.close(() => r()));
     }
   });

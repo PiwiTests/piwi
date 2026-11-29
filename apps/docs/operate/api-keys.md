@@ -10,15 +10,16 @@ An API key is a long-lived token tied to one user account, and the recommended w
 Playwright reporter and scripts once [authentication](./authentication) is on. A key carries its owner's access: their
 [instance role](./authentication#roles) and the [project roles](./project-access) they hold, directly or through
 their groups. A key for a Member with the Uploader role on one project can read that project and upload to it, and
-nothing else. The key a connected run target receives (the desktop app) is the one exception: it holds
-`run:receive` alone, and serves only that app's routes.
+nothing else. The key a connected run target receives (the desktop app, Piwi Runner) is the one exception: it holds
+`run:receive` and, for the desktop app, `project:read`, and serves only that app's routes.
 
 For CI, give the key to a dedicated account that can only upload: [CI accounts](./project-access#ci-accounts) says
 which role and where.
 
 With authentication on, every endpoint needs a session cookie or an API key whose owner holds the permission the
 endpoint declares (listed per endpoint in the [API docs](https://piwitests.dev/demo/settings/api)). The exceptions are the
-health and version endpoints, the sign-in flows themselves, and live-run streaming, which uses per-run stream tokens.
+health endpoint, the version endpoint (which then answers every field empty), the sign-in flows themselves, and
+live-run streaming, which uses per-run stream tokens.
 
 ## Security properties
 
@@ -120,7 +121,8 @@ Invoke-RestMethod -Method Post -Uri https://your-dashboard.example.com/api/test-
 
 As an alternative to API keys, give the reporter the credentials of a dedicated [CI account](./project-access#ci-accounts),
 created in **Settings → Users**: set `PIWI_USERNAME` (its username or email address) and `PIWI_PASSWORD` as secrets in
-your CI provider (or the `username` and `password` options). An API key wins when both are set.
+your CI provider (or the `username` and `password` options). An API key wins when both are set. An account with
+[two-factor sign-in](./two-factor-sign-in) on cannot sign the reporter in this way: give it an API key.
 
 The reporter signs in once per run, when it opens the run's stream (at the end of the run with `streaming: false`), and
 uses the session for every request of the run; the global setup step signs in once more, in its own process, when it

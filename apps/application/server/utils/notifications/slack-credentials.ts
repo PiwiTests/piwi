@@ -11,7 +11,9 @@ import { notificationChannels } from '../../database/schema';
 import type { DbClient } from '../../database';
 import { decryptSecret, getEncryptionKey } from '../crypto';
 import { freeName, sealCredentialSecret, withCredential, type CredentialActor } from '../credentials';
-import { insertCredential } from '#shared/handlers/credentials';
+import { insertCredential, recordCredentialSaved } from '#shared/handlers/credentials';
+import { actorUserId } from '#shared/handlers/audit-events';
+import type { AuditActor } from '#shared/audit-events';
 import { SLACK_API_ENDPOINT, SLACK_POST_MESSAGE_URL } from '#shared/credentials';
 import { postSlackApiMessage } from './slack-api';
 
@@ -23,12 +25,15 @@ export function channelCredentialId(config: Record<string, unknown> | null | und
   return typeof id === 'number' && Number.isInteger(id) && id > 0 ? id : null;
 }
 
-/** Save the bot token typed for a new channel of the instance as a credential named after it. Returns its id. */
+/**
+ * Save the bot token typed for a new channel of the instance as a credential named after it, recorded as `actor`'s
+ * (none for the import, which records nothing). Returns its id.
+ */
 export async function saveSlackChannelCredential(
   db: DbClient,
-  input: { name: string; token: string; createdBy: number | null },
+  input: { name: string; token: string; actor?: AuditActor },
 ): Promise<number> {
-  return insertCredential(
+  const id = await insertCredential(
     db,
     {
       name: await freeName(db, input.name),
@@ -42,8 +47,10 @@ export async function saveSlackChannelCredential(
       disabled: false,
     },
     sealCredentialSecret(SLACK_API_ENDPOINT, input.token),
-    input.createdBy,
+    input.actor ? actorUserId(input.actor) : null,
   );
+  if (input.actor) await recordCredentialSaved(db, input.actor, id, null, false);
+  return id;
 }
 
 /**
@@ -112,8 +119,7 @@ export async function importSlackChannelTokens(db: DbClient): Promise<number> {
         const now = (current?.config ?? {}) as Record<string, unknown>;
         if (now.token !== config.token) return null;
         const credentialId =
-          made.get(token) ??
-          (await saveSlackChannelCredential(tx as unknown as DbClient, { name: row.name, token, createdBy: null }));
+          made.get(token) ?? (await saveSlackChannelCredential(tx as unknown as DbClient, { name: row.name, token }));
         const { token: _sealed, ...rest } = now;
         await tx
           .update(notificationChannels)

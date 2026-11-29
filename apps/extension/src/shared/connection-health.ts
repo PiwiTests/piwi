@@ -1,9 +1,12 @@
+import { APP_KEY_ONLY_CODE, notRunning, refusalCode } from '@piwitests/core/refusal';
+import type { WireGap } from '@piwitests/core/wire-version';
 import { t, tNodes, uiLanguage } from './i18n.js';
 
 /**
  * Whether the connected Piwi instance still answers, as the last request to it
- * went: the background worker's catalog, locator index and bug-report requests
- * and the settings page's read of the URL patterns record their outcome here,
+ * went: the background worker's catalog, locator index and bug-report requests,
+ * the Runs window's CI requests and the settings page's read of the URL
+ * patterns record their outcome here,
  * and the popup and the settings page show it. Kept in `chrome.storage.local`
  * (no secret: an address, an outcome and two times), for the instance it was
  * read from only, so a record of another instance never shows.
@@ -14,11 +17,12 @@ export const CONNECTION_HEALTH_KEY = 'piwiConnectionHealth';
 /**
  * How a request to the instance went: `ok` when it answered as Piwi with the
  * key accepted, `unauthorized` when it refused the key, `unreachable` when
- * nothing answered, `error` for any other answer.
+ * nothing answered, `not-running` when a page in front of it said that no
+ * instance runs behind it, `error` for any other answer.
  */
-export type HealthOutcome = 'ok' | 'unauthorized' | 'unreachable' | 'error';
+export type HealthOutcome = 'ok' | 'unauthorized' | 'unreachable' | 'not-running' | 'error';
 
-const OUTCOMES: readonly HealthOutcome[] = ['ok', 'unauthorized', 'unreachable', 'error'];
+const OUTCOMES: readonly HealthOutcome[] = ['ok', 'unauthorized', 'unreachable', 'not-running', 'error'];
 
 export interface ConnectionHealth {
   /** The instance address the request went to, as `ConnectionSettings.instanceUrl` names it. */
@@ -64,12 +68,18 @@ function fillsIn(message: string, template: string): boolean {
  * to show, so the outcome is read from which sentence it is. An answer that
  * says the instance works and the key is accepted (no locator index for the
  * project, a role that cannot send there, an instance older than the URL
- * patterns) counts as `ok`.
+ * patterns) counts as `ok`. A request passed on unchanged that reached nothing
+ * (`fetch`'s `TypeError`, a redirect refused among them) or that the
+ * extension gave up waiting on (`TimeoutError`) is `unreachable`.
  */
 export function healthOutcome(error: unknown): HealthOutcome {
+  if (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')) {
+    return 'unreachable';
+  }
   const message = error instanceof Error ? error.message : String(error);
   const unreachable = [t('common_instanceUnreachable'), t('common_instanceRedirects'), t('common_desktopUnreachable')];
   if (unreachable.includes(message)) return 'unreachable';
+  if (message === t('common_instanceNotRunning')) return 'not-running';
   // The desktop app kept as the instance: the program at its address did not prove it holds the token.
   if (message === t('common_desktopNotProven')) return 'unauthorized';
   const refused = [401, 403].flatMap((status) => [
@@ -80,6 +90,8 @@ export function healthOutcome(error: unknown): HealthOutcome {
   ]);
   if ([t('common_apiKeyRejected'), t('common_projectKeyRejected'), ...refused].includes(message)) return 'unauthorized';
   const answered = [
+    t('common_instanceReadOnly'),
+    t('common_instanceQuotaFiles'),
     t('common_noLocatorIndex'),
     t('common_sendForbidden'),
     t('common_sendTooLarge'),
@@ -117,9 +129,10 @@ export async function recordConnectionHealth(
 
 /**
  * Runs `request` to the instance at `instanceUrl` and records its outcome:
- * `ok` when it resolves, the outcome its error stands for when it throws, and
- * nothing for a request the extension aborted itself (`AbortError`). The
- * answer or the error is passed on unchanged.
+ * `ok` when it resolves, what its answer says when it resolves with a
+ * `Response` (`answerOutcome`), the outcome its error stands for when it
+ * throws, and nothing for a request the extension aborted itself
+ * (`AbortError`). The answer or the error is passed on unchanged.
  */
 export async function withConnectionHealth<T>(instanceUrl: string, request: () => Promise<T>): Promise<T> {
   let result: T;
@@ -131,8 +144,27 @@ export async function withConnectionHealth<T>(instanceUrl: string, request: () =
     }
     throw error;
   }
-  await recordConnectionHealth(instanceUrl, 'ok');
+  await recordConnectionHealth(instanceUrl, result instanceof Response ? await answerOutcome(result) : 'ok');
   return result;
+}
+
+/**
+ * The outcome of a request resolved with `response`, read from its status and the code of its refusal: a 401 refuses
+ * the key, and a 403 only when it names the key (`APP_KEY_ONLY_CODE`), as one that refuses a watch or a control leaves
+ * the key accepted. Another refusal of the dashboard's own (a body with a code) is `ok`, and an answer without one,
+ * from something else at the address, is `error`.
+ */
+async function answerOutcome(response: Response): Promise<HealthOutcome> {
+  if (response.ok) return 'ok';
+  const code = refusalCode(
+    await response
+      .clone()
+      .text()
+      .catch(() => ''),
+  );
+  if (notRunning(response.status, code)) return 'not-running';
+  if (response.status === 401 || (response.status === 403 && code === APP_KEY_ONLY_CODE)) return 'unauthorized';
+  return code ? 'ok' : 'error';
 }
 
 export async function clearConnectionHealth(): Promise<void> {
@@ -199,9 +231,20 @@ export function healthSentence(
       });
     case 'unreachable':
       return tNodes('common_healthUnreachable', { host, time: since, settings: settings(t('common_healthCheck')) });
+    case 'not-running':
+      return [t('common_healthNotRunning', { host, time: since })];
     default:
       return tNodes('common_healthError', { host, time: since, settings: settings(t('common_healthCheck')) });
   }
+}
+
+/**
+ * The popup's line under that of a connection that works, when the instance's wire version and Piwi Picker's differ:
+ * which of the two to update.
+ */
+export function wireGapSentence(gap: WireGap, instanceUrl: string): string {
+  const host = instanceHost(instanceUrl);
+  return t(gap === 'tool-too-old' ? 'common_healthWireToolTooOld' : 'common_healthWireDashboardTooOld', { host });
 }
 
 /** The settings page's pill: a few words, after the instance's address. */
@@ -213,6 +256,8 @@ export function healthPill(health: ConnectionHealth, now: number = Date.now()): 
       return t('options_healthUnauthorized', { time: clockTime(health.since, now) });
     case 'unreachable':
       return t('options_healthUnreachable', { time: clockTime(health.since, now) });
+    case 'not-running':
+      return t('options_healthNotRunning', { time: clockTime(health.since, now) });
     default:
       return t('options_healthError', { time: clockTime(health.since, now) });
   }

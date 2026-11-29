@@ -2,6 +2,7 @@ import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  namedRefusal,
   fetchCatalog,
   fetchDesktopHubs,
   fetchLocatorIndex,
@@ -15,6 +16,8 @@ import { clearDesktopSettings, setDesktopSettings } from '../../src/shared/deskt
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import { desktopHealth } from './desktop-health';
 import type * as SecretStore from '../../src/shared/secret-store';
+import { wireHeaders } from '../../src/shared/wire-gap.js';
+import { t } from '../../src/shared/i18n';
 
 // The extension's IndexedDB, in memory: the client reads the key from it.
 const secrets = memorySecretArea();
@@ -119,6 +122,15 @@ describe('responses as the dashboard sends them', () => {
     expect(await fetchProjects(settings)).toEqual([{ id: 2, name: 'api', label: 'API' }]);
   });
 
+  test('a page in front of the instance saying it is not running is said in Piwi Picker’s words', async () => {
+    answer({ statusCode: 503, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } }, 503);
+    expect(await testConnection(settings)).toEqual({ ok: false, error: t('common_instanceNotRunning') });
+    await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_instanceNotRunning'));
+    await expect(fetchProjects(settings)).rejects.toThrow(t('common_instanceNotRunning'));
+    answer({ message: 'Overloaded' }, 503);
+    await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_catalogFailed', { status: 503 }));
+  });
+
   test('fetchCatalog reads the entries out of { items }', async () => {
     const entry = { id: 5, name: 'login', kind: 'helper' };
     answer({ items: [{ id: 5, name: 'login', entry }] });
@@ -141,7 +153,7 @@ describe('responses as the dashboard sends them', () => {
     expect(await fetchLocatorIndex(settings, 1)).toEqual(index);
     const call = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]!;
     expect(call[0]).toBe('https://piwi.example.com/api/projects/1/locator-index');
-    expect((call[1] as RequestInit).headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect((call[1] as RequestInit).headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
   });
 
   test('fetchLocatorIndex asks for a branch, and reads an index without branches as every branch', async () => {
@@ -163,11 +175,11 @@ describe('responses as the dashboard sends them', () => {
   test('the key goes only to the instance it was given for', async () => {
     answer({ items: [] });
     await fetchProjects({ ...settings, instanceUrl: 'https://piwi.example.com/' });
-    expect(lastCall()[1].headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect(lastCall()[1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
     // The stored address changed behind the settings page's back: the request goes keyless.
     await fetchProjects({ ...settings, instanceUrl: 'https://elsewhere.example.com' });
     expect(lastCall()[0]).toBe('https://elsewhere.example.com/api/projects/menu');
-    expect(lastCall()[1].headers).toEqual({});
+    expect(lastCall()[1].headers).toEqual(wireHeaders());
   });
 
   test('a key typed and not kept yet is what Save and test sends', async () => {
@@ -175,7 +187,7 @@ describe('responses as the dashboard sends them', () => {
     expect(await testConnection({ ...settings, instanceUrl: 'https://new.example.com' }, 'pd_typed')).toEqual({
       ok: true,
     });
-    expect(lastCall()[1].headers).toEqual({ 'X-API-Key': 'pd_typed' });
+    expect(lastCall()[1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_typed' });
   });
 
   test('no request to the instance or the desktop app follows a redirect', async () => {
@@ -342,7 +354,7 @@ describe('the desktop app kept as the instance', () => {
     let calls = programHolding(TOKEN);
     expect(await fetchCatalog(settings, 1)).toEqual([]);
     expect(calls().map(([url]) => url)).toEqual([`${APP}/api/health`, `${APP}/api/projects/1/test-functions`]);
-    expect(calls()[1]![1].headers).toEqual({ 'X-API-Key': TOKEN });
+    expect(calls()[1]![1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': TOKEN });
     // Every request proves it again, a key typed and not kept yet too.
     calls = programHolding(TOKEN);
     expect(await testConnection(settings, TOKEN)).toEqual({ ok: true });
@@ -392,7 +404,41 @@ describe('the desktop app kept as the instance', () => {
     const calls = programHolding('pd_other');
     expect(await fetchCatalog(settings, 1)).toEqual([]);
     expect(calls().map(([url]) => url)).toEqual([`${APP}/api/projects/1/test-functions`]);
-    expect(calls()[0]![1].headers).toEqual({ 'X-API-Key': 'pd_key' });
+    expect(calls()[0]![1].headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
+  });
+});
+
+describe('a refusal the instance names', () => {
+  const refused = (code: string | null) =>
+    Response.json(
+      { statusCode: 409, message: 'The instance’s own sentence.', data: code ? { errorCode: code } : {} },
+      { status: 409 },
+    );
+
+  test('is said in Piwi Picker’s words: read-only, or no files while its storage is full', async () => {
+    expect(await namedRefusal(refused('READ_ONLY'))).toBe(t('common_instanceReadOnly'));
+    expect(await namedRefusal(refused('STORAGE_QUOTA_FILES_REFUSED'))).toBe(t('common_instanceQuotaFiles'));
+  });
+
+  test('says that the instance is not running, when a page in front of it answers so', async () => {
+    const notRunning = (status: number) =>
+      Response.json(
+        { statusCode: status, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } },
+        { status },
+      );
+    expect(await namedRefusal(notRunning(503))).toBe(t('common_instanceNotRunning'));
+    expect(await namedRefusal(notRunning(409))).toBeNull();
+    expect(await namedRefusal(notRunning(502))).toBeNull();
+  });
+
+  test('leaves any other answer to the caller, its body unread', async () => {
+    const duplicate = refused(null);
+    expect(await namedRefusal(duplicate)).toBeNull();
+    expect(await duplicate.json()).toMatchObject({ message: 'The instance’s own sentence.' });
+    expect(await namedRefusal(new Response('Bad gateway', { status: 502 }))).toBeNull();
+    const unavailable = new Response('Service unavailable', { status: 503 });
+    expect(await namedRefusal(unavailable)).toBeNull();
+    expect(await unavailable.text()).toBe('Service unavailable');
   });
 });
 

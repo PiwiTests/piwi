@@ -20,10 +20,6 @@ const endpoint = computed(() =>
 );
 
 const result = ref<CredentialUseResult | 'all'>('all');
-const items = ref<CredentialUseEntry[]>([]);
-const nextCursor = ref<number | null>(null);
-const loading = ref(false);
-const failed = ref<string | null>(null);
 
 const RESULT_LABELS: Record<CredentialUseResult, string> = {
   sent: 'Sent',
@@ -42,29 +38,13 @@ const RESULT_CLASS: Record<CredentialUseResult, string> = {
   refused: 'text-error',
 };
 
-/** The newest request: an answer to an older one (another filter, another credential) is dropped. */
-let latest = 0;
-
-async function load(more = false) {
-  const request = ++latest;
-  loading.value = true;
-  failed.value = null;
-  try {
-    const answer = await $fetch<UsesAnswer>(endpoint.value, {
-      query: {
-        ...(result.value === 'all' ? {} : { result: result.value }),
-        ...(more && nextCursor.value ? { before: nextCursor.value } : {}),
-      },
-    });
-    if (request !== latest) return;
-    items.value = more ? [...items.value, ...answer.items] : answer.items;
-    nextCursor.value = answer.nextCursor;
-  } catch (e) {
-    if (request === latest) failed.value = errorMessage(e, 'The log could not be read.');
-  } finally {
-    if (request === latest) loading.value = false;
-  }
-}
+const { items, nextCursor, loading, failed, load } = useCursorPages<CredentialUseEntry>(
+  (before) =>
+    $fetch<UsesAnswer>(endpoint.value, {
+      query: { ...(result.value === 'all' ? {} : { result: result.value }), ...(before ? { before } : {}) },
+    }),
+  'The log could not be read.',
+);
 
 watch([() => props.credentialId, result], () => load(), { immediate: true });
 </script>
@@ -94,7 +74,10 @@ watch([() => props.credentialId, result], () => load(), { immediate: true });
         </div>
         <p class="text-xs text-muted">
           <ClientDate :date="use.lastAt" />
-          · {{ use.actor ?? 'the instance' }}<template v-if="use.apiKey"> (API key “{{ use.apiKey }}”)</template>
+          · {{ use.actor ?? 'the instance'
+          }}<template v-if="use.remoteUser">
+            as <span class="font-mono">{{ use.remoteUser }}</span></template
+          ><template v-if="use.apiKey"> (API key “{{ use.apiKey }}”)</template>
           <template v-if="use.subjectId"> · {{ use.subjectName ?? `action ${use.subjectId}` }}</template>
         </p>
         <p v-if="use.destination" class="text-xs text-muted font-mono break-all">{{ use.destination }}</p>

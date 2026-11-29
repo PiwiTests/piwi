@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { getDatabase, type DbClient } from '../../../database';
 import { testRuns, testCases, testRunsCases, files } from '../../../database/schema';
 import { eq, and, desc, isNull } from 'drizzle-orm';
@@ -6,7 +5,7 @@ import { runEventBus } from '../../../utils/run-events';
 import { parseLocation } from '#shared/parse-location';
 import { validateAndReviveRun } from '../../../utils/revive-run';
 import { matchesShardToken, matchesStreamToken, readShardTokensFromMeta } from '../../../utils/shard-tokens';
-import { upsertTraceBlob, upsertTraceFile, findTraceBlob } from '../../../utils/trace-blobs';
+import { upsertTraceFileAt, findTraceBlob } from '../../../utils/trace-blobs';
 import { deriveTraceEvidence } from '../../../utils/trace-fallback-evidence';
 import { recordIngestHealth } from '../../../utils/ingest-health';
 import { resolveRepeatEachIndex } from '../../../utils/inserted-run-cases';
@@ -19,13 +18,14 @@ import { streamMultipart } from '../../../utils/multipart-stream';
 import { resolveMaxUploadBytes } from '../../../utils/upload-limits';
 import { formatBytes } from '#shared/utils/format-bytes';
 import { requireRouteId } from '../../../utils/project-access';
+import { refuseFilesAtQuota } from '../../../utils/storage-quota';
 
 defineRouteMeta({
   openAPI: {
     tags: ['Test Runs'],
     summary: 'Upload trace and attachment files for a test case',
     description:
-      'Upload trace files and attachments for a specific test case during an active streaming run, or for a run held finalizing: one uploaded in parts (`/api/test-runs/upload/results`), or a streamed run whose `/finish` waits for its reports. Authenticated by the run stream token. Supports trace deduplication via SHA-256 hashing and is idempotent on retry.',
+      'Upload trace files and attachments for a specific test case during an active streaming run, or for a run held finalizing: one uploaded in parts (`/api/test-runs/upload/results`), or a streamed run whose `/finish` waits for its reports. Authenticated by the run stream token. Supports trace deduplication via SHA-256 hashing and is idempotent on retry. Once the stored bytes reach `PIWI_STORAGE_QUOTA_BYTES`, answers 409 with `errorCode` `STORAGE_QUOTA_FILES_REFUSED` before any file is stored: the run keeps taking its results.',
     parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }],
     requestBody: {
       content: {
@@ -97,13 +97,14 @@ export default eventHandler(async (event) => {
   // the whole transfer; the file parts are read back one at a time below and the
   // temp directory is removed in the `finally`. The run and the stream token,
   // which clients send ahead of the files, are checked before any file part
-  // reaches the disk.
+  // reaches the disk, then the storage quota, which refuses every file once reached.
   let testRun: CaseFilesRun | undefined;
   const multipart = await streamMultipart(event, {
     maxTotalBytes: maxUploadBytes,
     maxFields: 16,
     beforeFiles: async (fields) => {
       testRun = await authorizeCaseFilesRun(db, id, fields.get('streamToken'));
+      await refuseFilesAtQuota(db);
     },
   });
   try {
@@ -288,12 +289,7 @@ async function handleCaseFiles(
     try {
       let blob: { id: number; path: string; size: number } | null;
       if (traceStreamed) {
-        // Read the streamed trace into memory only now, for the one call that
-        // parses it; the buffer is released as soon as the blob is stored.
-        const data = await readFile(traceStreamed.path);
-        blob = traceHash
-          ? await upsertTraceBlob(testRun.projectId, traceHash, data)
-          : await upsertTraceFile(testRun.projectId, data);
+        blob = await upsertTraceFileAt(testRun.projectId, traceStreamed.path, traceHash);
       } else {
         // Reporter said this blob already exists on the server — look it up
         blob = await findTraceBlob(testRun.projectId, traceHash!);
@@ -345,7 +341,7 @@ async function handleCaseFiles(
       if (existingPaths.has(storagePath)) continue;
 
       try {
-        await storage.writeFile(storagePath, await readFile(fileEntry.path));
+        await storage.writeFileFrom(storagePath, fileEntry.path);
         await db.insert(files).values({
           testRunsCaseId: runCase.id,
           testRunId: id,

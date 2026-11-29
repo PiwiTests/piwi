@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { FormData, HttpClient, runTokenHeaders } from '../src/internal/transport/http-client.js';
+import { FormData, HttpClient, HttpError, runTokenHeaders } from '../src/internal/transport/http-client.js';
 import { desktopTokenProof } from '@piwitests/core/desktop-proof';
 import { Logger } from '../src/internal/support/logger.js';
 
@@ -116,6 +116,117 @@ describe('HttpClient (against fake http.Server)', () => {
         await expect(client.postFormData('/plain', form, null)).rejects.toThrow(/status 403: With authentication off/);
         const html = await client.postJSON('/html', {}, null).catch((error: Error) => error.message);
         expect(html).toBe('Request failed with status 403');
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it("carries the dashboard's error code from a refusal's data, and none from another body", async () => {
+      const answers: Record<string, (res: http.ServerResponse) => void> = {
+        '/coded': (res) =>
+          jsonRes(res, 409, {
+            statusCode: 409,
+            message: 'The storage quota is reached.',
+            data: { errorCode: 'STORAGE_QUOTA_FILES_REFUSED' },
+          }),
+        '/uncoded': (res) => jsonRes(res, 409, { statusCode: 409, message: 'The run has ended.' }),
+        '/not-running': (res) =>
+          jsonRes(res, 503, {
+            statusCode: 503,
+            message: 'This instance is not running: it is starting, or whoever runs it stopped it.',
+            data: { errorCode: 'INSTANCE_NOT_RUNNING' },
+          }),
+        '/plain': (res) => {
+          res.writeHead(409, { 'Content-Type': 'text/plain' });
+          res.end('{"data":');
+        },
+      };
+      const { server, url } = await startServer((req, res) => answers[req.url]!(res));
+      const refusal = (pathname: string, client: HttpClient) =>
+        client.postJSON(pathname, {}, null).catch((error: unknown) => error as HttpError);
+      try {
+        const client = new HttpClient(url, new Logger(false));
+        const coded = await refusal('/coded', client);
+        expect(coded).toBeInstanceOf(HttpError);
+        expect([coded.status, coded.errorCode, coded.message]).toEqual([
+          409,
+          'STORAGE_QUOTA_FILES_REFUSED',
+          'Request failed with status 409: The storage quota is reached.',
+        ]);
+        expect((await refusal('/uncoded', client)).errorCode).toBeNull();
+        // A page in front of the dashboard that says it is not running: its sentence is the log's.
+        const stopped = await refusal('/not-running', client);
+        expect([stopped.status, stopped.errorCode, stopped.message]).toEqual([
+          503,
+          'INSTANCE_NOT_RUNNING',
+          'Request failed with status 503: This instance is not running: it is starting, or whoever runs it stopped it.',
+        ]);
+        expect((await refusal('/plain', client)).errorCode).toBeNull();
+        const form = new FormData();
+        form.append('field', 'value');
+        const upload = await client.postFormData('/coded', form, null).catch((error: unknown) => error as HttpError);
+        expect(upload.errorCode).toBe('STORAGE_QUOTA_FILES_REFUSED');
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it('fails every later write at once, unsent, once the dashboard refuses one as read-only, which it says once', async () => {
+      const readOnly = { statusCode: 409, message: 'The dashboard is read-only.', data: { errorCode: 'READ_ONLY' } };
+      const { server, url, requests } = await startServer((req, res) =>
+        req.method === 'GET' ? jsonRes(res, 200, { read: true }) : jsonRes(res, 409, readOnly),
+      );
+      const refusal = async (request: Promise<unknown>): Promise<HttpError> => {
+        try {
+          await request;
+        } catch (error) {
+          return error as HttpError;
+        }
+        throw new Error('the request was not refused');
+      };
+      try {
+        const client = new HttpClient(url, new Logger(false));
+        const onReadOnly = vi.fn();
+        client.onReadOnly = onReadOnly;
+        const first = await refusal(client.postJSON('/first', {}, null));
+        expect([first.status, first.errorCode, client.readOnly]).toEqual([409, 'READ_ONLY', true]);
+        const form = new FormData();
+        form.append('field', 'value');
+        for (const later of [
+          client.postJSON('/later', {}, null),
+          client.putJSON('/later', {}, null),
+          client.postFormData('/later', form, null),
+        ]) {
+          expect(await refusal(later)).toBe(first);
+        }
+        expect(await client.getJSON('/read', null)).toEqual({ read: true });
+        expect(await client.readJSON('/read', null)).toEqual({ read: true });
+        expect(requests.map((r) => r.url)).toEqual(['/first', '/read', '/read']);
+        expect(onReadOnly).toHaveBeenCalledOnce();
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it('sends no write once told the dashboard is read-only, and says nothing; a 409 without the code changes nothing', async () => {
+      const { server, url, requests } = await startServer((_req, res) =>
+        jsonRes(res, 409, { statusCode: 409, message: 'The run has ended.' }),
+      );
+      try {
+        const told = new HttpClient(url, new Logger(false));
+        told.onReadOnly = vi.fn();
+        told.markReadOnly();
+        const refused = await told.postJSON('/told', {}, null).catch((error: unknown) => error as HttpError);
+        expect([refused.status, refused.errorCode]).toEqual([409, 'READ_ONLY']);
+        expect(told.onReadOnly).not.toHaveBeenCalled();
+
+        const older = new HttpClient(url, new Logger(false));
+        older.onReadOnly = vi.fn();
+        await expect(older.postJSON('/ended', {}, null)).rejects.toThrow('The run has ended.');
+        await expect(older.postJSON('/ended', {}, null)).rejects.toThrow('The run has ended.');
+        expect(older.readOnly).toBe(false);
+        expect(older.onReadOnly).not.toHaveBeenCalled();
+        expect(requests.map((r) => r.url)).toEqual(['/ended', '/ended']);
       } finally {
         await new Promise<void>((r) => server.close(() => r()));
       }
@@ -237,6 +348,42 @@ describe('HttpClient (against fake http.Server)', () => {
       try {
         const client = new HttpClient(url, new Logger(false));
         await expect(client.login('u', 'p')).rejects.toThrow(/no session cookie/);
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it('names the API key for an account with two-factor sign-in, whose answer opens no session', async () => {
+      const { server, url } = await startServer((_req, res) => {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Set-Cookie': ['__Host-piwi_two_factor=sealed; Path=/; Secure'],
+        });
+        res.end(JSON.stringify({ success: true, twoFactor: true }));
+      });
+      try {
+        const client = new HttpClient(url, new Logger(false));
+        const refused = client.login('u', 'p');
+        await expect(refused).rejects.toThrow(/signs in with two-factor: give the reporter an API key/);
+        await expect(refused).rejects.toMatchObject({ name: 'HttpError', status: 401 });
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it('names the API key for an account the dashboard requires to turn two-factor on', async () => {
+      const { server, url } = await startServer((_req, res) => {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Set-Cookie': ['__Host-piwi_session=sealed; Path=/; Secure'],
+        });
+        res.end(JSON.stringify({ success: true, user: { id: 2 }, twoFactorSetupRequired: true }));
+      });
+      try {
+        const client = new HttpClient(url, new Logger(false));
+        const refused = client.login('u', 'p');
+        await expect(refused).rejects.toThrow(/must turn on two-factor sign-in.*give the reporter an API key/);
+        await expect(refused).rejects.toMatchObject({ name: 'HttpError', status: 401 });
       } finally {
         await new Promise<void>((r) => server.close(() => r()));
       }
@@ -485,7 +632,11 @@ describe('HttpClient (against fake http.Server)', () => {
       ['proves it with another token', (c: string, p: number) => desktopTokenProof('pd_other', p, c), 200],
       ['proves it for another port', (c: string) => desktopTokenProof(TOKEN, 1, c), 200],
       ['gives no proof', async () => null, 200],
-      ['proves it with another token and an error status', (c: string, p: number) => desktopTokenProof('pd_other', p, c), 503],
+      [
+        'proves it with another token and an error status',
+        (c: string, p: number) => desktopTokenProof('pd_other', p, c),
+        503,
+      ],
     ])('sends no token to a server that %s', async (_name, proofOf, status) => {
       const { server, url, requests } = await desktopServer(proofOf, status);
       try {
