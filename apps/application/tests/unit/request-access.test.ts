@@ -127,6 +127,19 @@ describe('requireAuth', () => {
     });
   });
 
+  test('refuses a connected app’s key on any other route (403), naming the key by its code', async () => {
+    const key = generateApiKey();
+    await db.insert(schema.apiKeys).values({
+      userId: 2,
+      name: 'app',
+      keyHash: key.hash,
+      keyPrefix: key.prefix,
+      permissions: ['run:receive'],
+    });
+    const refused = requireAuth(event({ headers: { authorization: `Bearer ${key.plaintext}` }, context: {} }));
+    await expect(refused).rejects.toMatchObject({ statusCode: 403, data: { errorCode: 'APP_KEY_ONLY' } });
+  });
+
   test('loads the access into the event context and records the key', async () => {
     const e = as(2);
     const user = await requireAuth(event(e));

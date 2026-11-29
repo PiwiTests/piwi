@@ -13,6 +13,12 @@ export const QUOTA_FILES_CODE = 'STORAGE_QUOTA_FILES_REFUSED';
 export const QUOTA_RUNS_CODE = 'STORAGE_QUOTA_EXCEEDED';
 
 /**
+ * The code of the dashboard's refusal (403) of a key that belongs to a connected app, on any route but that app's: the
+ * key itself is refused, whatever the route.
+ */
+export const APP_KEY_ONLY_CODE = 'APP_KEY_ONLY';
+
+/**
  * The code a page in front of a dashboard answers with (503, in a refusal's body) while no dashboard answers behind it:
  * one that is starting, or that whoever runs it stopped. The dashboard never sends it; a proxy's maintenance page may.
  */

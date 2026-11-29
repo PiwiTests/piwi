@@ -2694,6 +2694,13 @@ describe('notConnectedNotice', () => {
     ...over,
   });
 
+  test('says that an instance is not running in the service’s words, never that it does not answer', () => {
+    const problem = 'https://piwi.corp: the instance is not running: it is starting, or whoever runs it stopped it';
+    expect(
+      notConnectedNotice({ contexts: [ctx({ serverUrl: 'https://piwi.corp', problem, problemKind: 'unreachable' })] }),
+    ).toEqual({ message: `Piwi: ${problem}. Piwi tries again on its own.`, action: 'retry' });
+  });
+
   test('says nothing while a context is connected', () => {
     expect(notConnectedNotice({ contexts: [ctx({ connected: true })] })).toBeNull();
   });
@@ -2703,6 +2710,9 @@ describe('notConnectedNotice', () => {
       notConnectedNotice({
         contexts: [ctx({ serverUrl: 'https://piwi.corp', problem: 'Could not reach', problemKind: 'unreachable' })],
       }),
+    ).toEqual({ message: 'Piwi: Could not reach. Piwi tries again on its own.', action: 'retry' });
+    expect(
+      notConnectedNotice({ contexts: [ctx({ serverUrl: 'https://piwi.corp', problemKind: 'unreachable' })] }),
     ).toEqual({ message: 'Piwi: https://piwi.corp does not answer. Piwi tries again on its own.', action: 'retry' });
     expect(notConnectedNotice({ contexts: [ctx({ serverUrl: 'https://piwi.corp' })] })).toEqual({
       message: 'Piwi: still reading the instance.',

@@ -727,9 +727,10 @@ that imports `piwi-client.ts` directly. Keep it that way.
 `src/shared/connection-health.ts` keeps whether the instance answers (`piwiConnectionHealth` in
 `chrome.storage.local`, no secret).
 
-- `withConnectionHealth` records `ok`, `unauthorized`, `unreachable` or `error`, with the time and the instance
-  address, and passes the answer or the error on unchanged. A request the extension aborted itself (`AbortError`)
-  records nothing; a wait it gave up on aborts as a `TimeoutError`, which counts.
+- `withConnectionHealth` records `ok`, `unauthorized`, `unreachable`, `not-running` or `error`, with the time and the
+  instance address, and passes the answer or the error on unchanged. A request the extension aborted itself
+  (`AbortError`) records nothing; a wait it gave up on aborts as a `TimeoutError`, which counts as `unreachable`, as
+  does a `fetch` that reached nothing (`TypeError`), which the Runs window's CI requests pass on unchanged.
 - It wraps every request of `project-refresh.ts`, the requests of `bug-reports.ts` that send, list or read reports and
   share a verdict, and the settings page's read of the URL patterns. Two best-effort reads catch their own errors and
   are not wrapped: the project's bug-report intake (`fetchBugReportIntake`) and a replayed step's screenshot
@@ -745,6 +746,10 @@ that imports `piwi-client.ts` directly. Keep it that way.
   whoever runs it stopped) is said so (`namedRefusal`, and `failedAnswer` where no sentence of the request's own
   comes first), and counts as `not-running`, from a request that resolves with that answer too (`withConnectionHealth`):
   the popup and the pill say since when, with nothing to change in the settings. A CI control answers `not-running`.
+- The Runs window's CI stream, watch, Let it go and controls resolve with their `Response` whatever its status, and
+  `answerOutcome` reads it: a 401 is `unauthorized`, a 403 only when it names the key (`APP_KEY_ONLY`, a connected
+  app's key), as the live view refuses one watch or one control (`run:control`, a viewer who may only watch) with a 403
+  on a key it accepts. Another refusal with a code of the dashboard's is `ok`, an answer without one `error`.
 - The popup's line under the project row and the settings page's pill beside the address read it for the instance kept
   only, and redraw on `chrome.storage.onChanged`. Disconnect clears it.
 - A new request to the instance goes through the same wrapper.

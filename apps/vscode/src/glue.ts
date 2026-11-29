@@ -67,8 +67,9 @@ export const RESTART_SERVICE = 'Restart the editor service';
 export const NOT_CONNECTED = 'Piwi: connect to an instance first.';
 
 /**
- * What a command that reads the instance says while no context reads one: that an instance does not answer, with
- * Retry; that one is still being read; else to connect, with Connect. Null while a context is connected.
+ * What a command that reads the instance says while no context reads one: why an instance does not answer, in the
+ * service's words (that it is not running, or what reaching it failed on), with Retry; that one is still being read;
+ * else to connect, with Connect. Null while a context is connected.
  */
 export function notConnectedNotice(
   status: Pick<StatusResult, 'contexts'> | null,
@@ -78,12 +79,18 @@ export function notConnectedNotice(
   const down = contexts.find((c) => c.problemKind === 'unreachable');
   if (down)
     return {
-      message: `Piwi: ${down.serverUrl ?? 'the instance'} does not answer. Piwi tries again on its own.`,
+      message: `Piwi: ${asSentence(down.problem ?? `${down.serverUrl ?? 'The instance'} does not answer`)} Piwi tries again on its own.`,
       action: 'retry',
     };
   if (contexts.some((c) => c.serverUrl && !c.problem))
     return { message: 'Piwi: still reading the instance.', action: null };
   return { message: NOT_CONNECTED, action: 'connect' };
+}
+
+/** `text` ending with a stop: its own when it has one. */
+function asSentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
 /** The files the editor service reads: test and application code (C# and Razor views too), and translations. */
