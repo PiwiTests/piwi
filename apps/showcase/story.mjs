@@ -6,15 +6,7 @@ import { beat, expect, waitFor } from './lib/script.mjs';
 import { TILES } from './lib/set.mjs';
 import { Agent, codeOf, pageSummary, refOf, runsServer } from './lib/agent.mjs';
 import { dataUrlBytes, decodeImage, likeness } from './lib/likeness.mjs';
-import {
-  RUN_VERDICT,
-  laneLogProblems,
-  readWatchLog,
-  recordWatch,
-  runningLines,
-  tileProblems,
-  watchedProblems,
-} from './lib/watching.mjs';
+import { RUN_VERDICT, laneLogProblems, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
 import { PAGE_OBJECT, SPEC, push, read } from './lib/workspace.mjs';
 
 /** The page object's line the test fails at, and the call on it. */
@@ -115,59 +107,14 @@ const cursorLine = (vscode, line) =>
     hasText: new RegExp(`^\\s*${line}\\s*$`),
   });
 
-/** The spec's line where the test titled `title` starts, as the checkout's file stands now. */
-const testLine = (repo, title) =>
-  read(repo.shop, SPEC)
-    .split('\n')
-    .findIndex((text) => text.includes(`test('${title}'`)) + 1;
-
-/** The text of the active editor's line that a running test's mark (`Worker 1 · …`) follows, or null. */
-const markedLine = (vscode) =>
-  vscode.evaluate(() => {
-    for (const span of document.querySelectorAll('.editor-group-container.active .view-line span')) {
-      if (!/^"Worker \d+/.test(getComputedStyle(span, '::after').content)) continue;
-      return (
-        span
-          .closest('.view-line')
-          ?.textContent?.replace(/\u00a0/g, ' ')
-          .trim() || null
-      );
-    }
-    return null;
-  });
-
-/** Waits until VS Code marks the line a running test is in, and gives the marks. */
-const runningLineShown = (vscode) =>
-  waitFor(
-    async () => {
-      const marks = await runningLines(vscode);
-      return marks.length ? marks : null;
-    },
-    'the running line in the spec',
-    120_000,
-  );
-
-/** Closes VS Code's worker panel by its tab's Close button, and the code has the window again. */
-async function closeWorkerPanel(vscode, gesture) {
-  const tab = vscode.getByRole('tab', { name: /^Piwi: worker/ });
-  await gesture.click('vscode', tab.getByRole('button', { name: /^Close/ }));
-  await tab.waitFor({ state: 'detached' });
-}
-
 /** Waits until the Runs window shows no live run of the checkout: the one going on ended. */
 const runEnded = (runs) => waitFor(async () => (await runCard(runs).count()) === 0, 'the run to end', 60_000);
-
-/** The statuses of a test that ended. */
-const FINISHED = new Set(['passed', 'failed', 'timedout', 'skipped', 'interrupted']);
 
 /** The run card of the developer's checkout in the Runs window. */
 const runCard = (runs) => runs.getByRole('region', { name: 'shop' }).and(runs.locator('.run:not(.ended)'));
 
 /** What hides Piwi's pause bar from an image of the page, as the reporter hides it from the stop's image. */
 const PAUSE_BAR_HIDDEN = '#__piwi-pause-bar { display: none !important; }';
-
-/** How long VS Code's worker panel is watched showing a running test. */
-const WATCH_MS = 5000;
 
 /** The workers of the fix's CI run: one for each test of the shop's suite, so Watch all shows them side by side. */
 const CI_WORKERS = 3;
@@ -177,38 +124,6 @@ const CI_WORKERS = 3;
  * when a take, paced as a person, has opened the run page and Watch all.
  */
 const CI_SLOW_MO = '2000';
-
-/** The name of the image of the page in VS Code's worker panel ("Piwi: worker N"). */
-const WORKER_IMAGE = "The page of the worker's test";
-
-/** The frame of VS Code's worker panel, a webview beside the editor, once it shows; null before. */
-async function workerView(vscode) {
-  for (const frame of vscode.frames()) {
-    if (
-      await frame
-        .locator(`img#page[alt="${WORKER_IMAGE}"]`)
-        .count()
-        .catch(() => 0)
-    )
-      return frame;
-  }
-  return null;
-}
-
-/**
- * Runs `act` with `SLOW_MO` in the checkout's `.env`, which its Playwright config reads, so a run started from the
- * editor meanwhile is slowed enough to watch, as the fix's CI run is; the `.env` is put back after.
- */
-async function slowedDown(shop, act) {
-  const file = path.join(shop, '.env');
-  const env = fs.readFileSync(file, 'utf8');
-  fs.writeFileSync(file, `${env}SLOW_MO=1000\n`);
-  try {
-    return await act();
-  } finally {
-    fs.writeFileSync(file, env);
-  }
-}
 
 export const STORY = [
   beat({
@@ -514,10 +429,10 @@ export const STORY = [
         { text: 'The redesign also added a box to tick, which the test misses.', at: 'box' },
         { text: 'Record from the paused test, and tick the box.', at: 'record' },
         { text: 'The tick is written as a new step, above the click.', at: 'recorded' },
-        { text: 'The fix is written: stop the paused run, to try it.', at: 'end' },
+        { text: 'The fix is written: end the paused run.', at: 'end' },
       ],
     },
-    async run({ vscode, runs, testPage, gesture, palette, say }) {
+    async run({ set, dashboard, instance, vscode, runs, testPage, gesture, palette, say }) {
       const page = await testPage();
       // The cursor off the line of a locator, whose matches the paused page outlines, over the box's label.
       await goToLine(vscode, gesture, FAILING_LINE - 4);
@@ -542,6 +457,8 @@ export const STORY = [
       await say('end', { hold: false });
       await gesture.click('runs', runCard(runs).getByRole('button', { name: 'End the test' }));
       await runEnded(runs);
+      // Behind the tiles, the dashboard goes back to the project's runs, where the next beat's push shows.
+      await dashboard.goto(`${instance.base}/projects/${set.projectId}`, { waitUntil: 'domcontentloaded' });
     },
     async check({ repo }) {
       const lines = read(repo.shop, PAGE_OBJECT).split('\n');
@@ -557,89 +474,9 @@ export const STORY = [
   }),
 
   beat({
-    id: 'watch-running',
-    title: 'In the editor',
-    part: { title: 'Watch it run', what: 'Each worker’s page, live.' },
-    seconds: 14,
-    focus: ['vscode'],
-    budget: 240_000,
-    lines: {
-      en: [
-        'Run it again, headless, as CI does.',
-        { text: 'The editor marks the line the test is running.', at: 'running' },
-        { text: 'Piwi’s Watch view shows its page live, beside the code.', at: 'watch' },
-        { text: 'The fixed test passes.', at: 'passed' },
-      ],
-    },
-    async run({ set, dashboard, vscode, runs, gesture, palette, repo, instance, state, say }) {
-      state.beforeWatched = (await instance.runs()).map((r) => r.id);
-      // A side bar left open gives its room back to the code and the worker's panel.
-      if (await vscode.locator('#workbench\\.parts\\.sidebar').isVisible())
-        await palette('View: Close Primary Side Bar');
-      await slowedDown(repo.shop, async () => {
-        await openFile(vscode, gesture, SPEC);
-        // The test's line carries the CI failure's note, whose hover opens under a pointer resting there.
-        await goToLine(vscode, gesture, testLine(repo, 'places an order'), { keys: true });
-        await gesture.press('vscode', 'Control+Shift+Alt+K');
-        // The editor marks the line of the call the test is in, once the test reaches the spec's own calls.
-        state.runningLines = await runningLineShown(vscode);
-        const marked = await markedLine(vscode);
-        if (marked) await gesture.look('vscode', codeLine(vscode, marked), () => say('running', { hold: false }));
-        else await say('running', { hold: false });
-        await palette("Piwi: Watch a worker's test");
-        const view = await waitFor(() => workerView(vscode), "the worker's panel beside the editor");
-        const image = view.locator(`img#page[alt="${WORKER_IMAGE}"]`);
-        const stopped = view.locator('#controls:not([hidden])');
-        // What the panel shows of the running test, and when, as often as it can be read for WATCH_MS; its line is
-        // read over the running test, never holding it.
-        const looks = [];
-        await gesture.look('vscode', image, async () => {
-          await say('watch', { hold: false });
-          const until = Date.now() + WATCH_MS;
-          await waitFor(
-            async () => {
-              const src = await image.getAttribute('src', { timeout: 1000 }).catch(() => null);
-              looks.push({ t: Date.now(), src, stopped: await stopped.count() });
-              return Date.now() >= until;
-            },
-            `${WATCH_MS / 1000} s of the running test in the worker's panel`,
-            WATCH_MS + 10_000,
-          );
-        });
-        state.watchedRunning = looks;
-        await runEnded(runs);
-        // The test's line, its mark in the gutter green.
-        const line = testLine(repo, 'places an order');
-        const gutter = vscode
-          .locator('.editor-group-container.active .line-numbers', { hasText: new RegExp(`^\\s*${line}\\s*$`) })
-          .first();
-        const title = codeLine(vscode, "test('places an order'").getByText("'places an order'").first();
-        await gesture.look('vscode', [gutter, title], () => say('passed'));
-      });
-      await closeWorkerPanel(vscode, gesture);
-      // Behind the tiles, the dashboard goes back to the project's runs, where the next beat's push shows.
-      await dashboard.goto(`${instance.base}/projects/${set.projectId}`, { waitUntil: 'domcontentloaded' });
-    },
-    async check({ instance, state }) {
-      // The worker, then the call as its call log names it: `Worker 1 · Click getByRole('link', { name: 'Cart' })`.
-      expect(
-        state.runningLines.some((mark) => /^Worker 1 · [A-Z]\w* /.test(mark)),
-        `the running line names the worker and its call: ${JSON.stringify(state.runningLines)}`,
-      );
-      const problems = watchedProblems(state.watchedRunning);
-      expect(!problems.length, `the worker's panel showed the running test: ${problems.join('; ')}`);
-      const test = await waitFor(async () => {
-        const latest = (await instance.runs()).find((r) => !state.beforeWatched.includes(r.id));
-        const found = latest && (await instance.run(latest.id)).testCases.find((c) => c.title === 'places an order');
-        return found && FINISHED.has(found.status) ? found : null;
-      }, 'the watched run on the instance, its test ended');
-      expect(test.status === 'passed', `the watched test passed (${test.status})`);
-    },
-  }),
-
-  beat({
     id: 'back-on-the-team',
     title: 'On CI, paused',
+    part: { title: 'Watch it run', what: 'Each CI worker’s page, live.' },
     seconds: 22,
     focus: ['dashboard'],
     budget: 240_000,

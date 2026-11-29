@@ -21,8 +21,6 @@ export const MIN_FRAMES = 3;
 export const MIN_CALLS = 2;
 /** The fewest workers Watch all shows an image of, in a CI run of three workers. */
 export const MIN_TILES = 2;
-/** The longest the editor's view of a running test, slowed down, may show one image while it is watched. */
-export const MAX_WATCH_GAP_MS = 3000;
 
 /**
  * Records the dashboard's watch of a run in its page as it changes: Watch all's tiles (each new image of a worker's
@@ -134,43 +132,4 @@ export function laneLogProblems({ frames, calls, strip, statuses }, maxGapMs = M
     }
   }
   return problems;
-}
-
-/**
- * What is wrong with the looks taken at the editor's view of a running test (`{ t, src, stopped }` each, `t` when it
- * was taken, `stopped` whether the view showed a stop's controls): none when the view showed at each look but the
- * first, the page changed in it `MIN_FRAMES` times or more, never showing one image longer than `maxGapMs` from the
- * first look to the last, and the test stood at no stop.
- */
-export function watchedProblems(looks, maxGapMs = MAX_WATCH_GAP_MS) {
-  if (!looks.length) return ['the live view was never looked at'];
-  const problems = [];
-  const shown = looks.filter((look) => look.src);
-  if (shown.length < looks.length - 1) {
-    problems.push(`the live view showed at ${shown.length} of ${looks.length} looks`);
-  }
-  const images = new Set(shown.map((look) => look.src)).size;
-  if (images < MIN_FRAMES) problems.push(`the live view showed ${images} images of the page`);
-  const changes = [looks[0], ...looks.filter((look, i) => i > 0 && look.src !== looks[i - 1].src), looks.at(-1)];
-  const longest = Math.max(...changes.slice(1).map((look, i) => look.t - changes[i].t));
-  if (longest > maxGapMs) problems.push(`the live view showed one image for ${longest / 1000} s`);
-  if (looks.some((look) => look.stopped)) problems.push('the test stopped while it was watched');
-  return problems;
-}
-
-/**
- * The running lines VS Code marks in its visible editors: the text it writes after each line of a call a test is in
- * (`Worker 1 · Click getByRole('button')`), from the decoration's `::after` content.
- */
-export function runningLines(vscode) {
-  return vscode.evaluate(() => {
-    const marks = [];
-    for (const span of document.querySelectorAll('.monaco-editor .view-line span')) {
-      const content = getComputedStyle(span, '::after').content;
-      if (!content || content === 'none' || content === 'normal') continue;
-      const text = content.replace(/^"|"$/g, '').replace(/\\"/g, '"');
-      if (/^Worker \d+/.test(text)) marks.push(text);
-    }
-    return marks;
-  });
 }

@@ -37,7 +37,7 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
   and a beat still waits on state, whatever the mode.
 - **A run says a line at its moment only where holding the action is safe**: the test paused, a run ended, or before
   a step starts; while a test whose run the beat watches or pauses is still going, it reads it unheld
-  (`say(at, { hold: false })`, as `watch-running` does) or from the beat's start.
+  (`say(at, { hold: false })`, as `back-on-the-team` does) or from the beat's start.
 - **The stage draws a frame from its state alone** (`stage/stage.js`): every motion, fade and timing is computed in
   `lib/cut-plan.mjs` from the take log, so two renderers draw the same frame alike. No CSS transition, animation or
   timer in the stage. The plan's pure parts are tested (`npm run showcase:test`, run by `ci.yml`).

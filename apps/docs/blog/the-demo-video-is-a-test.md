@@ -22,20 +22,20 @@ renders the video from the recording. Played without the camera, the same script
   <figcaption>The teaser, cut from the latest take: from a red CI run to a fixed test, without leaving the tools.</figcaption>
 </figure>
 
-## One story in five parts
+## One story in six parts
 
-The story is a small shop whose checkout was redesigned: **Place order** became **Pay now**, and a box to tick was
-added. CI went red on `main`. From there the script plays twelve beats, in five parts:
+The story is a small web shop whose team pushed a redesigned checkout: **Place order** became **Pay now**, and a box to
+tick was added. CI went red on `main`. From there the script plays twelve beats, in six parts:
 
 1. **CI is red.** The failure page names the locator that broke, and the one that replaces it.
 2. **Debug in VS Code.** **Debug in my editor** opens VS Code at the failing line and runs the test there, headed,
    until it stops at that line: VS Code, the test's page and Piwi Picker show the same place.
-3. **Fix the test.** A pick on the page writes the right locator into the code, a recording adds the missing step, and
-   the fixed test passes.
-4. **Watch it run.** The test runs again, watched in VS Code's own panel, the editor marking the line it runs. The fix
-   is pushed, CI runs it on three workers, and **Watch all** shows each one live. One is paused from the run page,
-   waits there for a look, and is resumed until the run is green.
-5. **Hand it to an agent.** A coding agent finishes a new test through Piwi's run tools.
+3. **Fix the test.** A pick on the page writes the right locator into the code, and a recording adds the missing step.
+4. **Watch it run.** The fix is pushed, CI runs it on three workers, and **Watch all** shows each one live. One is
+   paused from the run page, waits there for a look, and is resumed until the run is green.
+5. **Every run, kept.** A busier project of the seeded history: a week of runs, its failures grouped by cause, its
+   flaky tests with the likely cause of each, then the analytics across projects.
+6. **Hand it to an agent.** A coding agent finishes a new test through Piwi's run tools.
 
 Everything on screen is real: this commit's dashboard on a seeded database, the reporter built from source, VS Code
 with the packaged extension, Chromium with the built Piwi Picker, and a real Playwright suite against a real app. The

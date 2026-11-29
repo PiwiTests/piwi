@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { laneLogProblems, tileProblems, watchedProblems } from '../lib/watching.mjs';
+import { laneLogProblems, tileProblems } from '../lib/watching.mjs';
 
 /**
  * A lane panel's log: an image every second through two tests, the calls it named and its filmstrip, then the run's
@@ -56,33 +56,6 @@ describe('the dashboard’s live view of a CI run’s lane', () => {
   test('named no call under the image, or showed no filmstrip', () => {
     assert.match(laneLogProblems(laneLog({ calls: [''] })).join('\n'), /named 0 calls under the image/);
     assert.match(laneLogProblems(laneLog({ strip: 0 })).join('\n'), /no filmstrip/);
-  });
-});
-
-describe('the editor’s live view of a running test', () => {
-  /** A look every `every` ms, each showing `src(i)`, the test stopped at `stopped` of them. */
-  const looks = (count, src, { every = 250, stopped = 0 } = {}) =>
-    Array.from({ length: count }, (_, i) => ({ t: i * every, src: src(i), stopped }));
-
-  test('has no problem when it showed the page changing through the watch, the test unstopped', () => {
-    assert.deepEqual(watchedProblems(looks(20, (i) => `data:${Math.floor(i / 4)}`)), []);
-  });
-
-  test('judges the images and their times, however few looks the watch took', () => {
-    assert.deepEqual(watchedProblems(looks(13, (i) => `data:${i}`, { every: 400 })), []);
-    assert.deepEqual(watchedProblems(looks(6, (i) => `data:${i}`, { every: 1000 })), []);
-  });
-
-  test('showed no image, the same one, or the test stopped', () => {
-    assert.match(watchedProblems(looks(20, () => null)).join('\n'), /showed at 0 of 20 looks/);
-    assert.match(watchedProblems(looks(20, () => 'data:1')).join('\n'), /showed 1 images/);
-    const stopped = watchedProblems(looks(20, (i) => `data:${i}`, { stopped: 1 }));
-    assert.match(stopped.join('\n'), /stopped while it was watched/);
-  });
-
-  test('froze for most of the watch, then changed at its end', () => {
-    const frozen = looks(20, (i) => (i < 17 ? 'data:0' : `data:${i}`));
-    assert.match(watchedProblems(frozen).join('\n'), /showed one image for 4.25 s/);
   });
 });
 

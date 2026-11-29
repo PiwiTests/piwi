@@ -30,8 +30,7 @@ the editor's breakpoints), where **Assert a region** reads the order's card. Bea
 (run-control PR 3 gives it no verdict) and the Testing view shows the test passed. In beat 10 the developer pastes a new
 test and runs it to its last line, and the agent, a client of the runs' MCP server configured from **Copy the runs' MCP
 server configuration**, clicks **Orders** by its ref, writes the steps and a check and resumes. The watch beats show the
-live view where each person meets it: `watch-running` runs the fixed test headless from VS Code, which marks the line it
-runs, and watches it in the editor's own worker panel to its end; `back-on-the-team` runs the fix's CI on three workers,
+live view where the team meets it: `back-on-the-team` runs the fix's CI on three workers,
 **Watch all** shows each worker's page, and one tile in full is paused from the run page
 ([`ci-run-control.md`](../adr/ci-run-control.md), its project's `liveViewHold` and `liveViewPause` on), and `resumed`
 resumes it until the run is green. No assertion is skipped: the bugs found on the way are fixed or filed
