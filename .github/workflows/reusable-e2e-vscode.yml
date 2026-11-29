@@ -25,4 +25,4 @@ jobs:
 
       - name: Run the integration suite
         working-directory: apps/vscode
-        run: xvfb-run -a npm run vscode:test:integration
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" npm run vscode:test:integration
