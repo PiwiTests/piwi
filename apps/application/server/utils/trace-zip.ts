@@ -122,15 +122,32 @@ interface DirectoryRecord {
   localOffset: number;
 }
 
+/** The 16-bit and 32-bit values a ZIP writes when the real one is in a ZIP64 record or extra field. */
+const ZIP64_COUNT = 0xffff;
+const ZIP64_SIZE = 0xffffffff;
+
+/** A 64-bit little-endian value of a ZIP64 record, refused past what a number holds exactly. */
+function readUInt64(bytes: Buffer, at: number): number {
+  const value = bytes.readBigUInt64LE(at);
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Invalid ZIP64 value');
+  return Number(value);
+}
+
+/** Where the central directory is: its entry count, its first byte and the byte after its last record. */
+interface DirectoryLocation {
+  entryCount: number;
+  cdOffset: number;
+  cdEnd: number;
+}
+
 /**
- * Where the central directory is, from the end-of-directory record among the archive's last bytes (`tail`, which
- * starts at `tailStart` of an archive of `length` bytes): its entry count, its offset, and where the record starts.
+ * The end-of-directory record among the archive's last bytes (`tail`, which starts at `tailStart`): the directory it
+ * names, and whether that directory is named by a ZIP64 record instead (`zip64`), which {@link zip64Locator} finds.
  */
 function endOfDirectory(
   tail: Buffer,
   tailStart: number,
-  length: number,
-): { entryCount: number; cdOffset: number; recordStart: number } {
+): DirectoryLocation & { cdSize: number; recordStart: number; zip64: boolean } {
   let eocdOffset = -1;
   for (let i = tail.length - 22; i >= 0; i--) {
     if (tail.readUInt32LE(i) === 0x06054b50) {
@@ -141,9 +158,87 @@ function endOfDirectory(
   if (eocdOffset < 0) throw new Error('Not a valid ZIP (EOCD not found)');
 
   const entryCount = tail.readUInt16LE(eocdOffset + 10);
+  const cdSize = tail.readUInt32LE(eocdOffset + 12);
   const cdOffset = tail.readUInt32LE(eocdOffset + 16);
-  if (cdOffset > length) throw new Error('Invalid central directory offset');
-  return { entryCount, cdOffset, recordStart: tailStart + eocdOffset };
+  const recordStart = tailStart + eocdOffset;
+  const zip64 = entryCount === ZIP64_COUNT || cdSize === ZIP64_SIZE || cdOffset === ZIP64_SIZE;
+  if (!zip64 && cdOffset > recordStart) throw new Error('Invalid central directory offset');
+  return { entryCount, cdOffset, cdEnd: recordStart, cdSize, recordStart, zip64 };
+}
+
+/** The ZIP64 end-of-directory locator's 20 bytes sit right before the end-of-directory record. */
+const ZIP64_LOCATOR_BYTES = 20;
+/** The fixed part of a ZIP64 end-of-directory record. */
+const ZIP64_RECORD_BYTES = 56;
+
+/**
+ * Where the ZIP64 end-of-directory record starts, from the locator's bytes (`locator`, read right before the
+ * end-of-directory record at `recordStart`), or null when there is no locator there.
+ */
+function zip64Locator(locator: Buffer, recordStart: number): number | null {
+  if (locator.length < ZIP64_LOCATOR_BYTES || locator.readUInt32LE(0) !== 0x07064b50) return null;
+  const recordOffset = readUInt64(locator, 8);
+  if (locator.readUInt32LE(4) !== 0 || locator.readUInt32LE(16) > 1) {
+    throw new Error('Multi-disk ZIP archives are not supported');
+  }
+  if (recordOffset + ZIP64_RECORD_BYTES > recordStart - ZIP64_LOCATOR_BYTES) {
+    throw new Error('Invalid ZIP64 end of central directory offset');
+  }
+  return recordOffset;
+}
+
+/** The directory a ZIP64 end-of-directory record (`record`, read at `recordOffset`) names. */
+function zip64Directory(record: Buffer, recordOffset: number, locatorStart: number): DirectoryLocation {
+  if (record.length < ZIP64_RECORD_BYTES || record.readUInt32LE(0) !== 0x06064b50) {
+    throw new Error('Invalid ZIP64 end of central directory record');
+  }
+  const recordSize = readUInt64(record, 4);
+  if (recordSize < ZIP64_RECORD_BYTES - 12 || recordOffset + 12 + recordSize > locatorStart) {
+    throw new Error('Invalid ZIP64 end of central directory record');
+  }
+  if (record.readUInt32LE(16) !== 0 || record.readUInt32LE(20) !== 0) {
+    throw new Error('Multi-disk ZIP archives are not supported');
+  }
+  const entryCount = readUInt64(record, 32);
+  const cdSize = readUInt64(record, 40);
+  const cdOffset = readUInt64(record, 48);
+  if (readUInt64(record, 24) !== entryCount) throw new Error('Multi-disk ZIP archives are not supported');
+  if (cdOffset + cdSize > recordOffset) throw new Error('Invalid central directory offset');
+  if (entryCount * 46 > cdSize) throw new Error('Truncated central directory');
+  return { entryCount, cdOffset, cdEnd: cdOffset + cdSize };
+}
+
+/**
+ * The directory of an archive whose end-of-directory record says ZIP64. Each step yields the span it needs and is
+ * resumed with those bytes (fewer past the archive's end), so the in-memory and the on-disk reader share it. Without a
+ * locator, a record whose only ZIP64 value is its entry count holds exactly 65535 entries.
+ */
+function* zip64Location(
+  eocd: ReturnType<typeof endOfDirectory>,
+): Generator<{ start: number; length: number }, DirectoryLocation, Buffer> {
+  const locatorStart = eocd.recordStart - ZIP64_LOCATOR_BYTES;
+  const recordOffset =
+    locatorStart < 0
+      ? null
+      : zip64Locator(yield { start: locatorStart, length: ZIP64_LOCATOR_BYTES }, eocd.recordStart);
+  if (recordOffset === null) {
+    if (eocd.cdSize !== ZIP64_SIZE && eocd.cdOffset !== ZIP64_SIZE && eocd.cdOffset <= eocd.cdEnd) return eocd;
+    throw new Error('ZIP64 end of central directory locator not found');
+  }
+  return zip64Directory(yield { start: recordOffset, length: ZIP64_RECORD_BYTES }, recordOffset, locatorStart);
+}
+
+/** The ZIP64 extra field (id 1) of a central directory record's extra fields (`extra`), or null when it has none. */
+function zip64ExtraField(extra: Buffer): Buffer | null {
+  let pos = 0;
+  while (pos + 4 <= extra.length) {
+    const id = extra.readUInt16LE(pos);
+    const size = extra.readUInt16LE(pos + 2);
+    if (pos + 4 + size > extra.length) return null;
+    if (id === 0x0001) return extra.subarray(pos + 4, pos + 4 + size);
+    pos += 4 + size;
+  }
+  return null;
 }
 
 /** The records of the file entries of a central directory (`directory`, from its first record on), one by one. */
@@ -154,17 +249,32 @@ function* directoryRecords(directory: Buffer, entryCount: number): Generator<Dir
     if (directory.readUInt32LE(pos) !== 0x02014b50) throw new Error('Invalid CD entry signature');
 
     const method = directory.readUInt16LE(pos + 10);
-    const compressedSize = directory.readUInt32LE(pos + 20);
-    const uncompressedSize = directory.readUInt32LE(pos + 24);
+    let compressedSize = directory.readUInt32LE(pos + 20);
+    let uncompressedSize = directory.readUInt32LE(pos + 24);
     const nameLen = directory.readUInt16LE(pos + 28);
     const extraLen = directory.readUInt16LE(pos + 30);
     const commentLen = directory.readUInt16LE(pos + 32);
-    const localOffset = directory.readUInt32LE(pos + 42);
+    let localOffset = directory.readUInt32LE(pos + 42);
     const name = directory.toString('utf8', pos + 46, pos + 46 + nameLen);
+    const extraStart = pos + 46 + nameLen;
 
     pos += 46 + nameLen + extraLen + commentLen;
 
-    if (name.endsWith('/') || compressedSize === 0xffffffff) continue;
+    if (name.endsWith('/')) continue;
+    if (compressedSize === ZIP64_SIZE || uncompressedSize === ZIP64_SIZE || localOffset === ZIP64_SIZE) {
+      if (extraStart + extraLen > directory.length) throw new Error('Truncated central directory');
+      // The field holds, in this order, only the values its record writes as 0xFFFFFFFF.
+      const field = zip64ExtraField(directory.subarray(extraStart, extraStart + extraLen));
+      let at = 0;
+      const next = () => {
+        if (!field || at + 8 > field.length) throw new Error(`Invalid ZIP64 extra field for "${name}"`);
+        at += 8;
+        return readUInt64(field, at - 8);
+      };
+      if (uncompressedSize === ZIP64_SIZE) uncompressedSize = next();
+      if (compressedSize === ZIP64_SIZE) compressedSize = next();
+      if (localOffset === ZIP64_SIZE) localOffset = next();
+    }
     yield { name, method, compressedSize, uncompressedSize, localOffset };
   }
 }
@@ -225,9 +335,17 @@ export function parseZipDirectory(
   { maxInflatedBytes = MAX_ARCHIVE_INFLATED_BYTES }: { maxInflatedBytes?: number } = {},
 ): ZipEntryMeta[] {
   const tailStart = Math.max(0, data.length - TAIL_BYTES);
-  const { entryCount, cdOffset } = endOfDirectory(data.subarray(tailStart), tailStart, data.length);
+  const eocd = endOfDirectory(data.subarray(tailStart), tailStart);
+  let location: DirectoryLocation = eocd;
+  if (eocd.zip64) {
+    const steps = zip64Location(eocd);
+    let step = steps.next();
+    while (!step.done) step = steps.next(data.subarray(step.value.start, step.value.start + step.value.length));
+    location = step.value;
+  }
+  const { entryCount, cdOffset, cdEnd } = location;
   const entries = entryCollector(data.length, maxInflatedBytes);
-  for (const record of directoryRecords(data.subarray(cdOffset), entryCount)) {
+  for (const record of directoryRecords(data.subarray(cdOffset, cdEnd), entryCount)) {
     entries.add(record, data.subarray(record.localOffset, record.localOffset + 30));
   }
   return entries.finish();
@@ -295,10 +413,18 @@ export async function readZipDirectory(
 ): Promise<ZipEntryMeta[]> {
   const tailStart = Math.max(0, file.size - TAIL_BYTES);
   const tail = await file.read(tailStart, file.size - tailStart);
-  const { entryCount, cdOffset, recordStart } = endOfDirectory(tail, tailStart, file.size);
-  if (recordStart - cdOffset > MAX_DIRECTORY_BYTES) throw new Error('ZIP central directory too large');
+  const eocd = endOfDirectory(tail, tailStart);
+  let location: DirectoryLocation = eocd;
+  if (eocd.zip64) {
+    const steps = zip64Location(eocd);
+    let step = steps.next();
+    while (!step.done) step = steps.next(await file.read(step.value.start, step.value.length));
+    location = step.value;
+  }
+  const { entryCount, cdOffset, cdEnd } = location;
+  if (cdEnd - cdOffset > MAX_DIRECTORY_BYTES) throw new Error('ZIP central directory too large');
   const entries = entryCollector(file.size, maxInflatedBytes);
-  for (const record of directoryRecords(await file.read(cdOffset, recordStart - cdOffset), entryCount)) {
+  for (const record of directoryRecords(await file.read(cdOffset, cdEnd - cdOffset), entryCount)) {
     entries.add(record, await file.read(record.localOffset, 30));
   }
   return entries.finish();
@@ -428,7 +554,9 @@ export function buildZip(entries: ZipEntry[], options: { compress?: boolean } = 
   const methods: number[] = [];
   const crcs: number[] = [];
 
-  let total = 22; // EOCD
+  // An archive of 65535 entries or more also carries the ZIP64 end-of-directory record and locator.
+  const zip64 = entries.length >= ZIP64_COUNT;
+  let total = 22 + (zip64 ? ZIP64_RECORD_BYTES + ZIP64_LOCATOR_BYTES : 0); // EOCD
   for (let i = 0; i < entries.length; i++) {
     const raw = entries[i]!.data;
     if (!Number.isSafeInteger(raw.length) || raw.length < 0) {
@@ -515,8 +643,29 @@ export function buildZip(entries: ZipEntry[], options: { compress?: boolean } = 
   }
   const cdSize = pos - cdStart;
 
+  if (zip64) {
+    // ZIP64 end of central directory record (56 bytes), then its locator (20 bytes).
+    const recordOffset = pos;
+    out.writeUInt32LE(0x06064b50, pos); // signature
+    out.writeBigUInt64LE(BigInt(ZIP64_RECORD_BYTES - 12), pos + 4); // size of the rest of the record
+    out.writeUInt16LE(45, pos + 12); // version made by (4.5)
+    out.writeUInt16LE(45, pos + 14); // version needed (4.5)
+    out.writeUInt32LE(0, pos + 16); // disk number
+    out.writeUInt32LE(0, pos + 20); // disk with central directory
+    out.writeBigUInt64LE(BigInt(entries.length), pos + 24); // entries on this disk
+    out.writeBigUInt64LE(BigInt(entries.length), pos + 32); // total entries
+    out.writeBigUInt64LE(BigInt(cdSize), pos + 40); // central directory size
+    out.writeBigUInt64LE(BigInt(cdStart), pos + 48); // central directory offset
+    pos += ZIP64_RECORD_BYTES;
+    out.writeUInt32LE(0x07064b50, pos); // signature
+    out.writeUInt32LE(0, pos + 4); // disk with the ZIP64 record
+    out.writeBigUInt64LE(BigInt(recordOffset), pos + 8); // ZIP64 record offset
+    out.writeUInt32LE(1, pos + 16); // total disks
+    pos += ZIP64_LOCATOR_BYTES;
+  }
+
   // End of central directory record (22 bytes).
-  const entryCount16 = Math.min(entries.length, 0xffff);
+  const entryCount16 = Math.min(entries.length, ZIP64_COUNT);
   out.writeUInt32LE(0x06054b50, pos); // signature
   out.writeUInt16LE(0, pos + 4); // disk number
   out.writeUInt16LE(0, pos + 6); // disk with central directory
