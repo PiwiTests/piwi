@@ -7,6 +7,10 @@
  * vs trace dispatch, and the storage-backed `ImportPort`.
  */
 import { createHash } from 'node:crypto';
+import { openAsBlob } from 'node:fs';
+import { copyFile, mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { apiError } from './api-error';
 import { getDatabase } from '../database';
 import { getStorage } from '../storage';
@@ -15,11 +19,12 @@ import { resolveIngestProject } from './ingest-project';
 import { resolveMaxImportBytes } from './upload-limits';
 import { attachmentFileName } from './sanitize-filename';
 import { persistRunCases } from './persist-run-cases';
-import { upsertTraceBlob } from './trace-blobs';
+import { sha256File, upsertTraceBlob, upsertTraceFileAt } from './trace-blobs';
 import { deleteRunStorageDir, gcTraceBlobs } from './delete-run-files';
 import { parseBlobReport, BlobReportError } from './blob-report';
 import { parseTraceArchive, looksLikeTrace, TraceImportError } from './trace-import';
-import { openArchive, ArchiveError } from './archive-reader';
+import { openArchiveFile, ArchiveError } from './archive-reader';
+import { openZipFile, ZipLimitError, type ZipFile } from './trace-zip';
 import { parseErrorContext, consoleLogsFromTrace } from './import-evidence';
 import { parseTraceEvents } from './trace-parser';
 import { runEventBus } from './run-events';
@@ -39,30 +44,47 @@ export interface ImportArchiveInput {
   /** The authenticated caller, as returned by `requireAuth`. */
   user: unknown;
   projectName: string;
-  archive: { filename: string; data: Buffer };
+  /**
+   * The archive, in a private file of this server's disk that nothing else writes while it is read (an upload's temp
+   * file, or the copy `importLocalArchive` makes): hashed as a stream and read by position, never whole.
+   */
+  archive: { filename: string; path: string };
   environment?: string | null;
   label?: string | null;
   /** Hex SHA-256 grouping key gathering several traces into one run. */
   importGroup?: string | null;
 }
 
+/**
+ * {@link importArchive} for a file of this machine that its owner may change while it is read (a blob report Playwright
+ * rewrites at the end of each run): imported from a private copy, removed after.
+ */
+export async function importLocalArchive(input: ImportArchiveInput): Promise<ImportRunResponse> {
+  const dir = await mkdtemp(join(tmpdir(), 'piwi-local-import-'));
+  try {
+    const copy = join(dir, 'archive.zip');
+    await copyFile(input.archive.path, copy);
+    return await importArchive({ ...input, archive: { filename: input.archive.filename, path: copy } });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function importArchive(input: ImportArchiveInput): Promise<ImportRunResponse> {
   const { user, projectName, archive } = input;
-  const environment = input.environment ?? null;
-  const label = input.label ?? null;
-  const importGroup = input.importGroup ?? null;
 
   const maxUploadBytes = resolveMaxImportBytes();
-  if (archive.data.length === 0) {
+  const { size } = await stat(archive.path);
+  if (size === 0) {
     throw apiError({ statusCode: 400, message: 'The uploaded archive is empty' });
   }
-  if (archive.data.length > maxUploadBytes) {
+  if (size > maxUploadBytes) {
     throw apiError({ statusCode: 413, message: `Archive too large (max ${formatBytes(maxUploadBytes)})` });
   }
 
   // Hashed server-side rather than trusted from the client: this is the
   // idempotency key, so a wrong value would let the same archive import twice.
-  const importHash = createHash('sha256').update(archive.data).digest('hex');
+  const { hash: importHash } = await sha256File(archive.path);
 
   const db = await getDatabase();
   const scope = await getProjectScope(db, user as any);
@@ -77,18 +99,37 @@ export async function importArchive(input: ImportArchiveInput): Promise<ImportRu
   if (duplicate) return duplicate;
   await refuseImportAtQuota(db);
 
+  const file = await openZipFile(archive.path);
+  try {
+    return await importOpenedArchive(input, project.id, importHash, file);
+  } finally {
+    await file.close();
+  }
+}
+
+async function importOpenedArchive(
+  input: ImportArchiveInput,
+  projectId: number,
+  importHash: string,
+  file: ZipFile,
+): Promise<ImportRunResponse> {
+  const { archive } = input;
+  const environment = input.environment ?? null;
+  const label = input.label ?? null;
+  const importGroup = input.importGroup ?? null;
+  const db = await getDatabase();
+
   // Both kinds of archive are ZIPs; only their contents tell them apart.
   let opened;
   try {
-    opened = openArchive(archive.data);
+    opened = await openArchiveFile(file);
   } catch (error) {
     if (error instanceof ArchiveError) throw apiError({ statusCode: 400, message: error.message });
     throw error;
   }
   const { entryNames, readEntry } = opened;
 
-  const port = createServerImportPort();
-  await getStorage().mkdir(`project-${project.id}`);
+  await getStorage().mkdir(`project-${projectId}`);
 
   try {
     if (!entryNames.includes('report.jsonl')) {
@@ -101,10 +142,12 @@ export async function importArchive(input: ImportArchiveInput): Promise<ImportRu
       }
 
       const parsed = await parseTraceArchive(entryNames, readEntry);
-      const result = await importTraceRun(db, port, {
-        projectId: project.id,
+      // The archive is the trace: handed over as a Blob of its file, which the port stores from the file.
+      const trace = { path: archive.path, blob: await openAsBlob(archive.path) };
+      const result = await importTraceRun(db, createServerImportPort(trace), {
+        projectId,
         parsed,
-        bytes: archive.data,
+        bytes: trace.blob,
         importHash,
         importGroup,
         source: importGroup ? 'trace files' : archive.filename,
@@ -120,8 +163,8 @@ export async function importArchive(input: ImportArchiveInput): Promise<ImportRu
       throw apiError({ statusCode: 400, message: 'The archive contains no test results' });
     }
 
-    const result = await importBlobReportRun(db, port, {
-      projectId: project.id,
+    const result = await importBlobReportRun(db, createServerImportPort(), {
+      projectId,
       parsed,
       readEntry,
       importHash,
@@ -147,9 +190,11 @@ export async function importArchive(input: ImportArchiveInput): Promise<ImportRu
 /**
  * The server's half of an import: executions go through the shared write path,
  * traces into the content-addressed blob store, and other attachments under the
- * run's directory in whichever storage backend is configured.
+ * run's directory in whichever storage backend is configured. A trace imported
+ * on its own is its archive, handed over as `trace.blob` and stored from
+ * `trace.path`.
  */
-function createServerImportPort(): ImportPort {
+function createServerImportPort(trace?: { path: string; blob: Blob }): ImportPort {
   const storage = getStorage();
 
   return {
@@ -165,7 +210,20 @@ function createServerImportPort(): ImportPort {
       bytes,
       digest,
     }): Promise<StoredImportFile> {
-      // Always a buffer here: only the browser half ever passes a `Blob`.
+      if (kind === 'trace' && trace && bytes === trace.blob) {
+        try {
+          const blob = await upsertTraceFileAt(projectId, trace.path, digest);
+          return { path: blob.path.replace(/\\/g, '/'), size: blob.size, blobId: blob.id };
+        } catch (error) {
+          // The trace's own refusals keep their status; one larger than an import reads is refused, never retried.
+          if (error && typeof error === 'object' && 'statusCode' in error) throw error;
+          if (error instanceof ZipLimitError) {
+            throw apiError({ statusCode: 413, message: `The trace is too large to import: ${error.message}` });
+          }
+          throw storeFailure(kind, entryName, error);
+        }
+      }
+      // A buffer otherwise: an entry read out of the archive.
       const raw = await toBytes(bytes);
       const data = Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
 
@@ -185,12 +243,7 @@ function createServerImportPort(): ImportPort {
         await storage.writeFile(path, data);
         return { path: path.replace(/\\/g, '/'), size: data.length };
       } catch (error) {
-        // The import fails whole: it leaves no run, so a retry once storage recovers imports it in full.
-        console.error(`[Import] Failed to store ${kind} ${entryName}: ${error}`);
-        throw apiError({
-          statusCode: 503,
-          message: `The archive's files could not be stored, so nothing was imported: ${error instanceof Error ? error.message : String(error)}`,
-        });
+        throw storeFailure(kind, entryName, error);
       }
     },
 
@@ -215,4 +268,13 @@ function createServerImportPort(): ImportPort {
 
     warn: (message) => console.warn(`[Import] ${message}`),
   };
+}
+
+/** A file the import could not store: the import fails whole, leaving no run, so a retry once storage recovers imports it in full. */
+function storeFailure(kind: string, entryName: string, error: unknown) {
+  console.error(`[Import] Failed to store ${kind} ${entryName}: ${error}`);
+  return apiError({
+    statusCode: 503,
+    message: `The archive's files could not be stored, so nothing was imported: ${error instanceof Error ? error.message : String(error)}`,
+  });
 }
