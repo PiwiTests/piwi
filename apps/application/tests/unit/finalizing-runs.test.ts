@@ -55,10 +55,12 @@ const { settleStaleFinalizingRuns } = await import('../../server/utils/stale-run
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 let db: Db;
+let client: ReturnType<typeof createClient>;
 const lastEvent = new Date('2026-09-30T09:00:00Z');
 
 beforeEach(async () => {
-  db = drizzle(createClient({ url: ':memory:' }), { schema });
+  client = createClient({ url: ':memory:' });
+  db = drizzle(client, { schema });
   await migrateToLatest(db);
   state.db = db;
   runFinalizeSideEffects.mockClear();
@@ -177,12 +179,30 @@ describe('a finalizing run settled while its metadata is written', () => {
     });
   });
 
-  test('the stale-run sweep settles from the metadata as stored, minus the pending status', async () => {
+  test('the stale-run sweep keeps what was recorded between its read and its settle', async () => {
     await finishWithPendingUploads({ status: 'failed' });
-    await recordIngestHealth(db as never, 1, { tracesSkipped: 2 });
+    // The database the sweep uses records a skipped trace just before the sweep's first write to the run reaches it.
+    let recorded = false;
+    const racingClient = new Proxy(client, {
+      get(target, key) {
+        if (key !== 'execute') return Reflect.get(target, key, target);
+        return async (stmt: { sql: string }) => {
+          if (!recorded && /^update "test_runs"/i.test(stmt.sql)) {
+            recorded = true;
+            await recordIngestHealth(db as never, 1, { tracesSkipped: 2 });
+          }
+          return target.execute(stmt as never);
+        };
+      },
+    });
 
-    expect(await settleStaleFinalizingRuns(db as never, Date.now() + 24 * 60 * 60 * 1000)).toEqual([1]);
+    const settled = await settleStaleFinalizingRuns(
+      drizzle(racingClient, { schema }) as never,
+      Date.now() + 24 * 60 * 60 * 1000,
+    );
 
+    expect(recorded).toBe(true);
+    expect(settled).toEqual([1]);
     const run = await runRow();
     expect(run.status).toBe('failed');
     expect(run.streamToken).toBeNull();

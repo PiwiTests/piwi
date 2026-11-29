@@ -27,6 +27,7 @@ describe.skipIf(!postgresUrl)('settling a finalizing run on PostgreSQL', async (
   const schema = await import('../../server/database/schema.pg');
   const { settleFinalizingRun, withPendingStatus } = await import('../../server/utils/finalizing-runs');
   const { recordIngestHealth } = await import('../../server/utils/ingest-health');
+  const { settleStaleFinalizingRuns } = await import('../../server/utils/stale-runs');
 
   const admin = postgres(postgresUrl!, { onnotice: () => {}, max: 1 });
   let client: ReturnType<typeof postgres>;
@@ -51,30 +52,65 @@ describe.skipIf(!postgresUrl)('settling a finalizing run on PostgreSQL', async (
     await admin.end();
   });
 
-  test('keeps the ingest health recorded while it settles, and settles once', async () => {
+  const insertFinalizingRun = async () => {
     const [run] = await db
       .insert(schema.testRuns)
       .values({
         projectId,
         status: 'finalizing',
         startTime: new Date('2026-09-30T08:55:00Z'),
+        updatedAt: new Date('2026-09-30T09:00:00Z'),
         streamToken: 'stream-token',
         metadata: withPendingStatus({ baseUrl: 'https://app.test' }, 'failed'),
       })
       .returning({ id: schema.testRuns.id });
-    const id = run!.id;
-    await recordIngestHealth(db as never, id, { tracesSkipped: 1 });
+    return run!.id;
+  };
+  const runRow = async (id: number) => (await db.select().from(schema.testRuns).where(eq(schema.testRuns.id, id)))[0]!;
+
+  test('the stale-run sweep keeps what another session wrote between its read and its settle', async () => {
+    const id = await insertFinalizingRun();
+    const other = postgres(process.env.PIWI_DATABASE_URL!, { onnotice: () => {}, max: 1 });
+    try {
+      // Another session writes the run's ingest health and holds the row until the sweep's write waits on it.
+      const sweep = await other.begin(async (tx) => {
+        await tx`UPDATE test_runs SET metadata = metadata || '{"ingestHealth":{"tracesSkipped":1}}'::jsonb WHERE id = ${id}`;
+        const started = settleStaleFinalizingRuns(db as never, Date.now() + 24 * 60 * 60 * 1000);
+        for (let i = 0; i < 200; i++) {
+          const [waiting] = await client<{ count: number }[]>`
+            SELECT count(*)::int AS count FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE 'update "test_runs"%'`;
+          if (waiting!.count > 0) break;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        return { started };
+      });
+
+      expect(await sweep.started).toEqual([id]);
+    } finally {
+      await other.end();
+    }
+
+    const row = await runRow(id);
+    expect(row.status).toBe('failed');
+    expect(row.streamToken).toBeNull();
+    expect(row.metadata).toEqual({ baseUrl: 'https://app.test', ingestHealth: { tracesSkipped: 1 } });
+    expect(runFinalizeSideEffects).toHaveBeenCalledTimes(1);
+  });
+
+  test('settles once when two settles and the ingest health writes run at the same time', async () => {
+    runFinalizeSideEffects.mockClear();
+    const id = await insertFinalizingRun();
 
     const results = await Promise.all([
       settleFinalizingRun(db as never, { id, projectId }),
-      ...Array.from({ length: 5 }, () => recordIngestHealth(db as never, id, { tracesSkipped: 1 })),
+      ...Array.from({ length: 6 }, () => recordIngestHealth(db as never, id, { tracesSkipped: 1 })),
       settleFinalizingRun(db as never, { id, projectId }),
     ]);
 
-    const [row] = await db.select().from(schema.testRuns).where(eq(schema.testRuns.id, id));
-    expect(row!.status).toBe('failed');
-    expect(row!.streamToken).toBeNull();
-    expect(row!.metadata).toEqual({ baseUrl: 'https://app.test', ingestHealth: { tracesSkipped: 6 } });
+    const row = await runRow(id);
+    expect(row.status).toBe('failed');
+    expect(row.metadata).toEqual({ baseUrl: 'https://app.test', ingestHealth: { tracesSkipped: 6 } });
     expect([results[0], results.at(-1)].filter((status) => status !== null)).toEqual(['failed']);
     expect(runFinalizeSideEffects).toHaveBeenCalledTimes(1);
   });

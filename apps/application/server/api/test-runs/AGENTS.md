@@ -17,10 +17,9 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   `environment.incident` event in place of its verdicts (regression signals, analysis, AI diagnosis, notifications,
   pull-request feedback, auto-heal). The comment on the helper lists the order of the rest and the use each step
   follows.
-- **A write to a stored run's metadata changes the value as stored, through `updateRunMetadata`**
-  (`server/utils/run-metadata.ts`), never a copy read earlier in the request: `settleFinalizingRun` takes out only the
-  pending status, so what `recordIngestHealth` wrote meanwhile stays (`tests/unit/finalizing-runs.test.ts`,
-  `tests/unit/finalizing-runs-pg.test.ts`).
+- **A finalizing run settles from its metadata as stored**: `settleFinalizingRun` takes out only the pending status
+  through `updateRunMetadata` (`server/utils/run-metadata.ts`), never writing back a copy its caller read, so what
+  `recordIngestHealth` wrote meanwhile stays (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`).
 
 ## Writing run cases
 
