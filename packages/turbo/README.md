@@ -77,7 +77,7 @@ the form in every test, a trace of every test, the default worker count):
 
 On one CI shard of Piwi's own dashboard suite, 258 tests run as its CI runs them (two workers, two retries), `fast` took
 the wall time from 177 s to 160 s and the CPU time from 510 s to 464 s, and raised peak memory from 3.8 GB to 5.2 GB
-(see [context reuse](#context-reuse)). The experimental hooks added nothing measurable there: a run with `max` took 159
+(see [context reuse](#context-reuse)). The experimental hooks added nothing measurable there: a run with all of them but `keepStaticCache` took 159
 s. They pay on suites dense in short calls, like those above; on a suite whose time is the app's, start from `fast`.
 
 Navigation is the largest part of that suite's test time (118 s of 329 s, summed across the workers), and neither preset
@@ -145,7 +145,7 @@ from `playwright test`: the worker's `process.execArgv` loads the code cache, an
 `NODE_COMPILE_CACHE` and `PIWI_TURBO_*` variables, and an early browser's launch is not a step of the
 `browser` fixture. `PIWI_TURBO_CACHE=0` turns the caches off, `PIWI_TURBO_SPARE_WORKER=0` the spare worker,
 `PIWI_TURBO_EARLY_BROWSER=0` the early browser, and `PIWI_TURBO_DEBUG=1` says whether the spare and its browser were
-used and why not. Wall time of whole commands with `max`, on the same suites as above (median of 5 runs, 6 for one test, the first
+used and why not. Wall time of whole commands with every experimental hook but `keepStaticCache`, on the same suites as above (median of 5 runs, 6 for one test, the first
 with an empty cache):
 
 | Run                                 | `playwright test` | `piwi-turbo test`, caches only | `piwi-turbo test` |
@@ -241,7 +241,7 @@ withOptimizations(config, {
   own reset, which loads `about:blank` a second time and applies the viewport and media again, is left out when the test
   changed neither, left no fake clock or WebAuthn credentials installed, and the next test asks for the context options
   the last one had (a file's own `viewport` or `colorScheme` brings it back): a reset took 14 ms in place of 31 ms, and
-  Flashwright's TodoMVC suite 3% less time.
+  the TodoMVC suite 3% less time.
 - **`fastStackTraces`**: Playwright captures a stack of 50 frames for every API call, and source-map-support looks up a
   source map for each frame. The frames of Node and of `node_modules`, which have none, are formatted without the
   lookup; stack traces read the same. With another experimental hook on, which puts Playwright's server classes within
@@ -251,8 +251,8 @@ withOptimizations(config, {
   frames. The errors Playwright prepares in case a call times out, two for every call and a third for a call with a
   timeout, capture no stack either, and on Chromium the one it prepares with every command, in case the command fails,
   captures one frame: in a trace and in Playwright's debug log these errors keep their message and lose the rest of
-  Playwright's internal frames. A call that makes one command took 0.6 to 4.9% less time for each, within the 5% the
-  same call varies by from run to run. Where Playwright shows its internal frames (`PWDEBUGIMPL`), all three keep their
+  Playwright's internal frames. Neither showed outside the 5% that a call making one command varies by from
+  run to run. Where Playwright shows its internal frames (`PWDEBUGIMPL`), all three keep their
   stack. For the race alone, TodoMVC took 6% less time and SVGOMG 4%.
 - **`screenshotMatches`**: Playwright decodes the capture and the baseline of every screenshot assertion to compare
   them, about 40 ms for a 1280×720 page. A capture whose bytes are the baseline's, or those of a capture that matched
@@ -278,7 +278,7 @@ withOptimizations(config, {
 - **`earlyInjection`** (Chromium): Playwright's actions and assertions run through an injected script of about 180 KB,
   which it creates in each new document at the first call. The script and its utility script are created in the
   tab's new document as soon as it has a context, while the document loads: the first fill after a navigation took 9
-  to 11 ms in place of 25 ms, the navigation a few milliseconds longer, and Flashwright's TodoMVC suite, whose tests
+  to 11 ms in place of 25 ms, the navigation a few milliseconds longer, and the TodoMVC suite, whose tests
   each start on a new document, 7% less time. A document that gets no call pays for the script anyway. A selector
   engine or test id attribute registered after the navigation is seen, as without the hook; the script's listeners on
   the window are added before the page's own, which a page can tell apart only when an action's hit-target check
@@ -300,7 +300,7 @@ withOptimizations(config, {
   Chromium, a click, hover, check or tap also asks for its point right behind the scroll that brings the element into
   view. A fill sends 5 commands to the browser in place of 8, and a click 14 in place of 17: a fill took 2.8 ms in place
   of 3.2, and a click, with `skipStabilityWait`, 4.4 ms in place of 5.2. A suite of 1,800 fills, clicks and assertions
-  took 14% less time, and Flashwright's TodoMVC suite 7% less. While an action waits for an element that is not there,
+  took 14% less time, and the TodoMVC suite 7% less. While an action waits for an element that is not there,
   each of its lookups sends that second command too, one more than Playwright's. What the action does, its log, its
   errors and its trace are the same.
 
@@ -332,8 +332,8 @@ own suite. The benchmark lives in the repository and is not part of the npm pack
 
 ## Credits
 
-Several levers follow techniques from [Flashwright](https://github.com/xcodebeast/flashwright), a fork of Playwright
-that makes them its defaults: faster PNG encoding, less waiting between checks, failure screenshots taken only on
+@piwitests/turbo was inspired by [Flashwright](https://github.com/xcodebeast/flashwright), a fork of Playwright, and
+several of its levers follow techniques the fork makes its defaults: faster PNG encoding, less waiting between checks, failure screenshots taken only on
 failure, instant animations, assertions that fail once the page is idle, pointer actions that skip the wait for a
 still element, a reused, reset browser context, a lighter reset of its tab, Playwright's injected script created while
 a page loads, traces that skip the script bodies they leave out, actions that reach the browser in fewer round trips,

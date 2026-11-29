@@ -80,8 +80,8 @@ the page it last acted on. Name `failureScreenshots: false` to keep that one.
 A preset only lowers costs your config has: it never turns on traces, screenshots or video the config leaves off. An
 option you name beside the preset wins over it. On the package's reference suite, against a typical unoptimized setup,
 `safe` took 4% off a run's wall time and 7% off its CPU time, and `fast` 6% and 53%. On a CI shard of Piwi's own
-suite, `fast` took 10% off the wall time and the CPU time, and raised peak memory by 36%; `max` measured the same
-there. Its hooks pay on suites dense in short calls: on a suite whose time is the app's, start from `fast`.
+suite, `fast` took 10% off the wall time and the CPU time, and raised peak memory by 36%; the experimental hooks added
+nothing measurable there. They pay on suites dense in short calls: on a suite whose time is the app's, start from `fast`.
 
 A sharded suite is as slow as its slowest shard, and Playwright splits by test count. Piwi's reporter splits by the
 durations the dashboard recorded instead: turn on
@@ -108,7 +108,7 @@ Playwright's own `reuseContext`, plus turbo's reset of offline mode, extra HTTP 
 credentials, the CDP sessions a test opened and, on Chromium, Cache Storage, which Playwright's reset leaves behind. The
 browser keeps the HTTP credentials it sent to an origin for the context's life. The package's tests check each kind of
 state a test can leave. Each worker keeps one page, and so one renderer, for the whole run: on Piwi's own suite each
-grew to about 1.6 GB. It needs video off, and `reuseContext: false` turns it off. On Flashwright's benchmark suites it
+grew to about 1.6 GB. It needs video off, and `reuseContext: false` turns it off. On four benchmark suites it
 took 15% and 4% off two app suites, changed nothing on one of very large pages, and added 4% to a suite of trivial
 tests, where Playwright's reset of a context takes longer than a new context: turn it off for such a suite. On a suite
 whose time is mostly waiting on its API it changes little.
@@ -177,9 +177,9 @@ withOptimizations(config, {
 They run only on the Playwright versions they were tested with, and throw instead of falling back: on another version,
 on an internal they do not recognize, or when the browser runs outside the worker. `PIWI_TURBO_ALLOW_UNTESTED=1` runs
 them on another version, at your own risk. What each hook was measured to save is in the package's [decision
-record](https://github.com/PiwiTests/piwi/blob/main/adr/turbo.md). Several levers follow techniques from
-[Flashwright](https://github.com/xcodebeast/flashwright), a fork of Playwright; `@piwitests/turbo` applies them to stock
-Playwright instead.
+record](https://github.com/PiwiTests/piwi/blob/main/adr/turbo.md). The package was inspired by
+[Flashwright](https://github.com/xcodebeast/flashwright), a fork of Playwright, and applies several of its techniques to
+stock Playwright instead.
 
 ## Measure on your suite
 
