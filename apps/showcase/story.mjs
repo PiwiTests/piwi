@@ -751,7 +751,7 @@ export const STORY = [
   beat({
     id: 'history',
     title: 'A week of runs',
-    part: { title: 'Every run, kept', what: 'A week of runs: their trend, causes and flaky tests.' },
+    part: { title: 'Every run, kept', what: 'History, causes, flaky tests and analytics.' },
     seconds: 16,
     focus: ['dashboard'],
     lines: {
@@ -797,6 +797,48 @@ export const STORY = [
         .first()
         .innerText();
       expect(/Top suspect/.test(suspect), `a flaky test names its likely cause: ${suspect}`);
+    },
+  }),
+
+  beat({
+    id: 'analytics',
+    title: 'Analytics',
+    seconds: 16,
+    focus: ['dashboard'],
+    lines: {
+      en: [
+        { text: 'Analytics across projects: flaky tests, wasted CI minutes, time to fix.', at: 'headline' },
+        { text: 'Each project’s health and trend, against the targets you set.', at: 'portfolio' },
+        { text: 'Quality reports, on demand or scheduled to Slack, Teams or email.', at: 'reports' },
+      ],
+    },
+    async run({ dashboard, gesture, state, say }) {
+      await gesture.click('dashboard', dashboard.getByRole('link', { name: /^Analytics/ }).first());
+      const headline = dashboard.locator('[data-shot="analytics-headline"]').first();
+      const figures = [
+        headline.getByText(/^flaky tests$/i).first(),
+        headline.getByText(/^median time to fix$/i).first(),
+      ];
+      await gesture.look('dashboard', figures, () => say('headline'));
+      const portfolio = dashboard.locator('[data-tour="analytics-portfolio"]').first();
+      await gesture.look('dashboard', portfolio, () => say('portfolio'));
+      const reports = [
+        dashboard.getByRole('button', { name: /^Quality report/ }).first(),
+        dashboard.getByRole('button', { name: /^Schedule/ }).first(),
+      ];
+      await gesture.look('dashboard', reports, () => say('reports'));
+      state.analytics = {
+        headline: (await headline.innerText()).replace(/\s+/g, ' '),
+        portfolio: (await portfolio.innerText()).replace(/\s+/g, ' '),
+      };
+    },
+    async check({ state }) {
+      const { headline, portfolio } = state.analytics;
+      expect(
+        /flaky tests/i.test(headline) && /median time to fix/i.test(headline),
+        `the headline numbers: ${headline.slice(0, 200)}`,
+      );
+      expect(portfolio.includes(HISTORY_PROJECT), `the portfolio lists every project: ${portfolio.slice(0, 200)}`);
     },
   }),
 
@@ -980,10 +1022,14 @@ export const STORY = [
   beat({
     id: 'end',
     title: 'Get Piwi',
-    seconds: 7,
+    seconds: 12,
     focus: ['card'],
     lines: {
-      en: ['Run the dashboard, add the reporter: that is all it needs.', 'The rest is optional. piwitests.dev'],
+      en: [
+        'Run the dashboard, add the reporter: that is all it needs.',
+        'Plus analytics, quality reports, alerts, AI diagnosis and an MCP server.',
+        'The editors and Piwi Picker are optional. piwitests.dev',
+      ],
     },
   }),
 ];
