@@ -125,7 +125,7 @@ jobs:
         working-directory: apps/showcase
         env:
           VIDEO_ONLY: ${{ !inputs.full_cut && '--video-only' || '' }}
-        run: exec node showcase.mjs --cut results --out results/cut $VIDEO_ONLY
+        run: exec node showcase.mjs --cut results --out results/cut --renderers 4 $VIDEO_ONLY
 
       - name: Upload the cut
         if: ${{ inputs.film }}
