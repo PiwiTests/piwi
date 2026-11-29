@@ -42,6 +42,9 @@ const NEW_TEST = [
   '',
 ].join('\n');
 
+/** A project of the instance's own history (the demo's, seeded): a week of runs on main, its clusters, its flaky tests. */
+const HISTORY_PROJECT = 'E2E Checkout';
+
 /** The command that runs the test at the cursor headed, stopping at the editor's breakpoints. */
 const DEBUG_AT_CURSOR = 'Piwi: Debug the test at the cursor';
 
@@ -742,6 +745,48 @@ export const STORY = [
         () => dashboard.locator('[data-shot="run-header"]').getByText('Passed', { exact: true }).isVisible(),
         "the run page's status green",
       );
+    },
+  }),
+
+  beat({
+    id: 'history',
+    title: 'A week of runs',
+    part: { title: 'Every run, kept', what: 'A week of runs: their trend, causes and flaky tests.' },
+    seconds: 16,
+    focus: ['dashboard'],
+    lines: {
+      en: [
+        { text: 'Every run is kept. Here, a busier project: a week of runs on main.', at: 'trend' },
+        { text: 'Its failures are grouped by cause, and its flaky tests found.', at: 'failures' },
+        { text: 'Each flaky test is scored, with the likely cause of its flakes.', at: 'flaky' },
+      ],
+    },
+    async run({ dashboard, gesture, state, say }) {
+      await gesture.click('dashboard', dashboard.getByRole('link', { name: HISTORY_PROJECT, exact: true }).first());
+      const trend = dashboard.locator('[data-shot="run-trend"]').first();
+      await gesture.look('dashboard', trend, () => say('trend'));
+      const header = dashboard.locator('[data-shot="project-header"]').first();
+      const figures = [
+        header.getByText('Failures', { exact: true }).first(),
+        header.getByText(/open clusters?$/).first(),
+        header.getByText(/quarantined$/).first(),
+      ];
+      await gesture.look('dashboard', figures, () => say('failures'));
+      await gesture.click('dashboard', header.getByText(/^\d+ flaky tests?$/).first());
+      const row = dashboard.locator('[data-tour="flaky-test-row"]').first();
+      const cause = [row.getByRole('link').first(), row.locator('[data-tour-part="top-suspect"]').first()];
+      await gesture.look('dashboard', cause, () => say('flaky'));
+      state.flakyRows = await dashboard.locator('[data-tour="flaky-test-row"]').count();
+    },
+    async check({ dashboard, state }) {
+      expect(state.flakyRows > 0, `the project lists its flaky tests (${state.flakyRows})`);
+      const bars = await dashboard.locator('[data-shot="run-trend"] svg rect, [data-shot="run-trend"] canvas').count();
+      expect(bars > 0, 'the run trend draws the project’s runs');
+      const suspect = await dashboard
+        .locator('[data-tour="flaky-test-row"] [data-tour-part="top-suspect"]')
+        .first()
+        .innerText();
+      expect(/Top suspect/.test(suspect), `a flaky test names its likely cause: ${suspect}`);
     },
   }),
 
