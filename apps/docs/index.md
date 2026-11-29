@@ -21,13 +21,12 @@ hero:
       link: https://github.com/PiwiTests/piwi
 
 # The product shot under the hero is theme/components/HomeShot.vue. The
-# catalog's cards, one per job, are placed by <HomeCatalog /> below, filled in
-# by transformPageData in .vitepress/config.mts.
+# catalog's cards, one per catalog group, are placed by <HomeCatalog /> below,
+# filled in by transformPageData in .vitepress/config.mts. A section's small
+# label above its heading is its data-eyebrow (theme/custom.css, Home page).
 ---
 
-<div class="home-section">
-
-<p class="home-eyebrow">Kept</p>
+<div class="home-section" data-eyebrow="Kept">
 
 ## Every run stays, with its evidence
 
@@ -38,26 +37,24 @@ hero:
 
 ### Watch the run while it executes
 
-The reporter streams each test as it finishes, failures first, and prints a `View run:` link at the end. Every test
-keeps its history across runs: the commit it started failing at, the shard and browser, how long it takes.
+The reporter streams each test as it finishes, and prints a `View run:` link at the end. Every test keeps its
+history across runs: the commit it started failing at, the shard and browser, how long it takes.
 
 [Your first failure, explained →](/guide/first-failure)
 
 </div>
 <figure class="home-shot home-video">
-  <video src="/demo-live-run.mp4" autoplay loop muted playsinline poster="/screenshots/demo-live-run-poster.png" aria-label="A run streaming into the dashboard, each test landing as it finishes"></video>
+  <video src="/demo-live-run.mp4" autoplay loop muted playsinline controls poster="/screenshots/demo-live-run-poster.png" aria-label="A run streaming into the dashboard, each test landing as it finishes"></video>
 </figure>
 </div>
 
 </div>
 
-<div class="home-section">
-
-<p class="home-eyebrow">Explained</p>
+<div class="home-section" data-eyebrow="Explained">
 
 ## Forty red tests, three causes
 
-<p class="home-lead">Piwi reads what a run left behind and says what broke. A run that failed because staging was down is flagged as an environment incident and kept out of every verdict.</p>
+<p class="home-lead">Piwi reads what a run left behind and says what broke. A run that failed because staging was down is flagged as an environment incident and kept out of every verdict that compares runs.</p>
 
 <div class="home-row home-row-flip">
 <div class="home-text">
@@ -102,9 +99,7 @@ configure can add a diagnosis against your git diff; it is off by default. [AI d
 
 </div>
 
-<div class="home-section">
-
-<p class="home-eyebrow">Fixed</p>
+<div class="home-section" data-eyebrow="Fixed">
 
 ## The locator you should have used
 
@@ -153,9 +148,7 @@ The run's result, new failures apart from those already failing on the base bran
 
 </div>
 
-<div class="home-section">
-
-<p class="home-eyebrow">Where you work</p>
+<div class="home-section" data-eyebrow="Where you work">
 
 ## The same results, outside the dashboard
 
@@ -292,8 +285,8 @@ flaky, when it started failing and whether the fix held.
 
 ### Where are my results stored?
 
-On the server you run: a SQLite file and a folder by default, or PostgreSQL and an S3-compatible bucket. Outbound
-calls go only to the services you configure.
+On the server you run: a SQLite file and a folder by default, or PostgreSQL and an S3-compatible bucket. There is no
+telemetry; [Privacy & data flow](/guide/privacy) lists every outbound call the server makes.
 
 </div>
 <div>
@@ -308,11 +301,18 @@ configure adds diagnoses.
 
 ### Does it work with my CI?
 
-Any CI that runs `npx playwright test`. The reporter reads the branch, commit and shard from the CI's environment, and
-the shards merge into one run. [CI & sharding](/guide/ci)
+Any CI that runs `npx playwright test`, with two environment variables set. On the CI systems the reporter recognizes,
+GitHub Actions and GitLab among them, it reads the branch, commit and build, and a run's shards merge into one.
+[CI & sharding](/guide/ci)
 
 </div>
 </div>
+
+</div>
+
+<div class="home-section home-catalog-section" data-eyebrow="Everything Piwi does">
+
+<HomeCatalog />
 
 </div>
 
@@ -320,10 +320,17 @@ the shards merge into one run. [CI & sharding](/guide/ci)
 
 ## Where to go next
 
-<HomeCatalog />
-
 <div class="next-steps-grid">
 <div>
+
+### I write Playwright tests
+
+- [Your first failure, explained](/guide/first-failure): one failing test, from its headline to its evidence
+- [Core concepts](/guide/core-concepts): run, test case, execution, failure cluster, baseline
+- [Capture fixtures](/guide/capture-fixtures): the one file behind locator healing, network timing and console capture
+- [CI & sharding](/guide/ci): two environment variables, and every shard merged into one run
+- [Browser extension](/features/extension) and [Editor extensions](/features/editors): Piwi where you write the tests
+- [Write, run and fix a test](/features/write-run-fix): a test from an empty spec to a passing run, with the tool for each step
 
 ### Something is red right now
 
@@ -337,35 +344,26 @@ the shards merge into one run. [CI & sharding](/guide/ci)
 </div>
 <div>
 
-### I write Playwright tests
-
-- [Core concepts](/guide/core-concepts)
-- [Capture fixtures](/guide/capture-fixtures)
-- [CI & sharding](/guide/ci)
-- [Write, run and fix a test](/features/write-run-fix)
-
-### I connect an agent or automate
-
-- [Agent skills](/features/agent-skills)
-- [Piwi CLI](/reference/cli)
-- [API docs](https://piwitests.dev/demo/settings/api)
-
-</div>
-<div>
-
 ### I run Piwi for a team
 
-- [Deployment](/operate/deployment)
-- [Production checklist](/operate/production-checklist)
-- [Authentication](/operate/authentication)
-- [Upgrading](/operate/upgrading)
+- [Deployment](/operate/deployment): Docker, Compose, Kubernetes and one-click hosts
+- [Production checklist](/operate/production-checklist): what to set before anyone else can reach it
+- [Authentication](/operate/authentication): sign-in and OAuth, with [access, roles and groups](/operate/project-access) and [API keys](/operate/api-keys)
+- [Upgrading](/operate/upgrading): what a version bump does, and why there is no downgrade
 
 ### I report to people who don't open Piwi
 
-- [Quality reports](/features/quality-reports)
-- [Dashboards](/features/dashboards)
-- [Notifications & alerts](/features/notifications)
-- [Share links](/features/share-links)
+- [Quality reports](/features/quality-reports): the Analytics page as a document, sent on a schedule
+- [Dashboards](/features/dashboards): saved analytics dashboards, shared with a team or shown on a wall screen
+- [Notifications & alerts](/features/notifications): email, Slack, Microsoft Teams and webhooks
+- [Share links](/features/share-links): a read-only link for someone without an account
+
+### I connect an agent or automate
+
+- [MCP server](/features/mcp): your test history as tools a coding agent can call
+- [Agent skills](/features/agent-skills): the failure-fixing workflow, installed into your project
+- [Piwi CLI](/reference/cli): `init`, `gate`, `select`, `probe` and `report`
+- [API docs](https://piwitests.dev/demo/settings/api): every endpoint, rendered from the dashboard's own OpenAPI spec
 
 </div>
 </div>

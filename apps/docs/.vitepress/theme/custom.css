@@ -13,8 +13,8 @@
   --vp-c-brand-soft: rgb(167 139 250 / 0.16);
 }
 
-/* Screenshot figures embedded in documentation content pages.
-   Scoped to <figure> so the home page's own screenshot grid is untouched. */
+/* Screenshot figures embedded in documentation content pages. The home
+   page's framed screenshots override these with .home-shot (Home page). */
 .vp-doc figure {
   margin: 1.75rem 0;
   text-align: center;
@@ -145,6 +145,14 @@
   transform: translateY(-2px);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .home-browser,
+  .home-browser:hover {
+    transition: none;
+    transform: none;
+  }
+}
+
 .home-browser-bar {
   display: flex;
   align-items: center;
@@ -191,16 +199,6 @@
   text-align: center;
 }
 
-.home-shot-caption a {
-  margin-left: 4px;
-  font-weight: 600;
-  color: var(--vp-c-brand-1);
-}
-
-.home-shot-caption a::after {
-  content: ' →';
-}
-
 .home-section {
   max-width: 1152px;
   margin: 0 auto;
@@ -217,14 +215,17 @@
   font-weight: 700;
 }
 
-.vp-doc .home-eyebrow {
-  margin: 0 0 12px;
+/* A section's small label above its heading, from its data-eyebrow. */
+.home-section[data-eyebrow]::before {
+  content: attr(data-eyebrow);
+  display: block;
+  margin-bottom: 12px;
   font-size: 0.9rem;
   font-weight: 600;
   color: var(--vp-c-brand-1);
 }
 
-.vp-doc .home-lead {
+.vp-doc .home-section .home-lead {
   max-width: 680px;
   margin: 18px 0 0;
   font-size: 1.125rem;
@@ -244,15 +245,6 @@
   line-height: 1.7;
 }
 
-.vp-doc .home-section a {
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.vp-doc .home-section a:hover {
-  text-decoration: underline;
-}
-
 /* A row: the text beside its screenshot, the sides swapped on every other one. */
 .home-row {
   display: grid;
@@ -260,6 +252,10 @@
   gap: 56px;
   align-items: center;
   margin-top: 48px;
+}
+
+.home-row-flip {
+  grid-template-columns: 7fr 5fr;
 }
 
 .home-row-flip .home-text {
@@ -386,7 +382,7 @@
   margin: 0;
 }
 
-/* The docs index at the bottom: the catalog's cards, then the reader's starting points in columns. */
+/* The docs index at the bottom: the catalog's cards, then the reader's starting points in two columns. */
 .next-steps {
   margin-bottom: 96px;
 }
@@ -435,11 +431,8 @@
 
 .next-steps-grid {
   display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
-  gap: 8px 40px;
-  margin-top: 40px;
-  padding-top: 32px;
-  border-top: 1px solid var(--vp-c-divider);
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 48px;
 }
 
 .vp-doc .next-steps-grid h3 {
@@ -449,17 +442,14 @@
 
 .vp-doc .next-steps-grid ul {
   margin: 0;
-  padding-left: 0;
-  list-style: none;
+  padding-left: 1.1rem;
 }
 
 .vp-doc .next-steps-grid li {
-  margin: 6px 0;
+  margin: 8px 0;
   font-size: 0.9rem;
-}
-
-.vp-doc .next-steps-grid a {
-  font-weight: 400;
+  line-height: 1.6;
+  color: var(--vp-c-text-2);
 }
 
 @media (max-width: 960px) {

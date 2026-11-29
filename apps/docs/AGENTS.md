@@ -332,10 +332,11 @@ options (`split`, `deviceScaleFactor`, `outputWidth`, …) are listed in the scr
   diagonal split, `split: true`, so it recaptures with one command like any other image: `npm run app:screens -- home`.
   It is captured at `deviceScaleFactor: 2` and written at `outputWidth` 1152, the width of the shot: anything wider is
   bytes the reader never sees.
-- **The other gallery images** (`flaky-tests.png`, `failure-clusters-tab.png`) are whole screens at **1280×720**.
+- **The whole-screen docs images** (`flaky-tests.png`, `failure-clusters-tab.png`) are captured at **1280×720**.
 - **A home page section can show one region of a whole screen** with `home-crop` and its `--zoom`, `--x`, `--y` and
   `--ratio` (`theme/custom.css`, Home page): after recapturing a screen it crops, rebuild the site and check the
-  region still frames the panel its card names.
+  region still frames the panel its card names. Its screenshots sit in a `<figure>` with no `<figcaption>`: the
+  card's heading and text caption them.
 - **The README's quick tour** is six scenes tagged `readme` (`tour-*.png`): whole screens at one size and in one theme,
   so the two-column grid lines up. Recapture them together (`npm run app:screens -- --tag readme`), with the server
   started with an AI provider so the diagnosis panel shows its configured state (`PIWI_AI_PROVIDER=anthropic` and any

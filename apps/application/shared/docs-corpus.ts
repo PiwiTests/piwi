@@ -159,7 +159,8 @@ function renderLine(line: string): string | null {
   const needs = needsLine(line);
   if (needs) return needs;
   if (/^\s*<\/?(div|figure|ConfigModeSwitch|EnvWizard)\b[^>]*>\s*$/.test(line)) return null;
-  if (/^\s*<ConfigModeSwitch\b|^\s*<EnvWizard\b|^\s*<HomeCatalog\b/.test(line)) return null;
+  if (/^\s*<ConfigModeSwitch\b|^\s*<EnvWizard\b/.test(line)) return null;
+  if (/^\s*<HomeCatalog\b/.test(line)) return 'The feature groups, each with its features: [All features](/reference/features).';
   return line
     .replace(/<video\b[^>]*>\s*<\/video>/g, '')
     .replace(/<img\b[^>]*?\balt="([^"]*)"[^>]*>/g, '[Image: $1]')
