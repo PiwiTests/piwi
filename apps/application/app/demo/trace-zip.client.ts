@@ -13,8 +13,10 @@
  * for, and the archive never has to exist in the JS heap at all.
  *
  * Built on DataView + DecompressionStream('deflate-raw') instead of Buffer +
- * node:zlib so it runs in the worker. Corrupt or unsupported entries are
- * skipped rather than crashing (same posture as the server's `parseZip`).
+ * node:zlib so it runs in the worker. An entry whose data is corrupt or uses
+ * an unsupported method is skipped rather than crashing (same posture as the
+ * server's `parseZip`); a directory that cannot be read, a malformed ZIP64
+ * record or extra field included, refuses the archive.
  */
 
 import { locateZipDirectory, locateZipDirectoryAt, zip64EntryValues } from '#shared/zip-directory';

@@ -17,7 +17,10 @@ export function yazlZip(
   });
 }
 
-/** Where the ZIP64 locator, the ZIP64 end-of-directory record and the central directory of an archive start. */
+/**
+ * Where the ZIP64 locator, the ZIP64 end-of-directory record and the central directory of an archive start, for an
+ * archive with no comment, as {@link yazlZip} writes it.
+ */
 export function zip64Offsets(zip: Buffer) {
   const locator = zip.length - 22 - 20;
   expect(zip.readUInt32LE(locator)).toBe(0x07064b50);
