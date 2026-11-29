@@ -155,7 +155,8 @@ export const STORY = [
     focus: ['dashboard'],
     lines: {
       en: [
-        'The checkout was redesigned, and CI went red on main.',
+        'A web shop’s team just pushed a redesigned checkout page.',
+        'On CI, its Playwright test “places an order” now fails.',
         { text: 'Piwi’s failure page says why: the button the test clicks is gone,', at: 'failure' },
         { text: 'and it names the fix: the button is now “Pay now”.', at: 'fix' },
       ],
