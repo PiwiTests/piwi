@@ -79,6 +79,11 @@ the camera moves to the window a gesture needs and eases there, but only when th
 the subtitles are the beats' own lines; a quiet stretch plays at four times its speed with a badge. Because every
 frame is computed from data, two renderers draw the same frame alike, and the motion is tested like any other function.
 
+A recording of real windows has its own artifacts, and the cut hides them from the log rather than by eye. A window
+raised over another is white for a frame or two before it paints: the take logs when each raise began and when its
+windows were up, and the cut holds the frame before the raise until they are drawn. A part card starts on the last
+frame of the beat before it, so that beat's last 0.4 s are held still, before anything new comes up.
+
 From one take come the full cut, a 45-second teaser, a clip per beat for the docs pages, the subtitles, the chapters
 and a contact sheet. A take is six minutes; the cut, about half an hour on four cores. The nightly job can film it on
 demand, on a runner that is not the developer's machine.
@@ -92,7 +97,7 @@ the editor spelled a spec by its whole path. Each was a deliberate change, and e
 quietly wrong.
 
 It also found what no unit test would: a pairing step that passed by accident, because a check for the word *Paired*
-also matched *Not paired*; and four real bugs, each filed, two of them fixed since:
+also matched *Not paired*; and four real bugs, each filed and fixed since:
 
 - the running line of a worker nobody watches named its call with Playwright's internal selector
   ([#1564](https://github.com/PiwiTests/piwi/issues/1564));
@@ -101,6 +106,12 @@ also matched *Not paired*; and four real bugs, each filed, two of them fixed sin
 - the team's view of a paused test said its call had been running for longer and longer
   ([#1567](https://github.com/PiwiTests/piwi/issues/1567));
 - a test stayed tinted as failing after the CI run that fixed it ([#1590](https://github.com/PiwiTests/piwi/issues/1590)).
+
+Watching the film found one more that no check looked for. Piwi Picker's panels are plain elements in the page, so the
+page's own styles reach them: the shop's `input { width: 100% }` stretched each checkbox of one panel across its row
+and squeezed the text beside it to a few letters a line
+([#1699](https://github.com/PiwiTests/piwi/issues/1699)). The panels now start every element from the browser's
+defaults before their own style.
 
 A check never skips an assertion unconditionally. It skips one for a known bug only once it has seen that bug's state,
 so the skip disappears by itself when the bug is fixed, and the video shows the fix at the next take.
@@ -117,12 +128,23 @@ little else: no activity bar, menu or breadcrumbs, no squiggles, Piwi's item alo
 shrunk to a strip, and no notification but the one question the story answers. These are display settings of the
 window, the same ones anyone can set; the tools and what they show are untouched.
 
+## Sound
+
+The video plays over Debussy's *Clair de lune*, in Laurens Goedhart's 2011 recording, which he released into the public
+domain. A piano piece like this one runs from a whisper to a climax, 15.6 LU apart, too wide for music meant to stay
+behind a screen: the cut levels it first (a slow leveler, then a gentle compressor, to about 7 LU) and plays it at
+−25 LUFS, faded in on the title card and out on the end card. The recording is kept in the repository with Git LFS, so
+a film never waits on a download.
+
+A voice is built too. Kokoro, a neural voice that runs locally, reads every line before the take, and each beat holds
+as long as its reading; under the voice, the music plays lower and dips for each line. It is off for now: it still
+sounds synthetic, and the subtitles carry the story.
+
 ## Where it lives
 
 The script, the set and the renderer are in
 [`apps/showcase`](https://github.com/PiwiTests/piwi/tree/main/apps/showcase), with the design record in
-[`proposals/showcase-video.md`](https://github.com/PiwiTests/piwi/blob/main/proposals/showcase-video.md). The voice
-track is the part still to build: the lines are already timed for it, since the subtitles come from them.
+[`proposals/showcase-video.md`](https://github.com/PiwiTests/piwi/blob/main/proposals/showcase-video.md).
 
 The video is a by-product. The useful part is a test that plays the product the way a person does, every night, and
 says which step stopped working.
