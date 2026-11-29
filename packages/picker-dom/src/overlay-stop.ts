@@ -13,7 +13,8 @@ export interface StopHighlightArg {
  * over each of `elements` (the first 500) while a test is stopped, in Piwi's own layer of the page, kept on them as the
  * page moves them, and the locator beside the first one shown. The layer is a manual popover in the page's top layer,
  * raised again on each draw, so it shows above a modal dialog or a popover the page opened and in the viewport under a
- * transformed `<html>`; without popovers it stays a fixed layer. A draw on the same elements leaves the layer as it is,
+ * transformed `<html>`; without popovers, and while a panel of Piwi's own pick is open (its locators, its anchors), it
+ * is a fixed layer, under that panel. A draw on the same elements leaves the layer as it is,
  * one on others draws it anew, and one on none takes it away. Leaves the page's own elements, and Playwright's
  * highlights, as they are. Draws nothing once `removeStopHighlight` took the same `id` down in this document, as a
  * draw that comes after the stop ended would. Answers how many boxes show. Must stay fully self-contained.
@@ -29,15 +30,27 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const shownIn = (layer: any): number =>
     Array.from(layer.children as ArrayLike<any>).filter((box) => box.dataset.box && box.style.display !== 'none')
       .length;
-  /** Raise the layer above what the page put in the top layer since. */
+  // Piwi's own panels of a pick (its locators to choose from, its anchors), which a stop's highlight stays under.
+  const panelOpen = (): boolean =>
+    ['__piwi_picker_choices', '__piwi_anchor_panel'].some((id) => doc.getElementById(id));
+  /**
+   * Raise the layer above what the page put in the top layer since; while a panel of Piwi's pick is open, keep it out
+   * of the top layer, a fixed layer under the panel.
+   */
   const raise = (layer: any) => {
-    if (!layer.hasAttribute('popover')) return;
+    if (layer.__piwiNoPopover) return;
     try {
-      if (layer.matches(':popover-open')) layer.hidePopover();
+      if (layer.hasAttribute('popover') && layer.matches(':popover-open')) layer.hidePopover();
+      if (panelOpen()) {
+        layer.removeAttribute('popover');
+        return;
+      }
+      layer.setAttribute('popover', 'manual');
       layer.showPopover();
     } catch {
       // A popover the page's browser refuses: the layer stays in the page.
       layer.removeAttribute('popover');
+      layer.__piwiNoPopover = true;
     }
   };
   const before: any[] | undefined = drawn?.__piwiTargets;
