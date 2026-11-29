@@ -67,20 +67,34 @@ async function openFile(vscode, gesture, file) {
 }
 
 /**
- * Puts the active editor's cursor on `line`, as a person does: a click on the line when the editor shows it whole,
- * else Go to Line (Ctrl+G) and its number.
+ * Puts the active editor's cursor on `line`, as a person does: a click on the line when the editor shows it whole, into
+ * its code or else at its start, wherever nothing of the editor's covers it (a failure's note); else Go to Line (Ctrl+G)
+ * and its number.
  */
 async function goToLine(vscode, gesture, line) {
   const editor = vscode.locator('.editor-group-container.active .monaco-editor').first();
   const number = editor.locator('.line-numbers', { hasText: new RegExp(`^\\s*${line}\\s*$`) }).first();
   const view = await editor.locator('.editor-scrollable').first().boundingBox();
   const box = (await number.count()) ? await number.boundingBox() : null;
+  const lines = editor.locator('.view-lines').first();
+  let position = null;
   if (box && view && box.y >= view.y && box.y + 2 * box.height <= view.y + view.height) {
-    const lines = editor.locator('.view-lines').first();
     const area = await lines.boundingBox();
-    const x = view.x - area.x + Math.min(240, view.width / 3);
-    await gesture.click('vscode', lines, { position: { x, y: box.y - area.y + box.height / 2 } });
-  } else {
+    // Into the line's code, else at its start.
+    for (const x of [Math.min(240, view.width / 3), 8]) {
+      const at = { x: view.x - area.x + x, y: box.y - area.y + box.height / 2 };
+      const free = await lines.click({ position: at, trial: true, timeout: 1000 }).then(
+        () => true,
+        () => false,
+      );
+      if (free) {
+        position = at;
+        break;
+      }
+    }
+  }
+  if (position) await gesture.click('vscode', lines, { position });
+  else {
     await gesture.press('vscode', 'Control+G');
     await gesture.type('vscode', vscode.locator('.quick-input-widget input'), String(line));
     await gesture.press('vscode', 'Enter');
