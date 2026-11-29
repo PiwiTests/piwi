@@ -166,6 +166,12 @@ export async function refusalText(response: Response): Promise<string | null> {
   return text.split(/\r?\n/, 1)[0]!.slice(0, 400);
 }
 
+/** `line`, then what the answer's refusal says, when it says something: a command's error for a failed answer. */
+export async function failedAnswerText(line: string, response: Response): Promise<string> {
+  const said = await refusalText(response);
+  return said ? `${line}: ${said}` : line;
+}
+
 /**
  * `fetch` for the commands. A request that carries the desktop app's key, in `X-API-Key` or as a bearer token, goes
  * out only after the server behind the URL proved it holds that key, a proof of its own for each request; otherwise it

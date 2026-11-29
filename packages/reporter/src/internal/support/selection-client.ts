@@ -7,7 +7,7 @@
  */
 import type { LocatorIndex, LocatorIndexTest } from '@piwitests/core/locator-index';
 import type { BaseLineChange } from '@piwitests/core/suspect-lines';
-import { cliFetch } from './connection.js';
+import { cliFetch, failedAnswerText } from './connection.js';
 import { wireHeaders } from '../transport/wire-check.js';
 
 export interface SelectionResolution {
@@ -58,7 +58,8 @@ export async function resolveProjectId(options: SelectionClientOptions): Promise
   if (/^\d+$/.test(options.project)) return Number(options.project);
 
   const res = await cliFetch(`${options.serverUrl}/api/projects/menu`, { headers: authHeaders(options.apiKey) });
-  if (!res.ok) throw new Error(`Could not list projects (dashboard returned ${res.status})`);
+  if (!res.ok)
+    throw new Error(await failedAnswerText(`Could not list projects (dashboard returned ${res.status})`, res));
   const body = (await res.json()) as { items?: Array<{ id: number; name: string }> };
   const match = body.items?.find((p) => p.name.toLowerCase() === options.project.toLowerCase());
   if (!match) throw new Error(`No project named "${options.project}" on this dashboard`);
@@ -149,7 +150,7 @@ export async function fetchCodeIndex(
   const res = await cliFetch(`${options.serverUrl}/api/projects/${projectId}/code-index${query}`, {
     headers: authHeaders(options.apiKey),
   });
-  if (!res.ok) throw new Error(`Dashboard returned ${res.status} fetching the code index`);
+  if (!res.ok) throw new Error(await failedAnswerText(`Dashboard returned ${res.status} fetching the code index`, res));
   return (await res.json()) as CodeIndex;
 }
 
