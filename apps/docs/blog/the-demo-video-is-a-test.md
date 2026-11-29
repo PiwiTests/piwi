@@ -23,7 +23,7 @@ renders the video from the recording. Played without the camera, the same script
 
 <figure>
   <video src="/videos/showcase-teaser.mp4" poster="/screenshots/showcase-teaser-poster.jpg" autoplay loop muted playsinline controls aria-label="The showcase's teaser: a red CI run on the dashboard, Debug in my editor opening VS Code at the failing line, the test paused there, the right locator picked on the page, and a missing step recorded."></video>
-  <figcaption>The teaser, cut from the latest take: from a red CI run to the fix written, without leaving the tools.</figcaption>
+  <figcaption>The teaser, cut from the latest take: from a red CI run to the fix written, without leaving the tools. The full video, five minutes with subtitles, is on <a href="/">the home page</a> and <a href="https://youtu.be/ugsqKraU1KY">YouTube</a>.</figcaption>
 </figure>
 
 ## One story in six parts
