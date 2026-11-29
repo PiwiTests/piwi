@@ -13,9 +13,9 @@ import { jsonRes, orError, startServer, type FakeServer } from './_helpers.js';
  * of its own to mask (`masks`): every image the worker sends while someone watches has the page's secret fields (a
  * one-time code by its `autocomplete`, a password field in a child frame with a border and padding) and that element
  * painted over, and nothing else, through the page's screencast, then through images of the page once the test starts
- * its own screencast and resizes the viewport. Each image is decoded and its pixels checked. Images that show a masked
- * element go half a second apart at least, and nothing of it shows among the test's steps. A second test's instance
- * names a mask this reporter cannot read: no image goes, and the viewers hear why.
+ * its own screencast and resizes the viewport, which the page keeps. Each image is decoded and its pixels checked.
+ * Images that show a masked element go half a second apart at least, and nothing of it shows among the test's steps. A
+ * second test's instance names a mask this reporter cannot read: no image goes, and the viewers hear why.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -59,6 +59,8 @@ test('${TEST_TITLE}', async ({ page }) => {
   await page.screencast.start({ onFrame: () => {} });
   await page.setViewportSize({ width: 1000, height: 800 });
   await new Promise((resolve) => setTimeout(resolve, 3000));
+  // The page keeps the viewport the test set, the view's images taken meanwhile.
+  await page.waitForFunction(() => innerWidth === 1000 && innerHeight === 800, undefined, { timeout: 2000 });
   // The view is watched until an image of the resized viewport reached the instance.
   for (let tries = 0; tries < 60; tries++) {
     if ((await (await fetch('${base}/resized')).json()).seen) break;

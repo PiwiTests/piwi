@@ -4,7 +4,12 @@ import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { jpegSize } from '../src/internal/capture/live-mask.js';
-import { openPageView, type PageFrame, type PageViewOptions } from '../src/internal/capture/page-view.js';
+import {
+  guardViewportSize,
+  openPageView,
+  type PageFrame,
+  type PageViewOptions,
+} from '../src/internal/capture/page-view.js';
 
 /**
  * A live view of a still page (`page-view.ts`), its test waiting on a locator, in real Chromium. The view shows the
@@ -16,7 +21,8 @@ import { openPageView, type PageFrame, type PageViewOptions } from '../src/inter
  * the same as the one that did not go, three times at most. Every image a view takes goes at the size it asks: a still
  * page's and a timed one name it for `screen` to scale them down to, and a lighter one is scaled down with `jpeg-js`,
  * which then goes where the whole page's would be too long, the view saying once why none goes where it is too long
- * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen).
+ * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen), a
+ * viewport the test sets while they are taken included (`guardViewportSize`).
  */
 
 const STILL = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; padding: 20px; font: 16px sans-serif }</style>
@@ -508,4 +514,36 @@ describe('a live view of a still page', () => {
       TIMEOUT,
     );
   }
+
+  it(
+    'keeps each viewport the test sets while it takes its images',
+    () =>
+      onStillPage(async (page) => {
+        type Window = { innerWidth: number; innerHeight: number };
+        const read = () =>
+          page.evaluate(() => {
+            const view = globalThis as unknown as Window;
+            return { width: view.innerWidth, height: view.innerHeight };
+          });
+        guardViewportSize(page);
+        noScreencast(page);
+        // One image after the other, each a clipped screenshot, as the test resizes the page.
+        const { options, seen } = viewOptions(() => 'send', 0);
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.sent.length > 0, 5000);
+          const sizes: Array<{ set: { width: number; height: number }; read: { width: number; height: number } }> = [];
+          for (let i = 0; i < 10; i++) {
+            const set = i % 2 ? VIEWPORT : { width: 800, height: 600 };
+            await page.setViewportSize(set);
+            await sleep(50);
+            sizes.push({ set, read: await read() });
+          }
+          expect(sizes.filter(({ set, read: own }) => set.width !== own.width || set.height !== own.height)).toEqual([]);
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
 });

@@ -176,7 +176,7 @@ import {
 import { followsCallStream, listenCalls, trackCalls } from './live-call-log.js';
 import { laneCalled, laneSawPage, lanePage, laneTestBegan, laneTestEnded } from './lane-feed.js';
 import { guardTracing } from './live-inspect.js';
-import { guardScreencast } from './page-view.js';
+import { guardScreencast, guardViewportSize } from './page-view.js';
 import type { LiveCall } from '@piwitests/core/live-view';
 import { stepLabel } from '@piwitests/core/step-analysis';
 import {
@@ -3250,9 +3250,13 @@ function instrumentPage(page: Page): void {
     page.pause = (): Promise<void> => pauseInPlace(page, playwrightPause, captureCallerLocation());
   }
 
-  // A view of the page for the editor or the instance may hold its one screencast client: the test's own
-  // `page.screencast.start` or `stop` ends that client first.
-  if (runChannelOpen() || liveViewOpen()) guardScreencast(page);
+  // A view of the page for the editor or the instance may hold its one screencast client, and takes images of it: the
+  // test's own `page.screencast.start` or `stop` ends that client first, and its `page.setViewportSize` runs between
+  // two images.
+  if (runChannelOpen() || liveViewOpen()) {
+    guardScreencast(page);
+    guardViewportSize(page);
+  }
 
   // Drain in-flight probes before a user-initiated close (the guard tolerates
   // page-like test fakes without a close method), and preserve the

@@ -668,7 +668,12 @@ What the package does to a user's run, process by process.
   connection or a live view connection), `instrumentPage` hands the test `page.screencast`
   behind a proxy (`guardScreencast`): the test's `start` or `stop` first ends the client a
   view holds, and that view goes on with an image of the page every second, its caret as
-  the page shows it, as does any later view of that page.
+  the page shows it, as does any later view of that page. It also hands the test
+  `page.setViewportSize` behind a guard (`guardViewportSize`): the test's call runs once the
+  images a view is taking of the page ended (at once when none is), and no image begins
+  until it ended (`pageImage`, `resizeBetweenImages` in `live-mask.ts`). Chromium ends a
+  clipped `Page.captureScreenshot` by putting back the device emulation it began with, so a
+  viewport set while one is taken is undone in the page while Playwright holds it as set.
 - The view stops as nobody watches, as the test ends (the worker posts `ended`, to a full view) and as its
   page closes; a viewer that joins gets the latest frame again, and one that joins while no
   test runs (a `beforeAll`, between tests) hears why no image shows. Each stop the
