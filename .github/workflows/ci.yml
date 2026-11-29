@@ -482,7 +482,7 @@ jobs:
 
       - name: Test
         working-directory: packages/reporter
-        run: xvfb-run -a npm run reporter:test:coverage
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" npm run reporter:test:coverage
 
       # Full AI-step pipeline (resolve → compile → replay) end to end against a
       # real browser, with a stub standing in for the LLM: no network, no tokens.
@@ -535,7 +535,7 @@ jobs:
 
       - name: Test
         working-directory: packages/reporter
-        run: xvfb-run -a npm run reporter:test
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" npm run reporter:test
 
   # The reporter's suite and its two integration suites on the latest Playwright release, which the peer range admits
   # before the lockfile moves to it (scripts/playwright-floor.mjs). It stops after reading the version while the
@@ -590,7 +590,7 @@ jobs:
       - name: Test
         if: steps.release.outputs.newer == 'true'
         working-directory: packages/reporter
-        run: xvfb-run -a npm run reporter:test
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" npm run reporter:test
 
       - name: Test the AI steps (integration, drives a real browser)
         if: steps.release.outputs.newer == 'true'

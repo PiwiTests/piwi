@@ -65,6 +65,9 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **The editor extensions' changelogs are written at publish time, never committed.** `scripts/ide-changelog.mjs`
   derives them from the `ide` entries of the root `CHANGELOG.md`, which it reads and never rewrites (how each publish
   workflow uses it: [`ARCHITECTURE.md`](ARCHITECTURE.md#editor-extension-changelogs)).
+- **An X server runs with `-noreset`** (`xvfb-run -a -s "-screen 0 <size> -noreset"`, or `Xvfb … -noreset`): without
+  it the server resets as its last client leaves, and a browser connecting then exits ("Missing X server or $DISPLAY").
+  `apps/application/tests/unit/ci-x-server.test.ts` checks the workflows and composite actions.
 - **Bounded.** `timeout-minutes` on every job, about three times its usual duration.
 - **Actions pinned by commit.** Every `uses:` of an action outside this repository names the full commit SHA of a
   release, with its tag in a trailing comment: `uses: actions/checkout@<sha> # v7.0.1`. Dependabot moves the two

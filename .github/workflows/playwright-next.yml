@@ -40,7 +40,7 @@ jobs:
 
       - name: Test
         working-directory: packages/reporter
-        run: xvfb-run -a npm run reporter:test
+        run: xvfb-run -a -s "-screen 0 1280x1024x24 -noreset" npm run reporter:test
 
       - name: Test the AI steps (integration, drives a real browser)
         if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.install.outcome == 'success' }}
