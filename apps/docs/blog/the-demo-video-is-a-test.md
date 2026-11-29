@@ -14,6 +14,10 @@ results, the editor extension with its language server, and Piwi Picker in the b
 together has the same problem as any screenshot: the interface moves, and the video is out of date at the next release.
 Editing it by hand again each time was never going to happen.
 
+There was a plainer reason too: I had never made a video like this one, and I am not familiar with video editing.
+Writing it as a script is what made it possible, and it also made it the most accurate picture of what Piwi can do:
+every frame comes from the real tools running on one commit, nothing mocked up or retouched afterwards.
+
 So the video is not edited. A script plays one story on the real tools, checks what each step left, and a second script
 renders the video from the recording. Played without the camera, the same script is a test, and it runs every night.
 
@@ -35,7 +39,8 @@ tick was added. CI went red on `main`. From there the script plays twelve beats,
    paused from the run page, waits there for a look, and is resumed until the run is green.
 5. **Every run, kept.** A busier project of the seeded history: a week of runs, its failures grouped by cause, its
    flaky tests with the likely cause of each, then the analytics across projects.
-6. **Hand it to an agent.** A coding agent finishes a new test through Piwi's run tools.
+6. **Hand it to an agent.** A coding agent finishes a new test through Piwi's run tools. Its moves are scripted; the
+   tool calls it makes and what they answer are real.
 
 Everything on screen is real: this commit's dashboard on a seeded database, the reporter built from source, VS Code
 with the packaged extension, Chromium with the built Piwi Picker, and a real Playwright suite against a real app. The
