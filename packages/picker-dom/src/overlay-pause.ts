@@ -46,21 +46,27 @@ export function showPauseBar(arg: PauseBarArg): void {
   }
   if (typeof g.__piwiPauseCleanup === 'function') g.__piwiPauseCleanup();
   const Z = 2147483600;
+  // The page's CSS reaches none of the bar's elements: the outermost one starts from the
+  // initial values, each one inside it from the browser's defaults, before its own style.
+  const OWN = 'all:initial;box-sizing:border-box;';
+  const INSIDE = 'all:revert;box-sizing:border-box;';
 
   const bar = doc.createElement('div');
   bar.id = '__piwi-pause-bar';
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Piwi: test paused');
   bar.style.cssText =
+    OWN +
     `position:fixed;top:0;left:0;right:0;z-index:${Z + 4};display:flex;align-items:center;gap:12px;` +
     'flex-wrap:wrap;padding:8px 12px;background:#111827;color:#f9fafb;border-bottom:2px solid #a78bfa;' +
     'box-shadow:0 4px 20px rgba(0,0,0,.35);font:13px/1.5 system-ui,sans-serif;';
 
   const where = doc.createElement('div');
-  where.style.cssText = 'font-weight:600;white-space:nowrap;';
+  where.style.cssText = INSIDE + 'font-weight:600;white-space:nowrap;';
   where.textContent = `${arg.failure ? 'Failed at' : 'Paused at'} ${arg.place}${arg.attempt ? ` · attempt ${arg.attempt}` : ''}`;
   const what = doc.createElement('code');
   what.style.cssText =
+    INSIDE +
     'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d8b4fe;' +
     'font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;';
   what.textContent = arg.locator ? `${arg.action} · ${arg.locator}` : arg.action;
@@ -170,7 +176,7 @@ export function showPauseBar(arg: PauseBarArg): void {
     if (entry === 'divider') {
       const divider = doc.createElement('span');
       divider.setAttribute('aria-hidden', 'true');
-      divider.style.cssText = 'width:1px;align-self:stretch;margin:2px 4px;background:#374151;';
+      divider.style.cssText = INSIDE + 'width:1px;align-self:stretch;margin:2px 4px;background:#374151;';
       bar.appendChild(divider);
       continue;
     }
@@ -181,6 +187,7 @@ export function showPauseBar(arg: PauseBarArg): void {
     btn.appendChild(doc.createTextNode(label));
     btn.title = hint;
     btn.style.cssText =
+      INSIDE +
       'display:inline-flex;align-items:center;gap:6px;border-radius:6px;padding:4px 12px 4px 10px;cursor:pointer;' +
       'font:600 12px/1.5 system-ui,sans-serif;' +
       (primary

@@ -70,6 +70,22 @@ test.describe('showPauseBar', () => {
     await page.evaluate(takePauseState);
   });
 
+  test('keeps its own layout whatever the page styles its buttons and code with', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><html><head><style>body{text-transform:uppercase}' +
+        'button{display:inline-flex;width:100%;min-height:4rem} code{background:#eee;padding:.1em .35em}</style></head>' +
+        '<body></body></html>',
+    );
+    await page.evaluate(showPauseBar, ARG);
+    const bar = page.getByRole('toolbar', { name: 'Piwi: test paused' });
+    expect((await bar.boundingBox())!.height).toBeLessThan(60);
+    const resume = bar.getByRole('button', { name: 'Resume' });
+    expect((await resume.boundingBox())!.width).toBeLessThan(200);
+    expect(await resume.evaluate((n) => getComputedStyle(n).textTransform)).toBe('none');
+    expect(await bar.locator('code').evaluate((n) => getComputedStyle(n).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    await page.evaluate(takePauseState);
+  });
+
   test('offers End the test only where the test can end there, and never at a failure', async ({ page }) => {
     await page.setContent('<!doctype html><html><body></body></html>');
     const bar = page.getByRole('toolbar', { name: 'Piwi: test paused' });

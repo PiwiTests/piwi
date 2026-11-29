@@ -96,17 +96,23 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     if (typeof given === 'string' && given) words[key] = given;
   }
 
+  // The page's CSS reaches none of the overlay's elements: the outermost one starts from the
+  // initial values, each one inside it from the browser's defaults, before its own style.
+  const OWN = 'all:initial;box-sizing:border-box;';
+  const INSIDE = 'all:revert;box-sizing:border-box;';
   // A light hairline outside the purple ring and a dark one outside that, so the
   // highlight keeps its edge over white, black and busy backgrounds alike.
   const highlight = doc.createElement('div');
   highlight.id = '__piwi_picker_highlight';
   highlight.style.cssText =
-    `position:fixed;pointer-events:none;z-index:${Z};display:none;box-sizing:border-box;` +
+    OWN +
+    `position:fixed;pointer-events:none;z-index:${Z};display:none;` +
     'border:2px solid #a855f7;background:rgba(168,85,247,.14);border-radius:4px;' +
     'box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 0 3px rgba(59,7,100,.55),inset 0 0 0 1px rgba(255,255,255,.5);';
   const banner = doc.createElement('div');
   banner.id = '__piwi_picker_banner';
   banner.style.cssText =
+    OWN +
     `position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:${Z + 2};` +
     'background:#111827;color:#f9fafb;font:13px/1.5 system-ui,sans-serif;border:1px solid #312e81;' +
     'padding:10px 16px;border-radius:10px;box-shadow:0 4px 24px rgba(0,0,0,.5);max-width:min(680px,86vw);';
@@ -133,8 +139,9 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     return html;
   };
   const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
-  const hlLocator = (expr: string): string => `<code style="font-family:${MONO}">${hlTokens(expr)}</code>`;
+  const hlLocator = (expr: string): string => `<code style="${INSIDE}font-family:${MONO}">${hlTokens(expr)}</code>`;
   const head = doc.createElement('div');
+  head.style.cssText = INSIDE;
   if (arg.transport === 'postMessage') head.textContent = 'Click an element to generate locators';
   else if (arg.failing)
     head.innerHTML = `Piwi locator picker — click the element that should replace ${hlLocator(arg.failing)}`;
@@ -144,11 +151,12 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
   const locatorLine = doc.createElement('div');
   locatorLine.id = '__piwi_picker_locator';
   locatorLine.style.cssText =
+    INSIDE +
     'display:none;margin-top:7px;padding:5px 9px;border-radius:7px;background:#0b1120;' +
     `border:1px solid #4c1d95;font:13.5px/1.55 ${MONO};word-break:break-word;overflow-wrap:anywhere;`;
   const foot = doc.createElement('div');
   foot.id = '__piwi_picker_foot';
-  foot.style.cssText = 'color:#9ca3af;margin-top:6px;font-size:12px;';
+  foot.style.cssText = INSIDE + 'color:#9ca3af;margin-top:6px;font-size:12px;';
   foot.textContent = words.keys;
   banner.appendChild(head);
   banner.appendChild(locatorLine);
@@ -159,7 +167,8 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
   const label = doc.createElement('div');
   label.id = '__piwi_picker_label';
   label.style.cssText =
-    `position:fixed;pointer-events:none;z-index:${Z + 1};display:none;box-sizing:border-box;` +
+    OWN +
+    `position:fixed;pointer-events:none;z-index:${Z + 1};display:none;` +
     'max-width:min(620px,92vw);background:#0b1120;color:#f9fafb;border:1px solid #7c3aed;' +
     `border-radius:7px;padding:4px 8px;font:12.5px/1.45 ${MONO};white-space:nowrap;` +
     'overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 18px rgba(0,0,0,.5);';

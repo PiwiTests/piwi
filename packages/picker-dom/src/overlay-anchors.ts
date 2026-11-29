@@ -275,20 +275,27 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
   }
 
   const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+  // The page's CSS reaches none of the step's elements: each one it adds
+  // starts from the initial values, and each one inside the panel from the
+  // browser's defaults (a checkbox stays a checkbox), before its own style.
+  const OWN = 'all:initial;box-sizing:border-box;';
+  const INSIDE = 'all:revert;box-sizing:border-box;';
   // A light hairline outside each ring and a dark one outside that, so both
   // outlines keep their edge over white, black and busy backgrounds alike.
   // Each element the step adds to the page has an `__piwi` id: Pick on the image leaves Piwi's own out.
   const outline = doc.createElement('div');
   outline.id = '__piwi_anchor_outline';
   outline.style.cssText =
-    `position:fixed;pointer-events:none;z-index:${Z};box-sizing:border-box;` +
+    OWN +
+    `position:fixed;pointer-events:none;z-index:${Z};` +
     'border:2px solid #22c55e;background:rgba(34,197,94,.10);border-radius:4px;display:none;' +
     'box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 0 3px rgba(5,46,22,.5);';
   // Names the ancestor the hovered row would scope to, pinned to that ancestor.
   const outlineLabel = doc.createElement('div');
   outlineLabel.id = '__piwi_anchor_label';
   outlineLabel.style.cssText =
-    `position:fixed;pointer-events:none;z-index:${Z + 1};display:none;box-sizing:border-box;` +
+    OWN +
+    `position:fixed;pointer-events:none;z-index:${Z + 1};display:none;` +
     'max-width:min(420px,90vw);background:#0b1120;color:#f9fafb;border:1px solid #22c55e;' +
     `border-radius:6px;padding:3px 7px;font:12px/1.45 ${MONO};white-space:nowrap;` +
     'overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 18px rgba(0,0,0,.5);';
@@ -296,29 +303,31 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
   pickedOutline.id = '__piwi_anchor_picked';
   const pr = el.getBoundingClientRect();
   pickedOutline.style.cssText =
-    `position:fixed;pointer-events:none;z-index:${Z};box-sizing:border-box;` +
+    OWN +
+    `position:fixed;pointer-events:none;z-index:${Z};` +
     'border:2px solid #a855f7;background:rgba(168,85,247,.14);border-radius:4px;' +
     'box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 0 3px rgba(59,7,100,.55);' +
     `left:${pr.left}px;top:${pr.top}px;width:${pr.width}px;height:${pr.height}px;`;
   const panel = doc.createElement('div');
   panel.id = '__piwi_anchor_panel';
   panel.style.cssText =
+    OWN +
     `position:fixed;top:12px;right:12px;z-index:${Z + 3};width:min(340px,calc(100vw - 56px));` +
     'max-height:82vh;overflow:auto;' +
     'background:#111827;color:#f9fafb;border-radius:10px;padding:16px;' +
     'font:12px/1.5 system-ui,sans-serif;box-shadow:0 8px 40px rgba(0,0,0,.5);';
   const title = doc.createElement('div');
-  title.style.cssText = 'font-weight:600;font-size:13px;margin-bottom:2px;';
+  title.style.cssText = INSIDE + 'font-weight:600;font-size:13px;margin-bottom:2px;';
   title.textContent = words.title;
   const sub = doc.createElement('div');
-  sub.style.cssText = 'color:#9ca3af;margin-bottom:10px;';
+  sub.style.cssText = INSIDE + 'color:#9ca3af;margin-bottom:10px;';
   sub.textContent = words.hint;
   panel.appendChild(title);
   panel.appendChild(sub);
 
   const selected = new Set<number>();
   const footer = doc.createElement('div');
-  footer.style.cssText = 'margin:10px 0;font-weight:600;';
+  footer.style.cssText = INSIDE + 'margin:10px 0;font-weight:600;';
 
   // Segment priority mirrors the Node-side generator so the live count and the
   // emitted chain agree: testid > id > labeled role > bare role.
@@ -379,18 +388,20 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
   rows.forEach((row, i) => {
     const line = doc.createElement('label');
     line.style.cssText =
+      INSIDE +
       'display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid #374151;border-radius:6px;' +
       `margin-bottom:6px;cursor:${row.selectable ? 'pointer' : 'default'};opacity:${row.selectable ? '1' : '.45'};`;
     const box = doc.createElement('input');
     box.type = 'checkbox';
+    box.style.cssText = INSIDE + 'flex:none;margin:0;';
     box.disabled = !row.selectable;
     const text = doc.createElement('span');
-    text.style.cssText = 'flex:1;min-width:0;';
+    text.style.cssText = INSIDE + 'flex:1;min-width:0;';
     const code = doc.createElement('code');
-    code.style.cssText = `display:block;font:12px ${MONO};color:#f3f4f6;word-break:break-all;`;
+    code.style.cssText = INSIDE + `display:block;font:12px ${MONO};color:#f3f4f6;word-break:break-all;`;
     code.textContent = `<${row.info.tag}> ${row.hookLabel}`;
     const hint = doc.createElement('span');
-    hint.style.cssText = 'color:#9ca3af;';
+    hint.style.cssText = INSIDE + 'color:#9ca3af;';
     const inside = row.info.scopedLeafCount ?? -1;
     hint.textContent = row.selectable
       ? inside === 1
@@ -453,9 +464,10 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
   };
 
   const buttonRow = doc.createElement('div');
-  buttonRow.style.cssText = 'display:flex;gap:8px;margin-top:4px;';
+  buttonRow.style.cssText = INSIDE + 'display:flex;gap:8px;margin-top:4px;';
   const useBtn = doc.createElement('button');
   useBtn.style.cssText =
+    INSIDE +
     'flex:1;background:#7c3aed;color:#fff;border:none;border-radius:6px;padding:8px;cursor:pointer;font:600 12px system-ui;';
   useBtn.textContent = words.use;
   useBtn.addEventListener('click', (e: any) => {
@@ -465,6 +477,7 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
   });
   const skipBtn = doc.createElement('button');
   skipBtn.style.cssText =
+    INSIDE +
     'background:none;border:1px solid #374151;color:#9ca3af;border-radius:6px;padding:8px 10px;cursor:pointer;font:12px system-ui;';
   skipBtn.textContent = words.skip;
   skipBtn.addEventListener('click', (e: any) => {
