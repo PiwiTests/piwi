@@ -23,12 +23,12 @@ export function union(rects) {
 }
 
 /**
- * The view (`{ cx, cy, width }`) that shows `rect` whole with a margin of `pad` of its size on each side, below a band
- * of `top` of the view's height left free at its top.
+ * The view (`{ cx, cy, width }`) that shows `rect` whole with a margin of `pad` of its size on each side, between a
+ * band of `top` of the view's height left free at its top and one of `bottom` at its bottom.
  */
-export function fit(rect, pad = 0.04, top = 0) {
-  const width = Math.max(rect.width * (1 + 2 * pad), (rect.height * (1 + 2 * pad) * ASPECT) / (1 - top));
-  return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2 - (top * width) / ASPECT / 2, width };
+export function fit(rect, pad = 0.04, top = 0, bottom = 0) {
+  const width = Math.max(rect.width * (1 + 2 * pad), (rect.height * (1 + 2 * pad) * ASPECT) / (1 - top - bottom));
+  return { cx: rect.x + rect.width / 2, cy: rect.y + rect.height / 2 - ((top - bottom) * width) / ASPECT / 2, width };
 }
 
 /** The view `around` a point, `width` wide. */

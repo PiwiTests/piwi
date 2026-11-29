@@ -207,16 +207,17 @@ that fails stops the others, and the work folder goes once their encoders have e
   parts' rail (`RAIL_BAND`). A beat starts on its first window, moved to under a part's card before it; a raise brings
   it to the window raised (before the gesture that needs it waits for its element); a gesture in another window moves it
   there (with the other tiles that gestures act in within 2.5 s); a gesture in a window shown smaller than 0.7 zooms in
-  on its point and back out 1.4 s after it acts; a look frames its box with a margin (`LOOK`), within its window, up to
-  1.5 output pixels a master pixel (the agent's chat, its newest messages), from its start to its end, then the beat's
-  windows of its layer, unless the next event moves the camera first; a window that comes up brings the camera to it and
-  the beat's other tiles; a beat without gestures shows the next window of its focus at each line, its last line all of
-  them when there are more windows than lines. Between those, the camera holds still. Of those shots it keeps only the
-  moves that earn their place (`calmShots`, `CALM`): a move to what is already on screen is left out when it would come
-  closer by less than 1.35× or when the wide view already reads (a page's CSS pixel at an output pixel or more,
-  `windows[id].dpr`), and moves of a beat 2.5 s apart or less join into one, to a view holding both, left out when it
-  comes out barely different. A look escapes both: it is kept, and nothing joins it. `cut.json`'s `camera` lists the
-  moves planned and kept, each with its two scales.
+  on its point, above the subtitle's band, and back out 1.4 s after it acts; a look frames its box with a margin
+  (`LOOK`), within its window, up to 1.5 output pixels a master pixel, above the band a subtitle takes (`PLATE_BAND`;
+  the agent's chat, its newest messages), from its start to its end, a gesture in its window meanwhile acting where it
+  frames, then the beat's windows of its layer, unless the next event moves the camera first; a window that comes up
+  brings the camera to it and the beat's other tiles; a beat without gestures shows the next window of its focus at each
+  line, its last line all of them when there are more windows than lines. Between those, the camera holds still. Of
+  those shots it keeps only the moves that earn their place (`calmShots`, `CALM`): a move to what is already on screen
+  is left out when it would come closer by less than 1.35× or when the wide view already reads (a page's CSS pixel at an
+  output pixel or more, `windows[id].dpr`), and moves of a beat 2.5 s apart or less join into one, to a view holding
+  both, left out when it comes out barely different. A look escapes both: it is kept, and nothing joins it. `cut.json`'s
+  `camera` lists the moves planned and kept, each with its two scales.
 - **The pointer and the keys** (`lib/cursor.mjs`): the pointer leaves for a gesture's point when it starts, along an
   arc, arrives within 0.65 s and before it acts, a ring grows where it clicks, and it fades after 2.5 s idle. The key
   strip shows a key's caps, a palette command (`F1` and its title), an agent's tool call or a note, for 1.6 s.

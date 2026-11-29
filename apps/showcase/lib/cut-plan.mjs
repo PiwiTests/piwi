@@ -31,6 +31,12 @@ export const PART_CARD = { min: 1.8, hold: 0.2, perPart: 0.3 };
 /** The band at the top of the output the parts' rail takes, in output pixels of 1080: the camera frames below it. */
 export const RAIL_BAND = 78;
 
+/**
+ * The band at the bottom of the output a subtitle of two rows takes, in output pixels of 1080: a look, or a zoom on a
+ * gesture, keeps what it frames above it.
+ */
+export const PLATE_BAND = 190;
+
 /** A window shown whole smaller than `below` (output pixels a master pixel) zooms in on a gesture, to `scale`. */
 const ZOOM = { below: 0.7, scale: 0.75, holdS: 1.4 };
 
@@ -42,7 +48,7 @@ const SHOT = { leadS: 0.15, groupS: 2.5 };
  * up to `upscale` output pixels a master pixel, past the master's own; a look at the agent's chat, which has no box,
  * its newest messages: the lower `chat` of its height.
  */
-export const LOOK = { pad: 0.12, gain: 1.2, chat: 0.6, upscale: 1.5 };
+export const LOOK = { pad: 0.12, gain: 1.2, chat: 0.5, upscale: 1.5 };
 
 /**
  * A quiet stretch of a beat (no line read, no gesture, no window coming or going) longer than `afterMs` plays at
@@ -256,6 +262,11 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
   const band = parts.length ? RAIL_BAND / 1080 : 0;
   const fitOf = (ids) => fit(union(ids.map((id) => placed[id].frame)), undefined, band);
   const toWorld = (g) => ({ x: g.point.x + placed[g.window].offset.x, y: g.point.y + placed[g.window].offset.y });
+  // A view's center `v` along an axis, so that the view, `w` long there, stays within a window's frame from `lo`, `size`
+  // long, but for the bands of `top` and `bottom` of it at its ends (the rail's, a subtitle's), which may lie past it;
+  // the frame's middle when the view is the longer.
+  const keepIn = (v, lo, size, w, top = 0, bottom = 0) =>
+    w >= size ? lo + size / 2 : Math.min(Math.max(v, lo + w / 2 - top * w), lo + size - w / 2 + bottom * w);
   // A look's view: its box in the world with `LOOK.pad` around it, within its window's frame where the view fits in
   // it; none for a look without a box, or one barely closer than its window whole.
   const lookView = (g) => {
@@ -276,15 +287,14 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     if (right <= x || bottom <= y) return null;
     const box = { x, y, width: right - x, height: bottom - y };
     const close = { ...limits, minWidth: limits.minWidth / LOOK.upscale };
-    const view = { ...clamp(fit(box, LOOK.pad, band), close), minWidth: close.minWidth };
+    const plate = PLATE_BAND / 1080;
+    const view = { ...clamp(fit(box, LOOK.pad, band, plate), close), minWidth: close.minWidth };
     if (fitOf([g.window]).width / view.width < LOOK.gain) return null;
     const height = view.width / (16 / 9);
-    const inside = (v, lo, size, w) =>
-      w >= size ? lo + size / 2 : Math.min(Math.max(v, lo + w / 2), lo + size - w / 2);
     return {
       ...view,
-      cx: inside(view.cx, frame.x, frame.width, view.width),
-      cy: inside(view.cy, frame.y, frame.height, height),
+      cx: keepIn(view.cx, frame.x, frame.width, view.width),
+      cy: keepIn(view.cy, frame.y, frame.height, height, band, plate),
     };
   };
 
@@ -427,7 +437,12 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       });
     }
     const events = [...acting, ...raised, ...appearing, ...lineShots].sort((a, b) => a.t - b.t);
+    // A gesture in a window while a look at it lasts acts where the look frames: it moves the camera nowhere.
+    const looks = events.filter((e) => e.kind === 'look');
+    const held = (e) =>
+      e.kind !== 'look' && looks.some((l) => l.window === e.window && e.t > l.t && e.t <= (l.until ?? l.t));
     events.forEach((e, i) => {
+      if (held(e)) return;
       // A shot leads its event, within the beat: the beat's first shot comes first.
       const time = Math.max(segment.start + 0.001, at(e.t) - SHOT.leadS);
       const layer = e.window === 'dashboard' || e.ids?.includes('dashboard') ? 'dashboard' : 'tiles';
@@ -451,7 +466,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
         const view = lookView(e) ?? fitOf([e.window]);
         shoot(time, [e.window], { ...view, key: `look@${e.t}` }, { look: true });
         const back = e.until ?? e.act ?? e.t;
-        const next = events[i + 1];
+        const next = events.slice(i + 1).find((n) => !held(n));
         if (!next || next.t - SHOT.leadS * 1000 > back) {
           const ids = segment.windows.filter(
             (id) => (layer === 'tiles') === TILES.includes(id) && showable(id, back + 1),
@@ -471,9 +486,8 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       if (ids.length === 1 && e.point && (width * dpr) / whole.width < ZOOM.below) {
         const zoomed = around(toWorld(e), (width * dpr) / ZOOM.scale);
         const frame = placed[e.window].frame;
-        const inside = (v, lo, size, w) => Math.min(Math.max(v, lo + w / 2), lo + size - w / 2);
-        zoomed.cx = inside(zoomed.cx, frame.x, frame.width, zoomed.width);
-        zoomed.cy = inside(zoomed.cy, frame.y, frame.height, zoomed.width / (16 / 9));
+        zoomed.cx = keepIn(zoomed.cx, frame.x, frame.width, zoomed.width);
+        zoomed.cy = keepIn(zoomed.cy, frame.y, frame.height, zoomed.width / (16 / 9), band, PLATE_BAND / 1080);
         zoomed.key = `${e.window}@${Math.round(zoomed.cx / 200)},${Math.round(zoomed.cy / 200)}`;
         shoot(time, ids, zoomed);
         const next = events[i + 1];

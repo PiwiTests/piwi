@@ -188,6 +188,24 @@ describe('a look', () => {
     assert.ok(scale < 1 && scale > 0.45, `a wide box framed whole (${scale})`);
   });
 
+  test('holds through a gesture in its window while it lasts, then moves back', () => {
+    const inner = take();
+    inner.gestures.push({ ...log.gestures.at(-1) });
+    inner.gestures.push({
+      beat: 'red-run',
+      kind: 'click',
+      window: 'dashboard',
+      t: 6000,
+      act: 6600,
+      point: { x: 1400, y: 880 },
+    });
+    const plan = planCut(inner, { flashFrame: 24, frames: 10_000 });
+    const scale = (w) => plan.frames[Math.round(cut(w) * 30)].scale;
+    for (const w of [6500, 7500])
+      assert.ok(Math.abs(scale(w) - LOOK.upscale) < 1e-6, `still close at ${w} (${scale(w)})`);
+    assert.ok(scale(9500) < 0.5, `the dashboard whole after it (${scale(9500)})`);
+  });
+
   test('moves back to the beat’s windows once it ends, and moves no pointer', () => {
     assert.ok(at(cut(9500)).scale < 0.5, `the dashboard whole after it (${at(cut(9500)).scale})`);
     assert.ok(plan.moves.kept.length >= 2, 'in and out');
