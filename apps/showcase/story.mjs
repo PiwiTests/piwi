@@ -524,6 +524,8 @@ export const STORY = [
       await palette('Piwi: Record at the stop');
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording · 1 step' }).waitFor({ timeout: 30_000 });
+      // The recording brings the cursor back to the stop's line, whose locator the page outlines over the box: off it.
+      await goToLine(vscode, gesture, FAILING_LINE - 4);
       await gesture.click('test-browser', page.getByLabel('I accept the terms'));
       await gesture.look('test-browser', page.getByText('I accept the terms').first());
       await vscode.locator('.view-line', { hasText: 'I accept the terms' }).waitFor({ timeout: 30_000 });
@@ -606,7 +608,8 @@ export const STORY = [
         const gutter = vscode
           .locator('.editor-group-container.active .line-numbers', { hasText: new RegExp(`^\\s*${line}\\s*$`) })
           .first();
-        await gesture.look('vscode', [gutter, codeLine(vscode, "test('places an order'")], () => say('passed'));
+        const title = codeLine(vscode, "test('places an order'").getByText("'places an order'").first();
+        await gesture.look('vscode', [gutter, title], () => say('passed'));
       });
       await closeWorkerPanel(vscode, gesture);
       // Behind the tiles, the dashboard goes back to the project's runs, where the next beat's push shows.
