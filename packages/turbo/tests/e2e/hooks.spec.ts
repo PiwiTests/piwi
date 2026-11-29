@@ -390,6 +390,24 @@ test.describe('fail fast', () => {
     expect(state.counters.failedFast).toBe(before + 1);
   });
 
+  test('lets an assertion wait, and reports the reason, when a frame no longer fits', async ({ page }) => {
+    await page.setContent(
+      '<p>before</p><script>setTimeout(() => (document.querySelector("p").textContent = "later"), 600)</script>',
+    );
+    const connection = (page as unknown as { _connection: { toImpl: (object: unknown) => unknown } })._connection;
+    const frame = (connection.toImpl(page) as { mainFrame(): { _inflightRequests: unknown } }).mainFrame();
+    const requests = frame._inflightRequests;
+    const known = state.error;
+    frame._inflightRequests = { size: 0, add() {}, delete() {}, has: () => false };
+    try {
+      await expect(page.locator('p')).toHaveText('later', { timeout: 4000 });
+      expect(state.error?.message).toContain('_inflightRequests');
+    } finally {
+      frame._inflightRequests = requests;
+      state.error = known;
+    }
+  });
+
   async function serve(page: Page, html: string) {
     await page.route('https://idle.test/**', (route) => route.fulfill({ contentType: 'text/html', body: html }));
     await page.goto('https://idle.test/');
@@ -705,9 +723,7 @@ test.describe('fast actions', () => {
     } catch (error) {
       reason = error as Error;
     }
-    state.elementHooked = false;
-    state.elementHookFailure = reason;
-    try {
+    const endsWithTheReason = async () => {
       const started = Date.now();
       const error = await page
         .locator('#b')
@@ -715,9 +731,25 @@ test.describe('fast actions', () => {
         .catch((caught: Error) => caught);
       expect(String(error)).toContain(reason!.message);
       expect(Date.now() - started).toBeLessThan(4000);
+    };
+    // The element handle's hooks, then the lookup handle's.
+    state.elementHooked = false;
+    state.elementHookFailure = reason;
+    try {
+      await endsWithTheReason();
     } finally {
       state.elementHooked = true;
       state.elementHookFailure = undefined;
+    }
+    const known = state.error;
+    state.handleHooked = false;
+    state.lookupHookFailure = reason;
+    try {
+      await endsWithTheReason();
+    } finally {
+      state.handleHooked = true;
+      state.lookupHookFailure = undefined;
+      state.error = known;
     }
     await page.locator('#b').click();
     await expect(page.locator('#b')).toHaveAttribute('data-n', '2');

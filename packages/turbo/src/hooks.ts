@@ -66,7 +66,7 @@ export const state = {
   lightRaces: false,
   /** fastStackTraces' server part: a call starts with no stack captured for the error of its timeout. */
   lightTimeouts: false,
-  /** fastStackTraces' server part, on Chromium: a command is sent with no stack captured for the error of its failure. */
+  /** fastStackTraces' server part, on Chromium: a command is sent with one frame captured for the error of its failure. */
   lightCommands: false,
   /** source-map-support's formatter, which fastStackTraces calls for the frames that may have a source map. */
   sourceMappedStackTrace: undefined as ((error: Error, stack: NodeJS.CallSite[]) => string) | undefined,
@@ -106,6 +106,8 @@ export const state = {
   /** Why the element handle's hooks did not fit: the reason the actions of a test that asked for one end with. */
   elementHookFailure: undefined as Error | undefined,
   handleHooked: false,
+  /** Why the lookup handle's hook did not fit: the reason the actions of a test with fastActions end with. */
+  lookupHookFailure: undefined as Error | undefined,
 };
 
 /** What a reused context received since its last reset, as keepStaticCache judges it. */
@@ -197,13 +199,17 @@ class FailFastError extends Error {
 }
 
 const IDLE_CHECK_MS = 250;
+const NO_INFLIGHT_REQUESTS = "Playwright's frames no longer keep their requests in flight in _inflightRequests";
 
 /** Whether nothing in `frame`'s page can change it within `remaining` milliseconds. */
 async function pageIsIdle(frame: ServerPage, remaining: number): Promise<boolean> {
   // Every page of the context: a popup or another tab can post to the page, or change what it shows.
   const frames: ServerPage[] = frame._page.browserContext.pages().flatMap((page: ServerPage) => page.frames());
-  if (frames.some((each) => !(each._inflightRequests instanceof Set)))
-    throw new IncompatibleError("Playwright's frames no longer keep their requests in flight in _inflightRequests");
+  // Checked as the hook installs: a frame without it here is reported at the next test, and this assertion waits.
+  if (frames.some((each) => !(each._inflightRequests instanceof Set))) {
+    state.error ??= new IncompatibleError(NO_INFLIGHT_REQUESTS);
+    return false;
+  }
   if (frames.some((each) => each._inflightRequests.size)) return false;
   const checks = frames.map(async (each) => {
     const context = await each.context('main');
@@ -222,8 +228,9 @@ async function pageIsIdle(frame: ServerPage, remaining: number): Promise<boolean
   }
 }
 
-function hookFailFast(proto: ServerPage): void {
+function hookFailFast(frame: ServerPage, proto: ServerPage): void {
   const { expect, _expectInternal: expectInternal, isNonRetriableError } = proto;
+  if (!(frame._inflightRequests instanceof Set)) throw new IncompatibleError(NO_INFLIGHT_REQUESTS);
   if (
     typeof expect !== 'function' ||
     typeof expectInternal !== 'function' ||
@@ -1273,6 +1280,8 @@ function hookClickPoint(proto: ServerPage): void {
     !action.includes('return await this._scrollRectIntoViewIfNeeded(') ||
     scrolled < 0 ||
     action.indexOf('await this._clickablePoint(progress2)') < scrolled ||
+    action.split('await doScrollIntoView(').length !== 3 ||
+    !/if \(this\._frame\.parentFrame\(\)\) \{\s*await doScrollIntoView\(/.test(action) ||
     !String(scroll).includes('this._page.delegate.scrollRectIntoViewIfNeeded(this, rect)') ||
     !String(clickablePoint).includes('this._page.delegate.getContentQuads(this)')
   )
@@ -1372,12 +1381,17 @@ function hookLookup(frame: ServerPage, retryIfNotConnected: unknown): void {
     if (!state.handleHooked) {
       const resolved = await callOnSelectorHandle.call(this, target, pageFunction, arg);
       if (resolved?.result) {
-        try {
-          hookLookupHandle(resolved.result);
-        } catch (error) {
+        if (!state.lookupHookFailure) {
+          try {
+            hookLookupHandle(resolved.result);
+          } catch (error) {
+            state.lookupHookFailure = error as Error;
+            state.error ??= state.lookupHookFailure;
+          }
+        }
+        if (state.lookupHookFailure) {
           resolved.result.dispose();
-          state.error ??= error as Error;
-          throw error;
+          throw state.lookupHookFailure;
         }
       }
       return resolved;
@@ -1498,7 +1512,7 @@ function hookFrame(frame: ServerPage): void {
     }
     return this.retryWithProgressAndTimeouts(progress, intervals, action);
   };
-  hookFailFast(proto);
+  hookFailFast(frame, proto);
   hookEarlyInjection(proto);
   hookContextRaces(proto);
   const retryIfNotConnected = proto._retryWithProgressIfNotConnected as
