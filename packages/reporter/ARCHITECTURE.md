@@ -292,8 +292,9 @@ What the package does to a user's run, process by process.
   Playwright's is, by putting back the device emulation it began with, so a viewport set while
   one is taken is undone in the page while Playwright holds it as set and never sends it again.
   So each context is heard through a listener on its in-process server instrumentation
-  (`hearResizes`), added as the context opens in a worker with a run connection or a live view
-  key, else at the first image of one of its pages, with `order: 'last'` so it hears a call
+  (`hearResizes`), added as the fixtures instrument the context in a worker with a run connection
+  or a live view key, else at the first image of one of its pages (a context the fixtures skip,
+  or one opened before the key came), with `order: 'last'` so it hears a call
   after the debugger's (Playwright 1.61 and later; an earlier one calls its listeners in the
   order they were added, the debugger's first): a `setViewportSize` about to run waits in
   `onBeforeCall` for the images being taken of its page, and an image of the page waits until
@@ -597,7 +598,7 @@ What the package does to a user's run, process by process.
   object (`context._connection.toImpl(context).instrumentation`, each member checked first) with
   that context as its scope, hearing each call begin (`onBeforeCall`, its selector in its params),
   log (`onCallLog`, the `api` log alone), act at its point (`onBeforeInputAction`) and end
-  (`onAfterCall`), Playwright 1.64's progress argument or an earlier one's metadata, synchronously,
+  (`onAfterCall`), Playwright 1.63's progress argument or an earlier one's metadata, synchronously,
   pausing nothing, removed as the context closes, each hook's body in a `try` so none throws into
   the call; what it hears is kept as heard, and hidden as a view is told it (`settle`): the title,
   the runner's step for the call's id (`layersTitleOf`), the log's lines and the error. In a worker
@@ -683,7 +684,9 @@ What the package does to a user's run, process by process.
   connection or a live view connection), `instrumentPage` hands the test `page.screencast`
   behind a proxy (`guardScreencast`): the test's `start` or `stop` first ends the client a
   view holds, and that view goes on with an image of the page every second, its caret as
-  the page shows it, as does any later view of that page.
+  the page shows it, as does any later view of that page. Each image is taken apart from
+  every change of the page's viewport, through the listener a worker with a live view key
+  adds to each context (**Images apart from viewport changes**, under the run connection).
 - The view stops as nobody watches, as the test ends (the worker posts `ended`, to a full view) and as its
   page closes; a viewer that joins gets the latest frame again, and one that joins while no
   test runs (a `beforeAll`, between tests) hears why no image shows. Each stop the

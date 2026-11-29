@@ -6,10 +6,10 @@ import { hookCall, inProcessImpl, serverInstrumentationOf } from './live-call-lo
  * `Page.captureScreenshot`, which every page screenshot of Playwright's is, by putting back the device emulation it
  * began with: a viewport set while one is taken is undone in the page, though Playwright holds it as set and never
  * sends it again. So each such image goes through `pageImage`, and the page's context is heard through Playwright's
- * in-process server instrumentation (`hearResizes`: as the context opens in a worker that can show a view, else at the
- * first image of one of its pages): a `setViewportSize` of one of its pages, whoever calls it, waits as it is about to
- * run until the images being taken of that page ended, and an image of the page waits until it ran, each
- * `RESIZE_WAIT_MS` at most. The listener is added last, after the debugger's, so a call the debugger stops at holds no
+ * in-process server instrumentation (`hearResizes`: as the fixtures instrument the context in a worker that can show a
+ * view, else at the first image of one of its pages): a `setViewportSize` of one of its pages, whoever calls it, waits
+ * as it is about to run until the images being taken of that page ended, and an image of the page waits until it ran,
+ * each `RESIZE_WAIT_MS` at most. The listener is added last, after the debugger's, so a call the debugger stops at holds no
  * image while it stands. The call stays the caller's own: its name, its frames, its promise. A browser of another
  * process (`connectOptions`), which has no in-process server, is not heard.
  */
@@ -121,7 +121,8 @@ export function hearResizes(context: BrowserContext): void {
  * runs, `RESIZE_WAIT_MS` at most, and hold each change that is about to run until the image ended.
  */
 export async function pageImage<T>(page: Page, take: () => Promise<T>): Promise<T> {
-  if (typeof page.context === 'function') hearResizes(page.context());
+  const context = typeof page.context === 'function' ? page.context() : null;
+  if (context) hearResizes(context);
   const images = imagesOf(inProcessImpl(page) ?? page);
   const until = Date.now() + RESIZE_WAIT_MS;
   while (images.resizing.size && Date.now() < until) await within(Promise.all(images.resizing), until - Date.now());
