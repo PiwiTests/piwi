@@ -515,6 +515,9 @@ describe('a Flake Lab job passed to the desktop app', () => {
       ['combined', 'all at once', [DELAY]],
     ]);
     expect(body).not.toHaveProperty('testCaseId');
+    const unrecorded = labResults({ ...plan, experimentId: null }, REPORT, 'm'.repeat(300));
+    expect(unrecorded).toMatchObject({ experimentId: null, testCaseId: 9, source: 'desktop' });
+    expect(unrecorded.machine).toHaveLength(128);
   });
 
   test('shares the results of a plan a read-only instance did not record, which records the experiment then', async () => {
@@ -540,15 +543,31 @@ describe('a Flake Lab job passed to the desktop app', () => {
       message: `${host()} is read-only for now, so the results were not shared: share them again once it is writable.`,
     });
 
-    resultsAnswer = { body: { experimentId: 78, verdict: 'reproduced' } };
+    // A current instance's own refusal reads in its words.
+    resultsAnswer = { status: 400, body: { message: 'Arm "control" is listed twice' } };
     expect(await jobs.share('f00d')).toEqual({
-      ok: true,
-      message: `Shared on ${host()}: the test's Flakiness tab shows the experiment.`,
-      url: `${team.url}/test-cases/9?tab=flakiness`,
+      ok: false,
+      message: `Could not share on ${host()}: /api/projects/7/flake-lab/results answered 400: Arm "control" is listed twice`,
     });
+
+    // Two shares at once post once: each post records a new experiment.
+    resultsAnswer = { body: { experimentId: 78, verdict: 'reproduced' } };
+    const both = await Promise.all([jobs.share('f00d'), jobs.share('f00d')]);
+    expect(both).toEqual([
+      {
+        ok: true,
+        message: `Shared on ${host()}: the test's Flakiness tab shows the experiment.`,
+        url: `${team.url}/test-cases/9?tab=flakiness`,
+      },
+      {
+        ok: true,
+        message: `Shared on ${host()}: the test's Flakiness tab shows the experiment.`,
+        url: `${team.url}/test-cases/9?tab=flakiness`,
+      },
+    ]);
     const uploads = team.received.filter((r) => r.method === 'POST');
-    expect(uploads).toHaveLength(2);
-    expect(uploads[1]!.body).toMatchObject({
+    expect(uploads).toHaveLength(3);
+    expect(uploads[2]!.body).toMatchObject({
       experimentId: null,
       testCaseId: 9,
       failureCommit: BAD,
