@@ -82,7 +82,7 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
   // The snapshot picker's host forwards the arrows only, so its keys leave Enter out.
   const enterReaches = arg.transport === 'global';
   const words = {
-    banner: 'Piwi inspector — click any element to generate locators for it',
+    banner: 'Piwi Picker — click any element to generate locators for it',
     keys: enterReaches
       ? 'Enter picks the focused element · ↑ parent · ↓ child · Esc skip'
       : '↑ parent · ↓ child · Esc skip',

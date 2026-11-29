@@ -323,7 +323,7 @@ export async function runLocatorPicker(
     testInfo.setTimeout(0);
     const rendered = failed ? renderFailing(failed) : null;
     console.log(
-      `\n[piwi] "${testInfo.title}" ${testInfo.status} — ${rendered ? 'locator picker' : 'inspector'} open in the ` +
+      `\n[piwi] "${testInfo.title}" ${testInfo.status} — Piwi Picker open in the ` +
         `browser: ${
           rendered
             ? `click the element that should replace ${rendered}`
