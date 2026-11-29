@@ -72,6 +72,7 @@ xvfb-run -a -s "-screen 0 3840x2160x24" node showcase.mjs --until paused --keep 
 xvfb-run -a -s "-screen 0 3840x2160x24" npm run showcase:film    # the virtual take: results/master.mkv, take.json
 xvfb-run -a -s "-screen 0 3840x2160x24" npm run showcase:film -- --voice   # the same, each line read by Kokoro first
 npm run showcase:cut                                             # the cut of results/ into results/cut/
+npm run showcase:cut -- --video-only                             # the one video to watch, and its subtitles
 node showcase.mjs --cut results --beats paused --out results/paused   # one beat's cut, to look at the stage
 node showcase.mjs --lint                                         # the lines alone
 npm run showcase:test                                            # the cut's pure parts

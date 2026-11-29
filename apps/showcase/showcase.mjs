@@ -9,10 +9,12 @@
 //   xvfb-run -a -s "-screen 0 3840x2160x24" node showcase.mjs --mode check [--until <beat>] [--out <dir>] [--keep]
 //   xvfb-run -a -s "-screen 0 3840x2160x24" node showcase.mjs --take virtual [--voice] [--until <beat>] [--out <dir>]
 //   node showcase.mjs --cut <take's results> [--out <dir>] [--size 1080|2160] [--renderers <n>] [--beats <id,…>]
-//     [--voice-track <recording>]
+//     [--voice-track <recording>] [--video-only]
 //
 // `--voice` has Kokoro read every line before the take (`lib/voice.mjs`), each beat held while its lines are spoken, and
 // the cut voices the full cut with those readings; `--voice-track` voices it with a person's recording of the cue sheet.
+// `--video-only` encodes the one video to watch (the voiced cut, else the subtitled one), its subtitles, chapters and
+// contact sheet, and nothing else.
 //
 // It needs the reporter, the Nitro integration, the VS Code extension (with the editor service) and Piwi Picker built,
 // VS Code downloaded into apps/vscode/.vscode-test (the extension's suites download it), and Playwright's Chromium;
@@ -109,6 +111,7 @@ if (cutFrom) {
       renderers,
       beats: option('--beats')?.split(','),
       voiceTrack: option('--voice-track'),
+      videoOnly: args.includes('--video-only'),
       say,
       signal: stop.signal,
     });

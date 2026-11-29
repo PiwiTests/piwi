@@ -319,7 +319,9 @@ const sizeOf = (file) => fs.statSync(file).size;
  * Cuts the take in `take` (its results folder: `take.json` and its master) into `out`: at `size` (1080 or 2160 lines),
  * its frames rendered by `renderers` stage pages side by side, the beats `beats` alone when given. The full cut is
  * voiced by `voiceTrack` (a person's recording of the cue sheet) when given, else by the voice's readings when the take
- * was voiced. `say` hears each step. Resolves with the summary it writes to `out/cut.json`.
+ * was voiced. With `videoOnly`, the one video to watch is encoded (the voiced full cut, else the subtitled one) beside
+ * the subtitle files, the chapters and the contact sheet: no other video, teaser, clip or poster. `say` hears each
+ * step. Resolves with the summary it writes to `out/cut.json`.
  */
 export async function cut({
   take,
@@ -328,6 +330,7 @@ export async function cut({
   renderers = 2,
   beats = null,
   voiceTrack = null,
+  videoOnly = false,
   say = () => {},
   signal = null,
 }) {
@@ -448,22 +451,28 @@ export async function cut({
     // The full cut: voiced, its captions in the subtitle files, when the take was voiced; with the subtitles burned in,
     // silent.
     const sound = (codec) => (voice ? ['-i', voice, '-map', '0:v', '-map', '1:a', ...flags(codec)] : ['-an']);
-    await timed(`${NAME}.mp4`, () =>
-      ffmpeg([...input, ...sound('-c:a aac -b:a 160k'), ...h264, path.join(out, `${NAME}.mp4`)]),
-    );
-    await timed(`${NAME}-subtitled.mp4`, () =>
-      ffmpeg([...withPlates, ...subtitled, '-an', ...h264, path.join(out, `${NAME}-subtitled.mp4`)]),
-    );
-    await timed(`${NAME}.webm`, () =>
-      ffmpeg([...input, ...sound('-c:a libopus -b:a 96k'), ...vp9, path.join(out, `${NAME}.webm`)]),
-    );
-    await timed(`${NAME}-subtitled.webm`, () =>
-      ffmpeg([...withPlates, ...subtitled, '-an', ...vp9, path.join(out, `${NAME}-subtitled.webm`)]),
-    );
+    if (!videoOnly || voice) {
+      await timed(`${NAME}.mp4`, () =>
+        ffmpeg([...input, ...sound('-c:a aac -b:a 160k'), ...h264, path.join(out, `${NAME}.mp4`)]),
+      );
+    }
+    if (!videoOnly || !voice) {
+      await timed(`${NAME}-subtitled.mp4`, () =>
+        ffmpeg([...withPlates, ...subtitled, '-an', ...h264, path.join(out, `${NAME}-subtitled.mp4`)]),
+      );
+    }
+    if (!videoOnly) {
+      await timed(`${NAME}.webm`, () =>
+        ffmpeg([...input, ...sound('-c:a libopus -b:a 96k'), ...vp9, path.join(out, `${NAME}.webm`)]),
+      );
+      await timed(`${NAME}-subtitled.webm`, () =>
+        ffmpeg([...withPlates, ...subtitled, '-an', ...vp9, path.join(out, `${NAME}-subtitled.webm`)]),
+      );
+    }
 
     // The teaser: its beats' parts, crossfaded, subtitled, muted, within its size.
     const beatSegments = plan.segments.filter((s) => s.kind === 'beat');
-    const teaser = teaserParts(beatSegments);
+    const teaser = videoOnly ? [] : teaserParts(beatSegments);
     if (teaser.length) {
       const fade = TEASER.fade;
       const lengths = teaser.map((p) => p.end - p.start);
@@ -515,11 +524,14 @@ export async function cut({
 
     // A clip per beat, muted, and the posters: the full cut's title card, the teaser's first frame, each clip's
     // frame at the middle of its lines.
-    fs.mkdirSync(path.join(out, 'clips'), { recursive: true });
-    fs.mkdirSync(path.join(out, 'posters'), { recursive: true });
+    const clipped = videoOnly ? [] : beatSegments;
+    if (!videoOnly) {
+      fs.mkdirSync(path.join(out, 'clips'), { recursive: true });
+      fs.mkdirSync(path.join(out, 'posters'), { recursive: true });
+    }
     const clipScale = flags('-vf scale=1920:1080:flags=lanczos');
     const still = flags('-frames:v 1 -q:v 3');
-    for (const [i, s] of beatSegments.entries()) {
+    for (const [i, s] of clipped.entries()) {
       const name = `${String(i + 1).padStart(2, '0')}-${s.id}`;
       await timed(`clips/${name}.mp4`, () =>
         ffmpeg([
@@ -536,7 +548,7 @@ export async function cut({
       );
     }
     const titleCard = plan.segments.find((s) => s.kind === 'card');
-    if (titleCard) {
+    if (titleCard && !videoOnly) {
       const at = ((titleCard.start + titleCard.end) / 2).toFixed(3);
       await timed(`posters/${NAME}.jpg`, () =>
         ffmpeg(['-ss', at, ...input, ...clipScale, ...still, path.join(out, 'posters', `${NAME}.jpg`)]),
@@ -557,7 +569,7 @@ export async function cut({
       const file = path.join(work, `sheet-${i}.jpg`);
       await ffmpeg([
         ...flags(`-ss ${at.toFixed(3)} -i`),
-        path.join(out, `${NAME}-subtitled.mp4`),
+        path.join(out, videoOnly && voice ? `${NAME}.mp4` : `${NAME}-subtitled.mp4`),
         ...flags('-frames:v 1 -vf scale=640:360:flags=lanczos -q:v 3'),
         file,
       ]);
