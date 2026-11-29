@@ -156,7 +156,7 @@ export const STORY = [
     lines: {
       en: [
         'A web shop’s team just pushed a redesigned checkout page.',
-        'On CI, its Playwright test “places an order” now fails.',
+        { text: 'On CI, its Playwright test “places an order” now fails.', at: 'test' },
         { text: 'Piwi’s failure page says why: the button the test clicks is gone,', at: 'failure' },
         { text: 'and it names the fix: the button is now “Pay now”.', at: 'fix' },
       ],
@@ -169,7 +169,10 @@ export const STORY = [
       await dashboard.reload({ waitUntil: 'domcontentloaded' });
       await gesture.click('dashboard', dashboard.getByRole('link', { name: `Run #${red.id}`, exact: true }));
       await dashboard.waitForURL(`**/test-runs/${red.id}`);
-      await gesture.click('dashboard', dashboard.getByRole('link', { name: /places an order/ }).first());
+      // The failing test's row, once the run's tests have loaded.
+      const failingTest = dashboard.getByRole('link', { name: /places an order/ }).first();
+      await gesture.look('dashboard', failingTest, () => say('test'));
+      await gesture.click('dashboard', failingTest);
       await dashboard.waitForURL(`**/test-run-cases/${state.failing.executionId}`);
       await dashboard
         .getByRole('heading', { level: 1 })
@@ -275,7 +278,7 @@ export const STORY = [
     seconds: 10,
     focus: ['test-browser', 'runs'],
     lines: {
-      en: [{ text: 'The test’s browser opens, and Piwi Picker’s Runs window follows it.', at: 'browser' }],
+      en: [{ text: 'The test’s browser opens, and so does Piwi Picker, Piwi’s browser extension.', at: 'browser' }],
     },
     async run({ runs, testPage, say }) {
       await testPage();
@@ -321,7 +324,7 @@ export const STORY = [
     lines: {
       en: [
         { text: 'The test stops at the failing line.', at: 'stopped' },
-        { text: 'Piwi Picker, Piwi’s browser extension, shows the pause and its controls.', at: 'controls' },
+        { text: 'Piwi Picker’s Runs window shows the pause and its controls.', at: 'controls' },
       ],
     },
     async run({ vscode, runs, gesture, say }) {
@@ -430,7 +433,7 @@ export const STORY = [
         { text: 'The redesign also added a box to tick, which the test misses.', at: 'box' },
         { text: 'Record from the paused test, and tick the box.', at: 'record' },
         { text: 'The tick is written as a new step, above the click.', at: 'recorded' },
-        { text: 'The fix is written: end the paused run.', at: 'end' },
+        { text: 'Both fixes are in the file. End the test here: CI runs it next.', at: 'end' },
       ],
     },
     async run({ set, dashboard, instance, vscode, runs, testPage, gesture, palette, say }) {
@@ -595,7 +598,7 @@ export const STORY = [
     lines: {
       en: [
         { text: 'Every run is kept. Here, a busier project: a week of runs on main.', at: 'trend' },
-        { text: 'Its failures are grouped by cause, and its flaky tests found.', at: 'failures' },
+        { text: 'Its failures are grouped by cause, and its flaky tests flagged.', at: 'failures' },
         { text: 'Each flaky test comes with the likely cause of its flakes.', at: 'flaky' },
       ],
     },
@@ -754,10 +757,10 @@ export const STORY = [
     },
     async run({ editor, vscode, runs, gesture, palette, state, say }) {
       // The command asks which agent's format: the first, VS Code's, as Claude Code reads it too. A few of its words
-      // find it in the palette.
+      // find it in the palette, which F1 opens on its commands (its `>` typed).
       await gesture.press('vscode', 'F1');
       const input = vscode.locator('.quick-input-widget input');
-      await gesture.type('vscode', input, '>copy runs mcp');
+      await gesture.type('vscode', input, 'copy runs mcp');
       const row = vscode.locator('.quick-input-list .monaco-list-row').filter({
         has: vscode.locator('.label-name', { hasText: new RegExp(`^${escaped(COPY_RUNS_MCP)}`) }),
       });
@@ -869,9 +872,9 @@ export const STORY = [
     focus: ['card'],
     lines: {
       en: [
-        'Run the dashboard, add the reporter: that is all it needs.',
+        'Two commands to start: the dashboard, then the reporter.',
         'Plus analytics, quality reports, alerts, AI diagnosis and an MCP server.',
-        'The editors and Piwi Picker are optional. piwitests.dev',
+        'The editor extensions and Piwi Picker are optional. piwitests.dev',
       ],
     },
   }),
