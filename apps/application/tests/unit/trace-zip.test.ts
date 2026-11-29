@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
+import { ArchiveError, openArchive, openArchiveFile } from '../../server/utils/archive-reader';
 import {
   buildZip,
   decompressEntry,
@@ -15,6 +16,7 @@ import {
   ZipLimitError,
 } from '../../server/utils/trace-zip';
 import { parseZipSync } from '../utils/zip';
+import { yazlZip, zip64ExtraField, zip64Offsets } from '../utils/yazl-zip';
 
 describe('buildZip / parseZipSync round-trip', () => {
   test('stores and recovers every entry unchanged', () => {
@@ -350,5 +352,179 @@ describe('the checks both readers make as they read', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('ZIP64', () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'piwi-zip64-'));
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  let count = 0;
+  async function onDisk(zip: Buffer) {
+    const path = join(dir, `${++count}.zip`);
+    writeFileSync(path, zip);
+    return openZipFile(path);
+  }
+
+  /** Both readers refuse the archive with `refusal`, and both import readers with an {@link ArchiveError}. */
+  async function refusedByBoth(zip: Buffer, refusal: RegExp | typeof ZipLimitError, options = {}) {
+    expect(() => parseZipDirectory(zip, options)).toThrow(refusal);
+    expect(() => openArchive(zip)).toThrow(ArchiveError);
+    const file = await onDisk(zip);
+    try {
+      await expect(readZipDirectory(file, options)).rejects.toThrow(refusal);
+      await expect(openArchiveFile(file)).rejects.toThrow(ArchiveError);
+    } finally {
+      await file.close();
+    }
+  }
+
+  test('reads every entry of an archive of more than 65,535 entries, the last one included', async () => {
+    const entries = Array.from({ length: 65_536 }, (_, i) => ({ name: `resources/${i}.txt`, data: Buffer.from('x') }));
+    entries.push({ name: 'report.jsonl', data: Buffer.from('{"method":"onEnd"}\n') });
+    const zip = await yazlZip(entries);
+    expect(zip.readUInt16LE(zip.length - 22 + 10)).toBe(0xffff);
+
+    const metas = parseZipDirectory(zip);
+    expect(metas).toHaveLength(65_537);
+    expect(metas.at(-1)!.name).toBe('report.jsonl');
+    expect((await openArchive(zip).readEntry('report.jsonl'))?.toString()).toBe('{"method":"onEnd"}\n');
+
+    const file = await onDisk(zip);
+    try {
+      expect(await readZipDirectory(file)).toEqual(metas);
+      const archive = await openArchiveFile(file);
+      expect(archive.entryNames).toHaveLength(65_537);
+      expect((await archive.readEntry('report.jsonl'))?.toString()).toBe('{"method":"onEnd"}\n');
+    } finally {
+      await file.close();
+    }
+  }, 60_000);
+
+  test('buildZip writes an archive of more than 65,535 entries that reads back whole', () => {
+    const entries = Array.from({ length: 70_000 }, (_, i) => ({ name: `${i}.txt`, data: Buffer.from(String(i)) }));
+    const zip = buildZip(entries);
+    zip64Offsets(zip);
+    const metas = parseZipDirectory(zip);
+    expect(metas).toHaveLength(70_000);
+    expect(parseZipSync(zip).at(-1)?.data.toString()).toBe('69999');
+  });
+
+  test('reads a ZIP64 archive as zip tools write one: ZIP64 records and extra fields', async () => {
+    const entries = [
+      { name: 'trace.trace', data: Buffer.from('{"type":"context"}\n'.repeat(500)) },
+      { name: 'resources/abc.bin', data: randomBytes(70_000) },
+      { name: 'empty.txt', data: Buffer.alloc(0) },
+    ];
+    for (const compress of [false, true]) {
+      const zip = await yazlZip(entries, { zip64: true, compress });
+      const { directory } = zip64Offsets(zip);
+      expect(zip.readUInt32LE(directory + 20)).toBe(0xffffffff); // sizes in the extra field
+      expect(zip.readUInt32LE(directory + 42)).toBe(0xffffffff); // local header offset in the extra field
+
+      const parsed = await parseZip(zip);
+      expect(parsed.map((entry) => entry.name)).toEqual(entries.map((entry) => entry.name));
+      for (const [i, entry] of parsed.entries()) expect(entry.data.equals(entries[i]!.data)).toBe(true);
+
+      const file = await onDisk(zip);
+      try {
+        const metas = await readZipDirectory(file);
+        expect(metas).toEqual(parseZipDirectory(zip));
+        for (const [i, meta] of metas.entries()) {
+          expect((await decompressFileEntry(file, meta)).equals(entries[i]!.data)).toBe(true);
+        }
+      } finally {
+        await file.close();
+      }
+    }
+  });
+
+  test('reads an archive of exactly 65,535 entries written without ZIP64 records', () => {
+    const zip64 = buildZip(Array.from({ length: 65_535 }, (_, i) => ({ name: `${i}.txt`, data: Buffer.from('x') })));
+    const { record } = zip64Offsets(zip64);
+    // The same archive without its ZIP64 record and locator: its count of 0xFFFF is its real count.
+    const zip = Buffer.concat([zip64.subarray(0, record), zip64.subarray(zip64.length - 22)]);
+    expect(zip.readUInt16LE(zip.length - 22 + 10)).toBe(0xffff);
+    expect(parseZipDirectory(zip)).toHaveLength(65_535);
+  });
+
+  test('refuses malformed and truncated ZIP64 records, never reading past them', async () => {
+    const zip = await yazlZip([{ name: 'a.txt', data: Buffer.from('hello') }], { zip64: true });
+    const { locator, record, directory } = zip64Offsets(zip);
+    const broken = (change: (copy: Buffer) => void) => {
+      const copy = Buffer.from(zip);
+      change(copy);
+      return copy;
+    };
+
+    await refusedByBoth(
+      broken((copy) => copy.writeUInt32LE(0, locator)),
+      /ZIP64 end of central directory locator not found/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeBigUInt64LE(BigInt(zip.length), locator + 8)),
+      /Invalid ZIP64 end of central directory offset/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeBigUInt64LE(BigInt(locator - 40), locator + 8)),
+      /Invalid ZIP64 end of central directory offset/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeBigUInt64LE(2n ** 62n, locator + 8)),
+      /Invalid ZIP64 value/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeUInt32LE(0, record)),
+      /Invalid ZIP64 end of central directory record/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeBigUInt64LE(1000n, record + 4)),
+      /Invalid ZIP64 end of central directory record/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeUInt32LE(1, record + 20)),
+      /Multi-disk ZIP archives are not supported/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeBigUInt64LE(BigInt(record), record + 48)),
+      /Invalid central directory offset/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeBigUInt64LE(2n ** 60n, record + 40)),
+      /Invalid ZIP64 value/,
+    );
+    await refusedByBoth(
+      broken((copy) => {
+        copy.writeBigUInt64LE(1000n, record + 24);
+        copy.writeBigUInt64LE(1000n, record + 32);
+      }),
+      /Truncated central directory/,
+    );
+
+    // The entry's extra field: its ZIP64 field cut to the uncompressed size alone, then missing.
+    const extra = zip64ExtraField(zip, directory);
+    await refusedByBoth(
+      broken((copy) => copy.writeUInt16LE(8, extra + 2)),
+      /Invalid ZIP64 extra field for "a.txt"/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeUInt16LE(0x9999, extra)),
+      /Invalid ZIP64 extra field for "a.txt"/,
+    );
+    await refusedByBoth(
+      broken((copy) => copy.writeUInt16LE(0xffff, extra + 2)),
+      /Invalid ZIP64 extra field for "a.txt"/,
+    );
+  });
+
+  test('holds the archive budget against sizes a ZIP64 extra field declares', async () => {
+    const zip = await yazlZip([{ name: 'a.trace', data: Buffer.alloc(4096, 0x61) }], { zip64: true, compress: true });
+    const { directory } = zip64Offsets(zip);
+    const extra = zip64ExtraField(zip, directory);
+    zip.writeBigUInt64LE(2n ** 40n, extra + 4); // uncompressed size: 1 TiB
+    await refusedByBoth(zip, ZipLimitError);
   });
 });
