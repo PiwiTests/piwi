@@ -1,22 +1,25 @@
-// The music: one calm instrumental track under the full cut, from the title card to the end card, quieter while the
-// voice reads a line. Its license asks for the credit the end card shows.
-import { execFileSync } from 'node:child_process';
+// The music: one calm piano recording under the full cut, from the title card to the end card, quieter while the voice
+// reads a line. The end card credits it.
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /**
- * The track: Kevin MacLeod's "Inspired", under CC BY 4.0, from incompetech.com, checked by its SHA-256; its length in
- * seconds and its integrated loudness in LUFS, measured once, so that the mix is computed from them alone.
+ * The track: Debussy's "Clair de lune", played by Laurens Goedhart in 2011 and released by him into the public domain
+ * (`source`, on Wikimedia Commons), kept in this repository in Git LFS (`file`) and checked by its SHA-256. `level`
+ * narrows the recording's own loudness range (15.6 LU, a whisper to a climax) to about 7 LU: a slow leveler, then a
+ * gentle compressor. Its length in seconds and its integrated loudness in LUFS once leveled, measured once, so that the
+ * mix is computed from them alone.
  */
 export const MUSIC = {
-  url: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Inspired.mp3',
-  file: 'Inspired.mp3',
-  sha256: '40b1af74145cedac77814d060155ad4658e04efa14d1b649decedc98fbb25f69',
-  seconds: 286.07,
-  lufs: -12.82,
-  credit: 'Music: “Inspired”, Kevin MacLeod (incompetech.com) · CC BY 4.0 · creativecommons.org/licenses/by/4.0',
+  source: 'https://commons.wikimedia.org/wiki/File:Clair_de_lune_(Claude_Debussy)_Suite_bergamasque.ogg',
+  file: path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'music', 'clair-de-lune-goedhart.ogg'),
+  sha256: '2f7a1e833f4e2408d9d1b893131863d790ba75cd5fbcf81292dc5ed6f25918fe',
+  seconds: 304.09,
+  level: 'dynaudnorm=f=500:g=31:m=8:p=0.9,acompressor=threshold=-20dB:ratio=2.5:attack=300:release=2500',
+  lufs: -20.6,
+  credit: 'Music: Debussy, “Clair de lune”, played by Laurens Goedhart · public domain',
 };
 
 /**
@@ -26,23 +29,12 @@ export const MUSIC = {
  */
 export const BED = { lufs: -25, underVoice: -5, fadeIn: 2, fadeOut: 4, crossfade: 6, endSlack: 8 };
 
-/** Where the track is kept between cuts: `SHOWCASE_MUSIC_CACHE`, else the user's cache folder. */
-export function musicCache() {
-  return process.env.SHOWCASE_MUSIC_CACHE ?? path.join(os.homedir(), '.cache', 'piwi-showcase', 'music');
-}
-
-const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-
-/** The track's path in `dir`, downloaded there once (with curl, which follows the machine's proxy) and checked. */
-export function ensureMusic(dir = musicCache(), say = () => {}) {
-  fs.mkdirSync(dir, { recursive: true });
-  const file = path.join(dir, MUSIC.file);
-  if (fs.existsSync(file) && sha256(file) === MUSIC.sha256) return file;
-  say(`the music's ${MUSIC.file}, downloaded once into ${dir}`);
-  execFileSync('curl', ['-fsSL', '--retry', '3', '-o', file, MUSIC.url], { stdio: 'inherit' });
-  if (sha256(file) !== MUSIC.sha256) {
-    fs.rmSync(file);
-    throw new Error(`the music's ${MUSIC.file} is not the file expected: its SHA-256 differs`);
+/** The track's path, once checked: a checkout without Git LFS's objects holds a pointer in its place. */
+export function musicFile() {
+  const file = MUSIC.file;
+  const sum = fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : null;
+  if (sum !== MUSIC.sha256) {
+    throw new Error(`the music, ${file}, is not the recording expected: fetch it with \`git lfs pull\``);
   }
   return file;
 }
@@ -59,7 +51,7 @@ export function plays(trackSeconds, seconds) {
 
 /**
  * The ffmpeg arguments for the cut's sound, `seconds` long: the track at `file` (`MUSIC`'s), looped as `plays` says,
- * faded in and out, at `BED.lufs`; under the voice track at `voice` when given, lower by `BED.underVoice` and ducked
+ * leveled by its `level`, faded in and out, at `BED.lufs`; under the voice track at `voice` when given, lower by `BED.underVoice` and ducked
  * by each line. The voice, read as one channel, plays at its own level in both. The inputs, then the filter graph whose
  * output is `[sound]`.
  */
@@ -76,7 +68,7 @@ export function soundArguments({ file, seconds, voice = null, track = MUSIC }) {
   const gain = BED.lufs - track.lufs + (voice ? BED.underVoice : 0);
   const end = seconds.toFixed(3);
   graph.push(
-    `${music}volume=${gain.toFixed(2)}dB,apad,atrim=0:${end},afade=t=in:d=${BED.fadeIn},` +
+    `${music}${track.level ? `${track.level},` : ''}volume=${gain.toFixed(2)}dB,apad,atrim=0:${end},afade=t=in:d=${BED.fadeIn},` +
       `afade=t=out:st=${(seconds - BED.fadeOut).toFixed(3)}:d=${BED.fadeOut},aresample=48000${voice ? '[bed]' : '[sound]'}`,
   );
   if (voice) {

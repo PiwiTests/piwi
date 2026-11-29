@@ -23,7 +23,7 @@ import {
   toSrt,
   toVtt,
 } from './timeline.mjs';
-import { MUSIC, ensureMusic, soundArguments } from './music.mjs';
+import { MUSIC, musicFile, soundArguments } from './music.mjs';
 import { mixArguments } from './voice.mjs';
 import { REPO_ROOT } from './workspace.mjs';
 
@@ -458,7 +458,7 @@ export async function cut({
       );
     }
     // The sound: the music, under the voice when the take was voiced, which ducks it for each line.
-    const music = ensureMusic(undefined, (step) => say(`  ${step}`));
+    const music = musicFile();
     const soundtrack = path.join(work, 'sound.wav');
     await ffmpeg([...soundArguments({ file: music, seconds: plan.duration, voice }), '-map', '[sound]', soundtrack]);
     // The full cut: voiced, its captions in the subtitle files, when the take was voiced; the subtitled cut with them

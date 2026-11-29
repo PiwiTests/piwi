@@ -267,13 +267,14 @@ cut never plays a line fast. `--voice-track <recording>` takes a person's record
 from the cut's start. The voiced cut burns no subtitles in, its captions in the subtitle files; the teaser and the
 clips are muted.
 
-Both full cuts play the music under them (`lib/music.mjs`): one track, `MUSIC`, pinned by its SHA-256 and downloaded
-once into `~/.cache/piwi-showcase/music` (`SHOWCASE_MUSIC_CACHE`), its length and loudness measured once beside it. The
-sound (`soundArguments`) plays it from the title card, crossfaded into itself only when it would end more than 8 s
-before the cut (`plays`), at −25 LUFS by a fixed gain, faded in over 2 s and out over 4 s. Under the voice it plays 5 dB
-lower and each line ducks it further (`sidechaincompress`); the voice, one channel, plays at its own level in both. Its
-license asks for a credit, which the end card shows (`MUSIC.credit`, `setup`) and which goes with the video wherever it
-is published.
+Both full cuts play the music under them (`lib/music.mjs`): one recording, `MUSIC`, Debussy's "Clair de lune" played
+by Laurens Goedhart and released into the public domain, kept in Git LFS in `music/` and checked by its SHA-256
+(`musicFile`), its length and loudness measured once beside it. The sound (`soundArguments`) levels it (`MUSIC.level`:
+`dynaudnorm`, then `acompressor`, the recording's 15.6 LU range down to about 7), plays it from the title card,
+crossfaded into itself only when it would end more than 8 s before the cut (`plays`), at −25 LUFS by a fixed gain,
+faded in over 2 s and out over 4 s. Under the voice it plays 5 dB lower and each line ducks it further
+(`sidechaincompress`); the voice, one channel, plays at its own level in both. The end card credits it
+(`MUSIC.credit`, `setup`).
 
 The teaser takes each of its beats from its start through its lines and 0.6 s more, grown or shrunk evenly to about
 45 s (`teaserParts`), crossfades them, and is encoded in two passes at about the full cut's bitrate (6 MB), lower until

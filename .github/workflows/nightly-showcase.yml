@@ -79,13 +79,10 @@ jobs:
         with:
           path: ~/.cache/piwi-showcase/voices
           key: showcase-voice-${{ hashFiles('apps/showcase/lib/voice.mjs') }}
-      # The music the cut plays under the video, downloaded once and checked by its SHA-256 (lib/music.mjs).
-      - name: Cache the music
+      # The music the cut plays under the video, a recording kept in Git LFS (lib/music.mjs).
+      - name: Fetch the music
         if: ${{ inputs.film }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/piwi-showcase/music
-          key: showcase-music-${{ hashFiles('apps/showcase/lib/music.mjs') }}
+        run: git lfs pull --include "apps/showcase/music/*"
 
       - name: Build the reporter
         working-directory: packages/reporter

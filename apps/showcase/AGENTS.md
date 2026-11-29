@@ -55,9 +55,9 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
 - **The voice is a model whose license allows this use, pinned and checked**: `VOICE` in `lib/voice.mjs` names its
   files' release and each one's SHA-256, and Kokoro runs in a Python environment of its own, never bundled. A reading
   is never committed; it lives in the take's results.
-- **The music is a track whose license allows this use and redistribution (CC0 or CC BY, never NC, ND or SA), pinned
-  and checked, its credit on the end card**: `MUSIC` in `lib/music.mjs` names its URL, SHA-256, length and loudness;
-  the track is downloaded at the cut, never committed.
+- **The music is a recording whose license allows this use and its redistribution (public domain, CC0 or CC BY,
+  never NC, ND or SA), kept in Git LFS in `music/` and checked by its SHA-256, its credit on the end card**: `MUSIC`
+  in `lib/music.mjs` names its source, file, length and loudness, each measured once with its `level` applied.
 - **The checkout's packages are linked from this repository, never installed** (`linkPackages` in
   `lib/workspace.mjs`): a run tests this commit's reporter.
 - **A label a beat finds by its name is part of the check**: renaming a button or a command title a beat clicks (the
@@ -89,8 +89,8 @@ npm run showcase:format                                          # :check to ver
 - VS Code comes from `apps/vscode/.vscode-test/` (the extension's suites download it there), else
   `SHOWCASE_VSCODE_CACHE`. A take needs ports 3077 (the instance), 4173 (the shop) and 9334 (the test's browser) free.
 - A virtual take and the cut need ffmpeg (x11grab, libx264, libvpx-vp9) and the stage's fonts, Inter and JetBrains
-  Mono (the cut names a missing one and draws in the fallback). A full take is about 6 minutes and its master a few
-  hundred megabytes; check `df` first.
+  Mono (the cut names a missing one and draws in the fallback); the cut, the music from Git LFS (`git lfs pull`). A
+  full take is about 6 minutes and its master a few hundred megabytes; check `df` first.
 - A failed beat leaves `results/failed-<beat>/`: the whole screen, every app's log, the gestures and the checkout;
   a set that fails to build `results/failed-set/`, and a take stopped by Ctrl+C or another signal
   `results/interrupted/`. `--out <dir>` writes elsewhere: a take empties only a folder it marked as its results.
