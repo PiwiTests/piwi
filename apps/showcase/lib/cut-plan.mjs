@@ -28,6 +28,13 @@ const FADE = { window: 0.35, card: 0.6, chapter: 0.4, fast: 0.2 };
  */
 export const PART_CARD = { min: 1.8, hold: 0.2, perPart: 0.3 };
 
+/**
+ * A beat's last `STILL_END_MS` of the take, within its still `SETTLE_MS`, show the frame at their start, which a card
+ * after it holds: the next beat raises its windows as soon as this one ends, and the master's frame at the very end
+ * can already show them.
+ */
+export const STILL_END_MS = 400;
+
 /** The band at the top of the output the parts' rail takes, in output pixels of 1080: the camera frames below it. */
 export const RAIL_BAND = 78;
 
@@ -547,6 +554,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     if (beat) {
       if (segment.kind === 'beat') ({ w: wall, rate } = wallAt(beat, time));
       else wall = beat === next ? beat.wall.start : beat.wall.end;
+      wall = Math.min(wall, Math.max(beat.wall.start, beat.wall.end - STILL_END_MS));
     }
     const view = viewAt(camera, time, { limits, span });
     const fastStep = 1 / OUTPUT_FPS / FADE.fast;

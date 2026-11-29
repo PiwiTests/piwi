@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { masterFrame } from '../lib/timeline.mjs';
 import {
   AGENT,
+  STILL_END_MS,
   FAST,
   LOOK,
   RAIL_BAND,
@@ -298,6 +300,14 @@ describe('the parts', () => {
     assert.ok(at(second.start + 0.1).frame >= at(second.start - 0.1).frame);
     assert.equal(at(second.end - 0.1).frame, at(fixed.start).frame);
     assert.ok(at(second.end - 0.1).frame > at(second.start + 0.1).frame);
+  });
+
+  test('still a beat’s last frames before the next one raises its windows, the card after it holding them', () => {
+    // The red run ends at 12 s of the take, the flash at 1 s on the master's frame 24 of 24 a second.
+    const still = masterFrame(23.5 / 24 + (12_000 - STILL_END_MS - 1000) / 1000, { fps: 24 });
+    assert.equal(at(red.end - 0.1).frame, still);
+    assert.equal(at(second.start + 0.1).frame, still);
+    assert.ok(at(red.end - STILL_END_MS / 1000 - 0.2).frame < still, 'the beat plays up to them');
   });
 
   test('keep the rail on screen through the beats, the part’s progress and the beat’s title in it', () => {
