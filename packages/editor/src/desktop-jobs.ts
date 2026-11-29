@@ -24,6 +24,9 @@ function errorWords(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
+/** The longest machine name the instance keeps, as the plan route cuts it. */
+const MACHINE_MAX = 128;
+
 /** How often a job's state is read from the app. */
 const POLL_MS = 3_000;
 /** Reads in a row the app may fail to answer before the job counts as gone. */
@@ -47,7 +50,7 @@ interface Job {
   title: string;
   commit: string;
   clusterId: number | null;
-  /** The experiment a Flake Lab job runs, as the instance recorded it. */
+  /** The experiment a Flake Lab job runs, as the instance planned it. */
   plan: FlakeLabJobPlan | null;
   instance: PiwiClient;
   desktop: PiwiClient;
@@ -55,6 +58,8 @@ interface Job {
   verdict: DesktopJobVerdict | null;
   misses: number;
   shared: boolean;
+  /** The share being posted, which a second share waits for. */
+  sharing: Promise<ShareDesktopJobResult> | null;
 }
 
 function host(url: string): string {
@@ -117,15 +122,25 @@ export function verdictMessage(
 
 /**
  * The body that records a Flake Lab job's results on the instance: each arm's
- * label and conditions from the plan the instance recorded, its counts from the
- * desktop app. An arm the plan does not hold is left out.
+ * label and conditions from the plan, its counts from the desktop app. An arm
+ * the plan does not hold is left out. A plan the instance did not record (it was
+ * read-only) names its test, the commit of its latest failure and the machine
+ * it ran on instead, and the instance records the experiment with the results.
  */
-export function labResults(plan: FlakeLabJobPlan, report: FlakeLabJobReport): FlakeResultsBody {
+export function labResults(plan: FlakeLabJobPlan, report: FlakeLabJobReport, machine: string): FlakeResultsBody {
   const planned = new Map(
     [plan.control, ...plan.arms, ...(plan.combined ? [plan.combined] : [])].map((a) => [a.id, a]),
   );
   return {
-    experimentId: plan.experimentId ?? '',
+    experimentId: plan.experimentId,
+    ...(plan.experimentId
+      ? {}
+      : {
+          testCaseId: plan.testCaseId,
+          failureCommit: plan.failureCommit,
+          source: 'desktop' as const,
+          machine: machine.slice(0, MACHINE_MAX),
+        }),
     commit: report.commit,
     playwrightProject: plan.test.project,
     arms: report.arms.flatMap((count) => {
@@ -237,8 +252,9 @@ export class DesktopJobs {
 
   /**
    * Read a flaky test's reproduce plan from the instance, recorded as an
-   * experiment run from this machine's desktop app, and pass it to the app,
-   * which runs it at the commit of the test's latest failure.
+   * experiment run from this machine's desktop app (a read-only instance records
+   * none, and the share records it), and pass it to the app, which runs it at
+   * the commit of the test's latest failure.
    */
   async startFlakeLab(source: JobSource, target: LabTarget): Promise<DesktopJobResult> {
     const desktop = this.desktop();
@@ -314,6 +330,7 @@ export class DesktopJobs {
       verdict: null,
       misses: 0,
       shared: false,
+      sharing: null,
     });
     this.schedule();
     return {
@@ -355,17 +372,31 @@ export class DesktopJobs {
     };
   }
 
-  /** Record a Flake Lab job's results on the experiment the instance recorded for it. */
+  /** Record a Flake Lab job's results on the experiment the instance recorded for it, or as a new one. */
   private async shareLab(job: Job): Promise<ShareDesktopJobResult> {
     const plan = job.plan;
-    if (job.verdict?.kind !== 'lab' || !plan?.experimentId) {
+    if (job.verdict?.kind !== 'lab' || !plan) {
       return { ok: false, message: 'There are no Flake Lab results to share.' };
     }
     const where = host(job.instance.connection.serverUrl);
     const url = job.instance.flakinessUrl(plan.testCaseId);
     if (job.shared) return { ok: true, message: `Already shared on ${where}.`, url };
+    // A plan the instance did not record makes a new experiment with each post, so one post at a time.
+    job.sharing ??= this.postLab(job, plan, job.verdict.report, where, url).finally(() => {
+      job.sharing = null;
+    });
+    return job.sharing;
+  }
+
+  private async postLab(
+    job: Job,
+    plan: FlakeLabJobPlan,
+    report: FlakeLabJobReport,
+    where: string,
+    url: string,
+  ): Promise<ShareDesktopJobResult> {
     try {
-      await job.instance.recordFlakeResults(plan.projectId, labResults(plan, job.verdict.report));
+      await job.instance.recordFlakeResults(plan.projectId, labResults(plan, report, os.hostname()));
     } catch (e) {
       const status = e instanceof PiwiHttpError ? e.status : null;
       return {
@@ -377,7 +408,11 @@ export class DesktopJobs {
               ? `${where} is read-only for now, so the results were not shared: share them again once it is writable.`
               : status === 409
                 ? `${where} already holds this experiment's results.`
-                : `Could not share on ${where}: ${errorWords(e)}`,
+                : status === 400 && !plan.experimentId && errorWords(e).endsWith(': Invalid flake-lab results')
+                  ? `${where} recorded no experiment for this run, as it was read-only, and is too old to record one with the results.`
+                  : status === null && !plan.experimentId
+                    ? `Could not tell whether ${where} recorded the results: ${errorWords(e)}. Check the test's Flakiness tab before sharing again.`
+                    : `Could not share on ${where}: ${errorWords(e)}`,
       };
     }
     job.shared = true;
@@ -430,7 +465,7 @@ export class DesktopJobs {
 
   private shareable(job: Job): boolean {
     if (job.status !== 'done') return false;
-    if (job.kind === 'flake-lab') return job.verdict?.kind === 'lab' && !!job.plan?.experimentId;
+    if (job.kind === 'flake-lab') return job.verdict?.kind === 'lab' && !!job.plan;
     return job.verdict?.kind === 'first-bad' && job.clusterId != null;
   }
 

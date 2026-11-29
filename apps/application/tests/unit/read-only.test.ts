@@ -41,6 +41,7 @@ vi.stubGlobal('setResponseHeader', () => {});
 vi.stubGlobal('apiError', apiError);
 vi.stubGlobal('getRouterParam', (event: RouteEvent, name: string) => event.context?.params?.[name]);
 vi.stubGlobal('getQuery', (event: RouteEvent) => event.query ?? {});
+vi.stubGlobal('readBody', async (event: RouteEvent) => event.body);
 vi.stubGlobal('getRequestHeader', h3.getRequestHeader);
 vi.stubGlobal('useRuntimeConfig', () => ({ authEnabled: false }));
 
@@ -50,6 +51,7 @@ interface RouteEvent {
   path?: string;
   context?: { params?: Record<string, string> };
   query?: Record<string, string>;
+  body?: unknown;
   node?: { req: { headers: Record<string, string> } };
 }
 type Route = (event: RouteEvent) => Promise<Record<string, any>>;
@@ -67,6 +69,8 @@ const { storageQuotaState } = await import('../../server/utils/storage-quota');
 const { getOrComputeVisualDiff } = await import('../../server/utils/visual-diff');
 const { recordShareLinkView } = await import('../../server/utils/share-links');
 const flakePlan = (await import('../../server/api/test-cases/[id]/flake-plan.get')).default as unknown as Route;
+const flakeResults = (await import('../../server/api/projects/[id]/flake-lab/results.post'))
+  .default as unknown as Route;
 const openDashboard = (await import('../../server/api/dashboards/[id].get')).default as unknown as Route;
 const { createDashboard, dashboardActorFor } = await import('#shared/handlers/dashboards');
 const { generateApiKey, resolveApiKey } = await import('../../server/utils/auth');
@@ -302,6 +306,64 @@ describe('a request that writes as a side effect, while read-only', () => {
     expect(await db.select().from(schema.flakeExperiments)).toEqual([]);
     await readOnly(false);
     expect((await flakePlan(event)).experimentId).toEqual(expect.any(String));
+  });
+
+  test('the results of a plan read while read-only record its experiment once the instance is writable', async () => {
+    await db.insert(schema.testCases).values({ id: 5, projectId: 1, filePath: 'a.spec.ts', title: 'flaky' });
+    await readOnly(true);
+    const plan = await flakePlan({
+      method: 'GET',
+      path: '/api/test-cases/5/flake-plan',
+      context: { params: { id: '5' } },
+      query: { source: 'desktop' },
+    });
+    expect(plan.experimentId).toBeNull();
+
+    const path = '/api/projects/1/flake-lab/results';
+    await expect(middleware({ method: 'POST', path })).rejects.toMatchObject({ statusCode: 409 });
+
+    await readOnly(false);
+    const control = { id: 'control', conditions: [], runs: 10, matchingFailures: 0, otherFailures: 0 };
+    const shared = await flakeResults({
+      method: 'POST',
+      path,
+      context: { params: { id: '1' } },
+      body: {
+        experimentId: plan.experimentId,
+        testCaseId: plan.testCaseId,
+        failureCommit: 'abc1234',
+        source: 'desktop',
+        machine: 'dev-box',
+        commit: 'abc1234',
+        playwrightProject: 'chromium',
+        arms: [control],
+      },
+    });
+    expect(shared).toMatchObject({ experimentId: expect.any(Number), kind: 'reproduce', verdict: 'not-reproduced' });
+    const [experiment] = await db.select().from(schema.flakeExperiments);
+    expect(experiment).toMatchObject({
+      id: shared.experimentId,
+      testCaseId: 5,
+      kind: 'reproduce',
+      failureCommit: 'abc1234',
+      commit: 'abc1234',
+      source: 'desktop',
+      machine: 'dev-box',
+      playwrightProject: 'chromium',
+      verdict: 'not-reproduced',
+    });
+    expect(experiment!.finishedAt).toBeInstanceOf(Date);
+
+    // Neither an experiment nor a test: refused before anything is written.
+    await expect(
+      flakeResults({
+        method: 'POST',
+        path,
+        context: { params: { id: '1' } },
+        body: { experimentId: null, arms: [control] },
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(await db.select().from(schema.flakeExperiments)).toHaveLength(1);
   });
 
   test('a saved dashboard opens without recording the view', async () => {
