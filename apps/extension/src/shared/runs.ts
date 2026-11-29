@@ -183,7 +183,8 @@ export type CiWatchEnd = LiveViewEnd | 'silent' | 'closed' | 'broken' | 'moved';
  * Why a CI lane was not watched: the run is no longer listed (`unlisted`), it is listed but its lanes are not followed
  * now, newer runs' being (`unfollowed`), its lanes cannot be watched (`unwatchable`), no test ran in the lane yet
  * (`no-test`), the instance did not answer (`offline`) or not in time (`late`), its live view is not one the extension
- * reads (`older`), or it refused (`refused`, its sentence the answer's `message`, else its `status`). Why **Let it go**
+ * reads (`older`), it is read-only for now (`read-only`), or it refused (`refused`, its sentence the answer's
+ * `message`, else its `status`). Why **Let it go**
  * did not reach the instance: the worker's watch does not show the lane (`unwatched`), the instance did not say it
  * counts as a controller's (`uncontrolled`), or the lane holds nothing (`unheld`); why a control did not, its lane naming
  * no worker now (`no-worker`).
@@ -197,6 +198,7 @@ export type CiWatchFailure =
   | 'late'
   | 'older'
   | 'refused'
+  | 'read-only'
   | 'unwatched'
   | 'uncontrolled'
   | 'unheld'

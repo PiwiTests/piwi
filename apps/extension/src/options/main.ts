@@ -811,7 +811,7 @@ async function connect(instanceUrl: string): Promise<void> {
         expired: t('options_connectExpired'),
         cancelled: t('options_connectCancelled'),
       } as const;
-      setStatus(messages[outcome.status], 'error');
+      setStatus(outcome.status === 'refused' ? outcome.message : messages[outcome.status], 'error');
       return;
     }
     if (tabId != null) await chrome.tabs.remove(tabId).catch(() => undefined);
@@ -1376,7 +1376,7 @@ async function pairWithEditor(editor: FoundEditor, signal: AbortSignal): Promise
     expired: t('options_editorPairExpired'),
     cancelled: t('options_editorPairCancelled'),
   } as const;
-  writeStatus(editorStatusEl, messages[outcome.status], 'error');
+  writeStatus(editorStatusEl, outcome.status === 'refused' ? outcome.message : messages[outcome.status], 'error');
   return false;
 }
 
@@ -1580,7 +1580,7 @@ desktopPairBtn.addEventListener('click', () => {
         expired: t('options_desktopPairExpired'),
         cancelled: t('options_desktopPairCancelled'),
       } as const;
-      setDesktopStatus(messages[outcome.status], 'error');
+      setDesktopStatus(outcome.status === 'refused' ? outcome.message : messages[outcome.status], 'error');
     } catch (err) {
       setDesktopStatus(err instanceof Error ? err.message : String(err), 'error');
     } finally {

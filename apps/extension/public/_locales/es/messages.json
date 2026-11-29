@@ -1058,6 +1058,9 @@
   "options_connectExpired": {
     "message": "El código caducó antes de ser autorizado. Haz clic en Conectar para empezar de nuevo."
   },
+  "options_connectReadOnly": {
+    "message": "La instancia es de solo lectura por ahora y no conecta ningún navegador nuevo hasta que vuelva a admitir cambios: usa una clave de API."
+  },
   "options_connectCancelled": {
     "message": "Se canceló la conexión."
   },

@@ -1,7 +1,13 @@
 import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
 import { waitForApproval, type ConnectPoll } from '../../src/shared/connect-flow';
 import { describeClient } from '../../src/shared/client-info';
-import { addServerPattern, fetchServerPatterns, pollConnect, startConnect } from '../../src/shared/piwi-client';
+import {
+  addServerPattern,
+  fetchServerPatterns,
+  pollConnect,
+  sendBugReport,
+  startConnect,
+} from '../../src/shared/piwi-client';
 import { setInstanceApiKey, type ConnectionSettings } from '../../src/shared/connection-settings';
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import type * as SecretStore from '../../src/shared/secret-store';
@@ -221,8 +227,42 @@ describe('the connect and pattern requests', () => {
       vi.fn(async () => respond(409, READ_ONLY_BODY)),
     );
     await expect(startConnect('https://piwi.test', { browser: 'Chrome', os: '' })).rejects.toThrow(
-      t('common_instanceReadOnly'),
+      t('options_connectReadOnly'),
     );
+  });
+
+  test('pollConnect ends the wait when the instance refuses it as read-only', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(409, READ_ONLY_BODY)),
+    );
+    expect(await pollConnect('https://piwi.test', 'pdc_x')).toEqual({
+      status: 'refused',
+      message: t('options_connectReadOnly'),
+    });
+    const outcome = await waitForApproval({
+      poll: () => pollConnect('https://piwi.test', 'pdc_x'),
+      interval: 1,
+      expiresIn: 600,
+      sleep: async () => {},
+      now: () => 0,
+    });
+    expect(outcome).toEqual({ status: 'refused', message: t('options_connectReadOnly') });
+  });
+
+  test('sendBugReport says a full instance takes no screenshots, so the report goes without them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        respond(409, {
+          statusCode: 409,
+          message: 'The storage quota is reached: files are not kept, results are.',
+          data: { errorCode: 'STORAGE_QUOTA_FILES_REFUSED' },
+        }),
+      ),
+    );
+    const send = { report: { title: 'Total is wrong' }, screenshots: [{ name: 'a.png', bytes: new Uint8Array([1]) }] };
+    await expect(sendBugReport(settings, 1, send as never)).rejects.toThrow(t('common_instanceQuotaFiles'));
   });
 
   test('startConnect refuses a verification page that is not a web page', async () => {

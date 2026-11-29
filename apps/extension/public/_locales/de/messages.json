@@ -1058,6 +1058,9 @@
   "options_connectExpired": {
     "message": "Der Code ist abgelaufen, bevor er zugelassen wurde. Klicken Sie auf Verbinden, um neu zu beginnen."
   },
+  "options_connectReadOnly": {
+    "message": "Die Instanz ist vorerst schreibgeschützt und verbindet keinen neuen Browser, bis sie wieder beschreibbar ist: Verwenden Sie stattdessen einen API-Schlüssel."
+  },
   "options_connectCancelled": {
     "message": "Verbinden abgebrochen."
   },

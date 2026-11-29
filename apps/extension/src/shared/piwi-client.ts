@@ -446,7 +446,8 @@ export async function startConnect(instanceUrl: string, client: ClientInfo): Pro
   }
   if (res.status === 404 || res.status === 405) throw new Error(t('options_connectUnsupported'));
   if (res.status === 429) throw new Error(t('options_connectTooMany'));
-  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_instanceStatus', { status: res.status }));
+  if (await refusedConnectAsReadOnly(res)) throw new Error(t('options_connectReadOnly'));
+  if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
   const body = ((await instanceJson(res)) ?? {}) as Partial<ConnectStart>;
   if (
     typeof body.deviceCode !== 'string' ||
@@ -465,10 +466,14 @@ export async function startConnect(instanceUrl: string, client: ClientInfo): Pro
   };
 }
 
-/** One poll of a connect request. Throws on a network error or an unexpected answer, which the caller retries. */
+/**
+ * One poll of a connect request. Throws on a network error or an unexpected answer, which the caller retries; a refusal
+ * as read-only ends the wait (`refused`).
+ */
 export async function pollConnect(instanceUrl: string, deviceCode: string): Promise<ConnectPoll> {
   const res = await postJson(`${normalizeBaseUrl(instanceUrl)}/api/extension/connect/token`, { deviceCode });
   if (res.status === 429) return { status: 'slow_down', interval: 30 };
+  if (await refusedConnectAsReadOnly(res)) return { status: 'refused', message: t('options_connectReadOnly') };
   if (!res.ok) throw new Error(t('common_instanceStatus', { status: res.status }));
   const body = ((await instanceJson(res)) ?? {}) as {
     status?: unknown;
@@ -611,7 +616,6 @@ const BUG_REPORT_PARTS = {
   stepShot: 'stepShot',
 } as const;
 
-/** Why the instance answered a request the way it did, as a sentence to show. */
 /**
  * The sentence for a refusal the instance names in its answer: that it is read-only for now, or that its storage is
  * full and it takes no files; null for any other answer. Reads a copy of the body, which stays the caller's to read.
@@ -629,6 +633,12 @@ export async function namedRefusal(res: Response): Promise<string | null> {
   return null;
 }
 
+/** Whether the instance refused a connect request because it is read-only for now: an API key still connects. */
+async function refusedConnectAsReadOnly(res: Response): Promise<boolean> {
+  return (await namedRefusal(res)) === t('common_instanceReadOnly');
+}
+
+/** Why the instance answered a request the way it did, as a sentence to show. */
 async function refusal(res: Response): Promise<string> {
   const named = await namedRefusal(res);
   if (named) return named;

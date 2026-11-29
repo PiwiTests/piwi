@@ -1058,6 +1058,9 @@
   "options_connectExpired": {
     "message": "O código expirou antes de ser autorizado. Clique em Conectar para começar de novo."
   },
+  "options_connectReadOnly": {
+    "message": "A instância está em modo somente leitura por enquanto e não conecta nenhum navegador novo até voltar a aceitar alterações: use uma chave de API."
+  },
   "options_connectCancelled": {
     "message": "A conexão foi cancelada."
   },
