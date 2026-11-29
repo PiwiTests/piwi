@@ -1786,7 +1786,7 @@
     }
   },
   "pick_overlayBanner": {
-    "message": "Piwi-Inspektor: Klicken Sie auf ein Element, um Locators dafür zu erzeugen"
+    "message": "Piwi Picker: Klicken Sie auf ein Element, um Locators dafür zu erzeugen"
   },
   "pick_overlayKeys": {
     "message": "Enter wählt das fokussierte Element · ↑ Elternelement · ↓ Kind · Esc überspringen"
