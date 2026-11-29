@@ -108,6 +108,9 @@
   "runui_connectionErrorDenied": {
     "message": "Die Verbindung wurde auf der Instanz abgelehnt."
   },
+  "runui_connectionErrorReadOnly": {
+    "message": "Die Instanz ist vorerst schreibgeschützt: Sie nimmt keine neue Verbindung an, bis sie wieder beschreibbar ist."
+  },
   "runui_yourTeamInstance": {
     "message": "Ihre Team-Instanz"
   },

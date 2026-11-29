@@ -15,7 +15,7 @@ import type {
   FlakeLabJobReport,
 } from '@piwitests/core/desktop-job';
 import { readDesktopDiscovery } from './context.js';
-import { PiwiClient, PiwiHttpError } from './piwi-client.js';
+import { PiwiClient, PiwiHttpError, refusedAsReadOnly } from './piwi-client.js';
 import type { BranchFailure, FlakePlan, FlakeResultsBody } from './piwi-client.js';
 import type { DesktopJobKind, DesktopJobResult, DesktopJobUpdate, ShareDesktopJobResult } from './protocol.js';
 
@@ -337,7 +337,9 @@ export class DesktopJobs {
         ok: false,
         message: refused
           ? `${where} refused: recording a bisect needs a reporter or administrator key.`
-          : `Could not share on ${where}: ${String(e)}`,
+          : refusedAsReadOnly(e)
+            ? `${where} is read-only for now, so the bisect was not shared: share it again once it is writable.`
+            : `Could not share on ${where}: ${String(e)}`,
       };
     }
     job.shared = true;
@@ -366,9 +368,11 @@ export class DesktopJobs {
         message:
           status === 401 || status === 403
             ? `${where} refused: recording lab results needs a reporter or administrator key.`
-            : status === 409
-              ? `${where} already holds this experiment's results.`
-              : `Could not share on ${where}: ${String(e)}`,
+            : refusedAsReadOnly(e)
+              ? `${where} is read-only for now, so the results were not shared: share them again once it is writable.`
+              : status === 409
+                ? `${where} already holds this experiment's results.`
+                : `Could not share on ${where}: ${String(e)}`,
       };
     }
     job.shared = true;

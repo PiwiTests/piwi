@@ -15,6 +15,8 @@ import {
 
 const started: unknown[] = [];
 let answers: string[] = [];
+/** Whether the instance is read-only, refusing the browser sign-in. */
+let readOnly = false;
 let server: http.Server;
 let base: string;
 
@@ -30,6 +32,12 @@ beforeAll(async () => {
           return res.end('{}');
         }
         return res.end(JSON.stringify({ items: [{ id: 7, name: 'Acme Mugs' }] }));
+      }
+      if (req.url === '/api/extension/connect' && readOnly) {
+        res.statusCode = 409;
+        return res.end(
+          JSON.stringify({ statusCode: 409, message: 'This instance is read-only.', data: { errorCode: 'READ_ONLY' } }),
+        );
       }
       if (req.url === '/api/extension/connect') {
         started.push(JSON.parse(body));
@@ -86,6 +94,19 @@ describe('Piwi: Connect', () => {
     expect(waits).toEqual([5000, 5000, 10000]);
   });
 
+  test('a read-only instance refuses the browser sign-in, and Connect says so', async () => {
+    readOnly = true;
+    try {
+      const refused = await startSignIn(base, { editor: 'Visual Studio Code', os: 'Linux' }).catch((e: unknown) => e);
+      expect(refused).toMatchObject({ status: 409, code: 'READ_ONLY' });
+      expect(connectFailure(refused, base)).toBe(
+        'the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead',
+      );
+    } finally {
+      readOnly = false;
+    }
+  });
+
   test('a denied or expired request ends the wait', async () => {
     const signIn: SignIn = { deviceCode: 'pdc_1', userCode: 'X', verificationUrl: base, interval: 5, expiresIn: 600 };
     answers = ['{"status":"denied"}'];
@@ -114,6 +135,10 @@ describe('connectFailure', () => {
       "not a Piwi instance: nothing answers Piwi's requests at this address (404)",
     );
     expect(connectFailure(new InstanceError(502), url)).toBe('the instance answered 502');
+    expect(connectFailure(new InstanceError(409, 'READ_ONLY'), url)).toBe(
+      'the instance is read-only for now and signs in no new editor until it is writable again: paste an API key instead',
+    );
+    expect(connectFailure(new InstanceError(409), url)).toBe('the instance answered 409');
   });
 
   test('names a certificate the editor does not trust by its host, and where to trust it', () => {

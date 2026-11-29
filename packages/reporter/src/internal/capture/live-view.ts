@@ -40,7 +40,7 @@ import { PIWI_RUN_LOG_ENV, PIWI_SHARE_LIVE_ENV } from '../config/env.js';
 import { detectCi } from '../support/ci.js';
 import { printRunLine } from '../support/run-log.js';
 import { resolveShardInfo } from '../support/shard-info.js';
-import { READ_ONLY_CODE, refusalCode } from '../transport/refusal-code.js';
+import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { followCallLog } from './live-call-log.js';
 import { LiveByteBudget, LiveInspect } from './live-inspect.js';
 import { lanePageNow, onLanePage, subscribeLane, type LaneSubscription } from './lane-feed.js';

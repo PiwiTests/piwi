@@ -1,10 +1,6 @@
+import { QUOTA_FILES_CODE, QUOTA_RUNS_CODE } from '@piwitests/core/refusal';
 import { HttpError } from '../transport/http-client.js';
 import { Logger } from '../support/logger.js';
-
-/** The code of the dashboard's refusal of a run's files: its storage is at its quota, and it keeps the results alone. */
-const FILES_REFUSED = 'STORAGE_QUOTA_FILES_REFUSED';
-/** The code of the dashboard's refusal of a new run: its storage is past its quota and the ceiling above it. */
-const RUN_REFUSED = 'STORAGE_QUOTA_EXCEEDED';
 
 const FREES_SPACE =
   'A shorter retention on the dashboard frees space, and a higher quota (PIWI_STORAGE_QUOTA_BYTES where the dashboard runs) raises the limit.';
@@ -20,12 +16,12 @@ const STREAMED_REST_REFUSED_WARNING = `The dashboard kept what this run streamed
 
 /** Whether the dashboard refused a request's files for its storage quota (409, `STORAGE_QUOTA_FILES_REFUSED`). */
 export function quotaRefusesFiles(error: unknown): boolean {
-  return error instanceof HttpError && error.status === 409 && error.errorCode === FILES_REFUSED;
+  return error instanceof HttpError && error.status === 409 && error.errorCode === QUOTA_FILES_CODE;
 }
 
 /** Whether the dashboard refused to create a run for its storage quota (409, `STORAGE_QUOTA_EXCEEDED`). */
 export function quotaRefusesRun(error: unknown): boolean {
-  return error instanceof HttpError && error.status === 409 && error.errorCode === RUN_REFUSED;
+  return error instanceof HttpError && error.status === 409 && error.errorCode === QUOTA_RUNS_CODE;
 }
 
 /**
@@ -92,7 +88,7 @@ export class StorageQuota {
    */
   readAnswer(answer: unknown): void {
     const notKept = (answer as { filesNotKept?: { errorCode?: unknown } | null } | null)?.filesNotKept;
-    if (notKept?.errorCode === FILES_REFUSED) this.refuseFiles();
+    if (notKept?.errorCode === QUOTA_FILES_CODE) this.refuseFiles();
   }
 
   /** Count a test's `traces` and `attachments` the reporter did not send, once a test. */

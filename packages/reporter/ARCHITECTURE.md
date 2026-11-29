@@ -547,7 +547,7 @@ What the package does to a user's run, process by process.
   instance started again that does not take the key) or a 404 (the project's live view
   off) skips the quick retries: the instance may take the key back. A 403 or 410 gives the
   key up at once, for the worker's life, the run channel hearing why, and so does a post
-  refused as the instance is read-only (409 naming `READ_ONLY`, `refusal-code.ts`). A stream replaced by
+  refused as the instance is read-only (409 naming `READ_ONLY`, `@piwitests/core/refusal`). A stream replaced by
   another (shared again at once) or closed for good is done with: nothing is tried again
   for it.
 - The same fixture takes `PIWI_LIVE_VIEW` out of the worker's `process.env` until its
@@ -1043,8 +1043,8 @@ src/
     submit/     run-submitter, uploader, serializer, storage-quota (the dashboard's
                 storage quota as it answered the run), read-only (the lines said
                 as the dashboard refuses a write as read-only and as the copy is saved)
-    transport/  http-client (+ HttpError), backend-request, refusal-code (the code a
-                dashboard's refusal names, read by the workers' live view too)
+    transport/  http-client (+ HttpError, the code a dashboard's refusal names
+                read through @piwitests/core/refusal), backend-request
     streaming/  stream-manager, stream-buffer, bounded-queue, crash-recovery,
                 live-resources (a watched run's CPU, memory and open pages,
                 posted as it runs)

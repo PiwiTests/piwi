@@ -1062,7 +1062,7 @@ ring. The API `activate` returns gives what the view shows (`testExplorer`).
    `SecretStorage`.
 
 A failure is said in the JetBrains plugin's words (`connectFailure`, as its `Glue.connectFailure`): a refused key, a 404
-or a page that is not a Piwi instance, a certificate the editor does not trust (its host and `NODE_EXTRA_CA_CERTS`), one
+or a page that is not a Piwi instance, a read-only instance refusing the browser sign-in (its `data.errorCode`), a certificate the editor does not trust (its host and `NODE_EXTRA_CA_CERTS`), one
 expired or issued for another address, HTTPS asked of an HTTP server, no answer, nothing listening, a name not found;
 else the deepest cause's own message, never the bare `fetch failed`. The requests to the instance (`needsKey`,
 `startSignIn`, `waitForSignIn`, `listProjects`) are in `src/connect.ts`, which uses no VS Code API and is tested against

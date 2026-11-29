@@ -108,6 +108,9 @@
   "runui_connectionErrorDenied": {
     "message": "A conexão foi recusada na instância."
   },
+  "runui_connectionErrorReadOnly": {
+    "message": "A instância está em modo somente leitura por enquanto: ela não aceita nova conexão até voltar a aceitar alterações."
+  },
   "runui_yourTeamInstance": {
     "message": "sua instância da equipe"
   },
