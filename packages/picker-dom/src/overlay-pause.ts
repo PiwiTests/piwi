@@ -46,8 +46,8 @@ export function showPauseBar(arg: PauseBarArg): void {
   }
   if (typeof g.__piwiPauseCleanup === 'function') g.__piwiPauseCleanup();
   const Z = 2147483600;
-  // The page's CSS reaches none of the bar's elements: the outermost one starts from the
-  // initial values, each one inside it from the browser's defaults, before its own style.
+  // The page's rules reach none of the bar's elements, short of an `!important` one: the outermost one starts from
+  // the initial values, each one inside it from the browser's defaults, before its own style.
   const OWN = 'all:initial;box-sizing:border-box;';
   const INSIDE = 'all:revert;box-sizing:border-box;';
 

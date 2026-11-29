@@ -275,9 +275,10 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
   }
 
   const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
-  // The page's CSS reaches none of the step's elements: each one it adds
-  // starts from the initial values, and each one inside the panel from the
-  // browser's defaults (a checkbox stays a checkbox), before its own style.
+  // The page's rules reach none of the step's elements, short of an
+  // `!important` one: each one it adds starts from the initial values, and each
+  // one inside the panel from the browser's defaults (a checkbox stays a
+  // checkbox), before its own style.
   const OWN = 'all:initial;box-sizing:border-box;';
   const INSIDE = 'all:revert;box-sizing:border-box;';
   // A light hairline outside each ring and a dark one outside that, so both

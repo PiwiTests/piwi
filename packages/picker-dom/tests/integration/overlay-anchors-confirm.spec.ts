@@ -304,6 +304,7 @@ test.describe('showPickerChoices', () => {
       * { box-sizing: content-box; } body { text-align: center; }
       button { display: inline-flex; min-height: 4rem; padding: 1rem 2rem; }
       code { background: #eee; padding: 0.1em 0.35em; }
+      span { display: block; padding: 6px; text-transform: uppercase; }
     </style></head><body></body></html>`);
     await page.evaluate(showPickerChoices, {
       failing: `locator('.primary')`,

@@ -19,8 +19,8 @@ export function showPickerChoices(arg: PickerChoicesArg): void {
     return;
   }
   const Z = 2147483600;
-  // The page's CSS reaches none of the list's elements: the outermost one starts from the
-  // initial values, each one inside it from the browser's defaults, before its own style.
+  // The page's rules reach none of the list's elements, short of an `!important` one: the outermost one starts from
+  // the initial values, each one inside it from the browser's defaults, before its own style.
   const OWN = 'all:initial;box-sizing:border-box;';
   const INSIDE = 'all:revert;box-sizing:border-box;';
 
@@ -51,7 +51,7 @@ export function showPickerChoices(arg: PickerChoicesArg): void {
     while ((m = re.exec(expr)) !== null) {
       if (m.index > last) html += escHtml(expr.slice(last, m.index));
       const color = m[1] ? '#86efac' : m[2] ? '#d8b4fe' : m[3] ? '#93c5fd' : m[4] ? '#fcd34d' : '#9ca3af';
-      html += `<span style="color:${color}">${escHtml(m[0])}</span>`;
+      html += `<span style="${INSIDE}color:${color}">${escHtml(m[0])}</span>`;
       last = re.lastIndex;
     }
     if (last < expr.length) html += escHtml(expr.slice(last));

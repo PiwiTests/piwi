@@ -96,8 +96,8 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     if (typeof given === 'string' && given) words[key] = given;
   }
 
-  // The page's CSS reaches none of the overlay's elements: the outermost one starts from the
-  // initial values, each one inside it from the browser's defaults, before its own style.
+  // The page's rules reach none of the overlay's elements, short of an `!important` one: the outermost one starts from
+  // the initial values, each one inside it from the browser's defaults, before its own style.
   const OWN = 'all:initial;box-sizing:border-box;';
   const INSIDE = 'all:revert;box-sizing:border-box;';
   // A light hairline outside the purple ring and a dark one outside that, so the
@@ -132,7 +132,7 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     while ((m = re.exec(expr)) !== null) {
       if (m.index > last) html += escHtml(expr.slice(last, m.index));
       const color = m[1] ? '#86efac' : m[2] ? '#d8b4fe' : m[3] ? '#93c5fd' : m[4] ? '#fcd34d' : '#9ca3af';
-      html += `<span style="color:${color}">${escHtml(m[0])}</span>`;
+      html += `<span style="${INSIDE}color:${color}">${escHtml(m[0])}</span>`;
       last = re.lastIndex;
     }
     if (last < expr.length) html += escHtml(expr.slice(last));
@@ -144,7 +144,7 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
   head.style.cssText = INSIDE;
   if (arg.transport === 'postMessage') head.textContent = 'Click an element to generate locators';
   else if (arg.failing)
-    head.innerHTML = `Piwi locator picker — click the element that should replace ${hlLocator(arg.failing)}`;
+    head.innerHTML = `Piwi Picker — click the element that should replace ${hlLocator(arg.failing)}`;
   else head.textContent = words.banner;
   // The hovered element's locator, given a line of its own at reading size
   // rather than tucked into the hint text.
@@ -345,7 +345,7 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
       labeled = el;
       const tag = (el.tagName || '?').toLowerCase();
       const locatorHtml = hlTokens(locatorOf(el));
-      label.innerHTML = `<span style="color:#c4b5fd">&lt;${tag}&gt;</span> ${locatorHtml}`;
+      label.innerHTML = `<span style="${INSIDE}color:#c4b5fd">&lt;${tag}&gt;</span> ${locatorHtml}`;
       locatorLine.innerHTML = locatorHtml;
       locatorLine.style.display = 'block';
     }

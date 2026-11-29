@@ -14,7 +14,8 @@ export interface StopHighlightArg {
  * page moves them, and the locator beside the first one shown. The layer is a manual popover in the page's top layer,
  * raised again on each draw, so it shows above a modal dialog or a popover the page opened and in the viewport under a
  * transformed `<html>`; without popovers, and while a panel of Piwi's own pick is open (its locators, its anchors), it
- * is a fixed layer, under that panel. A draw on the same elements leaves the layer as it is,
+ * is a fixed layer, under that panel and under a modal dialog the page shows. A draw on the same elements leaves the
+ * layer as it is,
  * one on others draws it anew, and one on none takes it away. Leaves the page's own elements, and Playwright's
  * highlights, as they are. Draws nothing once `removeStopHighlight` took the same `id` down in this document, as a
  * draw that comes after the stop ended would. Answers how many boxes show. Must stay fully self-contained.
