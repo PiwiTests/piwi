@@ -735,7 +735,13 @@ that imports `piwi-client.ts` directly. Keep it that way.
   are not wrapped: the project's bug-report intake (`fetchBugReportIntake`) and a replayed step's screenshot
   (`fetchBugReportStepShot`). The settings page's other requests show their outcome in their card's status line.
 - `piwi-client.ts` throws sentences, so `healthOutcome` tells the outcomes apart by the catalog's own messages. An
-  answer that shows the instance works and the key is accepted (no locator index, a role that cannot send) is `ok`.
+  answer that shows the instance works and the key is accepted (no locator index, a role that cannot send, a refusal
+  it names) is `ok`.
+- A refusal the instance names by its code (`@piwitests/core/refusal`) is said in Piwi Picker's words (`namedRefusal`):
+  that it is read-only for now, or that its storage is full and it takes no screenshots. It is read first in a refused
+  bug report, replay verdict and URL pattern, so a read-only instance never reads as a duplicate pattern; Connect says
+  instead that an API key still connects, ending its wait (`refused`); a CI control answers `read-only`, which the Runs
+  window words.
 - The popup's line under the project row and the settings page's pill beside the address read it for the instance kept
   only, and redraw on `chrome.storage.onChanged`. Disconnect clears it.
 - A new request to the instance goes through the same wrapper.

@@ -1,11 +1,25 @@
 import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
 import { waitForApproval, type ConnectPoll } from '../../src/shared/connect-flow';
 import { describeClient } from '../../src/shared/client-info';
-import { addServerPattern, fetchServerPatterns, pollConnect, startConnect } from '../../src/shared/piwi-client';
+import {
+  addServerPattern,
+  fetchServerPatterns,
+  pollConnect,
+  sendBugReport,
+  startConnect,
+} from '../../src/shared/piwi-client';
 import { setInstanceApiKey, type ConnectionSettings } from '../../src/shared/connection-settings';
 import { memoryLocalStorage, memorySecretArea } from './memory-secret-area';
 import type * as SecretStore from '../../src/shared/secret-store';
 import { wireHeaders } from '../../src/shared/wire-gap.js';
+import { t } from '../../src/shared/i18n';
+
+/** The answer of an instance that is read-only for now. */
+const READ_ONLY_BODY = {
+  statusCode: 409,
+  message: 'This instance is read-only: changes and uploads are refused until it is writable again.',
+  data: { errorCode: 'READ_ONLY' },
+};
 
 // The extension's IndexedDB, in memory: the client reads the key from it.
 const secrets = memorySecretArea();
@@ -208,6 +222,47 @@ describe('the connect and pattern requests', () => {
       vi.fn(async () => respond(429)),
     );
     await expect(startConnect('https://piwi.test', { browser: 'Chrome', os: '' })).rejects.toThrow(/Too many/);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(409, READ_ONLY_BODY)),
+    );
+    await expect(startConnect('https://piwi.test', { browser: 'Chrome', os: '' })).rejects.toThrow(
+      t('options_connectReadOnly'),
+    );
+  });
+
+  test('pollConnect ends the wait when the instance refuses it as read-only', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(409, READ_ONLY_BODY)),
+    );
+    expect(await pollConnect('https://piwi.test', 'pdc_x')).toEqual({
+      status: 'refused',
+      message: t('options_connectReadOnly'),
+    });
+    const outcome = await waitForApproval({
+      poll: () => pollConnect('https://piwi.test', 'pdc_x'),
+      interval: 1,
+      expiresIn: 600,
+      sleep: async () => {},
+      now: () => 0,
+    });
+    expect(outcome).toEqual({ status: 'refused', message: t('options_connectReadOnly') });
+  });
+
+  test('sendBugReport says a full instance takes no screenshots, so the report goes without them', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        respond(409, {
+          statusCode: 409,
+          message: 'The storage quota is reached: files are not kept, results are.',
+          data: { errorCode: 'STORAGE_QUOTA_FILES_REFUSED' },
+        }),
+      ),
+    );
+    const send = { report: { title: 'Total is wrong' }, screenshots: [{ name: 'a.png', bytes: new Uint8Array([1]) }] };
+    await expect(sendBugReport(settings, 1, send as never)).rejects.toThrow(t('common_instanceQuotaFiles'));
   });
 
   test('startConnect refuses a verification page that is not a web page', async () => {
@@ -268,6 +323,14 @@ describe('the connect and pattern requests', () => {
       vi.fn(async () => respond(409)),
     );
     await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(/already/);
+    // A read-only instance refuses with 409 too, and says so by its code: nothing about a duplicate.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(409, READ_ONLY_BODY)),
+    );
+    await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(
+      t('common_instanceReadOnly'),
+    );
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => respond(201, { items: [] })),

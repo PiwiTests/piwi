@@ -205,6 +205,14 @@
       }
     }
   },
+  "common_instanceReadOnly": {
+    "message": "The instance is read-only for now: it takes nothing new until it is writable again.",
+    "description": "When the instance refuses a request because it is read-only for now (as whoever runs it set it): nothing was sent."
+  },
+  "common_instanceQuotaFiles": {
+    "message": "The instance’s storage is full, so it takes no screenshots for now: send the bug report without them.",
+    "description": "When the instance refuses a bug report's screenshots because its storage quota is reached: the report goes once they are left out."
+  },
   "common_instanceUnreachable": {
     "message": "Piwi Picker could not reach the instance: check the address, and that it is running.",
     "description": "Options: the connection test got no answer."
@@ -1280,6 +1288,10 @@
   "options_connectExpired": {
     "message": "The code expired before it was allowed. Click Connect to start again.",
     "description": "Settings page: nobody allowed the connection within ten minutes. Names the Connect button (options_connect)."
+  },
+  "options_connectReadOnly": {
+    "message": "The instance is read-only for now and connects no new browser until it is writable again: use an API key instead.",
+    "description": "Under Connect: the instance is read-only for now (as whoever runs it set it) and refused to connect the browser; an API key it already holds still connects."
   },
   "options_connectCancelled": {
     "message": "Connecting was cancelled.",

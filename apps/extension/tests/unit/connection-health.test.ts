@@ -62,6 +62,8 @@ describe('the outcome a request’s error stands for', () => {
     expect(healthOutcome(new Error(t('common_sendForbidden')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_sendRefused', { error: 'title is required' })))).toBe('ok');
     expect(healthOutcome(new Error(t('options_serverUnsupported')))).toBe('ok');
+    expect(healthOutcome(new Error(t('common_instanceReadOnly')))).toBe('ok');
+    expect(healthOutcome(new Error(t('common_instanceQuotaFiles')))).toBe('ok');
   });
 
   it('reads the sentence in the interface language', () => {

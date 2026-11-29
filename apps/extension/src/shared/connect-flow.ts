@@ -1,7 +1,8 @@
 /**
  * The waiting half of connecting to a Piwi instance (an RFC 8628 device
  * authorization): poll the instance every `interval` seconds until the user
- * allows or denies Piwi Picker there, the request expires, or the user cancels.
+ * allows or denies Piwi Picker there, the request expires, the instance refuses it
+ * (`refused`, with the sentence to show), or the user cancels.
  * Pure apart from the functions it is handed, so a unit test drives it with a
  * fake clock.
  */
@@ -11,10 +12,11 @@ export type ConnectPoll =
   | { status: 'slow_down'; interval: number }
   | { status: 'denied' }
   | { status: 'expired' }
+  | { status: 'refused'; message: string }
   | { status: 'approved'; apiKey: string; user: { name: string } | null };
 
 export type ConnectOutcome =
-  | Extract<ConnectPoll, { status: 'approved' | 'denied' | 'expired' }>
+  | Extract<ConnectPoll, { status: 'approved' | 'denied' | 'expired' | 'refused' }>
   | { status: 'cancelled' };
 
 export interface WaitOptions {

@@ -168,6 +168,14 @@ describe('the watch of a CI lane', () => {
       message: 'A Pause is already asked by Bo.',
       ci: 'refused',
     });
+    // A read-only instance is named by its code, for the window to word in its own language.
+    setControl(async () =>
+      Response.json(
+        { statusCode: 409, message: 'This instance is read-only.', data: { errorCode: 'READ_ONLY' } },
+        { status: 409 },
+      ),
+    );
+    expect(await watch.control(LANE, worker, 'pause')).toEqual({ ok: false, message: '', ci: 'read-only' });
   });
 
   it('refuses the controls on a watch the instance did not say is a controller’s', async () => {
