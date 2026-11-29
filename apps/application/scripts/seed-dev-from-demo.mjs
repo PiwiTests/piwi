@@ -107,9 +107,9 @@ const REBASE_START = 'CREATE TEMP TABLE _rebase';
 const rebaseAt = sql.indexOf(REBASE_START);
 if (rebaseAt === -1) throw new Error(`no timestamp rebase block in ${sqlPath} — regenerate it with app:seed:demo`);
 
-// The data follows the schema, from the seed's `BEGIN TRANSACTION;` on. The schema's own statements build the demo
-// SPA's database, and the migrations already ran them here: the `INSERT INTO … SELECT` of SQLite's table rebuilds, and
-// a migration's `INSERT … VALUES … ON CONFLICT DO NOTHING`, which would change no row and read as a seed loaded before.
+// The data follows the schema, from the seed's `BEGIN TRANSACTION;` on. The schema's statements (the `INSERT INTO …
+// SELECT` of SQLite's table rebuilds, a migration's `INSERT … VALUES … ON CONFLICT DO NOTHING`) build the demo SPA's
+// database; the migrations run them here.
 const DATA_START = 'BEGIN TRANSACTION;';
 const dataAt = sql.indexOf(DATA_START);
 if (dataAt === -1 || dataAt > rebaseAt)
