@@ -758,7 +758,7 @@ export const STORY = [
       en: [
         { text: 'Every run is kept. Here, a busier project: a week of runs on main.', at: 'trend' },
         { text: 'Its failures are grouped by cause, and its flaky tests found.', at: 'failures' },
-        { text: 'Each flaky test is scored, with the likely cause of its flakes.', at: 'flaky' },
+        { text: 'Each flaky test comes with the likely cause of its flakes.', at: 'flaky' },
       ],
     },
     async run({ dashboard, gesture, state, say }) {
@@ -815,12 +815,17 @@ export const STORY = [
     async run({ dashboard, gesture, state, say }) {
       await gesture.click('dashboard', dashboard.getByRole('link', { name: /^Analytics/ }).first());
       const headline = dashboard.locator('[data-shot="analytics-headline"]').first();
+      const portfolio = dashboard.locator('[data-tour="analytics-portfolio"]').first();
+      // The page fills its numbers and its projects after it shows: the look waits for them, not for a spinner.
+      await waitFor(
+        async () => /\d/.test(await headline.innerText()) && (await portfolio.getByText(HISTORY_PROJECT).count()) > 0,
+        'the analytics numbers and projects',
+      );
       const figures = [
         headline.getByText(/^flaky tests$/i).first(),
         headline.getByText(/^median time to fix$/i).first(),
       ];
       await gesture.look('dashboard', figures, () => say('headline'));
-      const portfolio = dashboard.locator('[data-tour="analytics-portfolio"]').first();
       await gesture.look('dashboard', portfolio, () => say('portfolio'));
       const reports = [
         dashboard.getByRole('button', { name: /^Quality report/ }).first(),
