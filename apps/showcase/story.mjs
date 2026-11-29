@@ -473,7 +473,7 @@ export const STORY = [
     focus: ['runs', 'test-browser', 'vscode'],
     lines: {
       en: [
-        'To confirm “Pay now”, pick the button on the live page.',
+        'Pick the button on the live page, to write its locator into the test.',
         { text: 'Piwi Picker lists the locators that find it, most stable first.', at: 'choices' },
         { text: 'The one chosen is written at the line that failed.', at: 'written' },
       ],
@@ -509,8 +509,9 @@ export const STORY = [
     lines: {
       en: [
         { text: 'The redesign also added a box to tick, which the test misses.', at: 'box' },
-        { text: 'Record from the paused test: the tick is written as a new step.', at: 'recorded' },
-        { text: 'The fix is written. Stop the paused run: it still runs the old code.', at: 'end' },
+        { text: 'Record from the paused test, and tick the box.', at: 'record' },
+        { text: 'The tick is written as a new step, above the click.', at: 'recorded' },
+        { text: 'The fix is written: stop the paused run, to try it.', at: 'end' },
       ],
     },
     async run({ vscode, runs, testPage, gesture, palette, say }) {
@@ -521,6 +522,7 @@ export const STORY = [
       await gesture.look('test-browser', box, () => say('box'));
       // The pointer off the button the pick left it on: the recorder outlines what it rests on, over the box's label.
       await page.mouse.move(1, 1);
+      await say('record', { hold: false });
       await palette('Piwi: Record at the stop');
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording · 1 step' }).waitFor({ timeout: 30_000 });
@@ -560,7 +562,7 @@ export const STORY = [
     budget: 240_000,
     lines: {
       en: [
-        'Run the fixed test again, headless: no window to look at.',
+        'Run it again, headless, as CI does.',
         { text: 'The editor marks the line the test is running.', at: 'running' },
         { text: 'Piwi’s Watch view shows its page live, beside the code.', at: 'watch' },
         { text: 'The fixed test passes.', at: 'passed' },
@@ -752,8 +754,8 @@ export const STORY = [
     budget: 180_000,
     lines: {
       en: [
-        'A new test to finish: after the order, it should open the orders.',
-        { text: 'Debug it to its last line, where those steps go.', at: 'debug' },
+        'You start a new test: after the order, it should open the orders.',
+        { text: 'Debug it to its last line, where the missing steps go.', at: 'debug' },
       ],
     },
     async run({ editor, vscode, runs, gesture, palette, repo, state, say }) {
