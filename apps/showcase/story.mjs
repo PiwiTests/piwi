@@ -762,7 +762,9 @@ export const STORY = [
       ],
     },
     async run({ dashboard, gesture, state, say }) {
-      await gesture.click('dashboard', dashboard.getByRole('link', { name: HISTORY_PROJECT, exact: true }).first());
+      // The sidebar's entry, its name the project's and its last run's state.
+      const project = dashboard.getByRole('link', { name: new RegExp(`^${escaped(HISTORY_PROJECT)}`) }).first();
+      await gesture.click('dashboard', project);
       const trend = dashboard.locator('[data-shot="run-trend"]').first();
       await gesture.look('dashboard', trend, () => say('trend'));
       const header = dashboard.locator('[data-shot="project-header"]').first();
