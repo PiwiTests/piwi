@@ -290,6 +290,31 @@ describe('the worker’s requests', () => {
     expect(await outcome(() => new Response('<h1>Forbidden</h1>', { status: 403 }), control)).toBe('error');
   });
 
+  it('record a CI request that reached nothing, or that was given up on, as unreachable', async () => {
+    const settings = await getConnectionSettings();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    await expect(withConnectionHealth(INSTANCE, () => letGoCiTest(settings, 7, { watch: 'w1' }))).rejects.toThrow(
+      TypeError,
+    );
+    expect((await getConnectionHealth(INSTANCE))?.outcome).toBe('unreachable');
+    await recordConnectionHealth(INSTANCE, 'ok');
+    const given = new DOMException('The instance stopped answering.', 'TimeoutError');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw given;
+      }),
+    );
+    const signal = new AbortController().signal;
+    await expect(withConnectionHealth(INSTANCE, () => openRunStream(settings, 7, signal))).rejects.toBe(given);
+    expect((await getConnectionHealth(INSTANCE))?.outcome).toBe('unreachable');
+  });
+
   it('send the desktop app kept as the instance its token only once the program there proves it holds it', async () => {
     const app = 'http://127.0.0.1:4318';
     await setConnectionSettings({

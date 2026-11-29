@@ -729,7 +729,8 @@ that imports `piwi-client.ts` directly. Keep it that way.
 
 - `withConnectionHealth` records `ok`, `unauthorized`, `unreachable`, `not-running` or `error`, with the time and the
   instance address, and passes the answer or the error on unchanged. A request the extension aborted itself
-  (`AbortError`) records nothing; a wait it gave up on aborts as a `TimeoutError`, which counts.
+  (`AbortError`) records nothing; a wait it gave up on aborts as a `TimeoutError`, which counts as `unreachable`, as
+  does a `fetch` that reached nothing (`TypeError`), which the Runs window's CI requests pass on unchanged.
 - It wraps every request of `project-refresh.ts`, the requests of `bug-reports.ts` that send, list or read reports and
   share a verdict, and the settings page's read of the URL patterns. Two best-effort reads catch their own errors and
   are not wrapped: the project's bug-report intake (`fetchBugReportIntake`) and a replayed step's screenshot

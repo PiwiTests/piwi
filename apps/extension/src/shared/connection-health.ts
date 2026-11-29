@@ -4,8 +4,9 @@ import { t, tNodes, uiLanguage } from './i18n.js';
 
 /**
  * Whether the connected Piwi instance still answers, as the last request to it
- * went: the background worker's catalog, locator index and bug-report requests
- * and the settings page's read of the URL patterns record their outcome here,
+ * went: the background worker's catalog, locator index and bug-report requests,
+ * the Runs window's CI requests and the settings page's read of the URL
+ * patterns record their outcome here,
  * and the popup and the settings page show it. Kept in `chrome.storage.local`
  * (no secret: an address, an outcome and two times), for the instance it was
  * read from only, so a record of another instance never shows.
@@ -67,9 +68,14 @@ function fillsIn(message: string, template: string): boolean {
  * to show, so the outcome is read from which sentence it is. An answer that
  * says the instance works and the key is accepted (no locator index for the
  * project, a role that cannot send there, an instance older than the URL
- * patterns) counts as `ok`.
+ * patterns) counts as `ok`. A request passed on unchanged that reached nothing
+ * (`fetch`'s `TypeError`, a redirect refused among them) or that the
+ * extension gave up waiting on (`TimeoutError`) is `unreachable`.
  */
 export function healthOutcome(error: unknown): HealthOutcome {
+  if (error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError')) {
+    return 'unreachable';
+  }
   const message = error instanceof Error ? error.message : String(error);
   const unreachable = [t('common_instanceUnreachable'), t('common_instanceRedirects'), t('common_desktopUnreachable')];
   if (unreachable.includes(message)) return 'unreachable';
