@@ -436,7 +436,9 @@ describe('a refusal the instance names', () => {
     expect(await namedRefusal(duplicate)).toBeNull();
     expect(await duplicate.json()).toMatchObject({ message: 'The instance’s own sentence.' });
     expect(await namedRefusal(new Response('Bad gateway', { status: 502 }))).toBeNull();
-    expect(await namedRefusal(new Response('Service unavailable', { status: 503 }))).toBeNull();
+    const unavailable = new Response('Service unavailable', { status: 503 });
+    expect(await namedRefusal(unavailable)).toBeNull();
+    expect(await unavailable.text()).toBe('Service unavailable');
   });
 });
 

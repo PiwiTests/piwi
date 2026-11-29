@@ -83,6 +83,20 @@
       }
     }
   },
+  "common_healthNotRunning": {
+    "message": "$host$ has not been running since $time$: it is starting, or whoever runs it stopped it.",
+    "description": "Popup, one line under the Active project row: since $time$ (a clock time, or a date and a time), a page in front of the instance has answered that it is not running: it is starting, or whoever runs it stopped it. Nothing to change in the settings. One line.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "common_healthUnauthorized": {
     "message": "$host$ has refused the API key since $time$, $settings$.",
     "description": "Popup, one line under the Active project row: the instance has refused Piwi Picker's API key since $time$ (revoked, or the instance moved). $settings$ is a link that opens the settings, common_healthReconnect. One line.",
@@ -211,7 +225,7 @@
   },
   "common_instanceNotRunning": {
     "message": "The instance is not running: it is starting, or whoever runs it stopped it. Try again in a minute.",
-    "description": "When a page in front of the instance answers that it is not running: it is starting, or whoever runs it stopped it. Nothing was sent; try again later."
+    "description": "Wherever a request to the instance fails because a page in front of it answers that it is not running: it is starting, or whoever runs it stopped it. Nothing to change in the settings. One or two sentences."
   },
   "common_instanceQuotaFiles": {
     "message": "The instance’s storage is full, so it takes no screenshots for now: send the bug report without them.",
@@ -776,6 +790,16 @@
   "options_healthUnreachable": {
     "message": "No answer since $time$",
     "description": "Settings page, a pill beside the instance's address: nothing has answered there since $time$ (a clock time, or a date and a time). A few words.",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "options_healthNotRunning": {
+    "message": "Not running since $time$",
+    "description": "Settings page, a pill beside the instance's address: since $time$ (a clock time, or a date and a time), a page in front of the instance has answered that it is not running. A few words.",
     "placeholders": {
       "time": {
         "content": "$1",

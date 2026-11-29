@@ -47,7 +47,7 @@ describe('the outcome a request’s error stands for', () => {
     expect(healthOutcome(new Error(t('common_instanceUnreachable')))).toBe('unreachable');
     expect(healthOutcome(new Error(t('common_instanceRedirects')))).toBe('unreachable');
     expect(healthOutcome(new Error(t('common_desktopUnreachable')))).toBe('unreachable');
-    expect(healthOutcome(new Error(t('common_instanceNotRunning')))).toBe('unreachable');
+    expect(healthOutcome(new Error(t('common_instanceNotRunning')))).toBe('not-running');
     expect(healthOutcome(new Error(t('common_desktopNotProven')))).toBe('unauthorized');
     expect(healthOutcome(new Error(t('common_apiKeyRejected')))).toBe('unauthorized');
     expect(healthOutcome(new Error(t('common_projectKeyRejected')))).toBe('unauthorized');
@@ -133,6 +133,18 @@ describe('the record kept', () => {
     ).rejects.toBe(refused);
     expect((await getConnectionHealth(INSTANCE))?.outcome).toBe('unauthorized');
   });
+
+  it('reads an answer a request resolves with: a page saying the instance is not running, and any other as ok', async () => {
+    const notRunning = Response.json(
+      { statusCode: 503, message: 'Not running.', data: { errorCode: 'INSTANCE_NOT_RUNNING' } },
+      { status: 503 },
+    );
+    await expect(withConnectionHealth(INSTANCE, async () => notRunning)).resolves.toBe(notRunning);
+    expect((await getConnectionHealth(INSTANCE))?.outcome).toBe('not-running');
+    expect(await notRunning.json()).toMatchObject({ data: { errorCode: 'INSTANCE_NOT_RUNNING' } });
+    await withConnectionHealth(INSTANCE, async () => new Response('Gone', { status: 410 }));
+    expect((await getConnectionHealth(INSTANCE))?.outcome).toBe('ok');
+  });
 });
 
 describe('what the popup and the settings say', () => {
@@ -153,6 +165,9 @@ describe('what the popup and the settings say', () => {
       /has refused the API key since 1:00\sPM, connect again in the settings\.$/,
     );
     expect(text(healthSentence(health('error'), NOW))).toMatch(/has answered with errors since 1:00\sPM/);
+    expect(text(healthSentence(health('not-running'), NOW))).toMatch(
+      /^piwi\.example\.com has not been running since 1:00\sPM: it is starting, or whoever runs it stopped it\.$/,
+    );
     // A failure since another day names the day.
     expect(text(healthSentence(health('unreachable', NOW - 2 * 24 * 60 * MINUTE), NOW))).toMatch(/since Oct 20/);
   });
@@ -166,6 +181,7 @@ describe('what the popup and the settings say', () => {
     expect(healthPill(health('ok'), NOW)).toBe('Answered 5 minutes ago');
     expect(healthPill(health('unauthorized'), NOW)).toMatch(/^Key refused since 1:00\sPM$/);
     expect(healthPill(health('unreachable'), NOW)).toMatch(/^No answer since 1:00\sPM$/);
+    expect(healthPill(health('not-running'), NOW)).toMatch(/^Not running since 1:00\sPM$/);
   });
 
   it('in the interface language', () => {

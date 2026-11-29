@@ -71,6 +71,19 @@
       }
     }
   },
+  "common_healthNotRunning": {
+    "message": "$host$ läuft seit $time$ nicht: Die Instanz startet gerade, oder wer sie betreibt, hat sie gestoppt.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "common_healthUnauthorized": {
     "message": "$host$ lehnt den API-Schlüssel seit $time$ ab, $settings$.",
     "placeholders": {
@@ -178,7 +191,7 @@
     "message": "Die Instanz ist vorerst schreibgeschützt: Sie nimmt nichts Neues an, bis sie wieder beschreibbar ist."
   },
   "common_instanceNotRunning": {
-    "message": "Die Instanz läuft nicht: Sie startet gerade, oder wer sie betreibt, hat sie angehalten. Versuchen Sie es in einer Minute erneut."
+    "message": "Die Instanz läuft nicht: Sie startet gerade, oder wer sie betreibt, hat sie gestoppt. Versuchen Sie es in einer Minute erneut."
   },
   "common_instanceQuotaFiles": {
     "message": "Der Speicher der Instanz ist voll, daher nimmt sie vorerst keine Screenshots an: Senden Sie den Bug-Report ohne sie."
@@ -631,6 +644,15 @@
   },
   "options_healthUnreachable": {
     "message": "Keine Antwort seit $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "options_healthNotRunning": {
+    "message": "Läuft nicht seit $time$",
     "placeholders": {
       "time": {
         "content": "$1",

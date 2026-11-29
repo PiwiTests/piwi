@@ -71,6 +71,19 @@
       }
     }
   },
+  "common_healthNotRunning": {
+    "message": "$host$ no está en funcionamiento desde $time$: se está iniciando, o quien la administra la detuvo.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "common_healthUnauthorized": {
     "message": "$host$ rechaza la clave de API desde $time$, $settings$.",
     "placeholders": {
@@ -631,6 +644,15 @@
   },
   "options_healthUnreachable": {
     "message": "Sin respuesta desde $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "options_healthNotRunning": {
+    "message": "Sin funcionar desde $time$",
     "placeholders": {
       "time": {
         "content": "$1",

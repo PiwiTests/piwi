@@ -71,6 +71,19 @@
       }
     }
   },
+  "common_healthNotRunning": {
+    "message": "L’instance $host$ n’est pas en service depuis $time$ : elle démarre, ou la personne qui la gère l’a arrêtée.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "time": {
+        "content": "$2",
+        "example": "10:42 AM"
+      }
+    }
+  },
   "common_healthUnauthorized": {
     "message": "$host$ refuse la clé d’API depuis $time$, $settings$.",
     "placeholders": {
@@ -631,6 +644,15 @@
   },
   "options_healthUnreachable": {
     "message": "Sans réponse depuis $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1",
+        "example": "10:42 AM"
+      }
+    }
+  },
+  "options_healthNotRunning": {
+    "message": "Hors service depuis $time$",
     "placeholders": {
       "time": {
         "content": "$1",
