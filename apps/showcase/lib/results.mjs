@@ -13,10 +13,10 @@ const within = (dir, parent) => dir === parent || dir.startsWith(`${parent}${pat
 
 /**
  * Why `dir` may not be emptied for results, or null: the file system's root, the home folder, the repository's root
- * or the current folder; a folder that holds, or is, the take a cut reads (`keep`); a folder that holds files without
- * the marker.
+ * or the current folder; a folder that holds, or is, the take a cut reads (`keep`); a folder that holds a file the
+ * cut reads (`reads`, a person's voice track); a folder that holds files without the marker.
  */
-export function refusal(dir, { keep = null, cwd = process.cwd() } = {}) {
+export function refusal(dir, { keep = null, reads = [], cwd = process.cwd() } = {}) {
   const resolved = path.resolve(dir);
   const refused = [path.parse(resolved).root, os.homedir(), REPO_ROOT, cwd].map((p) => path.resolve(p));
   if (refused.includes(resolved))
@@ -24,6 +24,8 @@ export function refusal(dir, { keep = null, cwd = process.cwd() } = {}) {
   if (keep && within(path.resolve(keep), resolved)) {
     return `it is, or holds, the take the cut reads (${path.resolve(keep)}): name a folder in the take or beside it`;
   }
+  const read = reads.map((file) => path.resolve(file)).find((file) => within(file, resolved));
+  if (read) return `it holds a file the cut reads (${read}): keep that file outside it`;
   if (fs.existsSync(resolved)) {
     const entries = fs.readdirSync(resolved);
     if (entries.length && !entries.includes(RESULTS_MARKER)) {

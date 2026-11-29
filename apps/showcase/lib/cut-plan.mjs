@@ -30,8 +30,7 @@ export const PART_CARD = { min: 1.8, hold: 0.2, perPart: 0.3 };
 
 /**
  * A beat's last `STILL_END_MS` of the take, within its still `SETTLE_MS`, show the frame at their start, which a card
- * after it holds: the next beat raises its windows as soon as this one ends, and the master's frame at the very end
- * can already show them.
+ * after it holds; no frame of the next beat's raise shows there.
  */
 export const STILL_END_MS = 400;
 
@@ -374,6 +373,8 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       ...changes.map((e) => [e.t - 400, e.t + 1600]),
     ];
     const segment = { kind: 'beat', id: story.id, title: story.title, number, story, beat, gestures, start: t };
+    // When the beat shows clear of the part card before it, which fades out over its start.
+    segment.clear = t + (segments.at(-1)?.kind === 'part' ? FADE.card : 0);
     segment.part = part?.number ?? null;
     segment.wall = { start: beat.start, end: beat.end };
     segment.pieces = pieces(beat.start, beat.end, busy);
@@ -679,6 +680,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       part: segment.part ?? null,
       title: segment.title,
       start: segment.start,
+      clear: segment.clear ?? segment.start,
       end: segment.end,
       linesStart: segment.lines[0]?.start ?? segment.start,
       linesEnd: segment.lines.at(-1)?.end ?? segment.end,

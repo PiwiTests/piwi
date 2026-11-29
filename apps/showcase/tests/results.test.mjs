@@ -25,6 +25,16 @@ describe('a results folder', () => {
     assert.ok(fs.existsSync(path.join(take, 'take.json')), 'the take is still there');
   });
 
+  test('never holds a file the cut reads, a person’s voice track', () => {
+    const cut = takeAt(path.join(root, 'v', 'cut'));
+    const recording = path.join(cut, 'reading.wav');
+    fs.writeFileSync(recording, 'RIFF');
+    assert.match(refusal(cut, { reads: [recording], cwd: root }), /a file the cut reads/);
+    assert.throws(() => prepareOut(cut, { reads: [recording], cwd: root }), /a file the cut reads/);
+    assert.ok(fs.existsSync(recording), 'the recording is still there');
+    assert.equal(refusal(cut, { reads: [path.join(root, 'v', 'reading.wav')], cwd: root }), null);
+  });
+
   test('may be inside the take, or beside it', () => {
     const take = takeAt(path.join(root, 'b', 'results'));
     assert.equal(refusal(path.join(take, 'cut'), { keep: take, cwd: root }), null);

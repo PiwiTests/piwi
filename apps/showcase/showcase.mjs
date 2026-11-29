@@ -90,8 +90,13 @@ if (cutFrom) {
     console.error(`--cut ${cutFrom}: no take.json there, which a take writes in its results`);
     process.exit(2);
   }
+  const voiceTrack = option('--voice-track');
+  if (voiceTrack && !fs.statSync(voiceTrack, { throwIfNoEntry: false })?.isFile()) {
+    console.error(`--voice-track ${voiceTrack}: no such file`);
+    process.exit(2);
+  }
   needTools();
-  results(out, { keep: takeDir });
+  results(out, { keep: takeDir, reads: voiceTrack ? [voiceTrack] : [] });
   const { cut } = await import('./lib/cut.mjs');
   // A cut stopped from outside ends its renderers and encoders and removes its work folder, then exits with the
   // signal's code.
@@ -110,7 +115,7 @@ if (cutFrom) {
       size,
       renderers,
       beats: option('--beats')?.split(','),
-      voiceTrack: option('--voice-track'),
+      voiceTrack,
       videoOnly: args.includes('--video-only'),
       say,
       signal: stop.signal,

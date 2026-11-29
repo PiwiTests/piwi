@@ -9,7 +9,8 @@ describe('the music', () => {
     assert.match(MUSIC.sha256, /^[0-9a-f]{64}$/);
     assert.ok(MUSIC.seconds > 0 && MUSIC.lufs < 0);
     assert.match(MUSIC.credit, /Laurens Goedhart/);
-    assert.match(MUSIC.credit, /public domain/);
+    assert.match(MUSIC.credit, /CC BY 3\.0 · creativecommons\.org\/licenses\/by\/3\.0/);
+    assert.match(MUSIC.credit, /leveled for this video/);
   });
 
   test('plays once unless it would end more than the slack before the cut', () => {
@@ -32,6 +33,11 @@ describe('the sound', () => {
     assert.doesNotMatch(graph, /acrossfade|sidechain/);
   });
 
+  test('fades in and out over the whole of a cut shorter than a fade', () => {
+    const graph = graphOf(soundArguments({ file: 'm.mp3', seconds: 1.5 }));
+    assert.match(graph, /afade=t=in:d=1\.5,afade=t=out:st=0\.000:d=1\.5,/);
+  });
+
   test('loops a track shorter than the cut, each play crossfaded into the next', () => {
     const args = soundArguments({ file: 'm.mp3', seconds: 300, track: { ...MUSIC, seconds: 100, level: null } });
     assert.equal(args.filter((a) => a === 'm.mp3').length, 4);
@@ -45,7 +51,10 @@ describe('the sound', () => {
     assert.deepEqual(args.slice(0, 4), ['-i', 'v.m4a', '-i', 'm.mp3']);
     const graph = graphOf(args);
     assert.ok(graph.startsWith(`[1:a]${MUSIC.level},volume=${(BED.lufs - MUSIC.lufs + BED.underVoice).toFixed(2)}dB,`));
-    assert.match(graph, /\[0:a\]aresample=48000,pan=stereo\|c0=c0\|c1=c0,asplit=2\[voice\]\[key\]/);
+    assert.match(
+      graph,
+      /\[0:a\]aresample=48000,aformat=channel_layouts=mono,pan=stereo\|c0=c0\|c1=c0,asplit=2\[voice\]\[key\]/,
+    );
     assert.match(graph, /\[bed\]\[key\]sidechaincompress=[^;]*\[ducked\]/);
     assert.match(graph, /\[voice\]\[ducked\]amix=inputs=2:normalize=0:duration=first,atrim=0:60\.000,[^;]*\[sound\]$/);
   });

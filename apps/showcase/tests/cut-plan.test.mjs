@@ -286,6 +286,18 @@ describe('the parts', () => {
     ]);
   });
 
+  test('a beat shows clear of its part card once the card has faded, its clip and teaser part from there', () => {
+    for (const beat of [red, fixed]) {
+      assert.ok(beat.clear > beat.start, `${beat.id} starts under its card`);
+      const shown = (t) =>
+        at(t)
+          .cards.filter((c) => c.opacity > 0)
+          .map((c) => c.id);
+      assert.ok(shown(beat.start).length > 0, `${beat.id}'s card shows at its start`);
+      assert.deepEqual(shown(beat.clear + 1 / 30), [], `${beat.id} clear of its card`);
+    }
+  });
+
   test('each open with their card, the first longer as it lists them all', () => {
     assert.deepEqual(
       plan.segments.map((s) => [s.kind, s.id]),

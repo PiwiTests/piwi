@@ -285,7 +285,8 @@ export const STORY = [
     },
     async run({ runs, testPage, say }) {
       await testPage();
-      await say('browser');
+      // The test runs on to its breakpoint: the line reads unheld.
+      await say('browser', { hold: false });
       await runCard(runs).getByText('shop › places an order').waitFor({ timeout: 60_000 });
     },
     async check({ runs, testPage }) {
@@ -513,7 +514,9 @@ export const STORY = [
       await dashboard.waitForURL(`**/test-runs/${live.id}`);
       await recordWatch(dashboard);
       // The run page offers Watch all once a worker of the run is in its live view.
-      await gesture.click('dashboard', dashboard.getByTestId('watch-all-toggle'), { timeout: 120_000 });
+      await gesture.click('dashboard', dashboard.getByRole('button', { name: 'Watch all', exact: true }), {
+        timeout: 120_000,
+      });
       await say('all', { hold: false });
       await waitFor(
         async () => tileProblems(await readWatchLog(dashboard)).length === 0,

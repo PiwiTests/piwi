@@ -28,7 +28,7 @@ const SETTINGS = {
   'extensions.confirmedUriHandlerExtensionIds': ['piwitests.piwi'],
   // The editor service's traffic in the Piwi log, which a failed take keeps.
   'piwi.trace.server': 'messages',
-  // A modal question (Share live's) drawn in the window, where a gesture answers it and the take films it.
+  // A modal question drawn in the window, where a gesture can answer it and the take films it.
   'window.dialogStyle': 'custom',
   // The code and Piwi's marks, little else: no activity bar, menu bar, navigation arrows, breadcrumbs, sticky lines,
   // indent guides, lightbulb or panel labels, and Piwi's lenses on a failure alone.
@@ -171,14 +171,26 @@ export class Editor {
   }
 }
 
-/** Packages the built extension into `dir` as the Marketplace's would be (`vsce package`), and gives its path. */
+/**
+ * Packages the built extension into `dir` as the Marketplace's would be (`vsce package`), and gives its path; a failure
+ * says what vsce said.
+ */
 function packageExtension(dir) {
   const vsix = path.join(dir, 'piwi.vsix');
-  execFileSync(path.join(REPO_ROOT, 'node_modules', '.bin', 'vsce'), ['package', '--no-dependencies', '--out', vsix], {
-    cwd: EXTENSION,
-    stdio: 'ignore',
-    timeout: 120_000,
-  });
+  try {
+    execFileSync(
+      path.join(REPO_ROOT, 'node_modules', '.bin', 'vsce'),
+      ['package', '--no-dependencies', '--out', vsix],
+      {
+        cwd: EXTENSION,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        timeout: 120_000,
+      },
+    );
+  } catch (error) {
+    const said = `${error.stderr ?? ''}${error.stdout ?? ''}`.trim();
+    throw new Error(`vsce could not package the extension: ${said || error.message}`);
+  }
   return vsix;
 }
 

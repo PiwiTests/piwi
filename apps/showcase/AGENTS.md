@@ -3,8 +3,8 @@
 Rules for working inside `apps/showcase/`: the script that plays Piwi's showcase story on the real tools together (the
 dashboard, VS Code with the Piwi extension and its editor service, Piwi Picker, the reporter, the test's browser) on one
 X screen. Played without capture, it is a check of those tools together, run nightly (`nightly-showcase.yml`);
-filmed (the virtual take), the cut renders the video from the recording; the voice, publishing and the native take
-come later ([`proposals/showcase-video.md`](../../proposals/showcase-video.md)). It is a directory of scripts, not an
+filmed (the virtual take), the cut renders the video from the recording; the native take comes later
+([`proposals/showcase-video.md`](../../proposals/showcase-video.md)). It is a directory of scripts, not an
 npm workspace: it runs on the root's `node_modules`. Read [`../../AGENTS.md`](../../AGENTS.md) first. How the set, the
 script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
@@ -27,8 +27,8 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
   (`context.skip(bug, what)`), never unconditionally: the skip goes away by itself when the bug is fixed. Each one is
   listed in [Known bugs](ARCHITECTURE.md#known-bugs).
 - **A line is at most two rows of 42 characters, and a beat's lines read at 17 characters a second at most**
-  (`lintLines`; `node showcase.mjs --lint`). The lines are the subtitles, and every beat has a `title`, its chapter.
-- **The story is cut into parts, and its first beat opens one** (`part: { title, what }` on the beat that opens it,
+  (`lintLines`; `node showcase.mjs --lint`). The lines are the subtitles, and every beat has a `title`, which the rail names.
+- **The story is cut into parts, and its first played beat opens one** (`part: { title, what }` on the beat that opens it,
   `lintLines`): the cut's chapters, the part cards and the rail across the top come from them, so a new beat joins
   the part it belongs to, or opens one.
 - **A take's holds are the take's, named, never a beat's**: a beat is held until its lines are read (`lineMs`: 15
@@ -43,7 +43,9 @@ script, the beats, the take and the cut work is in [`ARCHITECTURE.md`](ARCHITECT
   timer in the stage. The plan's pure parts are tested (`npm run showcase:test`, run by `ci.yml`).
 - **A master is never decoded to files**: the cut streams its frames in order to the stage (`Decoder` in
   `lib/cut.mjs`); 4K frames on disk are gigabytes. Nothing a take or a cut makes is committed (`results/` is
-  gitignored) but the teaser and its poster, in `apps/docs/public/` (how: [`apps/docs/AGENTS.md`](../docs/AGENTS.md#marketing-screenshots)).
+  gitignored) but the teaser, the subtitled full cut and their posters (`apps/docs/public/videos/showcase-*.mp4` in Git
+  LFS, `screenshots/showcase-*.jpg`), from the `showcase-cut` artifact of `nightly-showcase.yml` run by hand with
+  `film` and `full_cut`, whose runner is not root (VS Code titles its window without `[Superuser]`).
 - **The set lives in a new folder of the temporary directory, which every app's temporary files, the editors'
   discovery files and the desktop app's file go into (`TMPDIR`, `PIWI_EDITORS_DIR`, `PIWI_DESKTOP_CONFIG`), and the
   take removes it with every process still working there or started with them** (`createSet` and `endStrays` in
@@ -100,7 +102,7 @@ npm run showcase:format                                          # :check to ver
 - `showcase.mjs`: the command line; builds the set, plays the story (checked or filmed), keeps what a failure leaves,
   runs the cut.
 - `story.mjs`: the beats, their titles, lines, runs and checks; `lib/likeness.mjs` (an image of the page against a
-  screenshot of it) and `lib/watching.mjs` (the editor's and the dashboard's views of a running test), what the checks read, their pure parts tested in
+  screenshot of it) and `lib/watching.mjs` (the dashboard's watch of a running CI test), what the checks read, their pure parts tested in
   `tests/`.
 - `lib/script.mjs`: `beat`, the gestures and their log, the lines' lint, `play`.
 - `lib/take.mjs`, `lib/capture.mjs`: the virtual take (the holds, the raises, the take log), the x11grab capture and

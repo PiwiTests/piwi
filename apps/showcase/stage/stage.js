@@ -75,10 +75,12 @@
     [...panel.querySelector('.chat').children].forEach((item, i) => {
       item.style.opacity = String(agent.entries[i].opacity);
     });
+    // The box clips the text's start (right to left); the text itself, in an isolate, reads left to right.
     const typed = panel.querySelector('.input .typed');
-    typed.textContent = agent.input ?? '';
+    const prompt = document.createElement('bdi');
+    prompt.textContent = agent.input || 'Ask the agent…';
+    typed.replaceChildren(prompt);
     typed.classList.toggle('placeholder', !agent.input);
-    if (!agent.input) typed.textContent = 'Ask the agent…';
   }
 
   async function load(frame) {

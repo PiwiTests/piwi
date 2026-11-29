@@ -1,7 +1,6 @@
-// What a person watching a running test sees, read as the checks of the beats that watch: VS Code's worker panel on the
-// developer's own run, looked at as it shows, and the dashboard's watch of a CI run (Watch all's tiles and the lane
-// panel), recorded in its page as it changes. The problems each one has are pure, so a test feeds them what a broken
-// view would show.
+// What a person watching a running CI test sees, read as the checks of the beats that watch: the dashboard's watch of
+// the run (Watch all's tiles and the lane panel), recorded in its page as it changes. Its problems are pure, so a test
+// feeds them what a broken view would show.
 
 /**
  * How the dashboard's live view says the run ended, once the run page knows how (it says "The run ended." first), and

@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
-import { downloadAndUnzipVSCode } from '@vscode/test-electron';
+import { downloadAndUnzipVSCode, resolveCliPathFromVSCodeExecutablePath } from '@vscode/test-electron';
 
 const require = createRequire(import.meta.url);
 const { _electron: electron } = require('playwright');
@@ -98,11 +98,27 @@ export async function launchVSCode({
   };
   try {
     if (vsix) {
-      execFileSync(
-        path.join(path.dirname(codePath), 'bin', 'code'),
-        ['--no-sandbox', '--user-data-dir', userDataDir, '--extensions-dir', extensionsDir, '--install-extension', vsix],
-        { stdio: 'ignore', timeout: 120_000 },
-      );
+      // The CLI of the downloaded build, whatever its platform and quality; Windows runs its `code.cmd` through a shell.
+      const windows = process.platform === 'win32';
+      const args = [
+        '--no-sandbox',
+        '--user-data-dir',
+        userDataDir,
+        '--extensions-dir',
+        extensionsDir,
+        '--install-extension',
+        vsix,
+      ];
+      try {
+        execFileSync(resolveCliPathFromVSCodeExecutablePath(codePath), windows ? args.map((arg) => `"${arg}"`) : args, {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          timeout: 120_000,
+          shell: windows,
+        });
+      } catch (error) {
+        const said = `${error.stderr ?? ''}${error.stdout ?? ''}`.trim();
+        throw new Error(`VS Code could not install ${vsix}: ${said || error.message}`);
+      }
     }
     app = await electron.launch({
       executablePath: codePath,

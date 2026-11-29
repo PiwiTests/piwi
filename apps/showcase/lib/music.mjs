@@ -6,8 +6,9 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The track: Debussy's "Clair de lune", played by Laurens Goedhart in 2011 and released by him into the public domain
- * (`source`, on Wikimedia Commons), kept in this repository in Git LFS (`file`) and checked by its SHA-256. `level`
+ * The track: Debussy's "Clair de lune", played by Laurens Goedhart in 2011 and published by him under CC BY 3.0 (the
+ * composition is in the public domain; `source`, on Wikimedia Commons), kept in this repository in Git LFS (`file`)
+ * and checked by its SHA-256. The license asks for the credit, its name and URL, and a word that the cut changed it. `level`
  * narrows the recording's own loudness range (15.6 LU, a whisper to a climax) to about 7 LU: a slow leveler, then a
  * gentle compressor. Its length in seconds and its integrated loudness in LUFS once leveled, measured once, so that the
  * mix is computed from them alone.
@@ -19,7 +20,8 @@ export const MUSIC = {
   seconds: 304.09,
   level: 'dynaudnorm=f=500:g=31:m=8:p=0.9,acompressor=threshold=-20dB:ratio=2.5:attack=300:release=2500',
   lufs: -20.6,
-  credit: 'Music: Debussy, “Clair de lune”, played by Laurens Goedhart · public domain',
+  credit:
+    'Music: Debussy, “Clair de lune”, played by Laurens Goedhart, leveled for this video · CC BY 3.0 · creativecommons.org/licenses/by/3.0',
 };
 
 /**
@@ -51,9 +53,9 @@ export function plays(trackSeconds, seconds) {
 
 /**
  * The ffmpeg arguments for the cut's sound, `seconds` long: the track at `file` (`MUSIC`'s), looped as `plays` says,
- * leveled by its `level`, faded in and out, at `BED.lufs`; under the voice track at `voice` when given, lower by `BED.underVoice` and ducked
- * by each line. The voice, read as one channel, plays at its own level in both. The inputs, then the filter graph whose
- * output is `[sound]`.
+ * leveled by its `level`, faded in and out (over the whole cut when it is shorter than a fade), at `BED.lufs`; under the
+ * voice track at `voice` when given, lower by `BED.underVoice` and ducked by each line. The voice, taken down to one
+ * channel, plays at its own level in both. The inputs, then the filter graph whose output is `[sound]`.
  */
 export function soundArguments({ file, seconds, voice = null, track = MUSIC }) {
   const n = plays(track.seconds, seconds);
@@ -67,13 +69,15 @@ export function soundArguments({ file, seconds, voice = null, track = MUSIC }) {
   }
   const gain = BED.lufs - track.lufs + (voice ? BED.underVoice : 0);
   const end = seconds.toFixed(3);
+  const fadeIn = Math.min(BED.fadeIn, seconds);
+  const fadeOut = Math.min(BED.fadeOut, seconds);
   graph.push(
-    `${music}${track.level ? `${track.level},` : ''}volume=${gain.toFixed(2)}dB,apad,atrim=0:${end},afade=t=in:d=${BED.fadeIn},` +
-      `afade=t=out:st=${(seconds - BED.fadeOut).toFixed(3)}:d=${BED.fadeOut},aresample=48000${voice ? '[bed]' : '[sound]'}`,
+    `${music}${track.level ? `${track.level},` : ''}volume=${gain.toFixed(2)}dB,apad,atrim=0:${end},afade=t=in:d=${fadeIn},` +
+      `afade=t=out:st=${(seconds - fadeOut).toFixed(3)}:d=${fadeOut},aresample=48000${voice ? '[bed]' : '[sound]'}`,
   );
   if (voice) {
     graph.push(
-      '[0:a]aresample=48000,pan=stereo|c0=c0|c1=c0,asplit=2[voice][key]',
+      '[0:a]aresample=48000,aformat=channel_layouts=mono,pan=stereo|c0=c0|c1=c0,asplit=2[voice][key]',
       '[bed][key]sidechaincompress=threshold=0.03:ratio=3:attack=30:release=1000[ducked]',
       `[voice][ducked]amix=inputs=2:normalize=0:duration=first,atrim=0:${end},alimiter=limit=0.84:level=false[sound]`,
     );

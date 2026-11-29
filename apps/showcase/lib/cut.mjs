@@ -341,6 +341,8 @@ export async function cut({
 }) {
   const started = Date.now();
   const log = JSON.parse(fs.readFileSync(path.join(take, 'take.json'), 'utf8'));
+  // The music, checked before anything renders: a checkout without Git LFS's objects holds a pointer in its place.
+  const music = musicFile();
   const master = path.join(take, log.master.file);
   const frames = frameCountOf(master);
   const flashFrame = await findFlash(master, log.flash.box);
@@ -462,7 +464,6 @@ export async function cut({
       );
     }
     // The sound: the music, under the voice when the take was voiced, which ducks it for each line.
-    const music = musicFile();
     const soundtrack = path.join(work, 'sound.wav');
     await ffmpeg([...soundArguments({ file: music, seconds: plan.duration, voice }), '-map', '[sound]', soundtrack]);
     // The full cut: voiced, its captions in the subtitle files, when the take was voiced; the subtitled cut with them
@@ -506,7 +507,8 @@ export async function cut({
 
     // The teaser: its beats' parts, crossfaded, subtitled, muted, within its size.
     const beatSegments = plan.segments.filter((s) => s.kind === 'beat');
-    const teaser = videoOnly ? [] : teaserParts(beatSegments);
+    // The teaser's parts and the clips start where their beat shows clear of a part card.
+    const teaser = videoOnly ? [] : teaserParts(beatSegments.map((s) => ({ ...s, start: s.clear })));
     if (teaser.length) {
       const fade = TEASER.fade;
       const lengths = teaser.map((p) => p.end - p.start);
@@ -570,7 +572,7 @@ export async function cut({
       await timed(`clips/${name}.mp4`, () =>
         ffmpeg([
           ...input,
-          ...flags(`-ss ${s.start.toFixed(3)} -to ${s.end.toFixed(3)}`),
+          ...flags(`-ss ${s.clear.toFixed(3)} -to ${s.end.toFixed(3)}`),
           ...clipScale,
           ...flags('-c:v libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart -an'),
           path.join(out, 'clips', `${name}.mp4`),

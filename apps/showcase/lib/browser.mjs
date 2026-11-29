@@ -56,7 +56,7 @@ export class DeveloperBrowser {
       await page.locator('#editor-manual > summary').click();
       await page.locator('#editor-address').fill(address);
       await page.locator('#editor-address-pair').click();
-      // The whole word: a substring would match "Not paired" before the pairing is kept.
+      // The pill reads exactly "Paired", never "Not paired".
       await page.locator('#editor-pill', { hasText: /^\s*Paired\s*$/ }).waitFor({ timeout: 15_000 });
     } finally {
       await page.close();
