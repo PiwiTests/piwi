@@ -4,12 +4,7 @@ import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 import { jpegSize } from '../src/internal/capture/live-mask.js';
-import {
-  guardViewportSize,
-  openPageView,
-  type PageFrame,
-  type PageViewOptions,
-} from '../src/internal/capture/page-view.js';
+import { openPageView, type PageFrame, type PageViewOptions } from '../src/internal/capture/page-view.js';
 
 /**
  * A live view of a still page (`page-view.ts`), its test waiting on a locator, in real Chromium. The view shows the
@@ -22,7 +17,7 @@ import {
  * page's and a timed one name it for `screen` to scale them down to, and a lighter one is scaled down with `jpeg-js`,
  * which then goes where the whole page's would be too long, the view saying once why none goes where it is too long
  * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen), a
- * viewport the test sets while they are taken included (`guardViewportSize`).
+ * viewport the test sets while they are taken included (`pageImage`), and goes on while the test stands at that call.
  */
 
 const STILL = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; padding: 20px; font: 16px sans-serif }</style>
@@ -515,17 +510,17 @@ describe('a live view of a still page', () => {
     );
   }
 
+  /** The page's viewport as the page sees it. */
+  const viewportOf = (page: Page) =>
+    page.evaluate(() => {
+      const view = globalThis as unknown as { innerWidth: number; innerHeight: number };
+      return { width: view.innerWidth, height: view.innerHeight };
+    });
+
   it(
     'keeps each viewport the test sets while it takes its images',
     () =>
       onStillPage(async (page) => {
-        type Window = { innerWidth: number; innerHeight: number };
-        const read = () =>
-          page.evaluate(() => {
-            const view = globalThis as unknown as Window;
-            return { width: view.innerWidth, height: view.innerHeight };
-          });
-        guardViewportSize(page);
         noScreencast(page);
         // One image after the other, each a clipped screenshot, as the test resizes the page.
         const { options, seen } = viewOptions(() => 'send', 0);
@@ -537,9 +532,47 @@ describe('a live view of a still page', () => {
             const set = i % 2 ? VIEWPORT : { width: 800, height: 600 };
             await page.setViewportSize(set);
             await sleep(50);
-            sizes.push({ set, read: await read() });
+            sizes.push({ set, read: await viewportOf(page) });
           }
           expect(sizes.filter(({ set, read: own }) => set.width !== own.width || set.height !== own.height)).toEqual([]);
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
+
+  it(
+    'takes its images while the test stands at its `page.setViewportSize`, the page keeping that viewport after',
+    () =>
+      onStillPage(async (page) => {
+        type Debugger = {
+          requestPause(): Promise<void>;
+          resume(): Promise<void>;
+          pausedDetails(): unknown;
+          on(event: 'pausedstatechanged', listener: () => void): void;
+        };
+        const debug = (page.context() as unknown as { debugger: Debugger }).debugger;
+        noScreencast(page);
+        const { options, seen } = viewOptions(() => 'send', 300);
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.sent.length > 0, 5000);
+          const stopped = new Promise<void>((resolve) =>
+            debug.on('pausedstatechanged', () => {
+              if (debug.pausedDetails()) resolve();
+            }),
+          );
+          await debug.requestPause();
+          const resized = page.setViewportSize({ width: 800, height: 600 });
+          await stopped;
+          // An image of the page taken now goes while the test stands at the call.
+          const before = seen.sent.length;
+          view!.refresh();
+          await waitFor(() => seen.sent.length > before, 3000);
+          await debug.resume();
+          await resized;
+          expect(await viewportOf(page)).toEqual({ width: 800, height: 600 });
         } finally {
           await view?.close();
         }

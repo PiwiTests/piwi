@@ -50,6 +50,11 @@ responsibilities.
      (`<outputDir>/.playwright-artifacts-<workerIndex>/traces/`, `lane-layers.ts`; never its screencast images), of
      the page's ARIA snapshot through `internalCall` when asked where the trace writes none, and of the secret fields of
      every page of its context through `internalCall`;
+   - once a view takes an image of a page (`pageImage`, `internal/capture/page-images.ts`), the listener it adds last
+     (after the debugger's) to that page's context's in-process server instrumentation, until the context closes: a
+     `setViewportSize` of one of its pages, whoever calls it, waits as it is about to run for the images being taken of
+     that page (5 s at most), and none begins while it runs, since Chromium undoes a viewport set during a clipped
+     screenshot. The call is left the caller's own: its name, frames and promise (`tests/page-view-still.spec.ts`);
    - the proxy every API request context is handed out behind (`internal/capture/api-requests.ts`: the `request`
      fixture's, any `playwright.request.newContext()`'s and `page.request`);
    - the editor's breakpoints (`internal/capture/pause-at.ts`, with `PIWI_PAUSE_AT` in a headed local run): the pause
@@ -85,9 +90,8 @@ responsibilities.
      never a frame while nobody watches, never stored, nothing from a run outside CI unless it is shared; each frame
      goes with the page's secret fields (`SECRET_FIELD_SELECTOR`) and the project's `masks` painted over, or does not
      go (`live-mask.ts`); the key is out of the worker's `process.env` from the fixture's setup to its teardown; and
-     the test gets `context.tracing`, `page.screencast` and `page.setViewportSize` behind guards that first end Piwi's
-     own trace or a view's screencast client, or the images a view is taking (`guardTracing`, `guardScreencast`,
-     `guardViewportSize`)
+     the test gets `context.tracing` and `page.screencast` behind guards that first end Piwi's own trace or a view's
+     screencast client (`guardTracing`, `guardScreencast`)
      ([what it posts, when, and its tests](ARCHITECTURE.md#side-effects), under **The instance's live view**);
    - while a full view has Inspect open, the page's DOM snapshots and the stylesheets, fonts and images they name
      (`internal/capture/live-inspect.ts`), read from the runner's trace or from a live trace of Piwi's own, stopped
@@ -175,7 +179,7 @@ responsibilities.
 - **A view's images of its page go through Playwright's screenshot (`internalCall`) inside `pageImage`, never a
   DevTools session of Piwi's own**: a scaled `Page.captureScreenshot` there resets the page's device emulation (its
   device scale factor, screen and a phone's layout) for the test to see, and runs alongside the test's own
-  screenshots; outside `pageImage`, one taken as the test resizes the page undoes the resize (`guardViewportSize`).
+  screenshots; outside `pageImage` (`page-images.ts`), one taken as the test resizes the page undoes the resize.
   `tests/page-view-still.spec.ts` checks the page sees nothing change.
 - **A private temp file goes through `internal/support/private-file.ts`**: in `privateTempDir()`, never `os.tmpdir()`
   itself (on Windows, `%LOCALAPPDATA%\piwi\tmp`: a service account's `os.tmpdir()` is shared), written and read with

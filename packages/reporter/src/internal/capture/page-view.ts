@@ -1,14 +1,7 @@
 import type { Page } from '@playwright/test';
 import { FrameAcks, LatestPacer, isViewSize } from '@piwitests/core/run-view';
-import {
-  barHiddenShots,
-  jpegCodec,
-  jpegSize,
-  pageImage,
-  resizeBetweenImages,
-  thumbnailOf,
-  within,
-} from './live-mask.js';
+import { barHiddenShots, jpegCodec, jpegSize, thumbnailOf, within } from './live-mask.js';
+import { pageImage } from './page-images.js';
 import { callMethod, internalCall } from './quiet-capture.js';
 
 /**
@@ -22,9 +15,9 @@ import { callMethod, internalCall } from './quiet-capture.js';
  * image of the page every `shotMs`, its caret as the page shows it. Every image the view takes itself is at the size it
  * asks of the screencast: a screenshot that `screen` scales down as it paints it, the lighter one scaled here. A test
  * that starts or stops a screencast while a view holds the page's client (`guardScreencast`) ends that client first,
- * and the view goes on with images, as every later view of that page does. The test's `page.setViewportSize` waits for
- * the images a view is taking of the page to end, and the view takes none until it ended (`guardViewportSize`):
- * Chromium puts back, as a screenshot ends, the viewport it began with. A frame the same as the one before is
+ * and the view goes on with images, as every later view of that page does. Each image is taken apart from every change
+ * of the page's viewport (`pageImage`): Chromium puts back, as a screenshot ends, the viewport it began with. A frame
+ * the same as the one before is
  * dropped, unless none went for that one; one longer than `maxFrameBytes` is too, an image of the page at
  * `lightQuality` taken in its place, one at a time and `shotMs` apart, and when that one is too long as well, the view
  * says once why no frame goes (`refuse`), until a frame goes again. Frames go at most `fps` a
@@ -118,26 +111,6 @@ export function guardScreencast(page: Page): void {
     (page as unknown as { screencast: object }).screencast = guarded;
   } catch {
     // A page whose screencast cannot be replaced keeps it: the test's own start then fails while a view holds it.
-  }
-}
-
-/** The pages whose `setViewportSize` `guardViewportSize` handed the test. */
-const GUARDED_RESIZES = new WeakSet<Page>();
-
-/**
- * Hand the test `page.setViewportSize` behind a guard: it runs once the images a view is taking of the page ended, and
- * no image begins until it ended (`resizeBetweenImages`), so the page keeps the viewport the test set.
- */
-export function guardViewportSize(page: Page): void {
-  const own = (page as unknown as { setViewportSize?: unknown }).setViewportSize;
-  if (typeof own !== 'function' || GUARDED_RESIZES.has(page)) return;
-  GUARDED_RESIZES.add(page);
-  try {
-    page.setViewportSize = function setViewportSize(...args: Parameters<Page['setViewportSize']>) {
-      return resizeBetweenImages(page, () => (own as Page['setViewportSize']).call(page, ...args));
-    };
-  } catch {
-    // A page whose method cannot be replaced keeps it.
   }
 }
 

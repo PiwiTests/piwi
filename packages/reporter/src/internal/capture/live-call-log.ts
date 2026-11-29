@@ -383,9 +383,13 @@ async function followContext(context: BrowserContext): Promise<ContextCalls | nu
   return state;
 }
 
-/** The part of Playwright's server-side instrumentation a listener needs. */
+/**
+ * The part of Playwright's server-side instrumentation a listener needs. A listener added with `order: 'last'` hears
+ * a call after the debugger's (Playwright 1.65 and later); an earlier Playwright calls its listeners in the order they
+ * were added, the debugger's first.
+ */
 interface ServerInstrumentation {
-  addListener(listener: object, context: unknown): void;
+  addListener(listener: object, context: unknown, options?: { order: 'last' }): void;
   removeListener(listener: object): void;
 }
 
@@ -414,7 +418,7 @@ function isMetadata(value: unknown): value is CallMetadata {
  * holds its metadata, then the object called and the point; an earlier one hands it the object called and the metadata,
  * which holds the point.
  */
-function hookCall(args: unknown[]): { meta: CallMetadata; point: unknown } | null {
+export function hookCall(args: unknown[]): { meta: CallMetadata; point: unknown } | null {
   const progress = args[0] as { metadata?: unknown } | null;
   if (progress && typeof progress === 'object' && isMetadata(progress.metadata)) {
     return { meta: progress.metadata, point: args[2] };
@@ -423,7 +427,7 @@ function hookCall(args: unknown[]): { meta: CallMetadata; point: unknown } | nul
 }
 
 /** The in-process server object of a context, and its instrumentation; null for a connected browser's, or another shape. */
-function serverInstrumentationOf(
+export function serverInstrumentationOf(
   context: BrowserContext,
 ): { impl: object; instrumentation: ServerInstrumentation } | null {
   const connection = (context as unknown as { _connection?: { toImpl?: unknown } })._connection;

@@ -3,6 +3,7 @@ import type { Frame, Locator, Page } from '@playwright/test';
 import { SECRET_FIELD_SELECTOR } from '@piwitests/core/mask';
 import { fitViewSize } from '@piwitests/core/run-view';
 import { locatorOn } from './chain-locator.js';
+import { pageImage } from './page-images.js';
 import type { FrameBox, PageFrame } from './page-view.js';
 import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
 
@@ -511,55 +512,6 @@ export function withoutPauseBar<T>(page: Page, take: (style: string) => Promise<
 export function barHiddenShots(page: Page): { begun: number; ended: Promise<unknown> } {
   const shots = BAR_HIDDEN_SHOTS.get(page);
   return { begun: shots?.begun ?? 0, ended: Promise.all(shots ? [...shots.running] : []) };
-}
-
-/** The images of a page a view is taking, and the test's changes of its viewport running. */
-interface PageImages {
-  taking: Set<Promise<unknown>>;
-  resizing: Set<Promise<unknown>>;
-}
-
-const PAGE_IMAGES = new WeakMap<Page, PageImages>();
-
-function pageImagesOf(page: Page): PageImages {
-  let images = PAGE_IMAGES.get(page);
-  if (!images) PAGE_IMAGES.set(page, (images = { taking: new Set(), resizing: new Set() }));
-  return images;
-}
-
-/** Keep `run` in `set` until it settles. */
-function heldIn(set: Set<Promise<unknown>>, run: Promise<unknown>): void {
-  const settled = run.then(
-    () => undefined,
-    () => undefined,
-  );
-  set.add(settled);
-  void settled.then(() => set.delete(settled));
-}
-
-/**
- * Take an image of `page` for a view (`take`: Playwright's screenshot, through an internal call), once no change of
- * its viewport by the test runs. Chromium ends a clipped `Page.captureScreenshot` by putting back the device emulation
- * it began with, so a viewport set while it is taken is undone in the page, though Playwright holds it as set:
- * `resizeBetweenImages` waits for the image instead.
- */
-export async function pageImage<T>(page: Page, take: () => Promise<T>): Promise<T> {
-  const images = pageImagesOf(page);
-  while (images.resizing.size) await Promise.all(images.resizing);
-  const taken = take();
-  heldIn(images.taking, taken);
-  return taken;
-}
-
-/**
- * Change `page`'s viewport (`resize`: the test's `page.setViewportSize`) once the images `pageImage` is taking of it
- * ended: at once when none is, so the call keeps the test's own frames. An image asked meanwhile waits for it to end.
- */
-export function resizeBetweenImages<T>(page: Page, resize: () => Promise<T>): Promise<T> {
-  const images = pageImagesOf(page);
-  const resized = images.taking.size ? Promise.all(images.taking).then(resize) : resize();
-  heldIn(images.resizing, resized);
-  return resized;
 }
 
 /**

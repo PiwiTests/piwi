@@ -668,12 +668,18 @@ What the package does to a user's run, process by process.
   connection or a live view connection), `instrumentPage` hands the test `page.screencast`
   behind a proxy (`guardScreencast`): the test's `start` or `stop` first ends the client a
   view holds, and that view goes on with an image of the page every second, its caret as
-  the page shows it, as does any later view of that page. It also hands the test
-  `page.setViewportSize` behind a guard (`guardViewportSize`): the test's call runs once the
-  images a view is taking of the page ended (at once when none is), and no image begins
-  until it ended (`pageImage`, `resizeBetweenImages` in `live-mask.ts`). Chromium ends a
-  clipped `Page.captureScreenshot` by putting back the device emulation it began with, so a
-  viewport set while one is taken is undone in the page while Playwright holds it as set.
+  the page shows it, as does any later view of that page.
+- Every image a view takes of a page goes through `pageImage` (`page-images.ts`). Chromium
+  ends a clipped `Page.captureScreenshot`, as every page screenshot of Playwright's is, by
+  putting back the device emulation it began with, so a viewport set while one is taken is
+  undone in the page while Playwright holds it as set and never sends it again. The first
+  image of a page adds a listener to its context's in-process server instrumentation, with
+  `order: 'last'` so it hears a call after the debugger's (an earlier Playwright calls its
+  listeners in the order they were added, the debugger's first): a `setViewportSize` about to
+  run waits in `onBeforeCall` for the images being taken of its page (5 s at most), and no
+  image begins until its `onAfterCall`. A call the debugger stops at holds no image, and the
+  test's call keeps its name, frames and promise. A connected browser has no in-process
+  server, so nothing is heard there.
 - The view stops as nobody watches, as the test ends (the worker posts `ended`, to a full view) and as its
   page closes; a viewer that joins gets the latest frame again, and one that joins while no
   test runs (a `beforeAll`, between tests) hears why no image shows. Each stop the
