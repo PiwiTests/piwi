@@ -1,6 +1,5 @@
 #!/usr/bin/env sh
-# Uploads the Git LFS objects the pushed commits point to (the showcase's videos, see .gitattributes), as the hook
-# `git lfs install` would write if husky did not own the hooks folder. Without git-lfs there is nothing to upload: the
-# filter that writes the pointers is git-lfs's own.
+# Uploads the Git LFS objects the pushed commits point to (the showcase's videos and music, see .gitattributes), as
+# git-lfs's own pre-push hook does. Without git-lfs on the PATH, it uploads nothing and lets the push go on.
 command -v git-lfs >/dev/null 2>&1 || exit 0
 git lfs pre-push "$@"
