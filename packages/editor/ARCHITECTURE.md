@@ -2000,7 +2000,9 @@ reads in a row, make the job `gone`. Asked to (`piwi/shareDesktopJob`), it share
 editor's key:
 
 - a bisect's first bad commit, on the failure's cluster;
-- a Flake Lab run's arms' counts, with the plan's conditions, on the experiment the instance recorded.
+- a Flake Lab run's arms' counts, with the plan's conditions, on the experiment the instance recorded. A read-only
+  instance records none with the plan: the share then names the test, the commit of its latest failure and this
+  machine, and the instance records the experiment with the results once it is writable (`labResults`).
 
 The job names commits, tests and lab conditions, never code. The app runs it only after a click in its window.
 

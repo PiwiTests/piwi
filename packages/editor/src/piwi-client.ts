@@ -340,7 +340,12 @@ export interface FlakeArmResult {
 
 /** The body of `POST /api/projects/:id/flake-lab/results`. */
 export interface FlakeResultsBody {
-  experimentId: string;
+  /** Null for a plan the instance did not record (read-only then): the results record the experiment, for `testCaseId`. */
+  experimentId: string | null;
+  testCaseId?: number;
+  failureCommit?: string | null;
+  source?: 'desktop';
+  machine?: string;
   commit: string | null;
   playwrightProject: string | null;
   arms: FlakeArmResult[];
