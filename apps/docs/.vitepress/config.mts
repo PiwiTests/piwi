@@ -40,8 +40,9 @@ export default defineConfig({
   },
   transformPageData(pageData, { siteConfig }) {
     // The landing page's cards come from the catalog's groups, so the landing
-    // page, the sidebars and the All features page share one grouping.
-    if (pageData.relativePath === 'index.md') pageData.frontmatter.features = landingCards()
+    // page, the sidebars and the All features page share one grouping. The page
+    // places them with <HomeCatalog />, under its own sections.
+    if (pageData.relativePath === 'index.md') pageData.frontmatter.catalog = landingCards()
     const { description, head } = pageMeta(pageData, siteConfig, siteUrl)
     pageData.frontmatter.head = [...(pageData.frontmatter.head ?? []), ...head]
     if (pageData.frontmatter.layout === 'home') pageData.frontmatter.head.push(websiteJsonLd)

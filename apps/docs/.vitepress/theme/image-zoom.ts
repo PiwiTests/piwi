@@ -1,7 +1,7 @@
-// Click-to-zoom for the images of the content: a figure's image, or one of the
-// home page's screenshots, shown smaller than its native size opens over the
-// page at up to the window's size. A click anywhere or Escape closes it.
-const ZOOMABLE = '.vp-doc figure img, .vp-doc .screenshots img'
+// Click-to-zoom for the images of the content: a figure's image, the home
+// page's screenshots included, shown smaller than its native size opens over
+// the page at up to the window's size. A click anywhere or Escape closes it.
+const ZOOMABLE = '.vp-doc figure img'
 
 const isShrunk = (img: HTMLImageElement) => img.naturalWidth > img.clientWidth + 8
 
