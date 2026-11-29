@@ -370,8 +370,10 @@ Images from other pipelines, which the harness's `--check` leaves alone (`EXTERN
   found about each product while the three pipelines were built. The README's *In your browser and your editor* row
   and the Marketplace READMEs show the same images;
 - the showcase's teaser (`videos/showcase-teaser.mp4`, in Git LFS: `.gitattributes`) and its poster
-  (`screenshots/showcase-teaser-poster.jpg`), taken from the `showcase-cut` artifact of `nightly-showcase.yml` run by
-  hand with `film`, whose runner does not run as root (VS Code then titles its window without `[Superuser]`);
+  (`screenshots/showcase-teaser-poster.jpg`), and the home page's full video (`videos/showcase-full.mp4`, the
+  subtitled cut) and its poster (`screenshots/showcase-poster.jpg`), taken from the `showcase-cut` artifact of
+  `nightly-showcase.yml` run by hand with `film` and `full_cut`, whose runner does not run as root (VS Code then titles
+  its window without `[Superuser]`);
 - Piwi Runner's window (`runner-*.png`, at its default width and 2×), by
   `PIWI_DOCS_SHOTS=1 npm run runner:e2e -- docs-screenshots` from `apps/runner/`, after `npm run runner:window`; the
   shell and the instance are played by the spec.

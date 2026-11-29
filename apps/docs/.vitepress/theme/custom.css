@@ -298,6 +298,11 @@
   background: #000;
 }
 
+/* The showcase video, the width of its section under its lead. */
+.vp-doc .home-showcase {
+  margin-top: 40px;
+}
+
 /* Two cards side by side, each a heading, a paragraph and a screenshot at the bottom. */
 .home-cards {
   display: grid;
