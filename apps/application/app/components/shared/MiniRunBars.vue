@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const props = withDefaults(
   defineProps<{
+    /** Oldest first. */
     runs: Array<{ id: number; status: string; flakyTests: number; passedTests: number; totalTests: number }>;
     height?: number;
     maxBars?: number;
@@ -26,19 +27,22 @@ function barTitle(run: {
   return parts.join(' · ');
 }
 
-const emptyCount = computed(() => Math.max(0, props.maxBars - props.runs.length));
+/** The newest `maxBars` runs, oldest first: the latest run is the right-most bar. */
+const shownRuns = computed(() => props.runs.slice(-props.maxBars));
+/** Placeholders fill the left of the strip when there are fewer runs than bars. */
+const emptyCount = computed(() => props.maxBars - shownRuns.value.length);
 </script>
 
 <template>
   <div class="flex items-stretch gap-px" :style="{ height: `${height}px` }">
+    <div v-for="i in emptyCount" :key="`empty-${i}`" class="flex-1 rounded-sm bg-gray-100 dark:bg-gray-800 min-w-0" />
     <NuxtLink
-      v-for="run in runs"
+      v-for="run in shownRuns"
       :key="run.id"
       :to="`/test-runs/${run.id}`"
       :title="barTitle(run)"
       class="flex-1 rounded-sm transition-opacity hover:opacity-70 min-w-0"
       :class="barColorClass(run)"
     />
-    <div v-for="i in emptyCount" :key="`empty-${i}`" class="flex-1 rounded-sm bg-gray-100 dark:bg-gray-800 min-w-0" />
   </div>
 </template>
