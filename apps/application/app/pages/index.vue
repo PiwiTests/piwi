@@ -400,7 +400,12 @@ useViewScroll(() => dashboardPanelBody('home'));
               <span>Showing failing projects only</span>
               <UButton size="xs" variant="ghost" icon="i-lucide-x" @click="healthFilter = 'all'">Clear</UButton>
             </div>
-            <ProjectTrendTable v-if="hasProjects" :projects="healthProjects" data-tour="project-health" />
+            <ProjectTrendTable
+              v-if="hasProjects"
+              :projects="healthProjects"
+              data-tour="project-health"
+              data-shot="project-health"
+            />
           </div>
 
           <!-- Recent activity -->

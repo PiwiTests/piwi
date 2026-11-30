@@ -6599,6 +6599,25 @@ const SCENES = [
     },
   },
   {
+    name: 'project-health-run-bars',
+    description:
+      "Home's Project health: each project's last 20 runs, oldest on the left, the latest on the right, and empty slots on the left when a project has fewer runs",
+    route: '/',
+    viewport: { width: 1280, height: 1000 },
+    async run({ shoot }) {
+      await shoot(undefined, { of: '[data-shot="project-health"]', pad: 8 });
+    },
+  },
+  {
+    name: 'project-health-run-bars-phone',
+    description: "Home's Project health at phone width: the run bars of each project card, the latest run on the right",
+    route: '/',
+    viewport: { width: 390, height: 1900 },
+    async run({ shoot }) {
+      await shoot(undefined, { of: '[data-shot="project-health"]', pad: 8 });
+    },
+  },
+  {
     name: 'failure-clusters-tab',
     description:
       'Failures tab: the failure inbox, one row per cluster of tests that failed for the same reason (docs gallery)',
