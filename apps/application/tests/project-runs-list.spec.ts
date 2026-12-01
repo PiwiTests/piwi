@@ -6,7 +6,9 @@ import { PROJECT } from '#shared/test-project-names';
  * The runs list of a project's Runs tab builds its heavy parts on first use: a
  * row's menu on its first click, a row's tooltips on the pointer's first
  * entry, and the card list that replaces the table below `md` only where it
- * shows. Each still works as it did when built with the page.
+ * shows. Each still works as it did when built with the page. From `lg` up the
+ * list fills the height the page leaves and scrolls on its own, its column
+ * headers in view.
  */
 
 async function submitRun(request: APIRequestContext, minutesAgo: number) {
@@ -40,6 +42,8 @@ test.describe('Runs list', () => {
   let runId: number;
 
   test.beforeAll(async ({ request }) => {
+    // Older runs first, so the list holds a full page of 25 and the newest run is the last one sent.
+    for (let minutesAgo = 300; minutesAgo > 20; minutesAgo -= 10) await submitRun(request, minutesAgo);
     await submitRun(request, 20);
     ({ projectId, runId } = await submitRun(request, 10));
   });
@@ -82,6 +86,43 @@ test.describe('Runs list', () => {
     const { scrollWidth, clientWidth } = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
+  test('from lg up the list scrolls, not the page, and its headers stay in view', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await openRuns(page, projectId);
+    const table = page.getByTestId('runs-list');
+    await expect(table.locator('tbody tr')).toHaveCount(25);
+
+    const body = page.locator('#dashboard-panel-project-detail [data-slot="body"] > div').first();
+    const fits = await body.evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
+    expect(fits, 'the page itself does not scroll on the Runs tab').toBe(true);
+
+    const visibleRows = () =>
+      table.evaluate((root) => {
+        const bottom = root.getBoundingClientRect().bottom;
+        return [...root.querySelectorAll('tbody tr')].filter((row) => row.getBoundingClientRect().bottom <= bottom)
+          .length;
+      });
+    expect(await visibleRows()).toBeGreaterThanOrEqual(6);
+
+    await table.evaluate((root) => root.scrollTo({ top: root.scrollHeight }));
+    await expect.poll(() => table.evaluate((root) => root.scrollTop)).toBeGreaterThan(0);
+    const headerTop = await table.locator('thead').evaluate((head) => head.getBoundingClientRect().top);
+    const rootTop = await table.evaluate((root) => root.getBoundingClientRect().top);
+    expect(Math.abs(headerTop - rootTop)).toBeLessThanOrEqual(1);
+  });
+
+  test('at 1280×720 the table fits its card with no horizontal scroll', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await openRuns(page, projectId);
+    const table = page.getByTestId('runs-list');
+    await expect(table.locator('tbody tr').first()).toBeVisible();
+    const { scrollWidth, clientWidth } = await table.evaluate((root) => ({
+      scrollWidth: root.scrollWidth,
+      clientWidth: root.clientWidth,
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
   });

@@ -42,7 +42,8 @@ const USER_INPUT_EVENTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as c
  * page (see `useViewState`) and scrolled back to when the page is shown again.
  * `key` separates the positions of views sharing one scrolling element, such as
  * the tabs of a page: a tab switch records the position of the tab it leaves,
- * and the position of the active tab is restored when the page mounts.
+ * and the position of the active tab is restored when the page mounts, or when
+ * `target` returns another element (a list rendered on one tab only).
  *
  * Content can still be arriving then (a list fetched in the browser, a lazy
  * card), so the position is applied again each time the content changes, with
@@ -106,16 +107,28 @@ export function useViewScroll(target: () => HTMLElement | null | undefined, key:
     { flush: 'pre' },
   );
 
-  onMounted(() => {
-    el = target() ?? null;
+  const onScroll = () => record(toValue(key));
+
+  // Follows the element: one that renders after the page mounts (a list shown on one tab) or renders again gets the
+  // position of the current view, and its own scrolling records it.
+  function attach(next: HTMLElement | null) {
+    if (next === el) return;
+    stopRestore();
+    el?.removeEventListener('scroll', onScroll);
+    el = next;
     if (!el) return;
+    el.addEventListener('scroll', onScroll, { passive: true });
     const top = positions.value[toValue(key)] ?? 0;
     if (top > 0) restore(el, top);
-  });
+  }
+
+  onMounted(() => attach(target() ?? null));
+  watch(() => target() ?? null, attach, { flush: 'post' });
 
   onBeforeUnmount(() => {
     record(toValue(key));
     stopRestore();
+    el?.removeEventListener('scroll', onScroll);
     el = null;
   });
 }

@@ -48,7 +48,7 @@ first result, or with **New project**.
 
 `/projects/:id`: one project's history. The **header** names the project, its description and tags, and where it
 stands: the latest run that [ran to its end](/guide/concepts#test-run) and the [pass rate](/guide/concepts#pass-rate) of the last 20 such runs, then the open clusters, flaky tests
-and quarantined tests, each a link. The **Filters** block under it (environment, branch, full runs only) scopes the
+and quarantined tests, each a link. On a wide screen (1280 px and up) the run trend chart sits beside them, on every tab. The **Filters** block under it (environment, branch, full runs only) scopes the
 header and every tab that reads run history; with nothing picked it reads the
 [default branch](./branches#the-default-branch) and [environment](./environments#default-environment), and a note counts the runs it hides,
 [your own](/guide/getting-started#_3-run-your-tests) aside, which the runs table lists all the same. Beside the
@@ -57,9 +57,11 @@ header and every tab that reads run history; with nothing picked it reads the
 [Bug reports](#bug-reports), **Schedule a quality report…**, Delete and Refresh. On a project's pages, the command
 palette lists its tabs and the pages of this menu. The tabs:
 
-- **Runs**: the run trend chart, with its [timeline markers](./timeline-markers), over the filtered runs, and the runs table,
-  25 to a page; select two and **Compare** [what changed](./run-changes) between them, or select any
-  number, page by page, and [delete them](/operate/storage#storage-management). Above it wait the CI dispatches whose
+- **Runs**: the runs table, 25 to a page, under the run trend chart with its [timeline markers](./timeline-markers)
+  on a narrower screen. On a laptop screen and up the table fills the height left and scrolls on its own, its column
+  headers in view; its toolbar holds the selection, **Kept runs only** and the pages. Select two and **Compare**
+  [what changed](./run-changes) between them, or select any number, page by page, and
+  [delete them](/operate/storage#storage-management). Above it wait the CI dispatches whose
   run has not reported or still runs, and your own run requests ([Waiting rows](./ci-rerun#waiting-rows)).
 - **Tests**: every test case with its pass rate and last run, in file order, with the
   [test search](/reference/test-search) and a status filter, groupable by file, or by file and describe block.

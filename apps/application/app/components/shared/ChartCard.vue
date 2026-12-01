@@ -6,6 +6,9 @@
  * costing a row under the plot. The export menu copies the chart as a PNG and,
  * given `exportData`, downloads its series as an Excel workbook.
  *
+ * With `embedded`, the chart sits inside another block: no card frame, and the
+ * legend goes under the plot, leaving the heading row to the title and actions.
+ *
  * With `foldKey`, the card is a `CollapsibleSectionCard`: folded by default to
  * its header and the `#folded` peek, its fold state kept per user in the cookie
  * `piwi-section-fold-<foldKey>`, and its legend and actions shown only while it
@@ -33,6 +36,8 @@ const props = withDefaults(
     png?: boolean;
     /** Fold the card to one line, its state kept per user under this key. */
     foldKey?: string;
+    /** Drop the card frame and put the legend under the plot, for a chart inside another block. */
+    embedded?: boolean;
   }>(),
   { png: true },
 );
@@ -44,6 +49,7 @@ const cardBind = computed(() => ({
   icon: props.icon,
   iconClass: props.iconClass,
   help: props.help,
+  ...(props.embedded && !props.foldKey ? { embedded: true } : {}),
   ...(props.foldKey ? { storageKey: props.foldKey, hideActionsWhenFolded: true } : {}),
 }));
 
@@ -98,7 +104,7 @@ const exportItems = computed(() => [
       <slot name="folded" />
     </template>
     <template #actions>
-      <ChartLegend v-if="legend?.length" :items="legend" />
+      <ChartLegend v-if="legend?.length && !embedded" :items="legend" />
       <slot name="actions" />
       <UDropdownMenu v-if="exportItems[0]!.length > 0" :items="exportItems" :content="{ align: 'end' }">
         <UButton
@@ -122,6 +128,7 @@ const exportItems = computed(() => [
     <div ref="body">
       <slot />
     </div>
+    <ChartLegend v-if="legend?.length && embedded" :items="legend" dense class="mt-1" />
     <template v-if="$slots.footer" #footer>
       <slot name="footer" />
     </template>

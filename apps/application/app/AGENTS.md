@@ -31,6 +31,9 @@ them.
   ellipsis, and below `sm` it is `hidden sm:flex` beside a full-width `USelect`. `DetailPageLayout` does both.
 - **A tab whose content scrolls itself** passes `DetailPageLayout` a `tabPanelClass` of `overflow-hidden flex flex-col`
   instead of the default `overflow-y-auto`.
+- **The project page's Runs tab fills the height from `lg` up**: the blocks above keep their height, the tab panel is
+  `lg:flex-1 lg:min-h-64` and every box down to its `UTable` is a `min-h-0` flex column, so the table scrolls and the
+  page does not (`tests/project-runs-list.spec.ts`).
 - **A settings surface with many sections uses a vertical section menu, never a horizontal strip.** Settings
   (`pages/settings.vue`, one route per page) and a project's Settings tab (`ProjectSettingsPanel.vue`, one `?section=`
   per section) show a vertical `UNavigationMenu` grouped by `{ type: 'label' }` rows beside the content from `lg` up,
@@ -104,8 +107,8 @@ one does: [`ARCHITECTURE.md`](../ARCHITECTURE.md).
   `#<accessorKey>-cell="{ row }"` (`#<id>-cell` for an id-only column), `#<accessorKey>-header` for a header. The one
   render function allowed is `createSortHeader<T>('Label')` (`app/utils/index.ts`) in `header:`, which every sortable
   column uses; a non-sortable column's header is a plain string.
-- **Sticky headers**: the `sticky` prop and a `max-h-*` class on the table root. Never wrap a table in
-  `overflow-y-auto`.
+- **Sticky headers**: the `sticky` prop and a bounded table root: a `max-h-*` class, or `min-h-0` inside a flex column
+  of bounded height. Never wrap a table in `overflow-y-auto`.
 - **Row highlighting**: `:meta="{ class: { tr: '…' } }"`, never `:row-attrs` (Nuxt UI v4 dropped it).
 - **Actions column**: `{ id: 'actions', header: 'Actions' }` with right-aligned `#actions-header` / `#actions-cell`
   slots.

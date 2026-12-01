@@ -17,7 +17,7 @@ interface Props {
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  height: 150,
+  height: 96,
   markers: () => [],
 });
 

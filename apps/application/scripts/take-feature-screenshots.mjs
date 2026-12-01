@@ -7064,8 +7064,45 @@ const SCENES = [
     pad: 12,
   },
   {
+    name: 'project-runs-tab',
+    description:
+      'Project page at a laptop size: the Run trend in the header, and the runs list filling the height left, scrolling on its own',
+    route: '/projects/1',
+    viewport: { width: 1280, height: 720 },
+    async run({ page, shoot, settle }) {
+      await page.getByTestId('runs-list').locator('tbody tr').first().waitFor();
+      await settle();
+      await shoot();
+    },
+  },
+  {
+    name: 'project-runs-tab-scrolled',
+    description:
+      'The runs list scrolled on its own at 1440×790: the page stays put and the column headers stay in view',
+    route: '/projects/1',
+    viewport: { width: 1440, height: 790 },
+    async run({ page, shoot, settle }) {
+      const list = page.getByTestId('runs-list');
+      await list.locator('tbody tr').first().waitFor();
+      await list.evaluate((root) => root.scrollTo({ top: root.scrollHeight }));
+      await settle();
+      await shoot();
+    },
+  },
+  {
+    name: 'project-runs-tab-narrow',
+    description: 'Project page below 1280 px: the Run trend back at the top of the Runs tab, over the runs list',
+    route: '/projects/1',
+    viewport: { width: 1100, height: 800 },
+    async run({ page, shoot, settle }) {
+      await page.getByTestId('runs-list').locator('tbody tr').first().waitFor();
+      await settle();
+      await shoot();
+    },
+  },
+  {
     name: 'run-trend',
-    description: 'Test runs tab: per-run stacked result bars with day ticks and markers',
+    description: 'Project header: the Run trend, per-run stacked result bars with day ticks and markers',
     route: '/projects/1',
     viewport: { width: 1400, height: 900 },
     charts: true,
@@ -7082,14 +7119,14 @@ const SCENES = [
     viewport: { width: 1400, height: 900 },
     charts: true,
     async run({ page, settle, shoot }) {
-      const marker = page.locator('[data-shot="run-trend"] [data-testid="chart-marker"]').nth(4);
+      const marker = page.locator('[data-shot="run-trend"]:visible [data-testid="chart-marker"]').nth(4);
       await marker.waitFor({ timeout: 60_000 });
       await settle();
       const box = await marker.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.getByTestId('chart-marker-tooltip').waitFor();
       const boxes = [
-        await page.locator('[data-shot="run-trend"]').boundingBox(),
+        await page.locator('[data-shot="run-trend"]:visible').boundingBox(),
         await page.getByTestId('chart-marker-tooltip').boundingBox(),
       ];
       const x = Math.max(0, Math.min(...boxes.map((b) => b.x)) - 12);
