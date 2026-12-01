@@ -893,23 +893,29 @@ function anchorsBySample(anchors) {
   return personas;
 }
 
+/** How long a block rendered once per width range has to lay out its copy on screen. */
+const SHOWN_COPY_WAIT_MS = 5000;
+
 /**
- * The first element `selector` matches that has a box, else the first it matches, once one is attached: the copy on
- * screen of a block rendered once per width range, as the guide engine's `queryShown` picks it.
+ * The element `selector` matches, once one is attached: a lone match as it is, else the first that is visible (the
+ * copy on screen of a block rendered once per width range, which the guide engine's `queryShown` picks), else the first.
  */
 async function shownCopy(page, selector) {
   const all = page.locator(selector);
   await all.first().waitFor({ state: 'attached', timeout: ANCHOR_WAIT_MS });
-  const shown = page.locator(`${selector}:visible`);
-  return (await shown.count()) > 0 ? shown.first() : all.first();
+  if ((await all.count()) === 1) return all.first();
+  const shown = page.locator(`${selector}:visible`).first();
+  return shown.waitFor({ timeout: SHOWN_COPY_WAIT_MS }).then(
+    () => shown,
+    () => all.first(),
+  );
 }
 
 /** Runs the `unfold` and `open` steps of `anchor`'s reveal, in order, as the engine does. */
 async function revealAnchor(page, anchor) {
   for (const step of anchor.reveal ?? []) {
     if ('unfold' in step) {
-      const toggle = page.locator(`[data-tour="${step.unfold}"]`).first();
-      await toggle.waitFor({ state: 'attached', timeout: ANCHOR_WAIT_MS });
+      const toggle = await shownCopy(page, `[data-tour="${step.unfold}"]`);
       await toggle.evaluate((node, folded) => {
         if (node instanceof HTMLElement && node.matches(folded)) node.click();
       }, FOLDED_TOGGLE);

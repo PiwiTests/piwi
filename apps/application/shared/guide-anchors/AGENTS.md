@@ -18,8 +18,9 @@ entry shape and the meaning of each field are documented in `index.d.mts`.
   on (an item of a Nuxt UI menu, a `NavbarActions` action's `attrs`, a static `attrs` map spread with `v-bind`, as
   `Toolbox.vue`'s `SECTION_ANCHORS`). Never a bound `:data-tour` or a computed
   string: the source test reads literals. An element can carry both `data-tour` and the harness's `data-shot`.
-- **A block a page renders once per width range** (one copy hidden in CSS, as `ProjectRunTrend`) still sets its
-  anchor in one component; the engine and `check-demo-runtime.mjs` take the copy on screen (`queryShown`).
+- **The one exception: a block a page renders once per width range** (one copy hidden in CSS, as `ProjectRunTrend`)
+  sets its anchor in its one component, rendered twice; the engine and `check-demo-runtime.mjs` take the copy on screen
+  (`queryShown`), and none while both are hidden.
 - **A demo-only anchor (`requires.demo`) is set in a component under `app/components/demo/`.**
 - **`pages` lists the patterns of `app/pages` it renders on, the main one first**, or `['*']` alone for the layout and
   the demo banner. A route opens a pattern when each `[param]` is an id, or for `/analytics/d/[id]` a built-in

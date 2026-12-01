@@ -58,7 +58,7 @@ header and every tab that reads run history; with nothing picked it reads the
 palette lists its tabs and the pages of this menu. The tabs:
 
 - **Runs**: the runs table, 25 to a page, under the run trend chart with its [timeline markers](./timeline-markers)
-  on a narrower screen. On a laptop screen and up the table fills the height left and scrolls on its own, its column
+  on a narrower screen. From 1024 px up the table fills the height left and scrolls on its own, its column
   headers in view; its toolbar holds the selection, **Kept runs only** and the pages. Select two and **Compare**
   [what changed](./run-changes) between them, or select any number, page by page, and
   [delete them](/operate/storage#storage-management). Above it wait the CI dispatches whose

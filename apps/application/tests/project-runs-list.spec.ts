@@ -15,6 +15,12 @@ async function submitRun(request: APIRequestContext, minutesAgo: number) {
   const response = await request.post('/api/test-runs/submit', {
     data: {
       projectName: PROJECT.RUNS_LIST,
+      // Every column filled as a real run fills it, so the width checks measure real rows.
+      label: 'nightly regression suite',
+      environment: 'production-eu-west',
+      metadata: {
+        scm: { branch: 'feature/checkout-payment-retries', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432' },
+      },
       status: 'failed',
       startTime: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
       duration: 2000,
@@ -23,8 +29,20 @@ async function submitRun(request: APIRequestContext, minutesAgo: number) {
       failedTests: 1,
       skippedTests: 0,
       testCases: [
-        { title: 'lists the runs', status: 'passed', duration: 100, location: 'tests/runs.spec.ts:1:1' },
-        { title: 'pages the runs', status: 'failed', duration: 100, location: 'tests/runs.spec.ts:9:1' },
+        {
+          title: 'lists the runs',
+          status: 'passed',
+          duration: 100,
+          location: 'tests/runs.spec.ts:1:1',
+          browser: { name: 'chromium', projectName: 'chromium' },
+        },
+        {
+          title: 'pages the runs',
+          status: 'failed',
+          duration: 100,
+          location: 'tests/runs.spec.ts:9:1',
+          browser: { name: 'firefox', projectName: 'firefox' },
+        },
       ],
     },
   });
@@ -95,6 +113,8 @@ test.describe('Runs list', () => {
     await openRuns(page, projectId);
     const table = page.getByTestId('runs-list');
     await expect(table.locator('tbody tr')).toHaveCount(25);
+    // The header's Run trend draws once measured: the layout is final then.
+    await expect(page.locator('[data-shot="run-trend"]:visible svg')).toBeVisible();
 
     const body = page.locator('#dashboard-panel-project-detail [data-slot="body"] > div').first();
     const fits = await body.evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
@@ -125,5 +145,19 @@ test.describe('Runs list', () => {
       clientWidth: root.clientWidth,
     }));
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+  });
+
+  test('between lg and xl the Run trend sits in the tab and the list still shows its rows', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await openRuns(page, projectId);
+    const table = page.getByTestId('runs-list');
+    await expect(page.locator('[data-shot="run-trend"]:visible svg')).toBeVisible();
+    await expect(table.locator('tbody tr').first()).toBeVisible();
+    const visibleRows = await table.evaluate((root) => {
+      const bottom = root.getBoundingClientRect().bottom;
+      return [...root.querySelectorAll('tbody tr')].filter((row) => row.getBoundingClientRect().bottom <= bottom)
+        .length;
+    });
+    expect(visibleRows).toBeGreaterThanOrEqual(2);
   });
 });

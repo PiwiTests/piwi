@@ -823,8 +823,12 @@ export function useGuide() {
       const element = instance?.getActiveElement();
       if (!instance?.isActive() || run.moving || run.travelling || !element) return;
       if (element.id === CENTERED_ELEMENT_ID) return;
-      if (!element.isConnected) {
-        void goTo(run, instance.getActiveIndex() ?? 0, true);
+      // The page drew the target again, or a resize swapped the copy on screen of a block rendered per width range.
+      const index = instance.getActiveIndex() ?? 0;
+      const anchor = run.anchors[index];
+      const shown = anchor ? findAnchor(anchor.id) : null;
+      if (!element.isConnected || (shown && shown !== element)) {
+        void goTo(run, index, true);
         return;
       }
       const { top, left, width, height, bottom } = element.getBoundingClientRect();

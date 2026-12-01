@@ -6901,7 +6901,7 @@ const SCENES = [
   {
     name: 'project-header',
     description:
-      'Project page header: name, description and tags, the Runs and Failures lines, then the Filters block with what it hides',
+      'Project page header: name, description and tags, the Runs and Failures lines beside the Run trend, then the Filters block with what it hides',
     // Project 3 has runs on a feature branch and partial runs, so the note counts both.
     route: '/projects/3',
     viewport: { width: 1280, height: 720 },

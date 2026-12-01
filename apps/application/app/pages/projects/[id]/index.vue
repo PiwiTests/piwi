@@ -1182,25 +1182,31 @@ const moreMenuItems = computed(() => {
 
         <!-- RUNS TAB: from lg up it fills the height left, and its table scrolls -->
         <div v-if="activeTab === 'runs'" class="flex flex-col gap-4 lg:flex-1 lg:min-h-64" data-tour="project-runs-tab">
-          <ProjectRunTrend
+          <div
             v-if="filteredRuns.length > 0"
-            class="shrink-0 xl:hidden"
-            :runs="filteredRuns"
-            :markers="visibleMarkers"
-            :marker-count="markers.length"
-            :hide-markers="projCapHidden('markers')"
-            @marker-click="handleMarkerClick"
-            @open-markers="markersOpen = true"
-          />
+            class="shrink-0 rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0 xl:hidden"
+          >
+            <ProjectRunTrend
+              embedded
+              :runs="filteredRuns"
+              :markers="visibleMarkers"
+              :marker-count="markers.length"
+              :hide-markers="projCapHidden('markers')"
+              :height="72"
+              @marker-click="handleMarkerClick"
+              @open-markers="markersOpen = true"
+            />
+          </div>
 
           <UCard
             class="lg:min-h-0 lg:flex lg:flex-col"
-            :ui="{ body: 'p-0 sm:p-0 lg:min-h-0 lg:flex lg:flex-col' }"
+            :ui="{ body: 'p-0 sm:p-0 max-sm:p-0 lg:min-h-0 lg:flex lg:flex-col' }"
             data-shot="runs-table"
             data-tour="project-runs-table"
           >
             <!-- One toolbar: the selection or the rows shown, then Kept runs only and the pages -->
             <div
+              v-if="tableRuns.length > 0 || selectedRunIds.length > 0 || keptRunsData.total > 0"
               class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 min-h-12"
               data-testid="runs-toolbar"
             >
@@ -1239,7 +1245,7 @@ const moreMenuItems = computed(() => {
                     @click="selectedRunIds = []"
                   />
                 </template>
-                <span v-else-if="tableRuns.length > 0" class="text-sm text-muted tabular-nums" data-testid="runs-range">
+                <span v-else-if="tableRuns.length > 0" class="text-xs text-muted tabular-nums" data-testid="runs-range">
                   {{ runsRange }}
                 </span>
               </div>
@@ -1288,7 +1294,12 @@ const moreMenuItems = computed(() => {
               </div>
             </div>
 
-            <ProjectWaitingRuns v-if="!keptOnly && !drill?.period" class="shrink-0 px-3 sm:px-4" :rows="waitingRows" />
+            <!-- Bounded from lg up, so the runs table keeps its room however many rows wait -->
+            <ProjectWaitingRuns
+              v-if="!keptOnly && !drill?.period"
+              class="shrink-0 px-3 sm:px-4 lg:max-h-36 lg:overflow-y-auto"
+              :rows="waitingRows"
+            />
 
             <!-- md+ : the runs table, its header row kept in view; below md a card list keeps it scroll-free -->
             <UTable
@@ -1458,7 +1469,7 @@ const moreMenuItems = computed(() => {
                  tag: Nuxt's lazy-hydration transform reads it with a parser that stops there. -->
             <LazyProjectRunCards
               v-if="tableRuns.length"
-              class="px-3 pb-3"
+              class="px-3 sm:px-4 pb-3"
               hydrate-on-visible
               :runs="pagedRuns"
               :selected-run-ids="selectedRunIds"

@@ -43,7 +43,9 @@ const USER_INPUT_EVENTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as c
  * `key` separates the positions of views sharing one scrolling element, such as
  * the tabs of a page: a tab switch records the position of the tab it leaves,
  * and the position of the active tab is restored when the page mounts, or when
- * `target` returns another element (a list rendered on one tab only).
+ * `target` returns another element (a list rendered on one tab only). Only a
+ * `target` that reads a ref (a template ref) is followed that way: a
+ * `document.querySelector` lookup is read once, at mount.
  *
  * Content can still be arriving then (a list fetched in the browser, a lazy
  * card), so the position is applied again each time the content changes, with
@@ -64,6 +66,8 @@ export function useViewScroll(target: () => HTMLElement | null | undefined, key:
 
   function restore(element: HTMLElement, top: number) {
     restoring = true;
+    // This restore's own state: a later restore of another element never runs this one's steps.
+    let active = true;
     const anchoring = element.style.overflowAnchor;
     element.style.overflowAnchor = 'none';
     // Where the restore last left the element; -1 before the first apply.
@@ -77,23 +81,28 @@ export function useViewScroll(target: () => HTMLElement | null | undefined, key:
       return applied >= 0 && Math.abs(now - applied) > 1 && !clamped;
     };
     const apply = () => {
-      if (!restoring) return;
-      if (movedByPage()) return stopRestore();
+      if (!active) return;
+      if (movedByPage()) return stop();
       element.scrollTop = top;
       applied = element.scrollTop;
     };
     const observer = new MutationObserver(() => requestAnimationFrame(apply));
-    const timer = setTimeout(() => stopRestore(), RESTORE_WINDOW_MS);
-    stopRestore = () => {
-      restoring = false;
+    const timer = setTimeout(() => stop(), RESTORE_WINDOW_MS);
+    const stop = () => {
+      if (!active) return;
+      active = false;
+      if (stopRestore === stop) {
+        restoring = false;
+        stopRestore = () => {};
+      }
       element.style.overflowAnchor = anchoring;
       observer.disconnect();
       clearTimeout(timer);
-      for (const type of USER_INPUT_EVENTS) window.removeEventListener(type, stopRestore, { capture: true });
-      stopRestore = () => {};
+      for (const type of USER_INPUT_EVENTS) window.removeEventListener(type, stop, { capture: true });
     };
+    stopRestore = stop;
     observer.observe(element, { childList: true, subtree: true, attributes: true });
-    for (const type of USER_INPUT_EVENTS) window.addEventListener(type, stopRestore, { capture: true, passive: true });
+    for (const type of USER_INPUT_EVENTS) window.addEventListener(type, stop, { capture: true, passive: true });
     apply();
   }
 

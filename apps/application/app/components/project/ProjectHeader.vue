@@ -70,23 +70,24 @@ const failureFigures = computed(() => {
 
 <template>
   <div
-    class="rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0 xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:gap-x-6"
+    class="rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0"
+    :class="$slots.trend && 'xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:gap-x-6'"
     data-shot="project-header"
     data-tour="project-header"
   >
     <div class="min-w-0">
       <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0 sm:flex sm:items-center sm:gap-x-3">
-          <h1 class="min-w-0 break-words text-lg sm:text-xl font-semibold text-highlighted sm:shrink-0 sm:max-w-full">
+        <div class="min-w-0 flex-1 sm:flex sm:flex-wrap sm:items-center sm:gap-x-3">
+          <h1 class="min-w-0 max-w-full break-words text-lg sm:text-xl font-semibold text-highlighted">
             {{ title }}
           </h1>
           <p
             v-if="description || tags?.length"
-            class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted sm:mt-0 sm:min-w-0 sm:flex-nowrap sm:overflow-hidden"
+            class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted sm:mt-0 sm:min-w-48 sm:flex-1 sm:flex-nowrap sm:overflow-hidden"
             :title="aboutText"
             data-testid="project-about"
           >
-            <span v-if="description" class="sm:truncate">{{ description }}</span>
+            <span v-if="description" class="sm:min-w-16 sm:truncate">{{ description }}</span>
             <TagBadge v-for="tag in tags" :key="tag.id" :text="tag.text" :color="tag.color" class="sm:shrink-0" />
           </p>
         </div>
