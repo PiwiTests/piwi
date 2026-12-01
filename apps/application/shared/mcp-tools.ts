@@ -24,6 +24,15 @@ export const MCP_SCREENSHOT_MAX_EDGE = 1920;
 /** The most bytes an image `get_case_screenshots` sends may take; a larger one is re-encoded. */
 export const MCP_SCREENSHOT_MAX_BYTES = 512 * 1024;
 
+/** The characters of an execution's ARIA snapshot `get_test_run_case` returns in one part, by default. */
+export const MCP_ARIA_PART_CHARS = 8000;
+
+/** The most characters of an execution's ARIA snapshot `get_test_run_case` returns in one part. */
+export const MCP_ARIA_PART_MAX_CHARS = 30_000;
+
+/** The most characters of an execution's ARIA snapshot `explain_failure` returns. */
+export const MCP_ARIA_FOCUS_CHARS = 4000;
+
 export interface PaginatedResponse<T> {
   items: T[];
   nextCursor: string | null;
@@ -437,6 +446,7 @@ export const MCP_TOOL_DEFS = [
     description: md(
       'Get the evidence Piwi’s AI reads for one failing execution: steps, console, network, backend logs and the source-control diff.',
       'Use it when debugging a single failure. For a failure in no cluster, it returns the stored evidence instead (`rawExecution`).',
+      'Its ARIA snapshot section, when the page is longer than the section’s limit, keeps the lines the failure is about: those around the element the failing locator names (or its closest match), any open `dialog`, `alertdialog`, `menu`, `listbox` or `tooltip`, the `main` region, then the page from the top, with one `# … N lines left out` line for each run left out. `get_test_run_case` reads the whole snapshot in parts.',
     ),
     inputSchema: {
       type: 'object',
@@ -515,6 +525,7 @@ export const MCP_TOOL_DEFS = [
     description: md(
       'Get one execution in full: a one-line failure headline, the untruncated error, steps, console logs, web vitals, the ARIA snapshot and the test’s stdout and stderr.',
       '`include` fetches only the heavy parts you need; the error, status and summary always come back. A console entry’s `location` is `url:line:column`, 1-based as an editor counts them. `stdout` and `stderr` (`include: output`) hold the first and last lines the test printed, at most 8,000 characters each, with a line naming what was cut between them. For a failure, `explain_failure` adds the locator fix, the diagnosis context and the situation, with a shorter error and ARIA snapshot.',
+      `\`ariaSnapshot\` holds whole lines of the snapshot, at most ${MCP_ARIA_PART_CHARS.toLocaleString('en-US')} characters from its start unless \`ariaOffset\` and \`ariaMaxChars\` say otherwise. When it is not the whole snapshot, \`ariaSnapshotChars\` gives the whole length, \`ariaSnapshotOffset\` where this part starts and \`ariaSnapshotNextOffset\` where the next one does: call again with that \`ariaOffset\` to read on. Dialogs, menus, listboxes and popovers a UI library renders at the end of \`<body>\` come last.`,
       EXECUTION_WORKER,
     ),
     inputSchema: {
@@ -529,6 +540,15 @@ export const MCP_TOOL_DEFS = [
           items: { type: 'string', enum: ['steps', 'console', 'webVitals', 'aria', 'source', 'output'] },
           description:
             'Optional: which heavy blobs to include (default: all). The error, status, and summary are always returned.',
+        },
+        ariaOffset: {
+          type: 'number',
+          description:
+            'Optional: the character of the ARIA snapshot to start at (default 0), such as `ariaSnapshotNextOffset` or the `ariaOffset` of a `# … lines left out` line; returns the snapshot whatever `include` says',
+        },
+        ariaMaxChars: {
+          type: 'number',
+          description: `Optional: the most characters of the ARIA snapshot to return (default ${MCP_ARIA_PART_CHARS}, max ${MCP_ARIA_PART_MAX_CHARS})`,
         },
       },
       required: ['executionId'],
@@ -1184,6 +1204,7 @@ export const MCP_TOOL_DEFS = [
         '`latest`: whether this is the test’s latest execution in its Playwright project, else the `executionId`, `runId` and status of the newest one',
         '`nextStep`: the computed next step',
       ],
+      `A snapshot longer than ${MCP_ARIA_FOCUS_CHARS.toLocaleString('en-US')} characters is cut to the lines the failure is about: those around the element the failing locator names (or its closest match), any open \`dialog\`, \`alertdialog\`, \`menu\`, \`listbox\` or \`tooltip\`, the \`main\` region, then the page from the top. Each run of lines left out is one \`# … N lines left out (ariaOffset X)\` line, and \`ariaSnapshotChars\` gives the whole snapshot’s length: \`get_test_run_case\` with \`ariaOffset: X\` reads the lines from there.`,
     ),
     inputSchema: {
       type: 'object',

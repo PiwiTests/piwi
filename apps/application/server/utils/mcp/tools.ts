@@ -130,7 +130,11 @@ import {
   DESKTOP_MCP_TOOL_DEFS,
   MCP_SCREENSHOT_MAX_BYTES,
   MCP_SCREENSHOT_MAX_EDGE,
+  MCP_ARIA_FOCUS_CHARS,
+  MCP_ARIA_PART_CHARS,
+  MCP_ARIA_PART_MAX_CHARS,
 } from '#shared/mcp-tools';
+import { ariaSnapshotPart, focusAriaSnapshot } from '../aria-snapshot-cut';
 import { collectReportBundle } from '#shared/reports/collect';
 import { assertDashboardScope } from '#shared/reports/request';
 import { REPORT_LANGUAGES, isReportLanguage } from '#shared/reports/languages';
@@ -288,6 +292,34 @@ async function mcpRunEnvironments(db: DbClient, runId: number) {
 
 /** The most characters of each stream an execution wrote that `get_test_run_case` returns: its first and last lines. */
 const MCP_OUTPUT_CHARS = 8000;
+
+/**
+ * An execution's ARIA snapshot as `explain_failure` and `get_test_case_context` return it: the lines the failure is
+ * about when the whole does not fit, and then the whole snapshot's length.
+ */
+function focusedAria(snapshot: string | null | undefined, error: string | null): Record<string, unknown> {
+  if (!snapshot) return {};
+  return {
+    ariaSnapshot: focusAriaSnapshot(snapshot, MCP_ARIA_FOCUS_CHARS, { error, offsets: true }),
+    ariaSnapshotChars: snapshot.length > MCP_ARIA_FOCUS_CHARS ? snapshot.length : null,
+  };
+}
+
+/** The part of an execution's ARIA snapshot `get_test_run_case` returns, and where it sits when it is not the whole. */
+function ariaPart(snapshot: string | null | undefined, params: Record<string, unknown>): Record<string, unknown> {
+  if (!snapshot) return {};
+  const offset = params.ariaOffset == null ? 0 : numericParam(params.ariaOffset, 'ariaOffset');
+  const maxChars =
+    params.ariaMaxChars == null ? MCP_ARIA_PART_CHARS : numericParam(params.ariaMaxChars, 'ariaMaxChars');
+  const part = ariaSnapshotPart(snapshot, offset, Math.min(MCP_ARIA_PART_MAX_CHARS, Math.max(500, maxChars)));
+  const whole = part.offset === 0 && part.nextOffset == null;
+  return {
+    ariaSnapshot: part.text,
+    ariaSnapshotChars: whole ? null : part.total,
+    ariaSnapshotOffset: part.offset || null,
+    ariaSnapshotNextOffset: part.nextOffset,
+  };
+}
 
 function trunc(s: string | null | undefined, max = 300): string | null {
   if (!s) return null;
@@ -1376,7 +1408,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
             steps: row.steps,
             consoleLogs: withShownConsoleLocations(row.consoleLogs),
             webVitals: row.webVitals,
-            ariaSnapshot: trunc(evidence.ariaSnapshot, 4000),
+            ...focusedAria(evidence.ariaSnapshot, row.error),
           }),
         };
       }
@@ -1567,8 +1599,9 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
         ? new Set([rawInclude])
         : null;
     const want = (k: string) => include === null || include.has(k);
+    const wantAria = want('aria') || params.ariaOffset != null;
 
-    const evidence = want('aria') || want('source') ? await inlineCasePayloads(db, row) : row;
+    const evidence = wantAria || want('source') ? await inlineCasePayloads(db, row) : row;
     const output = want('output') ? await caseOutput(db, row) : null;
 
     // Deterministic clues ride alongside the error unless the caller opts out.
@@ -1597,7 +1630,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       slowestStepDuration: row.slowestStepDuration || null,
       consoleLogs: want('console') ? withShownConsoleLocations(row.consoleLogs) : null,
       webVitals: want('webVitals') ? row.webVitals : null,
-      ariaSnapshot: want('aria') ? trunc(evidence.ariaSnapshot, 8000) : null,
+      ...(wantAria ? ariaPart(evidence.ariaSnapshot, params) : {}),
       testSource: want('source') ? evidence.testSource || null : null,
       stdout: output?.stdout ? boundTestOutput(stripAnsi(output.stdout), MCP_OUTPUT_CHARS) : null,
       stderr: output?.stderr ? boundTestOutput(stripAnsi(output.stderr), MCP_OUTPUT_CHARS) : null,
@@ -2737,7 +2770,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       slowestStep: row.slowestStep || null,
       steps: row.steps,
       consoleLogs: withShownConsoleLocations(row.consoleLogs),
-      ariaSnapshot: trunc(evidence.ariaSnapshot, 3000),
+      ...focusedAria(evidence.ariaSnapshot, row.error),
       locatorFix: rec ? dropNulls({ locator: rec.locator, method: rec.method, score: rec.score }) : null,
       pageDiff:
         pageDiff?.status === 'ok' && pageDiff.summary

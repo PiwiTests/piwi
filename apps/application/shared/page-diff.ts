@@ -133,8 +133,8 @@ export function parseAriaSnapshot(snapshot: string | null | undefined): AriaNode
   return root.children;
 }
 
-/** Parse the text after the `- ` marker into a node. Returns null for a line that names nothing. */
-function parseNodeContent(content: string): AriaNode | null {
+/** Parse the text after the `- ` marker into a node, with no children. Returns null for a line that names nothing. */
+export function parseNodeContent(content: string): AriaNode | null {
   // A bare quoted string is a text node.
   if (content.startsWith('"')) {
     const text = readQuoted(content);
