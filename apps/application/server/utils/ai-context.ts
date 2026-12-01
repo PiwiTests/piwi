@@ -1614,8 +1614,8 @@ export function representativeExecutionSections(
   rep: RepresentativeRow,
   cluster: FailureCluster | null,
   limits: ContextLimits,
-): Array<{ id: SectionId; markdown: string }> {
-  const out: Array<{ id: SectionId; markdown: string }> = [];
+): Array<{ id: SectionId; markdown: string; truncated?: boolean }> {
+  const out: Array<{ id: SectionId; markdown: string; truncated?: boolean }> = [];
 
   const browser = rep.browser as BrowserConfig | null;
   const browserStr = [browser?.projectName, browser?.browserName].filter(Boolean).join(' / ');
@@ -1846,13 +1846,15 @@ export function representativeExecutionSections(
     if (lines.length > 0) out.push({ id: 'webVitals', markdown: `### Web Vitals\n${lines.join('\n')}` });
   }
 
-  // ARIA snapshot, around what the failure is about when the whole does not fit
+  // ARIA snapshot, around what the failure is about when the whole does not fit: its `# … left out` lines mark the cuts
   if (rep.ariaSnapshot) {
-    const truncated = focusAriaSnapshot(rep.ariaSnapshot, limits.ariaSnapshotChars, { error: rep.error });
-    out.push({
-      id: 'ariaSnapshot',
-      markdown: `### ARIA Snapshot (page state at failure)\n\`\`\`yaml\n${truncated}${truncated.length < rep.ariaSnapshot.length ? '\n[truncated]' : ''}\n\`\`\``,
-    });
+    const shown = focusAriaSnapshot(rep.ariaSnapshot, limits.ariaSnapshotChars, { error: rep.error });
+    if (shown)
+      out.push({
+        id: 'ariaSnapshot',
+        markdown: `### ARIA Snapshot (page state at failure)\n\`\`\`yaml\n${shown}\n\`\`\``,
+        truncated: shown !== rep.ariaSnapshot,
+      });
   }
 
   return out;
@@ -2722,7 +2724,7 @@ export async function buildDiagnosisContext(
     // Self-labeling per-execution sections (error/source/steps/console/network/
     // server-logs/web-vitals/ARIA) — pushed by their own id, no positional guessing.
     for (const s of representativeExecutionSections(rep, cluster, limits)) {
-      push(section(s.id, REP_SECTION_TITLES[s.id] ?? s.id, s.markdown));
+      push(section(s.id, REP_SECTION_TITLES[s.id] ?? s.id, s.markdown, undefined, s.truncated));
     }
 
     // Deterministic clues — placed right after the errors so the model reads

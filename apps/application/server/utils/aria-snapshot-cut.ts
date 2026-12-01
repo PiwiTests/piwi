@@ -3,14 +3,14 @@
  * Playwright's `ariaSnapshot()` text: one node per line, two spaces of indent per level (`shared/page-diff.ts`).
  *
  * - `ariaSnapshotPart` pages through the snapshot in whole lines, for an agent that reads the rest.
- * - `focusAriaSnapshot` keeps what the failure is about when the whole does not fit: the subtree around the element
+ * - `focusAriaSnapshot` keeps what the failure is about when the whole does not fit: the lines around the element
  *   the failing locator names (or its closest match), the layers drawn over the page (a dialog, menu, listbox or
  *   tooltip, which UI libraries render at the end of `<body>`, so last in the snapshot), the `main` landmark, then the
  *   page from the top. Each run of lines left out becomes one `# … N lines left out` line.
  */
 import { parsePlaywrightError } from '#shared/error-parse';
-import { locatorCallValues, parseLeafLocatorCall } from '#shared/locator-chain';
-import { textSimilarity } from '#shared/locator-fingerprint';
+import { parseLeafLocatorCall, type LocatorArg } from '#shared/locator-chain';
+import { significantWordSimilarity, textSimilarity } from '#shared/locator-fingerprint';
 import { parseNodeContent } from '#shared/page-diff';
 
 /** A part of a snapshot, in whole lines unless one line alone is longer than the part. */
@@ -28,6 +28,7 @@ interface AriaSnapshotPart {
 export function ariaSnapshotPart(snapshot: string, offset: number, maxChars: number): AriaSnapshotPart {
   const total = snapshot.length;
   const start = Math.min(Math.max(0, Math.floor(offset)), total);
+  maxChars = Math.max(1, Math.floor(maxChars));
   if (total - start <= maxChars) return { text: snapshot.slice(start), total, offset: start, nextOffset: null };
   const lineEnd = snapshot.lastIndexOf('\n', start + maxChars);
   if (lineEnd > start) {
@@ -74,7 +75,8 @@ function normalized(name: string | null | undefined): string | null {
   return s ? s : null;
 }
 
-function readLines(snapshot: string): Line[] {
+/** The lines of `snapshot`, a line longer than `LINE_CHARS` shortened, with where to read it whole when `offsets`. */
+function readLines(snapshot: string, offsets: boolean): Line[] {
   const lines: Line[] = [];
   const open: number[] = [];
   let offset = 0;
@@ -85,10 +87,11 @@ function readLines(snapshot: string): Line[] {
     const depth = body ? indent : Infinity;
     while (open.length > 0 && lines[open[open.length - 1]!]!.indent >= depth)
       lines[open.pop()!]!.end = lines.length - 1;
-    const item = /^-\s+(.*)$/.exec(body);
+    const item = /^-\s+(.*)$/s.exec(body);
     const node = item ? parseNodeContent(item[1]!.trim()) : null;
+    const where = offsets ? ` (ariaOffset ${offset})` : '';
     lines.push({
-      text: raw.length > LINE_CHARS ? `${raw.slice(0, LINE_CHARS)} …` : raw,
+      text: raw.length > LINE_CHARS ? `${raw.slice(0, LINE_CHARS)} …${where}` : raw,
       offset,
       indent: body ? indent : Infinity,
       parent: open.length > 0 ? open[open.length - 1]! : -1,
@@ -103,7 +106,17 @@ function readLines(snapshot: string): Line[] {
   return lines;
 }
 
-/** The role and name the failing locator's last locating call names, from the error text. */
+/** A locator argument as the text it matches: a string, or a regex with no special characters. */
+function textOf(arg: LocatorArg | undefined): string | null {
+  if (arg?.type === 'string') return arg.value;
+  if (arg?.type === 'regex' && !/[\\^$.*+?()[\]{}|]/.test(arg.source)) return arg.source;
+  return null;
+}
+
+/**
+ * The role and name the failing locator's last locating call names, from the error text. Null when it names neither,
+ * or names the element by a pattern this cannot read.
+ */
 function locatorTarget(error: string | null | undefined): { role: string | null; name: string | null } | null {
   if (!error) return null;
   const parsed = parsePlaywrightError(error);
@@ -111,16 +124,22 @@ function locatorTarget(error: string | null | undefined): { role: string | null;
     (parsed.locator ? parseLeafLocatorCall(parsed.locator) : null) ??
     (parsed.leafLocator ? parseLeafLocatorCall(parsed.leafLocator) : null);
   if (!call) return null;
-  const [first, second] = locatorCallValues(call);
+  const [first, options] = call.args;
   if (call.method === 'getByRole') {
-    const name = (second as { name?: unknown } | undefined)?.name;
-    return typeof first === 'string' ? { role: first, name: typeof name === 'string' ? name : null } : null;
+    if (first?.type !== 'string') return null;
+    const name = options?.type === 'object' ? options.entries.find(([key]) => key === 'name')?.[1] : undefined;
+    if (!name) return { role: first.value, name: null };
+    const text = textOf(name);
+    return text ? { role: first.value, name: text } : null;
   }
-  if (NAME_METHODS.has(call.method) && typeof first === 'string') return { role: null, name: first };
-  return null;
+  const text = NAME_METHODS.has(call.method) ? textOf(first) : null;
+  return text ? { role: null, name: text } : null;
 }
 
-/** The lines the failing locator names: its exact matches, else the names holding its name, else the closest one. */
+/**
+ * The lines the failing locator names: its exact matches, else the names holding its name, else the one sharing the
+ * most significant words with it.
+ */
 function targetLines(lines: Line[], target: { role: string | null; name: string | null }): number[] {
   const candidates: number[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -133,29 +152,22 @@ function targetLines(lines: Line[], target: { role: string | null; name: string 
   if (exact.length > 0) return exact.slice(0, MAX_TARGETS);
   const holding = candidates.filter((i) => normalized(lines[i]!.name)?.includes(want));
   if (holding.length > 0) return holding.slice(0, MAX_TARGETS);
+  if (!/[\p{L}\p{N}]/u.test(want)) return [];
   let closest = -1;
-  let best = CLOSE_NAME;
+  let bestWords = CLOSE_NAME;
+  let bestText = 0;
   for (const i of candidates) {
-    const score = textSimilarity(want, lines[i]!.name);
-    if (score >= best && (closest < 0 || score > best)) {
+    const name = lines[i]!.name;
+    const words = significantWordSimilarity(want, name);
+    if (words < CLOSE_NAME) continue;
+    const text = textSimilarity(want, name);
+    if (closest < 0 || words > bestWords || (words === bestWords && text > bestText)) {
       closest = i;
-      best = score;
+      bestWords = words;
+      bestText = text;
     }
   }
   return closest >= 0 ? [closest] : [];
-}
-
-/** The characters of the subtree of line `i` in the snapshot. */
-function subtreeChars(lines: Line[], i: number): number {
-  const last = lines[lines[i]!.end]!;
-  return last.offset + last.text.length - lines[i]!.offset;
-}
-
-/** The widest subtree around line `i` that holds at most `limit` characters. */
-function regionAround(lines: Line[], i: number, limit: number): number {
-  let at = i;
-  while (lines[at]!.parent >= 0 && subtreeChars(lines, lines[at]!.parent) <= limit) at = lines[at]!.parent;
-  return at;
 }
 
 function marker(first: Line, count: number, offsets: boolean): string {
@@ -182,7 +194,7 @@ function assemble(lines: Line[], kept: Uint8Array, offsets: boolean): string {
 
 /**
  * `snapshot` as is when it fits `budget` characters, else the lines a failure is about, at most `budget` characters
- * with the `# … left out` lines. `error` is the execution's error, which names the failing locator. With `offsets`, each
+ * with the `# … left out` lines, or nothing when not even those fit. `error` is the execution's error, which names the failing locator. With `offsets`, each
  * left-out line also gives where the lines it stands for start in the snapshot (`ariaOffset`), for
  * `ariaSnapshotPart`.
  */
@@ -192,7 +204,7 @@ export function focusAriaSnapshot(
   opts: { error?: string | null; offsets?: boolean } = {},
 ): string {
   if (snapshot.length <= budget) return snapshot;
-  const lines = readLines(snapshot);
+  const lines = readLines(snapshot, opts.offsets ?? false);
   const kept = new Uint8Array(lines.length);
   // Every line goes in after its ancestors, so dropping lines from the end never leaves one without its parent.
   const order: number[] = [];
@@ -220,26 +232,26 @@ export function focusAriaSnapshot(
   const keepSubtree = (i: number, limit: number): void => {
     for (let j = i; j <= lines[i]!.end && keepLine(j, limit); j++);
   };
-  /** Keeps the widest subtree around line `i` that fits, then its neighbors in its parent, nearest first. */
+  /** Keeps the lines nearest to line `i`, below and above in turn, while the cut stays within `limit`. */
   const keepAround = (i: number, limit: number): void => {
-    const region = regionAround(lines, i, limit - used);
-    keepSubtree(region, limit);
-    const parent = lines[region]!.parent;
-    if (parent < 0) return;
-    let above = region - 1;
-    let below = lines[region]!.end + 1;
-    let up = above > parent;
-    let down = below <= lines[parent]!.end;
-    while (up || down) {
-      if (down) down = keepLine(below, limit) && ++below <= lines[parent]!.end;
-      if (up) up = keepLine(above, limit) && --above > parent;
+    let below = i + 1;
+    let above = i - 1;
+    let down = below < lines.length;
+    let up = above >= 0;
+    while (down || up) {
+      if (down) down = keepLine(below, limit) && ++below < lines.length;
+      if (up) up = keepLine(above, limit) && --above >= 0;
     }
   };
 
+  // Each focus keeps its own line first, against the whole room, then what is around it within its share.
   const target = locatorTarget(opts.error);
   const targets = target ? targetLines(lines, target) : [];
   const share = Math.floor(room / 2 / Math.max(1, targets.length));
-  for (const i of targets) keepAround(i, used + share);
+  for (const i of targets) {
+    const limit = used + share;
+    if (keepLine(i, room)) keepAround(i, limit);
+  }
 
   const layers = lines
     .map((line, i) => (line.role && LAYER_ROLES.has(line.role) ? i : -1))
@@ -247,7 +259,10 @@ export function focusAriaSnapshot(
     .slice(-MAX_LAYERS)
     .reverse();
   const main = lines.findIndex((line) => line.role === 'main');
-  for (const i of [...layers, ...(main >= 0 ? [main] : [])]) keepSubtree(i, used + Math.floor((room - used) / 2));
+  for (const i of [...layers, ...(main >= 0 ? [main] : [])]) {
+    const limit = used + Math.floor((room - used) / 2);
+    if (keepLine(i, room)) keepSubtree(i, limit);
+  }
 
   // From the top, every line above `j` is kept by the time `j` is reached, its ancestors among them.
   for (let j = 0; j < lines.length; j++) {
@@ -269,5 +284,5 @@ export function focusAriaSnapshot(
     }
     text = assemble(lines, kept, opts.offsets ?? false);
   }
-  return text.slice(0, budget);
+  return text.length <= budget ? text : '';
 }

@@ -133,8 +133,16 @@ export function parseAriaSnapshot(snapshot: string | null | undefined): AriaNode
   return root.children;
 }
 
+/** A `[key]` or `[key=value]` marker. Neither part holds a `[`, so a line full of brackets is read in linear time. */
+const ATTRIBUTE = /\[([^[\]=]+)(?:=([^[\]]*))?\]/g;
+
 /** Parse the text after the `- ` marker into a node, with no children. Returns null for a line that names nothing. */
 export function parseNodeContent(content: string): AriaNode | null {
+  // Playwright writes a node YAML must quote (its name holds `: ` or ` #`) as a single-quoted key, `''` for `'`.
+  if (content.startsWith("'")) {
+    const quoted = /^'((?:[^']|'')*)'/.exec(content);
+    return quoted ? parseNodeContent(quoted[1]!.replace(/''/g, "'")) : null;
+  }
   // A bare quoted string is a text node.
   if (content.startsWith('"')) {
     const text = readQuoted(content);
@@ -155,14 +163,14 @@ export function parseNodeContent(content: string): AriaNode | null {
   }
 
   const attributes: Record<string, string | true> = {};
-  for (const attr of rest.matchAll(/\[([^\]=]+)(?:=([^\]]*))?\]/g)) {
+  for (const attr of rest.matchAll(ATTRIBUTE)) {
     const key = attr[1]!.trim();
     if (VOLATILE_ATTRIBUTES.has(key)) continue;
     attributes[key] = attr[2] !== undefined ? attr[2] : true;
   }
 
   // `role: inline value` (no quotes) — treat the value as the name when none was quoted.
-  const inline = rest.replace(/\[([^\]=]+)(?:=([^\]]*))?\]/g, '').trim();
+  const inline = rest.replace(ATTRIBUTE, '').trim();
   if (!name && inline.startsWith(':')) {
     const value = inline.slice(1).trim();
     if (value) name = normalizeName(value.startsWith('"') ? (readQuoted(value) ?? value) : value);
