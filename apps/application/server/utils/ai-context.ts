@@ -82,6 +82,7 @@ import type { DbClient } from '../database';
 import { flakyResultSql } from '#shared/handlers/test-case-aggregates';
 import { shownWorkerNumber } from '#shared/worker-lane';
 import { liveWorkerName } from '#shared/live-view';
+import { focusAriaSnapshot } from './aria-snapshot-cut';
 
 type ScmCoverage = NonNullable<DiagnosisContextCoverage['scm']>;
 
@@ -1416,192 +1417,6 @@ async function previouslyFixedSection(db: DbClient, cluster: FailureCluster): Pr
   return lines.join('\n').slice(0, 600);
 }
 
-// ── Content-aware ARIA snapshot truncation ───────────────────────────────────
-
-interface AriaBlock {
-  startLine: number;
-  endLine: number;
-  role: string;
-  name: string;
-  charCount: number;
-  isContent: boolean;
-}
-
-/**
- * Content-aware ARIA snapshot truncation: prioritizes the content region
- * (`main`, else the largest non-nav `document`/`region` subtree) and
- * gives repetitive landmarks (`navigation`/`list` with many siblings) a
- * small fixed budget, collapsing the remainder. Always keeps at least the
- * role headers of dropped regions so the model knows they existed.
- */
-export function selectAriaForBudget(snapshot: string, budget: number): string {
-  if (snapshot.length <= budget) return snapshot;
-
-  const lines = snapshot.split('\n');
-
-  // Identify top-level blocks (lines starting with `- ` at indent 0)
-  const blocks: AriaBlock[] = [];
-  let blockStart = -1;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const trimmed = line.trimStart();
-    const indent = line.length - trimmed.length;
-    if (indent === 0 && trimmed.startsWith('- ')) {
-      if (blockStart >= 0) {
-        blocks.push(extractBlock(lines, blockStart, i - 1));
-      }
-      blockStart = i;
-    }
-  }
-  if (blockStart >= 0) {
-    blocks.push(extractBlock(lines, blockStart, lines.length - 1));
-  }
-
-  if (blocks.length === 0) {
-    return snapshot.slice(0, budget);
-  }
-
-  // Classify blocks
-  for (const block of blocks) {
-    const firstLine = lines[block.startLine] ?? '';
-    const roleMatch = firstLine.match(/\[role=(\w+)\]/) || firstLine.match(/^-\s*(\w+)(?=\s|["])/);
-    block.role = roleMatch ? (roleMatch[1] ?? '').toLowerCase() : '';
-    block.charCount = lines.slice(block.startLine, block.endLine + 1).join('\n').length;
-    block.isContent = block.role === 'main' || (block.role === 'region' && !block.role.includes('nav'));
-  }
-
-  // Find content block and nav/list blocks
-  const contentBlock = blocks.find((b) => b.isContent) || blocks.reduce((a, b) => (a.charCount >= b.charCount ? a : b));
-  const navBlocks = blocks.filter((b) => b.role === 'navigation' || b.role === 'list');
-
-  // Budget allocation: content gets 70%, nav gets a shared 20%, rest 10%
-  const contentBudget = Math.floor(budget * 0.7);
-  const navBudget = Math.floor(budget * 0.2);
-  const otherBudget = budget - contentBudget - navBudget;
-
-  const resultLines: string[] = [];
-  let remaining = budget;
-
-  for (const block of blocks) {
-    const blockText = lines.slice(block.startLine, block.endLine + 1).join('\n');
-    let lineBudget: number;
-
-    if (block === contentBlock) {
-      lineBudget = contentBudget;
-    } else if (navBlocks.includes(block)) {
-      lineBudget = Math.floor(navBudget / navBlocks.length);
-    } else {
-      lineBudget = Math.floor(otherBudget / (blocks.length - 1 - navBlocks.length) || otherBudget);
-    }
-
-    if (blockText.length <= lineBudget) {
-      resultLines.push(blockText);
-      remaining -= blockText.length;
-    } else {
-      // Collapse the block: keep header + collapse long sibling runs
-      const collapsed = collapseAriaBlock(lines, block, Math.max(lineBudget, 80));
-      resultLines.push(collapsed);
-      remaining -= collapsed.length;
-    }
-  }
-
-  const result = resultLines.join('\n');
-  return result.length <= budget ? result : result.slice(0, budget) + '\n[truncated]';
-}
-
-function extractBlock(lines: string[], start: number, end: number): AriaBlock {
-  const firstLine = lines[start] ?? '';
-  const nameMatch = firstLine.match(/"([^"]+)"/);
-  return {
-    startLine: start,
-    endLine: end,
-    role: '',
-    name: nameMatch ? (nameMatch[1] ?? '') : '',
-    charCount: 0,
-    isContent: false,
-  };
-}
-
-/**
- * Collapse an ARIA block: keep the header line, then condense long sibling
- * runs (listitems, links) to first K + elision marker.
- */
-function collapseAriaBlock(lines: string[], block: AriaBlock, budget: number): string {
-  const headerLine = lines[block.startLine] ?? '';
-  const childLines = lines.slice(block.startLine + 1, block.endLine + 1);
-
-  // Count sibling groups by indentation
-  const indentCounts = new Map<number, number>();
-  let prevIndent = -1;
-  let sameIndentCount = 0;
-  let maxIndent = 0;
-  for (const l of childLines) {
-    const trimmed = l.trimStart();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const indent = l.length - trimmed.length;
-    if (indent > maxIndent) maxIndent = indent;
-    if (indent === prevIndent) {
-      sameIndentCount++;
-    } else {
-      if (sameIndentCount > 5) {
-        indentCounts.set(prevIndent, Math.max(indentCounts.get(prevIndent) ?? 0, sameIndentCount));
-      }
-      sameIndentCount = 1;
-      prevIndent = indent;
-    }
-  }
-  if (sameIndentCount > 5) {
-    indentCounts.set(prevIndent, Math.max(indentCounts.get(prevIndent) ?? 0, sameIndentCount));
-  }
-
-  // Collapse: keep header + first few items per deep indent level, elide rest
-  const collapsed: string[] = [headerLine];
-  const seenPerIndent = new Map<number, number>();
-  const keptLines: string[] = [];
-
-  // Determine the deepest indent level with many siblings
-  const problemIndent = maxIndent;
-
-  for (const l of childLines) {
-    const trimmed = l.trimStart();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const indent = l.length - trimmed.length;
-
-    if (indent === problemIndent && (indentCounts.get(indent) ?? 0) > 5) {
-      const seen = seenPerIndent.get(indent) ?? 0;
-      if (seen >= 3) {
-        // Skip this line; we'll add one elision marker
-        continue;
-      }
-      seenPerIndent.set(indent, seen + 1);
-      keptLines.push(l);
-    } else {
-      keptLines.push(l);
-    }
-  }
-
-  collapsed.push(...keptLines);
-
-  // If we collapsed any, add elision
-  const totalAtProblemIndent = childLines.filter((l) => {
-    const t = l.trimStart();
-    return l.length - l.trimStart().length === problemIndent && t && !t.startsWith('#');
-  }).length;
-  const keptAtProblemIndent = keptLines.filter((l) => l.length - l.trimStart().length === problemIndent).length;
-  if (keptAtProblemIndent < totalAtProblemIndent) {
-    collapsed.push(
-      `  ${'  '.repeat(problemIndent > 0 ? Math.floor(problemIndent / 2) : 0)}- … (${totalAtProblemIndent - keptAtProblemIndent} more items elided)`,
-    );
-  }
-
-  let result = collapsed.join('\n');
-  if (result.length > budget) {
-    result = result.slice(0, budget) + '\n[truncated]';
-  }
-  return result;
-}
-
 /** Parse a `getByRole`-style locator from an error message. */
 function parseLocatorFromError(
   error: string,
@@ -1799,8 +1614,8 @@ export function representativeExecutionSections(
   rep: RepresentativeRow,
   cluster: FailureCluster | null,
   limits: ContextLimits,
-): Array<{ id: SectionId; markdown: string }> {
-  const out: Array<{ id: SectionId; markdown: string }> = [];
+): Array<{ id: SectionId; markdown: string; truncated?: boolean }> {
+  const out: Array<{ id: SectionId; markdown: string; truncated?: boolean }> = [];
 
   const browser = rep.browser as BrowserConfig | null;
   const browserStr = [browser?.projectName, browser?.browserName].filter(Boolean).join(' / ');
@@ -2031,13 +1846,15 @@ export function representativeExecutionSections(
     if (lines.length > 0) out.push({ id: 'webVitals', markdown: `### Web Vitals\n${lines.join('\n')}` });
   }
 
-  // ARIA snapshot (content-aware truncation)
+  // ARIA snapshot, around what the failure is about when the whole does not fit: its `# … left out` lines mark the cuts
   if (rep.ariaSnapshot) {
-    const truncated = selectAriaForBudget(rep.ariaSnapshot, limits.ariaSnapshotChars);
-    out.push({
-      id: 'ariaSnapshot',
-      markdown: `### ARIA Snapshot (page state at failure)\n\`\`\`yaml\n${truncated}${truncated.length < rep.ariaSnapshot.length ? '\n[truncated]' : ''}\n\`\`\``,
-    });
+    const shown = focusAriaSnapshot(rep.ariaSnapshot, limits.ariaSnapshotChars, { error: rep.error });
+    if (shown)
+      out.push({
+        id: 'ariaSnapshot',
+        markdown: `### ARIA Snapshot (page state at failure)\n\`\`\`yaml\n${shown}\n\`\`\``,
+        truncated: shown !== rep.ariaSnapshot,
+      });
   }
 
   return out;
@@ -2907,7 +2724,7 @@ export async function buildDiagnosisContext(
     // Self-labeling per-execution sections (error/source/steps/console/network/
     // server-logs/web-vitals/ARIA) — pushed by their own id, no positional guessing.
     for (const s of representativeExecutionSections(rep, cluster, limits)) {
-      push(section(s.id, REP_SECTION_TITLES[s.id] ?? s.id, s.markdown));
+      push(section(s.id, REP_SECTION_TITLES[s.id] ?? s.id, s.markdown, undefined, s.truncated));
     }
 
     // Deterministic clues — placed right after the errors so the model reads

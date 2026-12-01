@@ -46,6 +46,12 @@ describe('parseAriaSnapshot', () => {
     expect(node!.attributes).toEqual({});
   });
 
+  test('reads a node Playwright writes as a quoted key, its name holding a colon or a quote', () => {
+    const [dialog] = parseAriaSnapshot(`- 'dialog "Filter: Status" [ref=e3]':\n  - 'button "It''s #1: go" [ref=e4]'`);
+    expect(dialog).toMatchObject({ role: 'dialog', name: 'Filter: Status' });
+    expect(dialog!.children[0]).toMatchObject({ role: 'button', name: "It's #1: go" });
+  });
+
   test('reads a bare quoted string as a text node', () => {
     const [item] = parseAriaSnapshot('- listitem:\n  - "Just text"');
     expect(item!.children[0]).toMatchObject({ role: 'text', name: 'Just text' });

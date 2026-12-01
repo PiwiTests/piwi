@@ -130,7 +130,12 @@ import {
   DESKTOP_MCP_TOOL_DEFS,
   MCP_SCREENSHOT_MAX_BYTES,
   MCP_SCREENSHOT_MAX_EDGE,
+  MCP_ARIA_FOCUS_CHARS,
+  MCP_ARIA_PART_CHARS,
+  MCP_ARIA_PART_MAX_CHARS,
+  MCP_ARIA_PART_MIN_CHARS,
 } from '#shared/mcp-tools';
+import { ariaSnapshotPart, focusAriaSnapshot } from '../aria-snapshot-cut';
 import { collectReportBundle } from '#shared/reports/collect';
 import { assertDashboardScope } from '#shared/reports/request';
 import { REPORT_LANGUAGES, isReportLanguage } from '#shared/reports/languages';
@@ -289,6 +294,41 @@ async function mcpRunEnvironments(db: DbClient, runId: number) {
 /** The most characters of each stream an execution wrote that `get_test_run_case` returns: its first and last lines. */
 const MCP_OUTPUT_CHARS = 8000;
 
+/**
+ * An execution's ARIA snapshot as `explain_failure` and the `rawExecution` of `get_test_case_context` return it: the
+ * lines the failure is about when the whole does not fit, and then the whole snapshot's length.
+ */
+function focusedAria(snapshot: string | null | undefined, error: string | null): Record<string, unknown> {
+  if (!snapshot) return {};
+  return {
+    ariaSnapshot: focusAriaSnapshot(snapshot, MCP_ARIA_FOCUS_CHARS, { error, offsets: true }),
+    ariaSnapshotChars: snapshot.length > MCP_ARIA_FOCUS_CHARS ? snapshot.length : null,
+  };
+}
+
+/**
+ * The part of an execution's ARIA snapshot `get_test_run_case` returns, after where it sits when it is not the whole,
+ * so a caller that cuts the result still reads where to go on.
+ */
+function ariaPart(
+  snapshot: string | null | undefined,
+  params: Record<string, unknown>,
+  ctx: McpContext,
+): Record<string, unknown> {
+  if (!snapshot) return {};
+  const offset = params.ariaOffset == null ? 0 : numericParam(params.ariaOffset, 'ariaOffset');
+  const asked = params.ariaMaxChars == null ? MCP_ARIA_PART_CHARS : numericParam(params.ariaMaxChars, 'ariaMaxChars');
+  const most = Math.min(MCP_ARIA_PART_MAX_CHARS, ctx.resultChars ? Math.floor(ctx.resultChars / 2) : Infinity);
+  const part = ariaSnapshotPart(snapshot, offset, Math.min(most, Math.max(MCP_ARIA_PART_MIN_CHARS, asked)));
+  const whole = part.offset === 0 && part.nextOffset == null;
+  return {
+    ariaSnapshotChars: whole ? null : part.total,
+    ariaSnapshotOffset: whole ? null : part.offset,
+    ariaSnapshotNextOffset: part.nextOffset,
+    ariaSnapshot: part.text,
+  };
+}
+
 function trunc(s: string | null | undefined, max = 300): string | null {
   if (!s) return null;
   const clean = stripAnsi(s);
@@ -394,6 +434,8 @@ export interface McpContext {
   apiKeyId?: number | null;
   /** The caller reads tool results as text only, as the in-app assistant does: a handler attaches no image. */
   textOnly?: boolean;
+  /** The most characters of a tool result the caller reads, past which it cuts it: a part of a text fits half of it. */
+  resultChars?: number;
 }
 
 /** The caller of a write tool, as the reporter of a hand-back outcome. */
@@ -1376,7 +1418,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
             steps: row.steps,
             consoleLogs: withShownConsoleLocations(row.consoleLogs),
             webVitals: row.webVitals,
-            ariaSnapshot: trunc(evidence.ariaSnapshot, 4000),
+            ...focusedAria(evidence.ariaSnapshot, row.error),
           }),
         };
       }
@@ -1567,8 +1609,9 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
         ? new Set([rawInclude])
         : null;
     const want = (k: string) => include === null || include.has(k);
+    const wantAria = want('aria') || params.ariaOffset != null || params.ariaMaxChars != null;
 
-    const evidence = want('aria') || want('source') ? await inlineCasePayloads(db, row) : row;
+    const evidence = wantAria || want('source') ? await inlineCasePayloads(db, row) : row;
     const output = want('output') ? await caseOutput(db, row) : null;
 
     // Deterministic clues ride alongside the error unless the caller opts out.
@@ -1591,13 +1634,13 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       column: row.column || null,
       ...executionWorker(row),
       browser: compactBrowser(row.browser),
+      ...(wantAria ? ariaPart(evidence.ariaSnapshot, params, ctx) : {}),
       steps: want('steps') ? row.steps : null,
       stepEvents: want('steps') ? row.stepEvents : null,
       slowestStep: row.slowestStep || null,
       slowestStepDuration: row.slowestStepDuration || null,
       consoleLogs: want('console') ? withShownConsoleLocations(row.consoleLogs) : null,
       webVitals: want('webVitals') ? row.webVitals : null,
-      ariaSnapshot: want('aria') ? trunc(evidence.ariaSnapshot, 8000) : null,
       testSource: want('source') ? evidence.testSource || null : null,
       stdout: output?.stdout ? boundTestOutput(stripAnsi(output.stdout), MCP_OUTPUT_CHARS) : null,
       stderr: output?.stderr ? boundTestOutput(stripAnsi(output.stderr), MCP_OUTPUT_CHARS) : null,
@@ -2737,7 +2780,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       slowestStep: row.slowestStep || null,
       steps: row.steps,
       consoleLogs: withShownConsoleLocations(row.consoleLogs),
-      ariaSnapshot: trunc(evidence.ariaSnapshot, 3000),
+      ...focusedAria(evidence.ariaSnapshot, row.error),
       locatorFix: rec ? dropNulls({ locator: rec.locator, method: rec.method, score: rec.score }) : null,
       pageDiff:
         pageDiff?.status === 'ok' && pageDiff.summary
