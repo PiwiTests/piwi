@@ -1195,12 +1195,15 @@ const moreMenuItems = computed(() => {
 
           <UCard
             class="lg:min-h-0 lg:flex lg:flex-col"
-            :ui="{ body: 'p-3 sm:p-4 lg:min-h-0 lg:flex lg:flex-col' }"
+            :ui="{ body: 'p-0 sm:p-0 lg:min-h-0 lg:flex lg:flex-col' }"
             data-shot="runs-table"
             data-tour="project-runs-table"
           >
             <!-- One toolbar: the selection or the rows shown, then Kept runs only and the pages -->
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3 min-h-8" data-testid="runs-toolbar">
+            <div
+              class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 min-h-12"
+              data-testid="runs-toolbar"
+            >
               <div class="flex flex-wrap items-center gap-2 min-w-0" aria-live="polite">
                 <template v-if="selectedRunIds.length > 0">
                   <span class="text-sm font-semibold text-highlighted">
@@ -1285,7 +1288,7 @@ const moreMenuItems = computed(() => {
               </div>
             </div>
 
-            <ProjectWaitingRuns v-if="!keptOnly && !drill?.period" class="shrink-0" :rows="waitingRows" />
+            <ProjectWaitingRuns v-if="!keptOnly && !drill?.period" class="shrink-0 px-3 sm:px-4" :rows="waitingRows" />
 
             <!-- md+ : the runs table, its header row kept in view; below md a card list keeps it scroll-free -->
             <UTable
@@ -1302,8 +1305,8 @@ const moreMenuItems = computed(() => {
                 base: 'w-full border-separate border-spacing-0',
                 thead: '[&>tr]:bg-elevated [&>tr]:after:content-none',
                 tbody: '[&>tr]:last:[&>td]:border-b-0 [&>tr]:hover:bg-gray-50 dark:[&>tr]:hover:bg-gray-900/50',
-                th: 'px-2 py-2.5 whitespace-nowrap first:rounded-l-lg last:rounded-r-lg border-y border-default first:border-l last:border-r',
-                td: 'px-2 py-2 border-b border-default',
+                th: 'px-2 py-2.5 whitespace-nowrap border-y border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
+                td: 'px-2 py-2 border-b border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
               }"
             >
               <template #select-header>
@@ -1455,6 +1458,7 @@ const moreMenuItems = computed(() => {
                  tag: Nuxt's lazy-hydration transform reads it with a parser that stops there. -->
             <LazyProjectRunCards
               v-if="tableRuns.length"
+              class="px-3 pb-3"
               hydrate-on-visible
               :runs="pagedRuns"
               :selected-run-ids="selectedRunIds"
