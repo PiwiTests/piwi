@@ -1640,7 +1640,7 @@ export function nearestAriaNamesSection(rep: Pick<RepresentativeRow, 'error' | '
   const requested =
     locator.method === 'getByRole'
       ? `getByRole(${quoteJsString(locator.role ?? '')}, { name: ${quoteJsString(requestedName)}${locator.exact ? ', exact: true' : ''} })`
-      : `${locator.method}(${quoteJsString(requestedName)})`;
+      : `${locator.method}(${quoteJsString(requestedName)}${locator.exact ? ', { exact: true }' : ''})`;
   lines.push(`Requested: ${requested}`);
   for (const e of top) {
     const note =

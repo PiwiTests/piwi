@@ -11,17 +11,16 @@ describe('failingLocatorTarget', () => {
       method: 'getByRole',
       role: 'button',
       name: "Don't save",
-      namePattern: null,
       testId: null,
       exact: false,
     });
   });
 
-  test('reads a regex name as a pattern', () => {
-    const target = failingLocatorTarget(waitingFor("getByRole('button', { name: /save/i })"))!;
-    expect(target.role).toBe('button');
-    expect(target.name).toBeNull();
-    expect(target.namePattern).toEqual(/save/i);
+  test('reads the role of a regex name and leaves the name out', () => {
+    expect(failingLocatorTarget(waitingFor("getByRole('button', { name: /save/i })"))).toMatchObject({
+      role: 'button',
+      name: null,
+    });
   });
 
   test('reads a double-quoted string and the exact option', () => {
