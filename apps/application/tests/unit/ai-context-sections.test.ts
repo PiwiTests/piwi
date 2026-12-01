@@ -418,6 +418,15 @@ describe('nearestAriaNamesSection', () => {
     })!;
     expect(section).toContain('Present:   button "Checkout" — the only button on the page');
   });
+
+  test('reads a requested name holding an apostrophe', () => {
+    const section = nearestAriaNamesSection({
+      error: error("getByRole('link', { name: 'Don\\'t open the cart' })"),
+      ariaSnapshot: aria,
+    })!;
+    expect(section).toContain(`Requested: getByRole('link', { name: 'Don\\'t open the cart' })`);
+    expect(section).toContain('Present:   link "Open cart"');
+  });
 });
 
 describe('runContextSection', () => {

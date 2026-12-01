@@ -61,6 +61,8 @@ import { getLastPassPageState, getFailureClues } from '#shared/handlers/test-cas
 import { getLocatorHealing } from './locator-healing';
 import { findFixedBefore } from './cluster-memory';
 import { healingNotApplicableMarkdown } from '#shared/locator-resolution';
+import { failingLocatorTarget } from '#shared/failing-locator';
+import { quoteJsString } from '#shared/locator-chain';
 import { getEnvironmentDiff } from './environment-diff';
 import { renderEnvironmentDiffMarkdown } from '#shared/environment-diff';
 import { selectCaseScreenshots } from './case-screenshots';
@@ -1602,24 +1604,6 @@ function collapseAriaBlock(lines: string[], block: AriaBlock, budget: number): s
   return result;
 }
 
-/** Parse a `getByRole`-style locator from an error message. */
-function parseLocatorFromError(
-  error: string,
-): { role?: string; name?: string; exact?: boolean; method?: string } | null {
-  // Match: getByRole('heading', { name: 'Users', exact: true })
-  const roleMatch = error.match(/getByRole\(\s*'(\w+)'\s*(?:,\s*\{[^}]*name:\s*'([^']*)'([^}]*)\})?\s*\)/);
-  if (roleMatch) {
-    const exact = roleMatch[3]?.includes('exact: true') || false;
-    return { role: roleMatch[1], name: roleMatch[2], exact, method: 'getByRole' };
-  }
-  // Match: getByText('some text')
-  const textMatch = error.match(/getBy(Text|Label|Placeholder|Title|AltText)\(\s*['"]([^'"]+)['"]\s*\)/);
-  if (textMatch) {
-    return { method: `getBy${textMatch[1]!}`, name: textMatch[2], exact: false };
-  }
-  return null;
-}
-
 /**
  * Nearest accessible-name hint for locator failures.
  * When the failing error contains a role/name locator, parse the stored ARIA
@@ -1635,7 +1619,7 @@ export function nearestAriaNamesSection(rep: Pick<RepresentativeRow, 'error' | '
   const snapshot = rep.ariaSnapshot?.trim() || '';
   if (!error || !snapshot) return null;
 
-  const locator = parseLocatorFromError(error);
+  const locator = failingLocatorTarget(error);
   if (!locator?.name) return null;
   const requestedName = locator.name;
 
@@ -1655,8 +1639,8 @@ export function nearestAriaNamesSection(rep: Pick<RepresentativeRow, 'error' | '
   const lines: string[] = ['### Nearest matching elements (from ARIA)'];
   const requested =
     locator.method === 'getByRole'
-      ? `getByRole('${locator.role ?? ''}', { name: '${requestedName}'${locator.exact ? ', exact: true' : ''} })`
-      : `${locator.method}('${requestedName}')`;
+      ? `getByRole(${quoteJsString(locator.role ?? '')}, { name: ${quoteJsString(requestedName)}${locator.exact ? ', exact: true' : ''} })`
+      : `${locator.method}(${quoteJsString(requestedName)})`;
   lines.push(`Requested: ${requested}`);
   for (const e of top) {
     const note =

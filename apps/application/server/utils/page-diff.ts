@@ -13,7 +13,7 @@ import { testRuns, testRunsCases } from '../database/schema';
 import { rankBaselineCandidates, baselineEnvironmentNote } from '#shared/baseline-order';
 import { diffAriaSnapshots, type PageDiffHunk, type PageDiffSummary } from '#shared/page-diff';
 import { ariaTextPreferJson } from '#shared/aria-json';
-import { parsePlaywrightError } from '#shared/error-parse';
+import { failingLocatorTarget } from '#shared/failing-locator';
 import { resolveCasePayloadContents } from './case-payloads';
 import { resolveRunBranch } from './run-branch';
 import type { DrizzleDB } from '#shared/handlers/db';
@@ -88,20 +88,6 @@ function commitOf(row: ExecutionRow): string | null {
   return ((row.runMetadata as RunScmLens | null)?.scm?.commit ?? null) || null;
 }
 
-/** Role + name the failing locator names, parsed from the stored error text. */
-function failingLocatorTarget(error: string | null): { role?: string | null; name?: string | null } | undefined {
-  const parsed = parsePlaywrightError(error);
-  const locator = parsed.leafLocator ?? parsed.locator;
-  if (!locator) return undefined;
-  const role = /getByRole\(\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ?? null;
-  const name =
-    /\bname:\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ??
-    /getBy(?:Text|Label|Placeholder|AltText|Title)\(\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ??
-    null;
-  if (!role && !name) return undefined;
-  return { role, name };
-}
-
 /**
  * Compute the structural page diff for one execution. Returns a typed reason
  * rather than throwing when a diff cannot be produced: `not-applicable` when the
@@ -153,7 +139,11 @@ export async function getPageDiff(db: DrizzleDB, testRunsCaseId: number): Promis
   if (!failingAria) return { status: 'no-failure-snapshot' };
   if (!baselineAria) return { status: 'no-green-sample' };
 
-  const { summary, hunks } = diffAriaSnapshots(baselineAria, failingAria, failingLocatorTarget(failing.error));
+  const { summary, hunks } = diffAriaSnapshots(
+    baselineAria,
+    failingAria,
+    failingLocatorTarget(failing.error) ?? undefined,
+  );
 
   return {
     status: 'ok',
