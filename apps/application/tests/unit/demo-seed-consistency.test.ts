@@ -1900,6 +1900,24 @@ describe('environments', () => {
   });
 });
 
+describe('Test Map evidence', () => {
+  test('a success-only gap counts the requests of the newest 30 runs its detector reads', () => {
+    const gaps = q(
+      `SELECT project_id, key, evidence FROM scenario_gaps WHERE detector = 'success-only' AND project_id = 1`,
+    );
+    expect(gaps.length).toBeGreaterThan(0);
+    for (const gap of gaps) {
+      const [method, path] = String(gap.key).split(' ');
+      const [row] = q(`SELECT count(*) AS n FROM network_requests n
+        WHERE n.method = '${method}' AND n.url LIKE '%${path}' AND n.test_run_id IN (
+          SELECT id FROM test_runs WHERE project_id = ${gap.project_id as number} AND origin = 'ci' AND branch = 'main'
+            AND json_extract(metadata, '$.incident') IS NULL
+          ORDER BY start_time DESC LIMIT 30)`);
+      expect(JSON.parse(String(gap.evidence))[0], String(gap.key)).toContain(`Observed ${row!.n as number} times`);
+    }
+  });
+});
+
 describe('environment incidents', () => {
   // The seeded flag is written by hand; the classifier must reach the same
   // verdict from the seeded failures, and flag no other run.

@@ -3704,9 +3704,9 @@ const QUARANTINED_TESTS = [];
     });
 
   const quarantineSpec = [
-    { projectId: 1, reason: 'Times out on CI only — see cluster 1', source: 'proposed' },
-    { projectId: 2, reason: 'Search index warm-up races the assertion', source: 'manual' },
-    { projectId: 3, reason: 'Pagination flakes under parallel load', source: 'manual' },
+    { projectId: 1, reason: 'Passes on retry now and then: the cart loads slowly on CI.', source: 'manual' },
+    { projectId: 2, reason: 'Drops its connection to the search API now and then (socket hang up).', source: 'manual' },
+    { projectId: 3, reason: 'Fails now and then when the table rows load slowly.', source: 'manual' },
   ];
   for (const spec of quarantineSpec) {
     const flaky = FLAKY_CASES[spec.projectId];
@@ -3729,7 +3729,7 @@ const QUARANTINED_TESTS = [];
       quarantine(
         story.projectId,
         caseId,
-        'Held while the pagination fix was verified; the fix landed and held.',
+        'Fails on the users table’s page size until the pagination fix lands.',
         'manual',
       );
     }
@@ -7065,6 +7065,28 @@ gapRun.metadata.scm.remoteUrl = SCM_REPOS[1].repositoryUrl;
 gapRun.metadata.scm.prNumber = 418;
 gapRun.metadata.scm.baseBranch = SCM_REPOS[1].defaultBranch ?? 'main';
 
+/**
+ * The runs the Test Map's detectors read (`loadEvidenceWindow`): a project's newest 30 CI runs on its default branch,
+ * the environment incidents left out.
+ */
+const testMapWindow = (projectId) =>
+  TEST_RUNS.filter(
+    (run) =>
+      run.project_id === projectId &&
+      run.origin === 'ci' &&
+      run.branch === (SCM_REPOS[projectId]?.defaultBranch ?? 'main') &&
+      !run.metadata?.incident,
+  )
+    .sort((a, b) => b.start_time - a.start_time)
+    .slice(0, 30);
+/** How often a route answered in the Test Map's window, as its success-only detector counts it. */
+const observedRouteCount = (projectId, method, path) => {
+  const runIds = new Set(testMapWindow(projectId).map((run) => run.id));
+  return NETWORK_REQUESTS.filter(
+    (req) => runIds.has(req.test_run_id) && req.method === method && new URL(req.url).pathname === path,
+  ).length;
+};
+
 /** The function catalog: the web-dashboard model's page objects and helpers. */
 const TEST_FUNCTIONS = [];
 const GRAPH_NODES = [
@@ -7560,7 +7582,7 @@ const SCENARIO_GAPS = [
     class: 'blind-spot',
     key: 'src/api/orders.post.ts',
     title: 'src/api/orders.post.ts changed but not reached',
-    evidence: [`+41 −3 · no test in run #${gapRun.id} · 0 in 30 runs — observed reach.`],
+    evidence: [`+41 −3 · no test in run #${gapRun.id} or in the last 30 runs — observed reach.`],
     factors: { churn: 0.9, age: 0.8, escapeHistory: 1, priority: 0.7 },
     ticket: 'PROJ-418',
     test_run_id: gapRun.id,
@@ -7589,7 +7611,7 @@ const SCENARIO_GAPS = [
     class: 'blind-spot',
     key: 'src/api/cart.ts',
     title: 'src/api/cart.ts changed but not reached',
-    evidence: [`+12 −2 · no test in run #${gapRun.id} · 0 in 30 runs — observed reach.`],
+    evidence: [`+12 −2 · no test in run #${gapRun.id} or in the last 30 runs — observed reach.`],
     factors: { churn: 0.6, age: 0.5, escapeHistory: 0.1, priority: 0.5 },
     ticket: 'PROJ-418',
     test_run_id: gapRun.id,
@@ -7624,7 +7646,9 @@ const SCENARIO_GAPS = [
     class: 'blind-spot',
     key: 'GET /api/cart',
     title: 'GET /api/cart: no error path under test',
-    evidence: ['Observed 412 times over the last 30 runs, always 200 — observed reach, no error path exercised.'],
+    evidence: [
+      `Observed ${observedRouteCount(1, 'GET', '/api/cart')} times over the last 30 runs, always 200 — observed reach, no error path exercised.`,
+    ],
     factors: { churn: 0.1, age: 0.1, escapeHistory: 0.1, priority: 0.1 },
     status: 'open',
     created_at: BASE_START_MS,
@@ -7736,7 +7760,7 @@ for (const gap of SCENARIO_GAPS) {
     class: 'blind-spot',
     key: 'src/composables/usePagination.ts',
     title: 'src/composables/usePagination.ts changed but not reached',
-    evidence: [`+18 −4 · no test in run #${runIds.at(-1)} · 0 in 30 runs — observed reach.`],
+    evidence: [`+18 −4 · no test in run #${runIds.at(-1)} or in the last 30 runs — observed reach.`],
     factors: { churn: 0.5, age: 0.3, escapeHistory: 0.1, priority: 0.4 },
     score: 0.2433,
     test_run_id: runIds.at(-1),
