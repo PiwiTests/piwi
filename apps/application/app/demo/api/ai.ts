@@ -642,13 +642,14 @@ function buildScript(kind: DiagnosisKind, ev: ClusterEvidence, story: FailureSto
           {
             category: 'environment',
             likelihood: 25,
-            rootCause: 'The CI profile rollout (new Playwright + dark scheme) changed rendering behavior.',
-            evidence: ['The failing runs also carry a newer Playwright version [environmentDiff]'],
+            rootCause:
+              'The CI profile rollout switched the browser to the dark scheme, which changes rendering beyond this one control.',
+            evidence: ['Every failing run used the dark color scheme; every pass used the light one [environmentDiff]'],
           },
         ],
         evidence: [
           'The locator resolves to the element, but it is hidden [executionError]',
-          'Environment diff vs last pass: color scheme (and Playwright version) changed [environmentDiff]',
+          'Environment diff vs last pass: the color scheme changed [environmentDiff]',
           `Dark-theme CSS change in ${suspectLine} [scmInvestigation]`,
         ],
         investigationSteps: [

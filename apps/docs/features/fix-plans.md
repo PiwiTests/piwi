@@ -58,7 +58,7 @@ git switch --detach 9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d
 # Install dependencies
 npm ci
 # Pin Playwright to the run's version
-npm install -D @playwright/test@1.52.0
+npm install -D @playwright/test@1.65.1
 # Install the browser
 npx playwright install chromium
 # Run the failing test

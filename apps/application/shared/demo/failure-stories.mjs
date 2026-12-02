@@ -3858,7 +3858,7 @@ export const SCM_REPOS = {
       },
       {
         sha: 'b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5',
-        message: 'chore: bump @playwright/test to 1.52.0',
+        message: 'chore: bump eslint to 9.39.1',
         author: 'Bob Smith',
         date: '2025-04-23T09:30:00Z',
         branch: 'main',
@@ -4116,7 +4116,7 @@ export const SCM_REPOS = {
     commits: [
       {
         sha: 'b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6',
-        message: 'chore: bump @playwright/test to 1.52.0',
+        message: 'chore: bump typescript to 5.9.3',
         author: 'Bob Smith',
         date: '2025-04-24T09:00:00Z',
         branch: 'main',

@@ -48,6 +48,11 @@ import type {
 import type { TestRunDetails } from '~~/types/api';
 import { simulatorInstanceId } from './simulator-instance';
 import { demoBrowser, demoCiRunner } from '#shared/demo/demo-environments.mjs';
+import {
+  DEMO_NEXT_PLAYWRIGHT_VERSION,
+  DEMO_PIWI_VERSION,
+  DEMO_PLAYWRIGHT_VERSION,
+} from '#shared/demo/demo-versions.mjs';
 import { publishDemoLiveMessage, subscribeDemoEvents } from './run-events';
 import { demoWatchShows } from './live-watch';
 import {
@@ -61,12 +66,6 @@ import {
 
 /** Project from the demo seed (scripts/generate-demo-seed.mjs) */
 const DEMO_PROJECT_NAME = 'e2e-checkout';
-
-/**
- * The Playwright version a simulated run reports unless its scenario names another: the version of the seed's newest
- * runs, so a simulated run carries on from them, and a newer one is a real upgrade the timeline marks.
- */
-const PLAYWRIGHT_VERSION = '1.52.0';
 
 /**
  * Id of {@link DEMO_PROJECT_NAME} in the demo seed — the project every scenario
@@ -206,7 +205,7 @@ export interface DemoScenario {
   maxFailures?: number;
   /** Enable sharding — tests are split across `shardCount` parallel shards */
   shardCount?: number;
-  /** Overrides `PLAYWRIGHT_VERSION`, reported to setup/begin/finish. */
+  /** Overrides `DEMO_PLAYWRIGHT_VERSION`, the seed's version, reported to setup/begin/finish. */
   playwrightVersion?: string;
   /**
    * Send what each test cost and the run's resource report, as a reporter
@@ -1501,7 +1500,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     speed: 2,
     workers: 4,
     environment: 'production',
-    playwrightVersion: '1.53.0',
+    playwrightVersion: DEMO_NEXT_PLAYWRIGHT_VERSION,
     metadata: () =>
       buildMetadata({
         branch: 'main',
@@ -1688,8 +1687,8 @@ async function runSingleSimulation(
       environment: scenario.environment,
       label: scenario.runLabel || null,
       instanceId,
-      playwrightVersion: scenario.playwrightVersion ?? PLAYWRIGHT_VERSION,
-      reporterVersion: '0.7.0',
+      playwrightVersion: scenario.playwrightVersion ?? DEMO_PLAYWRIGHT_VERSION,
+      reporterVersion: DEMO_PIWI_VERSION,
       shardIndex: shardOverride?.shardIndex,
       shardTotal: shardOverride?.shardTotal,
     },
@@ -1720,8 +1719,8 @@ async function runSingleSimulation(
       // the total is not incremented per row.
       totalTests: tests.length,
       metadata,
-      playwrightVersion: scenario.playwrightVersion ?? PLAYWRIGHT_VERSION,
-      reporterVersion: '0.7.0',
+      playwrightVersion: scenario.playwrightVersion ?? DEMO_PLAYWRIGHT_VERSION,
+      reporterVersion: DEMO_PIWI_VERSION,
       shardIndex: shardOverride?.shardIndex,
       shardTotal: shardOverride?.shardTotal,
       // The runner snapshot rides on `/begin`, as the reporter sends it.
@@ -2345,8 +2344,8 @@ async function runSingleSimulation(
           }
         : {}),
       metadata,
-      playwrightVersion: scenario.playwrightVersion ?? PLAYWRIGHT_VERSION,
-      reporterVersion: '0.7.0',
+      playwrightVersion: scenario.playwrightVersion ?? DEMO_PLAYWRIGHT_VERSION,
+      reporterVersion: DEMO_PIWI_VERSION,
       ...(shardOverride ? { shardIndex: shardOverride.shardIndex, shardTotal: shardOverride.shardTotal } : {}),
       ...(scenario.resources ? { resourceReport: resourceReport() } : {}),
       // Every snapshot rides on `/finish`: the runner again, then each project's browser.

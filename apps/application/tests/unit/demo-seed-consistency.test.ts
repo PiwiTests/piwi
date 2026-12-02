@@ -38,6 +38,7 @@ import { runBaseUrls } from '#shared/graph';
 import { durationStats } from '#shared/utils/stats';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { GUIDE_ANCHORS } from '#shared/guide-anchors/index.mjs';
+import { DEMO_BROWSER_VERSIONS, DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '#shared/demo/demo-versions.mjs';
 import { DEMO_BUG_REPORTS, DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 import { overlappingTagKeys, validateTagKeyPattern } from '#shared/integrations/tag-keys';
 import {
@@ -1896,6 +1897,20 @@ describe('environments', () => {
     for (const row of rows)
       expect(row.description, `${row.name as string} of project ${row.project as number}`).toMatch(
         /^Deployed from main\b/,
+      );
+  });
+
+  test('every run reports the Piwi and Playwright release, and their browsers', () => {
+    const versions = q(`SELECT DISTINCT playwright_version AS playwright, reporter_version AS reporter FROM test_runs
+      WHERE playwright_version IS NOT NULL OR reporter_version IS NOT NULL`);
+    expect(versions).toEqual([{ playwright: DEMO_PLAYWRIGHT_VERSION, reporter: DEMO_PIWI_VERSION }]);
+    const browsers = q(`SELECT DISTINCT json_extract(snapshot, '$.browserName') AS engine,
+        json_extract(snapshot, '$.browserVersion') AS version
+      FROM test_run_environment_snapshots WHERE kind = 'browser'`);
+    expect(browsers.length).toBeGreaterThan(0);
+    for (const row of browsers)
+      expect(row.version, row.engine as string).toBe(
+        DEMO_BROWSER_VERSIONS[row.engine as keyof typeof DEMO_BROWSER_VERSIONS],
       );
   });
 });

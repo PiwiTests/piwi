@@ -72,6 +72,7 @@ import { computeDemoFingerprint } from '../shared/demo/demo-fingerprint.mjs';
 import { demoExecutionResources, demoResourceReport } from '../shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '../shared/demo/demo-run-projects.mjs';
 import { demoBrowser, demoCiRunner, demoParisRunner, demoServer } from '../shared/demo/demo-environments.mjs';
+import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '../shared/demo/demo-versions.mjs';
 import {
   environmentChangeMarkers,
   environmentDigest,
@@ -1824,11 +1825,8 @@ for (const proj of DEMO_PROJECTS) {
       commit_sha: commit.sha,
       stream_token: null,
       instance_id: null,
-      // Newest runs are on a newer Playwright than older ones so the
-      // environment-diff card has a real version drift to show for failures
-      // whose last pass predates the bump.
-      playwright_version: i < 2 ? '1.52.0' : '1.51.0',
-      reporter_version: '0.7.0',
+      playwright_version: DEMO_PLAYWRIGHT_VERSION,
+      reporter_version: DEMO_PIWI_VERSION,
       is_full_run: partial ? 0 : 1,
       filter_details: partial ? JSON.stringify({ grep: event.kind === 'smoke' ? '@smoke' : RUN_GREPS[proj.id] }) : null,
       ...keepColumnsFor(proj.id, i, startTime),
@@ -2908,14 +2906,14 @@ const SNAPSHOTS_BY_RUN = new Map();
       if (run.shard_total === 2) {
         push(run, demoCiRunner({ shardIndex: 1, newerImage: newer }));
         push(run, demoCiRunner({ shardIndex: 2, newerImage: newer, timeZone: 'America/New_York', host: 'fv-az207-3' }));
-        browsers(run, { shardIndex: 1, newer });
-        browsers(run, { shardIndex: 2, newer, timeZone: 'America/New_York' });
+        browsers(run, { shardIndex: 1 });
+        browsers(run, { shardIndex: 2, timeZone: 'America/New_York' });
       } else if (paris) {
         push(run, demoParisRunner());
-        browsers(run, { newer, timeZone: 'Europe/Paris', locale: 'fr-FR' });
+        browsers(run, { timeZone: 'Europe/Paris', locale: 'fr-FR' });
       } else {
         push(run, demoCiRunner({ newerImage: newer }));
-        browsers(run, { newer });
+        browsers(run);
       }
       if (run.project_id === 1) {
         const origin = new URL(DEMO_PROJECTS.find((p) => p.id === 1).baseUrl).origin;
@@ -4825,7 +4823,7 @@ const RUN_TARGETS = [
     kind: 'desktop',
     device_name: 'Piwi Desktop on DEMO-LAPTOP (macOS)',
     platform: 'macos',
-    version: '0.68.0',
+    version: DEMO_PIWI_VERSION,
     project_ids: [1],
     last_seen_at: ts('2025-04-25T08:00:00') * 1000,
     created_at: ts('2025-04-20T09:00:00') * 1000,
@@ -6037,8 +6035,8 @@ function seedCoverageReports(story, run, fragmentIdOf) {
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
-    playwright_version: '1.64.1',
-    reporter_version: '0.59.0',
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
     is_full_run: 0,
     filter_details: JSON.stringify({ files: [`${file}:${caseDef.declLine}`] }),
     kept_at: null,
@@ -6075,8 +6073,8 @@ function seedCoverageReports(story, run, fragmentIdOf) {
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
-    playwright_version: '1.64.1',
-    reporter_version: '0.59.0',
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
     is_full_run: 0,
     filter_details: JSON.stringify({ files: [`${file}:${caseDef.declLine}`] }),
     kept_at: null,
@@ -6274,8 +6272,8 @@ function seedCoverageReports(story, run, fragmentIdOf) {
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
-    playwright_version: '1.64.1',
-    reporter_version: '0.68.0',
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
     is_full_run: 0,
     filter_details: JSON.stringify({ files: [`${caseDef.file}:${caseDef.declLine}`] }),
     kept_at: null,
