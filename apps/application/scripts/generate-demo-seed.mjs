@@ -1771,9 +1771,10 @@ for (const proj of DEMO_PROJECTS) {
     const metadata = {
       ci: {
         provider: 'Jenkins',
-        buildNumber: String(1200 - i),
+        // Numbered with the rest of the job's builds in `numberJobBuilds`.
+        buildNumber: null,
         jobName: job,
-        buildUrl: `${jenkinsJobUrl(job)}${1200 - i}/`,
+        buildUrl: null,
       },
       scm: {
         commit: commit.sha,
@@ -3076,7 +3077,7 @@ const INCIDENT_MARKERS = [];
     },
     {
       message: 'Error: worker fixture "paymentSandbox" could not release the sandbox account: 423 Locked',
-      stack: '    at paymentSandbox (/home/runner/work/shop/shop/tests/support/fixtures.ts:42:13)',
+      stack: '    at paymentSandbox (/home/jenkins/agent/workspace/checkout/tests/support/fixtures.ts:42:13)',
       location: { file: 'tests/support/fixtures.ts', line: 42, column: 13 },
       parallelIndex: worker.worker_index,
       ...(worker.shard_index != null && { shardIndex: worker.shard_index }),
@@ -3085,8 +3086,8 @@ const INCIDENT_MARKERS = [];
     {
       message: 'Error: global teardown could not delete the test tenant ci-checkout-7f3a: 409 Conflict (open orders)',
       stack: [
-        '    at deleteTenant (/home/runner/work/shop/shop/tests/support/tenants.ts:31:11)',
-        '    at async globalTeardown (/home/runner/work/shop/shop/tests/global-teardown.ts:8:3)',
+        '    at deleteTenant (/home/jenkins/agent/workspace/checkout/tests/support/tenants.ts:31:11)',
+        '    at async globalTeardown (/home/jenkins/agent/workspace/checkout/tests/global-teardown.ts:8:3)',
       ].join('\n'),
       location: { file: 'tests/support/tenants.ts', line: 31, column: 11 },
     },
@@ -3532,13 +3533,13 @@ function buildClusterFix(story, stats) {
 
   const landed = fixLandedRun(stats, fix.verification, newestRunByProject[story.projectId]);
   if (!landed) throw new Error(`Cluster ${story.clusterId} has no run a fix could have landed in`);
-  const landedSec = TEST_RUNS.find((run) => run.id === landed.runId).start_time;
+  const landedRun = TEST_RUNS.find((run) => run.id === landed.runId);
 
   return {
     fix_landed_run_id: landed.runId,
-    fix_landed_at: landedSec,
-    fix_commit: `demo${String(story.clusterId).padStart(3, '0')}`,
-    time_to_resolution_ms: landedSec * 1000 - stats.firstStartMs,
+    fix_landed_at: landedRun.start_time,
+    fix_commit: landedRun.commit_sha,
+    time_to_resolution_ms: landedRun.start_time * 1000 - stats.firstStartMs,
     fix_verification: fix.verification,
   };
 }
@@ -7743,7 +7744,8 @@ for (const gap of SCENARIO_GAPS) {
   const runIds = TEST_RUNS.filter((r) => r.project_id === proj.id)
     .sort((a, b) => a.start_time - b.start_time || b.id - a.id)
     .map((r) => r.id);
-  const map = buildWebDashboardTestMap({ caseIds, runIds, features, at: BASE_START_MS });
+  const escapedFixCommit = FAILURE_CLUSTERS.find((c) => c.id === 10).fix_commit;
+  const map = buildWebDashboardTestMap({ caseIds, runIds, features, escapedFixCommit, at: BASE_START_MS });
   GRAPH_NODES.push(...map.nodes);
   GRAPH_EDGES.push(...map.edges);
   PROBES.push(...map.probes);
@@ -8291,11 +8293,8 @@ const REUSED_RESULTS = [];
           ...newest.metadata,
           scm: { ...newest.metadata?.scm, branch: 'feature/pass-reuse' },
           htmlReport: { ...newest.metadata?.htmlReport, projects: [] },
-          ci: newest.metadata?.ci && {
-            ...newest.metadata.ci,
-            buildNumber: `${newest.metadata.ci.buildNumber}-plan`,
-            buildUrl: undefined,
-          },
+          // A build of the same job that reports no build page.
+          ci: newest.metadata?.ci && { ...newest.metadata.ci, buildUrl: undefined },
           piwiPlan: { id: PLAN_ID },
         },
       });
@@ -8385,8 +8384,6 @@ const CI_DISPATCHES = [];
     const rerunId = Math.max(...TEST_RUNS.map((r) => r.id)) + 1;
     let executionId = Math.max(...TEST_RUNS_CASES.map((c) => c.id));
     const startTime = Math.floor((at + 4 * 60 * 1000) / 1000);
-    const buildNumber = String(1300 + rerunId);
-    const buildUrl = `${jenkinsJobUrl(action.target.fields.job)}${buildNumber}/`;
     // One worker runs the named tests one after the other, after the run's setup.
     let clockMs = startTime * 1000 + 1500;
     const executions = named.cases.map((failed) => {
@@ -8415,7 +8412,7 @@ const CI_DISPATCHES = [];
     const duration = clockMs - SEED_WORKER_GAP_MS + 900 - startTime * 1000;
     const metadata = {
       ...source.metadata,
-      ci: { ...source.metadata.ci, buildNumber, buildUrl },
+      ci: { ...source.metadata.ci, buildNumber: null, jobName: action.target.fields.job, buildUrl: null },
       piwiOrigin: { kind: 'ci-rerun', ref: row.id },
     };
     TEST_RUNS.push({
@@ -8448,7 +8445,8 @@ const CI_DISPATCHES = [];
     TEST_RUNS_CASES.push(...executions);
     CI_DISPATCHES.push({
       ...row,
-      url: buildUrl,
+      // The build's page, set in `numberJobBuilds`.
+      url: null,
       state: 'ended',
       run_id: rerunId,
       matched_at: startTime * 1000,
@@ -8462,6 +8460,39 @@ const CI_DISPATCHES = [];
     if (!failed) throw new Error('Cluster 3 has no failure eight hours before the newest run');
     const source = TEST_RUNS.find((r) => r.id === failed.runId);
     CI_DISPATCHES.push(dispatchOf(3, '5d1c0a0000000003', source, failed.startMs + 30 * 60 * 1000).row);
+  }
+}
+
+// ── Build numbers (rng-free) ────────────────────────────────────────────────
+// Each Jenkins job counts its own builds: the runs of a job, a re-run among them, take its numbers in time order, the
+// newest the job's latest build (`JOB_LATEST_BUILDS`). A dispatch a build answered links that build's page.
+{
+  const JOB_LATEST_BUILDS = {
+    checkout: 2418,
+    'api/smoke': 1563,
+    'design-system/components': 874,
+    'mobile-web/safari': 3127,
+    'admin-dashboard/e2e': 1291,
+  };
+  const byJob = new Map();
+  for (const run of TEST_RUNS) {
+    const job = run.metadata?.ci?.jobName;
+    if (!job) continue;
+    if (!(job in JOB_LATEST_BUILDS)) throw new Error(`Jenkins job ${job} has no build counter`);
+    byJob.set(job, [...(byJob.get(job) ?? []), run]);
+  }
+  for (const [job, runs] of byJob) {
+    runs.sort((a, b) => a.start_time - b.start_time || a.id - b.id);
+    runs.forEach((run, index) => {
+      const buildNumber = String(JOB_LATEST_BUILDS[job] - (runs.length - 1 - index));
+      const ci = { ...run.metadata.ci, buildNumber };
+      if (ci.buildUrl !== undefined) ci.buildUrl = `${jenkinsJobUrl(job)}${buildNumber}/`;
+      run.metadata = { ...run.metadata, ci };
+    });
+  }
+  for (const dispatch of CI_DISPATCHES) {
+    if (dispatch.url !== null || dispatch.run_id == null) continue;
+    dispatch.url = TEST_RUNS.find((run) => run.id === dispatch.run_id).metadata.ci.buildUrl;
   }
 }
 

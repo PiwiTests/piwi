@@ -10,6 +10,8 @@ export declare function buildWebDashboardTestMap(input: {
   caseIds: Map<string, number>;
   runIds: number[];
   features: Map<string, string | null>;
+  /** The commit failure cluster 10's fix landed in. */
+  escapedFixCommit: string;
   at: number;
 }): { nodes: Row[]; edges: Row[]; probes: Row[]; gaps: Row[]; functions: Row[] };
 export declare function webDashboardRequests(title: string): Row[];

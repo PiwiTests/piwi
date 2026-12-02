@@ -65,10 +65,10 @@ const ROUTES = {
 
 /**
  * The commits the default branch recorded on the handler files, which rank the
- * route and dependency gaps behind them by churn. `demo010` is the commit that
- * fixed failure cluster 10, so the users handler has let a defect escape.
+ * route and dependency gaps behind them by churn. The fix of failure cluster 10
+ * (`escapedFixCommit`) changed the users handler, so it has let a defect escape.
  */
-const RECORDED_CHANGES = [
+const recordedChanges = (escapedFixCommit) => [
   { commit: '3f9a1c4e7b2d8f60a5c1e9b3d7f2a4c8e6b0d1f3', files: ['server/api/invitations/index.post.ts'] },
   {
     commit: '8c2e5a7f1d4b9e30c6a2f8d1b5e7c3a9f0d4b6e2',
@@ -84,7 +84,7 @@ const RECORDED_CHANGES = [
     commit: 'a2f6d0b4e8c1f5a93d7b0e4c8f2a6d1b5e9c3f7a',
     files: ['server/api/auth/sso/start.post.ts', 'server/api/auth/sso/callback.get.ts'],
   },
-  { commit: 'demo010', files: ['api/Users/UsersEndpoints.cs'] },
+  { commit: escapedFixCommit, files: ['api/Users/UsersEndpoints.cs'] },
 ];
 
 /** Routes the project's OpenAPI document declares that no test requests, with their documented codes. */
@@ -973,11 +973,12 @@ function locatorNode(target, controls, links) {
 /**
  * Every Test Map row the seed writes for the project, given the ids it assigned:
  * `caseIds` maps a test title to its test case id, `runIds` lists the project's
- * runs oldest first, and `features` maps a test title to its `piwi:feature` tag.
+ * runs oldest first, `features` maps a test title to its `piwi:feature` tag, and
+ * `escapedFixCommit` is the commit failure cluster 10's fix landed in.
  * The graph was built over the project's history, so nodes are first seen in its
  * first run; the single-sign-on settings link is new in the latest one.
  */
-export function buildWebDashboardTestMap({ caseIds, runIds, features, at }) {
+export function buildWebDashboardTestMap({ caseIds, runIds, features, escapedFixCommit, at }) {
   const projectId = WEB_DASHBOARD_PROJECT_ID;
   const firstRun = runIds[0];
   const latestRun = runIds[runIds.length - 1];
@@ -1041,7 +1042,8 @@ export function buildWebDashboardTestMap({ caseIds, runIds, features, at }) {
       addEdge('handler', spec.handler, 'calls', 'dependency', dep);
     }
   }
-  for (const { commit, files } of RECORDED_CHANGES) {
+  if (!escapedFixCommit) throw new Error('web-dashboard Test Map: cluster 10 has no fix commit');
+  for (const { commit, files } of recordedChanges(escapedFixCommit)) {
     for (const file of files) addEdge('commit', commit, 'changes', 'file', file);
   }
   for (const [route, responses] of Object.entries(DECLARED_ROUTES)) {
