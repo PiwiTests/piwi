@@ -195,6 +195,7 @@ export async function buildTraceCallStack(
     frames,
     hasSources: frames.some((f) => f.source),
     apiName: action.apiName,
+    title: action.label ?? action.apiName,
     errorMessage: action.error?.message?.slice(0, 500),
   };
 }
@@ -675,7 +676,7 @@ export function traceImageContentType(bytes: Uint8Array): string | null {
 
 /** Whether an action carries any aria or screen snapshot (either phase). */
 function actionHasSnapshot(a: TraceAction): boolean {
-  return !!(a.ariaSnapshotBefore || a.ariaSnapshotAfter || a.screenshotBefore || a.screenshotAfter);
+  return !a.internal && !!(a.ariaSnapshotBefore || a.ariaSnapshotAfter || a.screenshotBefore || a.screenshotAfter);
 }
 
 /** The trace-relative file recorded for one action's snapshot phase, or null. */
@@ -724,7 +725,7 @@ export function buildTraceSnapshots(
   const steps: TraceSnapshotStep[] = parsed.actions.filter(actionHasSnapshot).map((a, i) => ({
     callId: a.callId,
     index: i,
-    title: a.apiName || a.method || 'step',
+    title: a.label ?? a.apiName,
     failed: a.callId === failingCallId,
     startTime: a.startTime,
     aria: { before: !!a.ariaSnapshotBefore, after: !!a.ariaSnapshotAfter },
@@ -873,8 +874,9 @@ export function formatTraceCallStackSection(
     frames.findIndex((f) => f.inProject),
   );
   const lines: string[] = ['## Full Call Stack (from trace)'];
-  if (result.apiName) {
-    lines.push(`Failing action: \`${result.apiName}\`${result.errorMessage ? ` — ${result.errorMessage}` : ''}`);
+  const named = result.title ?? result.apiName;
+  if (named) {
+    lines.push(`Failing action: \`${named}\`${result.errorMessage ? ` — ${result.errorMessage}` : ''}`);
   }
   frames.forEach((frame, i) => {
     const fn = frame.functionName ? ` in \`${frame.functionName}\`` : '';

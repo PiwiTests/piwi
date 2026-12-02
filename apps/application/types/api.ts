@@ -870,8 +870,10 @@ export interface TraceCallStackResponse {
   frames?: TraceStackFrame[];
   /** False when the trace was recorded without embedded sources — frames render header-only. */
   hasSources?: boolean;
-  /** The action whose stack is shown (normally the failing action). */
+  /** The action whose stack is shown (normally the failing action), by its protocol name (`Frame.click`). */
   apiName?: string;
+  /** The same action as a reader knows it (`Click getByRole('button')`), typed text and secrets hidden. */
+  title?: string;
   errorMessage?: string;
 }
 
@@ -942,7 +944,7 @@ export interface TraceSnapshotStep {
   callId: string;
   /** Position of the action in trace order. */
   index: number;
-  /** Display title of the step (the action's api name). */
+  /** Display title of the step: the action as a reader knows it (`Click getByRole('button')`), typed text hidden. */
   title: string;
   /** True when this is the failing action. */
   failed: boolean;

@@ -131,7 +131,7 @@ export function formatFailingActionSection(
   if (data.timeoutFallback) {
     lines.push('- **Note**: test timed out during this action — no error struct recorded by Playwright');
   }
-  lines.push(`- Action: ${action.apiName}`);
+  lines.push(`- Action: ${action.label ?? action.apiName}`);
   if (action.method) lines.push(`- Method: ${action.class ?? ''}.${action.method}`);
   if (action.params?.selector) lines.push(`- Selector: \`${String(action.params.selector)}\``);
   if (action.params?.url) lines.push(`- URL: ${String(action.params.url)}`);
@@ -164,7 +164,9 @@ export function formatFailingActionSection(
   // Nearby actions (before the failing one). An earlier errored action that
   // does not hold the failing one raised an error the test caught.
   const startIdx = Math.max(0, data.failingActionIndex - maxTraceActions);
-  const nearbyActions = data.actions.slice(startIdx, data.failingActionIndex + 1);
+  const nearbyActions = data.actions
+    .slice(startIdx, data.failingActionIndex + 1)
+    .filter((a) => !a.internal || a === data.failingAction);
   if (nearbyActions.length > 1) {
     lines.push('', '### Actions Leading to Failure');
     for (const a of nearbyActions) {
@@ -174,7 +176,7 @@ export function formatFailingActionSection(
           : a.error && !actionHolds(data.actions, a, action)
             ? ' (error caught, the test continued)'
             : '';
-      lines.push(`- ${a.apiName}${marker}`);
+      lines.push(`- ${a.label ?? a.apiName}${marker}`);
     }
   }
 

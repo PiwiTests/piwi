@@ -8,9 +8,12 @@
  *
  * We only parse what is useful for the diagnosis context and DOM snapshots.
  */
+import { hideSecretsInText, hideTypedText } from '@piwitests/core/mask';
+import { stepLabel } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
 import { pageErrorStackPlace, pageErrorText } from '#shared/error-text';
 import { sameCodeLocation } from '#shared/step-tree';
+import { traceCallAction } from '#shared/video-actions';
 import { safeStorageSegment } from './sanitize-filename';
 
 /** A source position, as a trace records a call site or an error's stack frame. */
@@ -22,7 +25,23 @@ export interface TraceSourceFrame {
 
 export interface TraceAction {
   callId: string;
+  /** The call's protocol name (`Frame.click`), or the API name an older trace records (`locator.click`). */
   apiName: string;
+  /**
+   * The name a reader knows the action by, set by the parser (`traceActionLabel`): `Click getByRole('button')`, with
+   * the text a fill types and anything shaped like a secret hidden.
+   */
+  label?: string;
+  /** The title the trace gives a runner action (`Click`, `Expect "toHaveText"`, `Fixture "page"`). */
+  title?: string;
+  /** What the runner action acts on, beside its title: a locator, a URL. */
+  subtitle?: string;
+  /** The group Playwright files a runner action under (`configuration`, `route`). */
+  group?: string;
+  /** The runner action a library call ran for (`pw:api@44`), by its `callId`. */
+  stepId?: string;
+  /** A call Playwright makes for itself (`Page.__waitInfo__`): no list of the test's actions shows it. */
+  internal?: boolean;
   class?: string;
   method?: string;
   params?: Record<string, unknown>;
@@ -356,6 +375,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         beforeSnapshot,
       };
       if (typeof evt.parentId === 'string') action.parentId = evt.parentId;
+      readNaming(evt, action);
       const location = topFrame(evt.stack);
       if (location) action.location = location;
       openActions.set(callId, action);
@@ -483,6 +503,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         beforeSnapshot: beforeSnapshots.get(callId) || (pointers.beforeSnapshot as string),
         afterSnapshot: pointers.afterSnapshot as string,
       };
+      readNaming(evt, action);
       // A trace that carries both a `before` and an `action` for the same call
       // gets the self-contained event's defined fields folded into the open
       // action rather than a duplicate row.
@@ -551,6 +572,8 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
     }
   }
 
+  nameActions(actions);
+
   // Find the failing action: the one that raised the test's own error, then the
   // timeout fallback.
   let failingIndex = fatalActionIndex(actions, errors);
@@ -586,6 +609,49 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
     timeoutFallback,
     traceEndTime,
   };
+}
+
+/** The naming fields a `before` or `action` event carries (`title`, `subtitle`, `group`, `stepId`), onto its action. */
+function readNaming(evt: Record<string, unknown>, action: TraceAction): void {
+  for (const key of ['title', 'subtitle', 'group', 'stepId'] as const) {
+    const value = evt[key];
+    if (typeof value === 'string' && value.trim()) action[key] = value;
+  }
+  if (typeof action.method === 'string' && /^__\w+__$/.test(action.method)) action.internal = true;
+}
+
+/** The longest label an action gets; a longer one is cut. */
+const MAX_LABEL = 300;
+
+/**
+ * The name a reader knows an action by: a runner action's own title and subtitle (`Click getByRole('button')`); for a
+ * library call, the title of the runner action it ran for, else the API name an older trace records
+ * (`locator.click`), else its label as the video marks give it (`traceCallAction`), else its protocol name
+ * (`Frame.click`). The text a fill or a typing writes, and anything shaped like a secret, is hidden, as in every call
+ * title Piwi shows.
+ */
+export function traceActionLabel(action: TraceAction, runner: TraceAction | undefined): string {
+  const named = action.title ?? runner?.title;
+  const own = named
+    ? stepLabel({ title: named, subtitle: action.title ? action.subtitle : runner?.subtitle })
+    : recordsApiName(action)
+      ? action.apiName
+      : (traceCallAction(action)?.label ?? action.apiName);
+  return hideSecretsInText(hideTypedText(own)).slice(0, MAX_LABEL);
+}
+
+/** Whether the trace recorded the action's API name (`locator.click`, before 1.5x), not only its class and method. */
+function recordsApiName(action: TraceAction): boolean {
+  const { apiName, method } = action;
+  return apiName !== 'unknown' && apiName !== method && apiName !== `${action.class}.${method}`;
+}
+
+/** Give every action its `label`, a library call reading the runner action its `stepId` names. */
+function nameActions(actions: TraceAction[]): void {
+  const runners = new Map(actions.filter((a) => a.class === 'Test').map((a) => [a.callId, a]));
+  for (const action of actions) {
+    action.label = traceActionLabel(action, action.stepId ? runners.get(action.stepId) : undefined);
+  }
 }
 
 /** A `screencast-frame` event as a frame, or null when it names no image, no page or no time. */
