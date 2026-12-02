@@ -59,7 +59,7 @@ export const PROJECTS_ANCHORS = [
     kind: 'block',
     pages: ['/projects/[id]'],
     describes:
-      'The project’s Filters: environment, branch and Full runs only, which scope the header and every tab that reads run history, remembered per project.',
+      'The project’s Filters: environment, branch and Full runs only scope every tab that reads run history; Kept runs only, on the Runs tab, lists the kept runs.',
     help: 'project.filters',
     doc: 'features/ui-overview#project-detail',
     sample: { route: '/projects/1', expect: PROJECT_1 },
@@ -159,8 +159,7 @@ export const PROJECTS_ANCHORS = [
     kind: 'block',
     pages: ['/projects/[id]'],
     reveal: [{ query: { tab: 'runs' } }],
-    describes:
-      'The Runs tab’s runs table, its toolbar holding the selection, Kept runs only and the pages: tick two runs to Compare what changed, or any to delete them.',
+    describes: 'The Runs tab’s runs table, 25 to a page: tick two runs to Compare what changed, or any to delete them.',
     doc: 'features/run-changes',
     sample: { route: '/projects/1?tab=runs', expect: PROJECT_1 },
   },

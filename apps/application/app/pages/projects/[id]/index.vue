@@ -279,22 +279,10 @@ const listedRuns = computed(() =>
   joinOwnRuns(filteredRuns.value, (project.value?.ownRuns ?? []).filter(inDrillPeriod)),
 );
 
-function resetFilters(): void {
-  filters.value = defaultProjectFilters();
-}
-
-const filtersActive = computed(
-  () =>
-    filters.value.environments.length > 0 ||
-    (!!defaultEnvironment.value && !!filters.value.allEnvironments) ||
-    filters.value.branches.length > 0 ||
-    !!filters.value.allBranches ||
-    !filters.value.fullRunsOnly,
-);
-
 // === RUNS TAB: kept runs ===
 // Kept runs are mostly old, past the recent window the project loads, so the
-// "Kept runs only" view reads them from their own endpoint.
+// "Kept runs only" view reads them from their own endpoint. The Filters block
+// offers the toggle on the Runs tab alone (`keptOnlyOffered`).
 const keptOnly = useViewState('runs:kept-only', () => false);
 const { data: keptRunsData, refresh: refreshKeptRuns } = useFetch<{ items: TestRunSummary[]; total: number }>(
   `/api/projects/${projectId}/kept-runs`,
@@ -304,6 +292,21 @@ const filteredKeptRuns = computed(() =>
   (keptRunsData.value?.items ?? []).filter((run) => inRunsList(run) && inDrillPeriod(run)),
 );
 const tableRuns = computed(() => (keptOnly.value ? filteredKeptRuns.value : listedRuns.value));
+
+function resetFilters(): void {
+  filters.value = defaultProjectFilters();
+  keptOnly.value = false;
+}
+
+const filtersActive = computed(
+  () =>
+    filters.value.environments.length > 0 ||
+    (!!defaultEnvironment.value && !!filters.value.allEnvironments) ||
+    filters.value.branches.length > 0 ||
+    !!filters.value.allBranches ||
+    !filters.value.fullRunsOnly ||
+    (keptOnly.value && keptOnlyOffered.value),
+);
 
 // The table shows one page of runs at a time, so the page's HTML and its
 // hydration stay the same size however many runs are loaded; the chart above it
@@ -329,12 +332,12 @@ const pagedRuns = computed(() =>
 // A new sort starts from its first page.
 watch(runsSorting, () => (runsPage.value = 1), { deep: true });
 const runsPageCount = computed(() => Math.max(1, Math.ceil(tableRuns.value.length / RUNS_PAGE_SIZE)));
-/** "Runs 1–25 of 64": the rows of the page on screen. */
+/** "Runs 1–25 of 64": the rows of the page on screen, beside the pages. */
 const runsRange = computed(() => {
   const total = tableRuns.value.length;
   const first = (runsPage.value - 1) * RUNS_PAGE_SIZE + 1;
   const last = Math.min(total, runsPage.value * RUNS_PAGE_SIZE);
-  return total > RUNS_PAGE_SIZE ? `Runs ${first}–${last} of ${total}` : `${total} run${total === 1 ? '' : 's'}`;
+  return `Runs ${first}–${last} of ${total}`;
 });
 // A narrower filter (or a deleted run) can leave the page past the last one.
 watch(tableRuns, (rows) => {
@@ -395,6 +398,7 @@ const filtersSummary = computed(() => {
     // As the bar: the policy reads only once a run is off the default branch.
     branchPolicy: availableBranches.value.some((branch) => branch !== defaultBranch.value),
     defaultBranch: defaultBranch.value,
+    extra: keptOnly.value && keptOnlyOffered.value ? ['kept runs only'] : [],
     hidden,
   });
 });
@@ -533,6 +537,8 @@ const ALIAS_SEGMENT: Record<string, FailureSegment> = {
 };
 
 const activeTab = ref<TabValue>('runs');
+/** The Filters block offers Kept runs only on the Runs tab, once the project keeps a run. */
+const keptOnlyOffered = computed(() => activeTab.value === 'runs' && keptRunsData.value.total > 0);
 const failureSegment = useViewState<FailureSegment>('failures:segment', () => 'clusters');
 
 // The Quarantine segment follows the `quarantine` capability: a project that
@@ -616,6 +622,9 @@ const { rows: waitingRows } = await useWaitingRuns(Number(projectId), {
   shown: () => activeTab.value === 'runs' && !keptOnly.value && !drill.value?.period,
   sent: () => sentDispatch.value,
 });
+// Whether waiting rows sit above the runs list: the table's headers then take a
+// line above them, and the phone cards no inset of their own.
+const waitingRowsShown = computed(() => !keptOnly.value && !drill.value?.period && waitingRows.value.length > 0);
 
 // The page scrolls inside its own body; each tab keeps its position for when
 // the user comes back to the project. From `lg` up the Runs tab fills the
@@ -643,7 +652,7 @@ const failuresCount = computed(() => clustersCount.value.open + (flakyCount.valu
 
 /** The count a tab's label carries, for the tabs that show one. */
 const tabCounts = computed<Partial<Record<TabValue, number>>>(() => ({
-  runs: listedRuns.value.length,
+  runs: tableRuns.value.length,
   tests: testCasesTotal.value ?? undefined,
   failures: failuresCount.value > 0 ? failuresCount.value : undefined,
 }));
@@ -1131,7 +1140,21 @@ const moreMenuItems = computed(() => {
             :environment-policy="!!defaultEnvironment"
             :default-environment="defaultEnvironment?.name"
             :show-reset="false"
-          />
+          >
+            <!-- Read by the runs list alone, so offered on the Runs tab only -->
+            <template v-if="keptOnlyOffered" #trailing>
+              <div class="flex items-center gap-1.5">
+                <label
+                  class="flex items-center gap-1.5 cursor-pointer select-none text-sm text-muted hover:text-default transition-colors"
+                  data-shot="kept-runs-toggle"
+                >
+                  <UCheckbox v-model="keptOnly" size="sm" />
+                  Kept runs only ({{ filteredKeptRuns.length }})
+                </label>
+                <HelpHint topic="run.keep" />
+              </div>
+            </template>
+          </FilterBar>
           <template
             v-if="drill || hiddenRuns.partial > 0 || hiddenRuns.otherBranches > 0 || hiddenRuns.otherEnvironments > 0"
             #notes
@@ -1204,100 +1227,51 @@ const moreMenuItems = computed(() => {
             data-shot="runs-table"
             data-tour="project-runs-table"
           >
-            <!-- One toolbar: the selection or the rows shown, then Kept runs only and the pages -->
+            <!-- Only while runs are selected: what the selection can do -->
             <div
-              v-if="tableRuns.length > 0 || selectedRunIds.length > 0 || keptRunsData.total > 0"
-              class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 min-h-12"
-              data-testid="runs-toolbar"
+              v-if="selectedRunIds.length > 0"
+              class="shrink-0 flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4 min-h-12"
+              aria-live="polite"
+              data-testid="runs-selection"
             >
-              <div class="flex flex-wrap items-center gap-2 min-w-0" aria-live="polite">
-                <template v-if="selectedRunIds.length > 0">
-                  <span class="text-sm font-semibold text-highlighted">
-                    {{ selectedRunIds.length }} run{{ selectedRunIds.length > 1 ? 's' : '' }} selected
-                  </span>
-                  <UButton
-                    v-if="selectedRunIds.length === 2"
-                    icon="i-lucide-git-compare-arrows"
-                    size="xs"
-                    color="primary"
-                    label="Compare"
-                    @click="compareSelectedRuns"
-                  />
-                  <span v-else-if="selectedRunIds.length === 1" class="text-xs text-muted">
-                    Select another run to compare
-                  </span>
-                  <UButton
-                    v-if="canDeleteRuns"
-                    icon="i-lucide-trash-2"
-                    size="xs"
-                    color="neutral"
-                    variant="outline"
-                    label="Delete"
-                    :title="`Delete the ${selectedRunIds.length === 1 ? 'selected run' : `${selectedRunIds.length} selected runs`}`"
-                    @click="deleteSelectedRuns"
-                  />
-                  <UButton
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    icon="i-lucide-x"
-                    label="Clear"
-                    @click="selectedRunIds = []"
-                  />
-                </template>
-                <span v-else-if="tableRuns.length > 0" class="text-xs text-muted tabular-nums" data-testid="runs-range">
-                  {{ runsRange }}
-                </span>
-              </div>
-
-              <div class="ml-auto flex items-center gap-3">
-                <div v-if="keptRunsData.total > 0" class="flex items-center gap-1.5">
-                  <label
-                    class="flex items-center gap-1.5 cursor-pointer select-none text-sm text-muted hover:text-default transition-colors"
-                    data-shot="kept-runs-toggle"
-                  >
-                    <UCheckbox v-model="keptOnly" size="sm" />
-                    Kept runs only ({{ filteredKeptRuns.length }})
-                  </label>
-                  <HelpHint topic="run.keep" />
-                </div>
-                <nav
-                  v-if="tableRuns.length > RUNS_PAGE_SIZE"
-                  class="flex items-center gap-1"
-                  aria-label="Pages of runs"
-                  data-testid="runs-pagination"
-                >
-                  <span v-if="selectedRunIds.length > 0" class="text-xs text-muted tabular-nums">
-                    {{ runsPage }} / {{ runsPageCount }}
-                  </span>
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-chevron-left"
-                    aria-label="Previous page"
-                    title="Previous page"
-                    :disabled="runsPage <= 1"
-                    @click="runsPage--"
-                  />
-                  <UButton
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    icon="i-lucide-chevron-right"
-                    aria-label="Next page"
-                    title="Next page"
-                    :disabled="runsPage >= runsPageCount"
-                    @click="runsPage++"
-                  />
-                </nav>
-              </div>
+              <span class="text-sm font-semibold text-highlighted">
+                {{ selectedRunIds.length }} run{{ selectedRunIds.length > 1 ? 's' : '' }} selected
+              </span>
+              <UButton
+                v-if="selectedRunIds.length === 2"
+                icon="i-lucide-git-compare-arrows"
+                size="xs"
+                color="primary"
+                label="Compare"
+                @click="compareSelectedRuns"
+              />
+              <span v-else-if="selectedRunIds.length === 1" class="text-xs text-muted">
+                Select another run to compare
+              </span>
+              <UButton
+                v-if="canDeleteRuns"
+                icon="i-lucide-trash-2"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Delete"
+                :title="`Delete the ${selectedRunIds.length === 1 ? 'selected run' : `${selectedRunIds.length} selected runs`}`"
+                @click="deleteSelectedRuns"
+              />
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-x"
+                label="Clear"
+                @click="selectedRunIds = []"
+              />
             </div>
 
             <!-- Bounded from lg up, so the runs table keeps its room however many rows wait -->
             <ProjectWaitingRuns
-              v-if="!keptOnly && !drill?.period"
-              class="shrink-0 px-3 sm:px-4 lg:max-h-36 lg:overflow-y-auto"
+              v-if="waitingRowsShown"
+              class="shrink-0 px-3 pt-3 sm:px-4 lg:max-h-36 lg:overflow-y-auto"
               :rows="waitingRows"
             />
 
@@ -1316,7 +1290,11 @@ const moreMenuItems = computed(() => {
                 base: 'w-full border-separate border-spacing-0',
                 thead: '[&>tr]:bg-elevated [&>tr]:after:content-none',
                 tbody: '[&>tr]:last:[&>td]:border-b-0 [&>tr]:hover:bg-gray-50 dark:[&>tr]:hover:bg-gray-900/50',
-                th: 'px-2 py-2.5 whitespace-nowrap border-y border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
+                th: [
+                  'px-2 py-2.5 whitespace-nowrap border-b border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
+                  // At the card's top edge the card's own border is the line above the headers.
+                  selectedRunIds.length > 0 || waitingRowsShown ? 'border-t' : '',
+                ],
                 td: 'px-2 py-2 border-b border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
               }"
             >
@@ -1470,6 +1448,7 @@ const moreMenuItems = computed(() => {
             <LazyProjectRunCards
               v-if="tableRuns.length"
               class="px-3 sm:px-4 pb-3"
+              :class="{ 'pt-3': !waitingRowsShown }"
               hydrate-on-visible
               :runs="pagedRuns"
               :selected-run-ids="selectedRunIds"
@@ -1478,6 +1457,37 @@ const moreMenuItems = computed(() => {
               :environment-name="environmentNameOf"
               @toggle="toggleRunSelection"
             />
+
+            <nav
+              v-if="tableRuns.length > RUNS_PAGE_SIZE"
+              class="shrink-0 flex items-center justify-end gap-1 border-t border-default px-3 py-1 sm:px-4"
+              aria-label="Pages of runs"
+              data-testid="runs-pagination"
+            >
+              <span class="me-1 text-xs text-muted tabular-nums" aria-live="polite" data-testid="runs-range">
+                {{ runsRange }}
+              </span>
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-chevron-left"
+                aria-label="Previous page"
+                title="Previous page"
+                :disabled="runsPage <= 1"
+                @click="runsPage--"
+              />
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                icon="i-lucide-chevron-right"
+                aria-label="Next page"
+                title="Next page"
+                :disabled="runsPage >= runsPageCount"
+                @click="runsPage++"
+              />
+            </nav>
 
             <div v-if="tableRuns.length === 0 && recentRuns.length > 0" class="text-center py-8 text-gray-500">
               {{ keptOnly ? 'No kept runs match the current filters.' : 'No test runs match the current filters.' }}

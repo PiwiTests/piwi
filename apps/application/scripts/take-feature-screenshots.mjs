@@ -6981,7 +6981,8 @@ const SCENES = [
   },
   {
     name: 'kept-runs-table',
-    description: 'Project runs table: lock on kept runs, and the Kept runs only view reaching past the loaded window',
+    description:
+      'Project runs table: lock on kept runs, and the Kept runs only view of the Filters block reaching past the loaded window',
     route: '/projects/1',
     viewport: { width: 1280, height: 1400 },
     async run({ page, shoot, settle }) {
@@ -6989,15 +6990,17 @@ const SCENES = [
       await shoot('all', { of: '[data-shot="runs-table"]', pad: 8 });
       await page.locator('[data-shot="kept-runs-toggle"]').click();
       await settle();
+      await shoot('filters', { of: '[data-shot="project-filters"]', pad: 8 });
       await shoot('kept-only', { of: '[data-shot="runs-table"]', pad: 8 });
     },
   },
   {
     name: 'kept-runs-table-mobile',
-    description: 'Project runs cards at phone width: the lock on kept runs and the Kept runs only toggle',
+    description: 'Project runs cards at phone width under Kept runs only, ticked in the unfolded Filters block',
     route: '/projects/1',
     viewport: { width: 390, height: 1400 },
     async run({ page, shoot, settle }) {
+      await page.getByTestId('project-filters-toggle').click();
       await page.locator('[data-shot="kept-runs-toggle"]').waitFor();
       await page.locator('[data-shot="kept-runs-toggle"]').click();
       await settle();

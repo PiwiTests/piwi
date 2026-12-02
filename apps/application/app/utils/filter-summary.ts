@@ -1,6 +1,6 @@
 /**
  * The one line a folded Filters block reads for a `FilterBar`: each control the
- * bar shows, as it is set, then what the filters hide.
+ * bar shows, as it is set, then the page's own controls, then what the filters hide.
  */
 import type { FilterBarState } from '~/components/shared/FilterBar.vue';
 
@@ -16,6 +16,8 @@ export interface FilterSummaryOptions {
   /** With no branch picked, the bar reads the default branch unless `allBranches` is set. */
   branchPolicy?: boolean;
   defaultBranch?: string | null;
+  /** The controls the page adds after the bar's own, as they are set ("kept runs only"). */
+  extra?: string[];
   /** What the filters hide, in words ("3 partial runs hidden"). */
   hidden?: string[];
   /** The words an environment value shows (a project's environment by its name); the value itself by default. */
@@ -45,7 +47,7 @@ export function filterBarSummary(state: FilterBarState, options: FilterSummaryOp
     else parts.push('all branches');
   }
   parts.push(state.fullRunsOnly ? 'full runs only' : 'partial runs included');
-  return [...parts, ...(options.hidden ?? [])].join(' · ');
+  return [...parts, ...(options.extra ?? []), ...(options.hidden ?? [])].join(' · ');
 }
 
 /** "3 partial runs hidden", "1 run on another branch hidden": the words for a count of hidden runs. */

@@ -8,7 +8,8 @@ import { PROJECT } from '#shared/test-project-names';
  * entry, and the card list that replaces the table below `md` only where it
  * shows. Each still works as it did when built with the page. From `lg` up the
  * list fills the height the page leaves and scrolls on its own, its column
- * headers in view.
+ * headers in view. The table opens its card: the selection's actions show
+ * while a run is ticked, and the pages sit under the list.
  */
 
 async function submitRun(request: APIRequestContext, minutesAgo: number) {
@@ -159,5 +160,35 @@ test.describe('Runs list', () => {
         .length;
     });
     expect(visibleRows).toBeGreaterThanOrEqual(2);
+  });
+
+  test('the table opens the card, the selection shows only while a run is ticked, the pages sit below', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await openRuns(page, projectId);
+    const card = page.locator('[data-shot="runs-table"]');
+    const table = page.getByTestId('runs-list');
+    await expect(table.locator('tbody tr')).toHaveCount(25);
+
+    // The tab counts the rows and the filters hold Kept runs only, so no line sits above the table.
+    await expect(page.getByTestId('runs-selection')).toHaveCount(0);
+    const cardTop = await card.evaluate((el) => el.getBoundingClientRect().top);
+    const headTop = await table.locator('thead').evaluate((head) => head.getBoundingClientRect().top);
+    expect(headTop - cardTop).toBeLessThanOrEqual(1);
+
+    const pages = page.getByTestId('runs-pagination');
+    await expect(pages).toContainText('Runs 1–25 of');
+    const tableBottom = await table.evaluate((root) => root.getBoundingClientRect().bottom);
+    const pagesTop = await pages.evaluate((nav) => nav.getBoundingClientRect().top);
+    expect(pagesTop).toBeGreaterThanOrEqual(tableBottom - 1);
+
+    await page.getByRole('checkbox', { name: `Select run #${runId}` }).check();
+    await expect(page.getByTestId('runs-selection')).toContainText('1 run selected');
+    await page.getByTestId('runs-selection').getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByTestId('runs-selection')).toHaveCount(0);
+
+    await pages.getByRole('button', { name: 'Next page' }).click();
+    await expect(pages).toContainText('Runs 26–');
   });
 });
