@@ -51,6 +51,12 @@ describe('filterBarSummary', () => {
       'All environments · full runs only · 3 partial runs hidden',
     );
   });
+
+  test('reads the page’s own controls after the bar’s, before what is hidden', () => {
+    expect(filterBarSummary(DEFAULTS, { extra: ['kept runs only'], hidden: [hiddenRunsPhrase(3, 'partial')] })).toBe(
+      'All environments · all branches · full runs only · kept runs only · 3 partial runs hidden',
+    );
+  });
 });
 
 describe('hiddenRunsPhrase', () => {

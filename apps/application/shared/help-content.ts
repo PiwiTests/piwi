@@ -480,6 +480,7 @@ export const HELP_TOPICS = {
       '- **Branch only** — the Code view of the Coverage tab reads the one branch picked; coverage is read per commit, so environments and **Full runs only** do not apply.',
       '- **Branch** — with none picked, the default branch and the runs that report no branch; **All branches** reads every branch.',
       '- **Environment** — with none picked, the project’s default environment when it has one, never a run with no environment; **All environments** reads every environment.',
+      '- **Kept runs only** — on the Runs tab, once a run is kept: the list shows the kept runs alone, however far back. The other tabs ignore it.',
     ].join('\n'),
     doc: 'features/ui-overview#project-detail',
   },

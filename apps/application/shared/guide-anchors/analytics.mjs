@@ -123,8 +123,7 @@ export const ANALYTICS_ANCHORS = [
     kind: 'block',
     pages: DASHBOARD_PAGES,
     describes:
-      'The branch policy of the Filters block: count the runs on each project’s default branch only, or the runs on every branch.',
-    shownWhen: 'While no branch is picked by hand.',
+      'The branch select of the Filters block, its list opening with the policy: each project’s default branch only, or every branch.',
     help: 'analytics.branch-policy',
     doc: 'features/analytics#branch-policy',
     sample: { route: '/analytics' },
@@ -134,8 +133,8 @@ export const ANALYTICS_ANCHORS = [
     kind: 'block',
     pages: DASHBOARD_PAGES,
     describes:
-      'The environment policy of the Filters block: count each project’s default environment only, or every environment.',
-    shownWhen: 'While no environment is picked by hand and a project in reach has a default environment.',
+      'The environment select of the Filters block, its list opening with the policy: each project’s default environment only, or every environment.',
+    shownWhen: 'While a project in reach has a default environment, or All environments is on.',
     help: 'analytics.environment-policy',
     doc: 'features/analytics#environment-policy',
     sample: { route: '/analytics' },

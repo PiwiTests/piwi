@@ -185,8 +185,9 @@ views are exempt only where a rule says so.
   brings the rows back (`HiddenRunsNote`: _Include partial runs_, _Show all branches_). No full-width `UAlert`, no solid
   button.
 - **A list's own controls stay with the list**: a search box, status chips, a sort or a window only one list reads go
-  in its card or toolbar (`FilterToolbar`). Exception: the run page's outcome filter is the count bar in its header, so
-  its Tests list has no status chips ([`adr/run-page-room.md`](../../../adr/run-page-room.md)).
+  in its card or toolbar (`FilterToolbar`). Exceptions: the run page's outcome filter is the count bar in its header, so
+  its Tests list has no status chips ([`adr/run-page-room.md`](../../../adr/run-page-room.md)); the project page's
+  _Kept runs only_ sits in its Filters block, hidden but keeping its room off the Runs tab, so the runs card has no toolbar line.
 - **A page shows its lists as the user left them** when they come back (Back, a breadcrumb, a link): search, filters,
   sort, open groups, page, _Show all_, scroll position. Hold that state with `useViewState(key, init)`
   (`app/composables/useViewState.ts`, kept per route path until a reload), never a plain `ref`: a `UTable` sort is

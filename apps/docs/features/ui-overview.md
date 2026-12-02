@@ -51,7 +51,8 @@ stands: the latest run that [ran to its end](/guide/concepts#test-run) and the [
 and quarantined tests, each a link. On a wide screen (1280 px and up) the run trend chart sits beside them, on every tab. The **Filters** block under it (environment, branch, full runs only) scopes the
 header and every tab that reads run history; with nothing picked it reads the
 [default branch](./branches#the-default-branch) and [environment](./environments#default-environment), and a note counts the runs it hides,
-[your own](/guide/getting-started#_3-run-your-tests) aside, which the runs table lists all the same. Beside the
+[your own](/guide/getting-started#_3-run-your-tests) aside, which the runs table lists all the same. On the Runs tab it
+also offers **Kept runs only**, which lists the [kept runs](/operate/storage#keeping-runs-forever) alone. Beside the
 [**Quality report**](./quality-reports) and [**Import**](/guide/importing-runs) buttons, **More actions** holds Edit,
 [Test functions](./test-functions), [Selections](./test-selection), [Locators](#locators),
 [Bug reports](#bug-reports), **Schedule a quality report…**, Delete and Refresh. On a project's pages, the command
@@ -59,7 +60,7 @@ palette lists its tabs and the pages of this menu. The tabs:
 
 - **Runs**: the runs table, 25 to a page, under the run trend chart with its [timeline markers](./timeline-markers)
   on a narrower screen. From 1024 px up the table fills the height left and scrolls on its own, its column
-  headers in view; its toolbar holds the selection, **Kept runs only** and the pages. Select two and **Compare**
+  headers in view, and the pages below it. Select two and **Compare**
   [what changed](./run-changes) between them, or select any number, page by page, and
   [delete them](/operate/storage#storage-management). Above it wait the CI dispatches whose
   run has not reported or still runs, and your own run requests ([Waiting rows](./ci-rerun#waiting-rows)).

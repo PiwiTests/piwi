@@ -66,21 +66,15 @@ const singleProjectId = computed(() => {
   return props.availableProjects.length === 1 ? props.availableProjects[0]!.id : null;
 });
 
-// The default branch, or every branch. Picking branches by
-// hand overrides the policy, so the policy control steps aside.
-const allBranches = computed({
-  get: () => props.modelValue.allBranches,
-  set: (val: boolean) => patch({ allBranches: val }),
-});
-
-// The environment, branch and full-runs controls come from the shared FilterBar,
-// so analytics never grows its own copy of them. The project and branch policy
-// pickers are analytics-only and ride in FilterBar's slots.
+// The environment, branch and full-runs controls, with their policies, come from
+// the shared FilterBar, so analytics never grows its own copy of them. The
+// project picker is analytics-only and rides in FilterBar's leading slot.
 const filterBar = computed<FilterBarState>({
   get: () => ({
     environments: props.modelValue.environments,
     allEnvironments: props.modelValue.allEnvironments,
     branches: props.modelValue.branches,
+    allBranches: props.modelValue.allBranches,
     fullRunsOnly: props.modelValue.fullRunsOnly,
   }),
   set: (val) =>
@@ -88,14 +82,21 @@ const filterBar = computed<FilterBarState>({
       environments: val.environments,
       allEnvironments: !!val.allEnvironments,
       branches: val.branches,
+      allBranches: !!val.allBranches,
       fullRunsOnly: val.fullRunsOnly,
     }),
 });
 
-/** What the environment policy's select carries: its guide anchor and test id. */
+/** What the environment select carries while it offers the policy: its guide anchor and test id. */
 const ENVIRONMENT_POLICY_ATTRS = {
   'data-tour': 'analytics-environment-policy',
   'data-testid': 'analytics-environment-policy',
+};
+
+/** What the branch select carries while it offers the policy: its guide anchor and test id. */
+const BRANCH_POLICY_ATTRS = {
+  'data-tour': 'analytics-branch-policy',
+  'data-testid': 'analytics-branch-policy',
 };
 
 /** The words an environment value shows: its choice's label, else the value. */
@@ -181,7 +182,9 @@ const activeSummary = computed(() => {
           v-model="filterBar"
           :available-environments="availableEnvironments"
           :available-branches="availableBranches"
-          branch-placeholder="Pick branches"
+          branch-policy
+          branch-policy-help="analytics.branch-policy"
+          :branch-policy-attrs="BRANCH_POLICY_ATTRS"
           :environment-policy="defaultEnvironments || modelValue.allEnvironments"
           :default-environment="defaultEnvironment"
           environment-policy-help="analytics.environment-policy"
@@ -215,16 +218,6 @@ const activeSummary = computed(() => {
                 </div>
               </template>
             </USelectMenu>
-          </template>
-
-          <template #after-branches>
-            <BranchPolicySelect
-              v-if="modelValue.branches.length === 0"
-              v-model="allBranches"
-              help="analytics.branch-policy"
-              data-testid="analytics-branch-policy"
-              data-tour="analytics-branch-policy"
-            />
           </template>
         </FilterBar>
       </dd>

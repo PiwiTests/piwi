@@ -179,7 +179,7 @@ test.describe.serial('Waiting rows, a CI dispatch', () => {
     await expect(row).toContainText('dispatched');
     await expect(row).toContainText('by Ana');
     await expect(row.getByRole('link', { name: 'Open in CI' })).toHaveCount(0);
-    const keptOnly = page.getByText('Kept runs only');
+    const keptOnly = page.locator('[data-shot="kept-runs-toggle"]');
     await keptOnly.click();
     await expect(row).toHaveCount(0);
     // Shown again, the rows are read again.
