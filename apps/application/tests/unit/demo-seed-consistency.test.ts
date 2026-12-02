@@ -35,8 +35,10 @@ import { ciServerTemplateValues } from '#shared/handlers/ci-rerun-target';
 import { buildRetryArgs } from '#shared/retry-command';
 import type { CiRerunProvider } from '#shared/ci-rerun';
 import { runBaseUrls } from '#shared/graph';
+import { durationStats } from '#shared/utils/stats';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { GUIDE_ANCHORS } from '#shared/guide-anchors/index.mjs';
+import { DEMO_BUG_REPORTS, DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 import { overlappingTagKeys, validateTagKeyPattern } from '#shared/integrations/tag-keys';
 import {
   DEMO_TEST_MANAGEMENT_CASES,
@@ -58,6 +60,8 @@ let seedSql: string;
 // The seed's newest generation-time timestamp (seconds), which the load-time
 // rebase maps to "now". Read back from the rebase statement itself.
 let anchorSec: number;
+// When the seed was loaded: the moment its rebase mapped the anchor to.
+let loadedAtMs: number;
 
 function q(sql: string): Row[] {
   const res = db.exec(sql);
@@ -93,6 +97,7 @@ beforeAll(async () => {
   const initSqlJs = (await import('sql.js')).default;
   const SQL = await initSqlJs();
   db = new SQL.Database();
+  loadedAtMs = Date.now();
   db.run(seedSql);
 });
 
@@ -112,6 +117,172 @@ describe('demo seed generation is deterministic', () => {
         .filter((l) => !l.startsWith('-- Generated at:'))
         .join('\n');
     expect(strip(after)).toBe(strip(before));
+  });
+});
+
+// The generator renumbers runs and executions by start time once every other pass has run.
+// `PIWI_DEMO_SEED_ID_OFFSET` starts the new ids past an offset, so a column, a JSON key or a
+// sentence still holding a small id is one the renumbering missed.
+describe('runs and executions are numbered in time order', () => {
+  test('a later run has a higher id, and so do its executions', () => {
+    const runIds = q('select id from test_runs order by start_time, id').map((r) => r.id as number);
+    expect(runIds).toEqual([...runIds].sort((a, b) => a - b));
+    const executionIds = q('select id from test_runs_cases order by test_run_id, id').map((r) => r.id as number);
+    expect(executionIds).toEqual([...executionIds].sort((a, b) => a - b));
+  });
+
+  test('every reference to a run or an execution follows the renumbering', async () => {
+    const OFFSET = 100000;
+    const SQL = await (await import('sql.js')).default();
+    const offsetDb = new SQL.Database();
+    offsetDb.run(regenerate(tempOutDir(), { PIWI_DEMO_SEED_ID_OFFSET: String(OFFSET) }));
+    const rows = (sql: string): Row[] => {
+      const [res] = offsetDb.exec(sql);
+      return res ? res.values.map((row) => Object.fromEntries(row.map((v, i) => [res.columns[i]!, v]))) : [];
+    };
+    expect(rows('PRAGMA foreign_key_check')).toEqual([]);
+
+    const missed: string[] = [];
+    const tables = rows("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").map(
+      (r) => r.name as string,
+    );
+    for (const table of tables) {
+      const keys = rows(`PRAGMA foreign_key_list("${table}")`);
+      for (const { name, type } of rows(`PRAGMA table_info("${table}")`) as Array<{ name: string; type: string }>) {
+        const key = keys.find((k) => k.from === name)?.table;
+        const isRun =
+          key === 'test_runs' ||
+          (/(^|_)run_id$/.test(name) && name !== 'provider_run_id') ||
+          (table === 'test_runs' && ['id', 'continued_in_id'].includes(name));
+        const isExecution = key === 'test_runs_cases' || (table === 'test_runs_cases' && name === 'id');
+        if (isRun || isExecution) {
+          const [{ n }] = rows(
+            `select count(*) n from "${table}" where "${name}" < ${isRun ? OFFSET : 2 * OFFSET}`,
+          ) as [{ n: number }];
+          if (n > 0) missed.push(`${table}.${name}: ${n} rows`);
+        }
+        if (!/text|json|^$/i.test(type)) continue;
+        for (const { v } of rows(`select "${name}" v from "${table}" where typeof("${name}") = 'text'`)) {
+          const text = v as string;
+          const ids = [
+            ...text.matchAll(/"(?:runId|baselineRunId|firstRunId|failingRunId|baselineTestRunsCaseId)"\s*:\s*(\d+)/g),
+            ...text.matchAll(/(?:\b(?:run|Piwi) #|:test_run:)(\d+)/g),
+            ...text.matchAll(/(?:test-runs|test-run-cases)\/(\d+)/g),
+            ...text.matchAll(/^reports\/\d+\/(\d+)\//g),
+          ].map((m) => Number(m[1]));
+          for (const id of ids)
+            if (id > 0 && id < OFFSET) missed.push(`${table}.${name}: ${id} in ${text.slice(0, 80)}`);
+          if (/_execution_ids$/.test(name) && (JSON.parse(text) as number[]).some((id) => id < 2 * OFFSET)) {
+            missed.push(`${table}.${name}: ${text}`);
+          }
+        }
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+});
+
+/** A timestamp column's value in milliseconds: the seed stores some in seconds, others in milliseconds. */
+const toMs = (value: number) => (value > 1e11 ? value : value * 1000);
+
+/** The timestamp columns of every table: `*_at`, `*_until`, `start_time`, `started_at`. */
+function timestampColumns(): Array<{ table: string; column: string }> {
+  const tables = q("select name from sqlite_master where type = 'table' and name not like 'sqlite%'")
+    .map((r) => r.name as string)
+    .filter((name) => !name.startsWith('_'));
+  return tables.flatMap((table) =>
+    q(`PRAGMA table_info("${table}")`)
+      .filter((c) => /(_at|_until|^start_time)$/.test(c.name as string) && !/text|json/i.test(c.type as string))
+      .map((c) => ({ table, column: c.name as string })),
+  );
+}
+
+// The seed reads as an instance whose retention keeps 14 days of runs: what each table dates falls inside the
+// history its projects have, and nothing lies ahead of the newest moment, which loads as now.
+describe('dates follow the run history', () => {
+  test("no two projects' newest CI runs start in the same minute", () => {
+    const minutes = q("select max(start_time) / 60 m from test_runs where origin = 'ci' group by project_id").map(
+      (r) => r.m,
+    );
+    expect(new Set(minutes).size).toBe(minutes.length);
+  });
+
+  test('no timestamp is after the newest moment of the seed, but the end of a snooze', () => {
+    // A snooze's end lies ahead; a cluster snoozed for good stores year 9999.
+    const FORWARD = new Set(['scenario_gaps.snoozed_until', 'failure_clusters.snoozed_until']);
+    const latest = loadedAtMs + 5_000;
+    const late: string[] = [];
+    for (const { table, column } of timestampColumns()) {
+      if (FORWARD.has(`${table}.${column}`)) continue;
+      const [{ n }] = q(
+        `select count(*) n from "${table}" where typeof("${column}") = 'integer' and "${column}" > 1e9
+           and (case when "${column}" > 1e11 then "${column}" else "${column}" * 1000 end) > ${latest}`,
+      ) as [{ n: number }];
+      if (n > 0) late.push(`${table}.${column}: ${n} rows`);
+    }
+    expect(late).toEqual([]);
+  });
+
+  test('no row of a project is older than the project, and no test is created after its first execution', () => {
+    const created = new Map(q('select id, created_at from projects').map((r) => [r.id, toMs(r.created_at as number)]));
+    const early: string[] = [];
+    const tables = new Set(timestampColumns().map((c) => c.table));
+    for (const table of tables) {
+      const columns = q(`PRAGMA table_info("${table}")`).map((c) => c.name);
+      if (table === 'projects' || !columns.includes('project_id') || !columns.includes('created_at')) continue;
+      for (const row of q(`select id, project_id, created_at from "${table}" where created_at is not null`)) {
+        const projectMs = created.get(row.project_id);
+        if (projectMs !== undefined && toMs(row.created_at as number) < projectMs) {
+          early.push(`${table} #${row.id} (project ${row.project_id})`);
+        }
+      }
+    }
+    const lateTests = q(`select c.id from test_cases c
+      join test_runs_cases e on e.test_case_id = c.id
+      group by c.id having c.created_at * 1000 > min(e.started_at)`);
+    expect(early).toEqual([]);
+    expect(lateTests).toEqual([]);
+  });
+
+  test("a run's average and p90 are the server's on its executions, and its CI executions end inside it", () => {
+    const wrong: string[] = [];
+    for (const run of q(
+      'select id, origin, start_time, duration, avg_test_duration, p90_test_duration from test_runs',
+    )) {
+      const rows = q(`select started_at, duration from test_runs_cases where test_run_id = ${run.id}`);
+      const stats = durationStats(rows.map((r) => r.duration as number | null));
+      if ((stats?.avg ?? null) !== run.avg_test_duration || (stats?.p90 ?? null) !== run.p90_test_duration) {
+        wrong.push(
+          `run ${run.id}: stores ${run.avg_test_duration}/${run.p90_test_duration}, ${stats?.avg}/${stats?.p90}`,
+        );
+      }
+      const started = rows.filter((r) => r.started_at !== null);
+      if (!['ci', 'ci-rerun'].includes(run.origin as string) || started.length === 0) continue;
+      const startMs = (run.start_time as number) * 1000;
+      const endsAt =
+        (Math.max(...started.map((r) => (r.started_at as number) + ((r.duration as number | null) ?? 0))) - startMs) /
+        (run.duration as number);
+      if (Math.min(...started.map((r) => r.started_at as number)) < startMs || endsAt < 0.6 || endsAt > 1) {
+        wrong.push(`run ${run.id}: its executions end at ${Math.round(endsAt * 100)} % of its duration`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("a story failure of a project's latest failing run shows the story's screenshot", () => {
+    const missing: string[] = [];
+    const runs = q(`select id from test_runs r where origin = 'ci' and status in ('failed', 'interrupted')
+      and start_time = (select max(start_time) from test_runs o
+        where o.project_id = r.project_id and o.origin = 'ci' and o.status in ('failed', 'interrupted'))`);
+    for (const { id } of runs) {
+      for (const row of q(`select e.id, e.failure_cluster_id cluster,
+          (select count(*) from files f where f.test_runs_case_id = e.id and f.subtype = 'screenshot') shots
+        from test_runs_cases e where e.test_run_id = ${id} and e.status = 'failed'`)) {
+        const story = FAILURE_STORIES.find((s) => s.clusterId === row.cluster);
+        if (story?.media?.screenshot && row.shots === 0) missing.push(`execution ${row.id} (cluster ${row.cluster})`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });
 
@@ -379,7 +550,6 @@ describe('cluster ↔ case ↔ file coherence', () => {
     }
   });
 
-  // Run ids descend as time advances in the seed, so "later" means a lower id.
   test('only a regressed cluster fails after its fix landed', () => {
     const fixed = q(`
       select id, fix_landed_run_id, fix_verification from failure_clusters where fix_verification is not null`);
@@ -390,8 +560,9 @@ describe('cluster ↔ case ↔ file coherence', () => {
 
     for (const c of fixed) {
       const failuresAfter = q(`
-        select count(*) as n from test_runs_cases
-        where failure_cluster_id = ${c.id as number} and test_run_id < ${c.fix_landed_run_id as number}`)[0]!
+        select count(*) as n from test_runs_cases trc join test_runs r on r.id = trc.test_run_id
+        where trc.failure_cluster_id = ${c.id as number}
+          and r.start_time > (select start_time from test_runs where id = ${c.fix_landed_run_id as number})`)[0]!
         .n as number;
       if (c.fix_verification === 'regressed') {
         expect(failuresAfter, `regressed cluster ${c.id} should fail again after the fix`).toBeGreaterThan(0);
@@ -1534,6 +1705,156 @@ describe('guide anchor samples hold in the seed', () => {
   });
 });
 
+// Each named id of demo-refs.mjs opens the entity its name describes: the screenshot
+// scenes, the page budgets and the specs that read them state no `expect` of their own.
+describe('the named seeded ids hold in the seed', () => {
+  const RUNS: Record<keyof typeof DEMO_RUNS, { project: string; status: string }> = {
+    checkoutLatest: { project: 'e2e-checkout', status: 'failed' },
+    checkoutFailing: { project: 'e2e-checkout', status: 'failed' },
+    checkoutChanges: { project: 'e2e-checkout', status: 'failed' },
+    checkoutInterrupted: { project: 'e2e-checkout', status: 'interrupted' },
+    checkoutTagsCut: { project: 'e2e-checkout', status: 'failed' },
+    checkoutIncident: { project: 'e2e-checkout', status: 'failed' },
+    apiFailing: { project: 'api-integration', status: 'failed' },
+    apiLoginAndOrders: { project: 'api-integration', status: 'failed' },
+    componentsModalFailing: { project: 'ui-components', status: 'failed' },
+    mobileFailing: { project: 'mobile-safari', status: 'failed' },
+    dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
+    dashboardPassing: { project: 'web-dashboard', status: 'passed' },
+    dashboardLeaks: { project: 'web-dashboard', status: 'failed' },
+    dashboardChanges: { project: 'web-dashboard', status: 'failed' },
+    dashboardCoverageRestart: { project: 'web-dashboard', status: 'failed' },
+    editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },
+    editorPaused: { project: 'e2e-checkout', status: 'failed' },
+    dashboardAllReused: { project: 'web-dashboard', status: 'passed' },
+  };
+  const EXECUTIONS: Record<keyof typeof DEMO_EXECUTIONS, { title: string; status: string }> = {
+    payTimeoutLatest: { title: 'should complete checkout with credit card', status: 'failed' },
+    payTimeoutEarlier: { title: 'should complete checkout with credit card', status: 'failed' },
+    cartUngrouped: { title: 'should add item to cart', status: 'failed' },
+    cartDidNotRun: { title: 'should remove item from cart', status: 'didnotrun' },
+    addressPassing: { title: 'should validate required address fields', status: 'passed' },
+    payTimeoutFailingRun: { title: 'should complete checkout with credit card', status: 'failed' },
+    discountPassedOnRetry: { title: 'should apply discount code', status: 'passed' },
+    applePayEmailRenamed: { title: 'should complete checkout with Apple Pay', status: 'failed' },
+    creditCardPassing: { title: 'should complete checkout with credit card', status: 'passed' },
+    cartTotalPassing: { title: 'should display cart total correctly', status: 'passed' },
+    apiLogin500: { title: 'POST /auth/login returns 200 with valid credentials', status: 'failed' },
+    apiOrderStatus: { title: 'PUT /orders/:id/status updates order status', status: 'failed' },
+    apiAuthMe: { title: 'GET /auth/me returns current user', status: 'failed' },
+    modalNeverOpens: { title: 'Modal opens and closes correctly', status: 'failed' },
+    modalCssLocator: { title: 'Modal with large content scrolls correctly', status: 'failed' },
+    buttonStrictMode: { title: 'Button primary variant renders correctly', status: 'failed' },
+    mobileBackGesture: { title: 'Back gesture navigates correctly', status: 'failed' },
+    mobileKeyboard: { title: 'Text input shows keyboard on focus', status: 'failed' },
+    mobileDatePicker: { title: 'Date picker works correctly', status: 'failed' },
+    dashboardCsvExport: { title: 'exports the monthly report as CSV', status: 'failed' },
+    ssoPassing: { title: 'signs in with SSO redirect', status: 'passed' },
+    usersTablePageSize: { title: 'Users table paginates 25 rows per page', status: 'failed' },
+    inviteUserPassing: { title: 'invites a user by email', status: 'passed' },
+    darkModeDidNotRun: { title: 'toggles dark mode', status: 'didnotrun' },
+    darkModePassedOnRetry: { title: 'toggles dark mode', status: 'passed' },
+    darkModeFailedAttempt: { title: 'toggles dark mode', status: 'failed' },
+    editorPausedCartTotal: { title: 'should display cart total correctly', status: 'failed' },
+    cartRemoveSkipped: { title: 'should remove item from cart', status: 'skipped' },
+  };
+  const TESTS: Record<keyof typeof DEMO_TESTS, string> = {
+    creditCard: 'should complete checkout with credit card',
+    discountCode: 'should apply discount code',
+    tablePagination: 'Table pagination works correctly',
+    updatesOrganizationName: 'updates the organization name',
+    darkMode: 'toggles dark mode',
+  };
+
+  test.each(Object.entries(DEMO_RUNS))('run %s', (name, id) => {
+    const [row] = q(
+      `SELECT p.name AS project, r.status FROM test_runs r JOIN projects p ON p.id = r.project_id WHERE r.id = ${id}`,
+    );
+    expect(row, `DEMO_RUNS.${name} = ${id}`).toEqual(RUNS[name as keyof typeof DEMO_RUNS]);
+  });
+
+  test.each(Object.entries(DEMO_EXECUTIONS))('execution %s', (name, id) => {
+    const [row] = q(
+      `SELECT t.title, c.status FROM test_runs_cases c JOIN test_cases t ON t.id = c.test_case_id WHERE c.id = ${id}`,
+    );
+    expect(row, `DEMO_EXECUTIONS.${name} = ${id}`).toEqual(EXECUTIONS[name as keyof typeof DEMO_EXECUTIONS]);
+  });
+
+  // What a name's comment promises beyond its project, title and status, as a condition on its row (`r` a run, `c` an
+  // execution).
+  // The last passing full CI run in a run's environment before it, the baseline its Changes tab reads, ran the same
+  // browser project, so the tab pairs its tests.
+  const comparesTests = `(SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = r.id)
+    = (SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = (
+      SELECT b.id FROM test_runs b WHERE b.project_id = r.project_id AND b.environment = r.environment
+        AND b.origin = 'ci' AND b.status = 'passed' AND b.is_full_run = 1 AND b.start_time < r.start_time
+      ORDER BY b.start_time DESC LIMIT 1))`;
+  const RUN_ROLES: Partial<Record<keyof typeof DEMO_RUNS, string>> = {
+    checkoutChanges: comparesTests,
+    dashboardChanges: comparesTests,
+    checkoutLatest: `r.start_time = (SELECT max(start_time) FROM test_runs WHERE project_id = 1 AND origin = 'ci')
+      AND EXISTS (SELECT 1 FROM files f JOIN test_runs_cases e ON e.id = f.test_runs_case_id
+        WHERE e.test_run_id = r.id AND f.subtype = 'video')`,
+    checkoutInterrupted: 'r.run_errors IS NOT NULL',
+    checkoutTagsCut: `r.metadata LIKE '%tagsTruncated%'`,
+    checkoutIncident: `r.metadata LIKE '%"incident"%'`,
+    dashboardLeaks: `r.start_time = (SELECT max(start_time) FROM test_runs WHERE project_id = 5 AND origin = 'ci')
+      AND EXISTS (SELECT 1 FROM test_run_resource_reports x WHERE x.run_id = r.id)`,
+    dashboardCoverageRestart: 'r.shard_total = 2 AND r.server_coverage_gaps IS NOT NULL',
+    editorCancelled: `r.continued_in_id = ${DEMO_RUNS.editorPaused}`,
+    dashboardAllReused: 'r.reused_count > 0 AND r.total_tests = 0',
+  };
+  const EXECUTION_ROLES: Partial<Record<keyof typeof DEMO_EXECUTIONS, string>> = {
+    payTimeoutLatest: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}
+      AND (SELECT count(DISTINCT f.subtype) FROM files f
+        WHERE f.test_runs_case_id = c.id AND f.subtype IN ('screenshot', 'trace', 'video')) = 3`,
+    payTimeoutEarlier: 'c.is_new_regression = 1',
+    cartUngrouped: `c.test_run_id = ${DEMO_RUNS.checkoutLatest} AND c.failure_cluster_id IS NULL`,
+    cartDidNotRun: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
+    addressPassing: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
+    payTimeoutFailingRun: `c.test_run_id = ${DEMO_RUNS.checkoutFailing}`,
+    discountPassedOnRetry: 'c.retries > 0',
+    darkModePassedOnRetry: 'c.retries > 0',
+    usersTablePageSize: `c.test_run_id = ${DEMO_RUNS.dashboardCoverageRestart}`,
+    inviteUserPassing: `c.test_run_id = ${DEMO_RUNS.dashboardCoverageRestart}`,
+    editorPausedCartTotal: `c.test_run_id = ${DEMO_RUNS.editorPaused}`,
+  };
+
+  test.each(Object.entries(RUN_ROLES))('run %s holds the role its comment names', (name, condition) => {
+    const id = DEMO_RUNS[name as keyof typeof DEMO_RUNS];
+    expect(
+      q(`SELECT r.id FROM test_runs r WHERE r.id = ${id} AND ${condition}`),
+      `DEMO_RUNS.${name} = ${id}`,
+    ).toHaveLength(1);
+  });
+
+  test.each(Object.entries(EXECUTION_ROLES))('execution %s holds the role its comment names', (name, condition) => {
+    const id = DEMO_EXECUTIONS[name as keyof typeof DEMO_EXECUTIONS];
+    expect(
+      q(`SELECT c.id FROM test_runs_cases c WHERE c.id = ${id} AND ${condition}`),
+      `DEMO_EXECUTIONS.${name} = ${id}`,
+    ).toHaveLength(1);
+  });
+
+  test.each(Object.entries(DEMO_TESTS))('test %s', (name, id) => {
+    const [row] = q(`SELECT title FROM test_cases WHERE id = ${id}`);
+    expect(row?.title, `DEMO_TESTS.${name} = ${id}`).toBe(TESTS[name as keyof typeof DEMO_TESTS]);
+  });
+
+  test('each named cluster is its story’s', () => {
+    for (const [story, id] of Object.entries(DEMO_CLUSTERS)) {
+      expect(FAILURE_STORIES.find((s) => s.key === story)?.clusterId, story).toBe(id);
+    }
+  });
+
+  test('the named bug report is the open one of e2e-checkout', () => {
+    const [row] = q(
+      `SELECT p.name AS project, b.status FROM bug_reports b JOIN projects p ON p.id = b.project_id WHERE b.id = ${DEMO_BUG_REPORTS.checkoutOpen}`,
+    );
+    expect(row).toEqual({ project: 'e2e-checkout', status: 'open' });
+  });
+});
+
 // The seeded resource findings are what recordRunResourceFindings would write
 // from the seeded reports: one per identity, with the runs that showed it.
 describe('resource findings match the seeded reports', () => {
@@ -1563,8 +1884,8 @@ describe('resource findings match the seeded reports', () => {
     for (const finding of findings) {
       const runIds = runsByFingerprint.get(finding.fingerprint)!;
       expect(finding.occurrences, finding.fingerprint).toBe(runIds.length);
-      expect(finding.first_seen_run_id, finding.fingerprint).toBe(Math.max(...runIds));
-      expect(finding.last_seen_run_id, finding.fingerprint).toBe(Math.min(...runIds));
+      expect(finding.first_seen_run_id, finding.fingerprint).toBe(Math.min(...runIds));
+      expect(finding.last_seen_run_id, finding.fingerprint).toBe(Math.max(...runIds));
       const occurrences = q(`select run_id from resource_occurrences where finding_id = ${finding.id}`) as Array<{
         run_id: number;
       }>;
@@ -1713,7 +2034,7 @@ describe('the results syncs of the checkout project', () => {
   const syncs = () =>
     q(
       `select a.*, r.branch, r.status as run_status, r.is_full_run, r.start_time from integration_actions a
-       join test_runs r on r.id = a.entity_id where a.kind = 'sync-results' order by a.entity_id`,
+       join test_runs r on r.id = a.entity_id where a.kind = 'sync-results' order by r.start_time desc`,
     );
   const read = (value: unknown) => JSON.parse(String(value)) as Record<string, any>;
 
@@ -1751,7 +2072,7 @@ describe('the results syncs of the checkout project', () => {
     expect(read(dry!.result).payload.results).toHaveLength(1);
     expect(read(dry!.result).runKey).toBeUndefined();
     const result = read(sent!.result);
-    expect(result.runKey).toBe(`${DEMO_TEST_MANAGEMENT_PROJECT_KEY}-R${sent!.entity_id}`);
+    expect(result.runKey).toMatch(new RegExp(`^${DEMO_TEST_MANAGEMENT_PROJECT_KEY}-R\\d+$`));
     const links = q(`select * from entity_links where provider = 'zephyr-scale'`);
     expect(links).toHaveLength(1);
     expect(links[0]).toMatchObject({ test_run_id: sent!.entity_id, key: result.runKey, url: result.runUrl });

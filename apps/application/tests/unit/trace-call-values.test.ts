@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { HIDDEN_VALUE } from '@piwitests/core/mask';
-import { readAssertion, readCallResult } from '../../server/utils/trace-call-values';
+import { readAssertion, readCallResult, shownStart } from '../../server/utils/trace-call-values';
 
 const TOKEN = `ghp_${'a1B2c3D4e5'.repeat(4)}`;
 
@@ -24,10 +24,14 @@ describe('readCallResult', () => {
       '[null, { stock: 3 }]',
     );
     expect(value({ o: [{ k: 'self', v: { ref: 1 } }], id: 1 })).toBe('{ self: [Circular] }');
+    expect(value({ a: [{ o: [{ k: 'x', v: { n: 1 } }], id: 2 }, { ref: 2 }], id: 1 })).toBe('[{ x: 1 }, { x: 1 }]');
+    expect(value({ fn: 'myHelper' })).toBe('[Function: myHelper]');
   });
 
   test("writes the protocol's own values: a channel object, a string, an object, a list", () => {
     expect(readCallResult({ page: '<Page>' })).toEqual({ page: '<Page>' });
+    expect(readCallResult({ elements: ['<ElementHandle>'] })).toEqual({ elements: '[<ElementHandle>]' });
+    expect(readCallResult({ value: '<Button>' })).toEqual({ value: '"<Button>"' });
     expect(readCallResult({ value: 'Checkout' })).toEqual({ value: '"Checkout"' });
     expect(readCallResult({ values: ['de'] })).toEqual({ values: '["de"]' });
     expect(readCallResult({ response: { status: 200, ok: true } })).toEqual({
@@ -66,8 +70,22 @@ describe('readCallResult', () => {
       }),
       readCallResult({ value: { s: `token ${TOKEN}` } }),
       readCallResult({ value: { u: 'https://app.test/cb?access_token=SECRET123' } }),
+      readCallResult({
+        value: { e: { m: 'GET https://x.test/cb?access_token=SECRET456 failed: password=hunter5pw' } },
+      }),
+      readCallResult({ value: { o: [{ k: TOKEN, v: { b: true } }] } }),
+      readCallResult({ snapshot: '- textbox "Password": hunter6pw' }, 'ariaSnapshot'),
     ]);
-    for (const secret of ['hunter2pw', 'COOKIE12345', 'Basic QQ', TOKEN, 'SECRET123']) {
+    for (const secret of [
+      'hunter2pw',
+      'COOKIE12345',
+      'Basic QQ',
+      TOKEN,
+      'SECRET123',
+      'SECRET456',
+      'hunter5pw',
+      'hunter6pw',
+    ]) {
       expect(shown).not.toContain(secret);
     }
     expect(shown).toContain(HIDDEN_VALUE);
@@ -85,6 +103,15 @@ describe('readCallResult', () => {
     const content = readCallResult({ value: '<html>'.padEnd(5_000_000, 'x') })!.value!;
     expect(content.length).toBeLessThanOrEqual(2001);
   });
+
+  test('hides a secret the cut would split: masked whole first, and dropped where the read stopped', () => {
+    const atCut = readCallResult({ value: { s: `${'x'.repeat(1990)} ${TOKEN}` } })!.value!;
+    expect(atCut).not.toContain('ghp_');
+    const named = readCallResult({ value: { s: `${'x'.repeat(1980)}{"password":"hunter6pw-and-more"}` } })!.value!;
+    expect(named).not.toContain('hun');
+    const shrunk = shownStart(`${'x'.repeat(2240)}TOKENTOKENTOKENTOKENTOKEN`, 2000, (text) => text.replace(/x+/, ''));
+    expect(shrunk).toBe('…');
+  });
 });
 
 describe('readAssertion', () => {
@@ -98,6 +125,30 @@ describe('readAssertion', () => {
     expect(
       readAssertion({ parts: [{ class: 'Frame', apiName: 'expect.not.toHaveText' }], secretField: false }),
     ).toEqual({ matcher: 'toHaveText', negated: true });
+    const named = (apiName: string) => readAssertion({ parts: [{ class: 'Frame', apiName }], secretField: false });
+    expect(named('expect.soft.toHaveText')).toEqual({ matcher: 'toHaveText', negated: false });
+    expect(named('expect.poll.not.toBe')).toEqual({ matcher: 'toBe', negated: true });
+    expect(named('expect.toHaveScreenshot(checkout.png)')).toEqual({ matcher: 'toHaveScreenshot', negated: false });
+    expect(
+      readAssertion({
+        parts: [{ class: 'Test', title: 'Expect "toHaveScreenshot(checkout.png)"' }],
+        secretField: false,
+      }),
+    ).toEqual({ matcher: 'toHaveScreenshot', negated: false });
+  });
+
+  test("a passing assertion the test gave a message: its matcher from the library call's expression", () => {
+    const parts = (expression: string) => [
+      { class: 'Test', title: 'pay button', params: { locator: "getByRole('button')" } },
+      { class: 'Frame', params: { expression, isNot: false } },
+    ];
+    expect(readAssertion({ parts: parts('to.be.enabled'), secretField: false })).toEqual({
+      matcher: 'toBeEnabled',
+      negated: false,
+      locator: "getByRole('button')",
+      message: 'pay button',
+    });
+    expect(readAssertion({ parts: parts('to.have.url'), secretField: false }).matcher).toBe('toHaveURL');
   });
 
   test("reads what a library call expected: a text, a pattern, a number, a value; never a type's name", () => {
@@ -119,6 +170,14 @@ describe('readAssertion', () => {
       secretField: false,
     });
     expect(runner).toEqual({ matcher: 'toBeEnabled', negated: false, locator: "getByRole('button')" });
+    const listed = readAssertion({
+      parts: [
+        { class: 'Test', title: 'Expect "toHaveText"', params: { expected: '[Object, Object]' } },
+        { class: 'Frame', params: { expectedText: [{ regexSource: 'Paid' }, { regexSource: 'Due' }] } },
+      ],
+      secretField: false,
+    });
+    expect(listed.expected).toBe('[/Paid/, /Due/]');
   });
 
   test('a failed assertion: what it received, its timeout and the message the test gave it', () => {

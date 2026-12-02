@@ -359,6 +359,54 @@ describe("what an action's details hide", () => {
     expect(JSON.stringify(shown)).not.toMatch(new RegExp(`hunter2pw|hunter3pw|${TOKEN}`));
   });
 
+  test("the values the trace's secret fields held, in any call: a handle's read, an evaluation, an ARIA snapshot", async () => {
+    const { details } = synthetic([
+      {
+        type: 'frame-snapshot',
+        snapshot: {
+          callId: 'call@1',
+          phase: 'after',
+          frameId: 'f',
+          pageId: 'p',
+          html: ['HTML', {}, ['BODY', {}, ['INPUT', { type: 'password', __playwright_value_: 'hunter3pw' }]]],
+        },
+      },
+      ...call('call@1', 'fill', { selector: 'internal:label="PIN"i', value: '4321' }),
+      ...call('call@2', 'inputValue', {}, [], { result: { value: 'hunter3pw' } }),
+      ...call('call@3', 'evaluateExpression', { expression: 'els => els.map(e => e.value)' }, [], {
+        result: { value: { a: [{ s: 'ann' }, { s: 'hunter3pw' }], id: 1 } },
+      }),
+      ...call('call@4', 'inputValue', {}, [], { result: { value: '4321' } }),
+      ...call('call@5', 'ariaSnapshot', { selector: 'form' }, [], {
+        result: { snapshot: '- textbox "Password": hunter2pw\n- textbox "Name": ann' },
+      }),
+      ...call('call@6', 'evaluateExpression', { expression: 'fail()' }, [], {
+        error: { message: 'Error: hunter3pw is wrong' },
+      }),
+    ]);
+    const shown = await Promise.all(['call@2', 'call@3', 'call@4', 'call@5', 'call@6'].map(details));
+    expect(JSON.stringify(shown)).not.toMatch(/hunter3pw|hunter2pw|4321/);
+    expect(shown[0]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[1]!.returned).toEqual({ value: `["ann", "${HIDDEN_VALUE}"]` });
+    expect(shown[2]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[3]!.returned!.snapshot).toContain('textbox \\"Name\\": ann');
+  });
+
+  test('what an assertion on a field that holds a secret expected, in its arguments too', async () => {
+    const { details } = synthetic(
+      call('call@1', 'expect', {
+        selector: 'internal:label="Password"i',
+        expression: 'to.have.value',
+        expectedText: [{ string: 'hunter2pw' }],
+        isNot: false,
+      }),
+    );
+    const shown = await details('call@1');
+    expect(JSON.stringify(shown)).not.toContain('hunter2pw');
+    expect(shown.params).toMatchObject({ expectedText: HIDDEN_VALUE, expression: 'to.have.value' });
+    expect(shown.assertion).toMatchObject({ matcher: 'toHaveValue', expected: HIDDEN_VALUE });
+  });
+
   test("the arguments a library trace records: a credential's, a header's, a cookie's and a keyboard's text", async () => {
     const { details } = synthetic([
       ...call('call@1', 'setHTTPCredentials', { httpCredentials: { username: 'ann', password: 'hunter2pw' } }),
@@ -427,6 +475,65 @@ describe("the credentials of a trace's events", () => {
     const shown = JSON.stringify(model.events);
     for (const secret of [TOKEN, 'hunter2pw', 'SECRET123']) expect(shown).not.toContain(secret);
     expect(model.events.map((e) => e.kind)).toEqual(['stdout', 'stderr', 'dialog', 'download']);
+  });
+
+  test("a dialog's named value, a data address's content, and a secret the parser's cut split", () => {
+    const pem = `-----BEGIN PRIVATE KEY-----\n${'A'.repeat(3200)}\n-----END PRIVATE KEY-----\n`;
+    const split = `${pem}${'x'.repeat(3980 - pem.length)}${TOKEN}`;
+    const { model } = synthetic([
+      { type: 'stdout', timestamp: 1, text: split },
+      { type: 'event', time: 2, class: 'BrowserContext', method: 'dialog', params: { type: 'alert', message: split } },
+      {
+        type: 'event',
+        time: 3,
+        class: 'BrowserContext',
+        method: 'dialog',
+        params: { type: 'alert', message: "password: 'hunter2pw'" },
+      },
+      {
+        type: 'event',
+        time: 4,
+        class: 'BrowserContext',
+        method: 'download',
+        params: { url: 'data:text/plain;charset=utf-8,API_KEY%3Dhunter3pw', suggestedFilename: 'env.txt' },
+      },
+    ]);
+    const shown = JSON.stringify(model.events);
+    for (const secret of ['ghp_', 'hunter2pw', 'hunter3pw']) expect(shown).not.toContain(secret);
+    expect(model.events.at(-1)).toMatchObject({ kind: 'download', url: 'data:text/plain;charset=utf-8,…' });
+  });
+});
+
+describe("what the test wrote, among a trace's events", () => {
+  test("never pushes out the page's events: its first and last lines are kept, and the page's all", () => {
+    const lines = Array.from({ length: 2500 }, (_, i) => ({ type: 'stdout', timestamp: i, text: `line ${i}\n` }));
+    const { model } = synthetic([
+      ...lines,
+      { type: 'console', messageType: 'error', text: 'cart broke', time: 3000 },
+      {
+        type: 'event',
+        time: 3001,
+        class: 'Page',
+        method: 'pageError',
+        params: { error: { error: { message: 'boom' } } },
+      },
+    ]);
+    const kinds = model.events.map((e) => e.kind);
+    expect(kinds.filter((kind) => kind === 'stdout')).toHaveLength(500);
+    expect(kinds.slice(-2)).toEqual(['console', 'page-error']);
+    expect(model.counts.events).toBe(2502);
+    expect(model.events[0]).toMatchObject({ text: 'line 0' });
+    expect(model.events.find((e) => e.text === 'line 2499')).toBeDefined();
+  });
+
+  test('a Buffer the test wrote, held as base64, and an end that counts the last line', () => {
+    const { model } = synthetic([
+      { type: 'stdout', timestamp: 10, base64: btoa('server listening on 3000\n') },
+      { type: 'stderr', timestamp: 5000, text: 'shutting down\n' },
+      { type: 'event', class: 'BrowserContext', method: 'dialog', params: { type: 'alert', message: 'untimed' } },
+    ]);
+    expect(model.events.map((e) => e.text)).toEqual(['server listening on 3000', 'shutting down']);
+    expect(model.end).toBeGreaterThanOrEqual(model.events.at(-1)!.at);
   });
 });
 

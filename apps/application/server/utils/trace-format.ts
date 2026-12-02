@@ -218,11 +218,21 @@ export const TRACE_FORMAT: TraceFormatInventory = {
     },
     stdout: {
       use: read("parseTraceTexts: what the test wrote to stdout, the trace model's events"),
-      keys: { type: TYPE, text: read('what the test wrote'), timestamp: read('its place on the time axis') },
+      keys: {
+        type: TYPE,
+        text: read('what the test wrote'),
+        base64: read('what the test wrote as a Buffer'),
+        timestamp: read('its place on the time axis'),
+      },
     },
     stderr: {
       use: read("parseTraceTexts: what the test wrote to stderr, the trace model's events"),
-      keys: { type: TYPE, text: read('what the test wrote'), timestamp: read('its place on the time axis') },
+      keys: {
+        type: TYPE,
+        text: read('what the test wrote'),
+        base64: read('what the test wrote as a Buffer'),
+        timestamp: read('its place on the time axis'),
+      },
     },
   },
   snapshotKeys: {

@@ -4,7 +4,10 @@
  * one action's details are read apart, when the action is selected (`buildTraceActionDetails`). Node-free, so the
  * server and the demo build it from the same parsed trace.
  */
+import { snapshotFieldSecrets } from '@piwitests/core/live-inspect';
 import {
+  CUT_MARK,
+  cutText,
   HIDDEN_VALUE,
   hideSecretsInError,
   hideSecretsInLog,
@@ -12,6 +15,7 @@ import {
   hideSecretsInText,
   isSecretLocator,
   isSecretName,
+  knownValuesHider,
   namesSecretField,
 } from '@piwitests/core/mask';
 import { hideStepTextSecrets } from '@piwitests/core/step-analysis';
@@ -22,12 +26,13 @@ import { wallClockOf } from '#shared/video-actions';
 import type {
   TraceActionKind,
   TraceActionResponse,
+  TraceAssertion,
   TraceModel,
   TraceModelAction,
   TraceModelEvent,
   TraceSnapshotPhase,
 } from '../../types/api';
-import { readAssertion } from './trace-call-values';
+import { readAssertion, shownStart } from './trace-call-values';
 import {
   SHOWN_CONTEXT_OPTIONS,
   type ParsedTraceData,
@@ -70,7 +75,7 @@ function kindOf(action: TraceAction): TraceActionKind {
 function firstLine(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const line = hideSecretsInError(stripAnsi(text)).split('\n')[0]!.trim();
-  return line ? line.slice(0, 500) : undefined;
+  return line ? cutText(line, 500) : undefined;
 }
 
 /** A frame snapshot's action and phase: from its own fields, else from its `<phase>@<callId>` name. */
@@ -88,6 +93,17 @@ const PHASES: readonly TraceSnapshotPhase[] = ['before', 'action', 'after'];
 /** The most actions and events a model lists, in time order; `counts` gives how many the trace holds. */
 export const MAX_MODEL_ACTIONS = 10_000;
 export const MAX_MODEL_EVENTS = 2_000;
+/**
+ * The most of what the test wrote the model lists among its events, its first and last lines half each: the rest of
+ * {@link MAX_MODEL_EVENTS} goes to the page's events, so a test's output never pushes out its console messages and errors.
+ */
+const MAX_MODEL_OUTPUT = 500;
+
+/** An event of the model before it is written: its time, and how to write it, run only for the events the model keeps. */
+interface PendingEvent {
+  at: number;
+  show: () => TraceModelEvent;
+}
 /** The longest text a model or an action's details shows of one line, event or argument. */
 const MAX_TEXT = 2000;
 
@@ -143,7 +159,10 @@ function capturedPhases(
  * A page's event as the model lists it: a dialog's message and a download's file name and URL with their credentials
  * hidden, a page opened or closed with no text.
  */
-function pageEventOf(wall: (ms: number) => number): (event: TracePageEvent) => TraceModelEvent {
+function pageEventOf(
+  wall: (ms: number) => number,
+  hide: (text: string) => string,
+): (event: TracePageEvent) => TraceModelEvent {
   return (event) => {
     const at = wall(event.timestamp);
     const page = event.pageId ? { pageId: event.pageId } : {};
@@ -162,7 +181,7 @@ function pageEventOf(wall: (ms: number) => number): (event: TracePageEvent) => T
         return {
           kind: 'dialog',
           at,
-          text: hideSecretsInText(event.message).slice(0, MAX_TEXT),
+          text: hide(shownStart(event.message, MAX_TEXT, hideSecretsInOutput)),
           dialogType: event.dialogType,
           ...page,
         };
@@ -170,12 +189,29 @@ function pageEventOf(wall: (ms: number) => number): (event: TracePageEvent) => T
         return {
           kind: 'download',
           at,
-          text: hideSecretsInText(event.suggestedFilename).slice(0, MAX_TEXT),
-          url: hideStepTextSecrets(event.url).slice(0, MAX_TEXT),
+          text: hide(shownStart(event.suggestedFilename, MAX_TEXT, hideSecretsInText)),
+          url: hide(shownDownloadUrl(event.url)),
           ...page,
         };
     }
   };
+}
+
+/**
+ * A download's address as the model shows it, its credentials hidden: a `data:` address holds the file itself, so only
+ * its media type is kept (`data:text/plain;charset=utf-8,…`).
+ */
+function shownDownloadUrl(url: string): string {
+  const data = /^\s*data:([^,]{0,100})/i.exec(url);
+  if (data) return `data:${data[1]},${CUT_MARK}`;
+  return shownStart(url, MAX_TEXT, hideStepTextSecrets);
+}
+
+/** The first and the last of `items`, `max` in all, half each, in their order. */
+function firstAndLast<T>(items: readonly T[], max: number): T[] {
+  if (items.length <= max) return [...items];
+  const head = Math.ceil(max / 2);
+  return [...items.slice(0, head), ...items.slice(items.length - (max - head))];
 }
 
 /**
@@ -196,6 +232,7 @@ function stackLocation(parts: readonly TraceAction[], stacks: TraceStacksIndex |
  * The trace model of a parsed trace (`TraceModel`). A runner action and the library calls it ran for are listed as one
  * action, as the trace viewer lists them: the runner's title, kind, times and location, with the calls' page, call
  * log, error, stack and captures. An action that records no location of its own takes its stack's (`stackLocation`).
+ * The values the trace's secret fields held are hidden in every text it lists (`traceSecretValues`).
  */
 export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput): TraceModel {
   const wall = wallClockOf(parsed.contexts) ?? ((ms: number) => Math.round(ms));
@@ -203,6 +240,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
   const merged = new Set([...callsOf.values()].flat());
   const moments = domMoments(parsed);
   const stacked = (a: TraceAction) => !!input.stacks?.byCallId.get(a.callId)?.length;
+  const hide = knownValuesHider(traceSecretValues(parsed));
 
   const actions: TraceModelAction[] = parsed.actions
     .filter((action) => !merged.has(action))
@@ -212,7 +250,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       const shown: TraceModelAction = {
         id: action.callId,
         kind: kindOf(action),
-        title: action.label ?? action.apiName,
+        title: hide(action.label ?? action.apiName),
         start: wall(action.startTime),
         has: {
           log: parts.some((a) => !!a.log?.length),
@@ -229,7 +267,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       if (action.group) shown.group = action.group;
       if (typeof action.endTime === 'number') shown.end = wall(action.endTime);
       const error = firstLine(parts.find((a) => a.error?.message)?.error?.message);
-      if (error) shown.error = error;
+      if (error) shown.error = hide(error);
       const location = action.location ?? stackLocation(parts, input.stacks);
       if (location) shown.location = location;
       return shown;
@@ -250,21 +288,37 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
     if (event.kind === 'page-close') closed.set(event.pageId, wall(event.timestamp));
   }
 
-  const events: TraceModelEvent[] = [
-    ...parsed.consoleEntries.map((entry): TraceModelEvent => {
-      const text = hideSecretsInText(stripAnsi(entry.text)).slice(0, MAX_TEXT);
+  const showPage = pageEventOf(wall, hide);
+  const pageSide = [
+    ...parsed.consoleEntries.map((entry): PendingEvent => {
       const at = wall(entry.timestamp ?? 0);
-      return entry.type === 'pageerror'
-        ? { kind: 'page-error', at, text }
-        : { kind: 'console', at, text, level: entry.type };
+      return {
+        at,
+        show: () => {
+          const text = hide(shownStart(stripAnsi(entry.text), MAX_TEXT, hideSecretsInText));
+          return entry.type === 'pageerror'
+            ? { kind: 'page-error', at, text }
+            : { kind: 'console', at, text, level: entry.type };
+        },
+      };
     }),
-    ...parsed.output.map((entry): TraceModelEvent => ({
-      kind: entry.stream,
-      at: wall(entry.timestamp),
-      text: hideSecretsInOutput(entry.text).trimEnd().slice(0, MAX_TEXT),
-    })),
-    ...parsed.pageEvents.map(pageEventOf(wall)),
+    ...parsed.pageEvents.map((event): PendingEvent => ({ at: wall(event.timestamp), show: () => showPage(event) })),
   ].sort((a, b) => a.at - b.at);
+  const output = parsed.output.map((entry): PendingEvent => {
+    const at = wall(entry.timestamp);
+    return {
+      at,
+      show: () => ({
+        kind: entry.stream,
+        at,
+        text: hide(shownStart(entry.text.trimEnd(), MAX_TEXT, hideSecretsInOutput)),
+      }),
+    };
+  });
+  const keptOutput = firstAndLast(output, MAX_MODEL_OUTPUT);
+  const events = [...pageSide.slice(0, MAX_MODEL_EVENTS - keptOutput.length), ...keptOutput]
+    .sort((a, b) => a.at - b.at)
+    .map((event) => event.show());
 
   const end = wall(parsed.traceEndTime);
   let start = end;
@@ -307,14 +361,15 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       })
       .sort((a, b) => a.firstSeen - b.firstSeen),
     actions: actions.slice(0, MAX_MODEL_ACTIONS),
-    events: events.slice(0, MAX_MODEL_EVENTS),
+    events,
     errors: parsed.errors
       .slice(0, 100)
       .map((e) => firstLine(e.message))
-      .filter((line): line is string => !!line),
+      .filter((line): line is string => !!line)
+      .map(hide),
     counts: {
       actions: actions.length,
-      events: events.length,
+      events: pageSide.length + output.length,
       requests: input.network.length,
       frames: parsed.screencastFrames.length,
     },
@@ -367,11 +422,15 @@ function shownValue(value: unknown, depth: number, key?: string): unknown {
   );
 }
 
+/** Whether an action types text: a library call's fill or typing, or a runner action titled as one. */
+function typesText(action: TraceAction): boolean {
+  return action.class === 'Test' ? TYPING_TITLE.test(action.title ?? '') : TYPING_METHODS.has(action.method ?? '');
+}
+
 /** An action's arguments, the text it typed hidden as its title hides it. */
 function shownParams(action: TraceAction): Record<string, unknown> | undefined {
   if (!action.params) return undefined;
-  const typing =
-    action.class === 'Test' ? TYPING_TITLE.test(action.title ?? '') : TYPING_METHODS.has(action.method ?? '');
+  const typing = typesText(action);
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(action.params)) {
     out[key] =
@@ -394,6 +453,67 @@ function readsSecretField(parts: readonly TraceAction[]): boolean {
       (!!a.log?.length && namesSecretField(a.log.join('\n'))),
   );
 }
+
+/** The values the trace's secret fields held, by parsed trace: read once, never part of what a view gets. */
+const secretValuesOf = new WeakMap<ParsedTraceData, readonly string[]>();
+
+/**
+ * The values the trace's fields that hold a secret held, read from its DOM snapshots (`snapshotFieldSecrets`), and the
+ * text each fill or typing typed into such a field: what an action's details hide wherever they show them
+ * (`knownValuesHider`), so what one call typed or read there shows in no other call's result, assertion or log.
+ */
+function traceSecretValues(parsed: ParsedTraceData): readonly string[] {
+  const known = secretValuesOf.get(parsed);
+  if (known) return known;
+  const values = new Set<string>();
+  for (const snapshot of parsed.frameSnapshots) {
+    for (const value of snapshotFieldSecrets(snapshot.html) ?? []) values.add(value);
+  }
+  for (const action of parsed.actions) {
+    const typed = action.params?.value ?? action.params?.text;
+    if (typeof typed === 'string' && typed.trim() && typesText(action) && readsSecretField([action])) values.add(typed);
+  }
+  const out = [...values];
+  secretValuesOf.set(parsed, out);
+  return out;
+}
+
+/** A value of an action's details with `hide` applied to each of its texts. */
+function hiddenIn(value: unknown, hide: (text: string) => string): unknown {
+  if (typeof value === 'string') return hide(value);
+  if (Array.isArray(value)) return value.map((item) => hiddenIn(item, hide));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, hiddenIn(item, hide)]));
+}
+
+/**
+ * A part of a call's result (`"hunter2"`, `{ code: 42 }`) with the trace's secret values hidden in it, and whole when it
+ * is a string that is one of them, however short.
+ */
+function hiddenResult(text: string, hide: (text: string) => string): string {
+  const shown = hide(text);
+  if (shown === JSON.stringify(HIDDEN_VALUE)) return HIDDEN_VALUE;
+  if (shown !== text || !text.startsWith('"')) return shown;
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === 'string' && hide(value) === HIDDEN_VALUE ? HIDDEN_VALUE : shown;
+  } catch {
+    return shown;
+  }
+}
+
+/** An assertion's details with `hide` applied to what it shows of the page and the test. */
+function hiddenAssertion(assertion: TraceAssertion, hide: (text: string) => string): TraceAssertion {
+  const shown = { ...assertion };
+  for (const key of ['locator', 'expected', 'received', 'message'] as const) {
+    const text = shown[key];
+    if (text !== undefined) shown[key] = hide(text);
+  }
+  return shown;
+}
+
+/** An assertion argument that names what it expected (`expected`, a library call's `expectedText`). */
+const EXPECTED_PARAM = /^expected/;
 
 /**
  * A call log as an action's details show it: what `hideSecretsInLog` hides (the text a call typed, a secret header's
@@ -423,7 +543,8 @@ export interface TraceActionInput {
 /**
  * One action of the model in detail (`TraceActionResponse`): its arguments, call log, error, return value, assertion,
  * attachments and stack, a runner action reading those of the library calls that ran for it when it holds none of its
- * own. What a call read from a field that holds a secret, its return value or what it expected, is hidden whole.
+ * own. What a call read from a field that holds a secret, its return value or what it expected, is hidden whole, and
+ * the values the trace's secret fields held are hidden wherever they show (`traceSecretValues`).
  */
 export async function buildTraceActionDetails(
   parsed: ParsedTraceData,
@@ -437,26 +558,34 @@ export async function buildTraceActionDetails(
   if (!action || !shown) return { status: 'no-action' };
   const parts = [action, ...calls];
   const response: TraceActionResponse = { status: 'ok', action: shown };
-  const params = shownParams(parts.find((a) => a.params && Object.keys(a.params).length > 0) ?? action);
-  if (params) response.params = params;
+  const hide = knownValuesHider(traceSecretValues(parsed));
   const secretField = readsSecretField(parts);
+  const params = shownParams(parts.find((a) => a.params && Object.keys(a.params).length > 0) ?? action);
+  if (params) {
+    for (const key of Object.keys(params)) {
+      if (secretField && shown.kind === 'expect' && EXPECTED_PARAM.test(key)) params[key] = HIDDEN_VALUE;
+    }
+    response.params = hiddenIn(params, hide) as Record<string, unknown>;
+  }
   const log = parts.flatMap((a) => a.log ?? []);
   if (log.length) {
-    response.log = shownLog(log.slice(0, 500), secretField);
+    response.log = shownLog(log.slice(0, 500), secretField).map(hide);
     response.facts = callLogFacts(
       response.log,
       parts.some((a) => a.error?.message),
     );
   }
   const error = parts.find((a) => a.error?.message)?.error?.message;
-  if (error) response.error = hideSecretsInError(stripAnsi(error)).slice(0, 5000);
+  if (error) response.error = hide(cutText(hideSecretsInError(stripAnsi(error)), 5000));
   const result = parts.findLast((a) => a.result)?.result;
   if (result) {
-    response.returned = secretField
-      ? Object.fromEntries(Object.keys(result).map((key) => [key, HIDDEN_VALUE]))
-      : result;
+    response.returned = Object.fromEntries(
+      Object.entries(result).map(([key, text]) => [key, secretField ? HIDDEN_VALUE : hiddenResult(text, hide)]),
+    );
   }
-  if (shown.kind === 'expect') response.assertion = readAssertion({ parts, error: response.error, secretField });
+  if (shown.kind === 'expect') {
+    response.assertion = hiddenAssertion(readAssertion({ parts, error: response.error, secretField }), hide);
+  }
   const attachments = parts.flatMap((a) => a.attachments ?? []);
   if (attachments.length) response.attachments = attachments;
   const options = { knownTestFilePath: input.knownTestFilePath, callId: id };

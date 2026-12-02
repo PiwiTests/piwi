@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient, type Client } from '@libsql/client';
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import * as schema from '../../server/database/schema.sqlite';
 import {
   WEB_DASHBOARD_PROJECT_ID,
@@ -136,8 +136,29 @@ async function projectGaps(): Promise<GapRow[]> {
     .where(and(eq(schema.scenarioGaps.projectId, WEB_DASHBOARD_PROJECT_ID), eq(schema.scenarioGaps.kind, 'gap')));
 }
 
-/** Rewrite the detected-gaps fixture from the gaps the recompute left in the ledger. */
-async function writeLedger(rows: GapRow[]): Promise<void> {
+/**
+ * Rewrite the detected-gaps fixture from the gaps the recompute left in the ledger. A gap the seed holds that
+ * the fixture does not is one the generator writes beside the model (a coverage detector's, a changed file's),
+ * and stays out; the latest run is written `run #{latestRun}`, which the model reads back.
+ */
+async function writeLedger(rows: GapRow[], seeded: GapRow[]): Promise<void> {
+  const gapKey = (gap: { detector: string; key: string }) => `${gap.detector} ${gap.key}`;
+  const inFixture = new Set(
+    (
+      JSON.parse(readFileSync(join(rootDir, 'shared/demo/demo-test-map-gaps.json'), 'utf-8')) as Array<{
+        detector: string;
+        key: string;
+      }>
+    ).map(gapKey),
+  );
+  const besideModel = new Set(seeded.map(gapKey).filter((key) => !inFixture.has(key)));
+  const [latest] = await db
+    .select({ id: schema.testRuns.id })
+    .from(schema.testRuns)
+    .where(eq(schema.testRuns.projectId, WEB_DASHBOARD_PROJECT_ID))
+    .orderBy(desc(schema.testRuns.startTime))
+    .limit(1);
+  const latestRun = new RegExp(`run #${latest!.id}\\b`, 'g');
   const titles = new Map(
     (
       await db
@@ -147,13 +168,13 @@ async function writeLedger(rows: GapRow[]): Promise<void> {
     ).map((t) => [t.id, t.title]),
   );
   const detected = rows
-    .filter((r) => r.status !== 'closed')
+    .filter((r) => r.status !== 'closed' && !besideModel.has(gapKey(r)))
     .map((r) => ({
       detector: r.detector,
       class: r.class,
       key: r.key,
       title: r.title,
-      evidence: r.evidence,
+      evidence: (r.evidence as string[] | null)?.map((line) => line.replace(latestRun, 'run #{latestRun}')) ?? null,
       factors: r.factors,
       score: r.score,
       test: r.testCaseId != null ? (titles.get(r.testCaseId) ?? null) : null,
@@ -183,10 +204,11 @@ afterAll(() => {
 
 describe('the web-dashboard Test Map', () => {
   test('recomputing its gaps leaves the seeded ledger as it is', async () => {
-    const seeded = shape(await projectGaps());
+    const seededRows = await projectGaps();
+    const seeded = shape(seededRows);
     await computeScenarioGaps(db as never, WEB_DASHBOARD_PROJECT_ID, { readSource });
     const after = await projectGaps();
-    if (process.env.PIWI_UPDATE_DEMO_TEST_MAP) await writeLedger(after);
+    if (process.env.PIWI_UPDATE_DEMO_TEST_MAP) await writeLedger(after, seededRows);
     expect(shape(after)).toEqual(seeded);
   });
 

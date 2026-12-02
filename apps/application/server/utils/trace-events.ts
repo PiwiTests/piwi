@@ -386,6 +386,20 @@ function readPageEvent(method: unknown, params: unknown, timestamp: number): Tra
   return null;
 }
 
+/**
+ * The text of what the test wrote as a `Buffer`, which the trace holds as base64 (a spawned process's output piped to
+ * its own), at most `max` characters of it; empty when it is no base64.
+ */
+function base64Text(base64: string, max: number): string {
+  try {
+    const binary = atob(base64.slice(0, Math.ceil((max * 16) / 3 / 4) * 4));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes).slice(0, max);
+  } catch {
+    return '';
+  }
+}
+
 /** The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden. */
 function readAttachments(value: unknown): TraceAction['attachments'] {
   if (!Array.isArray(value)) return undefined;
@@ -485,7 +499,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         if (typeof evt.endTime === 'number') action.endTime = evt.endTime;
         const error = unwrapAfterError(evt.error);
         if (error) action.error = error;
-        const result = readCallResult(evt.result);
+        const result = readCallResult(evt.result, action.method);
         if (result) action.result = result;
         const attachments = readAttachments(evt.attachments);
         if (attachments) action.attachments = attachments;
@@ -620,20 +634,23 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       if (pointers.afterSnapshot) afterSnapshots.set(callId, pointers.afterSnapshot);
     }
 
-    if (
-      (type === 'stdout' || type === 'stderr') &&
-      typeof evt.text === 'string' &&
-      output.length < MAX_OUTPUT_ENTRIES
-    ) {
-      output.push({
-        stream: type,
-        text: evt.text.slice(0, MAX_OUTPUT_TEXT),
-        timestamp: (evt.timestamp as number) ?? 0,
-      });
+    if ((type === 'stdout' || type === 'stderr') && output.length < MAX_OUTPUT_ENTRIES) {
+      const text =
+        typeof evt.text === 'string'
+          ? evt.text.slice(0, MAX_OUTPUT_TEXT)
+          : typeof evt.base64 === 'string'
+            ? base64Text(evt.base64, MAX_OUTPUT_TEXT)
+            : null;
+      const timestamp = evt.timestamp;
+      if (text !== null && typeof timestamp === 'number' && Number.isFinite(timestamp)) {
+        output.push({ stream: type, text, timestamp });
+        if (timestamp > traceEndTime) traceEndTime = timestamp;
+      }
     }
 
     if (type === 'event' && pageEvents.length < MAX_PAGE_EVENTS) {
-      const pageEvent = readPageEvent(evt.method, evt.params, (evt.time as number) ?? 0);
+      const time = typeof evt.time === 'number' ? evt.time : evt.startTime;
+      const pageEvent = typeof time === 'number' ? readPageEvent(evt.method, evt.params, time) : null;
       if (pageEvent) pageEvents.push(pageEvent);
     }
 

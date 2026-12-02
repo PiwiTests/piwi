@@ -12,6 +12,7 @@ import type { FailureClueStrength } from '#shared/failure-clues';
 import type { FailureCluesResult } from '#shared/handlers/test-cases';
 import type { DrizzleDB } from '#shared/handlers/db';
 import type { FixPlan } from '#shared/fix-plan.types';
+import { DEMO_EXECUTIONS } from '#shared/demo/demo-refs.mjs';
 
 /**
  * The failure pages' lines, checked against each other over a freshly generated
@@ -83,7 +84,7 @@ interface DiagnosisFacts {
 
 /** One page's lines, as the page shows them. */
 interface PageLines {
-  /** "cluster #10" or "execution #37", with the variant it was built under. */
+  /** "cluster #10" or "execution #783", with the variant it was built under. */
   label: string;
   page: 'cluster' | 'execution';
   id: number;
@@ -527,27 +528,34 @@ describe('failure page lines over the demo seed', () => {
     expect(reached(verifiedFixRule)).toEqual(
       expect.arrayContaining(['cluster #10', 'cluster #10, patch applying at its fix']),
     );
-    // #748 never started: its run stopped at its failure budget. #7 was blocked by
-    // an earlier failure in its serial group.
-    expect(reached(didNotRunRule)).toEqual(expect.arrayContaining(['execution #748', 'execution #7']));
-    // #768 failed its first attempt in the seed's generic flaky test; #21 is the
-    // Flake Lab's verified flake.
-    expect(reached(retryPassRule)).toEqual(expect.arrayContaining(['execution #768', 'execution #21']));
-    // #37 and cluster #1 lead with the quote story while Next applies the diagnosed patch.
-    expect(reached(diagnosisSourceRule)).toEqual(expect.arrayContaining(['execution #37', 'cluster #1']));
+    const execution = (name: keyof typeof DEMO_EXECUTIONS) => `execution #${DEMO_EXECUTIONS[name]}`;
+    // darkModeDidNotRun never started: its run stopped at its failure budget. cartDidNotRun was blocked by an
+    // earlier failure in its serial group.
+    expect(reached(didNotRunRule)).toEqual(
+      expect.arrayContaining([execution('darkModeDidNotRun'), execution('cartDidNotRun')]),
+    );
+    // darkModePassedOnRetry failed its first attempt in the seed's generic flaky test; discountPassedOnRetry is
+    // the Flake Lab's verified flake.
+    expect(reached(retryPassRule)).toEqual(
+      expect.arrayContaining([execution('darkModePassedOnRetry'), execution('discountPassedOnRetry')]),
+    );
+    // The Pay timeout and cluster #1 lead with the quote story while Next applies the diagnosed patch.
+    expect(reached(diagnosisSourceRule)).toEqual(expect.arrayContaining([execution('payTimeoutLatest'), 'cluster #1']));
     expect(reached(sameMostLikelyRule)).toEqual(expect.arrayContaining(['cluster #1', 'cluster #10']));
-    // #682 leads with a medium clue; Next diagnoses with AI, or reproduces it
+    // mobileKeyboard leads with a medium clue; Next diagnoses with AI, or reproduces it
     // locally without a provider. Both fallback steps must meet a strong or
     // medium Most likely somewhere, or the rule checks nothing it is about.
     const denials = reached(noDenialRule);
-    expect(denials).toEqual(expect.arrayContaining(['execution #682', 'execution #682 (no AI provider)']));
+    expect(denials).toEqual(
+      expect.arrayContaining([execution('mobileKeyboard'), `${execution('mobileKeyboard')} (no AI provider)`]),
+    );
     const fallbackKinds = new Set(
       all()
         .filter((p) => denials.includes(p.label) && p.next && FALLBACK_STEPS.has(p.next.kind))
         .map((p) => p.next!.kind),
     );
     expect([...fallbackKinds].sort()).toEqual([...FALLBACK_STEPS].sort());
-    expect(reached(noUnassignedRule)).toEqual(expect.arrayContaining(['cluster #1', 'execution #37']));
+    expect(reached(noUnassignedRule)).toEqual(expect.arrayContaining(['cluster #1', execution('payTimeoutLatest')]));
     // Apply the patch, replace the locator, mark resolved.
     expect(reached(sameClusterStepRule)).toEqual(
       expect.arrayContaining(['cluster #1', 'cluster #2', 'cluster #10', 'cluster #10, patch applying at its fix']),
