@@ -3163,6 +3163,9 @@ const INCIDENT_MARKERS = [];
 // not run), and the tests after it never run. In each interrupted run the first
 // of its unreached tests becomes that test, so the run page's count bar names
 // the gap it leaves ("1 interrupted") and the history strips draw it neutral.
+// It ran, as ingest stores it: on the lane that came free first, from then
+// until the failure that stopped the run ended, so it has a start, a lane and a
+// partial duration.
 {
   const interruptedRuns = new Map(TEST_RUNS.filter((run) => run.status === 'interrupted').map((run) => [run.id, run]));
   const firstUnreached = new Map();
@@ -3172,11 +3175,35 @@ const INCIDENT_MARKERS = [];
     if (!known || row.id < known.id) firstUnreached.set(row.test_run_id, row);
   }
   for (const [runId, row] of firstUnreached) {
+    const run = interruptedRuns.get(runId);
+    const ran = TEST_RUNS_CASES.filter((r) => r.test_run_id === runId && r.started_at !== null);
+    const stopMs = Math.max(
+      ...ran.filter((r) => r.status === 'failed' || r.status === 'timedOut').map((r) => r.started_at + r.duration),
+    );
+    const laneEnds = new Map();
+    for (const r of ran) {
+      if (r.worker_index == null) continue;
+      const key = `${r.shard_index ?? ''}|${r.worker_index}`;
+      const end = r.started_at + r.duration + SEED_WORKER_GAP_MS;
+      const lane = laneEnds.get(key);
+      if (!lane || end > lane.end) laneEnds.set(key, { end, shard: r.shard_index ?? null, worker: r.worker_index });
+    }
+    const free = [...laneEnds.values()].sort((a, b) => a.end - b.end)[0];
+    const startedAt = free.end;
+    const duration = stopMs - startedAt;
+    if (duration < 1000) throw new Error(`Run ${runId}: no lane was free a second before its run stopped`);
     row.status = 'interrupted';
     row.did_not_run_reason = null;
     row.blocked_by = null;
-    row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration: 0, startedAt: null }]);
-    interruptedRuns.get(runId).did_not_run_tests -= 1;
+    row.started_at = startedAt;
+    row.created_at = startedAt;
+    row.duration = duration;
+    row.worker_index = free.worker;
+    row.shard_index = free.shard;
+    row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration, startedAt }]);
+    run.did_not_run_tests -= 1;
+    const runEndMs = run.start_time * 1000 + run.duration;
+    if (startedAt + duration > runEndMs) throw new Error(`Run ${runId}: its interrupted test ends after the run`);
   }
 }
 

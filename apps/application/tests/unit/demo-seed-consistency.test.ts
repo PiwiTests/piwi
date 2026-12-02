@@ -817,6 +817,23 @@ describe('evidence rules', () => {
 });
 
 describe('executions as the reporter stores them', () => {
+  test('an interrupted test ran on a lane until its run stopped, with a start and a partial duration', () => {
+    const rows =
+      q(`select c.started_at, c.duration, c.parallel_index, c.attempts, r.start_time, r.duration as run_duration
+      from test_runs_cases c join test_runs r on r.id = c.test_run_id where c.status = 'interrupted'`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.parallel_index).not.toBeNull();
+      expect(Number(row.duration)).toBeGreaterThan(0);
+      expect(Number(row.started_at)).toBeGreaterThanOrEqual(Number(row.start_time) * 1000);
+      expect(Number(row.started_at) + Number(row.duration)).toBeLessThanOrEqual(
+        Number(row.start_time) * 1000 + Number(row.run_duration),
+      );
+      const [attempt] = JSON.parse(String(row.attempts)) as Array<{ startedAt: number; duration: number }>;
+      expect(attempt).toMatchObject({ startedAt: Number(row.started_at), duration: Number(row.duration) });
+    }
+  });
+
   test('every retry pass has its failed attempt stored as its own execution, with an error', () => {
     const passes = q(`select id, test_run_id, test_case_id, browser_name from test_runs_cases
       where status = 'passed' and retries > 0`);
