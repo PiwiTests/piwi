@@ -14,7 +14,7 @@ changed. It lives on a project's **Selections** page and in the `get_reuse_forec
 <Needs reporter fixtures />
 
 <figure>
-  <img src="/screenshots/reuse-forecast.png" alt="Pass reuse forecast card: 15% of the test time ran code identical to an earlier pass, and one test that needed a retry with its code unchanged in two browsers">
+  <img src="/screenshots/reuse-forecast.png" alt="Pass reuse forecast card: 6% of the test time ran code identical to an earlier pass, and one test that needed a retry twice with its code unchanged">
   <figcaption>The pass reuse forecast: the test time a run could have skipped, and the tests that failed or retried anyway.</figcaption>
 </figure>
 

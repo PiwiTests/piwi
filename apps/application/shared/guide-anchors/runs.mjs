@@ -3,6 +3,8 @@
  * menu that the execution and failure cluster pages share with it.
  */
 
+import { DEMO_EXECUTIONS, DEMO_RUNS } from '../demo/demo-refs.mjs';
+
 /** @type {readonly import('./index.d.mts').GuideAnchor[]} */
 export const RUNS_ANCHORS = [
   {
@@ -12,7 +14,10 @@ export const RUNS_ANCHORS = [
     describes:
       'The run’s header: its status, number and label, the primary action, one line of facts, Details, and the count bar that filters the tests.',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-details',
@@ -21,7 +26,10 @@ export const RUNS_ANCHORS = [
     describes:
       'The header’s Details button, which opens what the facts line leaves out: shards, versions, timings, retention, storage, tags and links.',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-shards',
@@ -32,7 +40,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the run is sharded.',
     help: 'run.partial',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-environment',
@@ -44,7 +55,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the reporter recorded where the run executed.',
     help: 'run-environment',
     doc: 'features/run-environment',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-deployed-commit',
@@ -56,7 +70,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the run’s environment is known.',
     help: 'run.deployedCommit',
     doc: 'features/deployed-environments',
-    sample: { route: '/test-runs/2', expect: { run: { id: 2, project: 'e2e-checkout' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
+      expect: { run: { id: DEMO_RUNS.checkoutFailing, project: 'e2e-checkout' } },
+    },
   },
   {
     id: 'run-test-management-sync',
@@ -67,7 +84,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the project is bound to a test management tool and the run ended and was eligible to send.',
     help: 'run.testManagementSync',
     doc: 'features/test-management',
-    sample: { route: '/test-runs/2', expect: { run: { id: 2, project: 'e2e-checkout' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
+      expect: { run: { id: DEMO_RUNS.checkoutFailing, project: 'e2e-checkout' } },
+    },
   },
   {
     id: 'run-retry-command',
@@ -77,7 +97,10 @@ export const RUNS_ANCHORS = [
       'The header’s Copy retry command: the Playwright command that runs the run’s failed tests again, with the options its menu sets.',
     shownWhen: 'On a run with failed tests, outside the desktop app, which re-runs them itself.',
     doc: 'features/ci-rerun',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-create-issue',
@@ -88,7 +111,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When an issue tracker is connected and the viewer can file issues in the project.',
     requires: { capability: 'integrations', permission: 'issue:create' },
     doc: 'features/run-issues',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'retry-command-options',
@@ -100,7 +126,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'On a run with failed tests, outside the desktop app.',
     help: 'run.retryOptions',
     doc: 'features/ci-rerun',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-retention',
@@ -111,7 +140,10 @@ export const RUNS_ANCHORS = [
       'The Retention line of the run’s Details: whether the run is kept forever, by whom and why, or left for retention to delete.',
     help: 'run.keep',
     doc: 'operate/storage#keeping-runs-forever',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-ingest',
@@ -123,7 +155,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When ingest left something out of the run or rebuilt it.',
     help: 'run.ingestHealth',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/4', expect: { run: { id: 4, project: 'e2e-checkout' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutInterrupted}`,
+      expect: { run: { id: DEMO_RUNS.checkoutInterrupted, project: 'e2e-checkout' } },
+    },
   },
   {
     id: 'run-tags-truncated',
@@ -135,7 +170,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When a test of the run declares more than 20 tags.',
     help: 'run.tagsTruncated',
     doc: 'reference/test-metadata#tag-limit',
-    sample: { route: '/test-runs/6', expect: { run: { id: 6, project: 'e2e-checkout' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutTagsCut}`,
+      expect: { run: { id: DEMO_RUNS.checkoutTagsCut, project: 'e2e-checkout' } },
+    },
   },
   {
     id: 'run-coverage-gaps',
@@ -147,7 +185,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When part of the run’s server coverage is missing.',
     help: 'run.coverageIncomplete',
     doc: 'features/server-coverage#limits',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' }, coverageGap: 'restarted' } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' }, coverageGap: 'restarted' },
+    },
   },
   {
     id: 'run-storage',
@@ -158,7 +199,10 @@ export const RUNS_ANCHORS = [
       'The Storage line of the run’s Details: the size and number of the files the run stored, which opens each of its reports.',
     shownWhen: 'When the run stored reports or test files.',
     doc: 'operate/storage',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-stored-artifacts',
@@ -170,7 +214,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the run stored reports or test files.',
     help: 'run.reports',
     doc: 'guide/reporter#multiple-reports',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-links',
@@ -181,7 +228,10 @@ export const RUNS_ANCHORS = [
       'The Links line of the run’s Details: the issues and other pages linked to the run, each with its provider, and the button to add one.',
     help: 'run.metadata',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'export-menu',
@@ -190,7 +240,10 @@ export const RUNS_ANCHORS = [
     describes:
       'The Export button: a run, execution or cluster as a file to read without Piwi, a failure for Piwi Picker’s Replay, a run’s or an execution’s Perfetto trace.',
     doc: 'features/offline-export',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'export-download',
@@ -202,8 +255,10 @@ export const RUNS_ANCHORS = [
     help: 'export.offline',
     doc: 'features/offline-export#formats',
     sample: {
-      route: '/test-run-cases/37',
-      expect: { execution: { id: 37, title: 'should complete checkout with credit card' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
+      expect: {
+        execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
+      },
     },
   },
   {
@@ -217,8 +272,10 @@ export const RUNS_ANCHORS = [
     help: 'export.replay',
     doc: 'features/offline-export#replay-the-failure-in-a-browser',
     sample: {
-      route: '/test-run-cases/37',
-      expect: { execution: { id: 37, title: 'should complete checkout with credit card' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
+      expect: {
+        execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
+      },
     },
   },
   {
@@ -228,7 +285,10 @@ export const RUNS_ANCHORS = [
     describes:
       'The run’s More actions menu: copy the run summary, refresh, keep the run forever or release it, and delete the run.',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-keep',
@@ -239,7 +299,10 @@ export const RUNS_ANCHORS = [
       'The More actions menu’s Keep forever entry, which exempts the run from retention and its cleanup, with an optional reason.',
     shownWhen: 'When the run is not kept yet.',
     doc: 'operate/storage#keeping-runs-forever',
-    sample: { route: '/test-runs/63', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-errors',
@@ -250,7 +313,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When Playwright reported an error outside the tests.',
     help: 'run.errors',
     doc: 'reference/test-metadata#errors-outside-the-tests',
-    sample: { route: '/test-runs/4', expect: { run: { id: 4, project: 'e2e-checkout' }, runErrors: true } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutInterrupted}`,
+      expect: { run: { id: DEMO_RUNS.checkoutInterrupted, project: 'e2e-checkout' }, runErrors: true },
+    },
   },
   {
     id: 'run-incident',
@@ -260,7 +326,10 @@ export const RUNS_ANCHORS = [
       'The line saying the run is an environment incident, why Piwi flagged it, and that verdicts comparing runs leave it out.',
     shownWhen: 'When the run is flagged as an environment incident.',
     doc: 'features/environment-incidents',
-    sample: { route: '/test-runs/14', expect: { run: { id: 14, project: 'e2e-checkout' }, incident: true } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
+      expect: { run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' }, incident: true },
+    },
   },
   {
     id: 'run-tests',
@@ -271,7 +340,10 @@ export const RUNS_ANCHORS = [
       'The Tests tab: every execution of the run in the order it ran, searchable, filtered by status and grouped by cluster, file or lock.',
     help: 'run.test-cases',
     doc: 'reference/test-search',
-    sample: { route: '/test-runs/63?tab=tests', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=tests`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-tests-group-by',
@@ -281,7 +353,10 @@ export const RUNS_ANCHORS = [
     describes:
       'The Tests tab’s Group by menu: the executions by failure cluster, the default on a red run, by file, by describe block, by lock, or not at all.',
     doc: 'features/ui-overview#test-run-detail',
-    sample: { route: '/test-runs/63?tab=tests', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=tests`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-changes',
@@ -293,7 +368,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'Once the run has finished.',
     help: 'run.changes',
     doc: 'features/run-changes',
-    sample: { route: '/test-runs/63?tab=changes', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardChanges}?tab=changes`,
+      expect: { run: { id: DEMO_RUNS.dashboardChanges, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-baseline-picker',
@@ -304,7 +382,10 @@ export const RUNS_ANCHORS = [
       'The Changes tab’s baseline picker: take the baseline from one base branch, compare with one earlier run, or with the run just before.',
     shownWhen: 'When the project has an earlier run to compare with.',
     doc: 'features/run-changes#picking-another-baseline',
-    sample: { route: '/test-runs/63?tab=changes', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardChanges}?tab=changes`,
+      expect: { run: { id: DEMO_RUNS.dashboardChanges, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-workers',
@@ -314,7 +395,10 @@ export const RUNS_ANCHORS = [
     describes:
       'The Timeline tab: each worker’s tests on one time axis, then the slowest executions and how the tests spread across the workers.',
     doc: 'features/slow-tests#the-run-s-timeline',
-    sample: { route: '/test-runs/63?tab=timeline', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=timeline`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-timeline',
@@ -326,7 +410,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the run’s tests reported when they started and on which worker.',
     help: 'run.timeline',
     doc: 'features/cpu-memory-disk',
-    sample: { route: '/test-runs/63?tab=timeline', expect: { run: { id: 63, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=timeline`,
+      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-video',
@@ -337,7 +424,10 @@ export const RUNS_ANCHORS = [
       'The Video tab: the run’s recorded videos played one test after another, with a checklist of the tests that ticks as each ends.',
     shownWhen: 'When the run has finished.',
     doc: 'features/run-video',
-    sample: { route: '/test-runs/1?tab=video', expect: { run: { id: 1, project: 'e2e-checkout' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutLatest}?tab=video`,
+      expect: { run: { id: DEMO_RUNS.checkoutLatest, project: 'e2e-checkout' } },
+    },
   },
   {
     id: 'run-resources',
@@ -349,7 +439,10 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the reporter sent a resource report with the run.',
     requires: { capability: 'resources' },
     doc: 'features/resource-leaks#in-the-dashboard',
-    sample: { route: '/test-runs/62?tab=resources', expect: { run: { id: 62, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-leaks',
@@ -363,8 +456,8 @@ export const RUNS_ANCHORS = [
     help: 'run.resource-findings',
     doc: 'features/resource-leaks',
     sample: {
-      route: '/test-runs/62?tab=resources',
-      expect: { run: { id: 62, project: 'web-dashboard' }, resources: 'leaky' },
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' }, resources: 'leaky' },
     },
   },
   {
@@ -378,7 +471,10 @@ export const RUNS_ANCHORS = [
     requires: { capability: 'resources' },
     help: 'run.resource-pages',
     doc: 'features/resource-leaks#in-the-dashboard',
-    sample: { route: '/test-runs/62?tab=resources', expect: { run: { id: 62, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-machine',
@@ -391,7 +487,10 @@ export const RUNS_ANCHORS = [
     requires: { capability: 'resources' },
     help: 'run.resource-machine',
     doc: 'features/cpu-memory-disk#reading-it',
-    sample: { route: '/test-runs/62?tab=resources', expect: { run: { id: 62, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
+    },
   },
   {
     id: 'run-costliest-tests',
@@ -404,7 +503,10 @@ export const RUNS_ANCHORS = [
     requires: { capability: 'resources' },
     help: 'run.resource-costliest',
     doc: 'features/cpu-memory-disk#in-the-dashboard',
-    sample: { route: '/test-runs/62?tab=resources', expect: { run: { id: 62, project: 'web-dashboard' } } },
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
+    },
   },
 ];
 
