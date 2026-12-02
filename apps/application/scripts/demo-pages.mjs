@@ -40,6 +40,31 @@ ${body}
 </body>
 </html>`;
 
+// ── Cart (project 1, the flaky "should apply discount code") ──
+
+/**
+ * The cart with a discount code applied. Its total reads the price before the discount until `/api/cart` answers with
+ * the discounted one, so a check of the total made before the cart answers sees `$95.00`, and one made after it
+ * `$85.50`: the recording server answers late for the failed attempt and soon for its retry.
+ */
+export function cartDiscountPage() {
+  return page(
+    'Acme Shop — Cart',
+    '',
+    `<div class="card">
+      <h1>Your cart</h1>
+      <label for="code">Discount code</label>
+      <input id="code" value="SAVE10">
+      <div class="hint">Total: <strong data-testid="cart-total">$95.00</strong></div>
+    </div>
+    <script>
+      fetch('/api/cart')
+        .then((response) => response.json())
+        .then((cart) => { document.querySelector('[data-testid="cart-total"]').textContent = cart.total; });
+    </script>`,
+  );
+}
+
 // ── Checkout (project 1, story C1 "checkout-pay-timeout" / C2 "checkout-email-renamed") ──
 
 /**

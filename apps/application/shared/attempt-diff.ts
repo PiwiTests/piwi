@@ -11,7 +11,7 @@
  * network/console signal feeds the flaky root-cause classifier.
  */
 import { stepLabel } from '@piwitests/core/step-analysis';
-import type { ParsedPlaywrightError } from '#shared/error-parse';
+import type { CallLogState, ParsedPlaywrightError } from '#shared/error-parse';
 import type { PageStateLike } from '#shared/page-state';
 import { requestRouteKey } from '#shared/utils/route';
 import { SLOWER_FACTOR, isMuchSlower, stepMatchKey } from '#shared/duration-standout';
@@ -536,11 +536,9 @@ function formatMs(ms: number): string {
   return `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)} s`;
 }
 
-/** What a call log's state says of the element, in a reader's words. */
-const STATE_WORDS: Record<CallLogFacts['state'], string> = {
+/** What the state of a call that failed says of its element, in a reader's words; none for a state that names nothing. */
+const STATE_WORDS: Partial<Record<CallLogState, string>> = {
   'not-found': 'matched no element',
-  'resolved-count': 'matched several elements',
-  resolved: 'ready',
   hidden: 'hidden',
   'not-visible': 'not visible',
   'not-enabled': 'not enabled',
@@ -551,20 +549,40 @@ const STATE_WORDS: Record<CallLogFacts['state'], string> = {
   'intercepts-pointer': 'covered by another element',
   detached: 'detached from the page',
   navigating: 'waiting for a navigation',
-  unknown: 'ran',
 };
 
-/** What one action's call log says, as a phrase: `not enabled after 6 retries`. */
-function callLogPhrase(facts: CallLogFacts): string {
-  const tries =
-    facts.retries === 0 ? 'on the first try' : `after ${facts.retries} retr${facts.retries === 1 ? 'y' : 'ies'}`;
-  return `${STATE_WORDS[facts.state]} ${tries}`;
+function retriesText(retries: number): string {
+  return `${retries} retr${retries === 1 ? 'y' : 'ies'}`;
+}
+
+/** What a failed call's element was, in a reader's words: `not enabled`, `matched 3 elements`, `received "disabled"`. */
+function failedState(facts: CallLogFacts): string | null {
+  if (facts.received) return `received ${facts.received}`;
+  if (facts.state === 'resolved-count') {
+    return facts.matched === 0 ? 'matched no element' : `matched ${facts.matched ?? 'several'} elements`;
+  }
+  return facts.state ? (STATE_WORDS[facts.state] ?? null) : null;
 }
 
 /**
- * The difference between the call log of the action that failed the failing attempt and the call log of the same
- * action on the passing attempt (the same title, the same occurrence of it), when the element's state or the retries
- * differ. Null when either attempt kept no trace, or the pass never ran the action.
+ * What the call log of the action that failed says, as a phrase (`not enabled after 6 retries`); null when it says
+ * nothing the error does not: no state it names and no retry.
+ */
+function failedPhrase(facts: CallLogFacts): string | null {
+  const state = failedState(facts);
+  if (!state && facts.retries === 0) return null;
+  return facts.retries === 0 ? state! : `${state ?? 'failed'} after ${retriesText(facts.retries)}`;
+}
+
+/** What the call log of an action that passed says, as a phrase: `passed on the first try`, `passed after 2 retries`. */
+function passedPhrase(facts: CallLogFacts): string {
+  return facts.retries === 0 ? 'passed on the first try' : `passed after ${retriesText(facts.retries)}`;
+}
+
+/**
+ * What the call log of the action that failed the failing attempt says, beside the call log of the same action on the
+ * passing attempt (the same title, the same occurrence of it). Null when either attempt kept no trace, the pass never
+ * ran the action or did not pass it, or the failing log says nothing the error does not.
  */
 function callLogDiff(
   failing: AttemptCallLogs | null | undefined,
@@ -577,9 +595,10 @@ function callLogDiff(
   const occurrence = failing.actions.slice(0, index).filter((a) => a.title === failed.title).length;
   const sameTitle = passing.actions.filter((a) => a.title === failed.title);
   const twin = sameTitle[occurrence] ?? sameTitle[sameTitle.length - 1];
-  if (!twin) return null;
+  if (!twin || twin.facts.failed) return null;
   const [a, b] = [failed.facts, twin.facts];
-  if (a.state === b.state && a.retries === b.retries) return null;
+  const phrase = failedPhrase(a);
+  if (!phrase) return null;
   const detail = [
     a.interceptedBy ? `Pointer events went to ${a.interceptedBy}` : null,
     a.resolvedTo && b.resolvedTo && a.resolvedTo !== b.resolvedTo
@@ -588,7 +607,8 @@ function callLogDiff(
   ].filter((line): line is string => !!line);
   return {
     kind: 'call-log',
-    summary: `"${failed.title}": ${callLogPhrase(a)} on the failing attempt, ${callLogPhrase(b)} on the pass`,
+    summary: `${failed.title}: ${phrase} on the failing attempt, ${passedPhrase(b)} on the pass`,
     detail: detail.length ? detail.join('\n') : null,
+    ref: { section: 'executionError' },
   };
 }

@@ -137,8 +137,15 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
   test("the action details read what the call log says, and so do the attempts' call logs", async () => {
     const title = "Expect \"toBeEnabled\" getByRole('button', { name: 'Pay now' })";
     const enabled = await details(byTitle(title).id);
-    expect(enabled.facts).toMatchObject({ resolvedTo: '<button disabled>Pay now</button>' });
+    expect(enabled.facts).toMatchObject({
+      failed: true,
+      received: '"disabled"',
+      resolvedTo: '<button disabled>Pay now</button>',
+    });
     expect(enabled.facts!.retries).toBeGreaterThan(0);
+    const answer = await details(byTitle('Expect "toHaveText" locator(\'#answer\')').id);
+    expect(answer.facts).toMatchObject({ failed: false });
+    expect(answer.facts?.state).toBeUndefined();
 
     const logs = callLogs();
     expect(logs.actions.every((a) => model.actions.some((m) => m.title === a.title && m.has.log))).toBe(true);
