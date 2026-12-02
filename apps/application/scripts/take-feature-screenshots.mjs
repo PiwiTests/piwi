@@ -2764,7 +2764,7 @@ const DESKTOP_UPDATE_RELEASE_NOTES = {
 /** A finished run of the checkout project whose tests all have a video. */
 const VIDEO_MARKS_RUN = DEMO_RUNS.checkoutLatest;
 /** One of its videoed tests: it checks a box and hovers the button a few ms apart, which merge into one mark, then clicks it. */
-const VIDEO_MARKS_EXECUTION = DEMO_EXECUTIONS.cartUngrouped;
+const VIDEO_MARKS_EXECUTION = DEMO_EXECUTIONS.cartNewFailure;
 
 /**
  * The marks under the video review: the lane of a test's actions on the run's Video tab, a click, a fill and the

@@ -2302,7 +2302,7 @@ function splitFlakyExecution(row, { error, requests, failedMs, retryMs }) {
 
 // ── Flake suspect (post-processing, rng-free) ───────────────────────────────
 // The checkout project's flaky test fails when `GET /api/cart` is slow: the
-// total it asserts is read before the cart answers. Each of its flaky runs
+// discount it asserts is read before the cart answers. Each of its flaky runs
 // gets the failed first attempt as its own execution row, the way the
 // reporter stores attempts, with the cart request slow on it; its passes keep
 // the cart fast, bar a few slow ones that passed anyway. The flake profile
@@ -2314,9 +2314,9 @@ const FLAKE_DEMO = { caseId: null, failedCartMs: [], failureCommit: null };
 const FLAKE_SUSPECT_SLOW_PASSES = 2;
 const FLAKE_SUSPECT_ERROR =
   'Error: expect(locator).toHaveText(expected) failed\n\n' +
-  "Locator:  getByTestId('cart-total')\n" +
-  'Expected: "$85.50"\n' +
-  'Received: "$95.00"\n' +
+  "Locator:  getByTestId('cart-discount')\n" +
+  'Expected: "-$9.50"\n' +
+  'Received: "$0.00"\n' +
   'Timeout:  5000ms\n' +
   '    at tests/checkout/cart.spec.ts:31:5';
 {
@@ -8482,6 +8482,60 @@ const CI_DISPATCHES = [];
     if (!failed) throw new Error('Cluster 3 has no failure eight hours before the newest run');
     const source = TEST_RUNS.find((r) => r.id === failed.runId);
     CI_DISPATCHES.push(dispatchOf(3, '5d1c0a0000000003', source, failed.startMs + 30 * 60 * 1000).row);
+  }
+}
+
+// ── Clusters of every other failure (rng-free) ─────────────────────────────
+// Ingest gives every failed result with an error a cluster (`assignFailureClusters`): a failed attempt of a test that
+// passed on retry, a failure of an environment incident and a failure no story tells alike. In time order, each joins
+// its project's cluster of the same fingerprint, or opens one, first seen in its run. A run from an editor joins
+// without counting an occurrence, as `cluster-occurrences` reads it.
+{
+  const runById = new Map(TEST_RUNS.map((run) => [run.id, run]));
+  const unclustered = TEST_RUNS_CASES.filter(
+    (c) => c.error && c.failure_cluster_id == null && !['passed', 'skipped', 'interrupted'].includes(c.status),
+  ).sort(
+    (a, b) =>
+      runById.get(a.test_run_id).start_time - runById.get(b.test_run_id).start_time ||
+      (a.started_at ?? 0) - (b.started_at ?? 0) ||
+      a.id - b.id,
+  );
+  for (const execution of unclustered) {
+    const run = runById.get(execution.test_run_id);
+    const fp = await computeDemoFingerprint(execution.error);
+    let cluster = FAILURE_CLUSTERS.find((c) => c.project_id === run.project_id && c.fingerprint === fp.fingerprint);
+    if (!cluster) {
+      cluster = {
+        id: Math.max(...FAILURE_CLUSTERS.map((c) => c.id)) + 1,
+        project_id: run.project_id,
+        fingerprint: fp.fingerprint,
+        signature: fp.signature,
+        error_type: fp.errorType,
+        selector: fp.selector,
+        sample_error: execution.error,
+        status: 'open',
+        triage_note: null,
+        first_seen_run_id: run.id,
+        last_seen_run_id: run.id,
+        occurrences: 0,
+        announced_at: run.start_time,
+        created_at: run.start_time,
+        updated_at: run.start_time,
+      };
+      FAILURE_CLUSTERS.push(cluster);
+    }
+    execution.failure_cluster_id = cluster.id;
+    if (run.origin !== 'editor') cluster.occurrences++;
+    const first = runById.get(cluster.first_seen_run_id);
+    const last = runById.get(cluster.last_seen_run_id);
+    if (run.start_time < first.start_time) {
+      // An earlier CI failure opened the cluster: it was announced then, and the editor run joined it later.
+      cluster.first_seen_run_id = run.id;
+      cluster.created_at = run.start_time;
+      if (run.origin !== 'editor') cluster.announced_at = run.start_time;
+    }
+    if (run.start_time > last.start_time) cluster.last_seen_run_id = run.id;
+    cluster.updated_at = Math.max(cluster.updated_at, run.start_time);
   }
 }
 

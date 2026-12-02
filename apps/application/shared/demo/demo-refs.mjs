@@ -67,8 +67,8 @@ export const DEMO_EXECUTIONS = Object.freeze({
   payTimeoutLatest: 1141,
   /** A failure of the checkout Pay timeout in an earlier run: a new regression its test failed again after. */
   payTimeoutEarlier: 921,
-  /** A failure with no cluster, in the latest checkout run. */
-  cartUngrouped: 1146,
+  /** A failure first seen in the latest checkout run, whose cluster opened there. */
+  cartNewFailure: 1146,
   /** A test that did not run, in the latest checkout run. */
   cartDidNotRun: 1147,
   /** A passing execution, in the latest checkout run. */

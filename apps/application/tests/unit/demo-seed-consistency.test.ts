@@ -487,15 +487,23 @@ describe('cluster ↔ case ↔ file coherence', () => {
 
   test('cluster fingerprint matches the real recomputation of its sample_error', async () => {
     const rows = q('select id, fingerprint, sample_error from failure_clusters');
-    expect(rows.length).toBe(FAILURE_STORIES.length + 1);
+    expect(rows.length).toBeGreaterThan(FAILURE_STORIES.length);
     for (const r of rows) {
       const real = await computeErrorFingerprint(r.sample_error as string);
       expect(real.fingerprint, `cluster ${r.id}`).toBe(r.fingerprint);
     }
   });
 
+  test('every failed result with an error has a cluster, as ingest gives it one', () => {
+    const unclustered = q(`select id from test_runs_cases where error is not null and failure_cluster_id is null
+      and status not in ('passed', 'skipped', 'interrupted')`);
+    expect(unclustered).toEqual([]);
+  });
+
   test('the paused editor run’s failure is a cluster seen in that run alone, in a project that runs in CI', () => {
-    const local = q(`select fc.id, fc.project_id from failure_clusters fc where fc.id not in (${storyClusters})`);
+    const local = q(`select fc.id, fc.project_id from failure_clusters fc where fc.id not in (${storyClusters})
+      and not exists (select 1 from test_runs_cases trc join test_runs tr on tr.id = trc.test_run_id
+        where trc.failure_cluster_id = fc.id and tr.origin != 'editor')`);
     expect(local).toHaveLength(1);
     const runs = q(`select distinct tr.origin from test_runs_cases trc join test_runs tr on tr.id = trc.test_run_id
       where trc.failure_cluster_id = ${local[0]!.id as number}`);
@@ -1719,7 +1727,7 @@ describe('the named seeded ids hold in the seed', () => {
   const EXECUTIONS: Record<keyof typeof DEMO_EXECUTIONS, { title: string; status: string }> = {
     payTimeoutLatest: { title: 'should complete checkout with credit card', status: 'failed' },
     payTimeoutEarlier: { title: 'should complete checkout with credit card', status: 'failed' },
-    cartUngrouped: { title: 'should add item to cart', status: 'failed' },
+    cartNewFailure: { title: 'should add item to cart', status: 'failed' },
     cartDidNotRun: { title: 'should remove item from cart', status: 'didnotrun' },
     addressPassing: { title: 'should validate required address fields', status: 'passed' },
     payTimeoutFailingRun: { title: 'should complete checkout with credit card', status: 'failed' },
@@ -1797,7 +1805,8 @@ describe('the named seeded ids hold in the seed', () => {
       AND (SELECT count(DISTINCT f.subtype) FROM files f
         WHERE f.test_runs_case_id = c.id AND f.subtype IN ('screenshot', 'trace', 'video')) = 3`,
     payTimeoutEarlier: 'c.is_new_regression = 1',
-    cartUngrouped: `c.test_run_id = ${DEMO_RUNS.checkoutLatest} AND c.failure_cluster_id IS NULL`,
+    cartNewFailure: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}
+      AND c.failure_cluster_id IN (SELECT id FROM failure_clusters WHERE first_seen_run_id = ${DEMO_RUNS.checkoutLatest})`,
     cartDidNotRun: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
     addressPassing: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
     payTimeoutFailingRun: `c.test_run_id = ${DEMO_RUNS.checkoutFailing}`,
