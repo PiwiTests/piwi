@@ -20,7 +20,7 @@
  *
  * The budgets (`scripts/lib/detail-page-budgets.mjs`) hold at 1280×800: at most
  * 15 text styles in the execution page's situation block and 13 in the cluster
- * page's, at most 28 controls in the navbar and the situation block on the
+ * page's, at most 29 controls in the navbar and the situation block on the
  * execution page and 25 on the cluster page's, at most
  * one solid primary button above the fold, and a Next step that copies a code
  * change shows that change in the block (distance 0). The script finds the Next
@@ -31,7 +31,7 @@
  *   node scripts/measure-detail-pages.mjs                       # seed .data/measure/, boot a server on --port (3060)
  *   node scripts/measure-detail-pages.mjs --build .output       # the same, on a production build (CI)
  *   node scripts/measure-detail-pages.mjs --url http://localhost:7494
- *   node scripts/measure-detail-pages.mjs --routes /test-run-cases/37,/failure-clusters/10
+ *   node scripts/measure-detail-pages.mjs --routes /test-run-cases/1140,/failure-clusters/10
  *   node scripts/measure-detail-pages.mjs --width 1280 --height 800
  *   node scripts/measure-detail-pages.mjs --json
  *   node scripts/measure-detail-pages.mjs --check               # exit 1 when a budget breaks

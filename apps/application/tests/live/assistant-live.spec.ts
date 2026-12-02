@@ -23,6 +23,7 @@ import * as net from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AssistantConversation, AssistantStatus } from '#shared/assistant';
+import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
 import { findGuideAnchor } from '../../shared/guide-anchors/index.mjs';
 import { APP_DIR, seedThrowawayDb, startServer } from '../../scripts/lib/dev-server.mjs';
 import { LIVE_QUESTIONS, questionContext, type LiveQuestion } from './assistant-questions';
@@ -335,7 +336,11 @@ test(`the assistant answers ${QUESTIONS.length} questions above the threshold`, 
     expect(byId.get(MOCK_BAD)).toMatchObject({ score: 0, tools: false, facts: 0, error: null });
     expect(report.overall.score).toBeCloseTo(0.8);
     // The page context reached the model: the ticket question was asked on its cluster.
-    expect(mock!.systemPrompts.some((prompt) => prompt.includes('"route":"/failure-clusters/3"'))).toBe(true);
+    expect(
+      mock!.systemPrompts.some((prompt) =>
+        prompt.includes(`"route":"/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}"`),
+      ),
+    ).toBe(true);
     const written = JSON.parse(readFileSync(REPORT_JSON, 'utf8')) as LiveReport;
     expect(written.results.map((r) => r.id)).toEqual(QUESTIONS.map((q) => q.id));
     expect(written.topics.flaky).toMatchObject({ questions: 1, score: 1, blocks: 1 });

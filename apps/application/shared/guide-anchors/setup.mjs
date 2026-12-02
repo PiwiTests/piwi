@@ -5,6 +5,8 @@
  * imports, and a bug report's page.
  */
 
+import { DEMO_BUG_REPORTS } from '../demo/demo-refs.mjs';
+
 /** @type {readonly import('./index.d.mts').GuideAnchor[]} */
 export const SETUP_ANCHORS = [
   {
@@ -138,7 +140,7 @@ export const SETUP_ANCHORS = [
       'The bug report’s summary: what the tester expected and what the page showed, where the report stands, what to do next and why no test caught it.',
     help: 'project.bug-reports',
     doc: 'features/bug-reports#the-report-s-page',
-    sample: { route: '/bug-reports/1' },
+    sample: { route: `/bug-reports/${DEMO_BUG_REPORTS.checkoutOpen}` },
   },
   {
     id: 'bug-report-create-issue',
@@ -149,7 +151,7 @@ export const SETUP_ANCHORS = [
     shownWhen: 'When an issue tracker is connected and the report has no issue yet.',
     requires: { permission: 'issue:create' },
     doc: 'features/bug-reports#filing-it-in-jira',
-    sample: { route: '/bug-reports/1' },
+    sample: { route: `/bug-reports/${DEMO_BUG_REPORTS.checkoutOpen}` },
   },
   {
     id: 'bug-report-steps',
@@ -159,7 +161,7 @@ export const SETUP_ANCHORS = [
     describes:
       'The Steps tab: the report’s steps in words, each marked step with its expected result, the value the page showed and the tester’s note.',
     doc: 'features/bug-reports#the-report-s-page',
-    sample: { route: '/bug-reports/1?tab=steps' },
+    sample: { route: `/bug-reports/${DEMO_BUG_REPORTS.checkoutOpen}?tab=steps` },
   },
   {
     id: 'bug-report-evidence',
@@ -169,7 +171,7 @@ export const SETUP_ANCHORS = [
     describes:
       'The Evidence tab: the screenshots, the page as each step began, the failed requests, the console entries and the outline of the page.',
     doc: 'features/bug-reports#the-report-s-page',
-    sample: { route: '/bug-reports/1?tab=evidence' },
+    sample: { route: `/bug-reports/${DEMO_BUG_REPORTS.checkoutOpen}?tab=evidence` },
   },
   {
     id: 'bug-report-reproductions',
@@ -179,7 +181,7 @@ export const SETUP_ANCHORS = [
     describes:
       'The Reproductions tab: each time someone replayed the report in a browser or ran it with Playwright, with what they found.',
     doc: 'features/bug-reports#replaying-a-report-from-piwi',
-    sample: { route: '/bug-reports/1?tab=reproductions' },
+    sample: { route: `/bug-reports/${DEMO_BUG_REPORTS.checkoutOpen}?tab=reproductions` },
   },
   {
     id: 'bug-report-spec',
@@ -190,7 +192,7 @@ export const SETUP_ANCHORS = [
       'The Spec tab: the steps written as a Playwright test with the project’s settings, to commit marked test.fail() or to run as it is.',
     help: 'bug-report.spec',
     doc: 'features/bug-reports#the-failing-test',
-    sample: { route: '/bug-reports/1?tab=spec' },
+    sample: { route: `/bug-reports/${DEMO_BUG_REPORTS.checkoutOpen}?tab=spec` },
   },
   {
     id: 'import-runs',
