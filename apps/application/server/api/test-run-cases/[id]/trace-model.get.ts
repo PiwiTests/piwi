@@ -1,0 +1,31 @@
+import { getTraceModelFromBlob, resolveCaseTraceBlobPath } from '../../../utils/trace-evidence';
+import {
+  requireResolvedProjectAccess,
+  requireRouteId,
+  resolveTestRunCaseProjectId,
+} from '../../../utils/project-access';
+
+defineRouteMeta({
+  openAPI: {
+    tags: ['Test Run Cases'],
+    summary: 'What the stored trace holds: its actions, pages and events',
+    description:
+      "Reads the stored trace alone, without the reporter's data: each action with its kind, title, times, error, source location and the moments its page was captured at; the pages; the console messages and uncaught page errors; the errors the test raised; how many requests and screencast frames it holds; and what it was recorded without (`snapshots`, `screenshots`, `sources`, `aria`). Times are epoch milliseconds. Typed text and anything shaped like a secret are hidden, and a context's options are limited to how the page was emulated. No page document or body is included: one action's details come from `trace-action`. Returns `status: no-trace` (HTTP 200) when the execution has no trace.",
+    parameters: [
+      { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'Test run case id' },
+    ],
+    'x-required-permission': 'project:read',
+  },
+});
+
+export default eventHandler(async (event) => {
+  const id = requireRouteId(event, 'id', 'test run case ID');
+
+  // Authorize by the execution's own project: this id may be opened from the
+  // cluster page, where it can belong to a run in another project.
+  const { db } = await requireResolvedProjectAccess(event, id, resolveTestRunCaseProjectId, 'Test run case');
+
+  const blobPath = await resolveCaseTraceBlobPath(db, id);
+  if (!blobPath) return { status: 'no-trace' as const };
+  return getTraceModelFromBlob(blobPath);
+});

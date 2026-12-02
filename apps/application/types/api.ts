@@ -877,6 +877,108 @@ export interface TraceCallStackResponse {
   errorMessage?: string;
 }
 
+/** When a page was captured, relative to its action: before it, at its input, after it. */
+export type TraceSnapshotPhase = 'before' | 'action' | 'after';
+
+/**
+ * What an action of a trace is: a step of the test's own, a hook, a fixture, a call to Playwright's API, an assertion
+ * or an attachment.
+ */
+export type TraceActionKind = 'step' | 'hook' | 'fixture' | 'api' | 'expect' | 'attach';
+
+/** One action of a trace, as the trace model lists it. */
+export interface TraceModelAction {
+  /**
+   * The action's `callId` (`call@13`, `pw:api@44`): stable for a stored trace, whose blob is addressed by content. A
+   * library call that ran for a runner action is listed as part of it, under the runner action's id.
+   */
+  id: string;
+  /** The action it ran inside. */
+  parentId?: string;
+  pageId?: string;
+  kind: TraceActionKind;
+  /** The action as a reader knows it (`Click getByRole('button')`), typed text and secrets hidden. */
+  title: string;
+  /** The group Playwright files a runner action under (`configuration`, `route`). */
+  group?: string;
+  /** Epoch ms. */
+  start: number;
+  /** Epoch ms; absent for an action the trace never closed. */
+  end?: number;
+  /** The first line of its error, secrets hidden. */
+  error?: string;
+  /** Where the test called it, as the trace records it: an absolute path on the machine that ran the test. */
+  location?: { file: string; line: number; column: number };
+  /** What the trace holds for it: a call log, a stack, and the moments its page was captured at. */
+  has: {
+    log: boolean;
+    stack: boolean;
+    dom: TraceSnapshotPhase[];
+    aria: Array<'before' | 'after'>;
+    screen: Array<'before' | 'after'>;
+  };
+}
+
+/** Something that happened in a trace outside an action. */
+export interface TraceModelEvent {
+  kind: 'console' | 'page-error';
+  /** Epoch ms. */
+  at: number;
+  text: string;
+  /** A console message's level (`log`, `warning`, `error`). */
+  level?: string;
+}
+
+/** What a trace holds, read from the trace alone: its actions, pages and events, without any page or body. */
+export interface TraceModel {
+  playwrightVersion?: string;
+  /** The language the test was written in (`javascript`, `python`, `csharp`, `java`). */
+  sdkLanguage?: string;
+  /** The attribute `getByTestId` reads. */
+  testIdAttribute?: string;
+  /** Epoch ms of the trace's first and last moment. */
+  start: number;
+  end: number;
+  /** Each browser context the trace recorded: who recorded it, the browser, and its shown options. */
+  contexts: Array<{
+    origin?: string;
+    browser?: string;
+    platform?: string;
+    title?: string;
+    options: Record<string, unknown>;
+  }>;
+  /** Each page an action ran in or a frame showed, with the first moment the trace names it (epoch ms). */
+  pages: Array<{ id: string; firstSeen: number }>;
+  actions: TraceModelAction[];
+  /** The action that failed the test, when one did. */
+  failingActionId?: string;
+  events: TraceModelEvent[];
+  /** The errors the test raised outside an action's own, first line each, secrets hidden. */
+  errors: string[];
+  counts: { requests: number; frames: number };
+  /** What the trace was recorded without. */
+  missing: Array<'snapshots' | 'screenshots' | 'sources' | 'aria'>;
+}
+
+export interface TraceModelResponse {
+  status: 'ok' | 'no-trace';
+  model?: TraceModel;
+}
+
+/** One action's details: its arguments, call log, error and stack, read when the action is selected. */
+export interface TraceActionResponse {
+  status: 'ok' | 'no-trace' | 'no-action';
+  action?: TraceModelAction;
+  /** Its arguments, the text it typed and anything shaped like a secret hidden. */
+  params?: Record<string, unknown>;
+  /** Its call log, secrets hidden. */
+  log?: string[];
+  /** Its whole error, secrets hidden. */
+  error?: string;
+  /** Its stack, each frame with its source when the trace embeds it. */
+  stack?: TraceCallStackResponse;
+}
+
 /** One request from the trace's HAR-like network stream (headers masked server-side). */
 export interface TraceNetworkEntry {
   index: number;

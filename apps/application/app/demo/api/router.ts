@@ -206,6 +206,8 @@ import { apiPerfettoTestRun, apiPerfettoTestRunCase } from './perfetto';
 import { apiDemoChangelog } from './changelog';
 import {
   apiGetDemoTraceStacks,
+  apiGetDemoTraceModel,
+  apiGetDemoTraceAction,
   apiGetDemoTraceNetwork,
   apiGetDemoTraceNetworkBody,
   apiGetDemoTraceSnapshots,
@@ -3000,6 +3002,22 @@ const routes: RouteEntry[] = [
     handler: async (m, _b, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'execution', +m[1]!);
       return apiGetDemoTraceStacks(+m[1]!);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-run-cases\/(\d+)\/trace-model$/,
+    handler: async (m, _b, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
+      return apiGetDemoTraceModel(+m[1]!);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-run-cases\/(\d+)\/trace-action$/,
+    handler: async (m, _body, query, ctx) => {
+      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
+      return apiGetDemoTraceAction(+m[1]!, query);
     },
   },
   {

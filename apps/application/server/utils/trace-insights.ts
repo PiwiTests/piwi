@@ -130,6 +130,8 @@ export interface BuildCallStackOptions {
   knownTestFilePath?: string | null;
   maxFrames?: number;
   contextLines?: number;
+  /** The action whose stack to build, by its `callId`; the failing action's by default. */
+  callId?: string;
 }
 
 /**
@@ -149,7 +151,9 @@ export async function buildTraceCallStack(
 ): Promise<TraceCallStackResponse> {
   if (!stacks || stacks.byCallId.size === 0) return { status: 'no-stacks' };
 
-  const { action, frames: rawFrames } = pickStackAction(parsed, stacks);
+  const { action, frames: rawFrames } = options.callId
+    ? stackOfAction(parsed, stacks, options.callId)
+    : pickStackAction(parsed, stacks);
   if (!action || !rawFrames) return { status: 'no-stacks' };
 
   const maxFrames = options.maxFrames ?? DEFAULT_MAX_FRAMES;
@@ -284,6 +288,25 @@ export function buildActionCallsites(
     result.push({ location: `${anchor.file}:${anchor.line}`, frames });
   }
   return result;
+}
+
+/**
+ * One action's stack: its own frames, else, for a runner action, those of the library call that ran for it (the
+ * runner records its stack inline, the library in `.stacks`).
+ */
+function stackOfAction(
+  parsed: ParsedTraceData,
+  stacks: TraceStacksIndex,
+  callId: string,
+): { action: TraceAction | null; frames: RawStackFrame[] | null } {
+  const action = parsed.actions.find((a) => a.callId === callId) ?? null;
+  if (!action) return { action: null, frames: null };
+  const own = stacks.byCallId.get(callId);
+  if (own?.length) return { action, frames: own };
+  const twin = parsed.actions.find(
+    (a) => a.stepId === callId && a.callId !== callId && stacks.byCallId.get(a.callId)?.length,
+  );
+  return { action, frames: twin ? stacks.byCallId.get(twin.callId)! : null };
 }
 
 /**

@@ -28,10 +28,13 @@ import {
   type TraceSourceReader,
   type TraceStacksIndex,
 } from '~~/server/utils/trace-insights';
+import { buildTraceActionDetails, buildTraceModel, isTraceActionId } from '~~/server/utils/trace-model';
 import { ariaJsonToText } from '#shared/aria-json';
+import type { TraceActionResponse, TraceModel, TraceModelResponse } from '~~/types/api';
 import { readZipEntries } from '../trace-zip.client';
 import { getDemoDb, getDemoDbBaseUrl } from '../db.client';
 import { binaryResponse } from './files';
+import { demoHttpError } from './http-error';
 
 /** Only committed demo assets may be fetched (mirrors files.ts). */
 const ALLOWED_TRACE_PREFIX = 'demo/traces/';
@@ -44,6 +47,10 @@ interface DemoTraceBundle {
   network: TraceResourceSnapshot[];
   readResource: TraceResourceReader;
   readSource: TraceSourceReader;
+  /** Whether the trace embeds any source file, in either layout. */
+  embedsSources: boolean;
+  /** The trace model, once a view has built it. */
+  model?: TraceModel;
   /** Bytes of an `aria/*`, `screenshots/*` or `screencast/*` entry, or null when absent. */
   readSnapshot: (file: string) => Uint8Array | null;
 }
@@ -114,6 +121,7 @@ async function loadTraceBundle(path: string): Promise<DemoTraceBundle | null> {
     network: parseNetworkTexts(textsOf('.network')),
     readResource,
     readSource: traceSourceReader(sourceEntries.keys(), async (name) => sourceEntries.get(name) ?? null, readResource),
+    embedsSources: sourceEntries.size > 0 || [...resources.keys()].some((name) => name.startsWith('src@')),
     readSnapshot: (file) => snapshotEntries.get(file) ?? null,
   };
 }
@@ -144,6 +152,42 @@ export async function apiGetDemoTraceStacks(testRunsCaseId: number): Promise<unk
   const bundle = await getTraceBundle(path);
   if (!bundle?.parsed) return { status: 'no-trace' };
   return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath: filePath });
+}
+
+/** The model of a loaded demo trace, built once per trace. */
+function demoTraceModelOf(bundle: DemoTraceBundle, parsed: ParsedTraceData): TraceModel {
+  bundle.model ??= buildTraceModel(parsed, {
+    network: bundle.network,
+    stacks: bundle.stacks,
+    embedsSources: bundle.embedsSources,
+  });
+  return bundle.model;
+}
+
+/** GET /api/test-run-cases/:id/trace-model — mirrors trace-model.get.ts. */
+export async function apiGetDemoTraceModel(testRunsCaseId: number): Promise<TraceModelResponse> {
+  const { path } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await getTraceBundle(path) : null;
+  if (!bundle?.parsed) return { status: 'no-trace' };
+  return { status: 'ok', model: demoTraceModelOf(bundle, bundle.parsed) };
+}
+
+/** GET /api/test-run-cases/:id/trace-action?action= — mirrors trace-action.get.ts. */
+export async function apiGetDemoTraceAction(
+  testRunsCaseId: number,
+  query?: URLSearchParams,
+): Promise<TraceActionResponse> {
+  const action = query?.get('action') ?? '';
+  if (!isTraceActionId(action)) throw demoHttpError(400, 'action must be an action id of the trace');
+  const { path, filePath } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await getTraceBundle(path) : null;
+  if (!bundle?.parsed) return { status: 'no-trace' };
+  const parsed = bundle.parsed;
+  return buildTraceActionDetails(parsed, demoTraceModelOf(bundle, parsed), action, {
+    stacks: bundle.stacks,
+    readSource: bundle.readSource,
+    knownTestFilePath: filePath,
+  });
 }
 
 /** GET /api/test-run-cases/:id/trace-network — mirrors trace-network.get.ts. */

@@ -15,11 +15,12 @@ F1 lists every part of a trace as read or ignored (`TRACE_FORMAT`), checked agai
 workspace's Playwright. That trace showed that from Playwright 1.65 a library call shares the id of the runner action it
 ran for: the parser links the two, and every lookup of the action that captured the page takes the library call. Not yet
 built of B2: the picker's message for a pick inside an iframe, and child frames in live Inspect and the AI context.
-Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep
-their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the
-Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view
-one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section
-14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+Built of Phase 1: T1, the trace model (section 6.1) with its two routes, `trace-model` and `trace-action`, and the
+demo's handlers. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*):
+its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what
+happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and
+the trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four
+decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
@@ -209,30 +210,37 @@ with no reporter data (a local file, an import, a running test). So the model co
 joins it when the execution has some.
 
 ```ts
-interface TraceModel {
-  format: number; playwrightVersion: string; sdkLanguage: string; testIdAttribute: string;
+interface TraceModel {                              // as T1 builds it (`TraceModel`, types/api.ts)
+  playwrightVersion?: string; sdkLanguage?: string; testIdAttribute?: string;
   start: number; end: number;                       // epoch ms
-  contexts: Array<{ id: string; origin: 'testRunner' | 'library'; browser?: string; platform?: string;
-                    options: Record<string, unknown>; title?: string }>;
-  pages: Array<{ id: string; openerId?: string; openedAt: number; closedAt?: number }>;
+  contexts: Array<{ origin?: string; browser?: string; platform?: string; title?: string;
+                    options: Record<string, unknown> }>;   // emulation options only (`SHOWN_CONTEXT_OPTIONS`)
+  pages: Array<{ id: string; firstSeen: number }>;
   actions: Array<{
     id: string; parentId?: string; pageId?: string;
-    kind: 'step' | 'hook' | 'fixture' | 'api' | 'expect' | 'attach' | 'browser';
-    title: string; group?: string; internal: boolean;
+    kind: 'step' | 'hook' | 'fixture' | 'api' | 'expect' | 'attach';
+    title: string; group?: string;
     start: number; end?: number; error?: string; location?: { file: string; line: number; column: number };
-    has: { log: boolean; result: boolean; attachments: number;
-           dom: SnapshotPhase[]; aria: SnapshotPhase[]; screen: SnapshotPhase[] };
+    has: { log: boolean; stack: boolean;
+           dom: SnapshotPhase[]; aria: Array<'before' | 'after'>; screen: Array<'before' | 'after'> };
   }>;
-  events: Array<{ kind: 'console' | 'page-error' | 'dialog' | 'download' | 'page-opened' | 'page-closed'
-                       | 'stdout' | 'stderr'; at: number; pageId?: string; text: string }>;
-  errors: Array<{ message: string; actionId?: string }>;
+  failingActionId?: string;
+  events: Array<{ kind: 'console' | 'page-error'; at: number; text: string; level?: string }>;
+  errors: string[];
   counts: { requests: number; frames: number };
   missing: Array<'snapshots' | 'screenshots' | 'sources' | 'aria'>;   // what this trace was recorded without
 }
 ```
 
-- **Where**: `buildTraceModel(parsed, stacks)` in `server/utils/trace-insights.ts`, node-free, so the server, the demo
-  and the browser run the same code (the rule against two implementations).
+- **Where**: `buildTraceModel(parsed, { network, stacks, embedsSources })` and `buildTraceActionDetails` in
+  `server/utils/trace-model.ts`, node-free, so the server, the demo and the browser run the same code (the rule against
+  two implementations). The server keeps the model on the loaded trace (`trace-evidence.ts`).
+- **One action per id**: a runner action and the library calls it ran for are one action, as the trace viewer lists
+  them: the runner's title, kind, times and location, with the calls' page, call log, error, stack and captures. Its
+  id opens the calls' captures (`capturingAction`). A library call with no runner action is listed on its own.
+- **Added by the items that read them**: dialogs, downloads and pages opened and closed with their opener (G7),
+  `stdout` and `stderr` (G8), an action's return value and attachments (G6), the page and action an error belongs to
+  (G1).
 - **Lazy parts**, each its own read: one action's details (parameters, return value, call log, stack with source,
   attachments), a snapshot document, an image, the request list, a body, a WebSocket's messages.
 - **Join with reporter data** by action: runner action to reporter step by title, location and order (today's match
@@ -258,7 +266,7 @@ interface TraceSource {
 
 | Trace source    | Reads from                                                    | Exists today                                  |
 | --------------- | ------------------------------------------------------------- | --------------------------------------------- |
-| **Stored**      | The API routes of `server/api/test-run-cases/[id]/trace-*`    | Most routes exist; the model route is new      |
+| **Stored**      | The API routes of `server/api/test-run-cases/[id]/trace-*`    | Yes; the model and action routes since T1     |
 | **Running test** | The run's stream (`InspectSource`, `HeardSnapshot`)          | Snapshots only (**Inspect**)                  |
 | **Local file**  | The ZIP, in the browser, with `app/demo/trace-zip.client.ts`  | The reader exists (the demo uses it)          |
 
@@ -317,7 +325,7 @@ Effort: **S** up to 1 day, **M** 2 to 4 days, **L** 1 to 2 weeks, tests, demo an
 
 | Item | What                                                                                                   | Effort |
 | ---- | ------------------------------------------------------------------------------------------------------ | ------ |
-| T1   | `buildTraceModel`, `GET …/trace-model`, `GET …/trace-action?id=`; the demo's handlers                  | M      |
+| T1   | `buildTraceModel`, `GET …/trace-model`, `GET …/trace-action?action=`; the demo's handlers              | M      |
 | G1   | Uncaught page errors: captured by the reporter, read from the trace, shown, a clue rule                | M      |
 | G2   | Call log of every action, with derived facts (retries, intercepting element, waited states)            | M      |
 | G6   | Return values and assertion details, in the action details                                             | S      |

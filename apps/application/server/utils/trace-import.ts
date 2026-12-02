@@ -14,7 +14,13 @@
  * imported from a report — bar the fields no trace ever held.
  */
 
-import { parseTraceTexts, traceFileRank, type ParsedTraceData, type TraceContextOptions } from './trace-events';
+import {
+  parseTraceTexts,
+  SHOWN_CONTEXT_OPTIONS,
+  traceFileRank,
+  type ParsedTraceData,
+  type TraceContextOptions,
+} from './trace-events';
 import type { ArchiveEntryReader } from './blob-report';
 import { consoleLogsFromTrace } from './import-evidence';
 import { collectStepMetrics } from '#shared/step-analysis';
@@ -121,20 +127,7 @@ function browserConfigFrom(context: TraceContextOptions | undefined): Record<str
     // most faithful stand-in, and it is what `resolveBrowserName` stores.
     config.projectName = context.browserName;
   }
-  for (const key of [
-    'viewport',
-    'deviceScaleFactor',
-    'isMobile',
-    'hasTouch',
-    'locale',
-    'timezoneId',
-    'colorScheme',
-    'offline',
-    'bypassCSP',
-    'javaScriptEnabled',
-    'serviceWorkers',
-    'userAgent',
-  ] as const) {
+  for (const key of SHOWN_CONTEXT_OPTIONS) {
     if (options[key] !== undefined) config[key] = options[key];
   }
 

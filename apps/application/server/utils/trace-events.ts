@@ -136,8 +136,31 @@ export interface TraceContextOptions {
   playwrightVersion?: string;
   platform?: string;
   testTimeout?: number;
+  /** The language the test was written in (`javascript`, `python`, `csharp`, `java`). */
+  sdkLanguage?: string;
+  /** The attribute `getByTestId` reads. */
+  testIdAttributeName?: string;
   options?: Record<string, unknown>;
 }
+
+/**
+ * The options of a browser context Piwi shows and stores: how the page was emulated. The others can carry a credential
+ * (`httpCredentials`, `extraHTTPHeaders`, `storageState`, `proxy`) and are never read.
+ */
+export const SHOWN_CONTEXT_OPTIONS = [
+  'viewport',
+  'deviceScaleFactor',
+  'isMobile',
+  'hasTouch',
+  'locale',
+  'timezoneId',
+  'colorScheme',
+  'offline',
+  'bypassCSP',
+  'javaScriptEnabled',
+  'serviceWorkers',
+  'userAgent',
+] as const;
 
 /**
  * One `screencast-frame` event: an image of a page the trace recorded when the page
@@ -724,18 +747,20 @@ export function fatalActionIndex(actions: readonly TraceAction[], errors: readon
 const actionsById = new WeakMap<readonly TraceAction[], Map<string, TraceAction>>();
 
 /**
- * The action that captured the page under `callId`: its snapshots, screenshots, accessibility trees and pointer. From
- * Playwright 1.65 a runner action and the library call it ran for share one id, and the library call is the one that
- * captured; any other id names one action.
+ * The action that captured the page under `callId`: its snapshots, screenshots, accessibility trees and pointer. A
+ * runner action captures nothing itself: the library call it ran for did, which shares its id from Playwright 1.65 and
+ * names it as its `stepId` before. Any other id names one action.
  */
 export function capturingAction(actions: readonly TraceAction[], callId: string): TraceAction | undefined {
   let runner: TraceAction | undefined;
+  let ranFor: TraceAction | undefined;
   for (const action of actions) {
-    if (action.callId !== callId) continue;
-    if (action.class !== 'Test') return action;
-    runner ??= action;
+    if (action.class === 'Test') {
+      if (action.callId === callId) runner ??= action;
+    } else if (action.callId === callId) return action;
+    else if (action.stepId === callId) ranFor ??= action;
   }
-  return runner;
+  return ranFor ?? runner;
 }
 
 /**

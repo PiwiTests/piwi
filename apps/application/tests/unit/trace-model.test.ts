@@ -1,0 +1,202 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, test, expect } from 'vitest';
+import { HIDDEN_VALUE } from '@piwitests/core/mask';
+import { parseTraceTexts, SHOWN_CONTEXT_OPTIONS, traceFileRank } from '../../server/utils/trace-events';
+import {
+  parseNetworkTexts,
+  parseStacksTexts,
+  resolveSnapshotFile,
+  traceSourceReader,
+} from '../../server/utils/trace-insights';
+import { buildTraceActionDetails, buildTraceModel, isTraceActionId } from '../../server/utils/trace-model';
+import { parseZipSync } from '../utils/zip';
+
+/** A recorded fixture, read as the server reads a stored trace: its model and what one action's details need. */
+function load(fixture: string) {
+  const entries = parseZipSync(readFileSync(join(__dirname, '../fixtures', fixture)));
+  const byName = new Map(entries.map((e) => [e.name, e.data]));
+  const texts = (suffix: string) =>
+    entries
+      .filter((e) => !e.name.includes('/') && e.name.endsWith(suffix))
+      .sort((a, b) => traceFileRank(a.name) - traceFileRank(b.name))
+      .map((e) => e.data.toString('utf8'));
+  const parsed = parseTraceTexts(texts('.trace'));
+  const stacks = parseStacksTexts(texts('.stacks'));
+  const model = buildTraceModel(parsed, {
+    network: parseNetworkTexts(texts('.network')),
+    stacks,
+    embedsSources: entries.some((e) => e.name.startsWith('src/') || e.name.startsWith('resources/src@')),
+  });
+  const readSource = traceSourceReader(
+    entries.filter((e) => e.name.startsWith('src/')).map((e) => e.name),
+    async (name) => byName.get(name) ?? null,
+    async (name) => byName.get(`resources/${name}`) ?? null,
+  );
+  const details = (id: string) =>
+    buildTraceActionDetails(parsed, model, id, { stacks, readSource, knownTestFilePath: 'evidence.spec.mjs' });
+  const byTitle = (title: string) => model.actions.find((a) => a.title === title)!;
+  return { parsed, model, details, byTitle };
+}
+
+const PROTOCOL_NAME = /^(?:Frame|Page|BrowserContext|Route|Dialog|WebSocketRoute|APIRequestContext|Test)\./;
+
+describe('the trace model of a Playwright 1.65 test-runner trace', () => {
+  const { model, details, byTitle } = load('trace-evidence-1.65.zip');
+  const CONFIRM = "Click getByRole('button', { name: 'Confirm' })";
+  const FILL = `Fill "${HIDDEN_VALUE}" getByLabel('Email')`;
+
+  test('lists each action once, a library call inside the runner action it ran for', () => {
+    const ids = model.actions.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(model.actions.filter((a) => a.title === CONFIRM)).toHaveLength(1);
+    expect(model.actions.map((a) => a.title).filter((title) => PROTOCOL_NAME.test(title))).toEqual([]);
+  });
+
+  test("an action carries its library call's page, call log, stack and captures", () => {
+    const click = byTitle(CONFIRM);
+    expect(click.kind).toBe('api');
+    expect(click.pageId).toBe(model.pages[0]!.id);
+    expect(click.location?.file).toContain('evidence.spec.mjs');
+    expect(click.has).toEqual({
+      log: true,
+      stack: true,
+      dom: ['before', 'action', 'after'],
+      aria: ['before', 'after'],
+      screen: ['before', 'after'],
+    });
+    expect(click.end).toBeGreaterThanOrEqual(click.start);
+  });
+
+  test("tells the test's own steps, hooks, fixtures, assertions and attachments apart", () => {
+    expect(byTitle('Before Hooks').kind).toBe('hook');
+    expect(byTitle('Fixture "page"').kind).toBe('fixture');
+    expect(byTitle('fill the form').kind).toBe('step');
+    expect(byTitle(FILL).parentId).toBe(byTitle('fill the form').id);
+    expect(byTitle('Attach "form-state"').kind).toBe('attach');
+    expect(byTitle('Expect "toHaveText" locator(\'#answer\')').kind).toBe('expect');
+  });
+
+  test('names the failing action, its first error line, the events and what the trace was recorded with', () => {
+    const failing = model.actions.find((a) => a.id === model.failingActionId)!;
+    expect(failing.error).toBeTruthy();
+    expect(model.errors.some((e) => e.includes('toBeEnabled'))).toBe(true);
+    expect(model.events).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'console', level: 'log', text: 'the page loaded' }),
+        expect.objectContaining({ kind: 'page-error', text: expect.stringContaining('Uncaught in the page') }),
+      ]),
+    );
+    expect(model.playwrightVersion).toMatch(/^1\.65\./);
+    expect(model.sdkLanguage).toBe('javascript');
+    expect(model.missing).toEqual([]);
+    expect(model.counts.requests).toBeGreaterThanOrEqual(8);
+    expect(model.start).toBeLessThanOrEqual(model.actions[0]!.start);
+    expect(model.end).toBeGreaterThan(model.start);
+  });
+
+  test("keeps a context's emulation options only", () => {
+    const options = model.contexts.flatMap((c) => Object.keys(c.options));
+    expect(options).toContain('viewport');
+    expect(options.filter((key) => !(SHOWN_CONTEXT_OPTIONS as readonly string[]).includes(key))).toEqual([]);
+  });
+
+  test('never holds the text a fill typed', () => {
+    expect(JSON.stringify(model)).not.toContain('a@b.test');
+  });
+
+  test("an action's details: its arguments and call log with the typed text hidden", async () => {
+    const fill = await details(byTitle(FILL).id);
+    expect(fill.status).toBe('ok');
+    expect(fill.params).toEqual(expect.objectContaining({ value: HIDDEN_VALUE }));
+    expect(fill.log).toContain(`  fill("${HIDDEN_VALUE}")`);
+    expect(JSON.stringify([fill.action, fill.params, fill.log])).not.toContain('a@b.test');
+  });
+
+  test("the failing assertion's details: its whole error and its stack with the test's source", async () => {
+    const enabled = await details(byTitle("Expect \"toBeEnabled\" getByRole('button', { name: 'Pay now' })").id);
+    expect(enabled.error).toContain('toBeEnabled');
+    expect(enabled.log?.length).toBeGreaterThan(0);
+    expect(enabled.stack?.status).toBe('ok');
+    const top = enabled.stack!.frames![0]!;
+    expect(top.file).toContain('evidence.spec.mjs');
+    expect(top.source?.lines.join('\n')).toContain('toBeEnabled');
+  });
+
+  test('an id the model does not list has no details', async () => {
+    expect((await details('nope@1')).status).toBe('no-action');
+  });
+});
+
+describe('the trace model of a Playwright 1.63 test-runner trace', () => {
+  const { parsed, model } = load('trace-aria-screen-1.63.zip');
+
+  test('lists a runner action under its own id, with the captures of the call that ran for it', () => {
+    const ids = model.actions.map((a) => a.id);
+    expect(ids).toContain('pw:api@44');
+    expect(ids).not.toContain('call@13');
+    const fill = model.actions.find((a) => a.id === 'pw:api@44')!;
+    expect(fill.has.dom).toEqual(['before', 'action', 'after']);
+    expect(fill.has.screen).toEqual(['before', 'after']);
+    expect(fill.has.log).toBe(true);
+    expect(model.failingActionId).toBe('pw:api@46');
+  });
+
+  test("the runner action's id opens the captures of its call", () => {
+    expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'before')).toBe(
+      resolveSnapshotFile(parsed, 'call@13', 'screen', 'before'),
+    );
+    expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'before')).toMatch(/^screenshots\//);
+  });
+});
+
+describe('the trace model of a library trace (Playwright 1.60)', () => {
+  const { model, details } = load('trace-live-state-1.60.zip');
+
+  test('lists each library call, and says what the trace was recorded without', () => {
+    expect(model.actions.every((a) => a.kind === 'api')).toBe(true);
+    expect(model.testIdAttribute).toBe('data-testid');
+    expect(model.missing).toEqual(['screenshots', 'sources', 'aria']);
+  });
+
+  test("a fill's details hide the text it typed", async () => {
+    const fill = model.actions.find((a) => a.title === "Fill locator('#pw'): typed text")!;
+    const shown = await details(fill.id);
+    expect(shown.params).toEqual(expect.objectContaining({ value: HIDDEN_VALUE }));
+    expect(shown.log?.some((line) => line.includes(HIDDEN_VALUE))).toBe(true);
+    expect(shown.stack?.status).toBe('ok');
+    expect(shown.stack?.hasSources).toBe(false);
+  });
+});
+
+describe("an action's call log", () => {
+  test('hides the value of a secret request header and a typed text', async () => {
+    const lines = [
+      { type: 'context-options', origin: 'library', browserName: 'chromium', wallTime: 1000, monotonicTime: 0 },
+      { type: 'before', callId: 'call@1', startTime: 1, class: 'APIRequestContext', method: 'fetch', params: {} },
+      { type: 'log', callId: 'call@1', message: '→ GET https://api.test/items' },
+      { type: 'log', callId: 'call@1', message: '  authorization: Bearer s3cr3t-token-value' },
+      { type: 'log', callId: 'call@1', message: '  accept: application/json' },
+      { type: 'after', callId: 'call@1', endTime: 2 },
+    ];
+    const parsed = parseTraceTexts([lines.map((e) => JSON.stringify(e)).join('\n')]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    const shown = await buildTraceActionDetails(parsed, model, 'call@1', {
+      stacks: null,
+      readSource: async () => null,
+    });
+    expect(shown.log).toContain('  accept: application/json');
+    expect(JSON.stringify(shown.log)).not.toContain('s3cr3t-token-value');
+    expect(shown.log?.some((line) => line.startsWith('  authorization: '))).toBe(true);
+  });
+});
+
+describe('isTraceActionId', () => {
+  test.each(['call@13', 'pw:api@44', 'pper@129', 'attach@d7eab6b8d8f9f861fcd53b31593a25e5', 'expect@7'])(
+    'accepts %s',
+    (id) => expect(isTraceActionId(id)).toBe(true),
+  );
+  test.each(['', 'call', 'call@', '@1', 'a b@1', '../x@1', 'x@1/2', `${'a'.repeat(81)}@1`])('refuses %j', (id) =>
+    expect(isTraceActionId(id)).toBe(false),
+  );
+});
