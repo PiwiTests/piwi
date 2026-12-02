@@ -36,7 +36,9 @@ export type TraceSourceReader = (pathSha1: string) => Promise<Uint8Array | null>
  * The source reader of a trace, over both layouts Playwright writes: a
  * `src/{sha1}.{ext}` entry (1.63 and later, the extension the file's own) and
  * a `resources/src@{sha1}.txt` resource (earlier versions). `sourceNames` lists
- * the archive's `src/` entry names and `readSourceEntry` reads one of them.
+ * the archive's `src/` entry names and `readSourceEntry` reads one of them. A
+ * trace that holds `src/` entries holds no `src@` resource, so a file it does
+ * not embed is read from nowhere else.
  */
 export function traceSourceReader(
   sourceNames: Iterable<string>,
@@ -46,8 +48,8 @@ export function traceSourceReader(
   const names = [...sourceNames];
   return async (pathSha1) => {
     const entry = names.find((name) => name === `src/${pathSha1}` || name.startsWith(`src/${pathSha1}.`));
-    const bytes = entry ? await readSourceEntry(entry) : null;
-    return bytes ?? readResource(`src@${pathSha1}.txt`);
+    if (entry) return readSourceEntry(entry);
+    return names.length > 0 ? null : readResource(`src@${pathSha1}.txt`);
   };
 }
 
