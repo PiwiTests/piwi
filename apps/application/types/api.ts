@@ -952,6 +952,8 @@ export interface TraceModel {
   sdkLanguage?: string;
   /** The attribute `getByTestId` reads. */
   testIdAttribute?: string;
+  /** The test's timeout in milliseconds, as the runner recorded it. */
+  testTimeout?: number;
   /** Epoch ms of the trace's first and last moment. */
   start: number;
   end: number;

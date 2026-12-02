@@ -172,8 +172,9 @@ export interface TraceContextOptions {
 }
 
 /**
- * The options of a browser context Piwi shows and stores: how the page was emulated. The others can carry a credential
- * (`httpCredentials`, `extraHTTPHeaders`, `storageState`, `proxy`) and are never read.
+ * The options of a browser context Piwi shows and stores: how the page was emulated, the fields of a run's
+ * `BrowserConfig`. The others can carry a credential (`httpCredentials`, `extraHTTPHeaders`, `storageState`, `proxy`)
+ * and are never read.
  */
 export const SHOWN_CONTEXT_OPTIONS = [
   'viewport',
@@ -182,7 +183,11 @@ export const SHOWN_CONTEXT_OPTIONS = [
   'hasTouch',
   'locale',
   'timezoneId',
+  'geolocation',
   'colorScheme',
+  'reducedMotion',
+  'forcedColors',
+  'contrast',
   'offline',
   'bypassCSP',
   'javaScriptEnabled',

@@ -100,6 +100,7 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     );
     expect(model.playwrightVersion).toMatch(/^1\.65\./);
     expect(model.sdkLanguage).toBe('javascript');
+    expect(model.testTimeout).toBe(30_000);
     expect(model.missing).toEqual([]);
     expect(model.counts.requests).toBeGreaterThanOrEqual(8);
     expect(model.start).toBeLessThanOrEqual(model.actions[0]!.start);
@@ -368,6 +369,38 @@ describe("what an action's details hide", () => {
     const shown = JSON.stringify(await Promise.all(['call@1', 'call@2', 'call@3', 'call@4'].map(details)));
     for (const secret of ['hunter2pw', 'KEY12345', 'COOKIE12345', 'typed-secret']) expect(shown).not.toContain(secret);
     expect(shown).toContain('"name":"x-api-key"');
+  });
+});
+
+describe("a context's options", () => {
+  test('keeps how the page was emulated, never a credential', () => {
+    const parsed = parseTraceTexts([
+      JSON.stringify({
+        type: 'context-options',
+        origin: 'library',
+        browserName: 'firefox',
+        wallTime: 1000,
+        monotonicTime: 0,
+        options: {
+          viewport: { width: 390, height: 844 },
+          geolocation: { latitude: 48.85, longitude: 2.35 },
+          reducedMotion: 'reduce',
+          forcedColors: 'active',
+          contrast: 'more',
+          httpCredentials: { username: 'ann', password: 'hunter2pw' },
+          extraHTTPHeaders: { authorization: 'Bearer KEY12345' },
+        },
+      }),
+    ]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    expect(model.contexts[0]!.options).toEqual({
+      viewport: { width: 390, height: 844 },
+      geolocation: { latitude: 48.85, longitude: 2.35 },
+      reducedMotion: 'reduce',
+      forcedColors: 'active',
+      contrast: 'more',
+    });
+    expect(model.testTimeout).toBeUndefined();
   });
 });
 

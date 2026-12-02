@@ -326,6 +326,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
   if (playwrightVersion) model.playwrightVersion = playwrightVersion;
   if (sdkLanguage) model.sdkLanguage = sdkLanguage;
   if (testIdAttribute) model.testIdAttribute = testIdAttribute;
+  const testTimeout = parsed.contexts.find((c) => typeof c.testTimeout === 'number')?.testTimeout;
+  if (testTimeout !== undefined) model.testTimeout = testTimeout;
   // The parser names the last action of a trace that ended in a timeout: a trace that failed nowhere names none.
   const failing = parsed.failingAction;
   if (failing && (failing.error || parsed.errors.length > 0)) {
