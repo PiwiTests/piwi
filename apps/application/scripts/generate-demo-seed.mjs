@@ -2659,28 +2659,49 @@ for (const [rowId, delta] of ORDER_DEMO.delays) {
   }
 }
 
+/**
+ * The run a story with coverage records it on: its newest failing run in Chromium, the one browser that records
+ * browser coverage, else its newest failing run.
+ */
+function coverageRunOf(story) {
+  const failures = TEST_RUNS_CASES.filter(
+    (trc) => trc.failure_cluster_id === story.clusterId && trc.status === 'failed',
+  );
+  const inChromium = failures.filter((trc) => trc.browser?.browserName === 'chromium');
+  const failingRunIds = new Set((inChromium.length ? inChromium : failures).map((trc) => trc.test_run_id));
+  return TEST_RUNS.filter((r) => failingRunIds.has(r.id)).reduce(
+    (newest, r) => (!newest || r.start_time > newest.start_time ? r : newest),
+    null,
+  );
+}
+
 // ── Resources: a leaky run and its history (post-processing, rng-free) ──────
 // Web Dashboard's newest run is a leaky one: its login fixture opens a browser
 // context per test and never closes it, so every test after the first finds
-// the earlier tests' pages still open in its worker. The three runs before it
-// close what they open, but one of their tests has left a server running in its
-// worker for a while. The run before the newest ran as two CI shards, each on
-// its own machine with its own workers, so it carries one report per shard.
-// Each run carries what its executions cost and its report, as the reporter
-// sends them, and the findings' history is written as the server records it
-// on finish.
+// the earlier tests' pages still open in its worker. The two runs before it and
+// the run its coverage was recorded on close what they open, but one of their
+// tests has left a server running in its worker for a while. The coverage run
+// ran as two CI shards, each on its own machine with its own workers, so it
+// carries one report per shard. Each run carries what its executions cost and
+// its report, as the reporter sends them, and the findings' history is written
+// as the server records it on finish.
 const TEST_RUN_RESOURCE_REPORTS = [];
 const RESOURCE_FINDINGS = [];
 const RESOURCE_OCCURRENCES = [];
 {
   const webRuns = TEST_RUNS.filter((run) => run.project_id === 5).sort((a, b) => b.start_time - a.start_time);
+  const coverageRuns = FAILURE_STORIES.filter((story) => story.coverage && story.projectId === 5)
+    .map(coverageRunOf)
+    .filter(Boolean);
+  const [shardedRun] = coverageRuns;
+  const reported = [...new Set([...webRuns.slice(0, 3), ...coverageRuns])].sort((a, b) => b.start_time - a.start_time);
   const reportByRun = new Map();
-  for (const [index, run] of webRuns.slice(0, 4).entries()) {
+  for (const [index, run] of reported.entries()) {
     const leaky = index === 0;
     const rows = TEST_RUNS_CASES.filter(
       (row) => row.test_run_id === run.id && row.worker_index !== null && row.status !== 'didnotrun',
     );
-    if (index === 1) {
+    if (run === shardedRun) {
       // Two shards: the first half of the workers ran on shard 1, the rest on
       // shard 2, each shard numbering its own workers from 0 as Playwright does.
       const workers = [...new Set(rows.map((row) => row.worker_index))].sort((a, b) => a - b);
@@ -2781,7 +2802,7 @@ const RESOURCE_OCCURRENCES = [];
 
   // The history, oldest run first, as recordRunResourceFindings writes it.
   const byFingerprint = new Map();
-  for (const run of webRuns.slice(0, 4).reverse()) {
+  for (const run of [...reported].reverse()) {
     for (const finding of reportByRun.get(run.id).findings) {
       const fingerprint = resourceFingerprint(finding);
       let row = byFingerprint.get(fingerprint);
@@ -5726,16 +5747,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   };
   for (const story of FAILURE_STORIES) {
     if (!story.coverage) continue;
-    // The newest failing run in Chromium, the one browser that records browser coverage, else the newest.
-    const failures = TEST_RUNS_CASES.filter(
-      (trc) => trc.failure_cluster_id === story.clusterId && trc.status === 'failed',
-    );
-    const inChromium = failures.filter((trc) => trc.browser?.browserName === 'chromium');
-    const failingRunIds = new Set((inChromium.length ? inChromium : failures).map((trc) => trc.test_run_id));
-    const run = TEST_RUNS.filter((r) => failingRunIds.has(r.id)).reduce(
-      (newest, r) => (!newest || r.start_time > newest.start_time ? r : newest),
-      null,
-    );
+    const run = coverageRunOf(story);
     if (!run) continue;
     const project = PROJECTS.find((p) => p.id === story.projectId);
     const branch = run.branch && run.branch !== project?.default_branch ? run.branch : '';
