@@ -1,15 +1,24 @@
 /**
  * Node-free parsing of the trace streams the DOM-snapshot path ignores: the
- * `trace.stacks` call-stack index, the embedded `resources/src@{sha1}.txt`
- * source files, and the HAR-like `resource-snapshot` events in `*.network`.
+ * `trace.stacks` call-stack index, the embedded source files (`src/{sha1}.{ext}`,
+ * or `resources/src@{sha1}.txt` in older traces), and the HAR-like
+ * `resource-snapshot` events in `*.network`.
  * Powers the "go deeper" evidence views (full call stack with source, full
  * network trace) and their AI-diagnosis sections. Like `trace-events.ts`, this
  * module must stay free of node imports so the browser demo can run the exact
  * same code over the committed demo trace — only ZIP inflation and resource
  * reads differ per runtime (see `TraceResourceReader`).
  */
-import { pageActionOf, type ParsedTraceData, type TraceAction, type TraceScreencastFrame } from './trace-events';
+import {
+  capturingAction,
+  pageActionOf,
+  type ParsedTraceData,
+  type TraceAction,
+  type TraceScreencastFrame,
+} from './trace-events';
+import { hideSecretsInError } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
+import { stripAnsi } from '#shared/error-parse';
 import { diffAriaSnapshots } from '#shared/page-diff';
 import { wallClockOf } from '#shared/video-actions';
 import type {
@@ -27,6 +36,30 @@ import { safeStorageSegment } from './sanitize-filename';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
 export type TraceResourceReader = (name: string) => Promise<Uint8Array | null>;
+
+/** Reads the source file a trace embeds for one path, by the hex SHA-1 of that absolute path; null when it has none. */
+export type TraceSourceReader = (pathSha1: string) => Promise<Uint8Array | null>;
+
+/**
+ * The source reader of a trace, over both layouts Playwright writes: a
+ * `src/{sha1}.{ext}` entry (1.63 and later, the extension the file's own) and
+ * a `resources/src@{sha1}.txt` resource (earlier versions). `sourceNames` lists
+ * the archive's `src/` entry names and `readSourceEntry` reads one of them. A
+ * trace that holds `src/` entries holds no `src@` resource, so a file it does
+ * not embed is read from nowhere else.
+ */
+export function traceSourceReader(
+  sourceNames: Iterable<string>,
+  readSourceEntry: (entryName: string) => Promise<Uint8Array | null>,
+  readResource: TraceResourceReader,
+): TraceSourceReader {
+  const names = [...sourceNames];
+  return async (pathSha1) => {
+    const entry = names.find((name) => name === `src/${pathSha1}` || name.startsWith(`src/${pathSha1}.`));
+    if (entry) return readSourceEntry(entry);
+    return names.length > 0 ? null : readResource(`src@${pathSha1}.txt`);
+  };
+}
 
 /** A stack frame as stored in `trace.stacks`: [fileIndex, line, column, functionName?]. */
 export type RawStackFrame = [number, number, number, string?];
@@ -83,7 +116,7 @@ export function parseStacksTexts(texts: string[]): TraceStacksIndex | null {
   return byCallId.size > 0 || files.length > 0 ? { files, byCallId } : null;
 }
 
-/** Hex SHA-1 of a string — how Playwright names embedded sources (`src@{sha1(absPath)}.txt`). */
+/** Hex SHA-1 of a string — how Playwright names an embedded source: the SHA-1 of its absolute path. */
 export async function sha1Hex(text: string): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest))
@@ -99,26 +132,30 @@ export interface BuildCallStackOptions {
   knownTestFilePath?: string | null;
   maxFrames?: number;
   contextLines?: number;
+  /** The action whose stack to build, by its `callId`; the failing action's by default. */
+  callId?: string;
 }
 
 /**
  * Build the full-call-stack view for the failing action. The stack itself
- * comes from `trace.stacks`; each distinct file's source is resolved by
- * probing `src@{sha1(absPath)}.txt` through the reader — a miss (trace
- * recorded with `sources: false`, or the resource was pruned) degrades that
- * frame to `source: null`, never an error. When the failing action has no
- * stack entry, the nearest preceding action that has one is used (its
- * `apiName` is reported so the UI stays honest about whose stack it shows).
+ * comes from `trace.stacks`; each distinct file's source is read by the SHA-1
+ * of its absolute path through `readSource` — a miss (trace recorded with
+ * `sources: false`, or the resource was pruned) degrades that frame to
+ * `source: null`, never an error. When the failing action has no stack entry,
+ * the nearest preceding action that has one is used (its `apiName` is
+ * reported so the UI stays honest about whose stack it shows).
  */
 export async function buildTraceCallStack(
   parsed: ParsedTraceData,
   stacks: TraceStacksIndex | null,
-  readResource: TraceResourceReader,
+  readSource: TraceSourceReader,
   options: BuildCallStackOptions = {},
 ): Promise<TraceCallStackResponse> {
   if (!stacks || stacks.byCallId.size === 0) return { status: 'no-stacks' };
 
-  const { action, frames: rawFrames } = pickStackAction(parsed, stacks);
+  const { action, frames: rawFrames } = options.callId
+    ? stackOfAction(parsed, stacks, options.callId)
+    : pickStackAction(parsed, stacks);
   if (!action || !rawFrames) return { status: 'no-stacks' };
 
   const maxFrames = options.maxFrames ?? DEFAULT_MAX_FRAMES;
@@ -137,8 +174,8 @@ export async function buildTraceCallStack(
   for (const [fileIdx] of kept) {
     const absPath = stacks.files[fileIdx];
     if (absPath === undefined || sourceByFile.has(absPath)) continue;
-    const resource = await readResource(`src@${await sha1Hex(absPath)}.txt`);
-    sourceByFile.set(absPath, resource ? decodeText(resource).split('\n') : null);
+    const source = await readSource(await sha1Hex(absPath));
+    sourceByFile.set(absPath, source ? decodeText(source).split('\n') : null);
   }
 
   const frames: TraceStackFrame[] = [];
@@ -172,7 +209,8 @@ export async function buildTraceCallStack(
     frames,
     hasSources: frames.some((f) => f.source),
     apiName: action.apiName,
-    errorMessage: action.error?.message?.slice(0, 500),
+    title: action.label ?? action.apiName,
+    errorMessage: action.error?.message ? hideSecretsInError(stripAnsi(action.error.message)).slice(0, 500) : undefined,
   };
 }
 
@@ -252,6 +290,25 @@ export function buildActionCallsites(
     result.push({ location: `${anchor.file}:${anchor.line}`, frames });
   }
   return result;
+}
+
+/**
+ * One action's stack: its own frames, else, for a runner action, those of the library call that ran for it (the
+ * runner records its stack inline, the library in `.stacks`).
+ */
+function stackOfAction(
+  parsed: ParsedTraceData,
+  stacks: TraceStacksIndex,
+  callId: string,
+): { action: TraceAction | null; frames: RawStackFrame[] | null } {
+  const action = parsed.actions.find((a) => a.callId === callId) ?? null;
+  if (!action) return { action: null, frames: null };
+  const own = stacks.byCallId.get(callId);
+  if (own?.length) return { action, frames: own };
+  const twin = parsed.actions.find(
+    (a) => a.stepId === callId && a.callId !== callId && stacks.byCallId.get(a.callId)?.length,
+  );
+  return { action, frames: twin ? stacks.byCallId.get(twin.callId)! : null };
 }
 
 /**
@@ -662,7 +719,7 @@ export function resolveSnapshotFile(
   kind: 'aria' | 'screen',
   phase: 'before' | 'after',
 ): string | null {
-  const action = parsed?.actions.find((a) => a.callId === callId);
+  const action = parsed ? capturingAction(parsed.actions, callId) : undefined;
   if (!action) return null;
   if (kind === 'aria') return (phase === 'before' ? action.ariaSnapshotBefore : action.ariaSnapshotAfter) ?? null;
   return (phase === 'before' ? action.screenshotBefore : action.screenshotAfter) ?? null;
@@ -701,7 +758,7 @@ export function buildTraceSnapshots(
   const steps: TraceSnapshotStep[] = parsed.actions.filter(actionHasSnapshot).map((a, i) => ({
     callId: a.callId,
     index: i,
-    title: a.apiName || a.method || 'step',
+    title: a.label ?? a.apiName,
     failed: a.callId === failingCallId,
     startTime: a.startTime,
     aria: { before: !!a.ariaSnapshotBefore, after: !!a.ariaSnapshotAfter },
@@ -738,7 +795,7 @@ function failingActionAriaText(
   readAriaText: (file: string) => string | null,
 ): string | null {
   if (!failingCallId) return null;
-  const action = parsed.actions.find((a) => a.callId === failingCallId);
+  const action = capturingAction(parsed.actions, failingCallId);
   const file = action?.ariaSnapshotAfter ?? action?.ariaSnapshotBefore;
   if (!file) return null;
   const text = readAriaText(file);
@@ -766,7 +823,7 @@ function pageDiffToFailure(
   }
   if (timeline.length < 2) return null;
 
-  const failing = failingCallId ? parsed.actions.find((a) => a.callId === failingCallId) : null;
+  const failing = failingCallId ? capturingAction(parsed.actions, failingCallId) : null;
   const failFile = failing?.ariaSnapshotAfter ?? failing?.ariaSnapshotBefore ?? timeline[timeline.length - 1]!;
   const failIndex = timeline.lastIndexOf(failFile);
   const afterText = readAriaText(failFile);
@@ -850,8 +907,9 @@ export function formatTraceCallStackSection(
     frames.findIndex((f) => f.inProject),
   );
   const lines: string[] = ['## Full Call Stack (from trace)'];
-  if (result.apiName) {
-    lines.push(`Failing action: \`${result.apiName}\`${result.errorMessage ? ` — ${result.errorMessage}` : ''}`);
+  const named = result.title ?? result.apiName;
+  if (named) {
+    lines.push(`Failing action: \`${named}\`${result.errorMessage ? ` — ${result.errorMessage}` : ''}`);
   }
   frames.forEach((frame, i) => {
     const fn = frame.functionName ? ` in \`${frame.functionName}\`` : '';

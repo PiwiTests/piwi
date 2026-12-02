@@ -577,11 +577,11 @@ describe('parseTraceEvents — a run with several errored actions', () => {
     expect(out).toContain('- Error: Error: expect(locator).toBeEnabled() failed');
     const leading = out.split('### Actions Leading to Failure\n')[1]!.split('\n\n')[0]!.split('\n');
     expect(leading.slice(-5)).toEqual([
-      '- Test.pw:api',
-      '- Test.expect (error caught, the test continued)',
-      '- Test.pw:api',
-      '- Test.test.step',
-      '- Test.expect ← FAILED',
+      '- Set content',
+      '- Expect "toBeVisible" (error caught, the test continued)',
+      '- Click',
+      '- Check the download link',
+      '- Expect "toBeEnabled" ← FAILED',
     ]);
   });
 });

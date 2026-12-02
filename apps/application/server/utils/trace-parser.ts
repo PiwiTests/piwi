@@ -131,7 +131,7 @@ export function formatFailingActionSection(
   if (data.timeoutFallback) {
     lines.push('- **Note**: test timed out during this action — no error struct recorded by Playwright');
   }
-  lines.push(`- Action: ${action.apiName}`);
+  lines.push(`- Action: ${action.label ?? action.apiName}`);
   if (action.method) lines.push(`- Method: ${action.class ?? ''}.${action.method}`);
   if (action.params?.selector) lines.push(`- Selector: \`${String(action.params.selector)}\``);
   if (action.params?.url) lines.push(`- URL: ${String(action.params.url)}`);
@@ -174,7 +174,7 @@ export function formatFailingActionSection(
           : a.error && !actionHolds(data.actions, a, action)
             ? ' (error caught, the test continued)'
             : '';
-      lines.push(`- ${a.apiName}${marker}`);
+      lines.push(`- ${a.label ?? a.apiName}${marker}`);
     }
   }
 

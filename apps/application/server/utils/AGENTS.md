@@ -119,16 +119,15 @@ to a shared pool per project (`project-<id>/trace-resources/`).
   marked by a magic prefix (there is no encoding column, so a resource that is itself gzip is never decoded twice), and
   `compressResource` is its only writer. A reader without `decodeResource` serves compressed bytes as if they were raw.
   `trace_resources.size` counts the bytes on disk, after compression.
-- **Pass `{ compress: true }` to `buildZip` only for an archive written once and kept**, as the slim events blob is.
-  An archive rebuilt on every open (the served ZIP of reconstruction) stays stored, uncompressed, for speed;
-  `buildZip` defaults to stored.
+- **Pass `{ compress: true }` to `buildZip` only for an archive written once and kept**, as the slim events blob is:
+  one rebuilt on every open (reconstruction's) stays stored, the default, for speed.
 
 ### Pooled entries
 
 Besides `resources/`, ingestion moves a trace's per-action screenshots (`screenshots/`) and screencast frames
-(`screencast/`) to the pool, under the SHA-1 of their bytes (`<sha1>.png`), and the manifest maps each entry name to
-its pool name (`pooledEntries`). The ARIA snapshots stay in the slim ZIP. A blob whose manifest has no `pooledEntries`
-holds its screenshots and frames inline: blobs are never rewritten.
+(`screencast/`) to the pool, and the manifest maps each entry name to its pool name (`pooledEntries`). The ARIA
+snapshots stay in the slim ZIP. A blob whose manifest has no `pooledEntries` holds its screenshots and frames inline:
+blobs are never rewritten.
 
 - **Every manifest read goes through `server/utils/trace-manifest.ts`**: `readTraceManifest` for a view,
   `parseTraceManifest` and `traceManifestPoolNames` for anything that decides what may be deleted, which must tell a
@@ -153,22 +152,23 @@ resource as soon as no remaining blob references it (`gcTraceBlobs`), not only w
   backfill) measures every blob whose `stored_size` is null.
 - **Per-resource deletion runs only for a project whose blobs are all indexed.** On a project with any blob at
   `resources_indexed = false`, a delete falls back to the whole-project rule (resources go only with the last blob),
-  because that blob's links may be missing. `backfillTraceBlobResources` (started at startup by `initDatabase`,
-  `server/database/index.ts`, without blocking it) indexes older blobs from their manifests; the nightly
-  `reclaimOrphanTraceResources` removes the resources nothing references any more, under the same condition.
+  because that blob's links may be missing. `backfillTraceBlobResources` (started at startup by `initDatabase`, without
+  blocking it) indexes older blobs from their manifests; the nightly `reclaimOrphanTraceResources` removes the
+  resources nothing references any more, under the same condition.
 
 ### Reading a stored trace
 
-- **A view reads a stored trace through `server/utils/trace-evidence.ts`** (its `getTrace*FromBlob` functions and
-  `loadStoredTraceEvents`), never with `parseZip` on the blob: the loader inflates only what a view asks for and shares
-  one loaded trace between the requests of a page. A new view adds a function there. An answer that is a pure function
-  of the trace and costly to build is kept on the loaded bundle, as `snapshotView` is. Ingestion reads a trace once,
-  outside that cache.
+- **A view reads a stored trace through `server/utils/trace-evidence.ts`** (`getTrace*FromBlob`,
+  `loadStoredTraceEvents`), never with `parseZip` on the blob: the loader inflates only what a view asks for, once per
+  page. A new view adds a function there and keeps a costly answer on the loaded bundle, as `snapshotView` is.
+  Ingestion reads a trace outside that cache.
+- **`capturingAction` finds the action that captured the page under an id**, never a `find` by `callId`: from Playwright
+  1.65 a runner action and its library call share one id (`tests/unit/trace-shared-ids.test.ts`).
+- **`TRACE_FORMAT` lists every part of a trace, read or ignored** (`tests/unit/trace-format.test.ts`): after a Playwright
+  upgrade, run `scripts/record-evidence-trace.mjs`; `record-live-state-traces.mjs` records the E2E fixtures (keep 1.60 and the
+  latest).
 
 ## DOM snapshot live state
-
-The DOM view renders a trace snapshot with the live state Playwright records beside the DOM (`__playwright_*`
-attributes; `template` nodes for shadow roots and adopted stylesheets), the same from Playwright 1.60 on.
 
 - **What markup can hold is written as markup, the rest as a marker the frame applies.** `renderedAttributes`
   (`server/utils/dom-snapshot-render.ts`) turns the rest into `data-piwi-*` markers that `restoreSnapshotState`
@@ -177,27 +177,27 @@ attributes; `template` nodes for shadow roots and adopted stylesheets), the same
 - **A password field's value is always masked** (`PASSWORD_MASK`); every other field value is shown.
 - **No rendered snapshot keeps a script**: a script's body and source, an inline handler and a `javascript:` or
   `vbscript:` URL in an attribute that holds a URL (`holdsScriptUrl`; any other attribute is text) are dropped by
-  `renderedAttributes`, for a stored trace and a live snapshot alike, and both serve the page through
-  `snapshotFrameDocument` (`tests/unit/dom-snapshot.test.ts`, `tests/unit/live-view-routes.test.ts`). A document a
-  frame takes inline (`srcdoc`, as the demo's), which no header reaches, carries the same policy through
-  `snapshotFrameInlineHtml` (`tests/unit/snapshot-frame-html.test.ts`).
+  `renderedAttributes`, for a stored trace and a live snapshot alike, served by `snapshotFrameDocument`
+  (`tests/unit/dom-snapshot.test.ts`, `tests/unit/live-view-routes.test.ts`). An inline document (`srcdoc`), which no
+  header reaches, carries the same policy through `snapshotFrameInlineHtml` (`tests/unit/snapshot-frame-html.test.ts`).
+- **Only the renderer writes a child frame's document** (`#shared/snapshot-frames`), dropping a page's own, **and only
+  a document builder makes it a `srcdoc`** (`expandSnapshotFrames`), after stripping the page and the child
+  (`tests/unit/dom-snapshot-frames.test.ts`).
 - **Nothing the snapshot holds is written where the browser would read it as markup**: a style's text is raw only in
   HTML (escaped inside `svg`/`math`), an element whose content is text (`TEXT_ELEMENTS`) keeps its escaped text alone,
   attribute values escape `<` and `>`, and a doctype is a plain name. `stripNetworkReferences` also leaves no
   `http-equiv` anywhere (`tests/unit/dom-snapshot.test.ts`, `tests/unit/snapshot-picker-script.test.ts`).
 - **What reads a snapshot's CSS or markup runs in linear time**: `url(...)` and `@import` are read by
-  `shared/css-urls.ts`, never a pattern that scans on at each start, and a pattern for tags reads the markup between
-  style elements alone (`editMarkup`), never a style's text (`tests/unit/css-urls.test.ts`, `tests/unit/dom-snapshot.test.ts`).
+  `shared/css-urls.ts`, never a pattern that scans on at each start, and a tag pattern reads only the markup between
+  style elements (`editMarkup`; `tests/unit/css-urls.test.ts`, `tests/unit/dom-snapshot.test.ts`).
 - **A render counts what it costs as it goes**: `renderSnapshotHtml` gives up past `MAX_RENDER_NODES` visited,
-  `MAX_RENDER_REFERENCES` followed or `MAX_RENDER_CHARS` written, since references can name the same nodes again and
-  again; a new piece of output goes through its `write` (`tests/unit/dom-snapshot.test.ts`).
+  `MAX_RENDER_REFERENCES` followed or `MAX_RENDER_CHARS` written, child frames included; a new piece of output goes
+  through its `write` (`tests/unit/dom-snapshot.test.ts`).
 - **`restoreSnapshotState` runs first in every frame document** (picker and read-only), before anything installs over
   the page, and moves no keyboard focus out of the dashboard.
 - **The reporter's focus, hover and selection apply to the failure-time snapshot only** (`atFailure`,
-  `withPageInteraction`): they were read at test end. Their element paths use the format of
-  `@piwitests/core/page-interaction`, written by the reporter's `readPageInteraction` and read by the frame script.
-- **A trace format change is checked against recorded traces**: `scripts/record-live-state-traces.mjs` records the
-  E2E fixtures with any Playwright version; keep 1.60 and the latest.
+  `withPageInteraction`): they were read at test end. Their element paths are in `@piwitests/core/page-interaction`'s
+  format, which the reporter's `readPageInteraction` writes and the frame script reads.
 
 ## AI CLI providers
 

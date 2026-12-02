@@ -22,7 +22,9 @@
  */
 import { installPickerOverlay, probeElementAttrs, type PickerOverlayArg, type ProbeArg } from '@piwitests/picker-dom';
 import { cssImports, replaceCssUrls } from '#shared/css-urls';
+import { encodeFrameAttr, replaceChildFrames } from '#shared/snapshot-frames';
 import {
+  inertSnapshotFrame,
   installSnapshotPickerExtras,
   readonlySnapshotScript,
   restoreSnapshotState,
@@ -202,13 +204,44 @@ export function stripNetworkReferences(html: string): string {
   return neutralizeHttpEquiv(out + stripMarkupNetworkRefs(html.slice(last)));
 }
 
+/** How a child frame's document is wrapped before it becomes a `srcdoc`: with the policy a header would carry. */
+export type ChildFrameWrap = (doc: string) => string;
+
+/** A child frame's script: the page's recorded state put back (`restoreSnapshotState`), then the frame made inert. */
+function childFrameScriptTag(nonce?: string): string {
+  const restoreSrc = escScriptClose(String(restoreSnapshotState));
+  const inertSrc = escScriptClose(String(inertSnapshotFrame));
+  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})();}finally{(${inertSrc})();}</script>`;
+}
+
+/**
+ * The snapshot's child frames (`#shared/snapshot-frames`) written as documents of their own: each iframe takes its
+ * child as a `srcdoc` and a `sandbox` of `allow-scripts`, the child stripped of its network references, its own
+ * children expanded the same way, and its recorded state put back and its links and forms made inert by its script,
+ * marked with `nonce`. `wrap` gives a
+ * child the policy a header would give a served document (`snapshotFrameInlineHtml`), which no header reaches. Run on
+ * a document whose network references are stripped already, since stripping drops every `srcdoc`.
+ */
+export function expandSnapshotFrames(html: string, nonce?: string, wrap?: ChildFrameWrap): string {
+  return replaceChildFrames(html, (frame) => {
+    const inner = expandSnapshotFrames(stripNetworkReferences(frame.html), nonce, wrap) + childFrameScriptTag(nonce);
+    const doc = wrap ? wrap(inner) : inner;
+    return `<iframe${frame.attrs} sandbox="allow-scripts" srcdoc="${encodeFrameAttr(doc)}">`;
+  });
+}
+
 /**
  * Build the full picker document: the snapshot with its network references
- * stripped, plus the appended picker script. `nonce` marks that script for a
- * nonce-based CSP.
+ * stripped and its child frames expanded (`expandSnapshotFrames`), plus the
+ * appended picker script. `nonce` marks the scripts for a nonce-based CSP.
  */
-export function buildPickerDocument(html: string, config: SnapshotPickerConfig, nonce?: string): string {
-  return stripNetworkReferences(html) + snapshotPickerScriptTag(config, nonce);
+export function buildPickerDocument(
+  html: string,
+  config: SnapshotPickerConfig,
+  nonce?: string,
+  wrap?: ChildFrameWrap,
+): string {
+  return expandSnapshotFrames(stripNetworkReferences(html), nonce, wrap) + snapshotPickerScriptTag(config, nonce);
 }
 
 /** The read-only document's script: the page's recorded state put back, then made inert and measured. */
@@ -226,6 +259,6 @@ export function readonlyScriptTag(nonce?: string): string {
  * height over `postMessage` so the host can size the sandboxed iframe exactly
  * as the picker does.
  */
-export function buildReadonlyDocument(html: string, nonce?: string): string {
-  return stripNetworkReferences(html) + readonlyScriptTag(nonce);
+export function buildReadonlyDocument(html: string, nonce?: string, wrap?: ChildFrameWrap): string {
+  return expandSnapshotFrames(stripNetworkReferences(html), nonce, wrap) + readonlyScriptTag(nonce);
 }

@@ -55,11 +55,16 @@ const ALLOWED_TRACE_PREFIX = 'demo/traces/';
 // recover on the next request.
 const traceSnapshotCache = new Map<string, Promise<DomSnapshotResult | null>>();
 
-function getTraceDomSnapshot(path: string, at?: SnapshotMoment, live = false): Promise<DomSnapshotResult | null> {
-  const key = `${at ? `${path}#${at.phase}@${at.callId}` : path}${live ? '#live' : ''}`;
+function getTraceDomSnapshot(
+  path: string,
+  at?: SnapshotMoment,
+  live = false,
+  childFrames = false,
+): Promise<DomSnapshotResult | null> {
+  const key = `${at ? `${path}#${at.phase}@${at.callId}` : path}${live ? '#live' : ''}${childFrames ? '#frames' : ''}`;
   const cached = traceSnapshotCache.get(key);
   if (cached) return cached;
-  const promise = loadTraceDomSnapshot(path, at, live)
+  const promise = loadTraceDomSnapshot(path, at, live, childFrames)
     .catch(() => null)
     .then((result) => {
       if (!result) traceSnapshotCache.delete(key);
@@ -90,6 +95,7 @@ async function loadTraceDomSnapshot(
   path: string,
   at?: SnapshotMoment,
   live = false,
+  childFrames = false,
 ): Promise<DomSnapshotResult | null> {
   if (!path.startsWith(ALLOWED_TRACE_PREFIX)) return null;
 
@@ -106,7 +112,7 @@ async function loadTraceDomSnapshot(
   const decoder = new TextDecoder();
   const parsed = parseTraceTexts(traceEntries.map((entry) => decoder.decode(entry.data)));
   const data = live ? withLiveSecretsHidden(parsed) : parsed;
-  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, {}, at);
+  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames }, at);
   return result.status === 'ok' && result.html ? result : null;
 }
 
@@ -119,9 +125,15 @@ async function loadTraceDomSnapshot(
  * committed trace ZIPs are recordings of deliberately tiny fixture pages, too
  * bare for the locator picker), then the real trace-derived DOM parsed in the
  * browser, then the seeded `ariaSnapshot` rendered with the same browser-safe
- * renderer the real app uses.
+ * renderer the real app uses. The demo's frames build their documents from this
+ * HTML, so it carries the page's child frames; the AI context, as the server's,
+ * asks without them (`childFrames`).
  */
-export async function apiGetDemoDomSnapshot(testRunsCaseId: number, query?: URLSearchParams): Promise<unknown> {
+export async function apiGetDemoDomSnapshot(
+  testRunsCaseId: number,
+  query?: URLSearchParams,
+  childFrames = true,
+): Promise<unknown> {
   const db = await getDemoDb();
   const [traceRows, caseRows] = await Promise.all([
     db
@@ -182,7 +194,8 @@ export async function apiGetDemoDomSnapshot(testRunsCaseId: number, query?: URLS
   }
 
   if (tracePath) {
-    const result = await getTraceDomSnapshot(tracePath, snapshotMomentFromQuery(Object.fromEntries(query ?? [])));
+    const at = snapshotMomentFromQuery(Object.fromEntries(query ?? []));
+    const result = await getTraceDomSnapshot(tracePath, at, false, childFrames);
     if (result)
       return withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, caseRow?.pageState);
     // The trace produced no usable DOM — drop it as an option and fall back.

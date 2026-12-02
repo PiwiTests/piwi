@@ -32,6 +32,7 @@ import { routeOnPage } from '#shared/guide-stops';
 import { POSITIONING } from '#shared/piwi-ecosystem';
 import { assistantPageContext } from '~/utils/assistant/page-context';
 import { demoAccessFor } from '~~/app/demo/demo-users';
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS } from '#shared/demo/demo-refs.mjs';
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set.
 delete process.env.PIWI_DATABASE_URL;
@@ -292,10 +293,12 @@ describe('every prepared question, asked at its sample route', () => {
 
 describe('why it failed', () => {
   test('on an execution: the situation, the clues, the next step, the cluster, the fix and the ways to fix it', async () => {
-    const answer = await ask('Why did this test fail?', '/test-run-cases/37');
+    const answer = await ask('Why did this test fail?', `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     expect(toolsOf(answer)).toEqual(expect.arrayContaining(['explain_failure', 'get_cluster']));
     const text = textOf(answer);
-    expect(text).toContain('[should complete checkout with credit card](piwi:execution/37)');
+    expect(text).toContain(
+      `[should complete checkout with credit card](piwi:execution/${DEMO_EXECUTIONS.payTimeoutLatest})`,
+    );
     expect(text).toMatch(/\(piwi:cluster\/1\)/);
     expect(text).toContain('**Next:**');
     expect(text).toContain('The clues, strongest first');
@@ -310,8 +313,11 @@ describe('why it failed', () => {
   });
 
   test('on a cluster with a broken locator: the replacement line as code', async () => {
-    const answer = await ask('What is the likely cause of this failure?', '/failure-clusters/2');
-    expectSound(answer, '/failure-clusters/2');
+    const answer = await ask(
+      'What is the likely cause of this failure?',
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
+    expectSound(answer, `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`);
     expect(toolsOf(answer)).toContain('get_locator_healing');
     expect(only(answer, 'code')).toHaveLength(1);
     expect(only(answer, 'options')[0]!.options.map((o) => o.id)).toEqual(
@@ -320,13 +326,26 @@ describe('why it failed', () => {
   });
 
   test('picking a way to fix proposes it as a card', async () => {
-    const answer = await ask('What is the likely cause of this failure?', '/failure-clusters/2');
-    const diagnose = await pick(answer, 'ways-to-fix', ['diagnose'], '/failure-clusters/2');
-    expectSound(diagnose, '/failure-clusters/2', [answer]);
+    const answer = await ask(
+      'What is the likely cause of this failure?',
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
+    const diagnose = await pick(
+      answer,
+      'ways-to-fix',
+      ['diagnose'],
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
+    expectSound(diagnose, `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`, [answer]);
     expect(only(diagnose, 'proposal').map((b) => [b.action, b.target?.id, b.projectId])).toEqual([
       ['diagnose-cluster', 2, 1],
     ]);
-    const resolve = await pick(answer, 'ways-to-fix', ['resolve'], '/failure-clusters/2');
+    const resolve = await pick(
+      answer,
+      'ways-to-fix',
+      ['resolve'],
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
     expect(only(resolve, 'proposal').map((b) => [b.action, b.target?.id, b.projectId])).toEqual([
       ['resolve-cluster', 2, 1],
     ]);
@@ -334,7 +353,7 @@ describe('why it failed', () => {
 
   // Project 4 has no quarantined test, so a decline there is not outweighed by data.
   test('a project that declines quarantine gets no quarantine card, and is told why', async () => {
-    const route = '/failure-clusters/7';
+    const route = `/failure-clusters/${DEMO_CLUSTERS['mobile-goto-timeout']}`;
     const quarantinePick = async () =>
       pick(await ask('What is the likely cause of this failure?', route), 'ways-to-fix', ['quarantine'], route);
     expect(only(await quarantinePick(), 'proposal').map((b) => [b.action, b.projectId])).toEqual([
@@ -394,8 +413,8 @@ describe('which tests are flaky', () => {
 
 describe('why a quarantined test failed', () => {
   test('still offers ways to fix, without quarantining it again', async () => {
-    const answer = await ask('Why did this test fail?', '/test-run-cases/37');
-    expectSound(answer, '/test-run-cases/37');
+    const answer = await ask('Why did this test fail?', `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
+    expectSound(answer, `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     const ways = only(answer, 'options')[0]!.options.map((o) => o.id);
     expect(ways).not.toContain('quarantine');
     expect(ways.length).toBeGreaterThanOrEqual(2);
@@ -404,11 +423,14 @@ describe('why a quarantined test failed', () => {
 
 describe('what changed in a run', () => {
   test('against its baseline, linked, with the baseline as a card and the Changes tab', async () => {
-    const answer = await ask('What changed since this run’s baseline?', '/test-runs/2');
+    const answer = await ask('What changed since this run’s baseline?', `/test-runs/${DEMO_RUNS.checkoutFailing}`);
     expect(toolsOf(answer)).toEqual(['get_run_insights']);
-    expect(textOf(answer)).toMatch(/\[Run #2\]\(piwi:run\/2\) against its baseline, \[Run #\d+\]\(piwi:run\/\d+\)/);
+    const run = DEMO_RUNS.checkoutFailing;
+    expect(textOf(answer)).toMatch(
+      new RegExp(`\\[Run #${run}\\]\\(piwi:run/${run}\\) against its baseline, \\[Run #\\d+\\]\\(piwi:run/\\d+\\)`),
+    );
     expect(only(answer, 'entity')[0]!.entity.type).toBe('run');
-    expect(only(answer, 'navigate')[0]!.route).toBe('/test-runs/2?tab=changes');
+    expect(only(answer, 'navigate')[0]!.route).toBe(`/test-runs/${DEMO_RUNS.checkoutFailing}?tab=changes`);
   });
 });
 
@@ -434,8 +456,16 @@ describe('running the suite in CI', () => {
 
 describe('where something is', () => {
   test.each([
-    ['Show me the network requests this test made', '/test-run-cases/37', 'evidence-network'],
-    ['Where is the Diagnose with AI button?', '/failure-clusters/2', 'diagnose-with-ai'],
+    [
+      'Show me the network requests this test made',
+      `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
+      'evidence-network',
+    ],
+    [
+      'Where is the Diagnose with AI button?',
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+      'diagnose-with-ai',
+    ],
     ['Show me where this project’s flaky tests are', '/projects/1', 'flaky-tests-list'],
   ])('%s, on %s, points at %s', async (question, route, anchor) => {
     const answer = await ask(question, route);
@@ -470,30 +500,46 @@ describe('what Piwi is', () => {
 
 describe('a question no prepared answer matches', () => {
   test('says the demo answers prepared questions, offers those of the page and the authored guides', async () => {
-    const answer = await ask('What is the weather tomorrow?', '/test-run-cases/37');
+    const answer = await ask('What is the weather tomorrow?', `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     expect(answer.answer).toBe('prepared-questions');
-    expectSound(answer, '/test-run-cases/37');
+    expectSound(answer, `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     expect(textOf(answer)).toContain('prepared questions');
     expect(only(answer, 'guide').length).toBeGreaterThan(0);
     const question = only(answer, 'question')[0]!;
     expect(question.choices.map((c) => c.id)).toEqual(demoQuestionsFor('/test-run-cases/[id]').map((q) => q.id));
 
-    const picked = await pick(answer, 'prepared-questions', ['why-did-this-test-fail'], '/test-run-cases/37');
+    const picked = await pick(
+      answer,
+      'prepared-questions',
+      ['why-did-this-test-fail'],
+      `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
+    );
     expect(picked.answer).toBe('failure');
-    expectSound(picked, '/test-run-cases/37', [answer]);
+    expectSound(picked, `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, [answer]);
   });
 });
 
 describe('the prepared answers and their follow-ups', () => {
   test('use every kind of block at least once', async () => {
-    const failure = await ask('Why did this test fail?', '/test-run-cases/37');
-    const locator = await ask('What is the likely cause of this failure?', '/failure-clusters/2');
-    const diagnose = await pick(locator, 'ways-to-fix', ['diagnose'], '/failure-clusters/2');
+    const failure = await ask('Why did this test fail?', `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
+    const locator = await ask(
+      'What is the likely cause of this failure?',
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
+    const diagnose = await pick(
+      locator,
+      'ways-to-fix',
+      ['diagnose'],
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
     const flaky = await ask('Which tests flake here?', '/projects/3');
     const ci = await ask('How do I run this suite in CI?', '/');
     const steps = await pick(ci, 'ci-provider', ['github-actions'], '/');
-    const run = await ask('What changed since this run’s baseline?', '/test-runs/2');
-    const guide = await ask('Where is the Diagnose with AI button?', '/failure-clusters/2');
+    const run = await ask('What changed since this run’s baseline?', `/test-runs/${DEMO_RUNS.checkoutFailing}`);
+    const guide = await ask(
+      'Where is the Diagnose with AI button?',
+      `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    );
     const kinds = new Set(
       [failure, locator, diagnose, flaky, ci, steps, run, guide].flatMap((a) => [
         ...blocksOf(a).map((b) => b.kind),

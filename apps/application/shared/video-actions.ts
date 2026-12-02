@@ -404,9 +404,31 @@ export function wallClockOf(contexts: readonly TraceContextLike[]): ((traceMs: n
 }
 
 /**
+ * A library call of a trace (`Frame.click`) as an action of the test: its kind and its label (`actionLabel`). Null for
+ * a call that is no such action (a runner action, an assertion, a method the marks do not know). A `setChecked` is a
+ * check or an uncheck by its `checked` param.
+ */
+export function traceCallAction(action: TraceActionLike): { kind: VideoActionKind; label: string } | null {
+  if (action.class === 'Test' || action.apiName.startsWith('expect')) return null;
+  const method = action.method ?? '';
+  const kind =
+    method === 'setChecked' ? (action.params?.checked === false ? 'uncheck' : 'check') : TRACE_METHODS[method];
+  if (!kind) return null;
+  const params = action.params ?? {};
+  const label = actionLabel({
+    kind,
+    locator: renderInternalSelector(params.selector),
+    selector: str(params.selector) || null,
+    typedChars: textLength(kind === 'fill' ? params.value : params.text),
+    key: params.key,
+    url: params.url,
+  });
+  return { kind, label };
+}
+
+/**
  * The actions in a stored trace, in the order they started. Null when the trace cannot be put on the wall clock (it
- * carries no anchor), so the caller reads the steps instead. A `setChecked` is a check or an uncheck by its `checked`
- * param.
+ * carries no anchor), so the caller reads the steps instead.
  */
 export function actionsFromTrace(
   actions: readonly TraceActionLike[],
@@ -416,21 +438,8 @@ export function actionsFromTrace(
   if (!toWall) return null;
   const out: RawAction[] = [];
   for (const action of actions) {
-    if (action.class === 'Test' || action.apiName.startsWith('expect')) continue;
-    const method = action.method ?? '';
-    const kind =
-      method === 'setChecked' ? (action.params?.checked === false ? 'uncheck' : 'check') : TRACE_METHODS[method];
-    if (!kind) continue;
-    const params = action.params ?? {};
-    const label = actionLabel({
-      kind,
-      locator: renderInternalSelector(params.selector),
-      selector: str(params.selector) || null,
-      typedChars: textLength(kind === 'fill' ? params.value : params.text),
-      key: params.key,
-      url: params.url,
-    });
-    out.push({ kind, epochMs: toWall(action.startTime), label, failed: action.error != null });
+    const call = traceCallAction(action);
+    if (call) out.push({ ...call, epochMs: toWall(action.startTime), failed: action.error != null });
   }
   return out.sort((a, b) => a.epochMs - b.epochMs);
 }

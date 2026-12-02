@@ -14,7 +14,13 @@
  * imported from a report — bar the fields no trace ever held.
  */
 
-import { parseTraceTexts, traceFileRank, type ParsedTraceData, type TraceContextOptions } from './trace-events';
+import {
+  parseTraceTexts,
+  SHOWN_CONTEXT_OPTIONS,
+  traceFileRank,
+  type ParsedTraceData,
+  type TraceContextOptions,
+} from './trace-events';
 import type { ArchiveEntryReader } from './blob-report';
 import { consoleLogsFromTrace } from './import-evidence';
 import { collectStepMetrics } from '#shared/step-analysis';
@@ -121,20 +127,7 @@ function browserConfigFrom(context: TraceContextOptions | undefined): Record<str
     // most faithful stand-in, and it is what `resolveBrowserName` stores.
     config.projectName = context.browserName;
   }
-  for (const key of [
-    'viewport',
-    'deviceScaleFactor',
-    'isMobile',
-    'hasTouch',
-    'locale',
-    'timezoneId',
-    'colorScheme',
-    'offline',
-    'bypassCSP',
-    'javaScriptEnabled',
-    'serviceWorkers',
-    'userAgent',
-  ] as const) {
+  for (const key of SHOWN_CONTEXT_OPTIONS) {
     if (options[key] !== undefined) config[key] = options[key];
   }
 
@@ -144,16 +137,23 @@ function browserConfigFrom(context: TraceContextOptions | undefined): Record<str
 /**
  * Turn the trace's actions into the step shape `collectStepMetrics` consumes,
  * rebasing their monotonic timestamps onto wall-clock so the timeline lines up
- * with executions that arrived through the reporter.
+ * with executions that arrived through the reporter. A library call the trace
+ * ties to a runner action it also holds is that action's twin and adds no step.
+ * A runner action records its step's category as its method (`test.step`,
+ * `hook`, `pw:api`), which the reporter would send.
  */
 function stepsFromActions(parsed: ParsedTraceData, wallTime: number, monotonicTime: number) {
   const toWallClock = (monotonic: number) => Math.round(wallTime + (monotonic - monotonicTime));
+  const runners = new Set(parsed.actions.filter((a) => a.class === 'Test').map((a) => a.callId));
+  const shown = parsed.actions.filter(
+    (action) => !(action.class !== 'Test' && action.stepId && runners.has(action.stepId)),
+  );
 
-  return parsed.actions.map((action) => ({
-    title: action.apiName,
+  return shown.map((action) => ({
+    title: action.label ?? action.apiName,
     duration: action.endTime != null ? Math.round(action.endTime - action.startTime) : 0,
-    // Traces carry no step category; `categorizeStep` derives one from the title.
-    category: undefined,
+    // `categorizeStep` derives a library call's category from its title.
+    category: action.class === 'Test' ? action.method : undefined,
     startTime: action.startTime ? toWallClock(action.startTime) : undefined,
     error: action.error?.message ? { message: action.error.message } : undefined,
     steps: [],
