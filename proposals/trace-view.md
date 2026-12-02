@@ -8,13 +8,14 @@ The trace view is a **new tool beside the Timeline, not a replacement for it**. 
 The Timeline tab stays the summary of an execution, and the two share their components and their list of actions
 (section 6.3).
 
-**Status.** Proposed 2026-12-01, revised 2026-12-02. Nothing built. Supersedes the plan of 2026-11-24 (*Trace
-evidence: closing the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision
-of 2026-12-02 states what happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5
-and 9), gives the Timeline and the trace view one action list (T12), adds the items built on the rest of Piwi's data
-(X10 to X16) and records four decisions (section 14). The three defects are open issues: B1
-[#1727](https://github.com/PiwiTests/piwi/issues/1727), B2 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3
-[#1729](https://github.com/PiwiTests/piwi/issues/1729).
+**Status.** Proposed 2026-12-01, revised 2026-12-02. Built: B1, which reads a 1.63+ trace's `src/` entries into the full
+call stack, and B3, which names an action by its recorded title. Remaining of the defects: B2. Everything else is to
+build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1, B2,
+G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
+measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
+adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The three defects
+are open issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+[#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
 

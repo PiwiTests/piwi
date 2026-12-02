@@ -676,7 +676,7 @@ export function traceImageContentType(bytes: Uint8Array): string | null {
 
 /** Whether an action carries any aria or screen snapshot (either phase). */
 function actionHasSnapshot(a: TraceAction): boolean {
-  return !a.internal && !!(a.ariaSnapshotBefore || a.ariaSnapshotAfter || a.screenshotBefore || a.screenshotAfter);
+  return !!(a.ariaSnapshotBefore || a.ariaSnapshotAfter || a.screenshotBefore || a.screenshotAfter);
 }
 
 /** The trace-relative file recorded for one action's snapshot phase, or null. */

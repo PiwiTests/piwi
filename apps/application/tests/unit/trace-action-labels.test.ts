@@ -100,8 +100,33 @@ describe('traceActionLabel', () => {
   });
 });
 
-describe('internal calls', () => {
-  test('a call Playwright makes for itself is marked internal and left out of the filmstrip', () => {
+describe('what each action is named by', () => {
+  test("a library call that records its own title takes the runner action's, locator included", () => {
+    const runner = action({
+      callId: 'expect@7',
+      class: 'Test',
+      method: 'expect',
+      title: 'Expect "toBeVisible"',
+      subtitle: "getByRole('dialog', { name: 'Confirm' })",
+    });
+    const call = action({ class: 'Frame', method: 'expect', title: 'Expect "toBeVisible"', stepId: 'expect@7' });
+    expect(traceActionLabel(call, runner)).toBe(`Expect "toBeVisible" getByRole('dialog', { name: 'Confirm' })`);
+    expect(traceActionLabel(call, undefined)).toBe('Expect "toBeVisible"');
+  });
+
+  test("a step of the test's own keeps its words; a call that types hides them", () => {
+    const step = action({ class: 'Test', method: 'test.step', title: 'Type "hello" in the search box' });
+    expect(traceActionLabel(step, undefined)).toBe('Type "hello" in the search box');
+    const typing = action({
+      class: 'Test',
+      method: 'pw:api',
+      title: 'Type "hello"',
+      subtitle: "getByRole('searchbox')",
+    });
+    expect(traceActionLabel(typing, undefined)).toBe(`Type "<hidden>" getByRole('searchbox')`);
+  });
+
+  test('a wait the test made is listed under its title', () => {
     const texts = [
       JSON.stringify({
         type: 'before',
@@ -109,6 +134,7 @@ describe('internal calls', () => {
         startTime: 1,
         class: 'Page',
         method: '__waitInfo__',
+        title: 'Wait for event "download"',
         pageId: 'p',
       }),
       JSON.stringify({ type: 'screenshot', callId: 'call@1', phase: 'before', file: 'screenshots/call@1-before.png' }),
@@ -117,9 +143,16 @@ describe('internal calls', () => {
       JSON.stringify({ type: 'screenshot', callId: 'call@2', phase: 'before', file: 'screenshots/call@2-before.png' }),
       JSON.stringify({ type: 'after', callId: 'call@2', endTime: 4 }),
     ].join('\n');
-    const internal = parseTraceTexts([texts]);
-    expect(internal.actions[0]!.internal).toBe(true);
-    expect(internal.actions[1]!.internal).toBeUndefined();
-    expect(buildTraceSnapshots(internal, () => null).steps.map((s) => s.callId)).toEqual(['call@2']);
+    const waited = parseTraceTexts([texts]);
+    expect(waited.actions[0]!.label).toBe('Wait for event "download"');
+    expect(buildTraceSnapshots(waited, () => null).steps.map((s) => s.callId)).toEqual(['call@1', 'call@2']);
+  });
+
+  test("an imported runner action keeps its step's category, whatever its title says", async () => {
+    const { entryNames, readEntry } = openArchive(FIXTURE);
+    const imported = await parseTraceArchive(entryNames, readEntry);
+    const steps = (imported.case.steps ?? []) as Array<{ title: string; category: string }>;
+    expect(steps.find((s) => s.title === 'Before Hooks')?.category).toBe('hook');
+    expect(steps.find((s) => s.title === 'Fixture "browser"')?.category).toBe('fixture');
   });
 });
