@@ -2228,7 +2228,7 @@ function screenshotLightboxScene(width, suffix) {
     name: `screenshot-lightbox${suffix}`,
     description: `An enlarged failure screenshot beside its details — the test, the failing step and the error raised on the page — at ${width} px`,
     tags: ['desktop'],
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width, height: width < 640 ? 844 : 900 },
     async run({ page, settle, shoot }) {
       const enlarge = page.getByRole('button', { name: 'Enlarge At the failure' }).first();
@@ -2368,7 +2368,7 @@ function runTimelineLeaksScene(colorScheme, suffix) {
   return {
     name: `run-timeline-leaks${suffix}`,
     description: `Run timeline of the leaky run: leak tails under each worker, the lingering popup hovered (${colorScheme})`,
-    // Run 62 is Web Dashboard's newest run in the demo seed: a leaky one.
+    // Web Dashboard's newest run in the demo seed is a leaky one.
     route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=timeline`,
     viewport: { width: 1400, height: 1000 },
     colorScheme,
@@ -3139,7 +3139,7 @@ const SCENES = [
     mode: 'demo',
     description:
       'The live demo’s assistant answering a prepared question with blocks computed from the seed (why a checkout test failed: the situation, the clues, the cluster, the diagnosed patch, the reproduce command and the ways to fix it): beside the page at 1280 px, and whole at 1280 and 390 px',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 860 },
     async run({ page, shoot, settle }) {
       // The demo's guided tour asks a first-time visitor their role; this scene is about the panel.
@@ -3179,7 +3179,7 @@ const SCENES = [
     mode: 'demo',
     description:
       'The run dialog of an execution of the live demo with the seeded desktop app picked: what, where and the run options at 1280 and 390 px, the request followed while the app runs it and once it passed, the dialog opened again on that outcome, and Settings → Account → Your runs on my machine',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 860 },
     async run({ page, shoot, settle }) {
       // The demo's guided tour asks a first-time visitor their role; this scene is about the request.
@@ -3249,7 +3249,7 @@ const SCENES = [
     mode: 'demo',
     description:
       'The run button and its dialog in the live demo: an execution’s dialog on its CI action at 1280 and 390 px and the dispatch followed once sent, a run’s failed tests listed under What, a test’s Flake Lab experiment with the action that takes none disabled, and the project page’s one-click runs',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 860 },
     async run({ page, shoot, settle, goto }) {
       await page.evaluate(() =>
@@ -3548,7 +3548,7 @@ const SCENES = [
       await page.evaluate(() =>
         localStorage.setItem('piwi-ide-prefs', JSON.stringify({ method: 'vscode', vscodeExtension: true })),
       );
-      await goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}?evidence=source`);
+      await goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=source`);
       // The trace's full stack shows once it loads; the failing line's frame is in the captured frames.
       const captured = page.getByRole('tab', { name: /^Captured/ });
       await captured.waitFor({ timeout: 60000 });
@@ -4561,7 +4561,7 @@ const SCENES = [
     name,
     ...(docs ? { tags: ['docs'], out: 'docs' } : {}),
     description: `A failed execution's Export menu: the .piwibug bug report for Piwi Picker's Replay, with how many steps are done by hand and not replayed, and Copy steps, at ${width} px`,
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width, height: 900 },
     async run({ page, shoot, settle }) {
       const summary = page.getByTestId('export-piwibug-summary');
@@ -4589,7 +4589,7 @@ const SCENES = [
     name,
     description: `Where the failing test lives: the execution's identity line, then a cluster's affected tests and evidence, name it by its title path (folders, file and line, describe blocks, title), at ${width} px`,
     outputs: [`${name}-execution.png`, `${name}-cluster-affected.png`, `${name}-cluster-evidence.png`],
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width, height: 900 },
     async run({ page, goto, shoot, settle }) {
       await page.locator('[data-shot="test-title-path"]').waitFor({ timeout: 60000 });
@@ -4753,7 +4753,7 @@ const SCENES = [
     description: suffix
       ? 'Screen tab at phone width: the views of the page at the failure, the strip wrapping onto two rows'
       : 'Screen tab: one strip of views of the page at the failure (Screenshot, DOM, Accessibility tree, Visual diff, Page diff, Video) over the files',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: suffix ? { width: 390, height: 1400 } : { width: 1280, height: 1100 },
     of: '[data-shot="evidence-card"]',
     pad: suffix ? 8 : 12,
@@ -4774,7 +4774,7 @@ const SCENES = [
   {
     name: 'screen-dom-picker',
     description: 'Screen tab: the DOM view → Open in picker, the locator picker over the same page',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 1000 },
     async run({ page, shoot, settle }) {
       await page
@@ -6092,7 +6092,7 @@ const SCENES = [
     description: 'Locator fix: ranked replacements and a recommended fix, in the side panel of More ways to fix',
     tags: ['docs'],
     out: 'docs',
-    // Execution 533 is a strict-mode locator-resolution failure with pre-captured
+    // `buttonStrictMode` is a strict-mode locator-resolution failure with pre-captured
     // alternatives; its Locator fix section opens in the side panel with the
     // healing panel in full.
     route: `/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`,
@@ -6123,10 +6123,10 @@ const SCENES = [
     description: 'Failing execution: the situation block and the evidence card on one screen',
     tags: ['docs'],
     out: 'docs',
-    // Execution 37 carries an attachment, a trace and a visual diff, so the
+    // The latest Pay timeout carries an attachment, a trace and a visual diff, so the
     // evidence cards are populated rather than empty. The height takes in the
     // failing step's page views at the foot of the steps table.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1560, height: 1800 },
   },
   {
@@ -6134,9 +6134,9 @@ const SCENES = [
     description: 'Failing execution: the evidence card alone, its tabs over the captured evidence',
     tags: ['docs'],
     out: 'docs',
-    // Execution 37 carries an attachment, a trace and a visual diff, so the
+    // The latest Pay timeout carries an attachment, a trace and a visual diff, so the
     // evidence tabs are populated rather than empty.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 1760 },
     of: '[data-shot="evidence-card"]',
     pad: 12,
@@ -6146,8 +6146,8 @@ const SCENES = [
   {
     name: 'evidence-output',
     description: 'Failing execution: the Output tab of its evidence, what the test wrote to stderr',
-    // Execution 37's test wrote Node's deprecation warning to stderr.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}?evidence=output`,
+    // The Pay timeout's test wrote Node's deprecation warning to stderr.
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=output`,
     viewport: { width: 1280, height: 1200 },
     of: '[data-shot="evidence-card"]',
     pad: 12,
@@ -6747,7 +6747,7 @@ const SCENES = [
     {
       name: 'tour-execution',
       description: 'Failing execution: headline, most likely cause, next step and the evidence tabs',
-      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     },
     {
       name: 'tour-locator-healing',
@@ -6806,7 +6806,7 @@ const SCENES = [
   {
     name: 'run-kept',
     description: 'Run page of a kept run: the Kept mark in the header and who kept it, in Details',
-    // Seeded run #1 is the v2.4.0 release run, kept by its release marker.
+    // The latest checkout run is the v2.4.0 release run, kept by its release marker.
     route: `/test-runs/${DEMO_RUNS.checkoutLatest}`,
     viewport: { width: 1280, height: 520 },
     async run({ page, shoot, settle }) {
@@ -6821,7 +6821,7 @@ const SCENES = [
     name: 'run-ingest-health',
     description:
       'Run page of a run stored incomplete: the ingest notes on the facts line, and the Ingest row in Details',
-    // Seeded run #4 came in over the step and console caps through the batch upload.
+    // The interrupted checkout run came in over the step and console caps through the batch upload.
     route: `/test-runs/${DEMO_RUNS.checkoutInterrupted}`,
     viewport: { width: 1280, height: 620 },
     async run({ page, shoot, settle }) {
@@ -6833,7 +6833,7 @@ const SCENES = [
       await shoot('details');
     },
   },
-  // Seeded run #6 has two tests that declare more tags than a test keeps.
+  // `checkoutTagsCut` has two tests that declare more tags than a test keeps.
   ...[
     { suffix: '', viewport: { width: 1280, height: 720 } },
     { suffix: '-mobile', viewport: { width: 390, height: 1400 } },
@@ -6856,7 +6856,7 @@ const SCENES = [
     name: 'run-errors',
     description:
       'Run page of a run with errors outside its tests: the failure budget that stopped it and a worker fixture’s teardown with its worker, under the facts line, wide then narrow',
-    // Seeded run #4 stopped at its failure budget, then a worker fixture's teardown and its global teardown threw.
+    // The interrupted checkout run stopped at its failure budget, then a worker fixture's teardown and its global teardown threw.
     route: `/test-runs/${DEMO_RUNS.checkoutInterrupted}`,
     viewport: { width: 1280, height: 900 },
     async run({ page, shoot, settle }) {
@@ -6869,7 +6869,7 @@ const SCENES = [
     },
     outputs: ['run-errors-wide.png', 'run-errors-narrow.png'],
   },
-  // Seeded run #63's backend restarted halfway through: the run header flags its
+  // `dashboardCoverageRestart`'s backend restarted halfway through: the run header flags its
   // coverage, Details says what the backend lost, and its commit's combined
   // coverage notes the run.
   ...[
@@ -6911,7 +6911,7 @@ const SCENES = [
     async run({ page, shoot, settle }) {
       await page.getByRole('button', { name: 'More actions' }).click();
       await page.getByRole('menuitem', { name: 'Keep forever…' }).click();
-      await page.getByRole('dialog', { name: 'Keep run #2 forever' }).waitFor();
+      await page.getByRole('dialog', { name: `Keep run #${DEMO_RUNS.checkoutFailing} forever` }).waitFor();
       await settle();
       await shoot();
     },
@@ -7065,7 +7065,7 @@ const SCENES = [
     description: 'Attempts tab: every attempt, and what differed between the failing and passing attempt',
     tags: ['docs'],
     out: 'docs',
-    // Execution 21 is a flaky test that passed on retry, so the Attempts tab holds a diff.
+    // `discountPassedOnRetry` is a flaky test that passed on retry, so the Attempts tab holds a diff.
     route: `/test-run-cases/${DEMO_EXECUTIONS.discountPassedOnRetry}`,
     viewport: { width: 1280, height: 1000 },
     of: '[data-shot="attempts-diff"]',
@@ -7079,7 +7079,7 @@ const SCENES = [
     name: 'execution-history',
     description:
       "Execution page: the History line of the situation block, this test's recent executions as squares opening each execution, its failing streak and last pass",
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 1000 },
     of: '[data-shot="execution-history"]',
     pad: 12,
@@ -7196,7 +7196,7 @@ const SCENES = [
     name: 'run-count-bar-active',
     description:
       'Run page count bar: a selected segment carries a ring and the others fade, in the middle and at both ends, and a narrow one widens to its whole label',
-    // Seeded run #2 has one test passed on retry: its segment is too narrow for the
+    // `checkoutFailing` has one test passed on retry: its segment is too narrow for the
     // whole label until it is selected.
     route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
     viewport: { width: 1280, height: 900 },
@@ -9552,9 +9552,9 @@ const SCENES = [
     description: 'Screen tab: the Page diff view, the structural diff of the failing page',
     tags: ['docs'],
     out: 'docs',
-    // Execution 37 (checkout) has a green ARIA sample and a failing one that
+    // The Pay timeout (checkout) has a green ARIA sample and a failing one that
     // renames the "Pay" button and disables it — a legible one-line diff.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 1200 },
     of: '[data-shot="screen-evidence"]',
     pad: 12,
@@ -9850,7 +9850,7 @@ const SCENES = [
     },
     outputs: [`cluster-suspect-lines${suffix}-line.png`, `cluster-suspect-lines${suffix}-card.png`],
   })),
-  // The execution page's Coverage section: execution 711, whose run carries
+  // The execution page's Coverage section: `usersTablePageSize`, whose run carries
   // server coverage of the web dashboard's ASP.NET Core API. A dev server
   // cannot read the demo's canned repositories, so these scenes serve the
   // demo's own suspect lines and sources (`lib/coverage-scene.mjs`, checked
@@ -9912,7 +9912,7 @@ const SCENES = [
   // The coverage insights, on the demo seed's order-dependent flake: Web
   // Dashboard's `toggles dark mode` fails its first attempt when `updates the
   // organization name` has not finished (`lib/coverage-insights-scene.mjs`).
-  // Its failed attempt in run 68 against its last passing run, the preferences
+  // Its failed attempt against its last passing run, the preferences
   // endpoints unfolded to the lines only each ran; a dev server cannot read the
   // demo's canned repositories, so the scenes serve that source.
   {
@@ -10254,7 +10254,7 @@ const SCENES = [
   {
     name: 'timeline-type-filter',
     description: 'Timeline tab: the type chips with Network hidden, and the line naming the failed request it hides',
-    // Execution 241 (the login API test) interleaves four requests with its
+    // `apiLogin500` (the login API test) interleaves four requests with its
     // steps, the login a 500 — hiding Network names that failed request.
     route: `/test-run-cases/${DEMO_EXECUTIONS.apiLogin500}`,
     viewport: { width: 1280, height: 1200 },
@@ -10278,7 +10278,7 @@ const SCENES = [
   ].map(({ suffix, viewport, colorScheme }) => ({
     name: `evidence-source${suffix}`,
     description: `Source tab: the failing helper line and its caller, syntax-highlighted${suffix ? ` (${suffix.slice(1)})` : ''}`,
-    // Execution 1 fails inside a helper whose snippet opens mid-JSDoc, so the
+    // The Pay timeout fails inside a helper whose snippet opens mid-JSDoc, so the
     // capture also shows the comment tail read as a comment.
     route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport,
@@ -10296,10 +10296,10 @@ const SCENES = [
     description: suffix
       ? 'The timeline at phone width: the step and request cards, only the 28 s Pay click and the 28.4 s request colored'
       : 'Timeline tab: durations colored only where they stand out (the 28 s Pay click, the 28.4 s request), the cut bar ending in an arrow',
-    // Execution 37: five sub-second steps, then a Pay click the 30 s test
+    // The Pay timeout: five sub-second steps, then a Pay click the 30 s test
     // timeout stops after 28 s, and a 28.4 s request that outlasts the test,
     // which the window around the failure cuts.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: suffix ? { width: 375, height: 2400 } : { width: 1280, height: 1400 },
     of: '[data-shot="evidence-card"]',
     pad: suffix ? 8 : 12,
@@ -10313,10 +10313,10 @@ const SCENES = [
     name: `network-tab-durations${suffix}`,
     description: suffix
       ? 'The Network tab at phone width: the 28.4 s quote request in the same tone as on the Timeline, the others neutral'
-      : 'Network tab of execution 37: only the 28.4 s quote request colored, as on the Timeline (timeline-durations)',
-    // Execution 37: the quote request outlasts the 30 s test, every other
+      : 'Network tab of the Pay timeout: only the 28.4 s quote request colored, as on the Timeline (timeline-durations)',
+    // The Pay timeout: the quote request outlasts the 30 s test, every other
     // request is quick, so it is the one line in the warning tone.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: suffix ? { width: 390, height: 1600 } : { width: 1280, height: 1000 },
     of: '[data-shot="evidence-card"]',
     pad: suffix ? 8 : 12,
@@ -10356,10 +10356,10 @@ const SCENES = [
   {
     name: 'timeline-cited-row',
     description:
-      'Execution #37: the timeline rows and the tabs Most likely cites, then its Console and its Network citation opened, the tab strip in view and the entry ringed',
-    // Execution 37's story chains the 28.4 s quote request and the console
+      'The Pay timeout: the timeline rows and the tabs Most likely cites, then its Console and its Network citation opened, the tab strip in view and the entry ringed',
+    // The Pay timeout's story chains the 28.4 s quote request and the console
     // warning: both rows read "Cited by Most likely", and Screen, Network and Console carry the mark.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 800 },
     outputs: ['timeline-cited-row.png', 'timeline-cited-row-console.png', 'timeline-cited-row-network.png'],
     async run({ page, openTab, settle, shoot }) {
@@ -11317,7 +11317,7 @@ const SCENES = [
   },
 
   // ── Resources ──────────────────────────────────────────────────────────
-  // Run 62 is Web Dashboard's newest run in the demo seed: a leaky one.
+  // Web Dashboard's newest run in the demo seed is a leaky one.
   {
     name: 'run-resources',
     description: 'Run Resources tab: findings, the open-pages pointer, the machine and the costliest tests',
@@ -11491,10 +11491,10 @@ const SCENES = [
     out: 'docs',
     deviceScaleFactor: 2,
     outputWidth: 1376,
-    // Execution 37 is a new regression clustered with a sibling in its run, and
+    // `payTimeoutEarlier` is a new regression clustered with a sibling in its run, and
     // its test failed again in later runs: the line under the headline says so,
     // and the Cluster line names the sibling.
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutEarlier}`,
     viewport: { width: 1280, height: 900 },
     of: '[data-shot="situation-block"]',
     pad: 12,
@@ -11503,7 +11503,7 @@ const SCENES = [
     name: 'failure-headline-mobile',
     description: 'The same situation block at phone width, "Not the latest" on a line of its own',
     tags: ['desktop'],
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutEarlier}`,
     viewport: { width: 375, height: 812 },
     of: '[data-shot="situation-block"]',
     pad: 8,
@@ -11533,7 +11533,7 @@ const SCENES = [
     description:
       'Execution situation block whose locator step has no line edit: the failing and recommended locator, Copy locator',
     tags: ['desktop'],
-    // Execution 648's healing reads the failure-time ARIA snapshot, and its
+    // `mobileDatePicker`'s healing reads the failure-time ARIA snapshot, and its
     // locator lives in a helper, so the test's line has no locator call to rewrite.
     route: `/test-run-cases/${DEMO_EXECUTIONS.mobileDatePicker}`,
     viewport: { width: 1280, height: 900 },
@@ -11547,7 +11547,7 @@ const SCENES = [
     description:
       'Failing execution whose test passed in a later run: "Not the latest: passed in run #N" under the headline',
     tags: ['desktop'],
-    // Execution 711 failed in cluster #10; the same test passed in a later run.
+    // `usersTablePageSize` failed in cluster #10; the same test passed in a later run.
     route: `/test-run-cases/${DEMO_EXECUTIONS.usersTablePageSize}`,
     viewport: { width: 1280, height: 900 },
     of: '[data-shot="situation-block"]',
@@ -11569,7 +11569,7 @@ const SCENES = [
     description: "Failing execution whose cluster is tracked: the Cluster line ends with the cluster's issue",
     tags: ['desktop'],
     prepare: prepareClusterOneTracked,
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 900 },
     of: '[data-shot="situation-block"]',
     pad: 12,
@@ -11579,7 +11579,7 @@ const SCENES = [
     description: "Failing execution's Details open, scrolled to its links: by owner, then the cluster's, read-only",
     tags: ['desktop'],
     prepare: prepareClusterOneTracked,
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 800 },
     async run({ page, shoot, settle }) {
       await page.getByRole('button', { name: 'Details' }).first().click();
@@ -11608,13 +11608,13 @@ const SCENES = [
   {
     name: 'execution-clarity',
     description: 'Execution page first screen, default state (1280×800 clarity baseline)',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 800 },
   },
   {
     name: 'execution-clarity-mobile',
     description: 'The same execution page first screen at phone width',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 390, height: 800 },
   },
   {
@@ -11651,7 +11651,7 @@ const SCENES = [
   {
     name: 'retry-pass-clarity',
     description: 'Execution page first screen for a test that passed on retry (1280×800 clarity baseline)',
-    // Execution 768 failed its first attempt and passed its retry.
+    // `darkModePassedOnRetry` failed its first attempt and passed its retry.
     route: `/test-run-cases/${DEMO_EXECUTIONS.darkModePassedOnRetry}`,
     viewport: { width: 1280, height: 800 },
   },
@@ -11664,14 +11664,14 @@ const SCENES = [
   {
     name: 'execution-retry-pass-flake-lab',
     description: 'Execution page first screen for a retry pass whose flake the Flake Lab reproduced (1280×800)',
-    // Execution 21 passed on retry; its next step verifies the flake fix under the condition the lab found.
+    // `discountPassedOnRetry` passed on retry; its next step verifies the flake fix under the condition the lab found.
     route: `/test-run-cases/${DEMO_EXECUTIONS.discountPassedOnRetry}`,
     viewport: { width: 1280, height: 800 },
   },
   {
     name: 'did-not-run-clarity',
     description: 'Execution page first screen for a test that did not run (1280×800 clarity baseline)',
-    // Execution 748 never ran: its run stopped at the max-failures limit.
+    // `darkModeDidNotRun` never ran: its run stopped at the max-failures limit.
     route: `/test-run-cases/${DEMO_EXECUTIONS.darkModeDidNotRun}`,
     viewport: { width: 1280, height: 800 },
   },
@@ -11684,7 +11684,7 @@ const SCENES = [
   {
     name: 'execution-did-not-run-blocked',
     description: 'Execution page first screen for a test an earlier failure of its serial group blocked (1280×800)',
-    // Execution 7 did not run: Most likely links the test that blocked it, and Next opens that failure.
+    // `cartDidNotRun` did not run: Most likely links the test that blocked it, and Next opens that failure.
     route: `/test-run-cases/${DEMO_EXECUTIONS.cartDidNotRun}`,
     viewport: { width: 1280, height: 800 },
   },
@@ -11950,7 +11950,7 @@ const SCENES = [
     name,
     description: `A failing execution in the desktop app, compared with the team instance's CI: the Team CI line's conclusion, one strip per CI environment and the teammates' runs, and the side panel of what differs from the closest CI pass, at ${width} px (desktop shell)`,
     mode: 'desktop',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width, height },
     outputs: [`${name}.png`, `${name}-differences.png`],
     async run({ page, shoot, settle }) {
@@ -11992,7 +11992,7 @@ const SCENES = [
     description:
       "A failing execution in the desktop app, connected to a team instance, whose project's folder is linked to no team project: the Team CI line says so and links Settings → Team instance (desktop shell)",
     mode: 'desktop',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     viewport: { width: 1280, height: 1600 },
     async run({ page, shoot, settle }) {
       await page.route('**/api/desktop/team/executions/*/comparison', (route) =>
@@ -12067,7 +12067,7 @@ const SCENES = [
       await shoot('tray', {
         clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 },
       });
-      await goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+      await goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
       await page.getByRole('button', { name: 'Re-run this test' }).waitFor({ timeout: 60_000 });
       await settle();
       await shoot('execution', { clip: { x: 0, y: 0, width: 1280, height: 320 } });
@@ -12184,7 +12184,10 @@ const SCENES = [
         )
       ).json();
       const action = offered.actions.find((a) => a.available);
-      if (!action) throw new Error('run-button-desktop needs a CI action that re-runs run #2 (npm run app:seed:dev)');
+      if (!action)
+        throw new Error(
+          `run-button-desktop needs a CI action that re-runs run #${DEMO_RUNS.checkoutFailing} (npm run app:seed:dev)`,
+        );
       await page.evaluate((id) => localStorage.setItem('piwi-run-where', JSON.stringify({ 1: `ci:${id}` })), action.id);
       await goto(`/test-runs/${DEMO_RUNS.checkoutFailing}`);
       const either = page.locator(header).getByRole('button', { name: 'Run on this computer or CI' });
@@ -12985,7 +12988,7 @@ function outDirFor(scene, override) {
 }
 
 /**
- * Serve the demo's suspect lines of cluster 5 and of its execution 496, and the
+ * Serve the demo's suspect lines of cluster 5 and of its execution `modalNeverOpens`, and the
  * What changed of `clusterId` (cluster 5 or another of its project) with the
  * demo's canned changes, to the page.
  */
@@ -13360,7 +13363,7 @@ async function openFileCoverageScene(page, goto, settle) {
 }
 
 /**
- * Open execution 711 on its Source tab with the demo's suspect lines and
+ * Open `usersTablePageSize` on its Source tab with the demo's suspect lines and
  * sources served, and unfold the users endpoints to their source.
  */
 async function openCoverageScene(page, goto, settle) {

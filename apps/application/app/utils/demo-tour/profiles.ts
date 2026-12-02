@@ -14,9 +14,9 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
     stops: [
       {
         id: 'failure',
-        route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+        route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
         expect: {
-          execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+          execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
         },
         anchor: 'situation',
         points: ['headline', 'most-likely', 'next'],
@@ -26,9 +26,9 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'evidence',
-        route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+        route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
         expect: {
-          execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+          execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
         },
         anchor: 'evidence',
         side: 'bottom',

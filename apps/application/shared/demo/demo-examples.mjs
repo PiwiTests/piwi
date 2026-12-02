@@ -319,9 +319,9 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with credit card',
     shows:
       'The Pay click times out: the situation block says since when, ties it to the quote request still in flight, and offers the diagnosed patch.',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     expect: {
-      execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+      execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
     },
   },
   {
@@ -330,9 +330,9 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with credit card',
     shows:
       'Every tab of the evidence card filled: the timeline marks the failing click, the Page diff shows the Pay button renamed and disabled.',
-    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
     expect: {
-      execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+      execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
     },
   },
   {

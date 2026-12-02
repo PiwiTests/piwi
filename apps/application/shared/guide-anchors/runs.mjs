@@ -255,9 +255,9 @@ export const RUNS_ANCHORS = [
     help: 'export.offline',
     doc: 'features/offline-export#formats',
     sample: {
-      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
       expect: {
-        execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+        execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
       },
     },
   },
@@ -272,9 +272,9 @@ export const RUNS_ANCHORS = [
     help: 'export.replay',
     doc: 'features/offline-export#replay-the-failure-in-a-browser',
     sample: {
-      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
       expect: {
-        execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+        execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
       },
     },
   },

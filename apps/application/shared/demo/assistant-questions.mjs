@@ -25,7 +25,7 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     answer: 'failure',
     question: 'Why did this test fail?',
     pages: ['/test-run-cases/[id]'],
-    sample: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    sample: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
   },
   {
     id: 'cause-of-this-failure',
@@ -67,7 +67,7 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     answer: 'guide',
     question: 'Show me the network requests this test made',
     pages: ['/test-run-cases/[id]'],
-    sample: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    sample: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
   },
   {
     id: 'where-to-diagnose',

@@ -26,6 +26,9 @@ const READERS = [
   'tests/test-run-case-page.spec.ts',
   'tests/cluster-page-layout.spec.ts',
   'tests/fix-plan.spec.ts',
+  'tests/live/assistant-questions.ts',
+  'tests/live/assistant-live.spec.ts',
+  'tests/unit/demo-assistant-answers.test.ts',
 ];
 
 /** Routes of entities a scene mocks rather than opens from the seed. */

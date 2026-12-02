@@ -809,7 +809,7 @@ async function checkDemoAssistant(browser, watch) {
 
     // A typed question none of the prepared answers matches, at phone width.
     await page.setViewportSize(PHONE);
-    await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`, {
+    await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, {
       waitUntil: 'domcontentloaded',
     });
     await waitForHydration(page);

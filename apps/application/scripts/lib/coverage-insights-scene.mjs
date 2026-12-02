@@ -3,7 +3,7 @@
  * the demo seed's order-dependent flake (`ORDER_FLAKE` in the story fixtures),
  * Web Dashboard's `toggles dark mode`, whose first attempt fails when
  * `updates the organization name` has not finished. The execution is its
- * failed attempt in run 68, compared with the test's last passing run. A dev
+ * failed attempt, compared with the test's last passing run. A dev
  * server seeded with the demo data cannot read the demo's repositories, so the
  * scenes serve the source of the files the flake's coverage names through
  * route interception; `tests/unit/demo-coverage-insights.test.ts` checks these

@@ -29,7 +29,7 @@ export const BUDGET_VIEWPORT = { width: 1280, height: 800 };
  * a test that did not run, then four clusters.
  */
 export const DEFAULT_ROUTES = [
-  `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+  `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
   `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutFailingRun}`,
   `/test-run-cases/${DEMO_EXECUTIONS.applePayEmailRenamed}`,
   `/test-run-cases/${DEMO_EXECUTIONS.darkModePassedOnRetry}`,

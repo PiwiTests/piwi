@@ -1,5 +1,5 @@
 /**
- * What the demo answers for the Coverage section of execution 711 (the users
+ * What the demo answers for the Coverage section of `usersTablePageSize` (the users
  * story's failing test, whose run carries server coverage of the web
  * dashboard's ASP.NET Core API): its suspect lines, which mark the files they
  * name, and the source of each covered server file at its blob. A dev server

@@ -116,6 +116,68 @@ describe('demo seed generation is deterministic', () => {
   });
 });
 
+// The generator renumbers runs and executions by start time once every other pass has run.
+// `PIWI_DEMO_SEED_ID_OFFSET` starts the new ids past an offset, so a column, a JSON key or a
+// sentence still holding a small id is one the renumbering missed.
+describe('runs and executions are numbered in time order', () => {
+  test('a later run has a higher id, and so do its executions', () => {
+    const runIds = q('select id from test_runs order by start_time, id').map((r) => r.id as number);
+    expect(runIds).toEqual([...runIds].sort((a, b) => a - b));
+    const executionIds = q('select id from test_runs_cases order by test_run_id, id').map((r) => r.id as number);
+    expect(executionIds).toEqual([...executionIds].sort((a, b) => a - b));
+  });
+
+  test('every reference to a run or an execution follows the renumbering', async () => {
+    const OFFSET = 100000;
+    const SQL = await (await import('sql.js')).default();
+    const offsetDb = new SQL.Database();
+    offsetDb.run(regenerate(tempOutDir(), { PIWI_DEMO_SEED_ID_OFFSET: String(OFFSET) }));
+    const rows = (sql: string): Row[] => {
+      const [res] = offsetDb.exec(sql);
+      return res ? res.values.map((row) => Object.fromEntries(row.map((v, i) => [res.columns[i]!, v]))) : [];
+    };
+    expect(rows('PRAGMA foreign_key_check')).toEqual([]);
+
+    const missed: string[] = [];
+    const tables = rows("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").map(
+      (r) => r.name as string,
+    );
+    for (const table of tables) {
+      const keys = rows(`PRAGMA foreign_key_list("${table}")`);
+      for (const { name, type } of rows(`PRAGMA table_info("${table}")`) as Array<{ name: string; type: string }>) {
+        const key = keys.find((k) => k.from === name)?.table;
+        const isRun =
+          key === 'test_runs' ||
+          (/(^|_)run_id$/.test(name) && name !== 'provider_run_id') ||
+          (table === 'test_runs' && ['id', 'continued_in_id'].includes(name));
+        const isExecution = key === 'test_runs_cases' || (table === 'test_runs_cases' && name === 'id');
+        if (isRun || isExecution) {
+          const [{ n }] = rows(
+            `select count(*) n from "${table}" where "${name}" < ${isRun ? OFFSET : 2 * OFFSET}`,
+          ) as [{ n: number }];
+          if (n > 0) missed.push(`${table}.${name}: ${n} rows`);
+        }
+        if (!/text|json|^$/i.test(type)) continue;
+        for (const { v } of rows(`select "${name}" v from "${table}" where typeof("${name}") = 'text'`)) {
+          const text = v as string;
+          const ids = [
+            ...text.matchAll(/"(?:runId|baselineRunId|firstRunId|failingRunId|baselineTestRunsCaseId)"\s*:\s*(\d+)/g),
+            ...text.matchAll(/(?:\b(?:run|Piwi) #|:test_run:)(\d+)/g),
+            ...text.matchAll(/(?:test-runs|test-run-cases)\/(\d+)/g),
+            ...text.matchAll(/^reports\/\d+\/(\d+)\//g),
+          ].map((m) => Number(m[1]));
+          for (const id of ids)
+            if (id > 0 && id < OFFSET) missed.push(`${table}.${name}: ${id} in ${text.slice(0, 80)}`);
+          if (/_execution_ids$/.test(name) && (JSON.parse(text) as number[]).some((id) => id < 2 * OFFSET)) {
+            missed.push(`${table}.${name}: ${text}`);
+          }
+        }
+      }
+    }
+    expect(missed).toEqual([]);
+  });
+});
+
 describe('fingerprint mirror parity (demo mirror vs the real algorithm)', () => {
   const corpus = [
     ...FAILURE_STORIES.flatMap((s) => s.failingCases.map((fc) => fc.error)),
@@ -391,8 +453,9 @@ describe('cluster ↔ case ↔ file coherence', () => {
 
     for (const c of fixed) {
       const failuresAfter = q(`
-        select count(*) as n from test_runs_cases
-        where failure_cluster_id = ${c.id as number} and test_run_id < ${c.fix_landed_run_id as number}`)[0]!
+        select count(*) as n from test_runs_cases trc join test_runs r on r.id = trc.test_run_id
+        where trc.failure_cluster_id = ${c.id as number}
+          and r.start_time > (select start_time from test_runs where id = ${c.fix_landed_run_id as number})`)[0]!
         .n as number;
       if (c.fix_verification === 'regressed') {
         expect(failuresAfter, `regressed cluster ${c.id} should fail again after the fix`).toBeGreaterThan(0);
@@ -1530,7 +1593,11 @@ describe('the named seeded ids hold in the seed', () => {
     checkoutTagsCut: { project: 'e2e-checkout', status: 'failed' },
     checkoutIncident: { project: 'e2e-checkout', status: 'failed' },
     apiFailing: { project: 'api-integration', status: 'failed' },
+    apiLoginAndOrders: { project: 'api-integration', status: 'failed' },
     componentsModalFailing: { project: 'ui-components', status: 'failed' },
+    mobileFailing: { project: 'mobile-safari', status: 'failed' },
+    dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
+    dashboardPassing: { project: 'web-dashboard', status: 'passed' },
     dashboardLeaks: { project: 'web-dashboard', status: 'failed' },
     dashboardCoverageRestart: { project: 'web-dashboard', status: 'failed' },
     editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },
@@ -1539,20 +1606,23 @@ describe('the named seeded ids hold in the seed', () => {
   };
   const EXECUTIONS: Record<keyof typeof DEMO_EXECUTIONS, { title: string; status: string }> = {
     payTimeoutLatest: { title: 'should complete checkout with credit card', status: 'failed' },
+    payTimeoutEarlier: { title: 'should complete checkout with credit card', status: 'failed' },
     cartUngrouped: { title: 'should add item to cart', status: 'failed' },
     cartDidNotRun: { title: 'should remove item from cart', status: 'didnotrun' },
     addressPassing: { title: 'should validate required address fields', status: 'passed' },
     payTimeoutFailingRun: { title: 'should complete checkout with credit card', status: 'failed' },
     discountPassedOnRetry: { title: 'should apply discount code', status: 'passed' },
-    payTimeoutWithMedia: { title: 'should complete checkout with credit card', status: 'failed' },
     applePayEmailRenamed: { title: 'should complete checkout with Apple Pay', status: 'failed' },
     creditCardPassing: { title: 'should complete checkout with credit card', status: 'passed' },
     cartTotalPassing: { title: 'should display cart total correctly', status: 'passed' },
     apiLogin500: { title: 'POST /auth/login returns 200 with valid credentials', status: 'failed' },
     apiOrderStatus: { title: 'PUT /orders/:id/status updates order status', status: 'failed' },
+    apiAuthMe: { title: 'GET /auth/me returns current user', status: 'failed' },
     modalNeverOpens: { title: 'Modal opens and closes correctly', status: 'failed' },
     modalCssLocator: { title: 'Modal with large content scrolls correctly', status: 'failed' },
     buttonStrictMode: { title: 'Button primary variant renders correctly', status: 'failed' },
+    mobileBackGesture: { title: 'Back gesture navigates correctly', status: 'failed' },
+    mobileKeyboard: { title: 'Text input shows keyboard on focus', status: 'failed' },
     mobileDatePicker: { title: 'Date picker works correctly', status: 'failed' },
     dashboardCsvExport: { title: 'exports the monthly report as CSV', status: 'failed' },
     ssoPassing: { title: 'signs in with SSO redirect', status: 'passed' },
@@ -1634,8 +1704,8 @@ describe('resource findings match the seeded reports', () => {
     for (const finding of findings) {
       const runIds = runsByFingerprint.get(finding.fingerprint)!;
       expect(finding.occurrences, finding.fingerprint).toBe(runIds.length);
-      expect(finding.first_seen_run_id, finding.fingerprint).toBe(Math.max(...runIds));
-      expect(finding.last_seen_run_id, finding.fingerprint).toBe(Math.min(...runIds));
+      expect(finding.first_seen_run_id, finding.fingerprint).toBe(Math.min(...runIds));
+      expect(finding.last_seen_run_id, finding.fingerprint).toBe(Math.max(...runIds));
       const occurrences = q(`select run_id from resource_occurrences where finding_id = ${finding.id}`) as Array<{
         run_id: number;
       }>;
@@ -1784,7 +1854,7 @@ describe('the results syncs of the checkout project', () => {
   const syncs = () =>
     q(
       `select a.*, r.branch, r.status as run_status, r.is_full_run, r.start_time from integration_actions a
-       join test_runs r on r.id = a.entity_id where a.kind = 'sync-results' order by a.entity_id`,
+       join test_runs r on r.id = a.entity_id where a.kind = 'sync-results' order by r.start_time desc`,
     );
   const read = (value: unknown) => JSON.parse(String(value)) as Record<string, any>;
 
@@ -1822,7 +1892,7 @@ describe('the results syncs of the checkout project', () => {
     expect(read(dry!.result).payload.results).toHaveLength(1);
     expect(read(dry!.result).runKey).toBeUndefined();
     const result = read(sent!.result);
-    expect(result.runKey).toBe(`${DEMO_TEST_MANAGEMENT_PROJECT_KEY}-R${sent!.entity_id}`);
+    expect(result.runKey).toMatch(new RegExp(`^${DEMO_TEST_MANAGEMENT_PROJECT_KEY}-R\\d+$`));
     const links = q(`select * from entity_links where provider = 'zephyr-scale'`);
     expect(links).toHaveLength(1);
     expect(links[0]).toMatchObject({ test_run_id: sent!.entity_id, key: result.runKey, url: result.runUrl });

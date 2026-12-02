@@ -1,11 +1,11 @@
 {
   "execution": {
-    "id": 587,
+    "id": 813,
     "testCaseId": 31,
     "status": "failed",
-    "duration": 11106,
+    "duration": 10195,
     "browserName": "Chromium",
-    "startedAt": 1791249091486,
+    "startedAt": 1796230534036,
     "locks": [],
     "shardIndex": null
   },
@@ -35,15 +35,16 @@
     "isLocatorResolutionFailure": true
   },
   "timeline": {
-    "origin": 1791249091486,
-    "end": 1791249102592,
+    "origin": 1796230534036,
+    "end": 1796230544231,
     "testStart": 0,
-    "failureAt": 10856,
+    "failureAt": 9945,
     "failedStep": {
       "index": 3,
       "label": "Wait for selector locator('.modal.is-open')",
-      "at": 5856,
-      "duration": 5000
+      "at": 4945,
+      "duration": 5000,
+      "paused": 0
     },
     "lanes": {
       "steps": [
@@ -51,7 +52,7 @@
           "id": "step-0",
           "lane": "steps",
           "at": 0,
-          "duration": 1541,
+          "duration": 1301,
           "label": "Open component page",
           "status": "passed",
           "kind": "step",
@@ -66,8 +67,8 @@
         {
           "id": "step-1",
           "lane": "steps",
-          "at": 1541,
-          "duration": 2466,
+          "at": 1301,
+          "duration": 2082,
           "label": "Interact with component",
           "status": "passed",
           "kind": "step",
@@ -82,8 +83,8 @@
         {
           "id": "step-2",
           "lane": "steps",
-          "at": 4007,
-          "duration": 1849,
+          "at": 3383,
+          "duration": 1562,
           "label": "Assert rendered state",
           "status": "passed",
           "kind": "step",
@@ -98,7 +99,7 @@
         {
           "id": "step-3",
           "lane": "steps",
-          "at": 5856,
+          "at": 4945,
           "duration": 5000,
           "label": "Wait for selector locator('.modal.is-open')",
           "status": "failed",
@@ -126,9 +127,9 @@
         {
           "id": "console-0",
           "lane": "console",
-          "at": 5606,
-          "label": "Uncaught TypeError: Cannot read properties of undefined (reading 'activate')\n    at ModalController.open (https://design.example.com/assets/modal-C7hQx2.js:2:1381)",
-          "status": "error",
+          "at": 4695,
+          "label": "TypeError: Cannot read properties of undefined (reading 'activate')",
+          "status": "pageerror",
           "kind": "console",
           "ref": {
             "section": "console",
@@ -141,7 +142,7 @@
           "id": "network-0",
           "lane": "network",
           "at": 120,
-          "duration": 38,
+          "duration": 44,
           "label": "GET https://design.example.com/components/button",
           "status": "200",
           "kind": "network",
@@ -153,8 +154,8 @@
         {
           "id": "network-1",
           "lane": "network",
-          "at": 193,
-          "duration": 14,
+          "at": 199,
+          "duration": 19,
           "label": "GET https://design.example.com/assets/tokens-D2mXq.css",
           "status": "200",
           "kind": "network",
@@ -166,8 +167,8 @@
         {
           "id": "network-2",
           "lane": "network",
-          "at": 242,
-          "duration": 63,
+          "at": 253,
+          "duration": 59,
           "label": "GET https://design.example.com/assets/components-Bq7Yz.js",
           "status": "200",
           "kind": "network",
@@ -179,8 +180,8 @@
         {
           "id": "network-3",
           "lane": "network",
-          "at": 340,
-          "duration": 28,
+          "at": 347,
+          "duration": 25,
           "label": "GET https://design.example.com/fonts/Inter-Variable.woff2",
           "status": "200",
           "kind": "network",
@@ -193,11 +194,12 @@
       "backend": [],
       "dialogs": []
     },
+    "pauses": [],
     "unplaced": [],
     "estimated": false,
     "window": {
       "start": 0,
-      "end": 11106
+      "end": 10195
     }
   },
   "healing": {
@@ -209,66 +211,9 @@
     },
     "fromPriorSuccess": null,
     "fromElementMatch": null,
-    "fromAriaSnapshot": [
-      {
-        "locator": "getByRole('button', { name: 'Open modal' })",
-        "method": "getByRole",
-        "args": {
-          "role": "button",
-          "name": "Open modal"
-        },
-        "score": 50
-      },
-      {
-        "locator": "getByRole('heading', { name: 'Modal' })",
-        "method": "getByRole",
-        "args": {
-          "role": "heading",
-          "name": "Modal"
-        },
-        "score": 47
-      },
-      {
-        "locator": "getByText('Open modal')",
-        "method": "getByText",
-        "args": {
-          "text": "Open modal"
-        },
-        "score": 45
-      },
-      {
-        "locator": "getByText('Modal')",
-        "method": "getByText",
-        "args": {
-          "text": "Modal"
-        },
-        "score": 42
-      }
-    ],
-    "source": "aria-snapshot",
-    "recommendation": {
-      "recommended": {
-        "locator": "getByRole('button', { name: 'Open modal' })",
-        "method": "getByRole",
-        "args": {
-          "role": "button",
-          "name": "Open modal"
-        },
-        "score": 50
-      },
-      "durable": {
-        "locator": "getByRole('button', { name: 'Open modal' })",
-        "method": "getByRole",
-        "args": {
-          "role": "button",
-          "name": "Open modal"
-        },
-        "score": 50
-      },
-      "preservesConvention": false,
-      "hasDurableAlternative": false,
-      "suggestAddTestId": false
-    },
+    "fromAriaSnapshot": null,
+    "source": "none",
+    "recommendation": null,
     "capturedAt": null,
     "applicable": true,
     "reason": null,
@@ -298,13 +243,58 @@
   "environmentDiff": {
     "status": "ok",
     "baseline": {
-      "runId": 52,
-      "executionId": 627,
-      "startTime": 1791113291000,
-      "environment": "staging"
+      "runId": 49,
+      "executionId": 569,
+      "startTime": 1796101274000,
+      "environment": "production"
     },
     "baselineNote": null,
-    "entries": []
+    "entries": [
+      {
+        "key": "playwrightVersion",
+        "label": "Playwright version",
+        "group": "run",
+        "failing": "1.52.0",
+        "baseline": "1.51.0"
+      },
+      {
+        "key": "runner.nodeVersion",
+        "label": "Node.js version",
+        "group": "runner",
+        "failing": "v24.11.0",
+        "baseline": "v24.10.0"
+      },
+      {
+        "key": "runner.icuVersion",
+        "label": "ICU version",
+        "group": "runner",
+        "failing": "77.1",
+        "baseline": "76.1"
+      },
+      {
+        "key": "runner.ciImage",
+        "label": "CI runner image",
+        "group": "runner",
+        "failing": "ubuntu24 20261102.1",
+        "baseline": "ubuntu24 20261020.1"
+      },
+      {
+        "key": "browser.browserVersion",
+        "label": "Browser version",
+        "group": "browser",
+        "failing": "141.0.7390.37",
+        "baseline": "140.0.7339.16"
+      },
+      {
+        "key": "browser.userAgent",
+        "label": "User agent",
+        "group": "browser",
+        "failing": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/141.0.7390.37 Safari/537.36",
+        "baseline": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.7339.16 Safari/537.36",
+        "informational": true
+      }
+    ],
+    "serverNotes": []
   },
   "pageDiff": null,
   "networkRequests": [
@@ -312,8 +302,8 @@
       "method": "GET",
       "url": "https://design.example.com/components/button",
       "status": 200,
-      "duration": 38,
-      "startTime": 1791249091606,
+      "duration": 44,
+      "startTime": 1796230534156,
       "failure": null,
       "serverLogs": null
     },
@@ -321,8 +311,8 @@
       "method": "GET",
       "url": "https://design.example.com/assets/tokens-D2mXq.css",
       "status": 200,
-      "duration": 14,
-      "startTime": 1791249091679,
+      "duration": 19,
+      "startTime": 1796230534235,
       "failure": null,
       "serverLogs": null
     },
@@ -330,8 +320,8 @@
       "method": "GET",
       "url": "https://design.example.com/assets/components-Bq7Yz.js",
       "status": 200,
-      "duration": 63,
-      "startTime": 1791249091728,
+      "duration": 59,
+      "startTime": 1796230534289,
       "failure": null,
       "serverLogs": null
     },
@@ -339,18 +329,18 @@
       "method": "GET",
       "url": "https://design.example.com/fonts/Inter-Variable.woff2",
       "status": 200,
-      "duration": 28,
-      "startTime": 1791249091826,
+      "duration": 25,
+      "startTime": 1796230534383,
       "failure": null,
       "serverLogs": null
     }
   ],
   "consoleLogs": [
     {
-      "type": "error",
-      "text": "Uncaught TypeError: Cannot read properties of undefined (reading 'activate')\n    at ModalController.open (https://design.example.com/assets/modal-C7hQx2.js:2:1381)",
-      "timestamp": 1791249097092,
-      "location": "https://design.example.com/assets/modal-C7hQx2.js:2:1381"
+      "type": "pageerror",
+      "text": "TypeError: Cannot read properties of undefined (reading 'activate')",
+      "timestamp": 1796230538731,
+      "location": "https://design.example.com/assets/modal-C7hQx2.js:1:1380"
     }
   ],
   "dialogs": null,
@@ -362,32 +352,25 @@
   ],
   "workerExecutions": [
     {
-      "id": 583,
+      "id": 809,
       "testCaseId": 27,
       "title": "Button primary variant renders correctly",
       "status": "passed",
-      "startedAt": 1791249083000
+      "startedAt": 1796230526000
     },
     {
-      "id": 587,
+      "id": 813,
       "testCaseId": 31,
       "title": "Modal with large content scrolls correctly",
       "status": "failed",
-      "startedAt": 1791249091486
+      "startedAt": 1796230534036
     },
     {
-      "id": 591,
+      "id": 817,
       "testCaseId": 35,
       "title": "Table pagination works correctly",
       "status": "passed",
-      "startedAt": 1791249107861
-    },
-    {
-      "id": 827,
-      "testCaseId": 35,
-      "title": "Table pagination works correctly",
-      "status": "failed",
-      "startedAt": 1791249102792
+      "startedAt": 1796230544431
     }
   ],
   "lockHolders": [],
@@ -421,7 +404,7 @@
       "sharedRoutes": [],
       "approximate": false,
       "lift": 2.2222222222222223,
-      "executionIds": [547, 557, 577, 587]
+      "executionIds": [516, 469, 372, 350]
     },
     {
       "id": "alongside:36",
@@ -445,7 +428,7 @@
       "sharedRoutes": [],
       "approximate": false,
       "lift": 2.2222222222222223,
-      "executionIds": [547, 557, 577, 587]
+      "executionIds": [516, 469, 372, 350]
     }
   ]
 }

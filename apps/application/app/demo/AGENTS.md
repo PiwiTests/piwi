@@ -45,6 +45,10 @@ runs `npm run app:seed:demo`:
   anchors, the tour, the screenshot scenes, the page budgets and the seeded specs read it from there, never as a number
   (`tests/unit/demo-refs.test.ts`), and the seed-consistency test checks each name still opens what it describes. A seed
   change that moves an id updates that file alone.
+- **Runs and executions are numbered by start time once every other pass has run** (`withTimeOrderedIds` in the
+  generator), so a pass picks the latest by start time (`latestTrc`, `laterRun`), never by id, and text it writes names
+  a run in a form the renumbering maps (a JSON key, `run #N`). The seed-consistency test regenerates with
+  `PIWI_DEMO_SEED_ID_OFFSET` and fails on any column, key or sentence that kept an id from before.
 - **The failure pages' lines never contradict each other over the seed**: `tests/unit/failure-lines-coherence.test.ts`
   lists its rules in its header. A seed or policy change that trips one fixes the lines, never the rule.
 - **The web-dashboard Test Map (`shared/demo/demo-test-map.mjs`) is what a live recompute writes**:

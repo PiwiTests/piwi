@@ -485,20 +485,20 @@ async function nextChangeRows(page: import('@playwright/test').Page): Promise<st
 /**
  * The story line, the line under the headline and the next step read from the
  * deterministic demo seed, on the executions `shared/demo/demo-refs.mjs` names:
- * payTimeoutWithMedia chains the blocked-by-pending-request story and proposes the
- * diagnosed patch, buttonStrictMode replaces a locator, modalCssLocator has none to
+ * payTimeoutLatest and payTimeoutEarlier chain the blocked-by-pending-request story and
+ * propose the diagnosed patch, buttonStrictMode replaces a locator, modalCssLocator has none to
  * offer, dashboardCsvExport reproduces, darkModePassedOnRetry and
  * discountPassedOnRetry passed on retry and lead with their failed attempt, and
  * darkModeDidNotRun never ran. These run only when the seeded cases are present (a
  * demo-seeded server). A bare test DB can still have an execution with that id once
  * other specs have streamed enough cases, so the check reads a field only the seeded
- * payTimeoutWithMedia has (its failing frame in `tests/helpers/payment.ts`, as in
+ * payTimeoutLatest has (its failing frame in `tests/helpers/payment.ts`, as in
  * debug-in-editor.spec.ts) and the block skips rather than fails.
  */
 test.describe('Situation block on seeded cases', () => {
   let hasSeed = false;
   test.beforeAll(async ({ request }) => {
-    const answer = await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    const answer = await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     const detail = answer.ok()
       ? ((await answer.json()) as { testSourceFrames?: Array<{ file: string }> | null })
       : null;
@@ -508,10 +508,10 @@ test.describe('Situation block on seeded cases', () => {
     test.skip(!hasSeed, 'demo seed not loaded on this server');
   });
 
-  test('payTimeoutWithMedia reads the story, the regression situation and the diagnosed-fix next step', async ({
+  test('payTimeoutEarlier reads the story, the regression situation and the diagnosed-fix next step', async ({
     page,
   }) => {
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutEarlier}`);
     await waitForHydration(page);
 
     // The block reads the explanation, the action, then the context.
@@ -558,21 +558,21 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page.getByText('New regression')).toHaveCount(1);
   });
 
-  test('payTimeoutWithMedia shows the diagnosed patch it copies, and Full patch opens the whole patch', async ({
+  test('payTimeoutLatest shows the diagnosed patch it copies, and Full patch opens the whole patch', async ({
     page,
     request,
     context,
   }) => {
-    const detail = (await (await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`)).json()) as {
+    const detail = (await (await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`)).json()) as {
       failureCluster: { id: number } | null;
     };
     const plan = (await (await request.get(`/api/failure-clusters/${detail.failureCluster!.id}/fix-plan`)).json()) as {
       diagnosis: { patch: string | null } | null;
     };
     const patch = plan.diagnosis?.patch;
-    test.skip(!patch, 'the cluster of payTimeoutWithMedia has no diagnosed patch on this database');
+    test.skip(!patch, 'the cluster of payTimeoutLatest has no diagnosed patch on this database');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     await waitForHydration(page);
 
     // A window on the patch, its validation and how much it leaves out, above the source.
@@ -599,9 +599,9 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page.locator('[data-shot="fix-diagnosis"] [data-shot="diagnosis-patch"]')).toBeInViewport();
   });
 
-  test('payTimeoutWithMedia keeps the patch preview inside the page at phone width', async ({ page }) => {
+  test('payTimeoutLatest keeps the patch preview inside the page at phone width', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     await waitForHydration(page);
     await expect(page.locator('[data-shot="next-step-change"]')).toBeVisible();
     const { scrollWidth, clientWidth } = await page.evaluate(() => ({
@@ -611,10 +611,10 @@ test.describe('Situation block on seeded cases', () => {
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
   });
 
-  test('payTimeoutWithMedia opens the evidence on the Timeline, More ways to fix on one line above it', async ({
+  test('payTimeoutLatest opens the evidence on the Timeline, More ways to fix on one line above it', async ({
     page,
   }) => {
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     await waitForHydration(page);
 
     // The story cites network, console and ARIA; the Timeline places them, so it
@@ -632,10 +632,10 @@ test.describe('Situation block on seeded cases', () => {
     expect(fixBottom.y + fixBottom.height).toBeLessThanOrEqual(evidenceTop);
   });
 
-  test('payTimeoutWithMedia shows the page at the failure as views on the Screen tab and picks from its DOM', async ({
+  test('payTimeoutLatest shows the page at the failure as views on the Screen tab and picks from its DOM', async ({
     page,
   }) => {
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     await waitForHydration(page);
     await page
       .getByRole('tablist', { name: 'Evidence sections' })
@@ -659,10 +659,8 @@ test.describe('Situation block on seeded cases', () => {
     await expect(dialog.getByText('No DOM snapshot or ARIA data available')).toHaveCount(0);
   });
 
-  test('payTimeoutWithMedia History: each square opens its execution, the strip one keyboard stop', async ({
-    page,
-  }) => {
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+  test('payTimeoutLatest History: each square opens its execution, the strip one keyboard stop', async ({ page }) => {
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     await waitForHydration(page);
     const strip = page.locator('[data-shot="execution-history"]').getByRole('toolbar');
     const squares = await strip.getByRole('link').count();
@@ -683,10 +681,10 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page).toHaveURL(new RegExp(`${href}$`));
   });
 
-  test('payTimeoutWithMedia folds what passed before the failure under one Passed row, and remembers it open', async ({
+  test('payTimeoutLatest folds what passed before the failure under one Passed row, and remembers it open', async ({
     page,
   }) => {
-    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
     await waitForHydration(page);
     const timeline = page.locator('[data-tour="evidence-timeline"]').locator('table');
     const passed = timeline.getByRole('button', { name: /^Passed/ });

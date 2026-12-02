@@ -1,11 +1,11 @@
 {
   "execution": {
-    "id": 13,
+    "id": 618,
     "testCaseId": 1,
     "status": "failed",
     "duration": 30250,
     "browserName": "Chromium",
-    "startedAt": 1791482654000,
+    "startedAt": 1796135298000,
     "locks": ["database"],
     "shardIndex": null
   },
@@ -35,15 +35,16 @@
     "isLocatorResolutionFailure": false
   },
   "timeline": {
-    "origin": 1791482654000,
-    "end": 1791482684688,
+    "origin": 1796135298000,
+    "end": 1796135328579,
     "testStart": 0,
     "failureAt": 30000,
     "failedStep": {
       "index": 5,
       "label": "Click getByRole('button', { name: 'Pay' })",
-      "at": 2258,
-      "duration": 27742
+      "at": 2149,
+      "duration": 27851,
+      "paused": 0
     },
     "lanes": {
       "steps": [
@@ -51,7 +52,7 @@
           "id": "step-0",
           "lane": "steps",
           "at": 210,
-          "duration": 838,
+          "duration": 793,
           "label": "Navigate /checkout",
           "status": "passed",
           "kind": "step",
@@ -75,8 +76,8 @@
         {
           "id": "step-1",
           "lane": "steps",
-          "at": 1048,
-          "duration": 391,
+          "at": 1003,
+          "duration": 370,
           "label": "Fill \"buyer@example.com\" getByLabel('Email address')",
           "status": "passed",
           "kind": "step",
@@ -101,8 +102,8 @@
         {
           "id": "step-2",
           "lane": "steps",
-          "at": 1439,
-          "duration": 354,
+          "at": 1373,
+          "duration": 335,
           "label": "Fill \"4242 4242 4242 4242\" getByLabel('Card number')",
           "status": "passed",
           "kind": "step",
@@ -127,8 +128,8 @@
         {
           "id": "step-3",
           "lane": "steps",
-          "at": 1793,
-          "duration": 242,
+          "at": 1708,
+          "duration": 229,
           "label": "Fill \"12/30\" getByLabel('Expiry date')",
           "status": "passed",
           "kind": "step",
@@ -153,8 +154,8 @@
         {
           "id": "step-4",
           "lane": "steps",
-          "at": 2035,
-          "duration": 223,
+          "at": 1937,
+          "duration": 212,
           "label": "Fill \"123\" getByLabel('CVV')",
           "status": "passed",
           "kind": "step",
@@ -179,8 +180,8 @@
         {
           "id": "step-5",
           "lane": "steps",
-          "at": 2258,
-          "duration": 27742,
+          "at": 2149,
+          "duration": 27851,
           "label": "Click getByRole('button', { name: 'Pay' })",
           "status": "failed",
           "kind": "step",
@@ -207,7 +208,7 @@
         {
           "id": "console-0",
           "lane": "console",
-          "at": 22328,
+          "at": 22219,
           "label": "[checkout] price quote still pending after 20s — Pay stays disabled",
           "status": "warning",
           "kind": "console",
@@ -222,7 +223,7 @@
           "id": "network-0",
           "lane": "network",
           "at": 120,
-          "duration": 72,
+          "duration": 59,
           "label": "GET https://shop.example.com/api/cart",
           "status": "200",
           "kind": "network",
@@ -234,7 +235,7 @@
         {
           "id": "network-1",
           "lane": "network",
-          "at": 2288,
+          "at": 2179,
           "duration": 28400,
           "label": "POST https://shop.example.com/api/checkout/quote",
           "status": "200",
@@ -247,8 +248,8 @@
         {
           "id": "network-2",
           "lane": "network",
-          "at": 227,
-          "duration": 887,
+          "at": 214,
+          "duration": 747,
           "label": "GET https://cdn.pay.example.com/sdk.js",
           "status": "200",
           "kind": "network",
@@ -274,11 +275,12 @@
         }
       ]
     },
+    "pauses": [],
     "unplaced": [],
     "estimated": false,
     "window": {
       "start": 0,
-      "end": 30688
+      "end": 30579
     }
   },
   "healing": {
@@ -336,25 +338,27 @@
         "httpOnly": false,
         "secure": true
       }
-    ]
+    ],
+    "focus": {
+      "element": {
+        "path": "html:1/body:1/div:1/form:1/div:1/div:2/input:1",
+        "label": "input#card-cvv"
+      },
+      "visible": true,
+      "selection": [3, 3]
+    }
   },
   "environmentDiff": {
     "status": "ok",
     "baseline": {
-      "runId": 6,
-      "executionId": 61,
-      "startTime": 1791361989000,
-      "environment": "staging"
+      "runId": 35,
+      "executionId": 412,
+      "startTime": 1796005414000,
+      "environment": "development"
     },
     "baselineNote": null,
-    "entries": [
-      {
-        "key": "playwrightVersion",
-        "label": "Playwright version",
-        "failing": "1.52.0",
-        "baseline": "1.51.0"
-      }
-    ]
+    "entries": [],
+    "serverNotes": []
   },
   "pageDiff": {
     "locatorChange": {
@@ -369,8 +373,8 @@
       "method": "GET",
       "url": "https://shop.example.com/api/cart",
       "status": 200,
-      "duration": 72,
-      "startTime": 1791482654120,
+      "duration": 59,
+      "startTime": 1796135298120,
       "failure": null,
       "serverLogs": null
     },
@@ -379,7 +383,7 @@
       "url": "https://shop.example.com/api/checkout/quote",
       "status": 200,
       "duration": 28400,
-      "startTime": 1791482656288,
+      "startTime": 1796135300179,
       "failure": null,
       "serverLogs": null
     },
@@ -387,8 +391,8 @@
       "method": "GET",
       "url": "https://cdn.pay.example.com/sdk.js",
       "status": 200,
-      "duration": 887,
-      "startTime": 1791482654227,
+      "duration": 747,
+      "startTime": 1796135298214,
       "failure": null,
       "serverLogs": null
     }
@@ -397,15 +401,15 @@
     {
       "type": "warning",
       "text": "[checkout] price quote still pending after 20s — Pay stays disabled",
-      "timestamp": 1791482676328,
-      "location": "https://shop.example.com/assets/checkout-D4kXqz.js:1:48211"
+      "timestamp": 1796135320219,
+      "location": "https://shop.example.com/assets/checkout-D4kXqz.js:0:48210"
     }
   ],
   "dialogs": [
     {
       "type": "confirm",
       "message": "Your session is about to expire. Stay signed in?",
-      "closedAt": 1791482683850
+      "closedAt": 1796135327850
     }
   ],
   "browserPeers": [
@@ -416,149 +420,133 @@
   ],
   "workerExecutions": [
     {
-      "id": 13,
+      "id": 618,
       "testCaseId": 1,
       "title": "should complete checkout with credit card",
       "status": "failed",
-      "startedAt": 1791482654000
+      "startedAt": 1796135298000
     },
     {
-      "id": 21,
+      "id": 626,
       "testCaseId": 9,
       "title": "should apply discount code",
       "status": "passed",
-      "startedAt": 1791482686406
-    },
-    {
-      "id": 819,
-      "testCaseId": 9,
-      "title": "should apply discount code",
-      "status": "failed",
-      "startedAt": 1791482684450
+      "startedAt": 1796135328450
     }
   ],
   "lockHolders": [
     {
-      "id": 13,
+      "id": 618,
       "title": "should complete checkout with credit card",
       "status": "failed",
-      "startedAt": 1791482654000,
+      "startedAt": 1796135298000,
       "duration": 30250,
       "shardIndex": null,
       "locks": ["database"]
     },
     {
-      "id": 14,
+      "id": 619,
       "title": "should complete checkout with PayPal",
       "status": "failed",
-      "startedAt": 1791482654000,
+      "startedAt": 1796135298000,
       "duration": 30250,
       "shardIndex": null,
       "locks": ["database", "external-api"]
     },
     {
-      "id": 15,
+      "id": 620,
       "title": "should complete checkout with Apple Pay",
       "status": "failed",
-      "startedAt": 1791482654000,
-      "duration": 11485,
+      "startedAt": 1796135298000,
+      "duration": 11415,
       "shardIndex": null,
       "locks": ["database", "external-api"]
     },
     {
-      "id": 16,
+      "id": 621,
       "title": "should show error for expired card",
       "status": "skipped",
-      "startedAt": 1791482654000,
+      "startedAt": 1796135298000,
       "duration": 0,
       "shardIndex": null,
       "locks": ["database"]
     },
     {
-      "id": 17,
+      "id": 622,
       "title": "should show error for invalid CVV",
       "status": "skipped",
-      "startedAt": 1791482684450,
+      "startedAt": 1796135328450,
       "duration": 0,
       "shardIndex": null,
       "locks": ["database"]
     },
     {
-      "id": 18,
+      "id": 623,
       "title": "should add item to cart",
       "status": "passed",
-      "startedAt": 1791482684450,
-      "duration": 4061,
+      "startedAt": 1796135328450,
+      "duration": 3588,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 19,
+      "id": 624,
       "title": "should remove item from cart",
       "status": "passed",
-      "startedAt": 1791482665685,
-      "duration": 4462,
+      "startedAt": 1796135309615,
+      "duration": 4368,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 20,
+      "id": 625,
       "title": "should update item quantity",
       "status": "passed",
-      "startedAt": 1791482654000,
-      "duration": 4385,
+      "startedAt": 1796135298000,
+      "duration": 4039,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 21,
+      "id": 626,
       "title": "should apply discount code",
       "status": "passed",
-      "startedAt": 1791482686406,
-      "duration": 3512,
+      "startedAt": 1796135328450,
+      "duration": 3620,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 22,
+      "id": 627,
       "title": "should display cart total correctly",
-      "status": "passed",
-      "startedAt": 1791482688711,
-      "duration": 3382,
+      "status": "interrupted",
+      "startedAt": null,
+      "duration": 0,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 23,
+      "id": 628,
       "title": "should fill and save shipping address",
-      "status": "passed",
-      "startedAt": 1791482670347,
-      "duration": 3831,
+      "status": "didnotrun",
+      "startedAt": null,
+      "duration": 0,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 24,
+      "id": 629,
       "title": "should validate required address fields",
-      "status": "passed",
-      "startedAt": 1791482658585,
-      "duration": 4128,
-      "shardIndex": null,
-      "locks": []
-    },
-    {
-      "id": 819,
-      "title": "should apply discount code",
-      "status": "failed",
-      "startedAt": 1791482684450,
-      "duration": 1756,
+      "status": "didnotrun",
+      "startedAt": null,
+      "duration": 0,
       "shardIndex": null,
       "locks": []
     }
   ],
   "cluster": {
     "fixCommit": "demo001",
-    "fixLandedRunId": 3,
+    "fixLandedRunId": 60,
     "fixVerification": "regressed"
   },
   "timeout": 30000,
@@ -584,7 +572,7 @@
       "route": "POST /api/checkout/quote",
       "thresholdMs": 28400,
       "lift": 14.400000000000002,
-      "executionIds": [1, 13, 37]
+      "executionIds": [783, 726, 618]
     }
   ]
 }

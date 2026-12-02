@@ -10,7 +10,11 @@ export declare const DEMO_RUNS: Readonly<{
   checkoutTagsCut: number;
   checkoutIncident: number;
   apiFailing: number;
+  apiLoginAndOrders: number;
   componentsModalFailing: number;
+  mobileFailing: number;
+  dashboardMaxFailures: number;
+  dashboardPassing: number;
   dashboardLeaks: number;
   dashboardCoverageRestart: number;
   editorCancelled: number;
@@ -20,20 +24,23 @@ export declare const DEMO_RUNS: Readonly<{
 
 export declare const DEMO_EXECUTIONS: Readonly<{
   payTimeoutLatest: number;
+  payTimeoutEarlier: number;
   cartUngrouped: number;
   cartDidNotRun: number;
   addressPassing: number;
   payTimeoutFailingRun: number;
   discountPassedOnRetry: number;
-  payTimeoutWithMedia: number;
   applePayEmailRenamed: number;
   creditCardPassing: number;
   cartTotalPassing: number;
   apiLogin500: number;
   apiOrderStatus: number;
+  apiAuthMe: number;
   modalNeverOpens: number;
   modalCssLocator: number;
   buttonStrictMode: number;
+  mobileBackGesture: number;
+  mobileKeyboard: number;
   mobileDatePicker: number;
   dashboardCsvExport: number;
   ssoPassing: number;
@@ -54,8 +61,10 @@ export declare const DEMO_CLUSTERS: Readonly<{
   'modal-never-opens': number;
   'button-strict-mode': number;
   'mobile-goto-timeout': number;
+  'mobile-webkit-crash': number;
   'dark-mode-export-hidden': number;
   'users-table-page-size': number;
+  'mobile-delivery-date-relabeled': number;
 }>;
 
 export declare const DEMO_TESTS: Readonly<{

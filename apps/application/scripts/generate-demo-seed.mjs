@@ -26,6 +26,7 @@
  */
 
 import { writeFileSync, mkdirSync, readFileSync, statSync } from 'fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
@@ -124,7 +125,8 @@ function q(v) {
 // Column names are quoted: a column may be an SQL keyword (`markers.commit`).
 function insert(table, rows) {
   return rows
-    .map((row) => {
+    .map((sourceRow) => {
+      const row = withTimeOrderedIds(table, sourceRow);
       const cols = Object.keys(row)
         .map((column) => `"${column}"`)
         .join(', ');
@@ -2930,13 +2932,19 @@ function attach(trc, { type, subtype, label, relPath, metadata = undefined }) {
   });
 }
 
+/** The later of two runs by start time, for `reduce`: the passes number runs from the newest back. */
+function laterRun(a, b) {
+  return b.start_time > a.start_time || (b.start_time === a.start_time && b.id < a.id) ? b : a;
+}
+
 /** Most recent execution of a case, optionally filtered. */
 function latestTrc(caseId, filter = () => true) {
   let best = null;
   for (const trc of TEST_RUNS_CASES) {
     if (trc.test_case_id !== caseId) continue;
     if (!filter(trc)) continue;
-    if (!best || trc.id > best.id) best = trc;
+    if (!best || trc.started_at > best.started_at || (trc.started_at === best.started_at && trc.id > best.id))
+      best = trc;
   }
   return best;
 }
@@ -5148,7 +5156,7 @@ const CODE_REACH_FILES = [
 const CODE_REACH = [];
 {
   const mainProject = DEMO_PROJECTS[0].id;
-  const latestRun = TEST_RUNS.filter((r) => r.project_id === mainProject).reduce((a, b) => (b.id > a.id ? b : a));
+  const latestRun = TEST_RUNS.filter((r) => r.project_id === mainProject).reduce(laterRun);
   let crId = 1;
   for (const [i, caseId] of (caseIdsByProject[mainProject] ?? []).entries()) {
     const first = i % CODE_REACH_FILES.length;
@@ -6742,7 +6750,7 @@ const REBASE_SQL = [
 // their reaches edges, one pull-request-stamped run and the ranked gaps that
 // fall out — enough for the gaps endpoints and the uncovered-changes section to
 // render against real data.
-const gapRun = TEST_RUNS.filter((r) => r.project_id === 1 && r.origin === 'ci').reduce((a, b) => (b.id > a.id ? b : a));
+const gapRun = TEST_RUNS.filter((r) => r.project_id === 1 && r.origin === 'ci').reduce(laterRun);
 gapRun.metadata.scm.remoteUrl = SCM_REPOS[1].repositoryUrl;
 gapRun.metadata.scm.prNumber = 418;
 gapRun.metadata.scm.baseBranch = SCM_REPOS[1].defaultBranch ?? 'main';
@@ -7401,8 +7409,8 @@ for (const gap of SCENARIO_GAPS) {
   const caseIds = new Map(proj.cases.map((c) => [c.title, caseIdByKey.get(`${proj.id}\x00${c.file}\x00${c.title}`)]));
   const features = new Map(proj.cases.map((c, i) => [c.title, demoTestMeta(c.file, i)?.feature ?? null]));
   const runIds = TEST_RUNS.filter((r) => r.project_id === proj.id)
-    .map((r) => r.id)
-    .sort((a, b) => a - b);
+    .sort((a, b) => a.start_time - b.start_time || b.id - a.id)
+    .map((r) => r.id);
   const map = buildWebDashboardTestMap({ caseIds, runIds, features, at: BASE_START_MS });
   GRAPH_NODES.push(...map.nodes);
   GRAPH_EDGES.push(...map.edges);
@@ -8343,6 +8351,92 @@ const DEPLOY_MARKERS = [];
       updated_at: at,
     });
   }
+}
+
+// ── Ids in time order (rng-free) ───────────────────────────────────────────
+// A database numbers runs and executions in the order they arrive. The passes above hand out ids from each project's
+// newest run back, so the ids are renumbered here, after every other pass: runs by start time, executions by their
+// run's new id, then in the order they were created. `insert` writes every column that names one through these maps:
+// the columns whose foreign key points at `test_runs` or `test_runs_cases`, the run columns that carry no key, and the
+// payloads below. `PIWI_DEMO_SEED_ID_OFFSET` starts the new ids past that offset (runs) and twice it (executions), so a
+// check can tell a renumbered id from one a column kept.
+const ID_OFFSET = Number(process.env.PIWI_DEMO_SEED_ID_OFFSET ?? 0);
+const RUN_IDS = new Map(
+  [...TEST_RUNS]
+    .sort((a, b) => a.start_time - b.start_time || a.id - b.id)
+    .map((run, i) => [run.id, ID_OFFSET + i + 1]),
+);
+const EXECUTION_IDS = new Map(
+  [...TEST_RUNS_CASES]
+    .sort((a, b) => RUN_IDS.get(a.test_run_id) - RUN_IDS.get(b.test_run_id) || a.id - b.id)
+    .map((row, i) => [row.id, 2 * ID_OFFSET + i + 1]),
+);
+
+/** Per table, the columns that hold a run id and those that hold an execution id. */
+const ID_COLUMNS = (() => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(SCHEMA);
+  const columns = new Map();
+  const add = (table, column, kind) => {
+    if (!columns.has(table)) columns.set(table, { run: new Set(), execution: new Set() });
+    columns.get(table)[kind].add(column);
+  };
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all()
+    .map((row) => row.name);
+  for (const table of tables) {
+    for (const key of db.prepare(`PRAGMA foreign_key_list("${table}")`).all()) {
+      if (key.table === 'test_runs') add(table, key.from, 'run');
+      if (key.table === 'test_runs_cases') add(table, key.from, 'execution');
+    }
+    // A run column with no key (a cluster's first and last runs, a finding's): every `*run_id` but a CI provider's.
+    for (const column of db.prepare(`PRAGMA table_info("${table}")`).all()) {
+      if (/(^|_)run_id$/.test(column.name) && column.name !== 'provider_run_id') add(table, column.name, 'run');
+    }
+  }
+  db.close();
+  add('test_runs', 'id', 'run');
+  add('test_runs', 'continued_in_id', 'run');
+  add('test_runs_cases', 'id', 'execution');
+  return columns;
+})();
+
+const newRunId = (id) => (id == null ? id : (RUN_IDS.get(id) ?? fail(`run ${id}`)));
+const newExecutionId = (id) => (id == null ? id : (EXECUTION_IDS.get(id) ?? fail(`execution ${id}`)));
+function fail(what) {
+  throw new Error(`Renumbering ids: no ${what} in the seed`);
+}
+
+/** JSON keys a payload or metadata column stores a run id or an execution id under; 0 stands for no run. */
+const RUN_ID_KEY_RE = /("(?:runId|baselineRunId|firstRunId|failingRunId)"\s*:\s*)(\d+)/g;
+const EXECUTION_ID_KEY_RE = /("baselineTestRunsCaseId"\s*:\s*)(\d+)/g;
+/** A run named in prose ("run #12", "Piwi #12"), in an action's dedupe key, and a report stored under its run's folder. */
+const RUN_ID_PROSE_RE = /(\b(?:run|Piwi) #|:test_run:)(\d+)/g;
+const REPORT_PATH_RE = /^(reports\/\d+\/)(\d+)\//;
+
+function withIdsInText(text) {
+  return text
+    .replace(RUN_ID_KEY_RE, (_, key, id) => key + (id === '0' ? id : newRunId(Number(id))))
+    .replace(EXECUTION_ID_KEY_RE, (_, key, id) => key + newExecutionId(Number(id)))
+    .replace(RUN_ID_PROSE_RE, (_, words, id) => words + newRunId(Number(id)))
+    .replace(REPORT_PATH_RE, (_, folder, id) => `${folder}${newRunId(Number(id))}/`);
+}
+
+function withTimeOrderedIds(table, row) {
+  const columns = ID_COLUMNS.get(table);
+  const out = { ...row };
+  for (const column of columns?.run ?? []) if (column in out) out[column] = newRunId(out[column]);
+  for (const column of columns?.execution ?? []) if (column in out) out[column] = newExecutionId(out[column]);
+  // The two columns that name one without a foreign key: an action's run, and the executions a result reuses.
+  if (table === 'integration_actions' && out.entity_type === 'test_run') out.entity_id = newRunId(out.entity_id);
+  if (table === 'reused_results') out.source_execution_ids = out.source_execution_ids.map(newExecutionId);
+  for (const [column, value] of Object.entries(out)) {
+    // An object is written as its JSON (`q`), so it is mapped as that text.
+    if (typeof value === 'string') out[column] = withIdsInText(value);
+    else if (value && typeof value === 'object') out[column] = withIdsInText(JSON.stringify(value));
+  }
+  return out;
 }
 
 // ── Assemble SQL ───────────────────────────────────────────────────────────

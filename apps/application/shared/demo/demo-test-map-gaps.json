@@ -640,7 +640,7 @@
     "key": "test:49",
     "title": "renders the revenue chart passed with errors",
     "evidence": [
-      "Passed · run #73 · the page logged 1 console error — nothing in the test failed on it; assert the flow ends without errors."
+      "Passed · run #{latestRun} · the page logged 1 console error — nothing in the test failed on it; assert the flow ends without errors."
     ],
     "factors": {
       "churn": 0.1,
@@ -657,7 +657,7 @@
     "key": "test:51",
     "title": "updates the organization name passed with errors",
     "evidence": [
-      "Passed · run #73 · the backend logged an error on PATCH /api/orgs/current — nothing in the test failed on it; assert the flow ends without errors."
+      "Passed · run #{latestRun} · the backend logged an error on PATCH /api/orgs/current — nothing in the test failed on it; assert the flow ends without errors."
     ],
     "factors": {
       "churn": 0.1,
@@ -1456,7 +1456,7 @@
     "class": "blind-spot",
     "key": "link:link:Single sign-on",
     "title": "New link Single sign-on — confirm it is tested",
-    "evidence": ["Appeared in run #73; no test reaches it yet — observed reach."],
+    "evidence": ["Appeared in run #{latestRun}; no test reaches it yet — observed reach."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,
@@ -1471,7 +1471,7 @@
     "class": "blind-spot",
     "key": "page:/settings/sso",
     "title": "New page /settings/sso — confirm it is tested",
-    "evidence": ["Appeared in run #73; no test reaches it yet — observed reach."],
+    "evidence": ["Appeared in run #{latestRun}; no test reaches it yet — observed reach."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,
