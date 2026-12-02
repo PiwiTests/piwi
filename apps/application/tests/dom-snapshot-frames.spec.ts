@@ -68,4 +68,14 @@ test.describe('DOM snapshot child frames', () => {
     await page.goto(`/api/test-run-cases/${executionId}/dom-snapshot-frame?mode=pick`);
     await expect(page.frameLocator('iframe#child').locator('#inside')).toHaveText('inside the frame');
   });
+
+  for (const mode of ['readonly', 'pick']) {
+    test(`a link clicked in the iframe leaves its page in place (${mode})`, async ({ page }) => {
+      await page.goto(`/api/test-run-cases/${executionId}/dom-snapshot-frame?mode=${mode}`);
+      const inside = page.frameLocator('iframe#child');
+      await inside.locator('#away').click();
+      await expect(inside.locator('#inside')).toHaveText('inside the frame');
+      await expect(inside.locator('#field')).toHaveValue('typed in the frame');
+    });
+  }
 });

@@ -84,13 +84,17 @@ export function snapshotFrameHtml(
     : buildPickerDocument(html, config, nonce, wrap);
 }
 
+// A style element, its text whole: CSS, raw, which may hold anything but its closing tag.
+const STYLE_ELEMENT_RE = /<style(?=[\s/>])[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi;
+
 /**
  * A snapshot frame's document for a frame that takes it inline (`srcdoc`), which no header reaches: the policy of
  * `snapshotFrameHeaders` but its sandbox, which the iframe's own attribute sets, as a `<meta>` first in its head.
  */
 export function snapshotFrameInlineHtml(doc: string, nonce: string): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${snapshotFramePolicy(nonce).join('; ')}">`;
-  const head = /<head(?:\s[^>]*)?>/i.exec(doc);
+  // A style's text is raw and may name a head: the head is looked for with every style element blanked out.
+  const head = /<head(?:\s[^>]*)?>/i.exec(doc.replace(STYLE_ELEMENT_RE, (style) => ' '.repeat(style.length)));
   if (head) return doc.slice(0, head.index + head[0].length) + meta + doc.slice(head.index + head[0].length);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(doc);
   const at = doctype ? doctype[0].length : 0;

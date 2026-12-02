@@ -9,25 +9,30 @@
 
 /** The attribute holding a child frame's rendered document. */
 export const FRAME_HTML_ATTR = 'data-piwi-frame-html';
-/** The attribute holding a child frame's address, the base its relative references resolve against. */
+/**
+ * The attribute holding a child frame's address, the base its relative references resolve against: only an `http` or
+ * `https` one. A child without it (`about:srcdoc`, `about:blank`) resolves against its parent's, as the browser does.
+ */
 export const FRAME_URL_ATTR = 'data-piwi-frame-url';
 
-/** One child frame: its element's name and other attributes, its document and its address. */
+/** One child frame: its iframe's other attributes, its document and its address. */
 export interface ChildFrame {
-  /** `iframe` or `frame`, as written. */
-  name: string;
-  /** The element's other attributes, as written (each with its leading space). */
+  /** The iframe's other attributes, as written (each with its leading space). */
   attrs: string;
   html: string;
   url: string | null;
 }
 
+/** What a child frame's own document decides: never kept from the page on an iframe that shows one. */
+export const CHILD_FRAME_OWN_ATTRS: ReadonlySet<string> = new Set(['src', 'srcdoc', 'sandbox', 'allow']);
+
 // A style element of rendered HTML, its text whole: CSS, raw, which may hold anything but its closing tag.
 const STYLE_ELEMENT_RE = /<style(?=[\s/>])[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi;
-// A frame's start tag. Every attribute value is written escaped, so none holds a `>`.
-const FRAME_TAG_RE = /<(iframe|frame)(?=[\s/>])([^>]*)>/gi;
-const HTML_ATTR_RE = /\sdata-piwi-frame-html="([^"]*)"/i;
-const URL_ATTR_RE = /\sdata-piwi-frame-url="([^"]*)"/i;
+// An iframe's start tag. Every attribute value is written escaped, so none holds a `>`.
+const FRAME_TAG_RE = /<iframe(?=[\s/>])([^>]*)>/gi;
+// One attribute of a start tag the renderer wrote, read where the one before it ended: a name, which holds no space,
+// quote, `<`, `>`, `/` or `=`, then its double-quoted value, which holds no quote.
+const ATTR_RE = /\s+([^\s"'<>/=]+)(?:="([^"]*)")?/y;
 
 function decodeAttr(value: string): string {
   return value
@@ -54,18 +59,35 @@ function outsideStyles(html: string, edit: (markup: string) => string): string {
 }
 
 /**
- * `html` with the start tag of each child frame (one with a `data-piwi-frame-html` attribute, outside style elements)
- * replaced by what `write` returns for it, in document order. Pure.
+ * The child frame an iframe's attributes hold, read attribute by attribute, so a value never reads as a name; null
+ * unless they are all as the renderer writes them and one holds a document.
+ */
+function readChildFrame(attrs: string): ChildFrame | null {
+  let html: string | null = null;
+  let url: string | null = null;
+  let rest = '';
+  let end = 0;
+  ATTR_RE.lastIndex = 0;
+  for (let m = ATTR_RE.exec(attrs); m; m = ATTR_RE.exec(attrs)) {
+    end = ATTR_RE.lastIndex;
+    const name = m[1]!.toLowerCase();
+    if (name === FRAME_HTML_ATTR) html = decodeAttr(m[2] ?? '');
+    else if (name === FRAME_URL_ATTR) url = decodeAttr(m[2] ?? '');
+    else if (!CHILD_FRAME_OWN_ATTRS.has(name)) rest += m[0];
+  }
+  return html !== null && end === attrs.length ? { attrs: rest, html, url } : null;
+}
+
+/**
+ * `html` with the start tag of each child frame (an iframe holding a `data-piwi-frame-html` attribute, outside style
+ * elements) replaced by what `write` returns for it, in document order. Pure.
  */
 export function replaceChildFrames(html: string, write: (frame: ChildFrame, index: number) => string): string {
   let index = 0;
   return outsideStyles(html, (markup) =>
-    markup.replace(FRAME_TAG_RE, (full, name: string, attrs: string) => {
-      const doc = HTML_ATTR_RE.exec(attrs);
-      if (!doc) return full;
-      const url = URL_ATTR_RE.exec(attrs);
-      const rest = attrs.replace(HTML_ATTR_RE, '').replace(URL_ATTR_RE, '');
-      return write({ name, attrs: rest, html: decodeAttr(doc[1]!), url: url ? decodeAttr(url[1]!) : null }, index++);
+    markup.replace(FRAME_TAG_RE, (full, attrs: string) => {
+      const frame = readChildFrame(attrs);
+      return frame ? write(frame, index++) : full;
     }),
   );
 }
@@ -83,5 +105,5 @@ export function childFrames(html: string): ChildFrame[] {
 /** A child frame's start tag as the renderer writes it, holding `html` and `url`. */
 export function childFrameTag(frame: ChildFrame): string {
   const url = frame.url === null ? '' : ` ${FRAME_URL_ATTR}="${encodeFrameAttr(frame.url)}"`;
-  return `<${frame.name}${frame.attrs}${url} ${FRAME_HTML_ATTR}="${encodeFrameAttr(frame.html)}">`;
+  return `<iframe${frame.attrs}${url} ${FRAME_HTML_ATTR}="${encodeFrameAttr(frame.html)}">`;
 }

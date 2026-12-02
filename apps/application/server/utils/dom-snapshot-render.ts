@@ -23,7 +23,7 @@
  */
 import { cssUrls, replaceCssUrls } from '#shared/css-urls';
 import { sanitizePageInteraction } from '#shared/page-interaction';
-import { FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
+import { CHILD_FRAME_OWN_ATTRS, FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
 import { pageActionOf, type ParsedTraceData, type TraceAction, type TraceFrameSnapshot } from './trace-events';
 
 /**
@@ -102,16 +102,14 @@ export interface RenderOptions {
   onTooLarge?: () => void;
   /**
    * Render each child frame's snapshot into the `<iframe>` that shows it (`#shared/snapshot-frames`), for the rendered
-   * page views. Off, an iframe keeps the address Playwright gave it, which nothing serves.
+   * page views. Off, an iframe keeps the address Playwright gave it, which nothing serves. A `<frame>` takes no inline
+   * document, so it keeps its address either way.
    */
   childFrames?: boolean;
 }
 
 /** How deep child frames are rendered: a frame nested deeper shows empty. */
 const MAX_FRAME_DEPTH = 4;
-
-/** The attributes of a frame that shows a child the renderer rendered: they would load or sandbox something else. */
-const CHILD_FRAME_DROPPED = new Set(['src', 'srcdoc', 'sandbox', 'allow']);
 
 /** The frame id Playwright writes as a child frame's address in its parent's snapshot (`/snapshot/<frameId>`). */
 function childFrameId(src: unknown): string | null {
@@ -331,23 +329,62 @@ export function renderSnapshotHtml(
     return piece;
   };
 
+  // Each frame's snapshots in trace order, where each snapshot sits in the trace and in its frame's list, and the node
+  // lists of the snapshots a render has read: built once, whatever number of child frames the render meets.
+  const frameLists = new Map<string | undefined, TraceFrameSnapshot[]>();
+  const tracePosition = new Map<TraceFrameSnapshot, number>();
+  const framePosition = new Map<TraceFrameSnapshot, number>();
+  snapshots.forEach((s, i) => {
+    let list = frameLists.get(s.frameId);
+    if (!list) frameLists.set(s.frameId, (list = []));
+    tracePosition.set(s, i);
+    framePosition.set(s, list.length);
+    list.push(s);
+  });
+  const nodeLists = new Map<string | undefined, Map<number, unknown[]>>();
+
+  /** A frame's snapshots that hold a page, in trace order, and the first of each name: what its iframes can show. */
+  const shownOf = new Map<
+    string,
+    { list: TraceFrameSnapshot[]; byName: Map<string | undefined, TraceFrameSnapshot> }
+  >();
+  const shownSnapshots = (frameId: string) => {
+    let shown = shownOf.get(frameId);
+    if (!shown) {
+      const list = (frameLists.get(frameId) ?? []).filter((s) => s.html !== undefined);
+      const byName = new Map<string | undefined, TraceFrameSnapshot>();
+      for (const s of list) if (!byName.has(s.snapshotName)) byName.set(s.snapshotName, s);
+      shownOf.set(frameId, (shown = { list, byName }));
+    }
+    return shown;
+  };
+
   /** The snapshot of the frame an iframe of `parent` shows: of the same moment, else its latest one before it. */
   const childSnapshotOf = (parent: TraceFrameSnapshot, src: unknown): TraceFrameSnapshot | null => {
     const frameId = childFrameId(src);
     if (!frameId) return null;
-    const ofFrame = (s: TraceFrameSnapshot) => s.frameId === frameId && s.html !== undefined;
-    const same = snapshots.find((s) => ofFrame(s) && s.snapshotName === parent.snapshotName);
+    const { list, byName } = shownSnapshots(frameId);
+    const same = byName.get(parent.snapshotName);
     if (same) return same;
-    for (let i = snapshots.indexOf(parent) - 1; i >= 0; i--) if (ofFrame(snapshots[i]!)) return snapshots[i]!;
-    return null;
+    // The last one recorded before the parent, found by halving.
+    const parentAt = tracePosition.get(parent)!;
+    let low = 0;
+    let high = list.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (tracePosition.get(list[mid]!)! < parentAt) low = mid + 1;
+      else high = mid;
+    }
+    return list[low - 1] ?? null;
   };
 
   /** One frame's snapshot as a document; '' when it renders nothing. `ancestors` are the frames it is nested in. */
   const renderFrame = (frame: TraceFrameSnapshot, ancestors: readonly string[]): string => {
-    const frameList = snapshots.filter((s) => s.frameId === frame.frameId);
-    const frameIndex = frameList.indexOf(frame);
+    const frameList = frameLists.get(frame.frameId)!;
+    const frameIndex = framePosition.get(frame)!;
 
-    const nodeListCache = new Map<number, unknown[]>();
+    const nodeListCache = nodeLists.get(frame.frameId) ?? new Map<number, unknown[]>();
+    nodeLists.set(frame.frameId, nodeListCache);
     const nodesOf = (snapshotIndex: number): unknown[] => {
       let cached = nodeListCache.get(snapshotIndex);
       if (!cached) {
@@ -392,8 +429,10 @@ export function renderSnapshotHtml(
       if (!childFrames || ancestors.length + 1 >= MAX_FRAME_DEPTH) return null;
       const child = childSnapshotOf(frame, attrs.src);
       if (!child || !child.frameId || child.frameId === frame.frameId || ancestors.includes(child.frameId)) return null;
+      if (++references > MAX_RENDER_REFERENCES) throw new RenderTooLarge();
       const html = renderFrame(child, [...ancestors, frame.frameId ?? '']);
-      return html ? { html, url: typeof child.frameUrl === 'string' ? child.frameUrl : undefined } : null;
+      const url = typeof child.frameUrl === 'string' && /^https?:/i.test(child.frameUrl) ? child.frameUrl : undefined;
+      return html ? { html, url } : null;
     };
 
     /** A node written at `place`: a reference is written where it is named, whatever it was in its own snapshot. */
@@ -431,13 +470,13 @@ export function renderSnapshotHtml(
         return write(`<style>${place === 'html' ? rawStyleText(adopted) : escapeText(adopted)}</style>`);
       }
 
-      const child = place === 'html' && (tagUpper === 'IFRAME' || tagUpper === 'FRAME') ? childDocument(attrs) : null;
+      const child = place === 'html' && tagUpper === 'IFRAME' ? childDocument(attrs) : null;
       let open = `<${tag}`;
       // A shadow root is recorded as a `template` first in its host; as a
       // declarative shadow root, the browser attaches it while parsing.
       if (tagUpper === 'TEMPLATE' && attrs[LIVE.shadowRoot] !== undefined) open += ' shadowrootmode="open"';
       for (const [name, value] of renderedAttributes(tagUpper, attrs, isTargetMark)) {
-        if (child && CHILD_FRAME_DROPPED.has(name.toLowerCase())) continue;
+        if (child && CHILD_FRAME_OWN_ATTRS.has(name.toLowerCase())) continue;
         open += ` ${name}="${escapeAttr(value)}"`;
       }
       if (child?.url) open += ` ${FRAME_URL_ATTR}="${escapeAttr(child.url)}"`;
@@ -693,18 +732,23 @@ export function collectStylesheetLinks(html: string): { href: string; media: str
  * it would shred the base64 data URIs it can't tell from real tokens.
  *
  * Inlining stops once `maxTotalChars` of CSS has been emitted; the remaining
- * links stay as-is rather than emit a half sheet. Pure and unit-testable.
+ * links stay as-is rather than emit a half sheet. A `{ value }` budget is
+ * spent in place, so several documents share it. Pure and unit-testable.
  */
-export function inlineStylesheets(html: string, cssByHref: Record<string, string>, maxTotalChars = 8_000_000): string {
+export function inlineStylesheets(
+  html: string,
+  cssByHref: Record<string, string>,
+  maxTotalChars: number | { value: number } = 8_000_000,
+): string {
   if (!html || Object.keys(cssByHref).length === 0) return html;
-  let budget = maxTotalChars;
+  const budget = typeof maxTotalChars === 'number' ? { value: maxTotalChars } : maxTotalChars;
   return editMarkup(html, (markup) =>
     markup.replace(/<link\b[^>]*>/gi, (tag) => {
       const link = parseStylesheetLink(tag);
       if (!link) return tag;
       const css = cssByHref[link.href];
-      if (typeof css !== 'string' || css.length === 0 || css.length > budget) return tag;
-      budget -= css.length;
+      if (typeof css !== 'string' || css.length === 0 || css.length > budget.value) return tag;
+      budget.value -= css.length;
       const media = link.media ? ` media="${escapeAttr(link.media)}"` : '';
       return `<style${media}>${rawStyleText(css)}</style>`;
     }),
@@ -866,15 +910,38 @@ export function pointerAt(
  * first (inline `<style>` kept), and, when keeping styles blows the cap and
  * would cut the real `<body>` away, lean (inline CSS dropped), which reliably
  * fits and keeps the whole DOM; lean too when the styled render costs more
- * than its budget. Null when the snapshot does not render, or costs more than
- * its budget lean too (`onTooLarge`). `onUnresolved` hears each back-reference
- * the list cannot resolve.
+ * than its budget. With `childFrames`, a page that fits neither way with its
+ * child frames is rendered again without them: the page comes first. Null when
+ * the snapshot does not render, or costs more than its budget lean too
+ * (`onTooLarge`). `onUnresolved` hears each back-reference the list cannot
+ * resolve.
  */
 export function renderSanitizedSnapshot(
   snapshots: TraceFrameSnapshot[],
   snapshotName: string,
   capChars: number,
   options: SnapshotViewOptions = {},
+  onUnresolved?: () => void,
+  onTooLarge?: () => void,
+): { html: string; truncated: boolean } | null {
+  if (!options.childFrames)
+    return renderStyledOrLean(snapshots, snapshotName, capChars, options, onUnresolved, onTooLarge);
+  let framesTooLarge = false;
+  const framed = renderStyledOrLean(snapshots, snapshotName, capChars, options, onUnresolved, () => {
+    framesTooLarge = true;
+  });
+  if (framed && !framed.truncated) return framed;
+  if (!framed && !framesTooLarge) return null;
+  const unframed = { ...options, childFrames: false };
+  return renderStyledOrLean(snapshots, snapshotName, capChars, unframed, onUnresolved, onTooLarge);
+}
+
+/** `renderSanitizedSnapshot` for one choice of child frames: styled, else lean. */
+function renderStyledOrLean(
+  snapshots: TraceFrameSnapshot[],
+  snapshotName: string,
+  capChars: number,
+  options: SnapshotViewOptions,
   onUnresolved?: () => void,
   onTooLarge?: () => void,
 ): { html: string; truncated: boolean } | null {

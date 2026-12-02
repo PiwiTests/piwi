@@ -737,7 +737,7 @@ async function assemble(
     }
 
     // DOM snapshot from trace — parsed in-browser from the committed demo trace
-    const domSnap = (await apiGetDemoDomSnapshot(rep.id)) as {
+    const domSnap = (await apiGetDemoDomSnapshot(rep.id, undefined, false)) as {
       status: string;
       html?: string;
       snapshotName?: string;

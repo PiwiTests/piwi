@@ -37,7 +37,7 @@ import { childFrames, childFrameTag, replaceChildFrames } from '#shared/snapshot
 const MAX_STYLESHEET_BYTES = 4_000_000; // per external stylesheet
 const INLINE_ASSET_BUDGET = 2_500_000; // total raw bytes embedded as data: URIs across the snapshot
 const MAX_ASSET_BYTES = 512_000; // per font/image
-const INLINE_STYLES_MAX_CHARS = 8_000_000; // ceiling on total inlined CSS text (incl. data: URIs)
+const INLINE_STYLES_MAX_CHARS = 8_000_000; // ceiling on total inlined CSS text (incl. data: URIs), child frames included
 
 /** File-extension → MIME fallback when the trace didn't record a usable Content-Type. */
 const EXT_MIME: Record<string, string> = {
@@ -96,11 +96,16 @@ export interface SnapshotAssets {
   read(resource: TraceResource): Promise<Buffer | null>;
 }
 
-/** A snapshot's captured resources, and the binary budget they share. */
+/**
+ * A snapshot's captured resources, the binary and CSS budgets its frames share, and each stylesheet read once for all
+ * of them (by its absolute URL; null for one that is not inlined).
+ */
 interface AssetSource {
   urlToRes: Map<string, TraceResource>;
   read: SnapshotAssets['read'];
   budget: { value: number };
+  cssBudget: { value: number };
+  sheets: Map<string, string | null>;
 }
 
 /**
@@ -177,9 +182,28 @@ export async function inlineSnapshotAssets(
   if (result.status !== 'ok' || !result.html) return result;
   const urlToRes = snapshotAssets.byUrl;
   if (urlToRes.size === 0) return result;
-  const assets: AssetSource = { urlToRes, read: snapshotAssets.read, budget: { value: INLINE_ASSET_BUDGET } };
+  const assets: AssetSource = {
+    urlToRes,
+    read: snapshotAssets.read,
+    budget: { value: INLINE_ASSET_BUDGET },
+    cssBudget: { value: INLINE_STYLES_MAX_CHARS },
+    sheets: new Map(),
+  };
   const html = await inlineDocumentAssets(result.html, result.frameUrl, result.viewport, assets);
   return html === result.html ? result : { ...result, html };
+}
+
+/**
+ * A stylesheet's text with its own `url()` assets embedded, then its token-shaped secrets masked — masking last leaves
+ * the fresh base64 data URIs (and this sheet's content-hashed filenames) intact. Null when the trace lacks it or it is
+ * too large.
+ */
+async function readStylesheet(href: string, abs: string | null, assets: AssetSource): Promise<string | null> {
+  const res = (abs ? assets.urlToRes.get(abs) : undefined) ?? assets.urlToRes.get(href);
+  if (!res) return null;
+  const bytes = await assets.read(res);
+  if (!bytes || bytes.length === 0 || bytes.length > MAX_STYLESHEET_BYTES) return null;
+  return maskCssText(await inlineCssAssets(bytes.toString('utf8'), abs ?? href, assets));
 }
 
 /** One frame's document with its stylesheets, its images and its child frames' inlined. */
@@ -195,17 +219,12 @@ async function inlineDocumentAssets(
     // the recorded one.
     if (media && !mediaMatchesViewport(media, viewport)) continue;
     const abs = resolveResourceUrl(href, frameUrl);
-    const res = (abs ? assets.urlToRes.get(abs) : undefined) ?? assets.urlToRes.get(href);
-    if (!res) continue;
-    const bytes = await assets.read(res);
-    if (!bytes || bytes.length === 0 || bytes.length > MAX_STYLESHEET_BYTES) continue;
-    // Embed the sheet's own url() assets first, THEN mask token-shaped secrets
-    // — masking last leaves the fresh base64 data URIs (and this sheet's
-    // content-hashed filenames) intact.
-    const css = await inlineCssAssets(bytes.toString('utf8'), abs ?? href, assets);
-    cssByHref[href] = maskCssText(css);
+    const key = abs ?? href;
+    if (!assets.sheets.has(key)) assets.sheets.set(key, await readStylesheet(href, abs, assets));
+    const css = assets.sheets.get(key);
+    if (css) cssByHref[href] = css;
   }
-  const styled = inlineStylesheets(html, cssByHref, INLINE_STYLES_MAX_CHARS);
+  const styled = inlineStylesheets(html, cssByHref, assets.cssBudget);
   const withImages = await inlineImages(styled, frameUrl, assets);
   const frames = childFrames(withImages);
   if (frames.length === 0) return withImages;

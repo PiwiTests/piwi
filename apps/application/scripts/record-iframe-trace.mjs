@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Records the trace fixture of the child-frame tests (`tests/dom-snapshot-frames.spec.ts`,
- * `tests/unit/dom-snapshot-frames.test.ts`): a page holding an iframe, whose document carries a style, a script and a
- * field the test fills, followed by a click that fails, so every snapshot of the page holds the frame's.
+ * `tests/unit/dom-snapshot-frames.test.ts`): a page holding an iframe, whose document carries a style, a script, a
+ * link and a field the test fills, followed by a click that fails, so every snapshot of the page holds the frame's.
  *
  * Usage (from apps/application/):
  *   node scripts/record-iframe-trace.mjs          # the workspace's Playwright
@@ -25,6 +25,7 @@ const version = createRequire(from)('playwright-core/package.json').version.spli
 const CHILD = `<!doctype html><html><head><style>#inside { color: rgb(0, 128, 0) }</style></head><body>
 <p id="inside">inside the frame</p>
 <input id="field" value="default">
+<a id="away" href="https://example.invalid/away">away</a>
 <script>document.body.dataset.ran = 'yes'</script>
 </body></html>`;
 

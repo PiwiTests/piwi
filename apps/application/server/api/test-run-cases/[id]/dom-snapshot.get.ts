@@ -45,7 +45,7 @@ defineRouteMeta({
         required: false,
         schema: { type: 'string', enum: ['1', 'true'] },
         description:
-          "Inline the trace's stylesheets and images so the returned HTML renders as recorded on its own; the rendered page views load `dom-snapshot-frame`, which always does",
+          "Inline the trace's stylesheets and images so the returned HTML renders as recorded on its own, and give each iframe the page its frame held: its document in `data-piwi-frame-html` (to load as the iframe's `srcdoc`) and, when it has an address of its own, that address in `data-piwi-frame-url`. The rendered page views load `dom-snapshot-frame`, which always does both and writes each iframe's document in place",
       },
     ],
     'x-required-permission': 'project:read',
