@@ -12,6 +12,7 @@
  * groups, so the access model is observable in the demo: an administrator, a
  * QA lead (Project admin of one project, Maintainer elsewhere through the QA
  * group), a QA engineer (Maintainer everywhere through the QA group), a
+ * developer (Maintainer of the two projects they run tests of), a
  * product owner (Contributor on two projects through the Product owners
  * group), a CI account (Uploader everywhere), a stakeholder (Viewer of one
  * project) and a member with no access yet.

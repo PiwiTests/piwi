@@ -310,6 +310,8 @@ export interface ScmRepo {
 export declare const SOURCE_FILES: Record<string, string[]>;
 export declare const FAILURE_STORIES: FailureStory[];
 export declare const DEMO_PROJECTS: DemoProject[];
+/** The people who commit to each project's repository: the team that owns it. */
+export declare const DEMO_TEAMS: Record<number, { name: string; members: string[] }>;
 export declare const SCM_REPOS: Record<number, ScmRepo>;
 export declare const ORDER_FLAKE: OrderFlake;
 export declare const SIMULATOR_ERRORS: {

@@ -3811,6 +3811,18 @@ function landedFix(key) {
   return patch.replace(/^--- .*\n\+\+\+ .*\n/, '');
 }
 
+/**
+ * The people who commit to each project's repository: the team that owns it. Riley Park, the demo's developer persona,
+ * works on the checkout and on the design system it uses.
+ */
+export const DEMO_TEAMS = {
+  1: { name: 'Checkout team', members: ['Alice Chen', 'Riley Park', 'Bob Smith'] },
+  2: { name: 'Platform team', members: ['David Lee', 'Carol White'] },
+  3: { name: 'Design systems', members: ['Eva Brown', 'Riley Park'] },
+  4: { name: 'Mobile team', members: ['Marco Rossi', 'Lena Novak'] },
+  5: { name: 'Admin team', members: ['Sofia Garcia', 'Tom Becker'] },
+};
+
 export const SCM_REPOS = {
   1: {
     repositoryUrl: 'https://github.com/example/shop-web',
@@ -3843,7 +3855,7 @@ export const SCM_REPOS = {
       {
         sha: 'ee12ab34cd56ef7890a1b2c3d4e5f60718293a4c',
         message: 'feat: replace the email field with a contact-method selector',
-        author: 'Carol White',
+        author: 'Riley Park',
         date: '2025-04-24T11:40:00Z',
         branch: 'main',
         files: [
@@ -3867,7 +3879,7 @@ export const SCM_REPOS = {
       {
         sha: 'c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6',
         message: 'fix: correct discount code rounding',
-        author: 'Carol White',
+        author: 'Bob Smith',
         date: '2025-04-22T16:05:00Z',
         branch: 'main',
         files: [{ filename: 'src/lib/cart.ts', status: 'modified', additions: 4, deletions: 2 }],
@@ -3883,7 +3895,7 @@ export const SCM_REPOS = {
       {
         sha: 'e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718',
         message: 'refactor: extract cart totals helper',
-        author: 'David Lee',
+        author: 'Riley Park',
         date: '2025-04-20T13:45:00Z',
         branch: 'main',
         files: [{ filename: 'src/lib/cart.ts', status: 'modified', additions: 22, deletions: 15 }],
@@ -3898,7 +3910,7 @@ export const SCM_REPOS = {
       {
         sha: '7c1d9e2f4a6b8c0d1e3f5a7b9c2d4e6f8a0b1c3d',
         message: 'feat: send rate limit headers on every response',
-        author: 'Eva Brown',
+        author: 'Carol White',
         date: '2025-04-24T16:40:00Z',
         branch: 'main',
         files: [{ filename: 'src/middleware/rate-limit.ts', status: 'modified', additions: 11, deletions: 2 }],
@@ -3977,7 +3989,7 @@ export const SCM_REPOS = {
       {
         sha: '0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d',
         message: 'feat: paginate GET /products',
-        author: 'Eva Brown',
+        author: 'David Lee',
         date: '2025-04-23T15:40:00Z',
         branch: 'main',
         files: [{ filename: 'src/routes/products.ts', status: 'modified', additions: 14, deletions: 3 }],
@@ -3985,7 +3997,7 @@ export const SCM_REPOS = {
       {
         sha: '19283a4b5c6d7e8f90a1b2c3d4e5f60718293a4b',
         message: 'chore: upgrade postgres driver',
-        author: 'Bob Smith',
+        author: 'Carol White',
         date: '2025-04-22T08:15:00Z',
         branch: 'main',
         files: [{ filename: 'package.json', status: 'modified', additions: 1, deletions: 1 }],
@@ -4000,7 +4012,7 @@ export const SCM_REPOS = {
       {
         sha: '3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d',
         message: 'feat: showcase all button variants on demo page',
-        author: 'Carol White',
+        author: 'Eva Brown',
         date: '2025-04-24T09:50:00Z',
         branch: 'feature/new-ui',
         files: [
@@ -4016,7 +4028,7 @@ export const SCM_REPOS = {
       {
         sha: '5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f',
         message: 'refactor: teleport the modal to document.body',
-        author: 'David Lee',
+        author: 'Riley Park',
         date: '2025-04-23T10:10:00Z',
         branch: 'main',
         files: [
@@ -4032,7 +4044,7 @@ export const SCM_REPOS = {
       {
         sha: '4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e',
         message: 'style: tune focus ring tokens',
-        author: 'Alice Chen',
+        author: 'Eva Brown',
         date: '2025-04-22T14:25:00Z',
         branch: 'main',
         files: [{ filename: 'src/tokens/focus.css', status: 'modified', additions: 3, deletions: 3 }],
@@ -4047,7 +4059,7 @@ export const SCM_REPOS = {
       {
         sha: '6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
         message: 'feat: add full-bleed hero image to landing page',
-        author: 'Eva Brown',
+        author: 'Marco Rossi',
         date: '2025-04-22T17:30:00Z',
         branch: 'main',
         files: [
@@ -4070,7 +4082,7 @@ export const SCM_REPOS = {
       {
         sha: '8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2',
         message: 'feat: add a signature pad to the delivery form',
-        author: 'Carol White',
+        author: 'Lena Novak',
         date: '2025-04-21T11:45:00Z',
         branch: 'main',
         files: [
@@ -4086,7 +4098,7 @@ export const SCM_REPOS = {
       {
         sha: 'c2e4a6b8d0f1a3c5e7b9d2f4a6c8e0b1d3f5a7c9',
         message: 'feat: remember the last delivery address',
-        author: 'Alice Chen',
+        author: 'Marco Rossi',
         date: '2025-04-20T15:10:00Z',
         branch: 'main',
         files: [{ filename: 'src/lib/delivery-address.ts', status: 'added', additions: 38, deletions: 0 }],
@@ -4094,7 +4106,7 @@ export const SCM_REPOS = {
       {
         sha: 'e1f3a5c7b9d2e4f6a8c0b3d5f7a9c1e2b4d6f8a0',
         message: 'fix: keep the cart badge above the tab bar',
-        author: 'David Lee',
+        author: 'Lena Novak',
         date: '2025-04-19T10:25:00Z',
         branch: 'main',
         files: [{ filename: 'src/components/TabBar.vue', status: 'modified', additions: 2, deletions: 2 }],
@@ -4102,7 +4114,7 @@ export const SCM_REPOS = {
       {
         sha: '7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1',
         message: 'chore: enable Safari 17 in CI matrix',
-        author: 'Bob Smith',
+        author: 'Marco Rossi',
         date: '2025-04-18T09:05:00Z',
         branch: 'main',
         files: [{ filename: '.github/workflows/ci.yml', status: 'modified', additions: 2, deletions: 0 }],
@@ -4117,7 +4129,7 @@ export const SCM_REPOS = {
       {
         sha: 'b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6',
         message: 'chore: bump typescript to 5.9.3',
-        author: 'Bob Smith',
+        author: 'Tom Becker',
         date: '2025-04-24T09:00:00Z',
         branch: 'main',
         files: [{ filename: 'package.json', status: 'modified', additions: 1, deletions: 1 }],
@@ -4125,7 +4137,7 @@ export const SCM_REPOS = {
       {
         sha: 'c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7',
         message: 'feat: server-driven pagination for the users table',
-        author: 'Eva Brown',
+        author: 'Sofia Garcia',
         date: '2025-04-23T13:20:00Z',
         branch: 'main',
         files: [
@@ -4142,7 +4154,7 @@ export const SCM_REPOS = {
       {
         sha: '9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d',
         message: 'style: dark theme pass over secondary actions',
-        author: 'Alice Chen',
+        author: 'Tom Becker',
         date: '2025-04-22T15:05:00Z',
         branch: 'main',
         files: [
@@ -4158,7 +4170,7 @@ export const SCM_REPOS = {
       {
         sha: 'd5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708',
         message: 'feat: add CSV export to monthly reports',
-        author: 'Carol White',
+        author: 'Sofia Garcia',
         date: '2025-04-22T10:30:00Z',
         branch: 'main',
         files: [{ filename: 'src/pages/reports/monthly.vue', status: 'modified', additions: 24, deletions: 2 }],
@@ -4166,7 +4178,7 @@ export const SCM_REPOS = {
       {
         sha: 'e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70819',
         message: 'fix: chart tooltip overflow on narrow screens',
-        author: 'David Lee',
+        author: 'Tom Becker',
         date: '2025-04-21T16:10:00Z',
         branch: 'main',
         files: [{ filename: 'src/components/RevenueChart.vue', status: 'modified', additions: 6, deletions: 3 }],

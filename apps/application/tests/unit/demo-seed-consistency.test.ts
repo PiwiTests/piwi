@@ -10,6 +10,7 @@ import { embeddingModelTag } from '~~/server/utils/cluster-similarity';
 import { validatePatch } from '#shared/patch';
 import { allDemoSourceFiles, getDemoChangesSince, getDemoDefaultRange } from '~~/app/demo/demo-scm';
 import {
+  DEMO_TEAMS,
   FAILURE_STORIES,
   SCM_REPOS,
   SIMULATOR_ERRORS,
@@ -38,6 +39,7 @@ import { runBaseUrls } from '#shared/graph';
 import { durationStats } from '#shared/utils/stats';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { GUIDE_ANCHORS } from '#shared/guide-anchors/index.mjs';
+import demoAccess from '~~/app/demo/demo-users.json';
 import { DEMO_BROWSER_VERSIONS, DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '#shared/demo/demo-versions.mjs';
 import { DEMO_BUG_REPORTS, DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 import { overlappingTagKeys, validateTagKeyPattern } from '#shared/integrations/tag-keys';
@@ -1898,6 +1900,30 @@ describe('environments', () => {
       expect(row.description, `${row.name as string} of project ${row.project as number}`).toMatch(
         /^Deployed from main\b/,
       );
+  });
+
+  test('each repository’s commits are by the team that owns the project', () => {
+    for (const [projectId, repo] of Object.entries(SCM_REPOS))
+      for (const commit of repo.commits)
+        expect(DEMO_TEAMS[Number(projectId)]!.members, commit.sha).toContain(commit.author);
+  });
+
+  test('the developer persona ran the editor runs; the QA personas own the quarantines and the triaged clusters', () => {
+    const byName = (username: string) => demoAccess.users.find((u) => u.username === username)!;
+    const developer = byName('riley-dev');
+    const qa = [byName('quinn-qa-lead'), byName('jordan-qa')];
+    const editorRuns = q(`SELECT reporter_id FROM test_runs WHERE origin = 'editor'`);
+    expect(editorRuns.length).toBeGreaterThan(0);
+    for (const run of editorRuns) expect(run.reporter_id).toBe(developer.id);
+    const quarantines = q('SELECT created_by FROM quarantined_tests');
+    expect(quarantines.length).toBeGreaterThan(0);
+    for (const row of quarantines) expect(qa.map((u) => u.id)).toContain(row.created_by);
+    const assignees = q('SELECT DISTINCT assignee FROM failure_clusters WHERE assignee IS NOT NULL').map(
+      (row) => row.assignee,
+    );
+    expect(assignees).toEqual(expect.arrayContaining(qa.map((u) => u.name)));
+    const admin = demoAccess.users.find((u) => u.instanceRole === 'administrator')!;
+    expect(assignees.filter((name) => !qa.some((u) => u.name === name))).toEqual([admin.name]);
   });
 
   test('every run reports the Piwi and Playwright release, and their browsers', () => {

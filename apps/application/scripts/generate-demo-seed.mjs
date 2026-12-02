@@ -104,6 +104,11 @@ const DEMO_USERS = DEMO_ACCESS.users;
 const DEMO_GROUPS = DEMO_ACCESS.groups;
 /** The identity the demo opens as (`DEFAULT_DEMO_USER_ID`), an administrator. */
 const DEFAULT_DEMO_USER = DEMO_USERS.find((u) => u.id === 1);
+/** The developer persona: their editor runs and Flake Lab experiments. */
+const DEMO_DEVELOPER = DEMO_USERS.find((u) => u.username === 'riley-dev');
+/** The QA personas, who triage the clusters and quarantine the tests. */
+const DEMO_QA_LEAD = DEMO_USERS.find((u) => u.username === 'quinn-qa-lead');
+const DEMO_QA_ENGINEER = DEMO_USERS.find((u) => u.username === 'jordan-qa');
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -3602,8 +3607,9 @@ for (const story of FAILURE_STORIES) {
 }
 
 // ── Demo inbox state — assignee + snooze so the inbox queues are exercisable ──
-// The failure inbox's Mine queue matches the signed-in user; assigning an open
-// cluster to the default demo user (Avery) gives that queue a row. One open
+// The failure inbox's Mine queue matches the signed-in user. The QA personas
+// triage the open clusters, and the default demo user (Avery) took one, so the
+// identity the demo opens as has a row in that queue. One open
 // cluster is snoozed "until it recurs" so the snooze state, its "Unsnooze"
 // action on the cluster page, and the fact that a snoozed cluster leaves every
 // queue are all demonstrable. A far-future deadline keeps it snoozed regardless
@@ -3612,6 +3618,16 @@ for (const story of FAILURE_STORIES) {
   const clusterById = new Map(FAILURE_CLUSTERS.map((c) => [c.id, c]));
   const assignMine = clusterById.get(7);
   if (assignMine) assignMine.assignee = DEFAULT_DEMO_USER.name;
+  for (const [clusterId, persona] of [
+    [1, DEMO_QA_LEAD],
+    [2, DEMO_QA_ENGINEER],
+    [8, DEMO_QA_LEAD],
+    [11, DEMO_QA_ENGINEER],
+  ]) {
+    const cluster = clusterById.get(clusterId);
+    if (cluster.status !== 'open') throw new Error(`Cluster ${clusterId} is not open to assign`);
+    cluster.assignee = persona.name;
+  }
   const snoozed = clusterById.get(9);
   if (snoozed) {
     snoozed.snoozed_until = Math.floor(Date.UTC(9999, 0, 1) / 1000);
@@ -3688,7 +3704,7 @@ const QUARANTINED_TESTS = [];
       (newest, run) => (newest && newest.start_time >= run.start_time ? newest : run),
       null,
     )?.id ?? null;
-  const quarantine = (projectId, testCaseId, reason, source) =>
+  const quarantine = (projectId, testCaseId, reason, source, createdBy) =>
     QUARANTINED_TESTS.push({
       id: QUARANTINED_TESTS.length + 1,
       project_id: projectId,
@@ -3696,16 +3712,31 @@ const QUARANTINED_TESTS = [];
       reason,
       source,
       quarantined_at_run_id: newestRunBefore(projectId),
-      created_by: null,
+      created_by: createdBy.id,
       created_at: quarantinedAt,
       released_at: null,
       released_reason: null,
     });
 
   const quarantineSpec = [
-    { projectId: 1, reason: 'Passes on retry now and then: the cart loads slowly on CI.', source: 'manual' },
-    { projectId: 2, reason: 'Drops its connection to the search API now and then (socket hang up).', source: 'manual' },
-    { projectId: 3, reason: 'Fails now and then when the table rows load slowly.', source: 'manual' },
+    {
+      projectId: 1,
+      reason: 'Passes on retry now and then: the cart loads slowly on CI.',
+      source: 'manual',
+      by: DEMO_QA_LEAD,
+    },
+    {
+      projectId: 2,
+      reason: 'Drops its connection to the search API now and then (socket hang up).',
+      source: 'manual',
+      by: DEMO_QA_ENGINEER,
+    },
+    {
+      projectId: 3,
+      reason: 'Fails now and then when the table rows load slowly.',
+      source: 'manual',
+      by: DEMO_QA_ENGINEER,
+    },
   ];
   for (const spec of quarantineSpec) {
     const flaky = FLAKY_CASES[spec.projectId];
@@ -3714,7 +3745,7 @@ const QUARANTINED_TESTS = [];
     const caseDef = proj?.cases.find((candidate) => candidate.title === flaky.title);
     if (!caseDef) continue;
     const caseId = caseIdByKey.get(`${spec.projectId}\x00${caseDef.file}\x00${caseDef.title}`);
-    if (caseId) quarantine(spec.projectId, caseId, spec.reason, spec.source);
+    if (caseId) quarantine(spec.projectId, caseId, spec.reason, spec.source, spec.by);
   }
 
   // A quarantined test whose cluster's fix has verified — the inbox's
@@ -3730,6 +3761,7 @@ const QUARANTINED_TESTS = [];
         caseId,
         'Fails on the users table’s page size until the pagination fix lands.',
         'manual',
+        DEMO_QA_LEAD,
       );
     }
   }
@@ -6033,6 +6065,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       scm: { commit: commit.sha, branch: 'fix/cart-total', author: commit.author, commitMessage: commit.message },
     },
     origin: 'editor',
+    reporter_id: DEMO_DEVELOPER.id,
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
@@ -6071,6 +6104,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
     },
     // `runOrigin(metadata)`: the run the editor started.
     origin: 'editor',
+    reporter_id: DEMO_DEVELOPER.id,
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
@@ -6270,6 +6304,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       scm: { commit: commit.sha, branch: 'fix/cart-total', author: commit.author, commitMessage: commit.message },
     },
     origin: 'editor',
+    reporter_id: DEMO_DEVELOPER.id,
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
@@ -6735,7 +6770,7 @@ const FLAKE_ARMS = [];
     commit_sha: FLAKE_DEMO.failureCommit,
     failure_commit_sha: FLAKE_DEMO.failureCommit,
     source: 'cli',
-    machine: 'dev-laptop',
+    machine: 'riley-laptop',
     playwright_project: 'chromium',
     verdict: 'reproduced',
     reproducing_arm_id: 2,
@@ -6844,7 +6879,7 @@ const FLAKE_FIX_COMMITS = {
       kind: 'reproduce',
       commit_sha: FLAKE_FIX_DEMO.failureCommit,
       source: 'desktop',
-      machine: 'design-laptop',
+      machine: 'riley-laptop',
       verdict: 'reproduced',
       reproducing_arm_id: 4,
       verifies_arm_id: null,
@@ -6855,7 +6890,7 @@ const FLAKE_FIX_COMMITS = {
       kind: 'verify',
       commit_sha: FLAKE_FIX_COMMITS.first,
       source: 'cli',
-      machine: 'design-laptop',
+      machine: 'riley-laptop',
       verdict: 'still-fails',
       reproducing_arm_id: 7,
       verifies_arm_id: 4,
@@ -6866,7 +6901,7 @@ const FLAKE_FIX_COMMITS = {
       kind: 'verify',
       commit_sha: FLAKE_FIX_COMMITS.second,
       source: 'cli',
-      machine: 'design-laptop',
+      machine: 'riley-laptop',
       verdict: 'verified',
       reproducing_arm_id: 9,
       verifies_arm_id: 4,
