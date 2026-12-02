@@ -644,10 +644,14 @@ function recordsApiName(action: TraceAction): boolean {
   return apiName !== 'unknown' && apiName !== method && apiName !== `${action.class}.${method}`;
 }
 
-/** Give every action its `label`, a library call reading the runner action its `stepId` names. */
+/**
+ * Give every action its `label`, a library call reading the runner action it ran for: the one its `stepId` names,
+ * else, from Playwright 1.65, the one that shares its `callId`, which becomes its `stepId`.
+ */
 function nameActions(actions: TraceAction[]): void {
   const runners = new Map(actions.filter((a) => a.class === 'Test').map((a) => [a.callId, a]));
   for (const action of actions) {
+    if (action.class !== 'Test' && !action.stepId && runners.has(action.callId)) action.stepId = action.callId;
     action.label = traceActionLabel(action, action.stepId ? runners.get(action.stepId) : undefined);
   }
 }
