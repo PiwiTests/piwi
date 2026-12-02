@@ -5,8 +5,8 @@ import { PROJECT } from '#shared/test-project-names';
 /**
  * A project's branch filter is one select: its list opens with what nothing
  * picked reads (the default branch, or every branch), then the branches.
- * Picking a branch replaces the policy, and choosing a policy option clears
- * the branches picked.
+ * Picking a branch replaces the policy, unticking the last one returns to the
+ * default, and choosing a policy option clears the branches picked.
  */
 
 async function submitRun(request: APIRequestContext, branch: string, minutesAgo: number) {
@@ -66,6 +66,17 @@ test.describe('Branch select', () => {
     await page.getByRole('option', { name: 'All branches' }).click();
     await page.keyboard.press('Escape');
     await expect(select).toHaveText(/All branches/);
+
+    // A branch picked over All branches, then unticked, reads the default branch.
+    await select.click();
+    await page.getByRole('option', { name: 'feature/scope' }).click();
+    await page.getByRole('option', { name: 'feature/scope' }).click();
+    await page.keyboard.press('Escape');
+    await expect(select).toHaveText(/Default branch \(main\)/);
+    await expect(page.getByRole('button', { name: 'Branches: Default branch (main)' })).toBeVisible();
+    await select.click();
+    await page.getByRole('option', { name: 'All branches' }).click();
+    await page.keyboard.press('Escape');
 
     await filters.getByRole('button', { name: 'Reset' }).click();
     await expect(select).toHaveText(/Default branch \(main\)/);

@@ -262,7 +262,7 @@ export const SCENARIOS: Scenario[] = [
       await pause(page, 800);
       await page.getByRole('dialog').getByRole('button', { name: 'Last 90 days' }).click();
       await pause(page, 1500);
-      await page.getByRole('combobox', { name: 'Branch policy' }).click();
+      await page.getByRole('button', { name: /^Branches:/ }).click();
       await pickInPopup(page, 1);
       await pause(page, 1200);
       await page.getByRole('checkbox', { name: 'Full runs only' }).click();

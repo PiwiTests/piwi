@@ -4,8 +4,8 @@
  * policy, the list opens with what the scope reads while nothing is picked, the
  * default value (the default branch, the default environment) or every value,
  * and the button names it. Picking values replaces the policy, unticking the
- * last one brings it back, and choosing a policy option clears the values.
- * Attributes land on the select.
+ * last one returns to the default, and choosing a policy option clears the
+ * values. Attributes land on the select.
  */
 import type { HelpTopicKey } from '~/utils/help-content';
 
@@ -17,6 +17,8 @@ const model = defineModel<{ picked: string[]; all: boolean }>({ required: true }
 const props = withDefaults(
   defineProps<{
     items: Array<{ label: string; value: string }>;
+    /** What the select filters, which leads its accessible name ("Branches: main"). */
+    name: string;
     icon: string;
     /** How several picked values read: "3 branches". */
     plural: string;
@@ -34,28 +36,28 @@ const DEFAULT = '\u0000default';
 const ALL = '\u0000all';
 const isPolicy = (value: string) => value === DEFAULT || value === ALL;
 
-const menuItems = computed(() =>
-  props.policy
-    ? [
-        [
-          { label: props.policy.defaultLabel, value: DEFAULT },
-          { label: props.policy.allLabel, value: ALL },
-        ],
-        props.items,
-      ]
-    : props.items,
-);
+const menuItems = computed(() => {
+  if (!props.policy) return props.items;
+  const options = [
+    { label: props.policy.defaultLabel, value: DEFAULT },
+    { label: props.policy.allLabel, value: ALL },
+  ];
+  return props.items.length > 0 ? [options, props.items] : [options];
+});
 
 /** What the list ticks: the picked values, else the policy in force. */
 const ticked = computed(() =>
   model.value.picked.length > 0 || !props.policy ? model.value.picked : [model.value.all ? ALL : DEFAULT],
 );
 
+// A value picked sets the policy back to the default, so unticking the last one
+// returns there; unticking the policy in force alone keeps it.
 function select(next: string[]) {
   const policy = next.find((value) => isPolicy(value) && !ticked.value.includes(value));
+  const picked = next.filter((value) => !isPolicy(value));
   model.value = policy
     ? { picked: [], all: policy === ALL }
-    : { picked: next.filter((value) => !isPolicy(value)), all: model.value.all };
+    : { picked, all: picked.length > 0 ? false : model.value.all };
 }
 
 const shown = computed(() => {
@@ -77,6 +79,7 @@ const shown = computed(() => {
       multiple
       size="sm"
       class="min-w-[160px] max-w-80"
+      :aria-label="`${name}: ${shown}`"
       v-bind="$attrs"
       @update:model-value="select($event as string[])"
     >

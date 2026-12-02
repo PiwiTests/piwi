@@ -134,7 +134,7 @@ export const ANALYTICS_ANCHORS = [
     pages: DASHBOARD_PAGES,
     describes:
       'The environment select of the Filters block, its list opening with the policy: each project’s default environment only, or every environment.',
-    shownWhen: 'While a project in reach has a default environment.',
+    shownWhen: 'While a project in reach has a default environment, or All environments is on.',
     help: 'analytics.environment-policy',
     doc: 'features/analytics#environment-policy',
     sample: { route: '/analytics' },
