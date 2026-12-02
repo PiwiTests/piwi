@@ -94,6 +94,8 @@ interface TraceBundle {
   snapshotView?: TraceSnapshotsResponse;
   /** The trace model, once a view has built it. */
   model?: TraceModel;
+  /** What the call log of each action says, once the attempt diff has read it. */
+  callLogs?: AttemptCallLogs;
 }
 
 /** One ZIP entry kept compressed, detached from its archive, until a view asks for it. */
@@ -548,7 +550,8 @@ export async function getTraceModelFromBlob(blobPath: string): Promise<TraceMode
 export async function getTraceCallLogsFromBlob(blobPath: string): Promise<AttemptCallLogs | null> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle?.parsed) return null;
-  return traceCallLogs(bundle.parsed, traceModelOf(bundle, bundle.parsed));
+  bundle.callLogs ??= traceCallLogs(bundle.parsed, traceModelOf(bundle, bundle.parsed));
+  return bundle.callLogs;
 }
 
 /** One action of a stored trace in detail: its arguments, call log, error and stack. */

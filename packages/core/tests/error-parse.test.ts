@@ -8,6 +8,7 @@ import {
   extractStackFrames,
   extractTopFrame,
   extractTopFrameFile,
+  readCallLogLines,
   readLocatorHeader,
   stripAnsi,
   withoutStackFrames,
@@ -749,5 +750,27 @@ describe('parsing time stays linear in the text', () => {
     expect(extractStackFrames('Error: boom\r\n\r\n    at f (/app/a.spec.ts:3:4)\r\n')).toEqual([
       { file: '/app/a.spec.ts', line: 3, column: 4 },
     ]);
+  });
+});
+
+describe('readCallLogLines', () => {
+  test("reads a trace's lines, an error's bulleted lines alike", () => {
+    const lines = [
+      "waiting for getByRole('button')",
+      'locator resolved to <button disabled>Pay</button>',
+      'element is not enabled',
+    ];
+    expect(readCallLogLines(lines)).toMatchObject({ state: 'not-enabled', stateLine: 'element is not enabled' });
+    expect(readCallLogLines(lines.map((line) => `  - ${line}`))).toEqual(readCallLogLines(lines));
+  });
+
+  test('a hover or a drag that found its element visible and stable reads it as ready', () => {
+    const lines = [
+      'attempting hover action',
+      'element is not visible',
+      'retrying hover action, attempt #1',
+      'element is visible and stable',
+    ];
+    expect(readCallLogLines(lines).state).toBe('resolved');
   });
 });

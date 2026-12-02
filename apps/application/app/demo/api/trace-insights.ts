@@ -52,6 +52,8 @@ interface DemoTraceBundle {
   embedsSources: boolean;
   /** The trace model, once a view has built it. */
   model?: TraceModel;
+  /** What the call log of each action says, once the attempt diff has read it. */
+  callLogs?: AttemptCallLogs;
   /** Bytes of an `aria/*`, `screenshots/*` or `screencast/*` entry, or null when absent. */
   readSnapshot: (file: string) => Uint8Array | null;
 }
@@ -196,7 +198,8 @@ export async function demoTraceCallLogs(testRunsCaseId: number): Promise<Attempt
   const { path } = await resolveCaseTrace(testRunsCaseId);
   const bundle = path ? await getTraceBundle(path) : null;
   if (!bundle?.parsed) return null;
-  return traceCallLogs(bundle.parsed, demoTraceModelOf(bundle, bundle.parsed));
+  bundle.callLogs ??= traceCallLogs(bundle.parsed, demoTraceModelOf(bundle, bundle.parsed));
+  return bundle.callLogs;
 }
 
 /** GET /api/test-run-cases/:id/trace-network — mirrors trace-network.get.ts. */

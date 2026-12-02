@@ -30,9 +30,18 @@ const DISABLED_EXPECT = [
   '  unexpected value "disabled"',
 ];
 
+/** A passing `toHaveText`, as Playwright 1.65 records it: the check that passed logs no line of its own. */
+const PASSED_EXPECT = [
+  "waiting for getByTestId('cart-total')",
+  '  locator resolved to <strong>$95.00</strong>',
+  '  unexpected value "$95.00"',
+  '  locator resolved to <strong>$85.50</strong>',
+];
+
 describe('callLogFacts', () => {
   test('a click on a disabled button: its state, the element, its retries and what it waited for', () => {
-    expect(callLogFacts(DISABLED_CLICK)).toEqual({
+    expect(callLogFacts(DISABLED_CLICK, true)).toEqual({
+      failed: true,
       state: 'not-enabled',
       stateLine: 'element is not enabled',
       resolvedTo: '<button id="pay" disabled class="primary">Confirming total…</button>',
@@ -41,45 +50,95 @@ describe('callLogFacts', () => {
     });
   });
 
-  test("an assertion's retries are its checks after the first", () => {
-    const facts = callLogFacts(DISABLED_EXPECT);
-    expect(facts.retries).toBe(2);
-    expect(facts.resolvedTo).toBe('<button disabled>Pay now</button>');
+  test('a failed assertion: the value it received, and its checks after the first', () => {
+    const facts = callLogFacts(DISABLED_EXPECT, true);
+    expect(facts).toMatchObject({
+      received: '"disabled"',
+      retries: 2,
+      resolvedTo: '<button disabled>Pay now</button>',
+    });
     expect(facts.waitedFor).toEqual([]);
   });
 
+  test('a passed assertion: each check that failed before the one that passed is a retry', () => {
+    expect(callLogFacts(PASSED_EXPECT, false)).toEqual({
+      failed: false,
+      retries: 1,
+      resolvedTo: '<strong>$85.50</strong>',
+      waitedFor: [],
+    });
+  });
+
+  test('a call that passed has no state: one its log reported before it passed is stale', () => {
+    const facts = callLogFacts(
+      ["waiting for locator('#name')", 'attempting fill action', '  element is not enabled', 'retrying fill action'],
+      false,
+    );
+    expect(facts.state).toBeUndefined();
+    expect(facts.retries).toBe(1);
+  });
+
+  test('counts the retries of an action named in several words', () => {
+    const lines = [
+      'attempting select option action',
+      'retrying select option action, attempt #1',
+      'retrying move and up action',
+    ];
+    expect(callLogFacts(lines, false).retries).toBe(2);
+  });
+
+  test('reads the lines of an error, bulleted', () => {
+    expect(
+      callLogFacts(
+        DISABLED_CLICK.map((line) => `  - ${line.trim()}`),
+        true,
+      ),
+    ).toEqual(callLogFacts(DISABLED_CLICK, true));
+  });
+
   test('names the element that took the pointer events', () => {
-    const facts = callLogFacts([
-      "waiting for getByRole('button', { name: 'Pay' })",
-      '  locator resolved to <button>Pay</button>',
-      'attempting click action',
-      '  waiting for element to be visible, enabled and stable',
-      '  element is visible, enabled and stable',
-      '  scrolling into view if needed',
-      '  done scrolling',
-      '  <div class="overlay"></div> intercepts pointer events',
-      'retrying click action',
-    ]);
+    const facts = callLogFacts(
+      [
+        "waiting for getByRole('button', { name: 'Pay' })",
+        '  locator resolved to <button>Pay</button>',
+        'attempting click action',
+        '  waiting for element to be visible, enabled and stable',
+        '  element is visible, enabled and stable',
+        '  scrolling into view if needed',
+        '  done scrolling',
+        '  <div class="overlay"></div> intercepts pointer events',
+        'retrying click action',
+      ],
+      true,
+    );
     expect(facts.state).toBe('intercepts-pointer');
     expect(facts.interceptedBy).toBe('<div class="overlay"></div>');
     expect(facts.retries).toBe(1);
   });
 
-  test('a locator that matched nothing, and a log with nothing to read', () => {
-    expect(callLogFacts(["waiting for locator('#missing')"])).toEqual({
+  test('a locator that matched nothing, how many a count matched, and a log with nothing to read', () => {
+    expect(callLogFacts(["waiting for locator('#missing')"], true)).toEqual({
+      failed: true,
       state: 'not-found',
       stateLine: "waiting for locator('#missing')",
       retries: 0,
       waitedFor: [],
     });
-    expect(callLogFacts([])).toEqual({ state: 'unknown', retries: 0, waitedFor: [] });
+    expect(callLogFacts(["waiting for locator('li')", '  locator resolved to 0 elements'], true)).toMatchObject({
+      state: 'resolved-count',
+      matched: 0,
+    });
+    expect(callLogFacts([], true)).toEqual({ failed: true, state: 'unknown', retries: 0, waitedFor: [] });
   });
 
   test('hides a secret the element printed', () => {
-    const facts = callLogFacts([
-      "waiting for locator('#token')",
-      '  locator resolved to <input id="token" value="eyJabcdefghij.abcdefghij.abcdefghij"/>',
-    ]);
+    const facts = callLogFacts(
+      [
+        "waiting for locator('#token')",
+        '  locator resolved to <input id="token" value="eyJabcdefghij.abcdefghij.abcdefghij"/>',
+      ],
+      true,
+    );
     expect(facts.resolvedTo).not.toContain('eyJabcdefghij.abcdefghij.abcdefghij');
   });
 });

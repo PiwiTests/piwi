@@ -471,12 +471,17 @@ function readCallLog(text: string): CallLogRead {
   return readCallLogLines(callLogLines(text));
 }
 
+/** A call log line without its indent and its bullet (`  - waiting for …`). */
+export function callLogLineText(line: string): string {
+  return line.trim().replace(/^-\s+/, '');
+}
+
 /**
  * Read a call log's lines, as a trace records them for an action (`log` events) or as an error lists them under
- * `Call log:`, indented or not.
+ * `Call log:`, indented or bulleted or not.
  */
 export function readCallLogLines(raw: readonly string[]): CallLogRead {
-  const lines = raw.map((line) => line.trim()).filter(Boolean);
+  const lines = raw.map(callLogLineText).filter(Boolean);
   const read: CallLogRead = {
     state: 'unknown',
     locator: null,
@@ -541,7 +546,7 @@ export function readCallLogLines(raw: readonly string[]): CallLogRead {
     else if (lower.startsWith('element is not attached') || lower.includes('element was detached'))
       read.state = 'detached';
     else if (lower.includes('intercepts pointer events')) read.state = 'intercepts-pointer';
-    else if (lower.startsWith('element is visible, enabled and stable')) read.state = 'resolved';
+    else if (lower.startsWith('element is visible')) read.state = 'resolved';
     else if (
       /^(?:attempting|performing) \w+ action/.test(lower) &&
       (read.state === 'unknown' || read.state === 'not-found')
