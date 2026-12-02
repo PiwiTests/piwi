@@ -97,6 +97,26 @@ export interface TraceConsoleEntry {
   location?: string | { url?: string; lineNumber?: number; columnNumber?: number; line?: number; column?: number };
 }
 
+/** What the test wrote to its standard output or error, as the runner's trace records it. */
+export interface TraceOutputEntry {
+  stream: 'stdout' | 'stderr';
+  /** At most {@link MAX_OUTPUT_TEXT} characters of it. */
+  text: string;
+  timestamp: number;
+}
+
+/** A page the trace saw opened or closed, a dialog a page opened, or a download a page started. */
+export type TracePageEvent =
+  | { kind: 'page-open'; pageId: string; openerPageId?: string; timestamp: number }
+  | { kind: 'page-close'; pageId: string; timestamp: number }
+  | { kind: 'dialog'; pageId?: string; dialogType: string; message: string; timestamp: number }
+  | { kind: 'download'; pageId?: string; url: string; suggestedFilename: string; timestamp: number };
+
+/** The most output entries and page events a parsed trace keeps, and the longest text of one entry. */
+const MAX_OUTPUT_ENTRIES = 10_000;
+const MAX_PAGE_EVENTS = 10_000;
+const MAX_OUTPUT_TEXT = 4000;
+
 export interface TraceNetworkRequest {
   url: string;
   method: string;
@@ -212,6 +232,10 @@ export interface ParsedTraceData {
   contexts: TraceContextOptions[];
   /** Top-level `error` events — present when the trace recorded a failure. */
   errors: TraceErrorEvent[];
+  /** What the test wrote to stdout and stderr, in trace order (a runner's trace only). */
+  output: TraceOutputEntry[];
+  /** The pages opened and closed, the dialogs and the downloads, in trace order. */
+  pageEvents: TracePageEvent[];
   /** All parsed events (raw), for building the summary. */
   eventCount: number;
   /** True when the failing action was identified by timeout fallback (no action had an error). */
@@ -336,6 +360,27 @@ function pageErrorEntry(params: unknown, timestamp: number): TraceConsoleEntry |
   return { type: 'pageerror', text, timestamp, location: placed ?? undefined };
 }
 
+/** A page's event (`page`, `pageClosed`, `dialog`, `download`) as the parser keeps it, or null for any other event. */
+function readPageEvent(method: unknown, params: unknown, timestamp: number): TracePageEvent | null {
+  if (!params || typeof params !== 'object') return null;
+  const p = params as Record<string, unknown>;
+  const pageId = typeof p.pageId === 'string' ? p.pageId : undefined;
+  const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, MAX_OUTPUT_TEXT) : '');
+  if (method === 'page' && pageId) {
+    return typeof p.openerPageId === 'string'
+      ? { kind: 'page-open', pageId, openerPageId: p.openerPageId, timestamp }
+      : { kind: 'page-open', pageId, timestamp };
+  }
+  if (method === 'pageClosed' && pageId) return { kind: 'page-close', pageId, timestamp };
+  if (method === 'dialog') {
+    return { kind: 'dialog', pageId, dialogType: text(p.type) || 'dialog', message: text(p.message), timestamp };
+  }
+  if (method === 'download') {
+    return { kind: 'download', pageId, url: text(p.url), suggestedFilename: text(p.suggestedFilename), timestamp };
+  }
+  return null;
+}
+
 /** The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden. */
 function readAttachments(value: unknown): TraceAction['attachments'] {
   if (!Array.isArray(value)) return undefined;
@@ -365,6 +410,8 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
   const screencastFrames: TraceScreencastFrame[] = [];
   const contexts: TraceContextOptions[] = [];
   const errors: TraceErrorEvent[] = [];
+  const output: TraceOutputEntry[] = [];
+  const pageEvents: TracePageEvent[] = [];
 
   // Map callId → beforeSnapshot/afterSnapshot from before/after events
   const beforeSnapshots = new Map<string, string>();
@@ -568,6 +615,23 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       if (pointers.afterSnapshot) afterSnapshots.set(callId, pointers.afterSnapshot);
     }
 
+    if (
+      (type === 'stdout' || type === 'stderr') &&
+      typeof evt.text === 'string' &&
+      output.length < MAX_OUTPUT_ENTRIES
+    ) {
+      output.push({
+        stream: type,
+        text: evt.text.slice(0, MAX_OUTPUT_TEXT),
+        timestamp: (evt.timestamp as number) ?? 0,
+      });
+    }
+
+    if (type === 'event' && pageEvents.length < MAX_PAGE_EVENTS) {
+      const pageEvent = readPageEvent(evt.method, evt.params, (evt.time as number) ?? 0);
+      if (pageEvent) pageEvents.push(pageEvent);
+    }
+
     if (type === 'event' && evt.method === 'pageError') {
       const entry = pageErrorEntry(evt.params, (evt.time as number) ?? 0);
       if (entry) consoleEntries.push(entry);
@@ -651,6 +715,8 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
     screencastFrames,
     contexts,
     errors,
+    output,
+    pageEvents,
     failingAction,
     failingActionIndex: failingAction ? failingIndex : -1,
     eventCount: events.length,

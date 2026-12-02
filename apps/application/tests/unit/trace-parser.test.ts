@@ -59,6 +59,8 @@ function makeData(overrides: Partial<ParsedTraceData> = {}): ParsedTraceData {
     failingActionIndex: 0,
     contexts: [],
     errors: [],
+    output: [],
+    pageEvents: [],
     eventCount: 0,
     timeoutFallback: false,
     traceEndTime: 0,

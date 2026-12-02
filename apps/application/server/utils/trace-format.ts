@@ -43,9 +43,6 @@ const REPORTER_ATTACHMENTS = ignored(
 const REPORTER_ANNOTATIONS = ignored(
   "the reporter sends the test's annotations with its result; an imported trace's are not shown",
 );
-const REPORTER_OUTPUT = ignored(
-  "the reporter sends the test's output with its result; an imported trace's is not shown",
-);
 const ACTION_KEYS: Record<string, TraceFormatUse> = {
   type: TYPE,
   callId: read('the action, in every view that names one'),
@@ -220,12 +217,12 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       },
     },
     stdout: {
-      use: REPORTER_OUTPUT,
-      keys: { type: TYPE, text: ignored('see the type'), timestamp: ignored('see the type') },
+      use: read("parseTraceTexts: what the test wrote to stdout, the trace model's events"),
+      keys: { type: TYPE, text: read('what the test wrote'), timestamp: read('its place on the time axis') },
     },
     stderr: {
-      use: REPORTER_OUTPUT,
-      keys: { type: TYPE, text: ignored('see the type'), timestamp: ignored('see the type') },
+      use: read("parseTraceTexts: what the test wrote to stderr, the trace model's events"),
+      keys: { type: TYPE, text: read('what the test wrote'), timestamp: read('its place on the time axis') },
     },
   },
   snapshotKeys: {
@@ -311,9 +308,9 @@ export const TRACE_FORMAT: TraceFormatInventory = {
     console: read('a console message, in an older trace format'),
     __create__: read('a request, in an older trace format'),
     __update__: read("a request's response, in an older trace format"),
-    page: ignored('the pages a trace opened are not listed'),
-    pageClosed: ignored('the pages a trace opened are not listed'),
-    dialog: ignored('a dialog the page opened is not listed'),
-    download: ignored('a download is not listed'),
+    page: read("a page opened, and the page that opened it: the trace model's pages and events"),
+    pageClosed: read("a page closed: the trace model's pages and events"),
+    dialog: read("a dialog a page opened, its type and message: the trace model's events"),
+    download: read("a download a page started, its file name and URL: the trace model's events"),
   },
 };

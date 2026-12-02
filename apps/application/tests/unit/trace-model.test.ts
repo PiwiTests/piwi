@@ -106,6 +106,22 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     expect(model.end).toBeGreaterThan(model.start);
   });
 
+  test("lists what the test wrote, the page's dialog and download, and the popup it opened and closed", () => {
+    const of = (kind: string) => model.events.filter((e) => e.kind === kind);
+    expect(of('stdout')).toEqual([expect.objectContaining({ text: 'stdout: the test starts' })]);
+    expect(of('stderr')).toEqual([expect.objectContaining({ text: 'stderr: a warning the test wrote' })]);
+    expect(of('dialog')).toEqual([expect.objectContaining({ dialogType: 'confirm', text: 'Pay now?' })]);
+    expect(of('download')).toEqual([
+      expect.objectContaining({ text: 'report.txt', url: expect.stringMatching(/\/report\.txt$/) }),
+    ]);
+    const main = model.pages[0]!;
+    const popup = model.pages.find((p) => p.openerId === main.id)!;
+    expect(popup.closed).toBeGreaterThan(popup.firstSeen);
+    expect(of('page-open')).toContainEqual(expect.objectContaining({ pageId: popup.id, openerPageId: main.id }));
+    expect(of('page-close')).toEqual([expect.objectContaining({ pageId: popup.id, at: popup.closed })]);
+    expect(model.events.map((e) => e.at)).toEqual([...model.events.map((e) => e.at)].sort((a, b) => a - b));
+  });
+
   test("keeps a context's emulation options only", () => {
     const options = model.contexts.flatMap((c) => Object.keys(c.options));
     expect(options).toContain('viewport');
@@ -352,6 +368,32 @@ describe("what an action's details hide", () => {
     const shown = JSON.stringify(await Promise.all(['call@1', 'call@2', 'call@3', 'call@4'].map(details)));
     for (const secret of ['hunter2pw', 'KEY12345', 'COOKIE12345', 'typed-secret']) expect(shown).not.toContain(secret);
     expect(shown).toContain('"name":"x-api-key"');
+  });
+});
+
+describe("the credentials of a trace's events", () => {
+  test('in what the test wrote, a dialog and a download', () => {
+    const { model } = synthetic([
+      { type: 'stdout', timestamp: 1, text: `token=${TOKEN}\n` },
+      { type: 'stderr', timestamp: 2, text: 'password: "hunter2pw"\n' },
+      {
+        type: 'event',
+        time: 3,
+        class: 'BrowserContext',
+        method: 'dialog',
+        params: { type: 'prompt', message: `Paste ${TOKEN}` },
+      },
+      {
+        type: 'event',
+        time: 4,
+        class: 'BrowserContext',
+        method: 'download',
+        params: { url: 'https://app.test/export?access_token=SECRET123', suggestedFilename: 'export.csv' },
+      },
+    ]);
+    const shown = JSON.stringify(model.events);
+    for (const secret of [TOKEN, 'hunter2pw', 'SECRET123']) expect(shown).not.toContain(secret);
+    expect(model.events.map((e) => e.kind)).toEqual(['stdout', 'stderr', 'dialog', 'download']);
   });
 });
 

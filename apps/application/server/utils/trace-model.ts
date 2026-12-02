@@ -8,6 +8,7 @@ import {
   HIDDEN_VALUE,
   hideSecretsInError,
   hideSecretsInLog,
+  hideSecretsInOutput,
   hideSecretsInText,
   isSecretLocator,
   isSecretName,
@@ -27,7 +28,13 @@ import type {
   TraceSnapshotPhase,
 } from '../../types/api';
 import { readAssertion } from './trace-call-values';
-import { SHOWN_CONTEXT_OPTIONS, type ParsedTraceData, type TraceAction, type TraceSourceFrame } from './trace-events';
+import {
+  SHOWN_CONTEXT_OPTIONS,
+  type ParsedTraceData,
+  type TraceAction,
+  type TracePageEvent,
+  type TraceSourceFrame,
+} from './trace-events';
 import {
   buildTraceCallStack,
   type RawStackFrame,
@@ -133,6 +140,45 @@ function capturedPhases(
 }
 
 /**
+ * A page's event as the model lists it: a dialog's message and a download's file name and URL with their credentials
+ * hidden, a page opened or closed with no text.
+ */
+function pageEventOf(wall: (ms: number) => number): (event: TracePageEvent) => TraceModelEvent {
+  return (event) => {
+    const at = wall(event.timestamp);
+    const page = event.pageId ? { pageId: event.pageId } : {};
+    switch (event.kind) {
+      case 'page-open':
+        return {
+          kind: 'page-open',
+          at,
+          text: '',
+          ...page,
+          ...(event.openerPageId ? { openerPageId: event.openerPageId } : {}),
+        };
+      case 'page-close':
+        return { kind: 'page-close', at, text: '', ...page };
+      case 'dialog':
+        return {
+          kind: 'dialog',
+          at,
+          text: hideSecretsInText(event.message).slice(0, MAX_TEXT),
+          dialogType: event.dialogType,
+          ...page,
+        };
+      case 'download':
+        return {
+          kind: 'download',
+          at,
+          text: hideSecretsInText(event.suggestedFilename).slice(0, MAX_TEXT),
+          url: hideStepTextSecrets(event.url).slice(0, MAX_TEXT),
+          ...page,
+        };
+    }
+  };
+}
+
+/**
  * Where the test made a call, from the `.stacks` file: the innermost frame of the first of its parts the file holds a
  * stack for. What a library trace, whose `before` events record no stack, has for a location.
  */
@@ -196,16 +242,29 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
   };
   for (const action of actions) seePage(action.pageId, action.start);
   for (const frame of parsed.screencastFrames) seePage(frame.pageId, wall(frame.timestamp));
+  for (const event of parsed.pageEvents) seePage(event.pageId, wall(event.timestamp));
+  const openers = new Map<string, string>();
+  const closed = new Map<string, number>();
+  for (const event of parsed.pageEvents) {
+    if (event.kind === 'page-open' && event.openerPageId) openers.set(event.pageId, event.openerPageId);
+    if (event.kind === 'page-close') closed.set(event.pageId, wall(event.timestamp));
+  }
 
-  const events: TraceModelEvent[] = parsed.consoleEntries
-    .map((entry): TraceModelEvent => {
+  const events: TraceModelEvent[] = [
+    ...parsed.consoleEntries.map((entry): TraceModelEvent => {
       const text = hideSecretsInText(stripAnsi(entry.text)).slice(0, MAX_TEXT);
       const at = wall(entry.timestamp ?? 0);
       return entry.type === 'pageerror'
         ? { kind: 'page-error', at, text }
         : { kind: 'console', at, text, level: entry.type };
-    })
-    .sort((a, b) => a.at - b.at);
+    }),
+    ...parsed.output.map((entry): TraceModelEvent => ({
+      kind: entry.stream,
+      at: wall(entry.timestamp),
+      text: hideSecretsInOutput(entry.text).trimEnd().slice(0, MAX_TEXT),
+    })),
+    ...parsed.pageEvents.map(pageEventOf(wall)),
+  ].sort((a, b) => a.at - b.at);
 
   const end = wall(parsed.traceEndTime);
   let start = end;
@@ -238,7 +297,15 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
         options,
       };
     }),
-    pages: [...pages].map(([id, firstSeen]) => ({ id, firstSeen })).sort((a, b) => a.firstSeen - b.firstSeen),
+    pages: [...pages]
+      .map(([id, firstSeen]) => {
+        const page: TraceModel['pages'][number] = { id, firstSeen };
+        const opener = openers.get(id);
+        if (opener) page.openerId = opener;
+        if (closed.has(id)) page.closed = closed.get(id);
+        return page;
+      })
+      .sort((a, b) => a.firstSeen - b.firstSeen),
     actions: actions.slice(0, MAX_MODEL_ACTIONS),
     events: events.slice(0, MAX_MODEL_EVENTS),
     errors: parsed.errors

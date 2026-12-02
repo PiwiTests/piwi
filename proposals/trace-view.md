@@ -25,11 +25,13 @@ discount test's newest flaky run. G6: `trace-action` also returns what a call re
 an assertion's matcher with what it expected and received, and the names of the attachments an action made; what a call
 read from a field that holds a secret is hidden whole. G9: `trace-action` returns the stack of every action, each frame
 with its source when the trace embeds it, and the model gives a library trace's actions, which record no stack inline,
-their call site from the `.stacks` file. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace
-evidence: closing the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision
-of 2026-12-02 states what happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and
-9), gives the Timeline and the trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to
-X16) and records four decisions (section 14). The defects' issues: B1
+their call site from the `.stacks` file. G8 and G7: the trace model's events also list what the test wrote to stdout and
+stderr, each dialog and download, and each page opened or closed, and its pages name their opener and when they were
+closed; the Timeline does not read them yet (T12). Everything else is to build. Supersedes the plan of 2026-11-24
+(*Trace evidence: closing the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The
+revision of 2026-12-02 states what happens to the Timeline (section 6.3), measures parity on the trace view page
+(sections 5 and 9), gives the Timeline and the trace view one action list (T12), adds the items built on the rest of
+Piwi's data (X10 to X16) and records four decisions (section 14). The defects' issues: B1
 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3
 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
