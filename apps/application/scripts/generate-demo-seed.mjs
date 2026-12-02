@@ -194,6 +194,24 @@ for (const story of FAILURE_STORIES) {
 
 // ── Demo data ─────────────────────────────────────────────────────────────
 
+// The newest day of the seed's history: the checkout project's latest push runs at this time.
+const BASE_START_MS = new Date('2025-04-25T08:30:00Z').getTime();
+/** Midnight UTC of the newest day. */
+const NEWEST_DAY_MS = Date.UTC(
+  new Date(BASE_START_MS).getUTCFullYear(),
+  new Date(BASE_START_MS).getUTCMonth(),
+  new Date(BASE_START_MS).getUTCDate(),
+);
+/**
+ * The day of each project's first CI run, in days before the newest day: E2E Checkout, API Integration and UI
+ * Components have run for 90 days, Mobile Safari and Web Dashboard started later. The runs older than the stored
+ * history are in the archived rollups.
+ */
+const PROJECT_FIRST_DAY = { 1: 89, 2: 89, 3: 89, 4: 37, 5: 61 };
+/** When a project was created: the morning before its first CI run. */
+const projectCreatedAt = (projectId) =>
+  Math.floor((NEWEST_DAY_MS - (PROJECT_FIRST_DAY[projectId] + 1) * 86_400_000 + 10 * 3_600_000) / 1000);
+
 // Tags
 // Colors come from the curated TAG_COLOR_PALETTE (Tailwind 500 shades) so the
 // demo shows the same tag styling users get. Keep them hex — TagBadge accepts
@@ -266,7 +284,7 @@ const PROJECTS = [
     name: 'e2e-checkout',
     label: 'E2E Checkout',
     description: 'End-to-end tests for the checkout flow',
-    created_at: ts('2025-03-01'),
+    created_at: projectCreatedAt(1),
     updated_at: ts('2025-04-25T08:30:00'),
     // Targets the checkout suite misses, so the demo report has missed targets in its risks.
     targets: { testPassRate: 99, maxFlakyTests: 2, maxMedianTimeToFixDays: 3 },
@@ -288,7 +306,7 @@ const PROJECTS = [
     name: 'api-integration',
     label: 'API Integration',
     description: 'Integration tests for REST API endpoints',
-    created_at: ts('2025-02-15'),
+    created_at: projectCreatedAt(2),
     updated_at: ts('2025-04-25T07:15:00'),
     // The API serves several tenants from one build: every run Piwi starts, and every command it gives to copy, picks
     // this one.
@@ -367,7 +385,7 @@ const PROJECTS = [
     name: 'ui-components',
     label: 'UI Components',
     description: 'Visual regression tests for UI components',
-    created_at: ts('2025-01-10'),
+    created_at: projectCreatedAt(3),
     updated_at: ts('2025-04-24T16:45:00'),
     // Targets the component suite meets.
     targets: { testPassRate: 60, maxOpenClusterAgeDays: 400 },
@@ -381,7 +399,7 @@ const PROJECTS = [
     name: 'mobile-safari',
     label: 'Mobile Safari',
     description: 'Mobile Safari browser compatibility tests',
-    created_at: ts('2025-04-01'),
+    created_at: projectCreatedAt(4),
     updated_at: ts('2025-04-20T12:00:00'),
     // Project-level declines with no evidence behind them, so the demo shows the
     // `declined` state: the Timeline tab offers no "Add marker" control here, and
@@ -395,7 +413,7 @@ const PROJECTS = [
     name: 'web-dashboard',
     label: 'Web Dashboard',
     description: 'Cross-browser tests for the SaaS admin dashboard',
-    created_at: ts('2025-02-20'),
+    created_at: projectCreatedAt(5),
     updated_at: ts('2025-04-25T09:10:00'),
     ci_rerun: jenkinsRerun('rerun-dashboard', 'admin-dashboard/e2e'),
   },
@@ -607,9 +625,9 @@ const BUG_REPORTS = [
       extensionVersion: '0.41.0',
     },
     language: 'en',
-    closed_at: BUG_REPORT_TIME + 86_400,
+    closed_at: BUG_REPORT_TIME - 6 * 3600,
     created_at: BUG_REPORT_TIME - 86_400,
-    updated_at: BUG_REPORT_TIME + 86_400,
+    updated_at: BUG_REPORT_TIME - 6 * 3600,
   },
 ];
 const BUG_REPRODUCTIONS = [
@@ -724,7 +742,6 @@ const TEST_SUITES = [];
 const TEST_CASES = [];
 let tsId = 1;
 let tcId = 1;
-const suiteNow = ts('2025-03-01');
 const suiteLookup = {}; // projectId → filePath → suiteId
 const caseIdsByProject = {}; // projectId → [caseId] (in DEMO_PROJECTS order)
 const caseById = new Map(); // caseId → { projectId, file, title, declLine, declColumn }
@@ -800,8 +817,8 @@ for (const proj of DEMO_PROJECTS) {
       suite_path: def.suitePath.join('\x1f'),
       mode: def.mode,
       annotations: JSON.stringify(def.annotations),
-      created_at: suiteNow,
-      updated_at: suiteNow,
+      created_at: 0,
+      updated_at: 0,
     });
     tsId++;
   }
@@ -825,8 +842,8 @@ for (const proj of DEMO_PROJECTS) {
       priority: demoTestMeta(c.file, proj.cases.indexOf(c))?.priority ?? null,
       feature: demoTestMeta(c.file, proj.cases.indexOf(c))?.feature ?? null,
       link: null,
-      created_at: suiteNow,
-      updated_at: suiteNow,
+      created_at: 0,
+      updated_at: 0,
     });
     caseIdsByProject[proj.id].push(tcId);
     caseById.set(tcId, { projectId: proj.id, ...c });
@@ -1009,8 +1026,6 @@ const CLUSTER_FIXES = {
   10: { verification: 'diagnosis-verified', openHours: 26, quiet: [0, 3] },
 };
 
-// The newest day of the seed's history: the checkout project's latest push runs at this time.
-const BASE_START_MS = new Date('2025-04-25T08:30:00Z').getTime();
 /** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
 const HISTORY_DAYS = 14;
 
@@ -1027,11 +1042,7 @@ function projectSchedule(projectId, releases = new Map()) {
     const [h, m] = hhmm.split(':').map(Number);
     return dayStartMs + (h * 60 + m) * 60_000;
   };
-  const newestDay = Date.UTC(
-    new Date(BASE_START_MS).getUTCFullYear(),
-    new Date(BASE_START_MS).getUTCMonth(),
-    new Date(BASE_START_MS).getUTCDate(),
-  );
+  const newestDay = NEWEST_DAY_MS;
   const events = [];
   for (let day = 0; day < HISTORY_DAYS; day++) {
     const dayStartMs = newestDay - day * 86_400_000;
@@ -1076,6 +1087,19 @@ const SCHEDULES = Object.fromEntries(
     projectSchedule(Number(id), Number(id) === 1 ? CHECKOUT_RELEASES : new Map()),
   ]),
 );
+
+// A project's tests and their files were created by its first CI run, its nightly run of `PROJECT_FIRST_DAY`.
+for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
+  const [h, m] = cfg.nightly.split(':').map(Number);
+  const firstRunSec = Math.floor(
+    (NEWEST_DAY_MS - PROJECT_FIRST_DAY[projectId] * 86_400_000 + (h * 60 + m) * 60_000) / 1000,
+  );
+  for (const row of [...TEST_SUITES, ...TEST_CASES]) {
+    if (row.project_id !== Number(projectId)) continue;
+    row.created_at = firstRunSec;
+    row.updated_at = firstRunSec;
+  }
+}
 
 // The Playwright baseURL of e2e-checkout's runs in each environment; developers'
 // runs alternate between two local servers.
@@ -4159,8 +4183,8 @@ const USERS = [...DEMO_USERS]
     name: u.name,
     email: u.email,
     email_verified: 1,
-    created_at: ts('2025-02-01'),
-    updated_at: ts('2025-02-01'),
+    created_at: ts('2025-01-20'),
+    updated_at: ts('2025-01-20'),
   }));
 
 const accessCreatedAt = new Date('2025-02-10').getTime(); // timestamp_ms columns
@@ -4422,13 +4446,13 @@ const aboutGroup = (id) => ({
   subject_name: DEMO_GROUPS.find((g) => g.id === id).name,
 });
 const AUDIT_EVENTS = [
-  auditEvent('2025-02-01T09:00:00', 'auth.setup', null, aboutUser('demo-admin')),
-  auditEvent('2025-02-01T09:01:00', 'auth.sign-in', 'demo-admin', {
+  auditEvent('2025-01-20T09:00:00', 'auth.setup', null, aboutUser('demo-admin')),
+  auditEvent('2025-01-20T09:01:00', 'auth.sign-in', 'demo-admin', {
     ...aboutUser('demo-admin'),
     details: { method: 'password' },
   }),
   ...['quinn-qa-lead', 'jordan-qa', 'priya-api', 'ci-uploader', 'sam-checkout'].map((username, i) =>
-    auditEvent(`2025-02-01T09:0${i + 2}:00`, 'user.created', 'demo-admin', {
+    auditEvent(`2025-01-20T09:0${i + 2}:00`, 'user.created', 'demo-admin', {
       ...aboutUser(username),
       details: { role: 'member' },
     }),
@@ -4490,7 +4514,7 @@ const AUDIT_EVENTS = [
     ip: '198.51.100.7',
     details: { from: 'contributor', to: 'viewer', project: 'e2e-checkout' },
   }),
-  auditEvent('2025-02-01T09:07:00', 'user.created', 'demo-admin', {
+  auditEvent('2025-01-20T09:07:00', 'user.created', 'demo-admin', {
     ...aboutUser('noah-newcomer'),
     details: { role: 'member' },
   }),
@@ -6314,7 +6338,7 @@ function collectAnchorSec() {
 const ANCHOR_SEC = collectAnchorSec();
 
 // ── Hand-back outcomes and diagnosis ratings (rng-free) ────────────────────
-// What became of what Piwi handed back over the last weeks, so the Analytics
+// What became of what Piwi handed back over the 14 stored days, so the Analytics
 // page's Hand-back outcomes section and the AI usage panel have something to
 // read: locator heals adopted and verified, auto-heal pull requests merged and
 // one closed, diagnoses rated and confirmed by the fix, failed gates with one
@@ -6358,7 +6382,7 @@ const HANDBACK_OUTCOMES = [];
       recommendedSig: `demo-sig-${i + 1}`,
       failingRunId: 0,
     };
-    const base = 24 - i * 2;
+    const base = 13 - i;
     add({
       kind: 'locator-heal',
       subject_type: 'test-case',
@@ -6403,7 +6427,7 @@ const HANDBACK_OUTCOMES = [];
       suggestion_key: key,
       outcome: 'suggested',
       details,
-      at: daysAgo(22 - n * 3),
+      at: daysAgo(13 - n * 2),
     });
     if (n <= 3)
       add({
@@ -6413,7 +6437,7 @@ const HANDBACK_OUTCOMES = [];
         suggestion_key: key,
         outcome: 'applied',
         details,
-        at: daysAgo(21 - n * 3),
+        at: daysAgo(12 - n * 2),
       });
     if (n <= 2)
       add({
@@ -6423,7 +6447,7 @@ const HANDBACK_OUTCOMES = [];
         suggestion_key: key,
         outcome: 'verified',
         details,
-        at: daysAgo(20 - n * 3),
+        at: daysAgo(11 - n * 2),
       });
     if (n === 4)
       add({
@@ -6433,7 +6457,7 @@ const HANDBACK_OUTCOMES = [];
         suggestion_key: key,
         outcome: 'rejected',
         details,
-        at: daysAgo(8),
+        at: daysAgo(4),
       });
   }
 
@@ -6478,7 +6502,7 @@ const HANDBACK_OUTCOMES = [];
       subject_id: n,
       outcome: 'suggested',
       details,
-      at: daysAgo(26 - n * 4),
+      at: daysAgo(13 - n * 2),
     });
     if (n === 3) {
       add({
@@ -6487,7 +6511,7 @@ const HANDBACK_OUTCOMES = [];
         subject_id: n,
         outcome: 'rejected',
         details,
-        at: daysAgo(13),
+        at: daysAgo(6),
       });
       add({
         kind: 'gate',
@@ -6495,7 +6519,7 @@ const HANDBACK_OUTCOMES = [];
         subject_id: n,
         outcome: 'regressed',
         details: { ...details, clusterId: 1 },
-        at: daysAgo(11),
+        at: daysAgo(5),
       });
     }
   }
@@ -8528,19 +8552,15 @@ const DEPLOY_MARKERS = [];
 }
 
 // ── Archived daily rollups (own clock) ──────────────────────────────────────
-// The seed stores 14 days of runs, as an instance whose retention keeps 14 days does. The runs of the 76 days
-// before were deleted by that retention, which added their numbers to the archived rows of `analytics_daily_rollups`
-// (`archiveRunsIntoRollups`), so the trends and the period comparisons read 90 days. One full-run cell per project
+// The seed stores 14 days of runs, as an instance whose retention keeps 14 days does. The runs of the days before,
+// back to the project's first run (`PROJECT_FIRST_DAY`), were deleted by that retention, which added their numbers to
+// the archived rows of `analytics_daily_rollups` (`archiveRunsIntoRollups`), so the trends and the period comparisons
+// read up to 90 days. One full-run cell per project
 // and day, on the project's environment and default branch, at the project's cadence: its nightly run, and on a
 // working day its push runs. The failures thin out further back, before the stories that fail now began.
-const ROLLUP_ARCHIVE_DAYS = 90;
 const ANALYTICS_DAILY_ROLLUPS = [];
 {
-  const newestDay = Date.UTC(
-    new Date(BASE_START_MS).getUTCFullYear(),
-    new Date(BASE_START_MS).getUTCMonth(),
-    new Date(BASE_START_MS).getUTCDate(),
-  );
+  const newestDay = NEWEST_DAY_MS;
   const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
   for (const project of DEMO_PROJECTS) {
     const cfg = PROJECT_CONFIGS[project.id];
@@ -8556,7 +8576,7 @@ const ANALYTICS_DAILY_ROLLUPS = [];
     const failedMs =
       mean(executions.filter((row) => row.status === 'failed').map((row) => row.duration)) || cfg.baseAvg;
     const jitter = (value, spread) => Math.round(value * (1 + (clock() - 0.5) * spread));
-    for (let day = HISTORY_DAYS; day < ROLLUP_ARCHIVE_DAYS; day++) {
+    for (let day = HISTORY_DAYS; day <= PROJECT_FIRST_DAY[project.id]; day++) {
       const dayStartMs = newestDay - day * 86_400_000;
       const weekday = new Date(dayStartMs).getUTCDay();
       const workingDay = weekday >= 1 && weekday <= 5;
