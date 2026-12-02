@@ -16,6 +16,7 @@ import type { PageStateLike } from '#shared/page-state';
 import { requestRouteKey } from '#shared/utils/route';
 import { SLOWER_FACTOR, isMuchSlower, stepMatchKey } from '#shared/duration-standout';
 import { isConsoleErrorType, isPageErrorType } from '#shared/console-entries';
+import type { CallLogFacts } from '#shared/call-log-facts';
 
 /** One attempt's evidence, as loaded from its execution row. All fields optional. */
 export interface AttemptEvidence {
@@ -27,6 +28,15 @@ export interface AttemptEvidence {
   pageState?: PageStateLike | null;
   ariaSnapshot?: string | null;
   duration?: number | null;
+  /** What the call log of each action of the attempt's trace says, when the attempt kept a trace. */
+  callLogs?: AttemptCallLogs | null;
+}
+
+/** The actions of an attempt's trace that have a call log, in order, with what each log says. */
+export interface AttemptCallLogs {
+  actions: Array<{ title: string; facts: CallLogFacts }>;
+  /** The index in `actions` of the action that failed the attempt, when it has a call log. */
+  failingIndex?: number;
 }
 
 export interface AttemptStep {
@@ -56,7 +66,15 @@ export interface AttemptConsoleEntry {
   text?: string | null;
 }
 
-export type AttemptDiffKind = 'error' | 'network' | 'console' | 'step' | 'duration' | 'page-state' | 'aria';
+export type AttemptDiffKind =
+  | 'error'
+  | 'call-log'
+  | 'network'
+  | 'console'
+  | 'step'
+  | 'duration'
+  | 'page-state'
+  | 'aria';
 
 export interface AttemptDiffEntry {
   kind: AttemptDiffKind;
@@ -84,12 +102,13 @@ export type AttemptDiff = AttemptDiffEntry[];
 /** Kinds in most-diagnostic-first order; used to rank the final list. */
 const KIND_RANK: Record<AttemptDiffKind, number> = {
   error: 0,
-  network: 1,
-  console: 2,
-  step: 3,
-  duration: 4,
-  'page-state': 5,
-  aria: 6,
+  'call-log': 1,
+  network: 2,
+  console: 3,
+  step: 4,
+  duration: 5,
+  'page-state': 6,
+  aria: 7,
 };
 
 /** A request is treated as failed when the server erred or the request never completed. */
@@ -193,6 +212,10 @@ export function diffAttempts(failing: AttemptEvidence, passing: AttemptEvidence)
       ref: { section: 'executionError' },
     });
   }
+
+  // ── Call log: the failing action's log against the same action's on the pass ─
+  const callLog = callLogDiff(failing.callLogs, passing.callLogs);
+  if (callLog) diffs.push(callLog);
 
   // ── Network: a request that failed on one attempt but not the other ────────
   const failNet = failing.networkRequests ?? [];
@@ -511,4 +534,61 @@ function formatMs(ms: number): string {
   const v = Math.round(ms);
   if (v < 1000) return `${v} ms`;
   return `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)} s`;
+}
+
+/** What a call log's state says of the element, in a reader's words. */
+const STATE_WORDS: Record<CallLogFacts['state'], string> = {
+  'not-found': 'matched no element',
+  'resolved-count': 'matched several elements',
+  resolved: 'ready',
+  hidden: 'hidden',
+  'not-visible': 'not visible',
+  'not-enabled': 'not enabled',
+  'not-editable': 'not editable',
+  inert: 'inert',
+  'not-stable': 'still moving',
+  'outside-viewport': 'outside the viewport',
+  'intercepts-pointer': 'covered by another element',
+  detached: 'detached from the page',
+  navigating: 'waiting for a navigation',
+  unknown: 'ran',
+};
+
+/** What one action's call log says, as a phrase: `not enabled after 6 retries`. */
+function callLogPhrase(facts: CallLogFacts): string {
+  const tries =
+    facts.retries === 0 ? 'on the first try' : `after ${facts.retries} retr${facts.retries === 1 ? 'y' : 'ies'}`;
+  return `${STATE_WORDS[facts.state]} ${tries}`;
+}
+
+/**
+ * The difference between the call log of the action that failed the failing attempt and the call log of the same
+ * action on the passing attempt (the same title, the same occurrence of it), when the element's state or the retries
+ * differ. Null when either attempt kept no trace, or the pass never ran the action.
+ */
+function callLogDiff(
+  failing: AttemptCallLogs | null | undefined,
+  passing: AttemptCallLogs | null | undefined,
+): AttemptDiffEntry | null {
+  const index = failing?.failingIndex;
+  if (!failing || !passing || index === undefined) return null;
+  const failed = failing.actions[index];
+  if (!failed) return null;
+  const occurrence = failing.actions.slice(0, index).filter((a) => a.title === failed.title).length;
+  const sameTitle = passing.actions.filter((a) => a.title === failed.title);
+  const twin = sameTitle[occurrence] ?? sameTitle[sameTitle.length - 1];
+  if (!twin) return null;
+  const [a, b] = [failed.facts, twin.facts];
+  if (a.state === b.state && a.retries === b.retries) return null;
+  const detail = [
+    a.interceptedBy ? `Pointer events went to ${a.interceptedBy}` : null,
+    a.resolvedTo && b.resolvedTo && a.resolvedTo !== b.resolvedTo
+      ? `Resolved to ${a.resolvedTo} on the failing attempt, ${b.resolvedTo} on the pass`
+      : null,
+  ].filter((line): line is string => !!line);
+  return {
+    kind: 'call-log',
+    summary: `"${failed.title}": ${callLogPhrase(a)} on the failing attempt, ${callLogPhrase(b)} on the pass`,
+    detail: detail.length ? detail.join('\n') : null,
+  };
 }

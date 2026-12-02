@@ -208,6 +208,7 @@ import {
   apiGetDemoTraceStacks,
   apiGetDemoTraceModel,
   apiGetDemoTraceAction,
+  demoTraceCallLogs,
   apiGetDemoTraceNetwork,
   apiGetDemoTraceNetworkBody,
   apiGetDemoTraceSnapshots,
@@ -2977,7 +2978,7 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/test-run-cases\/(\d+)\/attempt-diff$/,
     handler: async (m, _b, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'execution', +m[1]!);
-      return getAttemptDiff(await getDemoDb(), +m[1]!);
+      return getAttemptDiff(await getDemoDb(), +m[1]!, { callLogs: demoTraceCallLogs });
     },
   },
   {

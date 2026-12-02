@@ -54,7 +54,7 @@ import {
 import { parsePlaywrightError } from '../error-parse';
 import { failingStepParams } from '../describe-failure';
 import { failureHookContext, type FailureHookContext, type TreeStepLike } from '../step-tree';
-import { diffAttempts, type AttemptDiffEntry, type AttemptEvidence } from '../attempt-diff';
+import { diffAttempts, type AttemptCallLogs, type AttemptDiffEntry, type AttemptEvidence } from '../attempt-diff';
 import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { getEnvironmentDiff } from '../../server/utils/environment-diff';
 import { getPageDiff } from '../../server/utils/page-diff';
@@ -1461,7 +1461,17 @@ async function loadAttemptEvidence(
  * attempt or no failing/passing pair exists. Shared by the REST endpoint and
  * the demo mirror. Never 404s: "not applicable" is a valid answer.
  */
-export async function getAttemptDiff(db: DrizzleDB, id: number): Promise<AttemptDiffResult> {
+/** What the attempt diff reads besides the database: an attempt's trace, which the server and the demo each read. */
+export interface AttemptDiffPorts {
+  /** What the call log of each action of an execution's trace says; null when it kept none. */
+  callLogs?: (executionId: number) => Promise<AttemptCallLogs | null>;
+}
+
+export async function getAttemptDiff(
+  db: DrizzleDB,
+  id: number,
+  ports: AttemptDiffPorts = {},
+): Promise<AttemptDiffResult> {
   const [current] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!current) return { applicable: false, reason: 'not-found', attempts: [], differences: [] };
 
@@ -1544,7 +1554,13 @@ export async function getAttemptDiff(db: DrizzleDB, id: number): Promise<Attempt
 
   const evidenceFor = async (attempt: AttemptMeta): Promise<AttemptEvidence> => {
     const row = rowByRetry.get(attempt.retry);
-    if (row) return loadAttemptEvidence(db, row);
+    if (row) {
+      const [evidence, callLogs] = await Promise.all([
+        loadAttemptEvidence(db, row),
+        ports.callLogs ? ports.callLogs(row.id).catch(() => null) : null,
+      ]);
+      return callLogs ? { ...evidence, callLogs } : evidence;
+    }
     // The attempt was not stored as its own row — only its recorded duration is known.
     return { error: null, duration: attempt.duration ?? null };
   };

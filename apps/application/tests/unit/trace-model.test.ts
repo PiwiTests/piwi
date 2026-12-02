@@ -19,6 +19,7 @@ import {
   buildTraceModel,
   isTraceActionId,
   MAX_MODEL_EVENTS,
+  traceCallLogs,
 } from '../../server/utils/trace-model';
 import { parseZipSync } from '../utils/zip';
 
@@ -46,13 +47,13 @@ function load(fixture: string) {
   const details = (id: string) =>
     buildTraceActionDetails(parsed, model, id, { stacks, readSource, knownTestFilePath: 'evidence.spec.mjs' });
   const byTitle = (title: string) => model.actions.find((a) => a.title === title)!;
-  return { parsed, model, details, byTitle };
+  return { parsed, model, details, byTitle, callLogs: () => traceCallLogs(parsed, model) };
 }
 
 const PROTOCOL_NAME = /^(?:Frame|Page|BrowserContext|Route|Dialog|WebSocketRoute|APIRequestContext|Test)\./;
 
 describe('the trace model of a Playwright 1.65 test-runner trace', () => {
-  const { model, details, byTitle } = load('trace-evidence-1.65.zip');
+  const { model, details, byTitle, callLogs } = load('trace-evidence-1.65.zip');
   const CONFIRM = "Click getByRole('button', { name: 'Confirm' })";
   const FILL = `Fill "${HIDDEN_VALUE}" getByLabel('Email')`;
 
@@ -131,6 +132,20 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     const top = enabled.stack!.frames![0]!;
     expect(top.file).toContain('evidence.spec.mjs');
     expect(top.source?.lines.join('\n')).toContain('toBeEnabled');
+  });
+
+  test("the action details read what the call log says, and so do the attempts' call logs", async () => {
+    const title = "Expect \"toBeEnabled\" getByRole('button', { name: 'Pay now' })";
+    const enabled = await details(byTitle(title).id);
+    expect(enabled.facts).toMatchObject({ resolvedTo: '<button disabled>Pay now</button>' });
+    expect(enabled.facts!.retries).toBeGreaterThan(0);
+
+    const logs = callLogs();
+    expect(logs.actions.every((a) => model.actions.some((m) => m.title === a.title && m.has.log))).toBe(true);
+    // The failing action is a soft assertion with no call log: the last action with an error stands for it.
+    expect(logs.actions[logs.failingIndex!]!.title).toBe(title);
+    expect(logs.actions.find((a) => a.title === title)?.facts).toEqual(enabled.facts);
+    expect(JSON.stringify(logs)).not.toContain('a@b.test');
   });
 
   test('an id the model does not list has no details', async () => {

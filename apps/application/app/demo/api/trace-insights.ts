@@ -28,7 +28,8 @@ import {
   type TraceSourceReader,
   type TraceStacksIndex,
 } from '~~/server/utils/trace-insights';
-import { buildTraceActionDetails, buildTraceModel, isTraceActionId } from '~~/server/utils/trace-model';
+import { buildTraceActionDetails, buildTraceModel, isTraceActionId, traceCallLogs } from '~~/server/utils/trace-model';
+import type { AttemptCallLogs } from '#shared/attempt-diff';
 import { ariaJsonToText } from '#shared/aria-json';
 import type { TraceActionResponse, TraceModel, TraceModelResponse } from '~~/types/api';
 import { readZipEntries } from '../trace-zip.client';
@@ -188,6 +189,14 @@ export async function apiGetDemoTraceAction(
     readSource: bundle.readSource,
     knownTestFilePath: filePath,
   });
+}
+
+/** What the call log of each action of an execution's trace says, for the attempt diff (`AttemptDiffPorts`). */
+export async function demoTraceCallLogs(testRunsCaseId: number): Promise<AttemptCallLogs | null> {
+  const { path } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await getTraceBundle(path) : null;
+  if (!bundle?.parsed) return null;
+  return traceCallLogs(bundle.parsed, demoTraceModelOf(bundle, bundle.parsed));
 }
 
 /** GET /api/test-run-cases/:id/trace-network — mirrors trace-network.get.ts. */

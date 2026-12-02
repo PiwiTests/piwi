@@ -25,6 +25,7 @@ import type { ClusterState } from '#shared/cluster-state';
 import type { NextStep } from '#shared/next-step';
 import type { HeadlinePart } from '#shared/describe-failure';
 import type { PageInteraction } from '#shared/page-interaction';
+import type { CallLogFacts } from '#shared/call-log-facts';
 import type { IssueFilingFailure, KnownIssueRef } from '#shared/handlers/known-issues';
 import type { AccessSummary, InstanceRole } from '#shared/permissions';
 export type { TestMetadata, TestSourceFrame };
@@ -974,6 +975,8 @@ export interface TraceActionResponse {
   params?: Record<string, unknown>;
   /** Its call log, secrets hidden. */
   log?: string[];
+  /** What its call log says: the element's last state, its retries, what took its pointer events. */
+  facts?: CallLogFacts;
   /** Its whole error, secrets hidden. */
   error?: string;
   /** Its stack, each frame with its source when the trace embeds it. */

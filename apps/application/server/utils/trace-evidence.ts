@@ -56,7 +56,8 @@ import type {
   TraceNetworkResponse,
   TraceSnapshotsResponse,
 } from '../../types/api';
-import { buildTraceActionDetails, buildTraceModel } from './trace-model';
+import { buildTraceActionDetails, buildTraceModel, traceCallLogs } from './trace-model';
+import type { AttemptCallLogs } from '#shared/attempt-diff';
 import { safeStorageSegment } from './sanitize-filename';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
@@ -541,6 +542,13 @@ export async function getTraceModelFromBlob(blobPath: string): Promise<TraceMode
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle?.parsed) return { status: 'no-trace' };
   return { status: 'ok', model: traceModelOf(bundle, bundle.parsed) };
+}
+
+/** What the call log of each action of a stored trace says, for the Attempts tab; null without a trace. */
+export async function getTraceCallLogsFromBlob(blobPath: string): Promise<AttemptCallLogs | null> {
+  const bundle = await loadTraceBundle(blobPath);
+  if (!bundle?.parsed) return null;
+  return traceCallLogs(bundle.parsed, traceModelOf(bundle, bundle.parsed));
 }
 
 /** One action of a stored trace in detail: its arguments, call log, error and stack. */

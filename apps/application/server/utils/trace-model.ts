@@ -13,6 +13,8 @@ import {
   isSecretName,
 } from '@piwitests/core/mask';
 import { hideStepTextSecrets } from '@piwitests/core/step-analysis';
+import type { AttemptCallLogs } from '#shared/attempt-diff';
+import { callLogFacts } from '#shared/call-log-facts';
 import { stripAnsi } from '#shared/error-parse';
 import { wallClockOf } from '#shared/video-actions';
 import type {
@@ -343,7 +345,10 @@ export async function buildTraceActionDetails(
   const params = shownParams(parts.find((a) => a.params && Object.keys(a.params).length > 0) ?? action);
   if (params) response.params = params;
   const log = parts.flatMap((a) => a.log ?? []);
-  if (log.length) response.log = shownLog(log.slice(0, 500), readsSecretField(parts));
+  if (log.length) {
+    response.log = shownLog(log.slice(0, 500), readsSecretField(parts));
+    response.facts = callLogFacts(response.log);
+  }
   const error = parts.find((a) => a.error?.message)?.error?.message;
   if (error) response.error = hideSecretsInError(stripAnsi(error)).slice(0, 5000);
   const options = { knownTestFilePath: input.knownTestFilePath, callId: id };
@@ -355,4 +360,31 @@ export async function buildTraceActionDetails(
     response.stack = await buildTraceCallStack(parsed, inlineStackIndex(id, inline), input.readSource, options);
   }
   return response;
+}
+
+/**
+ * What the call log of each action of the model says (`AttemptCallLogs`), in the model's order: the actions with a call
+ * log, their typed text hidden, and which of them failed: the failing action, else the last action with an error (a
+ * soft assertion has no call log). What the Attempts tab compares between two attempts.
+ */
+export function traceCallLogs(parsed: ParsedTraceData, model: TraceModel): AttemptCallLogs {
+  const callsOf = callsOfRunners(parsed.actions);
+  const merged = new Set([...callsOf.values()].flat());
+  const byId = new Map(parsed.actions.filter((a) => !merged.has(a)).map((a) => [a.callId, a]));
+  const out: AttemptCallLogs = { actions: [] };
+  let failing: number | undefined;
+  let errored: number | undefined;
+  for (const shown of model.actions) {
+    if (!shown.has.log) continue;
+    const action = byId.get(shown.id);
+    if (!action) continue;
+    const parts = [action, ...(callsOf.get(shown.id) ?? [])];
+    const lines = parts.flatMap((a) => a.log ?? []).slice(0, 500);
+    if (shown.id === model.failingActionId) failing = out.actions.length;
+    else if (shown.error) errored = out.actions.length;
+    out.actions.push({ title: shown.title, facts: callLogFacts(shownLog(lines, readsSecretField(parts))) });
+  }
+  const index = failing ?? errored;
+  if (index !== undefined) out.failingIndex = index;
+  return out;
 }

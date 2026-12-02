@@ -7,14 +7,13 @@ lang: en-US
 # Failure evidence
 
 Everything Piwi captured about a failing attempt lands on one screen, the **execution page** (`/test-run-cases/:id`).
-This page covers its evidence: the card, clues, attempts, page diff and trace views. Its situation block is read on
-[Your first failure, explained](/guide/first-failure); the test's history, on the
+Its situation block is read on [Your first failure, explained](/guide/first-failure); the test's history, on the
 [test case page](#the-test-case-page) ([the two](/guide/concepts#execution)).
 
 ## One execution, diagnosis-first
 
-A failing execution reads top to bottom in one column. It opens on the **situation block** (headline, most likely
-cause, next step, cluster), described on [Your first failure, explained](/guide/first-failure).
+A failing execution reads top to bottom in one column, from the **situation block** (headline, most likely cause, next
+step, cluster).
 
 <figure>
   <img src="/screenshots/evidence-card.png" alt="The evidence card of a failing execution on its Timeline tab: the page's screencast as a Screen lane, then calls, steps, network, console and dialogs on one axis, then each step with its offset and duration, the failing click with the page at the failure">
@@ -71,6 +70,8 @@ and [how **Most likely** picks](/reference/clues#most-likely) among the clues, t
 When a test passed on retry, the **Attempts** tab lists every attempt (status and duration), then **what differed** between the failing and passing attempts, most diagnostic first:
 
 - the **error** present on the failing attempt and gone on the pass;
+- the failed action's **call log** against the same action on the pass (element state, retries), with a trace on
+  both;
 - a **request**, keyed by route (`GET /api/cart/:id`), that failed (5xx or no response) on one attempt only, or took
   at least 1 s and twice as long on the failing one;
 - a **console** error, warning or page error on one attempt;

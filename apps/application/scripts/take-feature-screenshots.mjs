@@ -54,6 +54,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { zipSync } from 'fflate';
 
 import { drawAnnotations, clearAnnotations } from './screenshot-annotations.mjs';
 import { resolveChromium, startServer, waitForPortFree } from './lib/dev-server.mjs';
@@ -190,6 +191,59 @@ async function ingestTraceSnapshotCase(request, base) {
     },
   });
   return (await upload.json()).executionId;
+}
+
+/**
+ * Upload a run whose test failed its first attempt on a click and passed its retry, each attempt with its trace
+ * (`tests/fixtures/attempt-call-log/`), so the Attempts tab compares the click's call logs. Returns the passing
+ * attempt's executionId.
+ */
+async function ingestAttemptCallLogRun(request, base) {
+  const traceZip = (name) =>
+    Buffer.from(
+      zipSync({
+        'trace.trace': new Uint8Array(
+          readFileSync(join(APP_DIR, 'tests', 'fixtures', 'attempt-call-log', `${name}.trace`)),
+        ),
+      }),
+    );
+  const startTime = Date.now();
+  const attempts = [
+    { retry: 0, status: 'failed', duration: 8400, startedAt: startTime },
+    { retry: 1, status: 'passed', duration: 700, startedAt: startTime + 9000 },
+  ];
+  const pay = { title: 'pays with a saved card', location: 'tests/checkout.spec.ts:42:18' };
+  const res = await postRetrying(request, base, '/api/test-runs/upload', {
+    multipart: {
+      projectName: 'attempt-call-log',
+      testRun: JSON.stringify({
+        status: 'passed',
+        startTime: new Date(startTime).toISOString(),
+        duration: 10_000,
+        totalTests: 1,
+        passedTests: 1,
+        failedTests: 0,
+        skippedTests: 0,
+      }),
+      testCases: JSON.stringify([
+        {
+          ...pay,
+          status: 'failed',
+          duration: 8400,
+          retries: 0,
+          attempts: attempts.slice(0, 1),
+          error:
+            "TimeoutError: locator.click: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Pay' })",
+        },
+        { ...pay, status: 'passed', duration: 700, retries: 1, attempts },
+      ]),
+      trace_0: { name: 'trace.zip', mimeType: 'application/zip', buffer: traceZip('failing') },
+      trace_1: { name: 'trace.zip', mimeType: 'application/zip', buffer: traceZip('passing') },
+    },
+  });
+  const { runId } = await res.json();
+  const run = await (await request.get(`${base}/api/test-runs/${runId}`)).json();
+  return run.testCases.find((c) => c.status === 'passed').executionId;
 }
 
 /**
@@ -7057,6 +7111,26 @@ const SCENES = [
       await shoot();
     },
   },
+  ...[
+    { width: 1280, suffix: '' },
+    { width: 390, suffix: '-mobile' },
+  ].map(({ width, suffix }) => ({
+    name: `attempt-diff-call-log${suffix}`,
+    description: `Attempts tab of a click that failed its first attempt and passed its retry, each with a trace: what the click's call log said on each attempt, at ${width} px`,
+    viewport: { width, height: 1000 },
+    of: '[data-shot="attempts-diff"]',
+    pad: 12,
+    async prepare({ request, base }) {
+      this.executionId = await ingestAttemptCallLogRun(request, base);
+    },
+    async run({ page, goto, openTab, settle, shoot }) {
+      await goto(`/test-run-cases/${this.executionId}`);
+      await openTab('Attempts');
+      await page.getByText(/after 5 retries on the failing attempt/).waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot();
+    },
+  })),
   {
     name: 'execution-history',
     description:

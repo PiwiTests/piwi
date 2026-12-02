@@ -424,7 +424,8 @@ const CALL_LOG_LINE_RE = /^\s*-\s+(?:(\d+) × )?(.*)$/;
 /** A retry-count line Playwright prints without a bullet, indented under a `waiting for` bullet. */
 const RETRY_COUNT_LINE_RE = /^\s+\d+ × (.+)$/;
 
-interface CallLogRead {
+/** What a call log says of its locator: the element's last state and the lines that said it. */
+export interface CallLogRead {
   state: CallLogState;
   /** The chain of the first `waiting for <locator>` line. */
   locator: string | null;
@@ -467,7 +468,15 @@ function callLogLines(text: string): string[] {
 }
 
 function readCallLog(text: string): CallLogRead {
-  const lines = callLogLines(text);
+  return readCallLogLines(callLogLines(text));
+}
+
+/**
+ * Read a call log's lines, as a trace records them for an action (`log` events) or as an error lists them under
+ * `Call log:`, indented or not.
+ */
+export function readCallLogLines(raw: readonly string[]): CallLogRead {
+  const lines = raw.map((line) => line.trim()).filter(Boolean);
   const read: CallLogRead = {
     state: 'unknown',
     locator: null,
