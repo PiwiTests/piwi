@@ -11,6 +11,7 @@ import type { DrizzleDB } from '../db';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsProgress } from '../../analytics/types';
 import { DAY_MS, dayKey, getAnalyticsContext, type AnalyticsContext, type ProjectAccess } from './common';
+import { describeCluster } from '../../describe-cluster';
 
 /** Link providers that are tracker tickets, for "with a ticket". */
 const TICKET_PROVIDERS = ['jira', 'github-issue', 'gitlab-issue', 'linear'];
@@ -61,6 +62,9 @@ export async function getAnalyticsProgress(
           projectLabel: projects.label,
           title: failureClusters.title,
           signature: failureClusters.signature,
+          errorType: failureClusters.errorType,
+          selector: failureClusters.selector,
+          sampleError: failureClusters.sampleError,
           createdAt: failureClusters.createdAt,
           fixLandedAt: failureClusters.fixLandedAt,
           fixVerification: failureClusters.fixVerification,
@@ -144,7 +148,7 @@ export async function getAnalyticsProgress(
       id: r.id,
       projectId: r.projectId,
       projectName: r.projectLabel || r.projectName,
-      title: r.title || r.signature,
+      title: describeCluster(r),
       ageDays: Math.floor((new Date(r.fixLandedAt).getTime() - new Date(r.createdAt).getTime()) / DAY_MS),
       assignee: r.assignee ?? null,
       occurrences: r.occurrences ?? 0,

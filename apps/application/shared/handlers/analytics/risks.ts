@@ -9,6 +9,7 @@ import { DAY_MS, getAnalyticsContext, type ProjectAccess } from './common';
 import { computeMetricValues, metricValue } from './metric-values';
 import { getAnalyticsPortfolio } from './portfolio';
 import { evaluateTargets } from './targets';
+import { describeCluster } from '../../describe-cluster';
 
 const OLDEST_OPEN = 5;
 /** A failing streak this long or longer is a risk. */
@@ -70,6 +71,9 @@ export async function getAnalyticsRisks(
         projectLabel: projects.label,
         title: failureClusters.title,
         signature: failureClusters.signature,
+        errorType: failureClusters.errorType,
+        selector: failureClusters.selector,
+        sampleError: failureClusters.sampleError,
         createdAt: failureClusters.createdAt,
         assignee: failureClusters.assignee,
         occurrences: failureClusters.occurrences,
@@ -125,7 +129,7 @@ export async function getAnalyticsRisks(
       id: r.id,
       projectId: r.projectId,
       projectName: r.projectLabel || r.projectName,
-      title: r.title || r.signature,
+      title: describeCluster(r),
       ageDays: daysSince(r.createdAt, ctx.now),
       assignee: r.assignee ?? null,
       occurrences: r.occurrences ?? 0,
