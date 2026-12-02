@@ -200,8 +200,8 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the run stored reports or test files.',
     doc: 'operate/storage',
     sample: {
-      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
-      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
     },
   },
   {
@@ -215,8 +215,8 @@ export const RUNS_ANCHORS = [
     help: 'run.reports',
     doc: 'guide/reporter#multiple-reports',
     sample: {
-      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
-      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+      route: `/test-runs/${DEMO_RUNS.dashboardLeaks}`,
+      expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' } },
     },
   },
   {
