@@ -11,15 +11,22 @@ describe('failingLocatorTarget', () => {
       method: 'getByRole',
       role: 'button',
       name: "Don't save",
+      nameRegex: null,
       testId: null,
       exact: false,
     });
   });
 
-  test('reads the role of a regex name and leaves the name out', () => {
+  test('reads a regex name as its source and flags', () => {
     expect(failingLocatorTarget(waitingFor("getByRole('button', { name: /save/i })"))).toMatchObject({
       role: 'button',
       name: null,
+      nameRegex: { source: 'save', flags: 'i' },
+    });
+    expect(failingLocatorTarget(waitingFor('getByText(/^Total/)'))).toMatchObject({
+      method: 'getByText',
+      name: null,
+      nameRegex: { source: '^Total', flags: '' },
     });
   });
 
