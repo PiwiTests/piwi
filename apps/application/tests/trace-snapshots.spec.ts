@@ -76,6 +76,13 @@ test.describe('Trace aria/screen snapshots', () => {
     expect(data.hasScreen).toBe(true);
     expect(data.steps.length).toBeGreaterThanOrEqual(3);
     expect(data.steps.some((s: { failed: boolean }) => s.failed)).toBe(true);
+    // Each step is named as the test wrote it, with the text a fill typed hidden.
+    expect(data.steps.map((step: { title: string }) => step.title)).toEqual([
+      'Navigate data:',
+      `Fill "<hidden>" getByRole('textbox', { name: 'Email address' })`,
+      "Click getByRole('button', { name: 'Pay now' })",
+      "Click getByRole('button', { name: 'Cancel' })",
+    ]);
 
     const s = data.pageDiff.summary;
     expect(s.added + s.removed + s.changed + s.renamed + s.moved).toBeGreaterThan(0);
@@ -87,6 +94,17 @@ test.describe('Trace aria/screen snapshots', () => {
     );
     expect(png.ok()).toBeTruthy();
     expect(png.headers()['content-type']).toContain('image/png');
+  });
+
+  test("the trace-stacks endpoint reads the spec's source from the trace's src/ entry", async ({ request }) => {
+    const res = await request.get(`/api/test-run-cases/${executionId}/trace-stacks`);
+    expect(res.ok()).toBeTruthy();
+    const data = await res.json();
+
+    expect(data.status).toBe('ok');
+    expect(data.hasSources).toBe(true);
+    const frame = data.frames.find((f: { source: unknown }) => f.source);
+    expect(frame.source.lines.join('\n')).toContain("getByRole('button', { name: 'Cancel' })");
   });
 
   test('the trace-frames endpoint lists the screencast on the wall clock and serves a pooled frame', async ({

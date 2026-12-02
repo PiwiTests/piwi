@@ -8,9 +8,12 @@
  *
  * We only parse what is useful for the diagnosis context and DOM snapshots.
  */
+import { hideSecretsInText } from '@piwitests/core/mask';
+import { hideTypedStepTitle, stepLabel } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
 import { pageErrorStackPlace, pageErrorText } from '#shared/error-text';
 import { sameCodeLocation } from '#shared/step-tree';
+import { traceCallAction } from '#shared/video-actions';
 import { safeStorageSegment } from './sanitize-filename';
 
 /** A source position, as a trace records a call site or an error's stack frame. */
@@ -18,11 +21,26 @@ export interface TraceSourceFrame {
   file: string;
   line: number;
   column: number;
+  function?: string;
 }
 
 export interface TraceAction {
   callId: string;
+  /** The call's protocol name (`Frame.click`), or the API name an older trace records (`locator.click`). */
   apiName: string;
+  /**
+   * The name a reader knows the action by, set by the parser (`traceActionLabel`): `Click getByRole('button')`, with
+   * the text a fill types and anything shaped like a secret hidden.
+   */
+  label?: string;
+  /** The title the trace gives a runner action (`Click`, `Expect "toHaveText"`, `Fixture "page"`). */
+  title?: string;
+  /** What the runner action acts on, beside its title: a locator, a URL. */
+  subtitle?: string;
+  /** The group Playwright files a runner action under (`configuration`, `route`). */
+  group?: string;
+  /** The runner action a library call ran for (`pw:api@44`), by its `callId`. */
+  stepId?: string;
   class?: string;
   method?: string;
   params?: Record<string, unknown>;
@@ -34,6 +52,8 @@ export interface TraceAction {
   parentId?: string;
   /** The call site: the first frame of the stack the trace recorded for the action. */
   location?: TraceSourceFrame;
+  /** The stack a runner action records with it (a library call's is in the `.stacks` file), its first frames. */
+  inlineStack?: TraceSourceFrame[];
   wallTime?: number;
   log?: string[];
   snapshotName?: string;
@@ -119,8 +139,31 @@ export interface TraceContextOptions {
   playwrightVersion?: string;
   platform?: string;
   testTimeout?: number;
+  /** The language the test was written in (`javascript`, `python`, `csharp`, `java`). */
+  sdkLanguage?: string;
+  /** The attribute `getByTestId` reads. */
+  testIdAttributeName?: string;
   options?: Record<string, unknown>;
 }
+
+/**
+ * The options of a browser context Piwi shows and stores: how the page was emulated. The others can carry a credential
+ * (`httpCredentials`, `extraHTTPHeaders`, `storageState`, `proxy`) and are never read.
+ */
+export const SHOWN_CONTEXT_OPTIONS = [
+  'viewport',
+  'deviceScaleFactor',
+  'isMobile',
+  'hasTouch',
+  'locale',
+  'timezoneId',
+  'colorScheme',
+  'offline',
+  'bypassCSP',
+  'javaScriptEnabled',
+  'serviceWorkers',
+  'userAgent',
+] as const;
 
 /**
  * One `screencast-frame` event: an image of a page the trace recorded when the page
@@ -356,8 +399,11 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         beforeSnapshot,
       };
       if (typeof evt.parentId === 'string') action.parentId = evt.parentId;
+      readNaming(evt, action);
       const location = topFrame(evt.stack);
       if (location) action.location = location;
+      const inline = stackFrames(evt.stack);
+      if (inline.length > 0) action.inlineStack = inline;
       openActions.set(callId, action);
       actions.push(action);
     }
@@ -483,6 +529,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         beforeSnapshot: beforeSnapshots.get(callId) || (pointers.beforeSnapshot as string),
         afterSnapshot: pointers.afterSnapshot as string,
       };
+      readNaming(evt, action);
       // A trace that carries both a `before` and an `action` for the same call
       // gets the self-contained event's defined fields folded into the open
       // action rather than a duplicate row.
@@ -551,6 +598,8 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
     }
   }
 
+  nameActions(actions);
+
   // Find the failing action: the one that raised the test's own error, then the
   // timeout fallback.
   let failingIndex = fatalActionIndex(actions, errors);
@@ -588,6 +637,53 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
   };
 }
 
+/** The naming fields a `before` or `action` event carries (`title`, `subtitle`, `group`, `stepId`), onto its action. */
+function readNaming(evt: Record<string, unknown>, action: TraceAction): void {
+  for (const key of ['title', 'subtitle', 'group', 'stepId'] as const) {
+    const value = evt[key];
+    if (typeof value === 'string' && value.trim()) action[key] = value;
+  }
+}
+
+/** The longest label an action gets; a longer one is cut. */
+const MAX_LABEL = 300;
+
+/**
+ * The name a reader knows an action by: a runner action's own title and subtitle (`Click getByRole('button')`); for a
+ * library call, the title and subtitle of the runner action it ran for, else its own title, else the API name an
+ * older trace records (`locator.click`), else its label as the video marks give it (`traceCallAction`), else its
+ * protocol name (`Frame.click`). The text a fill or a typing writes, and anything shaped like a secret, is hidden, as
+ * in every call title Piwi shows; a step of the test's own (`test.step`, a hook, a fixture) keeps its words.
+ */
+export function traceActionLabel(action: TraceAction, runner: TraceAction | undefined): string {
+  const named = runner?.title ? runner : action.title ? action : undefined;
+  const own = named
+    ? stepLabel({ title: named.title!, subtitle: named.subtitle })
+    : recordsApiName(action)
+      ? action.apiName
+      : (traceCallAction(action)?.label ?? action.apiName);
+  const category = named?.class === 'Test' ? named.method : undefined;
+  return hideSecretsInText(hideTypedStepTitle(own, category)).slice(0, MAX_LABEL);
+}
+
+/** Whether the trace recorded the action's API name (`locator.click`, before 1.5x), not only its class and method. */
+function recordsApiName(action: TraceAction): boolean {
+  const { apiName, method } = action;
+  return apiName !== 'unknown' && apiName !== method && apiName !== `${action.class}.${method}`;
+}
+
+/**
+ * Give every action its `label`, a library call reading the runner action it ran for: the one its `stepId` names,
+ * else, from Playwright 1.65, the one that shares its `callId`, which becomes its `stepId`.
+ */
+function nameActions(actions: TraceAction[]): void {
+  const runners = new Map(actions.filter((a) => a.class === 'Test').map((a) => [a.callId, a]));
+  for (const action of actions) {
+    if (action.class !== 'Test' && !action.stepId && runners.has(action.callId)) action.stepId = action.callId;
+    action.label = traceActionLabel(action, action.stepId ? runners.get(action.stepId) : undefined);
+  }
+}
+
 /** A `screencast-frame` event as a frame, or null when it names no image, no page or no time. */
 function screencastFrameOf(evt: Record<string, unknown>): TraceScreencastFrame | null {
   const file =
@@ -612,6 +708,26 @@ function topFrame(stack: unknown): TraceSourceFrame | undefined {
   const frame = Array.isArray(stack) ? (stack[0] as Record<string, unknown> | undefined) : undefined;
   if (typeof frame?.file !== 'string' || typeof frame.line !== 'number') return undefined;
   return { file: frame.file, line: frame.line, column: typeof frame.column === 'number' ? frame.column : 0 };
+}
+
+/** The most frames of an inline stack an action keeps. */
+const MAX_INLINE_FRAMES = 30;
+
+/** The frames of a stack a `before` event records inline, as far as each names a file and a line. */
+function stackFrames(stack: unknown): TraceSourceFrame[] {
+  if (!Array.isArray(stack)) return [];
+  const frames: TraceSourceFrame[] = [];
+  for (const raw of stack.slice(0, MAX_INLINE_FRAMES) as Array<Record<string, unknown> | null>) {
+    if (typeof raw?.file !== 'string' || typeof raw.line !== 'number') continue;
+    const frame: TraceSourceFrame = {
+      file: raw.file,
+      line: raw.line,
+      column: typeof raw.column === 'number' ? raw.column : 0,
+    };
+    if (typeof raw.function === 'string' && raw.function) frame.function = raw.function.slice(0, 200);
+    frames.push(frame);
+  }
+  return frames;
 }
 
 /** The first line of an error message, without ANSI codes. */
@@ -656,6 +772,39 @@ export function fatalActionIndex(actions: readonly TraceAction[], errors: readon
 const actionsById = new WeakMap<readonly TraceAction[], Map<string, TraceAction>>();
 
 /**
+ * The action that captured the page under `callId`: its snapshots, screenshots, accessibility trees and pointer. A
+ * runner action captures nothing itself: the library call it ran for did, which shares its id from Playwright 1.65 and
+ * names it as its `stepId` before; of several such calls, the first that holds a screenshot, an accessibility tree or
+ * a pointer. Any other id names one action.
+ */
+export function capturingAction(actions: readonly TraceAction[], callId: string): TraceAction | undefined {
+  let runner: TraceAction | undefined;
+  let ranFor: TraceAction | undefined;
+  let captured: TraceAction | undefined;
+  for (const action of actions) {
+    if (action.class === 'Test') {
+      if (action.callId === callId) runner ??= action;
+    } else if (action.callId === callId) return action;
+    else if (action.stepId === callId) {
+      ranFor ??= action;
+      if (!captured && holdsCapture(action)) captured = action;
+    }
+  }
+  return captured ?? ranFor ?? runner;
+}
+
+/** Whether an action holds a screenshot, an accessibility tree or a pointer of its own. */
+function holdsCapture(action: TraceAction): boolean {
+  return !!(
+    action.screenshotBefore ||
+    action.screenshotAfter ||
+    action.ariaSnapshotBefore ||
+    action.ariaSnapshotAfter ||
+    action.point
+  );
+}
+
+/**
  * Whether action `outer` holds action `inner`: `outer` is on `inner`'s runner
  * parent chain, or, when `inner` records no parent, `outer` is a runner action
  * whose time span contains it.
@@ -664,7 +813,12 @@ export function actionHolds(actions: readonly TraceAction[], outer: TraceAction,
   if (outer === inner) return false;
   if (inner.parentId) {
     let byId = actionsById.get(actions);
-    if (!byId) actionsById.set(actions, (byId = new Map(actions.map((a) => [a.callId, a]))));
+    if (!byId) {
+      // A parent is a runner action: it wins over the library call that shares its id.
+      byId = new Map();
+      for (const a of actions) if (!byId.has(a.callId) || a.class === 'Test') byId.set(a.callId, a);
+      actionsById.set(actions, byId);
+    }
     for (let p = byId.get(inner.parentId); p; p = p.parentId ? byId.get(p.parentId) : undefined) {
       if (p === outer) return true;
     }

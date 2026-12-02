@@ -20,6 +20,7 @@ vi.mock('../../server/storage', () => ({
 }));
 
 import {
+  getTraceCallStackFromBlob,
   getTraceSnapshotsFromBlob,
   getTraceSnapshotResourceFromBlob,
   getTraceFallbackAriaTextFromBlob,
@@ -28,6 +29,7 @@ import {
   loadTraceEvidenceStreams,
 } from '~~/server/utils/trace-evidence';
 import { buildZip } from '~~/server/utils/trace-zip';
+import { sha1Hex } from '~~/server/utils/trace-insights';
 
 const ariaBefore = JSON.stringify([{ role: 'dialog', name: 'Pay', children: [{ role: 'button', name: 'Confirm' }] }]);
 const ariaAfter = JSON.stringify([
@@ -326,4 +328,47 @@ describe('getTraceSnapshotsFromBlob — real 1.63 fixture', () => {
     expect(aria?.contentType).toBe('application/json');
     expect(() => JSON.parse(aria!.bytes.toString('utf8'))).not.toThrow();
   });
+});
+
+describe('getTraceCallStackFromBlob — sources a 1.63+ trace embeds', () => {
+  const spec = '/work/app/tests/checkout.spec.ts';
+  const dependency = '/work/app/node_modules/lib/index.js';
+
+  async function buildSourceTrace(compress: boolean): Promise<Buffer> {
+    const events = [{ type: 'before', callId: 'call@6', startTime: 1, class: 'Frame', method: 'click' }];
+    const stacks = {
+      files: [spec, dependency],
+      stacks: [
+        [
+          6,
+          [
+            [1, 3, 1, 'lib'],
+            [0, 2, 5, 'test'],
+          ],
+        ],
+      ],
+    };
+    return buildZip(
+      [
+        { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n'), 'utf8') },
+        { name: 'trace.stacks', data: Buffer.from(JSON.stringify(stacks), 'utf8') },
+        { name: `src/${await sha1Hex(spec)}.ts`, data: Buffer.from('line 1\nawait page.click()\nline 3\n', 'utf8') },
+      ],
+      { compress },
+    );
+  }
+
+  for (const compress of [false, true]) {
+    test(`reads the source from the blob's src/ entry (${compress ? 'compressed' : 'stored'}), and looks for no other`, async () => {
+      const path = `project-1/blobs/sources-${compress}.zip`;
+      storageFiles.set(path, await buildSourceTrace(compress));
+      const result = await getTraceCallStackFromBlob(path, 'tests/checkout.spec.ts');
+      expect(result.status).toBe('ok');
+      expect(result.hasSources).toBe(true);
+      const testFrame = result.frames!.find((frame) => frame.file.endsWith('checkout.spec.ts'));
+      expect(testFrame?.source?.lines).toContain('await page.click()');
+      expect(result.frames!.find((frame) => frame.file.includes('node_modules'))?.source).toBeNull();
+      expect(storageReads.filter((read) => read.includes('src@'))).toEqual([]);
+    });
+  }
 });

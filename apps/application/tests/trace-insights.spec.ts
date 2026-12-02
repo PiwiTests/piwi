@@ -232,3 +232,45 @@ test.describe('Trace insights — full network trace', () => {
     expect(unknown.status).toBe('not-found');
   });
 });
+
+test.describe('Trace model — what the trace holds, and one action in detail', () => {
+  test('lists the actions, the failing one and the requests, and gives one action its error and stack', async ({
+    request,
+  }) => {
+    const { caseId } = await uploadRun(request, buildInsightTraceZip());
+
+    const modelRes = await request.get(`/api/test-run-cases/${caseId}/trace-model`);
+    expect(modelRes.ok()).toBe(true);
+    const { status, model } = await modelRes.json();
+    expect(status).toBe('ok');
+    expect(model.actions.map((a: { id: string }) => a.id)).toEqual(['call@1', 'call@2']);
+    expect(model.failingActionId).toBe('call@2');
+    expect(model.actions[1]).toMatchObject({ kind: 'api', has: { stack: true }, error: 'Timeout 1500ms exceeded.' });
+    expect(model.counts.requests).toBe(2);
+    expect(model.missing).toEqual(expect.arrayContaining(['snapshots', 'aria']));
+    expect(model.missing).not.toContain('sources');
+
+    const action = await (await request.get(`/api/test-run-cases/${caseId}/trace-action?action=call@2`)).json();
+    expect(action.status).toBe('ok');
+    expect(action.params).toEqual({ selector: '#pay' });
+    expect(action.error).toContain('Timeout 1500ms exceeded.');
+    expect(action.stack.frames[0]).toMatchObject({ file: 'helpers/actions.ts', line: 5, functionName: 'clickPay' });
+  });
+
+  test('refuses an id that is no action id, and answers for an unknown one or a case without a trace', async ({
+    request,
+  }) => {
+    const { caseId } = await uploadRun(request, buildInsightTraceZip());
+    const base = `/api/test-run-cases/${caseId}/trace-action`;
+    expect((await request.get(`${base}?action=../../etc/passwd`)).status()).toBe(400);
+    expect((await request.get(base)).status()).toBe(400);
+    expect((await (await request.get(`${base}?action=call@99`)).json()).status).toBe('no-action');
+
+    const bare = await uploadRun(request, null);
+    expect((await (await request.get(`/api/test-run-cases/${bare.caseId}/trace-model`)).json()).status).toBe(
+      'no-trace',
+    );
+    const none = await request.get(`/api/test-run-cases/${bare.caseId}/trace-action?action=call@1`);
+    expect((await none.json()).status).toBe('no-trace');
+  });
+});

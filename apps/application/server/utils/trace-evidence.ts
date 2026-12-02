@@ -38,19 +38,25 @@ import {
   resolveSnapshotFile,
   traceFrameSource,
   traceImageContentType,
+  traceSourceReader,
   type ActionCallsite,
   type TraceResourceReader,
   type TraceResourceSnapshot,
+  type TraceSourceReader,
   type TraceStacksIndex,
 } from './trace-insights';
 import type { DbClient } from '../database';
 import type {
+  TraceActionResponse,
   TraceBodyResponse,
   TraceCallStackResponse,
   TraceFramesResponse,
+  TraceModel,
+  TraceModelResponse,
   TraceNetworkResponse,
   TraceSnapshotsResponse,
 } from '../../types/api';
+import { buildTraceActionDetails, buildTraceModel } from './trace-model';
 import { safeStorageSegment } from './sanitize-filename';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
@@ -75,12 +81,18 @@ interface TraceBundle {
   /** The names of the `screencast/` entries the archive holds itself (read by `inlineScreencastEntries`). */
   inlineScreencastNames: Set<string>;
   readResource: TraceResourceReader;
+  /** The source file the trace embeds for a path, in either layout (`traceSourceReader`). */
+  readSource: TraceSourceReader;
+  /** Whether the trace embeds any source file, in either layout. */
+  embedsSources: boolean;
   /** A screenshot or frame the slim blob left in the project pool, by its entry name; null when there is none. */
   readPooledEntry: (entryName: string) => Promise<Buffer | null>;
   /** About how much memory the bundle holds: its parsed streams and the entries it keeps compressed. */
   retainedBytes: number;
   /** The snapshot inventory and page diff, once a view has built them. */
   snapshotView?: TraceSnapshotsResponse;
+  /** The trace model, once a view has built it. */
+  model?: TraceModel;
 }
 
 /** One ZIP entry kept compressed, detached from its archive, until a view asks for it. */
@@ -123,6 +135,16 @@ function packEntries(
     packed.set(key, { meta: { ...meta, dataStart: 0 }, data });
   }
   return packed;
+}
+
+/** A packed entry's bytes, inflated; null when there is none or it cannot be inflated. */
+async function readPackedEntry(entry: PackedEntry | undefined): Promise<Buffer | null> {
+  if (!entry) return null;
+  try {
+    return await decompressEntry(entry.data, entry.meta);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -203,9 +225,9 @@ function pooledEntryReader(
  * full ZIP stored as is (everything inline).
  *
  * Only the event streams (`.trace`, `.stacks`, `.network`) are inflated. The
- * aria snapshots, and any screenshots the archive holds, stay compressed until
- * a view reads one; a `screencast/` frame the archive holds is read only when
- * the frame route asks for one (`inlineScreencastEntries`).
+ * aria snapshots, any screenshots the archive holds and its `src/` sources
+ * stay compressed until a view reads one; a `screencast/` frame the archive
+ * holds is read only when the frame route asks for one (`inlineScreencastEntries`).
  */
 async function readTraceBundle(blobPath: string): Promise<TraceBundle | null> {
   const archive = await readTraceArchive(blobPath);
@@ -231,13 +253,17 @@ async function readTraceBundle(blobPath: string): Promise<TraceBundle | null> {
   const inlineResources = packEntries(zip, metas, (name) =>
     name.startsWith('resources/') ? name.slice('resources/'.length) : null,
   );
+  // Playwright 1.63 and later embed the test's sources at `src/<sha1>.<ext>`;
+  // ingestion leaves them in the slim ZIP with the event streams.
+  const sourceEntries = packEntries(zip, metas, (name) => (name.startsWith('src/') ? name : null));
 
-  const packedBytes = [...snapshotEntries.values(), ...inlineResources.values()].reduce(
+  const packedBytes = [...snapshotEntries.values(), ...inlineResources.values(), ...sourceEntries.values()].reduce(
     (sum, e) => sum + e.data.length,
     0,
   );
   const textBytes = [...traceTexts, ...stacksTexts, ...networkTexts].reduce((sum, t) => sum + t.length, 0);
   const manifest = lazyTraceManifest(blobPath);
+  const readResource = traceResourceReader(blobPath, inlineResources, manifest);
   return {
     parsed: traceTexts.length > 0 ? parseTraceTexts(traceTexts) : null,
     stacks: stacksTexts.length > 0 ? parseStacksTexts(stacksTexts) : null,
@@ -245,7 +271,13 @@ async function readTraceBundle(blobPath: string): Promise<TraceBundle | null> {
     resourcesByUrl: parseResourceSnapshots(networkTexts),
     snapshotEntries,
     inlineScreencastNames,
-    readResource: traceResourceReader(blobPath, inlineResources, manifest),
+    readResource,
+    readSource: traceSourceReader(
+      sourceEntries.keys(),
+      (name) => readPackedEntry(sourceEntries.get(name)),
+      readResource,
+    ),
+    embedsSources: sourceEntries.size > 0 || [...inlineResources.keys()].some((name) => name.startsWith('src@')),
     readPooledEntry: pooledEntryReader(blobPath, manifest),
     // The parsed events take a few times their text in memory.
     retainedBytes: packedBytes + 3 * textBytes,
@@ -418,7 +450,7 @@ export async function getTraceCallStackFromBlob(
 ): Promise<TraceCallStackResponse> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle || !bundle.parsed) return { status: 'no-trace' };
-  return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readResource, { knownTestFilePath });
+  return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath });
 }
 
 /** Per-action call sites (lightweight display frames) for the failure timeline. */
@@ -456,12 +488,7 @@ export async function getTraceNetworkBodyFromBlob(blobPath: string, requestedSha
  */
 async function readSnapshot(bundle: TraceBundle, file: string): Promise<Buffer | null> {
   const entry = bundle.snapshotEntries.get(file);
-  if (!entry) return bundle.readPooledEntry(file);
-  try {
-    return await decompressEntry(entry.data, entry.meta);
-  } catch {
-    return null;
-  }
+  return entry ? readPackedEntry(entry) : bundle.readPooledEntry(file);
 }
 
 /** Largest aria tree the snapshot view inflates while it builds, on the request's thread. */
@@ -497,6 +524,39 @@ export async function getTraceSnapshotsFromBlob(blobPath: string): Promise<Trace
     bundle.snapshotView = buildTraceSnapshots(bundle.parsed, readAriaText);
   }
   return bundle.snapshotView;
+}
+
+/** The model of a loaded trace (`buildTraceModel`), built once per loaded trace. */
+function traceModelOf(bundle: TraceBundle, parsed: ParsedTraceData): TraceModel {
+  bundle.model ??= buildTraceModel(parsed, {
+    network: bundle.network,
+    stacks: bundle.stacks,
+    embedsSources: bundle.embedsSources,
+  });
+  return bundle.model;
+}
+
+/** What a stored trace holds: its actions, pages and events (`TraceModel`). */
+export async function getTraceModelFromBlob(blobPath: string): Promise<TraceModelResponse> {
+  const bundle = await loadTraceBundle(blobPath);
+  if (!bundle?.parsed) return { status: 'no-trace' };
+  return { status: 'ok', model: traceModelOf(bundle, bundle.parsed) };
+}
+
+/** One action of a stored trace in detail: its arguments, call log, error and stack. */
+export async function getTraceActionFromBlob(
+  blobPath: string,
+  id: string,
+  knownTestFilePath: string | null,
+): Promise<TraceActionResponse> {
+  const bundle = await loadTraceBundle(blobPath);
+  if (!bundle?.parsed) return { status: 'no-trace' };
+  const parsed = bundle.parsed;
+  return buildTraceActionDetails(parsed, traceModelOf(bundle, parsed), id, {
+    stacks: bundle.stacks,
+    readSource: bundle.readSource,
+    knownTestFilePath,
+  });
 }
 
 /** A single snapshot file served out of the trace: raw bytes plus the content type to send. */
@@ -590,13 +650,7 @@ function inlineScreencastEntries(blobPath: string): Promise<Map<string, PackedEn
  */
 async function readScreencastFrame(bundle: TraceBundle, blobPath: string, name: string): Promise<Buffer | null> {
   if (!bundle.inlineScreencastNames.has(name)) return bundle.readPooledEntry(name);
-  const entry = (await inlineScreencastEntries(blobPath))?.get(name);
-  if (!entry) return null;
-  try {
-    return await decompressEntry(entry.data, entry.meta);
-  } catch {
-    return null;
-  }
+  return readPackedEntry((await inlineScreencastEntries(blobPath))?.get(name));
 }
 
 /**

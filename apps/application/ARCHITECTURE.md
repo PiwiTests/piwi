@@ -471,6 +471,11 @@ The main files of `server/utils/`, by area.
   compressed until a view reads one (from the pool when the manifest lists them in `pooledEntries`), and the screencast
   is never read. A content-addressed blob (`project-<id>/blobs/<sha256>.zip`) is loaded once for the requests of one
   page and kept two minutes after its last read, within 64 MB for all loaded traces.
+- `dom-snapshot-render.ts`: renders a trace snapshot as HTML with the live state Playwright records beside the DOM
+  (`__playwright_*` attributes; `template` nodes for shadow roots and adopted stylesheets), the same from Playwright
+  1.60 on. Playwright snapshots each frame on its own: for the page views, each iframe holds its child frame's
+  snapshot of the same moment (`#shared/snapshot-frames`), which the frame documents write as a sandboxed `srcdoc`
+  (`expandSnapshotFrames`). `dom-snapshot.ts` inlines the stylesheets and images a snapshot and its child frames use.
 
 **Housekeeping and observability**
 

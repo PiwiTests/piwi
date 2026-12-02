@@ -1,6 +1,7 @@
 import {
   buildPickerDocument,
   buildReadonlyDocument,
+  expandSnapshotFrames,
   readonlyScriptTag,
   snapshotPickerScriptTag,
 } from '#shared/snapshot-picker-document';
@@ -72,9 +73,19 @@ export function snapshotFrameHtml(
 ): string {
   if (!html) return EMPTY_DOC;
   const config = { probedAttrs: CAPTURED_ATTRIBUTES };
-  if (offline) return html + (mode === 'readonly' ? readonlyScriptTag(nonce) : snapshotPickerScriptTag(config, nonce));
-  return mode === 'readonly' ? buildReadonlyDocument(html, nonce) : buildPickerDocument(html, config, nonce);
+  // A child frame takes its document inline, where no header reaches: it carries the policy itself.
+  const wrap = (doc: string) => snapshotFrameInlineHtml(doc, nonce);
+  if (offline) {
+    const script = mode === 'readonly' ? readonlyScriptTag(nonce) : snapshotPickerScriptTag(config, nonce);
+    return expandSnapshotFrames(html, nonce, wrap) + script;
+  }
+  return mode === 'readonly'
+    ? buildReadonlyDocument(html, nonce, wrap)
+    : buildPickerDocument(html, config, nonce, wrap);
 }
+
+// A style element, its text whole: CSS, raw, which may hold anything but its closing tag.
+const STYLE_ELEMENT_RE = /<style(?=[\s/>])[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi;
 
 /**
  * A snapshot frame's document for a frame that takes it inline (`srcdoc`), which no header reaches: the policy of
@@ -82,7 +93,8 @@ export function snapshotFrameHtml(
  */
 export function snapshotFrameInlineHtml(doc: string, nonce: string): string {
   const meta = `<meta http-equiv="Content-Security-Policy" content="${snapshotFramePolicy(nonce).join('; ')}">`;
-  const head = /<head(?:\s[^>]*)?>/i.exec(doc);
+  // A style's text is raw and may name a head: the head is looked for with every style element blanked out.
+  const head = /<head(?:\s[^>]*)?>/i.exec(doc.replace(STYLE_ELEMENT_RE, (style) => ' '.repeat(style.length)));
   if (head) return doc.slice(0, head.index + head[0].length) + meta + doc.slice(head.index + head[0].length);
   const doctype = /^\s*<!doctype[^>]*>/i.exec(doc);
   const at = doctype ? doctype[0].length : 0;

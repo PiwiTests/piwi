@@ -69,6 +69,7 @@ export const PROJECT = {
   DESKTOP_RUN_VIEW: 'desktop-run-view-test',
   DESKTOP_SKILLS: 'desktop-skills-test',
   DIAGNOSE_STREAM: 'diagnose-stream-test',
+  DOM_SNAPSHOT_FRAMES: 'dom-snapshot-frames-test',
   DOM_SNAPSHOT_STATE: 'dom-snapshot-state-test',
   DOWNLOAD_TEST: 'download-test-project',
   DUP_UI: 'dup-ui-project',

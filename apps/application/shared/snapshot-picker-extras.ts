@@ -534,6 +534,29 @@ export function restoreSnapshotState() {
 }
 
 /**
+ * A child frame's in-frame script, after `restoreSnapshotState`: the frame is as inert as the page around it, so a
+ * click on a link or a button, or a submit, leaves the recorded document in place. Serialized with `String(...)`, never
+ * run in this module.
+ */
+export function inertSnapshotFrame() {
+  document.addEventListener(
+    'click',
+    function (event) {
+      var target = event.target && event.target.closest && event.target.closest('a,area,button,[type=submit]');
+      if (target) event.preventDefault();
+    },
+    true,
+  );
+  document.addEventListener(
+    'submit',
+    function (event) {
+      event.preventDefault();
+    },
+    true,
+  );
+}
+
+/**
  * The read-only variant's in-iframe script: no picking overlay, just make the
  * snapshot inert (no navigation, no submits) and report its content height over
  * `postMessage` so the host can size the opaque-origin iframe. Kept here (with
