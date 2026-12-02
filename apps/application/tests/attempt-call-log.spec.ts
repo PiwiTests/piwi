@@ -8,7 +8,7 @@ import { buildZip } from '../server/utils/trace-zip';
 /**
  * A test whose click failed on its first attempt and passed on its retry, each attempt with its trace
  * (`tests/fixtures/attempt-call-log/`): the Attempts tab says what the click's call log said on each attempt, the
- * button not enabled after 5 retries, then ready on the first try.
+ * button not enabled after 5 retries, then the click passed on the first try.
  */
 const traceZip = (name: string) =>
   buildZip([
@@ -69,12 +69,12 @@ test.describe('Attempts — the call log of the action that failed', () => {
     expect(diff.applicable).toBe(true);
     const row = diff.differences.find((d: { kind: string }) => d.kind === 'call-log');
     expect(row.summary).toBe(
-      `"Click getByRole('button', { name: 'Pay' })": not enabled after 5 retries on the failing attempt, ready on the first try on the pass`,
+      "Click getByRole('button', { name: 'Pay' }): not enabled after 5 retries on the failing attempt, passed on the first try on the pass",
     );
     expect(row.detail).toContain('Resolved to <button disabled id="pay">Pay</button> on the failing attempt');
   });
 
-  test('the Attempts tab shows it under the error', async ({ page }) => {
+  test('the Attempts tab shows it', async ({ page }) => {
     await page.goto(`/test-run-cases/${retryPassId}`);
     await waitForHydration(page);
     await page.getByRole('tab', { name: /^Attempts/ }).click();

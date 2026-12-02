@@ -1445,6 +1445,12 @@ async function loadAttemptEvidence(
   };
 }
 
+/** What the attempt diff reads besides the database: an attempt's trace, which the server and the demo each read. */
+export interface AttemptDiffPorts {
+  /** What the call log of each action of an execution's trace says; null when it kept none. */
+  callLogs?: (executionId: number) => Promise<AttemptCallLogs | null>;
+}
+
 /**
  * Diff the failing and passing attempts of one flaky execution. The per-attempt
  * outcomes come from the row's `attempts` JSON (recorded on every attempt row);
@@ -1461,12 +1467,6 @@ async function loadAttemptEvidence(
  * attempt or no failing/passing pair exists. Shared by the REST endpoint and
  * the demo mirror. Never 404s: "not applicable" is a valid answer.
  */
-/** What the attempt diff reads besides the database: an attempt's trace, which the server and the demo each read. */
-export interface AttemptDiffPorts {
-  /** What the call log of each action of an execution's trace says; null when it kept none. */
-  callLogs?: (executionId: number) => Promise<AttemptCallLogs | null>;
-}
-
 export async function getAttemptDiff(
   db: DrizzleDB,
   id: number,
@@ -1554,18 +1554,28 @@ export async function getAttemptDiff(
 
   const evidenceFor = async (attempt: AttemptMeta): Promise<AttemptEvidence> => {
     const row = rowByRetry.get(attempt.retry);
-    if (row) {
-      const [evidence, callLogs] = await Promise.all([
-        loadAttemptEvidence(db, row),
-        ports.callLogs ? ports.callLogs(row.id).catch(() => null) : null,
-      ]);
-      return callLogs ? { ...evidence, callLogs } : evidence;
-    }
     // The attempt was not stored as its own row — only its recorded duration is known.
-    return { error: null, duration: attempt.duration ?? null };
+    return row ? loadAttemptEvidence(db, row) : { error: null, duration: attempt.duration ?? null };
+  };
+  const callLogsFor = (attempt: AttemptMeta): Promise<AttemptCallLogs | null> => {
+    const row = rowByRetry.get(attempt.retry);
+    return row && ports.callLogs ? ports.callLogs(row.id).catch(() => null) : Promise.resolve(null);
+  };
+  // The failing attempt's trace is read only when the pass kept one: compared with nothing, it says nothing.
+  const callLogs = async (): Promise<[AttemptCallLogs | null, AttemptCallLogs | null]> => {
+    const passingLogs = await callLogsFor(passing);
+    return passingLogs ? [await callLogsFor(failing), passingLogs] : [null, null];
   };
 
-  const [failingEvidence, passingEvidence] = await Promise.all([evidenceFor(failing), evidenceFor(passing)]);
+  const [failingEvidence, passingEvidence, [failingLogs, passingLogs]] = await Promise.all([
+    evidenceFor(failing),
+    evidenceFor(passing),
+    callLogs(),
+  ]);
+  if (failingLogs && passingLogs) {
+    failingEvidence.callLogs = failingLogs;
+    passingEvidence.callLogs = passingLogs;
+  }
 
   const differences = diffAttempts(failingEvidence, passingEvidence);
 

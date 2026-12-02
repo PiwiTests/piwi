@@ -67,11 +67,11 @@ and [how **Most likely** picks](/reference/clues#most-likely) among the clues, t
 
 ### Attempts
 
-When a test passed on retry, the **Attempts** tab lists every attempt (status and duration), then **what differed** between the failing and passing attempts, most diagnostic first:
+When a test passed on retry, the **Attempts** tab lists every attempt (status and duration), then **what differed**, most diagnostic first:
 
 - the **error** present on the failing attempt and gone on the pass;
-- the failed action's **call log** against the same action on the pass (element state, retries), with a trace on
-  both;
+- the failed action's **call log** against the same action on the pass (element state, received value, retries), when
+  both kept a trace (`trace: 'on'`);
 - a **request**, keyed by route (`GET /api/cart/:id`), that failed (5xx or no response) on one attempt only, or took
   at least 1 s and twice as long on the failing one;
 - a **console** error, warning or page error on one attempt;

@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { diffAttempts, type AttemptEvidence } from '#shared/attempt-diff';
-import { callLogFacts } from '#shared/call-log-facts';
+import { callLogFacts, type CallLogFacts } from '#shared/call-log-facts';
 
 /** A minimal passing attempt: no error, no failed requests, no problem logs. */
 function cleanPass(overrides: Partial<AttemptEvidence> = {}): AttemptEvidence {
@@ -320,37 +320,81 @@ describe('diffAttempts', () => {
 
 describe('the call log of the action that failed, against the same action on the pass', () => {
   const PAY = "Click getByRole('button', { name: 'Pay' })";
-  const notEnabled = callLogFacts([
-    "waiting for getByRole('button', { name: 'Pay' })",
-    '  locator resolved to <button disabled>Pay</button>',
-    'attempting click action',
-    '  element is not enabled',
-    'retrying click action',
-    '  element is not enabled',
-    'retrying click action',
-    '  element is not enabled',
-  ]);
-  const ready = callLogFacts([
-    "waiting for getByRole('button', { name: 'Pay' })",
-    '  locator resolved to <button>Pay</button>',
-    'attempting click action',
-    '  element is visible, enabled and stable',
-  ]);
-  const GOTO = { title: 'Navigate /cart', facts: callLogFacts(['navigating to "/cart"']) };
+  const notEnabled = callLogFacts(
+    [
+      "waiting for getByRole('button', { name: 'Pay' })",
+      '  locator resolved to <button disabled>Pay</button>',
+      'attempting click action',
+      '  element is not enabled',
+      'retrying click action',
+      '  element is not enabled',
+      'retrying click action',
+      '  element is not enabled',
+    ],
+    true,
+  );
+  const ready = callLogFacts(
+    [
+      "waiting for getByRole('button', { name: 'Pay' })",
+      '  locator resolved to <button>Pay</button>',
+      'attempting click action',
+      '  element is visible, enabled and stable',
+    ],
+    false,
+  );
+  const GOTO = { title: 'Navigate /cart', facts: callLogFacts(['navigating to "/cart"'], false) };
 
-  test('says what the element was on each attempt, and how many times the failing one tried again', () => {
+  test('says what the element was on the failing attempt, and how many times each tried again', () => {
     const diff = diffAttempts(
       { error: 'boom', callLogs: { actions: [GOTO, { title: PAY, facts: notEnabled }], failingIndex: 1 } },
       { error: null, callLogs: { actions: [GOTO, { title: PAY, facts: ready }] } },
     );
     const row = diff.find((d) => d.kind === 'call-log')!;
     expect(row.summary).toBe(
-      `"${PAY}": not enabled after 2 retries on the failing attempt, ready on the first try on the pass`,
+      `${PAY}: not enabled after 2 retries on the failing attempt, passed on the first try on the pass`,
     );
     expect(row.detail).toContain(
       'Resolved to <button disabled>Pay</button> on the failing attempt, <button>Pay</button> on the pass',
     );
+    expect(row.ref).toEqual({ section: 'executionError' });
     expect(diff.map((d) => d.kind).slice(0, 2)).toEqual(['error', 'call-log']);
+  });
+
+  test('an assertion: the value it received on the failing attempt, the checks it took on the pass', () => {
+    const TOTAL = 'Expect "toHaveText" getByTestId(\'cart-total\')';
+    const lines = (values: string[], last?: string) => [
+      "waiting for getByTestId('cart-total')",
+      ...values.flatMap((value) => [
+        `  locator resolved to <strong>${value}</strong>`,
+        `  unexpected value "${value}"`,
+      ]),
+      ...(last ? [`  locator resolved to <strong>${last}</strong>`] : []),
+    ];
+    const diff = diffAttempts(
+      {
+        callLogs: {
+          actions: [{ title: TOTAL, facts: callLogFacts(lines(['$95.00', '$95.00', '$95.00']), true) }],
+          failingIndex: 0,
+        },
+      },
+      { callLogs: { actions: [{ title: TOTAL, facts: callLogFacts(lines(['$95.00'], '$85.50'), false) }] } },
+    );
+    expect(diff.find((d) => d.kind === 'call-log')?.summary).toBe(
+      `${TOTAL}: received "$95.00" after 2 retries on the failing attempt, passed after 1 retry on the pass`,
+    );
+  });
+
+  test('how many elements a count matched, and a locator that matched nothing for its whole timeout', () => {
+    const summary = (facts: CallLogFacts) =>
+      diffAttempts(
+        { callLogs: { actions: [{ title: PAY, facts }], failingIndex: 0 } },
+        { callLogs: { actions: [{ title: PAY, facts: ready }] } },
+      ).find((d) => d.kind === 'call-log')?.summary;
+    expect(summary(callLogFacts(['  locator resolved to 0 elements'], true))).toContain(': matched no element on the');
+    expect(summary(callLogFacts(['  locator resolved to 3 elements'], true))).toContain(': matched 3 elements on the');
+    expect(summary(callLogFacts(["waiting for getByRole('button', { name: 'Pay' })"], true))).toBe(
+      `${PAY}: matched no element on the failing attempt, passed on the first try on the pass`,
+    );
   });
 
   test('pairs the same occurrence of a title run more than once', () => {
@@ -367,21 +411,25 @@ describe('the call log of the action that failed, against the same action on the
       {
         callLogs: {
           actions: [
-            { title: PAY, facts: notEnabled },
+            { title: PAY, facts: { ...notEnabled, failed: false, state: undefined } },
             { title: PAY, facts: ready },
           ],
         },
       },
     );
-    expect(diff.find((d) => d.kind === 'call-log')?.summary).toContain('on the first try on the pass');
+    expect(diff.find((d) => d.kind === 'call-log')?.summary).toContain('passed on the first try on the pass');
   });
 
-  test('no row when both logs say the same, an attempt kept no trace or the pass never ran the action', () => {
+  test('no row when the failing log says nothing the error does not, an attempt kept no trace or the pass never ran the action', () => {
     const failing = { callLogs: { actions: [{ title: PAY, facts: notEnabled }], failingIndex: 0 } };
     const kinds = (passing: AttemptEvidence) => diffAttempts(failing, passing).map((d) => d.kind);
     expect(kinds({ callLogs: { actions: [{ title: PAY, facts: notEnabled }] } })).not.toContain('call-log');
     expect(kinds({})).not.toContain('call-log');
     expect(kinds({ callLogs: { actions: [GOTO] } })).not.toContain('call-log');
+    const silent = {
+      callLogs: { actions: [{ title: PAY, facts: callLogFacts(['attempting click action'], true) }], failingIndex: 0 },
+    };
+    expect(diffAttempts(silent, { callLogs: { actions: [{ title: PAY, facts: ready }] } })).toEqual([]);
     expect(
       diffAttempts(
         { callLogs: { actions: [{ title: PAY, facts: notEnabled }] } },

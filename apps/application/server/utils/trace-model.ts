@@ -347,7 +347,10 @@ export async function buildTraceActionDetails(
   const log = parts.flatMap((a) => a.log ?? []);
   if (log.length) {
     response.log = shownLog(log.slice(0, 500), readsSecretField(parts));
-    response.facts = callLogFacts(response.log);
+    response.facts = callLogFacts(
+      response.log,
+      parts.some((a) => a.error?.message),
+    );
   }
   const error = parts.find((a) => a.error?.message)?.error?.message;
   if (error) response.error = hideSecretsInError(stripAnsi(error)).slice(0, 5000);
@@ -382,7 +385,8 @@ export function traceCallLogs(parsed: ParsedTraceData, model: TraceModel): Attem
     const lines = parts.flatMap((a) => a.log ?? []).slice(0, 500);
     if (shown.id === model.failingActionId) failing = out.actions.length;
     else if (shown.error) errored = out.actions.length;
-    out.actions.push({ title: shown.title, facts: callLogFacts(shownLog(lines, readsSecretField(parts))) });
+    const failed = parts.some((a) => a.error?.message);
+    out.actions.push({ title: shown.title, facts: callLogFacts(shownLog(lines, readsSecretField(parts)), failed) });
   }
   const index = failing ?? errored;
   if (index !== undefined) out.failingIndex = index;
