@@ -1155,7 +1155,8 @@ export function buildWebDashboardTestMap({ caseIds, runIds, features, at }) {
     });
   }
 
-  // The gap ledger: what the detectors find in this graph, with the team's verdicts.
+  // The gap ledger: what the detectors find in this graph, with the team's verdicts. Its evidence names the
+  // latest run as `run #{latestRun}`.
   const gapRow = (gap, kind, extra) => ({
     project_id: projectId,
     kind,
@@ -1163,7 +1164,7 @@ export function buildWebDashboardTestMap({ caseIds, runIds, features, at }) {
     class: gap.class,
     key: gap.key,
     title: gap.title,
-    evidence: gap.evidence,
+    evidence: gap.evidence?.map((line) => line.replaceAll('run #{latestRun}', `run #${latestRun}`)) ?? null,
     factors: gap.factors,
     score: gap.score,
     test_case_id: gap.test ? caseId(gap.test) : null,

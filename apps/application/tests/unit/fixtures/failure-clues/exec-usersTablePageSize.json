@@ -1,0 +1,475 @@
+{
+  "execution": {
+    "id": 713,
+    "testCaseId": 46,
+    "status": "failed",
+    "duration": 8853,
+    "browserName": "Chromium",
+    "startedAt": 1795875466140,
+    "locks": [],
+    "shardIndex": 2
+  },
+  "parsedError": {
+    "kind": "assertion-timeout",
+    "errorName": "Error",
+    "subject": null,
+    "action": null,
+    "assertion": "toHaveCount",
+    "negated": false,
+    "locator": "getByRole('row')",
+    "leafLocator": "getByRole('row')",
+    "expected": "26",
+    "received": "51",
+    "timeoutMs": 5000,
+    "url": null,
+    "networkErrorCode": null,
+    "timeoutPhase": null,
+    "lastState": "resolved-count",
+    "resolvedCount": 51,
+    "lastCallLogLine": "unexpected value \"51\"",
+    "lastStateLine": "unexpected value \"51\"",
+    "messageHead": "Error: expect(locator).toHaveCount(expected) failed\nLocator:  getByRole('row')\nExpected: 26\nReceived: 51\nTimeout:  5000ms",
+    "customMessage": null,
+    "topFrame": "tests/admin/users.spec.ts:7",
+    "isNavigationFailure": false,
+    "isLocatorResolutionFailure": false
+  },
+  "timeline": {
+    "origin": 1795875466140,
+    "end": 1795875474993,
+    "testStart": 0,
+    "failureAt": 8603,
+    "failedStep": {
+      "index": 1,
+      "label": "Expect \"toHaveCount\" getByRole('row')",
+      "at": 3603,
+      "duration": 5000,
+      "paused": 0
+    },
+    "lanes": {
+      "steps": [
+        {
+          "id": "step-0",
+          "lane": "steps",
+          "at": 0,
+          "duration": 3603,
+          "label": "Navigate /users",
+          "status": "passed",
+          "kind": "step",
+          "ref": {
+            "section": "steps",
+            "index": 0
+          },
+          "origin": null,
+          "group": null,
+          "subtitle": "/users",
+          "params": {
+            "url": "https://admin.example.com/users"
+          },
+          "category": "navigation"
+        },
+        {
+          "id": "step-1",
+          "lane": "steps",
+          "at": 3603,
+          "duration": 5000,
+          "label": "Expect \"toHaveCount\" getByRole('row')",
+          "status": "failed",
+          "kind": "step",
+          "ref": {
+            "section": "steps",
+            "index": 1
+          },
+          "origin": {
+            "file": "tests/admin/users.spec.ts",
+            "line": 7,
+            "function": null,
+            "chain": []
+          },
+          "group": null,
+          "subtitle": "getByRole('row')",
+          "params": {
+            "locator": "getByRole('row')"
+          },
+          "category": "assertion",
+          "failed": true
+        }
+      ],
+      "console": [],
+      "network": [
+        {
+          "id": "network-0",
+          "lane": "network",
+          "at": 120,
+          "duration": 172,
+          "label": "GET https://admin.example.com/api/session",
+          "status": "200",
+          "kind": "network",
+          "ref": {
+            "section": "networkRequests",
+            "index": 0
+          }
+        },
+        {
+          "id": "network-1",
+          "lane": "network",
+          "at": 327,
+          "duration": 104,
+          "label": "GET https://admin.example.com/api/users",
+          "status": "200",
+          "kind": "network",
+          "ref": {
+            "section": "networkRequests",
+            "index": 1
+          }
+        },
+        {
+          "id": "network-2",
+          "lane": "network",
+          "at": 466,
+          "duration": 64,
+          "label": "GET https://admin.example.com/api/roles",
+          "status": "200",
+          "kind": "network",
+          "ref": {
+            "section": "networkRequests",
+            "index": 2
+          }
+        },
+        {
+          "id": "network-3",
+          "lane": "network",
+          "at": 3223,
+          "duration": 340,
+          "label": "GET https://admin.example.com/api/users?page=1",
+          "status": "200",
+          "kind": "network",
+          "ref": {
+            "section": "networkRequests",
+            "index": 3
+          }
+        }
+      ],
+      "backend": [],
+      "dialogs": []
+    },
+    "pauses": [],
+    "unplaced": [],
+    "estimated": false,
+    "window": {
+      "start": 0,
+      "end": 8853
+    }
+  },
+  "healing": {
+    "failingLocator": {
+      "method": "getByRole",
+      "args": {
+        "role": "row"
+      }
+    },
+    "fromPriorSuccess": null,
+    "fromElementMatch": null,
+    "fromAriaSnapshot": null,
+    "source": "none",
+    "recommendation": null,
+    "capturedAt": null,
+    "applicable": false,
+    "reason": "The locator resolved; this is not a locator problem."
+  },
+  "ariaSnapshot": "- document:\n  - main:\n    - heading \"Users\"\n    - table \"Users\":\n      - row \"Name Email Role\"\n      - row \"Ada Lovelace ada@example.com admin\"",
+  "ariaSnapshotJson": null,
+  "appState": {
+    "url": "https://admin.example.com/users",
+    "hash": null,
+    "historyState": null,
+    "localStorage": [
+      {
+        "key": "sidebar-collapsed",
+        "length": 4
+      },
+      {
+        "key": "table-density",
+        "length": 7
+      }
+    ],
+    "sessionStorage": [
+      {
+        "key": "csrf",
+        "length": 32
+      }
+    ],
+    "cookies": [
+      {
+        "name": "admin_session",
+        "domain": "admin.example.com",
+        "path": "/",
+        "httpOnly": true,
+        "secure": true,
+        "sameSite": "Strict"
+      }
+    ]
+  },
+  "environmentDiff": {
+    "status": "ok",
+    "baseline": {
+      "runId": 108,
+      "executionId": 1132,
+      "startTime": 1796239484000,
+      "environment": "integration"
+    },
+    "baselineNote": null,
+    "entries": [
+      {
+        "key": "playwrightVersion",
+        "label": "Playwright version",
+        "group": "run",
+        "failing": "1.51.0",
+        "baseline": "1.52.0"
+      },
+      {
+        "key": "colorScheme",
+        "label": "Color scheme",
+        "group": "browser",
+        "failing": "light",
+        "baseline": "dark"
+      },
+      {
+        "key": "worker",
+        "label": "Worker",
+        "group": "run",
+        "failing": "1",
+        "baseline": "3",
+        "informational": true
+      },
+      {
+        "key": "shardIndex",
+        "label": "Shard index",
+        "group": "run",
+        "failing": "2",
+        "baseline": null,
+        "informational": true
+      },
+      {
+        "key": "runner.timeZone",
+        "label": "Time zone",
+        "group": "runner",
+        "failing": "America/New_York",
+        "baseline": "UTC"
+      },
+      {
+        "key": "runner.tzVariable",
+        "label": "TZ variable",
+        "group": "runner",
+        "failing": "America/New_York",
+        "baseline": "unset"
+      },
+      {
+        "key": "runner.nodeVersion",
+        "label": "Node.js version",
+        "group": "runner",
+        "failing": "v24.10.0",
+        "baseline": "v24.11.0"
+      },
+      {
+        "key": "runner.icuVersion",
+        "label": "ICU version",
+        "group": "runner",
+        "failing": "76.1",
+        "baseline": "77.1"
+      },
+      {
+        "key": "runner.ciImage",
+        "label": "CI runner image",
+        "group": "runner",
+        "failing": "ubuntu24 20261020.1",
+        "baseline": "ubuntu24 20261102.1"
+      },
+      {
+        "key": "runner.utcOffsetMinutes",
+        "label": "UTC offset (minutes)",
+        "group": "runner",
+        "failing": "-300",
+        "baseline": "0",
+        "informational": true
+      },
+      {
+        "key": "runner.hostname",
+        "label": "Host name",
+        "group": "runner",
+        "failing": "fv-az207-3",
+        "baseline": "fv-az101-12",
+        "informational": true
+      },
+      {
+        "key": "browser.browserVersion",
+        "label": "Browser version",
+        "group": "browser",
+        "failing": "140.0.7339.16",
+        "baseline": "141.0.7390.37"
+      },
+      {
+        "key": "browser.timeZone",
+        "label": "Time zone",
+        "group": "browser",
+        "failing": "America/New_York",
+        "baseline": "UTC"
+      },
+      {
+        "key": "browser.formatSample",
+        "label": "Formatting",
+        "group": "browser",
+        "failing": "1,234.5 · 1/1/2026, 10:04:05 PM",
+        "baseline": "1,234.5 · 1/2/2026, 3:04:05 AM"
+      },
+      {
+        "key": "browser.userAgent",
+        "label": "User agent",
+        "group": "browser",
+        "failing": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.7339.16 Safari/537.36",
+        "baseline": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/141.0.7390.37 Safari/537.36",
+        "informational": true
+      }
+    ],
+    "serverNotes": []
+  },
+  "pageDiff": null,
+  "networkRequests": [
+    {
+      "method": "GET",
+      "url": "https://admin.example.com/api/session",
+      "status": 200,
+      "duration": 172,
+      "startTime": 1795875466260,
+      "failure": null,
+      "serverLogs": null
+    },
+    {
+      "method": "GET",
+      "url": "https://admin.example.com/api/users",
+      "status": 200,
+      "duration": 104,
+      "startTime": 1795875466467,
+      "failure": null,
+      "serverLogs": null
+    },
+    {
+      "method": "GET",
+      "url": "https://admin.example.com/api/roles",
+      "status": 200,
+      "duration": 64,
+      "startTime": 1795875466606,
+      "failure": null,
+      "serverLogs": null
+    },
+    {
+      "method": "GET",
+      "url": "https://admin.example.com/api/users?page=1",
+      "status": 200,
+      "duration": 340,
+      "startTime": 1795875469363,
+      "failure": null,
+      "serverLogs": null
+    }
+  ],
+  "consoleLogs": [],
+  "dialogs": null,
+  "browserPeers": [
+    {
+      "browserName": "Chromium",
+      "status": "failed"
+    }
+  ],
+  "workerExecutions": [
+    {
+      "id": 713,
+      "testCaseId": 46,
+      "title": "Users table paginates 25 rows per page",
+      "status": "failed",
+      "startedAt": 1795875466140
+    },
+    {
+      "id": 717,
+      "testCaseId": 50,
+      "title": "exports the monthly report as CSV",
+      "status": "passed",
+      "startedAt": 1795875475193
+    }
+  ],
+  "lockHolders": [],
+  "cluster": {
+    "fixCommit": "demo010",
+    "fixLandedRunId": 93,
+    "fixVerification": "diagnosis-verified"
+  },
+  "timeout": 20000,
+  "slowRequestMs": null,
+  "flakeSuspects": [
+    {
+      "id": "slow-route:GET /api/users",
+      "kind": "slow-route",
+      "label": "GET /api/users slower (≥340 ms)",
+      "sentence": "GET /api/users took 340 ms or more in 8 of 8 failures and 0 of 11 passes.",
+      "counts": {
+        "failuresWith": 8,
+        "failures": 8,
+        "passesWith": 0,
+        "passes": 11
+      },
+      "condition": {
+        "kind": "delay",
+        "route": "GET /api/users",
+        "ms": 300
+      },
+      "conditionLabel": "delay to 300 ms",
+      "route": "GET /api/users",
+      "thresholdMs": 340,
+      "lift": 11.7,
+      "executionIds": [911, 750, 713, 659, 606, 528, 518, 438]
+    },
+    {
+      "id": "load",
+      "kind": "load",
+      "label": "6 or more other tests running at once",
+      "sentence": "6 or more other tests were running at once in 6 of 8 failures and 1 of 11 passes.",
+      "counts": {
+        "failuresWith": 6,
+        "failures": 8,
+        "passesWith": 1,
+        "passes": 11
+      },
+      "condition": {
+        "kind": "cpu",
+        "rate": 4
+      },
+      "conditionLabel": "CPU ×4",
+      "thresholdCount": 6,
+      "lift": 4.55,
+      "executionIds": [911, 750, 659, 606, 518, 438]
+    },
+    {
+      "id": "alongside:51",
+      "kind": "alongside",
+      "label": "updates the organization name alongside",
+      "sentence": "updates the organization name was running in 7 of 8 failures and 3 of 11 passes.",
+      "counts": {
+        "failuresWith": 7,
+        "failures": 8,
+        "passesWith": 3,
+        "passes": 11
+      },
+      "condition": {
+        "kind": "alongside",
+        "testCaseId": 51,
+        "title": "updates the organization name"
+      },
+      "conditionLabel": "run together",
+      "testCaseId": 51,
+      "title": "updates the organization name",
+      "sharedRoutes": [],
+      "approximate": false,
+      "lift": 2.6,
+      "executionIds": [911, 750, 713, 659, 606, 518, 438]
+    }
+  ]
+}

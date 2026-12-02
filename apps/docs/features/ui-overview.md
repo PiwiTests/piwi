@@ -158,7 +158,9 @@ replays a reporter's stream, to watch a run arrive. **Acting as** switches betwe
 [permission grid](/operate/project-access#permission-grid). **Guided tour** asks what you do (**Developer**,
 **QA engineer**, **Product owner** or **DevOps / platform**) and walks you through that role's screens, pointing at one
 element on each. The tour is in English, French, Spanish and German; the dashboard stays in English. **Reset data**
-restores the sample data. With no model,
+restores the sample data: 14 days of runs, as an instance whose [retention](/operate/storage#data-retention) keeps 14
+days holds, and the days before, back to each project's first run, as the daily totals retention keeps. Analytics reads
+up to 90 days, while the run lists, the flaky ranking and the trends of a single test start 14 days back. With no model,
 **Ask Piwi** answers [prepared questions](/features/assistant#asking-a-question) from the sample data.
 
 ## Related

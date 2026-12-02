@@ -3,10 +3,12 @@
  * which a failed execution's page shows too.
  */
 
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS } from '../demo/demo-refs.mjs';
+
 /** What the seed holds at the clusters the samples open. */
-const USERS_TABLE_CLUSTER = { cluster: { id: 10, story: 'users-table-page-size' } };
-const LOGIN_CLUSTER = { cluster: { id: 3, story: 'auth-login-500' } };
-const MODAL_CLUSTER = { cluster: { id: 5, story: 'modal-never-opens' } };
+const USERS_TABLE_CLUSTER = { cluster: { id: DEMO_CLUSTERS['users-table-page-size'], story: 'users-table-page-size' } };
+const LOGIN_CLUSTER = { cluster: { id: DEMO_CLUSTERS['auth-login-500'], story: 'auth-login-500' } };
+const MODAL_CLUSTER = { cluster: { id: DEMO_CLUSTERS['modal-never-opens'], story: 'modal-never-opens' } };
 
 /** @type {readonly import('./index.d.mts').GuideAnchor[]} */
 export const CLUSTERS_ANCHORS = [
@@ -19,7 +21,7 @@ export const CLUSTERS_ANCHORS = [
     help: 'fix.toolbox',
     doc: 'guide/first-failure#_6-more-ways-to-fix',
     sample: {
-      route: '/failure-clusters/10',
+      route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
       expect: { ...USERS_TABLE_CLUSTER, diagnosis: 'with-patch', fixLanded: true },
     },
   },
@@ -32,7 +34,7 @@ export const CLUSTERS_ANCHORS = [
     shownWhen:
       'A button of More ways to fix, opening a side panel; on a cluster, a card of its own when the next step points at it.',
     doc: 'features/ai-diagnosis',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'fix-section-locator-fix',
@@ -44,8 +46,10 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'locator-healing' },
     doc: 'features/locator-healing',
     sample: {
-      route: '/test-run-cases/533',
-      expect: { execution: { id: 533, title: 'Button primary variant renders correctly' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`,
+      expect: {
+        execution: { id: DEMO_EXECUTIONS.buttonStrictMode, title: 'Button primary variant renders correctly' },
+      },
     },
   },
   {
@@ -56,7 +60,7 @@ export const CLUSTERS_ANCHORS = [
       'The Verify section of More ways to fix: the command that re-runs the failing tests, the last re-run in CI and, on a cluster, the run button.',
     shownWhen: 'On a cluster with a verify command; on an execution once its cluster was re-run in CI.',
     doc: 'guide/first-failure#_6-more-ways-to-fix',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'fix-section-reproduce',
@@ -66,7 +70,7 @@ export const CLUSTERS_ANCHORS = [
       'The Reproduce and bisect section of More ways to fix: the recipe that reproduces the failure locally, and the git bisect that finds its commit.',
     shownWhen: 'When the fix plan has the steps to reproduce the failure.',
     doc: 'features/fix-plans#reproduce-and-bisect',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'fix-section-fixed-before',
@@ -76,7 +80,10 @@ export const CLUSTERS_ANCHORS = [
       'The Fixed before section of More ways to fix: the resolved clusters this failure resembles, how each was fixed, and Apply the same triage.',
     shownWhen: 'When a resolved cluster of the project resembles this one closely enough.',
     doc: 'features/fix-plans#fixed-before',
-    sample: { route: '/failure-clusters/9', expect: { cluster: { id: 9, story: 'dark-mode-export-hidden' } } },
+    sample: {
+      route: `/failure-clusters/${DEMO_CLUSTERS['dark-mode-export-hidden']}`,
+      expect: { cluster: { id: DEMO_CLUSTERS['dark-mode-export-hidden'], story: 'dark-mode-export-hidden' } },
+    },
   },
   {
     id: 'fix-section-blocked',
@@ -86,7 +93,10 @@ export const CLUSTERS_ANCHORS = [
       'The Blocked by this failure section of More ways to fix: the later tests of its serial group that did not run because this one failed.',
     shownWhen: 'When the failure stopped later tests of a serial group from running.',
     doc: 'guide/first-failure#_6-more-ways-to-fix',
-    sample: { route: '/test-run-cases/6', expect: { execution: { id: 6, title: 'should add item to cart' } } },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.cartUngrouped}`,
+      expect: { execution: { id: DEMO_EXECUTIONS.cartUngrouped, title: 'should add item to cart' } },
+    },
   },
   {
     id: 'fix-section-fix-plan',
@@ -96,7 +106,7 @@ export const CLUSTERS_ANCHORS = [
       'The Fix plan section of More ways to fix: the cluster’s plan, its diagnosis, edits and verify command, to copy as Markdown or open on the cluster.',
     shownWhen: 'On a cluster with a fix plan, and on an execution of a cluster.',
     doc: 'features/fix-plans',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'diagnosis-fix',
@@ -109,7 +119,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'ai' },
     doc: 'features/ai-diagnosis',
     sample: {
-      route: '/failure-clusters/10',
+      route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
       expect: { ...USERS_TABLE_CLUSTER, diagnosis: 'with-patch', fixLanded: true },
     },
   },
@@ -123,7 +133,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'integrations' },
     doc: 'features/issue-tracking',
     sample: {
-      route: '/failure-clusters/3',
+      route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`,
       expect: { ...LOGIN_CLUSTER, issue: { key: 'DEMO-42', status: 'In Progress' } },
     },
   },
@@ -134,7 +144,7 @@ export const CLUSTERS_ANCHORS = [
     describes:
       'The heading line of a failure cluster’s page: its number, its error type, its project and the owner of its tests.',
     doc: 'features/failure-clusters#the-cluster-page',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'cluster-state',
@@ -144,7 +154,7 @@ export const CLUSTERS_ANCHORS = [
       'The State line: where the cluster stands in one sentence, still failing or fixed and verified, with the action that reconciles it and Triage.',
     help: 'cluster.state',
     doc: 'features/failure-clusters#the-state-line',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'what-changed-line',
@@ -154,7 +164,7 @@ export const CLUSTERS_ANCHORS = [
       'The What changed line: the commits since the last passing run in one clause, the suspect lines the failing tests ran, and the way to the diff.',
     help: 'cluster.suspect-lines-coverage',
     doc: 'features/ai-diagnosis#scm-grounded-context',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'what-changed-card',
@@ -166,7 +176,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'scm' },
     help: 'cluster.scm',
     doc: 'features/ai-diagnosis#scm-grounded-context',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'what-changed-baseline',
@@ -178,7 +188,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'scm' },
     help: 'cluster.baseline',
     doc: 'features/ai-diagnosis#scm-grounded-context',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'suspect-lines',
@@ -191,7 +201,7 @@ export const CLUSTERS_ANCHORS = [
     help: 'cluster.suspect-lines',
     doc: 'guide/concepts#suspect-lines',
     sample: {
-      route: '/failure-clusters/10',
+      route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
       expect: { ...USERS_TABLE_CLUSTER, suspects: { path: 'api/Users/UsersEndpoints.cs', granularity: 'lines' } },
     },
   },
@@ -204,7 +214,7 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When the runs name a repository and the host returns the commits of the range.',
     requires: { capability: 'scm' },
     doc: 'features/ai-diagnosis#scm-grounded-context',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'commit-browser',
@@ -217,7 +227,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'scm' },
     help: 'cluster.commit-browser',
     doc: 'features/ai-diagnosis#scm-grounded-context',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'cluster-occurrence-trend',
@@ -227,7 +237,7 @@ export const CLUSTERS_ANCHORS = [
       'The Occurrences over time chart, folded to its header: how often the failure cluster failed and how many tests, with the moment its fix landed.',
     help: 'cluster.occurrence-trend',
     doc: 'features/failure-clusters#occurrences-over-time',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'cluster-more-actions',
@@ -236,7 +246,7 @@ export const CLUSTERS_ANCHORS = [
     describes:
       'The More actions menu of a cluster: its issue, quarantining its tests, Copy summary, the diagnosis context and the prompt for an AI agent.',
     doc: 'features/failure-clusters#the-cluster-page',
-    sample: { route: '/failure-clusters/10', expect: USERS_TABLE_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`, expect: USERS_TABLE_CLUSTER },
   },
   {
     id: 'cluster-details',
@@ -244,7 +254,7 @@ export const CLUSTERS_ANCHORS = [
     pages: ['/failure-clusters/[id]'],
     describes: 'The Details button of the cluster’s facts line, which opens its owner and every link pinned to it.',
     doc: 'features/failure-clusters#owners-and-assignees',
-    sample: { route: '/failure-clusters/3', expect: LOGIN_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`, expect: LOGIN_CLUSTER },
   },
   {
     id: 'cluster-owner',
@@ -255,7 +265,7 @@ export const CLUSTERS_ANCHORS = [
       'Who answers for the cluster’s tests, from a piwi:owner annotation or the repository’s CODEOWNERS, linked to every test of that owner.',
     help: 'cluster.owner',
     doc: 'features/failure-clusters#owners-and-assignees',
-    sample: { route: '/failure-clusters/3', expect: LOGIN_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`, expect: LOGIN_CLUSTER },
   },
   {
     id: 'cluster-links',
@@ -267,7 +277,7 @@ export const CLUSTERS_ANCHORS = [
     help: 'cluster.known-issue',
     doc: 'features/issue-tracking#the-key-travels',
     sample: {
-      route: '/failure-clusters/3',
+      route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`,
       expect: { ...LOGIN_CLUSTER, issue: { key: 'DEMO-42', status: 'In Progress' } },
     },
   },
@@ -282,7 +292,10 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'ai' },
     help: 'cluster.result',
     doc: 'features/ai-diagnosis#what-a-diagnosis-contains',
-    sample: { route: '/failure-clusters/3', expect: { ...LOGIN_CLUSTER, diagnosis: 'with-patch' } },
+    sample: {
+      route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`,
+      expect: { ...LOGIN_CLUSTER, diagnosis: 'with-patch' },
+    },
   },
   {
     id: 'diagnosis-additional-context',
@@ -295,7 +308,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'ai' },
     help: 'cluster.context-input',
     doc: 'features/ai-diagnosis#custom-instructions',
-    sample: { route: '/failure-clusters/3', expect: LOGIN_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`, expect: LOGIN_CLUSTER },
   },
   {
     id: 'diagnosis-context-strip',
@@ -308,7 +321,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'ai' },
     help: 'cluster.coverage',
     doc: 'guide/ai-provider#context-limits-and-token-cost',
-    sample: { route: '/failure-clusters/3', expect: LOGIN_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`, expect: LOGIN_CLUSTER },
   },
   {
     id: 'diagnosis-show-context',
@@ -320,7 +333,7 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When AI is configured.',
     requires: { capability: 'ai' },
     doc: 'guide/ai-provider#context-limits-and-token-cost',
-    sample: { route: '/failure-clusters/3', expect: LOGIN_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`, expect: LOGIN_CLUSTER },
   },
   {
     id: 'diagnosis-context',
@@ -333,7 +346,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'ai' },
     help: 'cluster.context-preview',
     doc: 'guide/ai-provider#context-limits-and-token-cost',
-    sample: { route: '/failure-clusters/3', expect: LOGIN_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`, expect: LOGIN_CLUSTER },
   },
   {
     id: 'diagnose-with-ai',
@@ -345,7 +358,10 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When AI is configured and the failure has no completed diagnosis.',
     requires: { capability: 'ai', permission: 'ai:run' },
     doc: 'features/ai-diagnosis#what-a-diagnosis-contains',
-    sample: { route: '/failure-clusters/5', expect: { ...MODAL_CLUSTER, diagnosis: 'none' } },
+    sample: {
+      route: `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`,
+      expect: { ...MODAL_CLUSTER, diagnosis: 'none' },
+    },
   },
   {
     id: 'create-issue',
@@ -356,7 +372,7 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When a tracker is connected and the open cluster has no issue.',
     requires: { capability: 'integrations', permission: 'issue:create' },
     doc: 'features/issue-tracking#what-it-does-exactly',
-    sample: { route: '/failure-clusters/5', expect: MODAL_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`, expect: MODAL_CLUSTER },
   },
   {
     id: 'link-issue',
@@ -367,7 +383,7 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When the open cluster has no issue.',
     requires: { permission: 'link:write' },
     doc: 'features/issue-tracking#the-key-travels',
-    sample: { route: '/failure-clusters/5', expect: MODAL_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`, expect: MODAL_CLUSTER },
   },
   {
     id: 'create-issue-draft',
@@ -380,7 +396,7 @@ export const CLUSTERS_ANCHORS = [
     requires: { capability: 'integrations', permission: 'issue:create' },
     help: 'integrations.create-issue',
     doc: 'features/issue-tracking#what-it-does-exactly',
-    sample: { route: '/failure-clusters/5', expect: MODAL_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`, expect: MODAL_CLUSTER },
   },
   {
     id: 'quarantine-all-tests',
@@ -392,7 +408,7 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When the viewer can quarantine the project’s tests and a test of the cluster is not quarantined.',
     requires: { capability: 'quarantine', permission: 'quarantine:write' },
     doc: 'features/flaky-tests#quarantine-with-a-way-out',
-    sample: { route: '/failure-clusters/5', expect: MODAL_CLUSTER },
+    sample: { route: `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`, expect: MODAL_CLUSTER },
   },
 ];
 

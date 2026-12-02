@@ -358,6 +358,54 @@ describe("what an action's details hide", () => {
     expect(JSON.stringify(shown)).not.toMatch(new RegExp(`hunter2pw|hunter3pw|${TOKEN}`));
   });
 
+  test("the values the trace's secret fields held, in any call: a handle's read, an evaluation, an ARIA snapshot", async () => {
+    const { details } = synthetic([
+      {
+        type: 'frame-snapshot',
+        snapshot: {
+          callId: 'call@1',
+          phase: 'after',
+          frameId: 'f',
+          pageId: 'p',
+          html: ['HTML', {}, ['BODY', {}, ['INPUT', { type: 'password', __playwright_value_: 'hunter3pw' }]]],
+        },
+      },
+      ...call('call@1', 'fill', { selector: 'internal:label="PIN"i', value: '4321' }),
+      ...call('call@2', 'inputValue', {}, [], { result: { value: 'hunter3pw' } }),
+      ...call('call@3', 'evaluateExpression', { expression: 'els => els.map(e => e.value)' }, [], {
+        result: { value: { a: [{ s: 'ann' }, { s: 'hunter3pw' }], id: 1 } },
+      }),
+      ...call('call@4', 'inputValue', {}, [], { result: { value: '4321' } }),
+      ...call('call@5', 'ariaSnapshot', { selector: 'form' }, [], {
+        result: { snapshot: '- textbox "Password": hunter2pw\n- textbox "Name": ann' },
+      }),
+      ...call('call@6', 'evaluateExpression', { expression: 'fail()' }, [], {
+        error: { message: 'Error: hunter3pw is wrong' },
+      }),
+    ]);
+    const shown = await Promise.all(['call@2', 'call@3', 'call@4', 'call@5', 'call@6'].map(details));
+    expect(JSON.stringify(shown)).not.toMatch(/hunter3pw|hunter2pw|4321/);
+    expect(shown[0]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[1]!.returned).toEqual({ value: `["ann", "${HIDDEN_VALUE}"]` });
+    expect(shown[2]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[3]!.returned!.snapshot).toContain('textbox \\"Name\\": ann');
+  });
+
+  test('what an assertion on a field that holds a secret expected, in its arguments too', async () => {
+    const { details } = synthetic(
+      call('call@1', 'expect', {
+        selector: 'internal:label="Password"i',
+        expression: 'to.have.value',
+        expectedText: [{ string: 'hunter2pw' }],
+        isNot: false,
+      }),
+    );
+    const shown = await details('call@1');
+    expect(JSON.stringify(shown)).not.toContain('hunter2pw');
+    expect(shown.params).toMatchObject({ expectedText: HIDDEN_VALUE, expression: 'to.have.value' });
+    expect(shown.assertion).toMatchObject({ matcher: 'toHaveValue', expected: HIDDEN_VALUE });
+  });
+
   test("the arguments a library trace records: a credential's, a header's, a cookie's and a keyboard's text", async () => {
     const { details } = synthetic([
       ...call('call@1', 'setHTTPCredentials', { httpCredentials: { username: 'ann', password: 'hunter2pw' } }),

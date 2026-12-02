@@ -480,7 +480,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         if (typeof evt.endTime === 'number') action.endTime = evt.endTime;
         const error = unwrapAfterError(evt.error);
         if (error) action.error = error;
-        const result = readCallResult(evt.result);
+        const result = readCallResult(evt.result, action.method);
         if (result) action.result = result;
         const attachments = readAttachments(evt.attachments);
         if (attachments) action.attachments = attachments;
