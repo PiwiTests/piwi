@@ -23,6 +23,7 @@
  */
 import { cssUrls, replaceCssUrls } from '#shared/css-urls';
 import { sanitizePageInteraction } from '#shared/page-interaction';
+import { FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
 import { pageActionOf, type ParsedTraceData, type TraceAction, type TraceFrameSnapshot } from './trace-events';
 
 /**
@@ -99,6 +100,23 @@ export interface RenderOptions {
   onUnresolved?: () => void;
   /** Called when the render gives up past its budget (`MAX_RENDER_NODES` and the others), returning null. */
   onTooLarge?: () => void;
+  /**
+   * Render each child frame's snapshot into the `<iframe>` that shows it (`#shared/snapshot-frames`), for the rendered
+   * page views. Off, an iframe keeps the address Playwright gave it, which nothing serves.
+   */
+  childFrames?: boolean;
+}
+
+/** How deep child frames are rendered: a frame nested deeper shows empty. */
+const MAX_FRAME_DEPTH = 4;
+
+/** The attributes of a frame that shows a child the renderer rendered: they would load or sandbox something else. */
+const CHILD_FRAME_DROPPED = new Set(['src', 'srcdoc', 'sandbox', 'allow']);
+
+/** The frame id Playwright writes as a child frame's address in its parent's snapshot (`/snapshot/<frameId>`). */
+function childFrameId(src: unknown): string | null {
+  const id = typeof src === 'string' ? /^\/snapshot\/([^/?#]+)$/.exec(src)?.[1] : undefined;
+  return id ?? null;
 }
 
 function escapeText(text: string): string {
@@ -191,6 +209,9 @@ function renderedAttributes(tagUpper: string, attrs: Attrs, isTargetMark: (value
   const out = new Map<string, string>();
   for (const [name, value] of Object.entries(attrs)) {
     if (name.startsWith('__playwright')) continue;
+    // Only the renderer writes a child frame's document: a page's own would bypass every rule here.
+    const lower = name.toLowerCase();
+    if (lower === FRAME_HTML_ATTR || lower === FRAME_URL_ATTR) continue;
     // Inline handlers and script URLs are noise for diagnosis and unsafe to re-emit.
     if (/^on[a-z]/i.test(name) || UNSAFE_NAME_RE.test(name)) continue;
     if (holdsScriptUrl(name, String(value))) continue;
@@ -279,39 +300,25 @@ function collectNodes(html: unknown): unknown[] {
 
 /**
  * Render one named snapshot to an HTML string, resolving back-references
- * against the earlier snapshots of the same frame. Returns null when the
- * snapshot is missing, the tree is entirely unrenderable, or the render costs
- * more than its budget (`onTooLarge`).
+ * against the earlier snapshots of the same frame. With `childFrames`, each
+ * iframe showing a frame the trace snapshotted holds that frame's snapshot of
+ * the same moment (else its latest one before it), rendered the same way, under
+ * the same budget, `MAX_FRAME_DEPTH` deep at most and never inside itself.
+ * Returns null when the snapshot is missing, the tree is entirely unrenderable,
+ * or the render costs more than its budget (`onTooLarge`).
  */
 export function renderSnapshotHtml(
   snapshots: TraceFrameSnapshot[],
   snapshotName: string,
   options: RenderOptions = {},
 ): string | null {
-  const { dropStyles = false, onUnresolved, onTooLarge } = options;
+  const { dropStyles = false, onUnresolved, onTooLarge, childFrames = false } = options;
   const target =
     snapshots.find((s) => s.snapshotName === snapshotName && s.isMainFrame !== false) ??
     snapshots.find((s) => s.snapshotName === snapshotName);
   if (!target || target.html === undefined) return null;
 
-  const frameList = snapshots.filter((s) => s.frameId === target.frameId);
-  const targetIndex = frameList.indexOf(target);
-
-  const nodeListCache = new Map<number, unknown[]>();
-  const nodesOf = (snapshotIndex: number): unknown[] => {
-    let cached = nodeListCache.get(snapshotIndex);
-    if (!cached) {
-      cached = collectNodes(frameList[snapshotIndex]!.html);
-      nodeListCache.set(snapshotIndex, cached);
-    }
-    return cached;
-  };
-
-  // 1.60 marks the action's target with its call id, later versions with an
-  // empty value; an id of another action is a mark an earlier snapshot left.
-  const isTargetMark = (value: unknown) => value === '' || (!!target.callId && value === target.callId);
-
-  // What the render has spent: past any budget, it gives up.
+  // What the render has spent, child frames included: past any budget, it gives up.
   let nodes = 0;
   let references = 0;
   let chars = 0;
@@ -324,110 +331,156 @@ export function renderSnapshotHtml(
     return piece;
   };
 
-  /**
-   * The node a back-reference names, in the earlier snapshot's node space —
-   * rendering continues in THAT snapshot's context, whose own refs go further
-   * back. Null when it can't be resolved.
-   */
-  const deref = (ref: unknown[], snapshotIndex: number): { node: unknown; snapshotIndex: number } | null => {
-    if (++references > MAX_RENDER_REFERENCES) throw new RenderTooLarge();
-    const delta = typeof ref[0] === 'number' ? ref[0] : NaN;
-    const nodeIndex = typeof ref[1] === 'number' ? ref[1] : NaN;
-    const refSnapshotIndex = snapshotIndex - delta;
-    if (!Number.isInteger(refSnapshotIndex) || refSnapshotIndex < 0 || refSnapshotIndex >= snapshotIndex) return null;
-    const refNodes = nodesOf(refSnapshotIndex);
-    if (!Number.isInteger(nodeIndex) || nodeIndex < 0 || nodeIndex >= refNodes.length) return null;
-    return { node: refNodes[nodeIndex], snapshotIndex: refSnapshotIndex };
+  /** The snapshot of the frame an iframe of `parent` shows: of the same moment, else its latest one before it. */
+  const childSnapshotOf = (parent: TraceFrameSnapshot, src: unknown): TraceFrameSnapshot | null => {
+    const frameId = childFrameId(src);
+    if (!frameId) return null;
+    const ofFrame = (s: TraceFrameSnapshot) => s.frameId === frameId && s.html !== undefined;
+    const same = snapshots.find((s) => ofFrame(s) && s.snapshotName === parent.snapshotName);
+    if (same) return same;
+    for (let i = snapshots.indexOf(parent) - 1; i >= 0; i--) if (ofFrame(snapshots[i]!)) return snapshots[i]!;
+    return null;
   };
 
-  /** The text a child node stands for, following back-references; null for an element. */
-  const textOf = (n: unknown, snapshotIndex: number): string | null => {
-    visit();
-    if (typeof n === 'string') return n;
-    if (!Array.isArray(n) || !Array.isArray(n[0])) return null;
-    const ref = deref(n[0], snapshotIndex);
-    if (!ref) onUnresolved?.();
-    return ref ? textOf(ref.node, ref.snapshotIndex) : null;
-  };
+  /** One frame's snapshot as a document; '' when it renders nothing. `ancestors` are the frames it is nested in. */
+  const renderFrame = (frame: TraceFrameSnapshot, ancestors: readonly string[]): string => {
+    const frameList = snapshots.filter((s) => s.frameId === frame.frameId);
+    const frameIndex = frameList.indexOf(frame);
 
-  /** A node written at `place`: a reference is written where it is named, whatever it was in its own snapshot. */
-  const render = (n: unknown, snapshotIndex: number, place: Place): string => {
-    visit();
-    if (typeof n === 'string') return write(escapeText(n));
-    if (!Array.isArray(n) || n.length === 0) return '';
+    const nodeListCache = new Map<number, unknown[]>();
+    const nodesOf = (snapshotIndex: number): unknown[] => {
+      let cached = nodeListCache.get(snapshotIndex);
+      if (!cached) {
+        cached = collectNodes(frameList[snapshotIndex]!.html);
+        nodeListCache.set(snapshotIndex, cached);
+      }
+      return cached;
+    };
 
-    if (Array.isArray(n[0])) {
+    // 1.60 marks the action's target with its call id, later versions with an
+    // empty value; an id of another action is a mark an earlier snapshot left.
+    const isTargetMark = (value: unknown) => value === '' || (!!frame.callId && value === frame.callId);
+
+    /**
+     * The node a back-reference names, in the earlier snapshot's node space —
+     * rendering continues in THAT snapshot's context, whose own refs go further
+     * back. Null when it can't be resolved.
+     */
+    const deref = (ref: unknown[], snapshotIndex: number): { node: unknown; snapshotIndex: number } | null => {
+      if (++references > MAX_RENDER_REFERENCES) throw new RenderTooLarge();
+      const delta = typeof ref[0] === 'number' ? ref[0] : NaN;
+      const nodeIndex = typeof ref[1] === 'number' ? ref[1] : NaN;
+      const refSnapshotIndex = snapshotIndex - delta;
+      if (!Number.isInteger(refSnapshotIndex) || refSnapshotIndex < 0 || refSnapshotIndex >= snapshotIndex) return null;
+      const refNodes = nodesOf(refSnapshotIndex);
+      if (!Number.isInteger(nodeIndex) || nodeIndex < 0 || nodeIndex >= refNodes.length) return null;
+      return { node: refNodes[nodeIndex], snapshotIndex: refSnapshotIndex };
+    };
+
+    /** The text a child node stands for, following back-references; null for an element. */
+    const textOf = (n: unknown, snapshotIndex: number): string | null => {
+      visit();
+      if (typeof n === 'string') return n;
+      if (!Array.isArray(n) || !Array.isArray(n[0])) return null;
       const ref = deref(n[0], snapshotIndex);
       if (!ref) onUnresolved?.();
-      return ref ? render(ref.node, ref.snapshotIndex, place) : write('<!-- [unresolved snapshot reference] -->');
-    }
+      return ref ? textOf(ref.node, ref.snapshotIndex) : null;
+    };
 
-    // An element where the browser reads text would be text: it goes.
-    if (place === 'text') return '';
-    if (typeof n[0] !== 'string' || !n[0] || UNSAFE_NAME_RE.test(n[0])) return '';
-    // HTML tags are recorded upper case, SVG ones as authored (`svg`, `script`).
-    const tagUpper = (n[0] as string).toUpperCase();
-    // `plaintext` would read the rest of the document, the frame's own script included, as text.
-    const tag = tagUpper === 'PLAINTEXT' ? 'pre' : tagUpper.toLowerCase();
-    const attrs: Attrs = n[1] && typeof n[1] === 'object' && !Array.isArray(n[1]) ? (n[1] as Attrs) : {};
+    /** The child frame an iframe shows, rendered as a document; null when there is none to render. */
+    const childDocument = (attrs: Attrs): { html: string; url: string | undefined } | null => {
+      if (!childFrames || ancestors.length + 1 >= MAX_FRAME_DEPTH) return null;
+      const child = childSnapshotOf(frame, attrs.src);
+      if (!child || !child.frameId || child.frameId === frame.frameId || ancestors.includes(child.frameId)) return null;
+      const html = renderFrame(child, [...ancestors, frame.frameId ?? '']);
+      return html ? { html, url: typeof child.frameUrl === 'string' ? child.frameUrl : undefined } : null;
+    };
 
-    // A script is an empty marker — no `src`, no body — so nothing the page
-    // shipped ever runs in the rendered frame. Playwright drops HTML scripts when
-    // recording but keeps SVG ones, whose tag is lower case.
-    if (tagUpper === 'SCRIPT') return write('<script></script>');
-    if (tagUpper === 'LINK' && isResourceHint(attrs)) return '';
+    /** A node written at `place`: a reference is written where it is named, whatever it was in its own snapshot. */
+    const render = (n: unknown, snapshotIndex: number, place: Place): string => {
+      visit();
+      if (typeof n === 'string') return write(escapeText(n));
+      if (!Array.isArray(n) || n.length === 0) return '';
 
-    // An adopted stylesheet (the document's or a shadow root's) is recorded as a
-    // `template` holding its CSS, where it applies: written there as a `<style>`.
-    const adopted = attrs[LIVE.styleSheet];
-    if (tagUpper === 'TEMPLATE' && typeof adopted === 'string') {
-      if (dropStyles) return write('<style></style>');
-      return write(`<style>${place === 'html' ? rawStyleText(adopted) : escapeText(adopted)}</style>`);
-    }
-
-    let open = `<${tag}`;
-    // A shadow root is recorded as a `template` first in its host; as a
-    // declarative shadow root, the browser attaches it while parsing.
-    if (tagUpper === 'TEMPLATE' && attrs[LIVE.shadowRoot] !== undefined) open += ' shadowrootmode="open"';
-    for (const [name, value] of renderedAttributes(tagUpper, attrs, isTargetMark)) {
-      open += ` ${name}="${escapeAttr(value)}"`;
-    }
-    let out = write(`${open}>`);
-    if (VOID_ELEMENTS.has(tagUpper)) return out;
-
-    const value = attrs[LIVE.value];
-    if (tagUpper === 'TEXTAREA' && typeof value === 'string') {
-      // The parser drops one newline right after `<textarea>`.
-      return out + write(`${value.startsWith('\n') ? '\n' : ''}${escapeText(value)}</${tag}>`);
-    }
-
-    // `<style>` bodies are dropped only under the lean fallback; the tag stays
-    // as a marker. An HTML `<style>` holds raw text, so its CSS is written as
-    // is, anything else in it left out; inside SVG or MathML a `style` is parsed
-    // as markup, whatever case it was recorded in, and stays escaped.
-    if (dropStyles && tagUpper === 'STYLE') return out + write(`</${tag}>`);
-    if (tagUpper === 'STYLE' && place === 'html') {
-      for (let i = 2; i < n.length; i++) {
-        const text = textOf(n[i], snapshotIndex);
-        if (text !== null) out += write(rawStyleText(text));
+      if (Array.isArray(n[0])) {
+        const ref = deref(n[0], snapshotIndex);
+        if (!ref) onUnresolved?.();
+        return ref ? render(ref.node, ref.snapshotIndex, place) : write('<!-- [unresolved snapshot reference] -->');
       }
+
+      // An element where the browser reads text would be text: it goes.
+      if (place === 'text') return '';
+      if (typeof n[0] !== 'string' || !n[0] || UNSAFE_NAME_RE.test(n[0])) return '';
+      // HTML tags are recorded upper case, SVG ones as authored (`svg`, `script`).
+      const tagUpper = (n[0] as string).toUpperCase();
+      // `plaintext` would read the rest of the document, the frame's own script included, as text.
+      const tag = tagUpper === 'PLAINTEXT' ? 'pre' : tagUpper.toLowerCase();
+      const attrs: Attrs = n[1] && typeof n[1] === 'object' && !Array.isArray(n[1]) ? (n[1] as Attrs) : {};
+
+      // A script is an empty marker — no `src`, no body — so nothing the page
+      // shipped ever runs in the rendered frame. Playwright drops HTML scripts when
+      // recording but keeps SVG ones, whose tag is lower case.
+      if (tagUpper === 'SCRIPT') return write('<script></script>');
+      if (tagUpper === 'LINK' && isResourceHint(attrs)) return '';
+
+      // An adopted stylesheet (the document's or a shadow root's) is recorded as a
+      // `template` holding its CSS, where it applies: written there as a `<style>`.
+      const adopted = attrs[LIVE.styleSheet];
+      if (tagUpper === 'TEMPLATE' && typeof adopted === 'string') {
+        if (dropStyles) return write('<style></style>');
+        return write(`<style>${place === 'html' ? rawStyleText(adopted) : escapeText(adopted)}</style>`);
+      }
+
+      const child = place === 'html' && (tagUpper === 'IFRAME' || tagUpper === 'FRAME') ? childDocument(attrs) : null;
+      let open = `<${tag}`;
+      // A shadow root is recorded as a `template` first in its host; as a
+      // declarative shadow root, the browser attaches it while parsing.
+      if (tagUpper === 'TEMPLATE' && attrs[LIVE.shadowRoot] !== undefined) open += ' shadowrootmode="open"';
+      for (const [name, value] of renderedAttributes(tagUpper, attrs, isTargetMark)) {
+        if (child && CHILD_FRAME_DROPPED.has(name.toLowerCase())) continue;
+        open += ` ${name}="${escapeAttr(value)}"`;
+      }
+      if (child?.url) open += ` ${FRAME_URL_ATTR}="${escapeAttr(child.url)}"`;
+      if (child) open += ` ${FRAME_HTML_ATTR}="${escapeAttr(child.html)}"`;
+      let out = write(`${open}>`);
+      if (VOID_ELEMENTS.has(tagUpper)) return out;
+
+      const value = attrs[LIVE.value];
+      if (tagUpper === 'TEXTAREA' && typeof value === 'string') {
+        // The parser drops one newline right after `<textarea>`.
+        return out + write(`${value.startsWith('\n') ? '\n' : ''}${escapeText(value)}</${tag}>`);
+      }
+
+      // `<style>` bodies are dropped only under the lean fallback; the tag stays
+      // as a marker. An HTML `<style>` holds raw text, so its CSS is written as
+      // is, anything else in it left out; inside SVG or MathML a `style` is parsed
+      // as markup, whatever case it was recorded in, and stays escaped.
+      if (dropStyles && tagUpper === 'STYLE') return out + write(`</${tag}>`);
+      if (tagUpper === 'STYLE' && place === 'html') {
+        for (let i = 2; i < n.length; i++) {
+          const text = textOf(n[i], snapshotIndex);
+          if (text !== null) out += write(rawStyleText(text));
+        }
+        return out + write(`</${tag}>`);
+      }
+      const inner: Place =
+        place === 'foreign' || tagUpper === 'SVG' || tagUpper === 'MATH'
+          ? 'foreign'
+          : TEXT_ELEMENTS.has(tagUpper)
+            ? 'text'
+            : 'html';
+      for (let i = 2; i < n.length; i++) out += render(n[i], snapshotIndex, inner);
       return out + write(`</${tag}>`);
-    }
-    const inner: Place =
-      place === 'foreign' || tagUpper === 'SVG' || tagUpper === 'MATH'
-        ? 'foreign'
-        : TEXT_ELEMENTS.has(tagUpper)
-          ? 'text'
-          : 'html';
-    for (let i = 2; i < n.length; i++) out += render(n[i], snapshotIndex, inner);
-    return out + write(`</${tag}>`);
+    };
+
+    const body = render(frame.html, frameIndex, 'html');
+    if (!body) return '';
+    const doctype = typeof frame.doctype === 'string' && DOCTYPE_RE.test(frame.doctype) ? frame.doctype : null;
+    return (doctype ? `<!DOCTYPE ${doctype}>\n` : '') + body;
   };
 
   try {
-    const body = render(target.html, targetIndex, 'html');
-    if (!body) return null;
-    const doctype = typeof target.doctype === 'string' && DOCTYPE_RE.test(target.doctype) ? target.doctype : null;
-    return (doctype ? `<!DOCTYPE ${doctype}>\n` : '') + body;
+    return renderFrame(target, []) || null;
   } catch (error) {
     if (error instanceof RenderTooLarge) onTooLarge?.();
     return null;
@@ -499,6 +552,12 @@ export interface SanitizeOptions {
    * the cap.
    */
   keepInlineImages?: boolean;
+}
+
+/** Options for a rendered page view: what to keep through sanitizing, and whether to render child frames. */
+export interface SnapshotViewOptions extends SanitizeOptions {
+  /** Render each child frame into the iframe that shows it (`RenderOptions.childFrames`). */
+  childFrames?: boolean;
 }
 
 /**
@@ -815,16 +874,21 @@ export function renderSanitizedSnapshot(
   snapshots: TraceFrameSnapshot[],
   snapshotName: string,
   capChars: number,
-  options: SanitizeOptions = {},
+  options: SnapshotViewOptions = {},
   onUnresolved?: () => void,
   onTooLarge?: () => void,
 ): { html: string; truncated: boolean } | null {
   let tooLarge = false;
-  const styled = renderSnapshotHtml(snapshots, snapshotName, { onUnresolved, onTooLarge: () => (tooLarge = true) });
+  const { childFrames } = options;
+  const styled = renderSnapshotHtml(snapshots, snapshotName, {
+    onUnresolved,
+    onTooLarge: () => (tooLarge = true),
+    childFrames,
+  });
   if (!styled && !tooLarge) return null;
   const result = styled ? sanitizeDomSnapshot(styled, capChars, options) : null;
   if (result && !result.truncated) return result;
-  const lean = renderSnapshotHtml(snapshots, snapshotName, { dropStyles: true, onUnresolved, onTooLarge });
+  const lean = renderSnapshotHtml(snapshots, snapshotName, { dropStyles: true, onUnresolved, onTooLarge, childFrames });
   return lean ? sanitizeDomSnapshot(lean, capChars, options) : result;
 }
 
@@ -841,7 +905,7 @@ export function renderSanitizedSnapshot(
 export function extractDomSnapshot(
   data: ParsedTraceData,
   capChars: number,
-  options: SanitizeOptions = {},
+  options: SnapshotViewOptions = {},
   at?: SnapshotMoment,
 ): DomSnapshotResult {
   if (data.frameSnapshots.length === 0) return { status: 'no-snapshot' };

@@ -1,6 +1,7 @@
 import {
   buildPickerDocument,
   buildReadonlyDocument,
+  expandSnapshotFrames,
   readonlyScriptTag,
   snapshotPickerScriptTag,
 } from '#shared/snapshot-picker-document';
@@ -72,8 +73,15 @@ export function snapshotFrameHtml(
 ): string {
   if (!html) return EMPTY_DOC;
   const config = { probedAttrs: CAPTURED_ATTRIBUTES };
-  if (offline) return html + (mode === 'readonly' ? readonlyScriptTag(nonce) : snapshotPickerScriptTag(config, nonce));
-  return mode === 'readonly' ? buildReadonlyDocument(html, nonce) : buildPickerDocument(html, config, nonce);
+  // A child frame takes its document inline, where no header reaches: it carries the policy itself.
+  const wrap = (doc: string) => snapshotFrameInlineHtml(doc, nonce);
+  if (offline) {
+    const script = mode === 'readonly' ? readonlyScriptTag(nonce) : snapshotPickerScriptTag(config, nonce);
+    return expandSnapshotFrames(html, nonce, wrap) + script;
+  }
+  return mode === 'readonly'
+    ? buildReadonlyDocument(html, nonce, wrap)
+    : buildPickerDocument(html, config, nonce, wrap);
 }
 
 /**

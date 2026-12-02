@@ -106,7 +106,8 @@ async function loadTraceDomSnapshot(
   const decoder = new TextDecoder();
   const parsed = parseTraceTexts(traceEntries.map((entry) => decoder.decode(entry.data)));
   const data = live ? withLiveSecretsHidden(parsed) : parsed;
-  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, {}, at);
+  // The demo's frames build their documents from this HTML, so it carries the page's child frames.
+  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames: true }, at);
   return result.status === 'ok' && result.html ? result : null;
 }
 

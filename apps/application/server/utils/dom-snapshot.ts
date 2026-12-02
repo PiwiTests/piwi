@@ -30,6 +30,7 @@ import {
 // The ARIA-snapshot fallback renderer lives in its own node-free module so the
 // browser demo can reuse it (the trace path above pulls in node-only zlib).
 import { renderAriaSnapshotHtml } from './dom-snapshot-aria';
+import { childFrames, childFrameTag, replaceChildFrames } from '#shared/snapshot-frames';
 
 // Budgets — a broken app can ship huge bundles, and base64 inflates by a third,
 // so cap both the text and the embedded binary.
@@ -165,8 +166,9 @@ async function inlineImages(html: string, frameUrl: string | undefined, assets: 
  * resources. Each reference maps → absolute URL (via the frame's base) → the
  * resource it names (`assets.byUrl`) → its bytes (`assets.read`). Stylesheets go
  * first, so their fonts and backgrounds take the shared budget before images
- * do. Purely additive: any missing piece leaves that `<link>` or `<img>`
- * untouched.
+ * do. Each child frame the snapshot holds (`#shared/snapshot-frames`) is inlined
+ * the same way after its parent, against its own address. Purely additive: any
+ * missing piece leaves that `<link>` or `<img>` untouched.
  */
 export async function inlineSnapshotAssets(
   result: DomSnapshotResult,
@@ -176,14 +178,24 @@ export async function inlineSnapshotAssets(
   const urlToRes = snapshotAssets.byUrl;
   if (urlToRes.size === 0) return result;
   const assets: AssetSource = { urlToRes, read: snapshotAssets.read, budget: { value: INLINE_ASSET_BUDGET } };
+  const html = await inlineDocumentAssets(result.html, result.frameUrl, result.viewport, assets);
+  return html === result.html ? result : { ...result, html };
+}
 
+/** One frame's document with its stylesheets, its images and its child frames' inlined. */
+async function inlineDocumentAssets(
+  html: string,
+  frameUrl: string | undefined,
+  viewport: DomSnapshotResult['viewport'],
+  assets: AssetSource,
+): Promise<string> {
   const cssByHref: Record<string, string> = {};
-  for (const { href, media } of collectStylesheetLinks(result.html)) {
+  for (const { href, media } of collectStylesheetLinks(html)) {
     // A sheet for another viewport never applies in the frame, which renders at
     // the recorded one.
-    if (media && !mediaMatchesViewport(media, result.viewport)) continue;
-    const abs = resolveResourceUrl(href, result.frameUrl);
-    const res = (abs ? urlToRes.get(abs) : undefined) ?? urlToRes.get(href);
+    if (media && !mediaMatchesViewport(media, viewport)) continue;
+    const abs = resolveResourceUrl(href, frameUrl);
+    const res = (abs ? assets.urlToRes.get(abs) : undefined) ?? assets.urlToRes.get(href);
     if (!res) continue;
     const bytes = await assets.read(res);
     if (!bytes || bytes.length === 0 || bytes.length > MAX_STYLESHEET_BYTES) continue;
@@ -193,9 +205,16 @@ export async function inlineSnapshotAssets(
     const css = await inlineCssAssets(bytes.toString('utf8'), abs ?? href, assets);
     cssByHref[href] = maskCssText(css);
   }
-  const styled = inlineStylesheets(result.html, cssByHref, INLINE_STYLES_MAX_CHARS);
-  const html = await inlineImages(styled, result.frameUrl, assets);
-  return html === result.html ? result : { ...result, html };
+  const styled = inlineStylesheets(html, cssByHref, INLINE_STYLES_MAX_CHARS);
+  const withImages = await inlineImages(styled, frameUrl, assets);
+  const frames = childFrames(withImages);
+  if (frames.length === 0) return withImages;
+  // A child frame's own media queries read its size, which the snapshot does not record: every sheet applies there.
+  const inlined: string[] = [];
+  for (const frame of frames) {
+    inlined.push(await inlineDocumentAssets(frame.html, frame.url ?? frameUrl, undefined, assets));
+  }
+  return replaceChildFrames(withImages, (frame, i) => childFrameTag({ ...frame, html: inlined[i]! }));
 }
 
 /**
@@ -235,8 +254,9 @@ export async function getTraceDomSnapshot(
   const events = await loadStoredTraceEvents(blobPath);
   if (!events) return { status: 'no-trace' };
 
-  // The rendered page views keep the page's inline images; text consumers get them masked.
-  const result = extractDomSnapshot(events.parsed, capChars, { keepInlineImages: options.inlineStyles }, options.at);
+  // The rendered page views keep the page's inline images and render its child frames; text consumers get neither.
+  const view = { keepInlineImages: options.inlineStyles, childFrames: options.inlineStyles };
+  const result = extractDomSnapshot(events.parsed, capChars, view, options.at);
   if (!options.inlineStyles) return result;
   const assets = storedTraceAssets(blobPath, events.resourcesByUrl);
   if (!assets) return result;
