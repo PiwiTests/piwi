@@ -1,7 +1,8 @@
 /**
  * Node-free parsing of the trace streams the DOM-snapshot path ignores: the
- * `trace.stacks` call-stack index, the embedded `resources/src@{sha1}.txt`
- * source files, and the HAR-like `resource-snapshot` events in `*.network`.
+ * `trace.stacks` call-stack index, the embedded source files (`src/{sha1}.{ext}`,
+ * or `resources/src@{sha1}.txt` in older traces), and the HAR-like
+ * `resource-snapshot` events in `*.network`.
  * Powers the "go deeper" evidence views (full call stack with source, full
  * network trace) and their AI-diagnosis sections. Like `trace-events.ts`, this
  * module must stay free of node imports so the browser demo can run the exact
@@ -27,6 +28,28 @@ import { safeStorageSegment } from './sanitize-filename';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
 export type TraceResourceReader = (name: string) => Promise<Uint8Array | null>;
+
+/** Reads the source file a trace embeds for one path, by the hex SHA-1 of that absolute path; null when it has none. */
+export type TraceSourceReader = (pathSha1: string) => Promise<Uint8Array | null>;
+
+/**
+ * The source reader of a trace, over both layouts Playwright writes: a
+ * `src/{sha1}.{ext}` entry (1.63 and later, the extension the file's own) and
+ * a `resources/src@{sha1}.txt` resource (earlier versions). `sourceNames` lists
+ * the archive's `src/` entry names and `readSourceEntry` reads one of them.
+ */
+export function traceSourceReader(
+  sourceNames: Iterable<string>,
+  readSourceEntry: (entryName: string) => Promise<Uint8Array | null>,
+  readResource: TraceResourceReader,
+): TraceSourceReader {
+  const names = [...sourceNames];
+  return async (pathSha1) => {
+    const entry = names.find((name) => name === `src/${pathSha1}` || name.startsWith(`src/${pathSha1}.`));
+    const bytes = entry ? await readSourceEntry(entry) : null;
+    return bytes ?? readResource(`src@${pathSha1}.txt`);
+  };
+}
 
 /** A stack frame as stored in `trace.stacks`: [fileIndex, line, column, functionName?]. */
 export type RawStackFrame = [number, number, number, string?];
@@ -83,7 +106,7 @@ export function parseStacksTexts(texts: string[]): TraceStacksIndex | null {
   return byCallId.size > 0 || files.length > 0 ? { files, byCallId } : null;
 }
 
-/** Hex SHA-1 of a string — how Playwright names embedded sources (`src@{sha1(absPath)}.txt`). */
+/** Hex SHA-1 of a string — how Playwright names an embedded source: the SHA-1 of its absolute path. */
 export async function sha1Hex(text: string): Promise<string> {
   const digest = await globalThis.crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
   return Array.from(new Uint8Array(digest))
@@ -103,17 +126,17 @@ export interface BuildCallStackOptions {
 
 /**
  * Build the full-call-stack view for the failing action. The stack itself
- * comes from `trace.stacks`; each distinct file's source is resolved by
- * probing `src@{sha1(absPath)}.txt` through the reader — a miss (trace
- * recorded with `sources: false`, or the resource was pruned) degrades that
- * frame to `source: null`, never an error. When the failing action has no
- * stack entry, the nearest preceding action that has one is used (its
- * `apiName` is reported so the UI stays honest about whose stack it shows).
+ * comes from `trace.stacks`; each distinct file's source is read by the SHA-1
+ * of its absolute path through `readSource` — a miss (trace recorded with
+ * `sources: false`, or the resource was pruned) degrades that frame to
+ * `source: null`, never an error. When the failing action has no stack entry,
+ * the nearest preceding action that has one is used (its `apiName` is
+ * reported so the UI stays honest about whose stack it shows).
  */
 export async function buildTraceCallStack(
   parsed: ParsedTraceData,
   stacks: TraceStacksIndex | null,
-  readResource: TraceResourceReader,
+  readSource: TraceSourceReader,
   options: BuildCallStackOptions = {},
 ): Promise<TraceCallStackResponse> {
   if (!stacks || stacks.byCallId.size === 0) return { status: 'no-stacks' };
@@ -137,8 +160,8 @@ export async function buildTraceCallStack(
   for (const [fileIdx] of kept) {
     const absPath = stacks.files[fileIdx];
     if (absPath === undefined || sourceByFile.has(absPath)) continue;
-    const resource = await readResource(`src@${await sha1Hex(absPath)}.txt`);
-    sourceByFile.set(absPath, resource ? decodeText(resource).split('\n') : null);
+    const source = await readSource(await sha1Hex(absPath));
+    sourceByFile.set(absPath, source ? decodeText(source).split('\n') : null);
   }
 
   const frames: TraceStackFrame[] = [];

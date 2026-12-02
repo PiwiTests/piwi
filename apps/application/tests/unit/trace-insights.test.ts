@@ -12,8 +12,10 @@ import {
   parseNetworkTexts,
   parseStacksTexts,
   sha1Hex,
+  traceSourceReader,
   type TraceResourceReader,
   type TraceResourceSnapshot,
+  type TraceSourceReader,
 } from '../../server/utils/trace-insights';
 import { parseTraceTexts, type ParsedTraceData, type TraceAction } from '../../server/utils/trace-events';
 import { parseZipSync } from '../utils/zip';
@@ -47,6 +49,11 @@ function mapReader(entries: Record<string, string>): TraceResourceReader {
     const value = entries[name];
     return value === undefined ? null : new TextEncoder().encode(value);
   };
+}
+
+/** The source reader of an archive holding these `src/` entries and these `resources/` files. */
+function sourceReader(srcEntries: Record<string, string>, resources: Record<string, string> = {}): TraceSourceReader {
+  return traceSourceReader(Object.keys(srcEntries), mapReader(srcEntries), mapReader(resources));
 }
 
 describe('parseStacksTexts', () => {
@@ -123,10 +130,13 @@ describe('buildTraceCallStack', () => {
     const parsed = makeParsed({
       failingAction: makeAction({ callId: 'call@2', apiName: 'Frame.click', error: { message: 'boom' } }),
     });
-    const reader = mapReader({
-      [`src@${await sha1Hex(helperAbs)}.txt`]: helperSource,
-      [`src@${await sha1Hex(specAbs)}.txt`]: specSource,
-    });
+    const reader = sourceReader(
+      {},
+      {
+        [`src@${await sha1Hex(helperAbs)}.txt`]: helperSource,
+        [`src@${await sha1Hex(specAbs)}.txt`]: specSource,
+      },
+    );
     const result = await buildTraceCallStack(parsed, await makeStacks(), reader, {
       knownTestFilePath: 'tests/checkout.spec.ts',
       contextLines: 2,
@@ -151,9 +161,42 @@ describe('buildTraceCallStack', () => {
     expect(spec!.source?.lines).toHaveLength(5);
   });
 
+  test('reads the src/<sha1>.<ext> sources of a Playwright 1.63+ trace, whatever their extension', async () => {
+    const parsed = makeParsed({ failingAction: makeAction({ callId: 'call@2' }) });
+    const reader = sourceReader({
+      [`src/${await sha1Hex(helperAbs)}.ts`]: helperSource,
+      [`src/${await sha1Hex(specAbs)}.mjs`]: specSource,
+    });
+    const result = await buildTraceCallStack(parsed, await makeStacks(), reader, {
+      knownTestFilePath: 'tests/checkout.spec.ts',
+      contextLines: 2,
+    });
+
+    expect(result.hasSources).toBe(true);
+    const [helper, dep, spec] = result.frames!;
+    expect(helper!.source?.lines).toContain('helper line 3');
+    expect(dep!.source).toBeNull();
+    expect(spec!.source?.lines).toContain('spec line 12');
+  });
+
+  test('a source reader tries src/ first, then resources/src@<sha1>.txt, and never another hash', async () => {
+    const hash = await sha1Hex(specAbs);
+    const other = await sha1Hex(helperAbs);
+    const read = async (reader: TraceSourceReader, sha1: string) => {
+      const bytes = await reader(sha1);
+      return bytes ? new TextDecoder().decode(bytes) : null;
+    };
+
+    const both = sourceReader({ [`src/${hash}.js`]: 'from src' }, { [`src@${hash}.txt`]: 'from resources' });
+    expect(await read(both, hash)).toBe('from src');
+    expect(await read(sourceReader({}, { [`src@${hash}.txt`]: 'from resources' }), hash)).toBe('from resources');
+    // A name that only starts with the hash's characters is another file.
+    expect(await read(sourceReader({ [`src/${hash}0.js`]: 'x', [`src/${other}.js`]: 'y' }), hash)).toBeNull();
+  });
+
   test('degrades to source: null frames when the trace has no embedded sources', async () => {
     const parsed = makeParsed({ failingAction: makeAction({ callId: 'call@2' }) });
-    const result = await buildTraceCallStack(parsed, await makeStacks(), mapReader({}), {
+    const result = await buildTraceCallStack(parsed, await makeStacks(), sourceReader({}), {
       knownTestFilePath: 'tests/checkout.spec.ts',
     });
     expect(result.status).toBe('ok');
@@ -165,16 +208,16 @@ describe('buildTraceCallStack', () => {
     const first = makeAction({ callId: 'call@2', apiName: 'Frame.goto' });
     const failing = makeAction({ callId: 'call@9', apiName: 'Frame.click', error: { message: 'x' } });
     const parsed = makeParsed({ actions: [first, failing], failingAction: failing, failingActionIndex: 1 });
-    const result = await buildTraceCallStack(parsed, await makeStacks(), mapReader({}), {});
+    const result = await buildTraceCallStack(parsed, await makeStacks(), sourceReader({}), {});
     expect(result.status).toBe('ok');
     expect(result.apiName).toBe('Frame.goto');
   });
 
   test('returns no-stacks when the index is missing or no action has a stack', async () => {
     const parsed = makeParsed({ failingAction: makeAction({ callId: 'call@404' }) });
-    expect((await buildTraceCallStack(parsed, null, mapReader({}), {})).status).toBe('no-stacks');
+    expect((await buildTraceCallStack(parsed, null, sourceReader({}), {})).status).toBe('no-stacks');
     const emptyIndex = { files: [], byCallId: new Map() };
-    expect((await buildTraceCallStack(parsed, emptyIndex, mapReader({}), {})).status).toBe('no-stacks');
+    expect((await buildTraceCallStack(parsed, emptyIndex, sourceReader({}), {})).status).toBe('no-stacks');
   });
 
   test('normalizes Windows paths for display and root inference', async () => {
@@ -184,7 +227,7 @@ describe('buildTraceCallStack', () => {
       byCallId: new Map([['call@1', [[0, 5, 1, 'test'] as [number, number, number, string?]]]]),
     };
     const parsed = makeParsed({ failingAction: makeAction({ callId: 'call@1' }) });
-    const result = await buildTraceCallStack(parsed, stacks, mapReader({}), {
+    const result = await buildTraceCallStack(parsed, stacks, sourceReader({}), {
       knownTestFilePath: 'tests/login.spec.ts',
     });
     expect(result.frames![0]).toMatchObject({ file: 'tests/login.spec.ts', inProject: true });
@@ -390,6 +433,33 @@ describe('buildTraceBodyPreview', () => {
   });
 });
 
+/** The failing action's call stack of a whole trace archive, its sources read as the server reads them. */
+async function callStackOfArchive(entries: ReturnType<typeof parseZipSync>) {
+  const textsOf = (suffix: string) =>
+    entries.filter((e) => e.name.endsWith(suffix)).map((e) => e.data.toString('utf8'));
+  const byName = new Map(entries.map((e) => [e.name, e.data]));
+  const reader = traceSourceReader(
+    entries.filter((e) => e.name.startsWith('src/')).map((e) => e.name),
+    async (name) => byName.get(name) ?? null,
+    async (name) => byName.get(`resources/${name}`) ?? null,
+  );
+  return buildTraceCallStack(parseTraceTexts(textsOf('.trace')), parseStacksTexts(textsOf('.stacks')), reader, {});
+}
+
+describe('a Playwright 1.63 trace with its sources under src/', () => {
+  test("reads the spec's source for the failing action's frames", async () => {
+    const entries = parseZipSync(readFileSync(join(__dirname, '../fixtures/trace-aria-screen-1.63.zip')));
+    expect(entries.some((e) => e.name.startsWith('src/'))).toBe(true);
+
+    const result = await callStackOfArchive(entries);
+    expect(result.status).toBe('ok');
+    expect(result.hasSources).toBe(true);
+    const frame = result.frames!.find((f) => f.source)!;
+    expect(frame.line).toBeGreaterThanOrEqual(frame.source!.startLine);
+    expect(frame.source!.lines.join('\n')).toContain('Cancel');
+  });
+});
+
 describe('committed demo trace integration', () => {
   const zipPath = join(__dirname, '../../public/demo/traces/checkout-pay-timeout.zip');
   const entries = parseZipSync(readFileSync(zipPath));
@@ -421,17 +491,7 @@ describe('committed demo trace integration', () => {
   test('resolves real embedded sources via the src@{sha1(path)} convention', async () => {
     // The committed trace is recorded with sources: true, so this exercises the
     // production sha1(absolute path) → resources/src@{sha1}.txt mapping end to end.
-    const stacksTexts = entries.filter((e) => e.name.endsWith('.stacks')).map((e) => e.data.toString('utf8'));
-    const traceTexts = entries.filter((e) => e.name.endsWith('.trace')).map((e) => e.data.toString('utf8'));
-    const index = parseStacksTexts(stacksTexts)!;
-    const parsed = parseTraceTexts(traceTexts);
-
-    const resources = new Map(
-      entries.filter((e) => e.name.startsWith('resources/')).map((e) => [e.name.slice('resources/'.length), e.data]),
-    );
-    const reader: TraceResourceReader = async (name) => resources.get(name) ?? null;
-
-    const result = await buildTraceCallStack(parsed, index, reader, {});
+    const result = await callStackOfArchive(entries);
     expect(result.status).toBe('ok');
     expect(result.hasSources).toBe(true);
     const withSource = result.frames!.find((f) => f.source);

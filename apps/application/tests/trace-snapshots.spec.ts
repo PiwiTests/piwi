@@ -89,6 +89,17 @@ test.describe('Trace aria/screen snapshots', () => {
     expect(png.headers()['content-type']).toContain('image/png');
   });
 
+  test("the trace-stacks endpoint reads the spec's source from the trace's src/ entry", async ({ request }) => {
+    const res = await request.get(`/api/test-run-cases/${executionId}/trace-stacks`);
+    expect(res.ok()).toBeTruthy();
+    const data = await res.json();
+
+    expect(data.status).toBe('ok');
+    expect(data.hasSources).toBe(true);
+    const frame = data.frames.find((f: { source: unknown }) => f.source);
+    expect(frame.source.lines.join('\n')).toContain("getByRole('button', { name: 'Cancel' })");
+  });
+
   test('the trace-frames endpoint lists the screencast on the wall clock and serves a pooled frame', async ({
     request,
   }) => {

@@ -4,8 +4,8 @@
  * trace. The ZIP is inflated with `../trace-zip.client.ts` and every stream
  * runs through the exact node-free builders the server uses
  * (`~~/server/utils/trace-insights`), so the demo behaves like production —
- * including source resolution from `resources/src@{sha1}.txt` entries and
- * body previews from the ZIP's own resources.
+ * including source resolution from `src/` and `resources/src@{sha1}.txt`
+ * entries (`traceSourceReader`) and body previews from the ZIP's own resources.
  */
 import { and, eq } from 'drizzle-orm';
 import { files, testCases, testRunsCases } from '~~/server/database/schema.sqlite';
@@ -22,8 +22,10 @@ import {
   resolveSnapshotFile,
   traceFrameSource,
   traceImageContentType,
+  traceSourceReader,
   type TraceResourceReader,
   type TraceResourceSnapshot,
+  type TraceSourceReader,
   type TraceStacksIndex,
 } from '~~/server/utils/trace-insights';
 import { ariaJsonToText } from '#shared/aria-json';
@@ -41,6 +43,7 @@ interface DemoTraceBundle {
   stacks: TraceStacksIndex | null;
   network: TraceResourceSnapshot[];
   readResource: TraceResourceReader;
+  readSource: TraceSourceReader;
   /** Bytes of an `aria/*`, `screenshots/*` or `screencast/*` entry, or null when absent. */
   readSnapshot: (file: string) => Uint8Array | null;
 }
@@ -90,23 +93,27 @@ async function loadTraceBundle(path: string): Promise<DemoTraceBundle | null> {
       )
       .map((e) => [e.name, e.data]),
   );
+  const sourceEntries = new Map(entries.filter((e) => e.name.startsWith('src/')).map((e) => [e.name, e.data]));
+
+  const readResource: TraceResourceReader = async (name) => {
+    const exact = resources.get(name);
+    if (exact) return exact;
+    // A body ref (v8 `_sha1` or v9 `_file`, already normalized to the bare
+    // name by `matchNetworkBodySha1`) may carry the stored extension or not —
+    // match on the bare hash.
+    const bare = name.split('.')[0]!;
+    for (const [known, data] of resources) {
+      if (known.split('.')[0] === bare) return data;
+    }
+    return null;
+  };
 
   return {
     parsed: traceTexts.length > 0 ? parseTraceTexts(traceTexts) : null,
     stacks: parseStacksTexts(textsOf('.stacks')),
     network: parseNetworkTexts(textsOf('.network')),
-    readResource: async (name) => {
-      const exact = resources.get(name);
-      if (exact) return exact;
-      // A body ref (v8 `_sha1` or v9 `_file`, already normalized to the bare
-      // name by `matchNetworkBodySha1`) may carry the stored extension or not —
-      // match on the bare hash.
-      const bare = name.split('.')[0]!;
-      for (const [known, data] of resources) {
-        if (known.split('.')[0] === bare) return data;
-      }
-      return null;
-    },
+    readResource,
+    readSource: traceSourceReader(sourceEntries.keys(), async (name) => sourceEntries.get(name) ?? null, readResource),
     readSnapshot: (file) => snapshotEntries.get(file) ?? null,
   };
 }
@@ -136,7 +143,7 @@ export async function apiGetDemoTraceStacks(testRunsCaseId: number): Promise<unk
   if (!path) return { status: 'no-trace' };
   const bundle = await getTraceBundle(path);
   if (!bundle?.parsed) return { status: 'no-trace' };
-  return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readResource, { knownTestFilePath: filePath });
+  return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath: filePath });
 }
 
 /** GET /api/test-run-cases/:id/trace-network — mirrors trace-network.get.ts. */
