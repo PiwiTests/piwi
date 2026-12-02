@@ -118,6 +118,16 @@ describe('extractErrorSignature — classification', () => {
     expect(errorType('something entirely unexpected happened')).toBe('unknown');
   });
 
+  test("classifies Playwright's test, hook and fixture timeouts", () => {
+    expect(
+      errorType(
+        "Test timeout of 30000ms exceeded.\n\nError: locator.click: Test timeout of 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Pay' })",
+      ),
+    ).toBe('timeout');
+    expect(errorType('"beforeAll" hook timeout of 30000ms exceeded.')).toBe('timeout');
+    expect(errorType('Fixture "page" timeout of 15000ms exceeded during setup.')).toBe('timeout');
+  });
+
   test('derives a masked signature from the first message line', () => {
     const sig = extractErrorSignature('Timeout 30000ms exceeded\n    at /app/tests/a.spec.ts:1:1');
     expect(sig.signature).toBe('Timeout <N>ms exceeded');
