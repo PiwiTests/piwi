@@ -70,8 +70,8 @@ again and the retry imports it in full.
 ## Importing trace files
 
 If you kept `test-results/` from a CI job rather than a blob report, upload the `trace.zip` files inside it. Each one
-rebuilds its execution from what the trace itself recorded: the test's title and describe blocks, its spec file and
-line, its timeout, browser and viewport, its start time and duration, its steps, its browser console, and — when the
+rebuilds its execution from what the trace recorded: the test's title and describe blocks, its spec file and line, its
+timeout, browser and emulation settings, its start time and duration, its steps, its browser console, and — when the
 test failed — the error with its call log, so it clusters like any other failure. A caught action error
 (`click().catch(() => {})`) leaves it passed.
 
