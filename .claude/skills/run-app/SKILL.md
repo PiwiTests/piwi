@@ -5,7 +5,7 @@ description: Use when you need to see a UI or server change working in the real 
 
 # Run the dashboard locally
 
-Use this whenever you need to *see* a change working: a screen, a flow, an API response. It is the
+Use this whenever you need to _see_ a change working: a screen, a flow, an API response. It is the
 tested sequence: follow the commands as written rather than improvising with `nuxt dev` and a
 hand-rolled Playwright script, which run into the pitfalls listed at the end.
 
@@ -19,7 +19,7 @@ first run, opens the route, waits for hydration and for the page to settle, scre
 `.screens/` (gitignored) and tears the server down:
 
 ```bash
-npm run app:screens -- --route /test-run-cases/37 --expand --height 2400
+npm run app:screens -- --route /test-run-cases/1140 --expand --height 2400
 ```
 
 - `--expand` unfolds the collapsed cards first (console, network, test source and the other evidence cards
@@ -67,7 +67,7 @@ Every seeded run carries its cases, and every seeded failure cluster has failing
 
 ```bash
 curl -s localhost:7494/api/health
-curl -s "localhost:7494/api/test-run-cases/37" | head -c 800
+curl -s "localhost:7494/api/test-run-cases/1140" | head -c 800
 node scripts/db-query.mjs "select id, status from test_runs_cases where status='failed' order by id desc limit 5" --json
 ```
 
@@ -107,7 +107,7 @@ chooser beside an Open in IDE link) does not, nor does a disabled one, and a row
 
 Each route then gets a verdict against the budgets of `scripts/lib/detail-page-budgets.mjs`, set
 at 1280×800 (any other viewport reports without verdicts): at most 15 text styles on the execution
-page's block and 13 on the cluster page's, at most 28 controls in the navbar and the situation
+page's block and 13 on the cluster page's, at most 29 controls in the navbar and the situation
 block on the execution page and 25 on the cluster page's, at most one solid primary button above the fold, and a Next step that copies a code change
 (`copy-git-apply`, `copy-locator`) shows that change in the block. The controls below the block
 that reach the fold (More ways to fix, the evidence card's tabs, the affected tests) are reported, not
@@ -116,7 +116,7 @@ by a label. The report ends with every breach; `--check` exits 1 when there is o
 answers an error fails it too. CI runs `--build .output --check` on the shared build (`Failure page
 budgets`).
 
-Default routes: executions #37, #13, #87, #768, #748 and clusters #10, #2, #5, #1. `--routes`
+Default routes: the executions and clusters `DEFAULT_ROUTES` names in `scripts/lib/detail-page-budgets.mjs`. `--routes`
 overrides them, `--width`/`--height` the viewport, `--port` the port of the server it boots (3060, off
 the 3050 of `app:screens`, so both can run side by side). It refuses a port something already listens on.
 
@@ -131,22 +131,28 @@ not cover that state.
 
 ## Seeded entry points
 
-The seed is generated deterministically from `scripts/generate-demo-seed.mjs`, so these ids are stable
-until a story is added to the generator; the docs scenes in `scripts/take-feature-screenshots.mjs`
-use the same ones and are the reference when in doubt.
+The seed is generated deterministically from `scripts/generate-demo-seed.mjs`. Its ids move when the
+generator adds or reorders rows, so they are named once in `shared/demo/demo-refs.mjs`, which the docs
+examples, the guide anchors, the tour and the screenshot scenes read. Print the current values from
+`apps/application/`:
 
-| Want to see | Route |
-|---|---|
-| A failing execution with screenshot, source, locators, console, network | `/test-run-cases/37` |
-| A broken locator (a strict-mode violation) with ranked replacements | `/test-run-cases/533` |
-| A cluster with a stored, fix-verified AI diagnosis | `/failure-clusters/10` |
-| A cluster whose field label was renamed: healing recommends the locator that survived, and the Next step copies the edit | `/failure-clusters/2` |
-| A run with insights, failure clusters and a workers timeline | `/test-runs/2` |
-| A project with flaky tests, quarantine and performance tabs | `/projects/1` |
-| A test case's history across runs | `/test-cases/1` |
-| An execution's History line | `/test-run-cases/37` |
-| An execution that passed on retry | `/test-run-cases/768` |
-| A test that did not run (the run hit its max failures) | `/test-run-cases/748` |
+```bash
+node -e "import('./shared/demo/demo-refs.mjs').then((m) => console.log(m))"
+```
+
+| Want to see                                                                                                              | Route                                                         |
+| ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| A failing execution with screenshot, source, locators, console, network                                                  | `/test-run-cases/<DEMO_EXECUTIONS.payTimeoutLatest>`          |
+| A broken locator (a strict-mode violation) with ranked replacements                                                      | `/test-run-cases/<DEMO_EXECUTIONS.buttonStrictMode>`          |
+| A cluster with a stored, fix-verified AI diagnosis                                                                       | `/failure-clusters/<DEMO_CLUSTERS['users-table-page-size']>`  |
+| A cluster whose field label was renamed: healing recommends the locator that survived, and the Next step copies the edit | `/failure-clusters/<DEMO_CLUSTERS['checkout-email-renamed']>` |
+| A run with failure clusters and a workers timeline                                                                       | `/test-runs/<DEMO_RUNS.checkoutFailing>`                      |
+| A run's Changes tab: a new failure, slower and faster tests against a baseline                                           | `/test-runs/<DEMO_RUNS.checkoutChanges>?tab=changes`          |
+| A project with flaky tests, quarantine and performance tabs                                                              | `/projects/1`                                                 |
+| A test case's history across runs                                                                                        | `/test-cases/<DEMO_TESTS.creditCard>`                         |
+| An execution's History line                                                                                              | `/test-run-cases/<DEMO_EXECUTIONS.payTimeoutLatest>`          |
+| An execution that passed on retry                                                                                        | `/test-run-cases/<DEMO_EXECUTIONS.darkModePassedOnRetry>`     |
+| A test that did not run (the run hit its max failures)                                                                   | `/test-run-cases/<DEMO_EXECUTIONS.darkModeDidNotRun>`         |
 
 AI is not configured on the dev server: the diagnosis panels show their "not configured" state, and
 clusters without a stored title fall back to the deterministic one.

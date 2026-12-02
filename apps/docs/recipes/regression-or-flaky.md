@@ -22,8 +22,8 @@ right there in the headings:
 - **Newly flaky / passed on retry** — it passed after an earlier attempt failed.
 
 <figure>
-  <img src="/screenshots/run-changes.png" alt="Run Changes tab showing the baseline selector, new failures, newly flaky tests, slower and faster tests, and the commits landed since the baseline">
-  <figcaption>The Changes tab — read against one baseline, with new failures separated from tests that only passed on retry.</figcaption>
+  <img src="/screenshots/run-changes.png" alt="Run Changes tab showing the baseline selector, a new failure, slower and faster tests, and the commits landed since the baseline">
+  <figcaption>The Changes tab — read against one baseline: what newly fails, apart from what only got slower.</figcaption>
 </figure>
 
 If your test is under **Newly flaky / passed on retry**, its failure did not survive a retry: that points at

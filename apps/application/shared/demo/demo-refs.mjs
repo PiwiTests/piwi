@@ -1,0 +1,157 @@
+/**
+ * The seeded ids that something outside the seed opens: the docs examples
+ * (`demo-examples.mjs`), the guide anchors' samples (`shared/guide-anchors/`),
+ * the guided tour (`app/utils/demo-tour/`), the assistant's prepared questions,
+ * the screenshot scenes, the page budgets and the demo runtime check. Each id is
+ * named for what it shows, and every route that opens it reads it from here, so a
+ * seed change that moves an id is fixed in this file alone.
+ *
+ * The values are the ids `scripts/generate-demo-seed.mjs` writes. Every docs
+ * example and guide anchor states what its id must show (`expect`), and
+ * `tests/unit/demo-seed-consistency.test.ts` checks it against the seed, naming
+ * the entry whose id no longer fits.
+ *
+ * Project ids are not here: the generator creates the five projects in a fixed
+ * order, and routes write them as they are (`/projects/1`).
+ *
+ * Plain ESM so the generator's world (plain Node), the scripts, the app and the
+ * docs site read the same file.
+ */
+
+/** Runs, by what their page shows. */
+export const DEMO_RUNS = Object.freeze({
+  /** The latest run of e2e-checkout: failed, with a video. */
+  checkoutLatest: 109,
+  /** A failed run of e2e-checkout: failures grouped by cluster, the commits it brought, its timeline. */
+  checkoutFailing: 97,
+  /**
+   * A failed run of e2e-checkout whose Changes tab compares tests: its baseline ran the same browser project, and it
+   * shows the Apple Pay failure as new, slower and faster tests, and the commits landed since.
+   */
+  checkoutChanges: 86,
+  /** An interrupted run of e2e-checkout, with errors Playwright reported outside its tests. */
+  checkoutInterrupted: 89,
+  /** A run of e2e-checkout whose tests lost tags past the limit. */
+  checkoutTagsCut: 85,
+  /** The run of e2e-checkout flagged as an environment incident. */
+  checkoutIncident: 62,
+  /** A failed run of api-integration, the one the run dialog re-runs. */
+  apiFailing: 90,
+  /** A failed run of api-integration: the login answering 500 and the order status update. */
+  apiLoginAndOrders: 107,
+  /** The latest run of web-dashboard: a resource report that names leaks. */
+  dashboardLeaks: 108,
+  /** A failed run of web-dashboard whose Changes tab compares tests against a baseline of the same browser project. */
+  dashboardChanges: 69,
+  /** A run of web-dashboard whose server coverage lost part of the run to a backend restart. */
+  dashboardCoverageRestart: 66,
+  /** A failed run of ui-components, where the modal never opens. */
+  componentsModalFailing: 106,
+  /** A failed run of mobile-safari: the tab bar, the back gesture, the keyboard and the date picker. */
+  mobileFailing: 100,
+  /** An interrupted run of web-dashboard that reached its max failures, leaving tests that did not run. */
+  dashboardMaxFailures: 48,
+  /** A passing run of web-dashboard. */
+  dashboardPassing: 5,
+  /** The editor run of e2e-checkout cancelled at its first breakpoint, which `editorPaused` continues. */
+  editorCancelled: 102,
+  /** The editor run of e2e-checkout whose one test stood paused at two breakpoints. */
+  editorPaused: 103,
+  /** A run of web-dashboard whose pass reuse plan skipped every test. */
+  dashboardAllReused: 105,
+});
+
+/** Executions (`test_runs_cases` rows), by what their page shows. */
+export const DEMO_EXECUTIONS = Object.freeze({
+  /** The latest failure of the checkout Pay timeout, in the latest run, with the story's screenshot, trace and video. */
+  payTimeoutLatest: 1140,
+  /** A failure of the checkout Pay timeout in an earlier run: a new regression its test failed again after. */
+  payTimeoutEarlier: 920,
+  /** A failure with no cluster, in the latest checkout run. */
+  cartUngrouped: 1145,
+  /** A test that did not run, in the latest checkout run. */
+  cartDidNotRun: 1146,
+  /** A passing execution, in the latest checkout run. */
+  addressPassing: 1151,
+  /** The checkout Pay timeout in `DEMO_RUNS.checkoutFailing`. */
+  payTimeoutFailingRun: 1049,
+  /** "should apply discount code" passing on retry, a flake the Flake Lab reproduced. */
+  discountPassedOnRetry: 1057,
+  /** The Apple Pay failure of the renamed email field. */
+  applePayEmailRenamed: 1142,
+  /** A passing checkout with its locators. */
+  creditCardPassing: 472,
+  /** A passing cart test with its screenshot. */
+  cartTotalPassing: 481,
+  /** The api-integration login answering 500. */
+  apiLogin500: 1116,
+  /** The api-integration order status update failure. */
+  apiOrderStatus: 887,
+  /** GET /auth/me failing behind the api-integration login answering 500. */
+  apiAuthMe: 1023,
+  /** The ui-components modal that never opens, with suspect lines. */
+  modalNeverOpens: 1109,
+  /** A ui-components modal failure on a CSS locator no element of the page relates to. */
+  modalCssLocator: 1110,
+  /** The ui-components strict mode violation on the primary button. */
+  buttonStrictMode: 892,
+  /** The mobile-safari back gesture timing out on its page load. */
+  mobileBackGesture: 903,
+  /** The mobile-safari keyboard failure, which leads with a medium clue. */
+  mobileKeyboard: 1090,
+  /** The mobile-safari date picker failure. */
+  mobileDatePicker: 1091,
+  /** The web-dashboard CSV export failure. */
+  dashboardCsvExport: 1136,
+  /** A passing web-dashboard sign-in, with its source. */
+  ssoPassing: 711,
+  /** The web-dashboard users table showing the wrong page size, with server coverage. */
+  usersTablePageSize: 713,
+  /** "invites a user by email" passing in the same run, with server coverage by line. */
+  inviteUserPassing: 714,
+  /** "toggles dark mode" that did not run: the run hit its max failures. */
+  darkModeDidNotRun: 535,
+  /** "toggles dark mode" passing on retry. */
+  darkModePassedOnRetry: 823,
+  /** The failed attempt of "toggles dark mode", with its source. */
+  darkModeFailedAttempt: 824,
+  /** The test of `DEMO_RUNS.editorPaused`, paused at two breakpoints, then failed. */
+  editorPausedCartTotal: 1104,
+  /** "should remove item from cart" skipped. */
+  cartRemoveSkipped: 1105,
+});
+
+/** Failure clusters, by the key of their story in `failure-stories.mjs`. */
+export const DEMO_CLUSTERS = Object.freeze({
+  'checkout-pay-timeout': 1,
+  'checkout-email-renamed': 2,
+  'auth-login-500': 3,
+  'orders-status-transition': 4,
+  'modal-never-opens': 5,
+  'button-strict-mode': 6,
+  'mobile-goto-timeout': 7,
+  'mobile-webkit-crash': 8,
+  'dark-mode-export-hidden': 9,
+  'users-table-page-size': 10,
+  'mobile-delivery-date-relabeled': 11,
+});
+
+/** Test cases, by what their page shows. */
+export const DEMO_TESTS = Object.freeze({
+  /** "should complete checkout with credit card", the test of the checkout Pay timeout. */
+  creditCard: 1,
+  /** "should apply discount code", a flaky test the Flake Lab reproduced. */
+  discountCode: 9,
+  /** "Table pagination works correctly", a flaky test whose fix the Flake Lab verified. */
+  tablePagination: 35,
+  /** "updates the organization name", which "toggles dark mode" depends on. */
+  updatesOrganizationName: 51,
+  /** "toggles dark mode", an order-dependent flake whose path varies between runs. */
+  darkMode: 53,
+});
+
+/** Bug reports. */
+export const DEMO_BUG_REPORTS = Object.freeze({
+  /** The open bug report of e2e-checkout. */
+  checkoutOpen: 1,
+});

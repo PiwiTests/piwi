@@ -1,5 +1,7 @@
 /** The guide anchors of a test's page (`/test-cases/[id]`). */
 
+import { DEMO_TESTS } from '../demo/demo-refs.mjs';
+
 /** @type {readonly import('./index.d.mts').GuideAnchor[]} */
 export const TEST_CASES_ANCHORS = [
   {
@@ -9,7 +11,10 @@ export const TEST_CASES_ANCHORS = [
     describes:
       'The test’s header: its title, file and project, how many times it ran, its pass rate, failures, average duration, flaky runs and last run.',
     doc: 'features/evidence#the-test-case-page',
-    sample: { route: '/test-cases/9', expect: { testCase: { id: 9, title: 'should apply discount code' } } },
+    sample: {
+      route: `/test-cases/${DEMO_TESTS.discountCode}`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
+    },
   },
   {
     id: 'test-run-button',
@@ -21,7 +26,10 @@ export const TEST_CASES_ANCHORS = [
       'To someone who may run the test somewhere: a CI action that takes it, their own app, or the desktop app.',
     requires: { permission: 'run:request' },
     doc: 'features/ci-rerun#the-run-dialog',
-    sample: { route: '/test-cases/9', expect: { testCase: { id: 9, title: 'should apply discount code' } } },
+    sample: {
+      route: `/test-cases/${DEMO_TESTS.discountCode}`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
+    },
   },
   {
     id: 'test-merge',
@@ -31,7 +39,10 @@ export const TEST_CASES_ANCHORS = [
       'The Merge button: moves the history of another test of the project into this one, to join a test renamed or moved that Piwi did not match.',
     requires: { permission: 'project:manage' },
     doc: 'reference/test-metadata#external-test-ids',
-    sample: { route: '/test-cases/9', expect: { testCase: { id: 9, title: 'should apply discount code' } } },
+    sample: {
+      route: `/test-cases/${DEMO_TESTS.discountCode}`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
+    },
   },
   {
     id: 'test-latest-execution',
@@ -39,7 +50,10 @@ export const TEST_CASES_ANCHORS = [
     pages: ['/test-cases/[id]'],
     describes: 'The Latest execution button, which opens the test’s most recent execution with its evidence.',
     doc: 'features/evidence#the-test-case-page',
-    sample: { route: '/test-cases/9', expect: { testCase: { id: 9, title: 'should apply discount code' } } },
+    sample: {
+      route: `/test-cases/${DEMO_TESTS.discountCode}`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
+    },
   },
   {
     id: 'test-overview',
@@ -50,8 +64,8 @@ export const TEST_CASES_ANCHORS = [
       'The Overview tab: the duration trend, the recent executions, how the test’s code path varies, its locators, failure clusters and links.',
     doc: 'features/evidence#the-test-case-page',
     sample: {
-      route: '/test-cases/9?tab=overview',
-      expect: { testCase: { id: 9, title: 'should apply discount code' } },
+      route: `/test-cases/${DEMO_TESTS.discountCode}?tab=overview`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
     },
   },
   {
@@ -65,8 +79,8 @@ export const TEST_CASES_ANCHORS = [
     help: 'case.history-chart',
     doc: 'features/evidence#the-test-case-page',
     sample: {
-      route: '/test-cases/9?tab=overview',
-      expect: { testCase: { id: 9, title: 'should apply discount code' } },
+      route: `/test-cases/${DEMO_TESTS.discountCode}?tab=overview`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
     },
   },
   {
@@ -81,8 +95,8 @@ export const TEST_CASES_ANCHORS = [
     help: 'case.path-variation',
     doc: 'features/coverage-insights#a-path-that-depends-on-the-tests-before-it',
     sample: {
-      route: '/test-cases/53?tab=overview',
-      expect: { testCase: { id: 53, title: 'toggles dark mode' }, insight: 'path-variation' },
+      route: `/test-cases/${DEMO_TESTS.darkMode}?tab=overview`,
+      expect: { testCase: { id: DEMO_TESTS.darkMode, title: 'toggles dark mode' }, insight: 'path-variation' },
     },
   },
   {
@@ -95,8 +109,8 @@ export const TEST_CASES_ANCHORS = [
     help: 'shared.entity-links',
     doc: 'features/evidence#the-test-case-page',
     sample: {
-      route: '/test-cases/1?tab=overview',
-      expect: { testCase: { id: 1, title: 'should complete checkout with credit card' } },
+      route: `/test-cases/${DEMO_TESTS.creditCard}?tab=overview`,
+      expect: { testCase: { id: DEMO_TESTS.creditCard, title: 'should complete checkout with credit card' } },
     },
   },
   {
@@ -108,7 +122,10 @@ export const TEST_CASES_ANCHORS = [
       'The Trend tab: the test’s pass rate, flaky rate and average duration per day, week or month, with the project’s markers.',
     help: 'case.stability-trend',
     doc: 'features/flaky-tests#per-test-stability-trend',
-    sample: { route: '/test-cases/9?tab=trend', expect: { testCase: { id: 9, title: 'should apply discount code' } } },
+    sample: {
+      route: `/test-cases/${DEMO_TESTS.discountCode}?tab=trend`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
+    },
   },
   {
     id: 'test-flakiness',
@@ -121,8 +138,8 @@ export const TEST_CASES_ANCHORS = [
     requires: { capability: 'flake-lab' },
     doc: 'features/flake-lab#where-results-show',
     sample: {
-      route: '/test-cases/9?tab=flakiness',
-      expect: { testCase: { id: 9, title: 'should apply discount code' } },
+      route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
     },
   },
   {
@@ -137,8 +154,8 @@ export const TEST_CASES_ANCHORS = [
     help: 'case.flakiness',
     doc: 'features/flaky-tests#suspects',
     sample: {
-      route: '/test-cases/9?tab=flakiness',
-      expect: { testCase: { id: 9, title: 'should apply discount code' }, lab: 'reproduced' },
+      route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' }, lab: 'reproduced' },
     },
   },
   {
@@ -152,8 +169,8 @@ export const TEST_CASES_ANCHORS = [
     requires: { capability: 'flake-lab', desktop: true },
     doc: 'features/flake-lab#in-the-desktop-app',
     sample: {
-      route: '/test-cases/9?tab=flakiness',
-      expect: { testCase: { id: 9, title: 'should apply discount code' } },
+      route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
+      expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' } },
       surface: 'desktop',
     },
   },

@@ -1,5 +1,5 @@
 /**
- * What the demo answers for the Coverage section of execution 711 (the users
+ * What the demo answers for the Coverage section of `usersTablePageSize` (the users
  * story's failing test, whose run carries server coverage of the web
  * dashboard's ASP.NET Core API): its suspect lines, which mark the files they
  * name, and the source of each covered server file at its blob. A dev server
@@ -9,6 +9,7 @@
  * own handlers answer exactly these, so the scenes show what the live demo
  * shows.
  */
+import { DEMO_EXECUTIONS } from '../../shared/demo/demo-refs.mjs';
 import { FAILURE_STORIES, SCM_REPOS, sourceText } from '../../shared/demo/failure-stories.mjs';
 
 const story = FAILURE_STORIES.find((s) => s.key === 'users-table-page-size');
@@ -16,20 +17,21 @@ const commits = SCM_REPOS[story.projectId].commits;
 const newer = commits.slice(0, -1);
 
 /** The execution the scenes open: the users story's failing test in its covered run. */
-export const COVERAGE_SCENE_EXECUTION = 711;
+export const COVERAGE_SCENE_EXECUTION = DEMO_EXECUTIONS.usersTablePageSize;
 
 /** A passing test of the same run, `invites a user by email`, which ran five server files by line. */
-export const SERVER_COVERAGE_SCENE_EXECUTION = 712;
+export const SERVER_COVERAGE_SCENE_EXECUTION = DEMO_EXECUTIONS.inviteUserPassing;
 
 /** The project the execution belongs to. */
 export const COVERAGE_SCENE_PROJECT = story.projectId;
 
-/** `GET /api/test-run-cases/711/suspect-lines` in the demo. */
+/** `GET /api/test-run-cases/:id/suspect-lines` of `COVERAGE_SCENE_EXECUTION` in the demo. */
 export const COVERAGE_SCENE_SUSPECT_LINES = {
   available: true,
   range: { from: commits[commits.length - 1].sha, to: commits[0].sha },
-  // The run tested Staging, a deployed environment no server or deploy marker of this project named the commit of.
-  deployed: { environment: 'Staging', commit: null },
+  // The run tested Integration, whose latest deploy marker named the commit the run built: the Playwright bump, one
+  // commit before the newest.
+  deployed: { environment: 'Integration', commit: commits[1].sha },
   summary: {
     changedFiles: 2,
     changedLines: 13,
