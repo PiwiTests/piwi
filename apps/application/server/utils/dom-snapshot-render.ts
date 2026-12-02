@@ -24,7 +24,13 @@
 import { cssUrls, replaceCssUrls } from '#shared/css-urls';
 import { sanitizePageInteraction } from '#shared/page-interaction';
 import { CHILD_FRAME_OWN_ATTRS, FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
-import { pageActionOf, type ParsedTraceData, type TraceAction, type TraceFrameSnapshot } from './trace-events';
+import {
+  capturingAction,
+  pageActionOf,
+  type ParsedTraceData,
+  type TraceAction,
+  type TraceFrameSnapshot,
+} from './trace-events';
 
 /**
  * Cap for the rendered snapshot HTML. Generous so a fully-styled snapshot
@@ -893,7 +899,8 @@ export function pointerAt(
   const name = snapshot.snapshotName ?? '';
   const callId = snapshot.callId ?? name.slice(name.indexOf('@') + 1);
   const phase = snapshot.phase ?? name.slice(0, name.indexOf('@'));
-  const index = data.actions.findIndex((a) => a.callId === callId);
+  const own = capturingAction(data.actions, callId);
+  const index = own ? data.actions.indexOf(own) : -1;
   if (index < 0) return null;
   const pageOf = (a: TraceAction) => a.pageId ?? data.frameSnapshots.find((s) => s.callId === a.callId)?.pageId;
   for (let i = phase === 'before' ? index - 1 : index; i >= 0; i--) {
@@ -979,7 +986,7 @@ export function extractDomSnapshot(
 
   const fa = data.failingAction;
   const pageAction = pageActionOf(data, fa);
-  const named = at ? data.actions.find((a) => a.callId === at.callId) : undefined;
+  const named = at ? capturingAction(data.actions, at.callId) : undefined;
   const failureCandidates = [
     fa?.afterSnapshot,
     fa?.snapshotName,

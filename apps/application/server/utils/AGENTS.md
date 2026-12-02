@@ -119,16 +119,15 @@ to a shared pool per project (`project-<id>/trace-resources/`).
   marked by a magic prefix (there is no encoding column, so a resource that is itself gzip is never decoded twice), and
   `compressResource` is its only writer. A reader without `decodeResource` serves compressed bytes as if they were raw.
   `trace_resources.size` counts the bytes on disk, after compression.
-- **Pass `{ compress: true }` to `buildZip` only for an archive written once and kept**, as the slim events blob is.
-  An archive rebuilt on every open (the served ZIP of reconstruction) stays stored, uncompressed, for speed;
-  `buildZip` defaults to stored.
+- **Pass `{ compress: true }` to `buildZip` only for an archive written once and kept**, as the slim events blob is:
+  one rebuilt on every open (reconstruction's) stays stored, the default, for speed.
 
 ### Pooled entries
 
 Besides `resources/`, ingestion moves a trace's per-action screenshots (`screenshots/`) and screencast frames
-(`screencast/`) to the pool, under the SHA-1 of their bytes (`<sha1>.png`), and the manifest maps each entry name to
-its pool name (`pooledEntries`). The ARIA snapshots stay in the slim ZIP. A blob whose manifest has no `pooledEntries`
-holds its screenshots and frames inline: blobs are never rewritten.
+(`screencast/`) to the pool, and the manifest maps each entry name to its pool name (`pooledEntries`). The ARIA
+snapshots stay in the slim ZIP. A blob whose manifest has no `pooledEntries` holds its screenshots and frames inline:
+blobs are never rewritten.
 
 - **Every manifest read goes through `server/utils/trace-manifest.ts`**: `readTraceManifest` for a view,
   `parseTraceManifest` and `traceManifestPoolNames` for anything that decides what may be deleted, which must tell a
@@ -153,17 +152,21 @@ resource as soon as no remaining blob references it (`gcTraceBlobs`), not only w
   backfill) measures every blob whose `stored_size` is null.
 - **Per-resource deletion runs only for a project whose blobs are all indexed.** On a project with any blob at
   `resources_indexed = false`, a delete falls back to the whole-project rule (resources go only with the last blob),
-  because that blob's links may be missing. `backfillTraceBlobResources` (started at startup by `initDatabase`,
-  `server/database/index.ts`, without blocking it) indexes older blobs from their manifests; the nightly
-  `reclaimOrphanTraceResources` removes the resources nothing references any more, under the same condition.
+  because that blob's links may be missing. `backfillTraceBlobResources` (started at startup by `initDatabase`, without
+  blocking it) indexes older blobs from their manifests; the nightly `reclaimOrphanTraceResources` removes the
+  resources nothing references any more, under the same condition.
 
 ### Reading a stored trace
 
-- **A view reads a stored trace through `server/utils/trace-evidence.ts`** (its `getTrace*FromBlob` functions and
-  `loadStoredTraceEvents`), never with `parseZip` on the blob: the loader inflates only what a view asks for and shares
-  one loaded trace between the requests of a page. A new view adds a function there. An answer that is a pure function
-  of the trace and costly to build is kept on the loaded bundle, as `snapshotView` is. Ingestion reads a trace once,
-  outside that cache.
+- **A view reads a stored trace through `server/utils/trace-evidence.ts`** (`getTrace*FromBlob`,
+  `loadStoredTraceEvents`), never with `parseZip` on the blob: the loader inflates only what a view asks for, once per
+  page. A new view adds a function there and keeps a costly answer on the loaded bundle, as `snapshotView` is.
+  Ingestion reads a trace outside that cache.
+- **`capturingAction` finds the action that captured the page under an id**, never a `find` by `callId`: from Playwright
+  1.65 a runner action and its library call share one id (`tests/unit/trace-shared-ids.test.ts`).
+- **`TRACE_FORMAT` lists every part of a trace, read or ignored** (`tests/unit/trace-format.test.ts`): after a Playwright
+  upgrade, run `scripts/record-evidence-trace.mjs`; `record-live-state-traces.mjs` records the E2E fixtures (keep 1.60 and the
+  latest).
 
 ## DOM snapshot live state
 
@@ -195,9 +198,6 @@ resource as soon as no remaining blob references it (`gcTraceBlobs`), not only w
 - **The reporter's focus, hover and selection apply to the failure-time snapshot only** (`atFailure`,
   `withPageInteraction`): they were read at test end. Their element paths are in `@piwitests/core/page-interaction`'s
   format, which the reporter's `readPageInteraction` writes and the frame script reads.
-- **`TRACE_FORMAT` lists every part of a trace, read or ignored** (`tests/unit/trace-format.test.ts`): a Playwright
-  upgrade records `scripts/record-evidence-trace.mjs` again; `record-live-state-traces.mjs` records the E2E fixtures
-  (keep 1.60 and the latest).
 
 ## AI CLI providers
 

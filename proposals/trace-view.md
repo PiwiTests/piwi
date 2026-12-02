@@ -8,16 +8,18 @@ The trace view is a **new tool beside the Timeline, not a replacement for it**. 
 The Timeline tab stays the summary of an execution, and the two share their components and their list of actions
 (section 6.3).
 
-**Status.** Proposed 2026-12-01, revised 2026-12-02. Built: Phase 0, the three defects and the format watch. B1 reads a
-1.63+ trace's `src/` entries into the full call stack, B2 renders each iframe's own snapshot inside its page (the
-read-only and picker frames, and the demo), B3 names an action by its recorded title, and F1 lists every part of a trace
-as read or ignored (`TRACE_FORMAT`), checked against a trace recorded with the workspace's Playwright. Not yet built of
-B2: the picker's message for a pick inside an iframe, and child frames in live Inspect and the AI context. Everything
-else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their
-identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline
-(section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one
-action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14).
-The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+**Status.** Proposed 2026-12-01, revised 2026-12-02. Built: the three defects and the format watch of Phase 0, all but
+three pieces of B2. B1 reads a 1.63+ trace's `src/` entries into the full call stack, B2 renders each iframe's own
+snapshot inside its page (the read-only and picker frames, and the demo), B3 names an action by its recorded title, and
+F1 lists every part of a trace as read or ignored (`TRACE_FORMAT`), checked against a trace recorded with the
+workspace's Playwright. That trace showed that from Playwright 1.65 a library call shares the id of the runner action it
+ran for: the parser links the two, and every lookup of the action that captured the page takes the library call. Not yet
+built of B2: the picker's message for a pick inside an iframe, and child frames in live Inspect and the AI context.
+Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep
+their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the
+Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view
+one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section
+14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
@@ -505,13 +507,16 @@ feature graph, coverage, source control). Each item below puts one of those next
 
 ## 10. Tests and the format watch
 
-- **F1, fixture**: a recording script (extend `scripts/record-live-state-traces.mjs`) writes
-  `tests/fixtures/trace-evidence-<version>.zip` holding every kind of content listed in section 3. Recorded with the
-  workspace's Playwright; the 1.60 fixtures stay.
-- **F1, format watch**: a unit test reads that fixture and checks every event `type`, every `event` method, every
-  top-level folder of the archive and the keys of each event against a list kept in `trace-events.ts`, each entry
-  marked *read* or *ignored, with the reason*. A Playwright upgrade re-records the fixture; anything new fails the
-  test by name. B1 and B3 would have failed it.
+- **F1, fixture**: `scripts/record-evidence-trace.mjs` runs one failing test with the workspace's Playwright, tracing
+  the DOM, the accessibility tree and a screenshot at each action, and writes
+  `tests/fixtures/trace-evidence-<version>.zip` holding every kind of content listed in section 3. It refuses a run that
+  failed anywhere but where the test fails on purpose, and replaces each image by a 1-pixel image of the same type. The
+  1.60 fixtures stay.
+- **F1, format watch**: `tests/unit/trace-format.test.ts` reads that fixture, the other fixtures and the demo's traces,
+  and checks every event `type`, every `event` method, every top-level folder of the archive, the keys of each event and
+  of a request's parts against `TRACE_FORMAT` (`server/utils/trace-format.ts`), each entry marked *read* or *ignored,
+  with the reason*. It also checks that every stack of a `.stacks` file names an action the parser reads. A Playwright
+  upgrade records the fixture again; anything new fails the test by name. B1 and B3 would have failed it.
 - **F2, fidelity**: while the trace viewer is still bundled, an E2E test opens the same action's snapshot in the
   trace viewer and in Piwi's DOM view and compares the two images within a tolerance, over the fixture's actions. It
   measures how close the renderer is, and guards B2 and G13. After R2 the trace viewer stays a test-only dependency.

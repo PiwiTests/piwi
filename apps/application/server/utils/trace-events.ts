@@ -724,6 +724,21 @@ export function fatalActionIndex(actions: readonly TraceAction[], errors: readon
 const actionsById = new WeakMap<readonly TraceAction[], Map<string, TraceAction>>();
 
 /**
+ * The action that captured the page under `callId`: its snapshots, screenshots, accessibility trees and pointer. From
+ * Playwright 1.65 a runner action and the library call it ran for share one id, and the library call is the one that
+ * captured; any other id names one action.
+ */
+export function capturingAction(actions: readonly TraceAction[], callId: string): TraceAction | undefined {
+  let runner: TraceAction | undefined;
+  for (const action of actions) {
+    if (action.callId !== callId) continue;
+    if (action.class !== 'Test') return action;
+    runner ??= action;
+  }
+  return runner;
+}
+
+/**
  * Whether action `outer` holds action `inner`: `outer` is on `inner`'s runner
  * parent chain, or, when `inner` records no parent, `outer` is a runner action
  * whose time span contains it.
@@ -732,7 +747,12 @@ export function actionHolds(actions: readonly TraceAction[], outer: TraceAction,
   if (outer === inner) return false;
   if (inner.parentId) {
     let byId = actionsById.get(actions);
-    if (!byId) actionsById.set(actions, (byId = new Map(actions.map((a) => [a.callId, a]))));
+    if (!byId) {
+      // A parent is a runner action: it wins over the library call that shares its id.
+      byId = new Map();
+      for (const a of actions) if (!byId.has(a.callId) || a.class === 'Test') byId.set(a.callId, a);
+      actionsById.set(actions, byId);
+    }
     for (let p = byId.get(inner.parentId); p; p = p.parentId ? byId.get(p.parentId) : undefined) {
       if (p === outer) return true;
     }

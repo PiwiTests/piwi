@@ -9,7 +9,13 @@
  * same code over the committed demo trace — only ZIP inflation and resource
  * reads differ per runtime (see `TraceResourceReader`).
  */
-import { pageActionOf, type ParsedTraceData, type TraceAction, type TraceScreencastFrame } from './trace-events';
+import {
+  capturingAction,
+  pageActionOf,
+  type ParsedTraceData,
+  type TraceAction,
+  type TraceScreencastFrame,
+} from './trace-events';
 import { maskSensitiveText } from './dom-snapshot-render';
 import { diffAriaSnapshots } from '#shared/page-diff';
 import { wallClockOf } from '#shared/video-actions';
@@ -688,7 +694,7 @@ export function resolveSnapshotFile(
   kind: 'aria' | 'screen',
   phase: 'before' | 'after',
 ): string | null {
-  const action = parsed?.actions.find((a) => a.callId === callId);
+  const action = parsed ? capturingAction(parsed.actions, callId) : undefined;
   if (!action) return null;
   if (kind === 'aria') return (phase === 'before' ? action.ariaSnapshotBefore : action.ariaSnapshotAfter) ?? null;
   return (phase === 'before' ? action.screenshotBefore : action.screenshotAfter) ?? null;
@@ -764,7 +770,7 @@ function failingActionAriaText(
   readAriaText: (file: string) => string | null,
 ): string | null {
   if (!failingCallId) return null;
-  const action = parsed.actions.find((a) => a.callId === failingCallId);
+  const action = capturingAction(parsed.actions, failingCallId);
   const file = action?.ariaSnapshotAfter ?? action?.ariaSnapshotBefore;
   if (!file) return null;
   const text = readAriaText(file);
@@ -792,7 +798,7 @@ function pageDiffToFailure(
   }
   if (timeline.length < 2) return null;
 
-  const failing = failingCallId ? parsed.actions.find((a) => a.callId === failingCallId) : null;
+  const failing = failingCallId ? capturingAction(parsed.actions, failingCallId) : null;
   const failFile = failing?.ariaSnapshotAfter ?? failing?.ariaSnapshotBefore ?? timeline[timeline.length - 1]!;
   const failIndex = timeline.lastIndexOf(failFile);
   const afterText = readAriaText(failFile);
