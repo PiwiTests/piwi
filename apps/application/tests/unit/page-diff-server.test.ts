@@ -121,6 +121,36 @@ describe('getPageDiff baseline choice', () => {
     expect(marked[0]).toMatchObject({ type: 'renamed', oldName: 'Submit order' });
   });
 
+  test('marks the hunk of a locator whose name holds an apostrophe', async () => {
+    const db = await freshDb();
+    await db.insert(schema.projects).values({ id: 1, name: 'page-diff-apostrophe' });
+    await db
+      .insert(schema.testCases)
+      .values({ id: 1, projectId: 1, filePath: 'tests/checkout.spec.ts', title: 'pays' });
+    await addExecution(db, {
+      runId: 1,
+      projectId: 1,
+      testCaseId: 1,
+      status: 'passed',
+      startTime: new Date('2026-09-01T10:00:00Z'),
+      aria: '- document:\n  - button "Save"\n  - button "Don"\n  - button "Don\'t save"',
+    });
+    const failingId = await addExecution(db, {
+      runId: 2,
+      projectId: 1,
+      testCaseId: 1,
+      status: 'failed',
+      startTime: new Date('2026-09-02T10:00:00Z'),
+      aria: '- document:\n  - button "Save"',
+      error: FAILING_ERROR.replace("{ name: 'Submit order' }", "{ name: 'Don\\'t save' }"),
+    });
+
+    const result = await getPageDiff(db, failingId);
+    const marked = result.hunks?.filter((h) => h.matchesLocator) ?? [];
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toMatchObject({ type: 'removed', name: "Don't save" });
+  });
+
   test('prefers the same-environment green sample over a more recent other-environment one', async () => {
     const db = await freshDb();
     await db.insert(schema.projects).values({ id: 1, name: 'page-diff-env' });

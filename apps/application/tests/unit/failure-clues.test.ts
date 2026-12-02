@@ -478,6 +478,16 @@ describe('element-present-but-blocked', () => {
     expect(clue!.detail).toMatch(/^The button "Pay" is in the accessibility tree/);
   });
 
+  test('reads a name holding an apostrophe', () => {
+    const error = PAY_ERROR.replace("{ name: 'Pay' }", "{ name: 'Don\\'t save' }");
+    const input = baseInput({
+      parsedError: parsePlaywrightError(error),
+      ariaSnapshot: '- button "Don\'t save" [disabled]',
+    });
+    const clue = runClues(input).find((c) => c.rule === 'element-present-but-blocked');
+    expect(clue?.detail).toMatch(/^The button "Don't save" is in the accessibility tree/);
+  });
+
   test('the ARIA snapshot matches whatever case it writes the name in', () => {
     const input = baseInput({ ariaSnapshot: '- button "pay" [disabled]' });
     const clue = runClues(input).find((c) => c.rule === 'element-present-but-blocked');
