@@ -217,6 +217,13 @@ describe('the trace model of a library trace (Playwright 1.60)', () => {
     expect(shown.stack?.status).toBe('ok');
     expect(shown.stack?.hasSources).toBe(false);
   });
+
+  test('gives each call the place the test made it, from the `.stacks` file', async () => {
+    expect(model.actions.every((a) => a.location?.file.endsWith('record-live-state-traces.mjs'))).toBe(true);
+    const click = model.actions.find((a) => a.title === "Click locator('#missing')")!;
+    const top = (await details(click.id)).stack!.frames![0]!;
+    expect(click.location).toMatchObject({ line: top.line, column: top.column });
+  });
 });
 
 describe("an action's call log", () => {

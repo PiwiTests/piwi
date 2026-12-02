@@ -133,9 +133,23 @@ function capturedPhases(
 }
 
 /**
+ * Where the test made a call, from the `.stacks` file: the innermost frame of the first of its parts the file holds a
+ * stack for. What a library trace, whose `before` events record no stack, has for a location.
+ */
+function stackLocation(parts: readonly TraceAction[], stacks: TraceStacksIndex | null): TraceSourceFrame | undefined {
+  if (!stacks) return undefined;
+  for (const part of parts) {
+    const frame = stacks.byCallId.get(part.callId)?.[0];
+    const file = frame ? stacks.files[frame[0]] : undefined;
+    if (frame && file) return { file, line: frame[1], column: frame[2] };
+  }
+  return undefined;
+}
+
+/**
  * The trace model of a parsed trace (`TraceModel`). A runner action and the library calls it ran for are listed as one
  * action, as the trace viewer lists them: the runner's title, kind, times and location, with the calls' page, call
- * log, error, stack and captures.
+ * log, error, stack and captures. An action that records no location of its own takes its stack's (`stackLocation`).
  */
 export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput): TraceModel {
   const wall = wallClockOf(parsed.contexts) ?? ((ms: number) => Math.round(ms));
@@ -170,7 +184,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       if (typeof action.endTime === 'number') shown.end = wall(action.endTime);
       const error = firstLine(parts.find((a) => a.error?.message)?.error?.message);
       if (error) shown.error = error;
-      if (action.location) shown.location = action.location;
+      const location = action.location ?? stackLocation(parts, input.stacks);
+      if (location) shown.location = location;
       return shown;
     })
     .sort((a, b) => a.start - b.start);
