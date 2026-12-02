@@ -1879,6 +1879,27 @@ describe('resource findings match the seeded reports', () => {
   });
 });
 
+describe('environments', () => {
+  test('each story fails in one environment', () => {
+    const rows = q(`SELECT c.failure_cluster_id AS cluster, count(DISTINCT r.environment_id) AS environments
+      FROM test_runs_cases c JOIN test_runs r ON r.id = c.test_run_id
+      WHERE c.failure_cluster_id IS NOT NULL GROUP BY c.failure_cluster_id`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.environments, `cluster ${row.cluster as number}`).toBe(1);
+  });
+
+  test('the environment a project’s main runs test is the one deployed from main', () => {
+    const rows = q(`SELECT DISTINCT r.project_id AS project, e.name, e.description
+      FROM test_runs r JOIN environments e ON e.id = r.environment_id
+      WHERE r.branch = 'main' AND r.origin = 'ci' AND e.name != 'Production'`);
+    expect(rows.length).toBe(5);
+    for (const row of rows)
+      expect(row.description, `${row.name as string} of project ${row.project as number}`).toMatch(
+        /^Deployed from main\b/,
+      );
+  });
+});
+
 describe('environment incidents', () => {
   // The seeded flag is written by hand; the classifier must reach the same
   // verdict from the seeded failures, and flag no other run.

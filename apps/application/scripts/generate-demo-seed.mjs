@@ -699,19 +699,6 @@ const MARKERS = [
   {
     id: 1,
     project_id: 1,
-    occurred_at: ts('2025-04-22T12:00:00Z'),
-    label: 'Deployed checkout v2.4.0',
-    description: 'Rolled out the new payment provider integration.',
-    category: 'deploy',
-    environment: null,
-    source: 'manual',
-    run_id: null,
-    created_at: ts('2025-04-22T12:00:00Z'),
-    updated_at: ts('2025-04-22T12:00:00Z'),
-  },
-  {
-    id: 2,
-    project_id: 1,
     occurred_at: ts('2025-04-20T09:00:00Z'),
     label: 'Enabled strict CSP in production',
     description: 'Tightened the content-security-policy header on the prod storefront.',
@@ -723,7 +710,7 @@ const MARKERS = [
     updated_at: ts('2025-04-20T09:00:00Z'),
   },
   {
-    id: 3,
+    id: 2,
     project_id: 1,
     occurred_at: ts('2025-04-24T18:30:00Z'),
     label: 'Upstream payment API outage',
@@ -1128,8 +1115,12 @@ const CHECKOUT_BASE_URLS = {
 const ENVIRONMENT_TIME = ts('2025-04-10T09:00:00Z');
 const DISCOVERED_ENVIRONMENT_TIME = ts('2025-04-18T14:00:00Z');
 
-/** A project's declared environments, setting `BASE_URL` for each deployment `baseUrls` names by key. */
-function declaredEnvironments(baseUrls = {}) {
+/**
+ * A project's declared environments, setting `BASE_URL` for each deployment `baseUrls` names by key. The one its
+ * main runs test (`ciEnvironment`, from `PROJECT_CONFIGS`) is deployed from main, the other from develop.
+ */
+function declaredEnvironments(ciEnvironment, baseUrls = {}) {
+  const deployedFrom = (key) => (key === ciEnvironment ? 'main' : 'develop');
   const runVariables = (key) => [
     { name: 'TEST_ENV', value: key },
     ...(baseUrls[key] ? [{ name: 'BASE_URL', value: baseUrls[key] }] : []),
@@ -1149,7 +1140,7 @@ function declaredEnvironments(baseUrls = {}) {
     {
       key: 'integration',
       name: 'Integration',
-      description: 'Deployed from main after every merge.',
+      description: `Deployed from ${deployedFrom('integration')} after every merge.`,
       aliases: null,
       run_variables: runVariables('integration'),
       app_from_checkout: 0,
@@ -1160,7 +1151,7 @@ function declaredEnvironments(baseUrls = {}) {
     {
       key: 'staging',
       name: 'Staging',
-      description: 'Deployed from develop. Its data is reset every night at 02:00.',
+      description: `Deployed from ${deployedFrom('staging')} after every merge. Its data is reset every night at 02:00.`,
       aliases: ['stg'],
       run_variables: runVariables('staging'),
       app_from_checkout: 0,
@@ -1188,7 +1179,7 @@ for (const project of PROJECTS) {
     project.id === 1
       ? Object.fromEntries(['integration', 'staging', 'production'].map((key) => [key, CHECKOUT_BASE_URLS[key][0]]))
       : {};
-  const own = declaredEnvironments(baseUrls).map((environment) => ({
+  const own = declaredEnvironments(PROJECT_CONFIGS[project.id].environment, baseUrls).map((environment) => ({
     ...environment,
     discovered: 0,
     created_at: ENVIRONMENT_TIME,
@@ -8697,6 +8688,29 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
       updated_at: at,
     });
   }
+}
+// The release pipeline deploys a tagged version to Production 20 minutes after the tag, before its smoke run there.
+for (const smoke of TEST_RUNS.filter((run) => RUN_EVENTS.get(run.id)?.kind === 'smoke')) {
+  const release = TEST_RUNS.filter(
+    (run) =>
+      run.project_id === smoke.project_id && RUN_EVENTS.get(run.id)?.release && run.start_time < smoke.start_time,
+  ).sort((a, b) => b.start_time - a.start_time)[0];
+  const meta = typeof smoke.metadata === 'string' ? JSON.parse(smoke.metadata) : smoke.metadata;
+  const at = release.start_time + 1200;
+  DEPLOY_MARKERS.push({
+    project_id: smoke.project_id,
+    occurred_at: at,
+    label: `Production deploy ${RUN_EVENTS.get(release.id).release}`,
+    description: 'Posted by the release pipeline.',
+    category: 'deploy',
+    environment: 'production',
+    environment_id: seedEnvironmentId(smoke.project_id, 'production'),
+    commit: meta?.scm?.commit?.toLowerCase() ?? null,
+    source: 'manual',
+    run_id: null,
+    created_at: at,
+    updated_at: at,
+  });
 }
 
 // ── A run's average and 90th percentile test durations (post-processing) ────
