@@ -31,11 +31,15 @@ dialog and download, and each page opened or closed, and its pages name their op
 Timeline does not read them yet (T12). G12: the model's contexts give the browser, the platform and how the page was
 emulated (viewport, scale, touch, locale, time zone, geolocation, color scheme, reduced motion, forced colors, contrast,
 user agent), and the model the test's timeout, for the Metadata tab; a trace imported without the reporter stores the
-same options. Phase 1 is built. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing
-the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02
-states what happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the
-Timeline and the trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and
-records four decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+same options. Phase 1 is built. Built of Phase 2: T11, the Timeline card's parts the trace view will mount: its time
+axis (`TimelineAxis`), its list with the page each row shows (`TimelineStepList`), and the clock's pure helpers
+(`timeline-axis.ts`). The other panes already take what they show as props (the console's entries, the call stack's
+frames, the network list's requests); the scope props they need are left to T5, which builds the selection they follow.
+Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep
+their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the
+Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view
+one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section
+14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:

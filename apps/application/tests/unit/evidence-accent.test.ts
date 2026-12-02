@@ -27,6 +27,8 @@ const FILES = [
   'app/components/test-case/TimelinePagePanel.vue',
   'app/components/test-case/TimelineToggle.vue',
   'app/components/test-case/FailureTimelineCard.vue',
+  'app/components/test-case/TimelineAxis.vue',
+  'app/components/test-case/TimelineStepList.vue',
   'app/components/test-case/TimelineTypeFilter.vue',
   'app/components/test-case/TimelineDuration.vue',
   'app/components/test-case/StepStatusMark.vue',
