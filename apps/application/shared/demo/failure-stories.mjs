@@ -3996,7 +3996,7 @@ export const SCM_REPOS = {
       },
       {
         sha: '19283a4b5c6d7e8f90a1b2c3d4e5f60718293a4b',
-        message: 'chore: upgrade postgres driver',
+        message: 'build: upgrade the postgres driver to 3.4.5',
         author: 'Carol White',
         date: '2025-04-22T08:15:00Z',
         branch: 'main',

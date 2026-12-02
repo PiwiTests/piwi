@@ -1941,6 +1941,48 @@ describe('environments', () => {
   });
 });
 
+describe('timeline markers', () => {
+  // A project's Run trend draws its last 30 runs of the default scope (the default branch, full runs, the default
+  // environment when it has one) and the markers of that environment between them; markers within an hour of each
+  // other draw as one line on a chart of two weeks.
+  test('a Run trend draws at most one marker line for three runs', () => {
+    for (const project of q('SELECT id, default_environment_id AS env FROM projects')) {
+      const env = project.env as number | null;
+      const runs = q(
+        `SELECT start_time FROM test_runs WHERE project_id = ${project.id as number}
+          AND (branch = 'main' OR branch IS NULL) AND is_full_run = 1 ${env ? `AND environment_id = ${env}` : ''}
+          ORDER BY start_time`,
+      ).slice(-30);
+      if (runs.length === 0) continue;
+      const from = Number(runs[0]!.start_time);
+      const to = Number(runs.at(-1)!.start_time);
+      const lines = new Set(
+        q(
+          `SELECT occurred_at FROM markers WHERE project_id = ${project.id as number}
+            ${env ? `AND (environment_id IS NULL OR environment_id = ${env})` : ''}`,
+        )
+          .map((row) => Number(row.occurred_at))
+          .filter((at) => at >= from && at <= to)
+          .map((at) => Math.floor(at / 3600)),
+      );
+      expect(lines.size, `project ${project.id as number}`).toBeLessThanOrEqual(Math.ceil(runs.length / 3));
+    }
+  });
+
+  test('the deploy pipeline of a CI environment deploys the commits that ship code', () => {
+    const deploys = q(
+      `SELECT m.project_id, m."commit" FROM markers m
+        WHERE m.category = 'deploy' AND m."commit" IS NOT NULL AND m.environment != 'production'`,
+    );
+    expect(deploys.length).toBeGreaterThan(0);
+    for (const deploy of deploys) {
+      const commit = SCM_REPOS[deploy.project_id as number]!.commits.find((c) => c.sha === deploy.commit);
+      expect(commit, String(deploy.commit)).toBeTruthy();
+      expect(commit!.message, String(deploy.commit)).not.toMatch(/^(test|chore)(\(.*\))?:/);
+    }
+  });
+});
+
 describe('Test Map evidence', () => {
   test('a success-only gap counts the requests of the newest 30 runs its detector reads', () => {
     const gaps = q(

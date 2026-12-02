@@ -715,19 +715,6 @@ const MARKERS = [
     created_at: ts('2025-04-20T09:00:00Z'),
     updated_at: ts('2025-04-20T09:00:00Z'),
   },
-  {
-    id: 2,
-    project_id: 1,
-    occurred_at: ts('2025-04-24T18:30:00Z'),
-    label: 'Upstream payment API outage',
-    description: 'Third-party sandbox was down for ~40 min; expect failed checkouts.',
-    category: 'incident',
-    environment: null,
-    source: 'manual',
-    run_id: null,
-    created_at: ts('2025-04-24T18:30:00Z'),
-    updated_at: ts('2025-04-24T18:30:00Z'),
-  },
 ];
 
 // ── Test suites & cases (from the fixture module) ──────────────────────────
@@ -8743,7 +8730,8 @@ for (const project of PROJECTS) {
 // Each project's CI environment (`PROJECT_CONFIGS`, Staging or Integration) is deployed: unless the project declines
 // markers, its deploy pipeline posts a deploy marker with the commit it deployed, half an hour before the first run
 // there that tested it, so each run reads its deployed commit from the latest one, and the Changes tab, the failure
-// pages, the pass reuse forecast and the environment's activity name its deploys.
+// pages, the pass reuse forecast and the environment's activity name its deploys. The pipeline deploys a commit that
+// ships code; a `test:` or `chore:` commit changes nothing deployed, so its runs test the deploy before it.
 const DEPLOY_MARKERS = [];
 for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
   // A project that declines markers posts none.
@@ -8759,6 +8747,8 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
     const meta = typeof run.metadata === 'string' ? JSON.parse(run.metadata) : run.metadata;
     const commit = meta?.scm?.commit ?? null;
     if (!commit || commit === deployed) continue;
+    const message = SCM_REPOS[projectId]?.commits.find((c) => c.sha === commit)?.message ?? '';
+    if (/^(test|chore)(\(.*\))?:/.test(message)) continue;
     deployed = commit;
     const at = run.start_time - 1800;
     DEPLOY_MARKERS.push({
