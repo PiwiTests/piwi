@@ -18,24 +18,26 @@
  * count.
  */
 
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS } from '../../shared/demo/demo-refs.mjs';
+
 /** The viewport the budgets are set at; any other viewport is reported without verdicts. */
 export const BUDGET_VIEWPORT = { width: 1280, height: 800 };
 
 /**
- * The routes measured by default: executions with a diagnosed patch (#37), a
- * click that timed out on its button (#13), a cluster without a ticket (#87), a pass on retry
- * (#768) and a test that did not run (#748), then four clusters.
+ * The routes measured by default: executions with a diagnosed patch, a click
+ * that timed out on its button, a cluster without a ticket, a pass on retry and
+ * a test that did not run, then four clusters.
  */
 export const DEFAULT_ROUTES = [
-  '/test-run-cases/37',
-  '/test-run-cases/13',
-  '/test-run-cases/87',
-  '/test-run-cases/768',
-  '/test-run-cases/748',
-  '/failure-clusters/10',
-  '/failure-clusters/2',
-  '/failure-clusters/5',
-  '/failure-clusters/1',
+  `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+  `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutFailingRun}`,
+  `/test-run-cases/${DEMO_EXECUTIONS.applePayEmailRenamed}`,
+  `/test-run-cases/${DEMO_EXECUTIONS.darkModePassedOnRetry}`,
+  `/test-run-cases/${DEMO_EXECUTIONS.darkModeDidNotRun}`,
+  `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
+  `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+  `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`,
+  `/failure-clusters/${DEMO_CLUSTERS['checkout-pay-timeout']}`,
 ];
 
 /**

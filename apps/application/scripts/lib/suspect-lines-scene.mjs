@@ -1,12 +1,13 @@
 /**
- * What the demo answers for the suspect lines of cluster 5 (the modal story,
- * whose newest failing run carries browser coverage) and of its failing
- * execution 496, and the canned changes its What changed card diffs. A dev
+ * What the demo answers for the suspect lines of the modal story's cluster
+ * (whose newest failing run carries browser coverage) and of its failing
+ * execution, and the canned changes its What changed card diffs. A dev
  * server seeded with the demo data cannot read the demo's repositories, so the
  * screenshot scenes of suspect lines serve these through route interception;
  * `tests/unit/demo-suspect-lines.test.ts` checks that the demo's own handlers
  * answer exactly these, so the scenes show what the live demo shows.
  */
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS } from '../../shared/demo/demo-refs.mjs';
 import { SCM_REPOS } from '../../shared/demo/failure-stories.mjs';
 
 const commits = SCM_REPOS[3].commits;
@@ -51,9 +52,9 @@ const summary = (failingWithCoverage) => ({
   passingWithCoverage: 3,
 });
 
-/** `GET /api/failure-clusters/5/suspect-lines` in the demo. */
+/** `GET /api/failure-clusters/:id/suspect-lines` of the modal story's cluster in the demo. */
 export const SUSPECT_SCENE_CLUSTER = {
-  id: 5,
+  id: DEMO_CLUSTERS['modal-never-opens'],
   answer: {
     available: true,
     range: SUSPECT_SCENE_RANGE,
@@ -61,13 +62,13 @@ export const SUSPECT_SCENE_CLUSTER = {
     summary: summary(2),
     suspects: [suspect(2)],
     changedPaths,
-    runId: 39,
+    runId: DEMO_RUNS.componentsModalFailing,
   },
 };
 
-/** `GET /api/test-run-cases/496/suspect-lines` in the demo. */
+/** `GET /api/test-run-cases/:id/suspect-lines` of the modal story's failing execution in the demo. */
 export const SUSPECT_SCENE_EXECUTION = {
-  id: 496,
+  id: DEMO_EXECUTIONS.modalNeverOpens,
   answer: {
     available: true,
     range: SUSPECT_SCENE_RANGE,

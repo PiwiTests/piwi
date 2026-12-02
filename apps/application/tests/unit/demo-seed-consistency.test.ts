@@ -37,6 +37,7 @@ import type { CiRerunProvider } from '#shared/ci-rerun';
 import { runBaseUrls } from '#shared/graph';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { GUIDE_ANCHORS } from '#shared/guide-anchors/index.mjs';
+import { DEMO_BUG_REPORTS, DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 import { overlappingTagKeys, validateTagKeyPattern } from '#shared/integrations/tag-keys';
 import {
   DEMO_TEST_MANAGEMENT_CASES,
@@ -1516,6 +1517,91 @@ describe('guide anchor samples hold in the seed', () => {
     }
     expect(sample.expect, `${id}: ${sample.route} opens a seeded ${opened.key}, so the sample names it`).toBeDefined();
     expectHoldsInSeed(id, sample.route, sample.expect!);
+  });
+});
+
+// Each named id of demo-refs.mjs opens the entity its name describes: the screenshot
+// scenes, the page budgets and the specs that read them state no `expect` of their own.
+describe('the named seeded ids hold in the seed', () => {
+  const RUNS: Record<keyof typeof DEMO_RUNS, { project: string; status: string }> = {
+    checkoutLatest: { project: 'e2e-checkout', status: 'failed' },
+    checkoutFailing: { project: 'e2e-checkout', status: 'failed' },
+    checkoutInterrupted: { project: 'e2e-checkout', status: 'interrupted' },
+    checkoutTagsCut: { project: 'e2e-checkout', status: 'failed' },
+    checkoutIncident: { project: 'e2e-checkout', status: 'failed' },
+    apiFailing: { project: 'api-integration', status: 'failed' },
+    componentsModalFailing: { project: 'ui-components', status: 'failed' },
+    dashboardLeaks: { project: 'web-dashboard', status: 'failed' },
+    dashboardCoverageRestart: { project: 'web-dashboard', status: 'failed' },
+    editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },
+    editorPaused: { project: 'e2e-checkout', status: 'failed' },
+    dashboardAllReused: { project: 'web-dashboard', status: 'passed' },
+  };
+  const EXECUTIONS: Record<keyof typeof DEMO_EXECUTIONS, { title: string; status: string }> = {
+    payTimeoutLatest: { title: 'should complete checkout with credit card', status: 'failed' },
+    cartUngrouped: { title: 'should add item to cart', status: 'failed' },
+    cartDidNotRun: { title: 'should remove item from cart', status: 'didnotrun' },
+    addressPassing: { title: 'should validate required address fields', status: 'passed' },
+    payTimeoutFailingRun: { title: 'should complete checkout with credit card', status: 'failed' },
+    discountPassedOnRetry: { title: 'should apply discount code', status: 'passed' },
+    payTimeoutWithMedia: { title: 'should complete checkout with credit card', status: 'failed' },
+    applePayEmailRenamed: { title: 'should complete checkout with Apple Pay', status: 'failed' },
+    creditCardPassing: { title: 'should complete checkout with credit card', status: 'passed' },
+    cartTotalPassing: { title: 'should display cart total correctly', status: 'passed' },
+    apiLogin500: { title: 'POST /auth/login returns 200 with valid credentials', status: 'failed' },
+    apiOrderStatus: { title: 'PUT /orders/:id/status updates order status', status: 'failed' },
+    modalNeverOpens: { title: 'Modal opens and closes correctly', status: 'failed' },
+    modalCssLocator: { title: 'Modal with large content scrolls correctly', status: 'failed' },
+    buttonStrictMode: { title: 'Button primary variant renders correctly', status: 'failed' },
+    mobileDatePicker: { title: 'Date picker works correctly', status: 'failed' },
+    dashboardCsvExport: { title: 'exports the monthly report as CSV', status: 'failed' },
+    ssoPassing: { title: 'signs in with SSO redirect', status: 'passed' },
+    usersTablePageSize: { title: 'Users table paginates 25 rows per page', status: 'failed' },
+    inviteUserPassing: { title: 'invites a user by email', status: 'passed' },
+    darkModeDidNotRun: { title: 'toggles dark mode', status: 'didnotrun' },
+    darkModePassedOnRetry: { title: 'toggles dark mode', status: 'passed' },
+    darkModeFailedAttempt: { title: 'toggles dark mode', status: 'failed' },
+    editorPausedCartTotal: { title: 'should display cart total correctly', status: 'failed' },
+    cartRemoveSkipped: { title: 'should remove item from cart', status: 'skipped' },
+  };
+  const TESTS: Record<keyof typeof DEMO_TESTS, string> = {
+    creditCard: 'should complete checkout with credit card',
+    discountCode: 'should apply discount code',
+    tablePagination: 'Table pagination works correctly',
+    updatesOrganizationName: 'updates the organization name',
+    darkMode: 'toggles dark mode',
+  };
+
+  test.each(Object.entries(DEMO_RUNS))('run %s', (name, id) => {
+    const [row] = q(
+      `SELECT p.name AS project, r.status FROM test_runs r JOIN projects p ON p.id = r.project_id WHERE r.id = ${id}`,
+    );
+    expect(row, `DEMO_RUNS.${name} = ${id}`).toEqual(RUNS[name as keyof typeof DEMO_RUNS]);
+  });
+
+  test.each(Object.entries(DEMO_EXECUTIONS))('execution %s', (name, id) => {
+    const [row] = q(
+      `SELECT t.title, c.status FROM test_runs_cases c JOIN test_cases t ON t.id = c.test_case_id WHERE c.id = ${id}`,
+    );
+    expect(row, `DEMO_EXECUTIONS.${name} = ${id}`).toEqual(EXECUTIONS[name as keyof typeof DEMO_EXECUTIONS]);
+  });
+
+  test.each(Object.entries(DEMO_TESTS))('test %s', (name, id) => {
+    const [row] = q(`SELECT title FROM test_cases WHERE id = ${id}`);
+    expect(row?.title, `DEMO_TESTS.${name} = ${id}`).toBe(TESTS[name as keyof typeof DEMO_TESTS]);
+  });
+
+  test('each named cluster is its story’s', () => {
+    for (const [story, id] of Object.entries(DEMO_CLUSTERS)) {
+      expect(FAILURE_STORIES.find((s) => s.key === story)?.clusterId, story).toBe(id);
+    }
+  });
+
+  test('the named bug report is the open one of e2e-checkout', () => {
+    const [row] = q(
+      `SELECT p.name AS project, b.status FROM bug_reports b JOIN projects p ON p.id = b.project_id WHERE b.id = ${DEMO_BUG_REPORTS.checkoutOpen}`,
+    );
+    expect(row).toEqual({ project: 'e2e-checkout', status: 'open' });
   });
 });
 

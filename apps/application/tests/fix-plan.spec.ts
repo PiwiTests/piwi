@@ -9,6 +9,7 @@
 
 import { test, expect, type APIRequestContext } from './fixtures';
 import { PROJECT } from '#shared/test-project-names';
+import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
 
 interface FixPlan {
   cluster: { id: number; signature: string; status: string; occurrences: number };
@@ -157,12 +158,14 @@ test.describe.serial('Fix plan', () => {
  * which proposes applying the patch only when that validation says it applies.
  */
 test('reports the stored patch validation the next step relies on', async ({ request }) => {
-  const res = await request.get('/api/failure-clusters/1');
+  const res = await request.get(`/api/failure-clusters/${DEMO_CLUSTERS['checkout-pay-timeout']}`);
   test.skip(!res.ok(), 'demo seed not loaded on this server');
   const cluster = (await res.json()) as { nextStep: { kind: string } };
   test.skip(cluster.nextStep.kind !== 'apply-patch', 'cluster #1 does not propose its patch on this database');
 
-  const plan = (await (await request.get('/api/failure-clusters/1/fix-plan')).json()) as {
+  const plan = (await (
+    await request.get(`/api/failure-clusters/${DEMO_CLUSTERS['checkout-pay-timeout']}/fix-plan`)
+  ).json()) as {
     diagnosis: { patch: string | null; patchValidation: { status: string } | null } | null;
   };
   expect(plan.diagnosis?.patch).toBeTruthy();

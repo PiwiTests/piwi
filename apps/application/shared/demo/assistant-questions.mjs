@@ -16,6 +16,8 @@
  * Plain ESM so that Node script reads the same file.
  */
 
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS } from './demo-refs.mjs';
+
 /** @type {readonly import('./assistant-questions.d.mts').DemoAssistantQuestion[]} */
 export const DEMO_ASSISTANT_QUESTIONS = [
   {
@@ -23,14 +25,14 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     answer: 'failure',
     question: 'Why did this test fail?',
     pages: ['/test-run-cases/[id]'],
-    sample: '/test-run-cases/37',
+    sample: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
   },
   {
     id: 'cause-of-this-failure',
     answer: 'failure',
     question: 'What is the likely cause of this failure?',
     pages: ['/failure-clusters/[id]'],
-    sample: '/failure-clusters/1',
+    sample: `/failure-clusters/${DEMO_CLUSTERS['checkout-pay-timeout']}`,
   },
   {
     id: 'which-tests-are-flaky',
@@ -44,7 +46,7 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     answer: 'run-changes',
     question: 'What changed since this run’s baseline?',
     pages: ['/test-runs/[id]'],
-    sample: '/test-runs/2',
+    sample: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
   },
   {
     id: 'run-in-ci',
@@ -65,14 +67,14 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     answer: 'guide',
     question: 'Show me the network requests this test made',
     pages: ['/test-run-cases/[id]'],
-    sample: '/test-run-cases/37',
+    sample: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
   },
   {
     id: 'where-to-diagnose',
     answer: 'guide',
     question: 'Where is the Diagnose with AI button?',
     pages: ['/failure-clusters/[id]'],
-    sample: '/failure-clusters/2',
+    sample: `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
   },
   {
     id: 'where-are-flaky-tests',

@@ -49,6 +49,7 @@ import { DEMO_ASSISTANT_QUESTIONS } from '../shared/demo/assistant-questions.mjs
 import { waitForHydration } from './lib/page-waits.mjs';
 import { READY_INSPECTION, bridgeScript } from './lib/desktop-bridge.mjs';
 import { serveBuiltDemo } from './lib/built-demo.mjs';
+import { DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '../shared/demo/demo-refs.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(__dirname, '..', '.output', 'public');
@@ -473,9 +474,24 @@ async function checkAuthoredGuides(browser, watch) {
 const POPOVER_GUIDE = {
   title: 'Where a run says it is kept',
   stops: [
-    { anchor: 'run-retention', route: '/test-runs/63', title: 'Retention', body: 'Whether the run is kept.' },
-    { anchor: 'run-shards', route: '/test-runs/63', title: 'Shards', body: 'How many shards reported.' },
-    { anchor: 'run-header', route: '/test-runs/63', title: 'The run', body: 'Its status and facts.' },
+    {
+      anchor: 'run-retention',
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      title: 'Retention',
+      body: 'Whether the run is kept.',
+    },
+    {
+      anchor: 'run-shards',
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      title: 'Shards',
+      body: 'How many shards reported.',
+    },
+    {
+      anchor: 'run-header',
+      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+      title: 'The run',
+      body: 'Its status and facts.',
+    },
   ],
 };
 /** How long a stop stays up before it is read: a popover that focus leaving it closes would have closed by then. */
@@ -539,7 +555,9 @@ async function checkGuideStopInPopover(browser, watch) {
   const page = await context.newPage();
   watch(page);
   try {
-    await page.goto(`${ORIGIN}${BASE}test-runs/63`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${ORIGIN}${BASE}test-runs/${DEMO_RUNS.dashboardCoverageRestart}`, {
+      waitUntil: 'domcontentloaded',
+    });
     await page.locator('[data-tour="run-header"]').waitFor({ timeout: 60000 });
     const launcher = page.getByRole('button', { name: 'Ask Piwi' });
     if (!(await launcher.isVisible())) await page.getByRole('button', { name: 'Open sidebar' }).first().click();
@@ -791,7 +809,9 @@ async function checkDemoAssistant(browser, watch) {
 
     // A typed question none of the prepared answers matches, at phone width.
     await page.setViewportSize(PHONE);
-    await page.goto(`${ORIGIN}${BASE}test-run-cases/37`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`, {
+      waitUntil: 'domcontentloaded',
+    });
     await waitForHydration(page);
     const panel = await openAssistant(page);
     if (!(await panel.locator('[data-assistant-empty]').isVisible())) {
@@ -1208,7 +1228,9 @@ async function checkDemoFlows(page) {
 
   // A flaky test's Flakiness tab reads its flake profile in the service worker:
   // the seeded checkout flake ranks the slower cart first.
-  await page.goto(`${ORIGIN}${BASE}test-cases/9?tab=flakiness`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${ORIGIN}${BASE}test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`, {
+    waitUntil: 'domcontentloaded',
+  });
   const suspect = page.getByTestId('flake-suspect').first();
   await suspect.waitFor({ timeout: 60000 }).catch(() => {});
   check(
@@ -1218,7 +1240,9 @@ async function checkDemoFlows(page) {
   );
 
   // The seeded pagination flake's verify experiment held, so its tab reads verified fixed.
-  await page.goto(`${ORIGIN}${BASE}test-cases/35?tab=flakiness`, { waitUntil: 'domcontentloaded' });
+  await page.goto(`${ORIGIN}${BASE}test-cases/${DEMO_TESTS.tablePagination}?tab=flakiness`, {
+    waitUntil: 'domcontentloaded',
+  });
   const verifiedFix = page.getByTestId('flake-verified-fix');
   await verifiedFix.waitFor({ timeout: 60000 }).catch(() => {});
   check(

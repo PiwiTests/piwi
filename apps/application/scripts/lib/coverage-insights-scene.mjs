@@ -9,14 +9,15 @@
  * route interception; `tests/unit/demo-coverage-insights.test.ts` checks these
  * ids against the generated seed.
  */
+import { DEMO_EXECUTIONS, DEMO_TESTS } from '../../shared/demo/demo-refs.mjs';
 import { ORDER_FLAKE, sourceText } from '../../shared/demo/failure-stories.mjs';
 
 /** The project, the flaky test, the earlier test it depends on, and the failed attempt the scenes open. */
 export const ORDER_SCENE = {
   projectId: ORDER_FLAKE.projectId,
-  testCaseId: 53,
-  earlierTestCaseId: 51,
-  executionId: 830,
+  testCaseId: DEMO_TESTS.darkMode,
+  earlierTestCaseId: DEMO_TESTS.updatesOrganizationName,
+  executionId: DEMO_EXECUTIONS.darkModeFailedAttempt,
   /** The file whose lines the failed attempts ran apart. */
   path: ORDER_FLAKE.conflictPath,
 };

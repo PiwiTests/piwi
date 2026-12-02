@@ -61,6 +61,8 @@
  *   executions with coverage.
  */
 
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from './demo-refs.mjs';
+
 /** @type {readonly import('./demo-examples.d.mts').DemoExample[]} */
 export const DEMO_EXAMPLES = [
   {
@@ -69,8 +71,8 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › a run against staging while it was down',
     shows:
       'Ten of eleven tests failed navigating to staging, so the run is an environment incident: not counted, with one incident marker.',
-    route: '/test-runs/14',
-    expect: { run: { id: 14, project: 'e2e-checkout' }, incident: true },
+    route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
+    expect: { run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' }, incident: true },
   },
   {
     id: 'ai-diagnosis-stored',
@@ -78,8 +80,12 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › Users table paginates 25 rows per page',
     shows:
       'A stored diagnosis traces the 50 user rows (51 with the header) to the API’s default page size and suggests a patch; the fix has since landed.',
-    route: '/failure-clusters/10',
-    expect: { cluster: { id: 10, story: 'users-table-page-size' }, diagnosis: 'with-patch', fixLanded: true },
+    route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
+    expect: {
+      cluster: { id: DEMO_CLUSTERS['users-table-page-size'], story: 'users-table-page-size' },
+      diagnosis: 'with-patch',
+      fixLanded: true,
+    },
   },
   {
     id: 'suspect-lines-server',
@@ -87,9 +93,9 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › Users table paginates 25 rows per page',
     shows:
       'The dashboard’s ASP.NET Core API records server coverage by line: of the 13 lines changed in the range, the failing test ran 3, the statements of UsersEndpoints.cs that size, fetch and return the page, which two passing tests ran too; the What changed line names them, the diff marks them, and the diagnosis context and the fix plan list them.',
-    route: '/failure-clusters/10',
+    route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
     expect: {
-      cluster: { id: 10, story: 'users-table-page-size' },
+      cluster: { id: DEMO_CLUSTERS['users-table-page-size'], story: 'users-table-page-size' },
       suspects: { path: 'api/Users/UsersEndpoints.cs', granularity: 'lines' },
     },
   },
@@ -99,9 +105,9 @@ export const DEMO_EXAMPLES = [
     title: 'UI Components › Modal opens and closes correctly',
     shows:
       'Browser coverage names files: of the two files changed in the range, the failing modal tests ran the modal controller and no passing test did, so its whole hunk heads the suspect lines on the What changed line, its card and the diagnosis context.',
-    route: '/failure-clusters/5',
+    route: `/failure-clusters/${DEMO_CLUSTERS['modal-never-opens']}`,
     expect: {
-      cluster: { id: 5, story: 'modal-never-opens' },
+      cluster: { id: DEMO_CLUSTERS['modal-never-opens'], story: 'modal-never-opens' },
       suspects: { path: 'src/components/modal-controller.ts', granularity: 'files' },
     },
   },
@@ -111,9 +117,9 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › Users table paginates 25 rows per page: the server lines this test ran',
     shows:
       'The Source tab’s Coverage section lists the five files of the ASP.NET Core API the test ran, 20 lines, the users endpoints first with the suspect lines it ran, then the three browser files of the users page; open a server file to read its source with the lines the test ran marked, and the executable lines it did not run in a lighter mark.',
-    route: '/test-run-cases/711?evidence=source',
+    route: `/test-run-cases/${DEMO_EXECUTIONS.usersTablePageSize}?evidence=source`,
     expect: {
-      execution: { id: 711, title: 'Users table paginates 25 rows per page' },
+      execution: { id: DEMO_EXECUTIONS.usersTablePageSize, title: 'Users table paginates 25 rows per page' },
       coverage: { serverFiles: 5, browserFiles: 3, runCoverage: true },
     },
   },
@@ -135,8 +141,8 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › a run whose backend restarted',
     shows:
       'The ASP.NET Core API restarted halfway through the run: its header says the coverage is incomplete, and the commit’s combined coverage notes that its e2e suite may read low.',
-    route: '/test-runs/63',
-    expect: { run: { id: 63, project: 'web-dashboard' }, coverageGap: 'restarted' },
+    route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+    expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' }, coverageGap: 'restarted' },
   },
   {
     id: 'combined-coverage',
@@ -165,9 +171,9 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › toggles dark mode: a failed attempt against its last pass',
     shows:
       'The Source tab compares the failed first attempt with the test’s last passing run: in the preferences endpoints, only the failure ran the conflict handler that keeps the stored theme, and only the pass published the change; open the file to see both marked.',
-    route: '/test-run-cases/830?evidence=source',
+    route: `/test-run-cases/${DEMO_EXECUTIONS.darkModeFailedAttempt}?evidence=source`,
     expect: {
-      execution: { id: 830, title: 'toggles dark mode' },
+      execution: { id: DEMO_EXECUTIONS.darkModeFailedAttempt, title: 'toggles dark mode' },
       coverage: { serverFiles: 5, browserFiles: 0 },
       insight: 'divergence',
     },
@@ -178,8 +184,8 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › toggles dark mode: a path that depends on the tests before it',
     shows:
       'Its Path variation card: in the 3 executions that started before updates the organization name finished, it ran the conflict handler, and only those failed, so its flaky root cause is order.',
-    route: '/test-cases/53',
-    expect: { testCase: { id: 53, title: 'toggles dark mode' }, insight: 'path-variation' },
+    route: `/test-cases/${DEMO_TESTS.darkMode}`,
+    expect: { testCase: { id: DEMO_TESTS.darkMode, title: 'toggles dark mode' }, insight: 'path-variation' },
   },
   {
     id: 'issue-tracked-cluster',
@@ -187,8 +193,11 @@ export const DEMO_EXAMPLES = [
     title: 'API Integration › POST /auth/login returns 200 with valid credentials',
     shows:
       'The login 500 is tracked in DEMO-42, filed from Piwi and In Progress in Jira; its key follows the failure to its executions and the inbox.',
-    route: '/failure-clusters/3',
-    expect: { cluster: { id: 3, story: 'auth-login-500' }, issue: { key: 'DEMO-42', status: 'In Progress' } },
+    route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`,
+    expect: {
+      cluster: { id: DEMO_CLUSTERS['auth-login-500'], story: 'auth-login-500' },
+      issue: { key: 'DEMO-42', status: 'In Progress' },
+    },
   },
   {
     id: 'declared-issue-links',
@@ -196,9 +205,9 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with Apple Pay',
     shows:
       'Its test names three DEMO issues with piwi:issue: DEMO-57 and DEMO-61 are linked from the test’s annotation, DEMO-64 is not in Jira, and DEMO-61 is Done, so the known issue is DEMO-57.',
-    route: '/failure-clusters/2',
+    route: `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
     expect: {
-      cluster: { id: 2, story: 'checkout-email-renamed' },
+      cluster: { id: DEMO_CLUSTERS['checkout-email-renamed'], story: 'checkout-email-renamed' },
       issue: { key: 'DEMO-57', status: 'In Progress' },
       declaredMore: 1,
     },
@@ -209,9 +218,9 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with PayPal',
     shows:
       'Its tag DEMO-52 names a Bug, linked with the chip From the tag; the credit card test’s tag DEMO-53 names a Task, which the binding’s issue type leaves out, so it is neither linked nor counted.',
-    route: '/failure-clusters/1',
+    route: `/failure-clusters/${DEMO_CLUSTERS['checkout-pay-timeout']}`,
     expect: {
-      cluster: { id: 1, story: 'checkout-pay-timeout' },
+      cluster: { id: DEMO_CLUSTERS['checkout-pay-timeout'], story: 'checkout-pay-timeout' },
       issue: { key: 'DEMO-52', status: 'To Do' },
       declaredMore: null,
     },
@@ -222,16 +231,19 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with Apple Pay',
     shows:
       'No stored diagnosis: the Diagnose with AI button streams a simulated one, built from the cluster’s own data.',
-    route: '/failure-clusters/2',
-    expect: { cluster: { id: 2, story: 'checkout-email-renamed' }, diagnosis: 'none' },
+    route: `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    expect: {
+      cluster: { id: DEMO_CLUSTERS['checkout-email-renamed'], story: 'checkout-email-renamed' },
+      diagnosis: 'none',
+    },
   },
   {
     id: 'flake-lab-reproduced',
     doc: 'features/flake-lab',
     title: 'E2E Checkout › should apply discount code',
     shows: 'A cart delay reproduced it 3 times in 4 against a clean control.',
-    route: '/test-cases/9?tab=flakiness',
-    expect: { testCase: { id: 9, title: 'should apply discount code' }, lab: 'reproduced' },
+    route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
+    expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' }, lab: 'reproduced' },
   },
   {
     id: 'flake-lab-verified-fix',
@@ -239,8 +251,11 @@ export const DEMO_EXAMPLES = [
     title: 'UI Components › Table pagination works correctly',
     shows:
       'One suspect reproduced it and one did not, a first fix still failed and the second is verified, so its quarantine is proposed for release.',
-    route: '/test-cases/35?tab=flakiness',
-    expect: { testCase: { id: 35, title: 'Table pagination works correctly' }, lab: 'verified' },
+    route: `/test-cases/${DEMO_TESTS.tablePagination}?tab=flakiness`,
+    expect: {
+      testCase: { id: DEMO_TESTS.tablePagination, title: 'Table pagination works correctly' },
+      lab: 'verified',
+    },
   },
   {
     id: 'flake-lab-tab',
@@ -256,8 +271,8 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › the newest run’s Resources tab',
     shows:
       'A login fixture leaves a context open per test: each worker’s open pages climb test after test, and the machine runs short of CPU.',
-    route: '/test-runs/62?tab=resources',
-    expect: { run: { id: 62, project: 'web-dashboard' }, resources: 'leaky' },
+    route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+    expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' }, resources: 'leaky' },
   },
   {
     id: 'resources-leaky-timeline',
@@ -265,8 +280,8 @@ export const DEMO_EXAMPLES = [
     title: 'Web Dashboard › the newest run’s Timeline tab',
     shows:
       'Above the worker rows, the machine’s CPU and the run’s memory climb with the pages its login fixture leaves open; the line under the pointer gives their values at each moment.',
-    route: '/test-runs/62?tab=timeline',
-    expect: { run: { id: 62, project: 'web-dashboard' }, resources: 'leaky' },
+    route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=timeline`,
+    expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' }, resources: 'leaky' },
   },
   {
     id: 'test-map-web-dashboard',
@@ -304,8 +319,10 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with credit card',
     shows:
       'The Pay click times out: the situation block says since when, ties it to the quote request still in flight, and offers the diagnosed patch.',
-    route: '/test-run-cases/37',
-    expect: { execution: { id: 37, title: 'should complete checkout with credit card' } },
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    expect: {
+      execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+    },
   },
   {
     id: 'evidence-checkout-timeout',
@@ -313,8 +330,10 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › should complete checkout with credit card',
     shows:
       'Every tab of the evidence card filled: the timeline marks the failing click, the Page diff shows the Pay button renamed and disabled.',
-    route: '/test-run-cases/37',
-    expect: { execution: { id: 37, title: 'should complete checkout with credit card' } },
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+    expect: {
+      execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+    },
   },
   {
     id: 'cluster-checkout-pay',
@@ -322,8 +341,8 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › the Pay button times out',
     shows:
       'Two checkout tests failing for one reason, in one cluster with its owner; a fix landed once and did not hold.',
-    route: '/failure-clusters/1',
-    expect: { cluster: { id: 1, story: 'checkout-pay-timeout' } },
+    route: `/failure-clusters/${DEMO_CLUSTERS['checkout-pay-timeout']}`,
+    expect: { cluster: { id: DEMO_CLUSTERS['checkout-pay-timeout'], story: 'checkout-pay-timeout' } },
   },
   {
     id: 'flaky-tests-checkout',
@@ -338,16 +357,16 @@ export const DEMO_EXAMPLES = [
     doc: 'features/flaky-tests',
     title: 'E2E Checkout › should apply discount code',
     shows: 'A flaky test’s suspects: a slower cart request in all 7 failures, and the experiment that reproduced it.',
-    route: '/test-cases/9?tab=flakiness',
-    expect: { testCase: { id: 9, title: 'should apply discount code' }, lab: 'reproduced' },
+    route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
+    expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' }, lab: 'reproduced' },
   },
   {
     id: 'run-changes-checkout',
     doc: 'features/run-changes',
     title: 'E2E Checkout › a run’s Changes tab',
     shows: 'A run read against its baseline: what failed, what passed only on retry, and the commits landed since.',
-    route: '/test-runs/2?tab=changes',
-    expect: { run: { id: 2, project: 'e2e-checkout' } },
+    route: `/test-runs/${DEMO_RUNS.checkoutFailing}?tab=changes`,
+    expect: { run: { id: DEMO_RUNS.checkoutFailing, project: 'e2e-checkout' } },
   },
   {
     id: 'slow-tests-checkout',
@@ -362,8 +381,8 @@ export const DEMO_EXAMPLES = [
     doc: 'features/locator-healing',
     title: 'UI Components › Button primary variant renders correctly',
     shows: 'A strict-mode violation: the locator matched several buttons, and the ranked replacements match one.',
-    route: '/test-run-cases/533',
-    expect: { execution: { id: 533, title: 'Button primary variant renders correctly' } },
+    route: `/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`,
+    expect: { execution: { id: DEMO_EXECUTIONS.buttonStrictMode, title: 'Button primary variant renders correctly' } },
   },
   {
     id: 'test-ended-at-stop',
@@ -371,8 +390,8 @@ export const DEMO_EXAMPLES = [
     title: 'E2E Checkout › a cart test ended at its breakpoint',
     shows:
       'A run started from the editor stopped the test at its breakpoint and ended it there with End the test: Playwright skipped it, and its execution reads Ended at a stop.',
-    route: '/test-run-cases/834',
-    expect: { execution: { id: 834, title: 'should remove item from cart' } },
+    route: `/test-run-cases/${DEMO_EXECUTIONS.cartRemoveSkipped}`,
+    expect: { execution: { id: DEMO_EXECUTIONS.cartRemoveSkipped, title: 'should remove item from cart' } },
   },
 ];
 

@@ -4,6 +4,7 @@ import { test, expect } from './fixtures';
 import { waitForHydration, retryPost } from './utils';
 import { PROJECT } from '#shared/test-project-names';
 import { gitApplyCommand } from '#shared/patch';
+import { DEMO_EXECUTIONS } from '#shared/demo/demo-refs.mjs';
 
 /**
  * The single-column execution page: one situation block — identity, the failure
@@ -483,19 +484,21 @@ async function nextChangeRows(page: import('@playwright/test').Page): Promise<st
 
 /**
  * The story line, the line under the headline and the next step read from the
- * deterministic demo seed: #37 chains the blocked-by-pending-request story and
- * proposes the diagnosed patch, #587 replaces a locator, #705 reproduces, #768
- * and #21 passed on retry and lead with their failed attempt, #748 never ran. These
- * run only when the seeded cases are present (a demo-seeded server). A bare test
- * DB can still have an execution #37 once other specs have streamed enough cases,
- * so the check reads a field only the seeded #37 has (its failing frame in
- * `tests/helpers/payment.ts`, as in debug-in-editor.spec.ts) and the block skips
- * rather than fails.
+ * deterministic demo seed, on the executions `shared/demo/demo-refs.mjs` names:
+ * payTimeoutWithMedia chains the blocked-by-pending-request story and proposes the
+ * diagnosed patch, buttonStrictMode replaces a locator, modalCssLocator has none to
+ * offer, dashboardCsvExport reproduces, darkModePassedOnRetry and
+ * discountPassedOnRetry passed on retry and lead with their failed attempt, and
+ * darkModeDidNotRun never ran. These run only when the seeded cases are present (a
+ * demo-seeded server). A bare test DB can still have an execution with that id once
+ * other specs have streamed enough cases, so the check reads a field only the seeded
+ * payTimeoutWithMedia has (its failing frame in `tests/helpers/payment.ts`, as in
+ * debug-in-editor.spec.ts) and the block skips rather than fails.
  */
 test.describe('Situation block on seeded cases', () => {
   let hasSeed = false;
   test.beforeAll(async ({ request }) => {
-    const answer = await request.get('/api/test-run-cases/37');
+    const answer = await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     const detail = answer.ok()
       ? ((await answer.json()) as { testSourceFrames?: Array<{ file: string }> | null })
       : null;
@@ -505,8 +508,10 @@ test.describe('Situation block on seeded cases', () => {
     test.skip(!hasSeed, 'demo seed not loaded on this server');
   });
 
-  test('#37 reads the story, the regression situation and the diagnosed-fix next step', async ({ page }) => {
-    await page.goto('/test-run-cases/37');
+  test('payTimeoutWithMedia reads the story, the regression situation and the diagnosed-fix next step', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
 
     // The block reads the explanation, the action, then the context.
@@ -553,21 +558,21 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page.getByText('New regression')).toHaveCount(1);
   });
 
-  test('#37 shows the diagnosed patch it copies, and Full patch opens the whole patch', async ({
+  test('payTimeoutWithMedia shows the diagnosed patch it copies, and Full patch opens the whole patch', async ({
     page,
     request,
     context,
   }) => {
-    const detail = (await (await request.get('/api/test-run-cases/37')).json()) as {
+    const detail = (await (await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`)).json()) as {
       failureCluster: { id: number } | null;
     };
     const plan = (await (await request.get(`/api/failure-clusters/${detail.failureCluster!.id}/fix-plan`)).json()) as {
       diagnosis: { patch: string | null } | null;
     };
     const patch = plan.diagnosis?.patch;
-    test.skip(!patch, 'the cluster of #37 has no diagnosed patch on this database');
+    test.skip(!patch, 'the cluster of payTimeoutWithMedia has no diagnosed patch on this database');
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.goto('/test-run-cases/37');
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
 
     // A window on the patch, its validation and how much it leaves out, above the source.
@@ -594,9 +599,9 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page.locator('[data-shot="fix-diagnosis"] [data-shot="diagnosis-patch"]')).toBeInViewport();
   });
 
-  test('#37 keeps the patch preview inside the page at phone width', async ({ page }) => {
+  test('payTimeoutWithMedia keeps the patch preview inside the page at phone width', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.goto('/test-run-cases/37');
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
     await expect(page.locator('[data-shot="next-step-change"]')).toBeVisible();
     const { scrollWidth, clientWidth } = await page.evaluate(() => ({
@@ -606,8 +611,10 @@ test.describe('Situation block on seeded cases', () => {
     expect(scrollWidth).toBeLessThanOrEqual(clientWidth + 1);
   });
 
-  test('#37 opens the evidence on the Timeline, More ways to fix on one line above it', async ({ page }) => {
-    await page.goto('/test-run-cases/37');
+  test('payTimeoutWithMedia opens the evidence on the Timeline, More ways to fix on one line above it', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
 
     // The story cites network, console and ARIA; the Timeline places them, so it
@@ -625,8 +632,10 @@ test.describe('Situation block on seeded cases', () => {
     expect(fixBottom.y + fixBottom.height).toBeLessThanOrEqual(evidenceTop);
   });
 
-  test('#37 shows the page at the failure as views on the Screen tab and picks from its DOM', async ({ page }) => {
-    await page.goto('/test-run-cases/37');
+  test('payTimeoutWithMedia shows the page at the failure as views on the Screen tab and picks from its DOM', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
     await page
       .getByRole('tablist', { name: 'Evidence sections' })
@@ -650,8 +659,10 @@ test.describe('Situation block on seeded cases', () => {
     await expect(dialog.getByText('No DOM snapshot or ARIA data available')).toHaveCount(0);
   });
 
-  test('#37 History: each square opens its execution, the strip one keyboard stop', async ({ page }) => {
-    await page.goto('/test-run-cases/37');
+  test('payTimeoutWithMedia History: each square opens its execution, the strip one keyboard stop', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
     const strip = page.locator('[data-shot="execution-history"]').getByRole('toolbar');
     const squares = await strip.getByRole('link').count();
@@ -672,8 +683,10 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page).toHaveURL(new RegExp(`${href}$`));
   });
 
-  test('#37 folds what passed before the failure under one Passed row, and remembers it open', async ({ page }) => {
-    await page.goto('/test-run-cases/37');
+  test('payTimeoutWithMedia folds what passed before the failure under one Passed row, and remembers it open', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`);
     await waitForHydration(page);
     const timeline = page.locator('[data-tour="evidence-timeline"]').locator('table');
     const passed = timeline.getByRole('button', { name: /^Passed/ });
@@ -700,9 +713,12 @@ test.describe('Situation block on seeded cases', () => {
     await expect(passed).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('#533 proposes replacing the locator, its Locator fix section one click away', async ({ page }) => {
-    test.skip(!(await (await page.request.get('/api/test-run-cases/533')).ok()), 'no #533');
-    await page.goto('/test-run-cases/533');
+  test('buttonStrictMode proposes replacing the locator, its Locator fix section one click away', async ({ page }) => {
+    test.skip(
+      !(await (await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`)).ok()),
+      'no buttonStrictMode',
+    );
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`);
     await waitForHydration(page);
     const next = page.locator('[data-shot="next-step"]');
     await expect(next).toContainText('Replace the locator');
@@ -710,35 +726,42 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page.locator('[data-shot="fix-locator-fix"]')).toBeVisible();
   });
 
-  // #587 waits for `.modal.is-open`, a modal the app never opens: no element of
+  // modalCssLocator waits for `.modal.is-open`, a modal the app never opens: no element of
   // the failing page relates to that CSS locator, so nothing is offered to replace it.
-  test('#587 proposes no locator replacement for a CSS locator with no related element', async ({ page }) => {
-    test.skip(!(await (await page.request.get('/api/test-run-cases/587')).ok()), 'no #587');
-    await page.goto('/test-run-cases/587');
+  test('modalCssLocator proposes no locator replacement for a CSS locator with no related element', async ({
+    page,
+  }) => {
+    test.skip(
+      !(await (await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.modalCssLocator}`)).ok()),
+      'no modalCssLocator',
+    );
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.modalCssLocator}`);
     await waitForHydration(page);
     await expect(page.locator('[data-shot="next-step"]')).toBeVisible();
     await expect(page.locator('[data-shot="next-step"]')).not.toContainText('Replace the locator');
   });
 
-  test('#648 has no line edit, so it shows and copies the recommended locator, its section closed', async ({
+  test('mobileDatePicker has no line edit, so it shows and copies the recommended locator, its section closed', async ({
     page,
     request,
     context,
   }) => {
-    const res = await request.get('/api/test-run-cases/648');
-    test.skip(!res.ok(), 'no #648');
+    const res = await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.mobileDatePicker}`);
+    test.skip(!res.ok(), 'no mobileDatePicker');
     const detail = (await res.json()) as { nextStep?: { kind: string } | null };
-    const healing = (await (await request.get('/api/test-run-cases/648/locator-healing')).json()) as {
+    const healing = (await (
+      await request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.mobileDatePicker}/locator-healing`)
+    ).json()) as {
       edit?: { unifiedDiff?: string | null } | null;
       recommendation?: { recommended?: { locator: string } | null } | null;
     };
     const recommended = healing.recommendation?.recommended?.locator;
     test.skip(
       detail.nextStep?.kind !== 'replace-locator' || Boolean(healing.edit?.unifiedDiff) || !recommended,
-      '#648 is not a locator step without an edit on this database',
+      'mobileDatePicker is not a locator step without an edit on this database',
     );
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.goto('/test-run-cases/648');
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.mobileDatePicker}`);
     await waitForHydration(page);
 
     const next = page.locator('[data-shot="next-step"]');
@@ -828,9 +851,12 @@ test.describe('Situation block on seeded cases', () => {
     expect(healingFetches).toEqual([]);
   });
 
-  test('#705 proposes reproducing locally, its Reproduce section run line first', async ({ page }) => {
-    test.skip(!(await (await page.request.get('/api/test-run-cases/705')).ok()), 'no #705');
-    await page.goto('/test-run-cases/705');
+  test('dashboardCsvExport proposes reproducing locally, its Reproduce section run line first', async ({ page }) => {
+    test.skip(
+      !(await (await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.dashboardCsvExport}`)).ok()),
+      'no dashboardCsvExport',
+    );
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.dashboardCsvExport}`);
     await waitForHydration(page);
     const next = page.locator('[data-shot="next-step"]');
     await expect(next).toContainText('Reproduce locally');
@@ -842,20 +868,25 @@ test.describe('Situation block on seeded cases', () => {
     await expect(page.getByRole('button', { name: /Show the full recipe/ })).toBeVisible();
   });
 
-  test('#13 leads with the most-likely explanation', async ({ page }) => {
-    test.skip(!(await (await page.request.get('/api/test-run-cases/13')).ok()), 'no #13');
-    await page.goto('/test-run-cases/13');
+  test('payTimeoutFailingRun leads with the most-likely explanation', async ({ page }) => {
+    test.skip(
+      !(await (await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutFailingRun}`)).ok()),
+      'no payTimeoutFailingRun',
+    );
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.payTimeoutFailingRun}`);
     await waitForHydration(page);
     await expect(page.getByText('Most likely', { exact: true })).toBeVisible();
   });
 
-  test("#768 opens on Attempts with the failed attempt's headline and a linked 1/2", async ({ page }) => {
-    const res = await page.request.get('/api/test-run-cases/768');
-    test.skip(!res.ok(), 'no #768');
+  test("darkModePassedOnRetry opens on Attempts with the failed attempt's headline and a linked 1/2", async ({
+    page,
+  }) => {
+    const res = await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.darkModePassedOnRetry}`);
+    test.skip(!res.ok(), 'no darkModePassedOnRetry');
     const detail = (await res.json()) as { verdict: { attempt: { executionId: number } | null } | null };
     const failedId = detail.verdict?.attempt?.executionId;
-    expect(failedId, 'the seed stores the failed attempt of #768').toBeTruthy();
-    await page.goto('/test-run-cases/768');
+    expect(failedId, 'the seed stores the failed attempt of darkModePassedOnRetry').toBeTruthy();
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.darkModePassedOnRetry}`);
     await waitForHydration(page);
     await expect(page.getByText('Passed on retry', { exact: true })).toHaveCount(1);
     await expect(page.locator('[data-shot="failure-headline"]')).toBeVisible();
@@ -873,9 +904,12 @@ test.describe('Situation block on seeded cases', () => {
     );
   });
 
-  test('#748 states its reason in Most likely and shows no evidence card', async ({ page }) => {
-    test.skip(!(await (await page.request.get('/api/test-run-cases/748')).ok()), 'no #748');
-    await page.goto('/test-run-cases/748');
+  test('darkModeDidNotRun states its reason in Most likely and shows no evidence card', async ({ page }) => {
+    test.skip(
+      !(await (await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.darkModeDidNotRun}`)).ok()),
+      'no darkModeDidNotRun',
+    );
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.darkModeDidNotRun}`);
     await waitForHydration(page);
     await expect(page.locator('[data-shot="most-likely"]')).toContainText('maximum number of failures');
     await expect(page.locator('[data-shot="evidence-card"]')).toHaveCount(0);
@@ -884,9 +918,12 @@ test.describe('Situation block on seeded cases', () => {
     await expect(next).not.toContainText('Reproduce locally');
   });
 
-  test('#21 proposes the Flake Lab verify step', async ({ page }) => {
-    test.skip(!(await (await page.request.get('/api/test-run-cases/21')).ok()), 'no #21');
-    await page.goto('/test-run-cases/21');
+  test('discountPassedOnRetry proposes the Flake Lab verify step', async ({ page }) => {
+    test.skip(
+      !(await (await page.request.get(`/api/test-run-cases/${DEMO_EXECUTIONS.discountPassedOnRetry}`)).ok()),
+      'no discountPassedOnRetry',
+    );
+    await page.goto(`/test-run-cases/${DEMO_EXECUTIONS.discountPassedOnRetry}`);
     await waitForHydration(page);
     const next = page.locator('[data-shot="next-step"]');
     await expect(next).toContainText('Verify the flake fix');

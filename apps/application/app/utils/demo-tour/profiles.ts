@@ -1,4 +1,5 @@
 import type { TourProfile } from './types';
+import { DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 
 /**
  * The demo's guided tours, one per role, in the order the prompt lists them.
@@ -13,8 +14,10 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
     stops: [
       {
         id: 'failure',
-        route: '/test-run-cases/37',
-        expect: { execution: { id: 37, title: 'should complete checkout with credit card' } },
+        route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+        expect: {
+          execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+        },
         anchor: 'situation',
         points: ['headline', 'most-likely', 'next'],
         side: 'bottom',
@@ -23,8 +26,10 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'evidence',
-        route: '/test-run-cases/37',
-        expect: { execution: { id: 37, title: 'should complete checkout with credit card' } },
+        route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutWithMedia}`,
+        expect: {
+          execution: { id: DEMO_EXECUTIONS.payTimeoutWithMedia, title: 'should complete checkout with credit card' },
+        },
         anchor: 'evidence',
         side: 'bottom',
         align: 'start',
@@ -32,8 +37,10 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'locator',
-        route: '/test-run-cases/533',
-        expect: { execution: { id: 533, title: 'Button primary variant renders correctly' } },
+        route: `/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`,
+        expect: {
+          execution: { id: DEMO_EXECUTIONS.buttonStrictMode, title: 'Button primary variant renders correctly' },
+        },
         anchor: 'locator-fix',
         side: 'bottom',
         align: 'start',
@@ -41,8 +48,12 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'diagnosis',
-        route: '/failure-clusters/10',
-        expect: { cluster: { id: 10, story: 'users-table-page-size' }, diagnosis: 'with-patch', fixLanded: true },
+        route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
+        expect: {
+          cluster: { id: DEMO_CLUSTERS['users-table-page-size'], story: 'users-table-page-size' },
+          diagnosis: 'with-patch',
+          fixLanded: true,
+        },
         anchor: 'diagnosis-fix',
         side: 'bottom',
         align: 'start',
@@ -50,9 +61,9 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'coverage',
-        route: '/test-run-cases/711?evidence=source',
+        route: `/test-run-cases/${DEMO_EXECUTIONS.usersTablePageSize}?evidence=source`,
         expect: {
-          execution: { id: 711, title: 'Users table paginates 25 rows per page' },
+          execution: { id: DEMO_EXECUTIONS.usersTablePageSize, title: 'Users table paginates 25 rows per page' },
           coverage: { serverFiles: 5, browserFiles: 3, runCoverage: true },
         },
         anchor: 'execution-coverage',
@@ -94,8 +105,8 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'suspects',
-        route: '/test-cases/9?tab=flakiness',
-        expect: { testCase: { id: 9, title: 'should apply discount code' }, lab: 'reproduced' },
+        route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
+        expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' }, lab: 'reproduced' },
         anchor: 'flake-suspects',
         side: 'bottom',
         align: 'start',
@@ -177,8 +188,11 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'issue',
-        route: '/failure-clusters/3',
-        expect: { cluster: { id: 3, story: 'auth-login-500' }, issue: { key: 'DEMO-42', status: 'In Progress' } },
+        route: `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`,
+        expect: {
+          cluster: { id: DEMO_CLUSTERS['auth-login-500'], story: 'auth-login-500' },
+          issue: { key: 'DEMO-42', status: 'In Progress' },
+        },
         anchor: 'issue-line',
         side: 'bottom',
         align: 'start',
@@ -193,8 +207,8 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
     stops: [
       {
         id: 'timeline',
-        route: '/test-runs/63?tab=timeline',
-        expect: { run: { id: 63, project: 'web-dashboard' } },
+        route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=timeline`,
+        expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
         anchor: 'run-timeline',
         side: 'bottom',
         align: 'start',
@@ -202,8 +216,8 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'leaks',
-        route: '/test-runs/62?tab=resources',
-        expect: { run: { id: 62, project: 'web-dashboard' }, resources: 'leaky' },
+        route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
+        expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' }, resources: 'leaky' },
         anchor: 'run-leaks',
         side: 'bottom',
         align: 'start',
@@ -211,8 +225,8 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       },
       {
         id: 'incident',
-        route: '/test-runs/14',
-        expect: { run: { id: 14, project: 'e2e-checkout' }, incident: true },
+        route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
+        expect: { run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' }, incident: true },
         anchor: 'run-incident',
         side: 'bottom',
         align: 'start',

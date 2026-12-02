@@ -41,6 +41,10 @@ runs `npm run app:seed:demo`:
   checks each example's `expect` against the generated seed (the entity its route opens, the state its sentence
   promises). A seed change that breaks one fails naming the example: update the entry (route, `expect`, `shows`) in the
   same change, never the check.
+- **A seeded id opened from outside the seed is named in `shared/demo/demo-refs.mjs`**: the docs examples, the guide
+  anchors, the tour, the screenshot scenes, the page budgets and the seeded specs read it from there, never as a number
+  (`tests/unit/demo-refs.test.ts`), and the seed-consistency test checks each name still opens what it describes. A seed
+  change that moves an id updates that file alone.
 - **The failure pages' lines never contradict each other over the seed**: `tests/unit/failure-lines-coherence.test.ts`
   lists its rules in its header. A seed or policy change that trips one fixes the lines, never the rule.
 - **The web-dashboard Test Map (`shared/demo/demo-test-map.mjs`) is what a live recompute writes**:
