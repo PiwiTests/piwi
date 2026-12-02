@@ -164,9 +164,7 @@ export function formatFailingActionSection(
   // Nearby actions (before the failing one). An earlier errored action that
   // does not hold the failing one raised an error the test caught.
   const startIdx = Math.max(0, data.failingActionIndex - maxTraceActions);
-  const nearbyActions = data.actions
-    .slice(startIdx, data.failingActionIndex + 1)
-    .filter((a) => !a.internal || a === data.failingAction);
+  const nearbyActions = data.actions.slice(startIdx, data.failingActionIndex + 1);
   if (nearbyActions.length > 1) {
     lines.push('', '### Actions Leading to Failure');
     for (const a of nearbyActions) {

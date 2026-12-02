@@ -8,8 +8,8 @@
  *
  * We only parse what is useful for the diagnosis context and DOM snapshots.
  */
-import { hideSecretsInText, hideTypedText } from '@piwitests/core/mask';
-import { stepLabel } from '@piwitests/core/step-analysis';
+import { hideSecretsInText } from '@piwitests/core/mask';
+import { hideTypedStepTitle, stepLabel } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
 import { pageErrorStackPlace, pageErrorText } from '#shared/error-text';
 import { sameCodeLocation } from '#shared/step-tree';
@@ -40,8 +40,6 @@ export interface TraceAction {
   group?: string;
   /** The runner action a library call ran for (`pw:api@44`), by its `callId`. */
   stepId?: string;
-  /** A call Playwright makes for itself (`Page.__waitInfo__`): no list of the test's actions shows it. */
-  internal?: boolean;
   class?: string;
   method?: string;
   params?: Record<string, unknown>;
@@ -617,7 +615,6 @@ function readNaming(evt: Record<string, unknown>, action: TraceAction): void {
     const value = evt[key];
     if (typeof value === 'string' && value.trim()) action[key] = value;
   }
-  if (typeof action.method === 'string' && /^__\w+__$/.test(action.method)) action.internal = true;
 }
 
 /** The longest label an action gets; a longer one is cut. */
@@ -625,19 +622,20 @@ const MAX_LABEL = 300;
 
 /**
  * The name a reader knows an action by: a runner action's own title and subtitle (`Click getByRole('button')`); for a
- * library call, the title of the runner action it ran for, else the API name an older trace records
- * (`locator.click`), else its label as the video marks give it (`traceCallAction`), else its protocol name
- * (`Frame.click`). The text a fill or a typing writes, and anything shaped like a secret, is hidden, as in every call
- * title Piwi shows.
+ * library call, the title and subtitle of the runner action it ran for, else its own title, else the API name an
+ * older trace records (`locator.click`), else its label as the video marks give it (`traceCallAction`), else its
+ * protocol name (`Frame.click`). The text a fill or a typing writes, and anything shaped like a secret, is hidden, as
+ * in every call title Piwi shows; a step of the test's own (`test.step`, a hook, a fixture) keeps its words.
  */
 export function traceActionLabel(action: TraceAction, runner: TraceAction | undefined): string {
-  const named = action.title ?? runner?.title;
+  const named = runner?.title ? runner : action.title ? action : undefined;
   const own = named
-    ? stepLabel({ title: named, subtitle: action.title ? action.subtitle : runner?.subtitle })
+    ? stepLabel({ title: named.title!, subtitle: named.subtitle })
     : recordsApiName(action)
       ? action.apiName
       : (traceCallAction(action)?.label ?? action.apiName);
-  return hideSecretsInText(hideTypedText(own)).slice(0, MAX_LABEL);
+  const category = named?.class === 'Test' ? named.method : undefined;
+  return hideSecretsInText(hideTypedStepTitle(own, category)).slice(0, MAX_LABEL);
 }
 
 /** Whether the trace recorded the action's API name (`locator.click`, before 1.5x), not only its class and method. */
