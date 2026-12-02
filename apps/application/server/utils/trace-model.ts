@@ -4,7 +4,14 @@
  * one action's details are read apart, when the action is selected (`buildTraceActionDetails`). Node-free, so the
  * server and the demo build it from the same parsed trace.
  */
-import { HIDDEN_VALUE, hideSecretsInText } from '@piwitests/core/mask';
+import {
+  HIDDEN_VALUE,
+  hideSecretsInError,
+  hideSecretsInLog,
+  hideSecretsInText,
+  isSecretLocator,
+  isSecretName,
+} from '@piwitests/core/mask';
 import { hideStepTextSecrets } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
 import { wallClockOf } from '#shared/video-actions';
@@ -16,10 +23,10 @@ import type {
   TraceModelEvent,
   TraceSnapshotPhase,
 } from '../../types/api';
-import { SHOWN_CONTEXT_OPTIONS, type ParsedTraceData, type TraceAction } from './trace-events';
+import { SHOWN_CONTEXT_OPTIONS, type ParsedTraceData, type TraceAction, type TraceSourceFrame } from './trace-events';
 import {
   buildTraceCallStack,
-  maskHeaders,
+  type RawStackFrame,
   type TraceResourceSnapshot,
   type TraceSourceReader,
   type TraceStacksIndex,
@@ -51,8 +58,8 @@ function kindOf(action: TraceAction): TraceActionKind {
 /** The first line of an error, its color codes and secrets removed. */
 function firstLine(text: string | undefined): string | undefined {
   if (!text) return undefined;
-  const line = stripAnsi(text).split('\n')[0]!.trim();
-  return line ? hideSecretsInText(line).slice(0, 500) : undefined;
+  const line = hideSecretsInError(stripAnsi(text)).split('\n')[0]!.trim();
+  return line ? line.slice(0, 500) : undefined;
 }
 
 /** A frame snapshot's action and phase: from its own fields, else from its `<phase>@<callId>` name. */
@@ -60,10 +67,18 @@ function snapshotMoment(snapshot: ParsedTraceData['frameSnapshots'][number]): { 
   if (snapshot.callId && snapshot.phase) return { callId: snapshot.callId, phase: snapshot.phase };
   const name = snapshot.snapshotName;
   const at = name ? name.indexOf('@') : -1;
-  return name && at > 0 ? { phase: name.slice(0, at), callId: name.slice(at + 1) } : null;
+  if (!name || at <= 0) return null;
+  // Before 1.63 the snapshot at the input is named `input@…`; it is the `action` phase.
+  const phase = name.slice(0, at);
+  return { phase: phase === 'input' ? 'action' : phase, callId: name.slice(at + 1) };
 }
 
 const PHASES: readonly TraceSnapshotPhase[] = ['before', 'action', 'after'];
+/** The most actions and events a model lists, in time order; `counts` gives how many the trace holds. */
+export const MAX_MODEL_ACTIONS = 10_000;
+export const MAX_MODEL_EVENTS = 2_000;
+/** The longest text a model or an action's details shows of one line, event or argument. */
+const MAX_TEXT = 2000;
 
 /** A field a trace's `context-options` event should hold as text: other shapes are dropped. */
 function text(value: unknown): string | undefined {
@@ -137,7 +152,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
         start: wall(action.startTime),
         has: {
           log: parts.some((a) => !!a.log?.length),
-          stack: parts.some(stacked),
+          stack: parts.some((a) => stacked(a) || !!a.inlineStack?.length),
           dom: PHASES.filter((phase) => phases.has(phase)),
           aria: capturedPhases(parts, 'ariaSnapshotBefore', 'ariaSnapshotAfter'),
           screen: capturedPhases(parts, 'screenshotBefore', 'screenshotAfter'),
@@ -165,7 +180,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
 
   const events: TraceModelEvent[] = parsed.consoleEntries
     .map((entry): TraceModelEvent => {
-      const text = hideSecretsInText(stripAnsi(entry.text)).slice(0, 2000);
+      const text = hideSecretsInText(stripAnsi(entry.text)).slice(0, MAX_TEXT);
       const at = wall(entry.timestamp ?? 0);
       return entry.type === 'pageerror'
         ? { kind: 'page-error', at, text }
@@ -173,9 +188,10 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
     })
     .sort((a, b) => a.at - b.at);
 
-  const times = [...actions.map((a) => a.start), ...events.map((e) => e.at), ...pages.values()];
   const end = wall(parsed.traceEndTime);
-  const start = times.length ? Math.min(...times) : end;
+  let start = end;
+  for (const at of [actions[0]?.start, events[0]?.at, ...pages.values()])
+    if (at !== undefined && at < start) start = at;
 
   const context = parsed.contexts.find((c) => c.origin === 'library') ?? parsed.contexts[0];
   const missing: TraceModel['missing'] = [];
@@ -204,10 +220,18 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       };
     }),
     pages: [...pages].map(([id, firstSeen]) => ({ id, firstSeen })).sort((a, b) => a.firstSeen - b.firstSeen),
-    actions,
-    events,
-    errors: parsed.errors.map((e) => firstLine(e.message)).filter((line): line is string => !!line),
-    counts: { requests: input.network.length, frames: parsed.screencastFrames.length },
+    actions: actions.slice(0, MAX_MODEL_ACTIONS),
+    events: events.slice(0, MAX_MODEL_EVENTS),
+    errors: parsed.errors
+      .slice(0, 100)
+      .map((e) => firstLine(e.message))
+      .filter((line): line is string => !!line),
+    counts: {
+      actions: actions.length,
+      events: events.length,
+      requests: input.network.length,
+      frames: parsed.screencastFrames.length,
+    },
     missing,
   };
   const playwrightVersion = text(context?.playwrightVersion);
@@ -216,8 +240,11 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
   if (playwrightVersion) model.playwrightVersion = playwrightVersion;
   if (sdkLanguage) model.sdkLanguage = sdkLanguage;
   if (testIdAttribute) model.testIdAttribute = testIdAttribute;
+  // The parser names the last action of a trace that ended in a timeout: a trace that failed nowhere names none.
   const failing = parsed.failingAction;
-  if (failing) model.failingActionId = merged.has(failing) ? failing.stepId! : failing.callId;
+  if (failing && (failing.error || parsed.errors.length > 0)) {
+    model.failingActionId = merged.has(failing) ? failing.stepId! : failing.callId;
+  }
   return model;
 }
 
@@ -226,26 +253,29 @@ export function isTraceActionId(id: string): boolean {
   return /^[\w.:-]{1,80}@[\w.:-]{1,80}$/.test(id);
 }
 
-/** Library methods whose `value` or `text` argument is the text they type. */
-const TYPING_METHODS = new Set(['fill', 'type', 'insertText', 'pressSequentially']);
+/** Library methods whose `value` or `text` argument is the text they type (`Frame.fill`, `Page.keyboardType`). */
+const TYPING_METHODS = new Set(['fill', 'type', 'keyboardType', 'keyboardInsertText']);
 /** How a runner action that types titles itself: its text is then its `value` argument. */
 const TYPING_TITLE = /^(?:Fill|Type|Insert)\b/;
-/** A call log line of a typing: `fill("…")`, `type("…")`. */
-const TYPED_LOG_LINE = /^(\s*(?:fill|type|insertText|pressSequentially)\()"[\s\S]*"(\)\s*)$/;
-/** A call log line that is a request header: `authorization: Bearer …`. */
-const HEADER_LOG_LINE = /^(\s*)([A-Za-z0-9-]+): (.*)$/;
 const MAX_PARAM_DEPTH = 4;
 
-/** An argument with each string's secrets hidden, `depth` levels deep at most. */
-function shownValue(value: unknown, depth: number): unknown {
-  if (typeof value === 'string') return hideStepTextSecrets(value).slice(0, 2000);
-  if (!value || typeof value !== 'object' || depth >= MAX_PARAM_DEPTH)
-    return typeof value === 'object' && value ? '…' : value;
-  if (Array.isArray(value)) return value.slice(0, 50).map((v) => shownValue(v, depth + 1));
+/**
+ * An argument as an action's details show it, `depth` levels deep at most: the value of a key named like a credential
+ * (`password`, `httpCredentials`, `cookies`) hidden whole, as is the value of a pair whose name is one (a header's
+ * `{ name, value }`), and the credentials in any text (`hideStepTextSecrets`).
+ */
+function shownValue(value: unknown, depth: number, key?: string): unknown {
+  if (key && isSecretName(key) && value != null && value !== '' && typeof value !== 'boolean') return HIDDEN_VALUE;
+  if (typeof value === 'string') return hideStepTextSecrets(value).slice(0, MAX_TEXT);
+  if (!value || typeof value !== 'object') return value;
+  if (depth >= MAX_PARAM_DEPTH) return '…';
+  if (Array.isArray(value)) return value.slice(0, 50).map((item) => shownValue(item, depth + 1));
+  const record = value as Record<string, unknown>;
+  const secretPair = typeof record.name === 'string' && 'value' in record && isSecretName(record.name);
   return Object.fromEntries(
-    Object.entries(value)
+    Object.entries(record)
       .slice(0, 50)
-      .map(([k, v]) => [k, shownValue(v, depth + 1)]),
+      .map(([k, v]) => [k, secretPair && k === 'value' ? HIDDEN_VALUE : shownValue(v, depth + 1, k)]),
   );
 }
 
@@ -257,22 +287,33 @@ function shownParams(action: TraceAction): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(action.params)) {
     out[key] =
-      typing && (key === 'value' || key === 'text') && typeof value === 'string' ? HIDDEN_VALUE : shownValue(value, 1);
+      typing && (key === 'value' || key === 'text') && typeof value === 'string'
+        ? HIDDEN_VALUE
+        : shownValue(value, 1, key);
   }
   return out;
 }
 
-/** A call log line with the text it typed and the value of a secret header hidden, then any secret. */
-function shownLogLine(line: string): string {
-  const plain = stripAnsi(line);
-  const typed = TYPED_LOG_LINE.exec(plain);
-  if (typed) return `${typed[1]}"${HIDDEN_VALUE}"${typed[2]}`;
-  const header = HEADER_LOG_LINE.exec(plain);
-  if (header) {
-    const [masked] = maskHeaders([{ name: header[2], value: header[3] }]);
-    return `${header[1]}${masked!.name}: ${masked!.value}`;
-  }
-  return hideSecretsInText(plain).slice(0, 2000);
+/** Whether an action's locator names a field that holds a secret (`getByLabel('Password')`). */
+function readsSecretField(parts: readonly TraceAction[]): boolean {
+  return parts.some((a) => typeof a.params?.locator === 'string' && isSecretLocator(a.params.locator));
+}
+
+/**
+ * A call log as an action's details show it: what `hideSecretsInLog` hides (the text a call typed, a secret header's
+ * value, a password field's value, the values an assertion on a secret field quotes), then any credential's shape.
+ */
+function shownLog(lines: readonly string[], secretField: boolean): string[] {
+  return hideSecretsInLog(stripAnsi(lines.join('\n')), secretField)
+    .split('\n')
+    .map((line) => hideSecretsInText(line).slice(0, MAX_TEXT));
+}
+
+/** A stacks index holding one action's inline stack alone, which `buildTraceCallStack` reads as a `.stacks` file's. */
+function inlineStackIndex(id: string, frames: readonly TraceSourceFrame[]): TraceStacksIndex {
+  const files = [...new Set(frames.map((f) => f.file))];
+  const raw = frames.map((f): RawStackFrame => [files.indexOf(f.file), f.line, f.column, f.function]);
+  return { files, byCallId: new Map([[id, raw]]) };
 }
 
 /** What one action's details need besides the parsed trace and its model. */
@@ -299,17 +340,19 @@ export async function buildTraceActionDetails(
   if (!action || !shown) return { status: 'no-action' };
   const parts = [action, ...calls];
   const response: TraceActionResponse = { status: 'ok', action: shown };
-  const params = shownParams(parts.find((a) => a.params) ?? action);
+  const params = shownParams(parts.find((a) => a.params && Object.keys(a.params).length > 0) ?? action);
   if (params) response.params = params;
   const log = parts.flatMap((a) => a.log ?? []);
-  if (log.length) response.log = log.slice(0, 500).map(shownLogLine);
+  if (log.length) response.log = shownLog(log.slice(0, 500), readsSecretField(parts));
   const error = parts.find((a) => a.error?.message)?.error?.message;
-  if (error) response.error = hideSecretsInText(stripAnsi(error)).slice(0, 5000);
+  if (error) response.error = hideSecretsInError(stripAnsi(error)).slice(0, 5000);
+  const options = { knownTestFilePath: input.knownTestFilePath, callId: id };
   response.stack = input.stacks
-    ? await buildTraceCallStack(parsed, input.stacks, input.readSource, {
-        knownTestFilePath: input.knownTestFilePath,
-        callId: id,
-      })
+    ? await buildTraceCallStack(parsed, input.stacks, input.readSource, options)
     : { status: 'no-stacks' };
+  const inline = parts.find((a) => a.inlineStack?.length)?.inlineStack;
+  if (response.stack.status === 'no-stacks' && inline) {
+    response.stack = await buildTraceCallStack(parsed, inlineStackIndex(id, inline), input.readSource, options);
+  }
   return response;
 }

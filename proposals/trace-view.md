@@ -16,11 +16,12 @@ workspace's Playwright. That trace showed that from Playwright 1.65 a library ca
 ran for: the parser links the two, and every lookup of the action that captured the page takes the library call. Not yet
 built of B2: the picker's message for a pick inside an iframe, and child frames in live Inspect and the AI context.
 Built of Phase 1: T1, the trace model (section 6.1) with its two routes, `trace-model` and `trace-action`, and the
-demo's handlers. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*):
-its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what
-happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and
-the trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four
-decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+demo's handlers; G1 was already built before this plan (the reporter's and the parser's `pageerror` entries, shown as a
+page error, cited by a clue). Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing
+the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02
+states what happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the
+Timeline and the trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and
+records four decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
@@ -336,10 +337,10 @@ Effort: **S** up to 1 day, **M** 2 to 4 days, **L** 1 to 2 weeks, tests, demo an
 
 Details that changed since the first version:
 
-- **G1**: the reporter listens to `pageerror` only to count server probe faults (`capture-fixtures.ts:3284`), and
-  the parser reads only `console` events, so an uncaught exception reaches no stored evidence. The reporter pushes a
-  console entry of type `pageerror`; the parser reads `event` `pageError`; the UI names it **Uncaught error**; a clue
-  rule cites it when it falls in the failure window.
+- **G1**, found already built: the reporter pushes a console entry of type `pageerror` (`capture-fixtures.ts`), the
+  parser reads the trace's `event` `pageError` as one, the Console card and the Timeline name it a page error, and a
+  clue rule cites an uncaught page error in the failure window (`failure-clues.ts`). The trace model lists it as a
+  `page-error` event.
 - **G2**: served by `trace-action`, not added to the timeline response. Facts are a pure function with unit tests.
   The Attempts tab compares them between the failing and the passing attempt.
 - **G7 and G8** become `events` of the trace model, so the Timeline and the trace view read one list.

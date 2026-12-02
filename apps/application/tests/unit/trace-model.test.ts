@@ -2,14 +2,24 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
 import { HIDDEN_VALUE } from '@piwitests/core/mask';
-import { parseTraceTexts, SHOWN_CONTEXT_OPTIONS, traceFileRank } from '../../server/utils/trace-events';
+import {
+  capturingAction,
+  parseTraceTexts,
+  SHOWN_CONTEXT_OPTIONS,
+  traceFileRank,
+} from '../../server/utils/trace-events';
 import {
   parseNetworkTexts,
   parseStacksTexts,
   resolveSnapshotFile,
   traceSourceReader,
 } from '../../server/utils/trace-insights';
-import { buildTraceActionDetails, buildTraceModel, isTraceActionId } from '../../server/utils/trace-model';
+import {
+  buildTraceActionDetails,
+  buildTraceModel,
+  isTraceActionId,
+  MAX_MODEL_EVENTS,
+} from '../../server/utils/trace-model';
 import { parseZipSync } from '../utils/zip';
 
 /** A recorded fixture, read as the server reads a stored trace: its model and what one action's details need. */
@@ -199,4 +209,127 @@ describe('isTraceActionId', () => {
   test.each(['', 'call', 'call@', '@1', 'a b@1', '../x@1', 'x@1/2', `${'a'.repeat(81)}@1`])('refuses %j', (id) =>
     expect(isTraceActionId(id)).toBe(false),
   );
+});
+
+/** A library trace made of these events, read as the server reads one, and one action's details. */
+function synthetic(events: object[], options: { stacks?: string } = {}) {
+  const parsed = parseTraceTexts([
+    [
+      { type: 'context-options', origin: 'library', browserName: 'chromium', wallTime: 1000, monotonicTime: 0 },
+      ...events,
+    ]
+      .map((e) => JSON.stringify(e))
+      .join('\n'),
+  ]);
+  const stacks = options.stacks ? parseStacksTexts([options.stacks]) : null;
+  const model = buildTraceModel(parsed, { network: [], stacks, embedsSources: false });
+  const details = (id: string) => buildTraceActionDetails(parsed, model, id, { stacks, readSource: async () => null });
+  return { parsed, model, details };
+}
+
+const TOKEN = `ghp_${'a1B2c3D4e5'.repeat(4)}`;
+const call = (callId: string, method: string, params: object, extra: object[] = [], after: object = {}) => [
+  { type: 'before', callId, startTime: 1, class: 'Frame', method, params },
+  ...extra.map((e) => ({ callId, ...e })),
+  { type: 'after', callId, endTime: 2, ...after },
+];
+
+describe("what an action's details hide", () => {
+  test('the text a typing typed and a password field holds, in the call log', async () => {
+    const { details } = synthetic(
+      call('call@1', 'type', { selector: '#pw', text: 'hunter2' }, [
+        { type: 'log', message: 'elementHandle.type("hunter2")' },
+        { type: 'log', message: '  locator resolved to <input type="password" value="hunter2"/>' },
+        { type: 'log', message: '  fill("hunter2")' },
+      ]),
+    );
+    const shown = await details('call@1');
+    expect(JSON.stringify(shown)).not.toContain('hunter2');
+    expect(shown.log).toContain(`elementHandle.type("${HIDDEN_VALUE}")`);
+    expect(shown.params).toEqual({ selector: '#pw', text: HIDDEN_VALUE });
+  });
+
+  test('a credential in any call log line, its error and its stack', async () => {
+    const { details } = synthetic(
+      call(
+        'call@1',
+        'fill',
+        { selector: '#token', value: 'x' },
+        [
+          { type: 'log', message: '  location: https://app.test/cb?code=OAUTHCODE123&access_token=SECRET123' },
+          { type: 'log', message: `  x-custom: ${TOKEN}` },
+          { type: 'log', message: `Error: Bearer ${TOKEN}` },
+        ],
+        { error: { message: `Error: failed with ${TOKEN}\nCall log:\n  -   fill("hunter2")` } },
+      ),
+      { stacks: JSON.stringify({ files: ['/repo/a.spec.ts'], stacks: [[1, [[0, 3, 1, 'test']]]] }) },
+    );
+    const shown = JSON.stringify(await details('call@1'));
+    for (const secret of [TOKEN, 'OAUTHCODE123', 'SECRET123', 'hunter2']) expect(shown).not.toContain(secret);
+  });
+
+  test("the arguments a library trace records: a credential's, a header's, a cookie's and a keyboard's text", async () => {
+    const { details } = synthetic([
+      ...call('call@1', 'setHTTPCredentials', { httpCredentials: { username: 'ann', password: 'hunter2pw' } }),
+      ...call('call@2', 'setExtraHTTPHeaders', { headers: [{ name: 'x-api-key', value: 'KEY12345' }] }),
+      ...call('call@3', 'addCookies', { cookies: [{ name: 'sid', value: 'COOKIE12345', domain: 'a.test' }] }),
+      ...call('call@4', 'keyboardType', { text: 'typed-secret' }),
+    ]);
+    const shown = JSON.stringify(await Promise.all(['call@1', 'call@2', 'call@3', 'call@4'].map(details)));
+    for (const secret of ['hunter2pw', 'KEY12345', 'COOKIE12345', 'typed-secret']) expect(shown).not.toContain(secret);
+    expect(shown).toContain('"name":"x-api-key"');
+  });
+});
+
+describe('the trace model of an unusual trace', () => {
+  test('a trace that failed nowhere names no failing action', () => {
+    const { model } = synthetic([...call('call@1', 'goto', { url: 'https://a.test' }), ...call('call@2', 'click', {})]);
+    expect(model.errors).toEqual([]);
+    expect(model.failingActionId).toBeUndefined();
+  });
+
+  test('a trace of many events is listed up to its caps, its counts saying how many it holds', () => {
+    const events = Array.from({ length: 130_000 }, (_, i) => ({
+      type: 'console',
+      messageType: 'log',
+      text: `line ${i}`,
+      time: i,
+    }));
+    const { model } = synthetic(events);
+    expect(model.events).toHaveLength(MAX_MODEL_EVENTS);
+    expect(model.counts.events).toBe(130_000);
+  });
+
+  test('a runner action with only the stack it records inline has that stack', async () => {
+    const { model, details, byTitle } = load('trace-evidence-1.65.zip');
+    const soft = byTitle('the mocked price');
+    expect(soft.has.stack).toBe(true);
+    const shown = await details(soft.id);
+    expect(shown.stack?.status).toBe('ok');
+    expect(shown.stack?.frames?.[0]?.file).toContain('evidence.spec.mjs');
+    expect(model.failingActionId).toBe(soft.id);
+  });
+
+  test('the input-time snapshot of a trace before 1.63 is the action phase', () => {
+    const { model } = load('trace-live-state-1.60.zip');
+    const click = model.actions.find((a) => a.title === "Click locator('#open')")!;
+    expect(click.has.dom).toContain('action');
+  });
+});
+
+describe('capturingAction', () => {
+  test('of several library calls a runner action ran, takes the one that captured the page', () => {
+    const runner = { callId: 'pw:api@1', apiName: 'Test.pw:api', class: 'Test', method: 'pw:api', startTime: 0 };
+    const first = {
+      callId: 'call@1',
+      apiName: 'Frame.x',
+      class: 'Frame',
+      method: 'x',
+      startTime: 1,
+      stepId: 'pw:api@1',
+    };
+    const second = { ...first, callId: 'call@2', screenshotBefore: 'screenshots/b.png' };
+    expect(capturingAction([runner, first, second], 'pw:api@1')).toBe(second);
+    expect(capturingAction([runner, first], 'pw:api@1')).toBe(first);
+  });
 });

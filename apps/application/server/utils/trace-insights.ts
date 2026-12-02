@@ -16,7 +16,9 @@ import {
   type TraceAction,
   type TraceScreencastFrame,
 } from './trace-events';
+import { hideSecretsInError } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
+import { stripAnsi } from '#shared/error-parse';
 import { diffAriaSnapshots } from '#shared/page-diff';
 import { wallClockOf } from '#shared/video-actions';
 import type {
@@ -208,7 +210,7 @@ export async function buildTraceCallStack(
     hasSources: frames.some((f) => f.source),
     apiName: action.apiName,
     title: action.label ?? action.apiName,
-    errorMessage: action.error?.message?.slice(0, 500),
+    errorMessage: action.error?.message ? hideSecretsInError(stripAnsi(action.error.message)).slice(0, 500) : undefined,
   };
 }
 

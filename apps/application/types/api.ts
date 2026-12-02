@@ -955,7 +955,8 @@ export interface TraceModel {
   events: TraceModelEvent[];
   /** The errors the test raised outside an action's own, first line each, secrets hidden. */
   errors: string[];
-  counts: { requests: number; frames: number };
+  /** How many actions and events the trace holds (the lists stop at 10,000 and 2,000), requests and screencast frames. */
+  counts: { actions: number; events: number; requests: number; frames: number };
   /** What the trace was recorded without. */
   missing: Array<'snapshots' | 'screenshots' | 'sources' | 'aria'>;
 }

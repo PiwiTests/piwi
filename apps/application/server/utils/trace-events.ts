@@ -21,6 +21,7 @@ export interface TraceSourceFrame {
   file: string;
   line: number;
   column: number;
+  function?: string;
 }
 
 export interface TraceAction {
@@ -51,6 +52,8 @@ export interface TraceAction {
   parentId?: string;
   /** The call site: the first frame of the stack the trace recorded for the action. */
   location?: TraceSourceFrame;
+  /** The stack a runner action records with it (a library call's is in the `.stacks` file), its first frames. */
+  inlineStack?: TraceSourceFrame[];
   wallTime?: number;
   log?: string[];
   snapshotName?: string;
@@ -399,6 +402,8 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       readNaming(evt, action);
       const location = topFrame(evt.stack);
       if (location) action.location = location;
+      const inline = stackFrames(evt.stack);
+      if (inline.length > 0) action.inlineStack = inline;
       openActions.set(callId, action);
       actions.push(action);
     }
@@ -705,6 +710,26 @@ function topFrame(stack: unknown): TraceSourceFrame | undefined {
   return { file: frame.file, line: frame.line, column: typeof frame.column === 'number' ? frame.column : 0 };
 }
 
+/** The most frames of an inline stack an action keeps. */
+const MAX_INLINE_FRAMES = 30;
+
+/** The frames of a stack a `before` event records inline, as far as each names a file and a line. */
+function stackFrames(stack: unknown): TraceSourceFrame[] {
+  if (!Array.isArray(stack)) return [];
+  const frames: TraceSourceFrame[] = [];
+  for (const raw of stack.slice(0, MAX_INLINE_FRAMES) as Array<Record<string, unknown> | null>) {
+    if (typeof raw?.file !== 'string' || typeof raw.line !== 'number') continue;
+    const frame: TraceSourceFrame = {
+      file: raw.file,
+      line: raw.line,
+      column: typeof raw.column === 'number' ? raw.column : 0,
+    };
+    if (typeof raw.function === 'string' && raw.function) frame.function = raw.function.slice(0, 200);
+    frames.push(frame);
+  }
+  return frames;
+}
+
 /** The first line of an error message, without ANSI codes. */
 function firstLine(message: string | undefined): string {
   return stripAnsi(message ?? '')
@@ -749,18 +774,34 @@ const actionsById = new WeakMap<readonly TraceAction[], Map<string, TraceAction>
 /**
  * The action that captured the page under `callId`: its snapshots, screenshots, accessibility trees and pointer. A
  * runner action captures nothing itself: the library call it ran for did, which shares its id from Playwright 1.65 and
- * names it as its `stepId` before. Any other id names one action.
+ * names it as its `stepId` before; of several such calls, the first that holds a screenshot, an accessibility tree or
+ * a pointer. Any other id names one action.
  */
 export function capturingAction(actions: readonly TraceAction[], callId: string): TraceAction | undefined {
   let runner: TraceAction | undefined;
   let ranFor: TraceAction | undefined;
+  let captured: TraceAction | undefined;
   for (const action of actions) {
     if (action.class === 'Test') {
       if (action.callId === callId) runner ??= action;
     } else if (action.callId === callId) return action;
-    else if (action.stepId === callId) ranFor ??= action;
+    else if (action.stepId === callId) {
+      ranFor ??= action;
+      if (!captured && holdsCapture(action)) captured = action;
+    }
   }
-  return ranFor ?? runner;
+  return captured ?? ranFor ?? runner;
+}
+
+/** Whether an action holds a screenshot, an accessibility tree or a pointer of its own. */
+function holdsCapture(action: TraceAction): boolean {
+  return !!(
+    action.screenshotBefore ||
+    action.screenshotAfter ||
+    action.ariaSnapshotBefore ||
+    action.ariaSnapshotAfter ||
+    action.point
+  );
 }
 
 /**
