@@ -5340,7 +5340,7 @@ const SCENES = [
     // The scene connection reads as a checked Jira Cloud site; its real base URL is a dead port.
     prepare: prepareJiraSceneConnection,
     route: '/settings',
-    viewport: { width: 1280, height: 1000 },
+    viewport: { width: 1280, height: 1098 },
     of: '[data-shot="integrations-settings"]',
     pad: 12,
     async run({ page, goto, shoot, settle }) {
