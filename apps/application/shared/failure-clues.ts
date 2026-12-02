@@ -18,6 +18,7 @@
  * a click on a citation reveals the same section the model's citations point to.
  */
 import type { ParsedPlaywrightError, CallLogState } from '#shared/error-parse';
+import { failingLocatorTarget } from '#shared/failing-locator';
 import type { FailureTimeline } from '#shared/failure-timeline';
 import { leadStart, TIMELINE_WINDOW_LEAD_MS, timelinePauseSpans } from '#shared/failure-timeline';
 import { pausedOverlap, type PauseSpan } from '@piwitests/core/step-analysis';
@@ -402,15 +403,14 @@ interface LocatorTarget {
 
 /** Pull the name/role/testId the failing locator was built from. */
 function readLocatorTarget(parsed: ParsedPlaywrightError | null): LocatorTarget {
-  const locator = parsed?.leafLocator ?? parsed?.locator ?? null;
-  if (!locator) return { name: null, nameNeedle: null, role: null, testId: null };
-  const role = /getByRole\(\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ?? null;
-  const name =
-    /\bname:\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ??
-    /getBy(?:Text|Label|Placeholder|AltText|Title)\(\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ??
-    null;
-  const testId = /getByTestId\(\s*['"`]([^'"`]+)['"`]/.exec(locator)?.[1] ?? null;
-  return { name, nameNeedle: name ? name.toLowerCase() : null, role, testId };
+  const target = parsed ? failingLocatorTarget(parsed) : null;
+  const name = target?.name ?? null;
+  return {
+    name,
+    nameNeedle: name ? name.toLowerCase() : null,
+    role: target?.role ?? null,
+    testId: target?.testId ?? null,
+  };
 }
 
 /** "7 of this test's 8 failures and 3 of its 44 passes". */

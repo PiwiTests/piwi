@@ -418,6 +418,40 @@ describe('nearestAriaNamesSection', () => {
     })!;
     expect(section).toContain('Present:   button "Checkout" — the only button on the page');
   });
+
+  test('reads a requested name holding an apostrophe', () => {
+    const section = nearestAriaNamesSection({
+      error: error("getByRole('link', { name: 'Don\\'t open the cart' })"),
+      ariaSnapshot: aria,
+    })!;
+    expect(section).toContain(`Requested: getByRole('link', { name: 'Don\\'t open the cart' })`);
+    expect(section).toContain('Present:   link "Open cart"');
+  });
+
+  test('reads a double-quoted name', () => {
+    const section = nearestAriaNamesSection({
+      error: error('getByRole("link", { name: "Go to your cart" })'),
+      ariaSnapshot: aria,
+    })!;
+    expect(section).toContain('Present:   link "Open cart"');
+  });
+
+  test('reads the leaf of a chained locator, not its container', () => {
+    const section = nearestAriaNamesSection({
+      error: error("getByRole('navigation').getByRole('link', { name: 'Go to your cart' })"),
+      ariaSnapshot: aria,
+    })!;
+    expect(section).toContain(`Requested: getByRole('link', { name: 'Go to your cart' })`);
+  });
+
+  test('shows the exact option of a text locator', () => {
+    const section = nearestAriaNamesSection({
+      error: error("getByText('Open', { exact: true })"),
+      ariaSnapshot: aria,
+    })!;
+    expect(section).toContain(`Requested: getByText('Open', { exact: true })`);
+    expect(section).toContain('Present:   link "Open cart" — exact:false would match');
+  });
 });
 
 describe('runContextSection', () => {

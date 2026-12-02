@@ -8,8 +8,7 @@
  *   tooltip, which UI libraries render at the end of `<body>`, so last in the snapshot), the `main` landmark, then the
  *   page from the top. Each run of lines left out becomes one `# … N lines left out` line.
  */
-import { parsePlaywrightError } from '#shared/error-parse';
-import { parseLeafLocatorCall, type LocatorArg } from '#shared/locator-chain';
+import { failingLocatorTarget } from '#shared/failing-locator';
 import { significantWordSimilarity, textSimilarity } from '#shared/locator-fingerprint';
 import { parseNodeContent } from '#shared/page-diff';
 
@@ -106,34 +105,21 @@ function readLines(snapshot: string, offsets: boolean): Line[] {
   return lines;
 }
 
-/** A locator argument as the text it matches: a string, or a regex with no special characters. */
-function textOf(arg: LocatorArg | undefined): string | null {
-  if (arg?.type === 'string') return arg.value;
-  if (arg?.type === 'regex' && !/[\\^$.*+?()[\]{}|]/.test(arg.source)) return arg.source;
-  return null;
-}
-
 /**
  * The role and name the failing locator's last locating call names, from the error text. Null when it names neither,
- * or names the element by a pattern this cannot read.
+ * or names the element by a pattern this cannot read. A regex with no special characters reads as its text.
  */
 function locatorTarget(error: string | null | undefined): { role: string | null; name: string | null } | null {
-  if (!error) return null;
-  const parsed = parsePlaywrightError(error);
-  const call =
-    (parsed.locator ? parseLeafLocatorCall(parsed.locator) : null) ??
-    (parsed.leafLocator ? parseLeafLocatorCall(parsed.leafLocator) : null);
-  if (!call) return null;
-  const [first, options] = call.args;
-  if (call.method === 'getByRole') {
-    if (first?.type !== 'string') return null;
-    const name = options?.type === 'object' ? options.entries.find(([key]) => key === 'name')?.[1] : undefined;
-    if (!name) return { role: first.value, name: null };
-    const text = textOf(name);
-    return text ? { role: first.value, name: text } : null;
+  const target = failingLocatorTarget(error);
+  if (!target) return null;
+  const regex = target.nameRegex;
+  const name = target.name ?? (regex && !/[\\^$.*+?()[\]{}|]/.test(regex.source) ? regex.source : null);
+  if (target.method === 'getByRole') {
+    if (!target.role) return null;
+    if (target.name === null && !regex) return { role: target.role, name: null };
+    return name ? { role: target.role, name } : null;
   }
-  const text = NAME_METHODS.has(call.method) ? textOf(first) : null;
-  return text ? { role: null, name: text } : null;
+  return NAME_METHODS.has(target.method) && name ? { role: null, name } : null;
 }
 
 /**
