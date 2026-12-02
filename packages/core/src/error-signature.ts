@@ -116,7 +116,8 @@ function classifyError(text: string): ErrorType {
   if (/Target page, context or browser has been closed|Target closed|browser has been closed|Page crashed/i.test(text))
     return 'crash';
   if (/net::ERR_|NS_ERROR_|Navigation failed/i.test(text)) return 'navigation';
-  if (/Timeout (?:of )?\d+m?s exceeded|TimeoutError|Timed out \d+m?s/i.test(text)) return 'timeout';
+  if (/Timeout (?:of )?\d+m?s exceeded|exceeded the test timeout|TimeoutError|Timed out \d+m?s/i.test(text))
+    return 'timeout';
   return 'unknown';
 }
 
