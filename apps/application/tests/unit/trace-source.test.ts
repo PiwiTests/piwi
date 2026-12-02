@@ -1,0 +1,119 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { TraceModelAction, TraceModelResponse } from '~~/types/api';
+import { storedTraceSource, type StoredTraceSourceOptions } from '~/utils/trace-source';
+
+function action(id: string, dom: TraceModelAction['has']['dom']): TraceModelAction {
+  return { id, kind: 'api', title: id, start: 0, has: { log: false, stack: false, dom, aria: [], screen: [] } };
+}
+
+const MODEL: TraceModelResponse = {
+  status: 'ok',
+  model: {
+    start: 0,
+    end: 1,
+    contexts: [],
+    pages: [],
+    actions: [action('call@1', ['before', 'after']), action('call@2', ['action']), action('call@3', [])],
+    events: [],
+    errors: [],
+    counts: { actions: 3, events: 0, requests: 0, frames: 0 },
+    missing: [],
+  },
+};
+
+/** A fetch that answers each route from `answers` and records every call. */
+function fakeFetch(answers: Record<string, unknown>) {
+  const calls: Array<{ path: string; query?: Record<string, string> }> = [];
+  const fetch = vi.fn(async (path: string, options?: { query?: Record<string, string> }) => {
+    calls.push({ path, query: options?.query });
+    const route = path.slice(path.lastIndexOf('/') + 1);
+    if (!(route in answers)) throw new Error(`no answer for ${route}`);
+    return answers[route];
+  }) as unknown as StoredTraceSourceOptions['fetch'];
+  return { fetch, calls };
+}
+
+describe('storedTraceSource', () => {
+  it('reads each part from its route of the execution', async () => {
+    const { fetch, calls } = fakeFetch({
+      'trace-model': MODEL,
+      'trace-action': { status: 'ok' },
+      'trace-frames': { status: 'ok', pages: [], total: 0, capped: false },
+      'trace-network': { status: 'ok' },
+      'trace-network-body': { status: 'ok' },
+    });
+    const source = storedTraceSource(7, { fetch, baseURL: '/' });
+    await source.model();
+    await source.action('call@1');
+    await source.frames();
+    await source.network();
+    await source.body('abc');
+    expect(calls).toEqual([
+      { path: '/api/test-run-cases/7/trace-model', query: undefined },
+      { path: '/api/test-run-cases/7/trace-action', query: { action: 'call@1' } },
+      { path: '/api/test-run-cases/7/trace-frames', query: undefined },
+      { path: '/api/test-run-cases/7/trace-network', query: undefined },
+      { path: '/api/test-run-cases/7/trace-network-body', query: { sha1: 'abc' } },
+    ]);
+  });
+
+  it('reads the model once, and again after a read that failed', async () => {
+    let fail = true;
+    const fetch = vi.fn(async () => {
+      if (fail) {
+        fail = false;
+        throw new Error('offline');
+      }
+      return MODEL;
+    }) as unknown as StoredTraceSourceOptions['fetch'];
+    const source = storedTraceSource(7, { fetch, baseURL: '/' });
+    await expect(source.model()).rejects.toThrow('offline');
+    expect(await source.model()).toBe(MODEL);
+    await source.model();
+    await source.snapshotDocument('call@1', 'before');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('serves a captured snapshot from the read-only frame route, under the base path', async () => {
+    const { fetch } = fakeFetch({ 'trace-model': MODEL });
+    const source = storedTraceSource(7, { fetch, baseURL: '/piwi/' });
+    expect(await source.snapshotDocument('call@1', 'before')).toEqual({
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=before',
+    });
+    expect(await source.snapshotDocument('call@2', 'after')).toEqual({
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%402&phase=after',
+    });
+    expect(source.image('page@1-1.jpeg')).toBe('/piwi/api/test-run-cases/7/trace-frame?name=page%401-1.jpeg');
+  });
+
+  it('answers null for a moment the trace did not capture, without asking for the page', async () => {
+    const { fetch, calls } = fakeFetch({ 'trace-model': MODEL });
+    const source = storedTraceSource(7, { fetch, baseURL: '/', demo: true });
+    expect(await source.snapshotDocument('call@2', 'before')).toBeNull();
+    expect(await source.snapshotDocument('call@3', 'after')).toBeNull();
+    expect(await source.snapshotDocument('call@9', 'after')).toBeNull();
+    expect(calls.map((c) => c.path)).toEqual(['/api/test-run-cases/7/trace-model']);
+  });
+
+  it('answers null for every moment of an execution with no trace', async () => {
+    const { fetch } = fakeFetch({ 'trace-model': { status: 'no-trace' } });
+    const source = storedTraceSource(7, { fetch, baseURL: '/' });
+    expect(await source.snapshotDocument('call@1', 'before')).toBeNull();
+  });
+
+  it('builds the document in the demo, from the trace DOM alone', async () => {
+    const page = '<html><body><p>Cart</p></body></html>';
+    const dom = fakeFetch({ 'trace-model': MODEL, 'dom-snapshot': { status: 'ok', html: page, source: 'dom' } });
+    const demo = storedTraceSource(7, { fetch: dom.fetch, baseURL: '/demo/', demo: true });
+    const document = await demo.snapshotDocument('call@1', 'after');
+    expect(document && 'html' in document && document.html).toContain('<p>Cart</p>');
+    expect(dom.calls[1]).toEqual({
+      path: '/api/test-run-cases/7/dom-snapshot',
+      query: { callId: 'call@1', phase: 'after' },
+    });
+
+    const aria = fakeFetch({ 'trace-model': MODEL, 'dom-snapshot': { status: 'ok', html: page, source: 'aria' } });
+    const fromAria = storedTraceSource(7, { fetch: aria.fetch, baseURL: '/demo/', demo: true });
+    expect(await fromAria.snapshotDocument('call@1', 'after')).toBeNull();
+  });
+});

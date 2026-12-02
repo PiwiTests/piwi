@@ -37,13 +37,16 @@ axis (`TimelineAxis`), its list with the page each row shows (`TimelineStepList`
 frames, the network list's requests); the props that scope them to a selection move to T5, which builds that selection.
 T12: one function joins an execution's steps to its trace's actions by title, call site and order (`joinStepsToActions`,
 `shared/step-action-join.ts`); each Timeline step carries the id of its action and takes that action's call stack, so
-each iteration of a loop names its own method and callers, and the trace view will read the same join. Everything else
-is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers
-(B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section
-6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list
-(T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The
-defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
-[#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
+each iteration of a loop names its own method and callers, and the trace view will read the same join. T2: the trace
+view reads a trace through one interface (`TraceSource`, `app/utils/trace-source.ts`); its stored implementation reads
+an execution's routes, the model once, and asks for a page only at a moment the model says the trace captured, since the
+snapshot routes otherwise render the failure-time page. Everything else is to build. Supersedes the plan of 2026-11-24
+(*Trace evidence: closing the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The
+revision of 2026-12-02 states what happens to the Timeline (section 6.3), measures parity on the trace view page
+(sections 5 and 9), gives the Timeline and the trace view one action list (T12), adds the items built on the rest of
+Piwi's data (X10 to X16) and records four decisions (section 14). The defects' issues: B1
+[#1727](https://github.com/PiwiTests/piwi/issues/1727), B2 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3
+[#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
 
@@ -277,12 +280,13 @@ interface TraceModel {                              // as T1 builds it (`TraceMo
 
 ```ts
 interface TraceSource {
-  model(): Promise<TraceModel>;
-  action(id: string): Promise<TraceActionDetails>;
-  snapshotDocument(id: string, phase: SnapshotPhase): SnapshotDocument;   // a URL, or inline HTML
+  model(): Promise<TraceModelResponse>;
+  action(id: string): Promise<TraceActionResponse>;
+  snapshotDocument(id: string, phase: 'before' | 'after'): Promise<SnapshotDocument | null>; // a URL, or inline HTML
+  frames(): Promise<TraceFramesResponse>;
   image(name: string): string;
   network(): Promise<TraceNetworkResponse>;
-  body(id: string): Promise<TraceBodyResponse>;
+  body(sha1: string): Promise<TraceBodyResponse>;
 }
 ```
 
