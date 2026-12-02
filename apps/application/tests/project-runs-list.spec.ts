@@ -191,4 +191,14 @@ test.describe('Runs list', () => {
     await pages.getByRole('button', { name: 'Next page' }).click();
     await expect(pages).toContainText('Runs 26–');
   });
+
+  test('below lg, the next page opens at the top of the list, not at its pages', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 700 });
+    await openRuns(page, projectId);
+    const pages = page.getByTestId('runs-pagination');
+    await pages.scrollIntoViewIfNeeded();
+    await pages.getByRole('button', { name: 'Next page' }).click();
+    await expect(pages).toContainText('Runs 26–');
+    await expect(page.getByTestId('runs-list').locator('tbody tr').first()).toBeInViewport();
+  });
 });

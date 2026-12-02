@@ -279,15 +279,24 @@ const listedRuns = computed(() =>
   joinOwnRuns(filteredRuns.value, (project.value?.ownRuns ?? []).filter(inDrillPeriod)),
 );
 
+// The tab on screen: `?tab=` picks it, and the address follows it.
+const activeTab = ref<TabValue>('runs');
+
 // === RUNS TAB: kept runs ===
 // Kept runs are mostly old, past the recent window the project loads, so the
-// "Kept runs only" view reads them from their own endpoint. The Filters block
-// offers the toggle on the Runs tab alone (`keptOnlyOffered`).
+// "Kept runs only" view reads them from their own endpoint, in the server
+// render: the toggle sits in the Filters block, which would grow once they come.
 const keptOnly = useViewState('runs:kept-only', () => false);
 const { data: keptRunsData, refresh: refreshKeptRuns } = useFetch<{ items: TestRunSummary[]; total: number }>(
   `/api/projects/${projectId}/kept-runs`,
-  { lazy: true, server: false, default: () => ({ items: [], total: 0 }) },
+  { lazy: true, default: () => ({ items: [], total: 0 }) },
 );
+/**
+ * The Filters block holds Kept runs only while the project keeps a run or while
+ * it is on, so it can always be turned off. Off the Runs tab, which alone reads
+ * it, the toggle keeps its room but hides, so switching tabs moves nothing.
+ */
+const keptOnlyShown = computed(() => keptRunsData.value.total > 0 || keptOnly.value);
 const filteredKeptRuns = computed(() =>
   (keptRunsData.value?.items ?? []).filter((run) => inRunsList(run) && inDrillPeriod(run)),
 );
@@ -305,7 +314,7 @@ const filtersActive = computed(
     filters.value.branches.length > 0 ||
     !!filters.value.allBranches ||
     !filters.value.fullRunsOnly ||
-    (keptOnly.value && keptOnlyOffered.value),
+    (keptOnly.value && activeTab.value === 'runs'),
 );
 
 // The table shows one page of runs at a time, so the page's HTML and its
@@ -398,7 +407,7 @@ const filtersSummary = computed(() => {
     // As the bar: the policy reads only once a run is off the default branch.
     branchPolicy: availableBranches.value.some((branch) => branch !== defaultBranch.value),
     defaultBranch: defaultBranch.value,
-    extra: keptOnly.value && keptOnlyOffered.value ? ['kept runs only'] : [],
+    extra: keptOnly.value && activeTab.value === 'runs' ? ['kept runs only'] : [],
     hidden,
   });
 });
@@ -536,9 +545,6 @@ const ALIAS_SEGMENT: Record<string, FailureSegment> = {
   quarantine: 'quarantine',
 };
 
-const activeTab = ref<TabValue>('runs');
-/** The Filters block offers Kept runs only on the Runs tab, once the project keeps a run. */
-const keptOnlyOffered = computed(() => activeTab.value === 'runs' && keptRunsData.value.total > 0);
 const failureSegment = useViewState<FailureSegment>('failures:segment', () => 'clusters');
 
 // The Quarantine segment follows the `quarantine` capability: a project that
@@ -628,16 +634,25 @@ const waitingRowsShown = computed(() => !keptOnly.value && !drill.value?.period 
 
 // The page scrolls inside its own body; each tab keeps its position for when
 // the user comes back to the project. From `lg` up the Runs tab fills the
-// height left and its table scrolls instead, keeping its own position; a new
-// page of runs starts at its top.
+// height left and its table scrolls instead, keeping its own position. A new
+// page of runs starts at its top: the table's, and below `lg` the page's too
+// when the runs card's top has scrolled out of view (its pages sit under it).
 const scrollEl = ref<HTMLElement | null>(null);
 useViewScroll(
   () => scrollEl.value,
   () => activeTab.value,
 );
 const runsTable = ref<{ $el?: HTMLElement } | null>(null);
+const runsCard = ref<{ $el?: HTMLElement } | null>(null);
 useViewScroll(() => runsTable.value?.$el, 'runs-list');
-watch(runsPage, () => runsTable.value?.$el?.scrollTo({ top: 0 }));
+watch(runsPage, () => {
+  runsTable.value?.$el?.scrollTo({ top: 0 });
+  const card = runsCard.value?.$el;
+  const scroller = scrollEl.value;
+  if (card && scroller && card.getBoundingClientRect().top < scroller.getBoundingClientRect().top) {
+    card.scrollIntoView({ block: 'start' });
+  }
+});
 
 // Rewrite an old ?tab= alias to its canonical value once the page is interactive;
 // `members` names a section of the Settings tab, so it keeps that section.
@@ -1141,9 +1156,9 @@ const moreMenuItems = computed(() => {
             :default-environment="defaultEnvironment?.name"
             :show-reset="false"
           >
-            <!-- Read by the runs list alone, so offered on the Runs tab only -->
-            <template v-if="keptOnlyOffered" #trailing>
-              <div class="flex items-center gap-1.5">
+            <!-- Read by the runs list alone: off the Runs tab it keeps its room, hidden -->
+            <template v-if="keptOnlyShown" #trailing>
+              <div class="flex items-center gap-1.5" :class="{ invisible: activeTab !== 'runs' }">
                 <label
                   class="flex items-center gap-1.5 cursor-pointer select-none text-sm text-muted hover:text-default transition-colors"
                   data-shot="kept-runs-toggle"
@@ -1222,50 +1237,52 @@ const moreMenuItems = computed(() => {
           </div>
 
           <UCard
+            ref="runsCard"
             class="lg:min-h-0 lg:flex lg:flex-col"
             :ui="{ body: 'p-0 sm:p-0 max-sm:p-0 lg:min-h-0 lg:flex lg:flex-col' }"
             data-shot="runs-table"
             data-tour="project-runs-table"
           >
-            <!-- Only while runs are selected: what the selection can do -->
-            <div
-              v-if="selectedRunIds.length > 0"
-              class="shrink-0 flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4 min-h-12"
-              aria-live="polite"
-              data-testid="runs-selection"
-            >
-              <span class="text-sm font-semibold text-highlighted">
-                {{ selectedRunIds.length }} run{{ selectedRunIds.length > 1 ? 's' : '' }} selected
-              </span>
-              <UButton
-                v-if="selectedRunIds.length === 2"
-                icon="i-lucide-git-compare-arrows"
-                size="xs"
-                color="primary"
-                label="Compare"
-                @click="compareSelectedRuns"
-              />
-              <span v-else-if="selectedRunIds.length === 1" class="text-xs text-muted">
-                Select another run to compare
-              </span>
-              <UButton
-                v-if="canDeleteRuns"
-                icon="i-lucide-trash-2"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                label="Delete"
-                :title="`Delete the ${selectedRunIds.length === 1 ? 'selected run' : `${selectedRunIds.length} selected runs`}`"
-                @click="deleteSelectedRuns"
-              />
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-x"
-                label="Clear"
-                @click="selectedRunIds = []"
-              />
+            <!-- What the selection can do, while runs are selected; the live region is there from the start -->
+            <div aria-live="polite" class="shrink-0">
+              <div
+                v-if="selectedRunIds.length > 0"
+                class="flex flex-wrap items-center gap-2 px-3 py-2 sm:px-4 min-h-12"
+                data-testid="runs-selection"
+              >
+                <span class="text-sm font-semibold text-highlighted">
+                  {{ selectedRunIds.length }} run{{ selectedRunIds.length > 1 ? 's' : '' }} selected
+                </span>
+                <UButton
+                  v-if="selectedRunIds.length === 2"
+                  icon="i-lucide-git-compare-arrows"
+                  size="xs"
+                  color="primary"
+                  label="Compare"
+                  @click="compareSelectedRuns"
+                />
+                <span v-else-if="selectedRunIds.length === 1" class="text-xs text-muted">
+                  Select another run to compare
+                </span>
+                <UButton
+                  v-if="canDeleteRuns"
+                  icon="i-lucide-trash-2"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  label="Delete"
+                  :title="`Delete the ${selectedRunIds.length === 1 ? 'selected run' : `${selectedRunIds.length} selected runs`}`"
+                  @click="deleteSelectedRuns"
+                />
+                <UButton
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  icon="i-lucide-x"
+                  label="Clear"
+                  @click="selectedRunIds = []"
+                />
+              </div>
             </div>
 
             <!-- Bounded from lg up, so the runs table keeps its room however many rows wait -->
