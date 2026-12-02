@@ -24,6 +24,11 @@ export const DEMO_RUNS = Object.freeze({
   checkoutLatest: 109,
   /** A failed run of e2e-checkout: failures grouped by cluster, the commits it brought, its timeline. */
   checkoutFailing: 97,
+  /**
+   * A failed run of e2e-checkout whose Changes tab compares tests: its baseline ran the same browser project, and it
+   * shows the Apple Pay failure as new, slower and faster tests, and the commits landed since.
+   */
+  checkoutChanges: 86,
   /** An interrupted run of e2e-checkout, with errors Playwright reported outside its tests. */
   checkoutInterrupted: 89,
   /** A run of e2e-checkout whose tests lost tags past the limit. */
@@ -36,6 +41,8 @@ export const DEMO_RUNS = Object.freeze({
   apiLoginAndOrders: 107,
   /** The latest run of web-dashboard: a resource report that names leaks. */
   dashboardLeaks: 108,
+  /** A failed run of web-dashboard whose Changes tab compares tests against a baseline of the same browser project. */
+  dashboardChanges: 69,
   /** A run of web-dashboard whose server coverage lost part of the run to a backend restart. */
   dashboardCoverageRestart: 66,
   /** A failed run of ui-components, where the modal never opens. */

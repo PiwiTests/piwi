@@ -6,6 +6,7 @@
 export declare const DEMO_RUNS: Readonly<{
   checkoutLatest: number;
   checkoutFailing: number;
+  checkoutChanges: number;
   checkoutInterrupted: number;
   checkoutTagsCut: number;
   checkoutIncident: number;
@@ -16,6 +17,7 @@ export declare const DEMO_RUNS: Readonly<{
   dashboardMaxFailures: number;
   dashboardPassing: number;
   dashboardLeaks: number;
+  dashboardChanges: number;
   dashboardCoverageRestart: number;
   editorCancelled: number;
   editorPaused: number;

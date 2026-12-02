@@ -19,7 +19,7 @@ first run, opens the route, waits for hydration and for the page to settle, scre
 `.screens/` (gitignored) and tears the server down:
 
 ```bash
-npm run app:screens -- --route /test-run-cases/1 --expand --height 2400
+npm run app:screens -- --route /test-run-cases/1140 --expand --height 2400
 ```
 
 - `--expand` unfolds the collapsed cards first (console, network, test source and the other evidence cards
@@ -67,7 +67,7 @@ Every seeded run carries its cases, and every seeded failure cluster has failing
 
 ```bash
 curl -s localhost:7494/api/health
-curl -s "localhost:7494/api/test-run-cases/1" | head -c 800
+curl -s "localhost:7494/api/test-run-cases/1140" | head -c 800
 node scripts/db-query.mjs "select id, status from test_runs_cases where status='failed' order by id desc limit 5" --json
 ```
 
@@ -146,7 +146,8 @@ node -e "import('./shared/demo/demo-refs.mjs').then((m) => console.log(m))"
 | A broken locator (a strict-mode violation) with ranked replacements                                                      | `/test-run-cases/<DEMO_EXECUTIONS.buttonStrictMode>`          |
 | A cluster with a stored, fix-verified AI diagnosis                                                                       | `/failure-clusters/<DEMO_CLUSTERS['users-table-page-size']>`  |
 | A cluster whose field label was renamed: healing recommends the locator that survived, and the Next step copies the edit | `/failure-clusters/<DEMO_CLUSTERS['checkout-email-renamed']>` |
-| A run with insights, failure clusters and a workers timeline                                                             | `/test-runs/<DEMO_RUNS.checkoutFailing>`                      |
+| A run with failure clusters and a workers timeline                                                                       | `/test-runs/<DEMO_RUNS.checkoutFailing>`                      |
+| A run's Changes tab: a new failure, slower and faster tests against a baseline                                           | `/test-runs/<DEMO_RUNS.checkoutChanges>?tab=changes`          |
 | A project with flaky tests, quarantine and performance tabs                                                              | `/projects/1`                                                 |
 | A test case's history across runs                                                                                        | `/test-cases/<DEMO_TESTS.creditCard>`                         |
 | An execution's History line                                                                                              | `/test-run-cases/<DEMO_EXECUTIONS.payTimeoutLatest>`          |

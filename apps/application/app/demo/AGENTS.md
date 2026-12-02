@@ -48,7 +48,8 @@ runs `npm run app:seed:demo`:
 - **Runs and executions are numbered by start time once every other pass has run** (`withTimeOrderedIds` in the
   generator), so a pass picks the latest by start time (`latestTrc`, `laterRun`), never by id, and text it writes names
   a run in a form the renumbering maps (a JSON key, `run #N`). The seed-consistency test regenerates with
-  `PIWI_DEMO_SEED_ID_OFFSET` and fails on any column, key or sentence that kept an id from before.
+  `PIWI_DEMO_SEED_ID_OFFSET` and fails on any id column, and any JSON key, `run #N` or path the generator maps, that
+  kept an id from before: an id in another form is not mapped, so write none.
 - **The seed reads as an instance whose retention keeps 14 days** (`HISTORY_DAYS`): runs only inside them, the days
   before back to each project's first run (`PROJECT_FIRST_DAY`) as archived rollups, every other date inside the history
   its project has and none after the newest moment, and a run's duration, average and p90 computed from its executions

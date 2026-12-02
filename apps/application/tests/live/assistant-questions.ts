@@ -538,9 +538,9 @@ const run: LiveQuestion[] = [
     id: 'run-checkout-changes',
     topic: 'run',
     question: 'What changed in this run compared to the last good one?',
-    on: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
+    on: `/test-runs/${DEMO_RUNS.checkoutChanges}`,
     tools: ['get_run_insights', 'get_run'],
-    facts: [story('checkout-pay-timeout', /credit card/i), story('checkout-email-renamed', 'Apple Pay')],
+    facts: [story('checkout-email-renamed', 'Apple Pay')],
   },
   {
     id: 'run-incident',

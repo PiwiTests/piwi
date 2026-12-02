@@ -25,8 +25,9 @@ export const BUDGET_VIEWPORT = { width: 1280, height: 800 };
 
 /**
  * The routes measured by default: executions with a diagnosed patch, a click
- * that timed out on its button, a cluster without a ticket, a pass on retry and
- * a test that did not run, then four clusters.
+ * that timed out on its button, a renamed field whose replacement locator is
+ * the Next step, a pass on retry and a test that did not run, then four
+ * clusters.
  */
 export const DEFAULT_ROUTES = [
   `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,

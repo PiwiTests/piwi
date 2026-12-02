@@ -14,7 +14,7 @@
  *   node scripts/take-feature-screenshots.mjs --url http://localhost:3002
  *   node scripts/take-feature-screenshots.mjs --freeze-now 2026-08-02T09:00:00Z
  *   node scripts/take-feature-screenshots.mjs <scene> --out ../docs/public/screenshots
- *   node scripts/take-feature-screenshots.mjs --route /test-run-cases/37 --expand --height 2400
+ *   node scripts/take-feature-screenshots.mjs --route /test-run-cases/1140 --expand --height 2400
  *
  * Without --url the script boots its own dev server on port 3050 and tears it
  * down at the end; a missing dev DB is created and seeded first. With --url it
@@ -1276,7 +1276,7 @@ const REPRO_SCENE_STEPS = (() => {
  * The common case is declarative — a route, an element to capture, done:
  *
  *   { name: 'locator-healing', tags: ['docs'], out: 'docs',
- *     route: '/test-run-cases/533',
+ *     route: `/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`,
  *     expand: ['[data-shot="alternative-locators"]'],
  *     of: '[data-shot="alternative-locators"]', pad: 12 }
  *
@@ -6516,10 +6516,10 @@ const SCENES = [
   {
     name: 'run-changes',
     description:
-      'Run Changes tab: one baseline, new failures, fixed, slower/faster, commits since and the deployed application',
+      'Run Changes tab: one baseline, the new failure, slower/faster, commits since and the deployed application',
     tags: ['docs'],
     out: 'docs',
-    route: `/test-runs/${DEMO_RUNS.checkoutFailing}?tab=changes`,
+    route: `/test-runs/${DEMO_RUNS.checkoutChanges}?tab=changes`,
     viewport: { width: 1280, height: 2060 },
     of: '[data-shot="run-changes"]',
     pad: 12,
@@ -6687,7 +6687,7 @@ const SCENES = [
   {
     name: 'reuse-forecast',
     description:
-      'Selections tab: the pass reuse forecast, the test time that ran code identical to an earlier pass and the tests that failed anyway',
+      'Selections tab: the pass reuse forecast, the test time that ran code identical to an earlier pass and the test that needed a retry anyway',
     tags: ['docs'],
     out: 'docs',
     route: '/projects/5/selections',

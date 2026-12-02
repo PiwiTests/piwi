@@ -60,6 +60,8 @@ let seedSql: string;
 // The seed's newest generation-time timestamp (seconds), which the load-time
 // rebase maps to "now". Read back from the rebase statement itself.
 let anchorSec: number;
+// When the seed was loaded: the moment its rebase mapped the anchor to.
+let loadedAtMs: number;
 
 function q(sql: string): Row[] {
   const res = db.exec(sql);
@@ -95,6 +97,7 @@ beforeAll(async () => {
   const initSqlJs = (await import('sql.js')).default;
   const SQL = await initSqlJs();
   db = new SQL.Database();
+  loadedAtMs = Date.now();
   db.run(seedSql);
 });
 
@@ -205,8 +208,9 @@ describe('dates follow the run history', () => {
   });
 
   test('no timestamp is after the newest moment of the seed, but the end of a snooze', () => {
-    const FORWARD = new Set(['scenario_gaps.snoozed_until']);
-    const latest = Date.now() + 5_000;
+    // A snooze's end lies ahead; a cluster snoozed for good stores year 9999.
+    const FORWARD = new Set(['scenario_gaps.snoozed_until', 'failure_clusters.snoozed_until']);
+    const latest = loadedAtMs + 5_000;
     const late: string[] = [];
     for (const { table, column } of timestampColumns()) {
       if (FORWARD.has(`${table}.${column}`)) continue;
@@ -546,7 +550,6 @@ describe('cluster ↔ case ↔ file coherence', () => {
     }
   });
 
-  // Run ids descend as time advances in the seed, so "later" means a lower id.
   test('only a regressed cluster fails after its fix landed', () => {
     const fixed = q(`
       select id, fix_landed_run_id, fix_verification from failure_clusters where fix_verification is not null`);
@@ -1693,6 +1696,7 @@ describe('the named seeded ids hold in the seed', () => {
   const RUNS: Record<keyof typeof DEMO_RUNS, { project: string; status: string }> = {
     checkoutLatest: { project: 'e2e-checkout', status: 'failed' },
     checkoutFailing: { project: 'e2e-checkout', status: 'failed' },
+    checkoutChanges: { project: 'e2e-checkout', status: 'failed' },
     checkoutInterrupted: { project: 'e2e-checkout', status: 'interrupted' },
     checkoutTagsCut: { project: 'e2e-checkout', status: 'failed' },
     checkoutIncident: { project: 'e2e-checkout', status: 'failed' },
@@ -1703,6 +1707,7 @@ describe('the named seeded ids hold in the seed', () => {
     dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
     dashboardPassing: { project: 'web-dashboard', status: 'passed' },
     dashboardLeaks: { project: 'web-dashboard', status: 'failed' },
+    dashboardChanges: { project: 'web-dashboard', status: 'failed' },
     dashboardCoverageRestart: { project: 'web-dashboard', status: 'failed' },
     editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },
     editorPaused: { project: 'e2e-checkout', status: 'failed' },
@@ -1758,6 +1763,62 @@ describe('the named seeded ids hold in the seed', () => {
       `SELECT t.title, c.status FROM test_runs_cases c JOIN test_cases t ON t.id = c.test_case_id WHERE c.id = ${id}`,
     );
     expect(row, `DEMO_EXECUTIONS.${name} = ${id}`).toEqual(EXECUTIONS[name as keyof typeof DEMO_EXECUTIONS]);
+  });
+
+  // What a name's comment promises beyond its project, title and status, as a condition on its row (`r` a run, `c` an
+  // execution).
+  // The last passing full CI run in a run's environment before it, the baseline its Changes tab reads, ran the same
+  // browser project, so the tab pairs its tests.
+  const comparesTests = `(SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = r.id)
+    = (SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = (
+      SELECT b.id FROM test_runs b WHERE b.project_id = r.project_id AND b.environment = r.environment
+        AND b.origin = 'ci' AND b.status = 'passed' AND b.is_full_run = 1 AND b.start_time < r.start_time
+      ORDER BY b.start_time DESC LIMIT 1))`;
+  const RUN_ROLES: Partial<Record<keyof typeof DEMO_RUNS, string>> = {
+    checkoutChanges: comparesTests,
+    dashboardChanges: comparesTests,
+    checkoutLatest: `r.start_time = (SELECT max(start_time) FROM test_runs WHERE project_id = 1 AND origin = 'ci')
+      AND EXISTS (SELECT 1 FROM files f JOIN test_runs_cases e ON e.id = f.test_runs_case_id
+        WHERE e.test_run_id = r.id AND f.subtype = 'video')`,
+    checkoutInterrupted: 'r.run_errors IS NOT NULL',
+    checkoutTagsCut: `r.metadata LIKE '%tagsTruncated%'`,
+    checkoutIncident: `r.metadata LIKE '%"incident"%'`,
+    dashboardLeaks: `r.start_time = (SELECT max(start_time) FROM test_runs WHERE project_id = 5 AND origin = 'ci')
+      AND EXISTS (SELECT 1 FROM test_run_resource_reports x WHERE x.run_id = r.id)`,
+    dashboardCoverageRestart: 'r.shard_total = 2 AND r.server_coverage_gaps IS NOT NULL',
+    editorCancelled: `r.continued_in_id = ${DEMO_RUNS.editorPaused}`,
+    dashboardAllReused: 'r.reused_count > 0 AND r.total_tests = 0',
+  };
+  const EXECUTION_ROLES: Partial<Record<keyof typeof DEMO_EXECUTIONS, string>> = {
+    payTimeoutLatest: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}
+      AND (SELECT count(DISTINCT f.subtype) FROM files f
+        WHERE f.test_runs_case_id = c.id AND f.subtype IN ('screenshot', 'trace', 'video')) = 3`,
+    payTimeoutEarlier: 'c.is_new_regression = 1',
+    cartUngrouped: `c.test_run_id = ${DEMO_RUNS.checkoutLatest} AND c.failure_cluster_id IS NULL`,
+    cartDidNotRun: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
+    addressPassing: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
+    payTimeoutFailingRun: `c.test_run_id = ${DEMO_RUNS.checkoutFailing}`,
+    discountPassedOnRetry: 'c.retries > 0',
+    darkModePassedOnRetry: 'c.retries > 0',
+    usersTablePageSize: `c.test_run_id = ${DEMO_RUNS.dashboardCoverageRestart}`,
+    inviteUserPassing: `c.test_run_id = ${DEMO_RUNS.dashboardCoverageRestart}`,
+    editorPausedCartTotal: `c.test_run_id = ${DEMO_RUNS.editorPaused}`,
+  };
+
+  test.each(Object.entries(RUN_ROLES))('run %s holds the role its comment names', (name, condition) => {
+    const id = DEMO_RUNS[name as keyof typeof DEMO_RUNS];
+    expect(
+      q(`SELECT r.id FROM test_runs r WHERE r.id = ${id} AND ${condition}`),
+      `DEMO_RUNS.${name} = ${id}`,
+    ).toHaveLength(1);
+  });
+
+  test.each(Object.entries(EXECUTION_ROLES))('execution %s holds the role its comment names', (name, condition) => {
+    const id = DEMO_EXECUTIONS[name as keyof typeof DEMO_EXECUTIONS];
+    expect(
+      q(`SELECT c.id FROM test_runs_cases c WHERE c.id = ${id} AND ${condition}`),
+      `DEMO_EXECUTIONS.${name} = ${id}`,
+    ).toHaveLength(1);
   });
 
   test.each(Object.entries(DEMO_TESTS))('test %s', (name, id) => {

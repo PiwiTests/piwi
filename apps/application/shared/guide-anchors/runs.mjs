@@ -369,8 +369,8 @@ export const RUNS_ANCHORS = [
     help: 'run.changes',
     doc: 'features/run-changes',
     sample: {
-      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=changes`,
-      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+      route: `/test-runs/${DEMO_RUNS.dashboardChanges}?tab=changes`,
+      expect: { run: { id: DEMO_RUNS.dashboardChanges, project: 'web-dashboard' } },
     },
   },
   {
@@ -383,8 +383,8 @@ export const RUNS_ANCHORS = [
     shownWhen: 'When the project has an earlier run to compare with.',
     doc: 'features/run-changes#picking-another-baseline',
     sample: {
-      route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=changes`,
-      expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+      route: `/test-runs/${DEMO_RUNS.dashboardChanges}?tab=changes`,
+      expect: { run: { id: DEMO_RUNS.dashboardChanges, project: 'web-dashboard' } },
     },
   },
   {

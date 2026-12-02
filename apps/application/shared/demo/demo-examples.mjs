@@ -356,7 +356,8 @@ export const DEMO_EXAMPLES = [
     id: 'flaky-test-suspects',
     doc: 'features/flaky-tests',
     title: 'E2E Checkout › should apply discount code',
-    shows: 'A flaky test’s suspects: a slower cart request in all 7 failures, and the experiment that reproduced it.',
+    shows:
+      'A flaky test’s suspects: a slower cart request in every one of its failures, and the experiment that reproduced it.',
     route: `/test-cases/${DEMO_TESTS.discountCode}?tab=flakiness`,
     expect: { testCase: { id: DEMO_TESTS.discountCode, title: 'should apply discount code' }, lab: 'reproduced' },
   },
@@ -364,9 +365,10 @@ export const DEMO_EXAMPLES = [
     id: 'run-changes-checkout',
     doc: 'features/run-changes',
     title: 'E2E Checkout › a run’s Changes tab',
-    shows: 'A run read against its baseline: what failed, what passed only on retry, and the commits landed since.',
-    route: `/test-runs/${DEMO_RUNS.checkoutFailing}?tab=changes`,
-    expect: { run: { id: DEMO_RUNS.checkoutFailing, project: 'e2e-checkout' } },
+    shows:
+      'A run read against its baseline: the test that newly failed, the slower and faster tests, and the commits landed since.',
+    route: `/test-runs/${DEMO_RUNS.checkoutChanges}?tab=changes`,
+    expect: { run: { id: DEMO_RUNS.checkoutChanges, project: 'e2e-checkout' } },
   },
   {
     id: 'slow-tests-checkout',
