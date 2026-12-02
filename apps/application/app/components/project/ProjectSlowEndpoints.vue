@@ -44,9 +44,9 @@ const loading = ref(false);
 
 // Immediate: the page can pick the run before the Performance tab mounts this card.
 watch(
-  runId,
-  async (id) => {
-    if (id == null) return;
+  [runId, fixturesDeclined],
+  async ([id, declined]) => {
+    if (id == null || declined) return;
     loading.value = true;
     try {
       const response = await $fetch<NetworkRequests>(`/api/test-runs/${id}/network-requests`);
