@@ -185,18 +185,19 @@ resource as soon as no remaining blob references it (`gcTraceBlobs`), not only w
   attribute values escape `<` and `>`, and a doctype is a plain name. `stripNetworkReferences` also leaves no
   `http-equiv` anywhere (`tests/unit/dom-snapshot.test.ts`, `tests/unit/snapshot-picker-script.test.ts`).
 - **What reads a snapshot's CSS or markup runs in linear time**: `url(...)` and `@import` are read by
-  `shared/css-urls.ts`, never a pattern that scans on at each start, and a pattern for tags reads the markup between
-  style elements alone (`editMarkup`), never a style's text (`tests/unit/css-urls.test.ts`, `tests/unit/dom-snapshot.test.ts`).
+  `shared/css-urls.ts`, never a pattern that scans on at each start, and a tag pattern reads only the markup between
+  style elements (`editMarkup`; `tests/unit/css-urls.test.ts`, `tests/unit/dom-snapshot.test.ts`).
 - **A render counts what it costs as it goes**: `renderSnapshotHtml` gives up past `MAX_RENDER_NODES` visited,
   `MAX_RENDER_REFERENCES` followed or `MAX_RENDER_CHARS` written, child frames included; a new piece of output goes
   through its `write` (`tests/unit/dom-snapshot.test.ts`).
 - **`restoreSnapshotState` runs first in every frame document** (picker and read-only), before anything installs over
   the page, and moves no keyboard focus out of the dashboard.
 - **The reporter's focus, hover and selection apply to the failure-time snapshot only** (`atFailure`,
-  `withPageInteraction`): they were read at test end. Their element paths use the format of
-  `@piwitests/core/page-interaction`, written by the reporter's `readPageInteraction` and read by the frame script.
-- **A trace format change is checked against recorded traces**: `scripts/record-live-state-traces.mjs` records the
-  E2E fixtures with any Playwright version; keep 1.60 and the latest.
+  `withPageInteraction`): they were read at test end. Their element paths are in `@piwitests/core/page-interaction`'s
+  format, which the reporter's `readPageInteraction` writes and the frame script reads.
+- **`TRACE_FORMAT` lists every part of a trace, read or ignored** (`tests/unit/trace-format.test.ts`): a Playwright
+  upgrade records `scripts/record-evidence-trace.mjs` again; `record-live-state-traces.mjs` records the E2E fixtures
+  (keep 1.60 and the latest).
 
 ## AI CLI providers
 
