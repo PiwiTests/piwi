@@ -5,9 +5,9 @@
     "status": "failed",
     "duration": 8853,
     "browserName": "Chromium",
-    "startedAt": 1795868524000,
+    "startedAt": 1795875466140,
     "locks": [],
-    "shardIndex": null
+    "shardIndex": 2
   },
   "parsedError": {
     "kind": "assertion-timeout",
@@ -35,8 +35,8 @@
     "isLocatorResolutionFailure": false
   },
   "timeline": {
-    "origin": 1795868524000,
-    "end": 1795868532853,
+    "origin": 1795875466140,
+    "end": 1795875474993,
     "testStart": 0,
     "failureAt": 8603,
     "failedStep": {
@@ -215,7 +215,7 @@
     "baseline": {
       "runId": 108,
       "executionId": 1132,
-      "startTime": 1796232544000,
+      "startTime": 1796239484000,
       "environment": "integration"
     },
     "baselineNote": null,
@@ -233,6 +233,36 @@
         "group": "browser",
         "failing": "light",
         "baseline": "dark"
+      },
+      {
+        "key": "worker",
+        "label": "Worker",
+        "group": "run",
+        "failing": "1",
+        "baseline": "3",
+        "informational": true
+      },
+      {
+        "key": "shardIndex",
+        "label": "Shard index",
+        "group": "run",
+        "failing": "2",
+        "baseline": null,
+        "informational": true
+      },
+      {
+        "key": "runner.timeZone",
+        "label": "Time zone",
+        "group": "runner",
+        "failing": "America/New_York",
+        "baseline": "UTC"
+      },
+      {
+        "key": "runner.tzVariable",
+        "label": "TZ variable",
+        "group": "runner",
+        "failing": "America/New_York",
+        "baseline": "unset"
       },
       {
         "key": "runner.nodeVersion",
@@ -256,11 +286,41 @@
         "baseline": "ubuntu24 20261102.1"
       },
       {
+        "key": "runner.utcOffsetMinutes",
+        "label": "UTC offset (minutes)",
+        "group": "runner",
+        "failing": "-300",
+        "baseline": "0",
+        "informational": true
+      },
+      {
+        "key": "runner.hostname",
+        "label": "Host name",
+        "group": "runner",
+        "failing": "fv-az207-3",
+        "baseline": "fv-az101-12",
+        "informational": true
+      },
+      {
         "key": "browser.browserVersion",
         "label": "Browser version",
         "group": "browser",
         "failing": "140.0.7339.16",
         "baseline": "141.0.7390.37"
+      },
+      {
+        "key": "browser.timeZone",
+        "label": "Time zone",
+        "group": "browser",
+        "failing": "America/New_York",
+        "baseline": "UTC"
+      },
+      {
+        "key": "browser.formatSample",
+        "label": "Formatting",
+        "group": "browser",
+        "failing": "1,234.5 · 1/1/2026, 10:04:05 PM",
+        "baseline": "1,234.5 · 1/2/2026, 3:04:05 AM"
       },
       {
         "key": "browser.userAgent",
@@ -280,7 +340,7 @@
       "url": "https://admin.example.com/api/session",
       "status": 200,
       "duration": 172,
-      "startTime": 1795868524120,
+      "startTime": 1795875466260,
       "failure": null,
       "serverLogs": null
     },
@@ -289,7 +349,7 @@
       "url": "https://admin.example.com/api/users",
       "status": 200,
       "duration": 104,
-      "startTime": 1795868524327,
+      "startTime": 1795875466467,
       "failure": null,
       "serverLogs": null
     },
@@ -298,7 +358,7 @@
       "url": "https://admin.example.com/api/roles",
       "status": 200,
       "duration": 64,
-      "startTime": 1795868524466,
+      "startTime": 1795875466606,
       "failure": null,
       "serverLogs": null
     },
@@ -307,7 +367,7 @@
       "url": "https://admin.example.com/api/users?page=1",
       "status": 200,
       "duration": 340,
-      "startTime": 1795868527223,
+      "startTime": 1795875469363,
       "failure": null,
       "serverLogs": null
     }
@@ -326,14 +386,14 @@
       "testCaseId": 46,
       "title": "Users table paginates 25 rows per page",
       "status": "failed",
-      "startedAt": 1795868524000
+      "startedAt": 1795875466140
     },
     {
       "id": 717,
       "testCaseId": 50,
       "title": "exports the monthly report as CSV",
       "status": "passed",
-      "startedAt": 1795868533053
+      "startedAt": 1795875475193
     }
   ],
   "lockHolders": [],
@@ -371,9 +431,9 @@
       "id": "load",
       "kind": "load",
       "label": "6 or more other tests running at once",
-      "sentence": "6 or more other tests were running at once in 7 of 8 failures and 1 of 11 passes.",
+      "sentence": "6 or more other tests were running at once in 6 of 8 failures and 1 of 11 passes.",
       "counts": {
-        "failuresWith": 7,
+        "failuresWith": 6,
         "failures": 8,
         "passesWith": 1,
         "passes": 11
@@ -384,8 +444,8 @@
       },
       "conditionLabel": "CPU ×4",
       "thresholdCount": 6,
-      "lift": 5.2,
-      "executionIds": [911, 750, 713, 659, 606, 518, 438]
+      "lift": 4.55,
+      "executionIds": [911, 750, 659, 606, 518, 438]
     },
     {
       "id": "alongside:51",

@@ -39,8 +39,8 @@ const suspect = (failing) => ({
   score: 1,
 });
 
-/** The failing run tested Integration, a deployed environment no server or deploy marker named the commit of. */
-const deployed = { environment: 'Integration', commit: null };
+/** The failing run tested Integration, whose latest deploy marker named the commit the run built. */
+const deployed = { environment: 'Integration', commit: SUSPECT_SCENE_RANGE.to };
 
 const summary = (failingWithCoverage) => ({
   changedFiles: 2,

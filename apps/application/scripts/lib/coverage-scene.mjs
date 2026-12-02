@@ -29,8 +29,9 @@ export const COVERAGE_SCENE_PROJECT = story.projectId;
 export const COVERAGE_SCENE_SUSPECT_LINES = {
   available: true,
   range: { from: commits[commits.length - 1].sha, to: commits[0].sha },
-  // The run tested Integration, a deployed environment no server or deploy marker of this project named the commit of.
-  deployed: { environment: 'Integration', commit: null },
+  // The run tested Integration, whose latest deploy marker named the commit the run built: the Playwright bump, one
+  // commit before the newest.
+  deployed: { environment: 'Integration', commit: commits[1].sha },
   summary: {
     changedFiles: 2,
     changedLines: 13,

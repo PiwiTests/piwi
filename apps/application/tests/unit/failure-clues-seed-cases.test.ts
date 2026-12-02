@@ -77,9 +77,8 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
     const report = buildFailureClues(loadInput('payTimeoutEarlier'));
     // The disabled button and the confirm dialog lead; the Pay click ran almost
     // the whole test timeout, so the budget clue joins the story members; the
-    // resolved-locator page-structure change stays medium, the environment diff
-    // against the last pass stays weak, and the slow quote's history as a flake
-    // suspect comes last.
+    // resolved-locator page-structure change stays medium, and the slow quote's
+    // history as a flake suspect comes last.
     expect(ranking(report)).toEqual([
       ['element-present-but-blocked', 'strong'],
       ['dialog-open-on-failure', 'strong'],
@@ -87,7 +86,6 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
       ['slow-request-overlapping-failure', 'medium'],
       ['timeout-budget', 'medium'],
       ['page-structure-changed', 'medium'],
-      ['environment-changed', 'weak'],
       ['known-flake-suspect', 'weak'],
     ]);
     expect(report.story?.id).toBe('blocked-by-pending-request');
@@ -111,7 +109,8 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
 
   test("usersTablePageSize — cluster #10, toHaveCount on getByRole('row')", () => {
     const report = buildFailureClues(loadInput('usersTablePageSize'));
-    // A Playwright-version and color-scheme diff only, so environment stays weak.
+    // Its run's second shard ran on another runner, in another time zone, on a newer image: a runner and version
+    // diff only, so environment stays weak.
     expect(ranking(report)).toEqual([
       ['environment-changed', 'weak'],
       ['known-flake-suspect', 'weak'],

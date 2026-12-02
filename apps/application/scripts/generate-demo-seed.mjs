@@ -1022,9 +1022,9 @@ const PROJECT_CONFIGS = {
  * before it failed again.
  */
 const CLUSTER_FIXES = {
-  1: { verification: 'regressed', openHours: 14, quiet: [3, 5] },
-  6: { verification: 'stopped-failing', openHours: 9, quiet: [0, 3] },
-  10: { verification: 'diagnosis-verified', openHours: 26, quiet: [0, 3] },
+  1: { verification: 'regressed', quiet: [3, 5] },
+  6: { verification: 'stopped-failing', quiet: [0, 3] },
+  10: { verification: 'diagnosis-verified', quiet: [0, 3] },
 };
 
 /** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
@@ -1073,7 +1073,7 @@ function projectSchedule(projectId, releases = new Map()) {
     if (release && index > 0) runs.push({ startMs: event.startMs + 40 * 60_000, kind: 'smoke', release: null });
     runs.push({ ...event, release });
   });
-  return runs;
+  return runs.sort((a, b) => b.startMs - a.startMs);
 }
 
 /** The checkout project's releases, by the position of the run each was tagged from (0 is its newest run). */
@@ -1763,7 +1763,7 @@ for (const proj of DEMO_PROJECTS) {
     const baseUrls = proj.id === 1 ? CHECKOUT_BASE_URLS[environment] : null;
     if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[0]);
     RUN_EVENTS.set(runId, event);
-    // A push run on a branch's few files runs the project's tests it selects; a smoke run, the @smoke test.
+    // A push run on a branch's few files is a partial run with its grep (`RUN_GREPS`); a smoke run runs the @smoke test.
     const partial = event.kind === 'smoke' || (event.kind === 'push' && i % 5 === 4);
     // Every run comes from the Jenkins job a re-run of its failures goes to.
     const job = rerunActionOf(proj.id, environment).target.fields.job;
@@ -2066,6 +2066,8 @@ for (const proj of DEMO_PROJECTS) {
               ? Math.max(caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS, caseStartMs + evidenceTimes.requests[own])
               : requestStartMs;
           if (own < 0) requestStartMs += (req.duration ?? 0) + SEED_REQUEST_GAP_MS;
+          // A request that would still be running when its test ended never went out.
+          if (own < 0 && startTime + (req.duration ?? 0) > caseStartMs + caseDuration) continue;
           NETWORK_REQUESTS.push({
             id: nrId++,
             test_runs_case_id: trcIdVal,
@@ -2851,7 +2853,7 @@ const RESOURCE_OCCURRENCES = [];
 // Where each run executed, as the reporter and the capture fixtures record it
 // (`shared/demo/demo-environments.mjs`): every run's CI runner and each
 // project's page, the newest three runs of each project on a newer runner
-// image, one checkout run on the self-hosted Paris runner, the sharded web
+// image, the oldest passing checkout run on the self-hosted Paris runner, the sharded web
 // run's second shard in another time zone, and the checkout API's clock 3 s
 // ahead on a recent checkout run. The markers the server writes for them are
 // replayed below, once the incident runs are known.
@@ -2896,9 +2898,13 @@ const SNAPSHOTS_BY_RUN = new Map();
   };
   for (const runs of byProject.values()) {
     runs.sort((a, b) => b.start_time - a.start_time || b.id - a.id);
+    // The Paris runner took the oldest passing full checkout CI run, long before any failure's last pass.
+    const parisRun = runs.findLast(
+      (run) => run.project_id === 1 && run.origin === 'ci' && run.status === 'passed' && run.is_full_run === 1,
+    );
     runs.forEach((run, index) => {
       const newer = index < 3;
-      const paris = run.project_id === 1 && index === 5;
+      const paris = run === parisRun;
       if (run.shard_total === 2) {
         push(run, demoCiRunner({ shardIndex: 1, newerImage: newer }));
         push(run, demoCiRunner({ shardIndex: 2, newerImage: newer, timeZone: 'America/New_York', host: 'fv-az207-3' }));
@@ -3489,7 +3495,8 @@ const CLUSTER_TRIAGE = {
  *
  * A fix that held landed in the run straight after the cluster's newest
  * failure. A regression is the opposite shape — the cluster went quiet and the
- * failure returned — so its landing run comes from a gap between two failures.
+ * failure returned — so its fix landed in the first run of a gap between two
+ * failures.
  *
  * Returns null when the cluster still fails in the project's newest run: there
  * is no later run in which anything could have been observed to pass, and
@@ -3502,30 +3509,33 @@ function fixLandedRun(stats, verification, newestRunIdOfProject) {
       const newer = stats.failedRuns[i];
       const older = stats.failedRuns[i + 1];
       // More than one id apart means a run in between with no failure.
-      if (older.runId - newer.runId > 1) {
-        return { runId: newer.runId + 1, startMs: Math.round((newer.startMs + older.startMs) / 2) };
-      }
+      if (older.runId - newer.runId > 1) return { runId: older.runId - 1 };
     }
     return null;
   }
 
   if (stats.lastRunId === null || stats.lastRunId <= newestRunIdOfProject) return null;
-  return { runId: stats.lastRunId - 1, startMs: stats.lastStartMs };
+  return { runId: stats.lastRunId - 1 };
 }
 
-/** The resolution columns for a cluster, or nothing when no fix can be placed. */
+/**
+ * The resolution columns for a cluster, or nothing when no fix can be placed: dated as the server records a fix, at
+ * its landing run's start, with the time to resolution running from the start of the run the cluster was first seen
+ * in (`server/utils/fix-verification.ts`).
+ */
 function buildClusterFix(story, stats) {
   const fix = CLUSTER_FIXES[story.clusterId];
   if (!fix) return {};
 
   const landed = fixLandedRun(stats, fix.verification, newestRunByProject[story.projectId]);
   if (!landed) throw new Error(`Cluster ${story.clusterId} has no run a fix could have landed in`);
+  const landedSec = TEST_RUNS.find((run) => run.id === landed.runId).start_time;
 
   return {
     fix_landed_run_id: landed.runId,
-    fix_landed_at: Math.floor(landed.startMs / 1000),
+    fix_landed_at: landedSec,
     fix_commit: `demo${String(story.clusterId).padStart(3, '0')}`,
-    time_to_resolution_ms: fix.openHours * 3600 * 1000,
+    time_to_resolution_ms: landedSec * 1000 - stats.firstStartMs,
     fix_verification: fix.verification,
   };
 }
@@ -4800,13 +4810,13 @@ const RUN_TARGETS = [
   },
 ];
 
-// The default demo identity starred two projects the day after each was created, so they lead its sidebar and
-// Home's Project health.
-const PROJECT_STARS = [5, 2].map((projectId, i) => ({
+// The default demo identity starred two projects, Web Dashboard first, the day after the newer of them was created,
+// so they lead its sidebar and Home's Project health in that order.
+const PROJECT_STARS = [5, 2].map((projectId, i, starred) => ({
   id: i + 1,
   user_id: DEFAULT_DEMO_USER.id,
   project_id: projectId,
-  created_at: (projectCreatedAt(projectId) + 86_400) * 1000,
+  created_at: (Math.max(...starred.map(projectCreatedAt)) + 86_400) * 1000 + i,
 }));
 
 const ROLE_BINDINGS = [];
@@ -6888,6 +6898,20 @@ const FLAKE_FIX_COMMITS = {
 // columns from their JSON-embedded counterparts and skew the timeline).
 const D = '(SELECT delta_sec FROM _rebase)';
 const D_MS = `(SELECT delta_sec FROM _rebase) * 1000`;
+/**
+ * A day-keyed row's `day` (`analytics_daily_rollups`, `coverage_daily`), moved as the rebase moves its project's
+ * nightly run on that day, so the days a project rolled up stay next to the runs it stores at any load time.
+ */
+const DAY_SHIFT_SQL = (() => {
+  const nightly = Object.entries(PROJECT_CONFIGS)
+    .map(([id, cfg]) => {
+      const [h, m] = cfg.nightly.split(':').map(Number);
+      return `WHEN ${id} THEN ${(h * 60 + m) * 60}`;
+    })
+    .join(' ');
+  const midnight = `CAST(strftime('%s', day) AS INTEGER)`;
+  return `date(day, printf('%+d days', (${midnight} + CASE project_id ${nightly} ELSE 0 END + ${D}) / 86400 - ${midnight} / 86400))`;
+})();
 
 // Shift a JSON array column's per-element ms timestamp (`$.field`) in place,
 // preserving element order (json_each iterates in array order). Elements that
@@ -6930,8 +6954,8 @@ const REBASE_SQL = [
   `UPDATE coverage_fragments SET created_at = created_at + ${D}, last_seen_at = last_seen_at + ${D};`,
   `UPDATE coverage_executable SET created_at = created_at + ${D};`,
   `UPDATE coverage_reports SET created_at = created_at + ${D}, updated_at = updated_at + ${D};`,
-  `UPDATE coverage_daily SET day = date(day, printf('%+d days', ${D} / 86400)), commit_seen_at = commit_seen_at + ${D}, computed_at = computed_at + ${D};`,
-  `UPDATE analytics_daily_rollups SET day = date(day, printf('%+d days', ${D} / 86400)), computed_at = computed_at + ${D};`,
+  `UPDATE coverage_daily SET day = ${DAY_SHIFT_SQL}, commit_seen_at = commit_seen_at + ${D}, computed_at = computed_at + ${D};`,
+  `UPDATE analytics_daily_rollups SET day = ${DAY_SHIFT_SQL}, computed_at = computed_at + ${D};`,
   // fix_landed_at and announced_at are nullable; NULL + delta stays NULL, so no guard is needed.
   `UPDATE failure_clusters SET created_at = created_at + ${D}, updated_at = updated_at + ${D}, fix_landed_at = fix_landed_at + ${D}, announced_at = announced_at + ${D};`,
   `UPDATE test_run_resource_reports SET updated_at = updated_at + ${D};`,
@@ -8605,31 +8629,36 @@ for (const project of PROJECTS) {
   }
 }
 
-// ── Deploys of the checkout project's Staging (rng-free) ──────────────────
-// Staging is a deployed environment: its deploy pipeline posts a deploy marker with the commit it deployed, half an
-// hour before the first Staging run that tested it, so each Staging run reads its deployed commit from the latest
-// one and the Changes tab, the failure pages and the environment's activity name its deploys.
-const STAGING_ENVIRONMENT_ID = seedEnvironmentId(1, 'staging');
+// ── Deploys of each project's CI environment (rng-free) ──────────────────
+// Each project's CI environment (`PROJECT_CONFIGS`, Staging or Integration) is deployed: unless the project declines
+// markers, its deploy pipeline posts a deploy marker with the commit it deployed, half an hour before the first run
+// there that tested it, so each run reads its deployed commit from the latest one, and the Changes tab, the failure
+// pages, the pass reuse forecast and the environment's activity name its deploys.
 const DEPLOY_MARKERS = [];
-{
-  const stagingRuns = TEST_RUNS.filter(
-    (run) => run.project_id === 1 && run.environment_id === STAGING_ENVIRONMENT_ID,
+for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
+  // A project that declines markers posts none.
+  if (PROJECTS.find((p) => p.id === Number(projectId)).capabilities?.markers === 'declined') continue;
+  const environmentId = seedEnvironmentId(Number(projectId), cfg.environment);
+  const name = cfg.environment[0].toUpperCase() + cfg.environment.slice(1);
+  const runs = TEST_RUNS.filter(
+    (run) => run.project_id === Number(projectId) && run.environment_id === environmentId,
   ).sort((a, b) => a.start_time - b.start_time || a.id - b.id);
   let deployed = null;
-  for (const run of stagingRuns) {
+  let count = 0;
+  for (const run of runs) {
     const meta = typeof run.metadata === 'string' ? JSON.parse(run.metadata) : run.metadata;
     const commit = meta?.scm?.commit ?? null;
     if (!commit || commit === deployed) continue;
     deployed = commit;
     const at = run.start_time - 1800;
     DEPLOY_MARKERS.push({
-      project_id: 1,
+      project_id: Number(projectId),
       occurred_at: at,
-      label: `Staging deploy ${DEPLOY_MARKERS.length + 1}`,
+      label: `${name} deploy ${++count}`,
       description: 'Posted by the deploy pipeline.',
       category: 'deploy',
-      environment: 'staging',
-      environment_id: STAGING_ENVIRONMENT_ID,
+      environment: cfg.environment,
+      environment_id: environmentId,
       commit: commit.toLowerCase(),
       source: 'manual',
       run_id: null,

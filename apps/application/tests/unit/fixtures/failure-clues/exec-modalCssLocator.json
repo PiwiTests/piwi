@@ -5,7 +5,7 @@
     "status": "failed",
     "duration": 10152,
     "browserName": "Chromium",
-    "startedAt": 1796230391625,
+    "startedAt": 1796237333813,
     "locks": [],
     "shardIndex": null
   },
@@ -35,8 +35,8 @@
     "isLocatorResolutionFailure": true
   },
   "timeline": {
-    "origin": 1796230391625,
-    "end": 1796230401777,
+    "origin": 1796237333813,
+    "end": 1796237343965,
     "testStart": 0,
     "failureAt": 9902,
     "failedStep": {
@@ -245,7 +245,7 @@
     "baseline": {
       "runId": 99,
       "executionId": 1080,
-      "startTime": 1796212324000,
+      "startTime": 1796219264000,
       "environment": "integration"
     },
     "baselineNote": null,
@@ -259,7 +259,7 @@
       "url": "https://design.example.com/components/button",
       "status": 200,
       "duration": 36,
-      "startTime": 1796230391745,
+      "startTime": 1796237333933,
       "failure": null,
       "serverLogs": null
     },
@@ -268,7 +268,7 @@
       "url": "https://design.example.com/assets/tokens-D2mXq.css",
       "status": 200,
       "duration": 16,
-      "startTime": 1796230391816,
+      "startTime": 1796237334004,
       "failure": null,
       "serverLogs": null
     },
@@ -277,7 +277,7 @@
       "url": "https://design.example.com/assets/components-Bq7Yz.js",
       "status": 200,
       "duration": 41,
-      "startTime": 1796230391867,
+      "startTime": 1796237334055,
       "failure": null,
       "serverLogs": null
     },
@@ -286,7 +286,7 @@
       "url": "https://design.example.com/fonts/Inter-Variable.woff2",
       "status": 200,
       "duration": 39,
-      "startTime": 1796230391943,
+      "startTime": 1796237334131,
       "failure": null,
       "serverLogs": null
     }
@@ -295,7 +295,7 @@
     {
       "type": "pageerror",
       "text": "TypeError: Cannot read properties of undefined (reading 'activate')",
-      "timestamp": 1796230396277,
+      "timestamp": 1796237338465,
       "location": "https://design.example.com/assets/modal-C7hQx2.js:1:1380"
     }
   ],
@@ -312,21 +312,21 @@
       "testCaseId": 27,
       "title": "Button primary variant renders correctly",
       "status": "passed",
-      "startedAt": 1796230384000
+      "startedAt": 1796237326188
     },
     {
       "id": 1110,
       "testCaseId": 31,
       "title": "Modal with large content scrolls correctly",
       "status": "failed",
-      "startedAt": 1796230391625
+      "startedAt": 1796237333813
     },
     {
       "id": 1114,
       "testCaseId": 35,
       "title": "Table pagination works correctly",
       "status": "passed",
-      "startedAt": 1796230401977
+      "startedAt": 1796237344165
     }
   ],
   "lockHolders": [],
