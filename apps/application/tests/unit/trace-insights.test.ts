@@ -192,6 +192,8 @@ describe('buildTraceCallStack', () => {
     expect(await read(sourceReader({}, { [`src@${hash}.txt`]: 'from resources' }), hash)).toBe('from resources');
     // A name that only starts with the hash's characters is another file.
     expect(await read(sourceReader({ [`src/${hash}0.js`]: 'x', [`src/${other}.js`]: 'y' }), hash)).toBeNull();
+    // A trace in the src/ layout holds no src@ resource: a file it lacks is not looked for there.
+    expect(await read(sourceReader({ [`src/${other}.js`]: 'y' }, { [`src@${hash}.txt`]: 'pooled' }), hash)).toBeNull();
   });
 
   test('degrades to source: null frames when the trace has no embedded sources', async () => {
