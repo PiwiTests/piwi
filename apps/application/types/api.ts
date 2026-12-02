@@ -979,8 +979,41 @@ export interface TraceActionResponse {
   facts?: CallLogFacts;
   /** Its whole error, secrets hidden. */
   error?: string;
+  /**
+   * What the call returned, each part of its result as the trace viewer prints it (`value: "Evidence"`,
+   * `page: <Page>`), secrets hidden and a long value cut.
+   */
+  returned?: Record<string, string>;
+  /** An assertion's matcher, what it expected and, when it failed, what it received. */
+  assertion?: TraceAssertion;
+  /** The attachments the action made (`testInfo.attach`): their names and types. */
+  attachments?: TraceActionAttachment[];
   /** Its stack, each frame with its source when the trace embeds it. */
   stack?: TraceCallStackResponse;
+}
+
+/** An assertion of a trace (`expect(locator).toHaveText('Paid')`), as the action's details show it. */
+export interface TraceAssertion {
+  /** Its matcher (`toHaveText`). */
+  matcher?: string;
+  /** Whether it was negated (`expect(…).not.toBeVisible()`). */
+  negated: boolean;
+  /** The element it read, as a Playwright locator. */
+  locator?: string;
+  /** What it expected, as Playwright printed it; hidden when the element holds a secret. */
+  expected?: string;
+  /** What it received, when it failed; hidden when the element holds a secret. */
+  received?: string;
+  /** The timeout it failed after, in milliseconds. */
+  timeoutMs?: number;
+  /** The message the test gave it (`expect(price, 'the mocked price')`). */
+  message?: string;
+}
+
+/** An attachment a trace action made: its body is one of the execution's attachments, by name. */
+export interface TraceActionAttachment {
+  name: string;
+  contentType: string;
 }
 
 /** One request from the trace's HAR-like network stream (headers masked server-side). */

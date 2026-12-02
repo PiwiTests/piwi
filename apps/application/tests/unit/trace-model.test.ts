@@ -148,6 +148,31 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     expect(JSON.stringify(logs)).not.toContain('a@b.test');
   });
 
+  test("an action's details: what its call returned, an assertion's details and the attachments it made", async () => {
+    const evaluates = model.actions.filter((a) => a.title === 'Evaluate');
+    const returned = await Promise.all(evaluates.map(async (a) => (await details(a.id)).returned?.value));
+    expect(returned).toContain('{ price: 42 }');
+    expect((await details(model.actions.find((a) => a.title === 'Create page')!.id)).returned).toEqual({
+      page: '<Page>',
+    });
+
+    expect((await details(byTitle('the mocked price').id)).assertion).toEqual({
+      matcher: 'toBe',
+      negated: false,
+      expected: '41',
+      received: '42',
+      message: 'the mocked price',
+    });
+    const enabled = await details(byTitle("Expect \"toBeEnabled\" getByRole('button', { name: 'Pay now' })").id);
+    expect(enabled.assertion).toMatchObject({ matcher: 'toBeEnabled', expected: 'enabled', received: 'disabled' });
+    expect(enabled.assertion?.timeoutMs).toBe(500);
+    expect((await details(byTitle(CONFIRM).id)).assertion).toBeUndefined();
+
+    expect((await details(byTitle('Attach "form-state"').id)).attachments).toEqual([
+      { name: 'form-state', contentType: 'text/plain' },
+    ]);
+  });
+
   test('an id the model does not list has no details', async () => {
     expect((await details('nope@1')).status).toBe('no-action');
   });
@@ -281,6 +306,26 @@ describe("what an action's details hide", () => {
     );
     const shown = JSON.stringify(await details('call@1'));
     for (const secret of [TOKEN, 'OAUTHCODE123', 'SECRET123', 'hunter2']) expect(shown).not.toContain(secret);
+  });
+
+  test('what a call read from a field that holds a secret, and the credentials of what any call returned', async () => {
+    const { details } = synthetic([
+      ...call('call@1', 'inputValue', { selector: 'internal:label="Password"i' }, [], {
+        result: { value: 'hunter2pw' },
+      }),
+      ...call(
+        'call@2',
+        'textContent',
+        { selector: '#pw' },
+        [{ type: 'log', message: '  locator resolved to <input type="password" id="pw"/>' }],
+        { result: { value: 'hunter3pw' } },
+      ),
+      ...call('call@3', 'evaluateExpression', { expression: '() => token' }, [], { result: { value: { s: TOKEN } } }),
+    ]);
+    const shown = await Promise.all(['call@1', 'call@2', 'call@3'].map(details));
+    expect(shown[0]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[1]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(JSON.stringify(shown)).not.toMatch(new RegExp(`hunter2pw|hunter3pw|${TOKEN}`));
   });
 
   test("the arguments a library trace records: a credential's, a header's, a cookie's and a keyboard's text", async () => {

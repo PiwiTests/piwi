@@ -11,6 +11,7 @@ import {
   hideSecretsInText,
   isSecretLocator,
   isSecretName,
+  namesSecretField,
 } from '@piwitests/core/mask';
 import { hideStepTextSecrets } from '@piwitests/core/step-analysis';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
@@ -25,6 +26,7 @@ import type {
   TraceModelEvent,
   TraceSnapshotPhase,
 } from '../../types/api';
+import { readAssertion } from './trace-call-values';
 import { SHOWN_CONTEXT_OPTIONS, type ParsedTraceData, type TraceAction, type TraceSourceFrame } from './trace-events';
 import {
   buildTraceCallStack,
@@ -296,9 +298,17 @@ function shownParams(action: TraceAction): Record<string, unknown> | undefined {
   return out;
 }
 
-/** Whether an action's locator names a field that holds a secret (`getByLabel('Password')`). */
+/**
+ * Whether an action reads a field that holds a secret: its locator names one (`getByLabel('Password')`, a library
+ * call's `internal:label="Password"i`), or its call log says so (`namesSecretField`: it resolved to a password field).
+ */
 function readsSecretField(parts: readonly TraceAction[]): boolean {
-  return parts.some((a) => typeof a.params?.locator === 'string' && isSecretLocator(a.params.locator));
+  return parts.some(
+    (a) =>
+      (typeof a.params?.locator === 'string' && isSecretLocator(a.params.locator)) ||
+      (typeof a.params?.selector === 'string' && isSecretLocator(a.params.selector)) ||
+      (!!a.log?.length && namesSecretField(a.log.join('\n'))),
+  );
 }
 
 /**
@@ -327,8 +337,9 @@ export interface TraceActionInput {
 }
 
 /**
- * One action of the model in detail (`TraceActionResponse`): its arguments, call log, error and stack, a runner action
- * reading the call log and the error of the library calls that ran for it when it holds none of its own.
+ * One action of the model in detail (`TraceActionResponse`): its arguments, call log, error, return value, assertion,
+ * attachments and stack, a runner action reading those of the library calls that ran for it when it holds none of its
+ * own. What a call read from a field that holds a secret, its return value or what it expected, is hidden whole.
  */
 export async function buildTraceActionDetails(
   parsed: ParsedTraceData,
@@ -344,13 +355,23 @@ export async function buildTraceActionDetails(
   const response: TraceActionResponse = { status: 'ok', action: shown };
   const params = shownParams(parts.find((a) => a.params && Object.keys(a.params).length > 0) ?? action);
   if (params) response.params = params;
+  const secretField = readsSecretField(parts);
   const log = parts.flatMap((a) => a.log ?? []);
   if (log.length) {
-    response.log = shownLog(log.slice(0, 500), readsSecretField(parts));
+    response.log = shownLog(log.slice(0, 500), secretField);
     response.facts = callLogFacts(response.log);
   }
   const error = parts.find((a) => a.error?.message)?.error?.message;
   if (error) response.error = hideSecretsInError(stripAnsi(error)).slice(0, 5000);
+  const result = parts.findLast((a) => a.result)?.result;
+  if (result) {
+    response.returned = secretField
+      ? Object.fromEntries(Object.keys(result).map((key) => [key, HIDDEN_VALUE]))
+      : result;
+  }
+  if (shown.kind === 'expect') response.assertion = readAssertion({ parts, error: response.error, secretField });
+  const attachments = parts.flatMap((a) => a.attachments ?? []);
+  if (attachments.length) response.attachments = attachments;
   const options = { knownTestFilePath: input.knownTestFilePath, callId: id };
   response.stack = input.stacks
     ? await buildTraceCallStack(parsed, input.stacks, input.readSource, options)

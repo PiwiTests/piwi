@@ -15,6 +15,7 @@ import { pageErrorStackPlace, pageErrorText } from '#shared/error-text';
 import { sameCodeLocation } from '#shared/step-tree';
 import { traceCallAction } from '#shared/video-actions';
 import { safeStorageSegment } from './sanitize-filename';
+import { readCallResult } from './trace-call-values';
 
 /** A source position, as a trace records a call site or an error's stack frame. */
 export interface TraceSourceFrame {
@@ -56,6 +57,10 @@ export interface TraceAction {
   inlineStack?: TraceSourceFrame[];
   wallTime?: number;
   log?: string[];
+  /** What the call returned, each part of its result written as the trace viewer prints it (`readCallResult`). */
+  result?: Record<string, string>;
+  /** The attachments a runner action made (`testInfo.attach`): their names and types, their bodies left out. */
+  attachments?: Array<{ name: string; contentType: string }>;
   snapshotName?: string;
   beforeSnapshot?: string;
   afterSnapshot?: string;
@@ -331,6 +336,19 @@ function pageErrorEntry(params: unknown, timestamp: number): TraceConsoleEntry |
   return { type: 'pageerror', text, timestamp, location: placed ?? undefined };
 }
 
+/** The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden. */
+function readAttachments(value: unknown): TraceAction['attachments'] {
+  if (!Array.isArray(value)) return undefined;
+  const attachments = value
+    .filter((item): item is { name: string; contentType?: unknown } => typeof item?.name === 'string')
+    .slice(0, 50)
+    .map((item) => ({
+      name: hideSecretsInText(item.name).slice(0, 200),
+      contentType: typeof item.contentType === 'string' ? item.contentType.slice(0, 100) : 'application/octet-stream',
+    }));
+  return attachments.length ? attachments : undefined;
+}
+
 /** A thrown value that is no `Error` as Playwright serializes it (`{ s: 'boom' }`, `{ n: 42 }`), as text. */
 function thrownValueText(value: unknown): string {
   if (!value || typeof value !== 'object') return '';
@@ -415,6 +433,10 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         if (typeof evt.endTime === 'number') action.endTime = evt.endTime;
         const error = unwrapAfterError(evt.error);
         if (error) action.error = error;
+        const result = readCallResult(evt.result);
+        if (result) action.result = result;
+        const attachments = readAttachments(evt.attachments);
+        if (attachments) action.attachments = attachments;
         // Same v8/v9 split as the `before` event: v9 omits the pointer and emits a
         // `frame-snapshot` with `phase: 'after'`, named `after@${callId}` above.
         const afterSnapshot =
