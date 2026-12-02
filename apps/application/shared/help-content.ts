@@ -409,7 +409,7 @@ export const HELP_TOPICS = {
   // ── Project detail ────────────────────────────────────────────────────
   'project.runs-trend': {
     title: 'Run trend',
-    text: 'One stacked bar per run — failed anchored at the bottom, passed on top — following the filters above. A growing red base marks where things broke; skipped tests take two greys, the stronger one for test.fixme(). Hover a bar for the counts, click it to open the run.',
+    text: 'One stacked bar per run, newest on the right — failed anchored at the bottom, passed on top — following the page’s filters. A growing red base marks where things broke; skipped tests take two greys, the stronger one for test.fixme(). Hover a bar for the counts, click it to open the run.',
     doc: 'features/ui-overview#project-detail',
   },
   'project.flaky-tests': {

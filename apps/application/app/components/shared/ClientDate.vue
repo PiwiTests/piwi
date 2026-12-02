@@ -4,9 +4,12 @@ defineOptions({ inheritAttrs: false });
 const props = defineProps<{
   date: string | Date | number | null | undefined;
   dateOnly?: boolean;
+  /** Show how long ago ("3 hours ago"), the full date on hover. */
+  relative?: boolean;
 }>();
 
 const formatted = computed(() => prettyDateFormat(props.date, { dateOnly: props.dateOnly }));
+const relativeText = computed(() => (props.date == null ? '' : formatRelativeTime(props.date)));
 </script>
 
 <!--
@@ -17,6 +20,7 @@ const formatted = computed(() => prettyDateFormat(props.date, { dateOnly: props.
 -->
 <template>
   <ClientOnly>
-    <span v-bind="$attrs">{{ formatted }}</span>
+    <span v-if="relative" v-bind="$attrs" :title="formatted">{{ relativeText }}</span>
+    <span v-else v-bind="$attrs">{{ formatted }}</span>
   </ClientOnly>
 </template>

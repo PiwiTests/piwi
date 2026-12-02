@@ -10,6 +10,8 @@ const props = defineProps<{
   fixme?: number;
   /** Results an interruption cut short: in no outcome, a neutral segment that names the gap they leave. */
   interrupted?: number;
+  /** A shorter least width, for a bar sharing a table cell. */
+  narrow?: boolean;
 }>();
 
 const segments = computed(() => {
@@ -58,7 +60,8 @@ const accessibleLabel = computed(() => {
       :aria-valuemin="0"
       :aria-valuemax="total"
       :aria-valuenow="props.passed + props.failed + props.skipped + (props.didNotRun ?? 0) + (props.interrupted ?? 0)"
-      class="flex gap-0.5 h-2.5 w-full min-w-30 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700"
+      class="flex gap-0.5 h-2.5 w-full overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-700"
+      :class="narrow ? 'min-w-20' : 'min-w-30'"
     >
       <div
         v-for="seg in segments"

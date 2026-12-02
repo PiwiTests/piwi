@@ -893,18 +893,35 @@ function anchorsBySample(anchors) {
   return personas;
 }
 
+/** How long a block rendered once per width range has to lay out its copy on screen. */
+const SHOWN_COPY_WAIT_MS = 5000;
+
+/**
+ * The element `selector` matches, once one is attached: a lone match as it is, else the first that is visible (the
+ * copy on screen of a block rendered once per width range, which the guide engine's `queryShown` picks), else the first.
+ */
+async function shownCopy(page, selector) {
+  const all = page.locator(selector);
+  await all.first().waitFor({ state: 'attached', timeout: ANCHOR_WAIT_MS });
+  if ((await all.count()) === 1) return all.first();
+  const shown = page.locator(`${selector}:visible`).first();
+  return shown.waitFor({ timeout: SHOWN_COPY_WAIT_MS }).then(
+    () => shown,
+    () => all.first(),
+  );
+}
+
 /** Runs the `unfold` and `open` steps of `anchor`'s reveal, in order, as the engine does. */
 async function revealAnchor(page, anchor) {
   for (const step of anchor.reveal ?? []) {
     if ('unfold' in step) {
-      const toggle = page.locator(`[data-tour="${step.unfold}"]`).first();
-      await toggle.waitFor({ state: 'attached', timeout: ANCHOR_WAIT_MS });
+      const toggle = await shownCopy(page, `[data-tour="${step.unfold}"]`);
       await toggle.evaluate((node, folded) => {
         if (node instanceof HTMLElement && node.matches(folded)) node.click();
       }, FOLDED_TOGGLE);
     }
     if ('open' in step) {
-      const opener = page.locator(`[data-tour="${step.open}"]`).first();
+      const opener = await shownCopy(page, `[data-tour="${step.open}"]`);
       await opener.waitFor({ timeout: ANCHOR_WAIT_MS });
       if ((await page.locator(`[data-tour="${anchor.id}"]`).count()) === 0) await opener.click();
     }
@@ -939,9 +956,7 @@ async function checkParts(page, anchor) {
   for (const part of anchor.parts ?? []) {
     const label = `guide anchor ${anchor.id} shows its part ${part.id} at ${anchor.sample.route}`;
     try {
-      const element = page
-        .locator(`[data-tour="${anchor.id}"]`)
-        .first()
+      const element = (await shownCopy(page, `[data-tour="${anchor.id}"]`))
         .locator(`[data-tour-part="${part.id}"]`)
         .first();
       await element.waitFor({ state: 'attached', timeout: ANCHOR_WAIT_MS });
@@ -960,8 +975,7 @@ async function checkAnchor(page, anchor) {
   const label = `guide anchor ${anchor.id} shows at ${anchor.sample.route}`;
   try {
     await revealAnchor(page, anchor);
-    const element = page.locator(`[data-tour="${anchor.id}"]`).first();
-    await element.waitFor({ state: 'attached', timeout: ANCHOR_WAIT_MS });
+    const element = await shownCopy(page, `[data-tour="${anchor.id}"]`);
     await element.scrollIntoViewIfNeeded({ timeout: 10000 });
     const box = await element.boundingBox();
     const visible = await element.isVisible();

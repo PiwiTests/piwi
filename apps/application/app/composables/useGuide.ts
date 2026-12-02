@@ -3,7 +3,7 @@ import { docsUrl } from '#shared/docs';
 import { findGuideAnchor, type GuideAnchor } from '#shared/guide-anchors/index.mjs';
 import { escapeGuideHtml, guideMarkup } from '~/utils/guide/markup';
 import { changedQuery, guidePath, linkMatch, segmentLabel, type GuidePathSegment } from '~/utils/guide/path';
-import { anchorSelector, opensLayer, revealQuery, stopRoute } from '~/utils/guide/stops';
+import { anchorSelector, findAnchor, opensLayer, queryShown, revealQuery, stopRoute } from '~/utils/guide/stops';
 import type { GuidePoint, GuideRun, GuideStop } from '~/utils/guide/types';
 
 /** How long a stop waits for its anchor to render before it shows centered. */
@@ -244,10 +244,10 @@ function makeRoomBelow(element: Element, height: number): void {
 /** The first element `selector` matches once it renders, or `null` after `timeoutMs`. */
 async function rendered(selector: string, timeoutMs: number): Promise<Element | null> {
   const deadline = Date.now() + timeoutMs;
-  let found = document.querySelector(selector);
+  let found = queryShown(selector);
   while (!found && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 100));
-    found = document.querySelector(selector);
+    found = queryShown(selector);
   }
   return found;
 }
@@ -268,7 +268,7 @@ async function unfold(run: RunningGuide, section: string): Promise<void> {
   await pointAt(run, toggle);
   if (running !== run) return;
   // The page may have drawn the section again while the guide pointed at it.
-  const current = toggle.isConnected ? toggle : document.querySelector(anchorSelector(section));
+  const current = toggle.isConnected ? toggle : findAnchor(section);
   if (!(current instanceof HTMLElement)) return;
   if (current !== toggle && current.getAttribute('aria-expanded') !== 'false') return;
   run.moves.clicked.add(section);
@@ -282,13 +282,13 @@ async function unfold(run: RunningGuide, section: string): Promise<void> {
  * modal holding `target`, when `target` is not rendered, pointing at it first.
  */
 async function open(run: RunningGuide, opener: string, target: string): Promise<void> {
-  if (document.querySelector(anchorSelector(target))) return;
+  if (findAnchor(target)) return;
   const button = await rendered(anchorSelector(opener), REVEAL_WAIT_MS);
   if (!(button instanceof HTMLElement)) return;
   await pointAt(run, button);
-  if (running !== run || document.querySelector(anchorSelector(target))) return;
+  if (running !== run || findAnchor(target)) return;
   // The page may have drawn the opener again while the guide pointed at it.
-  const current = button.isConnected ? button : document.querySelector(anchorSelector(opener));
+  const current = button.isConnected ? button : findAnchor(opener);
   if (!(current instanceof HTMLElement)) return;
   run.moves.clicked.add(opener);
   current.click();
@@ -748,7 +748,7 @@ export function useGuide() {
         // No link named the tab the move selected: point at it now that it is selected.
         const revealed = revealQuery(anchor);
         if (!way?.toRoute && [...run.moves.query].some((key) => key in revealed)) {
-          await pointAt(run, selectedTab(anchor ? document.querySelector(anchorSelector(anchor.id)) : null));
+          await pointAt(run, selectedTab(anchor ? findAnchor(anchor.id) : null));
         }
       }
       if (running === run && anchor) await reveal(run, anchor);
@@ -823,8 +823,12 @@ export function useGuide() {
       const element = instance?.getActiveElement();
       if (!instance?.isActive() || run.moving || run.travelling || !element) return;
       if (element.id === CENTERED_ELEMENT_ID) return;
-      if (!element.isConnected) {
-        void goTo(run, instance.getActiveIndex() ?? 0, true);
+      // The page drew the target again, or a resize swapped the copy on screen of a block rendered per width range.
+      const index = instance.getActiveIndex() ?? 0;
+      const anchor = run.anchors[index];
+      const shown = anchor ? findAnchor(anchor.id) : null;
+      if (!element.isConnected || (shown && shown !== element)) {
+        void goTo(run, index, true);
         return;
       }
       const { top, left, width, height, bottom } = element.getBoundingClientRect();
@@ -859,7 +863,7 @@ export function useGuide() {
       const selector = anchor ? anchorSelector(anchor.id) : undefined;
       return {
         // Looked up again on every move; driver.js shows the stop centered when it finds nothing.
-        element: selector ? () => document.querySelector(selector) as Element : undefined,
+        element: selector ? () => queryShown(selector) as Element : undefined,
         waitForElement: selector ? TARGET_WAIT_MS : 0,
         popover: {
           title: guideMarkup(guideStop.title),
@@ -945,7 +949,7 @@ export function useGuide() {
     }
     for (const step of anchor?.reveal ?? []) {
       const control = 'unfold' in step ? step.unfold : 'open' in step ? step.open : undefined;
-      const found = control ? document.querySelector(anchorSelector(control)) : null;
+      const found = control ? findAnchor(control) : null;
       if (control && found) inner.push({ label: controlText(found), opened: run.moves.clicked.has(control) });
     }
     const root = new URL(router.resolve('/').href, window.location.origin).href;

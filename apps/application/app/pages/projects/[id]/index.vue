@@ -10,7 +10,6 @@ import type {
   FlakyTest,
   MarkersResponse,
 } from '~~/types/api';
-import { RUN_STATUS_SERIES, legendOf } from '~/utils/chart';
 import { drillQueryKey, parseDrillQuery, type DrillScope } from '~/utils/analytics-drilldown';
 import { projectRunScopeQuery, runInProjectScope, type ProjectRunScope } from '#shared/project-run-scope';
 import { joinOwnRuns, listsRun, ownRunMark } from '~/utils/own-run-mark';
@@ -329,6 +328,14 @@ const pagedRuns = computed(() =>
 );
 // A new sort starts from its first page.
 watch(runsSorting, () => (runsPage.value = 1), { deep: true });
+const runsPageCount = computed(() => Math.max(1, Math.ceil(tableRuns.value.length / RUNS_PAGE_SIZE)));
+/** "Runs 1–25 of 64": the rows of the page on screen. */
+const runsRange = computed(() => {
+  const total = tableRuns.value.length;
+  const first = (runsPage.value - 1) * RUNS_PAGE_SIZE + 1;
+  const last = Math.min(total, runsPage.value * RUNS_PAGE_SIZE);
+  return total > RUNS_PAGE_SIZE ? `Runs ${first}–${last} of ${total}` : `${total} run${total === 1 ? '' : 's'}`;
+});
 // A narrower filter (or a deleted run) can leave the page past the last one.
 watch(tableRuns, (rows) => {
   const last = Math.max(1, Math.ceil(rows.length / RUNS_PAGE_SIZE));
@@ -378,6 +385,7 @@ const filtersSummary = computed(() => {
   if (hiddenRuns.value.otherBranches > 0)
     hidden.push(hiddenRunsPhrase(hiddenRuns.value.otherBranches, 'other-branches'));
   if (hiddenRuns.value.partial > 0) hidden.push(hiddenRunsPhrase(hiddenRuns.value.partial, 'partial'));
+  if (drill.value) hidden.push(drillText.value ? `from Analytics: ${drillText.value}` : 'from Analytics');
   return filterBarSummary(filters.value, {
     environments: environmentFilterChoices.value.length > 0,
     environmentLabel: (value) => environmentFilterLabel(value, projectEnvironments.value),
@@ -610,12 +618,17 @@ const { rows: waitingRows } = await useWaitingRuns(Number(projectId), {
 });
 
 // The page scrolls inside its own body; each tab keeps its position for when
-// the user comes back to the project.
+// the user comes back to the project. From `lg` up the Runs tab fills the
+// height left and its table scrolls instead, keeping its own position; a new
+// page of runs starts at its top.
 const scrollEl = ref<HTMLElement | null>(null);
 useViewScroll(
   () => scrollEl.value,
   () => activeTab.value,
 );
+const runsTable = ref<{ $el?: HTMLElement } | null>(null);
+useViewScroll(() => runsTable.value?.$el, 'runs-list');
+watch(runsPage, () => runsTable.value?.$el?.scrollTo({ top: 0 }));
 
 // Rewrite an old ?tab= alias to its canonical value once the page is interactive;
 // `members` names a section of the Settings tab, so it keeps that section.
@@ -745,11 +758,10 @@ const runsColumns: TableColumn<TestRunSummary>[] = [
   { accessorKey: 'id', header: createSortHeader<TestRunSummary>('Run') },
   { accessorKey: 'status', header: createSortHeader<TestRunSummary>('Status') },
   { accessorKey: 'isFullRun', header: 'Scope' },
-  { id: 'browsers', accessorFn: (row) => row.browsers, header: 'Browsers' },
   { accessorKey: 'startTime', header: createSortHeader<TestRunSummary>('Started') },
   { accessorKey: 'environment', header: createSortHeader<TestRunSummary>('Environment') },
   { accessorKey: 'metadata', header: 'Branch / Commit' },
-  { accessorKey: 'duration', header: createSortHeader<TestRunSummary>('Test status / Dur.') },
+  { accessorKey: 'duration', header: createSortHeader<TestRunSummary>('Duration') },
   { id: 'actions', header: 'Actions' },
 ];
 
@@ -770,7 +782,7 @@ function onRunLinkClick(event: MouseEvent, runId: number) {
 }
 
 // The report links and the delete action share one row overflow menu, so the
-// table fits without a horizontal scroll at 1280 px.
+// table fits without a horizontal scroll at 1280 px with the sidebar open.
 function runMenuItems(run: TestRunSummary) {
   // In the desktop shell a `target="_blank"` menu link is inert, so open the
   // report through the shell instead (a window for viewable reports, a disk
@@ -1083,7 +1095,21 @@ const moreMenuItems = computed(() => {
           :has-runs="recentRuns.length > 0"
           :failures="headerFailures"
           @open="openHeaderTarget"
-        />
+        >
+          <!-- From xl up the Run trend sits in the header, on every tab; below, at the top of the Runs tab -->
+          <template v-if="filteredRuns.length > 0" #trend>
+            <ProjectRunTrend
+              embedded
+              :runs="filteredRuns"
+              :markers="visibleMarkers"
+              :marker-count="markers.length"
+              :hide-markers="projCapHidden('markers')"
+              :height="72"
+              @marker-click="handleMarkerClick"
+              @open-markers="markersOpen = true"
+            />
+          </template>
+        </ProjectHeader>
 
         <!-- The filters the header and every tab that reads run history follow -->
         <FiltersBlock
@@ -1107,10 +1133,21 @@ const moreMenuItems = computed(() => {
             :show-reset="false"
           />
           <template
-            v-if="hiddenRuns.partial > 0 || hiddenRuns.otherBranches > 0 || hiddenRuns.otherEnvironments > 0"
+            v-if="drill || hiddenRuns.partial > 0 || hiddenRuns.otherBranches > 0 || hiddenRuns.otherEnvironments > 0"
             #notes
           >
+            <p v-if="drill" data-testid="analytics-drill">
+              From Analytics<template v-if="drillText">: {{ drillText }}</template> ·
+              <button
+                type="button"
+                class="underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                @click="clearDrill"
+              >
+                Show every run
+              </button>
+            </p>
             <HiddenRunsNote
+              v-if="hiddenRuns.partial > 0 || hiddenRuns.otherBranches > 0 || hiddenRuns.otherEnvironments > 0"
               :partial-runs="hiddenRuns.partial"
               :other-branch-runs="hiddenRuns.otherBranches"
               :other-environment-runs="hiddenRuns.otherEnvironments"
@@ -1143,167 +1180,209 @@ const moreMenuItems = computed(() => {
           />
         </UDashboardToolbar>
 
-        <!-- RUNS TAB -->
-        <div v-if="activeTab === 'runs'" data-tour="project-runs-tab">
-          <p v-if="drill" class="text-xs text-muted mb-2" data-testid="analytics-drill">
-            From Analytics<template v-if="drillText">: {{ drillText }}</template> ·
-            <button
-              type="button"
-              class="underline decoration-dotted underline-offset-2 hover:decoration-solid"
-              @click="clearDrill"
-            >
-              Show every run
-            </button>
-          </p>
-          <ChartCard
+        <!-- RUNS TAB: from lg up it fills the height left, and its table scrolls -->
+        <div v-if="activeTab === 'runs'" class="flex flex-col gap-4 lg:flex-1 lg:min-h-64" data-tour="project-runs-tab">
+          <div
             v-if="filteredRuns.length > 0"
-            title="Run trend"
-            subtitle="One bar per run, newest on the right"
-            help="project.runs-trend"
-            :legend="legendOf(RUN_STATUS_SERIES)"
-            data-shot="run-trend"
-            data-tour="project-run-trend"
+            class="shrink-0 rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0 xl:hidden"
           >
-            <template #actions>
-              <UButton
-                v-if="!projCapHidden('markers')"
-                size="xs"
-                color="neutral"
-                variant="outline"
-                icon="i-lucide-milestone"
-                :label="`Markers (${markers.length})`"
-                data-tour="project-markers"
-                @click="markersOpen = true"
-              />
-            </template>
-            <TestRunsChart :test-runs="filteredRuns" :markers="visibleMarkers" @marker-click="handleMarkerClick" />
-          </ChartCard>
+            <ProjectRunTrend
+              embedded
+              :runs="filteredRuns"
+              :markers="visibleMarkers"
+              :marker-count="markers.length"
+              :hide-markers="projCapHidden('markers')"
+              :height="72"
+              @marker-click="handleMarkerClick"
+              @open-markers="markersOpen = true"
+            />
+          </div>
 
-          <UCard class="mt-4" data-shot="runs-table" data-tour="project-runs-table">
+          <UCard
+            class="lg:min-h-0 lg:flex lg:flex-col"
+            :ui="{ body: 'p-0 sm:p-0 max-sm:p-0 lg:min-h-0 lg:flex lg:flex-col' }"
+            data-shot="runs-table"
+            data-tour="project-runs-table"
+          >
+            <!-- One toolbar: the selection or the rows shown, then Kept runs only and the pages -->
             <div
-              v-if="selectedRunIds.length > 0"
-              class="flex items-center gap-3 px-3 py-2 mb-3 rounded-lg bg-primary-50 dark:bg-primary-900/20 border border-primary-200 dark:border-primary-800"
+              v-if="tableRuns.length > 0 || selectedRunIds.length > 0 || keptRunsData.total > 0"
+              class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 min-h-12"
+              data-testid="runs-toolbar"
             >
-              <span class="text-sm text-primary-700 dark:text-primary-300" aria-live="polite">
-                {{ selectedRunIds.length }} run{{ selectedRunIds.length > 1 ? 's' : '' }} selected
-              </span>
-              <UButton
-                v-if="selectedRunIds.length === 2"
-                icon="i-lucide-git-compare-arrows"
-                size="sm"
-                color="primary"
-                label="Compare"
-                @click="compareSelectedRuns"
-              />
-              <span v-else-if="selectedRunIds.length === 1" class="text-xs text-primary-500">
-                Select another run to compare
-              </span>
-              <UButton
-                v-if="canDeleteRuns"
-                icon="i-lucide-trash-2"
-                size="sm"
-                color="neutral"
-                variant="outline"
-                label="Delete"
-                :title="`Delete the ${selectedRunIds.length === 1 ? 'selected run' : `${selectedRunIds.length} selected runs`}`"
-                @click="deleteSelectedRuns"
-              />
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-x"
-                label="Clear"
-                @click="selectedRunIds = []"
-              />
+              <div class="flex flex-wrap items-center gap-2 min-w-0" aria-live="polite">
+                <template v-if="selectedRunIds.length > 0">
+                  <span class="text-sm font-semibold text-highlighted">
+                    {{ selectedRunIds.length }} run{{ selectedRunIds.length > 1 ? 's' : '' }} selected
+                  </span>
+                  <UButton
+                    v-if="selectedRunIds.length === 2"
+                    icon="i-lucide-git-compare-arrows"
+                    size="xs"
+                    color="primary"
+                    label="Compare"
+                    @click="compareSelectedRuns"
+                  />
+                  <span v-else-if="selectedRunIds.length === 1" class="text-xs text-muted">
+                    Select another run to compare
+                  </span>
+                  <UButton
+                    v-if="canDeleteRuns"
+                    icon="i-lucide-trash-2"
+                    size="xs"
+                    color="neutral"
+                    variant="outline"
+                    label="Delete"
+                    :title="`Delete the ${selectedRunIds.length === 1 ? 'selected run' : `${selectedRunIds.length} selected runs`}`"
+                    @click="deleteSelectedRuns"
+                  />
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    icon="i-lucide-x"
+                    label="Clear"
+                    @click="selectedRunIds = []"
+                  />
+                </template>
+                <span v-else-if="tableRuns.length > 0" class="text-xs text-muted tabular-nums" data-testid="runs-range">
+                  {{ runsRange }}
+                </span>
+              </div>
+
+              <div class="ml-auto flex items-center gap-3">
+                <div v-if="keptRunsData.total > 0" class="flex items-center gap-1.5">
+                  <label
+                    class="flex items-center gap-1.5 cursor-pointer select-none text-sm text-muted hover:text-default transition-colors"
+                    data-shot="kept-runs-toggle"
+                  >
+                    <UCheckbox v-model="keptOnly" size="sm" />
+                    Kept runs only ({{ filteredKeptRuns.length }})
+                  </label>
+                  <HelpHint topic="run.keep" />
+                </div>
+                <nav
+                  v-if="tableRuns.length > RUNS_PAGE_SIZE"
+                  class="flex items-center gap-1"
+                  aria-label="Pages of runs"
+                  data-testid="runs-pagination"
+                >
+                  <span v-if="selectedRunIds.length > 0" class="text-xs text-muted tabular-nums">
+                    {{ runsPage }} / {{ runsPageCount }}
+                  </span>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-chevron-left"
+                    aria-label="Previous page"
+                    title="Previous page"
+                    :disabled="runsPage <= 1"
+                    @click="runsPage--"
+                  />
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-chevron-right"
+                    aria-label="Next page"
+                    title="Next page"
+                    :disabled="runsPage >= runsPageCount"
+                    @click="runsPage++"
+                  />
+                </nav>
+              </div>
             </div>
 
-            <div v-if="keptRunsData.total > 0" class="flex items-center justify-end gap-1.5 mb-3">
-              <label
-                class="flex items-center gap-1.5 cursor-pointer select-none text-sm text-muted hover:text-default transition-colors"
-                data-shot="kept-runs-toggle"
-              >
-                <UCheckbox v-model="keptOnly" size="sm" />
-                Kept runs only ({{ filteredKeptRuns.length }})
-              </label>
-              <HelpHint topic="run.keep" />
-            </div>
+            <!-- Bounded from lg up, so the runs table keeps its room however many rows wait -->
+            <ProjectWaitingRuns
+              v-if="!keptOnly && !drill?.period"
+              class="shrink-0 px-3 sm:px-4 lg:max-h-36 lg:overflow-y-auto"
+              :rows="waitingRows"
+            />
 
-            <ProjectWaitingRuns v-if="!keptOnly && !drill?.period" :rows="waitingRows" />
-
-            <!-- md+ : the runs table; below md a card list keeps it scroll-free -->
-            <div class="hidden md:block">
-              <UTable
-                v-if="tableRuns.length > 0"
-                v-model:sorting="runsSorting"
-                :sorting-options="{ manualSorting: true }"
-                :data="pagedRuns"
-                :columns="runsColumns"
-                :ui="{
-                  base: 'w-full border-separate border-spacing-0',
-                  thead: '[&>tr]:bg-elevated/50 [&>tr]:after:content-none',
-                  tbody: '[&>tr]:last:[&>td]:border-b-0 [&>tr]:hover:bg-gray-50 dark:[&>tr]:hover:bg-gray-900/50',
-                  th: 'first:rounded-l-lg last:rounded-r-lg border-y border-default first:border-l last:border-r',
-                  td: 'border-b border-default',
-                }"
-              >
-                <template #select-header>
-                  <input
-                    type="checkbox"
-                    :checked="allRunsSelected"
-                    :indeterminate.prop="someRunsSelected"
-                    class="cursor-pointer size-4 accent-primary"
-                    :aria-label="allRunsSelected ? 'Deselect all runs' : 'Select all runs'"
-                    @change="toggleAllRuns"
-                  />
-                </template>
-                <template #select-cell="{ row }">
-                  <input
-                    type="checkbox"
-                    :checked="isRunSelected(row.original.id)"
-                    class="cursor-pointer size-4 accent-primary"
-                    :aria-label="`Select run #${row.original.id}`"
-                    @click.stop="toggleRunSelection(row.original.id)"
-                  />
-                </template>
-                <template #id-cell="{ row }">
-                  <div class="flex items-center gap-2">
-                    <a
-                      :href="runHref(row.original.id)"
-                      class="text-primary hover:underline font-medium"
-                      @click="onRunLinkClick($event, row.original.id)"
-                    >
-                      Run #{{ row.original.id }}
-                    </a>
-                    <DeferredTooltip v-if="row.original.keptAt" :text="describeKeep(row.original)">
-                      <UIcon
-                        name="i-lucide-lock"
-                        class="size-3.5 shrink-0 text-muted"
-                        :aria-label="`Run #${row.original.id} is kept forever`"
-                      />
-                    </DeferredTooltip>
-                    <span v-if="row.original.label" class="text-xs text-gray-500 dark:text-gray-400 truncate max-w-32">
-                      {{ row.original.label }}
-                    </span>
-                    <span
-                      v-if="ownMark(row.original)"
-                      class="text-xs text-muted truncate max-w-48"
-                      data-testid="own-run-mark"
-                      >{{ ownMark(row.original) }}</span
-                    >
-                  </div>
-                </template>
-                <template #status-cell="{ row }">
-                  <RunStatusBadge
-                    :status="row.original.status"
-                    class="cursor-pointer"
-                    @click="openRun(row.original.id)"
-                  />
-                </template>
-                <template #isFullRun-header>
-                  <span class="inline-flex items-center gap-1">Scope <HelpHint topic="run.partial" /></span>
-                </template>
-                <template #isFullRun-cell="{ row }">
+            <!-- md+ : the runs table, its header row kept in view; below md a card list keeps it scroll-free -->
+            <UTable
+              v-if="tableRuns.length > 0"
+              ref="runsTable"
+              v-model:sorting="runsSorting"
+              sticky
+              data-testid="runs-list"
+              :sorting-options="{ manualSorting: true }"
+              :data="pagedRuns"
+              :columns="runsColumns"
+              class="hidden md:block lg:min-h-0"
+              :ui="{
+                base: 'w-full border-separate border-spacing-0',
+                thead: '[&>tr]:bg-elevated [&>tr]:after:content-none',
+                tbody: '[&>tr]:last:[&>td]:border-b-0 [&>tr]:hover:bg-gray-50 dark:[&>tr]:hover:bg-gray-900/50',
+                th: 'px-2 py-2.5 whitespace-nowrap border-y border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
+                td: 'px-2 py-2 border-b border-default first:ps-3 last:pe-3 sm:first:ps-4 sm:last:pe-4',
+              }"
+            >
+              <template #select-header>
+                <input
+                  type="checkbox"
+                  :checked="allRunsSelected"
+                  :indeterminate.prop="someRunsSelected"
+                  class="cursor-pointer size-4 accent-primary"
+                  :aria-label="allRunsSelected ? 'Deselect all runs' : 'Select all runs'"
+                  @change="toggleAllRuns"
+                />
+              </template>
+              <template #select-cell="{ row }">
+                <input
+                  type="checkbox"
+                  :checked="isRunSelected(row.original.id)"
+                  class="cursor-pointer size-4 accent-primary"
+                  :aria-label="`Select run #${row.original.id}`"
+                  @click.stop="toggleRunSelection(row.original.id)"
+                />
+              </template>
+              <template #id-cell="{ row }">
+                <div class="flex items-center gap-1.5">
+                  <a
+                    :href="runHref(row.original.id)"
+                    class="text-primary hover:underline font-medium"
+                    @click="onRunLinkClick($event, row.original.id)"
+                  >
+                    Run #{{ row.original.id }}
+                  </a>
+                  <DeferredTooltip v-if="row.original.keptAt" :text="describeKeep(row.original)">
+                    <UIcon
+                      name="i-lucide-lock"
+                      class="size-3.5 shrink-0 text-muted"
+                      :aria-label="`Run #${row.original.id} is kept forever`"
+                    />
+                  </DeferredTooltip>
+                  <span
+                    v-if="row.original.label"
+                    class="text-xs text-muted truncate max-w-20"
+                    :title="row.original.label"
+                  >
+                    {{ row.original.label }}
+                  </span>
+                  <span
+                    v-if="ownMark(row.original)"
+                    class="text-xs text-muted truncate max-w-20"
+                    :title="ownMark(row.original) ?? undefined"
+                    data-testid="own-run-mark"
+                    >{{ ownMark(row.original) }}</span
+                  >
+                </div>
+              </template>
+              <template #status-cell="{ row }">
+                <RunStatusBadge
+                  :status="row.original.status"
+                  class="cursor-pointer"
+                  @click="openRun(row.original.id)"
+                />
+              </template>
+              <template #isFullRun-header>
+                <span class="inline-flex items-center gap-1">Scope <HelpHint topic="run.partial" /></span>
+              </template>
+              <template #isFullRun-cell="{ row }">
+                <div class="flex items-center gap-1">
                   <DeferredTooltip :text="scopeTooltip(row.original)">
                     <UIcon
                       :name="row.original.isFullRun === false ? 'i-lucide-list-filter' : 'i-lucide-list-checks'"
@@ -1311,60 +1390,55 @@ const moreMenuItems = computed(() => {
                       :class="row.original.isFullRun === false ? 'text-amber-500' : 'text-green-500'"
                     />
                   </DeferredTooltip>
-                </template>
-                <template #browsers-header>
-                  <span class="sr-only">Browsers</span>
-                </template>
-                <template #browsers-cell="{ row }">
-                  <div v-if="row.original.browsers?.length" class="flex items-center gap-1">
-                    <BrowserBadge
-                      v-for="name in row.original.browsers"
-                      :key="name"
-                      :browser="{ projectName: name }"
-                      size="sm"
-                    />
-                  </div>
-                </template>
-                <template #startTime-cell="{ row }">
-                  <ClientDate
-                    :date="row.original.startTime"
-                    class="text-xs text-gray-600 cursor-pointer"
-                    @click="openRun(row.original.id)"
+                  <BrowserBadge
+                    v-for="name in row.original.browsers ?? []"
+                    :key="name"
+                    :browser="{ projectName: name }"
+                    size="sm"
                   />
-                </template>
-                <template #environment-cell="{ row }">
-                  <EnvironmentBadge
-                    v-if="row.original.environment"
-                    :name="environmentNameOf(row.original)"
-                    :label="row.original.environment"
-                    class="text-xs"
-                  />
-                </template>
-                <template #metadata-cell="{ row }">
-                  <div
-                    v-if="runBranch(row.original) || row.original.metadata?.scm?.commit"
-                    class="flex items-center gap-1.5 flex-wrap text-xs cursor-pointer"
-                    @click="openRun(row.original.id)"
-                  >
-                    <BranchLabel
-                      v-if="runBranch(row.original)"
-                      :name="runBranch(row.original)"
-                      class="text-gray-600 dark:text-gray-300 max-w-[12rem]"
-                    />
-                    <code v-if="row.original.metadata?.scm?.commit" class="text-gray-500">
-                      {{ row.original.metadata.scm.commit.substring(0, 7) }}
-                    </code>
-                  </div>
-                </template>
-                <template #duration-cell="{ row }">
-                  <RunLiveProgress
-                    v-if="isLiveRun(row.original)"
-                    :run="row.original"
-                    class="cursor-pointer"
-                    @click="openRun(row.original.id)"
-                  />
-                  <div v-else class="space-y-1 cursor-pointer" @click="openRun(row.original.id)">
+                </div>
+              </template>
+              <template #startTime-cell="{ row }">
+                <ClientDate
+                  relative
+                  :date="row.original.startTime"
+                  class="text-xs text-muted cursor-pointer"
+                  @click="openRun(row.original.id)"
+                />
+              </template>
+              <template #environment-cell="{ row }">
+                <EnvironmentBadge
+                  v-if="row.original.environment"
+                  :name="environmentNameOf(row.original)"
+                  :label="row.original.environment"
+                  class="text-xs"
+                />
+              </template>
+              <template #metadata-cell="{ row }">
+                <div
+                  v-if="runBranch(row.original) || row.original.metadata?.scm?.commit"
+                  class="flex items-center gap-1.5 text-xs cursor-pointer"
+                  @click="openRun(row.original.id)"
+                >
+                  <span v-if="runBranch(row.original)" class="flex min-w-0 max-w-24">
+                    <BranchLabel :name="runBranch(row.original)" class="text-gray-600 dark:text-gray-300" />
+                  </span>
+                  <code v-if="row.original.metadata?.scm?.commit" class="text-gray-500 shrink-0">
+                    {{ row.original.metadata.scm.commit.substring(0, 7) }}
+                  </code>
+                </div>
+              </template>
+              <template #duration-cell="{ row }">
+                <RunLiveProgress
+                  v-if="isLiveRun(row.original)"
+                  :run="row.original"
+                  class="cursor-pointer"
+                  @click="openRun(row.original.id)"
+                />
+                <div v-else class="flex items-center gap-2 cursor-pointer" @click="openRun(row.original.id)">
+                  <div class="flex-1">
                     <TestStatusBar
+                      narrow
                       :passed="row.original.passedTests"
                       :failed="row.original.failedTests"
                       :skipped="row.original.skippedTests"
@@ -1374,27 +1448,28 @@ const moreMenuItems = computed(() => {
                       :interrupted="row.original.interruptedTests ?? 0"
                       :total="row.original.totalTests"
                     />
-                    <DurationValue :ms="row.original.duration" class="text-xs text-gray-500" />
                   </div>
-                </template>
-                <template #actions-header>
-                  <span class="sr-only">Actions</span>
-                </template>
-                <template #actions-cell="{ row }">
-                  <div class="flex justify-end">
-                    <RunActionsMenu
-                      :label="`Run #${row.original.id} actions`"
-                      :items="() => runMenuItems(row.original)"
-                    />
-                  </div>
-                </template>
-              </UTable>
-            </div>
+                  <DurationValue :ms="row.original.duration" class="shrink-0 text-xs text-muted tabular-nums" />
+                </div>
+              </template>
+              <template #actions-header>
+                <span class="sr-only">Actions</span>
+              </template>
+              <template #actions-cell="{ row }">
+                <div class="flex justify-end">
+                  <RunActionsMenu
+                    :label="`Run #${row.original.id} actions`"
+                    :items="() => runMenuItems(row.original)"
+                  />
+                </div>
+              </template>
+            </UTable>
 
             <!-- Below md: one card per run, hydrated only where it shows. No `>` in this
                  tag: Nuxt's lazy-hydration transform reads it with a parser that stops there. -->
             <LazyProjectRunCards
               v-if="tableRuns.length"
+              class="px-3 sm:px-4 pb-3"
               hydrate-on-visible
               :runs="pagedRuns"
               :selected-run-ids="selectedRunIds"
@@ -1403,16 +1478,6 @@ const moreMenuItems = computed(() => {
               :environment-name="environmentNameOf"
               @toggle="toggleRunSelection"
             />
-
-            <div v-if="tableRuns.length > RUNS_PAGE_SIZE" class="flex justify-center mt-3">
-              <UPagination
-                v-model:page="runsPage"
-                :total="tableRuns.length"
-                :items-per-page="RUNS_PAGE_SIZE"
-                size="sm"
-                data-testid="runs-pagination"
-              />
-            </div>
 
             <div v-if="tableRuns.length === 0 && recentRuns.length > 0" class="text-center py-8 text-gray-500">
               {{ keptOnly ? 'No kept runs match the current filters.' : 'No test runs match the current filters.' }}

@@ -124,7 +124,7 @@ export const PROJECTS_ANCHORS = [
     pages: ['/projects/[id]'],
     reveal: [{ query: { tab: 'runs' } }],
     describes:
-      'The Run trend chart of the Runs tab: one stacked bar per filtered run, newest on the right and failed at the base, each opening its run.',
+      'The Run trend chart: one stacked bar per filtered run, failed at the base, each opening its run; in the header on a wide screen, else atop the Runs tab.',
     shownWhen: 'When a run matches the filters.',
     help: 'project.runs-trend',
     doc: 'features/ui-overview#project-detail',
@@ -160,7 +160,7 @@ export const PROJECTS_ANCHORS = [
     pages: ['/projects/[id]'],
     reveal: [{ query: { tab: 'runs' } }],
     describes:
-      'The Runs tab’s runs table, below a row for each CI dispatch or own run request still going: tick two runs to Compare what changed, or any to delete them.',
+      'The Runs tab’s runs table, its toolbar holding the selection, Kept runs only and the pages: tick two runs to Compare what changed, or any to delete them.',
     doc: 'features/run-changes',
     sample: { route: '/projects/1?tab=runs', expect: PROJECT_1 },
   },

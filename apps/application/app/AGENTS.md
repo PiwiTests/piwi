@@ -31,6 +31,10 @@ them.
   ellipsis, and below `sm` it is `hidden sm:flex` beside a full-width `USelect`. `DetailPageLayout` does both.
 - **A tab whose content scrolls itself** passes `DetailPageLayout` a `tabPanelClass` of `overflow-hidden flex flex-col`
   instead of the default `overflow-y-auto`.
+- **The project page's Runs tab fills the height from `lg` up**: the blocks above keep their height, the tab panel is
+  `lg:flex-1 lg:min-h-64`, the runs card and its body are `lg:min-h-0 lg:flex lg:flex-col` down to a `lg:min-h-0`
+  `UTable`, and anything else in the card is `shrink-0` with a bounded height, so the table scrolls and the page does
+  not (`tests/project-runs-list.spec.ts`).
 - **A settings surface with many sections uses a vertical section menu, never a horizontal strip.** Settings
   (`pages/settings.vue`, one route per page) and a project's Settings tab (`ProjectSettingsPanel.vue`, one `?section=`
   per section) show a vertical `UNavigationMenu` grouped by `{ type: 'label' }` rows beside the content from `lg` up,
@@ -104,8 +108,8 @@ one does: [`ARCHITECTURE.md`](../ARCHITECTURE.md).
   `#<accessorKey>-cell="{ row }"` (`#<id>-cell` for an id-only column), `#<accessorKey>-header` for a header. The one
   render function allowed is `createSortHeader<T>('Label')` (`app/utils/index.ts`) in `header:`, which every sortable
   column uses; a non-sortable column's header is a plain string.
-- **Sticky headers**: the `sticky` prop and a `max-h-*` class on the table root. Never wrap a table in
-  `overflow-y-auto`.
+- **Sticky headers**: the `sticky` prop and a bounded table root: a `max-h-*` class, or `min-h-0` inside a flex column
+  of bounded height. Never wrap a table in `overflow-y-auto`.
 - **Row highlighting**: `:meta="{ class: { tr: '…' } }"`, never `:row-attrs` (Nuxt UI v4 dropped it).
 - **Actions column**: `{ id: 'actions', header: 'Actions' }` with right-aligned `#actions-header` / `#actions-cell`
   slots.
@@ -187,7 +191,8 @@ views are exempt only where a rule says so.
   sort, open groups, page, _Show all_, scroll position. Hold that state with `useViewState(key, init)`
   (`app/composables/useViewState.ts`, kept per route path until a reload), never a plain `ref`: a `UTable` sort is
   `v-model:sorting` on a `useViewState` value, and a scrolling list calls `useViewScroll` on its scrolling element
-  (`dashboardPanelBody(id)` for a `UDashboardPanel` body), keyed by tab when tabs share it.
+  (`dashboardPanelBody(id)` for a `UDashboardPanel` body), keyed by tab when tabs share it; an element rendered after
+  mount is followed only through a template ref.
 - **Other view state keeps its own home**: a value the URL carries stays in the URL and wins over the kept one; a
   preference shared by every page of a kind stays a cookie (`useGroupByCookie`); a row selection or an open dialog
   stays a plain `ref`. Two components writing the query in the same tick go through `replaceQuery`
