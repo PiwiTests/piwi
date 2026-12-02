@@ -674,7 +674,7 @@ rule):
   - It sits where the extension is the next step: an empty bug reports list, an empty test function catalog, the
     Locators page's empty check box.
 - **Filters**: `FiltersBlock` (the bordered _Filters_ block every page's filters sit in, folding to a summary on a
-  phone), `FilterBar` (environment, branch, branch policy via `BranchPolicySelect`, full runs only) and
+  phone), `FilterBar` (environment and branch, each a `ScopeSelect` whose list opens with its policy, full runs only) and
   `HiddenRunsNote` (what the filters hide, with the action that shows it).
 - **Data display**
   - `StatTile` + `StatTileGrid` (auto-fitting, no per-page breakpoints), `TableScroller`, `FilterToolbar`.

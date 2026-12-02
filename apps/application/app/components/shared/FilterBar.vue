@@ -12,14 +12,13 @@ import type { HelpTopicKey } from '~/utils/help-content';
  * Environments and branches are multi-select so a run matches when it is in any
  * of the chosen values. An environment choice is a value or a `{ label, value }`
  * (a project's environment, stored by its key and shown by its name). With
- * `branchPolicy`, a branch select with nothing picked sits beside the policy for
- * that case: the default branch, or every branch; with `environmentPolicy`, an
- * environment select with nothing picked sits beside its own: the default
- * environment, or every environment.
+ * `branchPolicy`, the branch select's list opens with what nothing picked reads:
+ * the default branch, or every branch; with `environmentPolicy`, the environment
+ * select's opens with the default environment, or every environment
+ * (`ScopeSelect`).
  * A control renders only when the data offers more than nothing to pick from.
  *
- * Slots: `leading` before the environment select, `after-branches` right after
- * the branch select (a control that belongs with it), `trailing` at the end.
+ * Slots: `leading` before the environment select, `trailing` at the end.
  */
 export interface FilterBarState {
   environments: string[];
@@ -38,26 +37,29 @@ const props = withDefaults(
     availableBranches: string[];
     /** Hide the built-in reset button when the caller supplies its own via #trailing. */
     showReset?: boolean;
-    /** What the branch select reads with nothing picked (the caller's branch policy); *Pick branches* beside the built-in policy. */
-    branchPlaceholder?: string;
-    /** Offer the branch policy (default branch or every branch) while no branch is picked. */
+    /** Offer the branch policy (default branch or every branch) for when no branch is picked. */
     branchPolicy?: boolean;
-    /** The default branch the policy names. */
+    /** The default branch the policy names; none where each project reads its own. */
     defaultBranch?: string | null;
-    /** Offer the environment policy (the default environment or every environment) while no environment is picked. */
+    /** The help topic beside the branch select, while it offers the policy. */
+    branchPolicyHelp?: HelpTopicKey;
+    /** Attributes the branch select carries while it offers the policy (a guide anchor, a test id). */
+    branchPolicyAttrs?: Record<string, string>;
+    /** Offer the environment policy (the default environment or every environment) for when no environment is picked. */
     environmentPolicy?: boolean;
     /** The name of the default environment the policy names. */
     defaultEnvironment?: string | null;
-    /** The help topic beside the environment policy. */
+    /** The help topic beside the environment select, while it offers the policy. */
     environmentPolicyHelp?: HelpTopicKey;
-    /** Attributes the environment policy's select carries (a guide anchor, a test id). */
+    /** Attributes the environment select carries while it offers the policy (a guide anchor, a test id). */
     environmentPolicyAttrs?: Record<string, string>;
   }>(),
   {
     showReset: true,
-    branchPlaceholder: 'All branches',
     branchPolicy: false,
     defaultBranch: null,
+    branchPolicyHelp: undefined,
+    branchPolicyAttrs: () => ({ 'data-testid': 'branch-policy' }),
     environmentPolicy: false,
     defaultEnvironment: null,
     environmentPolicyHelp: undefined,
@@ -73,19 +75,17 @@ const environmentItems = computed<EnvironmentFilterItem[]>(() =>
   props.availableEnvironments.map((item) => (typeof item === 'string' ? { label: item, value: item } : item)),
 );
 
-/** The words an environment value shows: its item's label, else the value. */
-function environmentLabel(value: string): string {
-  return environmentItems.value.find((item) => item.value === value)?.label ?? value;
-}
+const branchItems = computed(() => props.availableBranches.map((branch) => ({ label: branch, value: branch })));
 
-const environments = computed({
-  get: () => props.modelValue.environments,
-  set: (val) => emit('update:modelValue', { ...props.modelValue, environments: val }),
+// One emit for the picked values and the policy, which a policy choice changes together.
+const environmentScope = computed({
+  get: () => ({ picked: props.modelValue.environments, all: !!props.modelValue.allEnvironments }),
+  set: (val) => emit('update:modelValue', { ...props.modelValue, environments: val.picked, allEnvironments: val.all }),
 });
 
-const branches = computed({
-  get: () => props.modelValue.branches,
-  set: (val) => emit('update:modelValue', { ...props.modelValue, branches: val }),
+const branchScope = computed({
+  get: () => ({ picked: props.modelValue.branches, all: !!props.modelValue.allBranches }),
+  set: (val) => emit('update:modelValue', { ...props.modelValue, branches: val.picked, allBranches: val.all }),
 });
 
 const fullRunsOnly = computed({
@@ -93,32 +93,28 @@ const fullRunsOnly = computed({
   set: (val) => emit('update:modelValue', { ...props.modelValue, fullRunsOnly: val }),
 });
 
-const allBranches = computed({
-  get: () => !!props.modelValue.allBranches,
-  set: (val) => emit('update:modelValue', { ...props.modelValue, allBranches: val }),
-});
-
-const allEnvironments = computed({
-  get: () => !!props.modelValue.allEnvironments,
-  set: (val) => emit('update:modelValue', { ...props.modelValue, allEnvironments: val }),
-});
-
-// The policy matters only while no environment is picked.
-const showEnvironmentPolicy = computed(
-  () => props.environmentPolicy && props.modelValue.environments.length === 0 && environmentItems.value.length > 0,
+const environmentPolicyOptions = computed(() =>
+  props.environmentPolicy
+    ? {
+        defaultLabel: props.defaultEnvironment
+          ? `Default environment (${props.defaultEnvironment})`
+          : 'Default environment',
+        allLabel: 'All environments',
+      }
+    : null,
 );
 
-const environmentPlaceholder = computed(() => (showEnvironmentPolicy.value ? 'Pick environments' : 'All environments'));
-
-// The policy matters only while no branch is picked and some run is off the default branch.
-const showBranchPolicy = computed(
-  () =>
-    props.branchPolicy &&
-    props.modelValue.branches.length === 0 &&
-    props.availableBranches.some((branch) => branch !== props.defaultBranch),
+// The branch policy matters once some run is off the default branch; with no one
+// default branch (Analytics reads each project's own), it always does.
+const branchPolicyOptions = computed(() =>
+  props.branchPolicy &&
+  (!props.defaultBranch || props.availableBranches.some((branch) => branch !== props.defaultBranch))
+    ? {
+        defaultLabel: props.defaultBranch ? `Default branch (${props.defaultBranch})` : 'Default branch',
+        allLabel: 'All branches',
+      }
+    : null,
 );
-
-const branchSelectPlaceholder = computed(() => (showBranchPolicy.value ? 'Pick branches' : props.branchPlaceholder));
 
 const hasActiveFilters = computed(
   () =>
@@ -144,68 +140,29 @@ function reset() {
   <div class="flex items-center gap-3 flex-wrap">
     <slot name="leading" />
 
-    <USelectMenu
+    <ScopeSelect
       v-if="environmentItems.length > 0"
-      v-model="environments"
+      v-model="environmentScope"
       :items="environmentItems"
-      value-key="value"
-      label-key="label"
-      multiple
-      :placeholder="environmentPlaceholder"
-      size="sm"
-      class="min-w-[160px]"
-    >
-      <template #default="{ modelValue: selected }">
-        <div class="flex items-center gap-1.5">
-          <UIcon
-            name="i-lucide-server"
-            class="size-3.5 shrink-0"
-            :class="(selected as string[]).length ? 'text-primary' : 'text-gray-400'"
-          />
-          <span v-if="!(selected as string[]).length" class="text-gray-500">{{ environmentPlaceholder }}</span>
-          <span v-else-if="(selected as string[]).length === 1">{{
-            environmentLabel((selected as string[])[0]!)
-          }}</span>
-          <span v-else>{{ (selected as string[]).length }} environments</span>
-        </div>
-      </template>
-    </USelectMenu>
-
-    <EnvironmentPolicySelect
-      v-if="showEnvironmentPolicy"
-      v-model="allEnvironments"
-      :default-environment="defaultEnvironment"
-      :help="environmentPolicyHelp"
-      v-bind="environmentPolicyAttrs"
+      icon="i-lucide-server"
+      plural="environments"
+      placeholder="All environments"
+      :policy="environmentPolicyOptions"
+      :help="environmentPolicyOptions ? environmentPolicyHelp : undefined"
+      v-bind="environmentPolicyOptions ? environmentPolicyAttrs : {}"
     />
 
-    <USelectMenu
-      v-if="availableBranches.length > 0"
-      v-model="branches"
-      :items="availableBranches"
-      multiple
-      searchable
-      :placeholder="branchSelectPlaceholder"
-      size="sm"
-      class="min-w-[160px] max-w-[16rem]"
-    >
-      <template #default="{ modelValue: selected }">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <UIcon
-            name="i-lucide-git-branch"
-            class="size-3.5 shrink-0"
-            :class="(selected as string[]).length ? 'text-primary' : 'text-gray-400'"
-          />
-          <span v-if="!(selected as string[]).length" class="text-gray-500">{{ branchSelectPlaceholder }}</span>
-          <span v-else-if="(selected as string[]).length === 1" class="truncate">{{ (selected as string[])[0] }}</span>
-          <span v-else>{{ (selected as string[]).length }} branches</span>
-        </div>
-      </template>
-    </USelectMenu>
-
-    <BranchPolicySelect v-if="showBranchPolicy" v-model="allBranches" :default-branch="defaultBranch" />
-
-    <slot name="after-branches" />
+    <ScopeSelect
+      v-if="availableBranches.length > 0 || branchPolicyOptions"
+      v-model="branchScope"
+      :items="branchItems"
+      icon="i-lucide-git-branch"
+      plural="branches"
+      placeholder="All branches"
+      :policy="branchPolicyOptions"
+      :help="branchPolicyOptions ? branchPolicyHelp : undefined"
+      v-bind="branchPolicyOptions ? branchPolicyAttrs : {}"
+    />
 
     <label
       class="flex items-center gap-1.5 cursor-pointer select-none text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 transition-colors"
