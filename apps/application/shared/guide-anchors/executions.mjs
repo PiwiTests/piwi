@@ -3,9 +3,15 @@
  * of which the failure cluster's page shows too, for the execution it selects.
  */
 
+import { DEMO_EXECUTIONS } from '../demo/demo-refs.mjs';
+
 /** What the seed holds at the executions the samples open. */
-const CHECKOUT_FAILURE = { execution: { id: 37, title: 'should complete checkout with credit card' } };
-const USERS_TABLE_FAILURE = { execution: { id: 711, title: 'Users table paginates 25 rows per page' } };
+const CHECKOUT_FAILURE = {
+  execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
+};
+const USERS_TABLE_FAILURE = {
+  execution: { id: DEMO_EXECUTIONS.usersTablePageSize, title: 'Users table paginates 25 rows per page' },
+};
 
 /** @type {readonly import('./index.d.mts').GuideAnchor[]} */
 export const EXECUTIONS_ANCHORS = [
@@ -30,7 +36,7 @@ export const EXECUTIONS_ANCHORS = [
       'The situation block that opens a failure: the headline of what broke, Most likely for the cause, Next for the step to take, and the cluster.',
     help: 'case.situation',
     doc: 'guide/first-failure',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'evidence',
@@ -41,7 +47,7 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the test ran.',
     help: 'case.evidence',
     doc: 'features/evidence',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'execution-coverage',
@@ -55,7 +61,7 @@ export const EXECUTIONS_ANCHORS = [
     help: 'case.coverage',
     doc: 'features/code-reach#on-the-execution-page',
     sample: {
-      route: '/test-run-cases/711?evidence=source',
+      route: `/test-run-cases/${DEMO_EXECUTIONS.usersTablePageSize}?evidence=source`,
       expect: { ...USERS_TABLE_FAILURE, coverage: { serverFiles: 5, browserFiles: 3, runCoverage: true } },
     },
   },
@@ -71,8 +77,10 @@ export const EXECUTIONS_ANCHORS = [
     help: 'locator-healing',
     doc: 'features/locator-healing',
     sample: {
-      route: '/test-run-cases/533',
-      expect: { execution: { id: 533, title: 'Button primary variant renders correctly' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.buttonStrictMode}`,
+      expect: {
+        execution: { id: DEMO_EXECUTIONS.buttonStrictMode, title: 'Button primary variant renders correctly' },
+      },
     },
   },
   {
@@ -82,7 +90,7 @@ export const EXECUTIONS_ANCHORS = [
     describes:
       'The heading line of an execution’s page: the outcome of one test in one run, its title path from the spec file down, its marks and quarantine.',
     doc: 'features/evidence#one-execution-diagnosis-first',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'next-step-action',
@@ -92,7 +100,7 @@ export const EXECUTIONS_ANCHORS = [
       'The Next line’s primary button: the one step the page recommends for the failure, such as copying the diagnosed patch’s apply command.',
     shownWhen: 'When the failure has a next step.',
     doc: 'features/fix-plans#the-next-step',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'open-trace',
@@ -102,7 +110,7 @@ export const EXECUTIONS_ANCHORS = [
       'The Evidence card’s Open trace button, which opens the execution’s Playwright trace in the trace viewer.',
     shownWhen: 'When the run kept a trace of the execution.',
     doc: 'features/evidence#trace-viewer',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'open-video-review',
@@ -113,8 +121,8 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the execution has a video and its run has finished.',
     doc: 'features/run-video#open-a-video-review-from-evidence',
     sample: {
-      route: '/test-run-cases/12',
-      expect: { execution: { id: 12, title: 'should validate required address fields' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.addressPassing}`,
+      expect: { execution: { id: DEMO_EXECUTIONS.addressPassing, title: 'should validate required address fields' } },
     },
   },
   {
@@ -124,7 +132,7 @@ export const EXECUTIONS_ANCHORS = [
     describes:
       'The Test history link, which opens the test’s own page: its results, durations and flakiness across runs.',
     doc: 'features/evidence#the-test-case-page',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'execution-more-actions',
@@ -133,7 +141,7 @@ export const EXECUTIONS_ANCHORS = [
     describes:
       'The More actions menu of an execution: the cluster’s issue, quarantining the test, Copy failure and the command that runs it again.',
     doc: 'guide/first-failure',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'execution-create-issue',
@@ -146,8 +154,8 @@ export const EXECUTIONS_ANCHORS = [
     requires: { capability: 'integrations', permission: 'issue:create' },
     doc: 'features/run-issues',
     sample: {
-      route: '/test-run-cases/709',
-      expect: { execution: { id: 709, title: 'signs in with SSO redirect' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.ssoPassing}`,
+      expect: { execution: { id: DEMO_EXECUTIONS.ssoPassing, title: 'signs in with SSO redirect' } },
     },
   },
   {
@@ -160,7 +168,7 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the viewer can quarantine the project’s tests and the test is not quarantined.',
     requires: { capability: 'quarantine', permission: 'quarantine:write' },
     doc: 'features/flaky-tests#quarantine-with-a-way-out',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'copy-retry-command',
@@ -171,7 +179,7 @@ export const EXECUTIONS_ANCHORS = [
       'The More actions menu’s Copy retry command: the Playwright command that runs this one test again, on the browser project it ran on.',
     shownWhen: 'Outside the desktop app, which runs the test itself.',
     doc: 'features/fix-plans#the-next-step',
-    sample: { route: '/test-run-cases/37', expect: CHECKOUT_FAILURE },
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'evidence-timeline',
@@ -182,7 +190,10 @@ export const EXECUTIONS_ANCHORS = [
       'The Timeline tab: the page, the test’s steps, requests, console entries and backend logs on one time axis, the failure marked, over a table of each.',
     help: 'case.timeline',
     doc: 'features/evidence#one-execution-diagnosis-first',
-    sample: { route: '/test-run-cases/37?evidence=timeline', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=timeline`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-attempts',
@@ -195,8 +206,8 @@ export const EXECUTIONS_ANCHORS = [
     help: 'case.attempts',
     doc: 'features/evidence#attempts',
     sample: {
-      route: '/test-run-cases/768?evidence=attempts',
-      expect: { execution: { id: 768, title: 'toggles dark mode' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.darkModePassedOnRetry}?evidence=attempts`,
+      expect: { execution: { id: DEMO_EXECUTIONS.darkModePassedOnRetry, title: 'toggles dark mode' } },
     },
   },
   {
@@ -207,7 +218,10 @@ export const EXECUTIONS_ANCHORS = [
     describes:
       'The Screen tab: the page at the failure as views, its screenshot, DOM and accessibility tree, then the visual diff, the page diff and the video.',
     doc: 'features/evidence#one-execution-diagnosis-first',
-    sample: { route: '/test-run-cases/37?evidence=screen', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=screen`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-source',
@@ -218,7 +232,10 @@ export const EXECUTIONS_ANCHORS = [
       'The Source tab: the test source as a call stack, the line that threw and its callers, then what the test ran where the project records coverage.',
     help: 'case.test-source',
     doc: 'features/evidence#trace-powered-deep-views',
-    sample: { route: '/test-run-cases/37?evidence=source', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=source`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-locators',
@@ -229,7 +246,10 @@ export const EXECUTIONS_ANCHORS = [
       'The Locators tab: every locator the test used, in order, with how many tests of the project use the same chain.',
     shownWhen: 'When the test’s steps used a locator.',
     doc: 'features/locator-usage#the-locators-tab',
-    sample: { route: '/test-run-cases/37?evidence=locators', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=locators`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-network',
@@ -241,7 +261,10 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the capture fixtures or a trace recorded the test’s requests.',
     help: 'case.network',
     doc: 'features/evidence#trace-powered-deep-views',
-    sample: { route: '/test-run-cases/37?evidence=network', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=network`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-console',
@@ -253,7 +276,10 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the capture fixtures or a trace recorded the console.',
     help: 'case.console',
     doc: 'guide/capture-fixtures',
-    sample: { route: '/test-run-cases/37?evidence=console', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=console`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-output',
@@ -265,7 +291,10 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the test wrote to stdout or stderr.',
     help: 'case.output',
     doc: 'reference/test-metadata#test-output',
-    sample: { route: '/test-run-cases/37?evidence=output', expect: { ...CHECKOUT_FAILURE, output: true } },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=output`,
+      expect: { ...CHECKOUT_FAILURE, output: true },
+    },
   },
   {
     id: 'evidence-state',
@@ -277,7 +306,10 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the capture fixtures ran for the test.',
     help: 'page-state',
     doc: 'guide/capture-fixtures',
-    sample: { route: '/test-run-cases/37?evidence=state', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=state`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'evidence-performance',
@@ -289,7 +321,10 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the capture fixtures ran for the test.',
     help: 'case.web-vitals',
     doc: 'guide/capture-fixtures',
-    sample: { route: '/test-run-cases/37?evidence=performance', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=performance`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
   {
     id: 'execution-coverage-none',
@@ -303,8 +338,8 @@ export const EXECUTIONS_ANCHORS = [
     help: 'case.coverage-none',
     doc: 'features/code-reach',
     sample: {
-      route: '/test-run-cases/709?evidence=source',
-      expect: { execution: { id: 709, title: 'signs in with SSO redirect' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.ssoPassing}?evidence=source`,
+      expect: { execution: { id: DEMO_EXECUTIONS.ssoPassing, title: 'signs in with SSO redirect' } },
     },
   },
   {
@@ -319,9 +354,9 @@ export const EXECUTIONS_ANCHORS = [
     help: 'case.coverage-divergence',
     doc: 'features/coverage-insights#a-failure-s-path-against-its-last-pass',
     sample: {
-      route: '/test-run-cases/830?evidence=source',
+      route: `/test-run-cases/${DEMO_EXECUTIONS.darkModeFailedAttempt}?evidence=source`,
       expect: {
-        execution: { id: 830, title: 'toggles dark mode' },
+        execution: { id: DEMO_EXECUTIONS.darkModeFailedAttempt, title: 'toggles dark mode' },
         coverage: { serverFiles: 5, browserFiles: 0 },
         insight: 'divergence',
       },
@@ -338,7 +373,10 @@ export const EXECUTIONS_ANCHORS = [
     requires: { capability: 'resources' },
     help: 'case.resources',
     doc: 'features/cpu-memory-disk#in-the-dashboard',
-    sample: { route: '/test-run-cases/711?evidence=performance', expect: USERS_TABLE_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.usersTablePageSize}?evidence=performance`,
+      expect: USERS_TABLE_FAILURE,
+    },
   },
   {
     id: 'environment-diff',
@@ -350,7 +388,10 @@ export const EXECUTIONS_ANCHORS = [
     shownWhen: 'When the test has an earlier passing run to compare with.',
     help: 'environment-diff',
     doc: 'features/evidence#one-execution-diagnosis-first',
-    sample: { route: '/test-run-cases/37?evidence=state', expect: CHECKOUT_FAILURE },
+    sample: {
+      route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=state`,
+      expect: CHECKOUT_FAILURE,
+    },
   },
 ];
 

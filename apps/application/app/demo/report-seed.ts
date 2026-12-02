@@ -15,7 +15,7 @@ import {
   reportScheduleInputSchema,
   runReportSchedule,
 } from '#shared/handlers/reports';
-import { lastCompletePeriod, zonedInstant } from '#shared/reports/schedule';
+import { lastCompletePeriod, nextRunAt, zonedInstant } from '#shared/reports/schedule';
 import { addDays } from '#shared/analytics/period';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { eq } from 'drizzle-orm';
@@ -45,13 +45,13 @@ export async function seedDemoReports(db: DrizzleDB): Promise<void> {
   const [row] = await db.select().from(reportSchedules).where(eq(reportSchedules.id, schedule.id));
   const timing = { cadence: 'weekly' as const, anchor: row!.anchor, at: row!.at, createdAt: row!.createdAt };
   const lastWeek = lastCompletePeriod(timing, now, timeZone);
-  await runReportSchedule(db, row!, {
-    access: 'all',
-    timeZone,
-    deliver: false,
-    now,
-    runAt: zonedInstant(addDays(lastWeek.to, 1), row!.at, timeZone).getTime(),
-  });
+  const runAt = zonedInstant(addDays(lastWeek.to, 1), row!.at, timeZone).getTime();
+  // The sweep moves the next firing past the one it runs (`sweepReportSchedules`).
+  await db
+    .update(reportSchedules)
+    .set({ nextRunAt: nextRunAt(timing, runAt, timeZone) })
+    .where(eq(reportSchedules.id, row!.id));
+  await runReportSchedule(db, row!, { access: 'all', timeZone, deliver: false, now: runAt, runAt });
   await createReportSnapshot(
     db,
     { dashboard: 'executive', scope: parseAnalyticsScope({ period: 'last-30d' }) },

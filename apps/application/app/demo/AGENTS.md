@@ -41,6 +41,19 @@ runs `npm run app:seed:demo`:
   checks each example's `expect` against the generated seed (the entity its route opens, the state its sentence
   promises). A seed change that breaks one fails naming the example: update the entry (route, `expect`, `shows`) in the
   same change, never the check.
+- **A seeded id opened from outside the seed is named in `shared/demo/demo-refs.mjs`**: the docs examples, the guide
+  anchors, the tour, the screenshot scenes, the page budgets and the seeded specs read it from there, never as a number
+  (`tests/unit/demo-refs.test.ts`), and the seed-consistency test checks each name still opens what it describes. A seed
+  change that moves an id updates that file alone.
+- **Runs and executions are numbered by start time once every other pass has run** (`withTimeOrderedIds` in the
+  generator), so a pass picks the latest by start time (`latestTrc`, `laterRun`), never by id, and text it writes names
+  a run in a form the renumbering maps (a JSON key, `run #N`). The seed-consistency test regenerates with
+  `PIWI_DEMO_SEED_ID_OFFSET` and fails on any id column, and any JSON key, `run #N` or path the generator maps, that
+  kept an id from before: an id in another form is not mapped, so write none.
+- **The seed reads as an instance whose retention keeps 14 days** (`HISTORY_DAYS`): runs only inside them, the days
+  before back to each project's first run (`PROJECT_FIRST_DAY`) as archived rollups, every other date inside the history
+  its project has and none after the newest moment, and a run's duration, average and p90 computed from its executions
+  (`settleRunDuration`, `durationStats`). The seed-consistency test's _dates follow the run history_ checks hold them.
 - **The failure pages' lines never contradict each other over the seed**: `tests/unit/failure-lines-coherence.test.ts`
   lists its rules in its header. A seed or policy change that trips one fixes the lines, never the rule.
 - **The web-dashboard Test Map (`shared/demo/demo-test-map.mjs`) is what a live recompute writes**:

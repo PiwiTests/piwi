@@ -26,6 +26,7 @@
  */
 
 import { writeFileSync, mkdirSync, readFileSync, statSync } from 'fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { createHash } from 'crypto';
@@ -77,6 +78,7 @@ import {
   environmentScope,
   sanitizeEnvironmentSnapshot,
 } from '../shared/environment-snapshots.ts';
+import { durationStats } from '../shared/utils/stats.ts';
 import { resourceFingerprint } from '../shared/resource-fingerprint.mjs';
 import {
   WEB_DASHBOARD_PROJECT_ID,
@@ -124,7 +126,8 @@ function q(v) {
 // Column names are quoted: a column may be an SQL keyword (`markers.commit`).
 function insert(table, rows) {
   return rows
-    .map((row) => {
+    .map((sourceRow) => {
+      const row = withTimeOrderedIds(table, sourceRow);
       const cols = Object.keys(row)
         .map((column) => `"${column}"`)
         .join(', ');
@@ -144,7 +147,18 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const rng = mulberry32(0x5eed);
+/** The seed's draws outside the run history. */
+const baseRng = mulberry32(0x5eed);
+let rng = baseRng;
+/**
+ * A source of draws of its own, for one part of the history (a project's failure schedule, one run): what one part
+ * draws never moves another's.
+ */
+function partRng(...keys) {
+  let seed = 0x5eed;
+  for (const key of keys) seed = Math.imul(seed ^ key, 0x9e3779b1) >>> 0;
+  return mulberry32(seed);
+}
 
 // ── Schema (derived from Drizzle migrations) ────────────────────────────────
 // Read migrations in journal order so the demo schema always matches the server
@@ -180,6 +194,24 @@ for (const story of FAILURE_STORIES) {
 }
 
 // ── Demo data ─────────────────────────────────────────────────────────────
+
+// The newest day of the seed's history: the checkout project's latest push runs at this time.
+const BASE_START_MS = new Date('2025-04-25T08:30:00Z').getTime();
+/** Midnight UTC of the newest day. */
+const NEWEST_DAY_MS = Date.UTC(
+  new Date(BASE_START_MS).getUTCFullYear(),
+  new Date(BASE_START_MS).getUTCMonth(),
+  new Date(BASE_START_MS).getUTCDate(),
+);
+/**
+ * The day of each project's first CI run, in days before the newest day: E2E Checkout, API Integration and UI
+ * Components have run for 90 days, Mobile Safari and Web Dashboard started later. The runs older than the stored
+ * history are in the archived rollups.
+ */
+const PROJECT_FIRST_DAY = { 1: 89, 2: 89, 3: 89, 4: 37, 5: 61 };
+/** When a project was created: the morning before its first CI run. */
+const projectCreatedAt = (projectId) =>
+  Math.floor((NEWEST_DAY_MS - (PROJECT_FIRST_DAY[projectId] + 1) * 86_400_000 + 10 * 3_600_000) / 1000);
 
 // Tags
 // Colors come from the curated TAG_COLOR_PALETTE (Tailwind 500 shades) so the
@@ -253,7 +285,7 @@ const PROJECTS = [
     name: 'e2e-checkout',
     label: 'E2E Checkout',
     description: 'End-to-end tests for the checkout flow',
-    created_at: ts('2025-03-01'),
+    created_at: projectCreatedAt(1),
     updated_at: ts('2025-04-25T08:30:00'),
     // Targets the checkout suite misses, so the demo report has missed targets in its risks.
     targets: { testPassRate: 99, maxFlakyTests: 2, maxMedianTimeToFixDays: 3 },
@@ -275,7 +307,7 @@ const PROJECTS = [
     name: 'api-integration',
     label: 'API Integration',
     description: 'Integration tests for REST API endpoints',
-    created_at: ts('2025-02-15'),
+    created_at: projectCreatedAt(2),
     updated_at: ts('2025-04-25T07:15:00'),
     // The API serves several tenants from one build: every run Piwi starts, and every command it gives to copy, picks
     // this one.
@@ -354,7 +386,7 @@ const PROJECTS = [
     name: 'ui-components',
     label: 'UI Components',
     description: 'Visual regression tests for UI components',
-    created_at: ts('2025-01-10'),
+    created_at: projectCreatedAt(3),
     updated_at: ts('2025-04-24T16:45:00'),
     // Targets the component suite meets.
     targets: { testPassRate: 60, maxOpenClusterAgeDays: 400 },
@@ -368,7 +400,7 @@ const PROJECTS = [
     name: 'mobile-safari',
     label: 'Mobile Safari',
     description: 'Mobile Safari browser compatibility tests',
-    created_at: ts('2025-04-01'),
+    created_at: projectCreatedAt(4),
     updated_at: ts('2025-04-20T12:00:00'),
     // Project-level declines with no evidence behind them, so the demo shows the
     // `declined` state: the Timeline tab offers no "Add marker" control here, and
@@ -382,7 +414,7 @@ const PROJECTS = [
     name: 'web-dashboard',
     label: 'Web Dashboard',
     description: 'Cross-browser tests for the SaaS admin dashboard',
-    created_at: ts('2025-02-20'),
+    created_at: projectCreatedAt(5),
     updated_at: ts('2025-04-25T09:10:00'),
     ci_rerun: jenkinsRerun('rerun-dashboard', 'admin-dashboard/e2e'),
   },
@@ -594,9 +626,9 @@ const BUG_REPORTS = [
       extensionVersion: '0.41.0',
     },
     language: 'en',
-    closed_at: BUG_REPORT_TIME + 86_400,
+    closed_at: BUG_REPORT_TIME - 6 * 3600,
     created_at: BUG_REPORT_TIME - 86_400,
-    updated_at: BUG_REPORT_TIME + 86_400,
+    updated_at: BUG_REPORT_TIME - 6 * 3600,
   },
 ];
 const BUG_REPRODUCTIONS = [
@@ -649,7 +681,7 @@ function keepColumnsFor(projectId, runIndex, startTime) {
   if (projectId === 1 && runIndex === 0) {
     return { kept_at: startTime, kept_by: null, keep_source: 'marker', keep_reason: 'v2.4.0' };
   }
-  if (projectId === 1 && runIndex === 17) {
+  if (projectId === 1 && runIndex === 20) {
     return {
       kept_at: startTime + 7200,
       kept_by: null,
@@ -711,7 +743,6 @@ const TEST_SUITES = [];
 const TEST_CASES = [];
 let tsId = 1;
 let tcId = 1;
-const suiteNow = ts('2025-03-01');
 const suiteLookup = {}; // projectId → filePath → suiteId
 const caseIdsByProject = {}; // projectId → [caseId] (in DEMO_PROJECTS order)
 const caseById = new Map(); // caseId → { projectId, file, title, declLine, declColumn }
@@ -726,9 +757,28 @@ const caseIdByKey = new Map(); // `${projectId}\x00${file}\x00${title}` → case
 const darkModeAssertion = "await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');";
 const FLAKY_CASES = {
   1: { title: 'should apply discount code', rootCause: 'timing' },
-  2: { title: 'GET /search handles empty query', rootCause: 'network' },
-  3: { title: 'Table pagination works correctly', rootCause: 'timing' },
-  4: { title: 'Pull to refresh triggers reload', rootCause: 'timing' },
+  2: {
+    title: 'GET /search handles empty query',
+    rootCause: 'network',
+    error:
+      'Error: apiRequestContext.get: socket hang up\n' +
+      'Call log:\n' +
+      '  - → GET https://api.example.com/search?q=\n' +
+      '    at tests/api/search.spec.ts:13:34',
+  },
+  // Fixed, and verified by the flake-lab experiments below: it passes on the project's newest `quietRuns` runs.
+  3: { title: 'Table pagination works correctly', rootCause: 'timing', quietRuns: 5 },
+  4: {
+    title: 'Pull to refresh triggers reload',
+    rootCause: 'timing',
+    error:
+      'Error: expect(locator).toBeVisible() failed\n\n' +
+      "Locator: getByTestId('refresh-spinner')\n" +
+      'Expected: visible\n' +
+      'Timeout: 2000ms\n' +
+      'Error: element(s) not found\n' +
+      '    at tests/mobile/gestures.spec.ts:16:5',
+  },
   // Its failures follow `updates the organization name` having not finished
   // when it started (ORDER_FLAKE): the order root cause its classification reads.
   5: {
@@ -768,8 +818,8 @@ for (const proj of DEMO_PROJECTS) {
       suite_path: def.suitePath.join('\x1f'),
       mode: def.mode,
       annotations: JSON.stringify(def.annotations),
-      created_at: suiteNow,
-      updated_at: suiteNow,
+      created_at: 0,
+      updated_at: 0,
     });
     tsId++;
   }
@@ -793,8 +843,8 @@ for (const proj of DEMO_PROJECTS) {
       priority: demoTestMeta(c.file, proj.cases.indexOf(c))?.priority ?? null,
       feature: demoTestMeta(c.file, proj.cases.indexOf(c))?.feature ?? null,
       link: null,
-      created_at: suiteNow,
-      updated_at: suiteNow,
+      created_at: 0,
+      updated_at: 0,
     });
     caseIdsByProject[proj.id].push(tcId);
     caseById.set(tcId, { projectId: proj.id, ...c });
@@ -895,20 +945,163 @@ for (const story of FAILURE_STORIES) {
   };
 }
 
-// Runs per project. Failure scheduling is story-driven (see below), so there is
-// no blanket failure rate — only the flaky (retry-pass) rate is a dial here.
+// Each project's CI: the environment its main runs test, its clock and its test durations. Failure scheduling is
+// story-driven (see below), so there is no blanket failure rate: only the flaky (retry-pass) rate is a dial here.
+// A project runs its whole suite every night (`nightly`), and on the pushes of a working day: `pushes` is the chance
+// of a push run on a weekday, one draw per slot, and `latestPush` the time of its push on the newest day. A failing
+// run at a position `interrupted` lists (from the newest) reached the suite's max failures.
 const PROJECT_CONFIGS = {
-  1: { numRuns: 20, baseDuration: 145000, baseAvg: 4200, baseP90: 8900, flakyRate: 0.18 },
-  2: { numRuns: 18, baseDuration: 82000, baseAvg: 2100, baseP90: 4800, flakyRate: 0.12 },
-  3: { numRuns: 15, baseDuration: 310000, baseAvg: 8500, baseP90: 18000, flakyRate: 0.2 },
-  4: { numRuns: 8, baseDuration: 190000, baseAvg: 5800, baseP90: 12000, flakyRate: 0.15 },
-  5: { numRuns: 12, baseDuration: 210000, baseAvg: 5200, baseP90: 11000, flakyRate: 0.15 },
+  1: {
+    environment: 'staging',
+    nightly: '02:10',
+    pushes: [0.9, 0.4],
+    latestPush: '08:30',
+    interrupted: [3],
+    baseDuration: 145000,
+    baseAvg: 4200,
+    baseP90: 8900,
+    flakyRate: 0.18,
+  },
+  2: {
+    environment: 'staging',
+    nightly: '02:25',
+    pushes: [0.7, 0.1],
+    latestPush: '08:04',
+    interrupted: [5],
+    baseDuration: 82000,
+    baseAvg: 2100,
+    baseP90: 4800,
+    flakyRate: 0.12,
+  },
+  3: {
+    environment: 'integration',
+    nightly: '02:40',
+    pushes: [0.4],
+    latestPush: '07:41',
+    interrupted: [4],
+    baseDuration: 310000,
+    baseAvg: 8500,
+    baseP90: 18000,
+    flakyRate: 0.2,
+  },
+  4: {
+    environment: 'staging',
+    nightly: '02:55',
+    pushes: [],
+    latestPush: null,
+    interrupted: [2],
+    baseDuration: 190000,
+    baseAvg: 5800,
+    baseP90: 12000,
+    flakyRate: 0.15,
+  },
+  5: {
+    environment: 'integration',
+    nightly: '03:10',
+    pushes: [0.45],
+    latestPush: '08:17',
+    interrupted: [9],
+    baseDuration: 210000,
+    baseAvg: 5200,
+    baseP90: 11000,
+    flakyRate: 0.15,
+  },
 };
 
-// Base start time (most recent run is at this time, older runs go backwards)
-const BASE_START_MS = new Date('2025-04-25T08:30:00Z').getTime();
+/**
+ * Clusters whose fix landed, so the demo shows the loop closing rather than
+ * only the failures. All three verdicts appear, because they mean different
+ * things: one is corroborated against the diagnosed change, one merely stopped
+ * failing (the weaker and more common case), and one did not hold.
+ *
+ * Cluster 1 is the regression on purpose — it is the cluster a human already
+ * marked resolved, so the demo shows triage and evidence disagreeing, which is
+ * the reason they are two separate indicators. A story is quiet on the runs
+ * `quiet` spans (positions from the project's newest, the end excluded): a fix
+ * that held on the newest runs, where it landed; the regression on two runs
+ * before it failed again.
+ */
+const CLUSTER_FIXES = {
+  1: { verification: 'regressed', quiet: [3, 5] },
+  6: { verification: 'stopped-failing', quiet: [0, 3] },
+  10: { verification: 'diagnosis-verified', quiet: [0, 3] },
+};
 
-const ENVIRONMENTS = ['production', 'staging', 'integration', 'development'];
+/** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
+const HISTORY_DAYS = 14;
+
+/**
+ * A project's CI runs over the stored history, newest first: `{ startMs, kind }`, where `kind` is `push`, `nightly`
+ * or `smoke` (the @smoke test against Production, 40 minutes after a release run, but the newest). Drawn from a clock of its own, so
+ * the seed's other draws do not depend on it. `releases` maps a run's position (before the smoke runs are added) to
+ * the version tagged from it.
+ */
+function projectSchedule(projectId, releases = new Map()) {
+  const cfg = PROJECT_CONFIGS[projectId];
+  const clock = mulberry32(0xc10c + projectId);
+  const at = (dayStartMs, hhmm) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    return dayStartMs + (h * 60 + m) * 60_000;
+  };
+  const newestDay = NEWEST_DAY_MS;
+  const events = [];
+  for (let day = 0; day < HISTORY_DAYS; day++) {
+    const dayStartMs = newestDay - day * 86_400_000;
+    const weekday = new Date(dayStartMs).getUTCDay();
+    const workingDay = weekday >= 1 && weekday <= 5;
+    const today = [{ startMs: at(dayStartMs, cfg.nightly), kind: 'nightly' }];
+    if (day === 0) {
+      if (cfg.latestPush) today.push({ startMs: at(dayStartMs, cfg.latestPush), kind: 'push' });
+    } else if (workingDay) {
+      // Push runs between 09:00 and 18:30, at least 45 minutes apart.
+      const pushes = [];
+      for (const chance of cfg.pushes) {
+        if (clock() >= chance) continue;
+        let minute;
+        do minute = 9 * 60 + Math.floor(clock() * 570);
+        while (pushes.some((other) => Math.abs(other - minute) < 45));
+        pushes.push(minute);
+      }
+      for (const minute of pushes) today.push({ startMs: dayStartMs + minute * 60_000, kind: 'push' });
+    }
+    events.push(...today.sort((a, b) => b.startMs - a.startMs));
+  }
+  const runs = [];
+  events.forEach((event, index) => {
+    const release = releases.get(index) ?? null;
+    // The newest release's smoke run has not started yet.
+    if (release && index > 0) runs.push({ startMs: event.startMs + 40 * 60_000, kind: 'smoke', release: null });
+    runs.push({ ...event, release });
+  });
+  return runs.sort((a, b) => b.startMs - a.startMs);
+}
+
+/** The checkout project's releases, by the position of the run each was tagged from (0 is its newest run). */
+const CHECKOUT_RELEASES = new Map([
+  [0, 'v2.4.0'],
+  [7, 'v2.3.0'],
+  [15, 'v2.2.0'],
+]);
+const SCHEDULES = Object.fromEntries(
+  Object.keys(PROJECT_CONFIGS).map((id) => [
+    id,
+    projectSchedule(Number(id), Number(id) === 1 ? CHECKOUT_RELEASES : new Map()),
+  ]),
+);
+
+// A project's tests and their files were created by its first CI run, its nightly run of `PROJECT_FIRST_DAY`.
+for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
+  const [h, m] = cfg.nightly.split(':').map(Number);
+  const firstRunSec = Math.floor(
+    (NEWEST_DAY_MS - PROJECT_FIRST_DAY[projectId] * 86_400_000 + (h * 60 + m) * 60_000) / 1000,
+  );
+  for (const row of [...TEST_SUITES, ...TEST_CASES]) {
+    if (row.project_id !== Number(projectId)) continue;
+    row.created_at = firstRunSec;
+    row.updated_at = firstRunSec;
+  }
+}
+
 // The Playwright baseURL of e2e-checkout's runs in each environment; developers'
 // runs alternate between two local servers.
 const CHECKOUT_BASE_URLS = {
@@ -920,7 +1113,7 @@ const CHECKOUT_BASE_URLS = {
 
 // ── Environments ──────────────────────────────────────────────────────────
 // Each project's environments, as `environments` stores them (`shared/handlers/environments.ts`). A manager declared
-// the four the runs report (`ENVIRONMENTS`), Local taking `development` by its alias. Each sets `TEST_ENV`, which the
+// the four the runs report (production, staging, integration, development), Local taking `development` by its alias. Each sets `TEST_ENV`, which the
 // suite's config reads to load `.env.<TEST_ENV>`, and the checkout project's deployments also set their `BASE_URL`.
 // Production is protected: a run Piwi starts there runs the @smoke tests only, for a project manager. Local is built
 // from the checkout; Integration, Staging and Production are marked deployed. The checkout project also keeps
@@ -1060,6 +1253,8 @@ function escapeRegExp(text) {
 
 /** The `use.baseURL` of each run's Playwright projects, by run id, for the runs that record one. */
 const RUN_BASE_URLS = new Map();
+/** The schedule entry each CI run was made from, by run id. */
+const RUN_EVENTS = new Map();
 const RUN_GREPS = {
   1: 'checkout|cart',
   2: 'auth|orders',
@@ -1457,7 +1652,9 @@ for (const proj of DEMO_PROJECTS) {
   // Newest runs use the newest commits: run index i (0 = newest) maps onto the
   // commit list in windows, so a story starts failing exactly when its suspect
   // commit lands and "What changed" genuinely correlates.
-  const commitWindow = Math.ceil(cfg.numRuns / commits.length);
+  const schedule = SCHEDULES[proj.id];
+  const numRuns = schedule.length;
+  const commitWindow = Math.ceil(numRuns / commits.length);
   const commitIdxForRun = (i) => Math.min(Math.floor(i / commitWindow), commits.length - 1);
 
   const projectStories = FAILURE_STORIES.filter((s) => s.projectId === proj.id);
@@ -1484,7 +1681,10 @@ for (const proj of DEMO_PROJECTS) {
     return true;
   };
   const firingByRun = new Map(); // runIndex → story[]
+  rng = partRng(proj.id, 0xf12e);
   for (const story of projectStories) {
+    const [quietFrom, quietTo] = CLUSTER_FIXES[story.clusterId]?.quiet ?? [0, 0];
+    const quiet = (i) => i >= quietFrom && i < quietTo;
     // A story that names its runs fires on exactly those, with no draw.
     if (story.firing.runs) {
       for (const i of story.firing.runs) {
@@ -1494,7 +1694,7 @@ for (const proj of DEMO_PROJECTS) {
       continue;
     }
     const eligibleRuns = [];
-    for (let i = 0; i < cfg.numRuns; i++) if (eligible(story, i)) eligibleRuns.push(i);
+    for (let i = 0; i < numRuns; i++) if (!quiet(i) && eligible(story, i)) eligibleRuns.push(i);
     const oldestEligible = eligibleRuns[eligibleRuns.length - 1];
     for (const i of eligibleRuns) {
       if (i === oldestEligible || rng() < story.firing.chance) {
@@ -1504,9 +1704,16 @@ for (const proj of DEMO_PROJECTS) {
     }
   }
 
-  for (let i = 0; i < cfg.numRuns; i++) {
+  for (let i = 0; i < numRuns; i++) {
     // Runs go from newest (i=0) to oldest (i=numRuns-1)
-    const startMs = BASE_START_MS - i * (8 * 60 * 60 * 1000 + Math.floor(rng() * 3600000));
+    const event = schedule[i];
+    rng = partRng(proj.id, i + 1);
+    const startMs = event.startMs;
+    // A smoke run runs the project's @smoke test alone.
+    const runCaseIds =
+      event.kind === 'smoke'
+        ? caseIds.filter((id, j) => demoTags(caseById.get(id).file, j).includes('smoke'))
+        : caseIds;
     const startTime = Math.floor(startMs / 1000);
     const duration = Math.round(cfg.baseDuration + (rng() - 0.5) * 0.2 * cfg.baseDuration);
     const avgTestDuration = Math.round(cfg.baseAvg + (rng() - 0.5) * 0.15 * cfg.baseAvg);
@@ -1518,37 +1725,46 @@ for (const proj of DEMO_PROJECTS) {
     const failingCaseIds = new Set();
     for (const story of firingStories) {
       for (const fc of story.failingCases) {
-        failingCaseIds.add(caseIdByKey.get(`${proj.id}\x00${story.specFile}\x00${fc.title}`));
+        const caseId = caseIdByKey.get(`${proj.id}\x00${story.specFile}\x00${fc.title}`);
+        if (runCaseIds.includes(caseId)) failingCaseIds.add(caseId);
       }
     }
 
     let status = failingCaseIds.size > 0 ? 'failed' : 'passed';
-    // Occasionally a failure cuts the suite short: trailing (non-failing) tests
-    // never execute and the run is interrupted.
+    // A failure that cuts the suite short: trailing (non-failing) tests never
+    // execute and the run is interrupted.
     const didNotRunCaseIds = new Set();
     // Why each did-not-run case never executed, keyed by case id. The serial
     // cascade (a `previous-failure`, with a `blocked_by`) is stitched in by a
     // post-processing pass so it can't perturb this loop's rng stream.
     const reasonByCase = new Map();
     const blockedByByCase = new Map();
-    if (failingCaseIds.size > 0 && rng() < 0.15) {
+    if (failingCaseIds.size > 0 && cfg.interrupted.includes(i)) {
       status = 'interrupted';
-      for (let j = caseIds.length - 1; j >= 0 && didNotRunCaseIds.size < 3; j--) {
-        if (!failingCaseIds.has(caseIds[j])) didNotRunCaseIds.add(caseIds[j]);
+      for (let j = runCaseIds.length - 1; j >= 0 && didNotRunCaseIds.size < 3; j--) {
+        if (!failingCaseIds.has(runCaseIds[j])) didNotRunCaseIds.add(runCaseIds[j]);
       }
       for (const id of didNotRunCaseIds) reasonByCase.set(id, 'max-failures');
     }
 
     const flakyThisRun =
-      status !== 'interrupted' && flakyCaseId && !failingCaseIds.has(flakyCaseId) && rng() < cfg.flakyRate;
+      status !== 'interrupted' &&
+      i >= (FLAKY_CASES[proj.id]?.quietRuns ?? 0) &&
+      runCaseIds.includes(flakyCaseId) &&
+      !failingCaseIds.has(flakyCaseId) &&
+      rng() < cfg.flakyRate;
     const flakyTests = flakyThisRun ? 1 : 0;
     const failedTests = failingCaseIds.size;
     const didNotRunTests = didNotRunCaseIds.size;
-    const passedTests = caseIds.length - failedTests - didNotRunTests;
+    const passedTests = runCaseIds.length - failedTests - didNotRunTests;
 
-    const environment = ENVIRONMENTS[i % ENVIRONMENTS.length];
+    // A main run tests the project's environment; a smoke run, Production.
+    const environment = event.kind === 'smoke' ? 'production' : cfg.environment;
     const baseUrls = proj.id === 1 ? CHECKOUT_BASE_URLS[environment] : null;
-    if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[Math.floor(i / ENVIRONMENTS.length) % baseUrls.length]);
+    if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[0]);
+    RUN_EVENTS.set(runId, event);
+    // A push run on a branch's few files is a partial run with its grep (`RUN_GREPS`); a smoke run runs the @smoke test.
+    const partial = event.kind === 'smoke' || (event.kind === 'push' && i % 5 === 4);
     // Every run comes from the Jenkins job a re-run of its failures goes to.
     const job = rerunActionOf(proj.id, environment).target.fields.job;
     const metadata = {
@@ -1588,8 +1804,9 @@ for (const proj of DEMO_PROJECTS) {
       project_id: proj.id,
       status,
       start_time: startTime,
+      // The run's duration, average and p90 are computed from its executions once they are final.
       duration,
-      total_tests: caseIds.length,
+      total_tests: runCaseIds.length,
       passed_tests: passedTests,
       failed_tests: failedTests,
       skipped_tests: 0,
@@ -1599,7 +1816,7 @@ for (const proj of DEMO_PROJECTS) {
       p90_test_duration: p90TestDuration,
       environment,
       branch: commit.branch && commit.branch !== 'HEAD' ? commit.branch : null,
-      label: proj.id === 1 && i === 0 ? 'v2.4.0 release' : null,
+      label: event.release ? `${event.release} release` : null,
       metadata,
       // `runOrigin(metadata)`: the metadata carries a CI record.
       origin: 'ci',
@@ -1612,8 +1829,8 @@ for (const proj of DEMO_PROJECTS) {
       // whose last pass predates the bump.
       playwright_version: i < 2 ? '1.52.0' : '1.51.0',
       reporter_version: '0.7.0',
-      is_full_run: i % 5 !== 4 ? 1 : 0,
-      filter_details: i % 5 === 4 ? JSON.stringify({ grep: RUN_GREPS[proj.id] }) : null,
+      is_full_run: partial ? 0 : 1,
+      filter_details: partial ? JSON.stringify({ grep: event.kind === 'smoke' ? '@smoke' : RUN_GREPS[proj.id] }) : null,
       ...keepColumnsFor(proj.id, i, startTime),
       created_at: startTime,
       updated_at: startTime + Math.floor(duration / 1000),
@@ -1638,8 +1855,8 @@ for (const proj of DEMO_PROJECTS) {
     const runStartMs = startTime * 1000;
     const workerCursorMs = new Array(SEED_WORKER_COUNT).fill(0);
 
-    for (let j = 0; j < caseIds.length; j++) {
-      const caseId = caseIds[j];
+    for (let j = 0; j < runCaseIds.length; j++) {
+      const caseId = runCaseIds[j];
       const caseDef = caseById.get(caseId);
       const isFailedCase = failingCaseIds.has(caseId);
       const isDidNotRunCase = didNotRunCaseIds.has(caseId);
@@ -1849,6 +2066,8 @@ for (const proj of DEMO_PROJECTS) {
               ? Math.max(caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS, caseStartMs + evidenceTimes.requests[own])
               : requestStartMs;
           if (own < 0) requestStartMs += (req.duration ?? 0) + SEED_REQUEST_GAP_MS;
+          // A request that would still be running when its test ended never went out.
+          if (own < 0 && startTime + (req.duration ?? 0) > caseStartMs + caseDuration) continue;
           NETWORK_REQUESTS.push({
             id: nrId++,
             test_runs_case_id: trcIdVal,
@@ -1871,6 +2090,7 @@ for (const proj of DEMO_PROJECTS) {
     runId++;
   }
 }
+rng = baseRng;
 
 // ── Serial-group cascade (post-processing, rng-free) ────────────────────────
 // Rewrite one story-free-cart checkout run so the first `Cart` test fails and
@@ -2368,6 +2588,22 @@ function shiftExecution(row, delta, requests = NETWORK_REQUESTS.filter((req) => 
   }
 }
 
+/**
+ * A run's duration as the reporter records it: the run's setup before its first test, the span of its started
+ * executions (`rows`), and its teardown after the last one. The executions move after the setup with every timestamp
+ * they carry.
+ */
+function settleRunDuration(run, rows) {
+  const clock = partRng(run.id, 0xd0a7);
+  const setupMs = 1200 + Math.floor(clock() * 1600);
+  const teardownMs = 600 + Math.floor(clock() * 900);
+  const startMs = run.start_time * 1000;
+  const delta = startMs + setupMs - Math.min(...rows.map((row) => row.started_at));
+  if (delta !== 0) for (const row of rows) shiftExecution(row, delta);
+  run.duration = Math.max(...rows.map((row) => row.started_at + (row.duration ?? 0))) + teardownMs - startMs;
+  run.updated_at = run.start_time + Math.ceil(run.duration / 1000);
+}
+
 // ── Worker lanes without holes (post-processing, rng-free) ──────────────────
 // A skipped or did-not-run test never ran on a worker — Playwright reports it
 // with no worker index — so it leaves its lane, and the tests after it on that
@@ -2419,28 +2655,64 @@ for (const [rowId, delta] of ORDER_DEMO.delays) {
   for (const r of lane) shiftExecution(r, delta);
 }
 
+// ── A run's duration (post-processing) ──────────────────────────────────────
+{
+  const rowsByRun = new Map();
+  for (const row of TEST_RUNS_CASES) {
+    if (row.started_at === null) continue;
+    const rows = rowsByRun.get(row.test_run_id);
+    if (rows) rows.push(row);
+    else rowsByRun.set(row.test_run_id, [row]);
+  }
+  for (const run of TEST_RUNS) {
+    const rows = rowsByRun.get(run.id);
+    if (rows) settleRunDuration(run, rows);
+  }
+}
+
+/**
+ * The run a story with coverage records it on: its newest failing run in Chromium, the one browser that records
+ * browser coverage, else its newest failing run.
+ */
+function coverageRunOf(story) {
+  const failures = TEST_RUNS_CASES.filter(
+    (trc) => trc.failure_cluster_id === story.clusterId && trc.status === 'failed',
+  );
+  const inChromium = failures.filter((trc) => trc.browser?.browserName === 'chromium');
+  const failingRunIds = new Set((inChromium.length ? inChromium : failures).map((trc) => trc.test_run_id));
+  return TEST_RUNS.filter((r) => failingRunIds.has(r.id)).reduce(
+    (newest, r) => (!newest || r.start_time > newest.start_time ? r : newest),
+    null,
+  );
+}
+
 // ── Resources: a leaky run and its history (post-processing, rng-free) ──────
 // Web Dashboard's newest run is a leaky one: its login fixture opens a browser
 // context per test and never closes it, so every test after the first finds
-// the earlier tests' pages still open in its worker. The three runs before it
-// close what they open, but one of their tests has left a server running in its
-// worker for a while. The run before the newest ran as two CI shards, each on
-// its own machine with its own workers, so it carries one report per shard.
-// Each run carries what its executions cost and its report, as the reporter
-// sends them, and the findings' history is written as the server records it
-// on finish.
+// the earlier tests' pages still open in its worker. The two runs before it and
+// the run its coverage was recorded on close what they open, but one of their
+// tests has left a server running in its worker for a while. The coverage run
+// ran as two CI shards, each on its own machine with its own workers, so it
+// carries one report per shard. Each run carries what its executions cost and
+// its report, as the reporter sends them, and the findings' history is written
+// as the server records it on finish.
 const TEST_RUN_RESOURCE_REPORTS = [];
 const RESOURCE_FINDINGS = [];
 const RESOURCE_OCCURRENCES = [];
 {
   const webRuns = TEST_RUNS.filter((run) => run.project_id === 5).sort((a, b) => b.start_time - a.start_time);
+  const coverageRuns = FAILURE_STORIES.filter((story) => story.coverage && story.projectId === 5)
+    .map(coverageRunOf)
+    .filter(Boolean);
+  const [shardedRun] = coverageRuns;
+  const reported = [...new Set([...webRuns.slice(0, 3), ...coverageRuns])].sort((a, b) => b.start_time - a.start_time);
   const reportByRun = new Map();
-  for (const [index, run] of webRuns.slice(0, 4).entries()) {
+  for (const [index, run] of reported.entries()) {
     const leaky = index === 0;
     const rows = TEST_RUNS_CASES.filter(
       (row) => row.test_run_id === run.id && row.worker_index !== null && row.status !== 'didnotrun',
     );
-    if (index === 1) {
+    if (run === shardedRun) {
       // Two shards: the first half of the workers ran on shard 1, the rest on
       // shard 2, each shard numbering its own workers from 0 as Playwright does.
       const workers = [...new Set(rows.map((row) => row.worker_index))].sort((a, b) => a - b);
@@ -2541,7 +2813,7 @@ const RESOURCE_OCCURRENCES = [];
 
   // The history, oldest run first, as recordRunResourceFindings writes it.
   const byFingerprint = new Map();
-  for (const run of webRuns.slice(0, 4).reverse()) {
+  for (const run of [...reported].reverse()) {
     for (const finding of reportByRun.get(run.id).findings) {
       const fingerprint = resourceFingerprint(finding);
       let row = byFingerprint.get(fingerprint);
@@ -2590,7 +2862,7 @@ const RESOURCE_OCCURRENCES = [];
 // Where each run executed, as the reporter and the capture fixtures record it
 // (`shared/demo/demo-environments.mjs`): every run's CI runner and each
 // project's page, the newest three runs of each project on a newer runner
-// image, one checkout run on the self-hosted Paris runner, the sharded web
+// image, the oldest passing checkout run on the self-hosted Paris runner, the sharded web
 // run's second shard in another time zone, and the checkout API's clock 3 s
 // ahead on a recent checkout run. The markers the server writes for them are
 // replayed below, once the incident runs are known.
@@ -2635,9 +2907,13 @@ const SNAPSHOTS_BY_RUN = new Map();
   };
   for (const runs of byProject.values()) {
     runs.sort((a, b) => b.start_time - a.start_time || b.id - a.id);
+    // The Paris runner took the oldest passing full checkout CI run, long before any failure's last pass.
+    const parisRun = runs.findLast(
+      (run) => run.project_id === 1 && run.origin === 'ci' && run.status === 'passed' && run.is_full_run === 1,
+    );
     runs.forEach((run, index) => {
       const newer = index < 3;
-      const paris = run.project_id === 1 && index === 5;
+      const paris = run === parisRun;
       if (run.shard_total === 2) {
         push(run, demoCiRunner({ shardIndex: 1, newerImage: newer }));
         push(run, demoCiRunner({ shardIndex: 2, newerImage: newer, timeZone: 'America/New_York', host: 'fv-az207-3' }));
@@ -2731,6 +3007,25 @@ const INCIDENT_MARKERS = [];
       failure: 'net::ERR_CONNECTION_REFUSED',
     });
   }
+
+  // The refused navigations took no time, so each worker's next test starts right after one, and the run ends sooner.
+  const lanes = new Map();
+  for (const row of rowsOf(target.id)) {
+    if (row.started_at === null || row.worker_index === null) continue;
+    lanes.set(row.worker_index, [...(lanes.get(row.worker_index) ?? []), row]);
+  }
+  for (const lane of lanes.values()) {
+    lane.sort((a, b) => a.started_at - b.started_at);
+    let cursor = lane[0].started_at;
+    for (const row of lane) {
+      if (row.started_at > cursor) shiftExecution(row, cursor - row.started_at);
+      cursor = row.started_at + (row.duration ?? 0) + SEED_WORKER_GAP_MS;
+    }
+  }
+  settleRunDuration(
+    target,
+    rowsOf(target.id).filter((row) => row.started_at !== null),
+  );
 
   const executed = rows.length;
   target.status = 'failed';
@@ -2939,13 +3234,19 @@ function attach(trc, { type, subtype, label, relPath, metadata = undefined }) {
   });
 }
 
+/** The later of two runs by start time, for `reduce`: the passes number runs from the newest back. */
+function laterRun(a, b) {
+  return b.start_time > a.start_time || (b.start_time === a.start_time && b.id < a.id) ? b : a;
+}
+
 /** Most recent execution of a case, optionally filtered. */
 function latestTrc(caseId, filter = () => true) {
   let best = null;
   for (const trc of TEST_RUNS_CASES) {
     if (trc.test_case_id !== caseId) continue;
     if (!filter(trc)) continue;
-    if (!best || trc.id > best.id) best = trc;
+    if (!best || trc.started_at > best.started_at || (trc.started_at === best.started_at && trc.id > best.id))
+      best = trc;
   }
   return best;
 }
@@ -3209,22 +3510,6 @@ const CLUSTER_TRIAGE = {
 };
 
 /**
- * Clusters whose fix landed, so the demo shows the loop closing rather than
- * only the failures. All three verdicts appear, because they mean different
- * things: one is corroborated against the diagnosed change, one merely stopped
- * failing (the weaker and more common case), and one did not hold.
- *
- * Cluster 1 is the regression on purpose — it is the cluster a human already
- * marked resolved, so the demo shows triage and evidence disagreeing, which is
- * the reason they are two separate indicators.
- */
-const CLUSTER_FIXES = {
-  1: { verification: 'regressed', openHours: 14 },
-  6: { verification: 'stopped-failing', openHours: 9 },
-  10: { verification: 'diagnosis-verified', openHours: 26 },
-};
-
-/**
  * The run a fix landed in — a run where the cluster did **not** fail.
  *
  * Runs are generated newest-first, so ids descend as time advances: the run
@@ -3232,7 +3517,8 @@ const CLUSTER_FIXES = {
  *
  * A fix that held landed in the run straight after the cluster's newest
  * failure. A regression is the opposite shape — the cluster went quiet and the
- * failure returned — so its landing run comes from a gap between two failures.
+ * failure returned — so its fix landed in the first run of a gap between two
+ * failures.
  *
  * Returns null when the cluster still fails in the project's newest run: there
  * is no later run in which anything could have been observed to pass, and
@@ -3245,30 +3531,33 @@ function fixLandedRun(stats, verification, newestRunIdOfProject) {
       const newer = stats.failedRuns[i];
       const older = stats.failedRuns[i + 1];
       // More than one id apart means a run in between with no failure.
-      if (older.runId - newer.runId > 1) {
-        return { runId: newer.runId + 1, startMs: Math.round((newer.startMs + older.startMs) / 2) };
-      }
+      if (older.runId - newer.runId > 1) return { runId: older.runId - 1 };
     }
     return null;
   }
 
   if (stats.lastRunId === null || stats.lastRunId <= newestRunIdOfProject) return null;
-  return { runId: stats.lastRunId - 1, startMs: stats.lastStartMs };
+  return { runId: stats.lastRunId - 1 };
 }
 
-/** The resolution columns for a cluster, or nothing when no fix can be placed. */
+/**
+ * The resolution columns for a cluster, or nothing when no fix can be placed: dated as the server records a fix, at
+ * its landing run's start, with the time to resolution running from the start of the run the cluster was first seen
+ * in (`server/utils/fix-verification.ts`).
+ */
 function buildClusterFix(story, stats) {
   const fix = CLUSTER_FIXES[story.clusterId];
   if (!fix) return {};
 
   const landed = fixLandedRun(stats, fix.verification, newestRunByProject[story.projectId]);
   if (!landed) throw new Error(`Cluster ${story.clusterId} has no run a fix could have landed in`);
+  const landedSec = TEST_RUNS.find((run) => run.id === landed.runId).start_time;
 
   return {
     fix_landed_run_id: landed.runId,
-    fix_landed_at: Math.floor(landed.startMs / 1000),
+    fix_landed_at: landedSec,
     fix_commit: `demo${String(story.clusterId).padStart(3, '0')}`,
-    time_to_resolution_ms: fix.openHours * 3600 * 1000,
+    time_to_resolution_ms: landedSec * 1000 - stats.firstStartMs,
     fix_verification: fix.verification,
   };
 }
@@ -3999,8 +4288,8 @@ const USERS = [...DEMO_USERS]
     name: u.name,
     email: u.email,
     email_verified: 1,
-    created_at: ts('2025-02-01'),
-    updated_at: ts('2025-02-01'),
+    created_at: ts('2025-01-20'),
+    updated_at: ts('2025-01-20'),
   }));
 
 const accessCreatedAt = new Date('2025-02-10').getTime(); // timestamp_ms columns
@@ -4262,13 +4551,13 @@ const aboutGroup = (id) => ({
   subject_name: DEMO_GROUPS.find((g) => g.id === id).name,
 });
 const AUDIT_EVENTS = [
-  auditEvent('2025-02-01T09:00:00', 'auth.setup', null, aboutUser('demo-admin')),
-  auditEvent('2025-02-01T09:01:00', 'auth.sign-in', 'demo-admin', {
+  auditEvent('2025-01-20T09:00:00', 'auth.setup', null, aboutUser('demo-admin')),
+  auditEvent('2025-01-20T09:01:00', 'auth.sign-in', 'demo-admin', {
     ...aboutUser('demo-admin'),
     details: { method: 'password' },
   }),
   ...['quinn-qa-lead', 'jordan-qa', 'priya-api', 'ci-uploader', 'sam-checkout'].map((username, i) =>
-    auditEvent(`2025-02-01T09:0${i + 2}:00`, 'user.created', 'demo-admin', {
+    auditEvent(`2025-01-20T09:0${i + 2}:00`, 'user.created', 'demo-admin', {
       ...aboutUser(username),
       details: { role: 'member' },
     }),
@@ -4330,7 +4619,7 @@ const AUDIT_EVENTS = [
     ip: '198.51.100.7',
     details: { from: 'contributor', to: 'viewer', project: 'e2e-checkout' },
   }),
-  auditEvent('2025-02-01T09:07:00', 'user.created', 'demo-admin', {
+  auditEvent('2025-01-20T09:07:00', 'user.created', 'demo-admin', {
     ...aboutUser('noah-newcomer'),
     details: { role: 'member' },
   }),
@@ -4543,12 +4832,13 @@ const RUN_TARGETS = [
   },
 ];
 
-// The default demo identity starred two projects, so they lead its sidebar and Home's Project health.
-const PROJECT_STARS = [5, 2].map((projectId, i) => ({
+// The default demo identity starred two projects, Web Dashboard first, the day after the newer of them was created,
+// so they lead its sidebar and Home's Project health in that order.
+const PROJECT_STARS = [5, 2].map((projectId, i, starred) => ({
   id: i + 1,
   user_id: DEFAULT_DEMO_USER.id,
   project_id: projectId,
-  created_at: accessCreatedAt + i,
+  created_at: (Math.max(...starred.map(projectCreatedAt)) + 86_400) * 1000 + i,
 }));
 
 const ROLE_BINDINGS = [];
@@ -5170,7 +5460,7 @@ const CODE_REACH_FILES = [
 const CODE_REACH = [];
 {
   const mainProject = DEMO_PROJECTS[0].id;
-  const latestRun = TEST_RUNS.filter((r) => r.project_id === mainProject).reduce((a, b) => (b.id > a.id ? b : a));
+  const latestRun = TEST_RUNS.filter((r) => r.project_id === mainProject).reduce(laterRun);
   let crId = 1;
   for (const [i, caseId] of (caseIdsByProject[mainProject] ?? []).entries()) {
     const first = i % CODE_REACH_FILES.length;
@@ -5489,16 +5779,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   };
   for (const story of FAILURE_STORIES) {
     if (!story.coverage) continue;
-    const failingRunIds = new Set(
-      TEST_RUNS_CASES.filter((trc) => trc.failure_cluster_id === story.clusterId && trc.status === 'failed').map(
-        (trc) => trc.test_run_id,
-      ),
-    );
-    // The generator numbers a project's runs newest first, so the newest is the latest start.
-    const run = TEST_RUNS.filter((r) => failingRunIds.has(r.id)).reduce(
-      (newest, r) => (!newest || r.start_time > newest.start_time ? r : newest),
-      null,
-    );
+    const run = coverageRunOf(story);
     if (!run) continue;
     const project = PROJECTS.find((p) => p.id === story.projectId);
     const branch = run.branch && run.branch !== project?.default_branch ? run.branch : '';
@@ -6154,7 +6435,7 @@ function collectAnchorSec() {
 const ANCHOR_SEC = collectAnchorSec();
 
 // ── Hand-back outcomes and diagnosis ratings (rng-free) ────────────────────
-// What became of what Piwi handed back over the last weeks, so the Analytics
+// What became of what Piwi handed back over the 14 stored days, so the Analytics
 // page's Hand-back outcomes section and the AI usage panel have something to
 // read: locator heals adopted and verified, auto-heal pull requests merged and
 // one closed, diagnoses rated and confirmed by the fix, failed gates with one
@@ -6198,7 +6479,7 @@ const HANDBACK_OUTCOMES = [];
       recommendedSig: `demo-sig-${i + 1}`,
       failingRunId: 0,
     };
-    const base = 24 - i * 2;
+    const base = 13 - i;
     add({
       kind: 'locator-heal',
       subject_type: 'test-case',
@@ -6243,7 +6524,7 @@ const HANDBACK_OUTCOMES = [];
       suggestion_key: key,
       outcome: 'suggested',
       details,
-      at: daysAgo(22 - n * 3),
+      at: daysAgo(13 - n * 2),
     });
     if (n <= 3)
       add({
@@ -6253,7 +6534,7 @@ const HANDBACK_OUTCOMES = [];
         suggestion_key: key,
         outcome: 'applied',
         details,
-        at: daysAgo(21 - n * 3),
+        at: daysAgo(12 - n * 2),
       });
     if (n <= 2)
       add({
@@ -6263,7 +6544,7 @@ const HANDBACK_OUTCOMES = [];
         suggestion_key: key,
         outcome: 'verified',
         details,
-        at: daysAgo(20 - n * 3),
+        at: daysAgo(11 - n * 2),
       });
     if (n === 4)
       add({
@@ -6273,7 +6554,7 @@ const HANDBACK_OUTCOMES = [];
         suggestion_key: key,
         outcome: 'rejected',
         details,
-        at: daysAgo(8),
+        at: daysAgo(4),
       });
   }
 
@@ -6318,7 +6599,7 @@ const HANDBACK_OUTCOMES = [];
       subject_id: n,
       outcome: 'suggested',
       details,
-      at: daysAgo(26 - n * 4),
+      at: daysAgo(13 - n * 2),
     });
     if (n === 3) {
       add({
@@ -6327,7 +6608,7 @@ const HANDBACK_OUTCOMES = [];
         subject_id: n,
         outcome: 'rejected',
         details,
-        at: daysAgo(13),
+        at: daysAgo(6),
       });
       add({
         kind: 'gate',
@@ -6335,7 +6616,7 @@ const HANDBACK_OUTCOMES = [];
         subject_id: n,
         outcome: 'regressed',
         details: { ...details, clusterId: 1 },
-        at: daysAgo(11),
+        at: daysAgo(5),
       });
     }
   }
@@ -6639,6 +6920,20 @@ const FLAKE_FIX_COMMITS = {
 // columns from their JSON-embedded counterparts and skew the timeline).
 const D = '(SELECT delta_sec FROM _rebase)';
 const D_MS = `(SELECT delta_sec FROM _rebase) * 1000`;
+/**
+ * A day-keyed row's `day` (`analytics_daily_rollups`, `coverage_daily`), moved as the rebase moves its project's
+ * nightly run on that day, so the days a project rolled up stay next to the runs it stores at any load time.
+ */
+const DAY_SHIFT_SQL = (() => {
+  const nightly = Object.entries(PROJECT_CONFIGS)
+    .map(([id, cfg]) => {
+      const [h, m] = cfg.nightly.split(':').map(Number);
+      return `WHEN ${id} THEN ${(h * 60 + m) * 60}`;
+    })
+    .join(' ');
+  const midnight = `CAST(strftime('%s', day) AS INTEGER)`;
+  return `date(day, printf('%+d days', (${midnight} + CASE project_id ${nightly} ELSE 0 END + ${D}) / 86400 - ${midnight} / 86400))`;
+})();
 
 // Shift a JSON array column's per-element ms timestamp (`$.field`) in place,
 // preserving element order (json_each iterates in array order). Elements that
@@ -6681,7 +6976,8 @@ const REBASE_SQL = [
   `UPDATE coverage_fragments SET created_at = created_at + ${D}, last_seen_at = last_seen_at + ${D};`,
   `UPDATE coverage_executable SET created_at = created_at + ${D};`,
   `UPDATE coverage_reports SET created_at = created_at + ${D}, updated_at = updated_at + ${D};`,
-  `UPDATE coverage_daily SET day = date(day, printf('%+d days', ${D} / 86400)), commit_seen_at = commit_seen_at + ${D}, computed_at = computed_at + ${D};`,
+  `UPDATE coverage_daily SET day = ${DAY_SHIFT_SQL}, commit_seen_at = commit_seen_at + ${D}, computed_at = computed_at + ${D};`,
+  `UPDATE analytics_daily_rollups SET day = ${DAY_SHIFT_SQL}, computed_at = computed_at + ${D};`,
   // fix_landed_at and announced_at are nullable; NULL + delta stays NULL, so no guard is needed.
   `UPDATE failure_clusters SET created_at = created_at + ${D}, updated_at = updated_at + ${D}, fix_landed_at = fix_landed_at + ${D}, announced_at = announced_at + ${D};`,
   `UPDATE test_run_resource_reports SET updated_at = updated_at + ${D};`,
@@ -6764,7 +7060,7 @@ const REBASE_SQL = [
 // their reaches edges, one pull-request-stamped run and the ranked gaps that
 // fall out — enough for the gaps endpoints and the uncovered-changes section to
 // render against real data.
-const gapRun = TEST_RUNS.filter((r) => r.project_id === 1 && r.origin === 'ci').reduce((a, b) => (b.id > a.id ? b : a));
+const gapRun = TEST_RUNS.filter((r) => r.project_id === 1 && r.origin === 'ci').reduce(laterRun);
 gapRun.metadata.scm.remoteUrl = SCM_REPOS[1].repositoryUrl;
 gapRun.metadata.scm.prNumber = 418;
 gapRun.metadata.scm.baseBranch = SCM_REPOS[1].defaultBranch ?? 'main';
@@ -7423,8 +7719,8 @@ for (const gap of SCENARIO_GAPS) {
   const caseIds = new Map(proj.cases.map((c) => [c.title, caseIdByKey.get(`${proj.id}\x00${c.file}\x00${c.title}`)]));
   const features = new Map(proj.cases.map((c, i) => [c.title, demoTestMeta(c.file, i)?.feature ?? null]));
   const runIds = TEST_RUNS.filter((r) => r.project_id === proj.id)
-    .map((r) => r.id)
-    .sort((a, b) => a - b);
+    .sort((a, b) => a.start_time - b.start_time || b.id - a.id)
+    .map((r) => r.id);
   const map = buildWebDashboardTestMap({ caseIds, runIds, features, at: BASE_START_MS });
   GRAPH_NODES.push(...map.nodes);
   GRAPH_EDGES.push(...map.edges);
@@ -7447,7 +7743,8 @@ for (const gap of SCENARIO_GAPS) {
     status: 'open',
     created_at: BASE_START_MS,
     updated_at: BASE_START_MS,
-  }); // What the coverage detectors raise on this project's combined and per-test coverage.
+  }); // What the coverage detectors raise on this project's combined and per-test coverage, at the covered commit.
+  const coveredAt = TEST_RUNS.find((run) => RUN_COVERAGE.some((row) => row.run_id === run.id)).commit_sha.slice(0, 7);
   const FLOOR_FACTORS = { churn: 0.1, age: 0.1, escapeHistory: 0.1, priority: 0.1 };
   const codeGap = (detector, cls, key, title, evidence, score, testCaseId = null, factors = FLOOR_FACTORS) =>
     SCENARIO_GAPS.push({
@@ -7471,7 +7768,7 @@ for (const gap of SCENARIO_GAPS) {
     'blind-spot',
     'src/components/UsersTable.vue',
     '1 of 2 functions of src/components/UsersTable.vue no suite runs',
-    'Functions at lines 17–27 · no suite ran them at 9a8b7c6: dead code, or a test to write.',
+    `Functions at lines 17–27 · no suite ran them at ${coveredAt}: dead code, or a test to write.`,
     0.55 * 0.1,
   );
   codeGap(
@@ -7479,7 +7776,7 @@ for (const gap of SCENARIO_GAPS) {
     'blind-spot',
     'src/composables/usePagination.ts',
     '1 of 2 functions of src/composables/usePagination.ts no suite runs',
-    'Functions at lines 17–27 · no suite ran them at 9a8b7c6: dead code, or a test to write.',
+    `Functions at lines 17–27 · no suite ran them at ${coveredAt}: dead code, or a test to write.`,
     0.55 * 0.1,
   );
   codeGap(
@@ -7487,7 +7784,7 @@ for (const gap of SCENARIO_GAPS) {
     'blind-spot',
     'src/pages/users/index.vue',
     '1 of 2 functions of src/pages/users/index.vue no suite runs',
-    'Functions at lines 17–27 · no suite ran them at 9a8b7c6: dead code, or a test to write.',
+    `Functions at lines 17–27 · no suite ran them at ${coveredAt}: dead code, or a test to write.`,
     0.55 * 0.1,
   );
   codeGap(
@@ -7594,26 +7891,24 @@ const RELEASE_MARKERS = releaseRun
     ]
   : [];
 
-// Two earlier checkout releases, so the release-cycle periods have cycles to
-// resolve: v2.2.0 and v2.3.0 on older checkout runs (the runs go newest first).
-const checkoutRuns = TEST_RUNS.filter((r) => r.project_id === 1);
-const EARLIER_RELEASES = [
-  { index: 15, label: 'v2.2.0' },
-  { index: 7, label: 'v2.3.0' },
-]
-  .filter(({ index }) => checkoutRuns[index])
-  .map(({ index, label }, i) => ({
+// The two earlier checkout releases, so the release-cycle periods have cycles to resolve: v2.2.0 and v2.3.0, on the
+// runs their versions were tagged from, oldest first.
+const EARLIER_RELEASES = TEST_RUNS.filter(
+  (run) => run.project_id === 1 && RUN_EVENTS.get(run.id)?.release && run.id !== releaseRun?.id,
+)
+  .sort((a, b) => a.start_time - b.start_time)
+  .map((run, i) => ({
     id: MARKERS.length + RELEASE_MARKERS.length + i + 1,
     project_id: 1,
-    occurred_at: checkoutRuns[index].start_time,
-    label,
+    occurred_at: run.start_time,
+    label: RUN_EVENTS.get(run.id).release,
     description: 'Tagged and shipped.',
     category: 'release',
     environment: null,
     source: 'manual',
     run_id: null,
-    created_at: checkoutRuns[index].start_time,
-    updated_at: checkoutRuns[index].start_time,
+    created_at: run.start_time,
+    updated_at: run.start_time,
   }));
 
 // ── Test selections ─────────────────────────────────────────────────────────
@@ -8070,8 +8365,10 @@ const CI_DISPATCHES = [];
     const startTime = Math.floor((at + 4 * 60 * 1000) / 1000);
     const buildNumber = String(1300 + rerunId);
     const buildUrl = `${jenkinsJobUrl(action.target.fields.job)}${buildNumber}/`;
+    // One worker runs the named tests one after the other, after the run's setup.
+    let clockMs = startTime * 1000 + 1500;
     const executions = named.cases.map((failed) => {
-      // A pass of the same test in the same project, as the re-run's own execution.
+      // A pass of the same test in the same project, as the re-run's own execution, at the re-run's time.
       const pass = TEST_RUNS_CASES.find(
         (c) =>
           c.test_case_id === failed.test_case_id &&
@@ -8080,17 +8377,28 @@ const CI_DISPATCHES = [];
           !c.retries,
       );
       if (!pass) throw new Error(`No passing execution of test ${failed.test_case_id} to re-run`);
-      return { ...pass, id: ++executionId, test_run_id: rerunId };
+      const execution = {
+        ...pass,
+        id: ++executionId,
+        test_run_id: rerunId,
+        worker_index: 0,
+        shard_index: null,
+        is_new_regression: 0,
+        is_new_flaky: 0,
+      };
+      shiftExecution(execution, clockMs - pass.started_at, []);
+      clockMs = execution.started_at + (execution.duration ?? 0) + SEED_WORKER_GAP_MS;
+      return execution;
     });
-    const duration = executions.reduce((sum, e) => sum + (e.duration ?? 0), 0) + 4000;
+    const duration = clockMs - SEED_WORKER_GAP_MS + 900 - startTime * 1000;
     const metadata = {
       ...source.metadata,
       ci: { ...source.metadata.ci, buildNumber, buildUrl },
       piwiOrigin: { kind: 'ci-rerun', ref: row.id },
     };
     TEST_RUNS.push({
-      ...source,
       id: rerunId,
+      project_id: source.project_id,
       status: 'passed',
       start_time: startTime,
       duration,
@@ -8100,10 +8408,20 @@ const CI_DISPATCHES = [];
       skipped_tests: 0,
       did_not_run_tests: 0,
       flaky_tests: 0,
+      environment: source.environment,
+      branch: source.branch,
       label: null,
       metadata,
       origin: 'ci-rerun',
+      commit_sha: source.commit_sha,
+      stream_token: null,
+      instance_id: null,
+      playwright_version: source.playwright_version,
+      reporter_version: source.reporter_version,
       is_full_run: 0,
+      filter_details: null,
+      created_at: startTime,
+      updated_at: startTime + Math.ceil(duration / 1000),
     });
     TEST_RUNS_CASES.push(...executions);
     CI_DISPATCHES.push({
@@ -8333,31 +8651,36 @@ for (const project of PROJECTS) {
   }
 }
 
-// ── Deploys of the checkout project's Staging (rng-free) ──────────────────
-// Staging is a deployed environment: its deploy pipeline posts a deploy marker with the commit it deployed, half an
-// hour before the first Staging run that tested it, so each Staging run reads its deployed commit from the latest
-// one and the Changes tab, the failure pages and the environment's activity name its deploys.
-const STAGING_ENVIRONMENT_ID = seedEnvironmentId(1, 'staging');
+// ── Deploys of each project's CI environment (rng-free) ──────────────────
+// Each project's CI environment (`PROJECT_CONFIGS`, Staging or Integration) is deployed: unless the project declines
+// markers, its deploy pipeline posts a deploy marker with the commit it deployed, half an hour before the first run
+// there that tested it, so each run reads its deployed commit from the latest one, and the Changes tab, the failure
+// pages, the pass reuse forecast and the environment's activity name its deploys.
 const DEPLOY_MARKERS = [];
-{
-  const stagingRuns = TEST_RUNS.filter(
-    (run) => run.project_id === 1 && run.environment_id === STAGING_ENVIRONMENT_ID,
+for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
+  // A project that declines markers posts none.
+  if (PROJECTS.find((p) => p.id === Number(projectId)).capabilities?.markers === 'declined') continue;
+  const environmentId = seedEnvironmentId(Number(projectId), cfg.environment);
+  const name = cfg.environment[0].toUpperCase() + cfg.environment.slice(1);
+  const runs = TEST_RUNS.filter(
+    (run) => run.project_id === Number(projectId) && run.environment_id === environmentId,
   ).sort((a, b) => a.start_time - b.start_time || a.id - b.id);
   let deployed = null;
-  for (const run of stagingRuns) {
+  let count = 0;
+  for (const run of runs) {
     const meta = typeof run.metadata === 'string' ? JSON.parse(run.metadata) : run.metadata;
     const commit = meta?.scm?.commit ?? null;
     if (!commit || commit === deployed) continue;
     deployed = commit;
     const at = run.start_time - 1800;
     DEPLOY_MARKERS.push({
-      project_id: 1,
+      project_id: Number(projectId),
       occurred_at: at,
-      label: `Staging deploy ${DEPLOY_MARKERS.length + 1}`,
+      label: `${name} deploy ${++count}`,
       description: 'Posted by the deploy pipeline.',
       category: 'deploy',
-      environment: 'staging',
-      environment_id: STAGING_ENVIRONMENT_ID,
+      environment: cfg.environment,
+      environment_id: environmentId,
       commit: commit.toLowerCase(),
       source: 'manual',
       run_id: null,
@@ -8365,6 +8688,206 @@ const DEPLOY_MARKERS = [];
       updated_at: at,
     });
   }
+}
+
+// ── A run's average and 90th percentile test durations (post-processing) ────
+// Computed from its executions with the server's own function, as a run's end stores them, once no later step
+// changes an execution.
+{
+  const durationsByRun = new Map();
+  for (const row of TEST_RUNS_CASES) {
+    const durations = durationsByRun.get(row.test_run_id);
+    if (durations) durations.push(row.duration);
+    else durationsByRun.set(row.test_run_id, [row.duration]);
+  }
+  for (const run of TEST_RUNS) {
+    const stats = durationStats(durationsByRun.get(run.id) ?? []);
+    run.avg_test_duration = stats?.avg ?? null;
+    run.p90_test_duration = stats?.p90 ?? null;
+  }
+}
+
+// ── Archived daily rollups (own clock) ──────────────────────────────────────
+// The seed stores 14 days of runs, as an instance whose retention keeps 14 days does. The runs of the days before,
+// back to the project's first run (`PROJECT_FIRST_DAY`), were deleted by that retention, which added their numbers to
+// the archived rows of `analytics_daily_rollups` (`archiveRunsIntoRollups`), so the trends and the period comparisons
+// read up to 90 days. One full-run cell per project
+// and day, on the project's environment and default branch, at the project's cadence: its nightly run, and on a
+// working day its push runs. The failures thin out further back, before the stories that fail now began.
+const ANALYTICS_DAILY_ROLLUPS = [];
+{
+  const newestDay = NEWEST_DAY_MS;
+  const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
+  for (const project of DEMO_PROJECTS) {
+    const cfg = PROJECT_CONFIGS[project.id];
+    const clock = mulberry32(0xa2c4 + project.id);
+    const tests = caseIdsByProject[project.id].length;
+    const ciRuns = TEST_RUNS.filter((run) => run.project_id === project.id && run.origin === 'ci');
+    const executions = TEST_RUNS_CASES.filter((row) => ciRuns.some((run) => run.id === row.test_run_id));
+    const waitPerRun = mean(
+      ciRuns.map((run) =>
+        executions.filter((row) => row.test_run_id === run.id).reduce((sum, row) => sum + (row.wasted_time_ms ?? 0), 0),
+      ),
+    );
+    const failedMs =
+      mean(executions.filter((row) => row.status === 'failed').map((row) => row.duration)) || cfg.baseAvg;
+    // The stored full runs' numbers, which the archived days' runs had too.
+    const fullRuns = ciRuns.filter((run) => run.is_full_run === 1);
+    const runMs = mean(fullRuns.map((run) => run.duration));
+    const avgMs = mean(fullRuns.map((run) => run.avg_test_duration));
+    const p90Ms = mean(fullRuns.map((run) => run.p90_test_duration));
+    const jitter = (value, spread) => Math.round(value * (1 + (clock() - 0.5) * spread));
+    for (let day = HISTORY_DAYS; day <= PROJECT_FIRST_DAY[project.id]; day++) {
+      const dayStartMs = newestDay - day * 86_400_000;
+      const weekday = new Date(dayStartMs).getUTCDay();
+      const workingDay = weekday >= 1 && weekday <= 5;
+      const runs = 1 + (workingDay ? cfg.pushes.filter((chance) => clock() < chance).length : 0);
+      // A run failed one test in five runs a month ago, one in ten before.
+      const failChance = day < 45 ? 0.2 : 0.1;
+      const row = { ...emptyArchivedRollup(), runs, total_tests: runs * tests, max_total_tests: tests };
+      for (let r = 0; r < runs; r++) {
+        const failed = clock() < failChance ? 1 + (clock() < 0.3 ? 1 : 0) : 0;
+        const flaky = clock() < cfg.flakyRate ? 1 : 0;
+        row.passed_runs += failed ? 0 : 1;
+        row.failed_runs += failed ? 1 : 0;
+        row.failed_tests += failed;
+        row.passed_tests += tests - failed;
+        row.flaky_tests += flaky;
+        row.duration_ms += jitter(runMs, 0.2);
+        row.avg_test_duration_sum_ms += jitter(avgMs, 0.15);
+        row.p90_test_duration_sum_ms += jitter(p90Ms, 0.15);
+        row.wait_ms += jitter(waitPerRun, 0.4);
+        row.failed_exec_ms += failed * jitter(failedMs, 0.3);
+        row.new_regressions += failed && clock() < 0.25 ? 1 : 0;
+        row.new_flaky += flaky && clock() < 0.2 ? 1 : 0;
+      }
+      row.duration_runs = runs;
+      row.test_duration_runs = runs;
+      ANALYTICS_DAILY_ROLLUPS.push({
+        id: ANALYTICS_DAILY_ROLLUPS.length + 1,
+        project_id: project.id,
+        day: new Date(dayStartMs).toISOString().slice(0, 10),
+        environment: cfg.environment,
+        branch: 'main',
+        full_run: 1,
+        part: 'archived',
+        ...row,
+        // Archived by the nightly sweep the day the runs left the 14 days.
+        computed_at: Math.floor((dayStartMs + HISTORY_DAYS * 86_400_000 + 2 * 3_600_000) / 1000),
+      });
+    }
+  }
+}
+
+/** The numbers of an archived rollup row before its runs are added. */
+function emptyArchivedRollup() {
+  return {
+    runs: 0,
+    passed_runs: 0,
+    failed_runs: 0,
+    total_tests: 0,
+    passed_tests: 0,
+    failed_tests: 0,
+    skipped_tests: 0,
+    did_not_run_tests: 0,
+    flaky_tests: 0,
+    max_total_tests: 0,
+    duration_ms: 0,
+    duration_runs: 0,
+    avg_test_duration_sum_ms: 0,
+    p90_test_duration_sum_ms: 0,
+    test_duration_runs: 0,
+    wait_ms: 0,
+    failed_exec_ms: 0,
+    new_regressions: 0,
+    new_flaky: 0,
+  };
+}
+
+// ── Ids in time order (rng-free) ───────────────────────────────────────────
+// A database numbers runs and executions in the order they arrive. The passes above hand out ids from each project's
+// newest run back, so the ids are renumbered here, after every other pass: runs by start time, executions by their
+// run's new id, then in the order they were created. `insert` writes every column that names one through these maps:
+// the columns whose foreign key points at `test_runs` or `test_runs_cases`, the run columns that carry no key, and the
+// payloads below. `PIWI_DEMO_SEED_ID_OFFSET` starts the new ids past that offset (runs) and twice it (executions), so a
+// check can tell a renumbered id from one a column kept.
+const ID_OFFSET = Number(process.env.PIWI_DEMO_SEED_ID_OFFSET ?? 0);
+const RUN_IDS = new Map(
+  [...TEST_RUNS]
+    .sort((a, b) => a.start_time - b.start_time || a.id - b.id)
+    .map((run, i) => [run.id, ID_OFFSET + i + 1]),
+);
+const EXECUTION_IDS = new Map(
+  [...TEST_RUNS_CASES]
+    .sort((a, b) => RUN_IDS.get(a.test_run_id) - RUN_IDS.get(b.test_run_id) || a.id - b.id)
+    .map((row, i) => [row.id, 2 * ID_OFFSET + i + 1]),
+);
+
+/** Per table, the columns that hold a run id and those that hold an execution id. */
+const ID_COLUMNS = (() => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(SCHEMA);
+  const columns = new Map();
+  const add = (table, column, kind) => {
+    if (!columns.has(table)) columns.set(table, { run: new Set(), execution: new Set() });
+    columns.get(table)[kind].add(column);
+  };
+  const tables = db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+    .all()
+    .map((row) => row.name);
+  for (const table of tables) {
+    for (const key of db.prepare(`PRAGMA foreign_key_list("${table}")`).all()) {
+      if (key.table === 'test_runs') add(table, key.from, 'run');
+      if (key.table === 'test_runs_cases') add(table, key.from, 'execution');
+    }
+    // A run column with no key (a cluster's first and last runs, a finding's): every `*run_id` but a CI provider's.
+    for (const column of db.prepare(`PRAGMA table_info("${table}")`).all()) {
+      if (/(^|_)run_id$/.test(column.name) && column.name !== 'provider_run_id') add(table, column.name, 'run');
+    }
+  }
+  db.close();
+  add('test_runs', 'id', 'run');
+  add('test_runs', 'continued_in_id', 'run');
+  add('test_runs_cases', 'id', 'execution');
+  return columns;
+})();
+
+const newRunId = (id) => (id == null ? id : (RUN_IDS.get(id) ?? fail(`run ${id}`)));
+const newExecutionId = (id) => (id == null ? id : (EXECUTION_IDS.get(id) ?? fail(`execution ${id}`)));
+function fail(what) {
+  throw new Error(`Renumbering ids: no ${what} in the seed`);
+}
+
+/** JSON keys a payload or metadata column stores a run id or an execution id under; 0 stands for no run. */
+const RUN_ID_KEY_RE = /("(?:runId|baselineRunId|firstRunId|failingRunId)"\s*:\s*)(\d+)/g;
+const EXECUTION_ID_KEY_RE = /("baselineTestRunsCaseId"\s*:\s*)(\d+)/g;
+/** A run named in prose ("run #12", "Piwi #12"), in an action's dedupe key, and a report stored under its run's folder. */
+const RUN_ID_PROSE_RE = /(\b(?:run|Piwi) #|:test_run:)(\d+)/g;
+const REPORT_PATH_RE = /^(reports\/\d+\/)(\d+)\//;
+
+function withIdsInText(text) {
+  return text
+    .replace(RUN_ID_KEY_RE, (_, key, id) => key + (id === '0' ? id : newRunId(Number(id))))
+    .replace(EXECUTION_ID_KEY_RE, (_, key, id) => key + newExecutionId(Number(id)))
+    .replace(RUN_ID_PROSE_RE, (_, words, id) => words + newRunId(Number(id)))
+    .replace(REPORT_PATH_RE, (_, folder, id) => `${folder}${newRunId(Number(id))}/`);
+}
+
+function withTimeOrderedIds(table, row) {
+  const columns = ID_COLUMNS.get(table);
+  const out = { ...row };
+  for (const column of columns?.run ?? []) if (column in out) out[column] = newRunId(out[column]);
+  for (const column of columns?.execution ?? []) if (column in out) out[column] = newExecutionId(out[column]);
+  // The two columns that name one without a foreign key: an action's run, and the executions a result reuses.
+  if (table === 'integration_actions' && out.entity_type === 'test_run') out.entity_id = newRunId(out.entity_id);
+  if (table === 'reused_results') out.source_execution_ids = out.source_execution_ids.map(newExecutionId);
+  for (const [column, value] of Object.entries(out)) {
+    // An object is written as its JSON (`q`), so it is mapped as that text.
+    if (typeof value === 'string') out[column] = withIdsInText(value);
+    else if (value && typeof value === 'object') out[column] = withIdsInText(JSON.stringify(value));
+  }
+  return out;
 }
 
 // ── Assemble SQL ───────────────────────────────────────────────────────────
@@ -8532,6 +9055,7 @@ const lines = [
   insert('coverage_executable', [...COVERAGE_VERSIONS.values()]),
   insert('coverage_reports', COVERAGE_REPORTS),
   insert('coverage_daily', COVERAGE_DAILY),
+  insert('analytics_daily_rollups', ANALYTICS_DAILY_ROLLUPS),
   insert('coverage_report_files', COVERAGE_REPORT_FILES),
   '',
   '-- Probe ledger (Test Map, checked axis)',

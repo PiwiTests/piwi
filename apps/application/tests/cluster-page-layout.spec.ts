@@ -5,6 +5,7 @@ import { pickMostLikely, type MostLikely } from '#shared/most-likely';
 import type { FailureClue, FailureStory } from '#shared/failure-clues';
 import type { NextStepKind } from '#shared/next-step';
 import { NEXT_STEP_SECTION } from '../app/utils/fix-sections';
+import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
 
 /**
  * Failure-cluster detail page layout: one situation block, read top to bottom.
@@ -484,7 +485,7 @@ test.describe('Cluster situation block on seeded clusters', () => {
 
   let hasSeed = false;
   test.beforeAll(async ({ request }) => {
-    hasSeed = (await request.get('/api/failure-clusters/10')).ok();
+    hasSeed = (await request.get(`/api/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`)).ok();
   });
   test.beforeEach(() => {
     test.skip(!hasSeed, 'demo seed not loaded on this server');
@@ -694,7 +695,7 @@ test.describe('Cluster situation block on seeded clusters', () => {
   // The Next line shows the change it copies, from the same execution the
   // Locator fix section reads: its added row carries the recommended locator.
   test("#2's Next line shows the locator edit the Locator fix section recommends", async ({ page, request }) => {
-    const res = await request.get('/api/failure-clusters/2');
+    const res = await request.get(`/api/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`);
     test.skip(!res.ok(), 'no cluster #2 on this database');
     const detail = (await res.json()) as {
       latestTestRunsCaseId: number | null;
@@ -714,7 +715,7 @@ test.describe('Cluster situation block on seeded clusters', () => {
     test.skip(!healing.edit?.unifiedDiff || !recommended, "#2's latest occurrence has no locator edit");
     expect(detail.nextStep.primary).toMatchObject({ label: 'Copy apply command', action: 'copy-git-apply' });
 
-    await page.goto('/failure-clusters/2');
+    await page.goto(`/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`);
     await waitForHydration(page);
     const preview = page.locator('[data-shot="next-step-change"]').getByRole('region', { name: 'Change preview' });
     const rows = await preview.locator(':scope > div').allTextContents();
@@ -758,7 +759,7 @@ test.describe('Cluster situation block on seeded clusters', () => {
     page,
     request,
   }) => {
-    const res = await request.get('/api/failure-clusters/10');
+    const res = await request.get(`/api/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`);
     test.skip(!res.ok(), 'no cluster #10 on this database');
     const detail = (await res.json()) as { nextStep: { kind: string } };
     const fromDiagnosis = ['apply-patch', 'follow-diagnosis'].includes(detail.nextStep.kind);
@@ -767,7 +768,7 @@ test.describe('Cluster situation block on seeded clusters', () => {
       `#10 is on the ${detail.nextStep.kind} step on this database`,
     );
 
-    await page.goto('/failure-clusters/10');
+    await page.goto(`/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`);
     await waitForHydration(page);
 
     // Rule 6: the diagnosis leads and its clue is weak, so the Timeline — which

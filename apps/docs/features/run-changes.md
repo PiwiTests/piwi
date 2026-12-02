@@ -77,8 +77,8 @@ Two ways to compare against something else:
 - **Environment changes** — the fields that differ (environment, branch, CI provider, browsers, and the [test order](#shuffled-runs) of a shuffled run), in *This run* / *Baseline* columns. The browsers are those of the Playwright projects each run ran: the ones `--project` selects, the projects they depend on, and their teardown projects.
 
 <figure>
-  <img src="/screenshots/run-changes.png" alt="Run Changes tab showing the baseline selector, the tests that newly started failing, the ones that got fixed, and the commits landed since the baseline">
-  <figcaption>The Changes tab on a run, read against one baseline — new failures, fixed tests, and the commits landed since.</figcaption>
+  <img src="/screenshots/run-changes.png" alt="Run Changes tab showing the baseline selector, the test that newly started failing, the slower and faster tests, the commits landed since the baseline and the deploys between the two runs">
+  <figcaption>The Changes tab on a run, read against one baseline — new failures, timing changes, and the commits and deploys landed since.</figcaption>
 </figure>
 
 Comparing two runs is also how the [run comparison](./ui-overview#test-run-detail) works: select two runs on the project's Runs tab and the newer one opens on its Changes tab with the older as its baseline.
