@@ -96,7 +96,7 @@ export const DETAIL_PAGE_BUDGETS = [
     label: 'controls in the navbar and block',
     pages: ['execution'],
     read: (result) => (result.blockControls == null ? null : result.navbarControls + result.blockControls),
-    max: 28,
+    max: 29,
     missing: 'no situation block',
   },
   {

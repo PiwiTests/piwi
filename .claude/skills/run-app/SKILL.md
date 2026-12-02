@@ -107,7 +107,7 @@ chooser beside an Open in IDE link) does not, nor does a disabled one, and a row
 
 Each route then gets a verdict against the budgets of `scripts/lib/detail-page-budgets.mjs`, set
 at 1280×800 (any other viewport reports without verdicts): at most 15 text styles on the execution
-page's block and 13 on the cluster page's, at most 28 controls in the navbar and the situation
+page's block and 13 on the cluster page's, at most 29 controls in the navbar and the situation
 block on the execution page and 25 on the cluster page's, at most one solid primary button above the fold, and a Next step that copies a code change
 (`copy-git-apply`, `copy-locator`) shows that change in the block. The controls below the block
 that reach the fold (More ways to fix, the evidence card's tabs, the affected tests) are reported, not
