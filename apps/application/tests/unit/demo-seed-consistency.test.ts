@@ -1706,7 +1706,7 @@ describe('the named seeded ids hold in the seed', () => {
     mobileFailing: { project: 'mobile-safari', status: 'failed' },
     dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
     dashboardPassing: { project: 'web-dashboard', status: 'passed' },
-    dashboardLeaks: { project: 'web-dashboard', status: 'failed' },
+    dashboardLeaks: { project: 'web-dashboard', status: 'passed' },
     dashboardChanges: { project: 'web-dashboard', status: 'failed' },
     dashboardCoverageRestart: { project: 'web-dashboard', status: 'failed' },
     editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },

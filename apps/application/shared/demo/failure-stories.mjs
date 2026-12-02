@@ -3805,6 +3805,12 @@ export const DEMO_PROJECTS = [
 // diagnoses blame — MUST be in these lists; run metadata walks these SHAs so
 // every commit shown on a run header exists in the repo history.
 
+/** The hunk of a story's suggested fix, as a commit's patch lists it: the fix that landed. */
+function landedFix(key) {
+  const { patch } = FAILURE_STORIES.find((story) => story.key === key).diagnosis.fix;
+  return patch.replace(/^--- .*\n\+\+\+ .*\n/, '');
+}
+
 export const SCM_REPOS = {
   1: {
     repositoryUrl: 'https://github.com/example/shop-web',
@@ -3889,6 +3895,46 @@ export const SCM_REPOS = {
     defaultBranch: 'main',
     branches: ['main', 'develop'],
     commits: [
+      {
+        sha: '7c1d9e2f4a6b8c0d1e3f5a7b9c2d4e6f8a0b1c3d',
+        message: 'feat: send rate limit headers on every response',
+        author: 'Eva Brown',
+        date: '2025-04-24T16:40:00Z',
+        branch: 'main',
+        files: [{ filename: 'src/middleware/rate-limit.ts', status: 'modified', additions: 11, deletions: 2 }],
+      },
+      {
+        sha: '4e8a2c6f1b3d5e7a9c0b2d4f6a8c1e3b5d7f9a0c',
+        message: 'fix: answer 401 when the login credentials do not match',
+        author: 'David Lee',
+        date: '2025-04-24T13:15:00Z',
+        branch: 'main',
+        files: [
+          {
+            filename: 'src/routes/auth.ts',
+            status: 'modified',
+            additions: 3,
+            deletions: 0,
+            patch: landedFix('auth-login-500'),
+          },
+        ],
+      },
+      {
+        sha: 'b9d3f5a7c1e2b4d6f8a0c3e5b7d9f1a2c4e6b8d0',
+        message: 'fix: reject an order status change the transitions do not allow',
+        author: 'Carol White',
+        date: '2025-04-24T11:20:00Z',
+        branch: 'main',
+        files: [
+          {
+            filename: 'src/services/orders.ts',
+            status: 'modified',
+            additions: 1,
+            deletions: 1,
+            patch: landedFix('orders-status-transition'),
+          },
+        ],
+      },
       {
         sha: 'f1e2d3c4b5a6079887766554433221100ffeeddc',
         message: 'refactor: simplify auth flow',
@@ -4038,6 +4084,22 @@ export const SCM_REPOS = {
         ],
       },
       {
+        sha: 'c2e4a6b8d0f1a3c5e7b9d2f4a6c8e0b1d3f5a7c9',
+        message: 'feat: remember the last delivery address',
+        author: 'Alice Chen',
+        date: '2025-04-20T15:10:00Z',
+        branch: 'main',
+        files: [{ filename: 'src/lib/delivery-address.ts', status: 'added', additions: 38, deletions: 0 }],
+      },
+      {
+        sha: 'e1f3a5c7b9d2e4f6a8c0b3d5f7a9c1e2b4d6f8a0',
+        message: 'fix: keep the cart badge above the tab bar',
+        author: 'David Lee',
+        date: '2025-04-19T10:25:00Z',
+        branch: 'main',
+        files: [{ filename: 'src/components/TabBar.vue', status: 'modified', additions: 2, deletions: 2 }],
+      },
+      {
         sha: '7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90a1',
         message: 'chore: enable Safari 17 in CI matrix',
         author: 'Bob Smith',
@@ -4052,22 +4114,6 @@ export const SCM_REPOS = {
     defaultBranch: 'main',
     branches: ['main', 'develop'],
     commits: [
-      {
-        sha: '9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d',
-        message: 'style: dark theme pass over secondary actions',
-        author: 'Alice Chen',
-        date: '2025-04-24T15:05:00Z',
-        branch: 'main',
-        files: [
-          {
-            filename: 'src/styles/theme.css',
-            status: 'modified',
-            additions: 6,
-            deletions: 0,
-            patch: `@@ -3,3 +3,9 @@\n   background: var(--surface-raised);\n }\n+\n+@media (prefers-color-scheme: dark) {\n+  .export-btn {\n+    visibility: hidden;\n+  }\n+}`,
-          },
-        ],
-      },
       {
         sha: 'b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6',
         message: 'chore: bump @playwright/test to 1.52.0',
@@ -4090,6 +4136,22 @@ export const SCM_REPOS = {
             deletions: USERS_PAGINATION_EDITS.reduce((n, edit) => n + (edit.remove ?? 0), 0),
             patch: USERS_PAGINATION_PATCH,
             blob: USERS_ENDPOINTS_BLOB,
+          },
+        ],
+      },
+      {
+        sha: '9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d',
+        message: 'style: dark theme pass over secondary actions',
+        author: 'Alice Chen',
+        date: '2025-04-22T15:05:00Z',
+        branch: 'main',
+        files: [
+          {
+            filename: 'src/styles/theme.css',
+            status: 'modified',
+            additions: 6,
+            deletions: 0,
+            patch: `@@ -3,3 +3,9 @@\n   background: var(--surface-raised);\n }\n+\n+@media (prefers-color-scheme: dark) {\n+  .export-btn {\n+    visibility: hidden;\n+  }\n+}`,
           },
         ],
       },

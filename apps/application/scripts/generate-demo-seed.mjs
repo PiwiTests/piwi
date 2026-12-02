@@ -967,7 +967,7 @@ const PROJECT_CONFIGS = {
     nightly: '02:25',
     pushes: [0.7, 0.1],
     latestPush: '08:04',
-    interrupted: [5],
+    interrupted: [10],
     baseDuration: 82000,
     baseAvg: 2100,
     baseP90: 4800,
@@ -1000,7 +1000,7 @@ const PROJECT_CONFIGS = {
     nightly: '03:10',
     pushes: [0.45],
     latestPush: '08:17',
-    interrupted: [9],
+    interrupted: [5],
     baseDuration: 210000,
     baseAvg: 5200,
     baseP90: 11000,
@@ -1019,12 +1019,18 @@ const PROJECT_CONFIGS = {
  * the reason they are two separate indicators. A story is quiet on the runs
  * `quiet` spans (positions from the project's newest, the end excluded): a fix
  * that held on the newest runs, where it landed; the regression on two runs
- * before it failed again.
+ * before it failed again. A fix that held lands on the run after the story's
+ * last failure: for clusters 3 and 4, the first run of the commit that fixed
+ * them in `SCM_REPOS`.
  */
 const CLUSTER_FIXES = {
   1: { verification: 'regressed', quiet: [3, 5] },
-  6: { verification: 'stopped-failing', quiet: [0, 3] },
-  10: { verification: 'diagnosis-verified', quiet: [0, 3] },
+  3: { verification: 'diagnosis-verified', quiet: [0, 6] },
+  4: { verification: 'stopped-failing', quiet: [0, 9] },
+  5: { verification: 'stopped-failing', quiet: [0, 3] },
+  6: { verification: 'stopped-failing', quiet: [0, 4] },
+  9: { verification: 'stopped-failing', quiet: [0, 2] },
+  10: { verification: 'diagnosis-verified', quiet: [0, 4] },
 };
 
 /** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
@@ -1683,8 +1689,11 @@ for (const proj of DEMO_PROJECTS) {
   const firingByRun = new Map(); // runIndex → story[]
   rng = partRng(proj.id, 0xf12e);
   for (const story of projectStories) {
-    const [quietFrom, quietTo] = CLUSTER_FIXES[story.clusterId]?.quiet ?? [0, 0];
+    const fixQuiet = CLUSTER_FIXES[story.clusterId]?.quiet;
+    const [quietFrom, quietTo] = fixQuiet ?? [0, 0];
     const quiet = (i) => i >= quietFrom && i < quietTo;
+    // A fix that held lands right after the story's last failure.
+    const lastFailure = fixQuiet && quietFrom === 0 ? quietTo : -1;
     // A story that names its runs fires on exactly those, with no draw.
     if (story.firing.runs) {
       for (const i of story.firing.runs) {
@@ -1697,7 +1706,7 @@ for (const proj of DEMO_PROJECTS) {
     for (let i = 0; i < numRuns; i++) if (!quiet(i) && eligible(story, i)) eligibleRuns.push(i);
     const oldestEligible = eligibleRuns[eligibleRuns.length - 1];
     for (const i of eligibleRuns) {
-      if (i === oldestEligible || rng() < story.firing.chance) {
+      if (i === oldestEligible || i === lastFailure || rng() < story.firing.chance) {
         if (!firingByRun.has(i)) firingByRun.set(i, []);
         firingByRun.get(i).push(story);
       }
@@ -3475,6 +3484,11 @@ const CLUSTER_TRIAGE = {
     triage_note:
       'Investigating — the auth service returns 500 on valid logins since the auth-flow refactor. Server logs show a null dereference in the login handler; fix in review.',
   },
+  4: {
+    status: 'resolved',
+    triage_note:
+      'The status update stopped rejecting a transition it does not allow once payment capture moved to the webhook. It answers 409 again, and the test has passed on every run since.',
+  },
   6: {
     status: 'ignored',
     triage_note:
@@ -3558,7 +3572,21 @@ for (const story of FAILURE_STORIES) {
   const triage = CLUSTER_TRIAGE[story.clusterId] || {};
   const embedding = DEMO_CLUSTER_EMBEDDINGS[story.clusterId];
   const createdAt = stats.firstStartMs ? Math.floor(stats.firstStartMs / 1000) : ts('2025-04-20T09:00:00');
-  const updatedAt = stats.lastStartMs ? Math.floor(stats.lastStartMs / 1000) : createdAt;
+  const fix = buildClusterFix(story, stats);
+  // A diagnosis-verified fix resolves an open cluster, its note gaining the line the server writes; a person resolves
+  // one that only stopped failing, a few hours after the fix landed.
+  const autoResolved = fix.fix_verification === 'diagnosis-verified' && (triage.status ?? 'open') === 'open';
+  const status = autoResolved ? 'resolved' : triage.status || 'open';
+  const resolvedLine = `Resolved automatically: diagnosis verified in run #${fix.fix_landed_run_id}`;
+  const triageNote = autoResolved
+    ? [triage.triage_note, resolvedLine].filter(Boolean).join('\n')
+    : triage.triage_note || null;
+  const updatedAt =
+    status === 'resolved' && fix.fix_landed_at
+      ? fix.fix_landed_at + (autoResolved ? 0 : 3 * 3600)
+      : stats.lastStartMs
+        ? Math.floor(stats.lastStartMs / 1000)
+        : createdAt;
   FAILURE_CLUSTERS.push({
     id: story.clusterId,
     project_id: story.projectId,
@@ -3567,14 +3595,14 @@ for (const story of FAILURE_STORIES) {
     error_type: fp.errorType,
     selector: fp.selector,
     sample_error: story.failingCases[0].error,
-    status: triage.status || 'open',
-    triage_note: triage.triage_note || null,
+    status,
+    triage_note: triageNote,
     // A cluster that never fired falls back to the project's run span: first
     // seen = oldest run (highest id), last seen = newest run (lowest id).
     first_seen_run_id: stats.firstRunId ?? oldestRunByProject[story.projectId],
     last_seen_run_id: stats.lastRunId ?? newestRunByProject[story.projectId],
     occurrences: stats.occurrences || 1,
-    ...buildClusterFix(story, stats),
+    ...fix,
     ...(embedding ? { embedding: JSON.stringify(embedding), embedding_model: DEMO_EMBED_TAG } : {}),
     // Announced by the CI run that first failed into it.
     announced_at: createdAt,
@@ -3606,20 +3634,23 @@ for (const story of FAILURE_STORIES) {
 // actions are exercisable, plus one rejected pair that demonstrates a
 // dismissed suggestion. Each pair shares a project; cluster_a_id <
 // cluster_b_id as the unique pair index requires.
+// The LLM pair is judged an hour after the later of its two clusters first failed.
+const mobilePairJudgedAt =
+  Math.floor(Math.max(clusterStats[7].firstStartMs, clusterStats[11].firstStartMs) / 1000) + 3600;
 const MERGE_SUGGESTIONS = [
   {
     id: 1,
-    project_id: 2,
-    cluster_a_id: 3,
-    cluster_b_id: 4,
+    project_id: 4,
+    cluster_a_id: 7,
+    cluster_b_id: 11,
     score: 0.87,
     method: 'llm',
-    llm_confidence: 'high',
+    llm_confidence: 'medium',
     llm_reason:
-      'Both failures surface HTTP 5xx responses from the same service tier; the error signatures differ only by endpoint.',
+      'Both started failing at the commit that added the full-bleed hero image: the landing page load and the delivery form both wait on the same slow page.',
     status: 'pending',
-    created_at: ts('2025-04-24T10:00:00'),
-    updated_at: ts('2025-04-24T10:00:00'),
+    created_at: mobilePairJudgedAt,
+    updated_at: mobilePairJudgedAt,
   },
   {
     id: 2,

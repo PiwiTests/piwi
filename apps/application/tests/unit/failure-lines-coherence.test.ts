@@ -294,9 +294,9 @@ async function pageBuilders(db: DrizzleDB, now: Date) {
 }
 
 /**
- * Every diagnosis-verified cluster again, with its diagnosed patch recorded as
- * still applying at the fix's commit, and its latest occurrence's page: the
- * fix is then unconfirmed and the patch leads.
+ * Every diagnosis-verified cluster again, open, with its diagnosed patch
+ * recorded as still applying at the fix's commit, and its latest occurrence's
+ * page: the fix is then unconfirmed and the patch leads.
  */
 async function buildVariants(builders: Awaited<ReturnType<typeof pageBuilders>>): Promise<PageLines[]> {
   const rows = (
@@ -318,6 +318,7 @@ async function buildVariants(builders: Awaited<ReturnType<typeof pageBuilders>>)
              WHERE cluster_id = ? AND scope = 'cluster'`,
       args: [JSON.stringify(atFix), clusterId],
     });
+    await client.execute({ sql: `UPDATE failure_clusters SET status = 'open' WHERE id = ?`, args: [clusterId] });
     builders.forgetPlan(clusterId);
     const cluster = await builders.clusterPage(clusterId, true, `cluster #${clusterId}, patch applying at its fix`);
     out.push(cluster);
@@ -523,10 +524,10 @@ describe('failure page lines over the demo seed', () => {
 
   test('every rule reaches the seeded pages it is about', () => {
     const reached = (rule: () => RuleResult) => rule().checked;
-    // Cluster #10's fix was verified: State and Next both mark it resolved, and
+    // Cluster #5 stopped failing: State and Next both mark it resolved. Cluster #10's fix was verified: open again,
     // with its patch applying at the fix, both lead with the patch.
     expect(reached(verifiedFixRule)).toEqual(
-      expect.arrayContaining(['cluster #10', 'cluster #10, patch applying at its fix']),
+      expect.arrayContaining(['cluster #5', 'cluster #10, patch applying at its fix']),
     );
     const execution = (name: keyof typeof DEMO_EXECUTIONS) => `execution #${DEMO_EXECUTIONS[name]}`;
     // darkModeDidNotRun never started: its run stopped at its failure budget. cartDidNotRun was blocked by an
