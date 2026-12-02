@@ -5,6 +5,7 @@ import { parseTraceTexts, traceActionLabel, type TraceAction } from '../../serve
 import { buildTraceSnapshots } from '../../server/utils/trace-insights';
 import { parseTraceArchive } from '../../server/utils/trace-import';
 import { openArchive } from '../../server/utils/archive-reader';
+import { buildZip } from '../../server/utils/trace-zip';
 import { parseZipSync } from '../utils/zip';
 
 /** A Playwright 1.63 test-runner trace: runner actions in `test.trace`, the library calls they made in `1-trace.trace`. */
@@ -154,5 +155,38 @@ describe('what each action is named by', () => {
     const steps = (imported.case.steps ?? []) as Array<{ title: string; category: string }>;
     expect(steps.find((s) => s.title === 'Before Hooks')?.category).toBe('hook');
     expect(steps.find((s) => s.title === 'Fixture "browser"')?.category).toBe('fixture');
+  });
+
+  test("a library call that shares its runner action's id, as from Playwright 1.65, is named by it and adds no step", async () => {
+    const lines = (...events: object[]) => events.map((e) => JSON.stringify(e)).join('\n');
+    const runner = lines(
+      { type: 'context-options', origin: 'testRunner', wallTime: 1000, monotonicTime: 0 },
+      { type: 'before', callId: 'pper@5', startTime: 10, class: 'Test', method: 'pw:api', title: 'Evaluate' },
+      { type: 'after', callId: 'pper@5', endTime: 20 },
+    );
+    const library = lines(
+      {
+        type: 'context-options',
+        origin: 'library',
+        browserName: 'chromium',
+        title: 'a.spec.ts:3 › pays',
+        wallTime: 1000,
+        monotonicTime: 0,
+      },
+      { type: 'before', callId: 'pper@5', startTime: 11, class: 'Frame', method: 'evaluateExpression', pageId: 'p' },
+      { type: 'after', callId: 'pper@5', endTime: 19 },
+    );
+    const parsed = parseTraceTexts([runner, library]);
+    const call = parsed.actions.find((a) => a.class === 'Frame')!;
+    expect(call.stepId).toBe('pper@5');
+    expect(parsed.actions.map((a) => a.label)).toEqual(['Evaluate', 'Evaluate']);
+
+    const archive = buildZip([
+      { name: 'test.trace', data: Buffer.from(runner) },
+      { name: '0-trace.trace', data: Buffer.from(library) },
+    ]);
+    const { entryNames, readEntry } = openArchive(archive);
+    const imported = await parseTraceArchive(entryNames, readEntry);
+    expect(((imported.case.steps ?? []) as Array<{ title: string }>).map((s) => s.title)).toEqual(['Evaluate']);
   });
 });
