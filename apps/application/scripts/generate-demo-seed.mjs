@@ -4779,12 +4779,13 @@ const RUN_TARGETS = [
   },
 ];
 
-// The default demo identity starred two projects, so they lead its sidebar and Home's Project health.
+// The default demo identity starred two projects the day after each was created, so they lead its sidebar and
+// Home's Project health.
 const PROJECT_STARS = [5, 2].map((projectId, i) => ({
   id: i + 1,
   user_id: DEFAULT_DEMO_USER.id,
   project_id: projectId,
-  created_at: accessCreatedAt + i,
+  created_at: (projectCreatedAt(projectId) + 86_400) * 1000,
 }));
 
 const ROLE_BINDINGS = [];

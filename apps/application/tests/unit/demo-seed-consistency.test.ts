@@ -35,6 +35,7 @@ import { ciServerTemplateValues } from '#shared/handlers/ci-rerun-target';
 import { buildRetryArgs } from '#shared/retry-command';
 import type { CiRerunProvider } from '#shared/ci-rerun';
 import { runBaseUrls } from '#shared/graph';
+import { durationStats } from '#shared/utils/stats';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { GUIDE_ANCHORS } from '#shared/guide-anchors/index.mjs';
 import { DEMO_BUG_REPORTS, DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
@@ -175,6 +176,109 @@ describe('runs and executions are numbered in time order', () => {
       }
     }
     expect(missed).toEqual([]);
+  });
+});
+
+/** A timestamp column's value in milliseconds: the seed stores some in seconds, others in milliseconds. */
+const toMs = (value: number) => (value > 1e11 ? value : value * 1000);
+
+/** The timestamp columns of every table: `*_at`, `*_until`, `start_time`, `started_at`. */
+function timestampColumns(): Array<{ table: string; column: string }> {
+  const tables = q("select name from sqlite_master where type = 'table' and name not like 'sqlite%'")
+    .map((r) => r.name as string)
+    .filter((name) => !name.startsWith('_'));
+  return tables.flatMap((table) =>
+    q(`PRAGMA table_info("${table}")`)
+      .filter((c) => /(_at|_until|^start_time)$/.test(c.name as string) && !/text|json/i.test(c.type as string))
+      .map((c) => ({ table, column: c.name as string })),
+  );
+}
+
+// The seed reads as an instance whose retention keeps 14 days of runs: what each table dates falls inside the
+// history its projects have, and nothing lies ahead of the newest moment, which loads as now.
+describe('dates follow the run history', () => {
+  test("no two projects' newest CI runs start in the same minute", () => {
+    const minutes = q("select max(start_time) / 60 m from test_runs where origin = 'ci' group by project_id").map(
+      (r) => r.m,
+    );
+    expect(new Set(minutes).size).toBe(minutes.length);
+  });
+
+  test('no timestamp is after the newest moment of the seed, but the end of a snooze', () => {
+    const FORWARD = new Set(['scenario_gaps.snoozed_until']);
+    const latest = Date.now() + 5_000;
+    const late: string[] = [];
+    for (const { table, column } of timestampColumns()) {
+      if (FORWARD.has(`${table}.${column}`)) continue;
+      const [{ n }] = q(
+        `select count(*) n from "${table}" where typeof("${column}") = 'integer' and "${column}" > 1e9
+           and (case when "${column}" > 1e11 then "${column}" else "${column}" * 1000 end) > ${latest}`,
+      ) as [{ n: number }];
+      if (n > 0) late.push(`${table}.${column}: ${n} rows`);
+    }
+    expect(late).toEqual([]);
+  });
+
+  test('no row of a project is older than the project, and no test is created after its first execution', () => {
+    const created = new Map(q('select id, created_at from projects').map((r) => [r.id, toMs(r.created_at as number)]));
+    const early: string[] = [];
+    const tables = new Set(timestampColumns().map((c) => c.table));
+    for (const table of tables) {
+      const columns = q(`PRAGMA table_info("${table}")`).map((c) => c.name);
+      if (table === 'projects' || !columns.includes('project_id') || !columns.includes('created_at')) continue;
+      for (const row of q(`select id, project_id, created_at from "${table}" where created_at is not null`)) {
+        const projectMs = created.get(row.project_id);
+        if (projectMs !== undefined && toMs(row.created_at as number) < projectMs) {
+          early.push(`${table} #${row.id} (project ${row.project_id})`);
+        }
+      }
+    }
+    const lateTests = q(`select c.id from test_cases c
+      join test_runs_cases e on e.test_case_id = c.id
+      group by c.id having c.created_at * 1000 > min(e.started_at)`);
+    expect(early).toEqual([]);
+    expect(lateTests).toEqual([]);
+  });
+
+  test("a run's average and p90 are the server's on its executions, and its CI executions end inside it", () => {
+    const wrong: string[] = [];
+    for (const run of q(
+      'select id, origin, start_time, duration, avg_test_duration, p90_test_duration from test_runs',
+    )) {
+      const rows = q(`select started_at, duration from test_runs_cases where test_run_id = ${run.id}`);
+      const stats = durationStats(rows.map((r) => r.duration as number | null));
+      if ((stats?.avg ?? null) !== run.avg_test_duration || (stats?.p90 ?? null) !== run.p90_test_duration) {
+        wrong.push(
+          `run ${run.id}: stores ${run.avg_test_duration}/${run.p90_test_duration}, ${stats?.avg}/${stats?.p90}`,
+        );
+      }
+      const started = rows.filter((r) => r.started_at !== null);
+      if (!['ci', 'ci-rerun'].includes(run.origin as string) || started.length === 0) continue;
+      const startMs = (run.start_time as number) * 1000;
+      const endsAt =
+        (Math.max(...started.map((r) => (r.started_at as number) + ((r.duration as number | null) ?? 0))) - startMs) /
+        (run.duration as number);
+      if (Math.min(...started.map((r) => r.started_at as number)) < startMs || endsAt < 0.6 || endsAt > 1) {
+        wrong.push(`run ${run.id}: its executions end at ${Math.round(endsAt * 100)} % of its duration`);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  test("a story failure of a project's latest failing run shows the story's screenshot", () => {
+    const missing: string[] = [];
+    const runs = q(`select id from test_runs r where origin = 'ci' and status in ('failed', 'interrupted')
+      and start_time = (select max(start_time) from test_runs o
+        where o.project_id = r.project_id and o.origin = 'ci' and o.status in ('failed', 'interrupted'))`);
+    for (const { id } of runs) {
+      for (const row of q(`select e.id, e.failure_cluster_id cluster,
+          (select count(*) from files f where f.test_runs_case_id = e.id and f.subtype = 'screenshot') shots
+        from test_runs_cases e where e.test_run_id = ${id} and e.status = 'failed'`)) {
+        const story = FAILURE_STORIES.find((s) => s.clusterId === row.cluster);
+        if (story?.media?.screenshot && row.shots === 0) missing.push(`execution ${row.id} (cluster ${row.cluster})`);
+      }
+    }
+    expect(missing).toEqual([]);
   });
 });
 
