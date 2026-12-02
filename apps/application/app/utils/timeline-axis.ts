@@ -1,7 +1,7 @@
 /**
  * The Timeline's clock as its parts write it: a moment from the failure (`t-1.2s`), the axis's ticks, the step running
- * at a moment, the Calls band's spans, the stops in a window, and where a floating card goes beside the pointer. Pure,
- * so the axis, the step list and the unit tests share one set of rules.
+ * at a moment, the Calls band's spans, the stops in a window, and where a floating card goes beside the pointer. No
+ * component state, so the axis, the step list and the unit tests share one set of rules.
  */
 import type { TimelineItem, TimelinePause } from '#shared/failure-timeline';
 
@@ -105,8 +105,8 @@ export function pausesInWindow(pauses: readonly TimelinePause[], domain: Timelin
 }
 
 /**
- * Place a floating card beside the pointer, flipped to the pointer's other side where it would leave the viewport,
- * and never closer than 8 px to its edge.
+ * Place a floating card beside the pointer (`pos` is written), flipped to the pointer's other side where it would
+ * leave the viewport, and never closer than 8 px to the viewport's left or top edge.
  */
 export function placeFloating(
   pos: { x: number; y: number },

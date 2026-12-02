@@ -164,6 +164,15 @@ watch(
     hoverKey.value = null;
   },
 );
+// Without frames the rows show no page: one opened under a row closes, and the side panel forgets its pick.
+watch(
+  () => props.frames == null,
+  (off) => {
+    if (!off) return;
+    pagePick.value = null;
+    inlinePick.value = null;
+  },
+);
 
 const entriesByKey = computed(() => new Map(props.entries.map((entry) => [entry.key, entry])));
 const failingEntry = computed(

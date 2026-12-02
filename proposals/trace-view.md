@@ -34,7 +34,7 @@ user agent), and the model the test's timeout, for the Metadata tab; a trace imp
 same options. Phase 1 is built. Built of Phase 2: T11, the Timeline card's parts the trace view will mount: its time
 axis (`TimelineAxis`), its list with the page each row shows (`TimelineStepList`), and the clock's pure helpers
 (`timeline-axis.ts`). The other panes already take what they show as props (the console's entries, the call stack's
-frames, the network list's requests); the scope props they need are left to T5, which builds the selection they follow.
+frames, the network list's requests); the props that scope them to a selection move to T5, which builds that selection.
 Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep
 their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the
 Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view
@@ -315,7 +315,7 @@ interface TraceSource {
 - **First step, T11**: `FailureTimelineCard.vue` is 2,519 lines. Extract its step list, its time axis and its page
   panel into components both the Timeline tab and the trace view use, before adding anything. The other panes are
   already components (`TraceNetworkList.vue`, `TraceNetworkDrawer.vue`, `TestCaseConsoleCard.vue`,
-  `TraceCallStack.vue`, `TestSourceStack.vue`, `TestEvidenceFiles.vue`): T11 makes each take its scope (a moment, an
+  `TraceCallStack.vue`, `TestSourceStack.vue`, `TestEvidenceFiles.vue`): T5 makes each take its scope (a moment, an
   action, a time range) as a prop instead of reading the failing step itself.
 
 ### 6.4 Rules kept
@@ -367,13 +367,13 @@ Details that changed since the first version:
 
 | Item | What                                                                                                         | Effort |
 | ---- | ------------------------------------------------------------------------------------------------------------ | ------ |
-| T11  | Extract the step list, the time axis and the page panel from `FailureTimelineCard.vue`; scope props on the other panes | M |
+| T11  | Extract the step list, the time axis and the page panel from `FailureTimelineCard.vue`                       | M      |
 | T12  | One action list per execution, read by the Timeline and the trace view (section 6.1)                         | M      |
 | T2   | `TraceSource`, with the stored implementation                                                                | S      |
 | T3   | The page: layout, one selection, action list with text filter, arrow keys, next and previous failed action   | L      |
 | T4   | The page pane: Screenshot, DOM, Accessibility tree at before, action, after; picker; open in a new tab       | M      |
 | G3   | DOM of any action, by reusing Inspect's call and phase model; `phase: 'action'` accepted by the routes       | S      |
-| T5   | Details tabs following the selection: Call, Log, Console, Network, Source, Attachments, Metadata             | M      |
+| T5   | Details tabs following the selection: Call, Log, Console, Network, Source, Attachments, Metadata; scope props on the panes | M |
 | T6   | A URL for every state: `?action=<id>&phase=after&tab=network`; clues and share links use it                  | S      |
 | T7   | The trace view for any execution that has a trace, passing ones included                                     | S      |
 | G5   | Attachments under the action that made them                                                                  | M      |

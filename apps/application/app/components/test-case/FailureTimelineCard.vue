@@ -392,6 +392,13 @@ const markKeyItems = computed(() => {
 // Hovering a row marks its bar on the axis, and hovering a bar marks its row.
 const hotItemId = ref<string | null>(null);
 const markedItemId = ref<string | null>(null);
+watch(
+  () => props.testRunsCaseId,
+  () => {
+    hotItemId.value = null;
+    markedItemId.value = null;
+  },
+);
 
 // ── The merged steps table ───────────────────────────────────────────────────
 // One row per step, with network / console / backend items interleaved in time

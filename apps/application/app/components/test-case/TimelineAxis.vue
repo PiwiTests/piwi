@@ -6,7 +6,7 @@
  *
  * - **Screen lanes** on top, one per page, while the host passes the trace's frames: each tile shows the page as it
  *   was at the tile's middle, dimmed when no new frame was painted since the tile before. Hovering a lane shows the
- *   page at that moment; a click, or Enter on the lane, opens the frames full screen there (`open-frame`).
+ *   page at that moment; a click opens the frames full screen there, Enter or Space at the failure (`open-frame`).
  * - **Calls band** above the lanes, when a step has a call site: which method or `test.step` each run of actions came
  *   from. **Paused band** under it, for each stop at Piwi's pause bar in the window, with a hatched shade across the
  *   lanes.

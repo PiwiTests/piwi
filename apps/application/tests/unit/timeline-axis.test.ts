@@ -106,7 +106,7 @@ describe('placeFloating', () => {
     expect(pos).toEqual({ x: 686, y: 636 });
   });
 
-  test('never closer than 8 px to the edge', () => {
+  test('never closer than 8 px to the left or top edge', () => {
     const pos = { x: 0, y: 0 };
     placeFloating(pos, { clientX: 50, clientY: 50 }, 990, 790, viewport);
     expect(pos).toEqual({ x: 8, y: 8 });
