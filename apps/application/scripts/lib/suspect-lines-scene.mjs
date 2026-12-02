@@ -39,8 +39,8 @@ const suspect = (failing) => ({
   score: 1,
 });
 
-/** The failing run tested Production, a deployed environment no server or deploy marker named the commit of. */
-const deployed = { environment: 'Production', commit: null };
+/** The failing run tested Integration, a deployed environment no server or deploy marker named the commit of. */
+const deployed = { environment: 'Integration', commit: null };
 
 const summary = (failingWithCoverage) => ({
   changedFiles: 2,

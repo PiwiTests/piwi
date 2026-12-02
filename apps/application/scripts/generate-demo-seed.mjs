@@ -146,7 +146,18 @@ function mulberry32(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-const rng = mulberry32(0x5eed);
+/** The seed's draws outside the run history. */
+const baseRng = mulberry32(0x5eed);
+let rng = baseRng;
+/**
+ * A source of draws of its own, for one part of the history (a project's failure schedule, one run): what one part
+ * draws never moves another's.
+ */
+function partRng(...keys) {
+  let seed = 0x5eed;
+  for (const key of keys) seed = Math.imul(seed ^ key, 0x9e3779b1) >>> 0;
+  return mulberry32(seed);
+}
 
 // ── Schema (derived from Drizzle migrations) ────────────────────────────────
 // Read migrations in journal order so the demo schema always matches the server
@@ -651,7 +662,7 @@ function keepColumnsFor(projectId, runIndex, startTime) {
   if (projectId === 1 && runIndex === 0) {
     return { kept_at: startTime, kept_by: null, keep_source: 'marker', keep_reason: 'v2.4.0' };
   }
-  if (projectId === 1 && runIndex === 17) {
+  if (projectId === 1 && runIndex === 20) {
     return {
       kept_at: startTime + 7200,
       kept_by: null,
@@ -728,9 +739,28 @@ const caseIdByKey = new Map(); // `${projectId}\x00${file}\x00${title}` → case
 const darkModeAssertion = "await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');";
 const FLAKY_CASES = {
   1: { title: 'should apply discount code', rootCause: 'timing' },
-  2: { title: 'GET /search handles empty query', rootCause: 'network' },
-  3: { title: 'Table pagination works correctly', rootCause: 'timing' },
-  4: { title: 'Pull to refresh triggers reload', rootCause: 'timing' },
+  2: {
+    title: 'GET /search handles empty query',
+    rootCause: 'network',
+    error:
+      'Error: apiRequestContext.get: socket hang up\n' +
+      'Call log:\n' +
+      '  - → GET https://api.example.com/search?q=\n' +
+      '    at tests/api/search.spec.ts:13:34',
+  },
+  // Fixed, and verified by the flake-lab experiments below: it passes on the project's newest `quietRuns` runs.
+  3: { title: 'Table pagination works correctly', rootCause: 'timing', quietRuns: 5 },
+  4: {
+    title: 'Pull to refresh triggers reload',
+    rootCause: 'timing',
+    error:
+      'Error: expect(locator).toBeVisible() failed\n\n' +
+      "Locator: getByTestId('refresh-spinner')\n" +
+      'Expected: visible\n' +
+      'Timeout: 2000ms\n' +
+      'Error: element(s) not found\n' +
+      '    at tests/mobile/gestures.spec.ts:16:5',
+  },
   // Its failures follow `updates the organization name` having not finished
   // when it started (ORDER_FLAKE): the order root cause its classification reads.
   5: {
@@ -897,20 +927,156 @@ for (const story of FAILURE_STORIES) {
   };
 }
 
-// Runs per project. Failure scheduling is story-driven (see below), so there is
-// no blanket failure rate — only the flaky (retry-pass) rate is a dial here.
+// Each project's CI: the environment its main runs test, its clock and its test durations. Failure scheduling is
+// story-driven (see below), so there is no blanket failure rate: only the flaky (retry-pass) rate is a dial here.
+// A project runs its whole suite every night (`nightly`), and on the pushes of a working day: `pushes` is the chance
+// of a push run on a weekday, one draw per slot, and `latestPush` the time of its push on the newest day. A failing
+// run at a position `interrupted` lists (from the newest) reached the suite's max failures.
 const PROJECT_CONFIGS = {
-  1: { numRuns: 20, baseDuration: 145000, baseAvg: 4200, baseP90: 8900, flakyRate: 0.18 },
-  2: { numRuns: 18, baseDuration: 82000, baseAvg: 2100, baseP90: 4800, flakyRate: 0.12 },
-  3: { numRuns: 15, baseDuration: 310000, baseAvg: 8500, baseP90: 18000, flakyRate: 0.2 },
-  4: { numRuns: 8, baseDuration: 190000, baseAvg: 5800, baseP90: 12000, flakyRate: 0.15 },
-  5: { numRuns: 12, baseDuration: 210000, baseAvg: 5200, baseP90: 11000, flakyRate: 0.15 },
+  1: {
+    environment: 'staging',
+    nightly: '02:10',
+    pushes: [0.9, 0.4],
+    latestPush: '08:30',
+    interrupted: [3],
+    baseDuration: 145000,
+    baseAvg: 4200,
+    baseP90: 8900,
+    flakyRate: 0.18,
+  },
+  2: {
+    environment: 'staging',
+    nightly: '02:25',
+    pushes: [0.7, 0.1],
+    latestPush: '08:04',
+    interrupted: [5],
+    baseDuration: 82000,
+    baseAvg: 2100,
+    baseP90: 4800,
+    flakyRate: 0.12,
+  },
+  3: {
+    environment: 'integration',
+    nightly: '02:40',
+    pushes: [0.4],
+    latestPush: '07:41',
+    interrupted: [4],
+    baseDuration: 310000,
+    baseAvg: 8500,
+    baseP90: 18000,
+    flakyRate: 0.2,
+  },
+  4: {
+    environment: 'staging',
+    nightly: '02:55',
+    pushes: [],
+    latestPush: null,
+    interrupted: [2],
+    baseDuration: 190000,
+    baseAvg: 5800,
+    baseP90: 12000,
+    flakyRate: 0.15,
+  },
+  5: {
+    environment: 'integration',
+    nightly: '03:10',
+    pushes: [0.45],
+    latestPush: '08:17',
+    interrupted: [9],
+    baseDuration: 210000,
+    baseAvg: 5200,
+    baseP90: 11000,
+    flakyRate: 0.15,
+  },
 };
 
-// Base start time (most recent run is at this time, older runs go backwards)
-const BASE_START_MS = new Date('2025-04-25T08:30:00Z').getTime();
+/**
+ * Clusters whose fix landed, so the demo shows the loop closing rather than
+ * only the failures. All three verdicts appear, because they mean different
+ * things: one is corroborated against the diagnosed change, one merely stopped
+ * failing (the weaker and more common case), and one did not hold.
+ *
+ * Cluster 1 is the regression on purpose — it is the cluster a human already
+ * marked resolved, so the demo shows triage and evidence disagreeing, which is
+ * the reason they are two separate indicators. A story is quiet on the runs
+ * `quiet` spans (positions from the project's newest, the end excluded): a fix
+ * that held on the newest runs, where it landed; the regression on two runs
+ * before it failed again.
+ */
+const CLUSTER_FIXES = {
+  1: { verification: 'regressed', openHours: 14, quiet: [3, 5] },
+  6: { verification: 'stopped-failing', openHours: 9, quiet: [0, 3] },
+  10: { verification: 'diagnosis-verified', openHours: 26, quiet: [0, 3] },
+};
 
-const ENVIRONMENTS = ['production', 'staging', 'integration', 'development'];
+// The newest day of the seed's history: the checkout project's latest push runs at this time.
+const BASE_START_MS = new Date('2025-04-25T08:30:00Z').getTime();
+/** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
+const HISTORY_DAYS = 14;
+
+/**
+ * A project's CI runs over the stored history, newest first: `{ startMs, kind }`, where `kind` is `push`, `nightly`
+ * or `smoke` (the @smoke test against Production, 40 minutes after a release run, but the newest). Drawn from a clock of its own, so
+ * the seed's other draws do not depend on it. `releases` maps a run's position (before the smoke runs are added) to
+ * the version tagged from it.
+ */
+function projectSchedule(projectId, releases = new Map()) {
+  const cfg = PROJECT_CONFIGS[projectId];
+  const clock = mulberry32(0xc10c + projectId);
+  const at = (dayStartMs, hhmm) => {
+    const [h, m] = hhmm.split(':').map(Number);
+    return dayStartMs + (h * 60 + m) * 60_000;
+  };
+  const newestDay = Date.UTC(
+    new Date(BASE_START_MS).getUTCFullYear(),
+    new Date(BASE_START_MS).getUTCMonth(),
+    new Date(BASE_START_MS).getUTCDate(),
+  );
+  const events = [];
+  for (let day = 0; day < HISTORY_DAYS; day++) {
+    const dayStartMs = newestDay - day * 86_400_000;
+    const weekday = new Date(dayStartMs).getUTCDay();
+    const workingDay = weekday >= 1 && weekday <= 5;
+    const today = [{ startMs: at(dayStartMs, cfg.nightly), kind: 'nightly' }];
+    if (day === 0) {
+      if (cfg.latestPush) today.push({ startMs: at(dayStartMs, cfg.latestPush), kind: 'push' });
+    } else if (workingDay) {
+      // Push runs between 09:00 and 18:30, at least 45 minutes apart.
+      const pushes = [];
+      for (const chance of cfg.pushes) {
+        if (clock() >= chance) continue;
+        let minute;
+        do minute = 9 * 60 + Math.floor(clock() * 570);
+        while (pushes.some((other) => Math.abs(other - minute) < 45));
+        pushes.push(minute);
+      }
+      for (const minute of pushes) today.push({ startMs: dayStartMs + minute * 60_000, kind: 'push' });
+    }
+    events.push(...today.sort((a, b) => b.startMs - a.startMs));
+  }
+  const runs = [];
+  events.forEach((event, index) => {
+    const release = releases.get(index) ?? null;
+    // The newest release's smoke run has not started yet.
+    if (release && index > 0) runs.push({ startMs: event.startMs + 40 * 60_000, kind: 'smoke', release: null });
+    runs.push({ ...event, release });
+  });
+  return runs;
+}
+
+/** The checkout project's releases, by the position of the run each was tagged from (0 is its newest run). */
+const CHECKOUT_RELEASES = new Map([
+  [0, 'v2.4.0'],
+  [7, 'v2.3.0'],
+  [15, 'v2.2.0'],
+]);
+const SCHEDULES = Object.fromEntries(
+  Object.keys(PROJECT_CONFIGS).map((id) => [
+    id,
+    projectSchedule(Number(id), Number(id) === 1 ? CHECKOUT_RELEASES : new Map()),
+  ]),
+);
+
 // The Playwright baseURL of e2e-checkout's runs in each environment; developers'
 // runs alternate between two local servers.
 const CHECKOUT_BASE_URLS = {
@@ -922,7 +1088,7 @@ const CHECKOUT_BASE_URLS = {
 
 // ── Environments ──────────────────────────────────────────────────────────
 // Each project's environments, as `environments` stores them (`shared/handlers/environments.ts`). A manager declared
-// the four the runs report (`ENVIRONMENTS`), Local taking `development` by its alias. Each sets `TEST_ENV`, which the
+// the four the runs report (production, staging, integration, development), Local taking `development` by its alias. Each sets `TEST_ENV`, which the
 // suite's config reads to load `.env.<TEST_ENV>`, and the checkout project's deployments also set their `BASE_URL`.
 // Production is protected: a run Piwi starts there runs the @smoke tests only, for a project manager. Local is built
 // from the checkout; Integration, Staging and Production are marked deployed. The checkout project also keeps
@@ -1062,6 +1228,8 @@ function escapeRegExp(text) {
 
 /** The `use.baseURL` of each run's Playwright projects, by run id, for the runs that record one. */
 const RUN_BASE_URLS = new Map();
+/** The schedule entry each CI run was made from, by run id. */
+const RUN_EVENTS = new Map();
 const RUN_GREPS = {
   1: 'checkout|cart',
   2: 'auth|orders',
@@ -1459,7 +1627,9 @@ for (const proj of DEMO_PROJECTS) {
   // Newest runs use the newest commits: run index i (0 = newest) maps onto the
   // commit list in windows, so a story starts failing exactly when its suspect
   // commit lands and "What changed" genuinely correlates.
-  const commitWindow = Math.ceil(cfg.numRuns / commits.length);
+  const schedule = SCHEDULES[proj.id];
+  const numRuns = schedule.length;
+  const commitWindow = Math.ceil(numRuns / commits.length);
   const commitIdxForRun = (i) => Math.min(Math.floor(i / commitWindow), commits.length - 1);
 
   const projectStories = FAILURE_STORIES.filter((s) => s.projectId === proj.id);
@@ -1486,7 +1656,10 @@ for (const proj of DEMO_PROJECTS) {
     return true;
   };
   const firingByRun = new Map(); // runIndex → story[]
+  rng = partRng(proj.id, 0xf12e);
   for (const story of projectStories) {
+    const [quietFrom, quietTo] = CLUSTER_FIXES[story.clusterId]?.quiet ?? [0, 0];
+    const quiet = (i) => i >= quietFrom && i < quietTo;
     // A story that names its runs fires on exactly those, with no draw.
     if (story.firing.runs) {
       for (const i of story.firing.runs) {
@@ -1496,7 +1669,7 @@ for (const proj of DEMO_PROJECTS) {
       continue;
     }
     const eligibleRuns = [];
-    for (let i = 0; i < cfg.numRuns; i++) if (eligible(story, i)) eligibleRuns.push(i);
+    for (let i = 0; i < numRuns; i++) if (!quiet(i) && eligible(story, i)) eligibleRuns.push(i);
     const oldestEligible = eligibleRuns[eligibleRuns.length - 1];
     for (const i of eligibleRuns) {
       if (i === oldestEligible || rng() < story.firing.chance) {
@@ -1506,9 +1679,16 @@ for (const proj of DEMO_PROJECTS) {
     }
   }
 
-  for (let i = 0; i < cfg.numRuns; i++) {
+  for (let i = 0; i < numRuns; i++) {
     // Runs go from newest (i=0) to oldest (i=numRuns-1)
-    const startMs = BASE_START_MS - i * (8 * 60 * 60 * 1000 + Math.floor(rng() * 3600000));
+    const event = schedule[i];
+    rng = partRng(proj.id, i + 1);
+    const startMs = event.startMs;
+    // A smoke run runs the project's @smoke test alone.
+    const runCaseIds =
+      event.kind === 'smoke'
+        ? caseIds.filter((id, j) => demoTags(caseById.get(id).file, j).includes('smoke'))
+        : caseIds;
     const startTime = Math.floor(startMs / 1000);
     const duration = Math.round(cfg.baseDuration + (rng() - 0.5) * 0.2 * cfg.baseDuration);
     const avgTestDuration = Math.round(cfg.baseAvg + (rng() - 0.5) * 0.15 * cfg.baseAvg);
@@ -1520,37 +1700,46 @@ for (const proj of DEMO_PROJECTS) {
     const failingCaseIds = new Set();
     for (const story of firingStories) {
       for (const fc of story.failingCases) {
-        failingCaseIds.add(caseIdByKey.get(`${proj.id}\x00${story.specFile}\x00${fc.title}`));
+        const caseId = caseIdByKey.get(`${proj.id}\x00${story.specFile}\x00${fc.title}`);
+        if (runCaseIds.includes(caseId)) failingCaseIds.add(caseId);
       }
     }
 
     let status = failingCaseIds.size > 0 ? 'failed' : 'passed';
-    // Occasionally a failure cuts the suite short: trailing (non-failing) tests
-    // never execute and the run is interrupted.
+    // A failure that cuts the suite short: trailing (non-failing) tests never
+    // execute and the run is interrupted.
     const didNotRunCaseIds = new Set();
     // Why each did-not-run case never executed, keyed by case id. The serial
     // cascade (a `previous-failure`, with a `blocked_by`) is stitched in by a
     // post-processing pass so it can't perturb this loop's rng stream.
     const reasonByCase = new Map();
     const blockedByByCase = new Map();
-    if (failingCaseIds.size > 0 && rng() < 0.15) {
+    if (failingCaseIds.size > 0 && cfg.interrupted.includes(i)) {
       status = 'interrupted';
-      for (let j = caseIds.length - 1; j >= 0 && didNotRunCaseIds.size < 3; j--) {
-        if (!failingCaseIds.has(caseIds[j])) didNotRunCaseIds.add(caseIds[j]);
+      for (let j = runCaseIds.length - 1; j >= 0 && didNotRunCaseIds.size < 3; j--) {
+        if (!failingCaseIds.has(runCaseIds[j])) didNotRunCaseIds.add(runCaseIds[j]);
       }
       for (const id of didNotRunCaseIds) reasonByCase.set(id, 'max-failures');
     }
 
     const flakyThisRun =
-      status !== 'interrupted' && flakyCaseId && !failingCaseIds.has(flakyCaseId) && rng() < cfg.flakyRate;
+      status !== 'interrupted' &&
+      i >= (FLAKY_CASES[proj.id]?.quietRuns ?? 0) &&
+      runCaseIds.includes(flakyCaseId) &&
+      !failingCaseIds.has(flakyCaseId) &&
+      rng() < cfg.flakyRate;
     const flakyTests = flakyThisRun ? 1 : 0;
     const failedTests = failingCaseIds.size;
     const didNotRunTests = didNotRunCaseIds.size;
-    const passedTests = caseIds.length - failedTests - didNotRunTests;
+    const passedTests = runCaseIds.length - failedTests - didNotRunTests;
 
-    const environment = ENVIRONMENTS[i % ENVIRONMENTS.length];
+    // A main run tests the project's environment; a smoke run, Production.
+    const environment = event.kind === 'smoke' ? 'production' : cfg.environment;
     const baseUrls = proj.id === 1 ? CHECKOUT_BASE_URLS[environment] : null;
-    if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[Math.floor(i / ENVIRONMENTS.length) % baseUrls.length]);
+    if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[0]);
+    RUN_EVENTS.set(runId, event);
+    // A push run on a branch's few files runs the project's tests it selects; a smoke run, the @smoke test.
+    const partial = event.kind === 'smoke' || (event.kind === 'push' && i % 5 === 4);
     // Every run comes from the Jenkins job a re-run of its failures goes to.
     const job = rerunActionOf(proj.id, environment).target.fields.job;
     const metadata = {
@@ -1591,7 +1780,7 @@ for (const proj of DEMO_PROJECTS) {
       status,
       start_time: startTime,
       duration,
-      total_tests: caseIds.length,
+      total_tests: runCaseIds.length,
       passed_tests: passedTests,
       failed_tests: failedTests,
       skipped_tests: 0,
@@ -1601,7 +1790,7 @@ for (const proj of DEMO_PROJECTS) {
       p90_test_duration: p90TestDuration,
       environment,
       branch: commit.branch && commit.branch !== 'HEAD' ? commit.branch : null,
-      label: proj.id === 1 && i === 0 ? 'v2.4.0 release' : null,
+      label: event.release ? `${event.release} release` : null,
       metadata,
       // `runOrigin(metadata)`: the metadata carries a CI record.
       origin: 'ci',
@@ -1614,8 +1803,8 @@ for (const proj of DEMO_PROJECTS) {
       // whose last pass predates the bump.
       playwright_version: i < 2 ? '1.52.0' : '1.51.0',
       reporter_version: '0.7.0',
-      is_full_run: i % 5 !== 4 ? 1 : 0,
-      filter_details: i % 5 === 4 ? JSON.stringify({ grep: RUN_GREPS[proj.id] }) : null,
+      is_full_run: partial ? 0 : 1,
+      filter_details: partial ? JSON.stringify({ grep: event.kind === 'smoke' ? '@smoke' : RUN_GREPS[proj.id] }) : null,
       ...keepColumnsFor(proj.id, i, startTime),
       created_at: startTime,
       updated_at: startTime + Math.floor(duration / 1000),
@@ -1640,8 +1829,8 @@ for (const proj of DEMO_PROJECTS) {
     const runStartMs = startTime * 1000;
     const workerCursorMs = new Array(SEED_WORKER_COUNT).fill(0);
 
-    for (let j = 0; j < caseIds.length; j++) {
-      const caseId = caseIds[j];
+    for (let j = 0; j < runCaseIds.length; j++) {
+      const caseId = runCaseIds[j];
       const caseDef = caseById.get(caseId);
       const isFailedCase = failingCaseIds.has(caseId);
       const isDidNotRunCase = didNotRunCaseIds.has(caseId);
@@ -1873,6 +2062,7 @@ for (const proj of DEMO_PROJECTS) {
     runId++;
   }
 }
+rng = baseRng;
 
 // ── Serial-group cascade (post-processing, rng-free) ────────────────────────
 // Rewrite one story-free-cart checkout run so the first `Cart` test fails and
@@ -3192,22 +3382,6 @@ const CLUSTER_TRIAGE = {
     triage_note:
       'Set the users API’s default page size back to 25 so the users table renders 25 rows again; verified once the count assertion turned green.',
   },
-};
-
-/**
- * Clusters whose fix landed, so the demo shows the loop closing rather than
- * only the failures. All three verdicts appear, because they mean different
- * things: one is corroborated against the diagnosed change, one merely stopped
- * failing (the weaker and more common case), and one did not hold.
- *
- * Cluster 1 is the regression on purpose — it is the cluster a human already
- * marked resolved, so the demo shows triage and evidence disagreeing, which is
- * the reason they are two separate indicators.
- */
-const CLUSTER_FIXES = {
-  1: { verification: 'regressed', openHours: 14 },
-  6: { verification: 'stopped-failing', openHours: 9 },
-  10: { verification: 'diagnosis-verified', openHours: 26 },
 };
 
 /**
@@ -5475,12 +5649,12 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   };
   for (const story of FAILURE_STORIES) {
     if (!story.coverage) continue;
-    const failingRunIds = new Set(
-      TEST_RUNS_CASES.filter((trc) => trc.failure_cluster_id === story.clusterId && trc.status === 'failed').map(
-        (trc) => trc.test_run_id,
-      ),
+    // The newest failing run in Chromium, the one browser that records browser coverage, else the newest.
+    const failures = TEST_RUNS_CASES.filter(
+      (trc) => trc.failure_cluster_id === story.clusterId && trc.status === 'failed',
     );
-    // The generator numbers a project's runs newest first, so the newest is the latest start.
+    const inChromium = failures.filter((trc) => trc.browser?.browserName === 'chromium');
+    const failingRunIds = new Set((inChromium.length ? inChromium : failures).map((trc) => trc.test_run_id));
     const run = TEST_RUNS.filter((r) => failingRunIds.has(r.id)).reduce(
       (newest, r) => (!newest || r.start_time > newest.start_time ? r : newest),
       null,
@@ -6668,6 +6842,7 @@ const REBASE_SQL = [
   `UPDATE coverage_executable SET created_at = created_at + ${D};`,
   `UPDATE coverage_reports SET created_at = created_at + ${D}, updated_at = updated_at + ${D};`,
   `UPDATE coverage_daily SET day = date(day, printf('%+d days', ${D} / 86400)), commit_seen_at = commit_seen_at + ${D}, computed_at = computed_at + ${D};`,
+  `UPDATE analytics_daily_rollups SET day = date(day, printf('%+d days', ${D} / 86400)), computed_at = computed_at + ${D};`,
   // fix_landed_at and announced_at are nullable; NULL + delta stays NULL, so no guard is needed.
   `UPDATE failure_clusters SET created_at = created_at + ${D}, updated_at = updated_at + ${D}, fix_landed_at = fix_landed_at + ${D}, announced_at = announced_at + ${D};`,
   `UPDATE test_run_resource_reports SET updated_at = updated_at + ${D};`,
@@ -7433,7 +7608,8 @@ for (const gap of SCENARIO_GAPS) {
     status: 'open',
     created_at: BASE_START_MS,
     updated_at: BASE_START_MS,
-  }); // What the coverage detectors raise on this project's combined and per-test coverage.
+  }); // What the coverage detectors raise on this project's combined and per-test coverage, at the covered commit.
+  const coveredAt = TEST_RUNS.find((run) => RUN_COVERAGE.some((row) => row.run_id === run.id)).commit_sha.slice(0, 7);
   const FLOOR_FACTORS = { churn: 0.1, age: 0.1, escapeHistory: 0.1, priority: 0.1 };
   const codeGap = (detector, cls, key, title, evidence, score, testCaseId = null, factors = FLOOR_FACTORS) =>
     SCENARIO_GAPS.push({
@@ -7457,7 +7633,7 @@ for (const gap of SCENARIO_GAPS) {
     'blind-spot',
     'src/components/UsersTable.vue',
     '1 of 2 functions of src/components/UsersTable.vue no suite runs',
-    'Functions at lines 17–27 · no suite ran them at 9a8b7c6: dead code, or a test to write.',
+    `Functions at lines 17–27 · no suite ran them at ${coveredAt}: dead code, or a test to write.`,
     0.55 * 0.1,
   );
   codeGap(
@@ -7465,7 +7641,7 @@ for (const gap of SCENARIO_GAPS) {
     'blind-spot',
     'src/composables/usePagination.ts',
     '1 of 2 functions of src/composables/usePagination.ts no suite runs',
-    'Functions at lines 17–27 · no suite ran them at 9a8b7c6: dead code, or a test to write.',
+    `Functions at lines 17–27 · no suite ran them at ${coveredAt}: dead code, or a test to write.`,
     0.55 * 0.1,
   );
   codeGap(
@@ -7473,7 +7649,7 @@ for (const gap of SCENARIO_GAPS) {
     'blind-spot',
     'src/pages/users/index.vue',
     '1 of 2 functions of src/pages/users/index.vue no suite runs',
-    'Functions at lines 17–27 · no suite ran them at 9a8b7c6: dead code, or a test to write.',
+    `Functions at lines 17–27 · no suite ran them at ${coveredAt}: dead code, or a test to write.`,
     0.55 * 0.1,
   );
   codeGap(
@@ -7580,26 +7756,24 @@ const RELEASE_MARKERS = releaseRun
     ]
   : [];
 
-// Two earlier checkout releases, so the release-cycle periods have cycles to
-// resolve: v2.2.0 and v2.3.0 on older checkout runs (the runs go newest first).
-const checkoutRuns = TEST_RUNS.filter((r) => r.project_id === 1);
-const EARLIER_RELEASES = [
-  { index: 15, label: 'v2.2.0' },
-  { index: 7, label: 'v2.3.0' },
-]
-  .filter(({ index }) => checkoutRuns[index])
-  .map(({ index, label }, i) => ({
+// The two earlier checkout releases, so the release-cycle periods have cycles to resolve: v2.2.0 and v2.3.0, on the
+// runs their versions were tagged from, oldest first.
+const EARLIER_RELEASES = TEST_RUNS.filter(
+  (run) => run.project_id === 1 && RUN_EVENTS.get(run.id)?.release && run.id !== releaseRun?.id,
+)
+  .sort((a, b) => a.start_time - b.start_time)
+  .map((run, i) => ({
     id: MARKERS.length + RELEASE_MARKERS.length + i + 1,
     project_id: 1,
-    occurred_at: checkoutRuns[index].start_time,
-    label,
+    occurred_at: run.start_time,
+    label: RUN_EVENTS.get(run.id).release,
     description: 'Tagged and shipped.',
     category: 'release',
     environment: null,
     source: 'manual',
     run_id: null,
-    created_at: checkoutRuns[index].start_time,
-    updated_at: checkoutRuns[index].start_time,
+    created_at: run.start_time,
+    updated_at: run.start_time,
   }));
 
 // ── Test selections ─────────────────────────────────────────────────────────
@@ -8353,6 +8527,102 @@ const DEPLOY_MARKERS = [];
   }
 }
 
+// ── Archived daily rollups (own clock) ──────────────────────────────────────
+// The seed stores 14 days of runs, as an instance whose retention keeps 14 days does. The runs of the 76 days
+// before were deleted by that retention, which added their numbers to the archived rows of `analytics_daily_rollups`
+// (`archiveRunsIntoRollups`), so the trends and the period comparisons read 90 days. One full-run cell per project
+// and day, on the project's environment and default branch, at the project's cadence: its nightly run, and on a
+// working day its push runs. The failures thin out further back, before the stories that fail now began.
+const ROLLUP_ARCHIVE_DAYS = 90;
+const ANALYTICS_DAILY_ROLLUPS = [];
+{
+  const newestDay = Date.UTC(
+    new Date(BASE_START_MS).getUTCFullYear(),
+    new Date(BASE_START_MS).getUTCMonth(),
+    new Date(BASE_START_MS).getUTCDate(),
+  );
+  const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
+  for (const project of DEMO_PROJECTS) {
+    const cfg = PROJECT_CONFIGS[project.id];
+    const clock = mulberry32(0xa2c4 + project.id);
+    const tests = caseIdsByProject[project.id].length;
+    const ciRuns = TEST_RUNS.filter((run) => run.project_id === project.id && run.origin === 'ci');
+    const executions = TEST_RUNS_CASES.filter((row) => ciRuns.some((run) => run.id === row.test_run_id));
+    const waitPerRun = mean(
+      ciRuns.map((run) =>
+        executions.filter((row) => row.test_run_id === run.id).reduce((sum, row) => sum + (row.wasted_time_ms ?? 0), 0),
+      ),
+    );
+    const failedMs =
+      mean(executions.filter((row) => row.status === 'failed').map((row) => row.duration)) || cfg.baseAvg;
+    const jitter = (value, spread) => Math.round(value * (1 + (clock() - 0.5) * spread));
+    for (let day = HISTORY_DAYS; day < ROLLUP_ARCHIVE_DAYS; day++) {
+      const dayStartMs = newestDay - day * 86_400_000;
+      const weekday = new Date(dayStartMs).getUTCDay();
+      const workingDay = weekday >= 1 && weekday <= 5;
+      const runs = 1 + (workingDay ? cfg.pushes.filter((chance) => clock() < chance).length : 0);
+      // A run failed one test in five runs a month ago, one in ten before.
+      const failChance = day < 45 ? 0.2 : 0.1;
+      const row = { ...emptyArchivedRollup(), runs, total_tests: runs * tests, max_total_tests: tests };
+      for (let r = 0; r < runs; r++) {
+        const failed = clock() < failChance ? 1 + (clock() < 0.3 ? 1 : 0) : 0;
+        const flaky = clock() < cfg.flakyRate ? 1 : 0;
+        row.passed_runs += failed ? 0 : 1;
+        row.failed_runs += failed ? 1 : 0;
+        row.failed_tests += failed;
+        row.passed_tests += tests - failed;
+        row.flaky_tests += flaky;
+        row.duration_ms += jitter(cfg.baseDuration, 0.2);
+        row.avg_test_duration_sum_ms += jitter(cfg.baseAvg, 0.15);
+        row.p90_test_duration_sum_ms += jitter(cfg.baseP90, 0.15);
+        row.wait_ms += jitter(waitPerRun, 0.4);
+        row.failed_exec_ms += failed * jitter(failedMs, 0.3);
+        row.new_regressions += failed && clock() < 0.25 ? 1 : 0;
+        row.new_flaky += flaky && clock() < 0.2 ? 1 : 0;
+      }
+      row.duration_runs = runs;
+      row.test_duration_runs = runs;
+      ANALYTICS_DAILY_ROLLUPS.push({
+        id: ANALYTICS_DAILY_ROLLUPS.length + 1,
+        project_id: project.id,
+        day: new Date(dayStartMs).toISOString().slice(0, 10),
+        environment: cfg.environment,
+        branch: 'main',
+        full_run: 1,
+        part: 'archived',
+        ...row,
+        // Archived by the nightly sweep the day the runs left the 14 days.
+        computed_at: Math.floor((dayStartMs + HISTORY_DAYS * 86_400_000 + 2 * 3_600_000) / 1000),
+      });
+    }
+  }
+}
+
+/** The numbers of an archived rollup row before its runs are added. */
+function emptyArchivedRollup() {
+  return {
+    runs: 0,
+    passed_runs: 0,
+    failed_runs: 0,
+    total_tests: 0,
+    passed_tests: 0,
+    failed_tests: 0,
+    skipped_tests: 0,
+    did_not_run_tests: 0,
+    flaky_tests: 0,
+    max_total_tests: 0,
+    duration_ms: 0,
+    duration_runs: 0,
+    avg_test_duration_sum_ms: 0,
+    p90_test_duration_sum_ms: 0,
+    test_duration_runs: 0,
+    wait_ms: 0,
+    failed_exec_ms: 0,
+    new_regressions: 0,
+    new_flaky: 0,
+  };
+}
+
 // ── Ids in time order (rng-free) ───────────────────────────────────────────
 // A database numbers runs and executions in the order they arrive. The passes above hand out ids from each project's
 // newest run back, so the ids are renumbered here, after every other pass: runs by start time, executions by their
@@ -8604,6 +8874,7 @@ const lines = [
   insert('coverage_executable', [...COVERAGE_VERSIONS.values()]),
   insert('coverage_reports', COVERAGE_REPORTS),
   insert('coverage_daily', COVERAGE_DAILY),
+  insert('analytics_daily_rollups', ANALYTICS_DAILY_ROLLUPS),
   insert('coverage_report_files', COVERAGE_REPORT_FILES),
   '',
   '-- Probe ledger (Test Map, checked axis)',

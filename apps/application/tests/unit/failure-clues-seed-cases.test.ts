@@ -77,8 +77,9 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
     const report = buildFailureClues(loadInput('payTimeoutEarlier'));
     // The disabled button and the confirm dialog lead; the Pay click ran almost
     // the whole test timeout, so the budget clue joins the story members; the
-    // resolved-locator page-structure change stays medium, and the slow quote's
-    // history as a flake suspect comes last.
+    // resolved-locator page-structure change stays medium, the environment diff
+    // against the last pass stays weak, and the slow quote's history as a flake
+    // suspect comes last.
     expect(ranking(report)).toEqual([
       ['element-present-but-blocked', 'strong'],
       ['dialog-open-on-failure', 'strong'],
@@ -86,10 +87,11 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
       ['slow-request-overlapping-failure', 'medium'],
       ['timeout-budget', 'medium'],
       ['page-structure-changed', 'medium'],
+      ['environment-changed', 'weak'],
       ['known-flake-suspect', 'weak'],
     ]);
     expect(report.story?.id).toBe('blocked-by-pending-request');
-    expect(report.story?.sentence).toContain('the console said so 7.8 s before the click gave up');
+    expect(report.story?.sentence).toContain('the console said so 7.5 s before the click gave up');
   });
 
   test('payTimeoutFailingRun — same cluster, another run', () => {
@@ -119,12 +121,8 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
 
   test("modalCssLocator — cluster #5's latest occurrence, .modal.is-open timeout", () => {
     const report = buildFailureClues(loadInput('modalCssLocator'));
-    // The modal's locator matched nothing and no replacement is named, so the clue stays medium; the run's
-    // Playwright version differs from the last pass's, a weak clue.
-    expect(ranking(report)).toEqual([
-      ['locator-matched-nothing', 'medium'],
-      ['environment-changed', 'weak'],
-    ]);
+    // The modal's locator matched nothing and no replacement is named, so the clue stays medium and alone.
+    expect(ranking(report)).toEqual([['locator-matched-nothing', 'medium']]);
     expect(report.clues[0]!.detail).toBe(
       "No element matched `locator('.modal.is-open')` at the failure: the page did not show it, or the locator names it differently.",
     );

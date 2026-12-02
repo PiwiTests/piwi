@@ -1,11 +1,11 @@
 {
   "execution": {
-    "id": 813,
+    "id": 1110,
     "testCaseId": 31,
     "status": "failed",
-    "duration": 10195,
+    "duration": 10152,
     "browserName": "Chromium",
-    "startedAt": 1796230534036,
+    "startedAt": 1796230391625,
     "locks": [],
     "shardIndex": null
   },
@@ -35,14 +35,14 @@
     "isLocatorResolutionFailure": true
   },
   "timeline": {
-    "origin": 1796230534036,
-    "end": 1796230544231,
+    "origin": 1796230391625,
+    "end": 1796230401777,
     "testStart": 0,
-    "failureAt": 9945,
+    "failureAt": 9902,
     "failedStep": {
       "index": 3,
       "label": "Wait for selector locator('.modal.is-open')",
-      "at": 4945,
+      "at": 4902,
       "duration": 5000,
       "paused": 0
     },
@@ -52,7 +52,7 @@
           "id": "step-0",
           "lane": "steps",
           "at": 0,
-          "duration": 1301,
+          "duration": 1290,
           "label": "Open component page",
           "status": "passed",
           "kind": "step",
@@ -67,8 +67,8 @@
         {
           "id": "step-1",
           "lane": "steps",
-          "at": 1301,
-          "duration": 2082,
+          "at": 1290,
+          "duration": 2064,
           "label": "Interact with component",
           "status": "passed",
           "kind": "step",
@@ -83,8 +83,8 @@
         {
           "id": "step-2",
           "lane": "steps",
-          "at": 3383,
-          "duration": 1562,
+          "at": 3354,
+          "duration": 1548,
           "label": "Assert rendered state",
           "status": "passed",
           "kind": "step",
@@ -99,7 +99,7 @@
         {
           "id": "step-3",
           "lane": "steps",
-          "at": 4945,
+          "at": 4902,
           "duration": 5000,
           "label": "Wait for selector locator('.modal.is-open')",
           "status": "failed",
@@ -127,7 +127,7 @@
         {
           "id": "console-0",
           "lane": "console",
-          "at": 4695,
+          "at": 4652,
           "label": "TypeError: Cannot read properties of undefined (reading 'activate')",
           "status": "pageerror",
           "kind": "console",
@@ -142,7 +142,7 @@
           "id": "network-0",
           "lane": "network",
           "at": 120,
-          "duration": 44,
+          "duration": 36,
           "label": "GET https://design.example.com/components/button",
           "status": "200",
           "kind": "network",
@@ -154,8 +154,8 @@
         {
           "id": "network-1",
           "lane": "network",
-          "at": 199,
-          "duration": 19,
+          "at": 191,
+          "duration": 16,
           "label": "GET https://design.example.com/assets/tokens-D2mXq.css",
           "status": "200",
           "kind": "network",
@@ -167,8 +167,8 @@
         {
           "id": "network-2",
           "lane": "network",
-          "at": 253,
-          "duration": 59,
+          "at": 242,
+          "duration": 41,
           "label": "GET https://design.example.com/assets/components-Bq7Yz.js",
           "status": "200",
           "kind": "network",
@@ -180,8 +180,8 @@
         {
           "id": "network-3",
           "lane": "network",
-          "at": 347,
-          "duration": 25,
+          "at": 318,
+          "duration": 39,
           "label": "GET https://design.example.com/fonts/Inter-Variable.woff2",
           "status": "200",
           "kind": "network",
@@ -199,7 +199,7 @@
     "estimated": false,
     "window": {
       "start": 0,
-      "end": 10195
+      "end": 10152
     }
   },
   "healing": {
@@ -243,57 +243,13 @@
   "environmentDiff": {
     "status": "ok",
     "baseline": {
-      "runId": 49,
-      "executionId": 569,
-      "startTime": 1796101274000,
-      "environment": "production"
+      "runId": 99,
+      "executionId": 1080,
+      "startTime": 1796212324000,
+      "environment": "integration"
     },
     "baselineNote": null,
-    "entries": [
-      {
-        "key": "playwrightVersion",
-        "label": "Playwright version",
-        "group": "run",
-        "failing": "1.52.0",
-        "baseline": "1.51.0"
-      },
-      {
-        "key": "runner.nodeVersion",
-        "label": "Node.js version",
-        "group": "runner",
-        "failing": "v24.11.0",
-        "baseline": "v24.10.0"
-      },
-      {
-        "key": "runner.icuVersion",
-        "label": "ICU version",
-        "group": "runner",
-        "failing": "77.1",
-        "baseline": "76.1"
-      },
-      {
-        "key": "runner.ciImage",
-        "label": "CI runner image",
-        "group": "runner",
-        "failing": "ubuntu24 20261102.1",
-        "baseline": "ubuntu24 20261020.1"
-      },
-      {
-        "key": "browser.browserVersion",
-        "label": "Browser version",
-        "group": "browser",
-        "failing": "141.0.7390.37",
-        "baseline": "140.0.7339.16"
-      },
-      {
-        "key": "browser.userAgent",
-        "label": "User agent",
-        "group": "browser",
-        "failing": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/141.0.7390.37 Safari/537.36",
-        "baseline": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/140.0.7339.16 Safari/537.36",
-        "informational": true
-      }
-    ],
+    "entries": [],
     "serverNotes": []
   },
   "pageDiff": null,
@@ -302,8 +258,8 @@
       "method": "GET",
       "url": "https://design.example.com/components/button",
       "status": 200,
-      "duration": 44,
-      "startTime": 1796230534156,
+      "duration": 36,
+      "startTime": 1796230391745,
       "failure": null,
       "serverLogs": null
     },
@@ -311,8 +267,8 @@
       "method": "GET",
       "url": "https://design.example.com/assets/tokens-D2mXq.css",
       "status": 200,
-      "duration": 19,
-      "startTime": 1796230534235,
+      "duration": 16,
+      "startTime": 1796230391816,
       "failure": null,
       "serverLogs": null
     },
@@ -320,8 +276,8 @@
       "method": "GET",
       "url": "https://design.example.com/assets/components-Bq7Yz.js",
       "status": 200,
-      "duration": 59,
-      "startTime": 1796230534289,
+      "duration": 41,
+      "startTime": 1796230391867,
       "failure": null,
       "serverLogs": null
     },
@@ -329,8 +285,8 @@
       "method": "GET",
       "url": "https://design.example.com/fonts/Inter-Variable.woff2",
       "status": 200,
-      "duration": 25,
-      "startTime": 1796230534383,
+      "duration": 39,
+      "startTime": 1796230391943,
       "failure": null,
       "serverLogs": null
     }
@@ -339,7 +295,7 @@
     {
       "type": "pageerror",
       "text": "TypeError: Cannot read properties of undefined (reading 'activate')",
-      "timestamp": 1796230538731,
+      "timestamp": 1796230396277,
       "location": "https://design.example.com/assets/modal-C7hQx2.js:1:1380"
     }
   ],
@@ -352,25 +308,25 @@
   ],
   "workerExecutions": [
     {
-      "id": 809,
+      "id": 1106,
       "testCaseId": 27,
       "title": "Button primary variant renders correctly",
       "status": "passed",
-      "startedAt": 1796230526000
+      "startedAt": 1796230384000
     },
     {
-      "id": 813,
+      "id": 1110,
       "testCaseId": 31,
       "title": "Modal with large content scrolls correctly",
       "status": "failed",
-      "startedAt": 1796230534036
+      "startedAt": 1796230391625
     },
     {
-      "id": 817,
+      "id": 1114,
       "testCaseId": 35,
       "title": "Table pagination works correctly",
       "status": "passed",
-      "startedAt": 1796230544431
+      "startedAt": 1796230401977
     }
   ],
   "lockHolders": [],
@@ -383,52 +339,24 @@
   "slowRequestMs": null,
   "flakeSuspects": [
     {
-      "id": "alongside:30",
-      "kind": "alongside",
-      "label": "Modal opens and closes correctly alongside",
-      "sentence": "Modal opens and closes correctly was running in 4 of 4 failures and 2 of 6 passes.",
+      "id": "load",
+      "kind": "load",
+      "label": "6 or more other tests running at once",
+      "sentence": "6 or more other tests were running at once in 4 of 5 failures and 2 of 7 passes.",
       "counts": {
         "failuresWith": 4,
-        "failures": 4,
+        "failures": 5,
         "passesWith": 2,
-        "passes": 6
+        "passes": 7
       },
       "condition": {
-        "kind": "alongside",
-        "testCaseId": 30,
-        "title": "Modal opens and closes correctly"
+        "kind": "cpu",
+        "rate": 4
       },
-      "conditionLabel": "run together",
-      "testCaseId": 30,
-      "title": "Modal opens and closes correctly",
-      "sharedRoutes": [],
-      "approximate": false,
-      "lift": 2.2222222222222223,
-      "executionIds": [516, 469, 372, 350]
-    },
-    {
-      "id": "alongside:36",
-      "kind": "alongside",
-      "label": "Table search filters results alongside",
-      "sentence": "Table search filters results was running in 4 of 4 failures and 2 of 6 passes.",
-      "counts": {
-        "failuresWith": 4,
-        "failures": 4,
-        "passesWith": 2,
-        "passes": 6
-      },
-      "condition": {
-        "kind": "alongside",
-        "testCaseId": 36,
-        "title": "Table search filters results"
-      },
-      "conditionLabel": "run together",
-      "testCaseId": 36,
-      "title": "Table search filters results",
-      "sharedRoutes": [],
-      "approximate": false,
-      "lift": 2.2222222222222223,
-      "executionIds": [516, 469, 372, 350]
+      "conditionLabel": "CPU ×4",
+      "thresholdCount": 6,
+      "lift": 2.1428571428571432,
+      "executionIds": [698, 644, 502, 423]
     }
   ]
 }
