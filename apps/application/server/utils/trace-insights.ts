@@ -30,8 +30,10 @@ import type {
   TraceNetworkResponse,
   TraceSnapshotsResponse,
   TraceSnapshotStep,
+  TraceModel,
   TraceStackFrame,
 } from '../../types/api';
+import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
@@ -251,45 +253,46 @@ function displayPathOf(
   return { file: display, inProject, absFile: norm === display ? undefined : norm };
 }
 
-/** One trace action's call site: the innermost in-project frame plus every frame. */
-export interface ActionCallsite {
-  /** `file:line` of the innermost in-project frame — matches the reporter's step location. */
-  location: string;
-  frames: Array<{ file: string; line: number; function: string | null; inProject: boolean }>;
-}
-
 /**
- * The call stack of every action that has one, as lightweight display frames
- * (no source windows), for correlating steps with the code that called them on
- * the failure timeline. Reads only the stacks index already parsed from the
- * trace — no extra ZIP access. The `location` is the innermost in-project
- * frame's `file:line`, which is what the reporter records as a step's call site.
+ * The model's actions, in order, each with its call stack as lightweight display frames (no source windows): what the
+ * failure timeline joins its steps to (`joinStepsToActions`). A runner action takes the frames of the library call
+ * that ran for it when it records none of its own. Reads only the stacks index already parsed from the trace.
  */
-export function buildActionCallsites(
+export function buildTimelineTraceActions(
   parsed: ParsedTraceData | null,
   stacks: TraceStacksIndex | null,
+  model: TraceModel | null,
   options: { knownTestFilePath?: string | null } = {},
-): ActionCallsite[] {
-  if (!parsed || !stacks || stacks.byCallId.size === 0) return [];
+): TimelineTraceAction[] {
+  if (!parsed || !model) return [];
   const known = normalizeSlashes(options.knownTestFilePath ?? '').replace(/^\.\//, '');
-  const root = deriveProjectRoot(stacks.files, known);
-
-  const result: ActionCallsite[] = [];
-  for (const action of parsed.actions) {
-    const raw = stacks.byCallId.get(action.callId);
-    if (!raw?.length) continue;
-    const frames: ActionCallsite['frames'] = [];
-    for (const [fileIdx, line, , functionName] of raw) {
-      const absPath = stacks.files[fileIdx];
+  const root = stacks ? deriveProjectRoot(stacks.files, known) : null;
+  // A runner action's library call with a stack: the first that ran for it.
+  const twinOf = new Map<string, string>();
+  for (const a of parsed.actions) {
+    if (a.stepId && a.stepId !== a.callId && !twinOf.has(a.stepId) && stacks?.byCallId.get(a.callId)?.length) {
+      twinOf.set(a.stepId, a.callId);
+    }
+  }
+  return model.actions.map((action) => {
+    const own = stacks?.byCallId.get(action.id);
+    const twin = twinOf.get(action.id);
+    const raw = own?.length ? own : twin ? stacks?.byCallId.get(twin) : undefined;
+    const frames: NonNullable<TimelineTraceAction['frames']> = [];
+    for (const [fileIdx, line, , functionName] of raw ?? []) {
+      const absPath = stacks!.files[fileIdx];
       if (absPath === undefined) continue;
       const { file, inProject } = displayPathOf(absPath, root, known);
       frames.push({ file, line, function: functionName ?? null, inProject });
     }
-    if (frames.length === 0) continue;
-    const anchor = frames.find((f) => f.inProject) ?? frames[0]!;
-    result.push({ location: `${anchor.file}:${anchor.line}`, frames });
-  }
-  return result;
+    return {
+      id: action.id,
+      title: action.title,
+      kind: action.kind,
+      location: action.location ?? null,
+      ...(frames.length > 0 ? { frames } : {}),
+    };
+  });
 }
 
 /**

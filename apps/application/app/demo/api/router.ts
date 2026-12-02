@@ -209,6 +209,7 @@ import {
   apiGetDemoTraceModel,
   apiGetDemoTraceAction,
   demoTraceCallLogs,
+  demoTraceTimelineActions,
   apiGetDemoTraceNetwork,
   apiGetDemoTraceNetworkBody,
   apiGetDemoTraceSnapshots,
@@ -2946,7 +2947,7 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/test-run-cases\/(\d+)\/timeline$/,
     handler: async (m, _b, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'execution', +m[1]!);
-      return getFailureTimeline(await getDemoDb(), +m[1]!);
+      return getFailureTimeline(await getDemoDb(), +m[1]!, { traceActions: await demoTraceTimelineActions(+m[1]!) });
     },
   },
   {

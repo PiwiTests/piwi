@@ -34,7 +34,7 @@ import { sanitizeExecutionResources } from '../resource-report';
 import { FAILED_STATUS_KEYS, finalAttempts, finalAttemptsOfRuns, isFailedStatus, ranTest } from '../utils/test-counts';
 import { flakyRate, passRate, passRatePercent } from '../utils/pass-rate';
 import { finalAttemptSql, recentFlakySql, testCaseAggregates } from './test-case-aggregates';
-import { buildFailureTimeline, type FailureTimeline, type TimelineCallsite } from '../failure-timeline';
+import { buildFailureTimeline, type FailureTimeline, type TimelineTraceAction } from '../failure-timeline';
 import { timelineResources, type TimelineResources } from '../timeline-resources';
 import { readResourceReport } from './resource-reports';
 import {
@@ -893,9 +893,10 @@ export async function getLastPassPageState(
  * the pure `buildFailureTimeline`; shared by the REST endpoint and the demo
  * mirror. Returns an empty timeline when the execution does not exist.
  *
- * Callers may pass `traceCallsites` (parsed from the stored trace, server-side)
- * to attach function names and the caller chain to each action; without them,
- * call sites come from the reporter's own `location` (file and line only).
+ * Callers may pass `traceActions` (the stored trace's actions with their call
+ * stacks): each step joins its own action (`joinStepsToActions`), whose id it
+ * carries and whose function names and caller chain it shows; without them, call
+ * sites come from the reporter's own `location` (file and line only).
  *
  * The stored trace records action times on a monotonic clock the execution's
  * epoch timestamps cannot be mixed with, so no trace anchor is fed here —
@@ -908,7 +909,7 @@ export async function getLastPassPageState(
 export async function getFailureTimeline(
   db: DrizzleDB,
   id: number,
-  opts: { traceCallsites?: TimelineCallsite[] | null } = {},
+  opts: { traceActions?: TimelineTraceAction[] | null } = {},
 ): Promise<FailureTimeline> {
   const [trc] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!trc) return buildFailureTimeline({});
@@ -938,7 +939,7 @@ export async function getFailureTimeline(
     consoleLogs: trc.consoleLogs,
     dialogs: trc.dialogs,
     specFile: testCase?.filePath ?? null,
-    traceCallsites: opts.traceCallsites ?? null,
+    traceActions: opts.traceActions ?? null,
     networkRequests: requests,
   });
   timeline.resources = await executionTimelineResources(db, trc, timeline);

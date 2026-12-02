@@ -11,6 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { files, testCases, testRunsCases } from '~~/server/database/schema.sqlite';
 import { parseTraceTexts, traceFileRank, type ParsedTraceData } from '~~/server/utils/trace-events';
 import {
+  buildTimelineTraceActions,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -30,6 +31,7 @@ import {
 } from '~~/server/utils/trace-insights';
 import { buildTraceActionDetails, buildTraceModel, isTraceActionId, traceCallLogs } from '~~/server/utils/trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
+import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { ariaJsonToText } from '#shared/aria-json';
 import type { TraceActionResponse, TraceModel, TraceModelResponse } from '~~/types/api';
 import { readZipEntries } from '../trace-zip.client';
@@ -173,6 +175,16 @@ export async function apiGetDemoTraceModel(testRunsCaseId: number): Promise<Trac
   const bundle = path ? await getTraceBundle(path) : null;
   if (!bundle?.parsed) return { status: 'no-trace' };
   return { status: 'ok', model: demoTraceModelOf(bundle, bundle.parsed) };
+}
+
+/** The trace's actions with their call stacks, for the failure timeline to join its steps to (mirrors timeline.get.ts). */
+export async function demoTraceTimelineActions(testRunsCaseId: number): Promise<TimelineTraceAction[] | null> {
+  const { path, filePath } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await getTraceBundle(path) : null;
+  if (!bundle?.parsed) return null;
+  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, demoTraceModelOf(bundle, bundle.parsed), {
+    knownTestFilePath: filePath,
+  });
 }
 
 /** GET /api/test-run-cases/:id/trace-action?action= — mirrors trace-action.get.ts. */

@@ -26,7 +26,7 @@ import {
   type TraceResource,
 } from './trace-events';
 import {
-  buildActionCallsites,
+  buildTimelineTraceActions,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -39,7 +39,6 @@ import {
   traceFrameSource,
   traceImageContentType,
   traceSourceReader,
-  type ActionCallsite,
   type TraceResourceReader,
   type TraceResourceSnapshot,
   type TraceSourceReader,
@@ -58,6 +57,7 @@ import type {
 } from '../../types/api';
 import { buildTraceActionDetails, buildTraceModel, traceCallLogs } from './trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
+import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
@@ -456,14 +456,16 @@ export async function getTraceCallStackFromBlob(
   return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath });
 }
 
-/** Per-action call sites (lightweight display frames) for the failure timeline. */
-export async function getTraceActionCallsitesFromBlob(
+/** The trace's actions with their call stacks, for the failure timeline to join its steps to. */
+export async function getTraceTimelineActionsFromBlob(
   blobPath: string,
   knownTestFilePath: string | null,
-): Promise<ActionCallsite[]> {
+): Promise<TimelineTraceAction[]> {
   const bundle = await loadTraceBundle(blobPath);
-  if (!bundle || !bundle.parsed) return [];
-  return buildActionCallsites(bundle.parsed, bundle.stacks, { knownTestFilePath });
+  if (!bundle?.parsed) return [];
+  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, traceModelOf(bundle, bundle.parsed), {
+    knownTestFilePath,
+  });
 }
 
 /** Full network activity from the trace's HAR-like stream. */
