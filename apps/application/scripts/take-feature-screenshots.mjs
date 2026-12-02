@@ -2312,7 +2312,7 @@ function setupConnectScene(width, suffix) {
 }
 
 /** The seed's run from the editor whose one test stood paused at two breakpoints, and that test's execution. */
-const PAUSED_SCENE_RUN = 74;
+const PAUSED_SCENE_RUN = 75;
 const PAUSED_SCENE_EXECUTION = 833;
 
 /**
@@ -6657,7 +6657,7 @@ const SCENES = [
     description: 'Run page: the Reused row of a run whose pass reuse plan skipped every test, and the list it opens',
     tags: ['docs'],
     out: 'docs',
-    route: '/test-runs/75',
+    route: '/test-runs/77',
     viewport: { width: 1280, height: 900 },
     run: async ({ page, shoot, settle }) => {
       await page.locator('[data-reused-open]').click();
