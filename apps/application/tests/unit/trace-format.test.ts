@@ -2,7 +2,9 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
-import { TRACE_FORMAT } from '../../server/utils/trace-format';
+import { parseTraceTexts, traceFileRank } from '../../server/utils/trace-events';
+import { TRACE_FORMAT, type RequestPart } from '../../server/utils/trace-format';
+import { parseStacksTexts } from '../../server/utils/trace-insights';
 import { parseZipSync } from '../utils/zip';
 
 /**
@@ -27,13 +29,32 @@ const playwrightVersion = (require('@playwright/test/package.json') as { version
   .join('.');
 const EVIDENCE = `trace-evidence-${playwrightVersion}.zip`;
 
-/** What one trace holds: its root files' kinds, folders, event types with their keys, snapshot keys and event methods. */
+const REQUEST_PARTS: Record<RequestPart, (snapshot: Record<string, any>) => unknown> = {
+  request: (snapshot) => snapshot.request,
+  'request.postData': (snapshot) => snapshot.request?.postData,
+  response: (snapshot) => snapshot.response,
+  'response.content': (snapshot) => snapshot.response?.content,
+};
+
+/** Add `value`'s keys to the set kept under `name`, when it is an object. */
+function addKeys(sets: Map<string, Set<string>>, name: string, value: unknown) {
+  if (!value || typeof value !== 'object') return;
+  const keys = sets.get(name) ?? sets.set(name, new Set()).get(name)!;
+  for (const key of Object.keys(value)) keys.add(key);
+}
+
+/**
+ * What one trace holds: its root files' kinds, folders, event types with their keys, snapshot keys, the keys of a
+ * request's parts and event methods.
+ */
 function inventory(path: string) {
   const files = new Set<string>();
   const folders = new Set<string>();
   const types = new Map<string, Set<string>>();
   const snapshotKeys = new Map<string, Set<string>>();
+  const requestKeys = new Map<string, Set<string>>();
   const eventMethods = new Set<string>();
+  const resourceTypes = new Set<string>();
   for (const entry of parseZipSync(readFileSync(path))) {
     const slash = entry.name.indexOf('/');
     if (slash >= 0) folders.add(entry.name.slice(0, slash));
@@ -43,17 +64,27 @@ function inventory(path: string) {
       if (!line.trim()) continue;
       const event = JSON.parse(line) as Record<string, unknown>;
       const type = String(event.type);
-      for (const key of Object.keys(event)) (types.get(type) ?? types.set(type, new Set()).get(type)!).add(key);
+      addKeys(types, type, event);
       if (type === 'event') eventMethods.add(String(event.method));
-      const snapshot = event.snapshot;
+      const snapshot = event.snapshot as Record<string, any> | undefined;
       if ((type === 'frame-snapshot' || type === 'resource-snapshot') && snapshot && typeof snapshot === 'object') {
-        for (const key of Object.keys(snapshot)) {
-          (snapshotKeys.get(type) ?? snapshotKeys.set(type, new Set()).get(type)!).add(key);
-        }
+        addKeys(snapshotKeys, type, snapshot);
+      }
+      if (type === 'resource-snapshot' && snapshot && typeof snapshot === 'object') {
+        for (const [part, of] of Object.entries(REQUEST_PARTS)) addKeys(requestKeys, part, of(snapshot));
+        if (typeof snapshot._resourceType === 'string') resourceTypes.add(snapshot._resourceType);
       }
     }
   }
-  return { files, folders, types, snapshotKeys, eventMethods };
+  return { files, folders, types, snapshotKeys, requestKeys, eventMethods, resourceTypes };
+}
+
+/** The texts of a trace's root files of one kind, in the order the parser reads them. */
+function rootTexts(path: string, suffix: string): string[] {
+  return parseZipSync(readFileSync(path))
+    .filter((entry) => !entry.name.includes('/') && entry.name.endsWith(suffix))
+    .sort((a, b) => traceFileRank(a.name) - traceFileRank(b.name))
+    .map((entry) => entry.data.toString('utf8'));
 }
 
 describe('the trace format watch', () => {
@@ -81,6 +112,10 @@ describe('the trace format watch', () => {
       const listed = TRACE_FORMAT.snapshotKeys[type as keyof typeof TRACE_FORMAT.snapshotKeys];
       for (const key of keys) if (!listed[key]) unlisted.push(`key "${key}" of a ${type}'s snapshot`);
     }
+    for (const [part, keys] of found.requestKeys) {
+      const listed = TRACE_FORMAT.requestKeys[part as RequestPart];
+      for (const key of keys) if (!listed[key]) unlisted.push(`key "${key}" of a request's ${part}`);
+    }
     for (const method of found.eventMethods)
       if (!TRACE_FORMAT.eventMethods[method]) unlisted.push(`event method "${method}"`);
     expect(
@@ -92,7 +127,7 @@ describe('the trace format watch', () => {
   test('the evidence trace holds every kind of content it was recorded for', () => {
     const found = inventory(join(FIXTURES, EVIDENCE));
     expect([...found.folders].sort()).toEqual(
-      expect.arrayContaining(['attachments', 'resources', 'screencast', 'src']),
+      expect.arrayContaining(['aria', 'attachments', 'resources', 'screencast', 'screenshots', 'src']),
     );
     expect([...found.eventMethods]).toEqual(
       expect.arrayContaining(['dialog', 'download', 'page', 'pageClosed', 'pageError']),
@@ -108,11 +143,26 @@ describe('the trace format watch', () => {
         'stdout',
         'stderr',
         'frame-snapshot',
+        'aria-snapshot',
+        'screenshot',
       ]),
     );
     expect([...found.types.get('after')!]).toEqual(expect.arrayContaining(['result', 'attachments']));
-    expect(found.snapshotKeys.get('resource-snapshot')).toContain('_wasFulfilled');
-    expect(found.snapshotKeys.get('resource-snapshot')).toContain('_apiRequestRef');
+    expect([...found.snapshotKeys.get('resource-snapshot')!]).toEqual(
+      expect.arrayContaining(['_wasFulfilled', '_wasAborted', '_wasContinued', '_apiRequestRef']),
+    );
+    expect(found.requestKeys.get('request')).toContain('postData');
+    expect(found.resourceTypes).toContain('websocket');
+  });
+
+  test.each(traces)('every stack $name holds belongs to an action the parser reads', ({ path }) => {
+    const texts = rootTexts(path, '.stacks');
+    if (texts.length === 0) return;
+    const stacks = parseStacksTexts(texts);
+    expect(stacks, 'the .stacks file no longer parses').not.toBeNull();
+    const callIds = new Set(parseTraceTexts(rootTexts(path, '.trace')).actions.map((a) => a.callId));
+    const strays = [...stacks!.byCallId.keys()].filter((id) => !callIds.has(id));
+    expect(strays, 'stack ids that name no action: the call id format changed').toEqual([]);
   });
 
   test('every entry says what reads it or why nothing does', () => {
@@ -121,6 +171,7 @@ describe('the trace format watch', () => {
       ...Object.values(TRACE_FORMAT.folders),
       ...Object.values(TRACE_FORMAT.types).flatMap((type) => [type.use, ...Object.values(type.keys)]),
       ...Object.values(TRACE_FORMAT.snapshotKeys).flatMap((keys) => Object.values(keys)),
+      ...Object.values(TRACE_FORMAT.requestKeys).flatMap((keys) => Object.values(keys)),
       ...Object.values(TRACE_FORMAT.eventMethods),
     ];
     for (const use of uses) expect(('read' in use ? use.read : use.ignored).trim().length).toBeGreaterThan(5);

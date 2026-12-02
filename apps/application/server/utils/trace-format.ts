@@ -1,6 +1,6 @@
 /**
  * What Piwi makes of each part of a Playwright trace: the archive's root files and folders, every event type with its
- * keys, the keys of a frame's and a resource's snapshot, and every method of an `event` event. Each part is `read`,
+ * keys, the keys of a frame's and a resource's snapshot and of a request's parts, and every method of an `event` event. Each part is `read`,
  * naming what reads it, or `ignored`, saying why nothing does. `tests/unit/trace-format.test.ts` checks the recorded
  * traces against this list: after a Playwright upgrade, `scripts/record-evidence-trace.mjs` records its fixture again,
  * and anything the new trace holds that is not listed here fails the test by name.
@@ -23,15 +23,29 @@ export interface TraceFormatInventory {
   types: Record<string, TraceEventFormat>;
   /** The keys of the `snapshot` a `frame-snapshot` or a `resource-snapshot` event carries. */
   snapshotKeys: Record<'frame-snapshot' | 'resource-snapshot', Record<string, TraceFormatUse>>;
+  /** The keys of a request's parts, inside a `resource-snapshot`'s snapshot: where its headers and bodies are. */
+  requestKeys: Record<RequestPart, Record<string, TraceFormatUse>>;
   /** The methods of an `event` event (`pageError`), whatever class sends them. */
   eventMethods: Record<string, TraceFormatUse>;
 }
+
+/** A part of a `resource-snapshot`'s snapshot, by its path. */
+export type RequestPart = 'request' | 'request.postData' | 'response' | 'response.content';
 
 const read = (by: string): TraceFormatUse => ({ read: by });
 const ignored = (why: string): TraceFormatUse => ({ ignored: why });
 
 const TYPE = read('every event is told apart by its type');
 const CALL_ID = read('the action the event belongs to');
+const REPORTER_ATTACHMENTS = ignored(
+  "the reporter uploads each attachment with the test's result; an imported trace's are not shown",
+);
+const REPORTER_ANNOTATIONS = ignored(
+  "the reporter sends the test's annotations with its result; an imported trace's are not shown",
+);
+const REPORTER_OUTPUT = ignored(
+  "the reporter sends the test's output with its result; an imported trace's is not shown",
+);
 const ACTION_KEYS: Record<string, TraceFormatUse> = {
   type: TYPE,
   callId: read('the action, in every view that names one'),
@@ -63,7 +77,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
     screencast: read('the screencast frames of the Screen lane, from 1.63'),
     screenshots: read("an action's screenshots, in the Screen tab"),
     aria: read("an action's accessibility tree snapshots"),
-    attachments: ignored("the reporter uploads each attachment with the test's result"),
+    attachments: REPORTER_ATTACHMENTS,
   },
   types: {
     before: {
@@ -78,8 +92,8 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         endTime: read("the action's end on the time axis"),
         error: read("the action's error, and which action failed"),
         afterSnapshot: read("the action's after snapshot, named in a v8 trace"),
-        annotations: ignored("the reporter sends the test's annotations with its result"),
-        attachments: ignored("the reporter uploads each attachment with the test's result"),
+        annotations: REPORTER_ANNOTATIONS,
+        attachments: REPORTER_ATTACHMENTS,
         result: ignored('the value a call returned is not shown'),
         point: ignored('the point an action clicked is read from its `input` event'),
       },
@@ -110,7 +124,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         type: TYPE,
         callId: CALL_ID,
         message: read('the line of the call log'),
-        time: ignored('a call log line is shown under its action, without its time'),
+        time: read("the trace's end, when a call log line is its last event"),
       },
     },
     'context-options': {
@@ -123,10 +137,10 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         wallTime: read('the clock anchor: monotonic time to wall-clock time'),
         monotonicTime: read('the clock anchor: monotonic time to wall-clock time'),
         playwrightVersion: read('the Playwright version'),
-        platform: read('the operating system'),
+        platform: ignored('the operating system is not shown'),
         testTimeout: read("the test's timeout"),
         options: read("the context's options: viewport, locale, timezone, user agent"),
-        annotations: ignored("the reporter sends the test's annotations with its result"),
+        annotations: REPORTER_ANNOTATIONS,
         contextId: ignored('one trace file holds one context'),
         sdkLanguage: ignored('locators are written in TypeScript'),
         testIdAttributeName: ignored('not shown'),
@@ -206,11 +220,11 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       },
     },
     stdout: {
-      use: ignored("the reporter sends the test's output with its result"),
+      use: REPORTER_OUTPUT,
       keys: { type: TYPE, text: ignored('see the type'), timestamp: ignored('see the type') },
     },
     stderr: {
-      use: ignored("the reporter sends the test's output with its result"),
+      use: REPORTER_OUTPUT,
       keys: { type: TYPE, text: ignored('see the type'), timestamp: ignored('see the type') },
     },
   },
@@ -237,17 +251,59 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       request: read('the method, address, headers and body sent'),
       response: read('the status, headers and body received'),
       timings: read("the request's phases"),
-      serverIPAddress: read("the server's address"),
+      serverIPAddress: ignored("the server's address is not shown"),
       _monotonicTime: read("the request's place on the time axis"),
       _resourceType: read('the kind of resource'),
       _failureText: read('why the request failed'),
       _apiRequestRef: ignored("a request of the test's API client is listed with the page's"),
       _wasFulfilled: ignored('a request a route answered is listed as any other'),
+      _wasAborted: ignored('a request a route aborted is listed as any other, with its failure'),
+      _wasContinued: ignored('a request a route passed on is listed as any other'),
       _frameref: ignored('one network list per trace'),
       pageref: ignored('one network list per trace'),
       _securityDetails: ignored('the TLS details are not shown'),
       _serverPort: ignored("the port is in the request's address"),
       cache: ignored('Playwright leaves it empty'),
+    },
+  },
+  requestKeys: {
+    request: {
+      method: read('the method'),
+      url: read('the address'),
+      headers: read('the headers sent, secret ones masked'),
+      bodySize: read('the size of the body sent'),
+      postData: read('the body sent, by the keys `request.postData` lists'),
+      cookies: ignored('the cookies are in the headers, masked'),
+      queryString: ignored('the query is read from the address'),
+      httpVersion: ignored('the HTTP version is not shown'),
+      headersSize: ignored("the headers' size is not shown"),
+    },
+    'request.postData': {
+      text: read('the body sent, when the trace holds it inline'),
+      mimeType: read('the type of the body sent'),
+      _sha1: read('the resource holding the body sent, before trace format v9'),
+      _file: read('the resource holding the body sent'),
+      params: ignored("a form's fields are in its body"),
+    },
+    response: {
+      status: read('the status'),
+      statusText: read("the status's text"),
+      headers: read('the headers received, secret ones masked'),
+      bodySize: read('the size of the body received, when its content gives none'),
+      content: read('the body received, by the keys `response.content` lists'),
+      _transferSize: read('the bytes transferred'),
+      _failureText: read('why the request failed'),
+      cookies: ignored('the cookies are in the headers, masked'),
+      httpVersion: ignored('the HTTP version is not shown'),
+      headersSize: ignored("the headers' size is not shown"),
+      redirectURL: ignored("a redirect's target is not shown"),
+    },
+    'response.content': {
+      size: read('the size of the body received'),
+      mimeType: read('the type of the body received'),
+      _sha1: read('the resource holding the body received, before trace format v9'),
+      _file: read('the resource holding the body received'),
+      compression: ignored('the body is shown as received, its compression not'),
     },
   },
   eventMethods: {
