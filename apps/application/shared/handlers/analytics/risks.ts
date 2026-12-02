@@ -9,7 +9,7 @@ import { DAY_MS, getAnalyticsContext, type ProjectAccess } from './common';
 import { computeMetricValues, metricValue } from './metric-values';
 import { getAnalyticsPortfolio } from './portfolio';
 import { evaluateTargets } from './targets';
-import { describeCluster } from '../../describe-cluster';
+import { clusterNames } from './cluster-names';
 
 const OLDEST_OPEN = 5;
 /** A failing streak this long or longer is a risk. */
@@ -73,7 +73,6 @@ export async function getAnalyticsRisks(
         signature: failureClusters.signature,
         errorType: failureClusters.errorType,
         selector: failureClusters.selector,
-        sampleError: failureClusters.sampleError,
         createdAt: failureClusters.createdAt,
         assignee: failureClusters.assignee,
         occurrences: failureClusters.occurrences,
@@ -119,17 +118,19 @@ export async function getAnalyticsRisks(
   }
 
   const oldestQuarantine = quarantineRows[0]?.createdAt;
+  const shown = openRows.slice(0, OLDEST_OPEN);
+  const names = await clusterNames(db, shown);
   return {
     worsening,
     failingProjects: portfolio
       .filter((row) => row.failingStreak >= RISKY_STREAK)
       .map((row) => ({ projectId: row.projectId, name: row.label || row.name, streak: row.failingStreak }))
       .sort((a, b) => b.streak - a.streak),
-    oldestOpen: openRows.slice(0, OLDEST_OPEN).map((r) => ({
+    oldestOpen: shown.map((r) => ({
       id: r.id,
       projectId: r.projectId,
       projectName: r.projectLabel || r.projectName,
-      title: describeCluster(r),
+      title: names.get(r.id) ?? r.signature,
       ageDays: daysSince(r.createdAt, ctx.now),
       assignee: r.assignee ?? null,
       occurrences: r.occurrences ?? 0,

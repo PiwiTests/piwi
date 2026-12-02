@@ -46,7 +46,6 @@ import type { SelectionAnalytics } from '#shared/handlers/selection-analytics';
 import type { PerformanceTrendData, SlowTestsData, SpecHealthData } from '#shared/handlers/analytics/project-analyses';
 import type { MetricId, MetricUnit } from '#shared/analytics/metrics';
 import { NONE_KEY } from '#shared/handlers/analytics/metric-breakdown';
-import { describeCluster } from '#shared/describe-cluster';
 import type { ValueFormatter } from './format';
 import type { ReportSentences } from './sentences';
 import type { ReportBlock, ReportCellValue, ReportRow, ReportSeries, ReportTile, ReportTone } from './types';
@@ -577,7 +576,7 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
       rows: data.clusters.slice(0, TOP_ROWS).map((c) =>
         row(
           {
-            cause: describeCluster(c),
+            cause: c.name,
             project: name(c),
             occurrences: num(ctx, c.occurrences, 'count'),
             age: num(ctx, c.ageDays, 'days', 0),

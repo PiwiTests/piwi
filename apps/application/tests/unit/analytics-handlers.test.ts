@@ -29,7 +29,6 @@ const { getAnalyticsMetric } = await import('../../shared/handlers/analytics/met
 const { getAnalyticsVerdict } = await import('../../shared/handlers/analytics/verdict');
 const { getAnalyticsRisks } = await import('../../shared/handlers/analytics/risks');
 const { getAnalyticsProgress } = await import('../../shared/handlers/analytics/progress');
-const { describeCluster } = await import('../../shared/describe-cluster');
 const { WidgetOptionsError, WIDGET_METRIC_IDS } = await import('../../shared/analytics/registry');
 const { EVALUATED_METRIC_IDS } = await import('../../shared/handlers/analytics/metric-values');
 const { sentencesFor } = await import('../../shared/reports/sentences');
@@ -164,6 +163,7 @@ beforeAll(async () => {
       fingerprint: 'fp-1',
       signature: 'TimeoutError: locator.click',
       errorType: 'timeout',
+      sampleError: 'TimeoutError: locator.click: Timeout 30000ms exceeded.\n    at tests/checkout.spec.ts:12:5',
       firstSeenRunId: 1,
       lastSeenRunId: failingRunId,
       status: 'open',
@@ -382,6 +382,7 @@ describe('getAnalyticsClusterLandscape', () => {
     expect(top.occurrences).toBe(25);
     expect(top.ageDays).toBeGreaterThanOrEqual(39);
     expect(top.projectName).toBe('checkout');
+    expect(top.name).toBe('Timeout in checkout.spec.ts');
   });
 
   test('respects the access scope', async () => {
@@ -755,10 +756,7 @@ describe('metric widgets', () => {
     expect(risks.worsening.map((w) => w.metric)).toContain('test-pass-rate');
     expect(risks.failingProjects).toEqual([{ projectId: 1, name: 'checkout', streak: 3 }]);
     expect(risks.oldestOpen[0]).toMatchObject({ projectName: 'checkout', ageDays: 40 });
-    expect(risks.oldestOpen[0]!.title).toBe(
-      describeCluster({ signature: 'TimeoutError: locator.click', errorType: 'timeout' }),
-    );
-    expect(risks.oldestOpen[0]!.title).not.toBe('TimeoutError: locator.click');
+    expect(risks.oldestOpen[0]!.title).toBe('Timeout in checkout.spec.ts');
     expect(risks.openCount).toBe(2);
   });
 

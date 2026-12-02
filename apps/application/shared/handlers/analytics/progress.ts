@@ -11,7 +11,7 @@ import type { DrizzleDB } from '../db';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsProgress } from '../../analytics/types';
 import { DAY_MS, dayKey, getAnalyticsContext, type AnalyticsContext, type ProjectAccess } from './common';
-import { describeCluster } from '../../describe-cluster';
+import { clusterNames } from './cluster-names';
 
 /** Link providers that are tracker tickets, for "with a ticket". */
 const TICKET_PROVIDERS = ['jira', 'github-issue', 'gitlab-issue', 'linear'];
@@ -64,7 +64,6 @@ export async function getAnalyticsProgress(
           signature: failureClusters.signature,
           errorType: failureClusters.errorType,
           selector: failureClusters.selector,
-          sampleError: failureClusters.sampleError,
           createdAt: failureClusters.createdAt,
           fixLandedAt: failureClusters.fixLandedAt,
           fixVerification: failureClusters.fixVerification,
@@ -136,6 +135,8 @@ export async function getAnalyticsProgress(
     ]);
 
   const held = fixedRows.filter((r) => r.fixVerification !== 'regressed');
+  const shown = fixedRows.slice(0, RECENT_FIXES);
+  const names = await clusterNames(db, shown);
   return {
     fixed: fixedRows.length,
     held: held.length,
@@ -144,11 +145,11 @@ export async function getAnalyticsProgress(
     releasedFromQuarantine: Number(releasedRows[0]?.n ?? 0),
     quarantined: Number(quarantinedRows[0]?.n ?? 0),
     healPullRequests: Number(healRows[0]?.n ?? 0) + Number(healCounters[0]?.n ?? 0),
-    recentFixes: fixedRows.slice(0, RECENT_FIXES).map((r) => ({
+    recentFixes: shown.map((r) => ({
       id: r.id,
       projectId: r.projectId,
       projectName: r.projectLabel || r.projectName,
-      title: describeCluster(r),
+      title: names.get(r.id) ?? r.signature,
       ageDays: Math.floor((new Date(r.fixLandedAt).getTime() - new Date(r.createdAt).getTime()) / DAY_MS),
       assignee: r.assignee ?? null,
       occurrences: r.occurrences ?? 0,
