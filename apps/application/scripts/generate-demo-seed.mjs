@@ -78,6 +78,7 @@ import {
   environmentScope,
   sanitizeEnvironmentSnapshot,
 } from '../shared/environment-snapshots.ts';
+import { durationStats } from '../shared/utils/stats.ts';
 import { resourceFingerprint } from '../shared/resource-fingerprint.mjs';
 import {
   WEB_DASHBOARD_PROJECT_ID,
@@ -1803,6 +1804,7 @@ for (const proj of DEMO_PROJECTS) {
       project_id: proj.id,
       status,
       start_time: startTime,
+      // The run's duration, average and p90 are computed from its executions once they are final.
       duration,
       total_tests: runCaseIds.length,
       passed_tests: passedTests,
@@ -2575,6 +2577,22 @@ function shiftExecution(row, delta, requests = NETWORK_REQUESTS.filter((req) => 
   }
 }
 
+/**
+ * A run's duration as the reporter records it: the run's setup before its first test, the span of its started
+ * executions (`rows`), and its teardown after the last one. The executions move after the setup with every timestamp
+ * they carry.
+ */
+function settleRunDuration(run, rows) {
+  const clock = partRng(run.id, 0xd0a7);
+  const setupMs = 1200 + Math.floor(clock() * 1600);
+  const teardownMs = 600 + Math.floor(clock() * 900);
+  const startMs = run.start_time * 1000;
+  const delta = startMs + setupMs - Math.min(...rows.map((row) => row.started_at));
+  if (delta !== 0) for (const row of rows) shiftExecution(row, delta);
+  run.duration = Math.max(...rows.map((row) => row.started_at + (row.duration ?? 0))) + teardownMs - startMs;
+  run.updated_at = run.start_time + Math.ceil(run.duration / 1000);
+}
+
 // ── Worker lanes without holes (post-processing, rng-free) ──────────────────
 // A skipped or did-not-run test never ran on a worker — Playwright reports it
 // with no worker index — so it leaves its lane, and the tests after it on that
@@ -2624,6 +2642,21 @@ for (const [rowId, delta] of ORDER_DEMO.delays) {
     (r) => r.test_run_id === row.test_run_id && r.worker_index === row.worker_index && r.started_at >= row.started_at,
   );
   for (const r of lane) shiftExecution(r, delta);
+}
+
+// ── A run's duration (post-processing) ──────────────────────────────────────
+{
+  const rowsByRun = new Map();
+  for (const row of TEST_RUNS_CASES) {
+    if (row.started_at === null) continue;
+    const rows = rowsByRun.get(row.test_run_id);
+    if (rows) rows.push(row);
+    else rowsByRun.set(row.test_run_id, [row]);
+  }
+  for (const run of TEST_RUNS) {
+    const rows = rowsByRun.get(run.id);
+    if (rows) settleRunDuration(run, rows);
+  }
 }
 
 // ── Resources: a leaky run and its history (post-processing, rng-free) ──────
@@ -2938,6 +2971,25 @@ const INCIDENT_MARKERS = [];
       failure: 'net::ERR_CONNECTION_REFUSED',
     });
   }
+
+  // The refused navigations took no time, so each worker's next test starts right after one, and the run ends sooner.
+  const lanes = new Map();
+  for (const row of rowsOf(target.id)) {
+    if (row.started_at === null || row.worker_index === null) continue;
+    lanes.set(row.worker_index, [...(lanes.get(row.worker_index) ?? []), row]);
+  }
+  for (const lane of lanes.values()) {
+    lane.sort((a, b) => a.started_at - b.started_at);
+    let cursor = lane[0].started_at;
+    for (const row of lane) {
+      if (row.started_at > cursor) shiftExecution(row, cursor - row.started_at);
+      cursor = row.started_at + (row.duration ?? 0) + SEED_WORKER_GAP_MS;
+    }
+  }
+  settleRunDuration(
+    target,
+    rowsOf(target.id).filter((row) => row.started_at !== null),
+  );
 
   const executed = rows.length;
   target.status = 'failed';
@@ -8254,8 +8306,10 @@ const CI_DISPATCHES = [];
     const startTime = Math.floor((at + 4 * 60 * 1000) / 1000);
     const buildNumber = String(1300 + rerunId);
     const buildUrl = `${jenkinsJobUrl(action.target.fields.job)}${buildNumber}/`;
+    // One worker runs the named tests one after the other, after the run's setup.
+    let clockMs = startTime * 1000 + 1500;
     const executions = named.cases.map((failed) => {
-      // A pass of the same test in the same project, as the re-run's own execution.
+      // A pass of the same test in the same project, as the re-run's own execution, at the re-run's time.
       const pass = TEST_RUNS_CASES.find(
         (c) =>
           c.test_case_id === failed.test_case_id &&
@@ -8264,17 +8318,28 @@ const CI_DISPATCHES = [];
           !c.retries,
       );
       if (!pass) throw new Error(`No passing execution of test ${failed.test_case_id} to re-run`);
-      return { ...pass, id: ++executionId, test_run_id: rerunId };
+      const execution = {
+        ...pass,
+        id: ++executionId,
+        test_run_id: rerunId,
+        worker_index: 0,
+        shard_index: null,
+        is_new_regression: 0,
+        is_new_flaky: 0,
+      };
+      shiftExecution(execution, clockMs - pass.started_at, []);
+      clockMs = execution.started_at + (execution.duration ?? 0) + SEED_WORKER_GAP_MS;
+      return execution;
     });
-    const duration = executions.reduce((sum, e) => sum + (e.duration ?? 0), 0) + 4000;
+    const duration = clockMs - SEED_WORKER_GAP_MS + 900 - startTime * 1000;
     const metadata = {
       ...source.metadata,
       ci: { ...source.metadata.ci, buildNumber, buildUrl },
       piwiOrigin: { kind: 'ci-rerun', ref: row.id },
     };
     TEST_RUNS.push({
-      ...source,
       id: rerunId,
+      project_id: source.project_id,
       status: 'passed',
       start_time: startTime,
       duration,
@@ -8284,10 +8349,20 @@ const CI_DISPATCHES = [];
       skipped_tests: 0,
       did_not_run_tests: 0,
       flaky_tests: 0,
+      environment: source.environment,
+      branch: source.branch,
       label: null,
       metadata,
       origin: 'ci-rerun',
+      commit_sha: source.commit_sha,
+      stream_token: null,
+      instance_id: null,
+      playwright_version: source.playwright_version,
+      reporter_version: source.reporter_version,
       is_full_run: 0,
+      filter_details: null,
+      created_at: startTime,
+      updated_at: startTime + Math.ceil(duration / 1000),
     });
     TEST_RUNS_CASES.push(...executions);
     CI_DISPATCHES.push({
@@ -8551,6 +8626,23 @@ const DEPLOY_MARKERS = [];
   }
 }
 
+// ── A run's average and 90th percentile test durations (post-processing) ────
+// Computed from its executions with the server's own function, as a run's end stores them, once no later step
+// changes an execution.
+{
+  const durationsByRun = new Map();
+  for (const row of TEST_RUNS_CASES) {
+    const durations = durationsByRun.get(row.test_run_id);
+    if (durations) durations.push(row.duration);
+    else durationsByRun.set(row.test_run_id, [row.duration]);
+  }
+  for (const run of TEST_RUNS) {
+    const stats = durationStats(durationsByRun.get(run.id) ?? []);
+    run.avg_test_duration = stats?.avg ?? null;
+    run.p90_test_duration = stats?.p90 ?? null;
+  }
+}
+
 // ── Archived daily rollups (own clock) ──────────────────────────────────────
 // The seed stores 14 days of runs, as an instance whose retention keeps 14 days does. The runs of the days before,
 // back to the project's first run (`PROJECT_FIRST_DAY`), were deleted by that retention, which added their numbers to
@@ -8575,6 +8667,11 @@ const ANALYTICS_DAILY_ROLLUPS = [];
     );
     const failedMs =
       mean(executions.filter((row) => row.status === 'failed').map((row) => row.duration)) || cfg.baseAvg;
+    // The stored full runs' numbers, which the archived days' runs had too.
+    const fullRuns = ciRuns.filter((run) => run.is_full_run === 1);
+    const runMs = mean(fullRuns.map((run) => run.duration));
+    const avgMs = mean(fullRuns.map((run) => run.avg_test_duration));
+    const p90Ms = mean(fullRuns.map((run) => run.p90_test_duration));
     const jitter = (value, spread) => Math.round(value * (1 + (clock() - 0.5) * spread));
     for (let day = HISTORY_DAYS; day <= PROJECT_FIRST_DAY[project.id]; day++) {
       const dayStartMs = newestDay - day * 86_400_000;
@@ -8592,9 +8689,9 @@ const ANALYTICS_DAILY_ROLLUPS = [];
         row.failed_tests += failed;
         row.passed_tests += tests - failed;
         row.flaky_tests += flaky;
-        row.duration_ms += jitter(cfg.baseDuration, 0.2);
-        row.avg_test_duration_sum_ms += jitter(cfg.baseAvg, 0.15);
-        row.p90_test_duration_sum_ms += jitter(cfg.baseP90, 0.15);
+        row.duration_ms += jitter(runMs, 0.2);
+        row.avg_test_duration_sum_ms += jitter(avgMs, 0.15);
+        row.p90_test_duration_sum_ms += jitter(p90Ms, 0.15);
         row.wait_ms += jitter(waitPerRun, 0.4);
         row.failed_exec_ms += failed * jitter(failedMs, 0.3);
         row.new_regressions += failed && clock() < 0.25 ? 1 : 0;
