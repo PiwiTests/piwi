@@ -234,7 +234,11 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     input.diagnosisCompleted === true &&
     input.patchAppliesAtFix === true;
   const patchFirst = fixUnconfirmed && input.clusterStatus === 'open';
-  const hasCleanPatch = input.diagnosisCompleted === true && (input.patchAppliesCleanly === true || fixUnconfirmed);
+  // Once a diagnosis-verified fix landed, the check made when the diagnosis ran is stale: only the check at the fix
+  // says whether the patch is still to apply.
+  const patchStillToApply =
+    input.fixVerification === 'diagnosis-verified' ? fixUnconfirmed : input.patchAppliesCleanly === true;
+  const hasCleanPatch = input.diagnosisCompleted === true && patchStillToApply;
 
   // 1 — a did-not-run cascade: open the failure that blocked this test. The
   // reason is the Most likely line's; the step says what to do about it.

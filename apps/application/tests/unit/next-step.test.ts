@@ -295,6 +295,20 @@ describe('computeNextStep — precedence between rows', () => {
     }
   });
 
+  test('a verified fix whose patch no longer applied at its commit offers no patch', () => {
+    const verified = {
+      diagnosisCompleted: true,
+      patchAppliesCleanly: true,
+      fixVerification: 'diagnosis-verified',
+    } as const;
+    for (const s of [
+      step({ ...verified, clusterStatus: 'resolved', patchAppliesAtFix: false }),
+      step({ ...verified, clusterStatus: 'resolved' }),
+    ]) {
+      expect(s.kind).not.toBe('apply-patch');
+    }
+  });
+
   test('the blocker row wins over everything', () => {
     const s = step({
       status: 'didnotrun',
