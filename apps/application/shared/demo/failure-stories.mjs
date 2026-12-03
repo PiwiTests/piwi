@@ -3806,6 +3806,15 @@ export const DEMO_PROJECTS = [
 // every commit shown on a run header exists in the repo history.
 
 /** The hunk of a story's suggested fix, as a commit's patch lists it: the fix that landed. */
+/** A helper appended to the payment helpers, which the checkout's tests do not call. */
+const PAYMENT_FRAME_HELPER = [
+  '',
+  '/** Waits until the payment provider has attached its card frame. */',
+  'export async function waitForPaymentFrame(page: Page) {',
+  '  await page.locator(\'iframe[name="payment-card"]\').waitFor();',
+  '}',
+];
+
 function landedFix(key) {
   const { patch } = FAILURE_STORIES.find((story) => story.key === key).diagnosis.fix;
   return patch.replace(/^--- .*\n\+\+\+ .*\n/, '');
@@ -3831,7 +3840,7 @@ export const SCM_REPOS = {
     commits: [
       {
         sha: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
-        message: 'test: wait for the payment frame before paying',
+        message: 'test: add a helper that waits for the payment frame',
         author: 'Riley Park',
         date: '2025-04-24T16:40:00Z',
         branch: 'main',
@@ -3840,9 +3849,13 @@ export const SCM_REPOS = {
           {
             filename: 'tests/helpers/payment.ts',
             status: 'modified',
-            additions: 4,
-            deletions: 1,
-            patch: landedFix('checkout-pay-timeout'),
+            additions: PAYMENT_FRAME_HELPER.length,
+            deletions: 0,
+            patch: derivePatch('tests/helpers/payment.ts', PAYMENT_HELPER, {
+              at: PAYMENT_HELPER.length + 1,
+              add: PAYMENT_FRAME_HELPER,
+              context: 3,
+            }).replace(/^--- .*\n\+\+\+ .*\n/, ''),
           },
         ],
       },

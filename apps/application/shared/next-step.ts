@@ -97,8 +97,10 @@ export interface NextStepInput {
    * change not there: checked when the fix was verified.
    */
   patchAppliesAtFix?: boolean;
-  /** A patch check was stored when the recorded fix landed: its fix was diagnosis-verified. */
+  /** A diagnosis-verified fix stored a check of the patch at its commit that judged it (not `unchecked`). */
   patchCheckedAtFix?: boolean;
+  /** That check found the patch applying, its change not in the code. */
+  patchAppliesAtCheck?: boolean;
   /** The diagnosis ran after the verified fix landed, so its own patch check read the code the fix left. */
   diagnosedAfterFix?: boolean;
 
@@ -238,14 +240,17 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     input.diagnosisCompleted === true &&
     input.patchAppliesAtFix === true;
   const patchFirst = fixUnconfirmed && input.clusterStatus === 'open';
-  // A diagnosis-verified fix that landed after the diagnosis makes the check the diagnosis made stale: only the check
-  // at the fix says whether the patch is still to apply, after a regression too. A diagnosis made after the fix
-  // checked the code it left.
-  const checkAtFixDecides =
-    input.diagnosedAfterFix !== true &&
-    (input.fixVerification === 'diagnosis-verified' ||
-      (input.fixVerification === 'regressed' && input.patchCheckedAtFix === true));
-  const patchStillToApply = checkAtFixDecides ? input.patchAppliesAtFix === true : input.patchAppliesCleanly === true;
+  // A fix that landed after the diagnosis makes the check the diagnosis made stale: the check stored at a
+  // diagnosis-verified fix says whether the patch is still to apply, after a regression too. A diagnosis made after
+  // the fix checked the code it left.
+  const fromDiagnosis = input.diagnosedAfterFix === true;
+  const regressedChecked = input.fixVerification === 'regressed' && input.patchCheckedAtFix === true && !fromDiagnosis;
+  const patchStillToApply =
+    input.fixVerification === 'diagnosis-verified' && !fromDiagnosis
+      ? fixUnconfirmed
+      : regressedChecked
+        ? input.patchAppliesAtCheck === true
+        : input.patchAppliesCleanly === true;
   const hasCleanPatch = input.diagnosisCompleted === true && patchStillToApply;
 
   // 1 — a did-not-run cascade: open the failure that blocked this test. The
@@ -340,7 +345,9 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
       title: `Apply the diagnosed fix${file ? ` to ${file}` : ''}`,
       why: fixUnconfirmed
         ? 'A fix was verified, but the diagnosed patch still applied to the code at its commit.'
-        : 'The diagnosis suggests a patch that applies cleanly to the current code.',
+        : regressedChecked
+          ? 'The fix that did not hold was another change: the diagnosed patch still applied at its commit.'
+          : 'The diagnosis suggests a patch that applies cleanly to the current code.',
       primary: { label: 'Copy apply command', action: 'copy-git-apply', payload: withCluster },
       secondary: [
         { label: 'Download .patch', action: 'download-patch', payload: withCluster },
@@ -352,8 +359,9 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     };
   }
 
-  // 5 — a completed diagnosis whose patch is stale, unchecked, invalid or absent, its fix not regressed.
-  if (input.diagnosisCompleted && input.fixVerification !== 'regressed') {
+  // 5 — a completed diagnosis whose patch is stale, unchecked, invalid or absent, unless a verified fix that
+  // regressed put it in the code.
+  if (input.diagnosisCompleted && !regressedChecked) {
     const shortfall = patchShortfall({ hasPatch: input.hasPatch, status: input.patchValidationStatus });
     return {
       kind: 'follow-diagnosis',

@@ -774,6 +774,7 @@ export async function getTestRunCase(
     patchAppliesCleanly: patchFacts?.patchAppliesCleanly ?? false,
     patchAppliesAtFix: patchFacts?.patchAppliesAtFix ?? false,
     patchCheckedAtFix: patchFacts?.patchCheckedAtFix ?? false,
+    patchAppliesAtCheck: patchFacts?.patchAppliesAtCheck ?? false,
     diagnosedAfterFix: patchFacts?.diagnosedAfterFix ?? false,
     why,
     errorKind: verdict?.kind ?? null,

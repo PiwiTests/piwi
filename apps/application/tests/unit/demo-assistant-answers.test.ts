@@ -307,11 +307,13 @@ describe('why it failed', () => {
     expect(only(answer, 'patch')[0]!.validation?.status).toBe('applies');
     expect(toolsOf(answer)).toContain('get_fix_plan');
     expect(only(answer, 'command')[0]!.command.bash).toContain('npx playwright test');
-    // Its fix put the diagnosed patch in the code and did not hold: the ways start from what changed since.
+    // Its fix was another change and did not hold: the patch comes first, then what changed since the fix.
     const options = only(answer, 'options')[0]!;
-    expect(options.options.map((o) => o.id)).toEqual(expect.arrayContaining(['what-changed', 'quarantine']));
-    expect(options.options.map((o) => o.id)).not.toContain('apply-patch');
-    expect(options.options.find((o) => o.recommended)?.id).toBe('what-changed');
+    expect(options.options.map((o) => o.id)).toEqual(
+      expect.arrayContaining(['apply-patch', 'what-changed', 'quarantine']),
+    );
+    expect(options.options.filter((o) => o.recommended).map((o) => o.id)).toEqual(['apply-patch']);
+    expect(options.options.find((o) => o.id === 'apply-patch')?.guide?.stops[0]?.anchor).toBe('diagnosis-fix');
   });
 
   test('on a cluster whose diagnosed patch is still to apply: the patch, with its guide', async () => {

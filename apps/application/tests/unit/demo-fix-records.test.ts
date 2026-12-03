@@ -31,7 +31,7 @@ const rows = async (sql: string, args: (string | number)[] = []) => (await clien
 test('every recorded fix raises the incidental-catch gap the seed holds, and no other', async () => {
   const { recordIncidentalCatch } = await import('~~/server/utils/incidental-catch');
   const seeded = await rows(
-    "SELECT failure_cluster_id, test_run_id FROM scenario_gaps WHERE detector = 'incidental-catch'",
+    "SELECT failure_cluster_id, test_run_id, title, evidence FROM scenario_gaps WHERE detector = 'incidental-catch'",
   );
   await client.execute("DELETE FROM scenario_gaps WHERE detector = 'incidental-catch'");
   const fixes = await rows('SELECT id, fix_landed_run_id FROM failure_clusters WHERE fix_landed_run_id IS NOT NULL');
@@ -51,7 +51,7 @@ test('every recorded fix raises the incidental-catch gap the seed holds, and no 
     // The cluster's last failure before the fix, from a run that moves its runs.
     const [lastFailure] = await rows(
       `SELECT r.metadata FROM test_runs_cases e JOIN test_runs r ON r.id = e.test_run_id
-        WHERE e.failure_cluster_id = ? AND e.status IN ('failed', 'timedOut') AND r.origin != 'editor'
+        WHERE e.failure_cluster_id = ? AND e.status IN ('failed', 'timedOut', 'timedout') AND r.origin != 'editor'
           AND r.start_time < ? ORDER BY r.start_time DESC, r.id DESC LIMIT 1`,
       [clusterId, Number(fixRun!.start_time)],
     );
@@ -87,4 +87,13 @@ test('every recorded fix raises the incidental-catch gap the seed holds, and no 
     const expected = seeded.some((g) => Number(g.failure_cluster_id) === clusterId && Number(g.test_run_id) === runId);
     expect(raised, `cluster ${clusterId}, fix in run ${runId}`).toBe(expected);
   }
+
+  // The gaps the server wrote say what the seed's say.
+  const written = await rows(
+    "SELECT failure_cluster_id, title, evidence FROM scenario_gaps WHERE detector = 'incidental-catch' ORDER BY failure_cluster_id",
+  );
+  const shape = (g: Record<string, unknown>) => [g.failure_cluster_id, g.title, JSON.parse(String(g.evidence))];
+  expect(written.map(shape)).toEqual(
+    [...seeded].sort((a, b) => Number(a.failure_cluster_id) - Number(b.failure_cluster_id)).map(shape),
+  );
 });

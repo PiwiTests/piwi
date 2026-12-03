@@ -3526,7 +3526,7 @@ const CLUSTER_TRIAGE = {
   1: {
     status: 'open',
     triage_note:
-      'Root cause identified: the new payment-provider SDK delays the price quote on loaded CI runners, and the Pay click gives up before the quote resolves. Applying the diagnosed wait for the quote.',
+      'Root cause identified: the new payment-provider SDK delays the price quote on loaded CI runners, and the Pay click gives up before the quote resolves. The diagnosed wait for the quote is still to land.',
   },
   3: {
     status: 'open',
@@ -3566,9 +3566,24 @@ const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
 const NOT_VERIFYING_ORIGINS = new Set(['flake-lab', 'probe', 'bisect', 'reproduce', 'request']);
 const verifiesFixes = (run) => !NOT_VERIFYING_ORIGINS.has(run.origin) && !run.metadata?.incident;
 
-/** A project's runs in the order the server reads them: by start time, then by id. */
+/** A project's runs in the order the server reads them: by start time, then by id (`runStartedAfter`). */
 const runsInOrder = (projectId) =>
-  TEST_RUNS.filter((run) => run.project_id === projectId).sort((a, b) => a.start_time - b.start_time || b.id - a.id);
+  TEST_RUNS.filter((run) => run.project_id === projectId).sort((a, b) => a.start_time - b.start_time || a.id - b.id);
+
+/** The Playwright projects a run's config lists (`configuredProjectNames`): null when its metadata names none. */
+function configuredProjectNames(run) {
+  const names = (run.metadata?.htmlReport?.projects ?? []).map((p) => p?.name).filter((n) => typeof n === 'string');
+  return names.length > 0 ? new Set(names) : null;
+}
+
+/**
+ * The projects the configured-projects pass will record for a run, before it runs: the projects of its executions.
+ * The replay over the final runs reads what it recorded, and must agree.
+ */
+const projectsToBeConfigured = (run, rows) => {
+  const names = new Set(rows.map((row) => row.browser_name).filter(Boolean));
+  return names.size > 0 ? names : null;
+};
 
 /** Each run's executions, by run id. */
 function executionsByRunOf(rows) {
@@ -3606,12 +3621,7 @@ function runTestOutcomes(rows) {
  * holds when it passed in each project of the run's config it last failed in, is unproven when the run did not run it
  * or it failed in one of them, and silent when the run ran it only in other projects.
  */
-function fixTestVerdict(run, rows, outcomes, caseId, failedIn) {
-  // The projects of the run's config, which the reporter records as those its executions ran.
-  const names = run.metadata?.htmlReport
-    ? (run.metadata.htmlReport.projects ?? []).map((p) => p?.name).filter((n) => typeof n === 'string')
-    : [...new Set(rows.map((row) => row.browser_name).filter(Boolean))];
-  const configured = names.length > 0 ? new Set(names) : null;
+function fixTestVerdict(configured, outcomes, caseId, failedIn) {
   const ofCase = [...outcomes].filter(([key]) => key.startsWith(`${caseId}|`));
   if (ofCase.length === 0) return 'unproven';
   const outcomeIn = (project) => outcomes.get(`${caseId}|${project}`);
@@ -3633,7 +3643,7 @@ function fixTestVerdict(run, rows, outcomes, caseId, failedIn) {
  * after the fix, on its branch or the default one, regresses it, and a later quiet run can land another. Each landing
  * keeps the range's changed files and the cluster's tests for what the server records beside it.
  */
-function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executionsByRun) {
+function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executionsByRun, configuredProjects) {
   const repo = SCM_REPOS[projectId];
   const defaultBranch = repo?.defaultBranch ?? 'main';
   const shaIndex = (sha) => repo?.commits.findIndex((c) => c.sha === sha) ?? -1;
@@ -3649,8 +3659,10 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
     const rows = executionsByRun.get(run.id) ?? [];
     const member = rows.filter((row) => row.failure_cluster_id === clusterId);
     const failing = member.some((row) => FAIL_STATUSES.includes(row.status));
-    // A run from an editor moves no cluster's runs (`cluster-occurrences`).
-    if (failing && (run.origin !== 'editor' || !lastSeen)) lastSeen = run;
+    // A run from an editor, or one fix verification never reads but an incident, moves no cluster's runs
+    // (`cluster-occurrences`).
+    const counts = run.origin !== 'editor' && !NOT_VERIFYING_ORIGINS.has(run.origin);
+    if (failing && (counts || !lastSeen)) lastSeen = run;
     const eligible = verifiesFixes(run);
     // Per test, the projects it failed in at its latest failing run, a run fix verification reads first.
     for (const row of member) {
@@ -3671,7 +3683,8 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
     }
     if (!lastSeen || lastSeen === run || (fix && verification !== 'regressed')) continue;
     const outcomes = runTestOutcomes(rows);
-    const verdicts = [...failedIn].map(([caseId, failed]) => fixTestVerdict(run, rows, outcomes, caseId, failed));
+    const configured = configuredProjects(run, rows);
+    const verdicts = [...failedIn].map(([caseId, failed]) => fixTestVerdict(configured, outcomes, caseId, failed));
     if (verdicts.includes('unproven') || !verdicts.includes('holds')) continue;
     const quiet = classifyQuietRun({
       runBranch: run.branch,
@@ -3712,7 +3725,7 @@ const storyFixInput = (story) => ({
  * `CLUSTER_FIXES` names the outcome each story is built for; a replay that ends elsewhere fails the generation.
  */
 function buildClusterFix(story, stats) {
-  const replay = replayFixVerification(storyFixInput(story), executionsByRunId);
+  const replay = replayFixVerification(storyFixInput(story), executionsByRunId, projectsToBeConfigured);
   const expected = CLUSTER_FIXES[story.clusterId]?.verification ?? null;
   if (replay.verification !== expected) {
     throw new Error(
@@ -3758,7 +3771,10 @@ for (const story of FAILURE_STORIES) {
   // A fix that landed diagnosis-verified resolves an open cluster and a regression reopens a resolved one, each adding
   // the line the server writes to the note. A cluster its triage resolves was resolved a few hours after its fix landed.
   const autoResolved = replay.landedAs === 'diagnosis-verified' && (triage.status ?? 'open') === 'open';
-  const reopened = replay.regressedIn !== null && (autoResolved || triage.status === 'resolved');
+  const reopened =
+    replay.regressedIn !== null &&
+    (autoResolved ||
+      (triage.status === 'resolved' && replay.regressedIn.start_time > runEndSec(replay.fix.id) + 3 * 3600));
   const status = reopened ? 'open' : autoResolved ? 'resolved' : triage.status || 'open';
   const systemLines = [
     autoResolved ? `Resolved automatically: diagnosis verified in run #${replay.fix.id}` : null,
@@ -8778,7 +8794,7 @@ const CI_DISPATCHES = [];
     const input = story
       ? storyFixInput(story)
       : { projectId: cluster.project_id, clusterId: cluster.id, diagnosedFiles: [] };
-    const replay = replayFixVerification(input, executionsByRun);
+    const replay = replayFixVerification(input, executionsByRun, configuredProjectNames);
     if (story) {
       const early = CLUSTER_FIX_REPLAYS.get(cluster.id);
       const same =

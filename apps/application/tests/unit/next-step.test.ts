@@ -334,9 +334,29 @@ describe('computeNextStep — precedence between rows', () => {
       fixCommit: '0f1e2d3c4b5a6978',
       clusterStatus: 'open',
     } as const;
-    expect(step({ ...regressed, patchCheckedAtFix: true, patchAppliesAtFix: false }).kind).toBe('see-what-changed');
-    expect(step({ ...regressed, patchCheckedAtFix: true, patchAppliesAtFix: true }).kind).toBe('apply-patch');
+    expect(step({ ...regressed, patchCheckedAtFix: true, patchAppliesAtCheck: false }).kind).toBe('see-what-changed');
+    // A diagnosis made after the fix checked the code the fix left.
+    expect(step({ ...regressed, patchCheckedAtFix: true, diagnosedAfterFix: true }).kind).toBe('apply-patch');
+    expect(
+      step({ ...regressed, patchAppliesCleanly: false, patchCheckedAtFix: true, diagnosedAfterFix: true }).kind,
+    ).toBe('follow-diagnosis');
+    // No fix checked the patch: the check the diagnosis made decides.
     expect(step(regressed).kind).toBe('apply-patch');
+  });
+
+  test('a regressed fix that was another change offers the patch, saying so', () => {
+    const s = step({
+      diagnosisCompleted: true,
+      patchAppliesCleanly: false,
+      fixVerification: 'regressed',
+      clusterStatus: 'open',
+      patchCheckedAtFix: true,
+      patchAppliesAtCheck: true,
+    });
+    expect(s.kind).toBe('apply-patch');
+    expect(s.why).toBe(
+      'The fix that did not hold was another change: the diagnosed patch still applied at its commit.',
+    );
   });
 
   test('the blocker row wins over everything', () => {

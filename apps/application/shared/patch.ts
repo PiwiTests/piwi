@@ -389,7 +389,7 @@ function applyHunks(content: string, hunks: PatchHunk[]): ApplyResult {
  * when the patch does not parse or a hunk does not apply.
  */
 export function applyFilePatch(content: string, patch: string): string | null {
-  const parsed = parseUnifiedDiff(/^--- /m.test(patch) ? patch : `--- a/file\n+++ b/file\n${patch}`);
+  const parsed = parseUnifiedDiff(/^--- .*\n\+\+\+ /m.test(patch) ? patch : `--- a/file\n+++ b/file\n${patch}`);
   const file = parsed.files[0];
   if (!file) return null;
   const result = applyHunks(content, file.hunks);

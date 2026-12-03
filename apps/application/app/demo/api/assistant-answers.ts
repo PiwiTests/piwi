@@ -39,7 +39,7 @@ import { RELEASE_AFTER_CONSECUTIVE_PASSES, getQuarantinedCaseIds } from '#shared
 import { buildExecutionReproduce } from '#shared/handlers/reproduce';
 import { computeRunInsights } from '#shared/handlers/run-insights';
 import { describeCluster } from '#shared/describe-cluster';
-import { patchValidationLabel, storedPatchValidation } from '#shared/patch';
+import { patchValidationLabel, storedPatchValidation, storedPatchValidationAtFix } from '#shared/patch';
 import { POSITIONING } from '#shared/piwi-ecosystem';
 import { HELP_TOPICS, type HelpTopic, type HelpTopicKey } from '#shared/help-content';
 import { GUIDE_ANCHORS, GUIDE_ANCHOR_BY_ID, type GuideAnchor } from '#shared/guide-anchors/index.mjs';
@@ -547,7 +547,7 @@ async function writeFix(
   w: AnswerWriter,
   cluster: Cluster | null,
   executionId: number,
-): Promise<{ patch: boolean; healing: string | null }> {
+): Promise<{ patch: boolean; patchInCode?: boolean; healing: string | null }> {
   if (cluster) {
     const { diagnosis } = await getClusterDiagnosis(w.env.db, cluster.id);
     const details = (diagnosis?.details ?? null) as {
@@ -556,6 +556,9 @@ async function writeFix(
     const fix = diagnosis?.status === 'completed' ? details?.suggestedFix : null;
     if (diagnosis && fix?.patch) {
       const validation = storedPatchValidation(details);
+      // A diagnosis-verified fix that put the patch in the code leaves none to apply.
+      const atFix = storedPatchValidationAtFix(details);
+      const inCode = atFix?.inCode === true;
       w.read('get_cluster_diagnosis', { clusterId: cluster.id }, 'Read the failure’s AI diagnosis', {
         clusterId: cluster.id,
         category: diagnosis.category,
@@ -564,7 +567,7 @@ async function writeFix(
         suggestedFix: { description: fix.description ?? null, file: fix.file ?? null },
       });
       w.text(
-        `**The fix.** The AI diagnosis (${diagnosis.category ?? 'uncategorized'}, ${diagnosis.confidence ?? 'unrated'} confidence) suggests: ${fix.description ?? 'the patch below'}${validation ? ` The patch was checked against the source: ${patchValidationLabel(validation.status).toLowerCase()}.` : ''}`,
+        `**The fix.** The AI diagnosis (${diagnosis.category ?? 'uncategorized'}, ${diagnosis.confidence ?? 'unrated'} confidence) suggests: ${fix.description ?? 'the patch below'}${inCode ? ` The fix in \`${atFix.commit.slice(0, 7)}\` put this patch in the code.` : validation ? ` The patch was checked against the source: ${patchValidationLabel(validation.status).toLowerCase()}.` : ''}`,
       );
       w.patch(
         {
@@ -575,7 +578,7 @@ async function writeFix(
         },
         validation,
       );
-      return { patch: true, healing: null };
+      return { patch: true, patchInCode: inCode, healing: null };
     }
   }
   const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
@@ -675,8 +678,8 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
   const options: Record<string, unknown>[] = [];
-  // A fix that put the diagnosed patch in the code and regressed leaves no patch to apply.
-  const patchToApply = fix.patch && execution.nextStep?.kind !== 'see-what-changed';
+  const patchToApply = fix.patch && !fix.patchInCode;
+  const whatChanged = cluster?.fixVerification === 'regressed';
   if (patchToApply) {
     const guide = await oneStop(w, 'diagnosis-fix', context, 'The diagnosed patch');
     options.push({
@@ -697,19 +700,19 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: `Use ${fix.healing} in the test, as locator healing recommends.`.slice(0, 120),
       tradeoff: 'Fixes the test, not the app: check the page changed on purpose',
       effort: 'small',
-      recommended: (!patchToApply && execution.nextStep?.kind !== 'see-what-changed') || undefined,
+      recommended: (!patchToApply && !whatChanged) || undefined,
       ...(guide ? { guide } : {}),
     });
   }
-  if (cluster && execution.nextStep?.kind === 'see-what-changed') {
+  if (whatChanged) {
     const guide = await oneStop(w, 'what-changed-line', context, 'What changed');
     options.push({
       id: 'what-changed',
       title: 'See what changed since the fix',
       summary: 'The fix that landed did not hold: read the changes since it beside the failure.',
-      tradeoff: 'The diagnosed patch is in the code already: the diagnosis may be wrong',
+      tradeoff: 'A fix that did not hold may have changed the wrong thing',
       effort: 'medium',
-      recommended: true,
+      recommended: !patchToApply || undefined,
       ...(guide ? { guide } : {}),
     });
   }
@@ -720,7 +723,7 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: 'Diagnose the failure from its evidence and source changes, with a patch checked against the source.',
       tradeoff: 'Spends the diagnosis model’s tokens on your instance',
       effort: 'small',
-      recommended: !fix.healing || undefined,
+      recommended: (!fix.healing && !whatChanged) || undefined,
     });
   }
   if (!execution.quarantined) {
