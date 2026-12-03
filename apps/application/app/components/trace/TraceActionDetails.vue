@@ -235,6 +235,7 @@ const tabLabel = computed(() => tabs.value.find((t) => t.value === tab.value)?.l
           <UTabs
             v-if="consoleItems.length > 1"
             v-model="consoleFilter"
+            color="neutral"
             :items="consoleItems"
             size="xs"
             variant="link"

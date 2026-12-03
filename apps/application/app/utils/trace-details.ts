@@ -2,6 +2,7 @@
  * What the trace view's details tabs show of the selection: the span they narrow to, the console of the trace, the
  * facts of a call log and the trace's metadata, as plain values the tabs render.
  */
+import { formatDuration } from 'date-fns';
 import { PAGE_ERROR_TYPE } from '#shared/console-entries';
 import type { CallLogFacts } from '#shared/call-log-facts';
 import type { TraceModel, TraceModelAction, TraceModelEvent } from '~~/types/api';
@@ -177,7 +178,10 @@ export function traceMetadataRows(model: TraceModel): FactRow[] {
   if (browsers.length) rows.push({ label: 'Browser', value: browsers.join(', ') });
   const platforms = [...new Set(model.contexts.map((c) => c.platform).filter((p): p is string => !!p))];
   if (platforms.length) rows.push({ label: 'Platform', value: platforms.join(', ') });
-  if (model.testTimeout !== undefined) rows.push({ label: 'Test timeout', value: `${model.testTimeout} ms` });
+  if (model.testTimeout !== undefined) {
+    const timeout = model.testTimeout === 0 ? 'none' : formatDuration({ seconds: model.testTimeout / 1000 });
+    rows.push({ label: 'Test timeout', value: timeout });
+  }
   if (model.testIdAttribute) rows.push({ label: 'Test id attribute', value: model.testIdAttribute, code: true });
   const { actions, events, requests, frames } = model.counts;
   rows.push({

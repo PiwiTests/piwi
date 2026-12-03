@@ -140,6 +140,7 @@ function openDrawer(entry: TraceNetworkEntry) {
     <div class="flex items-center justify-between gap-2 mb-2">
       <UTabs
         v-model="filter"
+        color="neutral"
         :items="filterItems"
         size="xs"
         variant="link"

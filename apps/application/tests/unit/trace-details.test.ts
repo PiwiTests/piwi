@@ -141,7 +141,7 @@ describe('the trace’s metadata', () => {
       ['Language', 'javascript'],
       ['Browser', 'chromium'],
       ['Platform', 'linux'],
-      ['Test timeout', '30000 ms'],
+      ['Test timeout', '30 seconds'],
       ['Recorded', '1 action, 2 events, 3 requests, 0 screencast frames'],
       ['Recorded without', 'sources'],
     ]);
