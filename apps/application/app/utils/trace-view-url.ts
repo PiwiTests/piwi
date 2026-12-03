@@ -1,7 +1,8 @@
 /**
  * The trace view's address holds its state: the action selected, the moment and the view of its page, and the details
  * tab (`/test-run-cases/7/trace?action=call%4013&phase=before&view=aria&tab=network`). An action's id names it for as
- * long as the trace is stored: a trace is kept by its content.
+ * long as the trace is stored: a trace is kept by its content. A link may name a moment instead of an action (`at`, epoch
+ * ms on the trace's clock): the view opens on the action whose page it shows then.
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TracePageView } from '~/utils/trace-source';
@@ -19,6 +20,8 @@ export interface TraceViewState {
   phase?: SnapshotPhase | null;
   view?: TracePageView | null;
   tab?: TraceDetailsTab | null;
+  /** A moment, epoch ms on the trace's clock, whose action the view opens on when no action is named. */
+  at?: number | null;
 }
 
 /** The longest action id an address may name. */
@@ -31,11 +34,13 @@ function one<T extends string>(value: unknown, allowed: readonly T[]): T | undef
 /** The state an address's query names, each part only when it is one the view knows. */
 export function traceViewStateFromQuery(query: Record<string, unknown>): TraceViewState {
   const action = query.action;
+  const at = typeof query.at === 'string' && /^\d{1,15}$/.test(query.at) ? Number(query.at) : undefined;
   return {
     action: typeof action === 'string' && action && action.length <= MAX_ACTION_CHARS ? action : undefined,
     phase: one(query.phase, PHASES),
     view: one(query.view, VIEWS),
     tab: one(query.tab, TRACE_DETAILS_TABS),
+    at,
   };
 }
 
@@ -46,6 +51,7 @@ export function traceViewQuery(state: TraceViewState): Record<string, string | u
     phase: state.phase ?? undefined,
     view: state.view ?? undefined,
     tab: state.tab ?? undefined,
+    at: state.at == null ? undefined : String(Math.round(state.at)),
   };
 }
 

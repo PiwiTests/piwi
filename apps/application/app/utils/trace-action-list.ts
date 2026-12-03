@@ -104,6 +104,11 @@ export function stepFailure(
   return failed[before < 0 ? failed.length - 1 : before]!;
 }
 
+/** Whether the trace captured an action's page at any moment: its DOM, a screenshot or its accessibility tree. */
+export function capturedPage(action: TraceModelAction): boolean {
+  return action.has.dom.length > 0 || action.has.screen.length > 0 || action.has.aria.length > 0;
+}
+
 /**
  * The innermost action running at a moment (epoch ms): the deepest row whose span holds it, the shortest among equals;
  * else the last action that started before it. Null before the first action. With `keep`, only the actions it keeps

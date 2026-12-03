@@ -940,8 +940,8 @@ export interface TraceModelAction {
   };
   /**
    * When a try of the call did not succeed, epoch ms: each `retrying … action` line of its call log, or each check of
-   * an assertion that found another value and tried again. Absent when it succeeded at its first try, or when the trace
-   * records no time for its call log's lines.
+   * an assertion that found another value and tried again, at most 1,000 (its first and last). Absent when it succeeded
+   * at its first try, or when the trace records no time for its call log's lines.
    */
   retriedAt?: number[];
 }

@@ -387,6 +387,10 @@ function networkClass(item: TimelineItem): string {
 function pageMarkClass(item: TimelineItem): string {
   return item.failed ? 'fill-status-failed' : 'fill-indigo-500 dark:fill-indigo-400';
 }
+/** A retry's tick, in a color that stands out from its bar's. */
+function retryClass(item: TimelineItem): string {
+  return item.failed ? 'stroke-white/90 dark:stroke-gray-950/80' : 'stroke-gray-600 dark:stroke-gray-200';
+}
 /** The retries of a step drawn inside its bar: those in the window. */
 function shownRetries(item: TimelineItem): number[] {
   return (item.retries ?? []).filter((at) => at >= props.domain.start && at <= props.domain.end);
@@ -658,7 +662,8 @@ function pauseTitle(pause: TimelinePause): string {
           :y1="laneY('steps') + 5"
           :y2="laneY('steps') + LANE_H - 5"
           stroke-width="1.5"
-          class="pointer-events-none stroke-white/90 dark:stroke-gray-950/80"
+          class="pointer-events-none"
+          :class="retryClass(item)"
           data-timeline-retry
         />
       </template>

@@ -18,6 +18,7 @@ import {
   contextOptionRows,
   detailScopes,
   networkWindows,
+  TRACE_LIST_FILTERS,
   traceConsoleEntries,
   traceMetadataRows,
   within,
@@ -103,7 +104,7 @@ const scopes = computed(() => detailScopes(props.action, props.range, props.mode
 
 // In a trace of several pages, both lists narrow to one page; what the test wrote and its own requests belong to none.
 const pageItems = computed(() => pageChoices(props.model.pages, props.action?.pageId));
-const pageChoice = useViewState<string>('trace-details-page', () => 'all');
+const pageChoice = useViewState<string>(TRACE_LIST_FILTERS[0], () => 'all');
 const pageFilter = computed({
   get: () => (pageItems.value.some((item) => item.value === pageChoice.value) ? pageChoice.value : 'all'),
   set: (value: string) => (pageChoice.value = value),
@@ -112,7 +113,7 @@ const onPage = (pageId: string | undefined) => pageFilter.value === 'all' || pag
 
 const allConsoleEntries = computed(() => traceConsoleEntries(props.model.events));
 const consoleEntries = computed(() => allConsoleEntries.value.filter((entry) => onPage(entry.pageId)));
-const consoleChoice = useViewState<string>('trace-console-scope', () => 'all');
+const consoleChoice = useViewState<string>(TRACE_LIST_FILTERS[1], () => 'all');
 const consoleScope = computed(() => scopes.value.find((s) => s.key === consoleChoice.value) ?? null);
 const consoleFilter = computed({
   get: () => consoleScope.value?.key ?? 'all',
@@ -339,6 +340,7 @@ function onTabKey(event: KeyboardEvent): void {
           />
           <TraceNetworkList
             :data="networkShown"
+            :kept="network?.requests?.length"
             :run-id="runId"
             :test-runs-case-id="testRunsCaseId"
             :windows="windows"

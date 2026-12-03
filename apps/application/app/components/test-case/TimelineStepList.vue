@@ -2,8 +2,8 @@
 /**
  * The Timeline's list: the rows the host gives it, in order. A step's row carries its outcome mark, its title (the
  * failed step in the failed outcome color, a caught error muted), its parameters opening from its title, its error,
- * its call site and its duration; a request's, a console entry's, a dialog's or a backend log entry's row sits between
- * them, a click showing it in its own tab (`reveal`). A section's row folds its rows (`toggle-section`). With `times`,
+ * its call site and its duration; a request's, a console entry's, a dialog's, a backend log entry's, a page's or an
+ * output line's row sits between them, a click revealing it where the host lists it (`reveal`). A section's row folds its rows (`toggle-section`). With `times`,
  * each row shows its time from the failure. Below `md` the rows are stacked cards, from `md` a table.
  *
  * With the trace's frames, each row can show the page, as `pageView` says: the side panel, where from `xl` a panel
@@ -68,7 +68,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** A section's row was clicked: fold or open its rows. */
   'toggle-section': [section: TimelineSection];
-  /** An event's row was clicked: show its item in its own tab. */
+  /** An event's row was clicked: reveal its item where the host lists it. */
   reveal: [item: TimelineItem];
   /** A page panel or a thumbnail was clicked: open a page's frames full screen at one of them. */
   'open-frame': [page: number, frame: number];
@@ -126,7 +126,7 @@ function kindTag(item: TimelineItem): string {
   if (item.kind === 'backend') return `backend ${item.status ?? ''}`.trim();
   if (item.kind === 'dialogs') return `dialog ${item.status ?? ''}`.trim();
   if (item.kind === 'output') return item.status ?? 'output';
-  if (item.kind === 'pages') return item.status === 'navigation' || item.status === 'download' ? item.status : 'page';
+  if (item.kind === 'pages') return item.status ?? '';
   return '';
 }
 function eventIcon(item: TimelineItem): string {

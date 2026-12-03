@@ -520,6 +520,7 @@ test.describe('Trace view', () => {
     const pane = page.locator('[data-shot="trace-action-page"]');
     await page.locator('[data-timeline-mark="pages"]').last().hover();
     await expect(pane.getByTestId('trace-page-preview')).toBeVisible();
+    await expect(pane).not.toContainText('The trace captured no');
     await page.mouse.move(0, 0);
     await page.locator('[data-timeline-mark="output"]').last().click();
     await expect(details.getByRole('tab', { name: /^Console/ })).toHaveAttribute('aria-selected', 'true');
@@ -535,6 +536,10 @@ test.describe('Trace view', () => {
     await page.getByRole('option', { name: /^Page 1/ }).click();
     await expect(details).toContainText('Uncaught in the page');
     await expect(details).not.toContainText('stdout: the test starts');
+    // A mark of the Output lane shows the console whole again, its line in it.
+    await page.locator('[data-timeline-mark="output"]').last().click();
+    await expect(details).toContainText('stdout: the test starts');
+    await expect(pages).toContainText('All pages');
 
     // Each line of the assertion's call log with its time since the assertion began.
     await page.getByRole('option', { name: /Expect "toBeEnabled"/ }).click();
@@ -550,6 +555,9 @@ test.describe('Trace view', () => {
     await page.getByRole('button', { name: 'Whole test' }).click();
     await page.locator('[data-timeline-mark="pages"]').last().click();
     await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace\\?action=`));
+    // It opens on the action whose page shows at that moment, not on the failing action.
+    await expect(page.getByRole('option', { selected: true })).not.toContainText('toBeEnabled');
+    await expect(page.locator('[data-shot="trace-action-page"]')).not.toContainText('The trace captured no');
   });
 
   test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {

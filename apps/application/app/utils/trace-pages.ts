@@ -11,7 +11,7 @@ export interface OpenPage {
   id: string;
   /** Its number in the trace, from 1. */
   number: number;
-  /** Its address at the moment, as the last capture of it by then recorded it; null when none did. */
+  /** Its address at the moment, from its last capture or navigation by then; null when neither came yet. */
   url: string | null;
   /** The number of the page that opened it, for a popup. */
   openerNumber: number | null;

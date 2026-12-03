@@ -571,7 +571,7 @@ function traceEventItem(event: TimelineTraceEvent, at: number, severalPages: boo
         id,
         lane: 'pages',
         at,
-        label: clampLabel(`${page}Navigated to ${text}${outcome}`),
+        label: clampLabel(`${page}${text}${outcome}`),
         status: 'navigation',
         kind: 'pages',
         ref,
@@ -583,16 +583,16 @@ function traceEventItem(event: TimelineTraceEvent, at: number, severalPages: boo
         id,
         lane: 'pages',
         at,
-        label: clampLabel(`${page}Download: ${text}`),
+        label: clampLabel(`${page}${text}`),
         status: 'download',
         kind: 'pages',
         ref,
       };
     case 'page-open':
     case 'page-close': {
-      const name = event.page ? `Page ${event.page}` : 'A page';
+      const name = !severalPages ? 'Page' : event.page ? `Page ${event.page}` : 'A page';
       const word = event.kind === 'page-open' ? 'opened' : 'closed';
-      return { id, lane: 'pages', at, label: `${name} ${word}`, status: word, kind: 'pages', ref };
+      return { id, lane: 'pages', at, label: `${name} ${word}`, kind: 'pages', ref };
     }
   }
 }

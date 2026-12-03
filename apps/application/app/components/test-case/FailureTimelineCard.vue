@@ -117,7 +117,6 @@ import {
   formatAxisTick,
   formatFromFailure,
   pausesInWindow,
-  stepAt,
   stepLabelAt,
   type TimelineDomain,
 } from '~/utils/timeline-axis';
@@ -730,21 +729,21 @@ function stepBarStyle(step: PerformanceStep): BarPlace {
 }
 
 // A request (or one of its backend logs) and a console entry are marked in their
-// own tab; a step or a dialog only opens it. What only the trace recorded (a
-// page's event, the test's output) opens the trace view at the action running
-// then, on its Console tab for the output.
+// own tab; a step or a dialog the reporter recorded only opens it. What only the
+// trace recorded (a page's event, the test's output, a dialog) opens the trace
+// view at its moment, on its Console tab for the output.
 function revealItem(item: TimelineItem) {
-  if (item.ref.section === 'trace') {
-    const steps = (data.value?.lanes.steps ?? []).filter((step) => step.actionId);
-    const action = stepAt(steps, item.at)?.actionId ?? steps.findLast((step) => step.at <= item.at)?.actionId;
+  const tl = data.value;
+  if (item.ref.section === 'trace' && tl) {
     void navigateTo(
       traceViewPath(props.testRunsCaseId, {
-        ...(action ? { action } : {}),
+        at: tl.origin + item.at + (tl.traceShift ?? 0),
         ...(item.kind === 'output' ? { tab: 'console' as const } : {}),
       }),
     );
     return;
   }
+  if (item.ref.section === 'trace') return;
   const sectionId = SECTION_ACTION[item.ref.section];
   const marksRow = item.ref.section !== 'steps' && item.ref.section !== 'dialogs';
   if (locator.canLocate(sectionId)) locator.open(sectionId, marksRow ? item.ref.index : undefined);

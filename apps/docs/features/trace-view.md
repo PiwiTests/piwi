@@ -96,12 +96,13 @@ start (`t+0`), and the action list does the same.
 
 - **What the trace adds:** the **Pages** lane marks each page's navigations, the pages opened and closed and the
   downloads; the **Output** lane what the test wrote to stdout and stderr; the **Dialogs** lane the trace's dialogs
-  when the capture fixtures recorded none. A tick inside a step's bar marks each time its call found its element not
-  ready and tried again. The trace's times are placed on the execution's clock from a step joined to its action, so a
+  when the capture fixtures recorded none. A tick inside a step's bar marks each try of its call that did not succeed
+  (an element not ready, an assertion that received another value) before it tried again. The trace's times are placed on the execution's clock from a step joined to its action, so a
   frame, a navigation and a step that happened together line up.
 - **Selecting from the axis:** each step is joined to the trace action it ran as, by its title, its call site and when
   it started, so a step's mark selects its own action, even in a loop. Any other mark, or a frame of the Screen lane,
-  selects the action running at that moment, and a request or a console entry opens the tab that lists it.
+  selects the action whose page shows at that moment, and a request, a console entry or a line of output opens the tab
+  that lists it, whole.
 - **Previewing from the axis:** with the pointer on a mark, **Page** previews the page of its action, or the page as
   last captured at its moment.
 - **Showing the selection:** the selected action's mark is outlined on the axis.

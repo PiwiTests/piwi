@@ -14,6 +14,7 @@ import {
   parseStacksTexts,
   resolveSnapshotFile,
   traceSourceReader,
+  type TraceResourceSnapshot,
 } from '../../server/utils/trace-insights';
 import {
   buildTraceActionDetails,
@@ -706,6 +707,28 @@ describe('the trace model of an unusual trace', () => {
     expect(model.counts.events).toBe(130_000);
   });
 
+  test("a page's console never pushes out what happened to its pages", () => {
+    const flood = Array.from({ length: 2500 }, (_, i) => ({
+      type: 'console',
+      messageType: 'log',
+      text: `line ${i}`,
+      time: i,
+    }));
+    const { model } = synthetic([
+      ...flood,
+      {
+        type: 'event',
+        time: 3000,
+        class: 'BrowserContext',
+        method: 'dialog',
+        params: { type: 'alert', message: 'ok' },
+      },
+    ]);
+    expect(model.events).toHaveLength(MAX_MODEL_EVENTS);
+    expect(model.events.at(-1)).toMatchObject({ kind: 'dialog', text: 'ok' });
+    expect(model.counts.events).toBe(2501);
+  });
+
   test('a runner action with only the stack it records inline has that stack', async () => {
     const { model, details, byTitle } = load('trace-evidence-1.65.zip');
     const soft = byTitle('the mocked price');
@@ -821,5 +844,73 @@ describe('the moments a trace records besides its actions (Playwright 1.65)', ()
     expect(answer.log).toHaveLength(2);
     expect(answer.logAt).toBeUndefined();
     expect(untimed.model.actions[0]!.retriedAt).toBeUndefined();
+  });
+});
+
+describe('the retries and navigations of an unusual trace', () => {
+  test('a long retrying call keeps its latest retries, and its details count them all', async () => {
+    const tries = Array.from({ length: 120 }, (_, i) => [
+      'waiting for element to be visible, enabled and stable',
+      'element is visible, enabled and stable',
+      'scrolling into view if needed',
+      'done scrolling',
+      '<div class="overlay"></div> intercepts pointer events',
+      `retrying click action, attempt #${i + 2}`,
+    ]).flat();
+    const lines = ["waiting for getByRole('button')", ...tries];
+    const { model, details } = synthetic(
+      call(
+        'call@1',
+        'click',
+        {},
+        lines.map((message, i) => ({ type: 'log', time: 10 + i, message })),
+      ),
+    );
+    const action = model.actions[0]!;
+    const answer = await details('call@1');
+    expect(answer.facts?.retries).toBe(120);
+    expect(action.retriedAt).toHaveLength(120);
+    // The last retry, its line the last of the log, on the wall clock (1000 + its trace time).
+    expect(action.retriedAt!.at(-1)).toBe(1000 + 10 + lines.length - 1);
+  });
+
+  const document = (frame: string, url: string, extra: object = {}): TraceResourceSnapshot => ({
+    _resourceType: 'document',
+    pageref: 'page@1',
+    _frameref: frame,
+    request: { method: 'GET', url },
+    response: { status: 200 },
+    ...extra,
+  });
+  const navigations = (events: object[], network: TraceResourceSnapshot[], anchored = true) => {
+    const context = anchored
+      ? { type: 'context-options', origin: 'library', browserName: 'chromium', wallTime: 1000, monotonicTime: 0 }
+      : { type: 'context-options', origin: 'library', browserName: 'chromium' };
+    const parsed = parseTraceTexts([[context, ...events].map((e) => JSON.stringify(e)).join('\n')]);
+    const model = buildTraceModel(parsed, { network, stacks: null, embedsSources: false });
+    return model.events.filter((e) => e.kind === 'navigation').map((e) => [e.at, e.text]);
+  };
+
+  test("without its DOM captures, a page's main frame is the one its goto went to, never an iframe before it", () => {
+    const goto = { type: 'before', callId: 'call@1', startTime: 8, class: 'Frame', method: 'goto', pageId: 'page@1' };
+    expect(
+      navigations(
+        [
+          { ...goto, params: { url: '/checkout' } },
+          { type: 'after', callId: 'call@1', endTime: 12 },
+        ],
+        [
+          document('frame@widget', 'https://shop.test/widget', { _monotonicTime: 5 }),
+          document('frame@main', 'https://shop.test/checkout', { _monotonicTime: 10 }),
+        ],
+      ),
+    ).toEqual([[1010, 'https://shop.test/checkout']]);
+  });
+
+  test("places a request by its date only when the model's times are dates", () => {
+    const dated = document('frame@main', 'https://shop.test/', { startedDateTime: new Date(1_000_050).toISOString() });
+    expect(navigations([], [dated])).toEqual([[1_000_050, 'https://shop.test/']]);
+    expect(navigations([], [dated], false)).toEqual([]);
+    expect(navigations([], [{ ...dated, _monotonicTime: 40 }], false)).toEqual([[40, 'https://shop.test/']]);
   });
 });

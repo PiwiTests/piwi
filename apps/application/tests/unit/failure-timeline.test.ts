@@ -667,10 +667,10 @@ describe('what only the trace records, on the execution’s clock', () => {
     expect(tl.traceShift).toBe(SKEW);
     expect(tl.origin).toBe(T0);
     expect(tl.lanes.pages.map((item) => [item.at, item.label, item.status, item.failed ?? false])).toEqual([
-      [50, 'Page 1 opened', 'opened', false],
-      [150, 'Page 1 · Navigated to https://shop.test/', 'navigation', false],
-      [700, 'Page 2 · Navigated to https://shop.test/popup (failed)', 'navigation', true],
-      [800, 'Page 1 · Download: report.txt', 'download', false],
+      [50, 'Page 1 opened', undefined, false],
+      [150, 'Page 1 · https://shop.test/', 'navigation', false],
+      [700, 'Page 2 · https://shop.test/popup (failed)', 'navigation', true],
+      [800, 'Page 1 · report.txt', 'download', false],
     ]);
     expect(tl.lanes.output).toEqual([
       {
@@ -691,6 +691,18 @@ describe('what only the trace records, on the execution’s clock', () => {
   test("keeps the capture fixtures' dialogs, never the trace's beside them", () => {
     const tl = buildFailureTimeline(input({ dialogs: [{ type: 'confirm', message: 'Pay now?', closedAt: T0 + 610 }] }));
     expect(tl.lanes.dialogs.map((item) => item.ref.section)).toEqual(['dialogs']);
+  });
+
+  test('names no page in a trace of one', () => {
+    const tl = buildFailureTimeline(
+      input({
+        traceEvents: [
+          { index: 0, kind: 'page-open', at: T0 + 50 + SKEW, text: '', page: 1 },
+          { index: 1, kind: 'navigation', at: T0 + 150 + SKEW, text: 'https://shop.test/', page: 1, status: 200 },
+        ],
+      }),
+    );
+    expect(tl.lanes.pages.map((item) => item.label)).toEqual(['Page opened', 'https://shop.test/']);
   });
 
   test("marks a step's retries inside its bar, by their offset in its action", () => {
