@@ -1,4 +1,5 @@
 import { getTraceSnapshotResourceFromBlob, resolveCaseTraceBlobPath } from '../../../utils/trace-evidence';
+import { snapshotPhaseOf } from '../../../utils/trace-insights';
 import {
   requireResolvedProjectAccess,
   requireRouteId,
@@ -10,7 +11,7 @@ defineRouteMeta({
     tags: ['Test Run Cases'],
     summary: 'One aria (JSON) or screen (PNG) snapshot from the stored trace',
     description:
-      'Serves a single Playwright 1.63 trace snapshot addressed by its action `callId`, `kind` (`aria` or `screen`) and `phase` (`before` or `after`). Aria snapshots return the JSON aria tree; screen snapshots return a PNG. 404 when the addressed snapshot was not recorded.',
+      'Serves a single Playwright 1.63 trace snapshot addressed by its action `callId`, `kind` (`aria` or `screen`) and `phase`: `before` the action, `action` (captured at its input, for an action on an element: a click, a fill, a hover, a check, a selection) or `after` it (its input-time capture when it has no later one). Aria snapshots return the JSON aria tree; screen snapshots return a PNG. 404 when the addressed snapshot was not recorded.',
     parameters: [
       { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'Test run case id' },
       {
@@ -21,7 +22,7 @@ defineRouteMeta({
         description: 'The action the snapshot belongs to',
       },
       { name: 'kind', in: 'query', required: true, schema: { type: 'string', enum: ['aria', 'screen'] } },
-      { name: 'phase', in: 'query', required: true, schema: { type: 'string', enum: ['before', 'after'] } },
+      { name: 'phase', in: 'query', required: true, schema: { type: 'string', enum: ['before', 'action', 'after'] } },
     ],
     'x-required-permission': 'project:read',
   },
@@ -37,9 +38,12 @@ export default eventHandler(async (event) => {
   const query = getQuery(event);
   const callId = String(query.callId ?? '');
   const kind = query.kind === 'aria' ? 'aria' : query.kind === 'screen' ? 'screen' : null;
-  const phase = query.phase === 'before' ? 'before' : query.phase === 'after' ? 'after' : null;
+  const phase = snapshotPhaseOf(query.phase);
   if (!callId || !kind || !phase) {
-    throw apiError({ statusCode: 400, message: 'callId, kind (aria|screen) and phase (before|after) are required' });
+    throw apiError({
+      statusCode: 400,
+      message: 'callId, kind (aria|screen) and phase (before|action|after) are required',
+    });
   }
 
   const blobPath = await resolveCaseTraceBlobPath(db, id);

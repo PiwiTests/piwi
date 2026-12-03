@@ -10,6 +10,8 @@ import { isImageFile, isVideoFile } from '~/utils/text-format';
 const props = defineProps<{
   attachments: AttachmentInfo[];
   traces: TraceInfo[];
+  /** The execution the files belong to: a trace opens its trace view. */
+  testRunsCaseId?: number | null;
 }>();
 
 const config = useRuntimeConfig();
@@ -43,7 +45,7 @@ function onOpenAttachment(event: MouseEvent, url: string) {
 
 <template>
   <div v-if="traces.length || otherAttachments.length" class="space-y-4">
-    <TestEvidenceTraces :traces="traces" embedded />
+    <TestEvidenceTraces :traces="traces" :test-runs-case-id="testRunsCaseId" embedded />
 
     <TestEvidenceSection
       v-if="otherAttachments.length"

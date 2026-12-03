@@ -7,14 +7,13 @@ lang: en-US
 # Failure evidence
 
 Everything Piwi captured about a failing attempt lands on one screen, the **execution page** (`/test-run-cases/:id`).
-This page covers its evidence: the card, clues, attempts, page diff and trace views. Its situation block is read on
-[Your first failure, explained](/guide/first-failure); the test's history, on the
+Its situation block is read on [Your first failure, explained](/guide/first-failure); the test's history, on the
 [test case page](#the-test-case-page) ([the two](/guide/concepts#execution)).
 
 ## One execution, diagnosis-first
 
-A failing execution reads top to bottom in one column. It opens on the **situation block** (headline, most likely
-cause, next step, cluster), described on [Your first failure, explained](/guide/first-failure).
+A failing execution reads top to bottom in one column, from the **situation block** (headline, most likely cause, next
+step, cluster).
 
 <figure>
   <img src="/screenshots/evidence-card.png" alt="The evidence card of a failing execution on its Timeline tab: the page's screencast as a Screen lane, then calls, steps, network, console and dialogs on one axis, then each step with its offset and duration, the failing click with the page at the failure">
@@ -68,9 +67,11 @@ and [how **Most likely** picks](/reference/clues#most-likely) among the clues, t
 
 ### Attempts
 
-When a test passed on retry, the **Attempts** tab lists every attempt (status and duration), then **what differed** between the failing and passing attempts, most diagnostic first:
+When a test passed on retry, the **Attempts** tab lists every attempt (status and duration), then **what differed**, most diagnostic first:
 
 - the **error** present on the failing attempt and gone on the pass;
+- the failed action's **call log** against the same action on the pass (element state, received value, retries), when
+  both kept a trace (`trace: 'on'`);
 - a **request**, keyed by route (`GET /api/cart/:id`), that failed (5xx or no response) on one attempt only, or took
   at least 1 s and twice as long on the failing one;
 - a **console** error, warning or page error on one attempt;
@@ -88,7 +89,7 @@ it. The comparison feeds the [root-cause classifier](./flaky-tests#root-cause-cl
 
 ## Page diff
 
-Where the visual diff compares pixels, the Screen tab's **Page diff** view compares *structure*: it parses the failing
+Where the visual diff compares pixels, the Screen tab's **Page diff** view compares _structure_: it parses the failing
 page's [ARIA snapshot](/guide/capture-fixtures#what-gets-captured) and the same test's last passing snapshot into trees
 and reports nodes **added**, **removed**, **renamed**, **changed** (an attribute such as `[disabled]` flipped) or
 **moved**. The element the failing locator names
@@ -97,7 +98,7 @@ is highlighted: a broken `getByRole('button', { name: 'Pay' })` lands on the but
 The baseline is the same test's latest passing snapshot on the same browser, preferring the same environment, then
 Playwright release, then branch. Green snapshots come from
 [sampling on pass](/guide/capture-fixtures#green-page-sampling-on-pass), about once a day per test; until one exists the
-view says why (*not captured*, *no green sample yet* or *not applicable*). The page-diff summary reaches the
+view says why (_not captured_, _no green sample yet_ or _not applicable_). The page-diff summary reaches the
 `explain_failure` [MCP tool](/features/mcp).
 
 When the trace carries [aria snapshots](#aria-and-screen-snapshots), the view adds an **in-execution** page diff
@@ -138,9 +139,10 @@ it carry a **derived from the trace** chip; fixture-captured data is never repla
 
 ## Trace viewer
 
-**Open trace**, atop the evidence card, opens the Playwright trace viewer; the Screen tab lists each trace with **Open trace** and **Download**. The dashboard serves the viewer at `/trace-viewer/`, so traces stay on your
-server, with or without [authentication](/operate/authentication). The hosted
-`trace.playwright.dev` can't send your session cookie, so it needs authentication off.
+**Open trace**, atop the evidence card, opens the [trace view](./trace-view); a Timeline step opens it
+[at its action](./trace-view#links-to-a-moment). Its menu keeps **Open in Playwright's trace viewer**. The dashboard serves that viewer at `/trace-viewer/`, so traces stay on your server, with or without
+[authentication](/operate/authentication). The hosted `trace.playwright.dev` can't send your session cookie: it
+needs authentication off.
 
 ## The test case page
 

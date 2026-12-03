@@ -17,17 +17,71 @@ ran for: the parser links the two, and every lookup of the action that captured 
 built of B2: the picker's message for a pick inside an iframe, and child frames in live Inspect and the AI context.
 Built of Phase 1: T1, the trace model (section 6.1) with its two routes, `trace-model` and `trace-action`, and the
 demo's handlers; G1 was already built before this plan (the reporter's and the parser's `pageerror` entries, shown as a
-page error, cited by a clue). Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing
-the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02
-states what happens to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the
-Timeline and the trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and
-records four decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+page error, cited by a clue). G2: the facts of an action's call log (`callLogFacts`: for a call that failed, the
+element's last state and the value an assertion received; the element it resolved to, the retries, what took its pointer
+events, the states it waited for), in `trace-action` and, when both attempts kept a trace (`trace: 'on'`), in the
+Attempts tab's comparison of the action that failed with the same action on the pass, which the demo shows on the
+discount test's newest flaky run. G6: `trace-action` also returns what a call returned, as the trace viewer prints it,
+an assertion's matcher with what it expected and received, and the names of the attachments an action made; what a call
+read from a field that holds a secret is hidden whole, and the values the trace's secret fields held are hidden in every
+text the model and the details show. G9: `trace-action` returns the stack of every action, each frame with its source
+when the trace embeds it, and the model gives a library trace's actions, which record no stack inline, their call site
+from the `.stacks` file. G8 and G7: the trace model's events also list what the test wrote to stdout and stderr, each
+dialog and download, and each page opened or closed, and its pages name their opener and when they were closed; the
+Timeline does not read them yet (T12). G12: the model's contexts give the browser, the platform and how the page was
+emulated (viewport, scale, touch, locale, time zone, geolocation, color scheme, reduced motion, forced colors, contrast,
+user agent), and the model the test's timeout, for the Metadata tab; a trace imported without the reporter stores the
+same options. Phase 1 is built. Built of Phase 2: T11, the Timeline card's parts the trace view will mount: its time
+axis (`TimelineAxis`), its list with the page each row shows (`TimelineStepList`), and the clock's pure helpers
+(`timeline-axis.ts`). The other panes already take what they show as props (the console's entries, the call stack's
+frames, the network list's requests); the props that scope them to a selection move to T5, which builds that selection.
+T12: one function joins an execution's steps to its trace's actions by title, call site and start time
+(`joinStepsToActions`, `shared/step-action-join.ts`); each Timeline step carries the id of its action and takes that
+action's call stack, so each iteration of a loop names its own method and callers, and the trace view will read the same
+join. T2: the trace view reads a trace through one interface (`TraceSource`, `app/utils/trace-source.ts`); its stored
+implementation reads an execution's routes, the model once, and asks the snapshot routes for a moment exactly
+(`exact=1`), so a page is that moment's or none, never the failure-time page, the demo's authored page or the ARIA tree
+in its place. T3: the trace view page (`/test-run-cases/:id/trace`): the actions as a tree with their durations and
+failures, a text filter, the arrow keys and the previous and next failed action; the page before or after the selected
+action; its call (parameters, return value, assertion, error, call log); and, for a failed execution, the Timeline's
+axis over the whole test, whose marks select their action. R1: **Open trace** opens it, and its menu keeps Playwright's
+trace viewer. T4: the page pane shows the selected action's page as its screenshot, its DOM or its accessibility tree,
+before it, at its input or after it; the trace's captures at an input are kept apart from the page after the action
+(`has.aria`, `has.screen`, `trace-snapshot?phase=action`). **Pick a locator** opens the snapshot picker on the DOM
+shown, **Open in a new tab** opens the page or the screenshot alone, and the moment control is live **Inspect**'s
+(`SnapshotMomentControl`). Left from T4: the execution's video as one more view. G3: the DOM routes render an action's
+page at its input (`phase=action`, the trace's `action@` or, before 1.63, `input@` snapshot), so every view of the pane
+has all three moments. T5: the details under the page follow the selection in tabs: **Call**, **Log** (the call log
+under its facts), **Console** (messages, page errors and the test's output, from the trace model), **Network**,
+**Source** (the action's stack), **Attachments** (what it attached, opened from the execution's files) and
+**Metadata** (the trace's Playwright, browser, platform, timeout, emulation and counts). **Console** and **Network** keep
+the whole trace, what happened during the action, or what happened in the range the axis is zoomed on; the network
+list shades the action's span, placed by the `trace-network` route's `origin`. T6: the address holds the selection
+(`?action=&phase=&view=&tab=`, `app/utils/trace-view-url.ts`) and follows it; each Timeline step joined to an action
+opens the trace view at it, and **Open trace** opens on the details tab matching the evidence card's (Source, Network,
+Console). Clues, citations and share links naming an action are X16's. T7: an execution that passed has its trace
+view and its axis too, every time counted from the test's start, with no failure marked. G5: the trace model lists
+the attachments each action made; the list marks them, and **Attachments** shows an action's with those of the steps
+under it, an image or a short text in place and a screenshot assertion's images compared (diff, side by side, slider),
+read from the execution's files; one the trace alone keeps says so, its body not yet served (question 5 stays open
+for the Timeline without a trace). G10: at an action's input, the screenshot boxes the element it acted on and dots
+the point it clicked, from the trace's `input` event (Playwright 1.63 and later); the Timeline's screencast frames, which
+open without the trace model, carry neither; in the DOM, a box marks the element an action acted on. The page pane
+previews the page of the action under the pointer, in the list or on the axis, without changing the selection, and the
+axis offers the worker's **Resources** rows as the Timeline does. The model gives each action's address at the moments
+it captured its page (`urls`) and each page's browser context (`pages[].context`); the page pane shows the address and,
+in a trace of several pages, the pages open at that moment by context, the action's own marked. Everything else is to
+build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
+measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
+adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects'
+issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
 
 - **Trace viewer**: Playwright's tool (`npx playwright show-trace`, `trace.playwright.dev`, the copy Piwi serves).
-- **Trace view**: Piwi's own page showing one trace. Does not exist yet.
+- **Trace view**: Piwi's own page showing one trace (`/test-run-cases/:id/trace`).
 - **Action**: one call recorded in a trace (`before` and `after` events sharing a `callId`). A **step** is the same
   call as the reporter records it. A test-runner trace holds both levels: the runner's action (`class: 'Test'`) and
   the browser-side call it made (`Frame.click`).
@@ -142,9 +196,10 @@ between them (T3); whether the anchor should be the error that ended the test is
 
 Every feature of the 1.64.1 trace viewer, and where Piwi stands. **Yes**: available. **Part**: partly. **No**: missing.
 
-The **Piwi today** column says where Piwi has a feature anywhere, most often on the Timeline tab or the failing step's
-evidence. That is not parity: the retirement gate (section 9) counts a row only once the **trace view page** has the
-feature, for any action. A row marked **Yes** here still needs its item (T3, T4, T5) to count.
+The **Piwi today** column says where Piwi had a feature on 2026-12-02, anywhere, most often on the Timeline tab or the
+failing step's evidence; the Status paragraph says what has been built since. That is not parity: the retirement gate
+(section 9) counts a row only once the **trace view page** has the feature, for any action. A row marked **Yes** here
+still needs its item (T3, T4, T5) to count.
 
 ### Opening a trace
 
@@ -256,18 +311,24 @@ interface TraceModel {                              // as T1 builds it (`TraceMo
 
 ```ts
 interface TraceSource {
-  model(): Promise<TraceModel>;
-  action(id: string): Promise<TraceActionDetails>;
-  snapshotDocument(id: string, phase: SnapshotPhase): SnapshotDocument;   // a URL, or inline HTML
+  model(): Promise<TraceModelResponse>;
+  action(id: string): Promise<TraceActionResponse>;
+  snapshotDocument(id: string, phase: TraceSnapshotPhase): Promise<SnapshotDocument | null>; // a URL, or inline HTML
+  screenshot(id: string, phase: TraceSnapshotPhase): Promise<string | null>; // a URL
+  ariaTree(id: string, phase: TraceSnapshotPhase): Promise<string | null>; // ARIA text
+  frames(): Promise<TraceFramesResponse>;
   image(name: string): string;
   network(): Promise<TraceNetworkResponse>;
-  body(id: string): Promise<TraceBodyResponse>;
+  body(sha1: string): Promise<TraceBodyResponse>;
 }
 ```
 
+T4 added an action's own screenshot and ARIA tree (`trace-snapshot?callId=&kind=&phase=`, at `before`, `action` or
+`after`); G3 added the `action` phase to `snapshotDocument`.
+
 | Trace source    | Reads from                                                    | Exists today                                  |
 | --------------- | ------------------------------------------------------------- | --------------------------------------------- |
-| **Stored**      | The API routes of `server/api/test-run-cases/[id]/trace-*`    | Yes; the model and action routes since T1     |
+| **Stored**      | The API routes of `server/api/test-run-cases/[id]/trace-*`    | Yes (`storedTraceSource`, T2)                 |
 | **Running test** | The run's stream (`InspectSource`, `HeardSnapshot`)          | Snapshots only (**Inspect**)                  |
 | **Local file**  | The ZIP, in the browser, with `app/demo/trace-zip.client.ts`  | The reader exists (the demo uses it)          |
 
@@ -297,7 +358,7 @@ interface TraceSource {
 - **First step, T11**: `FailureTimelineCard.vue` is 2,519 lines. Extract its step list, its time axis and its page
   panel into components both the Timeline tab and the trace view use, before adding anything. The other panes are
   already components (`TraceNetworkList.vue`, `TraceNetworkDrawer.vue`, `TestCaseConsoleCard.vue`,
-  `TraceCallStack.vue`, `TestSourceStack.vue`, `TestEvidenceFiles.vue`): T11 makes each take its scope (a moment, an
+  `TraceCallStack.vue`, `TestSourceStack.vue`, `TestEvidenceFiles.vue`): T5 makes each take its scope (a moment, an
   action, a time range) as a prop instead of reading the failing step itself.
 
 ### 6.4 Rules kept
@@ -349,13 +410,13 @@ Details that changed since the first version:
 
 | Item | What                                                                                                         | Effort |
 | ---- | ------------------------------------------------------------------------------------------------------------ | ------ |
-| T11  | Extract the step list, the time axis and the page panel from `FailureTimelineCard.vue`; scope props on the other panes | M |
+| T11  | Extract the step list, the time axis and the page panel from `FailureTimelineCard.vue`                       | M      |
 | T12  | One action list per execution, read by the Timeline and the trace view (section 6.1)                         | M      |
 | T2   | `TraceSource`, with the stored implementation                                                                | S      |
 | T3   | The page: layout, one selection, action list with text filter, arrow keys, next and previous failed action   | L      |
 | T4   | The page pane: Screenshot, DOM, Accessibility tree at before, action, after; picker; open in a new tab       | M      |
 | G3   | DOM of any action, by reusing Inspect's call and phase model; `phase: 'action'` accepted by the routes       | S      |
-| T5   | Details tabs following the selection: Call, Log, Console, Network, Source, Attachments, Metadata             | M      |
+| T5   | Details tabs following the selection: Call, Log, Console, Network, Source, Attachments, Metadata; scope props on the panes | M |
 | T6   | A URL for every state: `?action=<id>&phase=after&tab=network`; clues and share links use it                  | S      |
 | T7   | The trace view for any execution that has a trace, passing ones included                                     | S      |
 | G5   | Attachments under the action that made them                                                                  | M      |
@@ -363,10 +424,10 @@ Details that changed since the first version:
 
 Notes:
 
-- **T4** takes `LaneInspect.vue`'s page pane as its base: one page pane for a running test and a stored trace.
-  `snapshotMomentFromQuery` accepts `action`; `TraceAction` keeps the aria and screen `action` phase apart from
-  `after` (they are merged today). When the execution kept a video, the page pane offers it as one more view, seeked
-  to the selection; the actions are already marked on it (`video-actions.get.ts`).
+- **T4** shares the moment control (`SnapshotMomentControl`) and the snapshot picker with `LaneInspect.vue`; the pane
+  stays the trace view's, since a running test's page has no screenshot or tree. `TraceAction` keeps the aria and
+  screen `action` phase apart from `after`. Left to build: when the execution kept a video, the page pane offers it
+  as one more view, seeked to the selection; the actions are already marked on it (`video-actions.get.ts`).
 - **T12** keeps the Timeline working without a trace: its rows come from the reporter's steps alone then, as today.
   With a trace, a Timeline row and a trace view action are the same entry, with the same identifier.
 - **T6**: action identifiers (`call@13`) are stable for a stored trace, since a blob is addressed by its content.

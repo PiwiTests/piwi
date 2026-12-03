@@ -2325,8 +2325,11 @@ function splitFlakyExecution(row, { error, requests, failedMs, retryMs }) {
 // then ranks "GET /api/cart slower" first, and the Attempts diff of each
 // flaky run links its slower-request row to that suspect.
 const FLAKE_SUSPECT_MIN_FLAKY_RUNS = 7;
-/** What the flake-lab experiment below needs from this block: the test, the cart's delay and a failure commit. */
-const FLAKE_DEMO = { caseId: null, failedCartMs: [], failureCommit: null };
+/**
+ * What the flake-lab experiment below needs from this block: the test, the cart's delay and a failure commit; and the
+ * attempts of its newest flaky run, which keep a trace each.
+ */
+const FLAKE_DEMO = { caseId: null, failedCartMs: [], failureCommit: null, tracedAttempts: null };
 const FLAKE_SUSPECT_SLOW_PASSES = 2;
 const FLAKE_SUSPECT_ERROR =
   'Error: expect(locator).toHaveText(expected) failed\n\n' +
@@ -2385,6 +2388,12 @@ const FLAKE_SUSPECT_ERROR =
       retryMs: (nr) => (isCart(nr) ? 60 + ((index * 37) % 140) : undefined),
     });
     for (const nr of failedRequests) if (isCart(nr)) FLAKE_DEMO.failedCartMs.push(nr.duration);
+    FLAKE_DEMO.tracedAttempts ??= {
+      failed: TEST_RUNS_CASES.find(
+        (other) => other.test_run_id === run.id && other.test_case_id === flakyCaseId && other.status === 'failed',
+      ),
+      passed: row,
+    };
   }
 }
 
@@ -3332,6 +3341,19 @@ for (const story of FAILURE_STORIES) {
       relPath: `demo/videos/${media.video}`,
     });
   }
+}
+
+// The discount test's newest flaky run kept a trace of both attempts, as `trace: 'on'` keeps them: the Attempts tab
+// compares what its assertion's call log said on each (`record-demo-media.mjs` records both).
+if (FLAKE_DEMO.tracedAttempts?.failed) {
+  const { failed, passed } = FLAKE_DEMO.tracedAttempts;
+  attach(failed, {
+    type: 'trace',
+    subtype: 'trace',
+    label: 'trace',
+    relPath: 'demo/traces/cart-discount-failed-attempt.zip',
+  });
+  attach(passed, { type: 'trace', subtype: 'trace', label: 'trace', relPath: 'demo/traces/cart-discount-retry.zip' });
 }
 
 // Screenshots on a few PASSING executions, so evidence isn't failure-only and

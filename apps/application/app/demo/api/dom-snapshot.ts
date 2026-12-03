@@ -61,7 +61,8 @@ function getTraceDomSnapshot(
   live = false,
   childFrames = false,
 ): Promise<DomSnapshotResult | null> {
-  const key = `${at ? `${path}#${at.phase}@${at.callId}` : path}${live ? '#live' : ''}${childFrames ? '#frames' : ''}`;
+  const moment = at ? `#${at.phase}@${at.callId}${at.exact ? '!' : ''}` : '';
+  const key = `${path}${moment}${live ? '#live' : ''}${childFrames ? '#frames' : ''}`;
   const cached = traceSnapshotCache.get(key);
   if (cached) return cached;
   const promise = loadTraceDomSnapshot(path, at, live, childFrames)
@@ -157,7 +158,9 @@ export async function apiGetDemoDomSnapshot(
 
   const tracePath = traceRows[0]?.path;
   const caseRow = caseRows[0];
-  const ariaHtml = caseRow?.aria ? renderAriaSnapshotHtml(caseRow.aria) : null;
+  const at = snapshotMomentFromQuery(Object.fromEntries(query ?? []));
+  // A moment asked for exactly is that moment's page or none: the failure-time tree is neither.
+  const ariaHtml = caseRow?.aria && !at?.exact ? renderAriaSnapshotHtml(caseRow.aria) : null;
   const story =
     caseRow?.projectId != null && caseRow.filePath && caseRow.title
       ? storyForCase(caseRow.projectId, caseRow.filePath, caseRow.title)
@@ -181,6 +184,14 @@ export async function apiGetDemoDomSnapshot(
   // Explicit ARIA request — skip the DOM ladder entirely.
   if (query?.get('source') === 'aria' && ariaHtml) return asAria();
 
+  // A moment asked for exactly is the trace's page of that moment or none, as the server answers.
+  if (at?.exact) {
+    const result = tracePath ? await getTraceDomSnapshot(tracePath, at, false, childFrames) : null;
+    return result?.status === 'ok' && result.html
+      ? withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, caseRow?.pageState)
+      : { status: 'no-snapshot', availableSources: sources() };
+  }
+
   if (authored) {
     return {
       status: 'ok',
@@ -194,7 +205,6 @@ export async function apiGetDemoDomSnapshot(
   }
 
   if (tracePath) {
-    const at = snapshotMomentFromQuery(Object.fromEntries(query ?? []));
     const result = await getTraceDomSnapshot(tracePath, at, false, childFrames);
     if (result)
       return withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, caseRow?.pageState);

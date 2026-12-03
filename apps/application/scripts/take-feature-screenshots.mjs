@@ -54,6 +54,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { join, dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
+import { zipSync } from 'fflate';
 
 import { drawAnnotations, clearAnnotations } from './screenshot-annotations.mjs';
 import { resolveChromium, startServer, waitForPortFree } from './lib/dev-server.mjs';
@@ -191,6 +192,59 @@ async function ingestTraceSnapshotCase(request, base) {
     },
   });
   return (await upload.json()).executionId;
+}
+
+/**
+ * Upload a run whose test failed its first attempt on a click and passed its retry, each attempt with its trace
+ * (`tests/fixtures/attempt-call-log/`), so the Attempts tab compares the click's call logs. Returns the passing
+ * attempt's executionId.
+ */
+async function ingestAttemptCallLogRun(request, base) {
+  const traceZip = (name) =>
+    Buffer.from(
+      zipSync({
+        'trace.trace': new Uint8Array(
+          readFileSync(join(APP_DIR, 'tests', 'fixtures', 'attempt-call-log', `${name}.trace`)),
+        ),
+      }),
+    );
+  const startTime = Date.now();
+  const attempts = [
+    { retry: 0, status: 'failed', duration: 8400, startedAt: startTime },
+    { retry: 1, status: 'passed', duration: 700, startedAt: startTime + 9000 },
+  ];
+  const pay = { title: 'pays with a saved card', location: 'tests/checkout.spec.ts:42:18' };
+  const res = await postRetrying(request, base, '/api/test-runs/upload', {
+    multipart: {
+      projectName: 'attempt-call-log',
+      testRun: JSON.stringify({
+        status: 'passed',
+        startTime: new Date(startTime).toISOString(),
+        duration: 10_000,
+        totalTests: 1,
+        passedTests: 1,
+        failedTests: 0,
+        skippedTests: 0,
+      }),
+      testCases: JSON.stringify([
+        {
+          ...pay,
+          status: 'failed',
+          duration: 8400,
+          retries: 0,
+          attempts: attempts.slice(0, 1),
+          error:
+            "TimeoutError: locator.click: Timeout 8000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Pay' })",
+        },
+        { ...pay, status: 'passed', duration: 700, retries: 1, attempts },
+      ]),
+      trace_0: { name: 'trace.zip', mimeType: 'application/zip', buffer: traceZip('failing') },
+      trace_1: { name: 'trace.zip', mimeType: 'application/zip', buffer: traceZip('passing') },
+    },
+  });
+  const { runId } = await res.json();
+  const run = await (await request.get(`${base}/api/test-runs/${runId}`)).json();
+  return run.testCases.find((c) => c.status === 'passed').executionId;
 }
 
 /**
@@ -2241,6 +2295,48 @@ function screenshotLightboxScene(width, suffix) {
     },
   };
 }
+
+/**
+ * The trace view of the checkout Pay timeout: the Timeline's axis over the whole test, the action list with the
+ * failing click selected, the page after it and its details, open on its call. Wide for the docs, and at phone width.
+ */
+function traceViewScene(width, suffix) {
+  const wide = width >= 1024;
+  return {
+    name: `trace-view${suffix}`,
+    description: `The trace view of a failing execution: the axis, the actions with the failing one selected, the page after it and its call, at ${width} px`,
+    tags: wide ? ['docs'] : ['desktop'],
+    ...(wide ? { out: 'docs', colorScheme: 'light' } : {}),
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`,
+    viewport: { width, height: wide ? 1240 : 2000 },
+    async run({ page, settle, shoot }) {
+      await page.getByRole('option', { selected: true }).waitFor({ timeout: 60_000 });
+      await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+      await page.getByTestId('trace-call-title').waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot();
+    },
+  };
+}
+
+/** The evidence card's Open trace, its menu open on the entry that keeps Playwright's trace viewer. */
+const openTraceMenuScene = {
+  name: 'open-trace-menu',
+  description:
+    "The evidence card's Open trace, which opens the trace view, with its menu holding Playwright's trace viewer",
+  tags: ['desktop'],
+  route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
+  viewport: { width: 1280, height: 900 },
+  async run({ page, settle, shoot }) {
+    const more = page.getByRole('button', { name: 'More ways to open the trace' });
+    await more.waitFor({ timeout: 60_000 });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole('menuitem', { name: "Open in Playwright's trace viewer" }).waitFor();
+    await settle();
+    await shoot(undefined, { of: '[data-tour="evidence"]', pad: 48 });
+  },
+};
 
 /**
  * A screenshot the test attached under a long step name, enlarged from the Screen
@@ -7075,6 +7171,26 @@ const SCENES = [
       await shoot();
     },
   },
+  ...[
+    { width: 1280, suffix: '' },
+    { width: 390, suffix: '-mobile' },
+  ].map(({ width, suffix }) => ({
+    name: `attempt-diff-call-log${suffix}`,
+    description: `Attempts tab of a click that failed its first attempt and passed its retry, each with a trace: what the click's call log said on each attempt, at ${width} px`,
+    viewport: { width, height: 1000 },
+    of: '[data-shot="attempts-diff"]',
+    pad: 12,
+    async prepare({ request, base }) {
+      this.executionId = await ingestAttemptCallLogRun(request, base);
+    },
+    async run({ page, goto, openTab, settle, shoot }) {
+      await goto(`/test-run-cases/${this.executionId}`);
+      await openTab('Attempts');
+      await page.getByText(/after 5 retries on the failing attempt/).waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot();
+    },
+  })),
   {
     name: 'execution-history',
     description:
@@ -11296,6 +11412,9 @@ const SCENES = [
   screenshotLightboxScene(390, '-mobile'),
   namedScreenshotScene(1280, ''),
   namedScreenshotScene(390, '-mobile'),
+  traceViewScene(1280, ''),
+  traceViewScene(390, '-mobile'),
+  openTraceMenuScene,
   {
     name: 'flaky-list-suspects',
     description: 'The flaky list with each test’s top suspect and the reproduced badge',

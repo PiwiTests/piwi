@@ -19,6 +19,7 @@ import {
   buildTraceModel,
   isTraceActionId,
   MAX_MODEL_EVENTS,
+  traceCallLogs,
 } from '../../server/utils/trace-model';
 import { parseZipSync } from '../utils/zip';
 
@@ -46,13 +47,13 @@ function load(fixture: string) {
   const details = (id: string) =>
     buildTraceActionDetails(parsed, model, id, { stacks, readSource, knownTestFilePath: 'evidence.spec.mjs' });
   const byTitle = (title: string) => model.actions.find((a) => a.title === title)!;
-  return { parsed, model, details, byTitle };
+  return { parsed, model, details, byTitle, callLogs: () => traceCallLogs(parsed, model) };
 }
 
 const PROTOCOL_NAME = /^(?:Frame|Page|BrowserContext|Route|Dialog|WebSocketRoute|APIRequestContext|Test)\./;
 
 describe('the trace model of a Playwright 1.65 test-runner trace', () => {
-  const { model, details, byTitle } = load('trace-evidence-1.65.zip');
+  const { model, details, byTitle, callLogs } = load('trace-evidence-1.65.zip');
   const CONFIRM = "Click getByRole('button', { name: 'Confirm' })";
   const FILL = `Fill "${HIDDEN_VALUE}" getByLabel('Email')`;
 
@@ -72,8 +73,8 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
       log: true,
       stack: true,
       dom: ['before', 'action', 'after'],
-      aria: ['before', 'after'],
-      screen: ['before', 'after'],
+      aria: ['before', 'action', 'after'],
+      screen: ['before', 'action', 'after'],
     });
     expect(click.end).toBeGreaterThanOrEqual(click.start);
   });
@@ -99,10 +100,27 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     );
     expect(model.playwrightVersion).toMatch(/^1\.65\./);
     expect(model.sdkLanguage).toBe('javascript');
+    expect(model.testTimeout).toBe(30_000);
     expect(model.missing).toEqual([]);
     expect(model.counts.requests).toBeGreaterThanOrEqual(8);
     expect(model.start).toBeLessThanOrEqual(model.actions[0]!.start);
     expect(model.end).toBeGreaterThan(model.start);
+  });
+
+  test("lists what the test wrote, the page's dialog and download, and the popup it opened and closed", () => {
+    const of = (kind: string) => model.events.filter((e) => e.kind === kind);
+    expect(of('stdout')).toEqual([expect.objectContaining({ text: 'stdout: the test starts' })]);
+    expect(of('stderr')).toEqual([expect.objectContaining({ text: 'stderr: a warning the test wrote' })]);
+    expect(of('dialog')).toEqual([expect.objectContaining({ dialogType: 'confirm', text: 'Pay now?' })]);
+    expect(of('download')).toEqual([
+      expect.objectContaining({ text: 'report.txt', url: expect.stringMatching(/\/report\.txt$/) }),
+    ]);
+    const main = model.pages[0]!;
+    const popup = model.pages.find((p) => p.openerId === main.id)!;
+    expect(popup.closed).toBeGreaterThan(popup.firstSeen);
+    expect(of('page-open')).toContainEqual(expect.objectContaining({ pageId: popup.id, openerPageId: main.id }));
+    expect(of('page-close')).toEqual([expect.objectContaining({ pageId: popup.id, at: popup.closed })]);
+    expect(model.events.map((e) => e.at)).toEqual([...model.events.map((e) => e.at)].sort((a, b) => a - b));
   });
 
   test("keeps a context's emulation options only", () => {
@@ -133,8 +151,69 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     expect(top.source?.lines.join('\n')).toContain('toBeEnabled');
   });
 
+  test("the action details read what the call log says, and so do the attempts' call logs", async () => {
+    const title = "Expect \"toBeEnabled\" getByRole('button', { name: 'Pay now' })";
+    const enabled = await details(byTitle(title).id);
+    expect(enabled.facts).toMatchObject({
+      failed: true,
+      received: '"disabled"',
+      resolvedTo: '<button disabled>Pay now</button>',
+    });
+    expect(enabled.facts!.retries).toBeGreaterThan(0);
+    const answer = await details(byTitle('Expect "toHaveText" locator(\'#answer\')').id);
+    expect(answer.facts).toMatchObject({ failed: false });
+    expect(answer.facts?.state).toBeUndefined();
+
+    const logs = callLogs();
+    expect(logs.actions.every((a) => model.actions.some((m) => m.title === a.title && m.has.log))).toBe(true);
+    // The failing action is a soft assertion with no call log: the last action with an error stands for it.
+    expect(logs.actions[logs.failingIndex!]!.title).toBe(title);
+    expect(logs.actions.find((a) => a.title === title)?.facts).toEqual(enabled.facts);
+    expect(JSON.stringify(logs)).not.toContain('a@b.test');
+  });
+
+  test("an action's details: what its call returned and an assertion's details; the model, what it attached", async () => {
+    const evaluates = model.actions.filter((a) => a.title === 'Evaluate');
+    const returned = await Promise.all(evaluates.map(async (a) => (await details(a.id)).returned?.value));
+    expect(returned).toContain('{ price: 42 }');
+    expect((await details(model.actions.find((a) => a.title === 'Create page')!.id)).returned).toEqual({
+      page: '<Page>',
+    });
+
+    expect((await details(byTitle('the mocked price').id)).assertion).toEqual({
+      matcher: 'toBe',
+      negated: false,
+      expected: '41',
+      received: '42',
+      message: 'the mocked price',
+    });
+    const enabled = await details(byTitle("Expect \"toBeEnabled\" getByRole('button', { name: 'Pay now' })").id);
+    expect(enabled.assertion).toMatchObject({ matcher: 'toBeEnabled', expected: 'enabled', received: 'disabled' });
+    expect(enabled.assertion?.timeoutMs).toBe(500);
+    expect((await details(byTitle(CONFIRM).id)).assertion).toBeUndefined();
+
+    expect(byTitle('Attach "form-state"').attachments).toEqual([{ name: 'form-state', contentType: 'text/plain' }]);
+    expect(model.actions.filter((a) => a.attachments).map((a) => a.title)).toEqual([
+      'Attach "form-state"',
+      'Attach "error-context"',
+      'Attach "error-context"',
+    ]);
+  });
+
   test('an id the model does not list has no details', async () => {
     expect((await details('nope@1')).status).toBe('no-action');
+  });
+
+  test("each action's address at the moments it captured its page, and each page's context", () => {
+    const click = byTitle(CONFIRM);
+    expect(click.urls?.before).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
+    expect(click.urls?.after).toBe(click.urls?.before);
+    // The popup was opened by the test's page, in the same browser context.
+    const [page, popup] = model.pages;
+    expect(popup?.openerId).toBe(page!.id);
+    expect(page?.context).toBeDefined();
+    expect(popup?.context).toBe(page!.context);
+    expect(model.contexts[page!.context!]?.origin).toBe('library');
   });
 });
 
@@ -147,9 +226,22 @@ describe('the trace model of a Playwright 1.63 test-runner trace', () => {
     expect(ids).not.toContain('call@13');
     const fill = model.actions.find((a) => a.id === 'pw:api@44')!;
     expect(fill.has.dom).toEqual(['before', 'action', 'after']);
-    expect(fill.has.screen).toEqual(['before', 'after']);
+    expect(fill.has.screen).toEqual(['before', 'action', 'after']);
     expect(fill.has.log).toBe(true);
     expect(model.failingActionId).toBe('pw:api@46');
+  });
+
+  test("keeps where an action acted at its input: the box of its element, a click's point, its context's viewport", () => {
+    const fill = model.actions.find((a) => a.id === 'pw:api@44')!;
+    const viewport = { width: 1280, height: 720 };
+    expect(fill.target).toEqual({ box: { x: 102.203125, y: 79.875, width: 185, height: 21 }, viewport });
+    const click = model.actions.find((a) => a.target?.point)!;
+    expect(click.target).toEqual({
+      box: { x: 8, y: 100.875, width: 67.125, height: 21 },
+      point: { x: 41.56, y: 111.37 },
+      viewport,
+    });
+    expect(model.actions.filter((a) => a.target)).toHaveLength(2);
   });
 
   test("the runner action's id opens the captures of its call", () => {
@@ -157,6 +249,11 @@ describe('the trace model of a Playwright 1.63 test-runner trace', () => {
       resolveSnapshotFile(parsed, 'call@13', 'screen', 'before'),
     );
     expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'before')).toMatch(/^screenshots\//);
+  });
+
+  test('keeps the capture taken at an input apart from the one after the action', () => {
+    expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'action')).toBe('screenshots/call@13-action.png');
+    expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'after')).toBe('screenshots/call@13-after.png');
   });
 });
 
@@ -176,6 +273,71 @@ describe('the trace model of a library trace (Playwright 1.60)', () => {
     expect(shown.log?.some((line) => line.includes(HIDDEN_VALUE))).toBe(true);
     expect(shown.stack?.status).toBe('ok');
     expect(shown.stack?.hasSources).toBe(false);
+  });
+
+  test('gives each call the place the test made it, from the `.stacks` file', async () => {
+    expect(model.actions.every((a) => a.location?.file.endsWith('record-live-state-traces.mjs'))).toBe(true);
+    const click = model.actions.find((a) => a.title === "Click locator('#missing')")!;
+    const top = (await details(click.id)).stack!.frames![0]!;
+    expect(click.location).toMatchObject({ line: top.line, column: top.column });
+  });
+});
+
+describe('how many actions the model lists', () => {
+  test('lists at most `maxActions`, the earliest first, and counts them all', () => {
+    const entries = parseZipSync(readFileSync(join(__dirname, '../fixtures', 'trace-live-state-1.60.zip')));
+    const texts = (suffix: string) =>
+      entries
+        .filter((e) => !e.name.includes('/') && e.name.endsWith(suffix))
+        .sort((a, b) => traceFileRank(a.name) - traceFileRank(b.name))
+        .map((e) => e.data.toString('utf8'));
+    const parsed = parseTraceTexts(texts('.trace'));
+    const input = { network: [], stacks: parseStacksTexts(texts('.stacks')), embedsSources: false };
+    const all = buildTraceModel(parsed, { ...input, maxActions: Infinity });
+    const two = buildTraceModel(parsed, { ...input, maxActions: 2 });
+    expect(all.actions.length).toBeGreaterThan(2);
+    expect(two.actions).toEqual(all.actions.slice(0, 2));
+    expect(two.counts.actions).toBe(all.counts.actions);
+  });
+});
+
+describe('where an action acted, from its input event', () => {
+  test('keeps a box and a point made of finite numbers, a box of no negative size', () => {
+    const click = (id: string, input: Record<string, unknown>) => [
+      { type: 'before', callId: id, startTime: 1, class: 'Frame', method: 'click', params: {}, pageId: 'page@1' },
+      { type: 'input', callId: id, ...input },
+      { type: 'after', callId: id, endTime: 2 },
+    ];
+    const lines = [
+      { type: 'context-options', origin: 'library', browserName: 'chromium', wallTime: 1000, monotonicTime: 0 },
+      ...click('call@1', { point: { x: 5, y: 6 }, box: { x: 1, y: 2, width: 30, height: 10 } }),
+      ...click('call@2', { point: { x: 'a', y: 6 }, box: { x: 1, y: 2, width: -30, height: 10 } }),
+      ...click('call@3', { box: { x: 1, y: 2, width: 30 } }),
+      {
+        type: 'context-options',
+        origin: 'library',
+        browserName: 'chromium',
+        wallTime: 1000,
+        monotonicTime: 0,
+        options: { viewport: { width: 640, height: 360 } },
+      },
+      ...click('call@4', { box: { x: 4, y: 4, width: 8, height: 8 } }),
+    ];
+    // JSON cannot carry Infinity; a number too large for a double parses to it.
+    const text = lines
+      .map((l) => JSON.stringify(l))
+      .join('\n')
+      .replace('"x":5,', '"x":1e999,');
+    const model = buildTraceModel(parseTraceTexts([text]), { network: [], stacks: null, embedsSources: false });
+    const target = (id: string) => model.actions.find((a) => a.id === id)?.target;
+    expect(target('call@1')).toEqual({ box: { x: 1, y: 2, width: 30, height: 10 } });
+    expect(target('call@2')).toBeUndefined();
+    expect(target('call@3')).toBeUndefined();
+    // A context's viewport goes with the actions recorded after its options.
+    expect(target('call@4')).toEqual({
+      box: { x: 4, y: 4, width: 8, height: 8 },
+      viewport: { width: 640, height: 360 },
+    });
   });
 });
 
@@ -268,6 +430,74 @@ describe("what an action's details hide", () => {
     for (const secret of [TOKEN, 'OAUTHCODE123', 'SECRET123', 'hunter2']) expect(shown).not.toContain(secret);
   });
 
+  test('what a call read from a field that holds a secret, and the credentials of what any call returned', async () => {
+    const { details } = synthetic([
+      ...call('call@1', 'inputValue', { selector: 'internal:label="Password"i' }, [], {
+        result: { value: 'hunter2pw' },
+      }),
+      ...call(
+        'call@2',
+        'textContent',
+        { selector: '#pw' },
+        [{ type: 'log', message: '  locator resolved to <input type="password" id="pw"/>' }],
+        { result: { value: 'hunter3pw' } },
+      ),
+      ...call('call@3', 'evaluateExpression', { expression: '() => token' }, [], { result: { value: { s: TOKEN } } }),
+    ]);
+    const shown = await Promise.all(['call@1', 'call@2', 'call@3'].map(details));
+    expect(shown[0]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[1]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(JSON.stringify(shown)).not.toMatch(new RegExp(`hunter2pw|hunter3pw|${TOKEN}`));
+  });
+
+  test("the values the trace's secret fields held, in any call: a handle's read, an evaluation, an ARIA snapshot", async () => {
+    const { details } = synthetic([
+      {
+        type: 'frame-snapshot',
+        snapshot: {
+          callId: 'call@1',
+          phase: 'after',
+          frameId: 'f',
+          pageId: 'p',
+          html: ['HTML', {}, ['BODY', {}, ['INPUT', { type: 'password', __playwright_value_: 'hunter3pw' }]]],
+        },
+      },
+      ...call('call@1', 'fill', { selector: 'internal:label="PIN"i', value: '4321' }),
+      ...call('call@2', 'inputValue', {}, [], { result: { value: 'hunter3pw' } }),
+      ...call('call@3', 'evaluateExpression', { expression: 'els => els.map(e => e.value)' }, [], {
+        result: { value: { a: [{ s: 'ann' }, { s: 'hunter3pw' }], id: 1 } },
+      }),
+      ...call('call@4', 'inputValue', {}, [], { result: { value: '4321' } }),
+      ...call('call@5', 'ariaSnapshot', { selector: 'form' }, [], {
+        result: { snapshot: '- textbox "Password": hunter2pw\n- textbox "Name": ann' },
+      }),
+      ...call('call@6', 'evaluateExpression', { expression: 'fail()' }, [], {
+        error: { message: 'Error: hunter3pw is wrong' },
+      }),
+    ]);
+    const shown = await Promise.all(['call@2', 'call@3', 'call@4', 'call@5', 'call@6'].map(details));
+    expect(JSON.stringify(shown)).not.toMatch(/hunter3pw|hunter2pw|4321/);
+    expect(shown[0]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[1]!.returned).toEqual({ value: `["ann", "${HIDDEN_VALUE}"]` });
+    expect(shown[2]!.returned).toEqual({ value: HIDDEN_VALUE });
+    expect(shown[3]!.returned!.snapshot).toContain('textbox \\"Name\\": ann');
+  });
+
+  test('what an assertion on a field that holds a secret expected, in its arguments too', async () => {
+    const { details } = synthetic(
+      call('call@1', 'expect', {
+        selector: 'internal:label="Password"i',
+        expression: 'to.have.value',
+        expectedText: [{ string: 'hunter2pw' }],
+        isNot: false,
+      }),
+    );
+    const shown = await details('call@1');
+    expect(JSON.stringify(shown)).not.toContain('hunter2pw');
+    expect(shown.params).toMatchObject({ expectedText: HIDDEN_VALUE, expression: 'to.have.value' });
+    expect(shown.assertion).toMatchObject({ matcher: 'toHaveValue', expected: HIDDEN_VALUE });
+  });
+
   test("the arguments a library trace records: a credential's, a header's, a cookie's and a keyboard's text", async () => {
     const { details } = synthetic([
       ...call('call@1', 'setHTTPCredentials', { httpCredentials: { username: 'ann', password: 'hunter2pw' } }),
@@ -278,6 +508,179 @@ describe("what an action's details hide", () => {
     const shown = JSON.stringify(await Promise.all(['call@1', 'call@2', 'call@3', 'call@4'].map(details)));
     for (const secret of ['hunter2pw', 'KEY12345', 'COOKIE12345', 'typed-secret']) expect(shown).not.toContain(secret);
     expect(shown).toContain('"name":"x-api-key"');
+  });
+});
+
+describe("a context's options", () => {
+  test('keeps how the page was emulated, never a credential', () => {
+    const parsed = parseTraceTexts([
+      JSON.stringify({
+        type: 'context-options',
+        origin: 'library',
+        browserName: 'firefox',
+        wallTime: 1000,
+        monotonicTime: 0,
+        options: {
+          viewport: { width: 390, height: 844 },
+          geolocation: { latitude: 48.85, longitude: 2.35 },
+          reducedMotion: 'reduce',
+          forcedColors: 'active',
+          contrast: 'more',
+          httpCredentials: { username: 'ann', password: 'hunter2pw' },
+          extraHTTPHeaders: { authorization: 'Bearer KEY12345' },
+        },
+      }),
+    ]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    expect(model.contexts[0]!.options).toEqual({
+      viewport: { width: 390, height: 844 },
+      geolocation: { latitude: 48.85, longitude: 2.35 },
+      reducedMotion: 'reduce',
+      forcedColors: 'active',
+      contrast: 'more',
+    });
+    expect(model.testTimeout).toBeUndefined();
+  });
+});
+
+describe("the credentials of a trace's events", () => {
+  test('in what the test wrote, a dialog and a download', () => {
+    const { model } = synthetic([
+      { type: 'stdout', timestamp: 1, text: `token=${TOKEN}\n` },
+      { type: 'stderr', timestamp: 2, text: 'password: "hunter2pw"\n' },
+      {
+        type: 'event',
+        time: 3,
+        class: 'BrowserContext',
+        method: 'dialog',
+        params: { type: 'prompt', message: `Paste ${TOKEN}` },
+      },
+      {
+        type: 'event',
+        time: 4,
+        class: 'BrowserContext',
+        method: 'download',
+        params: { url: 'https://app.test/export?access_token=SECRET123', suggestedFilename: 'export.csv' },
+      },
+    ]);
+    const shown = JSON.stringify(model.events);
+    for (const secret of [TOKEN, 'hunter2pw', 'SECRET123']) expect(shown).not.toContain(secret);
+    expect(model.events.map((e) => e.kind)).toEqual(['stdout', 'stderr', 'dialog', 'download']);
+  });
+
+  test("a dialog's named value, a data address's content, and a secret the parser's cut split", () => {
+    const pem = `-----BEGIN PRIVATE KEY-----\n${'A'.repeat(3200)}\n-----END PRIVATE KEY-----\n`;
+    const split = `${pem}${'x'.repeat(3980 - pem.length)}${TOKEN}`;
+    const { model } = synthetic([
+      { type: 'stdout', timestamp: 1, text: split },
+      { type: 'event', time: 2, class: 'BrowserContext', method: 'dialog', params: { type: 'alert', message: split } },
+      {
+        type: 'event',
+        time: 3,
+        class: 'BrowserContext',
+        method: 'dialog',
+        params: { type: 'alert', message: "password: 'hunter2pw'" },
+      },
+      {
+        type: 'event',
+        time: 4,
+        class: 'BrowserContext',
+        method: 'download',
+        params: { url: 'data:text/plain;charset=utf-8,API_KEY%3Dhunter3pw', suggestedFilename: 'env.txt' },
+      },
+    ]);
+    const shown = JSON.stringify(model.events);
+    for (const secret of ['ghp_', 'hunter2pw', 'hunter3pw']) expect(shown).not.toContain(secret);
+    expect(model.events.at(-1)).toMatchObject({ kind: 'download', url: 'data:text/plain;charset=utf-8,…' });
+  });
+});
+
+describe("a trace's pages and their addresses", () => {
+  test('a page belongs to the context whose trace recorded it, and an address keeps no credential', () => {
+    const file = (browserName: string, events: object[]) =>
+      [{ type: 'context-options', origin: 'library', browserName, wallTime: 1000, monotonicTime: 0 }, ...events]
+        .map((e) => JSON.stringify(e))
+        .join('\n');
+    const parsed = parseTraceTexts([
+      file('chromium', [
+        {
+          type: 'before',
+          callId: 'call@1',
+          startTime: 1,
+          class: 'Frame',
+          method: 'goto',
+          params: {},
+          pageId: 'page@a',
+        },
+        {
+          type: 'frame-snapshot',
+          snapshot: {
+            callId: 'call@1',
+            phase: 'after',
+            pageId: 'page@a',
+            frameId: 'frame@a',
+            frameUrl: `https://shop.test/account?access_token=${TOKEN}`,
+            html: ['HTML', {}],
+            isMainFrame: true,
+          },
+        },
+        { type: 'after', callId: 'call@1', endTime: 2 },
+      ]),
+      file('firefox', [
+        {
+          type: 'before',
+          callId: 'call@2',
+          startTime: 3,
+          class: 'Frame',
+          method: 'click',
+          params: {},
+          pageId: 'page@b',
+        },
+        { type: 'after', callId: 'call@2', endTime: 4 },
+      ]),
+    ]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    expect(model.pages.map((p) => [p.id, model.contexts[p.context!]?.browser])).toEqual([
+      ['page@a', 'chromium'],
+      ['page@b', 'firefox'],
+    ]);
+    const url = model.actions.find((a) => a.id === 'call@1')?.urls?.after;
+    expect(url).toMatch(/^https:\/\/shop\.test\/account\?access_token=/);
+    expect(url).not.toContain(TOKEN);
+    expect(model.actions.find((a) => a.id === 'call@2')?.urls).toBeUndefined();
+  });
+});
+
+describe("what the test wrote, among a trace's events", () => {
+  test("never pushes out the page's events: its first and last lines are kept, and the page's all", () => {
+    const lines = Array.from({ length: 2500 }, (_, i) => ({ type: 'stdout', timestamp: i, text: `line ${i}\n` }));
+    const { model } = synthetic([
+      ...lines,
+      { type: 'console', messageType: 'error', text: 'cart broke', time: 3000 },
+      {
+        type: 'event',
+        time: 3001,
+        class: 'Page',
+        method: 'pageError',
+        params: { error: { error: { message: 'boom' } } },
+      },
+    ]);
+    const kinds = model.events.map((e) => e.kind);
+    expect(kinds.filter((kind) => kind === 'stdout')).toHaveLength(500);
+    expect(kinds.slice(-2)).toEqual(['console', 'page-error']);
+    expect(model.counts.events).toBe(2502);
+    expect(model.events[0]).toMatchObject({ text: 'line 0' });
+    expect(model.events.find((e) => e.text === 'line 2499')).toBeDefined();
+  });
+
+  test('a Buffer the test wrote, held as base64, and an end that counts the last line', () => {
+    const { model } = synthetic([
+      { type: 'stdout', timestamp: 10, base64: btoa('server listening on 3000\n') },
+      { type: 'stderr', timestamp: 5000, text: 'shutting down\n' },
+      { type: 'event', class: 'BrowserContext', method: 'dialog', params: { type: 'alert', message: 'untimed' } },
+    ]);
+    expect(model.events.map((e) => e.text)).toEqual(['server listening on 3000', 'shutting down']);
+    expect(model.end).toBeGreaterThanOrEqual(model.events.at(-1)!.at);
   });
 });
 
@@ -331,5 +734,27 @@ describe('capturingAction', () => {
     const second = { ...first, callId: 'call@2', screenshotBefore: 'screenshots/b.png' };
     expect(capturingAction([runner, first, second], 'pw:api@1')).toBe(second);
     expect(capturingAction([runner, first], 'pw:api@1')).toBe(first);
+  });
+});
+
+describe('the captures taken at an action’s input', () => {
+  test('are the Action moment, and the page after it only when a later capture exists', () => {
+    const events = [
+      { type: 'before', callId: 'call@1', class: 'Frame', method: 'fill', startTime: 100 },
+      { type: 'screenshot', callId: 'call@1', phase: 'before', file: 'screenshots/call@1-before.png' },
+      { type: 'screenshot', callId: 'call@1', phase: 'action', file: 'screenshots/call@1-action.png' },
+      { type: 'aria-snapshot', callId: 'call@1', phase: 'action', file: 'aria/call@1-action.json' },
+      { type: 'aria-snapshot', callId: 'call@1', phase: 'after', file: 'aria/call@1-after.json' },
+      { type: 'after', callId: 'call@1', endTime: 200 },
+    ];
+    const parsed = parseTraceTexts([events.map((e) => JSON.stringify(e)).join('\n')]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    const fill = model.actions.find((a) => a.id === 'call@1')!;
+    expect(fill.has.screen).toEqual(['before', 'action']);
+    expect(fill.has.aria).toEqual(['action', 'after']);
+    // The page after an action with no later capture is still its input-time one, for the readers asking for `after`.
+    expect(resolveSnapshotFile(parsed, 'call@1', 'screen', 'after')).toBe('screenshots/call@1-action.png');
+    expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'action')).toBe('aria/call@1-action.json');
+    expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'after')).toBe('aria/call@1-after.json');
   });
 });

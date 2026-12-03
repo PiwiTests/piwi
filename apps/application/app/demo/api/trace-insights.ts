@@ -11,6 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { files, testCases, testRunsCases } from '~~/server/database/schema.sqlite';
 import { parseTraceTexts, traceFileRank, type ParsedTraceData } from '~~/server/utils/trace-events';
 import {
+  buildTimelineTraceActions,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -20,6 +21,7 @@ import {
   parseNetworkTexts,
   parseStacksTexts,
   resolveSnapshotFile,
+  snapshotPhaseOf,
   traceFrameSource,
   traceImageContentType,
   traceSourceReader,
@@ -28,7 +30,15 @@ import {
   type TraceSourceReader,
   type TraceStacksIndex,
 } from '~~/server/utils/trace-insights';
-import { buildTraceActionDetails, buildTraceModel, isTraceActionId } from '~~/server/utils/trace-model';
+import {
+  buildTraceActionDetails,
+  buildTraceModel,
+  isTraceActionId,
+  MAX_MODEL_ACTIONS,
+  traceCallLogs,
+} from '~~/server/utils/trace-model';
+import type { AttemptCallLogs } from '#shared/attempt-diff';
+import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { ariaJsonToText } from '#shared/aria-json';
 import type { TraceActionResponse, TraceModel, TraceModelResponse } from '~~/types/api';
 import { readZipEntries } from '../trace-zip.client';
@@ -51,6 +61,10 @@ interface DemoTraceBundle {
   embedsSources: boolean;
   /** The trace model, once a view has built it. */
   model?: TraceModel;
+  /** The trace model listing every action, once the Timeline needed more than `model` lists. */
+  fullModel?: TraceModel;
+  /** What the call log of each action says, once the attempt diff has read it. */
+  callLogs?: AttemptCallLogs;
   /** Bytes of an `aria/*`, `screenshots/*` or `screencast/*` entry, or null when absent. */
   readSnapshot: (file: string) => Uint8Array | null;
 }
@@ -164,12 +178,35 @@ function demoTraceModelOf(bundle: DemoTraceBundle, parsed: ParsedTraceData): Tra
   return bundle.model;
 }
 
+/** The trace model listing every action, which the Timeline's join reads (mirrors `fullTraceModelOf`). */
+function demoFullTraceModelOf(bundle: DemoTraceBundle, parsed: ParsedTraceData): TraceModel {
+  const model = demoTraceModelOf(bundle, parsed);
+  if (model.actions.length < MAX_MODEL_ACTIONS) return model;
+  bundle.fullModel ??= buildTraceModel(parsed, {
+    network: bundle.network,
+    stacks: bundle.stacks,
+    embedsSources: bundle.embedsSources,
+    maxActions: Infinity,
+  });
+  return bundle.fullModel;
+}
+
 /** GET /api/test-run-cases/:id/trace-model — mirrors trace-model.get.ts. */
 export async function apiGetDemoTraceModel(testRunsCaseId: number): Promise<TraceModelResponse> {
   const { path } = await resolveCaseTrace(testRunsCaseId);
   const bundle = path ? await getTraceBundle(path) : null;
   if (!bundle?.parsed) return { status: 'no-trace' };
   return { status: 'ok', model: demoTraceModelOf(bundle, bundle.parsed) };
+}
+
+/** The trace's actions with their call stacks, for the failure timeline to join its steps to (mirrors timeline.get.ts). */
+export async function demoTraceTimelineActions(testRunsCaseId: number): Promise<TimelineTraceAction[] | null> {
+  const { path, filePath } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await getTraceBundle(path) : null;
+  if (!bundle?.parsed) return null;
+  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, demoFullTraceModelOf(bundle, bundle.parsed), {
+    knownTestFilePath: filePath,
+  });
 }
 
 /** GET /api/test-run-cases/:id/trace-action?action= — mirrors trace-action.get.ts. */
@@ -188,6 +225,15 @@ export async function apiGetDemoTraceAction(
     readSource: bundle.readSource,
     knownTestFilePath: filePath,
   });
+}
+
+/** What the call log of each action of an execution's trace says, for the attempt diff (`AttemptDiffPorts`). */
+export async function demoTraceCallLogs(testRunsCaseId: number): Promise<AttemptCallLogs | null> {
+  const { path } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await getTraceBundle(path) : null;
+  if (!bundle?.parsed) return null;
+  bundle.callLogs ??= traceCallLogs(bundle.parsed, demoTraceModelOf(bundle, bundle.parsed));
+  return bundle.callLogs;
 }
 
 /** GET /api/test-run-cases/:id/trace-network — mirrors trace-network.get.ts. */
@@ -235,10 +281,8 @@ export async function apiGetDemoTraceSnapshots(testRunsCaseId: number): Promise<
 export async function apiGetDemoTraceSnapshot(testRunsCaseId: number, query?: URLSearchParams): Promise<unknown> {
   const callId = query?.get('callId') ?? '';
   const kind = query?.get('kind');
-  const phase = query?.get('phase');
-  if (!callId || (kind !== 'aria' && kind !== 'screen') || (phase !== 'before' && phase !== 'after')) {
-    return undefined;
-  }
+  const phase = snapshotPhaseOf(query?.get('phase'));
+  if (!callId || (kind !== 'aria' && kind !== 'screen') || !phase) return undefined;
 
   const { path } = await resolveCaseTrace(testRunsCaseId);
   if (!path) return undefined;

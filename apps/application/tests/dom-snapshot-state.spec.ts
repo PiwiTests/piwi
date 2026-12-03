@@ -109,12 +109,20 @@ test.describe('DOM snapshot live state', () => {
       await expect(page.locator('.card .inner')).toHaveCSS('color', 'rgb(0, 128, 0)');
     });
 
-    test(`the action's target is outlined in its own snapshot (Playwright ${version})`, async ({ page }) => {
+    test(`the action's target is boxed in its own snapshot (Playwright ${version})`, async ({ page }) => {
       await page.goto(
         `/api/test-run-cases/${executions[version]}/dom-snapshot-frame?mode=readonly&callId=${UNCHECK_CALL}&phase=after`,
       );
-      await expect(page.locator('#agree')).toHaveCSS('outline-color', 'rgb(37, 99, 235)');
       await expect(page.locator('[data-piwi-target]')).toHaveCount(1);
+      const mark = page.locator('[data-piwi-target-mark]');
+      await expect(mark).toHaveCount(1);
+      await expect(mark).toHaveCSS('border-top-color', 'rgb(14, 165, 233)');
+      // The box sits over the target, 3 px wider on each side.
+      const target = (await page.locator('#agree').boundingBox())!;
+      const box = (await mark.boundingBox())!;
+      expect(Math.round(box.x)).toBe(Math.round(target.x - 3));
+      expect(Math.round(box.y)).toBe(Math.round(target.y - 3));
+      expect(Math.round(box.width)).toBe(Math.round(target.width + 6));
     });
 
     test(`the mouse is shown, and the menu it hovered open (Playwright ${version})`, async ({ page }) => {

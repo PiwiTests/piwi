@@ -15,6 +15,7 @@ import {
   type ParsedTraceData,
   type TraceAction,
   type TraceScreencastFrame,
+  type TraceSourceFrame,
 } from './trace-events';
 import { hideSecretsInError } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
@@ -28,10 +29,13 @@ import type {
   TraceFramesResponse,
   TraceNetworkEntry,
   TraceNetworkResponse,
+  TraceSnapshotPhase,
   TraceSnapshotsResponse,
   TraceSnapshotStep,
+  TraceModel,
   TraceStackFrame,
 } from '../../types/api';
+import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
@@ -251,45 +255,64 @@ function displayPathOf(
   return { file: display, inProject, absFile: norm === display ? undefined : norm };
 }
 
-/** One trace action's call site: the innermost in-project frame plus every frame. */
-export interface ActionCallsite {
-  /** `file:line` of the innermost in-project frame — matches the reporter's step location. */
-  location: string;
-  frames: Array<{ file: string; line: number; function: string | null; inProject: boolean }>;
+/**
+ * Each runner action's library call with a stack in the `.stacks` file: the first that ran for it. A runner action
+ * records its own stack inline, a library call in the `.stacks` file.
+ */
+function libraryTwins(parsed: ParsedTraceData, stacks: TraceStacksIndex | null): Map<string, string> {
+  const twins = new Map<string, string>();
+  if (!stacks) return twins;
+  for (const a of parsed.actions) {
+    if (a.stepId && a.stepId !== a.callId && !twins.has(a.stepId) && stacks.byCallId.get(a.callId)?.length) {
+      twins.set(a.stepId, a.callId);
+    }
+  }
+  return twins;
 }
 
 /**
- * The call stack of every action that has one, as lightweight display frames
- * (no source windows), for correlating steps with the code that called them on
- * the failure timeline. Reads only the stacks index already parsed from the
- * trace — no extra ZIP access. The `location` is the innermost in-project
- * frame's `file:line`, which is what the reporter records as a step's call site.
+ * The model's actions, in order, each with when it started and its call stack as lightweight display frames (no
+ * source windows): what the failure timeline joins its steps to (`joinStepsToActions`). An action's frames are its
+ * own in the `.stacks` file, else those of the library call that ran for it, else the stack it recorded inline.
  */
-export function buildActionCallsites(
+export function buildTimelineTraceActions(
   parsed: ParsedTraceData | null,
   stacks: TraceStacksIndex | null,
+  model: TraceModel | null,
   options: { knownTestFilePath?: string | null } = {},
-): ActionCallsite[] {
-  if (!parsed || !stacks || stacks.byCallId.size === 0) return [];
+): TimelineTraceAction[] {
+  if (!parsed || !model) return [];
   const known = normalizeSlashes(options.knownTestFilePath ?? '').replace(/^\.\//, '');
-  const root = deriveProjectRoot(stacks.files, known);
-
-  const result: ActionCallsite[] = [];
-  for (const action of parsed.actions) {
-    const raw = stacks.byCallId.get(action.callId);
-    if (!raw?.length) continue;
-    const frames: ActionCallsite['frames'] = [];
-    for (const [fileIdx, line, , functionName] of raw) {
-      const absPath = stacks.files[fileIdx];
-      if (absPath === undefined) continue;
-      const { file, inProject } = displayPathOf(absPath, root, known);
-      frames.push({ file, line, function: functionName ?? null, inProject });
-    }
-    if (frames.length === 0) continue;
-    const anchor = frames.find((f) => f.inProject) ?? frames[0]!;
-    result.push({ location: `${anchor.file}:${anchor.line}`, frames });
+  const inlineOf = new Map<string, TraceSourceFrame[]>();
+  for (const a of parsed.actions) {
+    if (a.inlineStack?.length && !inlineOf.has(a.callId)) inlineOf.set(a.callId, a.inlineStack);
   }
-  return result;
+  const inlineFiles = [...inlineOf.values()].flatMap((frames) => frames.map((f) => f.file));
+  const root = deriveProjectRoot([...(stacks?.files ?? []), ...inlineFiles], known);
+  const twins = libraryTwins(parsed, stacks);
+  return model.actions.map((action) => {
+    const own = stacks?.byCallId.get(action.id);
+    const twin = twins.get(action.id);
+    const raw = own?.length ? own : twin ? stacks?.byCallId.get(twin) : undefined;
+    const recorded = raw?.length
+      ? raw.flatMap(([fileIdx, line, , functionName]) => {
+          const file = stacks!.files[fileIdx];
+          return file === undefined ? [] : [{ file, line, function: functionName }];
+        })
+      : (inlineOf.get(action.id) ?? []);
+    const frames: NonNullable<TimelineTraceAction['frames']> = recorded.map((frame) => {
+      const { file, inProject } = displayPathOf(frame.file, root, known);
+      return { file, line: frame.line, function: frame.function ?? null, inProject };
+    });
+    return {
+      id: action.id,
+      title: action.title,
+      kind: action.kind,
+      start: action.start,
+      location: action.location ?? null,
+      ...(frames.length > 0 ? { frames } : {}),
+    };
+  });
 }
 
 /**
@@ -305,10 +328,8 @@ function stackOfAction(
   if (!action) return { action: null, frames: null };
   const own = stacks.byCallId.get(callId);
   if (own?.length) return { action, frames: own };
-  const twin = parsed.actions.find(
-    (a) => a.stepId === callId && a.callId !== callId && stacks.byCallId.get(a.callId)?.length,
-  );
-  return { action, frames: twin ? stacks.byCallId.get(twin.callId)! : null };
+  const twin = libraryTwins(parsed, stacks).get(callId);
+  return { action, frames: twin ? stacks.byCallId.get(twin)! : null };
 }
 
 /**
@@ -573,11 +594,23 @@ export function buildTraceNetwork(
         }
       : null;
 
+  // The trace model's actions read the trace's clock through its wall clock when it has one: the waterfall's zero on
+  // that clock lets a view place a request against an action. Wall-clock starts match only a model that has one too.
+  const wall = parsed ? wallClockOf(parsed.contexts) : null;
+  const origin = monotonic
+    ? wall
+      ? wall(timelineStart)
+      : Math.round(timelineStart)
+    : wall
+      ? timelineStart
+      : undefined;
+
   return {
     status: 'ok',
     requests,
     timelineDuration,
     failingWindow,
+    ...(origin !== undefined ? { origin } : {}),
     truncated,
     totalBeforeCap: ordered.length,
   };
@@ -712,17 +745,28 @@ function actionHasSnapshot(a: TraceAction): boolean {
   return !!(a.ariaSnapshotBefore || a.ariaSnapshotAfter || a.screenshotBefore || a.screenshotAfter);
 }
 
-/** The trace-relative file recorded for one action's snapshot phase, or null. */
+/** A snapshot phase a query names: `before`, `action` (the input-time capture) or `after`; null for anything else. */
+export function snapshotPhaseOf(value: unknown): TraceSnapshotPhase | null {
+  return value === 'before' || value === 'action' || value === 'after' ? value : null;
+}
+
+/**
+ * The trace-relative file recorded for one action's snapshot phase, or null. `after` is the last capture after the
+ * action began, its input-time one when it has no `after` one.
+ */
 export function resolveSnapshotFile(
   parsed: ParsedTraceData | null,
   callId: string,
   kind: 'aria' | 'screen',
-  phase: 'before' | 'after',
+  phase: TraceSnapshotPhase,
 ): string | null {
   const action = parsed ? capturingAction(parsed.actions, callId) : undefined;
   if (!action) return null;
-  if (kind === 'aria') return (phase === 'before' ? action.ariaSnapshotBefore : action.ariaSnapshotAfter) ?? null;
-  return (phase === 'before' ? action.screenshotBefore : action.screenshotAfter) ?? null;
+  const files =
+    kind === 'aria'
+      ? { before: action.ariaSnapshotBefore, action: action.ariaSnapshotAction, after: action.ariaSnapshotAfter }
+      : { before: action.screenshotBefore, action: action.screenshotAction, after: action.screenshotAfter };
+  return files[phase] ?? null;
 }
 
 /**

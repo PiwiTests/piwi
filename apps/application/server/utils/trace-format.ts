@@ -43,9 +43,6 @@ const REPORTER_ATTACHMENTS = ignored(
 const REPORTER_ANNOTATIONS = ignored(
   "the reporter sends the test's annotations with its result; an imported trace's are not shown",
 );
-const REPORTER_OUTPUT = ignored(
-  "the reporter sends the test's output with its result; an imported trace's is not shown",
-);
 const ACTION_KEYS: Record<string, TraceFormatUse> = {
   type: TYPE,
   callId: read('the action, in every view that names one'),
@@ -93,8 +90,10 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         error: read("the action's error, and which action failed"),
         afterSnapshot: read("the action's after snapshot, named in a v8 trace"),
         annotations: REPORTER_ANNOTATIONS,
-        attachments: REPORTER_ATTACHMENTS,
-        result: ignored('the value a call returned is not shown'),
+        attachments: read(
+          'the names and types of the attachments an action made, marked in the action list and shown under the action',
+        ),
+        result: read("readCallResult: the value a call returned, in the action's details"),
         point: ignored('the point an action clicked is read from its `input` event'),
       },
     },
@@ -113,8 +112,8 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       keys: {
         type: TYPE,
         callId: CALL_ID,
-        point: read('the pointer drawn on the page'),
-        box: ignored("the target's box is not drawn"),
+        point: read("the pointer drawn on the page and over the screenshot at the action's input"),
+        box: read("the target's box drawn over the screenshot at the action's input"),
         inputSnapshot: ignored("the snapshot of the input's moment: the action's after snapshot stands for it"),
       },
     },
@@ -173,23 +172,23 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       keys: { type: TYPE, snapshot: read('the request, by the keys `snapshotKeys` lists') },
     },
     'aria-snapshot': {
-      use: read("an action's accessibility tree, before and after it"),
+      use: read("an action's accessibility tree, before it, at its input and after it"),
       keys: {
         type: TYPE,
         callId: CALL_ID,
         file: read('the archive entry holding the tree'),
-        phase: read('before or after the action'),
+        phase: read('before the action, at its input (`action`) or after it'),
         pageId: ignored('the action names the page'),
         timestamp: ignored("the action's own times place it"),
       },
     },
     screenshot: {
-      use: read("an action's screenshot, before and after it"),
+      use: read("an action's screenshot, before it, at its input and after it"),
       keys: {
         type: TYPE,
         callId: CALL_ID,
         file: read('the archive entry holding the image'),
-        phase: read('before or after the action'),
+        phase: read('before the action, at its input (`action`) or after it'),
         pageId: ignored('the action names the page'),
         timestamp: ignored("the action's own times place it"),
       },
@@ -220,12 +219,22 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       },
     },
     stdout: {
-      use: REPORTER_OUTPUT,
-      keys: { type: TYPE, text: ignored('see the type'), timestamp: ignored('see the type') },
+      use: read("parseTraceTexts: what the test wrote to stdout, the trace model's events"),
+      keys: {
+        type: TYPE,
+        text: read('what the test wrote'),
+        base64: read('what the test wrote as a Buffer'),
+        timestamp: read('its place on the time axis'),
+      },
     },
     stderr: {
-      use: REPORTER_OUTPUT,
-      keys: { type: TYPE, text: ignored('see the type'), timestamp: ignored('see the type') },
+      use: read("parseTraceTexts: what the test wrote to stderr, the trace model's events"),
+      keys: {
+        type: TYPE,
+        text: read('what the test wrote'),
+        base64: read('what the test wrote as a Buffer'),
+        timestamp: read('its place on the time axis'),
+      },
     },
   },
   snapshotKeys: {
@@ -311,9 +320,9 @@ export const TRACE_FORMAT: TraceFormatInventory = {
     console: read('a console message, in an older trace format'),
     __create__: read('a request, in an older trace format'),
     __update__: read("a request's response, in an older trace format"),
-    page: ignored('the pages a trace opened are not listed'),
-    pageClosed: ignored('the pages a trace opened are not listed'),
-    dialog: ignored('a dialog the page opened is not listed'),
-    download: ignored('a download is not listed'),
+    page: read("a page opened, and the page that opened it: the trace model's pages and events"),
+    pageClosed: read("a page closed: the trace model's pages and events"),
+    dialog: read("a dialog a page opened, its type and message: the trace model's events"),
+    download: read("a download a page started, its file name and URL: the trace model's events"),
   },
 };

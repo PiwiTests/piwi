@@ -299,9 +299,12 @@ describe('buildFailureTimeline', () => {
             error: 'not enabled',
           },
         ],
-        traceCallsites: [
+        traceActions: [
           {
-            location: 'pages/checkout.ts:42',
+            id: 'call@7',
+            title: 'click Pay',
+            kind: 'api',
+            location: { file: '/srv/ci/e2e/pages/checkout.ts', line: 42, column: 10 },
             frames: [
               { file: 'pages/checkout.ts', line: 42, function: 'CheckoutPage.pay', inProject: true },
               { file: 'tests/checkout.spec.ts', line: 23, function: 'test body', inProject: true },
@@ -311,6 +314,7 @@ describe('buildFailureTimeline', () => {
         ],
       });
       const step = tl.lanes.steps[0]!;
+      expect(step.actionId).toBe('call@7');
       expect(step.origin).toEqual({
         file: 'pages/checkout.ts',
         line: 42,
@@ -322,16 +326,25 @@ describe('buildFailureTimeline', () => {
     });
 
     test('matches an absolute step location to a project-relative or shortened trace call site', () => {
-      const frames = (fn: string) => [{ file: 'pages/checkout.ts', line: 42, function: fn, inProject: true }];
-      const build = (location: string, callsite: string) =>
-        buildFailureTimeline({
+      // An action the step does not join (no call site of its own) lends its frames by the line it was called on.
+      const build = (location: string, callsite: string) => {
+        const [, file, line] = /^(.+):(\d+)$/.exec(callsite)!;
+        return buildFailureTimeline({
           startedAt: T0,
           duration: 1_000,
           status: 'failed',
           specFile: 'tests/checkout.spec.ts',
           steps: [{ title: 'click Pay', category: 'action', duration: 1_000, startTime: T0, location, error: 'x' }],
-          traceCallsites: [{ location: callsite, frames: frames('CheckoutPage.pay') }],
+          traceActions: [
+            {
+              id: 'call@1',
+              title: 'Click',
+              kind: 'api',
+              frames: [{ file: file!, line: Number(line), function: 'CheckoutPage.pay', inProject: true }],
+            },
+          ],
         }).lanes.steps[0]!;
+      };
 
       // The reporter records the machine path; the trace reads relative to the project.
       expect(build('/srv/ci/workspace/e2e/pages/checkout.ts:42:10', 'pages/checkout.ts:42').group).toBe(
@@ -349,6 +362,97 @@ describe('buildFailureTimeline', () => {
       expect(build('/srv/e2e/subpages/checkout.ts:42:10', 'pages/checkout.ts:42').group).toBeNull();
       // Another line is another call site.
       expect(build('/srv/e2e/pages/checkout.ts:43:10', 'pages/checkout.ts:42').group).toBeNull();
+    });
+
+    test('each iteration of a loop takes the call stack of its own action', () => {
+      const action = (n: number, callerLine: number) => ({
+        id: `call@${n}`,
+        title: "Fill getByLabel('Quantity')",
+        kind: 'api',
+        location: { file: '/srv/e2e/pages/cart.ts', line: 12, column: 5 },
+        frames: [
+          { file: 'pages/cart.ts', line: 12, function: 'CartPage.setQuantity', inProject: true },
+          { file: 'tests/cart.spec.ts', line: callerLine, function: 'test body', inProject: true },
+        ],
+      });
+      const step = (n: number) => ({
+        title: "Fill getByLabel('Quantity')",
+        category: 'pw:api',
+        duration: 100,
+        startTime: T0 + n * 200,
+        location: '/srv/e2e/pages/cart.ts:12:5',
+      });
+      const tl = buildFailureTimeline({
+        startedAt: T0,
+        duration: 1_000,
+        status: 'passed',
+        specFile: 'tests/cart.spec.ts',
+        steps: [step(0), step(1), step(2)],
+        traceActions: [action(1, 20), action(2, 21), action(3, 22)],
+      });
+      expect(tl.lanes.steps.map((s) => s.actionId)).toEqual(['call@1', 'call@2', 'call@3']);
+      expect(tl.lanes.steps.map((s) => s.origin?.chain[0]?.line)).toEqual([20, 21, 22]);
+    });
+
+    test('a step the trace titles otherwise joins the action of its kind on its line', () => {
+      const at = (line: number, column: number) => ({ file: '/w/tests/login.spec.ts', line, column });
+      const tl = buildFailureTimeline({
+        startedAt: T0,
+        duration: 1_000,
+        status: 'passed',
+        specFile: 'tests/login.spec.ts',
+        steps: [
+          {
+            title: 'Fill "hunter2" getByLabel(\'Password\')',
+            category: 'pw:api',
+            duration: 100,
+            startTime: T0,
+            location: 'tests/login.spec.ts:8:20',
+          },
+        ],
+        traceActions: [
+          { id: 'call@3', title: 'Navigate to "/login"', kind: 'api', location: at(7, 14) },
+          { id: 'call@4', title: "Fill getByLabel('Password')", kind: 'api', location: at(8, 20) },
+        ],
+      });
+      expect(tl.lanes.steps[0]!.actionId).toBe('call@4');
+    });
+
+    test('a step whose action has no stack takes the frames of the first action called on its line', () => {
+      // `expect(await cart.total()).toBe(5)`: the assertion records no stack, the evaluate on its line does.
+      const at = { file: '/srv/e2e/pages/cart.ts', line: 20, column: 12 };
+      const tl = buildFailureTimeline({
+        startedAt: T0,
+        duration: 1_000,
+        status: 'passed',
+        specFile: 'tests/cart.spec.ts',
+        steps: [
+          {
+            title: 'Expect "toBe"',
+            category: 'assertion',
+            duration: 10,
+            startTime: T0,
+            location: '/srv/e2e/pages/cart.ts:20:12',
+          },
+        ],
+        traceActions: [
+          {
+            id: 'call@7',
+            title: 'Evaluate',
+            kind: 'api',
+            location: { ...at, column: 30 },
+            frames: [
+              { file: 'pages/cart.ts', line: 20, function: 'CartPage.total', inProject: true },
+              { file: 'tests/cart.spec.ts', line: 30, function: 'test body', inProject: true },
+            ],
+          },
+          { id: 'call@8', title: 'Expect "toBe"', kind: 'expect', location: at },
+        ],
+      });
+      const step = tl.lanes.steps[0]!;
+      expect(step.actionId).toBe('call@8');
+      expect(step.origin?.function).toBe('CartPage.total');
+      expect(step.origin?.chain[0]?.line).toBe(30);
     });
 
     test('falls back to the reporter call-site location when there is no trace', () => {

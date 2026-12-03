@@ -1,0 +1,17 @@
+{"type": "context-options", "origin": "library", "browserName": "chromium", "platform": "linux", "wallTime": 1796200000000, "monotonicTime": 1000, "playwrightVersion": "1.65.1", "sdkLanguage": "javascript", "options": {"viewport": {"width": 1280, "height": 720}}}
+{"type": "before", "callId": "call@1", "startTime": 1100, "class": "Frame", "method": "goto", "params": {"url": "https://shop.test/checkout"}, "pageId": "page@1"}
+{"type": "log", "callId": "call@1", "time": 1101, "message": "navigating to \"https://shop.test/checkout\", waiting until \"load\""}
+{"type": "after", "callId": "call@1", "endTime": 1300}
+{"type": "before", "callId": "call@2", "startTime": 1400, "class": "Frame", "method": "click", "params": {"selector": "internal:role=button[name=\"Pay\"i]", "strict": true}, "pageId": "page@1"}
+{"type": "log", "callId": "call@2", "time": 1401, "message": "waiting for getByRole('button', { name: 'Pay' })"}
+{"type": "log", "callId": "call@2", "time": 1411, "message": "  locator resolved to <button id=\"pay\">Pay</button>"}
+{"type": "log", "callId": "call@2", "time": 1421, "message": "attempting click action"}
+{"type": "log", "callId": "call@2", "time": 1431, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1441, "message": "  element is visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1451, "message": "  scrolling into view if needed"}
+{"type": "log", "callId": "call@2", "time": 1461, "message": "  done scrolling"}
+{"type": "log", "callId": "call@2", "time": 1471, "message": "  performing click action"}
+{"type": "log", "callId": "call@2", "time": 1481, "message": "  click action done"}
+{"type": "log", "callId": "call@2", "time": 1491, "message": "  waiting for scheduled navigations to finish"}
+{"type": "log", "callId": "call@2", "time": 1501, "message": "  navigations have finished"}
+{"type": "after", "callId": "call@2", "endTime": 1700}

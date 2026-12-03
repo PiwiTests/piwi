@@ -892,13 +892,14 @@ describe('media wiring', () => {
   });
 
   // The run page's Video tab plays the final attempts of the newest run of project 1, so a few short tests there carry
-  // a video of their own, in no cluster. Those rows are that tab's demo reel and are left out; every other trace and
-  // video is checked.
+  // a video of their own, in no cluster. Those rows are that tab's demo reel and are left out, as are the traces of the
+  // flaky discount test's two attempts (checked below); every other trace and video is checked.
   test('trace/video/screenshot attachments are wired to the most recent failing execution of their case', () => {
     const attachments = q(`
       select f.id, f.type, f.test_runs_case_id, trc.test_case_id, trc.failure_cluster_id
       from files f join test_runs_cases trc on trc.id = f.test_runs_case_id
       where (f.path like 'demo/traces/%' or f.path like 'demo/videos/%')
+        and f.path not like 'demo/traces/cart-discount-%'
         and not (
           f.path like 'demo/videos/%' and trc.failure_cluster_id is null
           and trc.test_run_id = (select id from test_runs where project_id = 1 order by start_time desc, id desc limit 1)
@@ -911,6 +912,20 @@ describe('media wiring', () => {
       )[0]!.m as number;
       expect(a.test_runs_case_id, `files #${a.id} (${a.type})`).toBe(maxId);
     }
+  });
+
+  test("the flaky discount test's newest flaky run keeps a trace of each of its attempts", () => {
+    const rows = q(`
+      select f.path, trc.status, trc.retries, trc.test_run_id, trc.test_case_id
+      from files f join test_runs_cases trc on trc.id = f.test_runs_case_id
+      where f.path like 'demo/traces/cart-discount-%' order by trc.retries
+    `);
+    expect(rows.map((r) => [r.path, r.status, r.retries])).toEqual([
+      ['demo/traces/cart-discount-failed-attempt.zip', 'failed', 0],
+      ['demo/traces/cart-discount-retry.zip', 'passed', 1],
+    ]);
+    expect(rows[0]!.test_run_id).toBe(rows[1]!.test_run_id);
+    expect(rows[0]!.test_case_id).toBe(rows[1]!.test_case_id);
   });
 
   test('the visual diff overlay references a baseline that is a real passing execution', () => {
@@ -1280,7 +1295,7 @@ const EXPECT_KEYS = new Set([
 ]);
 const ROUTE_ENTITIES = [
   { pattern: /^\/test-cases\/(\d+)(?:[?#]|$)/, key: 'testCase' },
-  { pattern: /^\/test-run-cases\/(\d+)(?:[?#]|$)/, key: 'execution' },
+  { pattern: /^\/test-run-cases\/(\d+)(?:\/trace)?(?:[?#]|$)/, key: 'execution' },
   { pattern: /^\/projects\/(\d+)(?:\/coverage)?(?:[?#]|$)/, key: 'project' },
   { pattern: /^\/failure-clusters\/(\d+)(?:[?#]|$)/, key: 'cluster' },
   { pattern: /^\/test-runs\/(\d+)(?:[?#]|$)/, key: 'run' },

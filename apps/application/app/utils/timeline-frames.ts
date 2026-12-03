@@ -21,6 +21,14 @@ export interface PlacedFramePage {
   frames: PlacedFrame[];
 }
 
+/** The trace's screencast as the Timeline's parts show it: its pages, a frame's URL, and whether the list is a sample. */
+export interface ScreenFrames {
+  pages: PlacedFramePage[];
+  url: (name: string) => string;
+  /** The list is an even sample of the frames: no tile or line may say no new frame was painted. */
+  sampled: boolean;
+}
+
 /**
  * A trace whose test started further than this from the execution's own start
  * was recorded at another time than the execution (a fixture, a trace attached

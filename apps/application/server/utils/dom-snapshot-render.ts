@@ -26,7 +26,10 @@ import { sanitizePageInteraction } from '#shared/page-interaction';
 import { CHILD_FRAME_OWN_ATTRS, FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
 import {
   capturingAction,
+  frameSnapshotMoment,
+  momentSnapshotName,
   pageActionOf,
+  snapshotCallIds,
   type ParsedTraceData,
   type TraceAction,
   type TraceFrameSnapshot,
@@ -866,10 +869,13 @@ export interface DomSnapshotResult {
   availableSources?: DomSnapshotSource[];
 }
 
-/** One action's snapshot moment: the page before it ran, or after it. */
+/** One action's snapshot moment: the page before it ran, at its input, or after it. */
 export interface SnapshotMoment {
   callId: string;
-  phase: 'before' | 'after';
+  /** Before the action, at its input, or after it. */
+  phase: 'before' | 'action' | 'after';
+  /** Render this moment's snapshot or none: never the failure-time page in its place. */
+  exact?: boolean;
 }
 
 /** Longest `callId` a snapshot request may name. */
@@ -877,12 +883,18 @@ const MAX_CALL_ID_CHARS = 200;
 
 /**
  * The snapshot moment a request names with `callId` and `phase` query
- * parameters, or undefined when it names none (or a malformed one).
+ * parameters (`exact=1`: that moment or none), or undefined when it names none
+ * (or a malformed one). A moment asked for exactly that the query cannot name
+ * names no action, so it renders none rather than the failure-time page.
  */
 export function snapshotMomentFromQuery(query: Record<string, unknown>): SnapshotMoment | undefined {
   const { callId, phase } = query;
-  if (typeof callId !== 'string' || !callId || callId.length > MAX_CALL_ID_CHARS) return undefined;
-  return phase === 'before' || phase === 'after' ? { callId, phase } : undefined;
+  const exact = query.exact === '1' || query.exact === 'true';
+  const named = typeof callId === 'string' && !!callId && callId.length <= MAX_CALL_ID_CHARS;
+  if (!named || (phase !== 'before' && phase !== 'action' && phase !== 'after')) {
+    return exact ? { callId: '', phase: 'after', exact: true } : undefined;
+  }
+  return exact ? { callId, phase, exact: true } : { callId, phase };
 }
 
 /**
@@ -896,9 +908,9 @@ export function pointerAt(
   data: Pick<ParsedTraceData, 'actions' | 'frameSnapshots'>,
   snapshot: TraceFrameSnapshot,
 ): { x: number; y: number } | null {
-  const name = snapshot.snapshotName ?? '';
-  const callId = snapshot.callId ?? name.slice(name.indexOf('@') + 1);
-  const phase = snapshot.phase ?? name.slice(0, name.indexOf('@'));
+  const moment = frameSnapshotMoment(snapshot);
+  if (!moment) return null;
+  const { callId, phase } = moment;
   const own = capturingAction(data.actions, callId);
   const index = own ? data.actions.indexOf(own) : -1;
   if (index < 0) return null;
@@ -969,12 +981,12 @@ function renderStyledOrLean(
 /**
  * Pick and render the failure-time DOM from parsed trace data: the failing
  * action's after-snapshot (the page when the error was raised, the moment the
- * failure screenshot and the failing aria tree show), falling back to its
- * action snapshot, then its before-snapshot. A runner action (`Test.*`) records
+ * failure screenshot and the failing aria tree show), falling back to the
+ * snapshot an older trace names on the action itself, then its before-snapshot. A runner action (`Test.*`) records
  * none, so the page-side action it drove stands in, in the same order. Finally
  * the frame's last recorded snapshot (final page state). `at` names one
  * action's snapshot to render first — the DOM beside a screenshot of the same
- * moment.
+ * moment; with `exact`, that one or none.
  */
 export function extractDomSnapshot(
   data: ParsedTraceData,
@@ -986,7 +998,16 @@ export function extractDomSnapshot(
 
   const fa = data.failingAction;
   const pageAction = pageActionOf(data, fa);
-  const named = at ? capturingAction(data.actions, at.callId) : undefined;
+  const named = at?.callId ? capturingAction(data.actions, at.callId) : undefined;
+  // A moment of a runner step is any of the step's calls': the trace model lists it so.
+  const momentOf = (phase: SnapshotMoment['phase']) =>
+    at?.callId
+      ? momentSnapshotName(
+          data.frameSnapshots,
+          [...new Set([named?.callId ?? at.callId, ...snapshotCallIds(data.actions, at.callId)])],
+          phase,
+        )
+      : undefined;
   const failureCandidates = [
     fa?.afterSnapshot,
     fa?.snapshotName,
@@ -1000,8 +1021,14 @@ export function extractDomSnapshot(
   const last = mains[mains.length - 1];
   if (last?.snapshotName && !failureCandidates.includes(last.snapshotName)) failureCandidates.push(last.snapshotName);
   const failureName = failureCandidates.find((name) => data.frameSnapshots.some((s) => s.snapshotName === name));
-  const asked = at?.phase === 'before' ? named?.beforeSnapshot : (named?.afterSnapshot ?? named?.snapshotName);
-  const candidates = asked ? [asked, ...failureCandidates] : failureCandidates;
+  const asked =
+    at?.phase === 'before'
+      ? (named?.beforeSnapshot ?? momentOf('before'))
+      : at?.phase === 'action'
+        ? momentOf('action')
+        : (named?.afterSnapshot ?? named?.snapshotName ?? momentOf('after'));
+  const fallback = at?.exact ? [] : failureCandidates;
+  const candidates = asked ? [asked, ...fallback] : fallback;
 
   for (const name of candidates) {
     const result = renderSanitizedSnapshot(data.frameSnapshots, name, capChars, options);

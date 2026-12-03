@@ -8,6 +8,7 @@
  *
  * We only parse what is useful for the diagnosis context and DOM snapshots.
  */
+import { snapshotPhase, type SnapshotPhase } from '@piwitests/core/live-inspect';
 import { hideSecretsInText } from '@piwitests/core/mask';
 import { hideTypedStepTitle, stepLabel } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
@@ -15,6 +16,7 @@ import { pageErrorStackPlace, pageErrorText } from '#shared/error-text';
 import { sameCodeLocation } from '#shared/step-tree';
 import { traceCallAction } from '#shared/video-actions';
 import { safeStorageSegment } from './sanitize-filename';
+import { readCallResult } from './trace-call-values';
 
 /** A source position, as a trace records a call site or an error's stack frame. */
 export interface TraceSourceFrame {
@@ -56,28 +58,40 @@ export interface TraceAction {
   inlineStack?: TraceSourceFrame[];
   wallTime?: number;
   log?: string[];
+  /** What the call returned, each part of its result written as the trace viewer prints it (`readCallResult`). */
+  result?: Record<string, string>;
+  /** The attachments a runner action made (`testInfo.attach`): their names and types, their bodies left out. */
+  attachments?: Array<{ name: string; contentType: string }>;
   snapshotName?: string;
   beforeSnapshot?: string;
   afterSnapshot?: string;
   /**
    * Trace-relative path of the aria-tree JSON captured before / after this
    * action (`aria/<callId>-<phase>.json`), present when the trace was recorded
-   * with `snapshots.aria` (Playwright 1.63+).
+   * with `snapshots.aria` (Playwright 1.63+). `After` is the last capture after
+   * the action began: its `after` one, else its input-time one, which
+   * `ariaSnapshotAction` also names.
    */
   ariaSnapshotBefore?: string;
+  ariaSnapshotAction?: string;
   ariaSnapshotAfter?: string;
   /**
-   * Trace-relative path of the PNG captured before / after this action
-   * (`screenshots/<callId>-<phase>.png`), present when the trace was recorded
-   * with `snapshots.screen`.
+   * Trace-relative path of the PNG captured before / at the input of / after
+   * this action (`screenshots/<callId>-<phase>.png`), present when the trace was
+   * recorded with `snapshots.screen`; `After` as for the aria tree.
    */
   screenshotBefore?: string;
+  screenshotAction?: string;
   screenshotAfter?: string;
   /**
    * Where the action put the mouse, in viewport pixels: the `point` of its
    * `input` event, recorded for a pointer action (click, hover, `mouse.move`…).
    */
   point?: { x: number; y: number };
+  /** The box of the element the action acted on at its input, in viewport pixels: the `box` of its `input` event. */
+  box?: { x: number; y: number; width: number; height: number };
+  /** The viewport of the browser context the action's `input` event was recorded in, when it set one. */
+  inputViewport?: { width: number; height: number };
 }
 
 export interface TraceConsoleEntry {
@@ -91,6 +105,26 @@ export interface TraceConsoleEntry {
    */
   location?: string | { url?: string; lineNumber?: number; columnNumber?: number; line?: number; column?: number };
 }
+
+/** What the test wrote to its standard output or error, as the runner's trace records it. */
+export interface TraceOutputEntry {
+  stream: 'stdout' | 'stderr';
+  /** At most {@link MAX_OUTPUT_TEXT} characters of it. */
+  text: string;
+  timestamp: number;
+}
+
+/** A page the trace saw opened or closed, a dialog a page opened, or a download a page started. */
+export type TracePageEvent =
+  | { kind: 'page-open'; pageId: string; openerPageId?: string; timestamp: number }
+  | { kind: 'page-close'; pageId: string; timestamp: number }
+  | { kind: 'dialog'; pageId?: string; dialogType: string; message: string; timestamp: number }
+  | { kind: 'download'; pageId?: string; url: string; suggestedFilename: string; timestamp: number };
+
+/** The most output entries and page events a parsed trace keeps, and the longest text of one entry. */
+const MAX_OUTPUT_ENTRIES = 10_000;
+const MAX_PAGE_EVENTS = 10_000;
+const MAX_OUTPUT_TEXT = 4000;
 
 export interface TraceNetworkRequest {
   url: string;
@@ -147,8 +181,9 @@ export interface TraceContextOptions {
 }
 
 /**
- * The options of a browser context Piwi shows and stores: how the page was emulated. The others can carry a credential
- * (`httpCredentials`, `extraHTTPHeaders`, `storageState`, `proxy`) and are never read.
+ * The options of a browser context Piwi shows and stores: how the page was emulated, the fields of a run's
+ * `BrowserConfig`. The others can carry a credential (`httpCredentials`, `extraHTTPHeaders`, `storageState`, `proxy`)
+ * and are never read.
  */
 export const SHOWN_CONTEXT_OPTIONS = [
   'viewport',
@@ -157,7 +192,11 @@ export const SHOWN_CONTEXT_OPTIONS = [
   'hasTouch',
   'locale',
   'timezoneId',
+  'geolocation',
   'colorScheme',
+  'reducedMotion',
+  'forcedColors',
+  'contrast',
   'offline',
   'bypassCSP',
   'javaScriptEnabled',
@@ -207,6 +246,12 @@ export interface ParsedTraceData {
   contexts: TraceContextOptions[];
   /** Top-level `error` events — present when the trace recorded a failure. */
   errors: TraceErrorEvent[];
+  /** What the test wrote to stdout and stderr, in trace order (a runner's trace only). */
+  output: TraceOutputEntry[];
+  /** The pages opened and closed, the dialogs and the downloads, in trace order. */
+  pageEvents: TracePageEvent[];
+  /** The browser context each page was recorded in, as its index in `contexts`. */
+  pageContexts?: Record<string, number>;
   /** All parsed events (raw), for building the summary. */
   eventCount: number;
   /** True when the failing action was identified by timeout fallback (no action had an error). */
@@ -331,6 +376,59 @@ function pageErrorEntry(params: unknown, timestamp: number): TraceConsoleEntry |
   return { type: 'pageerror', text, timestamp, location: placed ?? undefined };
 }
 
+/** A page's event (`page`, `pageClosed`, `dialog`, `download`) as the parser keeps it, or null for any other event. */
+function readPageEvent(method: unknown, params: unknown, timestamp: number): TracePageEvent | null {
+  if (!params || typeof params !== 'object') return null;
+  const p = params as Record<string, unknown>;
+  const pageId = typeof p.pageId === 'string' ? p.pageId : undefined;
+  const text = (value: unknown) => (typeof value === 'string' ? value.slice(0, MAX_OUTPUT_TEXT) : '');
+  if (method === 'page' && pageId) {
+    return typeof p.openerPageId === 'string'
+      ? { kind: 'page-open', pageId, openerPageId: p.openerPageId, timestamp }
+      : { kind: 'page-open', pageId, timestamp };
+  }
+  if (method === 'pageClosed' && pageId) return { kind: 'page-close', pageId, timestamp };
+  if (method === 'dialog') {
+    return { kind: 'dialog', pageId, dialogType: text(p.type) || 'dialog', message: text(p.message), timestamp };
+  }
+  if (method === 'download') {
+    return { kind: 'download', pageId, url: text(p.url), suggestedFilename: text(p.suggestedFilename), timestamp };
+  }
+  return null;
+}
+
+/**
+ * The text of what the test wrote as a `Buffer`, which the trace holds as base64 (a spawned process's output piped to
+ * its own), at most `max` characters of it; empty when it is no base64.
+ */
+function base64Text(base64: string, max: number): string {
+  try {
+    const binary = atob(base64.slice(0, Math.ceil((max * 16) / 3 / 4) * 4));
+    const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes).slice(0, max);
+  } catch {
+    return '';
+  }
+}
+
+/** Whether a value is a finite number. */
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden. */
+function readAttachments(value: unknown): TraceAction['attachments'] {
+  if (!Array.isArray(value)) return undefined;
+  const attachments = value
+    .filter((item): item is { name: string; contentType?: unknown } => typeof item?.name === 'string')
+    .slice(0, 50)
+    .map((item) => ({
+      name: hideSecretsInText(item.name).slice(0, 200),
+      contentType: typeof item.contentType === 'string' ? item.contentType.slice(0, 100) : 'application/octet-stream',
+    }));
+  return attachments.length ? attachments : undefined;
+}
+
 /** A thrown value that is no `Error` as Playwright serializes it (`{ s: 'boom' }`, `{ n: 42 }`), as text. */
 function thrownValueText(value: unknown): string {
   if (!value || typeof value !== 'object') return '';
@@ -347,6 +445,15 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
   const screencastFrames: TraceScreencastFrame[] = [];
   const contexts: TraceContextOptions[] = [];
   const errors: TraceErrorEvent[] = [];
+  const output: TraceOutputEntry[] = [];
+  const pageEvents: TracePageEvent[] = [];
+  // Each trace file opens with its context's options, so a page belongs to the context read last when it first shows.
+  const pageContexts: Record<string, number> = {};
+  const seePage = (id: unknown) => {
+    if (typeof id === 'string' && id && contexts.length > 0 && !Object.hasOwn(pageContexts, id)) {
+      pageContexts[id] = contexts.length - 1;
+    }
+  };
 
   // Map callId → beforeSnapshot/afterSnapshot from before/after events
   const beforeSnapshots = new Map<string, string>();
@@ -365,6 +472,9 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
 
   for (const evt of events) {
     const type = evt.type as string;
+    seePage(evt.pageId);
+    if (type === 'frame-snapshot') seePage((evt.snapshot as { pageId?: unknown } | undefined)?.pageId);
+    if (type === 'event') seePage((evt.params as { pageId?: unknown } | undefined)?.pageId);
 
     // Fold in any timestamp this event carries so traceEndTime tracks the last
     // moment the trace recorded (used as an upper bound for timed-out actions).
@@ -415,6 +525,10 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         if (typeof evt.endTime === 'number') action.endTime = evt.endTime;
         const error = unwrapAfterError(evt.error);
         if (error) action.error = error;
+        const result = readCallResult(evt.result, action.method);
+        if (result) action.result = result;
+        const attachments = readAttachments(evt.attachments);
+        if (attachments) action.attachments = attachments;
         // Same v8/v9 split as the `before` event: v9 omits the pointer and emits a
         // `frame-snapshot` with `phase: 'after'`, named `after@${callId}` above.
         const afterSnapshot =
@@ -432,8 +546,17 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       const callId = evt.callId as string;
       const action = callId ? openActions.get(callId) : undefined;
       const point = evt.point as { x?: unknown; y?: unknown } | undefined;
-      if (action && typeof point?.x === 'number' && typeof point.y === 'number') {
-        action.point = { x: point.x, y: point.y };
+      if (action && finite(point?.x) && finite(point?.y)) action.point = { x: point.x, y: point.y };
+      const box = evt.box as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | undefined;
+      if (action && finite(box?.x) && finite(box?.y) && finite(box?.width) && finite(box?.height)) {
+        if (box.width >= 0 && box.height >= 0) {
+          action.box = { x: box.x, y: box.y, width: box.width, height: box.height };
+        }
+      }
+      // Each trace file opens with its context's options: the last read is the context this event was recorded in.
+      const viewport = contexts.at(-1)?.options?.viewport as { width?: unknown; height?: unknown } | undefined;
+      if (action && finite(viewport?.width) && finite(viewport?.height) && viewport.width > 0 && viewport.height > 0) {
+        action.inputViewport = { width: viewport.width, height: viewport.height };
       }
     }
 
@@ -466,9 +589,9 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
 
     // 1.63 aria / screen snapshots: one file per action per phase, keyed to the
     // action's callId (the `before` event opened the action just before). The
-    // recorder emits `before`, an optional input-time `action`, and `after`; the
-    // `action` and `after` phases both stand for "after the action" — `after`
-    // wins because it arrives last in the stream.
+    // recorder emits `before`, an optional input-time `action`, and `after`.
+    // The input-time one is kept as itself, and as the page after the action
+    // until an `after` one arrives, which arrives last in the stream.
     if (type === 'aria-snapshot' || type === 'screenshot') {
       const callId = evt.callId as string;
       const file = evt.file as string | undefined;
@@ -481,6 +604,10 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         } else if (phase === 'action' || phase === 'after') {
           if (type === 'aria-snapshot') action.ariaSnapshotAfter = file;
           else action.screenshotAfter = file;
+          if (phase === 'action') {
+            if (type === 'aria-snapshot') action.ariaSnapshotAction = file;
+            else action.screenshotAction = file;
+          }
         }
       }
     }
@@ -544,6 +671,26 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
 
       // Track after-snapshot for nearby context
       if (pointers.afterSnapshot) afterSnapshots.set(callId, pointers.afterSnapshot);
+    }
+
+    if ((type === 'stdout' || type === 'stderr') && output.length < MAX_OUTPUT_ENTRIES) {
+      const text =
+        typeof evt.text === 'string'
+          ? evt.text.slice(0, MAX_OUTPUT_TEXT)
+          : typeof evt.base64 === 'string'
+            ? base64Text(evt.base64, MAX_OUTPUT_TEXT)
+            : null;
+      const timestamp = evt.timestamp;
+      if (text !== null && typeof timestamp === 'number' && Number.isFinite(timestamp)) {
+        output.push({ stream: type, text, timestamp });
+        if (timestamp > traceEndTime) traceEndTime = timestamp;
+      }
+    }
+
+    if (type === 'event' && pageEvents.length < MAX_PAGE_EVENTS) {
+      const time = typeof evt.time === 'number' ? evt.time : evt.startTime;
+      const pageEvent = typeof time === 'number' ? readPageEvent(evt.method, evt.params, time) : null;
+      if (pageEvent) pageEvents.push(pageEvent);
     }
 
     if (type === 'event' && evt.method === 'pageError') {
@@ -629,6 +776,9 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
     screencastFrames,
     contexts,
     errors,
+    output,
+    pageEvents,
+    pageContexts,
     failingAction,
     failingActionIndex: failingAction ? failingIndex : -1,
     eventCount: events.length,
@@ -791,6 +941,44 @@ export function capturingAction(actions: readonly TraceAction[], callId: string)
     }
   }
   return captured ?? ranFor ?? runner;
+}
+
+/**
+ * A frame snapshot's action and moment: from its own fields, else from its `<phase>@<callId>` name (`input@…` before
+ * 1.63 is the `action` moment), or null for a snapshot of no moment.
+ */
+export function frameSnapshotMoment(snapshot: TraceFrameSnapshot): { callId: string; phase: SnapshotPhase } | null {
+  const phase = snapshotPhase(snapshot as unknown as Record<string, unknown>);
+  const name = snapshot.snapshotName ?? '';
+  const callId = snapshot.callId ?? (name.indexOf('@') > 0 ? name.slice(name.indexOf('@') + 1) : '');
+  return phase && callId ? { callId, phase } : null;
+}
+
+/**
+ * The name of the page's own snapshot (its main frame's) of a moment of an action, from the first of `callIds` that
+ * has one: a runner step's id, then the library calls it ran; undefined when none has one.
+ */
+export function momentSnapshotName(
+  snapshots: readonly TraceFrameSnapshot[],
+  callIds: readonly string[],
+  phase: SnapshotPhase,
+): string | undefined {
+  for (const callId of callIds) {
+    const found = snapshots.find((s) => {
+      if (s.isMainFrame === false || !s.snapshotName) return false;
+      const moment = frameSnapshotMoment(s);
+      return moment?.phase === phase && moment.callId === callId;
+    });
+    if (found) return found.snapshotName;
+  }
+  return undefined;
+}
+
+/** The ids whose snapshots are an action's: its own, then, for a runner step, those of the library calls it ran. */
+export function snapshotCallIds(actions: readonly TraceAction[], callId: string): string[] {
+  const ids = new Set([callId]);
+  for (const action of actions) if (action.class !== 'Test' && action.stepId === callId) ids.add(action.callId);
+  return [...ids];
 }
 
 /** Whether an action holds a screenshot, an accessibility tree or a pointer of its own. */

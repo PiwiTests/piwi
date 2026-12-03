@@ -42,6 +42,8 @@ function traceData(frameSnapshots: TraceFrameSnapshot[]): ParsedTraceData {
     failingActionIndex: -1,
     contexts: [],
     errors: [],
+    output: [],
+    pageEvents: [],
     eventCount: 0,
     timeoutFallback: false,
     traceEndTime: 0,
@@ -1124,6 +1126,120 @@ describe('withPageInteraction — the reporter’s focus, hover and selection', 
     expect(extractDomSnapshot(data, 1_000_000, {}, { callId: 'call@1', phase: 'after' }).atFailure).toBe(false);
   });
 
+  test('renders a moment asked for exactly, or none: never the failure-time page in its place', () => {
+    const exact = (callId: string, phase: 'before' | 'after') =>
+      extractDomSnapshot(data, 1_000_000, {}, { callId, phase, exact: true });
+    expect(exact('call@1', 'after')).toMatchObject({ status: 'ok', snapshotName: 'after@call@1', atFailure: false });
+    // call@1 has no page before it, and call@9 is no action: the failure-time page would stand in without `exact`.
+    expect(extractDomSnapshot(data, 1_000_000, {}, { callId: 'call@1', phase: 'before' }).atFailure).toBe(true);
+    expect(exact('call@1', 'before')).toEqual({ status: 'no-snapshot' });
+    expect(exact('call@9', 'after')).toEqual({ status: 'no-snapshot' });
+  });
+
+  test('renders the page at an action’s input, named action@ or, before 1.63, input@', () => {
+    const atInput = (name: string, callId = 'call@2', phase: 'phase' | 'name' = 'name') =>
+      extractDomSnapshot(
+        {
+          ...data,
+          frameSnapshots: [
+            ...data.frameSnapshots,
+            snap(
+              phase === 'phase'
+                ? { callId, phase: 'action', snapshotName: name, html: ['HTML', {}, ['BODY', {}, 'typing']] }
+                : { callId, snapshotName: name, html: ['HTML', {}, ['BODY', {}, 'typing']] },
+            ),
+          ],
+        },
+        1_000_000,
+        {},
+        { callId: 'call@2', phase: 'action', exact: true },
+      );
+    expect(atInput('action@call@2', 'call@2', 'phase')).toMatchObject({ status: 'ok', snapshotName: 'action@call@2' });
+    expect(atInput('input@call@2')).toMatchObject({ status: 'ok', snapshotName: 'input@call@2' });
+    expect(atInput('input@call@2').html).toContain('typing');
+    // Another action's input, or none, is no page of this one's.
+    expect(atInput('input@call@1', 'call@1')).toEqual({ status: 'no-snapshot' });
+    expect(extractDomSnapshot(data, 1_000_000, {}, { callId: 'call@2', phase: 'action', exact: true })).toEqual({
+      status: 'no-snapshot',
+    });
+  });
+
+  test('the page at an input is the page’s own frame, of the step or of a library call it ran', () => {
+    const frame = (callId: string, phase: string, main: boolean, text: string) => ({
+      type: 'frame-snapshot',
+      snapshot: {
+        callId,
+        phase,
+        pageId: 'page@1',
+        frameId: main ? 'main' : 'child',
+        isMainFrame: main,
+        html: ['HTML', {}, ['BODY', {}, text]],
+      },
+    });
+    const parse = (events: object[]) => parseTraceTexts([events.map((e) => JSON.stringify(e)).join('\n')]);
+    const exact = (parsed: ParsedTraceData, callId: string, phase: 'before' | 'action' | 'after') =>
+      extractDomSnapshot(parsed, 1_000_000, {}, { callId, phase, exact: true });
+
+    // Only an iframe was captured at the input: the page itself was not.
+    const childOnly = parse([
+      { type: 'before', callId: 'x@1', class: 'Frame', method: 'click', startTime: 1, pageId: 'page@1', params: {} },
+      frame('x@1', 'before', true, 'main before'),
+      frame('x@1', 'action', false, 'child at the input'),
+      { type: 'after', callId: 'x@1', endTime: 2 },
+    ]);
+    expect(exact(childOnly, 'x@1', 'action')).toEqual({ status: 'no-snapshot' });
+
+    // A runner step of two library calls: the second captured the input, and the step's page at the input is its.
+    const step = parse([
+      { type: 'before', callId: 'pw:api@5', class: 'Test', method: 'step', apiName: 'click', startTime: 1 },
+      {
+        type: 'before',
+        callId: 'call@1',
+        class: 'Frame',
+        method: 'waitForSelector',
+        stepId: 'pw:api@5',
+        startTime: 1,
+        pageId: 'page@1',
+        params: {},
+      },
+      frame('call@1', 'before', true, 'first before'),
+      { type: 'screenshot', callId: 'call@1', phase: 'before', file: 'screenshots/call@1-before.png' },
+      { type: 'after', callId: 'call@1', endTime: 2 },
+      {
+        type: 'before',
+        callId: 'call@2',
+        class: 'Frame',
+        method: 'click',
+        stepId: 'pw:api@5',
+        startTime: 2,
+        pageId: 'page@1',
+        params: {},
+      },
+      { type: 'input', callId: 'call@2', point: { x: 3, y: 3 } },
+      frame('call@2', 'action', true, 'second at the input'),
+      { type: 'after', callId: 'call@2', endTime: 3 },
+      { type: 'after', callId: 'pw:api@5', endTime: 3 },
+    ]);
+    expect(exact(step, 'pw:api@5', 'action').html).toContain('second at the input');
+    expect(exact(step, 'pw:api@5', 'before').html).toContain('first before');
+  });
+
+  test('a moment asked for exactly has no ARIA tree in its place', async () => {
+    const aria = '- button "Pay"';
+    const moment = { callId: 'call@1', phase: 'before' as const };
+    expect((await resolveCaseDomSnapshot(null, aria, 1_000_000, { at: moment })).source).toBe('aria');
+    const exact = await resolveCaseDomSnapshot(null, aria, 1_000_000, { at: { ...moment, exact: true } });
+    expect(exact.status).not.toBe('ok');
+    expect(exact.html).toBeUndefined();
+    // Nor when the tree is asked for: the picker's Tree view is the failure-time tree, not that moment's.
+    const asked = await resolveCaseDomSnapshot(null, aria, 1_000_000, {
+      source: 'aria',
+      at: { ...moment, exact: true },
+    });
+    expect(asked.html).toBeUndefined();
+    expect(asked.availableSources).toEqual([]);
+  });
+
   test('hands the frame element paths only, on the failure-time snapshot only', () => {
     const atFailure = withPageInteraction({ ...extractDomSnapshot(data, 1_000_000), source: 'dom' }, pageState);
     const attr = /data-piwi-page-state="([^"]*)"/.exec(atFailure.html!)![1]!.replace(/&quot;/g, '"');
@@ -1280,10 +1396,61 @@ describe('snapshotMomentFromQuery', () => {
       callId: 'call@17',
       phase: 'after',
     });
+    expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'action' })).toEqual({
+      callId: 'call@17',
+      phase: 'action',
+    });
     expect(snapshotMomentFromQuery({ callId: 'call@17' })).toBeUndefined();
     expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'during' })).toBeUndefined();
     expect(snapshotMomentFromQuery({ callId: ['a', 'b'], phase: 'after' })).toBeUndefined();
     expect(snapshotMomentFromQuery({ callId: 'x'.repeat(201), phase: 'after' })).toBeUndefined();
     expect(snapshotMomentFromQuery({})).toBeUndefined();
+  });
+
+  test('reads `exact=1` as that moment or none', () => {
+    expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'before', exact: '1' })).toEqual({
+      callId: 'call@17',
+      phase: 'before',
+      exact: true,
+    });
+    expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'before', exact: '0' })).toEqual({
+      callId: 'call@17',
+      phase: 'before',
+    });
+  });
+
+  test('reads a moment asked for exactly that it cannot name as none, never the failure-time page', () => {
+    const data = parseTraceTexts([
+      [
+        {
+          type: 'before',
+          callId: 'call@1',
+          class: 'Frame',
+          method: 'click',
+          startTime: 1,
+          pageId: 'page@1',
+          params: {},
+        },
+        {
+          type: 'frame-snapshot',
+          snapshot: { callId: 'call@1', phase: 'after', frameId: 'f', isMainFrame: true, html: ['HTML', {}] },
+        },
+        { type: 'after', callId: 'call@1', endTime: 2 },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join('\n'),
+    ]);
+    for (const query of [
+      { callId: 'call@1', phase: 'during', exact: '1' },
+      { callId: 'call@1', exact: '1' },
+      { callId: 'x'.repeat(201), phase: 'after', exact: '1' },
+    ]) {
+      const at = snapshotMomentFromQuery(query);
+      expect(at?.exact).toBe(true);
+      expect(extractDomSnapshot(data, 1_000_000, {}, at).status).toBe('no-snapshot');
+    }
+    expect(
+      extractDomSnapshot(data, 1_000_000, {}, snapshotMomentFromQuery({ callId: 'call@1', phase: 'during' })).status,
+    ).toBe('ok');
   });
 });
