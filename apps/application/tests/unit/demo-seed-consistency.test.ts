@@ -24,13 +24,7 @@ import { computeDemoFingerprint } from '#shared/demo/demo-fingerprint.mjs';
 import { firstRetryPassAfter, markingExperiments } from '#shared/handlers/flake-verified';
 import { flakeLabTestState } from '#shared/flake-lab';
 import { DEMO_EXAMPLES, type DemoExampleExpect } from '#shared/demo/demo-examples.mjs';
-import {
-  TEST_CLIPS,
-  THIRD_PARTY_HOSTS,
-  modeledTests,
-  projectOrigin,
-  testModelSteps,
-} from '#shared/demo/demo-test-models.mjs';
+import { TEST_CLIPS, THIRD_PARTY_HOSTS, projectOrigin, testModelSteps } from '#shared/demo/demo-test-models.mjs';
 import { WEB_DASHBOARD_PROJECT_ID, webDashboardRequests } from '#shared/demo/demo-test-map.mjs';
 import { resourceFingerprint } from '#shared/resource-fingerprint.mjs';
 import type { WireResourceFinding } from '#shared/types';
@@ -2294,7 +2288,12 @@ describe('one model per test', () => {
             const url = new URL(r.url as string);
             return `${r.method as string} ${url.pathname}${url.search} ${r.status as number}`;
           });
-        return { ...row, steps: JSON.parse(row.steps as string) as Array<Record<string, unknown>>, requests };
+        return {
+          project: row.project as number,
+          title: row.title as string,
+          steps: JSON.parse(row.steps as string) as Array<Record<string, unknown>>,
+          requests,
+        };
       },
     );
 
@@ -2302,10 +2301,10 @@ describe('one model per test', () => {
   test('a test whose title names a route calls it', () => {
     let checked = 0;
     for (const row of passing()) {
-      const named = /^(GET|POST|PUT|PATCH|DELETE) (\/\S*)/.exec(row.title as string);
-      if (!named) continue;
+      const [, method, path] = /^(GET|POST|PUT|PATCH|DELETE) (\/\S*)/.exec(row.title) ?? [];
+      if (!method || !path) continue;
       checked++;
-      const route = new RegExp(`^${named[1]} ${named[2].replace(/:\w+/g, '[^/?]+')}(\\?|\\s)`);
+      const route = new RegExp(`^${method} ${path.replace(/:\w+/g, '[^/?]+')}(\\?|\\s)`);
       expect(
         row.requests.some((r) => route.test(r)),
         row.title as string,

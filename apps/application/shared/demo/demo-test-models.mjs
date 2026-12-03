@@ -599,8 +599,3 @@ export const TEST_CLIPS = {
     'should validate required address fields': 'address-validation.webm',
   },
 };
-
-/** The titles of the tests each project's model holds. */
-export function modeledTests(projectId) {
-  return Object.keys(TESTS[projectId] ?? {});
-}

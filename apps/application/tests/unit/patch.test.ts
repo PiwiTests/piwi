@@ -322,7 +322,7 @@ describe('patchExcerpt', () => {
     expect(excerpt.hiddenLines).toBe(0);
   });
 
-  test('cuts the 42-line locator edit of cluster 2 to the changed line and its neighbors', () => {
+  test('cuts the whole-file locator edit of cluster 2 to the changed line and its neighbors', () => {
     const spec = 'tests/checkout/checkout.spec.ts';
     const lines = SOURCE_FILES[spec] as string[];
     const edit = buildHealEdit({
@@ -332,11 +332,11 @@ describe('patchExcerpt', () => {
       recommendedLocator: "getByTestId('email-field').getByRole('textbox')",
       testSource: renderSnippet(lines, { declLine: 22, failingLine: 23, context: 30 }),
     })!;
-    expect(edit.unifiedDiff).toMatch(/^@@ -1,42 \+1,42 @@$/m);
+    expect(edit.unifiedDiff).toContain(`@@ -1,${lines.length} +1,${lines.length} @@`);
     const excerpt = patchExcerpt(edit.unifiedDiff!)!;
     expect(excerpt.diff.split('\n')[0]).toBe('@@ -22,3 +22,3 @@');
     expect(body(excerpt.diff)).toEqual([` ${lines[21]}`, `-${edit.oldLine}`, `+${edit.newLine}`, ` ${lines[23]}`]);
-    expect(excerpt).toMatchObject({ hiddenLines: 39, hiddenChanges: 0 });
+    expect(excerpt).toMatchObject({ hiddenLines: lines.length - 3, hiddenChanges: 0 });
   });
 
   test('keeps a deletion-only run with its context', () => {
