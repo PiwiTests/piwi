@@ -10,8 +10,13 @@ import type {
   TraceModelAction,
   TraceModelResponse,
   TraceNetworkResponse,
+  TraceSnapshotPhase,
 } from '~~/types/api';
+import { ariaJsonToText } from '#shared/aria-json';
 import { snapshotFrameHtml, snapshotFrameInlineHtml, snapshotFrameNonce } from '~~/server/utils/snapshot-frame-html';
+
+/** A way of showing an action's page: its screenshot, its DOM or its accessibility tree. */
+export type TracePageView = 'screenshot' | 'dom' | 'aria';
 
 /** The page at one moment of an action: a URL that serves the rendered document, or the document itself. */
 export type SnapshotDocument = { url: string } | { html: string };
@@ -23,6 +28,10 @@ export interface TraceSource {
   action(id: string): Promise<TraceActionResponse>;
   /** The page as the trace captured it before or after an action, rendered read-only; null when it captured none. */
   snapshotDocument(id: string, phase: 'before' | 'after'): Promise<SnapshotDocument | null>;
+  /** The URL of the screenshot the trace took of an action's page at a moment; null when it took none. */
+  screenshot(id: string, phase: TraceSnapshotPhase): Promise<string | null>;
+  /** The accessibility tree the trace captured of an action's page at a moment, as ARIA text; null when it has none. */
+  ariaTree(id: string, phase: TraceSnapshotPhase): Promise<string | null>;
   /** The screencast's frames, on the trace's clock. */
   frames(): Promise<TraceFramesResponse>;
   /** The URL of one screencast frame, by its name in the trace. */
@@ -35,8 +44,8 @@ export interface TraceSource {
 
 /** What `storedTraceSource` needs from the app: how it calls the API, its base path, and whether it is the demo. */
 export interface StoredTraceSourceOptions {
-  /** The app's `$fetch`, which resolves `/api/...` against the base path. */
-  fetch: <T>(path: string, options?: { query?: Record<string, string> }) => Promise<T>;
+  /** The app's `$fetch`, which resolves `/api/...` against the base path; `text` answers the body unparsed. */
+  fetch: <T>(path: string, options?: { query?: Record<string, string>; responseType?: 'text' }) => Promise<T>;
   /** The app's base path (`/`, `/demo/`), which a URL the browser loads itself carries. */
   baseURL: string;
   /** The demo has no server to render a page: it builds the document from the snapshot's HTML, as the server does. */
@@ -45,15 +54,19 @@ export interface StoredTraceSourceOptions {
 
 type DomSnapshotResponse = ApiResponse<typeof import('~~/server/api/test-run-cases/[id]/dom-snapshot.get').default>;
 
-/** Whether the trace captured the page of an action at a phase. */
-function captured(action: TraceModelAction | undefined, phase: 'before' | 'after'): boolean {
-  return !!action?.has.dom.includes(phase);
+/** Whether the trace captured an action's page document, screenshot or accessibility tree at a phase. */
+function captured(
+  action: TraceModelAction | undefined,
+  kind: 'dom' | 'screen' | 'aria',
+  phase: TraceSnapshotPhase,
+): boolean {
+  return !!action?.has[kind].includes(phase);
 }
 
 /**
- * An execution's stored trace, read through its `/api/test-run-cases/:id/...` routes. The model is read once. A page
- * is asked for only at a moment the model lists, and exactly (`exact=1`): the snapshot routes answer that moment's
- * page or none, never the failure-time page in its place.
+ * An execution's stored trace, read through its `/api/test-run-cases/:id/...` routes. The model is read once. A page,
+ * a screenshot or a tree is asked for only at a moment the model lists, and a page exactly (`exact=1`): the snapshot
+ * routes answer that moment's page or none, never the failure-time page in its place.
  */
 export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSourceOptions): TraceSource {
   const route = `/api/test-run-cases/${testRunsCaseId}`;
@@ -67,18 +80,12 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
     });
     return model;
   };
+  const actionOf = async (id: string) => (await readModel()).model?.actions.find((a) => a.id === id);
   return {
     model: readModel,
     action: (id) => get<TraceActionResponse>(`${route}/trace-action`, { query: { action: id } }),
     async snapshotDocument(id, phase) {
-      const { model: read } = await readModel();
-      if (
-        !captured(
-          read?.actions.find((a) => a.id === id),
-          phase,
-        )
-      )
-        return null;
+      if (!captured(await actionOf(id), 'dom', phase)) return null;
       const moment = { callId: id, phase, exact: '1' };
       if (!options.demo) {
         return { url: `${served}/dom-snapshot-frame?${new URLSearchParams({ mode: 'readonly', ...moment })}` };
@@ -88,6 +95,15 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
       // A document loaded inline takes no header: it carries the frame's policy itself, as the served frame's header.
       const nonce = snapshotFrameNonce();
       return { html: snapshotFrameInlineHtml(snapshotFrameHtml(snapshot.html, 'readonly', nonce), nonce) };
+    },
+    async screenshot(id, phase) {
+      if (!captured(await actionOf(id), 'screen', phase)) return null;
+      return `${served}/trace-snapshot?${new URLSearchParams({ callId: id, kind: 'screen', phase })}`;
+    },
+    async ariaTree(id, phase) {
+      if (!captured(await actionOf(id), 'aria', phase)) return null;
+      const query = { callId: id, kind: 'aria', phase };
+      return ariaJsonToText(await get<string>(`${route}/trace-snapshot`, { query, responseType: 'text' }));
     },
     frames: () => get<TraceFramesResponse>(`${route}/trace-frames`),
     image: (name) => `${served}/trace-frame?name=${encodeURIComponent(name)}`,

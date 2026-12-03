@@ -2,8 +2,9 @@
 import { testLabel } from '#shared/utils/test-label';
 import { resolveLocationRoot, stripLocationRoot } from '#shared/locator-chain';
 import type { TimelineItem, TimelineLanes } from '#shared/failure-timeline';
+import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { ApiResponse, TraceInfo } from '~~/types/api';
-import { storedTraceSource } from '~/utils/trace-source';
+import { storedTraceSource, type TracePageView } from '~/utils/trace-source';
 import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
 import { actionAt, traceActionRows } from '~/utils/trace-action-list';
 import { MAX_SCREEN_LANES, RECORDED_APART_MS, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
@@ -54,10 +55,21 @@ const state = computed<'loading' | 'ready' | 'unreadable' | 'none'>(() => {
 });
 
 const rows = computed(() => (model.value ? traceActionRows(model.value.actions) : []));
+
+/** The page's views the trace holds anything for: its DOM, the screenshots and the accessibility trees it took. */
+const pageViews = computed<TracePageView[]>(() => {
+  const m = model.value;
+  if (!m) return [];
+  const views: TracePageView[] = [];
+  if (m.actions.some((a) => a.has.screen.length)) views.push('screenshot');
+  if (!m.missing.includes('snapshots')) views.push('dom');
+  if (m.actions.some((a) => a.has.aria.length)) views.push('aria');
+  return views;
+});
 const byId = computed(() => new Map(rows.value.map((row) => [row.action.id, row.action])));
 
 const selectedId = ref<string | null>(null);
-const phase = ref<'before' | 'after'>('after');
+const phase = ref<SnapshotPhase>('after');
 const selected = computed(() => (selectedId.value ? (byId.value.get(selectedId.value) ?? null) : null));
 
 // The failing action is selected first, else the first that failed, else the first action.
@@ -286,9 +298,10 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
             <TraceActionPage
               v-model:phase="phase"
               :source="source"
+              :test-runs-case-id="testRunsCaseId"
               :action="selected"
+              :views="pageViews"
               :viewport="viewport"
-              :no-snapshots="model.missing.includes('snapshots')"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
             />
             <TraceActionCall

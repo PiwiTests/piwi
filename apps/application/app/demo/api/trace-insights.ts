@@ -21,6 +21,7 @@ import {
   parseNetworkTexts,
   parseStacksTexts,
   resolveSnapshotFile,
+  snapshotPhaseOf,
   traceFrameSource,
   traceImageContentType,
   traceSourceReader,
@@ -280,10 +281,8 @@ export async function apiGetDemoTraceSnapshots(testRunsCaseId: number): Promise<
 export async function apiGetDemoTraceSnapshot(testRunsCaseId: number, query?: URLSearchParams): Promise<unknown> {
   const callId = query?.get('callId') ?? '';
   const kind = query?.get('kind');
-  const phase = query?.get('phase');
-  if (!callId || (kind !== 'aria' && kind !== 'screen') || (phase !== 'before' && phase !== 'after')) {
-    return undefined;
-  }
+  const phase = snapshotPhaseOf(query?.get('phase'));
+  if (!callId || (kind !== 'aria' && kind !== 'screen') || !phase) return undefined;
 
   const { path } = await resolveCaseTrace(testRunsCaseId);
   if (!path) return undefined;

@@ -145,16 +145,21 @@ function domMoments(parsed: ParsedTraceData): Map<string, { phases: Set<TraceSna
   return moments;
 }
 
-/** The phases at which any of `parts` captured a file of one kind (an accessibility tree, a screenshot). */
-function capturedPhases(
-  parts: readonly TraceAction[],
-  before: 'ariaSnapshotBefore' | 'screenshotBefore',
-  after: 'ariaSnapshotAfter' | 'screenshotAfter',
-): Array<'before' | 'after'> {
-  const phases: Array<'before' | 'after'> = [];
-  if (parts.some((a) => a[before])) phases.push('before');
-  if (parts.some((a) => a[after])) phases.push('after');
-  return phases;
+/**
+ * The phases at which any of `parts` captured a file of one kind (an accessibility tree, a screenshot): before it, at
+ * its input, and after it when an `after` capture of its own exists, apart from the input-time one.
+ */
+function capturedPhases(parts: readonly TraceAction[], kind: 'aria' | 'screen'): TraceSnapshotPhase[] {
+  const files = (a: TraceAction) =>
+    kind === 'aria'
+      ? { before: a.ariaSnapshotBefore, action: a.ariaSnapshotAction, after: a.ariaSnapshotAfter }
+      : { before: a.screenshotBefore, action: a.screenshotAction, after: a.screenshotAfter };
+  return PHASES.filter((phase) =>
+    parts.some((a) => {
+      const f = files(a);
+      return phase === 'after' ? !!f.after && f.after !== f.action : !!f[phase];
+    }),
+  );
 }
 
 /**
@@ -258,8 +263,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
           log: parts.some((a) => !!a.log?.length),
           stack: parts.some((a) => stacked(a) || !!a.inlineStack?.length),
           dom: PHASES.filter((phase) => phases.has(phase)),
-          aria: capturedPhases(parts, 'ariaSnapshotBefore', 'ariaSnapshotAfter'),
-          screen: capturedPhases(parts, 'screenshotBefore', 'screenshotAfter'),
+          aria: capturedPhases(parts, 'aria'),
+          screen: capturedPhases(parts, 'screen'),
         },
       };
       if (action.parentId) shown.parentId = action.parentId;

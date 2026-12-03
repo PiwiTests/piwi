@@ -73,8 +73,8 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
       log: true,
       stack: true,
       dom: ['before', 'action', 'after'],
-      aria: ['before', 'after'],
-      screen: ['before', 'after'],
+      aria: ['before', 'action', 'after'],
+      screen: ['before', 'action', 'after'],
     });
     expect(click.end).toBeGreaterThanOrEqual(click.start);
   });
@@ -211,7 +211,7 @@ describe('the trace model of a Playwright 1.63 test-runner trace', () => {
     expect(ids).not.toContain('call@13');
     const fill = model.actions.find((a) => a.id === 'pw:api@44')!;
     expect(fill.has.dom).toEqual(['before', 'action', 'after']);
-    expect(fill.has.screen).toEqual(['before', 'after']);
+    expect(fill.has.screen).toEqual(['before', 'action', 'after']);
     expect(fill.has.log).toBe(true);
     expect(model.failingActionId).toBe('pw:api@46');
   });
@@ -221,6 +221,11 @@ describe('the trace model of a Playwright 1.63 test-runner trace', () => {
       resolveSnapshotFile(parsed, 'call@13', 'screen', 'before'),
     );
     expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'before')).toMatch(/^screenshots\//);
+  });
+
+  test('keeps the capture taken at an input apart from the one after the action', () => {
+    expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'action')).toBe('screenshots/call@13-action.png');
+    expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'after')).toBe('screenshots/call@13-after.png');
   });
 });
 
@@ -605,5 +610,27 @@ describe('capturingAction', () => {
     const second = { ...first, callId: 'call@2', screenshotBefore: 'screenshots/b.png' };
     expect(capturingAction([runner, first, second], 'pw:api@1')).toBe(second);
     expect(capturingAction([runner, first], 'pw:api@1')).toBe(first);
+  });
+});
+
+describe('the captures taken at an action’s input', () => {
+  test('are the Action moment, and the page after it only when a later capture exists', () => {
+    const events = [
+      { type: 'before', callId: 'call@1', class: 'Frame', method: 'fill', startTime: 100 },
+      { type: 'screenshot', callId: 'call@1', phase: 'before', file: 'screenshots/call@1-before.png' },
+      { type: 'screenshot', callId: 'call@1', phase: 'action', file: 'screenshots/call@1-action.png' },
+      { type: 'aria-snapshot', callId: 'call@1', phase: 'action', file: 'aria/call@1-action.json' },
+      { type: 'aria-snapshot', callId: 'call@1', phase: 'after', file: 'aria/call@1-after.json' },
+      { type: 'after', callId: 'call@1', endTime: 200 },
+    ];
+    const parsed = parseTraceTexts([events.map((e) => JSON.stringify(e)).join('\n')]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    const fill = model.actions.find((a) => a.id === 'call@1')!;
+    expect(fill.has.screen).toEqual(['before', 'action']);
+    expect(fill.has.aria).toEqual(['action', 'after']);
+    // The page after an action with no later capture is still its input-time one, for the readers asking for `after`.
+    expect(resolveSnapshotFile(parsed, 'call@1', 'screen', 'after')).toBe('screenshots/call@1-action.png');
+    expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'action')).toBe('aria/call@1-action.json');
+    expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'after')).toBe('aria/call@1-after.json');
   });
 });

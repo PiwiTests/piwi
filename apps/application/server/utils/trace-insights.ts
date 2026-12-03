@@ -29,6 +29,7 @@ import type {
   TraceFramesResponse,
   TraceNetworkEntry,
   TraceNetworkResponse,
+  TraceSnapshotPhase,
   TraceSnapshotsResponse,
   TraceSnapshotStep,
   TraceModel,
@@ -732,17 +733,28 @@ function actionHasSnapshot(a: TraceAction): boolean {
   return !!(a.ariaSnapshotBefore || a.ariaSnapshotAfter || a.screenshotBefore || a.screenshotAfter);
 }
 
-/** The trace-relative file recorded for one action's snapshot phase, or null. */
+/** A snapshot phase a query names: `before`, `action` (the input-time capture) or `after`; null for anything else. */
+export function snapshotPhaseOf(value: unknown): TraceSnapshotPhase | null {
+  return value === 'before' || value === 'action' || value === 'after' ? value : null;
+}
+
+/**
+ * The trace-relative file recorded for one action's snapshot phase, or null. `after` is the last capture after the
+ * action began, its input-time one when it has no `after` one.
+ */
 export function resolveSnapshotFile(
   parsed: ParsedTraceData | null,
   callId: string,
   kind: 'aria' | 'screen',
-  phase: 'before' | 'after',
+  phase: TraceSnapshotPhase,
 ): string | null {
   const action = parsed ? capturingAction(parsed.actions, callId) : undefined;
   if (!action) return null;
-  if (kind === 'aria') return (phase === 'before' ? action.ariaSnapshotBefore : action.ariaSnapshotAfter) ?? null;
-  return (phase === 'before' ? action.screenshotBefore : action.screenshotAfter) ?? null;
+  const files =
+    kind === 'aria'
+      ? { before: action.ariaSnapshotBefore, action: action.ariaSnapshotAction, after: action.ariaSnapshotAfter }
+      : { before: action.screenshotBefore, action: action.screenshotAction, after: action.screenshotAfter };
+  return files[phase] ?? null;
 }
 
 /**

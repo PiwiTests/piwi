@@ -2,8 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { TraceModelAction, TraceModelResponse } from '~~/types/api';
 import { storedTraceSource, type StoredTraceSourceOptions } from '~/utils/trace-source';
 
-function action(id: string, dom: TraceModelAction['has']['dom']): TraceModelAction {
-  return { id, kind: 'api', title: id, start: 0, has: { log: false, stack: false, dom, aria: [], screen: [] } };
+function action(
+  id: string,
+  dom: TraceModelAction['has']['dom'],
+  captures: Partial<Pick<TraceModelAction['has'], 'aria' | 'screen'>> = {},
+): TraceModelAction {
+  const has = { log: false, stack: false, dom, aria: [], screen: [], ...captures };
+  return { id, kind: 'api', title: id, start: 0, has };
 }
 
 const MODEL: TraceModelResponse = {
@@ -13,7 +18,11 @@ const MODEL: TraceModelResponse = {
     end: 1,
     contexts: [],
     pages: [],
-    actions: [action('call@1', ['before', 'after']), action('call@2', ['action']), action('call@3', [])],
+    actions: [
+      action('call@1', ['before', 'after']),
+      action('call@2', ['action'], { screen: ['before', 'action'], aria: ['action'] }),
+      action('call@3', []),
+    ],
     events: [],
     errors: [],
     counts: { actions: 3, events: 0, requests: 0, frames: 0 },
@@ -23,9 +32,13 @@ const MODEL: TraceModelResponse = {
 
 /** A fetch that answers each route from `answers` and records every call. */
 function fakeFetch(answers: Record<string, unknown>) {
-  const calls: Array<{ path: string; query?: Record<string, string> }> = [];
-  const fetch = vi.fn(async (path: string, options?: { query?: Record<string, string> }) => {
-    calls.push({ path, query: options?.query });
+  const calls: Array<{ path: string; query?: Record<string, string>; responseType?: 'text' }> = [];
+  const fetch = vi.fn(async (path: string, options?: { query?: Record<string, string>; responseType?: 'text' }) => {
+    calls.push({
+      path,
+      query: options?.query,
+      ...(options?.responseType ? { responseType: options.responseType } : {}),
+    });
     const route = path.slice(path.lastIndexOf('/') + 1);
     if (!(route in answers)) throw new Error(`no answer for ${route}`);
     return answers[route];
@@ -95,6 +108,26 @@ describe('storedTraceSource', () => {
     expect(await source.snapshotDocument('call@3', 'after')).toBeNull();
     expect(await source.snapshotDocument('call@9', 'after')).toBeNull();
     expect(calls.map((c) => c.path)).toEqual(['/api/test-run-cases/7/trace-model']);
+  });
+
+  it('serves a screenshot and an accessibility tree only at a moment the trace captured', async () => {
+    const tree = JSON.stringify([{ role: 'button', name: 'Pay' }]);
+    const { fetch, calls } = fakeFetch({ 'trace-model': MODEL, 'trace-snapshot': tree });
+    const source = storedTraceSource(7, { fetch, baseURL: '/demo/' });
+    expect(await source.screenshot('call@2', 'action')).toBe(
+      '/demo/api/test-run-cases/7/trace-snapshot?callId=call%402&kind=screen&phase=action',
+    );
+    expect(await source.screenshot('call@2', 'after')).toBeNull();
+    expect(await source.screenshot('call@1', 'before')).toBeNull();
+    expect(await source.ariaTree('call@2', 'action')).toBe('- button "Pay"');
+    expect(await source.ariaTree('call@2', 'before')).toBeNull();
+    expect(calls.slice(1)).toEqual([
+      {
+        path: '/api/test-run-cases/7/trace-snapshot',
+        query: { callId: 'call@2', kind: 'aria', phase: 'action' },
+        responseType: 'text',
+      },
+    ]);
   });
 
   it('answers null for every moment of an execution with no trace', async () => {

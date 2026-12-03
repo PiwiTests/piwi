@@ -99,6 +99,43 @@ test.describe('Trace view', () => {
     await expect(selected).toContainText(SOFT);
   });
 
+  test('the page shows as a screenshot, a DOM or a tree, before, at the input of or after the action', async ({
+    page,
+    context,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    await page.getByRole('textbox', { name: 'Filter actions' }).fill('Confirm');
+    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    const pane = page.locator('[data-shot="trace-action-page"]');
+
+    // The DOM is rendered before and after the action; its input-time page shows as a screenshot and a tree.
+    await expect(pane.getByRole('button', { name: 'Action' })).toBeDisabled();
+    await pane.getByRole('button', { name: 'Screenshot' }).click();
+    await pane.getByRole('button', { name: 'Action' }).click();
+    await expect(pane.locator('img')).toHaveAttribute('src', /trace-snapshot\?callId=[^&]+&kind=screen&phase=action$/);
+
+    await pane.getByRole('button', { name: 'Accessibility tree' }).click();
+    await pane.getByRole('button', { name: 'Before' }).click();
+    await expect(pane.getByText('button "Confirm"')).toBeVisible();
+    await expect(pane.getByRole('button', { name: 'Copy tree' })).toBeVisible();
+
+    await pane.getByRole('button', { name: 'DOM' }).click();
+    await pane.getByRole('button', { name: 'After' }).click();
+    const frame = pane.locator('iframe');
+    await expect(frame).toHaveAttribute('src', /phase=after&exact=1/);
+    const popup = context.waitForEvent('page');
+    await pane.getByRole('button', { name: 'Open in a new tab' }).click();
+    expect((await popup).url()).toMatch(/dom-snapshot-frame\?mode=readonly&callId=[^&]+&phase=after&exact=1$/);
+
+    await pane.getByRole('button', { name: 'Pick a locator' }).click();
+    const picker = page.getByRole('dialog');
+    await expect(picker.getByText('Find a locator on the page at this call')).toBeVisible();
+    await expect(
+      picker.getByText("Rendered from the page after Click getByRole('button', { name: 'Confirm' })"),
+    ).toBeVisible();
+  });
+
   test('the arrow keys move through the list, and a filter keeps the matches with the steps they ran in', async ({
     page,
   }) => {

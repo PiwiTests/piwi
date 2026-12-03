@@ -45,18 +45,23 @@ in its place. T3: the trace view page (`/test-run-cases/:id/trace`): the actions
 failures, a text filter, the arrow keys and the previous and next failed action; the page before or after the selected
 action; its call (parameters, return value, assertion, error, call log); and, for a failed execution, the Timeline's
 axis over the whole test, whose marks select their action. R1: **Open trace** opens it, and its menu keeps Playwright's
-trace viewer. Its details tabs (T5), the page's other views (T4) and the axis of a passing execution (T7) are to build.
-Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep
-their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the
-Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view
-one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section
-14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
-[#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
+trace viewer. T4: the page pane shows the selected action's page as its screenshot, its DOM or its accessibility tree,
+before it, at its input or after it; the trace's captures at an input are kept apart from the page after the action
+(`has.aria`, `has.screen`, `trace-snapshot?phase=action`). **Pick a locator** opens the snapshot picker on the DOM
+shown, **Open in a new tab** opens the page or the screenshot alone, and the moment control is live **Inspect**'s
+(`SnapshotMomentControl`). Left from T4: the execution's video as one more view; the DOM at an input is G3's. Its
+details tabs (T5) and the axis of a passing execution (T7) are to build. Everything else is to build. Supersedes the
+plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1, B2, G1 to G13) and new
+ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3), measures parity on the
+trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12), adds the items built on
+the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects' issues: B1
+[#1727](https://github.com/PiwiTests/piwi/issues/1727), B2 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3
+[#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
 
 - **Trace viewer**: Playwright's tool (`npx playwright show-trace`, `trace.playwright.dev`, the copy Piwi serves).
-- **Trace view**: Piwi's own page showing one trace. Does not exist yet.
+- **Trace view**: Piwi's own page showing one trace (`/test-run-cases/:id/trace`).
 - **Action**: one call recorded in a trace (`before` and `after` events sharing a `callId`). A **step** is the same
   call as the reporter records it. A test-runner trace holds both levels: the runner's action (`class: 'Test'`) and
   the browser-side call it made (`Frame.click`).
@@ -288,6 +293,8 @@ interface TraceSource {
   model(): Promise<TraceModelResponse>;
   action(id: string): Promise<TraceActionResponse>;
   snapshotDocument(id: string, phase: 'before' | 'after'): Promise<SnapshotDocument | null>; // a URL, or inline HTML
+  screenshot(id: string, phase: TraceSnapshotPhase): Promise<string | null>; // a URL
+  ariaTree(id: string, phase: TraceSnapshotPhase): Promise<string | null>; // ARIA text
   frames(): Promise<TraceFramesResponse>;
   image(name: string): string;
   network(): Promise<TraceNetworkResponse>;
@@ -295,8 +302,8 @@ interface TraceSource {
 }
 ```
 
-G3 adds the `action` phase to `snapshotDocument`; T4 adds an action's own screenshot and ARIA tree
-(`trace-snapshot?callId=&kind=&phase=`).
+T4 added an action's own screenshot and ARIA tree (`trace-snapshot?callId=&kind=&phase=`, at `before`, `action` or
+`after`); G3 adds the `action` phase to `snapshotDocument`.
 
 | Trace source    | Reads from                                                    | Exists today                                  |
 | --------------- | ------------------------------------------------------------- | --------------------------------------------- |
@@ -396,10 +403,11 @@ Details that changed since the first version:
 
 Notes:
 
-- **T4** takes `LaneInspect.vue`'s page pane as its base: one page pane for a running test and a stored trace.
-  `snapshotMomentFromQuery` accepts `action`; `TraceAction` keeps the aria and screen `action` phase apart from
-  `after` (they are merged today). When the execution kept a video, the page pane offers it as one more view, seeked
-  to the selection; the actions are already marked on it (`video-actions.get.ts`).
+- **T4** shares the moment control (`SnapshotMomentControl`) and the snapshot picker with `LaneInspect.vue`; the pane
+  stays the trace view's, since a running test's page has no screenshot or tree. `TraceAction` keeps the aria and
+  screen `action` phase apart from `after`. Left to build: when the execution kept a video, the page pane offers it
+  as one more view, seeked to the selection; the actions are already marked on it (`video-actions.get.ts`).
+  `snapshotMomentFromQuery` accepting `action` is G3's.
 - **T12** keeps the Timeline working without a trace: its rows come from the reporter's steps alone then, as today.
   With a trace, a Timeline row and a trace view action are the same entry, with the same identifier.
 - **T6**: action identifiers (`call@13`) are stable for a stored trace, since a blob is addressed by its content.

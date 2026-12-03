@@ -53,6 +53,7 @@ import type {
   TraceModel,
   TraceModelResponse,
   TraceNetworkResponse,
+  TraceSnapshotPhase,
   TraceSnapshotsResponse,
 } from '../../types/api';
 import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallLogs } from './trace-model';
@@ -602,7 +603,7 @@ export async function getTraceSnapshotResourceFromBlob(
   blobPath: string,
   callId: string,
   kind: 'aria' | 'screen',
-  phase: 'before' | 'after',
+  phase: TraceSnapshotPhase,
 ): Promise<TraceSnapshotResource | null> {
   const bundle = await loadTraceBundle(blobPath);
   const file = resolveSnapshotFile(bundle?.parsed ?? null, callId, kind, phase);

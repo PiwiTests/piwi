@@ -67,16 +67,20 @@ export interface TraceAction {
   /**
    * Trace-relative path of the aria-tree JSON captured before / after this
    * action (`aria/<callId>-<phase>.json`), present when the trace was recorded
-   * with `snapshots.aria` (Playwright 1.63+).
+   * with `snapshots.aria` (Playwright 1.63+). `After` is the last capture after
+   * the action began: its `after` one, else its input-time one, which
+   * `ariaSnapshotAction` also names.
    */
   ariaSnapshotBefore?: string;
+  ariaSnapshotAction?: string;
   ariaSnapshotAfter?: string;
   /**
-   * Trace-relative path of the PNG captured before / after this action
-   * (`screenshots/<callId>-<phase>.png`), present when the trace was recorded
-   * with `snapshots.screen`.
+   * Trace-relative path of the PNG captured before / at the input of / after
+   * this action (`screenshots/<callId>-<phase>.png`), present when the trace was
+   * recorded with `snapshots.screen`; `After` as for the aria tree.
    */
   screenshotBefore?: string;
+  screenshotAction?: string;
   screenshotAfter?: string;
   /**
    * Where the action put the mouse, in viewport pixels: the `point` of its
@@ -554,9 +558,9 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
 
     // 1.63 aria / screen snapshots: one file per action per phase, keyed to the
     // action's callId (the `before` event opened the action just before). The
-    // recorder emits `before`, an optional input-time `action`, and `after`; the
-    // `action` and `after` phases both stand for "after the action" — `after`
-    // wins because it arrives last in the stream.
+    // recorder emits `before`, an optional input-time `action`, and `after`.
+    // The input-time one is kept as itself, and as the page after the action
+    // until an `after` one arrives, which arrives last in the stream.
     if (type === 'aria-snapshot' || type === 'screenshot') {
       const callId = evt.callId as string;
       const file = evt.file as string | undefined;
@@ -569,6 +573,10 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         } else if (phase === 'action' || phase === 'after') {
           if (type === 'aria-snapshot') action.ariaSnapshotAfter = file;
           else action.screenshotAfter = file;
+          if (phase === 'action') {
+            if (type === 'aria-snapshot') action.ariaSnapshotAction = file;
+            else action.screenshotAction = file;
+          }
         }
       }
     }

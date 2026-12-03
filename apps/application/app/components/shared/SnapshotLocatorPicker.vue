@@ -39,11 +39,14 @@ const props = defineProps<{
   healing?: LocatorHealingResult | null;
   /** The trace action snapshot to open on; the failure-time snapshot when absent. */
   at?: DomSnapshotMoment | null;
+  /** How the picker names the moment `at` opens on, when it is not the failure (`after`, and the call's title). */
+  atWords?: { words: string; title: string } | null;
 }>();
 
 // The `at` moment as query parameters, shared by the snapshot request and the frame.
 function momentParams(): Record<string, string> {
-  return props.at ? { callId: props.at.callId, phase: props.at.phase } : {};
+  if (!props.at) return {};
+  return { callId: props.at.callId, phase: props.at.phase, ...(props.at.exact ? { exact: '1' } : {}) };
 }
 
 const emit = defineEmits<{
@@ -552,7 +555,7 @@ onBeforeUnmount(() => {
     <template #header>
       <div>
         <h3 class="text-lg font-medium">
-          <template v-if="livePage">Find a locator on the page at this call</template>
+          <template v-if="livePage || atWords">Find a locator on the page at this call</template>
           <template v-else>
             {{ failingLocator ? 'Pick a locator from the DOM snapshot' : 'Find a locator on the failure-time page' }}
           </template>
@@ -609,6 +612,9 @@ onBeforeUnmount(() => {
             <template v-else-if="livePage">
               Rendered from the page {{ livePage.from ?? 'the worker sent' }} at
               <span class="font-mono">{{ livePage.title }}</span>
+            </template>
+            <template v-else-if="atWords">
+              Rendered from the page {{ atWords.words }} <span class="font-mono">{{ atWords.title }}</span>
             </template>
             <template v-else> Rendered from the failure-time DOM snapshot </template>
           </div>

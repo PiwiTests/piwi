@@ -874,7 +874,7 @@ export const HELP_TOPICS = {
       "Every action of the execution's Playwright trace, the page at each one and what each call did. One selection drives the page: pick an action in the list, a mark on the axis or a frame of its Screen lane.",
       '',
       '- **Actions** lists them as they ran, each under the step it ran in, with its duration; a red dot marks one that failed. Filter them by text; the arrow keys move through the list, and the arrows beside the count go to the previous or next failed action.',
-      '- **Page** shows the page as the trace captured it before or after the action, rendered read-only, with nothing of the page run.',
+      '- **Page** shows the page as the trace captured it before the action, at its input or after it: its **Screenshot**, its **DOM** rendered read-only with nothing of the page run, or its **Accessibility tree**. **Pick a locator** opens the snapshot picker on the DOM shown.',
       "- **Call** shows the action's parameters (for an assertion, its matcher, expected and received values), what it returned, its error and its call log, with typed text and secrets hidden.",
       "- **The axis** is the execution's Timeline over the whole test: each step's mark selects its action.",
     ].join('\n'),

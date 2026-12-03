@@ -915,8 +915,8 @@ export interface TraceModelAction {
     log: boolean;
     stack: boolean;
     dom: TraceSnapshotPhase[];
-    aria: Array<'before' | 'after'>;
-    screen: Array<'before' | 'after'>;
+    aria: TraceSnapshotPhase[];
+    screen: TraceSnapshotPhase[];
   };
 }
 
