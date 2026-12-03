@@ -33,13 +33,19 @@ import type { CapabilityId, CapabilityState } from '#shared/capabilities';
 import { resolveProjectStates } from '#shared/handlers/capabilities';
 import { resolveInstanceStates } from '#shared/handlers/setup-status';
 import { getFailureClues, getTestRunCase } from '#shared/handlers/test-cases';
-import { getClusterDiagnosis, getFailureCluster, getOpenFailureClusters } from '#shared/handlers/failure-clusters';
+import {
+  getClusterDiagnosis,
+  getClusterPatchFacts,
+  getFailureCluster,
+  getOpenFailureClusters,
+} from '#shared/handlers/failure-clusters';
+import { patchDecision } from '#shared/next-step';
 import { getProject, getProjectFlakyTests, listProjects } from '#shared/handlers/projects';
 import { RELEASE_AFTER_CONSECUTIVE_PASSES, getQuarantinedCaseIds } from '#shared/handlers/quarantine';
 import { buildExecutionReproduce } from '#shared/handlers/reproduce';
 import { computeRunInsights } from '#shared/handlers/run-insights';
 import { describeCluster } from '#shared/describe-cluster';
-import { patchValidationLabel, storedPatchValidation, storedPatchValidationAtFix } from '#shared/patch';
+import { patchValidationLabel, storedPatchValidation } from '#shared/patch';
 import { POSITIONING } from '#shared/piwi-ecosystem';
 import { HELP_TOPICS, type HelpTopic, type HelpTopicKey } from '#shared/help-content';
 import { GUIDE_ANCHORS, GUIDE_ANCHOR_BY_ID, type GuideAnchor } from '#shared/guide-anchors/index.mjs';
@@ -547,7 +553,7 @@ async function writeFix(
   w: AnswerWriter,
   cluster: Cluster | null,
   executionId: number,
-): Promise<{ patch: boolean; patchInCode?: boolean; diagnosed: boolean; healing: string | null }> {
+): Promise<{ patch: boolean; patchToApply: boolean; diagnosed: boolean; healing: string | null }> {
   let diagnosed = false;
   if (cluster) {
     const { diagnosis } = await getClusterDiagnosis(w.env.db, cluster.id);
@@ -558,9 +564,12 @@ async function writeFix(
     const fix = diagnosis?.status === 'completed' ? details?.suggestedFix : null;
     if (diagnosis && fix?.patch) {
       const validation = storedPatchValidation(details);
-      // A diagnosis-verified fix that put the patch in the code leaves none to apply.
-      const atFix = storedPatchValidationAtFix(details);
-      const inCode = atFix?.inCode === true;
+      // Whether the patch is still to apply, by the rule the page's Next reads.
+      const facts = await getClusterPatchFacts(w.env.db, cluster.id, {
+        fixLandedRunId: cluster.fixLandedRunId ?? null,
+        fixLandedAt: cluster.fixLandedAt ?? null,
+      });
+      const decision = patchDecision({ ...facts, fixVerification: cluster.fixVerification ?? null });
       w.read('get_cluster_diagnosis', { clusterId: cluster.id }, 'Read the failure’s AI diagnosis', {
         clusterId: cluster.id,
         category: diagnosis.category,
@@ -569,7 +578,7 @@ async function writeFix(
         suggestedFix: { description: fix.description ?? null, file: fix.file ?? null },
       });
       w.text(
-        `**The fix.** The AI diagnosis (${diagnosis.category ?? 'uncategorized'}, ${diagnosis.confidence ?? 'unrated'} confidence) suggests: ${fix.description ?? 'the patch below'}${inCode ? ` The fix in \`${atFix.commit.slice(0, 7)}\` put this patch in the code.` : validation ? ` The patch was checked against the source: ${patchValidationLabel(validation.status).toLowerCase()}.` : ''}`,
+        `**The fix.** The AI diagnosis (${diagnosis.category ?? 'uncategorized'}, ${diagnosis.confidence ?? 'unrated'} confidence) suggests: ${fix.description ?? 'the patch below'}${decision.shortfallAtFix ? ` But ${decision.shortfallAtFix}.` : validation ? ` The patch was checked against the source: ${patchValidationLabel(validation.status).toLowerCase()}.` : ''}`,
       );
       w.patch(
         {
@@ -580,7 +589,12 @@ async function writeFix(
         },
         validation,
       );
-      return { patch: true, patchInCode: inCode, diagnosed, healing: null };
+      return {
+        patch: true,
+        patchToApply: decision.patchStillToApply,
+        diagnosed,
+        healing: await healingLocator(w, executionId),
+      };
     }
   }
   const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
@@ -604,14 +618,20 @@ async function writeFix(
         ? `Line ${edit.line} of ${edit.filePath.split('/').pop()}`.slice(0, 60)
         : 'The replacement locator',
     });
-    return { patch: false, diagnosed, healing: recommended.locator };
+    return { patch: false, patchToApply: false, diagnosed, healing: recommended.locator };
   }
   w.text(
     diagnosed
       ? '**The fix.** None is on record yet: the AI diagnosis proposes no patch, and locator healing has no replacement for it.'
       : '**The fix.** None is on record yet: no AI diagnosis has run on this failure, and locator healing has no replacement for it.',
   );
-  return { patch: false, diagnosed, healing: null };
+  return { patch: false, patchToApply: false, diagnosed, healing: null };
+}
+
+/** The replacement locator healing recommends for an execution, if any. */
+async function healingLocator(w: AnswerWriter, executionId: number): Promise<string | null> {
+  const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
+  return (healing?.applicable !== false ? healing?.recommendation?.recommended?.locator : null) ?? null;
 }
 
 /** A one-stop guide to an anchor on the failure's page, when it renders for the user. */
@@ -682,7 +702,7 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
   const options: Record<string, unknown>[] = [];
-  const patchToApply = fix.patch && !fix.patchInCode;
+  const patchToApply = fix.patchToApply;
   const whatChanged = cluster?.fixVerification === 'regressed';
   if (patchToApply) {
     const guide = await oneStop(w, 'diagnosis-fix', context, 'The diagnosed patch');
@@ -762,8 +782,9 @@ const NEXT_STEP_OPTION: Record<string, string> = {
   'replace-locator': 'replace-locator',
   'see-what-changed': 'what-changed',
   diagnose: 'diagnose',
+  'mark-resolved': 'resolve',
 };
-const FIX_OPTION_IDS = Object.values(NEXT_STEP_OPTION);
+const FIX_OPTION_IDS = ['apply-patch', 'replace-locator', 'what-changed', 'diagnose'];
 
 /** A pick among the ways to fix: the change it makes, as a card to apply. */
 async function answerFixPick(w: AnswerWriter, reply: DemoReply): Promise<DemoAnswer> {

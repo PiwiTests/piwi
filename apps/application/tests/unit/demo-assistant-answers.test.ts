@@ -316,6 +316,20 @@ describe('why it failed', () => {
     expect(options.options.find((o) => o.id === 'apply-patch')?.guide?.stops[0]?.anchor).toBe('diagnosis-fix');
   });
 
+  test('recommends the way to fix the page’s Next takes', async () => {
+    for (const [story, way] of [
+      ['button-strict-mode', 'replace-locator'],
+      ['modal-never-opens', 'resolve'],
+    ] as const) {
+      const answer = await ask('Why did this fail?', `/failure-clusters/${DEMO_CLUSTERS[story]}`);
+      const options = only(answer, 'options')[0]!.options;
+      expect(
+        options.filter((o) => o.recommended).map((o) => o.id),
+        story,
+      ).toEqual([way]);
+    }
+  });
+
   test('on a cluster whose diagnosed patch is still to apply: the patch, with its guide', async () => {
     const answer = await ask('Why did this fail?', `/failure-clusters/${DEMO_CLUSTERS['mobile-goto-timeout']}`);
     const options = only(answer, 'options')[0]!;

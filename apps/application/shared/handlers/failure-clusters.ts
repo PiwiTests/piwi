@@ -89,7 +89,7 @@ export interface ClusterPatchFacts {
   patchCheckedAtFix: boolean;
   /** That check found the patch applying, its change not in the code. */
   patchAppliesAtCheck: boolean;
-  /** A check stored at one of the cluster's diagnosis-verified fixes found the patch in the code. */
+  /** The check stored at the cluster's latest diagnosis-verified fix found the patch in the code. */
   patchInCodeAtCheck: boolean;
   /** The diagnosis ran after the fix landed at `fixLandedAt`, so its own patch check read the code the fix left. */
   diagnosedAfterFix: boolean;

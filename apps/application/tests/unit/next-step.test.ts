@@ -329,24 +329,51 @@ describe('computeNextStep — precedence between rows', () => {
   test('a regressed fix that put the diagnosed patch in the code sees what changed, not the patch', () => {
     const regressed = {
       diagnosisCompleted: true,
+      hasPatch: true,
       patchAppliesCleanly: true,
+      patchValidationStatus: 'applies',
       fixVerification: 'regressed',
       fixCommit: '0f1e2d3c4b5a6978',
       clusterStatus: 'open',
     } as const;
+    // The check stored at the recorded fix.
+    const atThisFix = { patchCheckedAtFix: true, patchAppliesAtCheck: false, patchInCodeAtCheck: true } as const;
+    expect(step({ ...regressed, ...atThisFix }).kind).toBe('see-what-changed');
+    // The check of an earlier fix, the recorded one checking nothing.
     expect(step({ ...regressed, patchInCodeAtCheck: true }).kind).toBe('see-what-changed');
-    // An earlier fix found it in the code, and the latest fix checked nothing.
-    expect(step({ ...regressed, patchInCodeAtCheck: true, patchCheckedAtFix: false }).kind).toBe('see-what-changed');
+  });
+
+  test('a fix that stopped failing after a verified fix put the patch in the code follows the diagnosis', () => {
+    const s = step({
+      diagnosisCompleted: true,
+      hasPatch: true,
+      patchAppliesCleanly: true,
+      patchValidationStatus: 'applies',
+      fixVerification: 'stopped-failing',
+      clusterStatus: 'resolved',
+      patchInCodeAtCheck: true,
+    });
+    expect(s.kind).toBe('follow-diagnosis');
+    expect(s.why).toBe('A diagnosis explains the failure, but a verified fix put its patch in the code.');
   });
 
   test('a regressed fix whose check did not find the patch in the code follows the diagnosis or its own check', () => {
     const regressed = {
       diagnosisCompleted: true,
+      hasPatch: true,
       fixVerification: 'regressed',
       clusterStatus: 'open',
     } as const;
-    // The check at the fix found it stale: the diagnosis, not what changed.
-    expect(step({ ...regressed, patchCheckedAtFix: true, patchAppliesAtCheck: false }).kind).toBe('follow-diagnosis');
+    // The check at the fix found it stale: the diagnosis, saying why, not what changed.
+    const stale = step({
+      ...regressed,
+      patchAppliesCleanly: true,
+      patchValidationStatus: 'applies',
+      patchCheckedAtFix: true,
+      patchAppliesAtCheck: false,
+    });
+    expect(stale.kind).toBe('follow-diagnosis');
+    expect(stale.why).toBe('A diagnosis explains the failure, but its patch did not apply at the fix’s commit.');
     // No check at a fix: the check the diagnosis made decides.
     expect(step({ ...regressed, patchAppliesCleanly: true }).kind).toBe('apply-patch');
     expect(step({ ...regressed, patchAppliesCleanly: false }).kind).toBe('follow-diagnosis');
@@ -354,6 +381,17 @@ describe('computeNextStep — precedence between rows', () => {
     expect(
       step({ ...regressed, patchInCodeAtCheck: true, diagnosedAfterFix: true, patchAppliesCleanly: true }).kind,
     ).toBe('apply-patch');
+    const freshStale = step({
+      ...regressed,
+      patchInCodeAtCheck: true,
+      diagnosedAfterFix: true,
+      patchAppliesCleanly: false,
+      patchValidationStatus: 'stale-file',
+    });
+    expect(freshStale.kind).toBe('follow-diagnosis');
+    expect(freshStale.why).toBe(
+      'A diagnosis explains the failure, but its patch no longer applies to the current code.',
+    );
   });
 
   test('a regressed fix that was another change offers the patch, saying so', () => {
