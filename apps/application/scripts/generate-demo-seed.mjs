@@ -93,6 +93,14 @@ import {
   webDashboardRequests,
   webDashboardStepTitles,
 } from '../shared/demo/demo-test-map.mjs';
+import {
+  PROJECT_ORIGINS,
+  projectOrigin,
+  testModelDurationFactor,
+  testModelPages,
+  testModelRequests,
+  testModelSteps,
+} from '../shared/demo/demo-test-models.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Overridable so concurrent callers (e.g. two unit test files regenerating in
@@ -482,7 +490,7 @@ const PROJECT_URL_PATTERNS = [
     path_prefix: null,
     test_path_prefix: '/shop',
   },
-  // The two dev servers developers' runs open (`CHECKOUT_BASE_URLS.development`), which Local takes by its alias.
+  // The two dev servers developers' runs open (`PROJECT_ORIGINS[1].development`), which Local takes by its alias.
   ...['http://localhost:3000/**', 'http://localhost:5173/**'].map((pattern) => ({
     pattern,
     environment: 'local',
@@ -870,11 +878,11 @@ const casePayloadIds = new Map();
 /**
  * The `piwi-locator-pages` payload the capture fixtures would have recorded for
  * a case of this project: each step with a call site and a page, on the
- * project's origin. Null when the project's steps record none.
+ * run's origin. Null when the project's steps record none.
  */
-function locatorPagesPayloadId(proj) {
-  if (!proj.baseUrl) return null;
-  const origin = new URL(proj.baseUrl).origin;
+function locatorPagesPayloadId(proj, runOrigin) {
+  if (!runOrigin) return null;
+  const origin = new URL(runOrigin).origin;
   const entries = proj.stepTitles
     .filter((st) => st.location && st.page && st.params?.locator)
     .map((st) => ({ location: st.location, locator: st.params.locator, origin, page: st.page, arrival: !!st.arrival }));
@@ -1084,15 +1092,6 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
   }
 }
 
-// The Playwright baseURL of e2e-checkout's runs in each environment; developers'
-// runs alternate between two local servers.
-const CHECKOUT_BASE_URLS = {
-  production: ['https://checkout.example.com'],
-  staging: ['https://staging.checkout.example.com'],
-  integration: ['https://integration.checkout.example.com'],
-  development: ['http://localhost:3000', 'http://localhost:5173'],
-};
-
 // ── Environments ──────────────────────────────────────────────────────────
 // Each project's environments, as `environments` stores them (`shared/handlers/environments.ts`). A manager declared
 // the four the runs report (production, staging, integration, development), Local taking `development` by its alias. Each sets `TEST_ENV`, which the
@@ -1164,10 +1163,10 @@ function declaredEnvironments(ciEnvironment, baseUrls = {}) {
 
 const PROJECT_ENVIRONMENTS = [];
 for (const project of PROJECTS) {
-  const baseUrls =
-    project.id === 1
-      ? Object.fromEntries(['integration', 'staging', 'production'].map((key) => [key, CHECKOUT_BASE_URLS[key][0]]))
-      : {};
+  const origins = PROJECT_ORIGINS[project.id];
+  const baseUrls = origins
+    ? Object.fromEntries(['integration', 'staging', 'production'].map((key) => [key, origins[key][0]]))
+    : {};
   const own = declaredEnvironments(PROJECT_CONFIGS[project.id].environment, baseUrls).map((environment) => ({
     ...environment,
     discovered: 0,
@@ -1343,12 +1342,13 @@ function shapeStep(src, duration, startTime) {
 const fileLineOf = (location) => location?.replace(/:\d+$/, '') ?? null;
 
 /**
- * The project as one of its tests runs it: a web-dashboard test runs the steps
- * of its own spec, from the Test Map model, and a failing one stops at the call
- * its error names; every other test runs its project's themed steps.
+ * The project as one of its tests runs it, at `runOrigin`: a test runs the steps of its own spec, from the Test Map
+ * model for a web-dashboard test and from its test model for the others, and a failing one stops at the call its
+ * error names; a test outside both runs its project's themed steps.
  */
-function stepsProjectFor(proj, title, failing = null) {
-  let own = proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardStepTitles(title) : null;
+function stepsProjectFor(proj, title, failing, runOrigin) {
+  let own =
+    proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardStepTitles(title) : testModelSteps(proj.id, title, runOrigin);
   if (!own) return proj;
   const failingAt = failing ? fileLineOf(failing.call.location) : null;
   const stop = failingAt ? own.findIndex((st) => fileLineOf(st.location) === failingAt) : -1;
@@ -1457,8 +1457,18 @@ function anchorServerLogs(logs, requestStartMs, requestDurationMs) {
   return logs.map((l) => ({ ...l, timestamp: at + (l.timestamp - first) }));
 }
 
+/**
+ * The draws the request jitter of one execution takes in a project whose tests all have a test model, which keeps
+ * every later draw of the seed where it is.
+ */
+const MODELED_NETWORK_DRAWS = { 1: 4, 2: 4, 3: 4, 4: 3 };
+
 /** Themed network requests for one case (jittered durations; story overrides on failures). */
 function buildNetwork(proj, storyEntry) {
+  if (!proj.network) {
+    for (let k = 0; k < MODELED_NETWORK_DRAWS[proj.id]; k++) rng();
+    return [];
+  }
   const base = proj.network.map((req) => ({
     ...req,
     duration: Math.max(8, Math.round(req.duration * (0.75 + rng() * 0.5))),
@@ -1473,20 +1483,27 @@ function buildNetwork(proj, storyEntry) {
 }
 
 /**
- * The requests one execution makes. A web-dashboard test makes the requests of its
- * Test Map journey, plus the requests its failure story adds, with server spans
- * only from the backend that records them; the themed list is still built so the
- * random stream the rest of the seed reads is unchanged.
+ * The requests one execution makes, at `runOrigin`. A web-dashboard test makes the requests of its Test Map journey,
+ * plus the requests its failure story adds, with server spans only from the backend that records them; any other
+ * test makes the requests of its test model, a failure story's own taking the place of the model's same request. The
+ * themed list is still built so the random stream the rest of the seed reads is unchanged.
  */
-function executionRequests(proj, storyEntry, title) {
+function executionRequests(proj, storyEntry, title, runOrigin) {
   const themed = buildNetwork(proj, storyEntry);
-  if (proj.id !== WEB_DASHBOARD_PROJECT_ID) return themed;
-  const journey = webDashboardRequests(title);
   const story = storyEntry?.story.evidence.failingNetwork ?? [];
-  const fromStory = themed
-    .filter((req) => story.some((o) => o.method === req.method && o.url === req.url))
-    .map((req) => (webDashboardRecordsSpans(req.method, req.url) ? req : { ...req, serverTraces: null }));
-  return [...journey, ...fromStory];
+  const same = (a) => (b) => a.method === b.method && a.url === b.url;
+  if (proj.id === WEB_DASHBOARD_PROJECT_ID) {
+    const journey = webDashboardRequests(title);
+    const fromStory = themed
+      .filter((req) => story.some(same(req)))
+      .map((req) => (webDashboardRecordsSpans(req.method, req.url) ? req : { ...req, serverTraces: null }));
+    return [...journey, ...fromStory];
+  }
+  const model = testModelRequests(proj.id, title, runOrigin);
+  if (!model) return themed;
+  const own = model.map((req) => story.find(same(req)) ?? req);
+  const added = story.filter((o) => !model.some(same(o)));
+  return [...own, ...added].map((req) => ({ ...req, serverTraces: buildServerTraces(req) }));
 }
 
 /**
@@ -1543,11 +1560,12 @@ function buildServerTraces(req) {
   return spans;
 }
 
-/** Themed web vitals; failing pages render slower. */
-function buildWebVitals(proj, failing) {
+/** Themed web vitals of the first page a test opens, at `runOrigin`; failing pages render slower. */
+function buildWebVitals(proj, failing, title, runOrigin) {
   if (!proj.webVitals) return null;
   const slow = failing ? 1.6 : 1;
-  const url = proj.pageState?.url ?? proj.baseUrl ?? 'https://example.com/';
+  const firstPage = testModelPages(proj.id, title)?.[0];
+  const url = firstPage ? `${runOrigin}${firstPage}` : (proj.pageState?.url ?? proj.baseUrl ?? 'https://example.com/');
   return {
     navigation: {
       url,
@@ -1573,18 +1591,23 @@ function buildWebVitals(proj, failing) {
  * Themed page state; failing stories may drop localStorage keys (e.g. an
  * unresolved quote) and say what the page was doing (a focused field).
  */
-function buildPageState(proj, storyEntry, title) {
+function buildPageState(proj, storyEntry, title, runOrigin) {
   if (!proj.pageState) return null;
   const drop = new Set(storyEntry?.story.evidence.pageStateDropKeys ?? []);
-  // A web-dashboard test ends on the last page of its Test Map journey.
-  const finalPage = proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardFinalPage(title) : null;
+  // A test ends on the last page of its Test Map journey or of its test model, its cookies set on that page's host.
+  const lastPage = testModelPages(proj.id, title)?.at(-1);
+  const finalPage =
+    proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardFinalPage(title) : lastPage ? `${runOrigin}${lastPage}` : null;
+  const host = lastPage ? new URL(runOrigin).hostname : null;
   return {
     url: finalPage ?? proj.pageState.url,
     hash: null,
     historyState: null,
     localStorage: proj.pageState.localStorage.filter((e) => !drop.has(e.key)),
     sessionStorage: proj.pageState.sessionStorage,
-    cookies: proj.pageState.cookies,
+    cookies: host
+      ? proj.pageState.cookies.map((c) => ({ ...c, domain: host === 'localhost' ? host : `.${host}` }))
+      : proj.pageState.cookies,
     ...storyEntry?.story.evidence.pageInteraction,
   };
 }
@@ -1769,8 +1792,9 @@ for (const proj of DEMO_PROJECTS) {
 
     // A main run tests the project's environment; a smoke run, Production.
     const environment = event.kind === 'smoke' ? 'production' : cfg.environment;
-    const baseUrls = proj.id === 1 ? CHECKOUT_BASE_URLS[environment] : null;
-    if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[0]);
+    // The origin the run's Playwright projects test (`use.baseURL`), from its environment.
+    const runOrigin = projectOrigin(proj.id, environment) ?? proj.baseUrl;
+    if (PROJECT_ORIGINS[proj.id]) RUN_BASE_URLS.set(runId, runOrigin);
     RUN_EVENTS.set(runId, event);
     // A push run on a branch's few files is a partial run with its grep (`RUN_GREPS`); a smoke run runs the @smoke test.
     const partial = event.kind === 'smoke' || (event.kind === 'push' && i % 5 === 4);
@@ -1877,9 +1901,11 @@ for (const proj of DEMO_PROJECTS) {
       const storyForCase = storyByCaseId.get(caseId)?.story ?? null;
 
       const caseStatus = isFailedCase ? 'failed' : isDidNotRunCase ? 'didnotrun' : 'passed';
+      // A test runs for its usual share of the project's average, from its model.
+      const durationFactor = testModelDurationFactor(proj.id, caseDef.title);
       const drawnDuration = isDidNotRunCase
         ? 0
-        : Math.max(500, Math.round(avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration));
+        : Math.max(500, Math.round((avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration) * durationFactor));
 
       const workerIndex = j % SEED_WORKER_COUNT;
       const caseStartMs = runStartMs + workerCursorMs[workerIndex];
@@ -1888,10 +1914,10 @@ for (const proj of DEMO_PROJECTS) {
       // names, and its duration follows that error.
       const failure = isFailedCase
         ? storyFailureLayout(
-            stepsProjectFor(proj, caseDef.title, storyEntry.failingCase),
+            stepsProjectFor(proj, caseDef.title, storyEntry.failingCase, runOrigin),
             storyEntry.failingCase,
             drawnDuration,
-            avgTestDuration,
+            avgTestDuration * durationFactor,
             caseStartMs,
           )
         : null;
@@ -1916,7 +1942,9 @@ for (const proj of DEMO_PROJECTS) {
       // A test that did not run reports no steps, start time or worker.
       const steps =
         failure?.steps ??
-        (isDidNotRunCase ? [] : buildSteps(stepsProjectFor(proj, caseDef.title), caseDuration, caseStartMs));
+        (isDidNotRunCase
+          ? []
+          : buildSteps(stepsProjectFor(proj, caseDef.title, null, runOrigin), caseDuration, caseStartMs));
       // Where the story puts its own requests, console entries and dialog.
       const evidenceTimes = failure ? storyEvidenceTimes(story, failure.step) : null;
       const slowestStep = steps.length > 0 ? steps.reduce((a, b) => (a.duration > b.duration ? a : b)) : null;
@@ -1963,7 +1991,7 @@ for (const proj of DEMO_PROJECTS) {
           type: entry.type,
           text: entry.text,
           timestamp: caseStartMs + 200 + idx * 60,
-          location: entry.location,
+          location: entry.location && proj.baseUrl ? entry.location.replace(proj.baseUrl, runOrigin) : entry.location,
         }));
       }
       // A web-dashboard test's own console lines, on every passing execution, after the draw above.
@@ -2027,14 +2055,17 @@ for (const proj of DEMO_PROJECTS) {
         steps,
         locator_pages_payload_id:
           steps.length > 0
-            ? locatorPagesPayloadId(stepsProjectFor(proj, caseDef.title, isFailedCase ? storyEntry.failingCase : null))
+            ? locatorPagesPayloadId(
+                stepsProjectFor(proj, caseDef.title, isFailedCase ? storyEntry.failingCase : null, runOrigin),
+                runOrigin,
+              )
             : null,
         step_events: stepEvents,
         wasted_time_ms: wastedMs,
         slowest_step: slowestStep?.title ?? null,
         slowest_step_duration: slowestStep?.duration ?? null,
-        web_vitals: isDidNotRunCase || noPage ? null : buildWebVitals(proj, isFailedCase),
-        page_state: isDidNotRunCase || noPage ? null : buildPageState(proj, storyEntry, caseDef.title),
+        web_vitals: isDidNotRunCase || noPage ? null : buildWebVitals(proj, isFailedCase, caseDef.title, runOrigin),
+        page_state: isDidNotRunCase || noPage ? null : buildPageState(proj, storyEntry, caseDef.title, runOrigin),
         ai_usage: isDidNotRunCase || noPage ? null : await buildAiUsage(caseDef),
         console_logs: consoleLogs,
         dialogs,
@@ -2065,7 +2096,7 @@ for (const proj of DEMO_PROJECTS) {
         const unreached = isFailedCase ? (story.evidence.unreachedNetwork ?? []) : [];
         const storyIndex = (req) => storyRequests.findIndex((o) => o.method === req.method && o.url === req.url);
         let requestStartMs = caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS;
-        for (const req of executionRequests(proj, storyEntry, caseDef.title)) {
+        for (const req of executionRequests(proj, storyEntry, caseDef.title, runOrigin)) {
           if (unreached.some((o) => o.method === req.method && o.url === req.url)) continue;
           const own = storyIndex(req);
           const startTime =
@@ -2420,10 +2451,9 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
   const caseDef = DEMO_PROJECTS.find((p) => p.id === 3).cases.find((c) => c.title === flaky.title);
   const flakyCaseId = caseIdByKey.get(`3\x00${caseDef.file}\x00${flaky.title}`);
   FLAKE_FIX_DEMO.caseId = flakyCaseId;
-  const ROWS_URL = 'https://design.example.com/api/table/rows?page=2&size=25';
-  const COUNT_URL = 'https://design.example.com/api/table/count';
-  const isRows = (nr) => nr.url === ROWS_URL;
-  const isCount = (nr) => nr.url === COUNT_URL;
+  // The second page of rows its Next page click loads, and the page count the page loads with it.
+  const isRows = (nr) => nr.url.endsWith('/api/table/rows?page=2');
+  const isCount = (nr) => nr.url.endsWith('/api/table/count');
 
   // Project 3 runs, newest first — the newest run has the smallest id.
   const proj3Runs = TEST_RUNS.filter((r) => r.project_id === 3).sort((a, b) => a.id - b.id);
@@ -2432,32 +2462,10 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
     const row = TEST_RUNS_CASES.find((r) => r.test_run_id === run.id && r.test_case_id === flakyCaseId);
     if (!row || row.status !== 'passed') continue;
 
-    // The table fetches its rows and the page count after the page's own requests.
     const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
-    let requestStartMs = Math.max(
-      row.started_at + SEED_FIRST_REQUEST_OFFSET_MS,
-      ...requests.map((nr) => nr.start_time + (nr.duration ?? 0) + SEED_REQUEST_GAP_MS),
-    );
-    for (const url of [ROWS_URL, COUNT_URL]) {
-      const nr = {
-        id: nrId++,
-        test_runs_case_id: row.id,
-        test_run_id: run.id,
-        method: 'GET',
-        url,
-        normalized_url: seedNormalizeUrl(url),
-        status: 200,
-        duration: null,
-        start_time: requestStartMs,
-        resource_type: 'fetch',
-        content_type: 'application/json',
-        server_logs: null,
-        server_traces: null,
-      };
-      setRequestDuration(nr, isRows(nr) ? 90 + ((index * 53) % 120) : 40 + ((index * 29) % 80));
-      requestStartMs += nr.duration + SEED_REQUEST_GAP_MS;
-      NETWORK_REQUESTS.push(nr);
-      requests.push(nr);
+    for (const nr of requests) {
+      if (isRows(nr)) setRequestDuration(nr, 90 + ((index * 53) % 120));
+      if (isCount(nr)) setRequestDuration(nr, 40 + ((index * 29) % 80));
     }
 
     if (row.retries !== 1) {
@@ -2960,7 +2968,7 @@ const SNAPSHOTS_BY_RUN = new Map();
         browsers(run);
       }
       if (run.project_id === 1) {
-        const origin = new URL(DEMO_PROJECTS.find((p) => p.id === 1).baseUrl).origin;
+        const origin = RUN_BASE_URLS.get(run.id);
         push(run, demoServer({ origin, clockOffsetMs: index === 0 ? 3100 : 12 }));
       }
     });
@@ -6187,7 +6195,8 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   if (!template) throw new Error('No passing cart total execution to model the paused one on');
   const caseDef = caseById.get(testCase.id);
   const commit = SCM_REPOS[1].commits[0];
-  const base = new URL(DEMO_PROJECTS.find((p) => p.id === 1).baseUrl);
+  // A developer's run, against their local server.
+  const base = new URL(projectOrigin(1, 'development'));
   const url = (path) => new URL(path, base).href;
   const file = caseDef.file;
   const line = (n) => `${file}:${caseDef.declLine + n}`;

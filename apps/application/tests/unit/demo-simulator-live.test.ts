@@ -73,7 +73,7 @@ describe("the 'stuck' scenario's workers", () => {
 
     // The steps before it, each in a simple form, the one the test is in last.
     expect(logs.find((log) => log.call.title === 'Navigate /checkout')?.lines).toEqual([
-      '- navigating to "https://shop.example.com/checkout", waiting until "load"',
+      '- navigating to "https://staging.checkout.example.com/checkout", waiting until "load"',
     ]);
     const shown = logs.at(-1)!;
     expect(shown.call.title).toBe("Click getByRole('button', { name: 'Pay' })");

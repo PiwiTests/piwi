@@ -1,0 +1,578 @@
+/**
+ * One model per test of the demo's projects 1 to 4, as the Test Map is for project 5: the steps its spec file runs,
+ * each with its call site and the page it runs on, the requests its pages and its steps make, and the origin a run in
+ * each environment tests. The seed generator builds every execution of a test from it, so a test's passing and
+ * failing executions describe the same page, and a failure story runs the same steps up to its failing call. Pure
+ * plain-JS module, read by the seed generator and its tests.
+ */
+
+import { DEMO_PROJECTS, FAILURE_STORIES, SOURCE_FILES, lineOf } from './failure-stories.mjs';
+
+/**
+ * Each project's origin in each environment its runs report: Production at the project's own domain, every other
+ * environment at a host of its own. A developer's runs alternate between the local servers `development` lists.
+ */
+export const PROJECT_ORIGINS = {
+  1: {
+    production: ['https://checkout.example.com'],
+    staging: ['https://staging.checkout.example.com'],
+    integration: ['https://integration.checkout.example.com'],
+    development: ['http://localhost:3000', 'http://localhost:5173'],
+  },
+  2: {
+    production: ['https://api.shop.example.com'],
+    staging: ['https://api.staging.shop.example.com'],
+    integration: ['https://api.integration.shop.example.com'],
+    development: ['http://localhost:8080'],
+  },
+  3: {
+    production: ['https://design.example.com'],
+    staging: ['https://staging.design.example.com'],
+    integration: ['https://integration.design.example.com'],
+    development: ['http://localhost:6006'],
+  },
+  4: {
+    production: ['https://m.shop.example.com'],
+    staging: ['https://m.staging.shop.example.com'],
+    integration: ['https://m.integration.shop.example.com'],
+    development: ['http://localhost:3000'],
+  },
+};
+
+/** The origin a run of `projectId` in `environment` tests; `index` picks among a developer's local servers. */
+export function projectOrigin(projectId, environment, index = 0) {
+  const origins = PROJECT_ORIGINS[projectId]?.[environment === 'local' ? 'development' : environment];
+  return origins ? origins[index % origins.length] : null;
+}
+
+/** Hosts a project's pages load from that are not the project's own: its payment provider's SDK. */
+export const THIRD_PARTY_HOSTS = ['cdn.pay.example.com'];
+
+// A request: [method, path or absolute URL, status, resourceType (`fetch` when absent), contentType].
+const doc = (path) => ['GET', path, 200, 'document', 'text/html'];
+const asset = (path, type, contentType) => ['GET', path, 200, type, contentType];
+const api = (method, path, status = 200) => [method, path, status];
+
+/** The requests each page makes as it loads, by project and path (a path with a query has requests of its own). */
+const PAGES = {
+  1: {
+    '/checkout': [
+      doc('/checkout'),
+      api('GET', '/api/cart'),
+      api('POST', '/api/checkout/quote'),
+      asset('https://cdn.pay.example.com/sdk.js', 'script', 'text/javascript'),
+    ],
+    '/orders/1042': [doc('/orders/1042'), api('GET', '/api/orders/1042')],
+    '/cart': [doc('/cart'), api('GET', '/api/cart')],
+    '/products/espresso-grinder': [doc('/products/espresso-grinder'), api('GET', '/api/products/espresso-grinder')],
+    '/checkout/address': [doc('/checkout/address'), api('GET', '/api/addresses')],
+  },
+  2: {},
+  3: {
+    '/components/button': [
+      doc('/components/button'),
+      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
+      asset('/assets/components-Bq7Yz.js', 'script', 'text/javascript'),
+      asset('/fonts/Inter-Variable.woff2', 'font', 'font/woff2'),
+    ],
+    '/components/modal': [
+      doc('/components/modal'),
+      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
+      asset('/assets/modal-C7hQx2.js', 'script', 'text/javascript'),
+    ],
+    '/components/modal?content=long': [
+      doc('/components/modal?content=long'),
+      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
+      asset('/assets/modal-C7hQx2.js', 'script', 'text/javascript'),
+      api('GET', '/api/content/long-article'),
+    ],
+    '/components/form': [
+      doc('/components/form'),
+      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
+      asset('/assets/form-Hk3pW1.js', 'script', 'text/javascript'),
+    ],
+    '/components/table': [
+      doc('/components/table'),
+      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
+      asset('/assets/table-Rz8vN4.js', 'script', 'text/javascript'),
+      api('GET', '/api/table/rows?page=1'),
+      api('GET', '/api/table/count'),
+    ],
+  },
+  4: {
+    '/': [doc('/'), asset('/hero-4k.png', 'image', 'image/png'), api('GET', '/api/products/featured')],
+    '/browse': [api('GET', '/api/categories')],
+    '/products/42': [doc('/products/42'), api('GET', '/api/products/42')],
+    '/notifications': [doc('/notifications'), api('GET', '/api/notifications')],
+    '/checkout': [doc('/checkout'), api('GET', '/api/cart')],
+  },
+};
+
+// The steps of a test, as its spec runs them. A locator step finds its call site by its locator (or `needle`), from
+// the test's declaration on; `before` steps run in the file's beforeEach hook; `calls` are the requests the step
+// makes, and `arrive` the page it leads to.
+const goto = (path) => ({ kind: 'goto', path, needle: `goto('${path}')` });
+const before = (path) => ({ ...goto(path), hook: true });
+const fill = (locator, value, opts = {}) => ({ kind: 'fill', locator, value, ...opts });
+const click = (locator, opts = {}) => ({ kind: 'click', locator, ...opts });
+const tap = (locator, opts = {}) => ({ kind: 'tap', locator, ...opts });
+const expectTo = (locator, matcher, opts = {}) => ({ kind: 'expect', locator, matcher, ...opts });
+const check = (needle, matcher) => ({ kind: 'check', needle, matcher });
+const waitFor = (selector) => ({
+  kind: 'wait',
+  locator: `locator('${selector}')`,
+  needle: `waitForSelector('${selector}')`,
+});
+const evaluate = (locator, needle) => ({ kind: 'evaluate', locator, needle });
+const dragTo = (locator, needle, opts = {}) => ({ kind: 'drag', locator, needle, ...opts });
+const goBack = () => ({ kind: 'goBack', needle: 'page.goBack()' });
+const fetch = (method, path, status, needle) => ({ kind: 'fetch', method, path, status, needle });
+const helper = (name) => ({ kind: 'helper', name });
+
+const PAY = "getByRole('button', { name: 'Pay' })";
+const EMAIL = "getByLabel('Email address')";
+const CONFIRMED = "getByText('Order confirmed')";
+
+/** The helpers specs call, each in its own file. */
+const HELPERS = {
+  fillPaymentDetails: {
+    file: 'tests/helpers/payment.ts',
+    steps: [
+      fill("getByLabel('Card number')", '4242 4242 4242 4242', { needle: 'TEST_CARD)' }),
+      fill("getByLabel('Expiry date')", '12/30'),
+      fill("getByLabel('CVV')", '123'),
+      click(PAY, { calls: [api('POST', '/api/payments/authorize', 201)], arrive: '/orders/1042' }),
+    ],
+  },
+  openDeliveryDatePicker: {
+    file: 'tests/helpers/delivery.ts',
+    steps: [click("getByLabel('Delivery date')", { calls: [api('GET', '/api/delivery/slots')] })],
+  },
+};
+
+/** Each test's steps, by project and title. */
+const TESTS = {
+  1: {
+    'should complete checkout with credit card': [
+      before('/checkout'),
+      fill(EMAIL, 'buyer@example.com'),
+      helper('fillPaymentDetails'),
+      expectTo(CONFIRMED, 'toBeVisible'),
+    ],
+    'should complete checkout with PayPal': [
+      before('/checkout'),
+      fill(EMAIL, 'buyer@example.com'),
+      click("getByRole('button', { name: 'Continue with PayPal' })", {
+        calls: [api('POST', '/api/payments/paypal/session', 201)],
+      }),
+      helper('fillPaymentDetails'),
+      expectTo(CONFIRMED, 'toBeVisible'),
+    ],
+    'should complete checkout with Apple Pay': [
+      before('/checkout'),
+      fill(EMAIL, 'buyer@example.com'),
+      click("getByRole('button', { name: 'Apple Pay' })", {
+        calls: [api('POST', '/api/payments/apple-pay/session', 201)],
+        arrive: '/orders/1042',
+      }),
+      expectTo(CONFIRMED, 'toBeVisible'),
+    ],
+    'should show error for expired card': [
+      before('/checkout'),
+      fill(EMAIL, 'buyer@example.com'),
+      fill("getByLabel('Card number')", '4000 0000 0000 0069'),
+      fill("getByLabel('Expiry date')", '01/20'),
+      click(PAY, { calls: [api('POST', '/api/payments/authorize', 402)] }),
+      expectTo("getByText('Your card has expired')", 'toBeVisible'),
+    ],
+    'should show error for invalid CVV': [
+      before('/checkout'),
+      fill("getByLabel('Card number')", '4242 4242 4242 4242'),
+      fill("getByLabel('CVV')", '12'),
+      click(PAY, { calls: [api('POST', '/api/payments/authorize', 422)] }),
+      expectTo("getByText('Check your CVV')", 'toBeVisible'),
+    ],
+    'should add item to cart': [
+      goto('/products/espresso-grinder'),
+      click("getByRole('button', { name: 'Add to cart' })", { calls: [api('POST', '/api/cart/items', 201)] }),
+      expectTo("getByTestId('cart-count')", 'toHaveText'),
+    ],
+    'should remove item from cart': [
+      goto('/cart'),
+      click("getByRole('button', { name: 'Remove' })", {
+        calls: [api('DELETE', '/api/cart/items/espresso-grinder', 204)],
+      }),
+      expectTo("getByText('Your cart is empty')", 'toBeVisible'),
+    ],
+    'should update item quantity': [
+      goto('/cart'),
+      fill("getByLabel('Quantity')", '3', { calls: [api('PATCH', '/api/cart/items/espresso-grinder')] }),
+      expectTo("getByTestId('cart-count')", 'toHaveText'),
+    ],
+    'should apply discount code': [
+      goto('/cart'),
+      fill("getByLabel('Coupon')", 'SPRING10'),
+      click("getByRole('button', { name: 'Apply coupon' })", {
+        calls: [api('POST', '/api/cart/coupon'), api('GET', '/api/cart')],
+      }),
+      expectTo("getByTestId('cart-discount')", 'toHaveText'),
+    ],
+    'should display cart total correctly': [
+      goto('/cart'),
+      click("getByRole('button', { name: 'Add to cart' })", { calls: [api('POST', '/api/cart/items', 201)] }),
+      fill("getByLabel('Quantity')", '2', { calls: [api('PATCH', '/api/cart/items/espresso-grinder')] }),
+      expectTo("getByTestId('cart-total')", 'toHaveText'),
+    ],
+    'should fill and save shipping address': [
+      goto('/checkout/address'),
+      fill("getByLabel('Full name')", 'Ada Lovelace'),
+      fill("getByLabel('Street address')", '12 Analytical Row'),
+      fill("getByLabel('City')", 'London'),
+      click("getByRole('button', { name: 'Save address' })", { calls: [api('PUT', '/api/addresses/shipping')] }),
+      expectTo("getByText('Address saved')", 'toBeVisible'),
+    ],
+    'should validate required address fields': [
+      goto('/checkout/address'),
+      click("getByRole('button', { name: 'Save address' })"),
+      expectTo("getByText('Full name is required')", 'toBeVisible'),
+      expectTo("getByText('Street address is required')", 'toBeVisible'),
+    ],
+  },
+  2: {
+    'POST /auth/login returns 200 with valid credentials': [
+      fetch('POST', '/auth/login', 200, 'request.post('),
+      check('expect(res.status()).toBe(200)', 'toBe'),
+    ],
+    'POST /auth/login returns 401 with invalid credentials': [
+      fetch('POST', '/auth/login', 401, 'request.post('),
+      check('expect(res.status()).toBe(401)', 'toBe'),
+    ],
+    'GET /auth/me returns current user': [
+      fetch('POST', '/auth/login', 200, 'request.post('),
+      check('expect(login.status()).toBe(200)', 'toBe'),
+      fetch('GET', '/auth/me', 200, 'request.get('),
+      check('expect(me.status()).toBe(200)', 'toBe'),
+    ],
+    'GET /products returns paginated list': [
+      fetch('GET', '/products?page=1', 200, 'request.get('),
+      check('expect(res.status())', 'toBe'),
+      check('toHaveLength(20)', 'toHaveLength'),
+    ],
+    'GET /products/:id returns product details': [
+      fetch('GET', '/products/42', 200, 'request.get('),
+      check('expect(res.status())', 'toBe'),
+      check('toMatchObject', 'toMatchObject'),
+    ],
+    'POST /products creates product (admin)': [
+      fetch('POST', '/products', 201, 'request.post('),
+      check('expect(res.status())', 'toBe'),
+      check('toBeGreaterThan(0)', 'toBeGreaterThan'),
+    ],
+    'DELETE /products/:id removes product (admin)': [
+      fetch('DELETE', '/products/42', 204, 'request.delete('),
+      check('expect(res.status())', 'toBe'),
+    ],
+    'POST /orders creates order': [
+      fetch('POST', '/orders', 201, 'request.post('),
+      check('expect(res.status())', 'toBe'),
+    ],
+    'GET /orders/:id returns order details': [
+      fetch('GET', '/orders/1001', 200, 'request.get('),
+      check('expect(res.status())', 'toBe'),
+    ],
+    'PUT /orders/:id/status updates order status': [
+      fetch('PUT', '/orders/1001/status', 200, 'request.put('),
+      check("expect(body.status).toContain('confirmed')", 'toContain'),
+    ],
+    'GET /search returns results': [
+      fetch('GET', '/search?q=grinder', 200, 'request.get('),
+      check('expect(res.status())', 'toBe'),
+      check('toBeGreaterThan(0)', 'toBeGreaterThan'),
+    ],
+    'GET /search handles empty query': [
+      fetch('GET', '/search?q=', 200, 'request.get('),
+      check('expect(res.status())', 'toBe'),
+      check('toEqual([])', 'toEqual'),
+    ],
+    'GET /users/:id returns user profile': [
+      fetch('GET', '/users/7', 200, 'request.get('),
+      check('expect(res.status())', 'toBe'),
+      check('toMatchObject', 'toMatchObject'),
+    ],
+    'PUT /users/:id updates user profile': [
+      fetch('PUT', '/users/7', 200, 'request.put('),
+      check('expect(res.status())', 'toBe'),
+      check("toBe('Ada L.')", 'toBe'),
+    ],
+  },
+  3: {
+    'Button primary variant renders correctly': [
+      before('/components/button'),
+      click("getByRole('button')"),
+      expectTo("locator('.btn-primary')", 'toHaveClass'),
+    ],
+    'Button disabled state renders correctly': [
+      before('/components/button'),
+      expectTo("getByRole('button', { name: 'Disabled' })", 'toBeDisabled'),
+    ],
+    'Button loading state renders correctly': [
+      before('/components/button'),
+      expectTo("getByRole('button', { name: 'Loading' })", 'toHaveAttribute'),
+    ],
+    'Modal opens and closes correctly': [
+      goto('/components/modal'),
+      click("getByRole('button', { name: 'Open modal' })"),
+      waitFor('.modal.is-open'),
+      click("getByRole('button', { name: 'Close' })"),
+      expectTo("locator('.modal')", 'toBeHidden'),
+    ],
+    'Modal with large content scrolls correctly': [
+      goto('/components/modal?content=long'),
+      click("getByRole('button', { name: 'Open modal' })"),
+      waitFor('.modal.is-open'),
+      evaluate("locator('.modal-body')", "locator('.modal-body').evaluate"),
+      expectTo("locator('.modal-footer')", 'toBeInViewport'),
+    ],
+    'Form validation shows errors correctly': [
+      goto('/components/form'),
+      fill("getByLabel('Email')", 'not-an-email'),
+      click("getByRole('button', { name: 'Submit' })"),
+      expectTo("getByText('Enter a valid email address')", 'toBeVisible'),
+    ],
+    'Form submit button disabled when invalid': [
+      goto('/components/form'),
+      fill("getByLabel('Email')", ''),
+      expectTo("getByRole('button', { name: 'Submit' })", 'toBeDisabled'),
+    ],
+    'Table sorts by column correctly': [
+      goto('/components/table'),
+      click("getByRole('columnheader', { name: 'Name' })", { calls: [api('GET', '/api/table/rows?page=1&sort=name')] }),
+      expectTo("getByRole('row').nth(1)", 'toContainText'),
+    ],
+    'Table pagination works correctly': [
+      goto('/components/table'),
+      click("getByRole('button', { name: 'Next page' })", { calls: [api('GET', '/api/table/rows?page=2')] }),
+      expectTo("getByTestId('page-indicator')", 'toHaveText'),
+    ],
+    'Table search filters results': [
+      goto('/components/table'),
+      fill("getByRole('searchbox', { name: 'Search' })", 'Lovelace', {
+        calls: [api('GET', '/api/table/rows?page=1&q=Lovelace')],
+      }),
+      expectTo("getByRole('row')", 'toHaveCount'),
+    ],
+  },
+  4: {
+    'Tab bar navigation works correctly': [
+      goto('/'),
+      click("getByRole('tab', { name: 'Browse' })", { arrive: '/browse' }),
+      expectTo("getByRole('heading', { name: 'Browse' })", 'toBeVisible'),
+    ],
+    'Back gesture navigates correctly': [goto('/products/42'), goBack(), check('expect(page).toHaveURL', 'toHaveURL')],
+    'Swipe to dismiss works': [
+      goto('/notifications'),
+      tap("getByRole('button', { name: 'Dismiss' }).first()", { calls: [api('DELETE', '/api/notifications/3', 204)] }),
+      expectTo("getByTestId('notification')", 'toHaveCount'),
+    ],
+    'Pull to refresh triggers reload': [
+      goto('/'),
+      dragTo("locator('main')", 'feed.dragTo', { calls: [api('GET', '/api/products/featured?refresh=1')] }),
+      expectTo("getByTestId('refresh-spinner')", 'toBeVisible'),
+    ],
+    'Text input shows keyboard on focus': [
+      goto('/checkout'),
+      fill("getByLabel('Delivery notes')", 'Leave at the door'),
+      expectTo("locator('.keyboard-spacer')", 'toBeVisible'),
+    ],
+    'Date picker works correctly': [
+      goto('/checkout'),
+      helper('openDeliveryDatePicker'),
+      expectTo("getByRole('dialog', { name: 'Choose date' })", 'toBeVisible'),
+    ],
+    'Images load with correct dimensions': [
+      goto('/'),
+      expectTo("getByRole('img', { name: 'Spring collection' })", 'toBeVisible', { needle: 'expect(hero)' }),
+      evaluate("getByRole('img', { name: 'Spring collection' })", 'hero.evaluate'),
+      check('toBe(1170)', 'toBe'),
+    ],
+  },
+};
+
+/** The spec file of a modeled test, as the project lists it. */
+function specFileOf(projectId, title) {
+  return DEMO_PROJECTS.find((p) => p.id === projectId)?.cases.find((c) => c.title === title)?.file ?? null;
+}
+
+/** `file:line` → column of the calls the failure stories' errors name, which keep their column. */
+const STORY_COLUMNS = new Map(
+  FAILURE_STORIES.flatMap((story) =>
+    story.failingCases.flatMap((c) => {
+      const match = /^(.+):(\d+):(\d+)$/.exec(c.call?.location ?? '');
+      return match ? [[`${match[1]}:${match[2]}`, Number(match[3])]] : [];
+    }),
+  ),
+);
+
+/** `file:line:col` of the `nth` line holding `needle` from line `from` (1-based) of `file`. */
+function callSite(file, needle, from, nth) {
+  const lines = SOURCE_FILES[file];
+  if (!lines) throw new Error(`demo test models: no source for ${file}`);
+  let seen = 0;
+  for (let i = from - 1; i < lines.length; i++) {
+    const col = lines[i].indexOf(needle);
+    if (col < 0) continue;
+    if (seen === nth) return `${file}:${i + 1}:${STORY_COLUMNS.get(`${file}:${i + 1}`) ?? col + 1}`;
+    seen++;
+  }
+  throw new Error(`demo test models: ${needle} is not in ${file} after line ${from}`);
+}
+
+/** A test's steps with helpers inlined, each with the file and the line its call site is searched from. */
+function flatSteps(projectId, title) {
+  const steps = TESTS[projectId]?.[title];
+  if (!steps) return null;
+  const file = specFileOf(projectId, title);
+  const decl = lineOf(SOURCE_FILES[file], `test('${title.replace(/'/g, "\\'")}'`);
+  return steps.flatMap((step) =>
+    step.kind === 'helper'
+      ? HELPERS[step.name].steps.map((s) => ({ ...s, file: HELPERS[step.name].file, from: 1 }))
+      : [{ ...step, file, from: step.hook ? 1 : decl }],
+  );
+}
+
+const STEP_WEIGHTS = { goto: 900, fill: 700, click: 700, tap: 600, drag: 800, expect: 500, check: 100 };
+
+/**
+ * A test's steps in the seed's step-template form (Playwright 1.63's shape: a bare title, its target in `subtitle`,
+ * curated `params`), with the call site of each, the page a locator call runs on and whether it ran on arrival there.
+ * Null for a test outside the model.
+ */
+export function testModelSteps(projectId, title, origin) {
+  const steps = flatSteps(projectId, title);
+  if (!steps) return null;
+  const seen = new Map();
+  let page = null;
+  let arrival = true;
+  return steps.map((step) => {
+    const needle = step.needle ?? step.locator;
+    const key = `${step.file}\x00${step.from}\x00${needle}`;
+    const nth = seen.get(key) ?? 0;
+    seen.set(key, nth + 1);
+    const location = callSite(step.file, needle, step.from, nth);
+    const weight = STEP_WEIGHTS[step.kind] ?? 400;
+    if (step.kind === 'goto') {
+      page = step.path.split('?')[0];
+      arrival = true;
+      return {
+        title: 'Navigate',
+        subtitle: step.path,
+        category: 'navigation',
+        weight,
+        params: { url: `${origin}${step.path}` },
+        location,
+      };
+    }
+    if (step.kind === 'goBack') return { title: 'Go back', category: 'navigation', weight: 600, location };
+    if (step.kind === 'fetch') {
+      return {
+        title: step.method,
+        subtitle: step.path,
+        category: 'action',
+        weight: 900,
+        params: { url: `${origin}${step.path}`, method: step.method },
+        location,
+      };
+    }
+    if (step.kind === 'check') return { title: `Expect "${step.matcher}"`, category: 'assertion', weight, location };
+    const shaped = {
+      title:
+        step.kind === 'fill'
+          ? `Fill "${step.value}"`
+          : step.kind === 'expect'
+            ? `Expect "${step.matcher}"`
+            : { click: 'Click', tap: 'Tap', drag: 'Drag and drop', wait: 'Wait for selector', evaluate: 'Evaluate' }[
+                step.kind
+              ],
+      subtitle: step.locator,
+      category:
+        step.kind === 'expect'
+          ? 'assertion'
+          : step.kind === 'fill'
+            ? 'input'
+            : step.kind === 'wait'
+              ? 'wait'
+              : 'action',
+      weight,
+      params: step.kind === 'fill' ? { locator: step.locator, value: step.value } : { locator: step.locator },
+      location,
+      page,
+      arrival,
+    };
+    if (step.arrive) {
+      page = step.arrive;
+      arrival = true;
+    } else if (step.kind !== 'expect' && step.kind !== 'wait') {
+      arrival = false;
+    }
+    return shaped;
+  });
+}
+
+/** How long a test usually runs against its project's other tests: its steps' weight over their mean. */
+export function testModelDurationFactor(projectId, title) {
+  const weightOf = (t) => flatSteps(projectId, t).reduce((sum, s) => sum + (STEP_WEIGHTS[s.kind] ?? 400), 0);
+  const titles = Object.keys(TESTS[projectId] ?? {});
+  if (!titles.includes(title)) return 1;
+  const mean = titles.reduce((sum, t) => sum + weightOf(t), 0) / titles.length;
+  return weightOf(title) / mean;
+}
+
+/** The pages a test visits, in order, by path: its navigations and the pages its steps lead to. */
+export function testModelPages(projectId, title) {
+  const steps = flatSteps(projectId, title);
+  if (!steps) return null;
+  return steps.flatMap((s) => (s.kind === 'goto' ? [s.path] : s.arrive ? [s.arrive] : []));
+}
+
+const BASE_DURATIONS = { document: 140, stylesheet: 60, script: 180, font: 90, image: 420, fetch: 60 };
+
+/**
+ * The requests one execution of a test makes, in order: each page's as it loads, then each step's own, at `origin`
+ * unless absolute. Durations follow from their position, so the seed's random stream is left untouched. An API
+ * test's requests come from its request context, with no resource type. Null for a test outside the model.
+ */
+export function testModelRequests(projectId, title, origin) {
+  const steps = flatSteps(projectId, title);
+  if (!steps) return null;
+  const out = [];
+  const add = ([method, path, status, resourceType, contentType], fromContext = false) => {
+    const url = /^https?:/.test(path) ? path : `${origin}${path}`;
+    const type = fromContext ? null : (resourceType ?? 'fetch');
+    const i = out.length;
+    out.push({
+      method,
+      url,
+      status,
+      duration: (BASE_DURATIONS[type ?? 'fetch'] ?? 60) + ((i * 37 + path.length * 11) % 160),
+      resourceType: type,
+      ...(contentType ? { contentType } : {}),
+    });
+  };
+  const load = (path) => {
+    const requests = PAGES[projectId][path] ?? PAGES[projectId][path.split('?')[0]];
+    if (!requests) throw new Error(`demo test models: no page ${path} in project ${projectId}`);
+    for (const request of requests) add(request);
+  };
+  for (const step of steps) {
+    if (step.kind === 'goto') load(step.path);
+    if (step.kind === 'fetch') add([step.method, step.path, step.status], true);
+    for (const call of step.calls ?? []) add(call);
+    if (step.arrive) load(step.arrive);
+  }
+  return out;
+}
+
+/** The titles of the tests each project's model holds. */
+export function modeledTests(projectId) {
+  return Object.keys(TESTS[projectId] ?? {});
+}
