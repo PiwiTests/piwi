@@ -154,6 +154,7 @@ import { fixPlanSuspectLines } from '#shared/suspect-lines';
 import { getLocatorAlternatives } from '~~/server/utils/locator-alternatives';
 import { branchFailuresOrError } from '~~/server/utils/branch-failures';
 import { getLocatorHealing, saveLocatorPick } from '~~/server/utils/locator-healing';
+import { findHealActionForCallSite } from '~~/server/utils/heal/lookup';
 import {
   backfillLocatorUsages,
   getExecutionLocators,
@@ -2839,8 +2840,21 @@ const routes: RouteEntry[] = [
     method: 'GET',
     pattern: /^\/api\/test-run-cases\/(\d+)\/locator-healing$/,
     handler: async (m, _b, _q, ctx) => {
-      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
-      return getLocatorHealing(await getDemoDb(), +m[1]!);
+      const id = +m[1]!;
+      await assertDemoEntityScope(ctx, 'execution', id);
+      const db = await getDemoDb();
+      const result = await getLocatorHealing(db, id);
+      // The heal pull request covering this call site, matched by call site as the server's route does.
+      const [run] = await db
+        .select({ projectId: testRuns.projectId })
+        .from(testRunsCases)
+        .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
+        .where(eq(testRunsCases.id, id));
+      const healAction =
+        run && result.edit?.filePath != null
+          ? await findHealActionForCallSite(db as never, run.projectId, result.edit.filePath, result.edit.line)
+          : null;
+      return { ...result, healAction };
     },
   },
   {

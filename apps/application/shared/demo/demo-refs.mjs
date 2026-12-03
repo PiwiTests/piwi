@@ -21,9 +21,9 @@
 /** Runs, by what their page shows. */
 export const DEMO_RUNS = Object.freeze({
   /** The latest run of e2e-checkout: failed, with a video. */
-  checkoutLatest: 109,
+  checkoutLatest: 112,
   /** A failed run of e2e-checkout: failures grouped by cluster, the commits it brought, its timeline. */
-  checkoutFailing: 97,
+  checkoutFailing: 99,
   /**
    * A failed run of e2e-checkout whose Changes tab compares tests: its baseline ran the same browser project, and it
    * shows the Apple Pay failure as new, slower and faster tests, and the commits landed since.
@@ -40,7 +40,7 @@ export const DEMO_RUNS = Object.freeze({
   /** A failed run of api-integration: the login answering 500 and the order status update. */
   apiLoginAndOrders: 63,
   /** The latest run of web-dashboard: a resource report that names leaks. */
-  dashboardLeaks: 108,
+  dashboardLeaks: 111,
   /** A failed run of web-dashboard whose Changes tab compares tests against a baseline of the same browser project. */
   dashboardChanges: 75,
   /** A run of web-dashboard whose server coverage lost part of the run to a backend restart. */
@@ -48,37 +48,37 @@ export const DEMO_RUNS = Object.freeze({
   /** A failed run of ui-components, where the modal never opens. */
   componentsModalFailing: 87,
   /** A failed run of mobile-safari: the tab bar, the back gesture, the keyboard and the date picker. */
-  mobileFailing: 100,
+  mobileFailing: 102,
   /** An interrupted run of web-dashboard that reached its max failures, leaving tests that did not run. */
   dashboardMaxFailures: 69,
   /** A passing run of web-dashboard. */
   dashboardPassing: 5,
   /** The editor run of e2e-checkout cancelled at its first breakpoint, which `editorPaused` continues. */
-  editorCancelled: 102,
+  editorCancelled: 105,
   /** The editor run of e2e-checkout whose one test stood paused at two breakpoints. */
-  editorPaused: 103,
+  editorPaused: 106,
   /** A run of web-dashboard whose pass reuse plan skipped every test. */
-  dashboardAllReused: 105,
+  dashboardAllReused: 108,
 });
 
 /** Executions (`test_runs_cases` rows), by what their page shows. */
 export const DEMO_EXECUTIONS = Object.freeze({
   /** The latest failure of the checkout Pay timeout, in the latest run, with the story's screenshot, trace and video. */
-  payTimeoutLatest: 1143,
+  payTimeoutLatest: 1159,
   /** A failure of the checkout Pay timeout in an earlier run: a new regression its test failed again after. */
   payTimeoutEarlier: 923,
   /** A failure first seen in the latest checkout run, whose cluster opened there. */
-  cartNewFailure: 1148,
+  cartNewFailure: 1164,
   /** A test that did not run, in the latest checkout run. */
-  cartDidNotRun: 1149,
+  cartDidNotRun: 1165,
   /** A passing execution, in the latest checkout run. */
-  addressPassing: 1154,
+  addressPassing: 1170,
   /** The checkout Pay timeout in `DEMO_RUNS.checkoutFailing`. */
-  payTimeoutFailingRun: 1052,
+  payTimeoutFailingRun: 1063,
   /** "should apply discount code" passing on retry, a flake the Flake Lab reproduced. */
-  discountPassedOnRetry: 1060,
+  discountPassedOnRetry: 1071,
   /** The Apple Pay failure of the renamed email field. */
-  applePayEmailRenamed: 1145,
+  applePayEmailRenamed: 1161,
   /** A passing checkout with its locators. */
   creditCardPassing: 475,
   /** A passing cart test with its screenshot. */
@@ -98,9 +98,9 @@ export const DEMO_EXECUTIONS = Object.freeze({
   /** The mobile-safari back gesture timing out on its page load. */
   mobileBackGesture: 906,
   /** The mobile-safari keyboard failure, which leads with a medium clue. */
-  mobileKeyboard: 1093,
+  mobileKeyboard: 1104,
   /** The mobile-safari date picker failure. */
-  mobileDatePicker: 1094,
+  mobileDatePicker: 1105,
   /** The web-dashboard CSV export failure. */
   dashboardCsvExport: 525,
   /** A passing web-dashboard sign-in, with its source. */
@@ -112,13 +112,13 @@ export const DEMO_EXECUTIONS = Object.freeze({
   /** "toggles dark mode" that did not run: the run hit its max failures. */
   darkModeDidNotRun: 761,
   /** "toggles dark mode" passing on retry. */
-  darkModePassedOnRetry: 1105,
+  darkModePassedOnRetry: 1116,
   /** The failed attempt of "toggles dark mode", with its source. */
-  darkModeFailedAttempt: 1106,
+  darkModeFailedAttempt: 1117,
   /** The test of `DEMO_RUNS.editorPaused`, paused at two breakpoints, then failed. */
-  editorPausedCartTotal: 1107,
+  editorPausedCartTotal: 1123,
   /** "should remove item from cart" skipped. */
-  cartRemoveSkipped: 1108,
+  cartRemoveSkipped: 1124,
 });
 
 /** Failure clusters, by the key of their story in `failure-stories.mjs`. */

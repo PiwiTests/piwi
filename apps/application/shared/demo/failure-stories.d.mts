@@ -306,11 +306,24 @@ export interface ScmCommit {
   files: ScmCommitFile[];
 }
 
+/** A pull request that ran CI: its commits are on its own branch, outside the history `commits` holds. */
+export interface ScmPullRequest {
+  number: number;
+  title: string;
+  branch: string;
+  baseBranch: string;
+  author: string;
+  state: 'open' | 'merged' | 'closed';
+  /** Newest first. */
+  commits: ScmCommit[];
+}
+
 export interface ScmRepo {
   repositoryUrl: string;
   defaultBranch: string;
   branches: string[];
   commits: ScmCommit[];
+  pullRequests?: ScmPullRequest[];
 }
 
 export declare const SOURCE_FILES: Record<string, string[]>;

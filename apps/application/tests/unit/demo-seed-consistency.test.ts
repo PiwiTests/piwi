@@ -178,7 +178,9 @@ describe('runs and executions are numbered in time order', () => {
         for (const { v } of rows(`select "${name}" v from "${table}" where typeof("${name}") = 'text'`)) {
           const text = v as string;
           const ids = [
-            ...text.matchAll(/"(?:runId|baselineRunId|firstRunId|failingRunId|baselineTestRunsCaseId)"\s*:\s*(\d+)/g),
+            ...text.matchAll(
+              /"(?:runId|baselineRunId|firstRunId|failingRunId|escapedRunId|baselineTestRunsCaseId|executionId)"\s*:\s*(\d+)/g,
+            ),
             ...text.matchAll(/(?:\b(?:run|Piwi) #|:test_run:)(\d+)/g),
             ...text.matchAll(/(?:test-runs|test-run-cases)\/(\d+)/g),
             ...text.matchAll(/^reports\/\d+\/(\d+)\//g),
@@ -703,14 +705,15 @@ describe('suggested-fix patches and SCM references', () => {
     }
   });
 
-  test('every run metadata.scm.commit exists in that project SCM history', () => {
+  test('every run metadata.scm.commit exists in that project SCM history, or a pull request of it', () => {
     const rows = q('select id, project_id, metadata from test_runs');
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
       const meta = JSON.parse(r.metadata as string) as { scm?: { commit?: string } };
       const repo = SCM_REPOS[r.project_id as keyof typeof SCM_REPOS]!;
+      const commits = [...repo.commits, ...(repo.pullRequests ?? []).flatMap((pr) => pr.commits)];
       expect(
-        repo.commits.some((c) => c.sha === meta.scm?.commit),
+        commits.some((c) => c.sha === meta.scm?.commit),
         `run ${r.id} scm commit`,
       ).toBe(true);
     }
@@ -2536,6 +2539,86 @@ describe('one model per test', () => {
           label,
         ).toContain(row.title);
       } else expect(`demo/videos/${own}`, label).toBe(row.path);
+    }
+  });
+});
+
+// The checkout repository's pull requests ran CI on their own branch: each run, the gate's evaluation of it and the
+// comment posted for it agree, and the hand-back outcomes of the gate and of auto-heal name rows that exist.
+describe('pull request runs, the merge gate and auto-heal', () => {
+  const json = <T>(value: unknown) => JSON.parse(value as string) as T;
+  const pullRequests = SCM_REPOS[1]!.pullRequests ?? [];
+
+  test('a pull request run is on its branch, at one of its commits, from its CI job', () => {
+    const runs = q(
+      `SELECT id, branch, commit_sha, metadata FROM test_runs WHERE json_extract(metadata, '$.scm.prNumber') IS NOT NULL`,
+    );
+    expect(runs.length).toBeGreaterThan(0);
+    for (const run of runs) {
+      const meta = json<{ scm: { prNumber: number; branch: string }; ci: { jobName: string } }>(run.metadata);
+      const pull = pullRequests.find((pr) => pr.number === meta.scm.prNumber);
+      expect(pull, `run ${run.id}`).toBeTruthy();
+      expect([run.branch, meta.scm.branch]).toEqual([pull!.branch, pull!.branch]);
+      expect(pull!.commits.map((c) => c.sha)).toContain(run.commit_sha);
+      expect(meta.ci.jobName).toBe(`checkout/PR-${pull!.number}`);
+    }
+  });
+
+  test('a gate evaluation is of its pull request’s run, fails on its violations, and an override escaped on main', () => {
+    const evaluations = q(
+      `SELECT g.*, r.metadata, r.start_time FROM gate_evaluations g JOIN test_runs r ON r.id = g.run_id`,
+    );
+    expect(evaluations.length).toBeGreaterThan(0);
+    for (const e of evaluations) {
+      expect(json<{ scm: { prNumber: number } }>(e.metadata).scm.prNumber, `evaluation ${e.id}`).toBe(e.pr_number);
+      const violations = json<unknown[]>(e.violations);
+      expect(e.verdict).toBe(violations.length > 0 ? 'failed' : 'passed');
+      expect(
+        q(`SELECT id FROM pr_feedback_posts WHERE run_id = ${e.run_id} AND pr_number = ${e.pr_number}`),
+      ).toHaveLength(1);
+      if (!e.overridden) continue;
+      expect(e.pr_state).toBe('merged');
+      const [escape] = q(`SELECT id, branch, start_time FROM test_runs WHERE id = ${e.escaped_run_id}`);
+      expect(escape!.branch).toBe(SCM_REPOS[1]!.defaultBranch);
+      expect(Number(escape!.start_time) * 1000).toBeGreaterThan(Number(e.pr_settled_at));
+      const clusters = json<number[]>(e.cluster_ids);
+      expect(
+        q(
+          `SELECT id FROM test_runs_cases WHERE test_run_id = ${escape!.id} AND failure_cluster_id IN (${clusters.join(',')})`,
+        ).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test('every gate and auto-heal outcome names a stored evaluation or heal action, with its pull request', () => {
+    const outcomes = q(
+      `SELECT kind, subject_id, details FROM handback_outcomes WHERE kind IN ('gate', 'auto-heal-pr')`,
+    );
+    expect(outcomes.length).toBeGreaterThan(0);
+    for (const o of outcomes) {
+      const [row] =
+        o.kind === 'gate'
+          ? q(`SELECT pr_number pr FROM gate_evaluations WHERE id = ${o.subject_id}`)
+          : q(`SELECT json_extract(result, '$.prNumber') pr FROM heal_actions WHERE id = ${o.subject_id}`);
+      expect(row, `${o.kind} ${o.subject_id}`).toBeTruthy();
+      expect(json<{ prNumber: number }>(o.details).prNumber).toBe(row!.pr);
+    }
+  });
+
+  test('an open heal pull request edits the call site its cluster’s failures stop at', () => {
+    const open = q(`SELECT payload FROM heal_actions WHERE status = 'opened'`);
+    expect(open.length).toBeGreaterThan(0);
+    for (const action of open) {
+      for (const edit of json<{ edits: Array<{ filePath: string; line: number; clusterId: number; oldLine: string }> }>(
+        action.payload,
+      ).edits) {
+        const [failure] = q(
+          `SELECT error FROM test_runs_cases WHERE failure_cluster_id = ${edit.clusterId} ORDER BY id DESC LIMIT 1`,
+        );
+        const location = extractErrorLocation(failure!.error as string)!;
+        expect(location).toContain(`${edit.filePath}:${edit.line}:`);
+        expect(SOURCE_FILES[edit.filePath]![edit.line - 1]).toBe(edit.oldLine);
+      }
     }
   });
 });

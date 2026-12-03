@@ -47,8 +47,10 @@ export interface DemoScmProject {
   repositoryUrl: string;
   defaultBranch: string;
   branches: string[];
-  /** Newest first. */
+  /** The history of the default branch the runs walk, newest first. */
   commits: DemoCommit[];
+  /** The commits of the pull requests that ran CI, each on its own branch, newest first. */
+  pullRequestCommits: DemoCommit[];
   /** SHAs the diagnoses flag as most-suspect (fed into `autoSelectedCommits`). */
   suspectShas: string[];
   /** Full source files shown to the model to ground patch suggestions. */
@@ -66,8 +68,12 @@ export const DEMO_SCM_PROJECTS: Record<number, DemoScmProject> = Object.fromEntr
       {
         repositoryUrl: repo.repositoryUrl,
         defaultBranch: repo.defaultBranch,
-        branches: repo.branches,
+        branches: [
+          ...repo.branches,
+          ...(repo.pullRequests ?? []).filter((pr) => pr.state === 'open').map((pr) => pr.branch),
+        ],
         commits: repo.commits as DemoCommit[],
+        pullRequestCommits: (repo.pullRequests ?? []).flatMap((pr) => pr.commits) as DemoCommit[],
         suspectShas: [...new Set(suspectShas)],
         sourceFiles: projectSourceFilePaths(projectId).map((path) => ({ path, content: sourceText(path) })),
       } satisfies DemoScmProject,
@@ -127,7 +133,9 @@ function shortSha(sha: string): string {
 export function listDemoCommits(projectId: number, limit = 50, branch?: string): CommitListItem[] {
   const proj = getDemoScmProject(projectId);
   if (!proj) return [];
-  const commits = branch ? proj.commits.filter((c) => c.branch === branch) : proj.commits;
+  const commits = branch
+    ? [...proj.commits, ...proj.pullRequestCommits].filter((c) => c.branch === branch)
+    : proj.commits;
   return commits.slice(0, limit).map((c) => ({
     sha: c.sha,
     shortSha: shortSha(c.sha),
@@ -141,7 +149,7 @@ export function listDemoCommits(projectId: number, limit = 50, branch?: string):
 export function getDemoCommitDiff(projectId: number, sha: string): ScmChanges | null {
   const proj = getDemoScmProject(projectId);
   if (!proj) return null;
-  const commit = proj.commits.find((c) => c.sha === sha || shortSha(c.sha) === sha);
+  const commit = [...proj.commits, ...proj.pullRequestCommits].find((c) => c.sha === sha || shortSha(c.sha) === sha);
   if (!commit) return null;
   return {
     commits: [{ sha: commit.sha, message: commit.message }],
