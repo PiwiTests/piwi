@@ -243,6 +243,9 @@ function randomCommitSha(): string {
 /** The seeded e2e-checkout project — same source the seed generator reads. */
 const CHECKOUT_PROJECT = DEMO_PROJECTS.find((p) => p.id === DEMO_PROJECT_ID)!;
 
+/** The origin the checkout project's main runs test. */
+const CHECKOUT_ORIGIN = CHECKOUT_PROJECT.baseUrl!;
+
 /** Base durations, in the same order as CHECKOUT_PROJECT.cases (kept local — pacing is simulator-only). */
 const CHECKOUT_DURATIONS = [6800, 7200, 5400, 3100, 2900, 2400, 2100, 2600, 3400, 1900, 4100, 2700];
 
@@ -358,7 +361,7 @@ const STEP_SHAPE: Array<
     category: 'navigation',
     fraction: 0.2,
     slowFraction: 0.1,
-    params: { url: 'https://shop.example.com/checkout' },
+    params: { url: `${CHECKOUT_ORIGIN}/checkout` },
   },
   {
     title: 'Fill "ada@example.com"',
@@ -422,7 +425,7 @@ function buildLocatorPages(): Array<Record<string, unknown>> {
   return STEP_SHAPE.filter((s) => s.location && s.page && s.params?.locator).map((s) => ({
     location: s.location,
     locator: s.params!.locator,
-    origin: 'https://shop.example.com',
+    origin: CHECKOUT_ORIGIN,
     page: s.page,
     arrival: !!s.arrival,
   }));
@@ -454,7 +457,7 @@ function buildNetworkRequests(opts: { slow?: boolean; paymentError?: boolean } =
   return withStartTimes([
     {
       method: 'GET',
-      url: 'https://shop.example.com/api/cart',
+      url: `${CHECKOUT_ORIGIN}/api/cart`,
       status: 200,
       duration: vary(70),
       resourceType: 'fetch',
@@ -462,21 +465,21 @@ function buildNetworkRequests(opts: { slow?: boolean; paymentError?: boolean } =
     },
     {
       method: 'GET',
-      url: 'https://shop.example.com/api/products/featured',
+      url: `${CHECKOUT_ORIGIN}/api/products/featured`,
       status: 200,
       duration: vary(115),
       resourceType: 'fetch',
     },
     {
       method: 'GET',
-      url: 'https://shop.example.com/api/shipping/options',
+      url: `${CHECKOUT_ORIGIN}/api/shipping/options`,
       status: 200,
       duration: vary(95),
       resourceType: 'fetch',
     },
     {
       method: 'POST',
-      url: 'https://shop.example.com/api/orders',
+      url: `${CHECKOUT_ORIGIN}/api/orders`,
       status: 201,
       duration: vary(opts.slow ? 2200 : 185),
       resourceType: 'fetch',
@@ -485,7 +488,7 @@ function buildNetworkRequests(opts: { slow?: boolean; paymentError?: boolean } =
       ? [
           {
             method: 'GET',
-            url: 'https://shop.example.com/api/recommendations',
+            url: `${CHECKOUT_ORIGIN}/api/recommendations`,
             status: 200,
             duration: vary(2900),
             resourceType: 'fetch',
@@ -496,7 +499,7 @@ function buildNetworkRequests(opts: { slow?: boolean; paymentError?: boolean } =
       ? [
           {
             method: 'POST',
-            url: 'https://shop.example.com/api/payments/authorize',
+            url: `${CHECKOUT_ORIGIN}/api/payments/authorize`,
             status: 500,
             duration: vary(450),
             resourceType: 'fetch',
@@ -506,7 +509,7 @@ function buildNetworkRequests(opts: { slow?: boolean; paymentError?: boolean } =
       : [
           {
             method: 'POST',
-            url: 'https://shop.example.com/api/payments/authorize',
+            url: `${CHECKOUT_ORIGIN}/api/payments/authorize`,
             status: 200,
             duration: vary(320),
             resourceType: 'fetch',
@@ -571,7 +574,7 @@ function buildWebVitals(slow = false): Record<string, unknown> {
   const factor = slow ? 2.4 : 1;
   return {
     navigation: {
-      url: 'https://shop.example.com/checkout',
+      url: `${CHECKOUT_ORIGIN}/checkout`,
       ttfb: vary(110 * factor),
       domInteractive: vary(820 * factor),
       domContentLoaded: vary(1150 * factor),
@@ -591,7 +594,7 @@ function buildWebVitals(slow = false): Record<string, unknown> {
 
 function buildPageState(): Record<string, unknown> {
   return {
-    url: 'https://shop.example.com/checkout',
+    url: `${CHECKOUT_ORIGIN}/checkout`,
     hash: null,
     historyState: '{"step":"payment"}',
     localStorage: [
@@ -600,8 +603,15 @@ function buildPageState(): Record<string, unknown> {
     ],
     sessionStorage: [{ key: 'checkout-session', length: 36 }],
     cookies: [
-      { name: 'sid', domain: '.shop.example.com', path: '/', httpOnly: true, secure: true, sameSite: 'Lax' },
-      { name: 'ab_variant', domain: '.shop.example.com', path: '/', httpOnly: false, secure: true },
+      {
+        name: 'sid',
+        domain: `.${new URL(CHECKOUT_ORIGIN).hostname}`,
+        path: '/',
+        httpOnly: true,
+        secure: true,
+        sameSite: 'Lax',
+      },
+      { name: 'ab_variant', domain: `.${new URL(CHECKOUT_ORIGIN).hostname}`, path: '/', httpOnly: false, secure: true },
     ],
   };
 }
@@ -1026,7 +1036,7 @@ function stagingDownTests(): SimTest[] {
       networkRequests: [
         {
           method: 'GET',
-          url: incidentUrl(test.file),
+          url: incidentUrl(test),
           status: 0,
           duration: duration - 20,
           startTime: 10,

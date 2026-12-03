@@ -36,6 +36,8 @@ import {
   adminReportsPage,
   mobileNavPage,
   cartDiscountPage,
+  productPage,
+  addressFormPage,
 } from './demo-pages.mjs';
 import { resolveChromium } from './lib/dev-server.mjs';
 
@@ -55,35 +57,89 @@ const EXECUTABLE = process.env.PIWI_DEMO_CHROMIUM || resolveChromium();
  * responses like the hung quote fetch), a `viewport`, an optional
  * `colorScheme`, the `run(page)` interaction, and which outputs to capture.
  */
-/** The cart's answer after `ms`: the discounted total. */
-const cartAnswer = (ms) =>
-  new Promise((resolve) =>
-    setTimeout(() => resolve({ status: 200, contentType: 'application/json', body: '{"total":"$85.50"}' }), ms),
-  );
+/** A JSON answer. */
+const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
-/** The flaky discount test's assertion, as `tests/checkout/cart.spec.ts` makes it. */
-async function checkCartTotal(page, baseUrl) {
+/** The cart's answer after `ms`: the discounted cart. */
+const cartAnswer = (ms) =>
+  new Promise((resolve) => setTimeout(() => resolve(json({ discount: '-$9.50', total: '$85.50' })), ms));
+
+/** The flaky discount test, as `tests/checkout/cart.spec.ts` runs it. */
+async function applyDiscount(page, baseUrl) {
   await page.goto(`${baseUrl}/cart`);
-  await expect(page.getByTestId('cart-total'))
-    .toHaveText('$85.50', { timeout: 5000 })
+  await page.getByLabel('Coupon').fill('SPRING10');
+  await page.getByRole('button', { name: 'Apply coupon' }).click();
+  await expect(page.getByTestId('cart-discount'))
+    .toHaveText('-$9.50', { timeout: 5000 })
     .catch(() => {});
 }
 
 const SCENARIOS = [
   {
+    // The serial cart group's first test: the cart refuses the item, so its badge stays at 0.
+    name: 'cart-add-item-blocked',
+    viewport: { width: 640, height: 360 },
+    routes: {
+      '/products/espresso-grinder': () => productPage(),
+      '/api/cart/items': () => json({ error: 'Cart service unavailable' }, 503),
+    },
+    async run(page, baseUrl) {
+      await page.goto(`${baseUrl}/products/espresso-grinder`);
+      await page.getByRole('button', { name: 'Add to cart' }).click();
+      await expect(page.getByTestId('cart-count'))
+        .toHaveText('1', { timeout: 5000 })
+        .catch(() => {});
+    },
+    outputs: ['video'],
+  },
+  {
+    name: 'address-save',
+    viewport: { width: 640, height: 480 },
+    routes: { '/checkout/address': () => addressFormPage(), '/api/addresses/shipping': () => json({ ok: true }) },
+    async run(page, baseUrl) {
+      await page.goto(`${baseUrl}/checkout/address`);
+      await page.getByLabel('Full name').fill('Ada Lovelace');
+      await page.getByLabel('Street address').fill('12 Analytical Row');
+      await page.getByLabel('City').fill('London');
+      await page.getByRole('button', { name: 'Save address' }).click();
+      await expect(page.getByText('Address saved')).toBeVisible();
+    },
+    outputs: ['video'],
+  },
+  {
+    name: 'address-validation',
+    viewport: { width: 640, height: 480 },
+    routes: { '/checkout/address': () => addressFormPage() },
+    async run(page, baseUrl) {
+      await page.goto(`${baseUrl}/checkout/address`);
+      await page.getByRole('button', { name: 'Save address' }).click();
+      await expect(page.getByText('Full name is required')).toBeVisible();
+      await expect(page.getByText('Street address is required')).toBeVisible();
+    },
+    outputs: ['video'],
+  },
+  {
     // The flaky discount test's failed attempt: the cart answers after the assertion gave up.
     name: 'cart-discount-failed-attempt',
     viewport: { width: 640, height: 360 },
-    routes: { '/cart': () => cartDiscountPage(), '/api/cart': () => cartAnswer(6000) },
-    run: checkCartTotal,
+    routes: {
+      '/cart': () => cartDiscountPage(),
+      '/api/cart/coupon': () => json({}),
+      '/api/cart': () => cartAnswer(6000),
+    },
+    run: applyDiscount,
     outputs: ['trace'],
   },
   {
     // Its retry: the cart answers soon, and the assertion passes once it has.
     name: 'cart-discount-retry',
     viewport: { width: 640, height: 360 },
-    routes: { '/cart': () => cartDiscountPage(), '/api/cart': () => cartAnswer(300) },
-    run: checkCartTotal,
+    routes: {
+      '/cart': () => cartDiscountPage(),
+      '/api/cart/coupon': () => json({}),
+      '/api/cart': () => cartAnswer(300),
+    },
+    run: applyDiscount,
     outputs: ['trace'],
   },
   {

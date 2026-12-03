@@ -41,9 +41,9 @@ median duration; `--budget` (15 minutes by default) stops it from starting anoth
 
 ```text
   control                            0/10
-  1  delay GET /api/cart 1.8 s       3/4    stopped at 3 · same error as in CI          reproduced
+  1  delay GET /api/cart 5.4 s       3/4    stopped at 3 · same error as in CI          reproduced
   2  run with admin › resets catalog 1/10   same error as in CI                         not reproduced
-Verdict: reproduced by delay GET /api/cart 1.8 s (3/4 against 0/10, p = 0.011)
+Verdict: reproduced by delay GET /api/cart 5.4 s (3/4 against 0/10, p = 0.011)
 ```
 
 ## The conditions

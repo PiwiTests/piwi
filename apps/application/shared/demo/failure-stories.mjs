@@ -308,6 +308,7 @@ const CHECKOUT_SPEC = [
   '  });',
   '',
   "  test('should show error for expired card', async ({ page }) => {",
+  "    test.skip(!process.env.CARD_SANDBOX_URL, 'Needs the card network sandbox (CARD_SANDBOX_URL)');",
   "    await page.getByLabel('Email address').fill('buyer@example.com');",
   "    await page.getByLabel('Card number').fill('4000 0000 0000 0069');",
   "    await page.getByLabel('Expiry date').fill('01/20');",
@@ -531,13 +532,14 @@ const MOBILE_NAV_SPEC = [
   '',
   "test.describe('Navigation', () => {",
   "  test('Tab bar navigation works correctly', async ({ page }) => {",
-  "    await page.goto('https://m.shop.example.com/');",
+  "    await page.goto('/');",
   "    await page.getByRole('tab', { name: 'Browse' }).click();",
   "    await expect(page.getByRole('heading', { name: 'Browse' })).toBeVisible();",
   '  });',
   '',
   "  test('Back gesture navigates correctly', async ({ page }) => {",
-  "    await page.goto('https://m.shop.example.com/products/42');",
+  "    await page.goto('/products');",
+  "    await page.goto('/products/42');",
   '    await page.goBack();',
   '    await expect(page).toHaveURL(/\\/products$/);',
   '  });',
@@ -564,13 +566,13 @@ const MOBILE_FORMS_SPEC = [
   '',
   "test.describe('Forms', () => {",
   "  test('Text input shows keyboard on focus', async ({ page }) => {",
-  "    await page.goto('https://m.shop.example.com/checkout');",
+  "    await page.goto('/checkout');",
   "    await page.getByLabel('Delivery notes').fill('Leave at the door');",
   "    await expect(page.locator('.keyboard-spacer')).toBeVisible();",
   '  });',
   '',
   "  test('Date picker works correctly', async ({ page }) => {",
-  "    await page.goto('https://m.shop.example.com/checkout');",
+  "    await page.goto('/checkout');",
   '    await openDeliveryDatePicker(page);',
   "    await expect(page.getByRole('dialog', { name: 'Choose date' })).toBeVisible();",
   '  });',
@@ -1616,6 +1618,231 @@ const SETTINGS_SPEC = [
   '});',
 ];
 
+const CART_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe.serial('Cart', () => {",
+  "  test('should add item to cart', async ({ page }) => {",
+  "    await page.goto('/products/espresso-grinder');",
+  "    await page.getByRole('button', { name: 'Add to cart' }).click();",
+  "    await expect(page.getByTestId('cart-count')).toHaveText('1');",
+  '  });',
+  '',
+  "  test('should remove item from cart', async ({ page }) => {",
+  "    await page.goto('/cart');",
+  "    await page.getByRole('button', { name: 'Remove' }).click();",
+  "    await expect(page.getByText('Your cart is empty')).toBeVisible();",
+  '  });',
+  '',
+  '  // A quantity change saves as soon as the field changes.',
+  "  test('should update item quantity', async ({ page }) => {",
+  "    await page.goto('/cart');",
+  "    await page.getByLabel('Quantity').fill('3');",
+  "    await expect(page.getByTestId('cart-count')).toHaveText('3');",
+  '  });',
+  '',
+  '  // SPRING10 takes 10% off the $95.00 cart.',
+  "  test('should apply discount code', async ({ page }) => {",
+  "    await page.goto('/cart');",
+  "    await page.getByLabel('Coupon').fill('SPRING10');",
+  "    await page.getByRole('button', { name: 'Apply coupon' }).click();",
+  '    // The cart answers with the discount once it has recalculated:',
+  '    // 10% of the $95.00 cart.',
+  "    await expect(page.getByTestId('cart-discount')).toHaveText('-$9.50');",
+  '  });',
+  "  test('should display cart total correctly', async ({ page }) => {",
+  "    await page.goto('/cart');",
+  "    await page.getByRole('button', { name: 'Add to cart' }).click();",
+  "    await page.getByLabel('Quantity').fill('2');",
+  "    await expect(page.getByTestId('cart-total')).toHaveText('$59.98');",
+  '  });',
+  '});',
+];
+
+const ADDRESS_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Address', () => {",
+  "  test('should fill and save shipping address', async ({ page }) => {",
+  "    await page.goto('/checkout/address');",
+  "    await page.getByLabel('Full name').fill('Ada Lovelace');",
+  "    await page.getByLabel('Street address').fill('12 Analytical Row');",
+  "    await page.getByLabel('City').fill('London');",
+  "    await page.getByRole('button', { name: 'Save address' }).click();",
+  "    await expect(page.getByText('Address saved')).toBeVisible();",
+  '  });',
+  '',
+  "  test('should validate required address fields', async ({ page }) => {",
+  "    await page.goto('/checkout/address');",
+  "    await page.getByRole('button', { name: 'Save address' }).click();",
+  "    await expect(page.getByText('Full name is required')).toBeVisible();",
+  "    await expect(page.getByText('Street address is required')).toBeVisible();",
+  '  });',
+  '});',
+];
+
+const PRODUCTS_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Products', () => {",
+  '  // Product 42 is created once per worker, for the reads and the delete below.',
+  '  test.beforeAll(async ({ playwright }) => {',
+  '    const api = await playwright.request.newContext({ baseURL: process.env.BASE_URL });',
+  "    await api.post('/test-fixtures/products', { data: { id: 42, name: 'Espresso grinder' } });",
+  '    await api.dispose();',
+  '  });',
+  '',
+  "  test('GET /products returns paginated list', async ({ request }) => {",
+  "    const res = await request.get('/products?page=1');",
+  '    expect(res.status()).toBe(200);',
+  '    expect((await res.json()).items).toHaveLength(20);',
+  '  });',
+  '',
+  '  // The product the beforeAll hook created.',
+  "  test('GET /products/:id returns product details', async ({ request }) => {",
+  "    const res = await request.get('/products/42');",
+  '    expect(res.status()).toBe(200);',
+  '    expect(await res.json()).toMatchObject({ id: 42 });',
+  '  });',
+  '',
+  "  // The admin routes run with the admin's storage state.",
+  "  test('POST /products creates product (admin)', async ({ request }) => {",
+  "    const res = await request.post('/products', {",
+  "      data: { name: 'Pour-over kettle', price: 4900 },",
+  '    });',
+  '    expect(res.status()).toBe(201);',
+  '    expect((await res.json()).id).toBeGreaterThan(0);',
+  '  });',
+  '',
+  "  test('DELETE /products/:id removes product (admin)', async ({ request }) => {",
+  "    const res = await request.delete('/products/42');",
+  '    expect(res.status()).toBe(204);',
+  '  });',
+  '});',
+];
+
+const SEARCH_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Search', () => {",
+  "  test('GET /search returns results', async ({ request }) => {",
+  "    const res = await request.get('/search', { params: { q: 'grinder' } });",
+  '    expect(res.status()).toBe(200);',
+  '    const body = await res.json();',
+  '    expect(body.results.length).toBeGreaterThan(0);',
+  '  });',
+  '',
+  '  // An empty query answers no results rather than an error.',
+  "  test('GET /search handles empty query', async ({ request }) => {",
+  "    const res = await request.get('/search', { params: { q: '' } });",
+  '    expect(res.status()).toBe(200);',
+  '    expect((await res.json()).results).toEqual([]);',
+  '  });',
+  '});',
+];
+
+const USERS_API_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Users', () => {",
+  "  test('GET /users/:id returns user profile', async ({ request }) => {",
+  "    const res = await request.get('/users/7');",
+  '    expect(res.status()).toBe(200);',
+  "    expect(await res.json()).toMatchObject({ id: 7, email: 'user@example.com' });",
+  '  });',
+  '',
+  "  // User 7 is the API's fixture user, whose token the",
+  "  // project's storage state holds.",
+  "  test('PUT /users/:id updates user profile', async ({ request }) => {",
+  "    const res = await request.put('/users/7', { data: { displayName: 'Ada L.' } });",
+  '    expect(res.status()).toBe(200);',
+  "    expect((await res.json()).displayName).toBe('Ada L.');",
+  '  });',
+  '});',
+];
+
+const FORM_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Form', () => {",
+  "  test('Form validation shows errors correctly', async ({ page }) => {",
+  "    await page.goto('/components/form');",
+  "    await page.getByLabel('Email').fill('not-an-email');",
+  "    await page.getByRole('button', { name: 'Submit' }).click();",
+  "    await expect(page.getByText('Enter a valid email address')).toBeVisible();",
+  '  });',
+  '',
+  '  // The button stays disabled until every required field is valid.',
+  "  test('Form submit button disabled when invalid', async ({ page }) => {",
+  "    await page.goto('/components/form');",
+  "    await page.getByLabel('Email').fill('');",
+  "    await expect(page.getByRole('button', { name: 'Submit' })).toBeDisabled();",
+  '  });',
+  '});',
+];
+
+const TABLE_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Table', () => {",
+  "  test('Table sorts by column correctly', async ({ page }) => {",
+  "    await page.goto('/components/table');",
+  "    await page.getByRole('columnheader', { name: 'Name' }).click();",
+  "    await expect(page.getByRole('row').nth(1)).toContainText('Aaliyah');",
+  '  });',
+  '',
+  '  // The table shows 25 rows a page, from the',
+  "  // rows endpoint's first page.",
+  "  test('Table pagination works correctly', async ({ page }) => {",
+  "    await page.goto('/components/table');",
+  "    await page.getByRole('button', { name: 'Next page' }).click();",
+  '    // The second page of rows loads from GET /api/table/rows,',
+  '    // and the page count from GET /api/table/count.',
+  "    await expect(page.getByTestId('page-indicator')).toHaveText('Page 2 of 8');",
+  '  });',
+  '',
+  "  test('Table search filters results', async ({ page }) => {",
+  "    await page.goto('/components/table');",
+  "    await page.getByRole('searchbox', { name: 'Search' }).fill('Lovelace');",
+  "    await expect(page.getByRole('row')).toHaveCount(2);",
+  '  });',
+  '});',
+];
+
+const GESTURES_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Gestures', () => {",
+  "  test('Swipe to dismiss works', async ({ page }) => {",
+  "    await page.goto('/notifications');",
+  '    // A swipe reveals the dismiss handle; a tap on it dismisses.',
+  "    await page.getByRole('button', { name: 'Dismiss' }).first().tap();",
+  "    await expect(page.getByTestId('notification')).toHaveCount(2);",
+  '  });',
+  '',
+  '  // Pulling the feed past the threshold reloads it.',
+  "  test('Pull to refresh triggers reload', async ({ page }) => {",
+  "    await page.goto('/');",
+  "    const feed = page.locator('main');",
+  '    await feed.dragTo(feed, { sourcePosition: { x: 195, y: 120 }, targetPosition: { x: 195, y: 480 } });',
+  "    await expect(page.getByTestId('refresh-spinner')).toBeVisible();",
+  '  });',
+  '});',
+];
+
+const MEDIA_SPEC = [
+  "import { test, expect } from '@playwright/test';",
+  '',
+  "test.describe('Media', () => {",
+  "  test('Images load with correct dimensions', async ({ page }) => {",
+  "    await page.goto('/');",
+  "    const hero = page.getByRole('img', { name: 'Spring collection' });",
+  '    await expect(hero).toBeVisible();',
+  '    expect(await hero.evaluate((img) => img.naturalWidth)).toBe(1170);',
+  '  });',
+  '});',
+];
+
 /** Every authored source file, keyed by repo-relative path. */
 export const SOURCE_FILES = {
   'tests/checkout/checkout.spec.ts': CHECKOUT_SPEC,
@@ -1647,6 +1874,15 @@ export const SOURCE_FILES = {
   [PREFERENCES_ENDPOINTS_PATH]: PREFERENCES_ENDPOINTS,
   'tests/admin/login.spec.ts': LOGIN_SPEC,
   'tests/admin/settings.spec.ts': SETTINGS_SPEC,
+  'tests/checkout/cart.spec.ts': CART_SPEC,
+  'tests/checkout/address.spec.ts': ADDRESS_SPEC,
+  'tests/api/products.spec.ts': PRODUCTS_SPEC,
+  'tests/api/search.spec.ts': SEARCH_SPEC,
+  'tests/api/users.spec.ts': USERS_API_SPEC,
+  'tests/ui/form.spec.ts': FORM_SPEC,
+  'tests/ui/table.spec.ts': TABLE_SPEC,
+  'tests/mobile/gestures.spec.ts': GESTURES_SPEC,
+  'tests/mobile/media.spec.ts': MEDIA_SPEC,
 };
 
 /** Full file content (string) for a path in SOURCE_FILES. */
@@ -1930,7 +2166,7 @@ function checkoutStepsBefore(nth, extra = []) {
   });
   return [
     {
-      ...navigateCall('/checkout', 'https://shop.example.com/checkout'),
+      ...navigateCall('/checkout', 'https://staging.checkout.example.com/checkout'),
       location: callSite(spec, "await page.goto('/checkout');", 'goto'),
       duration: 900,
       hook: 'beforeEach',
@@ -2008,7 +2244,7 @@ export const FAILURE_STORIES = [
           type: 'warning',
           text: '[checkout] price quote still pending after 20s — Pay stays disabled',
           // 0-based, as the capture fixtures store a console message's place: line 1, column 48211 in an editor.
-          location: 'https://shop.example.com/assets/checkout-D4kXqz.js:0:48210',
+          location: 'https://staging.checkout.example.com/assets/checkout-D4kXqz.js:0:48210',
           // The page's own timer, 20 s into the quote request.
           intoSlowRequestMs: 20040,
         },
@@ -2018,14 +2254,14 @@ export const FAILURE_STORIES = [
       failingNetwork: [
         {
           method: 'POST',
-          url: 'https://shop.example.com/api/checkout/quote',
+          url: 'https://staging.checkout.example.com/api/checkout/quote',
           status: 200,
           duration: 28400,
           resourceType: 'fetch',
         },
       ],
       // The payment authorization the Pay click sends never goes out.
-      unreachedNetwork: [{ method: 'POST', url: 'https://shop.example.com/api/payments/authorize' }],
+      unreachedNetwork: [{ method: 'POST', url: 'https://staging.checkout.example.com/api/payments/authorize' }],
       // A confirm dialog left open at the failure moment blocks the page until
       // it is dismissed, so the Pay action never resolves.
       dialogOnFail: {
@@ -2092,13 +2328,13 @@ export const FAILURE_STORIES = [
     projectId: 1,
     specFile: 'tests/checkout/checkout.spec.ts',
     locator: "getByLabel('Email address')",
-    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2)}:10`,
+    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2)}:44`,
     failingCases: [
       failingCase(
         'should complete checkout with Apple Pay',
         'tests/checkout/checkout.spec.ts',
         lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2),
-        10,
+        44,
         (frames) =>
           buildActionTimeoutError({
             action: 'locator.fill',
@@ -2111,7 +2347,7 @@ export const FAILURE_STORIES = [
           call: fillCall("getByLabel('Email address')", 'buyer@example.com', actionTimeout(10000)),
           before: [
             {
-              ...navigateCall('/checkout', 'https://shop.example.com/checkout'),
+              ...navigateCall('/checkout', 'https://staging.checkout.example.com/checkout'),
               location: callSite('tests/checkout/checkout.spec.ts', "await page.goto('/checkout');", 'goto'),
               duration: 900,
               hook: 'beforeEach',
@@ -2186,10 +2422,10 @@ export const FAILURE_STORIES = [
       failingNetwork: [
         {
           method: 'POST',
-          url: 'https://api.shop.example.com/auth/login',
+          url: 'https://api.staging.shop.example.com/auth/login',
           status: 500,
           duration: 210,
-          resourceType: 'fetch',
+          resourceType: null,
           serverLogs: [
             {
               timestamp: 1745568000000,
@@ -2256,10 +2492,10 @@ export const FAILURE_STORIES = [
       failingNetwork: [
         {
           method: 'PUT',
-          url: 'https://api.shop.example.com/orders/1001/status',
+          url: 'https://api.staging.shop.example.com/orders/1001/status',
           status: 200,
           duration: 96,
-          resourceType: 'fetch',
+          resourceType: null,
         },
       ],
     },
@@ -2328,7 +2564,7 @@ export const FAILURE_STORIES = [
           // The exception the page threw and nothing caught, as the capture fixtures record it, placed 0-based.
           type: 'pageerror',
           text: "TypeError: Cannot read properties of undefined (reading 'activate')",
-          location: 'https://design.example.com/assets/modal-C7hQx2.js:1:1380',
+          location: 'https://integration.design.example.com/assets/modal-C7hQx2.js:1:1380',
         },
       ],
     },
@@ -2367,13 +2603,13 @@ export const FAILURE_STORIES = [
     projectId: 3,
     specFile: 'tests/ui/button.spec.ts',
     locator: "getByRole('button')",
-    captureLocation: `tests/ui/button.spec.ts:${lineOf(BUTTON_SPEC, "await page.getByRole('button').click();")}:16`,
+    captureLocation: `tests/ui/button.spec.ts:${lineOf(BUTTON_SPEC, "await page.getByRole('button').click();")}:36`,
     failingCases: [
       failingCase(
         'Button primary variant renders correctly',
         'tests/ui/button.spec.ts',
         lineOf(BUTTON_SPEC, "await page.getByRole('button').click();"),
-        37,
+        36,
         (frames) =>
           buildStrictModeError({
             action: 'locator.click',
@@ -2427,60 +2663,50 @@ export const FAILURE_STORIES = [
       failingCase(
         'Tab bar navigation works correctly',
         'tests/mobile/navigation.spec.ts',
-        lineOf(MOBILE_NAV_SPEC, "await page.goto('https://m.shop.example.com/');"),
-        14,
+        lineOf(MOBILE_NAV_SPEC, "await page.goto('/');"),
+        16,
         (frames) =>
           buildActionTimeoutError({
             action: 'page.goto',
             timeoutMs: 30000,
-            callLog: ['navigating to "https://m.shop.example.com/", waiting until "load"'],
+            callLog: ['navigating to "https://m.staging.shop.example.com/", waiting until "load"'],
             frames,
           }),
         [],
         {
-          call: navigateCall('https://m.shop.example.com/', 'https://m.shop.example.com/', actionTimeout(30000)),
+          call: navigateCall('/', 'https://m.staging.shop.example.com/', actionTimeout(30000)),
           before: [],
         },
       ),
       failingCase(
         'Back gesture navigates correctly',
         'tests/mobile/navigation.spec.ts',
-        lineOf(MOBILE_NAV_SPEC, "await page.goto('https://m.shop.example.com/products/42');"),
-        14,
+        lineOf(MOBILE_NAV_SPEC, "await page.goto('/products/42');"),
+        16,
         (frames) =>
           buildActionTimeoutError({
             action: 'page.goto',
             timeoutMs: 30000,
-            callLog: ['navigating to "https://m.shop.example.com/products/42", waiting until "load"'],
+            callLog: ['navigating to "https://m.staging.shop.example.com/products/42", waiting until "load"'],
             frames,
           }),
         [],
         {
-          call: navigateCall(
-            'https://m.shop.example.com/products/42',
-            'https://m.shop.example.com/products/42',
-            actionTimeout(30000),
-          ),
-          before: [],
+          call: navigateCall('/products/42', 'https://m.staging.shop.example.com/products/42', actionTimeout(30000)),
+          before: [
+            {
+              ...navigateCall('/products', 'https://m.staging.shop.example.com/products'),
+              location: callSite('tests/mobile/navigation.spec.ts', "await page.goto('/products');", 'goto'),
+              duration: 900,
+            },
+          ],
         },
       ),
     ],
     aria: '- document:\n  - navigation "Loading…"\n  - img "Hero"',
-    evidence: {
-      // The landing page requests its hero once its script runs, and the
-      // image is still loading when the navigation gives up on "load".
-      failingNetwork: [
-        {
-          method: 'GET',
-          url: 'https://m.shop.example.com/hero-4k.png',
-          status: 200,
-          duration: 27800,
-          resourceType: 'image',
-          contentType: 'image/png',
-          intoStepMs: 2400,
-        },
-      ],
-    },
+    // The landing page's hero image, which the reporter does not record, is still loading when the navigation gives up
+    // on "load".
+    evidence: {},
     appFiles: ['src/pages/index.vue'],
     suspectSha: '6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
     diagnosis: {
@@ -2491,9 +2717,9 @@ export const FAILURE_STORIES = [
         description: 'Raise the navigation timeout for the mobile profile while the asset weight is addressed.',
         file: 'tests/mobile/navigation.spec.ts',
         patch: derivePatch('tests/mobile/navigation.spec.ts', MOBILE_NAV_SPEC, {
-          at: lineOf(MOBILE_NAV_SPEC, "await page.goto('https://m.shop.example.com/');"),
+          at: lineOf(MOBILE_NAV_SPEC, "await page.goto('/');"),
           remove: 1,
-          add: ["    await page.goto('https://m.shop.example.com/', { timeout: 60000 });"],
+          add: ["    await page.goto('/', { timeout: 60000 });"],
         }),
       },
     },
@@ -2512,7 +2738,7 @@ export const FAILURE_STORIES = [
         'Text input shows keyboard on focus',
         'tests/mobile/forms.spec.ts',
         lineOf(MOBILE_FORMS_SPEC, "await page.getByLabel('Delivery notes').fill('Leave at the door');"),
-        47,
+        45,
         (frames) =>
           buildCrashError({
             action: 'locator.fill',
@@ -2941,28 +3167,51 @@ export const SIMULATOR_CALL_LOGS = {
 export const INCIDENT_HOST = 'staging.checkout.example.com';
 
 /**
- * The staging page a checkout spec file opens first: the file's path without `tests/` and `.spec.ts`.
+ * The navigation a checkout test opens its first page with, at its call site: the first `page.goto` of its file's
+ * beforeEach hook, which runs first, else of its body.
  *
- * @param {string} file
+ * @param {{ file: string, title: string }} test
+ * @returns {{ path: string, location: string }}
+ */
+export function firstNavigation(test) {
+  const lines = SOURCE_FILES[test.file] ?? [];
+  const isTest = (line) => /^\s*test(\.(only|skip|fixme|fail))?\('/.test(line);
+  const decl = lines.findIndex((line) => line.includes(`test('${test.title.replace(/'/g, "\\'")}'`));
+  const end = lines.findIndex((line, i) => i > decl && isTest(line));
+  const body = lines.slice(decl, end < 0 ? lines.length : end).map((line, i) => [decl + i, line]);
+  const hookStart = lines.findIndex((line) => /^\s*test\.beforeEach\(/.test(line));
+  const hookEnd = lines.findIndex((line, i) => i > hookStart && /^\s*\}\);/.test(line));
+  const hook = hookStart < 0 ? [] : lines.slice(hookStart, hookEnd).map((line, i) => [hookStart + i, line]);
+  for (const [index, line] of [...hook, ...body]) {
+    const path = /page\.goto\('([^']+)'\)/.exec(line)?.[1];
+    if (path) return { path, location: `${test.file}:${index + 1}:${line.indexOf('goto(') + 1}` };
+  }
+  throw new Error(`incidentUrl: ${test.title} opens no page`);
+}
+
+/**
+ * The staging page a checkout test opens first.
+ *
+ * @param {{ file: string, title: string }} test
  * @returns {string}
  */
-export function incidentUrl(file) {
-  return `https://${INCIDENT_HOST}/${file.replace(/^tests\//, '').replace(/\.spec\.ts$/, '')}`;
+export function incidentUrl(test) {
+  return `https://${INCIDENT_HOST}${firstNavigation(test).path}`;
 }
 
 /**
  * The error of a test whose first navigation found the staging host refusing connections, as Playwright reports it,
- * with the test's declaration as its frame.
+ * with that navigation's call site as its frame.
  *
- * @param {{ file: string, declLine: number, declColumn: number }} test
+ * @param {{ file: string, title: string }} test
  * @returns {string}
  */
 export function incidentNavigationError(test) {
-  const url = incidentUrl(test.file);
+  const url = incidentUrl(test);
   return (
     `Error: page.goto: net::ERR_CONNECTION_REFUSED at ${url}\n` +
     `Call log:\n  - navigating to "${url}", waiting until "load"\n\n` +
-    `    at ${test.file}:${test.declLine}:${test.declColumn}`
+    `    at ${firstNavigation(test).location}`
   );
 }
 
@@ -3001,7 +3250,7 @@ export const DEMO_PROJECTS = [
   {
     id: 1,
     name: 'e2e-checkout',
-    baseUrl: 'https://shop.example.com',
+    baseUrl: 'https://staging.checkout.example.com',
     cases: [
       {
         file: 'tests/checkout/checkout.spec.ts',
@@ -3033,26 +3282,46 @@ export const DEMO_PROJECTS = [
         declLine: decl(CHECKOUT_SPEC, 'should show error for invalid CVV'),
         declColumn: 3,
       },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should add item to cart', declLine: 4, declColumn: 3 },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should remove item from cart', declLine: 11, declColumn: 3 },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should update item quantity', declLine: 18, declColumn: 3 },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should apply discount code', declLine: 25, declColumn: 3 },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should add item to cart',
+        declLine: decl(CART_SPEC, 'should add item to cart'),
+        declColumn: 3,
+      },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should remove item from cart',
+        declLine: decl(CART_SPEC, 'should remove item from cart'),
+        declColumn: 3,
+      },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should update item quantity',
+        declLine: decl(CART_SPEC, 'should update item quantity'),
+        declColumn: 3,
+      },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should apply discount code',
+        declLine: decl(CART_SPEC, 'should apply discount code'),
+        declColumn: 3,
+      },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should display cart total correctly',
-        declLine: 33,
+        declLine: decl(CART_SPEC, 'should display cart total correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should fill and save shipping address',
-        declLine: 4,
+        declLine: decl(ADDRESS_SPEC, 'should fill and save shipping address'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should validate required address fields',
-        declLine: 13,
+        declLine: decl(ADDRESS_SPEC, 'should validate required address fields'),
         declColumn: 3,
       },
     ],
@@ -3095,41 +3364,17 @@ export const DEMO_PROJECTS = [
     ],
     /** Which browser config each run uses, cycled by run index (newest first). */
     browserRotation: [0, 0, 1, 0, 2, 0, 1, 0],
-    network: [
-      { method: 'GET', url: 'https://shop.example.com/api/cart', status: 200, duration: 62, resourceType: 'fetch' },
-      {
-        method: 'POST',
-        url: 'https://shop.example.com/api/checkout/quote',
-        status: 200,
-        duration: 240,
-        resourceType: 'fetch',
-      },
-      {
-        method: 'POST',
-        url: 'https://shop.example.com/api/payments/authorize',
-        status: 201,
-        duration: 380,
-        resourceType: 'fetch',
-      },
-      {
-        method: 'GET',
-        url: 'https://cdn.pay.example.com/sdk.js',
-        status: 200,
-        duration: 850,
-        resourceType: 'script',
-        contentType: 'text/javascript',
-      },
-    ],
+    // A passing test's console: `{path}` stands for each page it opens, and an entry with `pages` is logged on those only.
     consolePassing: [
       {
         type: 'log',
-        text: '[analytics] page view: /checkout',
-        location: 'https://shop.example.com/assets/analytics-Bh2kQ9.js:0:2209',
+        text: '[analytics] page view: {path}',
+        location: 'https://staging.checkout.example.com/assets/analytics-Bh2kQ9.js:0:2209',
       },
     ],
     webVitals: true,
     pageState: {
-      url: 'https://shop.example.com/checkout',
+      url: 'https://staging.checkout.example.com/checkout',
       localStorage: [
         { key: 'cart', length: 182 },
         { key: 'theme', length: 5 },
@@ -3137,78 +3382,17 @@ export const DEMO_PROJECTS = [
       ],
       sessionStorage: [{ key: 'checkout-session', length: 36 }],
       cookies: [
-        { name: 'sid', domain: '.shop.example.com', path: '/', httpOnly: true, secure: true, sameSite: 'Lax' },
-        { name: 'ab_variant', domain: '.shop.example.com', path: '/', httpOnly: false, secure: true },
+        {
+          name: 'sid',
+          domain: '.staging.checkout.example.com',
+          path: '/',
+          httpOnly: true,
+          secure: true,
+          sameSite: 'Lax',
+        },
+        { name: 'ab_variant', domain: '.staging.checkout.example.com', path: '/', httpOnly: false, secure: true },
       ],
     },
-    // Steps in the Playwright 1.63 shape: a bare verb title with the target
-    // carried in `subtitle`, plus curated `params`. The other demo projects keep
-    // the 1.61 shape (target folded into the title, no params) so both render.
-    stepTitles: [
-      {
-        title: 'Navigate',
-        subtitle: '/checkout',
-        category: 'navigation',
-        weight: 900,
-        params: { url: 'https://shop.example.com/checkout' },
-      },
-      {
-        title: 'Fill "ada@example.com"',
-        subtitle: "getByLabel('Email')",
-        category: 'input',
-        weight: 800,
-        params: { locator: "getByLabel('Email')", value: 'ada@example.com' },
-        // The call site, and the page it ran on as the capture fixtures record it.
-        location: 'tests/pages/checkout.page.ts:18:31',
-        page: '/checkout',
-        arrival: true,
-      },
-      {
-        title: 'Fill "Ada Lovelace"',
-        subtitle: "getByLabel('Name on card')",
-        category: 'input',
-        weight: 1100,
-        params: { locator: "getByLabel('Name on card')", value: 'Ada Lovelace' },
-        location: 'tests/pages/checkout.page.ts:22:38',
-        page: '/checkout',
-        arrival: false,
-      },
-      {
-        title: 'Check',
-        subtitle: "getByLabel('Save card for next time')",
-        category: 'input',
-        weight: 12,
-        params: { locator: "getByLabel('Save card for next time')" },
-      },
-      {
-        title: 'Hover',
-        subtitle: "getByRole('button', { name: 'Place order' })",
-        category: 'action',
-        weight: 300,
-        params: { locator: "getByRole('button', { name: 'Place order' })" },
-      },
-      {
-        title: 'Click',
-        subtitle: "getByRole('button', { name: 'Place order' })",
-        category: 'action',
-        weight: 1300,
-        params: { locator: "getByRole('button', { name: 'Place order' })" },
-        location: 'tests/pages/checkout.page.ts:26:58',
-        page: '/checkout',
-        arrival: false,
-      },
-      {
-        title: 'Expect "toBeVisible"',
-        subtitle: "getByText('Order confirmed')",
-        category: 'assertion',
-        weight: 700,
-        params: { locator: "getByText('Order confirmed')" },
-        // Placing the order navigates to the order's page: the assertion runs there, as it loads.
-        location: 'tests/pages/checkout.page.ts:30:40',
-        page: '/orders/:id',
-        arrival: true,
-      },
-    ],
   },
   {
     id: 2,
@@ -3233,23 +3417,28 @@ export const DEMO_PROJECTS = [
         declLine: decl(AUTH_SPEC, 'GET /auth/me returns current user'),
         declColumn: 3,
       },
-      { file: 'tests/api/products.spec.ts', title: 'GET /products returns paginated list', declLine: 4, declColumn: 3 },
       {
         file: 'tests/api/products.spec.ts',
-        title: 'GET /products/:id returns product details',
+        title: 'GET /products returns paginated list',
         declLine: 11,
         declColumn: 3,
       },
       {
         file: 'tests/api/products.spec.ts',
-        title: 'POST /products creates product (admin)',
+        title: 'GET /products/:id returns product details',
         declLine: 18,
         declColumn: 3,
       },
       {
         file: 'tests/api/products.spec.ts',
+        title: 'POST /products creates product (admin)',
+        declLine: 25,
+        declColumn: 3,
+      },
+      {
+        file: 'tests/api/products.spec.ts',
         title: 'DELETE /products/:id removes product (admin)',
-        declLine: 26,
+        declLine: 33,
         declColumn: 3,
       },
       {
@@ -3287,44 +3476,14 @@ export const DEMO_PROJECTS = [
       { projectName: 'API', browserName: 'chromium', channel: null, viewport: null },
     ],
     browserRotation: [0],
-    network: [
-      {
-        method: 'POST',
-        url: 'https://api.shop.example.com/auth/login',
-        status: 200,
-        duration: 120,
-        resourceType: 'fetch',
-      },
-      {
-        method: 'GET',
-        url: 'https://api.shop.example.com/products?page=1',
-        status: 200,
-        duration: 85,
-        resourceType: 'fetch',
-      },
-      { method: 'POST', url: 'https://api.shop.example.com/orders', status: 201, duration: 145, resourceType: 'fetch' },
-      {
-        method: 'GET',
-        url: 'https://api.shop.example.com/orders/1001',
-        status: 200,
-        duration: 64,
-        resourceType: 'fetch',
-      },
-    ],
     consolePassing: null,
     webVitals: false,
     pageState: null,
-    stepTitles: [
-      { title: 'Prepare request payload', category: 'setup', weight: 200 },
-      { title: 'Send request', category: 'action', weight: 900 },
-      { title: 'Assert response status', category: 'assertion', weight: 250 },
-      { title: 'Assert response body', category: 'assertion', weight: 300 },
-    ],
   },
   {
     id: 3,
     name: 'ui-components',
-    baseUrl: 'https://design.example.com',
+    baseUrl: 'https://integration.design.example.com',
     cases: [
       {
         file: 'tests/ui/button.spec.ts',
@@ -3385,65 +3544,26 @@ export const DEMO_PROJECTS = [
       },
     ],
     browserRotation: [0],
-    network: [
-      {
-        method: 'GET',
-        url: 'https://design.example.com/components/button',
-        status: 200,
-        duration: 45,
-        resourceType: 'document',
-        contentType: 'text/html',
-      },
-      {
-        method: 'GET',
-        url: 'https://design.example.com/assets/tokens-D2mXq.css',
-        status: 200,
-        duration: 18,
-        resourceType: 'stylesheet',
-        contentType: 'text/css',
-      },
-      {
-        method: 'GET',
-        url: 'https://design.example.com/assets/components-Bq7Yz.js',
-        status: 200,
-        duration: 52,
-        resourceType: 'script',
-        contentType: 'text/javascript',
-      },
-      {
-        method: 'GET',
-        url: 'https://design.example.com/fonts/Inter-Variable.woff2',
-        status: 200,
-        duration: 33,
-        resourceType: 'font',
-        contentType: 'font/woff2',
-      },
-    ],
     consolePassing: [
       {
         type: 'warning',
         text: '[Vue warn]: Extraneous non-props attributes (variant) were passed to component',
-        location: 'https://design.example.com/assets/components-Bq7Yz.js:0:8411',
+        location: 'https://integration.design.example.com/assets/components-Bq7Yz.js:0:8411',
+        pages: ['/components/button'],
       },
     ],
     webVitals: true,
     pageState: {
-      url: 'https://design.example.com/components/button',
+      url: 'https://integration.design.example.com/components/button',
       localStorage: [{ key: 'docs-theme', length: 5 }],
       sessionStorage: [],
       cookies: [],
     },
-    stepTitles: [
-      { title: 'Open component page', category: 'navigation', weight: 500 },
-      { title: 'Interact with component', category: 'action', weight: 800 },
-      { title: 'Assert rendered state', category: 'assertion', weight: 600 },
-      { title: 'Compare against baseline', category: 'assertion', weight: 1200 },
-    ],
   },
   {
     id: 4,
     name: 'mobile-safari',
-    baseUrl: 'https://m.shop.example.com',
+    baseUrl: 'https://m.staging.shop.example.com',
     cases: [
       {
         file: 'tests/mobile/navigation.spec.ts',
@@ -3497,44 +3617,23 @@ export const DEMO_PROJECTS = [
       },
     ],
     browserRotation: [0],
-    network: [
-      {
-        method: 'GET',
-        url: 'https://m.shop.example.com/',
-        status: 200,
-        duration: 480,
-        resourceType: 'document',
-        contentType: 'text/html',
-      },
-      {
-        method: 'GET',
-        url: 'https://m.shop.example.com/hero-4k.png',
-        status: 200,
-        duration: 3400,
-        resourceType: 'image',
-        contentType: 'image/png',
-      },
-      {
-        method: 'GET',
-        url: 'https://m.shop.example.com/api/products/featured',
-        status: 200,
-        duration: 190,
-        resourceType: 'fetch',
-      },
-    ],
     consolePassing: null,
     webVitals: true,
     pageState: {
-      url: 'https://m.shop.example.com/',
+      url: 'https://m.staging.shop.example.com/',
       localStorage: [{ key: 'recently-viewed', length: 96 }],
       sessionStorage: [],
-      cookies: [{ name: 'sid', domain: '.shop.example.com', path: '/', httpOnly: true, secure: true, sameSite: 'Lax' }],
+      cookies: [
+        {
+          name: 'sid',
+          domain: '.m.staging.shop.example.com',
+          path: '/',
+          httpOnly: true,
+          secure: true,
+          sameSite: 'Lax',
+        },
+      ],
     },
-    stepTitles: [
-      { title: 'Open page on device profile', category: 'navigation', weight: 1400 },
-      { title: 'Perform touch gesture', category: 'action', weight: 700 },
-      { title: 'Assert layout state', category: 'assertion', weight: 500 },
-    ],
   },
   {
     id: 5,

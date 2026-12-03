@@ -226,7 +226,10 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       {
         id: 'incident',
         route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
-        expect: { run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' }, incident: true },
+        expect: {
+          run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' },
+          incident: { failed: 6, executed: 7 },
+        },
         anchor: 'run-incident',
         side: 'bottom',
         align: 'start',

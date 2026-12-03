@@ -153,7 +153,7 @@ export const FR_COPY = {
         },
         incident: {
           title: 'Quand c’est le staging qui tombe, pas les tests',
-          body: 'Dix tests sur onze ont échoué en se connectant au staging, donc Piwi a marqué le run comme incident d’environnement. Les scores d’instabilité, les références, la vérification des correctifs et le contrôle de la CI l’ignorent, et les graphiques de tendance reçoivent un seul repère.',
+          body: 'Six des sept tests exécutés ont échoué en se connectant au staging, donc Piwi a marqué le run comme incident d’environnement. Les scores d’instabilité, les références, la vérification des correctifs et le contrôle de la CI l’ignorent, et les graphiques de tendance reçoivent un seul repère.',
         },
         alerts: {
           title: 'Des alertes là où vous travaillez',

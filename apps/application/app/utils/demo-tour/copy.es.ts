@@ -152,7 +152,7 @@ export const ES_COPY = {
         },
         incident: {
           title: 'Cuando lo que cae es staging, no las pruebas',
-          body: 'Diez de once pruebas fallaron al conectarse a staging, así que Piwi marcó el run como incidente de entorno. Las puntuaciones de inestabilidad, las líneas base, la verificación de correcciones y el control de la CI lo dejan fuera, y las gráficas de tendencia reciben una sola marca.',
+          body: 'Seis de las siete pruebas que se ejecutaron fallaron al conectarse a staging, así que Piwi marcó el run como incidente de entorno. Las puntuaciones de inestabilidad, las líneas base, la verificación de correcciones y el control de la CI lo dejan fuera, y las gráficas de tendencia reciben una sola marca.',
         },
         alerts: {
           title: 'Alertas donde trabajas',

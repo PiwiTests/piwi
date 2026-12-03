@@ -24,7 +24,8 @@ export interface DemoExampleExpect {
     | 'verified'
     | 'flaked-again';
   resources?: 'leaky';
-  incident?: true;
+  /** The run is flagged as an incident; with counts, its failed and executed tests are these. */
+  incident?: true | { failed: number; executed: number };
   /** The run holds errors Playwright reported outside its tests. */
   runErrors?: true;
   /** The execution holds what its test wrote to stdout or stderr. */

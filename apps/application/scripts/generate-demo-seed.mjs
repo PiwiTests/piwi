@@ -50,6 +50,7 @@ import {
   storyEvidenceTimes,
   storyCoverageFiles,
   INCIDENT_HOST,
+  firstNavigation,
   incidentUrl,
   incidentNavigationError,
 } from '../shared/demo/failure-stories.mjs';
@@ -93,6 +94,17 @@ import {
   webDashboardRequests,
   webDashboardStepTitles,
 } from '../shared/demo/demo-test-map.mjs';
+import {
+  PROJECT_ORIGINS,
+  TEST_CLIPS,
+  projectOrigin,
+  testModelDurationFactor,
+  testModelPageVisits,
+  testModelPages,
+  testModelRequests,
+  testModelStepIndex,
+  testModelSteps,
+} from '../shared/demo/demo-test-models.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Overridable so concurrent callers (e.g. two unit test files regenerating in
@@ -482,7 +494,7 @@ const PROJECT_URL_PATTERNS = [
     path_prefix: null,
     test_path_prefix: '/shop',
   },
-  // The two dev servers developers' runs open (`CHECKOUT_BASE_URLS.development`), which Local takes by its alias.
+  // The two dev servers developers' runs open (`PROJECT_ORIGINS[1].development`), which Local takes by its alias.
   ...['http://localhost:3000/**', 'http://localhost:5173/**'].map((pattern) => ({
     pattern,
     environment: 'local',
@@ -738,6 +750,8 @@ const caseIdByKey = new Map(); // `${projectId}\x00${file}\x00${title}` → case
 // failed attempt reports, as the reporter would capture it.
 
 const darkModeAssertion = "await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');";
+/** The call site of a step of a test's model, by index from its first (negative from its last). */
+const modelCallSite = (projectId, title, index) => testModelSteps(projectId, title, '').at(index).location;
 const FLAKY_CASES = {
   1: { title: 'should apply discount code', rootCause: 'timing' },
   2: {
@@ -746,8 +760,10 @@ const FLAKY_CASES = {
     error:
       'Error: apiRequestContext.get: socket hang up\n' +
       'Call log:\n' +
-      '  - → GET https://api.example.com/search?q=\n' +
-      '    at tests/api/search.spec.ts:13:34',
+      `  - → GET ${projectOrigin(2, 'staging')}/search?q=\n` +
+      `    at ${modelCallSite(2, 'GET /search handles empty query', 0)}`,
+    // The call its error names, which never answered on the failed attempt, and the error the reporter records for it.
+    failedRequest: { method: 'GET', path: '/search?q=', failure: 'socket hang up' },
   },
   // Fixed, and verified by the flake-lab experiments below: it passes on the project's newest `quietRuns` runs.
   3: { title: 'Table pagination works correctly', rootCause: 'timing', quietRuns: 5 },
@@ -760,7 +776,7 @@ const FLAKY_CASES = {
       'Expected: visible\n' +
       'Timeout: 2000ms\n' +
       'Error: element(s) not found\n' +
-      '    at tests/mobile/gestures.spec.ts:16:5',
+      `    at ${modelCallSite(4, 'Pull to refresh triggers reload', -1)}`,
   },
   // Its failures follow `updates the organization name` having not finished
   // when it started (ORDER_FLAKE): the order root cause its classification reads.
@@ -870,11 +886,11 @@ const casePayloadIds = new Map();
 /**
  * The `piwi-locator-pages` payload the capture fixtures would have recorded for
  * a case of this project: each step with a call site and a page, on the
- * project's origin. Null when the project's steps record none.
+ * run's origin. Null when the project's steps record none.
  */
-function locatorPagesPayloadId(proj) {
-  if (!proj.baseUrl) return null;
-  const origin = new URL(proj.baseUrl).origin;
+function locatorPagesPayloadId(proj, runOrigin) {
+  if (!runOrigin) return null;
+  const origin = new URL(runOrigin).origin;
   const entries = proj.stepTitles
     .filter((st) => st.location && st.page && st.params?.locator)
     .map((st) => ({ location: st.location, locator: st.params.locator, origin, page: st.page, arrival: !!st.arrival }));
@@ -1084,15 +1100,6 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
   }
 }
 
-// The Playwright baseURL of e2e-checkout's runs in each environment; developers'
-// runs alternate between two local servers.
-const CHECKOUT_BASE_URLS = {
-  production: ['https://checkout.example.com'],
-  staging: ['https://staging.checkout.example.com'],
-  integration: ['https://integration.checkout.example.com'],
-  development: ['http://localhost:3000', 'http://localhost:5173'],
-};
-
 // ── Environments ──────────────────────────────────────────────────────────
 // Each project's environments, as `environments` stores them (`shared/handlers/environments.ts`). A manager declared
 // the four the runs report (production, staging, integration, development), Local taking `development` by its alias. Each sets `TEST_ENV`, which the
@@ -1164,10 +1171,10 @@ function declaredEnvironments(ciEnvironment, baseUrls = {}) {
 
 const PROJECT_ENVIRONMENTS = [];
 for (const project of PROJECTS) {
-  const baseUrls =
-    project.id === 1
-      ? Object.fromEntries(['integration', 'staging', 'production'].map((key) => [key, CHECKOUT_BASE_URLS[key][0]]))
-      : {};
+  const origins = PROJECT_ORIGINS[project.id];
+  const baseUrls = origins
+    ? Object.fromEntries(['integration', 'staging', 'production'].map((key) => [key, origins[key][0]]))
+    : {};
   const own = declaredEnvironments(PROJECT_CONFIGS[project.id].environment, baseUrls).map((environment) => ({
     ...environment,
     discovered: 0,
@@ -1253,11 +1260,21 @@ const RUN_GREPS = {
 // fixed pool of workers and run back-to-back per worker (matching the demo
 // simulator), so the Workers timeline shows dense rows instead of large gaps.
 const SEED_WORKER_COUNT = 4;
+/** The suite-level hooks a spec file runs, by file: each worker that runs one of its tests runs the hook first. */
+const SUITE_HOOKS = {
+  'tests/api/products.spec.ts': {
+    title: 'beforeAll hook',
+    location: `tests/api/products.spec.ts:${lineOf(SOURCE_FILES['tests/api/products.spec.ts'], 'test.beforeAll(')}:8`,
+    ms: 160,
+  },
+};
 const SEED_WORKER_GAP_MS = 200;
 /** How long after a test starts its first captured request fires. */
 const SEED_FIRST_REQUEST_OFFSET_MS = 120;
 /** Idle time between one captured request finishing and the next starting. */
 const SEED_REQUEST_GAP_MS = 35;
+/** How long after its step starts the first request a step makes fires. */
+const SEED_STEP_REQUEST_OFFSET_MS = 15;
 
 /**
  * A framework segment's share `f` of a test lasting `durationMs`, clamped
@@ -1342,13 +1359,35 @@ function shapeStep(src, duration, startTime) {
 /** `file:line` of a `file:line:col` location. */
 const fileLineOf = (location) => location?.replace(/:\d+$/, '') ?? null;
 
+const modelLocationsCache = new Map();
 /**
- * The project as one of its tests runs it: a web-dashboard test runs the steps
- * of its own spec, from the Test Map model, and a failing one stops at the call
- * its error names; every other test runs its project's themed steps.
+ * When each step of a test's model started in one execution, by index: the stored step at its call site, in order;
+ * null for a step the execution never reached, and for a test outside the model.
  */
-function stepsProjectFor(proj, title, failing = null) {
-  let own = proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardStepTitles(title) : null;
+function modelStepStarts(projectId, title, steps) {
+  const key = `${projectId}\x00${title}`;
+  if (!modelLocationsCache.has(key)) {
+    modelLocationsCache.set(key, testModelSteps(projectId, title, '')?.map((step) => step.location) ?? null);
+  }
+  const locations = modelLocationsCache.get(key);
+  if (!locations) return null;
+  let from = 0;
+  return locations.map((location) => {
+    const at = steps.findIndex((step, i) => i >= from && step.location === location);
+    if (at < 0) return null;
+    from = at + 1;
+    return steps[at].startTime;
+  });
+}
+
+/**
+ * The project as one of its tests runs it, at `runOrigin`: a test runs the steps of its own spec, from the Test Map
+ * model for a web-dashboard test and from its test model for the others, and a failing one stops at the call its
+ * error names; a test outside both runs its project's themed steps.
+ */
+function stepsProjectFor(proj, title, failing, runOrigin) {
+  let own =
+    proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardStepTitles(title) : testModelSteps(proj.id, title, runOrigin);
   if (!own) return proj;
   const failingAt = failing ? fileLineOf(failing.call.location) : null;
   const stop = failingAt ? own.findIndex((st) => fileLineOf(st.location) === failingAt) : -1;
@@ -1457,8 +1496,15 @@ function anchorServerLogs(logs, requestStartMs, requestDurationMs) {
   return logs.map((l) => ({ ...l, timestamp: at + (l.timestamp - first) }));
 }
 
+/** The draws the request jitter of one execution takes in a project whose tests all have a test model. */
+const MODELED_NETWORK_DRAWS = { 1: 4, 2: 4, 3: 4, 4: 3 };
+
 /** Themed network requests for one case (jittered durations; story overrides on failures). */
 function buildNetwork(proj, storyEntry) {
+  if (!proj.network) {
+    for (let k = 0; k < MODELED_NETWORK_DRAWS[proj.id]; k++) rng();
+    return [];
+  }
   const base = proj.network.map((req) => ({
     ...req,
     duration: Math.max(8, Math.round(req.duration * (0.75 + rng() * 0.5))),
@@ -1472,21 +1518,41 @@ function buildNetwork(proj, storyEntry) {
   return base.map((req) => ({ ...req, serverTraces: buildServerTraces(req) }));
 }
 
+/** A value in [0, 1) that scatters with `a` and `b`, the same for the same pair. */
+function jitterOf(a, b) {
+  const h = Math.imul(a ^ Math.imul(b + 0x9e37, 0x85ebca6b), 0xc2b2ae35);
+  return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
+}
+
+/** The index of the model step a failing case stops at, -1 for a passing one or a test outside the model. */
+const failingStepIndex = (proj, title, storyEntry) =>
+  storyEntry ? testModelStepIndex(proj.id, title, storyEntry.failingCase.call.location) : -1;
+
 /**
- * The requests one execution makes. A web-dashboard test makes the requests of its
- * Test Map journey, plus the requests its failure story adds, with server spans
- * only from the backend that records them; the themed list is still built so the
- * random stream the rest of the seed reads is unchanged.
+ * The requests one execution of run `runId` makes, at `runOrigin`. A web-dashboard test makes the requests of its Test
+ * Map journey, plus the requests its failure story adds, with server spans only from the backend that records them;
+ * any other test makes the requests of its test model up to the step it fails at, each a little faster or slower from
+ * run to run, a failure story's own taking the place of the model's same request. Each execution draws the themed
+ * list's jitter, whichever list it makes.
  */
-function executionRequests(proj, storyEntry, title) {
+function executionRequests(proj, storyEntry, title, runOrigin, runId) {
   const themed = buildNetwork(proj, storyEntry);
-  if (proj.id !== WEB_DASHBOARD_PROJECT_ID) return themed;
-  const journey = webDashboardRequests(title);
   const story = storyEntry?.story.evidence.failingNetwork ?? [];
-  const fromStory = themed
-    .filter((req) => story.some((o) => o.method === req.method && o.url === req.url))
-    .map((req) => (webDashboardRecordsSpans(req.method, req.url) ? req : { ...req, serverTraces: null }));
-  return [...journey, ...fromStory];
+  const same = (a) => (b) => a.method === b.method && a.url === b.url;
+  if (proj.id === WEB_DASHBOARD_PROJECT_ID) {
+    const journey = webDashboardRequests(title);
+    const fromStory = themed
+      .filter((req) => story.some(same(req)))
+      .map((req) => (webDashboardRecordsSpans(req.method, req.url) ? req : { ...req, serverTraces: null }));
+    return [...journey, ...fromStory];
+  }
+  const model = testModelRequests(proj.id, title, runOrigin, failingStepIndex(proj, title, storyEntry))?.map(
+    (req, i) => ({ ...req, duration: Math.round(req.duration * (0.8 + jitterOf(runId, i) * 0.4)) }),
+  );
+  if (!model) return themed;
+  const own = model.map((req) => story.find(same(req)) ?? req);
+  const added = story.filter((o) => !model.some(same(o)));
+  return [...own, ...added].map((req) => ({ ...req, serverTraces: buildServerTraces(req) }));
 }
 
 /**
@@ -1543,11 +1609,12 @@ function buildServerTraces(req) {
   return spans;
 }
 
-/** Themed web vitals; failing pages render slower. */
-function buildWebVitals(proj, failing) {
+/** Themed web vitals of the first page a test opens, at `runOrigin`; failing pages render slower. */
+function buildWebVitals(proj, failing, title, runOrigin) {
   if (!proj.webVitals) return null;
   const slow = failing ? 1.6 : 1;
-  const url = proj.pageState?.url ?? proj.baseUrl ?? 'https://example.com/';
+  const firstPage = testModelPages(proj.id, title)?.[0];
+  const url = firstPage ? `${runOrigin}${firstPage}` : (proj.pageState?.url ?? proj.baseUrl ?? 'https://example.com/');
   return {
     navigation: {
       url,
@@ -1573,27 +1640,36 @@ function buildWebVitals(proj, failing) {
  * Themed page state; failing stories may drop localStorage keys (e.g. an
  * unresolved quote) and say what the page was doing (a focused field).
  */
-function buildPageState(proj, storyEntry, title) {
+function buildPageState(proj, storyEntry, title, runOrigin) {
   if (!proj.pageState) return null;
   const drop = new Set(storyEntry?.story.evidence.pageStateDropKeys ?? []);
-  // A web-dashboard test ends on the last page of its Test Map journey.
-  const finalPage = proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardFinalPage(title) : null;
+  // A test ends on the last page of its Test Map journey or of its test model it reached, its cookies set on that
+  // page's host.
+  const lastPage = testModelPages(proj.id, title, failingStepIndex(proj, title, storyEntry))?.at(-1);
+  const finalPage =
+    proj.id === WEB_DASHBOARD_PROJECT_ID ? webDashboardFinalPage(title) : lastPage ? `${runOrigin}${lastPage}` : null;
+  const host = lastPage ? new URL(runOrigin).hostname : null;
   return {
     url: finalPage ?? proj.pageState.url,
     hash: null,
     historyState: null,
     localStorage: proj.pageState.localStorage.filter((e) => !drop.has(e.key)),
     sessionStorage: proj.pageState.sessionStorage,
-    cookies: proj.pageState.cookies,
+    cookies: host
+      ? proj.pageState.cookies.map((c) => ({ ...c, domain: host === 'localhost' ? host : `.${host}` }))
+      : proj.pageState.cookies,
     ...storyEntry?.story.evidence.pageInteraction,
   };
 }
 
-// Serial-group cascade: in one checkout run the first cart test fails, and the
-// serial `Cart` describe skips the rest — the tests it blocked link back to it.
-// It rides a story-free run so it neither collides with a cluster failure nor
-// perturbs the deterministic rng stream the rest of the seed depends on.
+// Serial-group cascade: in one checkout run the first cart test fails, the cart
+// service answering its Add to cart with a 503, and the serial `Cart` describe
+// skips the rest — the tests it blocked link back to it. It rides a run where
+// no story fails a cart test, and draws nothing from the rng.
 const CASCADE_BLOCKER_LOCATION = 'tests/checkout/cart.spec.ts:4:3';
+/** The assertion the blocker fails at: the last step of its test model. */
+const CASCADE_BLOCKER_CALL = testModelSteps(1, 'should add item to cart', '').at(-1).location;
+const CASCADE_BLOCKER_TIMEOUT_MS = 5000;
 const CASCADE_BLOCKER_ERROR = buildWebAssertionError({
   matcher: 'expect(locator).toHaveText(expected)',
   locator: "getByTestId('cart-count')",
@@ -1606,7 +1682,13 @@ const CASCADE_BLOCKER_ERROR = buildWebAssertionError({
     '  9 × locator resolved to <span data-testid="cart-count">0</span>',
     '    - unexpected value "0"',
   ],
-  frames: [{ file: 'tests/checkout/cart.spec.ts', line: 4, column: 3 }],
+  frames: [
+    {
+      file: 'tests/checkout/cart.spec.ts',
+      line: Number(CASCADE_BLOCKER_CALL.split(':')[1]),
+      column: Number(CASCADE_BLOCKER_CALL.split(':')[2]),
+    },
+  ],
 });
 const CASCADE_BLOCKED_TITLES = [
   'should remove item from cart',
@@ -1769,8 +1851,9 @@ for (const proj of DEMO_PROJECTS) {
 
     // A main run tests the project's environment; a smoke run, Production.
     const environment = event.kind === 'smoke' ? 'production' : cfg.environment;
-    const baseUrls = proj.id === 1 ? CHECKOUT_BASE_URLS[environment] : null;
-    if (baseUrls) RUN_BASE_URLS.set(runId, baseUrls[0]);
+    // The origin the run's Playwright projects test (`use.baseURL`), from its environment.
+    const runOrigin = projectOrigin(proj.id, environment) ?? proj.baseUrl;
+    if (PROJECT_ORIGINS[proj.id]) RUN_BASE_URLS.set(runId, runOrigin);
     RUN_EVENTS.set(runId, event);
     // A push run on a branch's few files is a partial run with its grep (`RUN_GREPS`); a smoke run runs the @smoke test.
     const partial = event.kind === 'smoke' || (event.kind === 'push' && i % 5 === 4);
@@ -1861,6 +1944,10 @@ for (const proj of DEMO_PROJECTS) {
     // their assigned worker, so timeline rows are dense rather than gappy.
     const runStartMs = startTime * 1000;
     const workerCursorMs = new Array(SEED_WORKER_COUNT).fill(0);
+    // The suite-level hooks each worker ran, as the reporter sends them (`setupSteps`).
+    const setupSteps = [];
+    // The worker each serial group of a modeled project runs on: all its tests, in order, on the worker of its first.
+    const serialWorkers = new Map();
 
     for (let j = 0; j < runCaseIds.length; j++) {
       const caseId = runCaseIds[j];
@@ -1877,21 +1964,41 @@ for (const proj of DEMO_PROJECTS) {
       const storyForCase = storyByCaseId.get(caseId)?.story ?? null;
 
       const caseStatus = isFailedCase ? 'failed' : isDidNotRunCase ? 'didnotrun' : 'passed';
+      // A test runs for its usual share of the project's average, from its model.
+      const durationFactor = testModelDurationFactor(proj.id, caseDef.title);
       const drawnDuration = isDidNotRunCase
         ? 0
-        : Math.max(500, Math.round(avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration));
+        : Math.max(500, Math.round((avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration) * durationFactor));
 
-      const workerIndex = j % SEED_WORKER_COUNT;
+      const serial = proj.id !== WEB_DASHBOARD_PROJECT_ID && proj.suites?.[caseDef.file]?.mode === 'serial';
+      if (serial && !serialWorkers.has(caseDef.file)) serialWorkers.set(caseDef.file, j % SEED_WORKER_COUNT);
+      const workerIndex = serial ? serialWorkers.get(caseDef.file) : j % SEED_WORKER_COUNT;
+      // A worker runs a spec's beforeAll hook once, before the first of its tests it picks up.
+      const hook = SUITE_HOOKS[caseDef.file];
+      const hookRan = setupSteps.some((step) => step.workerIndex === workerIndex && step.location === hook?.location);
+      if (hook && !isDidNotRunCase && !hookRan) {
+        const duration = hook.ms + ((j * 37) % 60);
+        setupSteps.push({
+          title: hook.title,
+          category: 'hook',
+          startedAt: runStartMs + workerCursorMs[workerIndex],
+          duration,
+          status: 'passed',
+          location: hook.location,
+          workerIndex,
+        });
+        workerCursorMs[workerIndex] += duration + SEED_WORKER_GAP_MS;
+      }
       const caseStartMs = runStartMs + workerCursorMs[workerIndex];
 
       // A failing case runs its story: its steps end on the call its error
       // names, and its duration follows that error.
       const failure = isFailedCase
         ? storyFailureLayout(
-            stepsProjectFor(proj, caseDef.title, storyEntry.failingCase),
+            stepsProjectFor(proj, caseDef.title, storyEntry.failingCase, runOrigin),
             storyEntry.failingCase,
             drawnDuration,
-            avgTestDuration,
+            avgTestDuration * durationFactor,
             caseStartMs,
           )
         : null;
@@ -1916,7 +2023,9 @@ for (const proj of DEMO_PROJECTS) {
       // A test that did not run reports no steps, start time or worker.
       const steps =
         failure?.steps ??
-        (isDidNotRunCase ? [] : buildSteps(stepsProjectFor(proj, caseDef.title), caseDuration, caseStartMs));
+        (isDidNotRunCase
+          ? []
+          : buildSteps(stepsProjectFor(proj, caseDef.title, null, runOrigin), caseDuration, caseStartMs));
       // Where the story puts its own requests, console entries and dialog.
       const evidenceTimes = failure ? storyEvidenceTimes(story, failure.step) : null;
       const slowestStep = steps.length > 0 ? steps.reduce((a, b) => (a.duration > b.duration ? a : b)) : null;
@@ -1959,12 +2068,30 @@ for (const proj of DEMO_PROJECTS) {
           location: entry.location,
         }));
       } else if (!isFailedCase && !isDidNotRunCase && proj.consolePassing && rng() < 0.3) {
-        consoleLogs = proj.consolePassing.map((entry, idx) => ({
-          type: entry.type,
-          text: entry.text,
-          timestamp: caseStartMs + 200 + idx * 60,
-          location: entry.location,
-        }));
+        // The lines of the pages the test opens, each logged once its page has loaded (`pageStep`: timed below, once
+        // the page's requests are placed).
+        const visits = testModelPageVisits(proj.id, caseDef.title) ?? [];
+        const entries = proj.consolePassing.flatMap((entry) => {
+          if (entry.pages) {
+            const visit = visits.find((v) => entry.pages.includes(v.path));
+            return visit ? [{ entry, step: visit.step }] : [];
+          }
+          if (!entry.text.includes('{path}')) return [{ entry, step: null }];
+          return visits.map((visit) => ({
+            entry: { ...entry, text: entry.text.replace('{path}', visit.path) },
+            step: visit.step,
+          }));
+        });
+        consoleLogs = entries.length
+          ? entries.map(({ entry, step }, idx) => ({
+              type: entry.type,
+              text: entry.text,
+              timestamp: caseStartMs + 200 + idx * 60,
+              location:
+                entry.location && proj.baseUrl ? entry.location.replace(proj.baseUrl, runOrigin) : entry.location,
+              ...(step === null ? {} : { pageStep: step }),
+            }))
+          : null;
       }
       // A web-dashboard test's own console lines, on every passing execution, after the draw above.
       const ownConsole =
@@ -2027,14 +2154,17 @@ for (const proj of DEMO_PROJECTS) {
         steps,
         locator_pages_payload_id:
           steps.length > 0
-            ? locatorPagesPayloadId(stepsProjectFor(proj, caseDef.title, isFailedCase ? storyEntry.failingCase : null))
+            ? locatorPagesPayloadId(
+                stepsProjectFor(proj, caseDef.title, isFailedCase ? storyEntry.failingCase : null, runOrigin),
+                runOrigin,
+              )
             : null,
         step_events: stepEvents,
         wasted_time_ms: wastedMs,
         slowest_step: slowestStep?.title ?? null,
         slowest_step_duration: slowestStep?.duration ?? null,
-        web_vitals: isDidNotRunCase || noPage ? null : buildWebVitals(proj, isFailedCase),
-        page_state: isDidNotRunCase || noPage ? null : buildPageState(proj, storyEntry, caseDef.title),
+        web_vitals: isDidNotRunCase || noPage ? null : buildWebVitals(proj, isFailedCase, caseDef.title, runOrigin),
+        page_state: isDidNotRunCase || noPage ? null : buildPageState(proj, storyEntry, caseDef.title, runOrigin),
         ai_usage: isDidNotRunCase || noPage ? null : await buildAiUsage(caseDef),
         console_logs: consoleLogs,
         dialogs,
@@ -2057,22 +2187,36 @@ for (const proj of DEMO_PROJECTS) {
       workerCursorMs[workerIndex] += caseDuration + SEED_WORKER_GAP_MS;
 
       if (!isDidNotRunCase) {
-        // Requests fire one after another from shortly after the test starts,
-        // so the execution page can order them by start time. A failing case's
-        // own requests sit where its story puts them, around the failing step,
-        // and the requests the failure stops short of never go out.
+        // A request of a test model fires once the step that makes it starts,
+        // after the step's earlier requests; any other fires one after another
+        // from shortly after the test starts. A failing case's own requests sit
+        // where its story puts them, around the failing step, and the requests
+        // the failure stops short of never go out.
         const storyRequests = isFailedCase ? (story.evidence.failingNetwork ?? []) : [];
         const unreached = isFailedCase ? (story.evidence.unreachedNetwork ?? []) : [];
         const storyIndex = (req) => storyRequests.findIndex((o) => o.method === req.method && o.url === req.url);
+        const stepStarts = modelStepStarts(proj.id, caseDef.title, steps);
+        const stepCursors = new Map();
+        // When the page each step opens had loaded: its document's answer.
+        const pageLoaded = new Map();
         let requestStartMs = caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS;
-        for (const req of executionRequests(proj, storyEntry, caseDef.title)) {
+        for (const req of executionRequests(proj, storyEntry, caseDef.title, runOrigin, runId)) {
           if (unreached.some((o) => o.method === req.method && o.url === req.url)) continue;
           const own = storyIndex(req);
-          const startTime =
-            own >= 0
-              ? Math.max(caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS, caseStartMs + evidenceTimes.requests[own])
-              : requestStartMs;
-          if (own < 0) requestStartMs += (req.duration ?? 0) + SEED_REQUEST_GAP_MS;
+          const stepStart = req.step === undefined ? null : (stepStarts?.[req.step] ?? null);
+          let startTime;
+          if (own >= 0) {
+            startTime = Math.max(caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS, caseStartMs + evidenceTimes.requests[own]);
+          } else if (stepStart !== null) {
+            startTime = stepCursors.get(req.step) ?? stepStart + SEED_STEP_REQUEST_OFFSET_MS;
+            stepCursors.set(req.step, startTime + (req.duration ?? 0) + SEED_REQUEST_GAP_MS);
+            if (req.resourceType === 'document' || !pageLoaded.has(req.step)) {
+              pageLoaded.set(req.step, startTime + (req.duration ?? 0));
+            }
+          } else {
+            startTime = requestStartMs;
+            requestStartMs += (req.duration ?? 0) + SEED_REQUEST_GAP_MS;
+          }
           // A request that would still be running when its test ended never went out.
           if (own < 0 && startTime + (req.duration ?? 0) > caseStartMs + caseDuration) continue;
           NETWORK_REQUESTS.push({
@@ -2086,18 +2230,61 @@ for (const proj of DEMO_PROJECTS) {
             duration: req.duration ?? null,
             start_time: startTime,
             resource_type: req.resourceType ?? null,
-            content_type: req.contentType ?? (req.resourceType === 'document' ? 'text/html' : 'application/json'),
+            content_type:
+              req.contentType !== undefined
+                ? req.contentType
+                : req.resourceType === 'document'
+                  ? 'text/html'
+                  : 'application/json',
             server_logs: anchorServerLogs(req.serverLogs, startTime, req.duration),
             server_traces: req.serverTraces ?? null,
           });
         }
+        // A page's console lines come once it has loaded, in order.
+        let lastLogged = 0;
+        for (const entry of consoleLogs ?? []) {
+          if (entry.pageStep !== undefined) {
+            const loaded = pageLoaded.get(entry.pageStep) ?? stepStarts?.[entry.pageStep] ?? caseStartMs;
+            entry.timestamp = Math.max(loaded + 20, lastLogged + 60);
+            delete entry.pageStep;
+          }
+          lastLogged = entry.timestamp;
+        }
       }
     }
+    if (setupSteps.length > 0) TEST_RUNS.find((r) => r.id === runId).setup_steps = setupSteps;
 
     runId++;
   }
 }
 rng = baseRng;
+
+/**
+ * Turn an execution into a test its run never reached: no start, worker, steps or page evidence, `reason` why
+ * (`previous-failure` in a serial group) and the declaration of the test that blocked it (`blockedBy`).
+ */
+function markDidNotRun(row, reason, blockedBy) {
+  row.status = 'didnotrun';
+  row.duration = 0;
+  row.did_not_run_reason = reason;
+  row.blocked_by = blockedBy;
+  row.attempts = JSON.stringify([{ retry: 0, status: 'didnotrun', duration: 0, startedAt: null }]);
+  row.started_at = null;
+  row.worker_index = null;
+  row.steps = [];
+  row.locator_pages_payload_id = null;
+  row.slowest_step = null;
+  row.slowest_step_duration = null;
+  row.dialogs = null;
+  row.aria_snapshot = null;
+  row.step_events = null;
+  row.wasted_time_ms = 0;
+  row.web_vitals = null;
+  row.page_state = null;
+  row.ai_usage = null;
+  row.console_logs = null;
+  row.test_source_frames = null;
+}
 
 // ── Serial-group cascade (post-processing, rng-free) ────────────────────────
 // Rewrite one story-free-cart checkout run so the first `Cart` test fails and
@@ -2125,34 +2312,39 @@ rng = baseRng;
 
     for (const row of cartRows) {
       if (row.test_case_id === blockerCaseId) {
+        // The assertion waits out its timeout, and the tests after it on its worker start later.
+        const expectStep = row.steps.at(-1);
+        expectStep.duration = CASCADE_BLOCKER_TIMEOUT_MS;
+        expectStep.failed = true;
+        expectStep.error = { message: CASCADE_BLOCKER_ERROR.split('\n')[0] };
+        const duration = expectStep.startTime + expectStep.duration + FAILURE_TEARDOWN_MS - row.started_at;
+        const later = TEST_RUNS_CASES.filter(
+          (other) =>
+            other.test_run_id === targetRunId &&
+            other.worker_index === row.worker_index &&
+            other.started_at > row.started_at &&
+            !cartCaseIds.has(other.test_case_id),
+        );
+        for (const other of later) shiftExecution(other, duration - row.duration);
         row.status = 'failed';
         row.error = CASCADE_BLOCKER_ERROR;
+        row.duration = duration;
+        if (row.step_events) {
+          row.step_events = buildSeedStepEvents(row.started_at, duration, null, false).stepEvents;
+          row.wasted_time_ms = 0;
+        }
+        row.slowest_step = expectStep.title;
+        row.slowest_step_duration = expectStep.duration;
         row.attempts = JSON.stringify([
           { retry: 0, status: 'failed', duration: row.duration, startedAt: row.started_at },
         ]);
+        for (const nr of NETWORK_REQUESTS) {
+          if (nr.test_runs_case_id !== row.id || nr.method !== 'POST' || !nr.url.endsWith('/api/cart/items')) continue;
+          nr.status = 503;
+          setRequestDuration(nr, nr.duration);
+        }
       } else {
-        row.status = 'didnotrun';
-        row.duration = 0;
-        row.did_not_run_reason = 'previous-failure';
-        row.blocked_by = CASCADE_BLOCKER_LOCATION;
-        row.attempts = JSON.stringify([{ retry: 0, status: 'didnotrun', duration: 0, startedAt: null }]);
-        // A test that never ran reports no start time, worker or steps, and
-        // produced no live evidence.
-        row.started_at = null;
-        row.worker_index = null;
-        row.steps = [];
-        row.locator_pages_payload_id = null;
-        row.slowest_step = null;
-        row.slowest_step_duration = null;
-        row.dialogs = null;
-        row.aria_snapshot = null;
-        row.step_events = null;
-        row.wasted_time_ms = 0;
-        row.web_vitals = null;
-        row.page_state = null;
-        row.ai_usage = null;
-        row.console_logs = null;
-        row.test_source_frames = null;
+        markDidNotRun(row, 'previous-failure', CASCADE_BLOCKER_LOCATION);
       }
     }
 
@@ -2245,17 +2437,33 @@ function setRequestDuration(nr, ms) {
 /**
  * Split a flaky execution into its failed first attempt and the passing retry,
  * the way the reporter stores attempts: the failed attempt becomes its own row,
- * running the same steps at half the pace up to the failing assertion, which
- * waits out the timeout its error names, and the retry starts once it is over.
- * The failed attempt repeats the retry's `requests`; `failedMs` gives a
- * request's duration on the failed attempt and `retryMs` on the retry
- * (undefined keeps it). Returns the failed attempt's requests.
+ * running the same steps at half the pace up to the call its error names, which
+ * waits out the timeout the error gives, and the retry starts once it is over.
+ * The failed attempt makes the retry's `requests` the steps it reached make, at
+ * half the pace. For each of `requests`, `failedMs` gives its duration on the
+ * failed attempt, `lateMs` how long after the failing call gave up it answers
+ * there, `failure` the error it ended with there when it never answered, and
+ * `retryMs` its duration on the retry (undefined keeps it). Returns the failed
+ * attempt's requests.
  */
-function splitFlakyExecution(row, { error, requests, failedMs, retryMs }) {
+function splitFlakyExecution(
+  row,
+  { error, requests, failedMs, lateMs = () => undefined, failure = () => undefined, retryMs },
+) {
   const timeoutMs = Number(/Timeout:?\s+(\d+)ms/.exec(error)?.[1] ?? 0);
-  const lastStep = row.steps.at(-1);
-  const lastStepOffset = lastStep ? Math.round((lastStep.startTime - row.started_at) / 2) : 0;
-  const failedDuration = Math.max(Math.round(row.duration / 2), lastStepOffset + timeoutMs + SEED_WORKER_GAP_MS);
+  const halved = (ms) => row.started_at + Math.round((ms - row.started_at) / 2);
+  const failingAt = /at (\S+:\d+):\d+\s*$/.exec(error)?.[1];
+  const found = row.steps.findIndex((step) => fileLineOf(step.location) === failingAt);
+  const stop = found >= 0 ? found : row.steps.length - 1;
+  const failing = row.steps[stop];
+  const failingStart = failing ? halved(failing.startTime) : row.started_at;
+  const failingDuration = failing ? Math.max(Math.round(failing.duration / 2), timeoutMs) : timeoutMs;
+  const failedDuration = Math.max(
+    Math.round(row.duration / 2),
+    failingStart - row.started_at + failingDuration + SEED_WORKER_GAP_MS,
+  );
+  // The requests of the steps after the failing call never went out.
+  const unreachedFrom = row.steps[stop + 1]?.startTime ?? Infinity;
   const failedRow = {
     ...row,
     id: trcId++,
@@ -2270,23 +2478,22 @@ function splitFlakyExecution(row, { error, requests, failedMs, retryMs }) {
     dialogs: null,
     aria_snapshot: null,
     web_vitals: null,
-    steps: row.steps.map((step, i) => ({
+    steps: row.steps.slice(0, stop + 1).map((step, i) => ({
       ...step,
-      startTime: row.started_at + Math.round((step.startTime - row.started_at) / 2),
-      duration:
-        i === row.steps.length - 1 ? Math.max(Math.round(step.duration / 2), timeoutMs) : Math.round(step.duration / 2),
-      ...(i === row.steps.length - 1 ? { failed: true, error: { message: error.split('\n')[0] } } : {}),
+      startTime: halved(step.startTime),
+      duration: i === stop ? failingDuration : Math.round(step.duration / 2),
+      ...(i === stop ? { failed: true, error: { message: error.split('\n')[0] } } : {}),
     })),
-    step_events:
-      row.step_events?.map((e) => ({
-        ...e,
-        startedAt: row.started_at + Math.round((e.startedAt - row.started_at) / 2),
-        duration: Math.round((e.duration ?? 0) / 2),
-      })) ?? null,
+    step_events: row.step_events ? buildSeedStepEvents(row.started_at, failedDuration, null, false).stepEvents : null,
+    wasted_time_ms: 0,
     created_at: row.started_at,
   };
+  const slowest = failedRow.steps.reduce((a, b) => (b.duration > a.duration ? b : a), failedRow.steps[0]);
+  failedRow.slowest_step = slowest?.title ?? null;
+  failedRow.slowest_step_duration = slowest?.duration ?? null;
   TEST_RUNS_CASES.push(failedRow);
   const shift = failedDuration + SEED_WORKER_GAP_MS;
+  const retryStart = row.started_at;
   row.started_at += shift;
   row.created_at = row.started_at;
   row.steps = row.steps.map((step) => ({ ...step, startTime: step.startTime + shift }));
@@ -2301,14 +2508,31 @@ function splitFlakyExecution(row, { error, requests, failedMs, retryMs }) {
   ]);
 
   const copies = [];
-  let requestStartMs = failedRow.started_at + SEED_FIRST_REQUEST_OFFSET_MS;
+  const answered = [];
   for (const nr of requests) {
-    const copy = { ...nr, id: nrId++, test_runs_case_id: failedRow.id, start_time: requestStartMs };
-    const failed = failedMs(copy);
-    if (failed != null) setRequestDuration(copy, failed);
-    requestStartMs += (copy.duration ?? 0) + SEED_REQUEST_GAP_MS;
-    NETWORK_REQUESTS.push(copy);
-    copies.push(copy);
+    if (nr.start_time < unreachedFrom) {
+      // A request that waited for another's answer still waits for it.
+      const after = answered
+        .filter(({ original }) => original.start_time + original.duration <= nr.start_time)
+        .reduce((at, { copy }) => Math.max(at, copy.start_time + copy.duration + SEED_REQUEST_GAP_MS), 0);
+      const start = Math.max(retryStart + Math.round((nr.start_time - retryStart) / 2), after);
+      const copy = { ...nr, id: nrId++, test_runs_case_id: failedRow.id, start_time: start };
+      const failed = failedMs(nr);
+      if (failed != null) setRequestDuration(copy, failed);
+      const late = lateMs(nr);
+      if (late != null) setRequestDuration(copy, failingStart + failingDuration + late - start);
+      const ended = failure(nr);
+      if (ended != null) {
+        copy.status = 0;
+        copy.failure = ended;
+        copy.content_type = null;
+        copy.duration = Math.max(1, failingStart + failingDuration - start);
+        copy.server_traces = null;
+      }
+      NETWORK_REQUESTS.push(copy);
+      copies.push(copy);
+      answered.push({ original: nr, copy });
+    }
     nr.start_time += shift;
     const retry = retryMs(nr);
     if (retry != null) setRequestDuration(nr, retry);
@@ -2337,7 +2561,7 @@ const FLAKE_SUSPECT_ERROR =
   'Expected: "-$9.50"\n' +
   'Received: "$0.00"\n' +
   'Timeout:  5000ms\n' +
-  '    at tests/checkout/cart.spec.ts:31:5';
+  `    at ${modelCallSite(1, 'should apply discount code', -1)}`;
 {
   const flaky = FLAKY_CASES[1];
   const caseDef = DEMO_PROJECTS.find((p) => p.id === 1).cases.find((c) => c.title === flaky.title);
@@ -2370,24 +2594,35 @@ const FLAKE_SUSPECT_ERROR =
     if (!row || row.status !== 'passed') continue;
     const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
     if (row.retries !== 1) {
-      // A clean pass: the cart answers fast, bar a few slow ones that passed anyway.
+      // A clean pass: the cart answers fast, bar a few slow recalculations that answered before the assertion gave
+      // up, so the test passed anyway.
       const slow = index % 5 === 3 && slowPasses < FLAKE_SUSPECT_SLOW_PASSES;
       if (slow) slowPasses++;
+      const recalculated = requests.filter(isCart).at(-1);
+      const assertion = row.steps.at(-1);
       for (const nr of requests) {
-        if (isCart(nr)) setRequestDuration(nr, slow ? 1800 + index * 10 : 60 + ((index * 37) % 140));
+        if (!isCart(nr)) continue;
+        const answeredBy = assertion.startTime + assertion.duration - 30 - nr.start_time;
+        setRequestDuration(
+          nr,
+          slow && nr === recalculated ? Math.min(1800 + index * 10, answeredBy) : 60 + ((index * 37) % 140),
+        );
       }
       continue;
     }
 
-    // A flaky run: the failed first attempt waited on a slow cart, the retry did not.
+    // A flaky run: on the failed first attempt the cart recalculated after the coupon answered once the assertion had
+    // given up; on the retry, the cart was fast.
     FLAKE_DEMO.failureCommit ??= run.metadata?.scm?.commit ?? null;
+    const recalculated = requests.filter(isCart).at(-1);
     const failedRequests = splitFlakyExecution(row, {
       error: FLAKE_SUSPECT_ERROR,
       requests,
-      failedMs: (nr) => (isCart(nr) ? 1700 + ((index * 137) % 700) : undefined),
+      failedMs: () => undefined,
+      lateMs: (nr) => (nr === recalculated ? 40 + ((index * 137) % 120) : undefined),
       retryMs: (nr) => (isCart(nr) ? 60 + ((index * 37) % 140) : undefined),
     });
-    for (const nr of failedRequests) if (isCart(nr)) FLAKE_DEMO.failedCartMs.push(nr.duration);
+    FLAKE_DEMO.failedCartMs.push(failedRequests.filter(isCart).at(-1).duration);
     FLAKE_DEMO.tracedAttempts ??= {
       failed: TEST_RUNS_CASES.find(
         (other) => other.test_run_id === run.id && other.test_case_id === flakyCaseId && other.status === 'failed',
@@ -2411,7 +2646,7 @@ const FLAKE_FIX_ERROR =
   'Expected: "Page 2 of 8"\n' +
   'Received: "Page 1 of 8"\n' +
   'Timeout:  5000ms\n' +
-  '    at tests/ui/table.spec.ts:17:5';
+  `    at ${modelCallSite(3, 'Table pagination works correctly', -1)}`;
 const FLAKE_FIX_SLOW_COUNT_PASSES = 2;
 /** What the experiments below need from this block: the test, its failed attempts' delays, and its last flake. */
 const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], failureCommit: null, lastFlakeMs: null };
@@ -2420,10 +2655,9 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
   const caseDef = DEMO_PROJECTS.find((p) => p.id === 3).cases.find((c) => c.title === flaky.title);
   const flakyCaseId = caseIdByKey.get(`3\x00${caseDef.file}\x00${flaky.title}`);
   FLAKE_FIX_DEMO.caseId = flakyCaseId;
-  const ROWS_URL = 'https://design.example.com/api/table/rows?page=2&size=25';
-  const COUNT_URL = 'https://design.example.com/api/table/count';
-  const isRows = (nr) => nr.url === ROWS_URL;
-  const isCount = (nr) => nr.url === COUNT_URL;
+  // The second page of rows its Next page click loads, and the page count the page loads with it.
+  const isRows = (nr) => nr.url.endsWith('/api/table/rows?page=2');
+  const isCount = (nr) => nr.url.endsWith('/api/table/count');
 
   // Project 3 runs, newest first — the newest run has the smallest id.
   const proj3Runs = TEST_RUNS.filter((r) => r.project_id === 3).sort((a, b) => a.id - b.id);
@@ -2432,32 +2666,10 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
     const row = TEST_RUNS_CASES.find((r) => r.test_run_id === run.id && r.test_case_id === flakyCaseId);
     if (!row || row.status !== 'passed') continue;
 
-    // The table fetches its rows and the page count after the page's own requests.
     const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
-    let requestStartMs = Math.max(
-      row.started_at + SEED_FIRST_REQUEST_OFFSET_MS,
-      ...requests.map((nr) => nr.start_time + (nr.duration ?? 0) + SEED_REQUEST_GAP_MS),
-    );
-    for (const url of [ROWS_URL, COUNT_URL]) {
-      const nr = {
-        id: nrId++,
-        test_runs_case_id: row.id,
-        test_run_id: run.id,
-        method: 'GET',
-        url,
-        normalized_url: seedNormalizeUrl(url),
-        status: 200,
-        duration: null,
-        start_time: requestStartMs,
-        resource_type: 'fetch',
-        content_type: 'application/json',
-        server_logs: null,
-        server_traces: null,
-      };
-      setRequestDuration(nr, isRows(nr) ? 90 + ((index * 53) % 120) : 40 + ((index * 29) % 80));
-      requestStartMs += nr.duration + SEED_REQUEST_GAP_MS;
-      NETWORK_REQUESTS.push(nr);
-      requests.push(nr);
+    for (const nr of requests) {
+      if (isRows(nr)) setRequestDuration(nr, 90 + ((index * 53) % 120));
+      if (isCount(nr)) setRequestDuration(nr, 40 + ((index * 29) % 80));
     }
 
     if (row.retries !== 1) {
@@ -2476,8 +2688,8 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
     const failedRequests = splitFlakyExecution(row, {
       error: FLAKE_FIX_ERROR,
       requests,
-      failedMs: (nr) =>
-        isRows(nr) ? 1300 + ((index * 211) % 500) : isCount(nr) ? 900 + ((index * 97) % 300) : undefined,
+      failedMs: (nr) => (isCount(nr) ? 900 + ((index * 97) % 300) : undefined),
+      lateMs: (nr) => (isRows(nr) ? 30 + ((index * 211) % 120) : undefined),
       retryMs: () => undefined,
     });
     for (const nr of failedRequests) {
@@ -2593,10 +2805,15 @@ const ORDER_DEMO = { caseId: null, earlierCaseId: null, delays: new Map() };
     const error = FLAKY_CASES[projectId]?.error;
     if (!error)
       throw new Error(`Retry pass ${row.id}: give FLAKY_CASES[${projectId}] the error its failed attempt reports`);
+    const { failedRequest } = FLAKY_CASES[projectId];
     splitFlakyExecution(row, {
       error,
       requests: NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id),
       failedMs: () => undefined,
+      failure: (nr) =>
+        failedRequest && nr.method === failedRequest.method && nr.url.endsWith(failedRequest.path)
+          ? failedRequest.failure
+          : undefined,
       retryMs: () => undefined,
     });
   }
@@ -2960,7 +3177,7 @@ const SNAPSHOTS_BY_RUN = new Map();
         browsers(run);
       }
       if (run.project_id === 1) {
-        const origin = new URL(DEMO_PROJECTS.find((p) => p.id === 1).baseUrl).origin;
+        const origin = RUN_BASE_URLS.get(run.id);
         push(run, demoServer({ origin, clockOffsetMs: index === 0 ? 3100 : 12 }));
       }
     });
@@ -2997,25 +3214,50 @@ const INCIDENT_MARKERS = [];
   const rows = rowsOf(target.id)
     .filter((row) => row.status === 'passed')
     .sort((a, b) => a.started_at - b.started_at);
-  const failing = rows.slice(INCIDENT_PASSED_CASES);
-  const failingIds = new Set(failing.map((row) => row.id));
+  // A serial group stops at its first failure: the rest of its tests did not run.
+  const checkout = DEMO_PROJECTS.find((p) => p.id === 1);
+  const serialBlockers = new Map();
+  const failing = [];
+  const blocked = [];
+  for (const row of rows.slice(INCIDENT_PASSED_CASES)) {
+    const caseDef = caseById.get(row.test_case_id);
+    if (checkout.suites[caseDef.file]?.mode !== 'serial') failing.push(row);
+    else if (serialBlockers.has(caseDef.file)) blocked.push([row, serialBlockers.get(caseDef.file)]);
+    else {
+      serialBlockers.set(caseDef.file, `${caseDef.file}:${caseDef.declLine}:${caseDef.declColumn}`);
+      failing.push(row);
+    }
+  }
+  for (const [row, blockedBy] of blocked) markDidNotRun(row, 'previous-failure', blockedBy);
+  const failingIds = new Set([...failing, ...blocked.map(([row]) => row)].map((row) => row.id));
   for (let k = NETWORK_REQUESTS.length - 1; k >= 0; k--) {
     if (failingIds.has(NETWORK_REQUESTS[k].test_runs_case_id)) NETWORK_REQUESTS.splice(k, 1);
   }
   for (const row of failing) {
     const caseDef = caseById.get(row.test_case_id);
-    const url = incidentUrl(caseDef.file);
+    const url = incidentUrl(caseDef);
     row.status = 'failed';
     row.duration = 120 + (row.id % 7) * 15;
     row.error = incidentNavigationError(caseDef);
     row.attempts = JSON.stringify([{ retry: 0, status: 'failed', duration: row.duration, startedAt: row.started_at }]);
-    // The page never loaded: no steps past the navigation, no page evidence.
-    row.steps = [];
+    // The page never loaded: the navigation is its one step, which failed, and there is no page evidence.
+    const navigation = {
+      title: 'Navigate',
+      subtitle: firstNavigation(caseDef).path,
+      category: 'navigation',
+      duration: row.duration - 20,
+      startTime: row.started_at + 10,
+      params: { url },
+      location: firstNavigation(caseDef).location,
+      failed: true,
+      error: { message: row.error.split('\n')[0] },
+    };
+    row.steps = [navigation];
     row.locator_pages_payload_id = null;
     row.step_events = null;
     row.wasted_time_ms = 0;
-    row.slowest_step = null;
-    row.slowest_step_duration = null;
+    row.slowest_step = navigation.title;
+    row.slowest_step_duration = navigation.duration;
     row.web_vitals = null;
     row.page_state = null;
     row.ai_usage = null;
@@ -3060,10 +3302,11 @@ const INCIDENT_MARKERS = [];
     rowsOf(target.id).filter((row) => row.started_at !== null),
   );
 
-  const executed = rows.length;
+  const executed = rows.length - blocked.length;
   target.status = 'failed';
   target.failed_tests = failing.length;
   target.passed_tests = executed - failing.length;
+  target.did_not_run_tests += blocked.length;
   target.label = null;
   RUN_BASE_URLS.set(target.id, `https://${INCIDENT_HOST}`);
   const reason =
@@ -3510,10 +3753,10 @@ for (const shot of PASSING_SCREENSHOTS) {
 
 // The newest run of the first project keeps its video on the short passing and failing tests, as a suite
 // that records every test does, so the run page's Video tab has reels on several worker lanes. The long
-// failing tests keep none, which shows the tests a reel steps over. Attached last for the same reason.
+// failing tests keep none, which shows the tests a reel steps over. Attached last for the same reason. Each
+// short test plays its own clip, recorded by `scripts/record-demo-media.mjs`.
 {
   const run = TEST_RUNS.find((r) => r.project_id === 1);
-  const clips = ['checkout-pay-timeout.webm', 'mobile-nav-timeout.webm', 'button-strict-mode.webm'];
   const MAX_CLIP_TEST_MS = 6000;
   const recorded = TEST_RUNS_CASES.filter(
     (t) =>
@@ -3521,15 +3764,13 @@ for (const shot of PASSING_SCREENSHOTS) {
       (t.status === 'passed' || t.status === 'failed') &&
       (t.retries ?? 0) === 0 &&
       t.duration <= MAX_CLIP_TEST_MS,
-  ).sort((a, b) => a.started_at - b.started_at || a.id - b.id);
-  recorded.forEach((trc, i) => {
-    attach(trc, {
-      type: 'attachment',
-      subtype: 'video',
-      label: 'video/webm',
-      relPath: `demo/videos/${clips[i % clips.length]}`,
-    });
-  });
+  );
+  for (const trc of recorded) {
+    const { title } = caseById.get(trc.test_case_id);
+    const clip = TEST_CLIPS[1][title];
+    if (!clip) throw new Error(`The Video tab's run records "${title}": record its clip in record-demo-media.mjs`);
+    attach(trc, { type: 'attachment', subtype: 'video', label: 'video/webm', relPath: `demo/videos/${clip}` });
+  }
 }
 
 // ── Build failure_clusters rows ────────────────────────────────────────────
@@ -5137,9 +5378,11 @@ function locatorSig(method, strings) {
     .digest('hex');
 }
 
-/** `file:line:col` for a call in an authored fixture source. */
-function callSite(file, needle, column, nth = 0) {
-  return `${file}:${lineOf(SOURCE_FILES[file], needle, nth)}:${column}`;
+/** `file:line:col` of the step of a test's model that acts on `locator`: where a snapshot of that locator is taken. */
+function modelStepSite(projectId, title, locator) {
+  const step = testModelSteps(projectId, title, '').find((s) => s.subtitle === locator);
+  if (!step) throw new Error(`No step of ${title} acts on ${locator}`);
+  return step.location;
 }
 
 /** last_seen fields from a case's most recent execution matching `filter`. */
@@ -5391,7 +5634,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 1,
-    location: callSite('tests/checkout/checkout.spec.ts', "getByLabel('Email address')", 10, 0),
+    location: modelStepSite(1, 'should complete checkout with credit card', "getByLabel('Email address')"),
     used_method: 'getByLabel',
     used_args: ['Email address'],
     used_args_fp: locatorSig('getByLabel', ['Email address']),
@@ -5429,7 +5672,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 1,
-    location: callSite('tests/helpers/payment.ts', "getByLabel('Card number')", 14),
+    location: modelStepSite(1, 'should complete checkout with credit card', "getByLabel('Card number')"),
     used_method: 'getByLabel',
     used_args: ['Card number'],
     used_args_fp: locatorSig('getByLabel', ['Card number']),
@@ -5449,7 +5692,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 1,
-    location: callSite('tests/helpers/payment.ts', "getByLabel('Expiry date')", 14),
+    location: modelStepSite(1, 'should complete checkout with credit card', "getByLabel('Expiry date')"),
     used_method: 'getByLabel',
     used_args: ['Expiry date'],
     used_args_fp: locatorSig('getByLabel', ['Expiry date']),
@@ -5471,7 +5714,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 2,
-    location: callSite('tests/checkout/checkout.spec.ts', "getByLabel('Email address')", 10, 1),
+    location: modelStepSite(1, 'should complete checkout with PayPal', "getByLabel('Email address')"),
     used_method: 'getByLabel',
     used_args: ['Email address'],
     used_args_fp: locatorSig('getByLabel', ['Email address']),
@@ -5491,7 +5734,11 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 2,
-    location: callSite('tests/checkout/checkout.spec.ts', "getByRole('button', { name: 'Continue with PayPal' })", 16),
+    location: modelStepSite(
+      1,
+      'should complete checkout with PayPal',
+      "getByRole('button', { name: 'Continue with PayPal' })",
+    ),
     used_method: 'getByRole',
     used_args: ['button', { name: 'Continue with PayPal' }],
     used_args_fp: locatorSig('getByRole', ['button', 'Continue with PayPal']),
@@ -5511,7 +5758,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 6,
-    location: 'tests/checkout/cart.spec.ts:6:14',
+    location: modelStepSite(1, 'should add item to cart', "getByRole('button', { name: 'Add to cart' })"),
     used_method: 'getByRole',
     used_args: ['button', { name: 'Add to cart' }],
     used_args_fp: locatorSig('getByRole', ['button', 'Add to cart']),
@@ -5547,7 +5794,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 7,
-    location: 'tests/checkout/cart.spec.ts:13:14',
+    location: modelStepSite(1, 'should remove item from cart', "getByRole('button', { name: 'Remove' })"),
     used_method: 'getByRole',
     used_args: ['button', { name: 'Remove' }],
     used_args_fp: locatorSig('getByRole', ['button', 'Remove']),
@@ -5568,7 +5815,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 11,
-    location: 'tests/checkout/address.spec.ts:6:10',
+    location: modelStepSite(1, 'should fill and save shipping address', "getByLabel('Full name')"),
     used_method: 'getByLabel',
     used_args: ['Full name'],
     used_args_fp: locatorSig('getByLabel', ['Full name']),
@@ -5588,7 +5835,7 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 11,
-    location: 'tests/checkout/address.spec.ts:7:10',
+    location: modelStepSite(1, 'should fill and save shipping address', "getByLabel('Street address')"),
     used_method: 'getByLabel',
     used_args: ['Street address'],
     used_args_fp: locatorSig('getByLabel', ['Street address']),
@@ -5623,7 +5870,11 @@ const LOCATOR_SNAPSHOTS = [
   {
     id: lsId++,
     test_case_id: 11,
-    location: 'tests/checkout/address.spec.ts:9:14',
+    location: modelStepSite(
+      1,
+      'should fill and save shipping address',
+      "getByRole('button', { name: 'Save address' })",
+    ),
     used_method: 'getByRole',
     used_args: ['button', { name: 'Save address' }],
     used_args_fp: locatorSig('getByRole', ['button', 'Save address']),
@@ -6187,10 +6438,13 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   if (!template) throw new Error('No passing cart total execution to model the paused one on');
   const caseDef = caseById.get(testCase.id);
   const commit = SCM_REPOS[1].commits[0];
-  const base = new URL(DEMO_PROJECTS.find((p) => p.id === 1).baseUrl);
+  // A developer's run, against their local server.
+  const base = new URL(projectOrigin(1, 'development'));
   const url = (path) => new URL(path, base).href;
   const file = caseDef.file;
-  const line = (n) => `${file}:${caseDef.declLine + n}`;
+  // The call sites of its steps, from its test model.
+  const callSites = testModelSteps(1, caseDef.title, base.origin).map((step) => step.location);
+  const [, failingColumn] = /:(\d+)$/.exec(callSites[3]);
 
   const T = BASE_START_MS - 90 * 60 * 1000;
   const stops = [
@@ -6210,7 +6464,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       `  9 × locator resolved to <output data-testid="cart-total">$54.98</output>`,
       '    - unexpected value "$54.98"',
     ],
-    frames: [{ file, line: caseDef.declLine + 4, column: 47 }],
+    frames: [{ file, line: caseDef.declLine + 4, column: Number(failingColumn) }],
   });
   const steps = [
     {
@@ -6220,7 +6474,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 400,
       duration: 620,
       params: { url: url('/cart') },
-      location: `${line(1)}:16`,
+      location: callSites[0],
     },
     {
       title: 'Click',
@@ -6229,7 +6483,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 1_060,
       duration: 4_200 + 260,
       params: { locator: "getByRole('button', { name: 'Add to cart' })" },
-      location: `${line(2)}:62`,
+      location: callSites[1],
     },
     {
       title: 'Fill "2"',
@@ -6238,7 +6492,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 5_560,
       duration: 210,
       params: { locator: "getByLabel('Quantity')", value: '2' },
-      location: `${line(3)}:40`,
+      location: callSites[2],
     },
     {
       title: 'Expect "toHaveText"',
@@ -6247,7 +6501,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 5_800,
       duration: 6_400 + expectTimeoutMs + 20,
       params: { locator: "getByTestId('cart-total')", expected: '$59.98' },
-      location: `${line(4)}:47`,
+      location: callSites[3],
       failed: true,
       error: { message: error.split('\n')[0] },
     },
@@ -6409,7 +6663,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
         startedAt: T + stop.at,
         duration: stop.duration,
         status: 'breakpoint',
-        location: `${line(stop.line)}:5`,
+        location: `${file}:${caseDef.declLine + stop.line}:5`,
       })),
       {
         title: 'After Hooks',
@@ -6693,6 +6947,9 @@ function collectAnchorSec() {
   }
   for (const r of NETWORK_REQUESTS) {
     for (const e of r.server_logs || []) bump(e.timestamp, 'ms');
+  }
+  for (const r of TEST_RUNS) {
+    for (const e of r.setup_steps || []) bump(e.startedAt, 'ms');
   }
   return max;
 }
@@ -7321,6 +7578,7 @@ const REBASE_SQL = [
   shiftJsonMs('test_runs_cases', 'console_logs', 'timestamp'),
   shiftJsonMs('test_runs_cases', 'dialogs', 'closedAt'),
   shiftJsonMs('test_runs_cases', 'attempts', 'startedAt'),
+  shiftJsonMs('test_runs', 'setup_steps', 'startedAt'),
   shiftJsonMs('network_requests', 'server_logs', 'timestamp'),
   `UPDATE test_run_resource_reports SET report = json_set(report, '$.timeline.startedAt', ` +
     `json_extract(report, '$.timeline.startedAt') + ${D_MS}) ` +
