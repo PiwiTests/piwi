@@ -234,6 +234,10 @@ const runEnded = computed(
   () =>
     !!props.testRun && !['running', 'initializing', 'finalizing'].includes(props.testRun.status) && !props.finalizing,
 );
+/** The clock "Started … ago" is measured against: it ticks, so the label keeps up while the page stays open. */
+const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
+/** How long ago the run started, in words, measured against `clock`. */
+const startedAgo = computed(() => formatRelativeTime(props.testRun?.startTime, clock.value));
 /** When the run ended, from its start and duration, for what the header reads again just after the end. */
 const runEndedAt = computed(() => {
   const start = props.testRun?.startTime ? new Date(props.testRun.startTime).getTime() : Number.NaN;
@@ -542,7 +546,7 @@ function onLabelKeydown(e: KeyboardEvent) {
 
     <template #facts>
       <ClientOnly>
-        <span :title="prettyDateFormat(testRun?.startTime)">Started {{ formatRelativeTime(testRun?.startTime) }}</span>
+        <span :title="prettyDateFormat(testRun?.startTime)">Started {{ startedAgo }}</span>
       </ClientOnly>
       <span v-if="startedFrom" data-testid="run-started-from">from {{ startedFrom }}</span>
       <template v-if="testRun?.duration">

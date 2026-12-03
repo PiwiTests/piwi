@@ -3,7 +3,7 @@ import { UIcon } from '#components';
 import type { Column } from '@tanstack/vue-table';
 import type { CommitListItem } from '~~/types/api';
 import type { BrowserConfig } from '#shared/types';
-import { formatDistanceToNow, formatDuration as formatDurationLib, intervalToDuration } from 'date-fns';
+import { formatDistance, formatDuration as formatDurationLib, intervalToDuration } from 'date-fns';
 import { TEST_PRIORITIES, type TestPriority } from '@piwitests/core/test-meta';
 import { formatAbsolute } from '#shared/i18n/locale-format';
 import { foldText } from '#shared/utils/fold-text';
@@ -143,12 +143,15 @@ export function prettyDateFormat(
   return formatAbsolute(date, { locale: prefs.locale, timeZone: prefs.timeZone, dateOnly: options.dateOnly });
 }
 
-/** How long ago `date` was ("5 minutes ago"), or `'N/A'` for empty or invalid input. */
-export function formatRelativeTime(date: string | Date | number | null | undefined): string {
+/**
+ * How long before `now` `date` was ("5 minutes ago"), or `'N/A'` for empty or invalid input. Pass a ticking `now`
+ * (`useTimestamp`) for a label that keeps up with the clock while the page stays open.
+ */
+export function formatRelativeTime(date: string | Date | number | null | undefined, now: number = Date.now()): string {
   if (!date) return 'N/A';
   const value = new Date(date);
   if (Number.isNaN(value.getTime())) return 'N/A';
-  return formatDistanceToNow(value, { addSuffix: true, locale: activeLocalePrefs().dateFnsLocale });
+  return formatDistance(value, now, { addSuffix: true, locale: activeLocalePrefs().dateFnsLocale });
 }
 
 /** CI time a flaky test wasted, in minutes: seconds under a minute, so a small cost never reads as zero. */
