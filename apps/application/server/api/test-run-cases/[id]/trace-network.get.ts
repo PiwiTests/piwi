@@ -12,7 +12,7 @@ defineRouteMeta({
     tags: ['Test Run Cases'],
     summary: 'Full network activity recorded in the stored trace',
     description:
-      "Parses the trace ZIP's HAR-like network stream into every request the page made — all resource types with status, sizes, timing phases, a relative waterfall timeline and the failing action's time window, and `origin`, the waterfall's zero on the clock the `trace-model` route gives its actions' times in (absent when the two clocks cannot be matched). Sensitive header values are masked and never returned; response bodies are fetched separately via the trace-network-body endpoint. Returns `status: no-trace` / `empty` (HTTP 200) when the data is absent.",
+      "Parses the trace ZIP's HAR-like network stream into every request the page made — all resource types with status, sizes, timing phases, the page that made each (`pageId`, absent for a request of the test's API client), a relative waterfall timeline and the failing action's time window, and `origin`, the waterfall's zero on the clock the `trace-model` route gives its actions' times in (absent when the two clocks cannot be matched). Sensitive header values are masked and never returned, and the credentials in an address, a header value or posted data (a URL's password, a query or form value named or shaped like a credential, a JSON field named like one) are hidden; response bodies are fetched separately via the trace-network-body endpoint. Returns `status: no-trace` / `empty` (HTTP 200) when the data is absent.",
     parameters: [
       { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'Test run case id' },
     ],

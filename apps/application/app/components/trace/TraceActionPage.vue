@@ -32,8 +32,8 @@ const props = defineProps<{
   view?: TracePageView | null;
   /** The page's viewport as the trace recorded it; the frame fills the stage when unknown. */
   viewport: { width: number; height: number } | null;
-  /** The trace's pages, contexts and actions: the page's address and the pages open beside it read from them. */
-  model?: Pick<TraceModel, 'pages' | 'contexts' | 'actions'> | null;
+  /** The trace's pages, contexts, actions and events: the page's address and the pages open beside it read from them. */
+  model?: Pick<TraceModel, 'pages' | 'contexts' | 'actions' | 'events'> | null;
 }>();
 
 const emit = defineEmits<{
@@ -159,9 +159,7 @@ const targetMarks = computed(() => {
 });
 
 // ── The page's address and the pages open beside it ─────────────────────────
-const url = computed(() =>
-  props.model && props.action ? actionUrl(props.model.actions, props.action, shown.value) : null,
-);
+const url = computed(() => (props.model && props.action ? actionUrl(props.model, props.action, shown.value) : null));
 /** The pages open at the moment shown, by browser context: listed only for a trace of several pages. */
 const openPages = computed(() => {
   const { model, action } = props;

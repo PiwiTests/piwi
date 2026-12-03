@@ -17,7 +17,7 @@ import {
   type TraceScreencastFrame,
   type TraceSourceFrame,
 } from './trace-events';
-import { hideSecretsInError } from '@piwitests/core/mask';
+import { hideSecretsInError, hideSecretsInText, hideSecretsInUrl } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
 import { stripAnsi } from '#shared/error-parse';
 import { diffAriaSnapshots } from '#shared/page-diff';
@@ -33,9 +33,15 @@ import type {
   TraceSnapshotsResponse,
   TraceSnapshotStep,
   TraceModel,
+  TraceModelEvent,
   TraceStackFrame,
 } from '../../types/api';
-import type { TimelineTraceAction } from '#shared/failure-timeline';
+import type {
+  TimelineTrace,
+  TimelineTraceAction,
+  TimelineTraceEvent,
+  TimelineTraceEventKind,
+} from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
@@ -311,8 +317,49 @@ export function buildTimelineTraceActions(
       start: action.start,
       location: action.location ?? null,
       ...(frames.length > 0 ? { frames } : {}),
+      ...(action.retriedAt?.length ? { retriedAt: action.retriedAt } : {}),
     };
   });
+}
+
+/** The kinds of the trace model's events the timeline's axis places; console messages come from the execution's own. */
+const TIMELINE_EVENT_KINDS: ReadonlySet<TraceModelEvent['kind']> = new Set<TimelineTraceEventKind>([
+  'navigation',
+  'page-open',
+  'page-close',
+  'download',
+  'dialog',
+  'stdout',
+  'stderr',
+]);
+
+/**
+ * What the timeline reads of a trace (`TimelineTrace`): its start, its actions (`buildTimelineTraceActions`), and the
+ * events of its model the axis places, each by its index in the model's events and its page by its number.
+ */
+export function buildTimelineTrace(
+  parsed: ParsedTraceData | null,
+  stacks: TraceStacksIndex | null,
+  model: TraceModel | null,
+  options: { knownTestFilePath?: string | null } = {},
+): TimelineTrace | null {
+  if (!parsed || !model) return null;
+  const numbers = new Map(model.pages.map((page, i) => [page.id, i + 1]));
+  const events: TimelineTraceEvent[] = [];
+  model.events.forEach((event, index) => {
+    if (!TIMELINE_EVENT_KINDS.has(event.kind)) return;
+    const page = event.pageId ? numbers.get(event.pageId) : undefined;
+    events.push({
+      index,
+      kind: event.kind as TimelineTraceEventKind,
+      at: event.at,
+      text: event.text,
+      ...(page ? { page } : {}),
+      ...(event.status !== undefined ? { status: event.status } : {}),
+      ...(event.dialogType ? { dialogType: event.dialogType } : {}),
+    });
+  });
+  return { start: model.start, actions: buildTimelineTraceActions(parsed, stacks, model, options), events };
 }
 
 /**
@@ -405,6 +452,10 @@ export interface TraceResourceSnapshot {
   _monotonicTime?: number;
   _resourceType?: string;
   _failureText?: string;
+  /** The page that made the request; absent for a request of the test's API client. */
+  pageref?: string;
+  /** The frame that made the request. */
+  _frameref?: string;
 }
 
 /** Parse `*.network` JSONL texts into their raw HAR-like snapshots (order preserved). */
@@ -473,7 +524,10 @@ const MAX_HEADER_VALUE_CHARS = 2000;
 const MAX_URL_CHARS = 2048;
 const MAX_POST_DATA_CHARS = 2000;
 
-/** Mask sensitive header values and cap list/value sizes. */
+/**
+ * Mask sensitive header values and cap list/value sizes. Every other value has its credentials hidden as the trace
+ * model hides them (`hideSecretsInText`: a `Referer`'s or a `Location`'s query, a URL's password).
+ */
 export function maskHeaders(headers: HarHeader[] | undefined): Array<{ name: string; value: string }> {
   if (!Array.isArray(headers)) return [];
   return headers.slice(0, MAX_HEADERS).map((h) => {
@@ -482,18 +536,37 @@ export function maskHeaders(headers: HarHeader[] | undefined): Array<{ name: str
     const masked =
       SENSITIVE_HEADERS.has(name.toLowerCase()) || SENSITIVE_HEADER_NAME_RE.test(name)
         ? '[masked]'
-        : maskSensitiveText(rawValue);
+        : hideSecretsInText(maskSensitiveText(rawValue));
     return { name, value: capChars(masked, MAX_HEADER_VALUE_CHARS) };
   });
 }
 
-/** Mask token-shaped strings in a body preview and cap its length. */
-export function maskBodyText(text: string, capCharsAt: number): { content: string; truncated: boolean } {
-  const masked = maskSensitiveText(text);
-  if (capCharsAt > 0 && masked.length > capCharsAt) {
-    return { content: masked.slice(0, capCharsAt), truncated: true };
+/** A request's address with its token-shaped strings masked and its credentials hidden (`hideSecretsInUrl`), capped. */
+function maskRequestUrl(url: string): string {
+  return capChars(hideSecretsInUrl(maskSensitiveText(url)), MAX_URL_CHARS);
+}
+
+/** How far past a body's cap its text is read for credentials, so one the cap cuts is still hidden whole. */
+const BODY_SECRET_MARGIN = 2_000;
+
+/**
+ * Mask token-shaped strings in a body preview, hide its credentials (`hideSecretsInText`; a form's fields, `mimeType`
+ * `application/x-www-form-urlencoded`, are read as a query's) and cap its length.
+ */
+export function maskBodyText(
+  text: string,
+  capCharsAt: number,
+  mimeType?: string,
+): { content: string; truncated: boolean } {
+  const read = capCharsAt > 0 ? text.slice(0, capCharsAt + BODY_SECRET_MARGIN) : text;
+  const masked = maskSensitiveText(read);
+  const hidden = /x-www-form-urlencoded/i.test(mimeType ?? '')
+    ? hideSecretsInText(`&${masked}`).slice(1)
+    : hideSecretsInText(masked);
+  if (capCharsAt > 0 && (hidden.length > capCharsAt || read.length < text.length)) {
+    return { content: hidden.slice(0, capCharsAt), truncated: true };
   }
-  return { content: masked, truncated: false };
+  return { content: hidden, truncated: false };
 }
 
 function capChars(text: string, cap: number): string {
@@ -563,7 +636,7 @@ export function buildTraceNetwork(
     return {
       index,
       method: request.method ?? 'GET',
-      url: capChars(maskSensitiveText(request.url ?? ''), MAX_URL_CHARS),
+      url: maskRequestUrl(request.url ?? ''),
       status,
       statusText: response.statusText || undefined,
       failureText: failureText || undefined,
@@ -581,7 +654,10 @@ export function buildTraceNetwork(
       failed: status >= 400 || status <= 0,
       bodySha1,
       bodyPreviewable: !!bodySha1,
-      requestPostData: postDataText ? maskBodyText(postDataText, MAX_POST_DATA_CHARS).content : null,
+      requestPostData: postDataText
+        ? maskBodyText(postDataText, MAX_POST_DATA_CHARS, request.postData?.mimeType).content
+        : null,
+      ...(typeof snapshot.pageref === 'string' && snapshot.pageref ? { pageId: snapshot.pageref } : {}),
     };
   });
 
@@ -913,7 +989,7 @@ export function buildTraceBodyPreview(bytes: Uint8Array, mimeType: string | unde
         // Not valid JSON after all — fall through as plain text.
       }
     }
-    const { content, truncated } = maskBodyText(text, TEXT_BODY_CAP_CHARS);
+    const { content, truncated } = maskBodyText(text, TEXT_BODY_CAP_CHARS, mime);
     return { status: 'ok', kind, content, mimeType, size, truncated };
   }
 

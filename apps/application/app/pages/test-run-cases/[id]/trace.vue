@@ -2,14 +2,16 @@
 import { testLabel } from '#shared/utils/test-label';
 import { resolveLocationRoot, stripLocationRoot } from '#shared/locator-chain';
 import type { TimelineItem, TimelineLanes } from '#shared/failure-timeline';
+import { TIMELINE_TYPES } from '~/utils/timeline-type-filter';
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { ApiResponse, TraceInfo } from '~~/types/api';
 import { storedTraceSource, type TracePageView } from '~/utils/trace-source';
 import { replaceQuery } from '~/utils/route-query';
 import { traceViewQuery, traceViewStateFromQuery, type TraceDetailsTab } from '~/utils/trace-view-url';
+import { TRACE_LIST_FILTERS } from '~/utils/trace-details';
 import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
-import { actionAt, traceActionRows } from '~/utils/trace-action-list';
-import { MAX_SCREEN_LANES, RECORDED_APART_MS, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
+import { actionAt, capturedPage, traceActionRows } from '~/utils/trace-action-list';
+import { MAX_SCREEN_LANES, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
 import type { TimelineDomain } from '~/utils/timeline-axis';
 import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
 import { useTraceFrames } from '~/composables/useTraceFrames';
@@ -78,17 +80,26 @@ const phase = ref<SnapshotPhase>(asked.phase ?? 'after');
 const view = ref<TracePageView | null>(asked.view ?? null);
 const tab = useViewState<TraceDetailsTab>('trace-details-tab', () => 'call');
 if (asked.tab) tab.value = asked.tab;
+/** The filters of the details' lists, which a mark or a link that opens a list sets back to the whole list. */
+const listFilters = TRACE_LIST_FILTERS.map((key) => useViewState<string>(key, () => 'all'));
+function showWholeLists(): void {
+  for (const filter of listFilters) filter.value = 'all';
+}
+if (asked.tab && asked.at != null) showWholeLists();
 const selected = computed(() => (selectedId.value ? (byId.value.get(selectedId.value) ?? null) : null));
 
-// The action the address names is selected first, else the failing action, else the first that failed, else the
-// first action.
+// The action the address names is selected first, else the one whose page shows at the moment it names, else the
+// failing action, else the first that failed, else the first action.
 watch(
   model,
   (m) => {
     if (!m || (selectedId.value && byId.value.has(selectedId.value))) return;
-    const first = [asked.action, m.failingActionId, rows.value.find((row) => row.action.error)?.action.id].find(
-      (id) => id && byId.value.has(id),
-    );
+    const first = [
+      asked.action,
+      asked.at != null ? actionAt(rows.value, asked.at, capturedPage) : null,
+      m.failingActionId,
+      rows.value.find((row) => row.action.error)?.action.id,
+    ].find((id) => id && byId.value.has(id));
     selectedId.value = first ?? rows.value[0]?.action.id ?? null;
   },
   { immediate: true },
@@ -153,20 +164,14 @@ const axisLanes = computed<TimelineLanes | null>(() => {
   const { start, end } = domain.value;
   const keep = (items: TimelineItem[]) =>
     items.filter((item) => item.at + (item.duration ?? 0) >= start && item.at <= end);
-  return {
-    steps: keep(lanes.steps),
-    network: keep(lanes.network),
-    console: keep(lanes.console),
-    dialogs: keep(lanes.dialogs),
-    backend: keep(lanes.backend),
-  };
+  return Object.fromEntries(TIMELINE_TYPES.map((lane) => [lane, keep(lanes[lane])])) as unknown as TimelineLanes;
 });
 
 const { data: framesData, frameUrl } = useTraceFrames(testRunsCaseId, showAxis);
 const framePages = computed(() => {
   const tl = timeline.value;
   if (!tl) return [];
-  return placeTraceFrames(framesData.value, { origin: tl.origin, testStart: tl.testStart }).slice(0, MAX_SCREEN_LANES);
+  return placeTraceFrames(framesData.value, tl).slice(0, MAX_SCREEN_LANES);
 });
 const screenFrames = computed<ScreenFrames | null>(() =>
   framePages.value.length
@@ -177,10 +182,17 @@ const screenFrames = computed<ScreenFrames | null>(() =>
 const selectedItemId = computed(
   () => timeline.value?.lanes.steps.find((item) => item.actionId === selectedId.value)?.id ?? null,
 );
-/** A step mark under the pointer previews its action's page; any other mark, or none, shows the selection's. */
+/**
+ * A mark under the pointer previews the page of its action: a step's own, any other mark's the innermost action that
+ * captured its page running at its moment, else the last one before it. None shows the selection's.
+ */
 function previewItem(itemId: string | null): void {
-  const actionId = itemId ? timeline.value?.lanes.steps.find((item) => item.id === itemId)?.actionId : undefined;
-  preview(actionId && byId.value.has(actionId) ? actionId : null);
+  const tl = timeline.value;
+  const item = itemId && tl ? TIMELINE_TYPES.flatMap((lane) => tl.lanes[lane]).find((i) => i.id === itemId) : null;
+  if (!item) return preview(null);
+  const own = item.actionId && byId.value.has(item.actionId) ? item.actionId : null;
+  const at = tl!.origin + item.at + clockOffset.value;
+  preview(own ?? (item.lane === 'steps' ? null : actionAt(rows.value, at, capturedPage)));
 }
 
 const {
@@ -191,28 +203,31 @@ const {
   factsText: resourceFactsText,
 } = useTimelineResources(() => timeline.value?.resources);
 
-/**
- * The trace's clock less the axis's: 0 when the trace was recorded by the execution, else the gap a trace recorded at
- * another time carries, read from a step joined to its action, else from the test's start.
- */
-const clockOffset = computed(() => {
-  const tl = timeline.value;
-  const m = model.value;
-  if (!tl || !m) return 0;
-  const joined = tl.lanes.steps.find((item) => item.actionId && byId.value.has(item.actionId));
-  if (joined) return byId.value.get(joined.actionId!)!.start - (tl.origin + joined.at);
-  const apart = m.start - (tl.origin + tl.testStart);
-  return Math.abs(apart) > RECORDED_APART_MS ? apart : 0;
-});
+/** The trace's clock less the axis's, as the timeline placed the trace (`traceShift`): every pane reads it. */
+const clockOffset = computed(() => timeline.value?.traceShift ?? 0);
 
-/** A moment of the axis (ms after its origin) as the action running then. */
+/** A moment of the axis (ms after its origin) as the action whose page shows then (`capturedPage`). */
 function selectAt(at: number): void {
   const tl = timeline.value;
-  if (tl) listRef.value?.reveal(actionAt(rows.value, tl.origin + at + clockOffset.value));
+  if (tl) listRef.value?.reveal(actionAt(rows.value, tl.origin + at + clockOffset.value, capturedPage));
 }
+/** The details tab that lists a mark of a lane, besides its action's own. */
+const LANE_TABS: Partial<Record<TimelineItem['lane'], TraceDetailsTab>> = {
+  console: 'console',
+  output: 'console',
+  network: 'network',
+};
+/**
+ * A mark selects its action, a step's own or the one whose page shows at its moment, and opens the tab that lists it,
+ * whole.
+ */
 function revealItem(item: TimelineItem): void {
-  if (item.actionId && byId.value.has(item.actionId)) listRef.value?.reveal(item.actionId);
+  if (item.lane === 'steps' && item.actionId && byId.value.has(item.actionId)) listRef.value?.reveal(item.actionId);
   else selectAt(item.at);
+  const listed = LANE_TABS[item.lane];
+  if (!listed) return;
+  tab.value = listed;
+  showWholeLists();
 }
 function openFrame(page: number, frame: number): void {
   const placed = framePages.value[page]?.frames[frame];

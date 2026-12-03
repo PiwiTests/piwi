@@ -9,10 +9,12 @@ import {
   traceFileRank,
 } from '../../server/utils/trace-events';
 import {
+  buildTraceNetwork,
   parseNetworkTexts,
   parseStacksTexts,
   resolveSnapshotFile,
   traceSourceReader,
+  type TraceResourceSnapshot,
 } from '../../server/utils/trace-insights';
 import {
   buildTraceActionDetails,
@@ -22,6 +24,7 @@ import {
   traceCallLogs,
 } from '../../server/utils/trace-model';
 import { parseZipSync } from '../utils/zip';
+import { pageUrlAt } from '../../app/utils/trace-pages';
 
 /** A recorded fixture, read as the server reads a stored trace: its model and what one action's details need. */
 function load(fixture: string) {
@@ -34,8 +37,9 @@ function load(fixture: string) {
       .map((e) => e.data.toString('utf8'));
   const parsed = parseTraceTexts(texts('.trace'));
   const stacks = parseStacksTexts(texts('.stacks'));
+  const network = parseNetworkTexts(texts('.network'));
   const model = buildTraceModel(parsed, {
-    network: parseNetworkTexts(texts('.network')),
+    network,
     stacks,
     embedsSources: entries.some((e) => e.name.startsWith('src/') || e.name.startsWith('resources/src@')),
   });
@@ -47,7 +51,7 @@ function load(fixture: string) {
   const details = (id: string) =>
     buildTraceActionDetails(parsed, model, id, { stacks, readSource, knownTestFilePath: 'evidence.spec.mjs' });
   const byTitle = (title: string) => model.actions.find((a) => a.title === title)!;
-  return { parsed, model, details, byTitle, callLogs: () => traceCallLogs(parsed, model) };
+  return { parsed, network, model, details, byTitle, callLogs: () => traceCallLogs(parsed, model) };
 }
 
 const PROTOCOL_NAME = /^(?:Frame|Page|BrowserContext|Route|Dialog|WebSocketRoute|APIRequestContext|Test)\./;
@@ -703,6 +707,28 @@ describe('the trace model of an unusual trace', () => {
     expect(model.counts.events).toBe(130_000);
   });
 
+  test("a page's console never pushes out what happened to its pages", () => {
+    const flood = Array.from({ length: 2500 }, (_, i) => ({
+      type: 'console',
+      messageType: 'log',
+      text: `line ${i}`,
+      time: i,
+    }));
+    const { model } = synthetic([
+      ...flood,
+      {
+        type: 'event',
+        time: 3000,
+        class: 'BrowserContext',
+        method: 'dialog',
+        params: { type: 'alert', message: 'ok' },
+      },
+    ]);
+    expect(model.events).toHaveLength(MAX_MODEL_EVENTS);
+    expect(model.events.at(-1)).toMatchObject({ kind: 'dialog', text: 'ok' });
+    expect(model.counts.events).toBe(2501);
+  });
+
   test('a runner action with only the stack it records inline has that stack', async () => {
     const { model, details, byTitle } = load('trace-evidence-1.65.zip');
     const soft = byTitle('the mocked price');
@@ -756,5 +782,135 @@ describe('the captures taken at an action’s input', () => {
     expect(resolveSnapshotFile(parsed, 'call@1', 'screen', 'after')).toBe('screenshots/call@1-action.png');
     expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'action')).toBe('aria/call@1-action.json');
     expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'after')).toBe('aria/call@1-after.json');
+  });
+});
+
+describe('the moments a trace records besides its actions (Playwright 1.65)', () => {
+  const { parsed, network, model, details } = load('trace-evidence-1.65.zip');
+  const [page, popup] = model.pages;
+
+  test("lists each page's navigations, the document requests of its main frame, never an iframe's", () => {
+    const navigations = model.events.filter((e) => e.kind === 'navigation');
+    expect(navigations.map((e) => [e.pageId, new URL(e.text).pathname, e.status])).toEqual([
+      [page!.id, '/', 200],
+      [popup!.id, '/popup', 200],
+    ]);
+    // No action ran in the popup: its address comes from its navigation alone.
+    expect(model.actions.filter((a) => a.pageId === popup!.id)).toEqual([]);
+    expect(pageUrlAt(model, popup!.id, popup!.firstSeen)).toMatch(/\/popup$/);
+  });
+
+  test('names the page of each console message and uncaught error', () => {
+    const fromPages = model.events.filter((e) => e.kind === 'console' || e.kind === 'page-error');
+    expect(fromPages.length).toBeGreaterThan(0);
+    expect(new Set(fromPages.map((e) => e.pageId))).toEqual(new Set([page!.id]));
+    expect(model.events.filter((e) => e.kind === 'stderr').every((e) => e.pageId === undefined)).toBe(true);
+  });
+
+  test('gives every request its page, and none to a request of the test’s API client', () => {
+    const requests = buildTraceNetwork(parsed, network).requests!;
+    const pages = new Map(requests.map((r) => [new URL(r.url).pathname, r.pageId ?? null]));
+    expect(pages.get('/popup')).toBe(popup!.id);
+    expect(pages.get('/api/price')).toBe(page!.id);
+    expect(pages.get('/api/items')).toBeNull();
+  });
+
+  test('marks when an assertion checked again, as many times as its call log says it retried', async () => {
+    const retried = model.actions.filter((a) => a.retriedAt?.length);
+    expect(retried.map((a) => a.title)).toEqual([`Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`]);
+    const [assertion] = retried;
+    const answer = await details(assertion!.id);
+    expect(assertion!.retriedAt!.length).toBe(answer.facts?.retries);
+    for (const at of assertion!.retriedAt!) {
+      expect(at).toBeGreaterThanOrEqual(assertion!.start);
+      expect(at).toBeLessThanOrEqual(assertion!.end!);
+    }
+  });
+
+  test("gives each line of an action's call log the moment the trace recorded it", async () => {
+    const answer = await details(model.actions.find((a) => a.retriedAt?.length)!.id);
+    expect(answer.logAt).toHaveLength(answer.log!.length);
+    expect([...answer.logAt!].sort((a, b) => a - b)).toEqual(answer.logAt);
+  });
+
+  test('keeps no line times for a call log the trace recorded none for', async () => {
+    const untimed = synthetic(
+      call('call@1', 'click', {}, [
+        { type: 'log', callId: 'call@1', message: "waiting for getByRole('button')" },
+        { type: 'log', callId: 'call@1', time: 5, message: 'retrying click action, attempt #2' },
+      ]),
+    );
+    const answer = await untimed.details('call@1');
+    expect(answer.log).toHaveLength(2);
+    expect(answer.logAt).toBeUndefined();
+    expect(untimed.model.actions[0]!.retriedAt).toBeUndefined();
+  });
+});
+
+describe('the retries and navigations of an unusual trace', () => {
+  test('a long retrying call keeps its latest retries, and its details count them all', async () => {
+    const tries = Array.from({ length: 120 }, (_, i) => [
+      'waiting for element to be visible, enabled and stable',
+      'element is visible, enabled and stable',
+      'scrolling into view if needed',
+      'done scrolling',
+      '<div class="overlay"></div> intercepts pointer events',
+      `retrying click action, attempt #${i + 2}`,
+    ]).flat();
+    const lines = ["waiting for getByRole('button')", ...tries];
+    const { model, details } = synthetic(
+      call(
+        'call@1',
+        'click',
+        {},
+        lines.map((message, i) => ({ type: 'log', time: 10 + i, message })),
+      ),
+    );
+    const action = model.actions[0]!;
+    const answer = await details('call@1');
+    expect(answer.facts?.retries).toBe(120);
+    expect(action.retriedAt).toHaveLength(120);
+    // The last retry, its line the last of the log, on the wall clock (1000 + its trace time).
+    expect(action.retriedAt!.at(-1)).toBe(1000 + 10 + lines.length - 1);
+  });
+
+  const document = (frame: string, url: string, extra: object = {}): TraceResourceSnapshot => ({
+    _resourceType: 'document',
+    pageref: 'page@1',
+    _frameref: frame,
+    request: { method: 'GET', url },
+    response: { status: 200 },
+    ...extra,
+  });
+  const navigations = (events: object[], network: TraceResourceSnapshot[], anchored = true) => {
+    const context = anchored
+      ? { type: 'context-options', origin: 'library', browserName: 'chromium', wallTime: 1000, monotonicTime: 0 }
+      : { type: 'context-options', origin: 'library', browserName: 'chromium' };
+    const parsed = parseTraceTexts([[context, ...events].map((e) => JSON.stringify(e)).join('\n')]);
+    const model = buildTraceModel(parsed, { network, stacks: null, embedsSources: false });
+    return model.events.filter((e) => e.kind === 'navigation').map((e) => [e.at, e.text]);
+  };
+
+  test("without its DOM captures, a page's main frame is the one its goto went to, never an iframe before it", () => {
+    const goto = { type: 'before', callId: 'call@1', startTime: 8, class: 'Frame', method: 'goto', pageId: 'page@1' };
+    expect(
+      navigations(
+        [
+          { ...goto, params: { url: '/checkout' } },
+          { type: 'after', callId: 'call@1', endTime: 12 },
+        ],
+        [
+          document('frame@widget', 'https://shop.test/widget', { _monotonicTime: 5 }),
+          document('frame@main', 'https://shop.test/checkout', { _monotonicTime: 10 }),
+        ],
+      ),
+    ).toEqual([[1010, 'https://shop.test/checkout']]);
+  });
+
+  test("places a request by its date only when the model's times are dates", () => {
+    const dated = document('frame@main', 'https://shop.test/', { startedDateTime: new Date(1_000_050).toISOString() });
+    expect(navigations([], [dated])).toEqual([[1_000_050, 'https://shop.test/']]);
+    expect(navigations([], [dated], false)).toEqual([]);
+    expect(navigations([], [{ ...dated, _monotonicTime: 40 }], false)).toEqual([[40, 'https://shop.test/']]);
   });
 });

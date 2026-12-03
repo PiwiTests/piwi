@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
+import { TRACE_RECORDED_APART_MS as RECORDED_APART_MS } from '../../shared/failure-timeline';
 import {
-  RECORDED_APART_MS,
   frameAspect,
   frameIndexAt,
   frameTiles,
@@ -54,6 +54,16 @@ describe('placeTraceFrames', () => {
     const start = ORIGIN + RECORDED_APART_MS;
     const placed = placeTraceFrames(response(start, [start + 10]), { origin: ORIGIN, testStart: 0 });
     expect(placed[0]!.frames[0]!.at).toBe(RECORDED_APART_MS + 10);
+  });
+
+  test("reads the trace's moments through the timeline's shift, which places every one of them", () => {
+    const recorded = ORIGIN - 90 * 24 * 3_600_000;
+    const placed = placeTraceFrames(response(recorded, [recorded + 168]), {
+      origin: ORIGIN,
+      testStart: 40,
+      traceShift: recorded - ORIGIN - 12,
+    });
+    expect(placed[0]!.frames.map((f) => f.at)).toEqual([180]);
   });
 
   test('places nothing without frames', () => {

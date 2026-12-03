@@ -13,7 +13,7 @@
  */
 import type { TraceNetworkEntry, TraceNetworkResponse } from '~~/types/api';
 import { durationStandout, standoutReasonText, type DurationStandout } from '#shared/duration-standout';
-import { requestIn, type NetworkWindow } from '~/utils/trace-details';
+import { requestIn, TRACE_LIST_FILTERS, type NetworkWindow } from '~/utils/trace-details';
 
 const props = defineProps<{
   data: TraceNetworkResponse;
@@ -26,10 +26,12 @@ const props = defineProps<{
    * shaded. Without them, the failing action's window is.
    */
   windows?: readonly NetworkWindow[] | null;
+  /** How many requests the trace's list kept, when `data` holds only some of them (one page's). */
+  kept?: number | null;
 }>();
 
 /** `all`, `failed`, `duringFailure` without windows, or a window's key. */
-const filter = useViewState<string>('trace-network-filter', () => 'all');
+const filter = useViewState<string>(TRACE_LIST_FILTERS[2], () => 'all');
 
 const requests = computed(() => props.data.requests ?? []);
 const windows = computed(() => props.windows ?? null);
@@ -228,7 +230,7 @@ function openDrawer(entry: TraceNetworkEntry) {
     </div>
 
     <p v-if="data.truncated" class="mt-2 text-xs text-gray-400 dark:text-gray-500">
-      Showing the first {{ requests.length }} of {{ data.totalBeforeCap }} requests recorded in the trace.
+      Showing the first {{ kept ?? requests.length }} of {{ data.totalBeforeCap }} requests recorded in the trace.
     </p>
 
     <TraceNetworkDrawer

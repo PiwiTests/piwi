@@ -146,14 +146,30 @@ describe('toggleHiddenType', () => {
 
 describe('onlyHiddenTypes', () => {
   test('hides every other type, including ones this execution does not have', () => {
-    expect(onlyHiddenTypes('console')).toEqual(['steps', 'network', 'dialogs', 'backend']);
+    expect(onlyHiddenTypes('console')).toEqual(['steps', 'pages', 'network', 'output', 'dialogs', 'backend']);
   });
 });
 
 describe('countTimelineTypes', () => {
   test('counts the items of each type, zero for a type with none', () => {
-    expect(countTimelineTypes(timelineItems())).toEqual({ steps: 3, network: 4, console: 3, dialogs: 1, backend: 3 });
-    expect(countTimelineTypes([])).toEqual({ steps: 0, network: 0, console: 0, dialogs: 0, backend: 0 });
+    expect(countTimelineTypes(timelineItems())).toEqual({
+      steps: 3,
+      pages: 0,
+      network: 4,
+      console: 3,
+      output: 0,
+      dialogs: 1,
+      backend: 3,
+    });
+    expect(countTimelineTypes([])).toEqual({
+      steps: 0,
+      pages: 0,
+      network: 0,
+      console: 0,
+      output: 0,
+      dialogs: 0,
+      backend: 0,
+    });
   });
 });
 

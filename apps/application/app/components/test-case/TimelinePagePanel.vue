@@ -50,6 +50,8 @@ const EVENT_TITLES: Record<Extract<PageSubject, { kind: 'event' }>['event'], str
   console: 'When the console wrote this',
   dialogs: 'When the dialog opened',
   backend: 'When the backend logged this',
+  pages: 'When the page did this',
+  output: 'When the test wrote this',
 };
 
 const title = computed(() => {

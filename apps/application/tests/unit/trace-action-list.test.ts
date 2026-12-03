@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TraceModelAction } from '~~/types/api';
 import {
   actionAt,
+  capturedPage,
   failedActionIds,
   filterTraceActionRows,
   stepActionId,
@@ -128,5 +129,20 @@ describe('actionAt', () => {
     expect(actionAt(rows, 760)).toBe('call@2');
     expect(actionAt(rows, 950)).toBe('call@4');
     expect(actionAt(rows, -5)).toBeNull();
+  });
+
+  it('tells an action that captured its page, at any moment and in any form, from one that captured none', () => {
+    const none = { log: false, stack: false, dom: [], aria: [], screen: [] };
+    expect(capturedPage(action('a', 0, 1))).toBe(false);
+    expect(capturedPage(action('a', 0, 1, { has: { ...none, dom: ['after'] } }))).toBe(true);
+    expect(capturedPage(action('a', 0, 1, { has: { ...none, screen: ['action'] } }))).toBe(true);
+    expect(capturedPage(action('a', 0, 1, { has: { ...none, aria: ['before'] } }))).toBe(true);
+  });
+
+  it('reads only the actions a filter keeps, unless it keeps none of them', () => {
+    const outer = (action: TraceModelAction) => action.id === 'step@1';
+    expect(actionAt(rows, 220, outer)).toBe('step@1');
+    expect(actionAt(rows, 950, outer)).toBe('step@1');
+    expect(actionAt(rows, 50, outer)).toBe('fix@1');
   });
 });

@@ -20,7 +20,7 @@ import {
 } from '@piwitests/core/mask';
 import { hideStepTextSecrets } from '@piwitests/core/step-analysis';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
-import { callLogFacts } from '#shared/call-log-facts';
+import { callLogFacts, retryLineIndexes } from '#shared/call-log-facts';
 import { stripAnsi } from '#shared/error-parse';
 import { wallClockOf } from '#shared/video-actions';
 import type {
@@ -86,10 +86,12 @@ const PHASES: readonly TraceSnapshotPhase[] = ['before', 'action', 'after'];
 export const MAX_MODEL_ACTIONS = 10_000;
 export const MAX_MODEL_EVENTS = 2_000;
 /**
- * The most of what the test wrote the model lists among its events, its first and last lines half each: the rest of
- * {@link MAX_MODEL_EVENTS} goes to the page's events, so a test's output never pushes out its console messages and errors.
+ * The most of what the test wrote the model lists among its events, its first and last lines half each, and the most
+ * of its pages' openings, closings, navigations, dialogs and downloads, alike: the rest of {@link MAX_MODEL_EVENTS} goes
+ * to the console messages and page errors, so neither pushes out the other.
  */
 const MAX_MODEL_OUTPUT = 500;
+const MAX_MODEL_PAGE_EVENTS = 500;
 
 /** An event of the model before it is written: its time, and how to write it, run only for the events the model keeps. */
 interface PendingEvent {
@@ -213,6 +215,82 @@ function shownUrl(url: string): string {
   return shownStart(url, MAX_TEXT, hideStepTextSecrets);
 }
 
+/** A page's navigation: the document request of its main frame, on the trace's wall clock. */
+interface PageNavigation {
+  pageId: string;
+  at: number;
+  url: string;
+  status: number;
+}
+
+/** Whether a document request went to the address a call to `goto` asked for, which may be relative. */
+function wentTo(requested: string, target: unknown): boolean {
+  if (typeof target !== 'string' || !target) return false;
+  try {
+    const strip = (u: URL) => u.href.replace(/#.*$/, '');
+    return strip(new URL(target, requested)) === strip(new URL(requested));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each page's navigations, in time order: the document requests of its main frame. A page's main frame is the frame its
+ * DOM captures name main, else the frame of a document request to an address the page's `goto` asked for, else the
+ * frame of its first document request; a request of another frame is an iframe's. A request recorded without the
+ * trace's clock is placed by its date only when the model's times are dates too (`anchored`).
+ */
+function pageNavigations(
+  parsed: ParsedTraceData,
+  network: readonly TraceResourceSnapshot[],
+  wall: (ms: number) => number,
+  anchored: boolean,
+): PageNavigation[] {
+  const mainFrames = new Map<string, string>();
+  for (const snapshot of parsed.frameSnapshots) {
+    if (snapshot.isMainFrame && snapshot.pageId && snapshot.frameId && !mainFrames.has(snapshot.pageId)) {
+      mainFrames.set(snapshot.pageId, snapshot.frameId);
+    }
+  }
+  const gotos = parsed.actions.filter((a) => a.method === 'goto' && a.pageId);
+  const documents = network
+    .filter(
+      (s) => s._resourceType === 'document' && typeof s.pageref === 'string' && typeof s.request?.url === 'string',
+    )
+    .map((s) => ({
+      pageId: s.pageref!,
+      frameId: s._frameref,
+      at:
+        typeof s._monotonicTime === 'number'
+          ? wall(s._monotonicTime)
+          : anchored
+            ? Date.parse(s.startedDateTime ?? '')
+            : Number.NaN,
+      url: s.request!.url!,
+      status: typeof s.response?.status === 'number' && s.response.status > 0 ? s.response.status : 0,
+    }))
+    .filter((d) => Number.isFinite(d.at))
+    .sort((a, b) => a.at - b.at);
+  for (const d of documents) {
+    if (!d.frameId || mainFrames.has(d.pageId)) continue;
+    if (gotos.some((a) => a.pageId === d.pageId && wentTo(d.url, a.params?.url))) mainFrames.set(d.pageId, d.frameId);
+  }
+  for (const d of documents) if (d.frameId && !mainFrames.has(d.pageId)) mainFrames.set(d.pageId, d.frameId);
+  return documents
+    .filter((d) => !d.frameId || d.frameId === mainFrames.get(d.pageId))
+    .map(({ pageId, at, url, status }) => ({ pageId, at, url, status }));
+}
+
+/** When each try of a call that did not succeed ended (`retryLineIndexes`), in the trace's timebase. */
+function retryTimes(action: TraceAction): number[] {
+  const { log, logAt } = action;
+  if (!log?.length || logAt?.length !== log.length) return [];
+  return retryLineIndexes(log, !!action.error?.message).map((i) => logAt[i]!);
+}
+
+/** The most retries an action lists, its first and last half each. */
+const MAX_RETRY_MOMENTS = 1_000;
+
 /** The first and the last of `items`, `max` in all, half each, in their order. */
 function firstAndLast<T>(items: readonly T[], max: number): T[] {
   if (items.length <= max) return [...items];
@@ -241,7 +319,8 @@ function stackLocation(parts: readonly TraceAction[], stacks: TraceStacksIndex |
  * The values the trace's secret fields held are hidden in every text it lists (`traceSecretValues`).
  */
 export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput): TraceModel {
-  const wall = wallClockOf(parsed.contexts) ?? ((ms: number) => Math.round(ms));
+  const anchoredWall = wallClockOf(parsed.contexts);
+  const wall = anchoredWall ?? ((ms: number) => Math.round(ms));
   const callsOf = callsOfRunners(parsed.actions);
   const merged = new Set([...callsOf.values()].flat());
   const moments = domMoments(parsed);
@@ -278,6 +357,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       if (Object.keys(urls).length) shown.urls = urls;
       if (action.group) shown.group = action.group;
       if (typeof action.endTime === 'number') shown.end = wall(action.endTime);
+      const retried = parts.flatMap(retryTimes).sort((a, b) => a - b);
+      if (retried.length) shown.retriedAt = firstAndLast(retried, MAX_RETRY_MOMENTS).map(wall);
       const error = firstLine(parts.find((a) => a.error?.message)?.error?.message);
       if (error) shown.error = hide(error);
       const location = action.location ?? stackLocation(parts, input.stacks);
@@ -300,6 +381,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
   for (const action of actions) seePage(action.pageId, action.start);
   for (const frame of parsed.screencastFrames) seePage(frame.pageId, wall(frame.timestamp));
   for (const event of parsed.pageEvents) seePage(event.pageId, wall(event.timestamp));
+  const navigations = pageNavigations(parsed, input.network, wall, anchoredWall !== null);
+  for (const navigation of navigations) seePage(navigation.pageId, navigation.at);
   const openers = new Map<string, string>();
   const closed = new Map<string, number>();
   for (const event of parsed.pageEvents) {
@@ -308,20 +391,33 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
   }
 
   const showPage = pageEventOf(wall, hide);
-  const pageSide = [
-    ...parsed.consoleEntries.map((entry): PendingEvent => {
+  const consoleSide = parsed.consoleEntries
+    .map((entry): PendingEvent => {
       const at = wall(entry.timestamp ?? 0);
       return {
         at,
         show: () => {
           const text = hide(shownStart(stripAnsi(entry.text), MAX_TEXT, hideSecretsInText));
+          const page = entry.pageId ? { pageId: entry.pageId } : {};
           return entry.type === 'pageerror'
-            ? { kind: 'page-error', at, text }
-            : { kind: 'console', at, text, level: entry.type };
+            ? { kind: 'page-error', at, text, ...page }
+            : { kind: 'console', at, text, level: entry.type, ...page };
         },
       };
-    }),
+    })
+    .sort((a, b) => a.at - b.at);
+  const pageSide = [
     ...parsed.pageEvents.map((event): PendingEvent => ({ at: wall(event.timestamp), show: () => showPage(event) })),
+    ...navigations.map((navigation): PendingEvent => ({
+      at: navigation.at,
+      show: () => ({
+        kind: 'navigation',
+        at: navigation.at,
+        text: hide(shownUrl(navigation.url)),
+        pageId: navigation.pageId,
+        status: navigation.status,
+      }),
+    })),
   ].sort((a, b) => a.at - b.at);
   const output = parsed.output.map((entry): PendingEvent => {
     const at = wall(entry.timestamp);
@@ -335,7 +431,12 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
     };
   });
   const keptOutput = firstAndLast(output, MAX_MODEL_OUTPUT);
-  const events = [...pageSide.slice(0, MAX_MODEL_EVENTS - keptOutput.length), ...keptOutput]
+  const keptPageSide = firstAndLast(pageSide, MAX_MODEL_PAGE_EVENTS);
+  const events = [
+    ...consoleSide.slice(0, MAX_MODEL_EVENTS - keptOutput.length - keptPageSide.length),
+    ...keptPageSide,
+    ...keptOutput,
+  ]
     .sort((a, b) => a.at - b.at)
     .map((event) => event.show());
 
@@ -390,7 +491,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       .map(hide),
     counts: {
       actions: actions.length,
-      events: pageSide.length + output.length,
+      events: consoleSide.length + pageSide.length + output.length,
       requests: input.network.length,
       frames: parsed.screencastFrames.length,
     },
@@ -546,6 +647,30 @@ function shownLog(lines: readonly string[], secretField: boolean): string[] {
     .map((line) => hideSecretsInText(line).slice(0, MAX_TEXT));
 }
 
+/** The most lines of a call log an action's details show. */
+const MAX_LOG_LINES = 500;
+
+/**
+ * When each line of a call log as the details show it was recorded (`shownLog` keeps a line that holds a line break as
+ * several), on the wall clock; null when a part records no time for its lines, or the shown lines do not match them.
+ */
+function shownLogTimes(
+  parts: readonly TraceAction[],
+  lines: readonly string[],
+  shownCount: number,
+  wall: (ms: number) => number,
+): number[] | null {
+  const times: number[] = [];
+  for (const part of parts) {
+    if (!part.log?.length) continue;
+    if (part.logAt?.length !== part.log.length) return null;
+    times.push(...part.logAt);
+  }
+  if (times.length < lines.length) return null;
+  const at = lines.flatMap((line, i) => Array<number>(stripAnsi(line).split('\n').length).fill(wall(times[i]!)));
+  return at.length === shownCount ? at : null;
+}
+
 /** A stacks index holding one action's inline stack alone, which `buildTraceCallStack` reads as a `.stacks` file's. */
 function inlineStackIndex(id: string, frames: readonly TraceSourceFrame[]): TraceStacksIndex {
   const files = [...new Set(frames.map((f) => f.file))];
@@ -590,11 +715,13 @@ export async function buildTraceActionDetails(
   }
   const log = parts.flatMap((a) => a.log ?? []);
   if (log.length) {
-    response.log = shownLog(log.slice(0, 500), secretField).map(hide);
-    response.facts = callLogFacts(
-      response.log,
-      parts.some((a) => a.error?.message),
-    );
+    const lines = log.slice(0, MAX_LOG_LINES);
+    const failed = parts.some((a) => a.error?.message);
+    response.log = shownLog(lines, secretField).map(hide);
+    response.facts = callLogFacts(response.log, failed);
+    if (log.length > lines.length) response.facts.retries = retryLineIndexes(log, failed).length;
+    const at = shownLogTimes(parts, lines, response.log.length, wallClockOf(parsed.contexts) ?? Math.round);
+    if (at) response.logAt = at;
   }
   const error = parts.find((a) => a.error?.message)?.error?.message;
   if (error) response.error = hide(cutText(hideSecretsInError(stripAnsi(error)), 5000));

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
+import { HIDDEN_VALUE } from '@piwitests/core/mask';
 import {
   buildTraceBodyPreview,
   buildTraceCallStack,
@@ -265,6 +266,29 @@ describe('maskHeaders / maskBodyText', () => {
     expect(content).toContain('data:[masked]');
     expect(maskBodyText('x'.repeat(20), 10)).toEqual({ content: 'x'.repeat(10), truncated: true });
   });
+
+  test("hides the credentials a header's address, a form's fields and a JSON body hold, as the trace model does", () => {
+    const headers = maskHeaders([
+      { name: 'Referer', value: 'https://app.test/callback?code=4f2Kq9xLmN7pR3sT&state=ok' },
+      { name: 'Location', value: 'https://admin:hunter2@app.test/home' },
+    ]);
+    expect(headers.map((h) => h.value)).toEqual([
+      `https://app.test/callback?code=${HIDDEN_VALUE}&state=ok`,
+      `https://admin:${HIDDEN_VALUE}@app.test/home`,
+    ]);
+    const form = maskBodyText('password=hunter2&user=ada', 2000, 'application/x-www-form-urlencoded').content;
+    expect(form).toBe(`password=${HIDDEN_VALUE}&user=ada`);
+    const json = maskBodyText(JSON.stringify({ access_token: 'opaque-secret-value', user: 'ada' }, null, 2), 2000);
+    expect(json.content).not.toContain('opaque-secret-value');
+    expect(json.content).toContain('"user": "ada"');
+  });
+
+  test('hides a credential the cap cuts, none of it shown', () => {
+    const body = `${'x'.repeat(95)}&token=sk_live_${'a1B2c3D4'.repeat(4)}`;
+    const { content, truncated } = maskBodyText(body, 105);
+    expect(truncated).toBe(true);
+    expect(content).not.toContain('sk_live');
+  });
 });
 
 describe('buildTraceNetwork', () => {
@@ -279,6 +303,15 @@ describe('buildTraceNetwork', () => {
       ...overrides,
     };
   }
+
+  test("hides a request address's password and the query values named or shaped like credentials", () => {
+    const parsed = makeParsed({});
+    const url = 'https://ada:hunter2@app.test/login?token=abc123def456ghi&password=secret1&page=2';
+    const [request] = buildTraceNetwork(parsed, [snapshot({ request: { method: 'GET', url, headers: [] } })]).requests!;
+    expect(request!.url).toBe(
+      `https://ada:${HIDDEN_VALUE}@app.test/login?token=${HIDDEN_VALUE}&password=${HIDDEN_VALUE}&page=2`,
+    );
+  });
 
   test('builds a relative timeline and flags requests overlapping the failing window', () => {
     const failing = makeAction({ callId: 'call@9', startTime: 2500, endTime: 3000, error: { message: 'boom' } });
@@ -362,7 +395,7 @@ describe('buildTraceNetwork', () => {
     expect(result.requests).toHaveLength(3);
     expect(result.truncated).toBe(true);
     expect(result.totalBeforeCap).toBe(5);
-    expect(result.requests![0]!.url).toContain('[masked-token]');
+    expect(result.requests![0]!.url).toBe(`https://x.test/0?jwt=${HIDDEN_VALUE}`);
     expect(result.requests![0]!.requestHeaders).toEqual([{ name: 'Authorization', value: '[masked]' }]);
   });
 
@@ -434,7 +467,8 @@ describe('buildTraceBodyPreview', () => {
     expect(result.status).toBe('ok');
     expect(result.kind).toBe('json');
     expect(result.content).toContain('"ok": true');
-    expect(result.content).toContain('[masked-token]');
+    expect(result.content).toContain(`"token": "${HIDDEN_VALUE}"`);
+    expect(result.content).not.toContain('eyJ');
   });
 
   test('serves images as data URIs and rejects oversized ones', () => {

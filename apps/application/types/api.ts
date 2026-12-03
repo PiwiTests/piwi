@@ -938,19 +938,35 @@ export interface TraceModelAction {
     aria: TraceSnapshotPhase[];
     screen: TraceSnapshotPhase[];
   };
+  /**
+   * When a try of the call did not succeed, epoch ms: each `retrying … action` line of its call log, or each check of
+   * an assertion that found another value and tried again, at most 1,000 (its first and last). Absent when it succeeded
+   * at its first try, or when the trace records no time for its call log's lines.
+   */
+  retriedAt?: number[];
 }
 
 /**
  * Something that happened in a trace outside an action: a console message or an uncaught error of a page, what the test
- * wrote to stdout or stderr, a dialog or a download a page started, a page opened or closed.
+ * wrote to stdout or stderr, a dialog or a download a page started, a page opened or closed, a page that navigated (the
+ * document request of its main frame).
  */
 export interface TraceModelEvent {
-  kind: 'console' | 'page-error' | 'stdout' | 'stderr' | 'dialog' | 'download' | 'page-open' | 'page-close';
+  kind:
+    | 'console'
+    | 'page-error'
+    | 'stdout'
+    | 'stderr'
+    | 'dialog'
+    | 'download'
+    | 'page-open'
+    | 'page-close'
+    | 'navigation';
   /** Epoch ms. */
   at: number;
   /**
-   * What happened, secrets hidden: a message, what the test wrote, a dialog's message, a download's file name. Empty
-   * for a page opened or closed.
+   * What happened, secrets hidden: a message, what the test wrote, a dialog's message, a download's file name, the
+   * address a page navigated to. Empty for a page opened or closed.
    */
   text: string;
   /** A console message's level (`log`, `warning`, `error`). */
@@ -959,10 +975,12 @@ export interface TraceModelEvent {
   dialogType?: string;
   /** Where a download came from, secrets hidden. */
   url?: string;
-  /** The page it happened in. */
+  /** The page it happened in; absent for what the test wrote. */
   pageId?: string;
   /** The page that opened a page (a popup's opener), for `page-open`. */
   openerPageId?: string;
+  /** The status the server answered a navigation with; 0 when the request failed. */
+  status?: number;
 }
 
 /** What a trace holds, read from the trace alone: its actions, pages and events, without any page or body. */
@@ -1016,6 +1034,8 @@ export interface TraceActionResponse {
   params?: Record<string, unknown>;
   /** Its call log, secrets hidden. */
   log?: string[];
+  /** When the trace recorded each line of `log`, epoch ms, one per line; absent when it recorded no time for one. */
+  logAt?: number[];
   /** What its call log says: the element's last state, its retries, what took its pointer events. */
   facts?: CallLogFacts;
   /** Its whole error, secrets hidden. */
@@ -1083,6 +1103,8 @@ export interface TraceNetworkEntry {
   bodyPreviewable?: boolean;
   /** Masked, capped request post data. */
   requestPostData?: string | null;
+  /** The page that made it (one of `TraceModel.pages`); absent for a request of the test's API client. */
+  pageId?: string;
 }
 
 /** `GET /api/test-runs/:id/cases/:caseId/trace-network` */

@@ -502,6 +502,64 @@ test.describe('Trace view', () => {
     await expect(pane.getByTestId('trace-page-url')).toContainText('http://127.0.0.1:');
   });
 
+  test("the trace's moments on the axis, retries inside a step, each line's time and one page's console", async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const details = page.locator('[data-shot="trace-action-details"]');
+    // The two pages opening, navigating, the one closing and the download; what the test wrote; the trace's dialog.
+    await expect(page.locator('[data-timeline-mark="pages"]')).toHaveCount(6);
+    await expect(page.locator('[data-timeline-mark="output"]')).toHaveCount(2);
+    await expect(page.locator('[data-timeline-mark="dialogs"]')).toHaveCount(1);
+    // The failing assertion checked the button again six times: a tick each, inside its bar.
+    await expect(page.locator('[data-timeline-retry]')).toHaveCount(6);
+
+    // A mark of the Pages lane previews the page of the action running then; a mark of the Output lane opens the
+    // console there. Marks of one moment stack, the last one drawn on top.
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    await page.locator('[data-timeline-mark="pages"]').last().hover();
+    await expect(pane.getByTestId('trace-page-preview')).toBeVisible();
+    await expect(pane).not.toContainText('The trace captured no');
+    await page.mouse.move(0, 0);
+    await page.locator('[data-timeline-mark="output"]').last().click();
+    await expect(details.getByRole('tab', { name: /^Console/ })).toHaveAttribute('aria-selected', 'true');
+
+    // In a trace of two pages, the console narrows to one: the popup logged nothing, the test's output belongs to none.
+    await details.getByRole('tab', { name: /^All/ }).click();
+    await expect(details).toContainText('stdout: the test starts');
+    const pages = details.getByTestId('trace-console-page');
+    await pages.click();
+    await page.getByRole('option', { name: 'Page 2' }).click();
+    await expect(details.getByText('No message on this page.')).toBeVisible();
+    await pages.click();
+    await page.getByRole('option', { name: /^Page 1/ }).click();
+    await expect(details).toContainText('Uncaught in the page');
+    await expect(details).not.toContainText('stdout: the test starts');
+    // A mark of the Output lane shows the console whole again, its line in it.
+    await page.locator('[data-timeline-mark="output"]').last().click();
+    await expect(details).toContainText('stdout: the test starts');
+    await expect(pages).toContainText('All pages');
+
+    // Each line of the assertion's call log with its time since the assertion began.
+    await page.getByRole('option', { name: /Expect "toBeEnabled"/ }).click();
+    await details.getByRole('tab', { name: /^Log/ }).click();
+    const times = details.getByTestId('trace-call-log-time');
+    await expect(times.first()).toHaveText(/^\+\d+ms$/);
+    await expect(times).toHaveCount(await details.getByTestId('trace-call-log').locator('li').count());
+
+    // On the execution's Timeline, a mark only the trace recorded opens the trace view there.
+    await page.goto(`/test-run-cases/${tracedId}`);
+    await waitForHydration(page);
+    await page.getByRole('tab', { name: /^Timeline/ }).click();
+    await page.getByRole('button', { name: 'Whole test' }).click();
+    await page.locator('[data-timeline-mark="pages"]').last().click();
+    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace\\?action=`));
+    // It opens on the action whose page shows at that moment, not on the failing action.
+    await expect(page.getByRole('option', { selected: true })).not.toContainText('toBeEnabled');
+    await expect(page.locator('[data-shot="trace-action-page"]')).not.toContainText('The trace captured no');
+  });
+
   test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {
     await page.goto(`/test-run-cases/${screensId}/trace?action=pw%3Aapi%4045&phase=action&view=screenshot`);
     await waitForHydration(page);

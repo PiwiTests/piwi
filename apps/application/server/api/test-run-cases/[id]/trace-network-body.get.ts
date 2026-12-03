@@ -14,7 +14,7 @@ defineRouteMeta({
     tags: ['Test Run Cases'],
     summary: 'Preview one request/response body stored in the trace',
     description:
-      "Serves a capped preview of a body resource referenced by the trace's network stream, addressed by its content hash (`sha1` from the trace-network response). Only hashes the trace itself references resolve. JSON is pretty-printed, token-shaped strings are masked, images return as a data URI; oversized or binary bodies report `too-large` / `unsupported`.",
+      "Serves a capped preview of a body resource referenced by the trace's network stream, addressed by its content hash (`sha1` from the trace-network response). Only hashes the trace itself references resolve. JSON is pretty-printed, token-shaped strings are masked and credentials hidden (a field or a query value named or shaped like one), images return as a data URI; oversized or binary bodies report `too-large` / `unsupported`.",
     parameters: [
       { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'Test run case id' },
       {
