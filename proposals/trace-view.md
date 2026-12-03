@@ -68,7 +68,10 @@ for the Timeline without a trace). G10: at an action's input, the screenshot box
 the point it clicked, from the trace's `input` event (Playwright 1.63 and later); the Timeline's screencast frames, which
 open without the trace model, carry neither; in the DOM, a box marks the element an action acted on. The page pane
 previews the page of the action under the pointer, in the list or on the axis, without changing the selection, and the
-axis offers the worker's **Resources** rows as the Timeline does. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+axis offers the worker's **Resources** rows as the Timeline does. The model gives each action's address at the moments
+it captured its page (`urls`) and each page's browser context (`pages[].context`); the page pane shows the address and,
+in a trace of several pages, the pages open at that moment by context, the action's own marked. Everything else is to
+build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects'

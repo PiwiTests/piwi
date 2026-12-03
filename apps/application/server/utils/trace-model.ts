@@ -118,19 +118,28 @@ function callsOfRunners(actions: readonly TraceAction[]): Map<string, TraceActio
   return calls;
 }
 
+interface DomMoments {
+  phases: Set<TraceSnapshotPhase>;
+  pageId?: string;
+  /** The page's address at each moment, as its main frame's snapshot recorded it. */
+  urls: Partial<Record<TraceSnapshotPhase, string>>;
+}
+
 /**
- * The moments each action's page was captured at, and the page, by the id of the action that captured it: an action
- * that records no page (a library call from Playwright 1.65) is placed by its snapshots.
+ * The moments each action's page was captured at, the page and its address then, by the id of the action that
+ * captured it: an action that records no page (a library call from Playwright 1.65) is placed by its snapshots.
  */
-function domMoments(parsed: ParsedTraceData): Map<string, { phases: Set<TraceSnapshotPhase>; pageId?: string }> {
-  const moments = new Map<string, { phases: Set<TraceSnapshotPhase>; pageId?: string }>();
+function domMoments(parsed: ParsedTraceData): Map<string, DomMoments> {
+  const moments = new Map<string, DomMoments>();
   for (const snapshot of parsed.frameSnapshots) {
     if (snapshot.isMainFrame === false) continue;
     const moment = frameSnapshotMoment(snapshot);
     if (!moment) continue;
-    const entry = moments.get(moment.callId) ?? moments.set(moment.callId, { phases: new Set() }).get(moment.callId)!;
+    const entry =
+      moments.get(moment.callId) ?? moments.set(moment.callId, { phases: new Set(), urls: {} }).get(moment.callId)!;
     entry.phases.add(moment.phase);
     entry.pageId ??= snapshot.pageId;
+    if (typeof snapshot.frameUrl === 'string' && snapshot.frameUrl) entry.urls[moment.phase] ??= snapshot.frameUrl;
   }
   return moments;
 }
@@ -187,7 +196,7 @@ function pageEventOf(
           kind: 'download',
           at,
           text: hide(shownStart(event.suggestedFilename, MAX_TEXT, hideSecretsInText)),
-          url: hide(shownDownloadUrl(event.url)),
+          url: hide(shownUrl(event.url)),
           ...page,
         };
     }
@@ -195,10 +204,10 @@ function pageEventOf(
 }
 
 /**
- * A download's address as the model shows it, its credentials hidden: a `data:` address holds the file itself, so only
- * its media type is kept (`data:text/plain;charset=utf-8,…`).
+ * An address as the model shows it (a download's, a page's), its credentials hidden: a `data:` address holds the file
+ * itself, so only its media type is kept (`data:text/plain;charset=utf-8,…`).
  */
-function shownDownloadUrl(url: string): string {
+function shownUrl(url: string): string {
   const data = /^\s*data:([^,]{0,100})/i.exec(url);
   if (data) return `data:${data[1]},${CUT_MARK}`;
   return shownStart(url, MAX_TEXT, hideStepTextSecrets);
@@ -261,6 +270,12 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       const pageId =
         parts.find((a) => a.pageId)?.pageId ?? parts.map((a) => moments.get(a.callId)?.pageId).find(Boolean);
       if (pageId) shown.pageId = pageId;
+      const urls: Partial<Record<TraceSnapshotPhase, string>> = {};
+      for (const phase of PHASES) {
+        const url = parts.map((a) => moments.get(a.callId)?.urls[phase]).find(Boolean);
+        if (url) urls[phase] = hide(shownUrl(url));
+      }
+      if (Object.keys(urls).length) shown.urls = urls;
       if (action.group) shown.group = action.group;
       if (typeof action.endTime === 'number') shown.end = wall(action.endTime);
       const error = firstLine(parts.find((a) => a.error?.message)?.error?.message);
@@ -358,6 +373,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
     pages: [...pages]
       .map(([id, firstSeen]) => {
         const page: TraceModel['pages'][number] = { id, firstSeen };
+        const context = parsed.pageContexts?.[id];
+        if (context !== undefined) page.context = context;
         const opener = openers.get(id);
         if (opener) page.openerId = opener;
         if (closed.has(id)) page.closed = closed.get(id);

@@ -48,6 +48,9 @@ The screenshots and the trees are in a trace recorded with `snapshots.screen` an
 click, a fill, a hover, a check), or after it. A moment the selected action has nothing of is off: the view shows the
 nearest moment it has, and comes back to the one you chose on the next action that has it.
 
+Above the page is its address at the moment shown. In a trace of several pages, the pages open then are listed by
+browser context, the one the action ran in marked; another page selects its last action by then.
+
 With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
 selection and the details stay, and the selected action's page comes back when the pointer leaves.
 

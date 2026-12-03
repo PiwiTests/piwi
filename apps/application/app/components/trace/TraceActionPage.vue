@@ -5,14 +5,16 @@
  * or **After** it. At its input, the screenshot marks the element the action acted on and the point it clicked. **Pick
  * a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the screenshot alone; **Copy
  * tree** copies the tree. While another action is previewed (its row under the pointer), the pane shows that action's
- * page and names it.
+ * page and names it. Above the page: its address at the moment shown and, in a trace of several pages, the pages open
+ * then by browser context, the action's own marked; another page selects its last action by then (`select`).
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
-import type { TraceModelAction } from '~~/types/api';
+import type { TraceModel, TraceModelAction } from '~~/types/api';
 import type { SnapshotDocument, TracePageView, TraceSource } from '~/utils/trace-source';
 import type { DomSnapshotMoment } from '~/composables/useDomSnapshot';
 import type { LightboxImage } from '~/utils/lightbox';
 import { snapshotTabDocument } from '~/utils/snapshot-tab';
+import { actionUrl, momentOf, openPagesAt, shortUrl, type OpenPage } from '~/utils/trace-pages';
 
 const props = defineProps<{
   source: TraceSource;
@@ -30,9 +32,16 @@ const props = defineProps<{
   view?: TracePageView | null;
   /** The page's viewport as the trace recorded it; the frame fills the stage when unknown. */
   viewport: { width: number; height: number } | null;
+  /** The trace's pages, contexts and actions: the page's address and the pages open beside it read from them. */
+  model?: Pick<TraceModel, 'pages' | 'contexts' | 'actions'> | null;
 }>();
 
-const emit = defineEmits<{ 'update:phase': [phase: SnapshotPhase]; 'update:view': [view: TracePageView] }>();
+const emit = defineEmits<{
+  'update:phase': [phase: SnapshotPhase];
+  'update:view': [view: TracePageView];
+  /** Another open page was chosen: the action to select to show it. */
+  select: [actionId: string];
+}>();
 
 const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
 const NOUNS: Record<TracePageView, string> = { screenshot: 'screenshot', dom: 'page', aria: 'accessibility tree' };
@@ -149,6 +158,25 @@ const targetMarks = computed(() => {
   };
 });
 
+// ── The page's address and the pages open beside it ─────────────────────────
+const url = computed(() =>
+  props.model && props.action ? actionUrl(props.model.actions, props.action, shown.value) : null,
+);
+/** The pages open at the moment shown, by browser context: listed only for a trace of several pages. */
+const openPages = computed(() => {
+  const { model, action } = props;
+  if (!model || !action || model.pages.length < 2) return [];
+  return openPagesAt(model, momentOf(action, shown.value), action.pageId);
+});
+function pageTitle(page: OpenPage): string {
+  const parts = [page.url ?? 'No address recorded'];
+  if (page.openerNumber) parts.push(`opened by Page ${page.openerNumber}`);
+  if (page.current) parts.push('the page this action ran in');
+  else if (page.actionId) parts.push('select its last action by then');
+  else parts.push('no action of the trace names it');
+  return parts.join(' · ');
+}
+
 const shownTitle = computed(
   () => `The ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}: ${props.action?.title ?? 'the action'}`,
 );
@@ -238,7 +266,49 @@ const { copy, copied } = useCopy();
       />
     </div>
     <div class="space-y-3 p-3">
-      <div v-if="pickAt || openable || tree" class="flex flex-wrap items-center gap-2">
+      <div
+        v-if="openPages.length"
+        role="group"
+        aria-label="Pages open at this moment"
+        class="flex flex-wrap items-center gap-x-4 gap-y-2"
+        data-testid="trace-open-pages"
+      >
+        <div
+          v-for="context in openPages"
+          :key="context.number"
+          class="flex min-w-0 flex-wrap items-center gap-2"
+          :data-context="context.number"
+        >
+          <span class="text-xs text-muted">
+            Context {{ context.number }}<template v-if="context.browser"> · {{ context.browser }}</template>
+          </span>
+          <div class="inline-flex min-w-0 flex-wrap rounded-lg border border-default bg-elevated/40 p-0.5">
+            <button
+              v-for="page in context.pages"
+              :key="page.id"
+              type="button"
+              class="inline-flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed"
+              :class="page.current ? SEGMENTED_SELECTED_CLASS : 'text-muted enabled:hover:text-highlighted'"
+              :aria-current="page.current ? 'true' : undefined"
+              :disabled="!page.current && !page.actionId"
+              :title="pageTitle(page)"
+              @click="!page.current && page.actionId && emit('select', page.actionId)"
+            >
+              <span class="font-medium">Page {{ page.number }}</span>
+              <span v-if="page.url" class="max-w-40 truncate">{{ shortUrl(page.url) }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div v-if="url || pickAt || openable || tree" class="flex flex-wrap items-center gap-2">
+        <p
+          v-if="url"
+          class="min-w-0 flex-1 basis-64 truncate rounded-md border border-default bg-elevated/40 px-2.5 py-1 font-mono text-xs text-highlighted"
+          :title="url"
+          data-testid="trace-page-url"
+        >
+          <span class="sr-only">Address: </span>{{ url }}
+        </p>
         <UButton
           v-if="pickAt"
           size="xs"

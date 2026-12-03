@@ -203,6 +203,18 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
   test('an id the model does not list has no details', async () => {
     expect((await details('nope@1')).status).toBe('no-action');
   });
+
+  test("each action's address at the moments it captured its page, and each page's context", () => {
+    const click = byTitle(CONFIRM);
+    expect(click.urls?.before).toMatch(/^http:\/\/127\.0\.0\.1:\d+\//);
+    expect(click.urls?.after).toBe(click.urls?.before);
+    // The popup was opened by the test's page, in the same browser context.
+    const [page, popup] = model.pages;
+    expect(popup?.openerId).toBe(page!.id);
+    expect(page?.context).toBeDefined();
+    expect(popup?.context).toBe(page!.context);
+    expect(model.contexts[page!.context!]?.origin).toBe('library');
+  });
 });
 
 describe('the trace model of a Playwright 1.63 test-runner trace', () => {
@@ -580,6 +592,62 @@ describe("the credentials of a trace's events", () => {
     const shown = JSON.stringify(model.events);
     for (const secret of ['ghp_', 'hunter2pw', 'hunter3pw']) expect(shown).not.toContain(secret);
     expect(model.events.at(-1)).toMatchObject({ kind: 'download', url: 'data:text/plain;charset=utf-8,…' });
+  });
+});
+
+describe("a trace's pages and their addresses", () => {
+  test('a page belongs to the context whose trace recorded it, and an address keeps no credential', () => {
+    const file = (browserName: string, events: object[]) =>
+      [{ type: 'context-options', origin: 'library', browserName, wallTime: 1000, monotonicTime: 0 }, ...events]
+        .map((e) => JSON.stringify(e))
+        .join('\n');
+    const parsed = parseTraceTexts([
+      file('chromium', [
+        {
+          type: 'before',
+          callId: 'call@1',
+          startTime: 1,
+          class: 'Frame',
+          method: 'goto',
+          params: {},
+          pageId: 'page@a',
+        },
+        {
+          type: 'frame-snapshot',
+          snapshot: {
+            callId: 'call@1',
+            phase: 'after',
+            pageId: 'page@a',
+            frameId: 'frame@a',
+            frameUrl: `https://shop.test/account?access_token=${TOKEN}`,
+            html: ['HTML', {}],
+            isMainFrame: true,
+          },
+        },
+        { type: 'after', callId: 'call@1', endTime: 2 },
+      ]),
+      file('firefox', [
+        {
+          type: 'before',
+          callId: 'call@2',
+          startTime: 3,
+          class: 'Frame',
+          method: 'click',
+          params: {},
+          pageId: 'page@b',
+        },
+        { type: 'after', callId: 'call@2', endTime: 4 },
+      ]),
+    ]);
+    const model = buildTraceModel(parsed, { network: [], stacks: null, embedsSources: false });
+    expect(model.pages.map((p) => [p.id, model.contexts[p.context!]?.browser])).toEqual([
+      ['page@a', 'chromium'],
+      ['page@b', 'firefox'],
+    ]);
+    const url = model.actions.find((a) => a.id === 'call@1')?.urls?.after;
+    expect(url).toMatch(/^https:\/\/shop\.test\/account\?access_token=/);
+    expect(url).not.toContain(TOKEN);
+    expect(model.actions.find((a) => a.id === 'call@2')?.urls).toBeUndefined();
   });
 });
 

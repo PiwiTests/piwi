@@ -470,6 +470,38 @@ test.describe('Trace view', () => {
     await expect(pane.locator('iframe')).toHaveCount(0);
   });
 
+  test("the page's address at the moment shown, and the pages open then, the action's own marked", async ({ page }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    const filter = page.getByRole('textbox', { name: 'Filter actions' });
+    // While the popup is open: both pages, in the one browser context; the popup's own calls name no page.
+    await filter.fill('Wait for load state');
+    await page.getByRole('option', { name: /^Wait for load state/ }).click();
+    const strip = pane.getByTestId('trace-open-pages');
+    await expect(strip.getByText('Context 1 · chromium', { exact: true })).toBeVisible();
+    const tab = (n: number) => strip.getByRole('button', { name: new RegExp(`^Page ${n}\\b`) });
+    await expect(tab(1)).toBeEnabled();
+    await expect(tab(1)).not.toHaveAttribute('aria-current');
+    await expect(tab(2)).toBeDisabled();
+    await expect(tab(2)).toHaveAttribute('title', /opened by Page 1/);
+
+    // Page 1 shows its last action by then: the click that opened the popup, its page marked.
+    await filter.fill('');
+    await tab(1).click();
+    await expect(page.getByRole('option', { selected: true })).toContainText(
+      "Click getByRole('link', { name: 'Open popup' })",
+    );
+    await expect(tab(1)).toHaveAttribute('aria-current', 'true');
+    await expect(pane.getByTestId('trace-page-url')).toContainText(/http:\/\/127\.0\.0\.1:\d+\/$/);
+
+    // Once the popup has closed, one page is left: the strip lists it alone, and the address stays.
+    await page.getByRole('option', { name: /Expect "toBeEnabled"/ }).click();
+    await expect(strip.getByRole('button')).toHaveCount(1);
+    await expect(tab(1)).toHaveAttribute('aria-current', 'true');
+    await expect(pane.getByTestId('trace-page-url')).toContainText('http://127.0.0.1:');
+  });
+
   test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {
     await page.goto(`/test-run-cases/${screensId}/trace?action=pw%3Aapi%4045&phase=action&view=screenshot`);
     await waitForHydration(page);

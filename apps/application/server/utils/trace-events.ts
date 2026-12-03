@@ -250,6 +250,8 @@ export interface ParsedTraceData {
   output: TraceOutputEntry[];
   /** The pages opened and closed, the dialogs and the downloads, in trace order. */
   pageEvents: TracePageEvent[];
+  /** The browser context each page was recorded in, as its index in `contexts`. */
+  pageContexts?: Record<string, number>;
   /** All parsed events (raw), for building the summary. */
   eventCount: number;
   /** True when the failing action was identified by timeout fallback (no action had an error). */
@@ -445,6 +447,13 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
   const errors: TraceErrorEvent[] = [];
   const output: TraceOutputEntry[] = [];
   const pageEvents: TracePageEvent[] = [];
+  // Each trace file opens with its context's options, so a page belongs to the context read last when it first shows.
+  const pageContexts: Record<string, number> = {};
+  const seePage = (id: unknown) => {
+    if (typeof id === 'string' && id && contexts.length > 0 && !Object.hasOwn(pageContexts, id)) {
+      pageContexts[id] = contexts.length - 1;
+    }
+  };
 
   // Map callId → beforeSnapshot/afterSnapshot from before/after events
   const beforeSnapshots = new Map<string, string>();
@@ -463,6 +472,9 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
 
   for (const evt of events) {
     const type = evt.type as string;
+    seePage(evt.pageId);
+    if (type === 'frame-snapshot') seePage((evt.snapshot as { pageId?: unknown } | undefined)?.pageId);
+    if (type === 'event') seePage((evt.params as { pageId?: unknown } | undefined)?.pageId);
 
     // Fold in any timestamp this event carries so traceEndTime tracks the last
     // moment the trace recorded (used as an upper bound for timed-out actions).
@@ -766,6 +778,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
     errors,
     output,
     pageEvents,
+    pageContexts,
     failingAction,
     failingActionIndex: failingAction ? failingIndex : -1,
     eventCount: events.length,

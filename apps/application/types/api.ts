@@ -896,7 +896,13 @@ export interface TraceModelAction {
   id: string;
   /** The action it ran inside. */
   parentId?: string;
+  /** The page it ran in: one of `TraceModel.pages`. */
   pageId?: string;
+  /**
+   * Its page's address at each moment the trace captured the page's DOM (before it, at its input, after it), its
+   * credentials and the trace's secret values hidden.
+   */
+  urls?: Partial<Record<TraceSnapshotPhase, string>>;
   kind: TraceActionKind;
   /** The action as a reader knows it (`Click getByRole('button')`), typed text and secrets hidden. */
   title: string;
@@ -980,10 +986,11 @@ export interface TraceModel {
     options: Record<string, unknown>;
   }>;
   /**
-   * Each page an action ran in, a frame showed or an event named: the first moment the trace names it, the page that
-   * opened it (a popup's opener) and when it was closed (epoch ms).
+   * Each page an action ran in, a frame showed or an event named: the first moment the trace names it, the browser
+   * context it belongs to (its index in `contexts`), the page that opened it (a popup's opener) and when it was closed
+   * (epoch ms).
    */
-  pages: Array<{ id: string; firstSeen: number; openerId?: string; closed?: number }>;
+  pages: Array<{ id: string; firstSeen: number; context?: number; openerId?: string; closed?: number }>;
   actions: TraceModelAction[];
   /** The action that failed the test, when one did. */
   failingActionId?: string;

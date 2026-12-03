@@ -386,7 +386,9 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               :previewing="!!previewed"
               :views="pageViews"
               :viewport="viewport"
+              :model="model"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
+              @select="listRef?.reveal($event)"
             />
             <TraceActionDetails
               v-model:tab="tab"
