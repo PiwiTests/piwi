@@ -241,7 +241,15 @@ describe('buildFailureTimeline', () => {
     expect(() => buildFailureTimeline({})).not.toThrow();
     const empty = buildFailureTimeline({});
     expect(empty.origin).toBe(0);
-    expect(empty.lanes).toEqual({ steps: [], console: [], network: [], backend: [], dialogs: [] });
+    expect(empty.lanes).toEqual({
+      steps: [],
+      console: [],
+      network: [],
+      backend: [],
+      dialogs: [],
+      pages: [],
+      output: [],
+    });
     expect(empty.window).toEqual({ start: 0, end: 0 });
 
     expect(() =>
@@ -618,5 +626,115 @@ describe('dialogs lane', () => {
 
   test('no dialogs leaves the lane empty', () => {
     expect(buildFailureTimeline(realTimestampInput()).lanes.dialogs).toEqual([]);
+  });
+});
+
+describe('what only the trace records, on the execution’s clock', () => {
+  /** A trace recorded 25 ms behind the reporter: its action starts 25 ms after the step it ran as. */
+  const SKEW = 25;
+  const input = (overrides: Partial<FailureTimelineInput> = {}): FailureTimelineInput => ({
+    startedAt: T0,
+    duration: 3_000,
+    status: 'failed',
+    steps: [
+      { title: 'goto /shop', category: 'pw:api', duration: 400, startTime: T0 + 100 },
+      { title: 'expect Pay enabled', category: 'expect', duration: 1_000, startTime: T0 + 1_000, error: 'x' },
+    ],
+    traceStart: T0 + SKEW,
+    traceActions: [
+      { id: 'call@1', title: 'goto /shop', kind: 'api', start: T0 + 100 + SKEW },
+      {
+        id: 'call@2',
+        title: 'expect Pay enabled',
+        kind: 'expect',
+        start: T0 + 1_000 + SKEW,
+        retriedAt: [T0 + 1_200 + SKEW, T0 + 1_500 + SKEW, T0 + 9_000 + SKEW],
+      },
+    ],
+    traceEvents: [
+      { index: 0, kind: 'page-open', at: T0 + 50 + SKEW, text: '', page: 1 },
+      { index: 1, kind: 'navigation', at: T0 + 150 + SKEW, text: 'https://shop.test/', page: 1, status: 200 },
+      { index: 2, kind: 'stdout', at: T0 + 300 + SKEW, text: 'seeded 3 items\nmore', page: undefined },
+      { index: 3, kind: 'dialog', at: T0 + 600 + SKEW, text: 'Pay now?', dialogType: 'confirm', page: 1 },
+      { index: 4, kind: 'navigation', at: T0 + 700 + SKEW, text: 'https://shop.test/popup', page: 2, status: 0 },
+      { index: 5, kind: 'download', at: T0 + 800 + SKEW, text: 'report.txt', page: 1 },
+    ],
+    ...overrides,
+  });
+
+  test('places the trace by the step joined to its action, and every event through it', () => {
+    const tl = buildFailureTimeline(input());
+    expect(tl.traceShift).toBe(SKEW);
+    expect(tl.origin).toBe(T0);
+    expect(tl.lanes.pages.map((item) => [item.at, item.label, item.status, item.failed ?? false])).toEqual([
+      [50, 'Page 1 opened', 'opened', false],
+      [150, 'Page 1 · Navigated to https://shop.test/', 'navigation', false],
+      [700, 'Page 2 · Navigated to https://shop.test/popup (failed)', 'navigation', true],
+      [800, 'Page 1 · Download: report.txt', 'download', false],
+    ]);
+    expect(tl.lanes.output).toEqual([
+      {
+        id: 'trace-2',
+        lane: 'output',
+        at: 300,
+        label: 'seeded 3 items',
+        status: 'stdout',
+        kind: 'output',
+        ref: { section: 'trace', index: 2 },
+      },
+    ]);
+    expect(tl.lanes.dialogs.map((item) => [item.at, item.label, item.ref.section])).toEqual([
+      [600, 'confirm: Pay now?', 'trace'],
+    ]);
+  });
+
+  test("keeps the capture fixtures' dialogs, never the trace's beside them", () => {
+    const tl = buildFailureTimeline(input({ dialogs: [{ type: 'confirm', message: 'Pay now?', closedAt: T0 + 610 }] }));
+    expect(tl.lanes.dialogs.map((item) => item.ref.section)).toEqual(['dialogs']);
+  });
+
+  test("marks a step's retries inside its bar, by their offset in its action", () => {
+    const tl = buildFailureTimeline(input());
+    expect(tl.lanes.steps[1]!.retries).toEqual([1_200, 1_500]);
+    expect(tl.lanes.steps[0]!.retries).toBeUndefined();
+  });
+
+  test('lands the start of a trace recorded apart on the test’s, when no step joins an action', () => {
+    const apart = T0 - 86_400_000;
+    const tl = buildFailureTimeline(
+      input({
+        traceStart: apart,
+        traceActions: [],
+        traceEvents: [{ index: 0, kind: 'stderr', at: apart + 40, text: 'warned' }],
+      }),
+    );
+    expect(tl.traceShift).toBe(apart - T0);
+    expect(tl.lanes.output.map((item) => item.at)).toEqual([40]);
+  });
+
+  test('without the test’s start, measures a trace recorded apart from the execution’s earliest moment', () => {
+    const apart = T0 - 86_400_000;
+    const tl = buildFailureTimeline(
+      input({
+        startedAt: null,
+        traceStart: apart,
+        traceActions: [],
+        traceEvents: [{ index: 0, kind: 'stderr', at: apart + 40, text: 'warned' }],
+      }),
+    );
+    // Its first step, at T0 + 100.
+    expect(tl.traceShift).toBe(apart - T0 - 100);
+    expect(tl.lanes.output.map((item) => item.at)).toEqual([40]);
+  });
+
+  test('has no shift without a trace, and drops an event it cannot place', () => {
+    expect(buildFailureTimeline(input({ traceStart: null, traceActions: null, traceEvents: null })).traceShift).toBe(
+      undefined,
+    );
+    const odd = buildFailureTimeline(
+      input({ traceEvents: [{ index: 0, kind: 'console' as never, at: T0, text: 'x' }, { index: 1 } as never] }),
+    );
+    expect(odd.lanes.pages).toEqual([]);
+    expect(odd.lanes.output).toEqual([]);
   });
 });

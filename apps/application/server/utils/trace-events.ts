@@ -58,6 +58,8 @@ export interface TraceAction {
   inlineStack?: TraceSourceFrame[];
   wallTime?: number;
   log?: string[];
+  /** When the trace recorded each line of `log`, in its own timebase; absent in a trace that records none. */
+  logAt?: number[];
   /** What the call returned, each part of its result written as the trace viewer prints it (`readCallResult`). */
   result?: Record<string, string>;
   /** The attachments a runner action made (`testInfo.attach`): their names and types, their bodies left out. */
@@ -104,6 +106,8 @@ export interface TraceConsoleEntry {
    * `column`).
    */
   location?: string | { url?: string; lineNumber?: number; columnNumber?: number; line?: number; column?: number };
+  /** The page that logged it or raised it. */
+  pageId?: string;
 }
 
 /** What the test wrote to its standard output or error, as the runner's trace records it. */
@@ -564,7 +568,14 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       const callId = evt.callId as string;
       const message = evt.message as string | undefined;
       const action = callId ? openActions.get(callId) : undefined;
-      if (action && message) (action.log ??= []).push(message);
+      if (action && message) {
+        const lines = (action.log ??= []);
+        // Each line's time, while every line so far had one: a line without breaks the run, and none is kept.
+        if (typeof evt.time === 'number' && Number.isFinite(evt.time) && (action.logAt?.length ?? 0) === lines.length) {
+          (action.logAt ??= []).push(evt.time);
+        } else delete action.logAt;
+        lines.push(message);
+      }
     }
 
     if (type === 'context-options') {
@@ -631,6 +642,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
           text,
           timestamp: (evt.time as number) ?? 0,
           location: evt.location as TraceConsoleEntry['location'],
+          ...(typeof evt.pageId === 'string' && evt.pageId ? { pageId: evt.pageId } : {}),
         });
       }
     }
@@ -695,6 +707,7 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
 
     if (type === 'event' && evt.method === 'pageError') {
       const entry = pageErrorEntry(evt.params, (evt.time as number) ?? 0);
+      if (entry && typeof evt.pageId === 'string' && evt.pageId) entry.pageId = evt.pageId;
       if (entry) consoleEntries.push(entry);
     }
 

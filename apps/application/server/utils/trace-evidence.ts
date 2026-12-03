@@ -26,7 +26,7 @@ import {
   type TraceResource,
 } from './trace-events';
 import {
-  buildTimelineTraceActions,
+  buildTimelineTrace,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -58,7 +58,7 @@ import type {
 } from '../../types/api';
 import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallLogs } from './trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
-import type { TimelineTraceAction } from '#shared/failure-timeline';
+import type { TimelineTrace } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
@@ -459,14 +459,14 @@ export async function getTraceCallStackFromBlob(
   return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath });
 }
 
-/** The trace's actions with their call stacks, for the failure timeline to join its steps to. */
-export async function getTraceTimelineActionsFromBlob(
+/** What the failure timeline reads of the trace: its start, its actions with their call stacks, and its events. */
+export async function getTraceTimelineFromBlob(
   blobPath: string,
   knownTestFilePath: string | null,
-): Promise<TimelineTraceAction[]> {
+): Promise<TimelineTrace | null> {
   const bundle = await loadTraceBundle(blobPath);
-  if (!bundle?.parsed) return [];
-  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, fullTraceModelOf(bundle, bundle.parsed), {
+  if (!bundle?.parsed) return null;
+  return buildTimelineTrace(bundle.parsed, bundle.stacks, fullTraceModelOf(bundle, bundle.parsed), {
     knownTestFilePath,
   });
 }

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { callLogFacts } from '#shared/call-log-facts';
+import { callLogFacts, retryLineIndexes } from '#shared/call-log-facts';
 
 /** The call log of a click on a disabled button, as `public/demo/traces/checkout-pay-timeout.zip` records it. */
 const DISABLED_CLICK = [
@@ -140,5 +140,22 @@ describe('callLogFacts', () => {
       true,
     );
     expect(facts.resolvedTo).not.toContain('eyJabcdefghij.abcdefghij.abcdefghij');
+  });
+});
+
+describe('retryLineIndexes', () => {
+  test("marks an action's retries, as many as its facts count", () => {
+    expect(retryLineIndexes(DISABLED_CLICK, true)).toEqual([5, 8]);
+    expect(retryLineIndexes(DISABLED_CLICK, true)).toHaveLength(callLogFacts(DISABLED_CLICK, true).retries);
+  });
+
+  test('marks each check an assertion made again, not the one it gave up at', () => {
+    expect(retryLineIndexes(DISABLED_EXPECT, true)).toEqual([4, 6]);
+    expect(retryLineIndexes(PASSED_EXPECT, false)).toEqual([2]);
+    expect(retryLineIndexes(PASSED_EXPECT, false)).toHaveLength(callLogFacts(PASSED_EXPECT, false).retries);
+  });
+
+  test('marks nothing in a call that succeeded at its first try', () => {
+    expect(retryLineIndexes(["waiting for getByRole('link')", 'attempting click action'], false)).toEqual([]);
   });
 });

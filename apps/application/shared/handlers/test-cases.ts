@@ -34,7 +34,7 @@ import { sanitizeExecutionResources } from '../resource-report';
 import { FAILED_STATUS_KEYS, finalAttempts, finalAttemptsOfRuns, isFailedStatus, ranTest } from '../utils/test-counts';
 import { flakyRate, passRate, passRatePercent } from '../utils/pass-rate';
 import { finalAttemptSql, recentFlakySql, testCaseAggregates } from './test-case-aggregates';
-import { buildFailureTimeline, type FailureTimeline, type TimelineTraceAction } from '../failure-timeline';
+import { buildFailureTimeline, type FailureTimeline, type TimelineTrace } from '../failure-timeline';
 import { timelineResources, type TimelineResources } from '../timeline-resources';
 import { readResourceReport } from './resource-reports';
 import {
@@ -893,15 +893,14 @@ export async function getLastPassPageState(
  * the pure `buildFailureTimeline`; shared by the REST endpoint and the demo
  * mirror. Returns an empty timeline when the execution does not exist.
  *
- * Callers may pass `traceActions` (the stored trace's actions with their call
- * stacks): each step joins its own action (`joinStepsToActions`), whose id it
- * carries and whose function names and caller chain it shows; without them, call
- * sites come from the reporter's own `location` (file and line only).
- *
- * The stored trace records action times on a monotonic clock the execution's
- * epoch timestamps cannot be mixed with, so no trace anchor is fed here —
- * `failureAt` comes from the failed step (or `startedAt + duration`), and the
- * card links out to the trace viewer instead.
+ * Callers may pass the stored trace (`TimelineTrace`: its start, its actions
+ * with their call stacks and the events the axis shows): each step joins its
+ * own action (`joinStepsToActions`), whose id it carries, whose function names
+ * and caller chain it shows and whose retries it marks, and the trace's
+ * navigations, pages, downloads, output and dialogs join the axis on the
+ * execution's clock (`traceShift`). Without it, call sites come from the
+ * reporter's own `location` (file and line only). `failureAt` comes from the
+ * failed step (or `startedAt + duration`), never from the trace.
  *
  * Each step and request carries its usual duration (`getUsualDurations`), the
  * baseline a duration that stands out is compared with.
@@ -909,7 +908,7 @@ export async function getLastPassPageState(
 export async function getFailureTimeline(
   db: DrizzleDB,
   id: number,
-  opts: { traceActions?: TimelineTraceAction[] | null } = {},
+  opts: { trace?: TimelineTrace | null } = {},
 ): Promise<FailureTimeline> {
   const [trc] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!trc) return buildFailureTimeline({});
@@ -939,7 +938,9 @@ export async function getFailureTimeline(
     consoleLogs: trc.consoleLogs,
     dialogs: trc.dialogs,
     specFile: testCase?.filePath ?? null,
-    traceActions: opts.traceActions ?? null,
+    traceActions: opts.trace?.actions ?? null,
+    traceStart: opts.trace?.start ?? null,
+    traceEvents: opts.trace?.events ?? null,
     networkRequests: requests,
   });
   timeline.resources = await executionTimelineResources(db, trc, timeline);

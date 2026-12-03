@@ -16,6 +16,12 @@
  * every timestamp on the clock it was measured on: its stops, read from its
  * `pause` step events, are drawn as Paused bands over the lanes, and a step
  * that ran across one says how long it stood paused.
+ *
+ * With the execution's trace, the moments only the trace records join the
+ * same clock: each page's navigations, pages opened and closed and downloads
+ * (the Pages lane), what the test wrote (the Output lane), the dialogs when the
+ * capture fixtures recorded none, and when each step's call retried. The
+ * trace's clock is placed once (`traceShift`), for every view that reads it.
  */
 import { pausedOverlap, stepLabel, type PauseSpan } from '@piwitests/core/step-analysis';
 import {
@@ -31,15 +37,21 @@ import { parseCallsiteLocation } from './callsite-location';
 import { joinStepsToActions, type JoinAction } from './step-action-join';
 import type { TimelineResources } from './timeline-resources';
 
-/** The rows a lane groups. `backend` holds log entries attached to a request. */
-export type TimelineLane = 'steps' | 'console' | 'network' | 'backend' | 'dialogs';
+/**
+ * The rows a lane groups. `backend` holds log entries attached to a request; `pages` a page's navigations, the pages
+ * opened and closed and the downloads; `output` what the test wrote to stdout and stderr.
+ */
+export type TimelineLane = 'steps' | 'console' | 'network' | 'backend' | 'dialogs' | 'pages' | 'output';
 
 /** What an item stands for; the card colors and formats each kind differently. */
-export type TimelineItemKind = 'step' | 'console' | 'network' | 'backend' | 'dialogs';
+export type TimelineItemKind = 'step' | 'console' | 'network' | 'backend' | 'dialogs' | 'pages' | 'output';
 
-/** The page section (and index within it) an item was read from, for click-through. */
+/**
+ * The page section (and index within it) an item was read from, for click-through. `trace` is the trace model's
+ * `events`: what only the execution's trace recorded.
+ */
 export interface TimelineRef {
-  section: 'steps' | 'console' | 'networkRequests' | 'backendLogs' | 'dialogs';
+  section: 'steps' | 'console' | 'networkRequests' | 'backendLogs' | 'dialogs' | 'trace';
   /** Index within the source list; backend logs carry their parent request's index. */
   index: number;
 }
@@ -103,6 +115,11 @@ export interface TimelineItem {
   usual?: number;
   /** Steps only: how much of `duration` the test stood stopped at Piwi's pause bar, in ms; absent when none. */
   paused?: number;
+  /**
+   * Steps only: when a try of its action did not succeed and it tried again, in ms relative to `origin`, inside the
+   * step's span (`TraceModelAction.retriedAt`); absent when it succeeded at its first try or has no trace.
+   */
+  retries?: number[];
 }
 
 /** A stop at Piwi's pause bar, positioned at `at` ms relative to the timeline `origin`. */
@@ -138,6 +155,8 @@ export interface TimelineLanes {
   network: TimelineItem[];
   backend: TimelineItem[];
   dialogs: TimelineItem[];
+  pages: TimelineItem[];
+  output: TimelineItem[];
 }
 
 export interface FailureTimeline {
@@ -173,7 +192,16 @@ export interface FailureTimeline {
    * the project declined the resources capability.
    */
   resources?: TimelineResources | null;
+  /**
+   * What to add to a moment of this clock (epoch ms) to read it on the clock of the execution's trace (the trace
+   * model's times); absent without a trace. From a step joined to its action, else 0, unless the trace was recorded
+   * apart from the execution: then the trace's start lands on the test's.
+   */
+  traceShift?: number;
 }
+
+/** A trace whose start is further than this from the test's was recorded apart: its start lands on the test's. */
+export const TRACE_RECORDED_APART_MS = 60_000;
 
 /** Optional trace anchor (epoch ms): the failing action's window, used only for `failureAt`. */
 export interface TimelineTraceAnchor {
@@ -185,6 +213,43 @@ export interface TimelineTraceAnchor {
 export interface TimelineTraceAction extends JoinAction {
   /** Its frames innermost-first, with function names when the trace recorded them. */
   frames?: Array<{ file: string; line: number; function?: string | null; inProject?: boolean }>;
+  /** When a try of it did not succeed, on the trace's clock (`TraceModelAction.retriedAt`). */
+  retriedAt?: number[];
+}
+
+/** What the axis shows of the trace model's events: a page's, a dialog, and what the test wrote. */
+export type TimelineTraceEventKind =
+  | 'navigation'
+  | 'page-open'
+  | 'page-close'
+  | 'download'
+  | 'dialog'
+  | 'stdout'
+  | 'stderr';
+
+/** One event of the execution's trace model (`TraceModelEvent`), as the axis places it. */
+export interface TimelineTraceEvent {
+  /** Its index in the trace model's `events`. */
+  index: number;
+  kind: TimelineTraceEventKind;
+  /** On the trace's clock, epoch ms. */
+  at: number;
+  /** What happened, secrets hidden: an address, a file name, a dialog's message, what the test wrote. */
+  text: string;
+  /** The number of its page in the trace (Page 1, Page 2), from 1. */
+  page?: number;
+  /** A navigation's status; 0 when its request failed. */
+  status?: number;
+  /** A dialog's type (`confirm`). */
+  dialogType?: string;
+}
+
+/** What the timeline reads of the execution's trace: its start, its actions and the events the axis shows. */
+export interface TimelineTrace {
+  /** Epoch ms, on the trace's clock. */
+  start: number;
+  actions: TimelineTraceAction[];
+  events: TimelineTraceEvent[];
 }
 
 export interface FailureTimelineInput {
@@ -204,6 +269,9 @@ export interface FailureTimelineInput {
   specFile?: string | null;
   /** The trace's actions, in order: each step joins its own (`joinStepsToActions`) and takes its frames. */
   traceActions?: TimelineTraceAction[] | null;
+  /** The trace's start (epoch ms, its own clock), and the events of it the axis places. */
+  traceStart?: number | null;
+  traceEvents?: TimelineTraceEvent[] | null;
 }
 
 /** The default window reaches this far before the failed step… */
@@ -426,6 +494,109 @@ function deriveOrigin(
   return null;
 }
 
+const TRACE_EVENT_KINDS: ReadonlySet<string> = new Set<TimelineTraceEventKind>([
+  'navigation',
+  'page-open',
+  'page-close',
+  'download',
+  'dialog',
+  'stdout',
+  'stderr',
+]);
+
+/** The trace's events the axis can place: a known kind at a finite moment. */
+function traceEventRows(value: unknown): TimelineTraceEvent[] {
+  return rows<TimelineTraceEvent>(value).filter(
+    (event) => TRACE_EVENT_KINDS.has(event.kind) && isFiniteNumber(event.at) && isFiniteNumber(event.index),
+  );
+}
+
+/**
+ * What to add to a moment of the execution's clock to read it on the trace's (`FailureTimeline.traceShift`): from the
+ * first step joined to its action, else 0, unless the trace started further than `TRACE_RECORDED_APART_MS` from the
+ * test (its `startedAt`, else the execution's earliest moment): then the trace's start lands on the test's.
+ */
+function traceClockShift(
+  stepStarts: ReadonlyArray<number | null>,
+  joined: ReadonlyArray<TimelineTraceAction | undefined>,
+  traceStart: number | null,
+  testStart: number | null,
+): number {
+  for (let i = 0; i < stepStarts.length; i++) {
+    const start = stepStarts[i];
+    const action = joined[i];
+    if (start != null && action && isFiniteNumber(action.start)) return action.start - start;
+  }
+  if (traceStart != null && testStart != null && Math.abs(traceStart - testStart) > TRACE_RECORDED_APART_MS) {
+    return traceStart - testStart;
+  }
+  return 0;
+}
+
+/** A trace event's item on the Pages, Output or Dialogs lane, its page named when the trace has several. */
+function traceEventItem(event: TimelineTraceEvent, at: number, severalPages: boolean): TimelineItem {
+  const page = severalPages && event.page ? `Page ${event.page} · ` : '';
+  const ref: TimelineRef = { section: 'trace', index: event.index };
+  const id = `trace-${event.index}`;
+  const text = str(event.text);
+  switch (event.kind) {
+    case 'stdout':
+    case 'stderr':
+      return {
+        id,
+        lane: 'output',
+        at,
+        label: clampLabel(text.split('\n').find((line) => line.trim()) ?? text),
+        status: event.kind,
+        kind: 'output',
+        ref,
+      };
+    case 'dialog': {
+      const type = str(event.dialogType, 'dialog');
+      return {
+        id,
+        lane: 'dialogs',
+        at,
+        label: clampLabel(text ? `${type}: ${text}` : type),
+        status: type,
+        kind: 'dialogs',
+        ref,
+      };
+    }
+    case 'navigation': {
+      const status = isFiniteNumber(event.status) ? event.status : null;
+      const failed = status !== null && (status <= 0 || status >= 400);
+      const outcome = failed ? (status! > 0 ? ` (${status})` : ' (failed)') : '';
+      return {
+        id,
+        lane: 'pages',
+        at,
+        label: clampLabel(`${page}Navigated to ${text}${outcome}`),
+        status: 'navigation',
+        kind: 'pages',
+        ref,
+        ...(failed ? { failed: true } : {}),
+      };
+    }
+    case 'download':
+      return {
+        id,
+        lane: 'pages',
+        at,
+        label: clampLabel(`${page}Download: ${text}`),
+        status: 'download',
+        kind: 'pages',
+        ref,
+      };
+    case 'page-open':
+    case 'page-close': {
+      const name = event.page ? `Page ${event.page}` : 'A page';
+      const word = event.kind === 'page-open' ? 'opened' : 'closed';
+      return { id, lane: 'pages', at, label: `${name} ${word}`, status: word, kind: 'pages', ref };
+    }
+  }
+}
+
 export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeline {
   const steps = rows<StepRow>(input.steps);
   const consoleLogs = rows<ConsoleRow>(input.consoleLogs);
@@ -440,6 +611,14 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
   // list cannot be interleaved, so it is placed cumulatively and flagged estimated.
   const stepsHaveStartTimes = steps.length > 0 && steps.every((s) => isFiniteNumber(s.startTime));
 
+  // Each step takes the frames of the trace action it joins; a step the trace holds no action or no stack for, those of
+  // the first action called on its line.
+  const traceActions = (asArray(input.traceActions) as TimelineTraceAction[]).filter(
+    (action) => action != null && typeof action.id === 'string',
+  );
+  const actionIds = joinStepsToActions(steps, traceActions);
+  const actionsById = new Map(traceActions.map((action) => [action.id, action]));
+
   // The origin is the earliest epoch timestamp anywhere in the execution, so no
   // item ever lands before t+0. `startedAt` anchors it; captured timestamps that
   // predate it (or stand in when it is missing) pull it earlier.
@@ -453,9 +632,23 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
   for (const n of networkRequests)
     for (const log of rows<ServerLogRow>(n.serverLogs))
       if (isFiniteNumber(log.timestamp)) originCandidates.push(log.timestamp);
+
+  // The trace's clock, placed on the execution's once: every moment only the trace records reads through it.
+  const traceEvents = traceEventRows(input.traceEvents);
+  const traceStart = isFiniteNumber(input.traceStart) ? input.traceStart : null;
+  const hasTrace = traceActions.length > 0 || traceEvents.length > 0 || traceStart != null;
+  const traceShift = hasTrace
+    ? traceClockShift(
+        steps.map((step) => (stepsHaveStartTimes ? (step.startTime as number) : null)),
+        actionIds.map((id) => (id ? actionsById.get(id) : undefined)),
+        traceStart,
+        startedAt ?? (originCandidates.length > 0 ? Math.min(...originCandidates) : null),
+      )
+    : 0;
+  for (const event of traceEvents) originCandidates.push(event.at - traceShift);
   const origin = originCandidates.length > 0 ? Math.min(...originCandidates) : 0;
 
-  const lanes: TimelineLanes = { steps: [], console: [], network: [], backend: [], dialogs: [] };
+  const lanes: TimelineLanes = { steps: [], console: [], network: [], backend: [], dialogs: [], pages: [], output: [] };
   const unplaced: TimelineUnplaced[] = [];
   let latestEnd = 0;
   const noteEnd = (at: number, dur = 0) => {
@@ -536,13 +729,6 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     return best?.title ?? null;
   };
 
-  // Each step takes the frames of the trace action it joins; a step the trace holds no action or no stack for, those of
-  // the first action called on its line.
-  const traceActions = (asArray(input.traceActions) as TimelineTraceAction[]).filter(
-    (action) => action != null && typeof action.id === 'string',
-  );
-  const actionIds = joinStepsToActions(steps, traceActions);
-  const actionsById = new Map(traceActions.map((action) => [action.id, action]));
   const callsites = indexCallsites(traceActions);
   const specFile = typeof input.specFile === 'string' ? input.specFile : null;
 
@@ -564,6 +750,14 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     const subtitle = typeof step.subtitle === 'string' && step.subtitle.trim().length > 0 ? step.subtitle.trim() : null;
     const params = stepParams(step.params);
     const paused = estimated ? 0 : pausedOverlap(at, dur, pauseSpans);
+    // A retry is placed inside the step's span, by its offset in the action.
+    const retries =
+      action && isFiniteNumber(action.start) && Array.isArray(action.retriedAt)
+        ? action.retriedAt
+            .filter(isFiniteNumber)
+            .map((moment) => at + (moment - action.start!))
+            .filter((moment) => moment >= at && moment <= at + dur)
+        : [];
     lanes.steps.push({
       id: `step-${index}`,
       lane: 'steps',
@@ -581,6 +775,7 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
       ...(str(step.category) ? { category: str(step.category) } : {}),
       ...(failed ? { failed: true } : {}),
       ...(paused > 0 ? { paused } : {}),
+      ...(retries.length > 0 ? { retries } : {}),
     });
     noteEnd(at, dur);
     if (failed) failedStep = { index, label, at, duration: dur, paused };
@@ -627,6 +822,16 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     });
     noteEnd(at);
   });
+
+  // ── Pages and Output lanes, and the trace's dialogs when the fixtures recorded none ──
+  const severalPages = new Set(traceEvents.map((event) => event.page).filter(Boolean)).size > 1;
+  for (const event of traceEvents) {
+    if (event.kind === 'dialog' && dialogs.length > 0) continue;
+    const at = event.at - traceShift - origin;
+    const item = traceEventItem(event, at, severalPages);
+    lanes[item.lane].push(item);
+    noteEnd(at);
+  }
 
   // ── Network + backend lanes ────────────────────────────────────────────────
   networkRequests.forEach((req, index) => {
@@ -724,5 +929,17 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
 
   const testStart = startedAt != null ? Math.max(0, startedAt - origin) : 0;
 
-  return { origin, end, testStart, failureAt, failedStep, lanes, pauses, unplaced, estimated, window };
+  return {
+    origin,
+    end,
+    testStart,
+    failureAt,
+    failedStep,
+    lanes,
+    pauses,
+    unplaced,
+    estimated,
+    window,
+    ...(hasTrace ? { traceShift } : {}),
+  };
 }

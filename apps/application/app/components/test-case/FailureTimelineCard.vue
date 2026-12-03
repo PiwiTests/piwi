@@ -61,6 +61,7 @@
 import type { FailureTimeline, TimelineItem, TimelineLane, TimelineLanes } from '#shared/failure-timeline';
 import type { AttachmentInfo, PerformanceStep } from '~~/types/api';
 import { useClusterSectionLocator } from '~/composables/useClusterSectionLocator';
+import { traceViewPath } from '~/utils/trace-view-url';
 import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
 import { useTraceFrames } from '~/composables/useTraceFrames';
 import { useTimelinePageView } from '~/composables/useTimelinePageView';
@@ -116,6 +117,7 @@ import {
   formatAxisTick,
   formatFromFailure,
   pausesInWindow,
+  stepAt,
   stepLabelAt,
   type TimelineDomain,
 } from '~/utils/timeline-axis';
@@ -169,8 +171,9 @@ const data = computed<FailureTimeline | undefined>(() =>
 const locator = useClusterSectionLocator();
 
 // The page section a timeline item's ref maps to. Backend log lines live under
-// the network card, so they reveal it too; steps switch to the Steps tab.
-const SECTION_ACTION: Record<TimelineItem['ref']['section'], string> = {
+// the network card, so they reveal it too; steps switch to the Steps tab. What
+// only the trace recorded opens the trace view instead (`revealItem`).
+const SECTION_ACTION: Record<Exclude<TimelineItem['ref']['section'], 'trace'>, string> = {
   steps: 'steps',
   console: 'console',
   networkRequests: 'networkRequests',
@@ -268,13 +271,7 @@ const shownWindowItems = computed<TimelineItem[]>(() => windowItems.value.filter
 const shownLanes = computed<TimelineLanes>(() => {
   const lanes = data.value?.lanes;
   const keep = (items: TimelineItem[] | undefined) => (items ?? []).filter((item) => inWindow(item) && isShown(item));
-  return {
-    steps: keep(lanes?.steps),
-    network: keep(lanes?.network),
-    console: keep(lanes?.console),
-    dialogs: keep(lanes?.dialogs),
-    backend: keep(lanes?.backend),
-  };
+  return Object.fromEntries(TIMELINE_TYPES.map((lane) => [lane, keep(lanes?.[lane])])) as unknown as TimelineLanes;
 });
 const visibleLanes = computed<TimelineLane[]>(() => TIMELINE_TYPES.filter((lane) => shownLanes.value[lane].length > 0));
 
@@ -289,7 +286,7 @@ const { data: framesData, frameUrl } = useTraceFrames(
 const framePages = computed<PlacedFramePage[]>(() => {
   const tl = data.value;
   if (!tl) return [];
-  return placeTraceFrames(framesData.value, { origin: tl.origin, testStart: tl.testStart }).slice(0, MAX_SCREEN_LANES);
+  return placeTraceFrames(framesData.value, tl).slice(0, MAX_SCREEN_LANES);
 });
 const showScreen = useLocalStorage('piwi-failure-timeline-screen', true, { initOnMounted: true });
 const screenOn = computed(() => showAxis.value && showScreen.value && framePages.value.length > 0);
@@ -370,8 +367,10 @@ const legendItems = computed(() => {
     items.push({ color: STATUS_PALETTE.failed.color, label: 'Failed step' });
     items.push({ color: 'rgb(156, 163, 175)', label: 'Step' });
   }
+  if (visibleLanes.value.includes('pages')) items.push({ color: 'rgb(99, 102, 241)', label: 'Page' });
   if (visibleLanes.value.includes('network')) items.push({ color: 'rgb(56, 189, 248)', label: 'Request' });
   if (visibleLanes.value.includes('console')) items.push({ color: 'rgb(245, 158, 11)', label: 'Console' });
+  if (visibleLanes.value.includes('output')) items.push({ color: 'rgb(156, 163, 175)', label: 'Output' });
   if (visibleLanes.value.includes('dialogs')) items.push({ color: 'rgb(20, 184, 166)', label: 'Dialog' });
   if (visibleLanes.value.includes('backend')) items.push({ color: 'rgb(139, 92, 246)', label: 'Backend' });
   return items;
@@ -731,8 +730,21 @@ function stepBarStyle(step: PerformanceStep): BarPlace {
 }
 
 // A request (or one of its backend logs) and a console entry are marked in their
-// own tab; a step or a dialog only opens it.
+// own tab; a step or a dialog only opens it. What only the trace recorded (a
+// page's event, the test's output) opens the trace view at the action running
+// then, on its Console tab for the output.
 function revealItem(item: TimelineItem) {
+  if (item.ref.section === 'trace') {
+    const steps = (data.value?.lanes.steps ?? []).filter((step) => step.actionId);
+    const action = stepAt(steps, item.at)?.actionId ?? steps.findLast((step) => step.at <= item.at)?.actionId;
+    void navigateTo(
+      traceViewPath(props.testRunsCaseId, {
+        ...(action ? { action } : {}),
+        ...(item.kind === 'output' ? { tab: 'console' as const } : {}),
+      }),
+    );
+    return;
+  }
   const sectionId = SECTION_ACTION[item.ref.section];
   const marksRow = item.ref.section !== 'steps' && item.ref.section !== 'dialogs';
   if (locator.canLocate(sectionId)) locator.open(sectionId, marksRow ? item.ref.index : undefined);

@@ -118,12 +118,15 @@ function stepIndent(entry: TimelineStepEntry): Record<string, string> {
 
 // ── Event rows ───────────────────────────────────────────────────────────────
 // An interleaved event row: its type's icon (named on hover), the kind of a
-// console, backend or dialog entry as a prefix, and a request's duration.
+// console, backend, dialog, output or page entry as a prefix, and a request's
+// duration.
 function kindTag(item: TimelineItem): string {
   if (item.kind === 'console' && isPageErrorType(item.status)) return 'page error';
   if (item.kind === 'console') return `console ${item.status ?? ''}`.trim();
   if (item.kind === 'backend') return `backend ${item.status ?? ''}`.trim();
   if (item.kind === 'dialogs') return `dialog ${item.status ?? ''}`.trim();
+  if (item.kind === 'output') return item.status ?? 'output';
+  if (item.kind === 'pages') return item.status === 'navigation' || item.status === 'download' ? item.status : 'page';
   return '';
 }
 function eventIcon(item: TimelineItem): string {

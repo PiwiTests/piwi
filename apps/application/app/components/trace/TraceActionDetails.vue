@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * The trace view's details of the selected action, in tabs: its **Call**, its call **Log**, the trace's **Console** and
- * **Network** (all of it, or what happened during the action or in the range the time axis shows), its **Source** (the
- * call stack), the **Attachments** it made (with those of the actions under it, shown in place) and the trace's
- * **Metadata**.
+ * **Network** (all of it, or what happened during the action or in the range the time axis shows; in a trace of several
+ * pages, on every page or on one), its **Source** (the call stack), the **Attachments** it made (with those of the
+ * actions under it, shown in place) and the trace's **Metadata**.
  */
 import type {
   AttachmentInfo,
@@ -26,6 +26,9 @@ import {
 import { SELECTED_TAB_CLASS } from '~/utils';
 import { actionAttachments, attachmentEntries } from '~/utils/trace-attachments';
 import type { TraceDetailsTab } from '~/utils/trace-view-url';
+import { pageChoices } from '~/utils/trace-pages';
+import { formatTimelineTime } from '~/utils/timeline';
+import { formatFromFailure } from '~/utils/timeline-axis';
 
 const props = defineProps<{
   source: TraceSource;
@@ -83,13 +86,32 @@ watch(
 );
 
 const log = computed(() => details.value?.log ?? []);
+/** When each line of the call log was recorded, when the trace says. */
+const logAt = computed(() => {
+  const at = details.value?.logAt;
+  return at && at.length === log.value.length ? at : null;
+});
+/** A call log line's moment, after the action began. */
+function lineOffset(at: number): string {
+  return `+${formatTimelineTime(Math.max(0, Math.round(at - (props.action?.start ?? at))))}`;
+}
 const factRows = computed(() => callLogFactRows(details.value?.facts));
 const frames = computed(() => details.value?.stack?.frames ?? []);
 
 // ── Console and Network: the whole trace, or a span of it ────────────────────
 const scopes = computed(() => detailScopes(props.action, props.range, props.model.end));
 
-const consoleEntries = computed(() => traceConsoleEntries(props.model.events));
+// In a trace of several pages, both lists narrow to one page; what the test wrote and its own requests belong to none.
+const pageItems = computed(() => pageChoices(props.model.pages, props.action?.pageId));
+const pageChoice = useViewState<string>('trace-details-page', () => 'all');
+const pageFilter = computed({
+  get: () => (pageItems.value.some((item) => item.value === pageChoice.value) ? pageChoice.value : 'all'),
+  set: (value: string) => (pageChoice.value = value),
+});
+const onPage = (pageId: string | undefined) => pageFilter.value === 'all' || pageId === pageFilter.value;
+
+const allConsoleEntries = computed(() => traceConsoleEntries(props.model.events));
+const consoleEntries = computed(() => allConsoleEntries.value.filter((entry) => onPage(entry.pageId)));
 const consoleChoice = useViewState<string>('trace-console-scope', () => 'all');
 const consoleScope = computed(() => scopes.value.find((s) => s.key === consoleChoice.value) ?? null);
 const consoleFilter = computed({
@@ -127,6 +149,11 @@ watch(
   { immediate: true },
 );
 const windows = computed(() => (network.value ? networkWindows(scopes.value, network.value.origin) : null));
+const networkShown = computed<TraceNetworkResponse | null>(() => {
+  const data = network.value;
+  if (!data?.requests || pageFilter.value === 'all') return data;
+  return { ...data, requests: data.requests.filter((request) => onPage(request.pageId)) };
+});
 
 // ── Attachments: the action's own and those of the actions under it ─────────
 const attached = computed(() => (props.action ? actionAttachments(props.model.actions, props.action.id) : []));
@@ -157,8 +184,8 @@ const tabs = computed(() => {
     {
       value: 'console' as const,
       label: 'Console',
-      count: consoleEntries.value.length || null,
-      quiet: !consoleEntries.value.length,
+      count: allConsoleEntries.value.length || null,
+      quiet: !allConsoleEntries.value.length,
     },
     { value: 'network' as const, label: 'Network', count: requests || null, quiet: !requests },
     { value: 'source' as const, label: 'Source', count: null, quiet: !a?.has.stack },
@@ -248,7 +275,16 @@ function onTabKey(event: KeyboardEvent): void {
             class="space-y-0.5 font-mono text-xs break-words text-muted"
             data-testid="trace-call-log"
           >
-            <li v-for="(line, i) in log" :key="i">{{ line }}</li>
+            <li v-for="(line, i) in log" :key="i" class="flex gap-3">
+              <span
+                v-if="logAt"
+                class="w-14 shrink-0 text-right tabular-nums"
+                :title="formatFromFailure(logAt[i]!, anchor)"
+                data-testid="trace-call-log-time"
+                >{{ lineOffset(logAt[i]!) }}</span
+              >
+              <span class="min-w-0 break-words">{{ line }}</span>
+            </li>
           </ol>
         </div>
         <EmptyState
@@ -258,19 +294,32 @@ function onTabKey(event: KeyboardEvent): void {
       </template>
 
       <template v-else-if="tab === 'console'">
-        <EmptyState v-if="!consoleEntries.length" text="The trace recorded no console message and no test output." />
+        <EmptyState v-if="!allConsoleEntries.length" text="The trace recorded no console message and no test output." />
         <div v-else class="space-y-2">
-          <UTabs
-            v-if="consoleItems.length > 1"
-            v-model="consoleFilter"
-            color="neutral"
-            :items="consoleItems"
-            size="xs"
-            variant="link"
-            :ui="{ list: 'gap-2', trigger: 'px-1.5' }"
-          />
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <UTabs
+              v-if="consoleItems.length > 1"
+              v-model="consoleFilter"
+              color="neutral"
+              :items="consoleItems"
+              size="xs"
+              variant="link"
+              :ui="{ list: 'gap-2', trigger: 'px-1.5' }"
+            />
+            <USelect
+              v-if="pageItems.length"
+              v-model="pageFilter"
+              :items="pageItems"
+              size="xs"
+              aria-label="Page"
+              class="w-44"
+              data-testid="trace-console-page"
+            />
+          </div>
           <TestCaseConsoleCard v-if="consoleShown.length" :entries="consoleShown" embedded />
-          <p v-else class="py-2 text-sm text-muted">No message {{ consoleScope?.words }}.</p>
+          <p v-else class="py-2 text-sm text-muted">
+            {{ consoleScope ? `No message ${consoleScope.words}.` : 'No message on this page.' }}
+          </p>
         </div>
       </template>
 
@@ -278,13 +327,23 @@ function onTabKey(event: KeyboardEvent): void {
         <EmptyState v-if="!model.counts.requests" text="The trace recorded no request." />
         <p v-else-if="networkFailed" class="text-sm text-muted">The requests could not be loaded.</p>
         <LoadingState v-else-if="!network" text="Loading the requests…" :padded="false" />
-        <TraceNetworkList
-          v-else-if="network.status === 'ok'"
-          :data="network"
-          :run-id="runId"
-          :test-runs-case-id="testRunsCaseId"
-          :windows="windows"
-        />
+        <div v-else-if="network.status === 'ok' && networkShown" class="space-y-2">
+          <USelect
+            v-if="pageItems.length"
+            v-model="pageFilter"
+            :items="pageItems"
+            size="xs"
+            aria-label="Page"
+            class="w-44"
+            data-testid="trace-network-page"
+          />
+          <TraceNetworkList
+            :data="networkShown"
+            :run-id="runId"
+            :test-runs-case-id="testRunsCaseId"
+            :windows="windows"
+          />
+        </div>
         <EmptyState v-else text="The trace recorded no request." />
       </template>
 

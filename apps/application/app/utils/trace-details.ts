@@ -78,6 +78,8 @@ export interface TraceConsoleEntry {
   type: string;
   text: string;
   timestamp: number;
+  /** The page that logged it; absent for what the test wrote. */
+  pageId?: string;
 }
 
 /** The trace's console, in its order: a message by its level, a page error, and the test's stdout and stderr. */
@@ -92,7 +94,8 @@ export function traceConsoleEntries(events: readonly TraceModelEvent[]): TraceCo
           : event.kind === 'stdout' || event.kind === 'stderr'
             ? event.kind
             : null;
-    if (type) entries.push({ type, text: event.text, timestamp: event.at });
+    if (type)
+      entries.push({ type, text: event.text, timestamp: event.at, ...(event.pageId ? { pageId: event.pageId } : {}) });
   }
   return entries;
 }

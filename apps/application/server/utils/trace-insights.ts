@@ -33,9 +33,15 @@ import type {
   TraceSnapshotsResponse,
   TraceSnapshotStep,
   TraceModel,
+  TraceModelEvent,
   TraceStackFrame,
 } from '../../types/api';
-import type { TimelineTraceAction } from '#shared/failure-timeline';
+import type {
+  TimelineTrace,
+  TimelineTraceAction,
+  TimelineTraceEvent,
+  TimelineTraceEventKind,
+} from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
@@ -311,8 +317,49 @@ export function buildTimelineTraceActions(
       start: action.start,
       location: action.location ?? null,
       ...(frames.length > 0 ? { frames } : {}),
+      ...(action.retriedAt?.length ? { retriedAt: action.retriedAt } : {}),
     };
   });
+}
+
+/** The kinds of the trace model's events the timeline's axis places; console messages come from the execution's own. */
+const TIMELINE_EVENT_KINDS: ReadonlySet<TraceModelEvent['kind']> = new Set<TimelineTraceEventKind>([
+  'navigation',
+  'page-open',
+  'page-close',
+  'download',
+  'dialog',
+  'stdout',
+  'stderr',
+]);
+
+/**
+ * What the timeline reads of a trace (`TimelineTrace`): its start, its actions (`buildTimelineTraceActions`), and the
+ * events of its model the axis places, each by its index in the model's events and its page by its number.
+ */
+export function buildTimelineTrace(
+  parsed: ParsedTraceData | null,
+  stacks: TraceStacksIndex | null,
+  model: TraceModel | null,
+  options: { knownTestFilePath?: string | null } = {},
+): TimelineTrace | null {
+  if (!parsed || !model) return null;
+  const numbers = new Map(model.pages.map((page, i) => [page.id, i + 1]));
+  const events: TimelineTraceEvent[] = [];
+  model.events.forEach((event, index) => {
+    if (!TIMELINE_EVENT_KINDS.has(event.kind)) return;
+    const page = event.pageId ? numbers.get(event.pageId) : undefined;
+    events.push({
+      index,
+      kind: event.kind as TimelineTraceEventKind,
+      at: event.at,
+      text: event.text,
+      ...(page ? { page } : {}),
+      ...(event.status !== undefined ? { status: event.status } : {}),
+      ...(event.dialogType ? { dialogType: event.dialogType } : {}),
+    });
+  });
+  return { start: model.start, actions: buildTimelineTraceActions(parsed, stacks, model, options), events };
 }
 
 /**
@@ -405,6 +452,10 @@ export interface TraceResourceSnapshot {
   _monotonicTime?: number;
   _resourceType?: string;
   _failureText?: string;
+  /** The page that made the request; absent for a request of the test's API client. */
+  pageref?: string;
+  /** The frame that made the request. */
+  _frameref?: string;
 }
 
 /** Parse `*.network` JSONL texts into their raw HAR-like snapshots (order preserved). */
@@ -582,6 +633,7 @@ export function buildTraceNetwork(
       bodySha1,
       bodyPreviewable: !!bodySha1,
       requestPostData: postDataText ? maskBodyText(postDataText, MAX_POST_DATA_CHARS).content : null,
+      ...(typeof snapshot.pageref === 'string' && snapshot.pageref ? { pageId: snapshot.pageref } : {}),
     };
   });
 

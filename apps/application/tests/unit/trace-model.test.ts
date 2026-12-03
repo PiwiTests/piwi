@@ -9,6 +9,7 @@ import {
   traceFileRank,
 } from '../../server/utils/trace-events';
 import {
+  buildTraceNetwork,
   parseNetworkTexts,
   parseStacksTexts,
   resolveSnapshotFile,
@@ -22,6 +23,7 @@ import {
   traceCallLogs,
 } from '../../server/utils/trace-model';
 import { parseZipSync } from '../utils/zip';
+import { pageUrlAt } from '../../app/utils/trace-pages';
 
 /** A recorded fixture, read as the server reads a stored trace: its model and what one action's details need. */
 function load(fixture: string) {
@@ -34,8 +36,9 @@ function load(fixture: string) {
       .map((e) => e.data.toString('utf8'));
   const parsed = parseTraceTexts(texts('.trace'));
   const stacks = parseStacksTexts(texts('.stacks'));
+  const network = parseNetworkTexts(texts('.network'));
   const model = buildTraceModel(parsed, {
-    network: parseNetworkTexts(texts('.network')),
+    network,
     stacks,
     embedsSources: entries.some((e) => e.name.startsWith('src/') || e.name.startsWith('resources/src@')),
   });
@@ -47,7 +50,7 @@ function load(fixture: string) {
   const details = (id: string) =>
     buildTraceActionDetails(parsed, model, id, { stacks, readSource, knownTestFilePath: 'evidence.spec.mjs' });
   const byTitle = (title: string) => model.actions.find((a) => a.title === title)!;
-  return { parsed, model, details, byTitle, callLogs: () => traceCallLogs(parsed, model) };
+  return { parsed, network, model, details, byTitle, callLogs: () => traceCallLogs(parsed, model) };
 }
 
 const PROTOCOL_NAME = /^(?:Frame|Page|BrowserContext|Route|Dialog|WebSocketRoute|APIRequestContext|Test)\./;
@@ -756,5 +759,67 @@ describe('the captures taken at an action’s input', () => {
     expect(resolveSnapshotFile(parsed, 'call@1', 'screen', 'after')).toBe('screenshots/call@1-action.png');
     expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'action')).toBe('aria/call@1-action.json');
     expect(resolveSnapshotFile(parsed, 'call@1', 'aria', 'after')).toBe('aria/call@1-after.json');
+  });
+});
+
+describe('the moments a trace records besides its actions (Playwright 1.65)', () => {
+  const { parsed, network, model, details } = load('trace-evidence-1.65.zip');
+  const [page, popup] = model.pages;
+
+  test("lists each page's navigations, the document requests of its main frame, never an iframe's", () => {
+    const navigations = model.events.filter((e) => e.kind === 'navigation');
+    expect(navigations.map((e) => [e.pageId, new URL(e.text).pathname, e.status])).toEqual([
+      [page!.id, '/', 200],
+      [popup!.id, '/popup', 200],
+    ]);
+    // No action ran in the popup: its address comes from its navigation alone.
+    expect(model.actions.filter((a) => a.pageId === popup!.id)).toEqual([]);
+    expect(pageUrlAt(model, popup!.id, popup!.firstSeen)).toMatch(/\/popup$/);
+  });
+
+  test('names the page of each console message and uncaught error', () => {
+    const fromPages = model.events.filter((e) => e.kind === 'console' || e.kind === 'page-error');
+    expect(fromPages.length).toBeGreaterThan(0);
+    expect(new Set(fromPages.map((e) => e.pageId))).toEqual(new Set([page!.id]));
+    expect(model.events.filter((e) => e.kind === 'stderr').every((e) => e.pageId === undefined)).toBe(true);
+  });
+
+  test('gives every request its page, and none to a request of the test’s API client', () => {
+    const requests = buildTraceNetwork(parsed, network).requests!;
+    const pages = new Map(requests.map((r) => [new URL(r.url).pathname, r.pageId ?? null]));
+    expect(pages.get('/popup')).toBe(popup!.id);
+    expect(pages.get('/api/price')).toBe(page!.id);
+    expect(pages.get('/api/items')).toBeNull();
+  });
+
+  test('marks when an assertion checked again, as many times as its call log says it retried', async () => {
+    const retried = model.actions.filter((a) => a.retriedAt?.length);
+    expect(retried.map((a) => a.title)).toEqual([`Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`]);
+    const [assertion] = retried;
+    const answer = await details(assertion!.id);
+    expect(assertion!.retriedAt!.length).toBe(answer.facts?.retries);
+    for (const at of assertion!.retriedAt!) {
+      expect(at).toBeGreaterThanOrEqual(assertion!.start);
+      expect(at).toBeLessThanOrEqual(assertion!.end!);
+    }
+  });
+
+  test("gives each line of an action's call log the moment the trace recorded it", async () => {
+    const answer = await details(model.actions.find((a) => a.retriedAt?.length)!.id);
+    expect(answer.logAt).toHaveLength(answer.log!.length);
+    expect([...answer.logAt!].sort((a, b) => a - b)).toEqual(answer.logAt);
+  });
+
+  test('keeps no line times for a call log the trace recorded none for', async () => {
+    const untimed = synthetic(
+      call('call@1', 'click', {}, [
+        { type: 'log', callId: 'call@1', message: "waiting for getByRole('button')" },
+        { type: 'log', callId: 'call@1', time: 5, message: 'retrying click action, attempt #2' },
+      ]),
+    );
+    const answer = await untimed.details('call@1');
+    expect(answer.log).toHaveLength(2);
+    expect(answer.logAt).toBeUndefined();
+    expect(untimed.model.actions[0]!.retriedAt).toBeUndefined();
   });
 });

@@ -51,14 +51,19 @@ export function axisTickLabels(ticks: readonly number[], format: (at: number) =>
   });
 }
 
-/** The innermost step running at a moment, as its label. */
-export function stepLabelAt(steps: readonly TimelineItem[], at: number): string | null {
+/** The innermost step running at a moment, or null. */
+export function stepAt(steps: readonly TimelineItem[], at: number): TimelineItem | null {
   let best: TimelineItem | null = null;
   for (const step of steps) {
     const d = step.duration ?? 0;
     if (step.at <= at && at <= step.at + d && (!best || d < (best.duration ?? 0))) best = step;
   }
-  return best?.label ?? null;
+  return best;
+}
+
+/** The innermost step running at a moment, as its label. */
+export function stepLabelAt(steps: readonly TimelineItem[], at: number): string | null {
+  return stepAt(steps, at)?.label ?? null;
 }
 
 /** A run of consecutive steps that share a call site: one span of the Calls band. */
