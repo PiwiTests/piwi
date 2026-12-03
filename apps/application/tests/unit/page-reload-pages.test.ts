@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { assistantEntityRoute, type AssistantEntityType } from '#shared/assistant';
@@ -14,7 +14,7 @@ const ENTITY_TYPES: AssistantEntityType[] = ['project', 'run', 'execution', 'clu
 describe('the pages a proposal changes', () => {
   test.each(ENTITY_TYPES)('the %s page registers readers that keep what it shows', (type) => {
     const page = join(appDir, 'pages', `${assistantEntityRoute({ type, id: 0 }).replace(/\/0$/, '')}/[id]`);
-    const source = readFileSync(page.endsWith('projects/[id]') ? `${page}/index.vue` : `${page}.vue`, 'utf8');
+    const source = readFileSync(existsSync(`${page}.vue`) ? `${page}.vue` : join(page, 'index.vue'), 'utf8');
     expect(source).toMatch(/usePageReload\(/);
     expect(source).toMatch(/refetchKeeping\(/);
   });

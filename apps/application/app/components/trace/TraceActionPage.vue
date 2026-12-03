@@ -9,6 +9,8 @@ import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModelAction } from '~~/types/api';
 import type { SnapshotDocument, TracePageView, TraceSource } from '~/utils/trace-source';
 import type { DomSnapshotMoment } from '~/composables/useDomSnapshot';
+import type { LightboxImage } from '~/utils/lightbox';
+import { snapshotTabDocument } from '~/utils/snapshot-tab';
 
 const props = defineProps<{
   source: TraceSource;
@@ -16,7 +18,7 @@ const props = defineProps<{
   testRunsCaseId: number;
   /** The selected action. */
   action: TraceModelAction | null;
-  /** The moment of the action the page shows. */
+  /** The moment chosen: the page shows it when the action has it, else the nearest moment it has. */
   phase: SnapshotPhase;
   /** The views the trace holds anything for, in the order they are offered; none for a trace recorded without them. */
   views: readonly TracePageView[];
@@ -35,6 +37,12 @@ const MOMENT_WORDS: Record<SnapshotPhase, string> = {
   action: 'at this action’s input',
   after: 'after this action',
 };
+/** The moments shown in place of a moment the action lacks, nearest first. */
+const NEAREST: Record<SnapshotPhase, SnapshotPhase[]> = {
+  before: ['action', 'after'],
+  action: ['after', 'before'],
+  after: ['action', 'before'],
+};
 
 const view = ref<TracePageView>(props.views.includes('dom') ? 'dom' : (props.views[0] ?? 'dom'));
 watch(
@@ -52,6 +60,12 @@ const available = computed<SnapshotPhase[]>(() => {
   if (view.value === 'aria') return has.aria;
   return has.dom;
 });
+/** The moment shown: the one chosen when the action has it in this view, else the nearest it has. */
+const shown = computed<SnapshotPhase>(() => {
+  const list = available.value;
+  if (list.includes(props.phase)) return props.phase;
+  return NEAREST[props.phase].find((phase) => list.includes(phase)) ?? props.phase;
+});
 
 const document = ref<SnapshotDocument | null>(null);
 const screenshot = ref<string | null>(null);
@@ -62,20 +76,21 @@ const failed = ref(false);
 // The latest request wins: a slower answer for an action, a moment or a view left since is dropped.
 let asked = 0;
 watch(
-  () => [props.source, props.action?.id, props.phase, view.value] as const,
-  async ([source, id, phase, shown]) => {
+  () => [props.source, props.action?.id, shown.value, view.value] as const,
+  async ([source, id, phase, kind]) => {
     const ask = ++asked;
     document.value = null;
     screenshot.value = null;
     tree.value = null;
     failed.value = false;
+    loading.value = false;
     if (!id || !available.value.includes(phase)) return;
     loading.value = true;
     try {
-      if (shown === 'dom') {
+      if (kind === 'dom') {
         const answer = await source.snapshotDocument(id, phase);
         if (ask === asked) document.value = answer;
-      } else if (shown === 'screenshot') {
+      } else if (kind === 'screenshot') {
         const answer = await source.screenshot(id, phase);
         if (ask === asked) screenshot.value = answer;
       } else {
@@ -91,19 +106,31 @@ watch(
   { immediate: true },
 );
 
+/** A screenshot whose image did not load reads as one that could not be loaded. */
+function screenshotFailed(): void {
+  screenshot.value = null;
+  failed.value = true;
+}
+
 const shownTitle = computed(
-  () => `The ${NOUNS[view.value]} ${MOMENT_WORDS[props.phase]}: ${props.action?.title ?? 'the action'}`,
+  () => `The ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}: ${props.action?.title ?? 'the action'}`,
 );
 const empty = computed(() => {
   if (!props.views.length) return 'The trace was recorded without snapshots or screenshots, so it holds no page.';
   if (failed.value) return `The ${NOUNS[view.value]} could not be loaded.`;
-  return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[props.phase]}.`;
+  if (tree.value === '') return `The page ${MOMENT_WORDS[shown.value]} held no accessible element.`;
+  return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}.`;
 });
+
+const lightbox = ref<number | null>(null);
+const lightboxImages = computed<LightboxImage[]>(() =>
+  screenshot.value ? [{ src: screenshot.value, name: shownTitle.value, step: props.action?.title ?? null }] : [],
+);
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 const picking = ref(false);
 const pickAt = computed<DomSnapshotMoment | null>(() =>
-  props.action && document.value ? { callId: props.action.id, phase: props.phase, exact: true } : null,
+  props.action && document.value ? { callId: props.action.id, phase: shown.value, exact: true } : null,
 );
 
 /** An inline document opens from a URL of its own, let go when the next one is made or the pane goes. */
@@ -119,14 +146,15 @@ const openable = computed(() =>
   view.value === 'dom' ? !!document.value : view.value === 'screenshot' && !!screenshot.value,
 );
 function openInNewTab(): void {
-  let url = view.value === 'screenshot' ? screenshot.value : null;
   const doc = view.value === 'dom' ? document.value : null;
-  if (doc && 'url' in doc) url = doc.url;
-  else if (doc) {
+  if (doc && 'html' in doc) {
     letInlineGo();
-    inlineUrl = URL.createObjectURL(new Blob([doc.html], { type: 'text/html' }));
-    url = inlineUrl;
+    const tab = snapshotTabDocument(doc.html, shownTitle.value);
+    inlineUrl = URL.createObjectURL(new Blob([tab], { type: 'text/html;charset=utf-8' }));
+    window.open(inlineUrl, '_blank', 'noopener');
+    return;
   }
+  const url = doc ? doc.url : view.value === 'screenshot' ? screenshot.value : null;
   if (url) void openWindow(url);
 }
 
@@ -158,7 +186,7 @@ const { copy, copied } = useCopy();
       <SnapshotMomentControl
         v-if="views.length"
         class="sm:ml-auto"
-        :model-value="phase"
+        :model-value="shown"
         :available="available"
         :what="`The ${NOUNS[view]}`"
         @update:model-value="emit('update:phase', $event)"
@@ -174,6 +202,15 @@ const { copy, copied } = useCopy();
           label="Pick a locator"
           title="Click an element of this page to get the locators that target it"
           @click="picking = true"
+        />
+        <UButton
+          v-if="view === 'screenshot' && screenshot"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          label="View larger"
+          title="Open the screenshot larger, with what it shows"
+          @click="lightbox = 0"
         />
         <UButton
           v-if="openable"
@@ -205,13 +242,21 @@ const { copy, copied } = useCopy();
       />
       <div
         v-else-if="view === 'screenshot' && screenshot"
-        class="flex h-[28rem] items-center justify-center overflow-hidden rounded-md border border-default bg-elevated/40 lg:h-[32rem]"
+        class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-elevated/40 sm:h-[28rem] lg:h-[32rem]"
       >
-        <img :src="screenshot" :alt="shownTitle" class="max-h-full max-w-full object-contain" />
+        <img
+          :src="screenshot"
+          :alt="shownTitle"
+          class="w-full cursor-zoom-in object-contain sm:max-h-full sm:w-auto sm:max-w-full"
+          @click="lightbox = 0"
+          @error="screenshotFailed"
+        />
       </div>
       <div
         v-else-if="view === 'aria' && tree"
-        class="max-h-[32rem] overflow-auto rounded-md border border-default"
+        role="region"
+        tabindex="0"
+        class="max-h-[32rem] overflow-auto rounded-md border border-default outline-none focus-visible:outline-2 focus-visible:outline-primary"
         :aria-label="shownTitle"
       >
         <MarkdownPreview :text="'```yaml\n' + tree + '\n```'" />
@@ -224,8 +269,9 @@ const { copy, copied } = useCopy();
       v-model:open="picking"
       :test-runs-case-id="testRunsCaseId"
       :at="pickAt"
-      :at-words="action ? { words: PICKER_WORDS[phase], title: action.title } : null"
+      :at-words="action ? { words: PICKER_WORDS[shown], title: action.title } : null"
       :failing-locator="null"
     />
+    <ScreenshotLightbox v-model="lightbox" :images="lightboxImages" />
   </div>
 </template>

@@ -133,6 +133,19 @@ describe('storedTraceSource', () => {
     ]);
   });
 
+  it('reads an empty accessibility tree as empty, and one it cannot read as none', async () => {
+    const empty = storedTraceSource(7, {
+      fetch: fakeFetch({ 'trace-model': MODEL, 'trace-snapshot': '[]' }).fetch,
+      baseURL: '/',
+    });
+    expect(await empty.ariaTree('call@2', 'action')).toBe('');
+    const broken = storedTraceSource(7, {
+      fetch: fakeFetch({ 'trace-model': MODEL, 'trace-snapshot': '{' }).fetch,
+      baseURL: '/',
+    });
+    expect(await broken.ariaTree('call@2', 'action')).toBeNull();
+  });
+
   it('answers null for every moment of an execution with no trace', async () => {
     const { fetch } = fakeFetch({ 'trace-model': { status: 'no-trace' } });
     const source = storedTraceSource(7, { fetch, baseURL: '/' });

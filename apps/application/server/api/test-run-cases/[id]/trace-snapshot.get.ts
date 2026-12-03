@@ -11,7 +11,7 @@ defineRouteMeta({
     tags: ['Test Run Cases'],
     summary: 'One aria (JSON) or screen (PNG) snapshot from the stored trace',
     description:
-      'Serves a single Playwright 1.63 trace snapshot addressed by its action `callId`, `kind` (`aria` or `screen`) and `phase`: `before` the action, `action` (captured at its input, for an action that types or clicks) or `after` it (its input-time capture when it has no later one). Aria snapshots return the JSON aria tree; screen snapshots return a PNG. 404 when the addressed snapshot was not recorded.',
+      'Serves a single Playwright 1.63 trace snapshot addressed by its action `callId`, `kind` (`aria` or `screen`) and `phase`: `before` the action, `action` (captured at its input, for an action on an element: a click, a fill, a hover, a check, a selection) or `after` it (its input-time capture when it has no later one). Aria snapshots return the JSON aria tree; screen snapshots return a PNG. 404 when the addressed snapshot was not recorded.',
     parameters: [
       { name: 'id', in: 'path', required: true, schema: { type: 'integer' }, description: 'Test run case id' },
       {

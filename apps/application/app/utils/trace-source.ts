@@ -12,7 +12,7 @@ import type {
   TraceNetworkResponse,
   TraceSnapshotPhase,
 } from '~~/types/api';
-import { ariaJsonToText } from '#shared/aria-json';
+import { ariaJsonTreeToText, parseAriaJsonTree } from '#shared/aria-json';
 import { snapshotFrameHtml, snapshotFrameInlineHtml, snapshotFrameNonce } from '~~/server/utils/snapshot-frame-html';
 
 /** A way of showing an action's page: its screenshot, its DOM or its accessibility tree. */
@@ -30,7 +30,10 @@ export interface TraceSource {
   snapshotDocument(id: string, phase: TraceSnapshotPhase): Promise<SnapshotDocument | null>;
   /** The URL of the screenshot the trace took of an action's page at a moment; null when it took none. */
   screenshot(id: string, phase: TraceSnapshotPhase): Promise<string | null>;
-  /** The accessibility tree the trace captured of an action's page at a moment, as ARIA text; null when it has none. */
+  /**
+   * The accessibility tree the trace captured of an action's page at a moment, as ARIA text: empty for a page with no
+   * accessible element, null when it captured none.
+   */
   ariaTree(id: string, phase: TraceSnapshotPhase): Promise<string | null>;
   /** The screencast's frames, on the trace's clock. */
   frames(): Promise<TraceFramesResponse>;
@@ -103,7 +106,8 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
     async ariaTree(id, phase) {
       if (!captured(await actionOf(id), 'aria', phase)) return null;
       const query = { callId: id, kind: 'aria', phase };
-      return ariaJsonToText(await get<string>(`${route}/trace-snapshot`, { query, responseType: 'text' }));
+      const tree = parseAriaJsonTree(await get<string>(`${route}/trace-snapshot`, { query, responseType: 'text' }));
+      return tree ? ariaJsonTreeToText(tree) : null;
     },
     frames: () => get<TraceFramesResponse>(`${route}/trace-frames`),
     image: (name) => `${served}/trace-frame?name=${encodeURIComponent(name)}`,

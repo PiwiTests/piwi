@@ -170,23 +170,23 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       keys: { type: TYPE, snapshot: read('the request, by the keys `snapshotKeys` lists') },
     },
     'aria-snapshot': {
-      use: read("an action's accessibility tree, before and after it"),
+      use: read("an action's accessibility tree, before it, at its input and after it"),
       keys: {
         type: TYPE,
         callId: CALL_ID,
         file: read('the archive entry holding the tree'),
-        phase: read('before or after the action'),
+        phase: read('before the action, at its input (`action`) or after it'),
         pageId: ignored('the action names the page'),
         timestamp: ignored("the action's own times place it"),
       },
     },
     screenshot: {
-      use: read("an action's screenshot, before and after it"),
+      use: read("an action's screenshot, before it, at its input and after it"),
       keys: {
         type: TYPE,
         callId: CALL_ID,
         file: read('the archive entry holding the image'),
-        phase: read('before or after the action'),
+        phase: read('before the action, at its input (`action`) or after it'),
         pageId: ignored('the action names the page'),
         timestamp: ignored("the action's own times place it"),
       },

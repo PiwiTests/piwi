@@ -910,7 +910,10 @@ export interface TraceModelAction {
   error?: string;
   /** Where the test called it, as the trace records it: an absolute path on the machine that ran the test. */
   location?: { file: string; line: number; column: number };
-  /** What the trace holds for it: a call log, a stack, and the moments its page was captured at. */
+  /**
+   * What the trace holds for it: a call log, a stack, and the moments its page was captured at. For `aria` and
+   * `screen`, `action` is a capture at its input and `after` one taken after the action besides it.
+   */
   has: {
     log: boolean;
     stack: boolean;
