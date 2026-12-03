@@ -7,6 +7,7 @@ import { listOptionsSchema } from '../../analytics/registry';
 import { fetchContextRuns, getAnalyticsContext, type ProjectAccess } from './common';
 import { getAnalyticsFlakyLeaderboard } from './flaky-leaderboard';
 import { testMapProjects } from './scenario-gaps';
+import { clusterNames } from './cluster-names';
 
 const iso = (value: Date | string | number | null | undefined) =>
   value == null ? null : new Date(value).toISOString();
@@ -80,7 +81,9 @@ export async function getAnalyticsList(
         id: failureClusters.id,
         projectId: failureClusters.projectId,
         title: failureClusters.title,
+        signature: failureClusters.signature,
         errorType: failureClusters.errorType,
+        selector: failureClusters.selector,
         occurrences: failureClusters.occurrences,
         assignee: failureClusters.assignee,
         updatedAt: failureClusters.updatedAt,
@@ -98,11 +101,12 @@ export async function getAnalyticsList(
       db,
       rows.map((r) => r.projectId),
     );
+    const clusterTitles = await clusterNames(db, rows);
     return {
       ...empty,
       items: rows.map((r) => ({
         id: r.id,
-        title: r.title || `Failure cluster #${r.id}`,
+        title: clusterTitles.get(r.id) ?? `Failure cluster #${r.id}`,
         detail: [
           `${r.occurrences ?? 0} occurrences`,
           r.errorType ?? null,
