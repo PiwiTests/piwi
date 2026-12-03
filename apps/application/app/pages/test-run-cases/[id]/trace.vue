@@ -1,0 +1,278 @@
+<script setup lang="ts">
+import { testLabel } from '#shared/utils/test-label';
+import { resolveLocationRoot, stripLocationRoot } from '#shared/locator-chain';
+import type { TimelineItem } from '#shared/failure-timeline';
+import type { ApiResponse, TraceInfo } from '~~/types/api';
+import { storedTraceSource } from '~/utils/trace-source';
+import { actionAt, traceActionRows } from '~/utils/trace-action-list';
+import { MAX_SCREEN_LANES, RECORDED_APART_MS, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
+import type { TimelineDomain } from '~/utils/timeline-axis';
+import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
+import { useTraceFrames } from '~/composables/useTraceFrames';
+
+const route = useRoute();
+const testRunsCaseId = Number(route.params.id);
+
+type ExecutionDetail = ApiResponse<typeof import('~~/server/api/test-run-cases/[id].get').default>;
+const { data: execution, error: executionError } = await useFetch<ExecutionDetail>(
+  `/api/test-run-cases/${testRunsCaseId}`,
+);
+if (executionError.value) showPageLoadError(executionError.value, 'execution');
+
+const config = useRuntimeConfig();
+const source = storedTraceSource(testRunsCaseId, {
+  fetch: (path, options) => $fetch(path, options),
+  baseURL: config.app.baseURL || '/',
+  demo: !!config.public.demoMode,
+});
+
+// The trace is read in the browser: the page around it renders first.
+const { data: modelAnswer, status: modelStatus } = useAsyncData(
+  `trace-view-model-${testRunsCaseId}`,
+  () => source.model(),
+  { server: false, lazy: true },
+);
+const model = computed(() => modelAnswer.value?.model ?? null);
+const modelLoading = computed(() => modelStatus.value === 'idle' || modelStatus.value === 'pending');
+
+const rows = computed(() => (model.value ? traceActionRows(model.value.actions) : []));
+const byId = computed(() => new Map(rows.value.map((row) => [row.action.id, row.action])));
+
+const selectedId = ref<string | null>(null);
+const phase = ref<'before' | 'after'>('after');
+const selected = computed(() => (selectedId.value ? (byId.value.get(selectedId.value) ?? null) : null));
+
+// The failing action is selected first, else the first that failed, else the first action.
+watch(
+  model,
+  (m) => {
+    if (!m || (selectedId.value && byId.value.has(selectedId.value))) return;
+    const first = m.failingActionId ?? rows.value.find((row) => row.action.error)?.action.id;
+    selectedId.value = first && byId.value.has(first) ? first : (rows.value[0]?.action.id ?? null);
+  },
+  { immediate: true },
+);
+
+const listRef = ref<{ reveal: (id: string | null) => void } | null>(null);
+function select(id: string | null): void {
+  if (id == null) return;
+  selectedId.value = id;
+}
+
+// ── The time axis ────────────────────────────────────────────────────────────
+// The Timeline's axis over the whole test, its steps joined to the trace's actions: a mark selects its action, and
+// the selected action's mark is outlined.
+const { data: timeline } = await useExecutionTimeline(testRunsCaseId, true);
+const showAxis = computed(() => {
+  const tl = timeline.value;
+  if (!tl?.failedStep) return false;
+  return Object.values(tl.lanes).reduce((n, items) => n + items.length, 0) >= 2;
+});
+const zoom = ref<TimelineDomain | null>(null);
+const domain = computed<TimelineDomain>(() => {
+  const tl = timeline.value;
+  if (zoom.value) return zoom.value;
+  return { start: 0, end: tl ? Math.max(1, tl.end - tl.origin) : 1 };
+});
+const shade = computed(() => (zoom.value || !timeline.value ? null : timeline.value.window));
+
+const { data: framesData, frameUrl } = useTraceFrames(testRunsCaseId, showAxis);
+const framePages = computed(() => {
+  const tl = timeline.value;
+  if (!tl) return [];
+  return placeTraceFrames(framesData.value, { origin: tl.origin, testStart: tl.testStart }).slice(0, MAX_SCREEN_LANES);
+});
+const screenFrames = computed<ScreenFrames | null>(() =>
+  framePages.value.length
+    ? { pages: framePages.value, url: frameUrl, sampled: framesData.value?.capped === true }
+    : null,
+);
+
+const selectedItemId = computed(
+  () => timeline.value?.lanes.steps.find((item) => item.actionId === selectedId.value)?.id ?? null,
+);
+
+/**
+ * The trace's clock less the axis's: 0 when the trace was recorded by the execution, else the gap a trace recorded at
+ * another time carries, read from a step joined to its action, else from the test's start.
+ */
+const clockOffset = computed(() => {
+  const tl = timeline.value;
+  const m = model.value;
+  if (!tl || !m) return 0;
+  const joined = tl.lanes.steps.find((item) => item.actionId && byId.value.has(item.actionId));
+  if (joined) return byId.value.get(joined.actionId!)!.start - (tl.origin + joined.at);
+  const apart = m.start - (tl.origin + tl.testStart);
+  return Math.abs(apart) > RECORDED_APART_MS ? apart : 0;
+});
+
+/** A moment of the axis (ms after its origin) as the action running then. */
+function selectAt(at: number): void {
+  const tl = timeline.value;
+  if (tl) listRef.value?.reveal(actionAt(rows.value, tl.origin + at + clockOffset.value));
+}
+function revealItem(item: TimelineItem): void {
+  if (item.actionId && byId.value.has(item.actionId)) listRef.value?.reveal(item.actionId);
+  else selectAt(item.at);
+}
+function openFrame(page: number, frame: number): void {
+  const placed = framePages.value[page]?.frames[frame];
+  if (placed) selectAt(placed.at);
+}
+
+const locationRoot = computed(() =>
+  resolveLocationRoot([], execution.value?.filePath ?? null, execution.value?.testRun?.metadata?.workingDir ?? null),
+);
+function displayLocation(location: string): string {
+  return stripLocationRoot(location, locationRoot.value);
+}
+
+// ── Clock, viewport, trace file ──────────────────────────────────────────────
+/** The moment offsets read from, on the trace's clock: when the action that failed the test ended, else its start. */
+const anchor = computed(() => {
+  const m = model.value;
+  if (!m) return 0;
+  const failing =
+    (m.failingActionId ? byId.value.get(m.failingActionId) : undefined) ??
+    rows.value.find((r) => r.action.error)?.action;
+  return failing ? (failing.end ?? failing.start) : m.start;
+});
+
+const viewport = computed(() => {
+  const value = model.value?.contexts.find((c) => c.options.viewport)?.options.viewport as
+    | { width?: unknown; height?: unknown }
+    | undefined;
+  return typeof value?.width === 'number' && typeof value.height === 'number'
+    ? { width: value.width, height: value.height }
+    : null;
+});
+
+const { data: traces } = useFetch(`/api/test-run-cases/${testRunsCaseId}/traces`, {
+  server: false,
+  lazy: true,
+  transform: (r: { items: TraceInfo[] }) => r.items,
+});
+const { viewUrl, viewUnavailable, downloadUrl, onView, onDownload } = useTraceLinks(() => traces.value?.[0] ?? null);
+
+const executionLabel = computed(
+  () => (execution.value ? testLabel(execution.value) : '') || `Execution #${testRunsCaseId}`,
+);
+useSeoMeta({ title: () => `Trace · ${executionLabel.value}` });
+</script>
+
+<template>
+  <UDashboardPanel id="trace-view">
+    <template #header>
+      <UDashboardNavbar>
+        <template #leading>
+          <UDashboardSidebarCollapse />
+          <BreadcrumbNav
+            :items="[
+              { label: 'Home', icon: 'i-lucide-house', to: '/' },
+              { label: 'Projects', to: '/projects' },
+              ...(execution?.testRun?.project?.id
+                ? [
+                    {
+                      label: execution.testRun.project.label || execution.testRun.project.name || 'Project',
+                      to: `/projects/${execution.testRun.project.id}`,
+                    },
+                  ]
+                : [{ label: 'Project' }]),
+              ...(execution?.testRun?.id
+                ? [{ label: `Run #${execution.testRun.id}`, to: `/test-runs/${execution.testRun.id}` }]
+                : [{ label: 'Test run' }]),
+              { label: executionLabel, to: `/test-run-cases/${testRunsCaseId}` },
+              { label: 'Trace' },
+            ]"
+          />
+        </template>
+        <template #right>
+          <div class="flex shrink-0 items-center gap-1">
+            <HelpHint topic="case.traceView" />
+            <UButton
+              v-if="viewUrl || viewUnavailable"
+              :to="viewUrl ?? undefined"
+              target="_blank"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              label="Playwright's trace viewer"
+              :title="viewUnavailable ?? 'Open this trace in Playwright\'s trace viewer'"
+              :disabled="!!viewUnavailable"
+              class="max-sm:hidden"
+              @click="onView"
+            />
+            <UButton
+              v-if="downloadUrl"
+              :to="downloadUrl"
+              target="_blank"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-download"
+              aria-label="Download the trace"
+              title="Download the trace"
+              @click="onDownload"
+            />
+          </div>
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <LoadingState v-if="modelLoading" text="Reading the trace…" />
+      <EmptyState
+        v-else-if="!model"
+        icon="i-lucide-file-archive"
+        text="This execution kept no trace. Its steps are on the execution's Timeline."
+      />
+      <template v-else>
+        <div
+          v-if="showAxis && timeline"
+          class="rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0"
+          data-shot="trace-view-axis"
+        >
+          <TimelineAxis
+            :timeline="timeline"
+            :lanes="timeline.lanes"
+            :domain="domain"
+            :shade="shade"
+            :frames="screenFrames"
+            :hot-item-id="selectedItemId"
+            :display-location="displayLocation"
+            @zoom="zoom = $event"
+            @reveal="revealItem"
+            @open-frame="openFrame"
+          />
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(16rem,24rem)_minmax(0,1fr)]" data-shot="trace-view">
+          <TraceActionList
+            ref="listRef"
+            :rows="rows"
+            :selected-id="selectedId"
+            :anchor="anchor"
+            class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 max-lg:max-h-[50vh] lg:sticky lg:top-0 lg:max-h-[calc(100dvh-8rem)]"
+            @select="select"
+          />
+          <div class="min-w-0 space-y-4">
+            <TraceActionPage
+              v-model:phase="phase"
+              :source="source"
+              :action="selected"
+              :viewport="viewport"
+              :no-snapshots="model.missing.includes('snapshots')"
+              class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
+            />
+            <TraceActionCall
+              :source="source"
+              :action="selected"
+              :anchor="anchor"
+              class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
+            />
+          </div>
+        </div>
+      </template>
+    </template>
+  </UDashboardPanel>
+</template>

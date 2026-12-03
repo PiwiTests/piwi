@@ -265,11 +265,6 @@ const citedTabs = computed(
 
 // The trace the header opens: this execution's own (one per attempt row).
 const primaryTrace = computed(() => props.traces[0] ?? null);
-const {
-  viewUrl: traceViewUrl,
-  viewUnavailable: traceViewUnavailable,
-  onView: onViewTrace,
-} = useTraceLinks(primaryTrace);
 
 // Nothing was captured for a test that never started — the Most likely line above
 // says why, so the evidence card stays away rather than showing empty tabs.
@@ -563,24 +558,12 @@ defineExpose({ canLocate, revealSection, selectTab: (t: TabValue) => (activeTab.
             data-tour="open-video-review"
             @click="reviewOpen = true"
           />
-          <!-- The viewer URL carries the page origin, known only in the browser. -->
-          <ClientOnly v-if="primaryTrace">
-            <UButton
-              :to="traceViewUrl ?? undefined"
-              target="_blank"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              label="Open trace"
-              :title="traceViewUnavailable ?? 'Open the Playwright trace of this execution in the trace viewer'"
-              :disabled="!!traceViewUnavailable"
-              data-tour="open-trace"
-              @click="onViewTrace"
-            />
-            <template #fallback>
-              <UButton size="xs" color="neutral" variant="outline" label="Open trace" disabled />
-            </template>
-          </ClientOnly>
+          <OpenTraceButton
+            v-if="primaryTrace"
+            :trace="primaryTrace"
+            :test-runs-case-id="testRunsCaseId || null"
+            data-tour="open-trace"
+          />
         </div>
       </div>
       <!-- What the evidence is of, when the page shows one execution among several -->
@@ -697,7 +680,7 @@ defineExpose({ canLocate, revealSection, selectTab: (t: TabValue) => (activeTab.
           </FailingStepSnapshot>
         </div>
         <div ref="screenFilesWrap" class="scroll-mt-4">
-          <TestEvidenceFiles :attachments="attachments" :traces="traces" />
+          <TestEvidenceFiles :attachments="attachments" :traces="traces" :test-runs-case-id="testRunsCaseId || null" />
         </div>
       </div>
 

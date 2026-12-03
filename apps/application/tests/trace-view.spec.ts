@@ -1,0 +1,143 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { test, expect } from './fixtures';
+import { waitForHydration, retryPost } from './utils';
+import { PROJECT } from '#shared/test-project-names';
+
+/**
+ * The trace view (`/test-run-cases/:id/trace`) of a failing execution, driven by the trace a Playwright 1.65 run
+ * recorded (`trace-evidence-1.65.zip`): a soft assertion fails first (`the mocked price`, no page captured), then the
+ * assertion that ends the test (`toBeEnabled`, with its pages before and after).
+ */
+const TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-evidence-1.65.zip', import.meta.url)));
+const TRACE_HASH = createHash('sha256').update(TRACE).digest('hex');
+
+const TRACED = { title: 'evidence — the order cannot be paid', location: 'tests/evidence.spec.mjs:20:1', retries: 0 };
+const UNTRACED = { title: 'evidence — the cart opens', location: 'tests/evidence.spec.mjs:80:1', retries: 0 };
+const SOFT = 'the mocked price';
+const HARD = `Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`;
+
+test.describe('Trace view', () => {
+  test.describe.configure({ mode: 'serial' });
+
+  let tracedId: number;
+  let untracedId: number;
+
+  test.beforeAll(async ({ request }) => {
+    const start = await retryPost(request, '/api/test-runs/start', {
+      data: { projectName: PROJECT.TRACE_VIEW, startTime: new Date().toISOString() },
+    });
+    const { runId, streamToken } = await start.json();
+    await retryPost(request, `/api/test-runs/${runId}/events`, {
+      data: {
+        streamToken,
+        testCases: [
+          {
+            type: 'complete',
+            ...TRACED,
+            status: 'failed',
+            duration: 2000,
+            error: "Error: expect(locator).toBeEnabled() failed\n\nLocator: getByRole('button', { name: 'Pay now' })",
+            steps: [
+              { title: 'Navigate to "/"', category: 'navigation', duration: 40, startTime: 0 },
+              { title: 'Expect "toBeEnabled"', category: 'assertion', duration: 500, startTime: 100, failed: true },
+            ],
+          },
+          { type: 'complete', ...UNTRACED, status: 'passed', duration: 300, steps: [] },
+        ],
+      },
+    });
+    const form = new FormData();
+    form.set('streamToken', streamToken);
+    form.set('testCase', JSON.stringify(TRACED));
+    form.set('trace_hash', TRACE_HASH);
+    form.append('trace', new Blob([TRACE], { type: 'application/zip' }), 'trace.zip');
+    const upload = await request.post(`/api/test-runs/${runId}/case-files`, { multipart: form });
+    expect(upload.ok()).toBeTruthy();
+    tracedId = (await upload.json()).executionId;
+    const run = (await (await request.get(`/api/test-runs/${runId}`)).json()) as {
+      testCases: Array<{ executionId: number; title: string }>;
+    };
+    untracedId = run.testCases.find((c) => c.title === UNTRACED.title)!.executionId;
+  });
+
+  test('Open trace opens the trace view; its menu keeps Playwright’s trace viewer', async ({ page }) => {
+    await page.goto(`/test-run-cases/${tracedId}`);
+    await waitForHydration(page);
+    await page.getByRole('button', { name: 'More ways to open the trace' }).click();
+    const viewer = page.getByRole('menuitem', { name: "Open in Playwright's trace viewer" });
+    await expect(viewer).toHaveAttribute('href', /\/trace-viewer\/\?trace=/);
+    await page.keyboard.press('Escape');
+    await page.locator('[data-tour="open-trace"]').getByRole('link', { name: 'Open trace' }).click();
+    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace$`));
+    await expect(page.getByRole('option', { selected: true })).toContainText(SOFT);
+  });
+
+  test('opens on the action that failed the test, and steps between the failed actions', async ({ page }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const selected = page.getByRole('option', { selected: true });
+    await expect(selected).toContainText(SOFT);
+    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
+    await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
+    // The soft assertion captured no page: the view says so rather than showing another moment's.
+    await expect(page.getByText('The trace captured no page after this action.')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await expect(selected).toContainText(HARD);
+    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 2 of 2');
+    const frame = page.locator('[data-shot="trace-action-page"] iframe');
+    await expect(frame).toHaveAttribute('src', /callId=iqbw%40198&phase=after&exact=1/);
+    await page.getByRole('button', { name: 'Before' }).click();
+    await expect(frame).toHaveAttribute('src', /phase=before&exact=1/);
+    await expect(page.getByTestId('trace-call-log')).toContainText('toBeEnabled');
+
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await expect(selected).toContainText(SOFT);
+  });
+
+  test('the arrow keys move through the list, and a filter keeps the matches with the steps they ran in', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const list = page.getByRole('listbox', { name: 'Actions' });
+    const selected = page.getByRole('option', { selected: true });
+    await expect(selected).toContainText(SOFT);
+    await list.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(selected).toContainText(HARD);
+    await page.keyboard.press('Home');
+    await expect(selected).toContainText('Before Hooks');
+    await page.keyboard.press('End');
+    await expect(selected).toContainText('Fixture "browserName"');
+
+    await page.getByRole('textbox', { name: 'Filter actions' }).fill('EMAIL');
+    await expect(page.getByRole('option')).toHaveText([/^fill the form/, /^Fill "<hidden>" getByLabel\('Email'\)/]);
+    await page.getByRole('option', { name: /getByLabel\('Email'\)/ }).click();
+    await expect(page.getByTestId('trace-call-title')).toContainText("getByLabel('Email')");
+    await page.getByRole('textbox', { name: 'Filter actions' }).fill('nothing like it');
+    await expect(page.getByText('No action matches “nothing like it”.')).toBeVisible();
+  });
+
+  test('an execution with no trace says so', async ({ page }) => {
+    await page.goto(`/test-run-cases/${untracedId}/trace`);
+    await waitForHydration(page);
+    await expect(page.getByText('This execution kept no trace.', { exact: false })).toBeVisible();
+  });
+
+  test('at phone width the page scrolls as one column, with nothing wider than the screen', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
+    const overflow = await page.evaluate(() => {
+      const panel = document.querySelector('#trace-view') ?? document.body;
+      return [...panel.querySelectorAll<HTMLElement>('[data-shot]')].filter(
+        (el) => el.getBoundingClientRect().right > window.innerWidth + 1,
+      ).length;
+    });
+    expect(overflow).toBe(0);
+  });
+});

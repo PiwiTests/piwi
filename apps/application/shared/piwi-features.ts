@@ -183,6 +183,15 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/evidence',
       },
       {
+        title: 'Trace view',
+        summary:
+          "Every action of an execution's trace, the page before and after each one and what each call did, on the Timeline's axis.",
+        needs: [],
+        where: 'Execution → Open trace',
+        doc: 'features/trace-view',
+        parent: 'Failure evidence',
+      },
+      {
         title: 'Run video',
         summary:
           'Play the videos of a finished run one test after another, grouped by worker or file, with a checklist.',

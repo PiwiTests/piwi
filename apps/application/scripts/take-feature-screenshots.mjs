@@ -2297,6 +2297,49 @@ function screenshotLightboxScene(width, suffix) {
 }
 
 /**
+ * The trace view of the checkout Pay timeout: the Timeline's axis over the whole test, the action list with the
+ * failing click selected, the page after it and its call. Wide for the docs, and at phone width.
+ */
+function traceViewScene(width, suffix) {
+  const wide = width >= 1024;
+  return {
+    name: `trace-view${suffix}`,
+    description: `The trace view of a failing execution: the axis, the actions with the failing one selected, the page after it and its call, at ${width} px`,
+    tags: wide ? ['docs'] : ['desktop'],
+    ...(wide ? { out: 'docs', colorScheme: 'light' } : {}),
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`,
+    viewport: { width, height: wide ? 1240 : 2000 },
+    async run({ page, settle, shoot }) {
+      await page.getByRole('option', { selected: true }).waitFor({ timeout: 60_000 });
+      await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+      await page.getByTestId('trace-call-log').waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot();
+    },
+  };
+}
+
+/** The evidence card's Open trace, its menu open on the entry that keeps Playwright's trace viewer. */
+const openTraceMenuScene = {
+  name: 'open-trace-menu',
+  description:
+    "The evidence card's Open trace, which opens the trace view, with its menu holding Playwright's trace viewer",
+  tags: ['desktop'],
+  route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`,
+  viewport: { width: 1280, height: 900 },
+  async run({ page, settle, shoot }) {
+    const more = page.getByRole('button', { name: 'More ways to open the trace' });
+    await more.waitFor({ timeout: 60_000 });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole('menuitem', { name: "Open in Playwright's trace viewer" }).waitFor();
+    await settle();
+    await shoot(undefined, { of: '[data-tour="evidence"]', pad: 48 });
+  },
+};
+
+/**
+ * A screenshot the test attached under a long step name, enlarged from the Screen/**
  * A screenshot the test attached under a long step name, enlarged from the Screen
  * tab of the passing cart total execution: the details give the name in full,
  * with its expected result on a line of its own.
@@ -11370,6 +11413,9 @@ const SCENES = [
   screenshotLightboxScene(390, '-mobile'),
   namedScreenshotScene(1280, ''),
   namedScreenshotScene(390, '-mobile'),
+  traceViewScene(1280, ''),
+  traceViewScene(390, '-mobile'),
+  openTraceMenuScene,
   {
     name: 'flaky-list-suspects',
     description: 'The flaky list with each test’s top suspect and the reproduced badge',

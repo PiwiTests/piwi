@@ -41,11 +41,16 @@ action's call stack, so each iteration of a loop names its own method and caller
 join. T2: the trace view reads a trace through one interface (`TraceSource`, `app/utils/trace-source.ts`); its stored
 implementation reads an execution's routes, the model once, and asks the snapshot routes for a moment exactly
 (`exact=1`), so a page is that moment's or none, never the failure-time page, the demo's authored page or the ARIA tree
-in its place. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its
-items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens
-to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the
-trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four
-decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+in its place. T3: the trace view page (`/test-run-cases/:id/trace`): the actions as a tree with their durations and
+failures, a text filter, the arrow keys and the previous and next failed action; the page before or after the selected
+action; its call (parameters, return value, assertion, error, call log); and, for a failed execution, the Timeline's
+axis over the whole test, whose marks select their action. R1: **Open trace** opens it, and its menu keeps Playwright's
+trace viewer. Its details tabs (T5), the page's other views (T4) and the axis of a passing execution (T7) are to build.
+Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep
+their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the
+Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view
+one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section
+14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
