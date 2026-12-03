@@ -118,6 +118,17 @@ describe('extractErrorSignature — classification', () => {
     expect(errorType('something entirely unexpected happened')).toBe('unknown');
   });
 
+  test("classifies Playwright's test, hook and fixture timeouts", () => {
+    expect(
+      errorType(
+        "Test timeout of 30000ms exceeded.\n\nError: locator.click: Test timeout of 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Pay' })",
+      ),
+    ).toBe('timeout');
+    expect(errorType('"beforeAll" hook timeout of 30000ms exceeded.')).toBe('timeout');
+    expect(errorType('Fixture "page" timeout of 15000ms exceeded during setup.')).toBe('timeout');
+    expect(errorType('Tearing down "page" exceeded the test timeout of 30000ms.')).toBe('timeout');
+  });
+
   test('derives a masked signature from the first message line', () => {
     const sig = extractErrorSignature('Timeout 30000ms exceeded\n    at /app/tests/a.spec.ts:1:1');
     expect(sig.signature).toBe('Timeout <N>ms exceeded');
@@ -312,19 +323,19 @@ describe('a failure as ingest keeps it, its secrets hidden (`hiddenErrorText`)',
   const fingerprintOf = async (error: string) => (await computeErrorFingerprint(hiddenErrorText(error)!)).fingerprint;
 
   test('that holds no credential fingerprints as it did', async () => {
-    // What version 6 computes for these errors, which hold no credential's shape to hide.
+    // What version 7 computes for these errors, which hold no credential's shape to hide.
     const STORED = [
       [
         'Error: expect(received).toBe(expected) // Object.is equality\n\nExpected: 3\nReceived: 2\n    at tests/basic.spec.ts:12:5',
-        'cf54b1563c3cd917187c1c992ea79387bd09dca239423ccc1e21e83e2f07371e',
+        '134e111a5288194528115dfde376105643da3d1f2c2199c0eabddb5b66662924',
       ],
       [
         'TimeoutError: locator.fill: Timeout 30000ms exceeded.\nCall log:\n  - waiting for getByLabel(\'Password\')\n  - fill("hunter2")\n    at tests/login.spec.ts:20:7',
-        'a7e806ff40bb523a8658f456dc4a90d2e4c215d0eb70acaf86e1941962a4e359',
+        'd2ff3b4930d40d2ac4f3f3a7aac23bf38a8eb733d11e6b2c1c6ba5370c8a80b5',
       ],
       [
         'Error: 401 Unauthorized: token expired for session sk_live_short and Bearer abc\n    at tests/api.spec.ts:4:1',
-        'ce190b2a175b5e8ce5d1cfb3c74d00d64c40c947a2040728fb28a1c7dbfc1059',
+        'e020ebe184d81fac7a5f6637b36587c461386cf7cff3e71562e872def471696a',
       ],
     ] as const;
     for (const [error, stored] of STORED) expect(await fingerprintOf(error), error).toBe(stored);
