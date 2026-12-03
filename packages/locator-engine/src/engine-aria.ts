@@ -366,7 +366,8 @@ export const ARIA_EXPANDED_ROLES = [
   'switch',
 ];
 export const ARIA_LEVEL_ROLES = ['heading', 'listitem', 'row', 'treeitem'];
-const ARIA_DISABLED_ROLES = new Set([
+/** Roles `aria-disabled` applies to, as Playwright lists them. */
+export const ARIA_DISABLED_ROLES: ReadonlySet<string> = new Set([
   'application',
   'button',
   'composite',
@@ -973,7 +974,8 @@ export class DomModel {
     return flatString(element.getAttribute('title') || '');
   }
 
-  private cssContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
+  /** The text CSS `content` gives an element or its pseudo-element, as Playwright reads it (`getCSSContent`). */
+  cssContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
     const cache =
       pseudo === '::before' ? this.beforeContents : pseudo === '::after' ? this.afterContents : this.contents;
     if (cache.has(element)) return cache.get(element);

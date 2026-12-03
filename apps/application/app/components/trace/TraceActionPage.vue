@@ -6,7 +6,9 @@
  * a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the screenshot alone; **Copy
  * tree** copies the tree. While another action is previewed (its row under the pointer), the pane shows that action's
  * page and names it. Above the page: its address at the moment shown and, in a trace of several pages, the pages open
- * then by browser context, the action's own marked; another page selects its last action by then (`select`).
+ * then by browser context, the action's own marked; another page selects its last action by then (`select`). The DOM
+ * finds and outlines the locator `locate` names (`located`), and the pane says whether it shows one to look in
+ * (`locatable`).
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModel, TraceModelAction } from '~~/types/api';
@@ -14,6 +16,7 @@ import type { SnapshotDocument, TracePageView, TraceSource } from '~/utils/trace
 import type { DomSnapshotMoment } from '~/composables/useDomSnapshot';
 import type { LightboxImage } from '~/utils/lightbox';
 import { snapshotTabDocument } from '~/utils/snapshot-tab';
+import type { LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
 import { actionUrl, momentOf, openPagesAt, shortUrl, type OpenPage } from '~/utils/trace-pages';
 
 const props = defineProps<{
@@ -34,6 +37,8 @@ const props = defineProps<{
   viewport: { width: number; height: number } | null;
   /** The trace's pages, contexts, actions and events: the page's address and the pages open beside it read from them. */
   model?: Pick<TraceModel, 'pages' | 'contexts' | 'actions' | 'events'> | null;
+  /** The locator to find and outline in the DOM shown; none takes the outlines off. */
+  locate?: LocateRequest | null;
 }>();
 
 const emit = defineEmits<{
@@ -41,6 +46,10 @@ const emit = defineEmits<{
   'update:view': [view: TracePageView];
   /** Another open page was chosen: the action to select to show it. */
   select: [actionId: string];
+  /** What the DOM shown found for `locate`; null while it has not answered, or with nothing asked. */
+  located: [answer: LocateAnswer | null];
+  /** Whether the pane shows a DOM to find a locator in. */
+  locatable: [locatable: boolean];
 }>();
 
 const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
@@ -185,6 +194,13 @@ const empty = computed(() => {
   return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}.`;
 });
 
+watch(
+  () => view.value === 'dom' && !!document.value,
+  (shows) => emit('locatable', shows),
+  { immediate: true },
+);
+onBeforeUnmount(() => emit('locatable', false));
+
 const lightbox = ref<number | null>(null);
 const lightboxImages = computed<LightboxImage[]>(() =>
   screenshot.value ? [{ src: screenshot.value, name: shownTitle.value, step: props.action?.title ?? null }] : [],
@@ -205,6 +221,10 @@ function letInlineGo(): void {
 onBeforeUnmount(letInlineGo);
 
 const { openWindow } = useDesktopWindow();
+/** The page served alone in a tab: read-only, without the locator tool its pane runs. */
+function readonlyUrl(url: string): string {
+  return url.replace(/([?&]mode=)locate(?=&|$)/, '$1readonly');
+}
 const openable = computed(() =>
   view.value === 'dom' ? !!document.value : view.value === 'screenshot' && !!screenshot.value,
 );
@@ -217,7 +237,7 @@ function openInNewTab(): void {
     window.open(inlineUrl, '_blank', 'noopener');
     return;
   }
-  const url = doc ? doc.url : view.value === 'screenshot' ? screenshot.value : null;
+  const url = doc ? readonlyUrl(doc.url) : view.value === 'screenshot' ? screenshot.value : null;
   if (url) void openWindow(url);
 }
 
@@ -351,7 +371,9 @@ const { copy, copied } = useCopy();
         :src-doc="'html' in document ? document.html : undefined"
         :viewport="viewport"
         :title="shownTitle"
+        :locate="locate"
         stage-class="h-[28rem] lg:h-[32rem]"
+        @located="emit('located', $event)"
       />
       <template v-else-if="view === 'screenshot' && screenshot">
         <div

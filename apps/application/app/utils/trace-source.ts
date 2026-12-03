@@ -26,7 +26,10 @@ export interface TraceSource {
   model(): Promise<TraceModelResponse>;
   /** One action in detail: its arguments, call log, error, stack and what it returned. */
   action(id: string): Promise<TraceActionResponse>;
-  /** The page as the trace captured it at a moment of an action, rendered read-only; null when it captured none. */
+  /**
+   * The page as the trace captured it at a moment of an action, rendered read-only with the locator tool
+   * (`#shared/snapshot-locator-frame`); null when it captured none.
+   */
   snapshotDocument(id: string, phase: TraceSnapshotPhase): Promise<SnapshotDocument | null>;
   /** The URL of the screenshot the trace took of an action's page at a moment; null when it took none. */
   screenshot(id: string, phase: TraceSnapshotPhase): Promise<string | null>;
@@ -91,13 +94,13 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
       if (!captured(await actionOf(id), 'dom', phase)) return null;
       const moment = { callId: id, phase, exact: '1' };
       if (!options.demo) {
-        return { url: `${served}/dom-snapshot-frame?${new URLSearchParams({ mode: 'readonly', ...moment })}` };
+        return { url: `${served}/dom-snapshot-frame?${new URLSearchParams({ mode: 'locate', ...moment })}` };
       }
       const snapshot = await get<DomSnapshotResponse>(`${route}/dom-snapshot`, { query: moment });
       if (snapshot.status !== 'ok' || !snapshot.html || snapshot.source === 'aria') return null;
       // A document loaded inline takes no header: it carries the frame's policy itself, as the served frame's header.
       const nonce = snapshotFrameNonce();
-      return { html: snapshotFrameInlineHtml(snapshotFrameHtml(snapshot.html, 'readonly', nonce), nonce) };
+      return { html: snapshotFrameInlineHtml(snapshotFrameHtml(snapshot.html, 'locate', nonce), nonce) };
     },
     async screenshot(id, phase) {
       if (!captured(await actionOf(id), 'screen', phase)) return null;

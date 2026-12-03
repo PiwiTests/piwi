@@ -7,8 +7,12 @@
  * where the page was scrolled, so the stage opens on what the page showed. The
  * stage takes the width it is given and never sizes its container (a table
  * cell would otherwise grow to the recorded viewport). Load it with
- * `useDomSnapshot`, which says where the frame comes from.
+ * `useDomSnapshot`, which says where the frame comes from. A frame of
+ * `mode=locate` finds and outlines the locator `locate` names, and says what it
+ * found (`located`).
  */
+import { readLocateAnswer, type LocateAnswer, type LocateRequest } from '~/utils/snapshot-locator';
+
 const props = withDefaults(
   defineProps<{
     /** The served frame (`dom-snapshot-frame`); the demo passes `srcDoc` instead. */
@@ -20,9 +24,16 @@ const props = withDefaults(
     title: string;
     /** The stage's height class. */
     stageClass?: string;
+    /** The locator to find and outline, in a frame of `mode=locate`; none takes the outlines off. */
+    locate?: LocateRequest | null;
   }>(),
-  { frameSrc: undefined, srcDoc: undefined, stageClass: 'h-96' },
+  { frameSrc: undefined, srcDoc: undefined, stageClass: 'h-96', locate: null },
 );
+
+const emit = defineEmits<{
+  /** What the frame found for `locate`; null while it has not answered, or with nothing asked. */
+  located: [answer: LocateAnswer | null];
+}>();
 
 const iframeRef = ref<HTMLIFrameElement | null>(null);
 const contentHeight = ref(0);
@@ -53,8 +64,41 @@ const iframeStyle = computed(() => {
   };
 });
 
+// ── The locator tool, in a frame of `mode=locate` ────────────────────────────
+/** Whether the frame's locator tool is listening; it says so once its script ran. */
+const locatorReady = ref(false);
+/** The id of the latest question: an answer to an older one is dropped. */
+let asked = 0;
+function askFrame(): void {
+  const win = iframeRef.value?.contentWindow;
+  if (!locatorReady.value || !win) return;
+  asked += 1;
+  const request = props.locate;
+  if (!request?.expression.trim()) {
+    win.postMessage({ type: 'piwiLocateClear' }, '*');
+    emit('located', null);
+    return;
+  }
+  emit('located', null);
+  win.postMessage({ type: 'piwiLocate', id: asked, ...request, expression: request.expression.trim() }, '*');
+}
+watch(
+  () => [props.locate?.expression, props.locate?.index, props.locate?.testIdAttribute, locatorReady.value],
+  askFrame,
+);
+onBeforeUnmount(() => emit('located', null));
+
 function handleMessage(event: MessageEvent) {
   if (!iframeRef.value || event.source !== iframeRef.value.contentWindow) return;
+  if (event.data?.type === 'piwiLocatorReady') {
+    locatorReady.value = true;
+    return;
+  }
+  const result = readLocateAnswer(event.data);
+  if (result) {
+    if (result.id === asked) emit('located', result.answer);
+    return;
+  }
   if (event.data?.type === 'piwiContentHeight' && typeof event.data.height === 'number') {
     contentHeight.value = Math.max(event.data.height, props.viewport?.height ?? 0);
   }

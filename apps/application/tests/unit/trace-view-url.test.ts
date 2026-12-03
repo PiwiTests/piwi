@@ -13,7 +13,7 @@ describe('the trace view’s address', () => {
   it('reads back what it names, and nothing it does not know', () => {
     const state = { action: 'call@13', phase: 'action', view: 'dom', tab: 'log' } as const;
     expect(traceViewStateFromQuery(traceViewQuery(state))).toEqual(state);
-    expect(traceViewStateFromQuery({ action: ['a', 'b'], phase: 'during', view: 'video', tab: 'locator' })).toEqual({
+    expect(traceViewStateFromQuery({ action: ['a', 'b'], phase: 'during', view: 'video', tab: 'snapshot' })).toEqual({
       action: undefined,
       phase: undefined,
       view: undefined,
@@ -34,5 +34,18 @@ describe('the trace view’s address', () => {
     );
     expect(traceViewStateFromQuery({ at: '1796241130264' }).at).toBe(1_796_241_130_264);
     for (const at of ['-5', '1e9', '12.5', '', ['1', '2']]) expect(traceViewStateFromQuery({ at }).at).toBeUndefined();
+  });
+
+  it('names the locator the Locator tab looks for, read back only when it holds one', () => {
+    expect(traceViewPath(7, { tab: 'locator', locator: " getByRole('button', { name: 'Pay' }) " })).toBe(
+      '/test-run-cases/7/trace?tab=locator&locator=getByRole%28%27button%27%2C+%7B+name%3A+%27Pay%27+%7D%29',
+    );
+    expect(traceViewStateFromQuery({ tab: 'locator', locator: "getByText('Pay')" })).toMatchObject({
+      tab: 'locator',
+      locator: "getByText('Pay')",
+    });
+    for (const locator of ['', '   ', 'x'.repeat(1001), ['a', 'b']]) {
+      expect(traceViewStateFromQuery({ locator }).locator).toBeUndefined();
+    }
   });
 });

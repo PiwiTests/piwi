@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/locator-engine.ts",
     "./aria": "./src/engine-aria.ts",
+    "./aria-snapshot": "./src/aria-snapshot.ts",
     "./selector": "./src/engine-selector.ts"
   },
   "scripts": {

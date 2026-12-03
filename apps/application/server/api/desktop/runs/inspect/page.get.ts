@@ -30,8 +30,9 @@ defineRouteMeta({
         name: 'mode',
         in: 'query',
         required: false,
-        schema: { type: 'string', enum: ['pick', 'readonly'] },
-        description: 'The interactive locator picker (default) or the read-only render',
+        schema: { type: 'string', enum: ['pick', 'readonly', 'locate'] },
+        description:
+          'The interactive locator picker (default) or the read-only render, or the read-only render that outlines the locator its host sends over `postMessage` (`locate`)',
       },
       {
         name: 'format',

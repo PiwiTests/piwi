@@ -15,11 +15,12 @@ import { MAX_SCREEN_LANES, placeTraceFrames, type ScreenFrames } from '~/utils/t
 import type { TimelineDomain } from '~/utils/timeline-axis';
 import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
 import { useTraceFrames } from '~/composables/useTraceFrames';
+import type { LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
 
 const route = useRoute();
 const router = useRouter();
 const testRunsCaseId = Number(route.params.id);
-/** What the address asks the view to show: the action, the moment and view of its page, the details tab. */
+/** What the address asks the view to show: the action, the moment and view of its page, the details tab, the locator. */
 const asked = traceViewStateFromQuery(route.query);
 
 type ExecutionDetail = ApiResponse<typeof import('~~/server/api/test-run-cases/[id].get').default>;
@@ -90,6 +91,20 @@ function showWholeLists(): void {
 if (asked.tab && asked.at != null) showWholeLists();
 const selected = computed(() => (selectedId.value ? (byId.value.get(selectedId.value) ?? null) : null));
 
+// ── The **Locator** tab: a locator looked for in the DOM the page pane shows ──
+const locatorText = useViewState<string>('trace-locator', () => '');
+if (asked.locator) locatorText.value = asked.locator;
+const locatorIndex = ref(0);
+watch(selectedId, () => (locatorIndex.value = 0));
+/** What the page pane found, and whether it shows a DOM to look in. */
+const located = ref<LocateAnswer | null>(null);
+const locatable = ref(false);
+const locate = computed<LocateRequest | null>(() =>
+  tab.value === 'locator' && locatorText.value.trim()
+    ? { expression: locatorText.value, index: locatorIndex.value, testIdAttribute: model.value?.testIdAttribute }
+    : null,
+);
+
 // The action the address names is selected first, else the one whose page shows at the moment it names, else the
 // failing action, else the first that failed, else the first action.
 watch(
@@ -109,9 +124,10 @@ watch(
 
 // The address follows the selection, so a link to it opens the view as it is; never once the page is being left.
 const viewPath = route.path;
-watch([selectedId, phase, view, tab], ([action, moment, shown, details]) => {
+watch([selectedId, phase, view, tab, locatorText], ([action, moment, shown, details, locator]) => {
   if (!action || router.currentRoute.value.path !== viewPath) return;
-  void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details }));
+  const looked = details === 'locator' ? locator : null;
+  void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details, locator: looked }));
 });
 
 const listRef = ref<{ reveal: (id: string | null) => void } | null>(null);
@@ -404,11 +420,18 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               :views="pageViews"
               :viewport="viewport"
               :model="model"
+              :locate="locate"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
               @select="listRef?.reveal($event)"
+              @located="located = $event"
+              @locatable="locatable = $event"
             />
             <TraceActionDetails
               v-model:tab="tab"
+              v-model:locator="locatorText"
+              v-model:locator-index="locatorIndex"
+              :located="located"
+              :locatable="locatable"
               :source="source"
               :test-runs-case-id="testRunsCaseId"
               :model="model"
@@ -421,6 +444,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               :project-name="execution?.testRun?.project?.name ?? null"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
               @select="listRef?.reveal($event)"
+              @show-dom="view = 'dom'"
             />
           </div>
         </div>

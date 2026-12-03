@@ -13,8 +13,7 @@ each rule below ends with the section to read there.
 - `manifest.json`: the manifest. `scripts/build.mjs` writes `dist/` (Chrome, Edge) and `dist-firefox/`.
 - `src/background/`: the service worker (messages, script registration, `debugger.ts` and `cdp-*.ts`, requests, the
   editor's run hubs in `run-hubs.ts` and `hub-connection.ts`).
-- `src/content/`: content scripts injected on demand. The in-page engine they use is `@piwitests/locator-engine`
-  (`packages/locator-engine/`).
+- `src/content/`: content scripts injected on demand, on the in-page engine `@piwitests/locator-engine`.
 - `src/popup/`, `src/options/`, `src/login/` (Save login for tests), `src/devtools/` (Elements pane, Piwi panel).
 - `src/runs/` and `runs.html`: the Runs window, which follows and steers the paired editor's runs and the paired
   desktop app's, and shows a stop's live view.
