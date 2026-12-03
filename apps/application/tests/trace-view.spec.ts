@@ -112,9 +112,12 @@ test.describe('Trace view', () => {
     const pane = page.locator('[data-shot="trace-action-page"]');
     const moment = (name: string) => pane.getByRole('button', { name, exact: true });
 
-    // The DOM at the action's input, as the trace captured it while the click was under way.
+    // The DOM at the action's input, as the trace captured it while the click was under way: not yet confirmed.
     await moment('Action').click();
     await expect(pane.locator('iframe')).toHaveAttribute('src', /phase=action&exact=1/);
+    const shown = pane.frameLocator('iframe').locator('body');
+    await expect(shown).toContainText('Confirm');
+    await expect(shown).not.toContainText('confirmed');
     await pane.getByRole('button', { name: 'Screenshot' }).click();
     await moment('Action').click();
     const image = pane.getByRole('img', { name: /^The screenshot at this action’s input/ });
@@ -143,6 +146,7 @@ test.describe('Trace view', () => {
     await moment('After').click();
     const frame = pane.locator('iframe');
     await expect(frame).toHaveAttribute('src', /phase=after&exact=1/);
+    await expect(pane.frameLocator('iframe').locator('body')).toContainText('confirmed');
     const popup = context.waitForEvent('page');
     await pane.getByRole('button', { name: 'Open in a new tab' }).click();
     expect((await popup).url()).toMatch(/dom-snapshot-frame\?mode=readonly&callId=[^&]+&phase=after&exact=1$/);

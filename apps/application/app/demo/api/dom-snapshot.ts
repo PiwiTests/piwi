@@ -188,7 +188,7 @@ export async function apiGetDemoDomSnapshot(
   if (at?.exact) {
     const result = tracePath ? await getTraceDomSnapshot(tracePath, at, false, childFrames) : null;
     return result?.status === 'ok' && result.html
-      ? { ...result, source: 'dom', availableSources: sources() }
+      ? withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, caseRow?.pageState)
       : { status: 'no-snapshot', availableSources: sources() };
   }
 
