@@ -3,7 +3,7 @@
  * tests, the words a cause file is about, and whether a test's identity names them.
  */
 import { describe, expect, test } from 'vitest';
-import { causeWords, identityNames, isTestFilePath } from '../../server/utils/incidental-catch';
+import { causeWords, identityNames, isTestFilePath } from '../../shared/incidental-catch-rule';
 
 describe('isTestFilePath', () => {
   test('spec and test files, and files under a tests folder, are tests', () => {

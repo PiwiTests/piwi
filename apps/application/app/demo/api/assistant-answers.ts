@@ -33,7 +33,14 @@ import type { CapabilityId, CapabilityState } from '#shared/capabilities';
 import { resolveProjectStates } from '#shared/handlers/capabilities';
 import { resolveInstanceStates } from '#shared/handlers/setup-status';
 import { getFailureClues, getTestRunCase } from '#shared/handlers/test-cases';
-import { getClusterDiagnosis, getFailureCluster, getOpenFailureClusters } from '#shared/handlers/failure-clusters';
+import {
+  getClusterDiagnosis,
+  getClusterPatchFacts,
+  getFailureCluster,
+  getHealingStepFacts,
+  getOpenFailureClusters,
+} from '#shared/handlers/failure-clusters';
+import { patchDecision } from '#shared/next-step';
 import { getProject, getProjectFlakyTests, listProjects } from '#shared/handlers/projects';
 import { RELEASE_AFTER_CONSECUTIVE_PASSES, getQuarantinedCaseIds } from '#shared/handlers/quarantine';
 import { buildExecutionReproduce } from '#shared/handlers/reproduce';
@@ -547,15 +554,24 @@ async function writeFix(
   w: AnswerWriter,
   cluster: Cluster | null,
   executionId: number,
-): Promise<{ patch: boolean; healing: string | null }> {
+  projectId: number | null,
+): Promise<{ patch: boolean; patchToApply: boolean; diagnosed: boolean; healing: string | null }> {
+  let diagnosed = false;
   if (cluster) {
     const { diagnosis } = await getClusterDiagnosis(w.env.db, cluster.id);
+    diagnosed = diagnosis?.status === 'completed';
     const details = (diagnosis?.details ?? null) as {
       suggestedFix?: { description?: string; file?: string | null; patch?: string | null };
     } | null;
     const fix = diagnosis?.status === 'completed' ? details?.suggestedFix : null;
     if (diagnosis && fix?.patch) {
       const validation = storedPatchValidation(details);
+      // Whether the patch is still to apply, by the rule the page's Next reads.
+      const facts = await getClusterPatchFacts(w.env.db, cluster.id, {
+        fixLandedRunId: cluster.fixLandedRunId ?? null,
+        fixLandedAt: cluster.fixLandedAt ?? null,
+      });
+      const decision = patchDecision({ ...facts, fixVerification: cluster.fixVerification ?? null });
       w.read('get_cluster_diagnosis', { clusterId: cluster.id }, 'Read the failure’s AI diagnosis', {
         clusterId: cluster.id,
         category: diagnosis.category,
@@ -564,7 +580,7 @@ async function writeFix(
         suggestedFix: { description: fix.description ?? null, file: fix.file ?? null },
       });
       w.text(
-        `**The fix.** The AI diagnosis (${diagnosis.category ?? 'uncategorized'}, ${diagnosis.confidence ?? 'unrated'} confidence) suggests: ${fix.description ?? 'the patch below'}${validation ? ` The patch was checked against the source: ${patchValidationLabel(validation.status).toLowerCase()}.` : ''}`,
+        `**The fix.** The AI diagnosis (${diagnosis.category ?? 'uncategorized'}, ${diagnosis.confidence ?? 'unrated'} confidence) suggests: ${fix.description ?? 'the patch below'}${decision.shortfallAtFix ? ` But ${decision.shortfallAtFix}.` : validation ? ` The patch was checked against the source: ${patchValidationLabel(validation.status).toLowerCase()}.` : ''}`,
       );
       w.patch(
         {
@@ -575,18 +591,17 @@ async function writeFix(
         },
         validation,
       );
-      return { patch: true, healing: null };
+      return {
+        patch: true,
+        patchToApply: decision.patchStillToApply,
+        diagnosed,
+        healing: (await readHealing(w, executionId, projectId))?.recommended.locator ?? null,
+      };
     }
   }
-  const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
-  const recommended = healing?.applicable !== false ? healing?.recommendation?.recommended : null;
-  if (healing && recommended) {
-    w.read('get_locator_healing', { executionId }, 'Read the replacement locators healing ranks', {
-      executionId,
-      source: healing.source,
-      recommended: { locator: recommended.locator, method: recommended.method },
-      edit: healing.edit ? { filePath: healing.edit.filePath, line: healing.edit.line } : null,
-    });
+  const read = await readHealing(w, executionId, projectId);
+  if (read) {
+    const { healing, recommended } = read;
     w.text(
       `**The fix.** The locator broke: locator healing recommends \`${recommended.locator}\` in its place, ranked from the last run where the test passed.`,
     );
@@ -599,12 +614,29 @@ async function writeFix(
         ? `Line ${edit.line} of ${edit.filePath.split('/').pop()}`.slice(0, 60)
         : 'The replacement locator',
     });
-    return { patch: false, healing: recommended.locator };
+    return { patch: false, patchToApply: false, diagnosed, healing: recommended.locator };
   }
   w.text(
-    '**The fix.** None is on record yet: no AI diagnosis has run on this failure, and locator healing has no replacement for it.',
+    diagnosed
+      ? '**The fix.** None is on record yet: the AI diagnosis proposes no patch, and locator healing has no replacement for it.'
+      : '**The fix.** None is on record yet: no AI diagnosis has run on this failure, and locator healing has no replacement for it.',
   );
-  return { patch: false, healing: null };
+  return { patch: false, patchToApply: false, diagnosed, healing: null };
+}
+
+/** The replacement locator healing recommends for an execution, when the page's Next would offer it, read as a tool call. */
+async function readHealing(w: AnswerWriter, executionId: number, projectId: number | null) {
+  const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
+  const { hasHealingRecommendation } = await getHealingStepFacts(w.env.db, projectId, healing);
+  const recommended = hasHealingRecommendation ? healing?.recommendation?.recommended : null;
+  if (!healing || !recommended) return null;
+  w.read('get_locator_healing', { executionId }, 'Read the replacement locators healing ranks', {
+    executionId,
+    source: healing.source,
+    recommended: { locator: recommended.locator, method: recommended.method },
+    edit: healing.edit ? { filePath: healing.edit.filePath, line: healing.edit.line } : null,
+  });
+  return { healing, recommended };
 }
 
 /** A one-stop guide to an anchor on the failure's page, when it renders for the user. */
@@ -646,7 +678,9 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     .slice(0, CLUES_LISTED)
     .map((clue) => `- **${clue.title}** (${clue.strength}): ${clue.detail}`);
   if (clueLines.length) w.text(`The clues, strongest first:\n\n${clueLines.join('\n')}`);
-  if (execution.nextStep) w.text(`**Next:** ${execution.nextStep.title}. ${execution.nextStep.why}`);
+  // The Next of the page asked from: the cluster's on its page, else the execution's.
+  const nextStep = (clusterPageId ? cluster?.nextStep : null) ?? execution.nextStep ?? null;
+  if (nextStep) w.text(`**Next:** ${nextStep.title}. ${nextStep.why}`);
   if (cluster) {
     w.text(
       `${testLink} is one failure of ${w.link('cluster', cluster.id)}: ${plural(cluster.occurrences ?? 0, 'occurrence')} across ${plural(cluster.affectedTests, 'test')}${cluster.project ? ` in ${w.link('project', cluster.project.id)}` : ''}.`,
@@ -658,7 +692,7 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
 
-  const fix = await writeFix(w, cluster, execution.id);
+  const fix = await writeFix(w, cluster, execution.id, projectId);
   const repro = cluster ? await buildExecutionReproduce(db, execution.id) : null;
   if (cluster && repro?.reproduce.steps.some((step) => step.step === 'Run the failing test')) {
     const { steps, commit } = repro.reproduce;
@@ -675,7 +709,9 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
   const options: Record<string, unknown>[] = [];
-  if (fix.patch) {
+  const patchToApply = fix.patchToApply;
+  const whatChanged = cluster?.fixVerification === 'regressed';
+  if (patchToApply) {
     const guide = await oneStop(w, 'diagnosis-fix', context, 'The diagnosed patch');
     options.push({
       id: 'apply-patch',
@@ -683,7 +719,6 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: 'Download it or copy its apply command from the failure’s fix toolbox, then push the change.',
       tradeoff: 'Read it first: a diagnosis can be wrong',
       effort: 'small',
-      recommended: true,
       ...(guide ? { guide } : {}),
     });
   }
@@ -695,18 +730,27 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: `Use ${fix.healing} in the test, as locator healing recommends.`.slice(0, 120),
       tradeoff: 'Fixes the test, not the app: check the page changed on purpose',
       effort: 'small',
-      recommended: !fix.patch || undefined,
       ...(guide ? { guide } : {}),
     });
   }
-  if (!fix.patch && cluster) {
+  if (whatChanged) {
+    const guide = await oneStop(w, 'what-changed-line', context, 'What changed');
+    options.push({
+      id: 'what-changed',
+      title: 'See what changed since the fix',
+      summary: 'The fix that landed did not hold: read the changes since it beside the failure.',
+      tradeoff: 'A fix that did not hold may have changed the wrong thing',
+      effort: 'medium',
+      ...(guide ? { guide } : {}),
+    });
+  }
+  if (!fix.diagnosed && cluster) {
     options.push({
       id: 'diagnose',
       title: 'Run the AI diagnosis',
       summary: 'Diagnose the failure from its evidence and source changes, with a patch checked against the source.',
       tradeoff: 'Spends the diagnosis model’s tokens on your instance',
       effort: 'small',
-      recommended: !fix.healing || undefined,
     });
   }
   if (!execution.quarantined) {
@@ -727,11 +771,27 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       effort: 'small',
     });
   }
+  // The option the page's Next takes is the one recommended; with no Next, the first way to fix offered.
+  const nextOption = NEXT_STEP_OPTION[nextStep?.kind ?? ''];
+  const recommended = nextStep
+    ? options.find((option) => option.id === nextOption)
+    : options.find((option) => FIX_OPTION_IDS.includes(String(option.id)));
+  if (recommended) recommended.recommended = true;
   if (options.length >= 2) {
     w.block('offer_options', { id: BLOCK.fixWays, prompt: 'Ways to fix it:', options: options.slice(0, 4) });
   }
   return w.done('failure');
 }
+
+/** The way to fix each Next takes, by the Next's kind. */
+const NEXT_STEP_OPTION: Record<string, string> = {
+  'apply-patch': 'apply-patch',
+  'replace-locator': 'replace-locator',
+  'see-what-changed': 'what-changed',
+  diagnose: 'diagnose',
+  'mark-resolved': 'resolve',
+};
+const FIX_OPTION_IDS = ['apply-patch', 'replace-locator', 'what-changed', 'diagnose'];
 
 /** A pick among the ways to fix: the change it makes, as a card to apply. */
 async function answerFixPick(w: AnswerWriter, reply: DemoReply): Promise<DemoAnswer> {

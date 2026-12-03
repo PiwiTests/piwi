@@ -104,7 +104,8 @@ describe('pickMostLikely — one rule on both failure pages', () => {
 
 describe('nextStepSourceLine — where the Next step comes from', () => {
   const applyPatch = computeNextStep({ diagnosisCompleted: true, patchAppliesCleanly: true, clusterId: 1 });
-  const followDiagnosis = computeNextStep({ diagnosisCompleted: true, clusterId: 1 });
+  // A step that carries no reason of its own: the page's patch facts give it.
+  const followDiagnosis = { ...computeNextStep({ diagnosisCompleted: true, clusterId: 1 }), shortfall: undefined };
   const replaceLocator = computeNextStep({ hasHealingRecommendation: true, executionId: 2 });
   const storyLeads = { source: 'story' as const };
   const diagnosisLeads = { source: 'diagnosis' as const };
@@ -169,6 +170,26 @@ describe('nextStepSourceLine — where the Next step comes from', () => {
         scope: 'cluster',
       }),
     ).toBe(`From the AI diagnosis above, high confidence.${suffix}`);
+  });
+
+  test("the step's own reason wins over the page's patch facts", () => {
+    const inCode = computeNextStep({
+      diagnosisCompleted: true,
+      hasPatch: true,
+      patchAppliesCleanly: true,
+      patchValidationStatus: 'applies',
+      fixVerification: 'stopped-failing',
+      clusterStatus: 'resolved',
+      patchInCodeAtCheck: true,
+      clusterId: 1,
+    });
+    expect(
+      nextStepSourceLine(inCode, {
+        mostLikely: diagnosisLeads,
+        diagnosis: { ...diagnosis, hasPatch: true, patchStatus: 'applies' },
+        scope: 'cluster',
+      }),
+    ).toBe('From the AI diagnosis above, high confidence. A verified fix put its patch in the code.');
   });
 
   test('the full form ends with why the patch is not the step', () => {

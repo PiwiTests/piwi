@@ -31,6 +31,19 @@
       "bindings": []
     },
     {
+      "id": 8,
+      "username": "riley-dev",
+      "name": "Riley (Developer)",
+      "email": "riley@piwi.demo",
+      "instanceRole": "member",
+      "label": "Developer",
+      "description": "Maintainer of E2E Checkout and UI Components: runs tests from the editor and Flake Lab experiments, diagnoses failures.",
+      "bindings": [
+        { "projectId": 1, "role": "maintainer" },
+        { "projectId": 3, "role": "maintainer" }
+      ]
+    },
+    {
       "id": 4,
       "username": "priya-api",
       "name": "Priya (Product owner)",
