@@ -114,13 +114,15 @@ function fromStory(story: FailureStory, clues: FailureClue[]): MostLikely {
  *   Most likely shows something else; when Most likely is that diagnosis, it
  *   points up at it in a short form instead of saying the summary twice. The
  *   execution page names the diagnosis as the cluster's.
- * - Following a diagnosis adds why its patch is not the step: none proposed, no
- *   longer applying, not a valid diff, or not checked against the code. Nothing
- *   is added while the page does not know whether there is a patch.
+ * - Following a diagnosis adds why its patch is not the step, the step's own
+ *   `shortfall` (a fix put it in the code, it did not apply at the fix's commit,
+ *   none proposed, …). A step without one takes it from the page's facts: none
+ *   proposed, no longer applying, not a valid diff, or not checked against the
+ *   code, and nothing while the page does not know whether there is a patch.
  * - Replacing a locator names locator healing and what its pick comes from.
  */
 export function nextStepSourceLine(
-  step: Pick<NextStep, 'kind' | 'source'> | null | undefined,
+  step: Pick<NextStep, 'kind' | 'source' | 'shortfall'> | null | undefined,
   facts: {
     mostLikely: Pick<MostLikely, 'source'> | null | undefined;
     diagnosis:
@@ -159,8 +161,11 @@ export function nextStepSourceLine(
     const summary = diagnosis.summary.trim();
     line = `From ${who}${confidence}: ${summary}${/[.!?]$/.test(summary) ? '' : '.'}`;
   }
-  if (step.kind === 'follow-diagnosis' && diagnosis.hasPatch != null) {
-    const shortfall = patchShortfall({ hasPatch: diagnosis.hasPatch, status: diagnosis.patchStatus });
+  if (step.kind === 'follow-diagnosis' && (step.shortfall !== undefined || diagnosis.hasPatch != null)) {
+    const shortfall =
+      step.shortfall !== undefined
+        ? step.shortfall
+        : patchShortfall({ hasPatch: diagnosis.hasPatch, status: diagnosis.patchStatus });
     if (shortfall) line += ` ${shortfall[0]!.toUpperCase()}${shortfall.slice(1)}.`;
   }
   return line;

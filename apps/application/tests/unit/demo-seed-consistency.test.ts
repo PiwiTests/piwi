@@ -10,6 +10,7 @@ import { embeddingModelTag } from '~~/server/utils/cluster-similarity';
 import { validatePatch } from '#shared/patch';
 import { allDemoSourceFiles, getDemoChangesSince, getDemoDefaultRange } from '~~/app/demo/demo-scm';
 import {
+  DEMO_TEAMS,
   FAILURE_STORIES,
   SCM_REPOS,
   SIMULATOR_ERRORS,
@@ -38,6 +39,8 @@ import { runBaseUrls } from '#shared/graph';
 import { durationStats } from '#shared/utils/stats';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { GUIDE_ANCHORS } from '#shared/guide-anchors/index.mjs';
+import demoAccess from '~~/app/demo/demo-users.json';
+import { DEMO_BROWSER_VERSIONS, DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '#shared/demo/demo-versions.mjs';
 import { DEMO_BUG_REPORTS, DEMO_CLUSTERS, DEMO_EXECUTIONS, DEMO_RUNS, DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 import { overlappingTagKeys, validateTagKeyPattern } from '#shared/integrations/tag-keys';
 import {
@@ -484,19 +487,27 @@ describe('cluster ↔ case ↔ file coherence', () => {
 
   test('cluster fingerprint matches the real recomputation of its sample_error', async () => {
     const rows = q('select id, fingerprint, sample_error from failure_clusters');
-    expect(rows.length).toBe(FAILURE_STORIES.length + 1);
+    expect(rows.length).toBeGreaterThan(FAILURE_STORIES.length);
     for (const r of rows) {
       const real = await computeErrorFingerprint(r.sample_error as string);
       expect(real.fingerprint, `cluster ${r.id}`).toBe(r.fingerprint);
     }
   });
 
+  test('every failed result with an error has a cluster, as ingest gives it one', () => {
+    const unclustered = q(`select id from test_runs_cases where error is not null and failure_cluster_id is null
+      and status not in ('passed', 'skipped', 'interrupted')`);
+    expect(unclustered).toEqual([]);
+  });
+
   test('the paused editor run’s failure is a cluster seen in that run alone, in a project that runs in CI', () => {
-    const local = q(`select fc.id, fc.project_id from failure_clusters fc where fc.id not in (${storyClusters})`);
+    const local = q(`select fc.id, fc.project_id from failure_clusters fc where fc.id not in (${storyClusters})
+      and not exists (select 1 from test_runs_cases trc join test_runs tr on tr.id = trc.test_run_id
+        where trc.failure_cluster_id = fc.id and tr.origin != 'editor')`);
     expect(local).toHaveLength(1);
-    const runs = q(`select distinct tr.origin from test_runs_cases trc join test_runs tr on tr.id = trc.test_run_id
+    const runs = q(`select distinct trc.test_run_id as run from test_runs_cases trc
       where trc.failure_cluster_id = ${local[0]!.id as number}`);
-    expect(runs.map((r) => r.origin)).toEqual(['editor']);
+    expect(runs.map((r) => r.run)).toEqual([DEMO_RUNS.editorPaused]);
     const ci = q(
       `select count(*) as n from test_runs where project_id = ${local[0]!.project_id as number} and origin = 'ci'`,
     );
@@ -806,6 +817,23 @@ describe('evidence rules', () => {
 });
 
 describe('executions as the reporter stores them', () => {
+  test('an interrupted test ran on a lane until its run stopped, with a start and a partial duration', () => {
+    const rows =
+      q(`select c.started_at, c.duration, c.parallel_index, c.attempts, r.start_time, r.duration as run_duration
+      from test_runs_cases c join test_runs r on r.id = c.test_run_id where c.status = 'interrupted'`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.parallel_index).not.toBeNull();
+      expect(Number(row.duration)).toBeGreaterThan(0);
+      expect(Number(row.started_at)).toBeGreaterThanOrEqual(Number(row.start_time) * 1000);
+      expect(Number(row.started_at) + Number(row.duration)).toBeLessThanOrEqual(
+        Number(row.start_time) * 1000 + Number(row.run_duration),
+      );
+      const [attempt] = JSON.parse(String(row.attempts)) as Array<{ startedAt: number; duration: number }>;
+      expect(attempt).toMatchObject({ startedAt: Number(row.started_at), duration: Number(row.duration) });
+    }
+  });
+
   test('every retry pass has its failed attempt stored as its own execution, with an error', () => {
     const passes = q(`select id, test_run_id, test_case_id, browser_name from test_runs_cases
       where status = 'passed' and retries > 0`);
@@ -1721,7 +1749,7 @@ describe('the named seeded ids hold in the seed', () => {
     mobileFailing: { project: 'mobile-safari', status: 'failed' },
     dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
     dashboardPassing: { project: 'web-dashboard', status: 'passed' },
-    dashboardLeaks: { project: 'web-dashboard', status: 'failed' },
+    dashboardLeaks: { project: 'web-dashboard', status: 'passed' },
     dashboardChanges: { project: 'web-dashboard', status: 'failed' },
     dashboardCoverageRestart: { project: 'web-dashboard', status: 'failed' },
     editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },
@@ -1731,7 +1759,7 @@ describe('the named seeded ids hold in the seed', () => {
   const EXECUTIONS: Record<keyof typeof DEMO_EXECUTIONS, { title: string; status: string }> = {
     payTimeoutLatest: { title: 'should complete checkout with credit card', status: 'failed' },
     payTimeoutEarlier: { title: 'should complete checkout with credit card', status: 'failed' },
-    cartUngrouped: { title: 'should add item to cart', status: 'failed' },
+    cartNewFailure: { title: 'should add item to cart', status: 'failed' },
     cartDidNotRun: { title: 'should remove item from cart', status: 'didnotrun' },
     addressPassing: { title: 'should validate required address fields', status: 'passed' },
     payTimeoutFailingRun: { title: 'should complete checkout with credit card', status: 'failed' },
@@ -1809,7 +1837,8 @@ describe('the named seeded ids hold in the seed', () => {
       AND (SELECT count(DISTINCT f.subtype) FROM files f
         WHERE f.test_runs_case_id = c.id AND f.subtype IN ('screenshot', 'trace', 'video')) = 3`,
     payTimeoutEarlier: 'c.is_new_regression = 1',
-    cartUngrouped: `c.test_run_id = ${DEMO_RUNS.checkoutLatest} AND c.failure_cluster_id IS NULL`,
+    cartNewFailure: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}
+      AND c.failure_cluster_id IN (SELECT id FROM failure_clusters WHERE first_seen_run_id = ${DEMO_RUNS.checkoutLatest})`,
     cartDidNotRun: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
     addressPassing: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}`,
     payTimeoutFailingRun: `c.test_run_id = ${DEMO_RUNS.checkoutFailing}`,
@@ -1890,6 +1919,124 @@ describe('resource findings match the seeded reports', () => {
         run_id: number;
       }>;
       expect(occurrences.map((o) => o.run_id).sort(), finding.fingerprint).toEqual([...runIds].sort());
+    }
+  });
+});
+
+describe('environments', () => {
+  test('each story fails in one environment', () => {
+    const rows = q(`SELECT c.failure_cluster_id AS cluster, count(DISTINCT r.environment_id) AS environments
+      FROM test_runs_cases c JOIN test_runs r ON r.id = c.test_run_id
+      WHERE c.failure_cluster_id IS NOT NULL GROUP BY c.failure_cluster_id`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.environments, `cluster ${row.cluster as number}`).toBe(1);
+  });
+
+  test('the environment a project’s main runs test is the one deployed from main', () => {
+    const rows = q(`SELECT DISTINCT r.project_id AS project, e.name, e.description
+      FROM test_runs r JOIN environments e ON e.id = r.environment_id
+      WHERE r.branch = 'main' AND r.origin = 'ci' AND e.name != 'Production'`);
+    expect(rows.length).toBe(5);
+    for (const row of rows)
+      expect(row.description, `${row.name as string} of project ${row.project as number}`).toMatch(
+        /^Deployed from main\b/,
+      );
+  });
+
+  test('each repository’s commits are by the team that owns the project', () => {
+    for (const [projectId, repo] of Object.entries(SCM_REPOS))
+      for (const commit of repo.commits)
+        expect(DEMO_TEAMS[Number(projectId)]!.members, commit.sha).toContain(commit.author);
+  });
+
+  test('the developer persona ran the editor runs; the QA personas own the quarantines and the triaged clusters', () => {
+    const byName = (username: string) => demoAccess.users.find((u) => u.username === username)!;
+    const developer = byName('riley-dev');
+    const qa = [byName('quinn-qa-lead'), byName('jordan-qa')];
+    const editorRuns = q(`SELECT reporter_id FROM test_runs WHERE origin = 'editor'`);
+    expect(editorRuns.length).toBeGreaterThan(0);
+    for (const run of editorRuns) expect(run.reporter_id).toBe(developer.id);
+    const quarantines = q('SELECT created_by FROM quarantined_tests');
+    expect(quarantines.length).toBeGreaterThan(0);
+    for (const row of quarantines) expect(qa.map((u) => u.id)).toContain(row.created_by);
+    const assignees = q('SELECT DISTINCT assignee FROM failure_clusters WHERE assignee IS NOT NULL').map(
+      (row) => row.assignee,
+    );
+    expect(assignees).toEqual(expect.arrayContaining(qa.map((u) => u.name)));
+    const admin = demoAccess.users.find((u) => u.instanceRole === 'administrator')!;
+    expect(assignees.filter((name) => !qa.some((u) => u.name === name))).toEqual([admin.name]);
+  });
+
+  test('every run reports the Piwi and Playwright release, and their browsers', () => {
+    const versions = q(`SELECT DISTINCT playwright_version AS playwright, reporter_version AS reporter FROM test_runs
+      WHERE playwright_version IS NOT NULL OR reporter_version IS NOT NULL`);
+    expect(versions).toEqual([{ playwright: DEMO_PLAYWRIGHT_VERSION, reporter: DEMO_PIWI_VERSION }]);
+    const browsers = q(`SELECT DISTINCT json_extract(snapshot, '$.browserName') AS engine,
+        json_extract(snapshot, '$.browserVersion') AS version
+      FROM test_run_environment_snapshots WHERE kind = 'browser'`);
+    expect(browsers.length).toBeGreaterThan(0);
+    for (const row of browsers)
+      expect(row.version, row.engine as string).toBe(
+        DEMO_BROWSER_VERSIONS[row.engine as keyof typeof DEMO_BROWSER_VERSIONS],
+      );
+  });
+});
+
+describe('timeline markers', () => {
+  // A project's Run trend draws its last 30 runs of the default scope (the default branch, full runs, the default
+  // environment when it has one) and the markers of that environment between them; markers within an hour of each
+  // other draw as one line on a chart of two weeks.
+  test('a Run trend draws at most one marker line for three runs', () => {
+    for (const project of q('SELECT id, default_environment_id AS env FROM projects')) {
+      const env = project.env as number | null;
+      const runs = q(
+        `SELECT start_time FROM test_runs WHERE project_id = ${project.id as number}
+          AND (branch = 'main' OR branch IS NULL) AND is_full_run = 1 ${env ? `AND environment_id = ${env}` : ''}
+          ORDER BY start_time`,
+      ).slice(-30);
+      if (runs.length === 0) continue;
+      const from = Number(runs[0]!.start_time);
+      const to = Number(runs.at(-1)!.start_time);
+      const times = q(
+        `SELECT occurred_at FROM markers WHERE project_id = ${project.id as number}
+          ${env ? `AND (environment_id IS NULL OR environment_id = ${env})` : ''}`,
+      )
+        .map((row) => Number(row.occurred_at))
+        .filter((at) => at >= from && at <= to)
+        .sort((a, b) => a - b);
+      const lines = times.filter((at, i) => i === 0 || at - times[i - 1]! >= 3600).length;
+      expect(lines, `project ${project.id as number}`).toBeLessThanOrEqual(Math.ceil(runs.length / 3));
+    }
+  });
+
+  test('the deploy pipeline of a CI environment deploys the commits that ship code', () => {
+    const deploys = q(
+      `SELECT m.project_id, m."commit" FROM markers m
+        WHERE m.category = 'deploy' AND m."commit" IS NOT NULL AND m.environment != 'production'`,
+    );
+    expect(deploys.length).toBeGreaterThan(0);
+    for (const deploy of deploys) {
+      const commit = SCM_REPOS[deploy.project_id as number]!.commits.find((c) => c.sha === deploy.commit);
+      expect(commit, String(deploy.commit)).toBeTruthy();
+      expect(commit!.message, String(deploy.commit)).not.toMatch(/^(test|chore)(\(.*\))?:/);
+    }
+  });
+});
+
+describe('Test Map evidence', () => {
+  test('a success-only gap counts the requests of the newest 30 runs its detector reads', () => {
+    const gaps = q(
+      `SELECT project_id, key, evidence FROM scenario_gaps WHERE detector = 'success-only' AND project_id = 1`,
+    );
+    expect(gaps.length).toBeGreaterThan(0);
+    for (const gap of gaps) {
+      const [method, path] = String(gap.key).split(' ');
+      const [row] = q(`SELECT count(*) AS n FROM network_requests n
+        WHERE n.method = '${method}' AND n.url LIKE '%${path}' AND n.test_run_id IN (
+          SELECT id FROM test_runs WHERE project_id = ${gap.project_id as number} AND origin = 'ci' AND branch = 'main'
+            AND json_extract(metadata, '$.incident') IS NULL
+          ORDER BY start_time DESC LIMIT 30)`);
+      expect(JSON.parse(String(gap.evidence))[0], String(gap.key)).toContain(`Observed ${row!.n as number} times`);
     }
   });
 });

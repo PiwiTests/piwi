@@ -15,69 +15,7 @@ import { graphEdges, graphNodes, testCases } from '../database/schema';
 import type { DbClient } from '../database';
 import { detectIncidentalCatch, rankGap, upsertScenarioGaps } from '#shared/handlers/scenario-gaps';
 import { filePageTarget, fileRouteTarget, pageKeyMatchesTarget, routeKeyMatchesTarget } from '#shared/graph';
-
-/** A fixing change touching more files than this names no single cause. */
-const MAX_CAUSE_FILES = 3;
-
-/** File names too common to say what a file is about. */
-const GENERIC_WORDS = new Set([
-  'index',
-  'main',
-  'util',
-  'utils',
-  'helper',
-  'helpers',
-  'common',
-  'shared',
-  'types',
-  'service',
-  'services',
-  'component',
-  'components',
-  'source',
-  'app',
-  'lib',
-]);
-
-/** True when two repo paths name one file: equal, or one a path suffix of the other (a monorepo prefix). */
-function samePath(a: string, b: string): boolean {
-  return a === b || a.endsWith(`/${b}`) || b.endsWith(`/${a}`);
-}
-
-/** True when a path belongs to a test suite: a spec or test file, or a file under a tests folder. */
-export function isTestFilePath(path: string): boolean {
-  return (
-    /\.(spec|test|e2e)\.[cm]?[jt]sx?$/i.test(path) ||
-    /(^|\/)(tests?|e2e|__tests__|specs?)\//i.test(path) ||
-    /(^|\/)[^/]+\.Tests?\//.test(path)
-  );
-}
-
-/** The lower-case words of a text, camelCase and PascalCase split. */
-function words(text: string): string[] {
-  return text
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean);
-}
-
-/** The words a file's name is about: its base name's, else its folder's when the name is generic. */
-export function causeWords(path: string): string[] {
-  const parts = path.split('/').filter(Boolean);
-  const base = (parts.at(-1) ?? '').replace(/\.[^.]+$/, '').replace(/\.(post|get|put|patch|delete)$/i, '');
-  const own = words(base).filter((w) => w.length >= 4 && !GENERIC_WORDS.has(w));
-  if (own.length > 0) return own;
-  return words(parts.at(-2) ?? '').filter((w) => w.length >= 4 && !GENERIC_WORDS.has(w));
-}
-
-/** True when a test's identity text names one of the words: the same word, or one sharing its first five letters. */
-export function identityNames(identity: string, causeTerms: readonly string[]): boolean {
-  const tokens = words(identity);
-  return causeTerms.some((w) =>
-    tokens.some((t) => t === w || (w.length >= 5 && t.length >= 5 && t.slice(0, 5) === w.slice(0, 5))),
-  );
-}
+import { causeNamedByTests, incidentalCatchCauses, testIdentity } from '#shared/incidental-catch-rule';
 
 export interface FixCatchInput {
   projectId: number;
@@ -97,12 +35,8 @@ export interface FixCatchInput {
  * route or page the cause file serves). Returns whether it raised the gap.
  */
 export async function recordIncidentalCatch(db: DbClient, input: FixCatchInput): Promise<boolean> {
-  const changed = input.changedFiles ?? [];
-  if (changed.length === 0 || input.caseIds.length === 0) return false;
-  if (changed.some(isTestFilePath)) return false;
-  const diagnosed = changed.filter((file) => input.diagnosedFiles.some((d) => samePath(file, d)));
-  const causes = diagnosed.length > 0 ? diagnosed : changed;
-  if (causes.length > MAX_CAUSE_FILES) return false;
+  const causes = incidentalCatchCauses(input.changedFiles ?? [], input.diagnosedFiles);
+  if (causes.length === 0 || input.caseIds.length === 0) return false;
 
   const tests = await db
     .select({
@@ -116,19 +50,7 @@ export async function recordIncidentalCatch(db: DbClient, input: FixCatchInput):
     .from(testCases)
     .where(and(eq(testCases.projectId, input.projectId), inArray(testCases.id, input.caseIds)));
   if (tests.length === 0) return false;
-  const identities = tests.map((t) =>
-    [
-      t.title,
-      t.suitePath.replace(/\x1f/g, ' '),
-      ...(Array.isArray(t.tags) ? (t.tags as string[]) : []),
-      t.feature ?? '',
-      t.filePath,
-    ].join(' '),
-  );
-  const named = causes.some((file) => {
-    const terms = causeWords(file);
-    return terms.length > 0 && identities.some((identity) => identityNames(identity, terms));
-  });
+  const named = causeNamedByTests(causes, tests.map(testIdentity));
   if (named || (await testsReachCauses(db, input.projectId, input.caseIds, causes))) return false;
 
   const gaps = detectIncidentalCatch([

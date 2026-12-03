@@ -120,8 +120,12 @@ describe('buildFailureClues — seeded failure ranking baseline', () => {
 
   test("modalCssLocator — cluster #5's latest occurrence, .modal.is-open timeout", () => {
     const report = buildFailureClues(loadInput('modalCssLocator'));
-    // The modal's locator matched nothing and no replacement is named, so the clue stays medium and alone.
-    expect(ranking(report)).toEqual([['locator-matched-nothing', 'medium']]);
+    // The modal's locator matched nothing and no replacement is named, so that clue stays medium; the failure ran on
+    // the CI runner image before the one the pass it is compared with ran on, a weak clue after it.
+    expect(ranking(report)).toEqual([
+      ['locator-matched-nothing', 'medium'],
+      ['environment-changed', 'weak'],
+    ]);
     expect(report.clues[0]!.detail).toBe(
       "No element matched `locator('.modal.is-open')` at the failure: the page did not show it, or the locator names it differently.",
     );

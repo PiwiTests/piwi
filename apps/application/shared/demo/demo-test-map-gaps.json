@@ -1231,7 +1231,7 @@
     "class": "blind-spot",
     "key": "GET /api/me/preferences",
     "title": "GET /api/me/preferences: no error path under test",
-    "evidence": ["Observed 26 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
+    "evidence": ["Observed 27 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,
@@ -1246,7 +1246,7 @@
     "class": "blind-spot",
     "key": "GET /api/orgs/current",
     "title": "GET /api/orgs/current: no error path under test",
-    "evidence": ["Observed 63 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
+    "evidence": ["Observed 64 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,
@@ -1307,7 +1307,7 @@
     "key": "GET /api/session",
     "title": "GET /api/session: documented 401 never tested",
     "evidence": [
-      "Observed 176 times over the last 30 runs, always 200 — observed reach, no error path exercised.",
+      "Observed 177 times over the last 30 runs, always 200 — observed reach, no error path exercised.",
       "Documents 401 — never returned under test."
     ],
     "factors": {
@@ -1441,7 +1441,7 @@
     "class": "blind-spot",
     "key": "PUT /api/me/preferences",
     "title": "PUT /api/me/preferences: no error path under test",
-    "evidence": ["Observed 26 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
+    "evidence": ["Observed 27 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,

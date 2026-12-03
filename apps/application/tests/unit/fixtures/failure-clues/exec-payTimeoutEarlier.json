@@ -1,11 +1,11 @@
 {
   "execution": {
-    "id": 920,
+    "id": 923,
     "testCaseId": 1,
     "status": "failed",
     "duration": 30250,
     "browserName": "Chromium",
-    "startedAt": 1796076405905,
+    "startedAt": 1796090562905,
     "locks": ["database"],
     "shardIndex": null
   },
@@ -35,8 +35,8 @@
     "isLocatorResolutionFailure": false
   },
   "timeline": {
-    "origin": 1796076405905,
-    "end": 1796076436785,
+    "origin": 1796090562905,
+    "end": 1796090593785,
     "testStart": 0,
     "failureAt": 30000,
     "failedStep": {
@@ -352,8 +352,8 @@
     "status": "ok",
     "baseline": {
       "runId": 89,
-      "executionId": 955,
-      "startTime": 1796131064000,
+      "executionId": 958,
+      "startTime": 1796145221000,
       "environment": "staging"
     },
     "baselineNote": null,
@@ -374,7 +374,7 @@
       "url": "https://shop.example.com/api/cart",
       "status": 200,
       "duration": 74,
-      "startTime": 1796076406025,
+      "startTime": 1796090563025,
       "failure": null,
       "serverLogs": null
     },
@@ -383,7 +383,7 @@
       "url": "https://shop.example.com/api/checkout/quote",
       "status": 200,
       "duration": 28400,
-      "startTime": 1796076408385,
+      "startTime": 1796090565385,
       "failure": null,
       "serverLogs": null
     },
@@ -392,7 +392,7 @@
       "url": "https://cdn.pay.example.com/sdk.js",
       "status": 200,
       "duration": 755,
-      "startTime": 1796076406134,
+      "startTime": 1796090563134,
       "failure": null,
       "serverLogs": null
     }
@@ -401,7 +401,7 @@
     {
       "type": "warning",
       "text": "[checkout] price quote still pending after 20s — Pay stays disabled",
-      "timestamp": 1796076428425,
+      "timestamp": 1796090585425,
       "location": "https://shop.example.com/assets/checkout-D4kXqz.js:0:48210"
     }
   ],
@@ -409,7 +409,7 @@
     {
       "type": "confirm",
       "message": "Your session is about to expire. Stay signed in?",
-      "closedAt": 1796076435755
+      "closedAt": 1796090592755
     }
   ],
   "browserPeers": [
@@ -420,132 +420,132 @@
   ],
   "workerExecutions": [
     {
-      "id": 920,
+      "id": 923,
       "testCaseId": 1,
       "title": "should complete checkout with credit card",
       "status": "failed",
-      "startedAt": 1796076405905
+      "startedAt": 1796090562905
     },
     {
-      "id": 928,
+      "id": 931,
       "testCaseId": 9,
       "title": "should apply discount code",
       "status": "passed",
-      "startedAt": 1796076436355
+      "startedAt": 1796090593355
     }
   ],
   "lockHolders": [
     {
-      "id": 920,
+      "id": 923,
       "title": "should complete checkout with credit card",
       "status": "failed",
-      "startedAt": 1796076405905,
+      "startedAt": 1796090562905,
       "duration": 30250,
-      "shardIndex": null,
-      "locks": ["database"]
-    },
-    {
-      "id": 921,
-      "title": "should complete checkout with PayPal",
-      "status": "failed",
-      "startedAt": 1796076405905,
-      "duration": 30250,
-      "shardIndex": null,
-      "locks": ["database", "external-api"]
-    },
-    {
-      "id": 922,
-      "title": "should complete checkout with Apple Pay",
-      "status": "failed",
-      "startedAt": 1796076405905,
-      "duration": 11404,
-      "shardIndex": null,
-      "locks": ["database", "external-api"]
-    },
-    {
-      "id": 923,
-      "title": "should show error for expired card",
-      "status": "skipped",
-      "startedAt": 1796076405905,
-      "duration": 0,
       "shardIndex": null,
       "locks": ["database"]
     },
     {
       "id": 924,
-      "title": "should show error for invalid CVV",
+      "title": "should complete checkout with PayPal",
+      "status": "failed",
+      "startedAt": 1796090562905,
+      "duration": 30250,
+      "shardIndex": null,
+      "locks": ["database", "external-api"]
+    },
+    {
+      "id": 925,
+      "title": "should complete checkout with Apple Pay",
+      "status": "failed",
+      "startedAt": 1796090562905,
+      "duration": 11404,
+      "shardIndex": null,
+      "locks": ["database", "external-api"]
+    },
+    {
+      "id": 926,
+      "title": "should show error for expired card",
       "status": "skipped",
-      "startedAt": 1796076436355,
+      "startedAt": 1796090562905,
       "duration": 0,
       "shardIndex": null,
       "locks": ["database"]
     },
     {
-      "id": 925,
+      "id": 927,
+      "title": "should show error for invalid CVV",
+      "status": "skipped",
+      "startedAt": 1796090593355,
+      "duration": 0,
+      "shardIndex": null,
+      "locks": ["database"]
+    },
+    {
+      "id": 928,
       "title": "should add item to cart",
       "status": "passed",
-      "startedAt": 1796076436355,
+      "startedAt": 1796090593355,
       "duration": 3719,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 926,
+      "id": 929,
       "title": "should remove item from cart",
       "status": "passed",
-      "startedAt": 1796076417509,
+      "startedAt": 1796090574509,
       "duration": 3623,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 927,
+      "id": 930,
       "title": "should update item quantity",
       "status": "passed",
-      "startedAt": 1796076405905,
+      "startedAt": 1796090562905,
       "duration": 3667,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 928,
+      "id": 931,
       "title": "should apply discount code",
       "status": "passed",
-      "startedAt": 1796076436355,
+      "startedAt": 1796090593355,
       "duration": 4105,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 929,
+      "id": 932,
       "title": "should display cart total correctly",
       "status": "passed",
-      "startedAt": 1796076440274,
+      "startedAt": 1796090597274,
       "duration": 3964,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 930,
+      "id": 933,
       "title": "should fill and save shipping address",
       "status": "passed",
-      "startedAt": 1796076421332,
+      "startedAt": 1796090578332,
       "duration": 3856,
       "shardIndex": null,
       "locks": []
     },
     {
-      "id": 931,
+      "id": 934,
       "title": "should validate required address fields",
       "status": "passed",
-      "startedAt": 1796076409772,
+      "startedAt": 1796090566772,
       "duration": 3381,
       "shardIndex": null,
       "locks": []
     }
   ],
   "cluster": {
-    "fixCommit": "demo001",
+    "fixCommit": "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4",
     "fixLandedRunId": 86,
     "fixVerification": "regressed"
   },
@@ -572,7 +572,7 @@
       "route": "POST /api/checkout/quote",
       "thresholdMs": 28400,
       "lift": 24.166666666666668,
-      "executionIds": [1140, 1049, 1009, 920]
+      "executionIds": [1143, 1052, 1012, 923]
     },
     {
       "id": "alongside:11",
@@ -596,7 +596,7 @@
       "sharedRoutes": [],
       "approximate": false,
       "lift": 24.166666666666668,
-      "executionIds": [1140, 1049, 1009, 920]
+      "executionIds": [1143, 1052, 1012, 923]
     },
     {
       "id": "load",
@@ -616,7 +616,7 @@
       "conditionLabel": "CPU ×4",
       "thresholdCount": 6,
       "lift": 19.333333333333332,
-      "executionIds": [1049, 1009, 920]
+      "executionIds": [1052, 1012, 923]
     },
     {
       "id": "alongside:7",
@@ -640,7 +640,7 @@
       "sharedRoutes": [],
       "approximate": false,
       "lift": 4.833333333333333,
-      "executionIds": [1049, 1009, 920]
+      "executionIds": [1052, 1012, 923]
     },
     {
       "id": "alongside:12",
@@ -664,7 +664,7 @@
       "sharedRoutes": [],
       "approximate": false,
       "lift": 3.4523809523809526,
-      "executionIds": [1140, 1049, 1009, 920]
+      "executionIds": [1143, 1052, 1012, 923]
     }
   ]
 }

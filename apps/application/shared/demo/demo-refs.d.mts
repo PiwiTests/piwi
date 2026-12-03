@@ -27,7 +27,7 @@ export declare const DEMO_RUNS: Readonly<{
 export declare const DEMO_EXECUTIONS: Readonly<{
   payTimeoutLatest: number;
   payTimeoutEarlier: number;
-  cartUngrouped: number;
+  cartNewFailure: number;
   cartDidNotRun: number;
   addressPassing: number;
   payTimeoutFailingRun: number;
