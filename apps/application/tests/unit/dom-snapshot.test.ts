@@ -1164,6 +1164,66 @@ describe('withPageInteraction — the reporter’s focus, hover and selection', 
     });
   });
 
+  test('the page at an input is the page’s own frame, of the step or of a library call it ran', () => {
+    const frame = (callId: string, phase: string, main: boolean, text: string) => ({
+      type: 'frame-snapshot',
+      snapshot: {
+        callId,
+        phase,
+        pageId: 'page@1',
+        frameId: main ? 'main' : 'child',
+        isMainFrame: main,
+        html: ['HTML', {}, ['BODY', {}, text]],
+      },
+    });
+    const parse = (events: object[]) => parseTraceTexts([events.map((e) => JSON.stringify(e)).join('\n')]);
+    const exact = (parsed: ParsedTraceData, callId: string, phase: 'before' | 'action' | 'after') =>
+      extractDomSnapshot(parsed, 1_000_000, {}, { callId, phase, exact: true });
+
+    // Only an iframe was captured at the input: the page itself was not.
+    const childOnly = parse([
+      { type: 'before', callId: 'x@1', class: 'Frame', method: 'click', startTime: 1, pageId: 'page@1', params: {} },
+      frame('x@1', 'before', true, 'main before'),
+      frame('x@1', 'action', false, 'child at the input'),
+      { type: 'after', callId: 'x@1', endTime: 2 },
+    ]);
+    expect(exact(childOnly, 'x@1', 'action')).toEqual({ status: 'no-snapshot' });
+
+    // A runner step of two library calls: the second captured the input, and the step's page at the input is its.
+    const step = parse([
+      { type: 'before', callId: 'pw:api@5', class: 'Test', method: 'step', apiName: 'click', startTime: 1 },
+      {
+        type: 'before',
+        callId: 'call@1',
+        class: 'Frame',
+        method: 'waitForSelector',
+        stepId: 'pw:api@5',
+        startTime: 1,
+        pageId: 'page@1',
+        params: {},
+      },
+      frame('call@1', 'before', true, 'first before'),
+      { type: 'screenshot', callId: 'call@1', phase: 'before', file: 'screenshots/call@1-before.png' },
+      { type: 'after', callId: 'call@1', endTime: 2 },
+      {
+        type: 'before',
+        callId: 'call@2',
+        class: 'Frame',
+        method: 'click',
+        stepId: 'pw:api@5',
+        startTime: 2,
+        pageId: 'page@1',
+        params: {},
+      },
+      { type: 'input', callId: 'call@2', point: { x: 3, y: 3 } },
+      frame('call@2', 'action', true, 'second at the input'),
+      { type: 'after', callId: 'call@2', endTime: 3 },
+      { type: 'after', callId: 'pw:api@5', endTime: 3 },
+    ]);
+    expect(exact(step, 'pw:api@5', 'action').html).toContain('second at the input');
+    expect(exact(step, 'pw:api@5', 'before').html).toContain('first before');
+  });
+
   test('a moment asked for exactly has no ARIA tree in its place', async () => {
     const aria = '- button "Pay"';
     const moment = { callId: 'call@1', phase: 'before' as const };
@@ -1357,5 +1417,40 @@ describe('snapshotMomentFromQuery', () => {
       callId: 'call@17',
       phase: 'before',
     });
+  });
+
+  test('reads a moment asked for exactly that it cannot name as none, never the failure-time page', () => {
+    const data = parseTraceTexts([
+      [
+        {
+          type: 'before',
+          callId: 'call@1',
+          class: 'Frame',
+          method: 'click',
+          startTime: 1,
+          pageId: 'page@1',
+          params: {},
+        },
+        {
+          type: 'frame-snapshot',
+          snapshot: { callId: 'call@1', phase: 'after', frameId: 'f', isMainFrame: true, html: ['HTML', {}] },
+        },
+        { type: 'after', callId: 'call@1', endTime: 2 },
+      ]
+        .map((e) => JSON.stringify(e))
+        .join('\n'),
+    ]);
+    for (const query of [
+      { callId: 'call@1', phase: 'during', exact: '1' },
+      { callId: 'call@1', exact: '1' },
+      { callId: 'x'.repeat(201), phase: 'after', exact: '1' },
+    ]) {
+      const at = snapshotMomentFromQuery(query);
+      expect(at?.exact).toBe(true);
+      expect(extractDomSnapshot(data, 1_000_000, {}, at).status).toBe('no-snapshot');
+    }
+    expect(
+      extractDomSnapshot(data, 1_000_000, {}, snapshotMomentFromQuery({ callId: 'call@1', phase: 'during' })).status,
+    ).toBe('ok');
   });
 });

@@ -127,9 +127,9 @@ function domMoments(parsed: ParsedTraceData): Map<string, { phases: Set<TraceSna
   for (const snapshot of parsed.frameSnapshots) {
     if (snapshot.isMainFrame === false) continue;
     const moment = frameSnapshotMoment(snapshot);
-    if (!moment || !(PHASES as readonly string[]).includes(moment.phase)) continue;
+    if (!moment) continue;
     const entry = moments.get(moment.callId) ?? moments.set(moment.callId, { phases: new Set() }).get(moment.callId)!;
-    entry.phases.add(moment.phase as TraceSnapshotPhase);
+    entry.phases.add(moment.phase);
     entry.pageId ??= snapshot.pageId;
   }
   return moments;

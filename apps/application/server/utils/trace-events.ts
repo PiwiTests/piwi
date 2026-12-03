@@ -8,6 +8,7 @@
  *
  * We only parse what is useful for the diagnosis context and DOM snapshots.
  */
+import { snapshotPhase, type SnapshotPhase } from '@piwitests/core/live-inspect';
 import { hideSecretsInText } from '@piwitests/core/mask';
 import { hideTypedStepTitle, stepLabel } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
@@ -911,24 +912,42 @@ export function capturingAction(actions: readonly TraceAction[], callId: string)
   return captured ?? ranFor ?? runner;
 }
 
-/** A frame snapshot's action and phase: from its own fields, else from its `<phase>@<callId>` name. */
-export function frameSnapshotMoment(snapshot: TraceFrameSnapshot): { callId: string; phase: string } | null {
-  if (snapshot.callId && snapshot.phase) return { callId: snapshot.callId, phase: snapshot.phase };
-  const name = snapshot.snapshotName;
-  const at = name ? name.indexOf('@') : -1;
-  if (!name || at <= 0) return null;
-  // Before 1.63 the snapshot at the input is named `input@…`; it is the `action` phase.
-  const phase = name.slice(0, at);
-  return { phase: phase === 'input' ? 'action' : phase, callId: name.slice(at + 1) };
+/**
+ * A frame snapshot's action and moment: from its own fields, else from its `<phase>@<callId>` name (`input@…` before
+ * 1.63 is the `action` moment), or null for a snapshot of no moment.
+ */
+export function frameSnapshotMoment(snapshot: TraceFrameSnapshot): { callId: string; phase: SnapshotPhase } | null {
+  const phase = snapshotPhase(snapshot as unknown as Record<string, unknown>);
+  const name = snapshot.snapshotName ?? '';
+  const callId = snapshot.callId ?? (name.indexOf('@') > 0 ? name.slice(name.indexOf('@') + 1) : '');
+  return phase && callId ? { callId, phase } : null;
 }
 
-/** The name of the snapshot of an action's page at its input (`action@…`, `input@…` before 1.63), or undefined. */
-export function inputSnapshotName(snapshots: readonly TraceFrameSnapshot[], callId: string): string | undefined {
-  const at = (s: TraceFrameSnapshot) => {
-    const moment = frameSnapshotMoment(s);
-    return moment?.phase === 'action' && moment.callId === callId && !!s.snapshotName;
-  };
-  return (snapshots.find((s) => at(s) && s.isMainFrame !== false) ?? snapshots.find(at))?.snapshotName;
+/**
+ * The name of the page's own snapshot (its main frame's) of a moment of an action, from the first of `callIds` that
+ * has one: a runner step's id, then the library calls it ran; undefined when none has one.
+ */
+export function momentSnapshotName(
+  snapshots: readonly TraceFrameSnapshot[],
+  callIds: readonly string[],
+  phase: SnapshotPhase,
+): string | undefined {
+  for (const callId of callIds) {
+    const found = snapshots.find((s) => {
+      if (s.isMainFrame === false || !s.snapshotName) return false;
+      const moment = frameSnapshotMoment(s);
+      return moment?.phase === phase && moment.callId === callId;
+    });
+    if (found) return found.snapshotName;
+  }
+  return undefined;
+}
+
+/** The ids whose snapshots are an action's: its own, then, for a runner step, those of the library calls it ran. */
+export function snapshotCallIds(actions: readonly TraceAction[], callId: string): string[] {
+  const ids = new Set([callId]);
+  for (const action of actions) if (action.class !== 'Test' && action.stepId === callId) ids.add(action.callId);
+  return [...ids];
 }
 
 /** Whether an action holds a screenshot, an accessibility tree or a pointer of its own. */

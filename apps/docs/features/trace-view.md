@@ -1,6 +1,6 @@
 ---
 title: Trace view
-description: "Read a failed Playwright test's trace in the dashboard: every action, the page before and after each one, and what each call did."
+description: "Read a failed Playwright test's trace in the dashboard: every action, the page before, at the input of and after each one, and what each call did."
 lang: en-US
 ---
 
@@ -8,8 +8,8 @@ lang: en-US
 
 <Needs reporter />
 
-The trace view reads one execution's Playwright trace: every action the test ran, the page before and after each one,
-and what each call did. **Open trace**, atop the [evidence card](./evidence), opens it at
+The trace view reads one execution's Playwright trace: every action the test ran, the page before, at the input of and
+after each one, and what each call did. **Open trace**, atop the [evidence card](./evidence), opens it at
 `/test-run-cases/:id/trace`. The **Screen** tab's list of traces also opens it, beside **Download**. An execution has a
 trace when Playwright kept one (`trace: 'retain-on-failure'` or `'on-first-retry'`, see
 [the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server, and the page reads
