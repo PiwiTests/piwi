@@ -44,4 +44,31 @@ test.describe('Relative times', () => {
     ).toBeVisible();
     expect(hydrationErrors).toEqual([]);
   });
+
+  test("the run header's start keeps up with the clock while the page stays open", async ({ page, request }) => {
+    const start = Date.now();
+    const submitted = await retryPost(request, '/api/test-runs/submit', {
+      data: {
+        projectName: PROJECT.RELATIVE_TIMES,
+        status: 'passed',
+        startTime: new Date(start).toISOString(),
+        duration: 1000,
+        totalTests: 1,
+        passedTests: 1,
+        failedTests: 0,
+        skippedTests: 0,
+        testCases: [{ title: 'opens', status: 'passed', duration: 1000, location: 'tests/run.spec.ts:1:1' }],
+      },
+    });
+    expect(submitted.ok()).toBeTruthy();
+    const { runId } = (await submitted.json()) as { runId: number };
+    await page.clock.install({ time: start + 5 * 60 * 1000 });
+
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await expect(page.getByText('Started 5 minutes ago')).toBeVisible();
+
+    await page.clock.fastForward('15:00');
+    await expect(page.getByText('Started 20 minutes ago')).toBeVisible();
+  });
 });

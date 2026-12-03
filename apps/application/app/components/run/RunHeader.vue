@@ -234,7 +234,7 @@ const runEnded = computed(
   () =>
     !!props.testRun && !['running', 'initializing', 'finalizing'].includes(props.testRun.status) && !props.finalizing,
 );
-/** The clock "Started … ago" is measured against: it ticks, so the label keeps up while the page stays open. */
+/** The clock the header's "… ago" texts are measured against: it ticks, so they keep up while the page stays open. */
 const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
 /** How long ago the run started, in words, measured against `clock`. */
 const startedAgo = computed(() => formatRelativeTime(props.testRun?.startTime, clock.value));
@@ -744,7 +744,7 @@ function onLabelKeydown(e: KeyboardEvent) {
           {{ describeKeep(testRun) }}
           <ClientOnly>
             <span class="text-muted" :title="prettyDateFormat(testRun.keptAt)">
-              · {{ formatRelativeTime(testRun.keptAt) }}</span
+              · {{ formatRelativeTime(testRun.keptAt, clock) }}</span
             >
           </ClientOnly>
         </span>
