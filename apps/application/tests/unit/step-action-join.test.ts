@@ -5,12 +5,14 @@ import { joinStepsToActions, type JoinAction } from '../../shared/step-action-jo
 import { parseTraceTexts, traceFileRank } from '../../server/utils/trace-events';
 import { buildTimelineTraceActions, parseNetworkTexts, parseStacksTexts } from '../../server/utils/trace-insights';
 import { buildTraceModel } from '../../server/utils/trace-model';
+import { categorizeStep } from '@piwitests/core/step-analysis';
+import type { TraceModelAction } from '../../types/api';
 import { parseZipSync } from '../utils/zip';
 
 const SPEC = '/srv/e2e/tests/cart.spec.ts';
 
-function action(id: string, title: string, line: number | null, kind = 'api', column = 5): JoinAction {
-  return { id, title, kind, location: line == null ? null : { file: SPEC, line, column } };
+function action(id: string, title: string, line: number | null, kind = 'api', column = 5, start?: number): JoinAction {
+  return { id, title, kind, start, location: line == null ? null : { file: SPEC, line, column } };
 }
 
 describe('joinStepsToActions', () => {
@@ -71,6 +73,83 @@ describe('joinStepsToActions', () => {
     expect(joinStepsToActions(steps, actions)).toEqual(['call@61', 'call@54', 'call@56']);
   });
 
+  test('past the gap the step cap leaves, a step takes the action that started with it', () => {
+    // 600 iterations of one call; the cap kept the first 499, a marker, and the failing last one.
+    const click = "Click getByRole('row')";
+    const actions = Array.from({ length: 600 }, (_, i) => action(`call@${i + 1}`, click, 9, 'api', 7, 1_000 + i * 10));
+    const step = (i: number) => ({
+      title: click,
+      category: 'action',
+      location: `${SPEC}:9:7`,
+      startTime: 1_000 + i * 10,
+    });
+    const steps = [
+      ...Array.from({ length: 499 }, (_, i) => step(i)),
+      { title: '100 steps not stored', category: 'piwi:dropped' },
+      step(599),
+    ];
+    const joined = joinStepsToActions(steps, actions);
+    expect(joined[0]).toBe('call@1');
+    expect(joined[498]).toBe('call@499');
+    expect(joined[499]).toBeNull();
+    expect(joined[500]).toBe('call@600');
+  });
+
+  test('steps that ran at once each take the action that started with them, whatever order they are stored in', () => {
+    // Two test.steps in Promise.all call one helper: B's click starts first, A's step is stored first.
+    const click = "Click getByRole('button')";
+    const actions = [
+      action('s@A', 'user A', 4, 'step', 3, 100),
+      action('s@B', 'user B', 5, 'step', 3, 100),
+      action('call@B', click, 20, 'api', 9, 101),
+      action('call@A', click, 20, 'api', 9, 103),
+    ];
+    const steps = [
+      { title: 'user A', category: 'test.step', location: `${SPEC}:4:3`, startTime: 100 },
+      { title: click, category: 'action', location: `${SPEC}:20:9`, startTime: 103 },
+      { title: 'user B', category: 'test.step', location: `${SPEC}:5:3`, startTime: 100 },
+      { title: click, category: 'action', location: `${SPEC}:20:9`, startTime: 101 },
+    ];
+    expect(joinStepsToActions(steps, actions)).toEqual(['s@A', 'call@A', 's@B', 'call@B']);
+  });
+
+  test('pairs in order when the steps and the trace ran on clocks that do not overlap', () => {
+    const click = "Click getByRole('row')";
+    const actions = [1, 2, 3].map((n) => action(`call@${n}`, click, 9, 'api', 7, 5_000_000 + n));
+    const steps = [3, 2, 1].map((n) => ({ title: click, category: 'action', location: `${SPEC}:9:7`, startTime: n }));
+    expect(joinStepsToActions(steps, actions)).toEqual(['call@1', 'call@2', 'call@3']);
+  });
+
+  test('joins a call site written under another root, by its folder and file name', () => {
+    const step = { title: 'Click', category: 'action', location: '/merge/root/tests/cart.spec.ts:9:7' };
+    const trace = {
+      id: 'call@1',
+      title: 'Click',
+      kind: 'api',
+      location: { file: '/shard/root/tests/cart.spec.ts', line: 9, column: 7 },
+    };
+    expect(joinStepsToActions([step], [trace])).toEqual(['call@1']);
+    const otherFolder = { ...trace, location: { ...trace.location, file: '/shard/root/e2e/cart.spec.ts' } };
+    expect(joinStepsToActions([step], [otherFolder])).toEqual([null]);
+  });
+
+  test('scans each candidate once: a long loop whose titles never match stays fast', () => {
+    const actions = Array.from({ length: 10_000 }, (_, i) =>
+      action(`call@${i}`, 'Fill "<hidden>" getByLabel(\'Qty\')', 9, 'api', 7, 1_000 + i),
+    );
+    const steps = Array.from({ length: 5_000 }, (_, i) => ({
+      title: `Fill "${i}"`,
+      category: 'input',
+      location: `${SPEC}:9:7`,
+      startTime: 1_000 + i * 2,
+    }));
+    const started = performance.now();
+    const joined = joinStepsToActions(steps, actions);
+    expect(performance.now() - started).toBeLessThan(2_000);
+    expect(joined[0]).toBe('call@0');
+    expect(joined[4_999]).toBe('call@9998');
+  });
+
   test('an action joins one step at most', () => {
     const step = { title: "Click getByRole('button')", category: 'pw:api', location: `${SPEC}:5:5` };
     const renamed = { ...step, title: 'Click the button' };
@@ -102,7 +181,8 @@ function timelineActions(fixture: string) {
   };
 }
 
-const CATEGORIES: Record<string, string> = {
+/** Playwright's category of a step, from the kind of action it ran as. */
+const PLAYWRIGHT_CATEGORIES: Record<string, string> = {
   step: 'test.step',
   hook: 'hook',
   fixture: 'fixture',
@@ -111,20 +191,58 @@ const CATEGORIES: Record<string, string> = {
   api: 'pw:api',
 };
 
+/**
+ * The steps the reporter would store for a trace's actions: depth first, each child under its parent, with the
+ * reporter's own category, the typed text a trace hides shown, the target in the subtitle and a start time 1 ms off.
+ */
+function reporterSteps(actions: readonly TraceModelAction[]) {
+  const children = new Map<string | undefined, TraceModelAction[]>();
+  for (const a of actions) {
+    const parent = a.parentId && actions.some((p) => p.id === a.parentId) ? a.parentId : undefined;
+    children.set(parent, [...(children.get(parent) ?? []), a]);
+  }
+  const ordered: TraceModelAction[] = [];
+  const visit = (parent: string | undefined) => {
+    for (const a of children.get(parent) ?? []) {
+      ordered.push(a);
+      visit(a.id);
+    }
+  };
+  visit(undefined);
+  return ordered.map((a) => {
+    const target = /\s((?:getBy|locator\(|page\.).*)$/.exec(a.title);
+    const title = (target ? a.title.slice(0, target.index) : a.title).replace('"<hidden>"', '"typed"');
+    return {
+      id: a.id,
+      title,
+      subtitle: target?.[1],
+      category: categorizeStep(title, PLAYWRIGHT_CATEGORIES[a.kind]),
+      location: a.location ? `${a.location.file}:${a.location.line}:${a.location.column}` : undefined,
+      startTime: a.start + 1,
+    };
+  });
+}
+
 describe('the timeline actions of a recorded trace', () => {
   test.each(['trace-evidence-1.65.zip', 'trace-aria-screen-1.63.zip', 'trace-live-state-1.60.zip'])(
-    '%s: every action keeps its model id, and steps written as the reporter writes them join their own',
+    '%s: every action keeps its model id, and the steps the reporter would store join their own',
     (fixture) => {
       const { model, actions } = timelineActions(fixture);
       expect(actions.map((a) => a.id)).toEqual(model.actions.map((a) => a.id));
-      const steps = model.actions.map((a) => ({
-        title: a.title,
-        category: CATEGORIES[a.kind],
-        location: a.location ? `${a.location.file}:${a.location.line}:${a.location.column}` : undefined,
-      }));
-      expect(joinStepsToActions(steps, actions)).toEqual(model.actions.map((a) => a.id));
+      const steps = reporterSteps(model.actions);
+      expect(joinStepsToActions(steps, actions)).toEqual(steps.map((s) => s.id));
     },
   );
+
+  test('an assertion with no stack of its own in the .stacks file takes the one it recorded inline', () => {
+    const { model, actions } = timelineActions('trace-evidence-1.65.zip');
+    const inline = model.actions.filter((a) => a.kind === 'expect' && a.has.stack);
+    expect(inline.length).toBeGreaterThan(0);
+    for (const a of inline) {
+      const frames = actions.find((t) => t.id === a.id)?.frames;
+      expect(frames?.[0]?.line, a.title).toBe(a.location?.line);
+    }
+  });
 
   test('a runner action takes the call stack of the library call that ran for it', () => {
     // Before 1.65 a runner action has an id of its own, and the stack is the library call's.

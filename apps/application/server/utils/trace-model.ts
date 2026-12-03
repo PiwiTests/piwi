@@ -54,6 +54,8 @@ export interface TraceModelInput {
   stacks: TraceStacksIndex | null;
   /** Whether the trace embeds any source file, in either layout (`src/` or `resources/src@`). */
   embedsSources: boolean;
+  /** The most actions listed: `MAX_MODEL_ACTIONS` by default. */
+  maxActions?: number;
 }
 
 const RUNNER_KINDS: Record<string, TraceActionKind> = {
@@ -360,7 +362,7 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
         return page;
       })
       .sort((a, b) => a.firstSeen - b.firstSeen),
-    actions: actions.slice(0, MAX_MODEL_ACTIONS),
+    actions: actions.slice(0, input.maxActions ?? MAX_MODEL_ACTIONS),
     events,
     errors: parsed.errors
       .slice(0, 100)

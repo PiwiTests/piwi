@@ -418,6 +418,43 @@ describe('buildFailureTimeline', () => {
       expect(tl.lanes.steps[0]!.actionId).toBe('call@4');
     });
 
+    test('a step whose action has no stack takes the frames of the first action called on its line', () => {
+      // `expect(await cart.total()).toBe(5)`: the assertion records no stack, the evaluate on its line does.
+      const at = { file: '/srv/e2e/pages/cart.ts', line: 20, column: 12 };
+      const tl = buildFailureTimeline({
+        startedAt: T0,
+        duration: 1_000,
+        status: 'passed',
+        specFile: 'tests/cart.spec.ts',
+        steps: [
+          {
+            title: 'Expect "toBe"',
+            category: 'assertion',
+            duration: 10,
+            startTime: T0,
+            location: '/srv/e2e/pages/cart.ts:20:12',
+          },
+        ],
+        traceActions: [
+          {
+            id: 'call@7',
+            title: 'Evaluate',
+            kind: 'api',
+            location: { ...at, column: 30 },
+            frames: [
+              { file: 'pages/cart.ts', line: 20, function: 'CartPage.total', inProject: true },
+              { file: 'tests/cart.spec.ts', line: 30, function: 'test body', inProject: true },
+            ],
+          },
+          { id: 'call@8', title: 'Expect "toBe"', kind: 'expect', location: at },
+        ],
+      });
+      const step = tl.lanes.steps[0]!;
+      expect(step.actionId).toBe('call@8');
+      expect(step.origin?.function).toBe('CartPage.total');
+      expect(step.origin?.chain[0]?.line).toBe(30);
+    });
+
     test('falls back to the reporter call-site location when there is no trace', () => {
       const tl = buildFailureTimeline({
         startedAt: T0,

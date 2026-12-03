@@ -29,7 +29,13 @@ import {
   type TraceSourceReader,
   type TraceStacksIndex,
 } from '~~/server/utils/trace-insights';
-import { buildTraceActionDetails, buildTraceModel, isTraceActionId, traceCallLogs } from '~~/server/utils/trace-model';
+import {
+  buildTraceActionDetails,
+  buildTraceModel,
+  isTraceActionId,
+  MAX_MODEL_ACTIONS,
+  traceCallLogs,
+} from '~~/server/utils/trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
 import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { ariaJsonToText } from '#shared/aria-json';
@@ -54,6 +60,8 @@ interface DemoTraceBundle {
   embedsSources: boolean;
   /** The trace model, once a view has built it. */
   model?: TraceModel;
+  /** The trace model listing every action, once the Timeline needed more than `model` lists. */
+  fullModel?: TraceModel;
   /** What the call log of each action says, once the attempt diff has read it. */
   callLogs?: AttemptCallLogs;
   /** Bytes of an `aria/*`, `screenshots/*` or `screencast/*` entry, or null when absent. */
@@ -169,6 +177,19 @@ function demoTraceModelOf(bundle: DemoTraceBundle, parsed: ParsedTraceData): Tra
   return bundle.model;
 }
 
+/** The trace model listing every action, which the Timeline's join reads (mirrors `fullTraceModelOf`). */
+function demoFullTraceModelOf(bundle: DemoTraceBundle, parsed: ParsedTraceData): TraceModel {
+  const model = demoTraceModelOf(bundle, parsed);
+  if (model.actions.length < MAX_MODEL_ACTIONS) return model;
+  bundle.fullModel ??= buildTraceModel(parsed, {
+    network: bundle.network,
+    stacks: bundle.stacks,
+    embedsSources: bundle.embedsSources,
+    maxActions: Infinity,
+  });
+  return bundle.fullModel;
+}
+
 /** GET /api/test-run-cases/:id/trace-model — mirrors trace-model.get.ts. */
 export async function apiGetDemoTraceModel(testRunsCaseId: number): Promise<TraceModelResponse> {
   const { path } = await resolveCaseTrace(testRunsCaseId);
@@ -182,7 +203,7 @@ export async function demoTraceTimelineActions(testRunsCaseId: number): Promise<
   const { path, filePath } = await resolveCaseTrace(testRunsCaseId);
   const bundle = path ? await getTraceBundle(path) : null;
   if (!bundle?.parsed) return null;
-  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, demoTraceModelOf(bundle, bundle.parsed), {
+  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, demoFullTraceModelOf(bundle, bundle.parsed), {
     knownTestFilePath: filePath,
   });
 }

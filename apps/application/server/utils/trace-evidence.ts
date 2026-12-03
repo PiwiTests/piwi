@@ -55,7 +55,7 @@ import type {
   TraceNetworkResponse,
   TraceSnapshotsResponse,
 } from '../../types/api';
-import { buildTraceActionDetails, buildTraceModel, traceCallLogs } from './trace-model';
+import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallLogs } from './trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
 import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
@@ -94,6 +94,8 @@ interface TraceBundle {
   snapshotView?: TraceSnapshotsResponse;
   /** The trace model, once a view has built it. */
   model?: TraceModel;
+  /** The trace model listing every action, once the Timeline needed more than `model` lists. */
+  fullModel?: TraceModel;
   /** What the call log of each action says, once the attempt diff has read it. */
   callLogs?: AttemptCallLogs;
 }
@@ -463,7 +465,7 @@ export async function getTraceTimelineActionsFromBlob(
 ): Promise<TimelineTraceAction[]> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle?.parsed) return [];
-  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, traceModelOf(bundle, bundle.parsed), {
+  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, fullTraceModelOf(bundle, bundle.parsed), {
     knownTestFilePath,
   });
 }
@@ -539,6 +541,19 @@ function traceModelOf(bundle: TraceBundle, parsed: ParsedTraceData): TraceModel 
     embedsSources: bundle.embedsSources,
   });
   return bundle.model;
+}
+
+/** The trace model listing every action, which the Timeline's join reads: the cached model when it lists them all. */
+function fullTraceModelOf(bundle: TraceBundle, parsed: ParsedTraceData): TraceModel {
+  const model = traceModelOf(bundle, parsed);
+  if (model.actions.length < MAX_MODEL_ACTIONS) return model;
+  bundle.fullModel ??= buildTraceModel(parsed, {
+    network: bundle.network,
+    stacks: bundle.stacks,
+    embedsSources: bundle.embedsSources,
+    maxActions: Infinity,
+  });
+  return bundle.fullModel;
 }
 
 /** What a stored trace holds: its actions, pages and events (`TraceModel`). */
