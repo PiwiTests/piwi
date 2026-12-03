@@ -95,8 +95,8 @@ Never captured, so it cannot leak:
   keys and their value lengths, and cookie names with their flags. Never the values. Focus, mouse and
   selection name elements, never values or selected text. A URL fragment's credentials are masked
   (`#access_token=[masked]`).
-- **Sensitive headers.** `Authorization`, `Cookie` and friends are masked server-side in Piwi's trace
-  network view, as are token-shaped strings in URLs, bodies and [test errors](/reference/test-metadata#test-errors).
+- **Sensitive headers.** Piwi's trace network view masks `Authorization`, `Cookie` and friends, and hides
+  credentials in request addresses, headers, bodies and [test errors](/reference/test-metadata#test-errors), server-side.
   Piwi stores the trace file split and compressed but with its content unchanged, so the trace viewer and a
   downloaded trace still show them.
 - **Backend logs, in production.** The [backend-log integrations](./backend-logs) emit their header only

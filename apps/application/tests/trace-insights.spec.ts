@@ -1,6 +1,7 @@
 import { test, expect, type APIRequestContext } from './fixtures';
 import { createHash } from 'crypto';
 import { PROJECT } from '#shared/test-project-names';
+import { HIDDEN_VALUE } from '@piwitests/core/mask';
 import { buildZip } from '../server/utils/trace-zip';
 
 function sha1(text: string): string {
@@ -197,10 +198,11 @@ test.describe('Trace insights — full network trace', () => {
       bodySha1: BODY_SHA1,
       bodyPreviewable: true,
     });
-    // The Authorization value must never leave the server; the post data's JWT is masked.
+    // The Authorization value must never leave the server; the post data's token is hidden.
     expect(payment.requestHeaders).toContainEqual({ name: 'Authorization', value: '[masked]' });
     expect(JSON.stringify(body)).not.toContain('super-secret-value');
-    expect(payment.requestPostData).toContain('[masked-token]');
+    expect(payment.requestPostData).toContain(`"token":"${HIDDEN_VALUE}"`);
+    expect(payment.requestPostData).not.toContain(JWT_SHAPED);
 
     expect(body.failingWindow).toMatchObject({ start: 100 });
   });
@@ -216,7 +218,7 @@ test.describe('Trace insights — full network trace', () => {
       expect(body.status).toBe('ok');
       expect(body.kind).toBe('json');
       expect(body.content).toContain('"error": "internal"');
-      expect(body.content).toContain('[masked-token]');
+      expect(body.content).toContain(`"token": "${HIDDEN_VALUE}"`);
       expect(body.content).not.toContain(JWT_SHAPED);
     }
   });

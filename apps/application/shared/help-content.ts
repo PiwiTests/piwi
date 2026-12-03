@@ -1099,7 +1099,7 @@ export const HELP_TOPICS = {
     text: [
       'HTTP requests the page made during the test, with timing and status — useful for spotting failed or slow calls. A request that got no response (a reset, a refused connection, an abort) is marked failed, with the error the browser reported.',
       '',
-      '- **Full trace** — when the execution has a trace, this view shows every request (all resource types) with headers, timing phases, a waterfall and capped body previews; sensitive header values are masked.',
+      '- **Full trace** — when the execution has a trace, this view shows every request (all resource types) with headers, timing phases, a waterfall and capped body previews; sensitive header values are masked, and credentials in addresses, headers and bodies hidden.',
       '- **An empty card** distinguishes not captured (add the capture fixtures) from captured-but-nothing-happened. With a trace and no fixtures, the list is recovered from the trace and marked “derived from the trace”.',
     ].join('\n'),
     doc: 'features/evidence#trace-powered-deep-views',
