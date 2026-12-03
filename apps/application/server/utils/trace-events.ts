@@ -88,6 +88,8 @@ export interface TraceAction {
    * `input` event, recorded for a pointer action (click, hover, `mouse.move`…).
    */
   point?: { x: number; y: number };
+  /** The box of the element the action acted on at its input, in viewport pixels: the `box` of its `input` event. */
+  box?: { x: number; y: number; width: number; height: number };
 }
 
 export interface TraceConsoleEntry {
@@ -527,6 +529,18 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       const point = evt.point as { x?: unknown; y?: unknown } | undefined;
       if (action && typeof point?.x === 'number' && typeof point.y === 'number') {
         action.point = { x: point.x, y: point.y };
+      }
+      const box = evt.box as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | undefined;
+      if (
+        action &&
+        [box?.x, box?.y, box?.width, box?.height].every((n) => typeof n === 'number' && Number.isFinite(n))
+      ) {
+        action.box = {
+          x: box!.x as number,
+          y: box!.y as number,
+          width: box!.width as number,
+          height: box!.height as number,
+        };
       }
     }
 

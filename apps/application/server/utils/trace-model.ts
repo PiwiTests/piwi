@@ -269,6 +269,9 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       if (location) shown.location = location;
       const attachments = parts.flatMap((a) => a.attachments ?? []);
       if (attachments.length) shown.attachments = attachments;
+      const box = parts.find((a) => a.box)?.box;
+      const point = parts.find((a) => a.point)?.point;
+      if (box || point) shown.target = { ...(box ? { box } : {}), ...(point ? { point } : {}) };
       return shown;
     })
     .sort((a, b) => a.start - b.start);

@@ -112,8 +112,8 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       keys: {
         type: TYPE,
         callId: CALL_ID,
-        point: read('the pointer drawn on the page'),
-        box: ignored("the target's box is not drawn"),
+        point: read("the pointer drawn on the page and over the screenshot at the action's input"),
+        box: read("the target's box drawn over the screenshot at the action's input"),
         inputSnapshot: ignored("the snapshot of the input's moment: the action's after snapshot stands for it"),
       },
     },

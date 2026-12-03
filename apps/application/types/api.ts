@@ -913,6 +913,11 @@ export interface TraceModelAction {
   /** The attachments it made (`testInfo.attach`): their names and types; their bodies are the execution's files. */
   attachments?: TraceActionAttachment[];
   /**
+   * Where it acted at its input, in viewport pixels: the box of the element it acted on and the point the mouse went
+   * to, for an action the trace recorded them for (from Playwright 1.63).
+   */
+  target?: { box?: { x: number; y: number; width: number; height: number }; point?: { x: number; y: number } };
+  /**
    * What the trace holds for it: a call log, a stack, and the moments its page was captured at. For `aria` and
    * `screen`, `action` is a capture at its input and `after` one taken after the action besides it.
    */

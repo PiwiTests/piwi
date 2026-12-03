@@ -13,10 +13,13 @@ import { PROJECT } from '#shared/test-project-names';
 const TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-evidence-1.65.zip', import.meta.url)));
 /** The trace of a run that passed: its page, which embeds a frame, never failed the test. */
 const PASSED_TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-iframe-1.65.zip', import.meta.url)));
+/** A Playwright 1.63 trace with real screenshots: a fill, then a click on `Pay now`, each at its input. */
+const SCREENS_TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-aria-screen-1.63.zip', import.meta.url)));
 
 const TRACED = { title: 'evidence — the order cannot be paid', location: 'tests/evidence.spec.mjs:20:1', retries: 0 };
 const UNTRACED = { title: 'evidence — the cart opens', location: 'tests/evidence.spec.mjs:80:1', retries: 0 };
 const PASSED = { title: 'evidence — the framed form fills', location: 'tests/frames.spec.mjs:5:1', retries: 0 };
+const SCREENS = { title: 'evidence — the payment is refused', location: 'tests/pay.spec.mjs:5:1', retries: 0 };
 const SOFT = 'the mocked price';
 const HARD = `Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`;
 
@@ -26,6 +29,7 @@ test.describe('Trace view', () => {
   let tracedId: number;
   let untracedId: number;
   let passedId: number;
+  let screensId: number;
 
   test.beforeAll(async ({ request }) => {
     const start = await retryPost(request, '/api/test-runs/start', {
@@ -58,6 +62,7 @@ test.describe('Trace view', () => {
             ],
           },
           { type: 'complete', ...UNTRACED, status: 'passed', duration: 300, steps: [] },
+          { type: 'complete', ...SCREENS, status: 'failed', duration: 900, error: 'Error: the payment is refused' },
           {
             type: 'complete',
             ...PASSED,
@@ -83,6 +88,7 @@ test.describe('Trace view', () => {
     };
     tracedId = await uploadTrace(TRACED, TRACE);
     passedId = await uploadTrace(PASSED, PASSED_TRACE);
+    screensId = await uploadTrace(SCREENS, SCREENS_TRACE);
     const run = (await (await request.get(`/api/test-runs/${runId}`)).json()) as {
       testCases: Array<{ executionId: number; title: string }>;
     };
@@ -363,6 +369,38 @@ test.describe('Trace view', () => {
     await expect(offsets.first()).toBeVisible();
     for (const title of await offsets.evaluateAll((spans) => spans.map((s) => s.getAttribute('title') ?? '')))
       expect(title).toMatch(/^t\+/);
+  });
+
+  test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {
+    await page.goto(`/test-run-cases/${screensId}/trace?action=pw%3Aapi%4045&phase=action&view=screenshot`);
+    await waitForHydration(page);
+    await expect(page.getByRole('option', { selected: true })).toContainText(
+      "Click getByRole('button', { name: 'Pay now' })",
+    );
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    const image = pane.getByRole('img', { name: /^The screenshot at this action’s input/ });
+    const box = pane.getByTestId('trace-screenshot-target-box');
+    await expect(box).toBeVisible();
+    await expect(pane.getByTestId('trace-screenshot-target-point')).toBeVisible();
+    await expect(
+      pane.getByText('The box marks the element the action acted on, the dot where it clicked.'),
+    ).toBeVisible();
+    // The box sits where the trace recorded the button, on a 1280 × 720 viewport.
+    const [marked, shot] = await Promise.all([box.boundingBox(), image.boundingBox()]);
+    expect((marked!.x - shot!.x) / shot!.width).toBeCloseTo(8 / 1280, 2);
+    expect((marked!.y - shot!.y) / shot!.height).toBeCloseTo(100.875 / 720, 2);
+    expect(marked!.width / shot!.width).toBeCloseTo(67.125 / 1280, 2);
+    // The other moments were captured before or after the input: nothing is marked on them.
+    await pane.getByRole('button', { name: 'Before', exact: true }).click();
+    await expect(image).toHaveCount(0);
+    await expect(pane.getByRole('img', { name: /^The screenshot before this action/ })).toBeVisible();
+    await expect(box).toHaveCount(0);
+    // A fill marks its field, with no click point.
+    await page.getByRole('option', { name: /^Fill/ }).click();
+    await pane.getByRole('button', { name: 'Action', exact: true }).click();
+    await expect(box).toBeVisible();
+    await expect(pane.getByTestId('trace-screenshot-target-point')).toHaveCount(0);
+    await expect(pane.getByText('The box marks the element the action acted on.')).toBeVisible();
   });
 
   test('an execution with no trace says so', async ({ page }) => {

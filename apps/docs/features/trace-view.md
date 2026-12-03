@@ -37,7 +37,8 @@ one Playwright reports for the test.
 
 - **DOM**: the page itself, rendered read-only, with its stylesheets and images from the trace and nothing of the
   page's own scripts run.
-- **Screenshot**: the screenshot the trace took; **View larger**, or a click on it, opens it larger.
+- **Screenshot**: the screenshot the trace took; **View larger**, or a click on it, opens it larger. At the action's
+  input, a box marks the element it acted on and a dot where it clicked, from what Playwright 1.63 and later record.
 - **Accessibility tree**: the page's ARIA snapshot, to read or copy (**Copy tree**).
 
 The screenshots and the trees are in a trace recorded with `snapshots.screen` and `snapshots.aria` (see

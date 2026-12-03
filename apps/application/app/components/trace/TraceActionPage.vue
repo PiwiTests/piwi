@@ -2,8 +2,9 @@
 /**
  * The trace view's page pane: the selected action's page as the trace captured it, as a **Screenshot**, its **DOM**
  * (rendered read-only, nothing of the page run) or its **Accessibility tree**, **Before** it, at its input (**Action**)
- * or **After** it. **Pick a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the
- * screenshot alone; **Copy tree** copies the tree.
+ * or **After** it. At its input, the screenshot marks the element the action acted on and the point it clicked. **Pick
+ * a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the screenshot alone; **Copy
+ * tree** copies the tree.
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModelAction } from '~~/types/api';
@@ -111,6 +112,39 @@ function screenshotFailed(): void {
   screenshot.value = null;
   failed.value = true;
 }
+
+// ── Where the action acted, over its screenshot at its input ─────────────────
+/** The shown screenshot's own size, once it loaded. */
+const imageSize = ref<{ width: number; height: number } | null>(null);
+watch(screenshot, () => (imageSize.value = null));
+function screenshotLoaded(event: Event): void {
+  const image = event.target as HTMLImageElement;
+  imageSize.value = { width: image.naturalWidth, height: image.naturalHeight };
+}
+const percent = (value: number, of: number) => `${(value / of) * 100}%`;
+/**
+ * The box of the element the action acted on and the point it clicked, placed over the screenshot at its input, in
+ * percent of the viewport: only when the screenshot is of a viewport of the shape the trace recorded.
+ */
+const targetMarks = computed(() => {
+  const target = props.action?.target;
+  const vp = props.viewport;
+  const size = imageSize.value;
+  if (view.value !== 'screenshot' || shown.value !== 'action' || !target || !vp || !size) return null;
+  if (Math.abs(size.width / size.height - vp.width / vp.height) > 0.02) return null;
+  const { box, point } = target;
+  return {
+    box: box
+      ? {
+          left: percent(box.x, vp.width),
+          top: percent(box.y, vp.height),
+          width: percent(box.width, vp.width),
+          height: percent(box.height, vp.height),
+        }
+      : null,
+    point: point ? { left: percent(point.x, vp.width), top: percent(point.y, vp.height) } : null,
+  };
+});
 
 const shownTitle = computed(
   () => `The ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}: ${props.action?.title ?? 'the action'}`,
@@ -240,18 +274,47 @@ const { copy, copied } = useCopy();
         :title="shownTitle"
         stage-class="h-[28rem] lg:h-[32rem]"
       />
-      <div
-        v-else-if="view === 'screenshot' && screenshot"
-        class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-elevated/40 sm:h-[28rem] lg:h-[32rem]"
-      >
-        <img
-          :src="screenshot"
-          :alt="shownTitle"
-          class="w-full cursor-zoom-in object-contain sm:max-h-full sm:w-auto sm:max-w-full"
-          @click="lightbox = 0"
-          @error="screenshotFailed"
-        />
-      </div>
+      <template v-else-if="view === 'screenshot' && screenshot">
+        <div
+          class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-elevated/40 sm:h-[28rem] lg:h-[32rem]"
+        >
+          <div class="relative w-full sm:w-auto sm:max-w-full">
+            <img
+              :src="screenshot"
+              :alt="shownTitle"
+              class="block w-full cursor-zoom-in sm:max-h-[calc(28rem-2px)] sm:w-auto sm:max-w-full lg:max-h-[calc(32rem-2px)]"
+              @click="lightbox = 0"
+              @load="screenshotLoaded"
+              @error="screenshotFailed"
+            />
+            <div
+              v-if="targetMarks"
+              class="pointer-events-none absolute inset-0 overflow-hidden"
+              data-testid="trace-screenshot-target"
+            >
+              <div
+                v-if="targetMarks.box"
+                class="absolute rounded-sm border-2 border-red-500 bg-red-500/10"
+                :style="targetMarks.box"
+                data-testid="trace-screenshot-target-box"
+              />
+              <div
+                v-if="targetMarks.point"
+                class="absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-red-500 shadow-[0_0_0_1px_#b91c1c]"
+                :style="targetMarks.point"
+                data-testid="trace-screenshot-target-point"
+              />
+            </div>
+          </div>
+        </div>
+        <p v-if="targetMarks" class="text-xs text-muted">
+          {{
+            targetMarks.point
+              ? 'The box marks the element the action acted on, the dot where it clicked.'
+              : 'The box marks the element the action acted on.'
+          }}
+        </p>
+      </template>
       <div
         v-else-if="view === 'aria' && tree"
         role="region"

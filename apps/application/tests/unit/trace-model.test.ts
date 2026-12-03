@@ -219,6 +219,17 @@ describe('the trace model of a Playwright 1.63 test-runner trace', () => {
     expect(model.failingActionId).toBe('pw:api@46');
   });
 
+  test('keeps where an action acted at its input: the box of its element and, for a click, the point', () => {
+    const fill = model.actions.find((a) => a.id === 'pw:api@44')!;
+    expect(fill.target).toEqual({ box: { x: 102.203125, y: 79.875, width: 185, height: 21 } });
+    const click = model.actions.find((a) => a.target?.point)!;
+    expect(click.target).toEqual({
+      box: { x: 8, y: 100.875, width: 67.125, height: 21 },
+      point: { x: 41.56, y: 111.37 },
+    });
+    expect(model.actions.filter((a) => a.target)).toHaveLength(2);
+  });
+
   test("the runner action's id opens the captures of its call", () => {
     expect(resolveSnapshotFile(parsed, 'pw:api@44', 'screen', 'before')).toBe(
       resolveSnapshotFile(parsed, 'call@13', 'screen', 'before'),
