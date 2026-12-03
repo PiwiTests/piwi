@@ -1,15 +1,14 @@
 import type { ComputedRef } from 'vue';
-import { shareLinksOffered, type ShareLinkSettings } from '~/utils/share-links';
+import { shareButtonOffered, shareLinksOffered, type ShareLinkSettings } from '~/utils/share-links';
 import { reuseWithinRender } from '~/utils/shared-fetch';
 
 const SETTINGS_URL = '/api/share-links/settings';
 
 /**
- * Whether this dashboard offers share links (`shareLinksOffered`), for what a
- * page shows on its first screen: the **Share** button, a menu's *Live
- * dashboard links*. Await it at the top of `<script setup>`: the settings are
- * read during the server render, so a hidden button never flashes in. The
- * desktop app and the demo read nothing, and a failed read offers none.
+ * Whether a page offers its **Share** button and a menu's *Live dashboard
+ * links* (`shareButtonOffered`). Await it at the top of `<script setup>`: the
+ * settings are read during the server render, so a hidden button never flashes
+ * in. The desktop app and the demo read nothing, and a failed read offers none.
  */
 export async function useShareLinksOffered(): Promise<ComputedRef<boolean>> {
   const desktop = useIsDesktop();
@@ -20,7 +19,7 @@ export async function useShareLinksOffered(): Promise<ComputedRef<boolean>> {
     () => (desktop || demo ? Promise.resolve(null) : requestFetch<ShareLinkSettings>(SETTINGS_URL).catch(() => null)),
     { default: () => null, dedupe: 'defer', getCachedData: reuseWithinRender },
   );
-  return computed(() => shareLinksOffered({ enabled: data.value?.enabled === true, desktop, demo }));
+  return computed(() => shareButtonOffered({ enabled: data.value?.enabled === true, desktop, demo }));
 }
 
 /**

@@ -15,3 +15,12 @@ export interface ShareLinkSettings {
 export function shareLinksOffered(where: { enabled: boolean; desktop: boolean; demo: boolean }): boolean {
   return where.enabled && !where.desktop && !where.demo;
 }
+
+/**
+ * Whether a page offers its **Share** button and its *Live dashboard links*:
+ * where the dashboard offers share links, and in the demo too, which lists the
+ * links it seeded without minting one.
+ */
+export function shareButtonOffered(where: { enabled: boolean; desktop: boolean; demo: boolean }): boolean {
+  return shareLinksOffered(where) || (where.demo && !where.desktop);
+}

@@ -222,9 +222,13 @@ describe('dates follow the run history', () => {
     expect(new Set(minutes).size).toBe(minutes.length);
   });
 
-  test('no timestamp is after the newest moment of the seed, but the end of a snooze', () => {
-    // A snooze's end lies ahead; a cluster snoozed for good stores year 9999.
-    const FORWARD = new Set(['scenario_gaps.snoozed_until', 'failure_clusters.snoozed_until']);
+  test('no timestamp is after the newest moment of the seed, but the end of a snooze or of a share link', () => {
+    // A snooze's end lies ahead; a cluster snoozed for good stores year 9999. A share link expires ahead too.
+    const FORWARD = new Set([
+      'scenario_gaps.snoozed_until',
+      'failure_clusters.snoozed_until',
+      'share_links.expires_at',
+    ]);
     const latest = loadedAtMs + 5_000;
     const late: string[] = [];
     for (const { table, column } of timestampColumns()) {

@@ -21,7 +21,8 @@ Share links are **off by default**. Set `PIWI_SHARE_LINKS_ENABLED=true` to allow
 
 The **Share** button, the *Live dashboard links* menu item and the switches that add a link to a scheduled report or
 an issue show only while share links are enabled. The [desktop app](./desktop) never shows them, since its server has
-no public address, and neither does the [live demo](https://piwitests.dev/demo/), which runs without a server.
+no public address. The [live demo](https://piwitests.dev/demo/), which runs without a server, shows the **Share**
+button alone: it lists the links seeded on a failure cluster and can revoke one, but creates none.
 
 ## Creating a link
 

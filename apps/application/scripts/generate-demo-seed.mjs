@@ -2938,6 +2938,60 @@ function coverageRunOf(story) {
   );
 }
 
+/**
+ * Run `run` as two CI shards, each on its own machine numbering its own workers from 0 as Playwright does: the first
+ * half of the workers ran on shard 1, the rest on shard 2. Each shard's span is the one its end records
+ * (`metadata.shards`): both start with the run, each ends with its last test, and the last to end ends the run, whose
+ * duration runs from the first start to that end. `rows` are the run's executions a worker ran.
+ */
+function shardRun(run, rows) {
+  const workers = [...new Set(rows.map((row) => row.worker_index))].sort((a, b) => a - b);
+  if (workers.length < 2) throw new Error(`Run ${run.id} has one worker to shard`);
+  const half = Math.ceil(workers.length / 2);
+  for (const row of rows) {
+    const position = workers.indexOf(row.worker_index);
+    row.shard_index = position < half ? 1 : 2;
+    row.worker_index = position < half ? position : position - half;
+  }
+  run.shard_total = 2;
+  run.shard_index = 1;
+  run.shards_finished = 2;
+  const runStartMs = run.start_time * 1000;
+  const runEndMs = runStartMs + run.duration;
+  const ends = [1, 2].map((shard) => {
+    const own = rows.filter((row) => row.shard_index === shard);
+    return {
+      shard,
+      workers: new Set(own.map((row) => row.worker_index)).size,
+      end: Math.max(...own.map((row) => row.started_at + (row.duration ?? 0))),
+    };
+  });
+  const lastEnd = Math.max(...ends.map((entry) => entry.end));
+  run.metadata.shards = ends.map(({ shard, workers: count, end }) => {
+    const endMs = end === lastEnd ? runEndMs : Math.min(end, runEndMs);
+    return {
+      shardIndex: shard,
+      startTime: new Date(runStartMs).toISOString(),
+      endTime: new Date(endMs).toISOString(),
+      duration: endMs - runStartMs,
+      workers: count,
+    };
+  });
+}
+
+// API Integration's newest nightly run ran as two CI shards.
+{
+  const nightly = TEST_RUNS.filter((run) => run.project_id === 2 && RUN_EVENTS.get(run.id)?.kind === 'nightly').reduce(
+    laterRun,
+  );
+  shardRun(
+    nightly,
+    TEST_RUNS_CASES.filter(
+      (row) => row.test_run_id === nightly.id && row.worker_index !== null && row.status !== 'didnotrun',
+    ),
+  );
+}
+
 // ── Resources: a leaky run and its history (post-processing, rng-free) ──────
 // Web Dashboard's newest run is a leaky one: its login fixture opens a browser
 // context per test and never closes it, so every test after the first finds
@@ -2964,20 +3018,7 @@ const RESOURCE_OCCURRENCES = [];
     const rows = TEST_RUNS_CASES.filter(
       (row) => row.test_run_id === run.id && row.worker_index !== null && row.status !== 'didnotrun',
     );
-    if (run === shardedRun) {
-      // Two shards: the first half of the workers ran on shard 1, the rest on
-      // shard 2, each shard numbering its own workers from 0 as Playwright does.
-      const workers = [...new Set(rows.map((row) => row.worker_index))].sort((a, b) => a - b);
-      const half = Math.ceil(workers.length / 2);
-      for (const row of rows) {
-        const position = workers.indexOf(row.worker_index);
-        row.shard_index = position < half ? 1 : 2;
-        row.worker_index = position < half ? position : position - half;
-      }
-      run.shard_total = 2;
-      run.shard_index = 1;
-      run.shards_finished = 2;
-    }
+    if (run === shardedRun) shardRun(run, rows);
     const shards = new Map();
     for (const row of rows) {
       const shard = row.shard_index ?? null;
@@ -2986,30 +3027,6 @@ const RESOURCE_OCCURRENCES = [];
       lane.push(row);
       lanes.set(row.worker_index, lane);
       shards.set(shard, lanes);
-    }
-    if (run.shard_total === 2) {
-      // Each shard's span as its end records it (`metadata.shards`): both start with the run, each ends with its
-      // last test, and the last to end ends the run, whose duration runs from the first start to that end.
-      const runStartMs = run.start_time * 1000;
-      const runEndMs = runStartMs + run.duration;
-      const ends = [...shards.entries()]
-        .sort((a, b) => a[0] - b[0])
-        .map(([shard, lanes]) => ({
-          shard,
-          workers: lanes.size,
-          end: Math.max(...[...lanes.values()].flat().map((row) => row.started_at + (row.duration ?? 0))),
-        }));
-      const lastEnd = Math.max(...ends.map((entry) => entry.end));
-      run.metadata.shards = ends.map(({ shard, workers, end }) => {
-        const endMs = end === lastEnd ? runEndMs : Math.min(end, runEndMs);
-        return {
-          shardIndex: shard,
-          startTime: new Date(runStartMs).toISOString(),
-          endTime: new Date(endMs).toISOString(),
-          duration: endMs - runStartMs,
-          workers,
-        };
-      });
     }
     const parts = [];
     for (const [shard, lanes] of [...shards.entries()].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0))) {
@@ -3114,10 +3131,11 @@ const RESOURCE_OCCURRENCES = [];
 // Where each run executed, as the reporter and the capture fixtures record it
 // (`shared/demo/demo-environments.mjs`): every run's CI runner and each
 // project's page, the newest three runs of each project on a newer runner
-// image, the oldest passing checkout run on the self-hosted Paris runner, the sharded web
-// run's second shard in another time zone, and the checkout API's clock 3 s
-// ahead on a recent checkout run. The markers the server writes for them are
-// replayed below, once the incident runs are known.
+// image, the oldest passing checkout run on the self-hosted Paris runner, the
+// sharded web run's second shard in another time zone (API Integration's
+// sharded run has two alike shards), and the checkout API's clock 3 s ahead on
+// a recent checkout run. The markers the server writes for them are replayed
+// below, once the incident runs are known.
 const TEST_RUN_ENVIRONMENT_SNAPSHOTS = [];
 const ENVIRONMENT_MARKERS = [];
 /** Run id → its snapshots, as the server reads them back. */
@@ -3166,11 +3184,16 @@ const SNAPSHOTS_BY_RUN = new Map();
     runs.forEach((run, index) => {
       const newer = index < 3;
       const paris = run === parisRun;
-      if (run.shard_total === 2) {
+      if (run.shard_total === 2 && run.project_id === WEB_DASHBOARD_PROJECT_ID) {
         push(run, demoCiRunner({ shardIndex: 1, newerImage: newer }));
         push(run, demoCiRunner({ shardIndex: 2, newerImage: newer, timeZone: 'America/New_York', host: 'fv-az207-3' }));
         browsers(run, { shardIndex: 1 });
         browsers(run, { shardIndex: 2, timeZone: 'America/New_York' });
+      } else if (run.shard_total === 2) {
+        push(run, demoCiRunner({ shardIndex: 1, newerImage: newer }));
+        push(run, demoCiRunner({ shardIndex: 2, newerImage: newer, host: 'fv-az207-8' }));
+        browsers(run, { shardIndex: 1 });
+        browsers(run, { shardIndex: 2 });
       } else if (paris) {
         push(run, demoParisRunner());
         browsers(run, { timeZone: 'Europe/Paris', locale: 'fr-FR' });
@@ -7269,6 +7292,43 @@ function gatePolicyHash(policy) {
     .slice(0, 16);
 }
 
+// ── Share links (rng-free) ─────────────────────────────────────────────────
+// The QA lead shared cluster 2's investigation with the team that renamed the email field, the morning after it
+// appeared: a link with no expiry, revoked minutes later for one that expires in 30 days, opened a few times since.
+// The tokens are made up, so only their hashes and prefixes are stored, as minting stores them.
+const SHARE_LINKS = [];
+{
+  const cluster = FAILURE_CLUSTERS.find((c) => c.id === 2);
+  const firstSeenEnd = runEndSec(cluster.first_seen_run_id);
+  const nextMorning = (Math.floor(firstSeenEnd / 86_400) + 1) * 86_400 + 9 * 3600 + 31 * 60;
+  const link = (n, fields) => {
+    const token = `psl_${createHash('sha256').update(`demo share link ${n}`).digest('hex')}`;
+    SHARE_LINKS.push({
+      id: n,
+      project_id: cluster.project_id,
+      entity_kind: 'cluster',
+      entity_id: cluster.id,
+      token_hash: createHash('sha256').update(token).digest('hex'),
+      token_prefix: token.slice(4, 12),
+      created_by: DEMO_QA_LEAD.id,
+      expires_at: null,
+      revoked_at: null,
+      last_viewed_at: null,
+      view_count: 0,
+      ...fields,
+    });
+  };
+  link(1, { created_at: nextMorning, revoked_at: nextMorning + 6 * 60 });
+  link(2, {
+    created_at: nextMorning + 7 * 60,
+    expires_at: nextMorning + 7 * 60 + 30 * 86_400,
+    last_viewed_at: ANCHOR_SEC - 20 * 3600,
+    view_count: 6,
+  });
+  if (nextMorning + 7 * 60 >= ANCHOR_SEC - 20 * 3600)
+    throw new Error('Cluster 2’s share link must be viewed after it was made');
+}
+
 // ── Hand-back outcomes and diagnosis ratings (rng-free) ────────────────────
 // What became of what Piwi handed back over the 14 stored days, so the Analytics
 // page's Hand-back outcomes section and the AI usage panel have something to
@@ -7916,6 +7976,8 @@ const REBASE_SQL = [
   // pr_settled_at and checked_at are nullable; NULL + delta stays NULL.
   `UPDATE gate_evaluations SET evaluated_at = evaluated_at + ${D_MS}, pr_settled_at = pr_settled_at + ${D_MS}, checked_at = checked_at + ${D_MS};`,
   `UPDATE pr_feedback_posts SET created_at = created_at + ${D_MS}, updated_at = updated_at + ${D_MS};`,
+  // Seconds; expires_at, revoked_at and last_viewed_at are nullable, and NULL + delta stays NULL.
+  `UPDATE share_links SET created_at = created_at + ${D}, expires_at = expires_at + ${D}, revoked_at = revoked_at + ${D}, last_viewed_at = last_viewed_at + ${D};`,
   `UPDATE heal_actions SET scheduled_for = scheduled_for + ${D_MS}, created_at = created_at + ${D_MS}, updated_at = updated_at + ${D_MS};`,
   `UPDATE code_reach SET last_seen_at = last_seen_at + ${D_MS};`,
   `UPDATE test_coverage SET last_seen_at = last_seen_at + ${D_MS};`,
@@ -10206,6 +10268,7 @@ const lines = [
   insert('gate_evaluations', GATE_EVALUATIONS),
   insert('pr_feedback_posts', PR_FEEDBACK_POSTS),
   insert('heal_actions', HEAL_ACTIONS.map(healActionRow)),
+  insert('share_links', SHARE_LINKS),
   '',
   '-- Content-addressed case payloads (referenced by test_runs_cases, so must come first)',
   insert('case_payloads', CASE_PAYLOADS),

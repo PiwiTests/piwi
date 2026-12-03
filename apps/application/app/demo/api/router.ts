@@ -156,6 +156,12 @@ import { branchFailuresOrError } from '~~/server/utils/branch-failures';
 import { getLocatorHealing, saveLocatorPick } from '~~/server/utils/locator-healing';
 import { findHealActionForCallSite } from '~~/server/utils/heal/lookup';
 import {
+  getShareLink,
+  listEntityShareLinks,
+  listProjectShareLinks,
+  revokeShareLink,
+} from '#shared/handlers/share-links';
+import {
   backfillLocatorUsages,
   getExecutionLocators,
   getLocatorIndex,
@@ -5483,6 +5489,77 @@ routes.push(
     method: 'GET',
     pattern: /^\/api\/reports\/snapshots\/(\d+)\/export$/,
     handler: (m, _b, q, ctx) => apiExportReportSnapshot(+m[1]!, q, ctx?.scope ?? 'all'),
+  },
+);
+
+// ── Share links: the seeded ones, listed and revoked; none minted ────────────
+// A share link opens a page the instance serves, which the demo has no server for.
+
+const DEMO_SHARE_LINK_REFUSAL = 'The demo cannot create a share link: your own instance serves the page it opens.';
+
+routes.push(
+  {
+    method: 'GET',
+    pattern: /^\/api\/share-links\/settings$/,
+    handler: () => Promise.resolve({ enabled: false, maxTtlDays: 30 }),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-run-cases\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
+      return { items: await listEntityShareLinks(await getDemoDb(), 'execution', +m[1]!) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/failure-clusters\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'cluster', +m[1]!);
+      return { items: await listEntityShareLinks(await getDemoDb(), 'cluster', +m[1]!) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/reports\/snapshots\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => {
+      // Only a reader of the snapshot lists its links.
+      await apiGetReportSnapshot(+m[1]!, ctx?.scope ?? 'all');
+      return { items: await listEntityShareLinks(await getDemoDb(), 'report', +m[1]!) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/dashboards\/(\d+)\/share-links$/,
+    handler: async (m) => ({ items: await listEntityShareLinks(await getDemoDb(), 'dashboard', +m[1]!) }),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/projects\/(\d+)\/share-links$/,
+    permission: 'project:manage',
+    handler: async (m, _b, _q, ctx) => {
+      if (ctx) assertDemoScope(ctx, +m[1]!);
+      return { items: await listProjectShareLinks(await getDemoDb(), +m[1]!) };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/(?:test-run-cases|failure-clusters|reports\/snapshots|dashboards)\/\d+\/share-links$/,
+    permission: 'share:create',
+    handler: () => Promise.reject(demoHttpError(400, DEMO_SHARE_LINK_REFUSAL)),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/api\/share-links\/(\d+)$/,
+    permission: 'share:create',
+    handler: async (m, _b, _q, ctx) => {
+      const db = await getDemoDb();
+      const link = await getShareLink(db, +m[1]!);
+      if (!link) throw demoHttpError(404, 'Share link not found');
+      if (link.projectId != null) assertDemoScope(ctx, link.projectId);
+      await revokeShareLink(db, link.id);
+      return { success: true };
+    },
   },
 );
 

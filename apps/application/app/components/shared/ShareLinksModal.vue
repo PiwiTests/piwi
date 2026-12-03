@@ -35,6 +35,8 @@ const open = defineModel<boolean>('open', { default: false });
 const toast = useToast();
 const { copy } = useCopy();
 const { can, canAnywhere } = useAuth();
+// The demo lists the links it seeded: no server serves the page a new one would open.
+const demo = Boolean(useRuntimeConfig().public.demoMode);
 
 const settings = ref<{ enabled: boolean; maxTtlDays: number } | null>(null);
 const links = ref<ShareLinkSummary[]>([]);
@@ -181,7 +183,16 @@ function linkState(link: ShareLinkSummary): { label: string; color: 'success' | 
 
       <div v-else class="space-y-4">
         <UAlert
-          v-if="settings && !settings.enabled"
+          v-if="demo"
+          color="info"
+          variant="subtle"
+          icon="i-lucide-info"
+          title="The demo lists the links it seeded"
+          description="Creating a link takes your own instance, which serves the page the link opens."
+          data-testid="share-links-demo"
+        />
+        <UAlert
+          v-else-if="settings && !settings.enabled"
           color="info"
           variant="subtle"
           icon="i-lucide-info"
@@ -262,7 +273,7 @@ function linkState(link: ShareLinkSummary): { label: string; color: 'success' | 
             />
           </div>
         </div>
-        <EmptyState v-else-if="settings?.enabled" :text="copyText.empty" />
+        <EmptyState v-else-if="settings?.enabled || demo" :text="copyText.empty" />
 
         <p class="text-xs text-muted">
           <HelpHint v-if="kind === 'dashboard'" topic="dashboards.live-links" class="align-middle" />
