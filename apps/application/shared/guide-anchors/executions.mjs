@@ -129,7 +129,7 @@ export const EXECUTIONS_ANCHORS = [
     describes:
       'The heading line of a trace file opened from this machine: the file read, another to open, and the project to import it into.',
     help: 'trace.localFile',
-    doc: 'features/trace-files',
+    doc: 'features/local-traces#a-trace-file',
     sample: { route: '/trace' },
   },
   {

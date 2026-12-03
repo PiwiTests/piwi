@@ -58,8 +58,8 @@ it stopped, with **Show its page** to open the tray on it again.
 the pointer: its locator shows under the test, with **Copy**.
 
 Under a watched page, the tray shows what pixels cannot ([beside the image](./watch-running-test#beside-the-image)),
-and **Open the trace so far**, in its head, opens Playwright's trace viewer on the running test's trace up to now
-([Open the trace so far](./watch-running-test#open-the-trace-so-far)).
+and [**Open the trace so far**](./watch-running-test#open-the-trace-so-far) opens Playwright's trace viewer on the
+test's trace.
 
 **Inspect**, beside it, shows that test's page at each call as [on the run page](./live-inspect), with the locator
 picker. The app's server reads the trace file **Open the trace so far** checks, while the tray shows the lane and the
@@ -70,6 +70,8 @@ navigation, 8,192 or 16 MB at most; every lane's pages, with the snapshots read 
 which it keeps no more. A page with a frame it cannot read whole shows again from its next navigation, and the reading
 stops when the trace folder, a folder above it or its `resources` folder becomes a link or no longer a folder: Inspect
 says why each time.
+
+**Open in the trace view**, under Inspect, opens it [in the trace view](./local-traces#a-running-test).
 
 ## Code to copy
 

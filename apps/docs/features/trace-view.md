@@ -132,5 +132,5 @@ open (`npx playwright show-trace trace.zip`).
 ## Related
 
 - [Failure evidence](./evidence): the execution's evidence card, which opens the trace view
-- [Trace files](./trace-files): a local `trace.zip`
+- [Local traces](./local-traces): files, running tests
 - [Capture fixtures](/guide/capture-fixtures): the console, network and page state the evidence card adds to a trace

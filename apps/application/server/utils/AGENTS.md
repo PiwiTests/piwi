@@ -275,7 +275,9 @@ runs (`@piwitests/editor/run-host`), plus these:
   a link (each folder's real path checked again as each file opens, which opens without waiting on a pipe), into
   `RunInspect` with the reporter's secret removal (what every frame's secret fields held, learned from each snapshot as
   it is read, before any is let go) and resource allow list, served by `snapshotFrameDocument`; nothing is kept past
-  the test or the last window's Inspect (`tests/unit/desktop-inspect.test.ts`). Its event and command are the app's
+  the test or the last window's Inspect (`tests/unit/desktop-inspect.test.ts`). The trace view of a lane (`desktop-lane-trace.ts`)
+  reads the same checked files, only for a window with Inspect open on the lane, and its pages are Inspect's
+  (`tests/unit/desktop-lane-trace.test.ts`). Its event and command are the app's
   (`shared/desktop-runs.ts`); Piwi Runner's host has no Inspect.
 - **An agent's run starts only in the main window, as a person's run of a spec of a linked folder.** `ShellRuns`
   checks the spec and builds what the run is (`ShellRunStart`), `desktop-agent-runs.ts` hands it to the windows on the

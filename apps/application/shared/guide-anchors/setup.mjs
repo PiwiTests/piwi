@@ -264,4 +264,16 @@ export const SETUP_EXEMPTIONS = [
     reason:
       'The worker page has no dashboard layout and opens only in a window of the desktop app, for a worker of its Local runs tray.',
   },
+  {
+    rule: 'page',
+    key: '/desktop/lane-trace',
+    reason:
+      'The trace view of a running test opens only in the desktop app, from Inspect of a lane of its Local runs tray, while the test runs.',
+  },
+  {
+    rule: 'help',
+    key: 'trace.runningTest',
+    reason:
+      'The trace view of a running test opens only in the desktop app, from Inspect of a lane of its Local runs tray, while the test runs.',
+  },
 ];

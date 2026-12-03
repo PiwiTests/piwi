@@ -201,11 +201,12 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         parent: 'Failure evidence',
       },
       {
-        title: 'Trace files',
-        summary: 'A trace.zip from your machine opened in the trace view, read in the browser with nothing uploaded.',
+        title: 'Local traces',
+        summary:
+          'A trace.zip from your machine in the trace view with nothing uploaded, and the trace of a desktop run’s test as it grows.',
         needs: [],
-        where: 'Command palette → Open a trace file',
-        doc: 'features/trace-files',
+        where: 'Command palette → Open a trace file; Local runs → Inspect',
+        doc: 'features/local-traces',
         parent: 'Failure evidence',
       },
       {

@@ -5,7 +5,7 @@
  * while this view shows (`useDesktopRunHub().showInspect`), kept by the window (`useDesktopLaneInspects().inspectOf`),
  * shown as the run page's lane panel shows it (`LaneInspect`), each page read rendered from the server through the
  * window's stream (`desktopInspectSource`). Each next test of the lane starts it afresh; between two tests it says the
- * test ended.
+ * test ended. **Open in the trace view** opens the trace view of the lane's running test so far (`pages/desktop/lane-trace.vue`).
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { NO_DESKTOP_INSPECT, desktopInspectSource } from '~/utils/live-inspect';
@@ -34,14 +34,28 @@ onBeforeUnmount(() => unshow?.());
 </script>
 
 <template>
-  <LaneInspect
-    class="border-t border-default px-2.5 py-2"
-    :source="source"
-    :heard="inspect.heard"
-    :refused="inspect.refused"
-    :turn="inspect.turn"
-    :test-ended="testEnded"
-    :ended="null"
-    data-shot="desktop-run-inspect"
-  />
+  <div>
+    <div v-if="!testEnded" class="flex justify-end border-t border-default px-2.5 pt-2">
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="outline"
+        label="Open in the trace view"
+        title="The trace view of this test so far: its actions, each call's log and error, its events and requests"
+        :to="{ path: '/desktop/lane-trace', query: { ref: runRef, lane: String(lane) } }"
+        data-testid="desktop-lane-trace-open"
+      />
+    </div>
+    <LaneInspect
+      class="px-2.5 py-2"
+      :class="testEnded ? 'border-t border-default' : ''"
+      :source="source"
+      :heard="inspect.heard"
+      :refused="inspect.refused"
+      :turn="inspect.turn"
+      :test-ended="testEnded"
+      :ended="null"
+      data-shot="desktop-run-inspect"
+    />
+  </div>
 </template>

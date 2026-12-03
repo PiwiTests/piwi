@@ -9537,7 +9537,11 @@ const SCENES = [
     localRunId: 41,
     route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
     viewport: { width: 1280, height: 1800 },
-    outputs: ['run-live-desktop-inspect.png', 'run-live-desktop-inspect-narrow.png'],
+    outputs: [
+      'run-live-desktop-inspect.png',
+      'run-live-desktop-inspect-narrow.png',
+      'run-live-desktop-inspect-trace.png',
+    ],
     async run({ page, base, goto, settle, shoot }) {
       const image = await shopPageJpeg(page.context());
       await playDesktopRunHub(page, () => ({}));
@@ -9625,6 +9629,28 @@ const SCENES = [
         await inspect.scrollIntoViewIfNeeded();
         await settle();
         await shoot('narrow', { of: '[data-shot="desktop-run-inspect"]', pad: 0 });
+        // Open in the trace view: the test so far, its model and details read as a stored trace's are (a stored
+        // trace's routes stand in for the server's reading of the running test's own).
+        const executionId = await ingestTraceSnapshotCase(page.request, base);
+        const stored = `${base.replace(/\/$/, '')}/api/test-run-cases/${executionId}`;
+        const proxy = (part) => async (route) => {
+          const id = new URL(route.request().url()).searchParams.get('id');
+          try {
+            const answer = await fetch(`${stored}/${part}${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+            await route.fulfill({ json: await answer.json() });
+          } catch {
+            // The scene ended while the view still read the trace.
+          }
+        };
+        await page.route('**/api/desktop/runs/trace/model?**', proxy('trace-model'));
+        await page.route('**/api/desktop/runs/trace/action?**', proxy('trace-action'));
+        await page.route('**/api/desktop/runs/trace/network?**', proxy('trace-network'));
+        await page.setViewportSize({ width: 1280, height: 1240 });
+        await worker.getByTestId('desktop-lane-trace-open').click();
+        await page.getByTestId('trace-call-title').waitFor({ timeout: 60_000 });
+        await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+        await settle();
+        await shoot('trace');
       } finally {
         await finish();
       }

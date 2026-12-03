@@ -103,7 +103,12 @@ holds the two to 0.2% of differing pixels; it found a child frame's own scroll u
 applies itself. Phase 4 is built. Built of Phase 5: T8, a trace file opened at `/trace` is read in the browser and
 shown in the trace view, nothing uploaded, with **Import into a project** to keep it; one archive reader
 (`app/utils/trace-archive.ts`) serves it and the demo, which opens a trace imported into it, and the snapshot inliner
-(`snapshot-assets.ts`) runs in the browser too. Everything else is to build. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
+(`snapshot-assets.ts`) runs in the browser too. T9, for the desktop app: **Open in the trace view**, under Inspect of a
+lane of the Local runs tray, opens the trace view of the running test, its model and each action's details built by
+the app's server from the test's own growing trace (`desktop-lane-trace.ts`) and read again as it grows, its pages
+Inspect's; the screenshots, trees, screencast and response bodies wait for the stored trace. Not yet built of T9: the
+same on the instance's run page, which needs the reporter to send the trace's actions over the live view. Everything
+else is to build. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of
@@ -237,12 +242,12 @@ still needs its item (T3, T4, T5) to count.
 
 ### Opening a trace
 
-| Trace viewer                                    | Piwi today                                                        | Item |
-| ----------------------------------------------- | ----------------------------------------------------------------- | ---- |
-| A stored trace                                  | Yes, through the bundled trace viewer                             | T3   |
-| A local file, by drag and drop or a file picker | Yes, read in the browser; **Import** keeps it in a project        | T8   |
-| A running test's trace (live)                   | Part: **Inspect** (snapshots only); the rest through `show-trace` | T9   |
-| Several trace files of one test merged          | Yes (multi-file traces are parsed together)                       |      |
+| Trace viewer                                    | Piwi today                                                     | Item |
+| ----------------------------------------------- | -------------------------------------------------------------- | ---- |
+| A stored trace                                  | Yes, through the bundled trace viewer                          | T3   |
+| A local file, by drag and drop or a file picker | Yes, read in the browser; **Import** keeps it in a project     | T8   |
+| A running test's trace (live)                   | Part: the desktop app's trace view; the run page's **Inspect** | T9   |
+| Several trace files of one test merged          | Yes (multi-file traces are parsed together)                    |      |
 
 ### Actions and time
 
@@ -400,7 +405,7 @@ T4 added an action's own screenshot and ARIA tree (`trace-snapshot?callId=&kind=
 | Trace source     | Reads from                                                 | Exists today                  |
 | ---------------- | ---------------------------------------------------------- | ----------------------------- |
 | **Stored**       | The API routes of `server/api/test-run-cases/[id]/trace-*` | Yes (`storedTraceSource`, T2) |
-| **Running test** | The run's stream (`InspectSource`, `HeardSnapshot`)        | Snapshots only (**Inspect**)  |
+| **Running test** | The desktop app's server, from the test's own trace        | Desktop app (T9)              |
 | **Local file**   | The ZIP, in the browser, with `app/utils/trace-archive.ts` | Built (T8)                    |
 
 ### 6.3 A trace view page, built from the Timeline's parts

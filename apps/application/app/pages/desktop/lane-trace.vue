@@ -1,0 +1,132 @@
+<script setup lang="ts">
+/**
+ * Desktop shell only: the trace view of the test a lane of a Local run runs now, read by the app's server from the
+ * test's own growing trace on this machine (`laneTraceSource`), as it grows: its actions so far, each call's log and
+ * error, its events and requests, and the page at each call from Inspect, which this page keeps open on the lane while
+ * it shows (`useDesktopRunHub().setInspect`, `showInspect`). The run is named by `?ref=` and the lane by `?lane=`. When
+ * the test ends, the view keeps what it last read and says so; the next test of the lane opens afresh.
+ */
+import { testName } from '@piwitests/run-model/stop';
+import type { TraceModel } from '~~/types/api';
+import { laneTraceSource } from '~/utils/lane-trace-source';
+
+const route = useRoute();
+const runRef = String(route.query.ref ?? '');
+const lane = Number(route.query.lane);
+
+/** How often the view reads the trace again while the test runs. */
+const READ_EVERY_MS = 2000;
+
+const hub = useDesktopRunHub();
+const inspectHost = inject(RUN_VIEW_HOST, PLAIN_RUN_VIEW_HOST).inspect;
+const base = useRuntimeConfig().app.baseURL || '/';
+const session = computed(() => hub.state.sessions[runRef]);
+const worker = computed(() => session.value?.workers.find((w) => w.parallelIndex === lane) ?? null);
+/** The attempt the lane runs now, which the view shows; null between tests and once the run ended. */
+const attempt = computed(() => (worker.value?.test ? `${worker.value.test.id}#${worker.value.test.retry}` : null));
+const title = computed(() => (worker.value?.test ? testName(worker.value.test) : null));
+
+const source = computed(() => {
+  const viewer = hub.state.viewer;
+  return viewer ? laneTraceSource(base, { viewer, ref: runRef, lane }, (path, options) => $fetch(path, options)) : null;
+});
+
+/** What the view shows: the attempt it last read, its title, and its model. */
+const shown = shallowRef<{ attempt: string; title: string | null; model: TraceModel } | null>(null);
+/** Why the trace does not show now, in the server's words; null while it reads. */
+const said = ref<string | null>(null);
+const reading = ref(false);
+
+async function read(): Promise<void> {
+  const now = attempt.value;
+  if (reading.value || !source.value || !now) return;
+  reading.value = true;
+  try {
+    const answer = await source.value.model();
+    if (attempt.value !== now) return;
+    if (answer.status === 'ok' && answer.model) {
+      shown.value = { attempt: now, title: title.value, model: answer.model };
+      said.value = null;
+    }
+  } catch (error) {
+    if (attempt.value === now) said.value = errorMessage(error);
+  } finally {
+    reading.value = false;
+  }
+}
+
+let unshow: (() => void) | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
+onMounted(async () => {
+  if (inspectHost && !hub.inspecting(runRef, lane)) await hub.setInspect(runRef, lane, inspectHost);
+  unshow = hub.showInspect(runRef, lane);
+  void read();
+  timer = setInterval(() => void read(), READ_EVERY_MS);
+});
+onBeforeUnmount(() => {
+  unshow?.();
+  if (timer) clearInterval(timer);
+});
+// The lane's next test opens afresh.
+watch(attempt, (next) => {
+  if (next && shown.value && shown.value.attempt !== next) shown.value = null;
+  if (next) void read();
+});
+
+/** Why nothing more comes: the test ended, or the run did. */
+const ended = computed(() => {
+  if (!session.value) return 'The run ended: the view shows the trace as it last read it.';
+  if (shown.value && shown.value.attempt !== attempt.value) {
+    return 'The test ended: the view shows its trace as it last read it.';
+  }
+  return null;
+});
+const failed = computed(() => !!shown.value?.model.actions.some((a) => a.error));
+
+useSeoMeta({ title: () => `Trace so far · ${shown.value?.title ?? title.value ?? `Worker ${lane + 1}`}` });
+useViewScroll(() => dashboardPanelBody('lane-trace'));
+</script>
+
+<template>
+  <UDashboardPanel id="lane-trace">
+    <template #header>
+      <UDashboardNavbar>
+        <template #leading>
+          <UDashboardSidebarCollapse />
+          <BreadcrumbNav
+            :items="[
+              { label: 'Home', icon: 'i-lucide-house', to: '/' },
+              { label: `Worker ${lane + 1}` },
+              { label: shown?.title ?? title ?? 'Trace so far' },
+            ]"
+          />
+        </template>
+        <template #right>
+          <HelpHint topic="trace.runningTest" />
+        </template>
+      </UDashboardNavbar>
+    </template>
+
+    <template #body>
+      <p v-if="ended" class="text-xs text-muted max-sm:px-4" data-testid="lane-trace-ended">{{ ended }}</p>
+      <p v-else-if="said && shown" class="text-xs text-muted max-sm:px-4" role="status" data-testid="lane-trace-said">
+        {{ said }}
+      </p>
+      <TraceView
+        v-if="shown && source"
+        :key="shown.attempt"
+        :source="source"
+        :model="shown.model"
+        :timeline="null"
+        :failed="failed"
+      />
+      <EmptyState
+        v-else-if="said || !attempt"
+        icon="i-lucide-file-archive"
+        :text="said ?? 'This worker runs no test now: the trace view shows the test it runs next.'"
+        data-testid="lane-trace-none"
+      />
+      <LoadingState v-else text="Reading the trace so far…" />
+    </template>
+  </UDashboardPanel>
+</template>
