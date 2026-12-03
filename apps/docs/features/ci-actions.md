@@ -8,9 +8,9 @@ lang: en-US
 
 <Needs reporter />
 
-A CI action is a named way for a project to start CI: the run button's [Re-run in CI](./ci-rerun) and the MCP tool
+A CI action is a named way to start CI: the run button's [Re-run in CI](./ci-rerun) and the MCP tool
 `rerun_cluster_in_ci` go through one. They are **off by default** and set per project in the **CI** section of the
-project's **Settings** tab (under Integrations, beside **Issue tracker**).
+project's **Settings** tab.
 
 ## What an action has
 
@@ -220,6 +220,10 @@ A request never follows a redirect, and a link from the answer is kept only as a
 base URL's root. A CI server is reached over `https`; over `http` or on a private address it is reached only when
 it is the host and port of `PIWI_CI_SERVER_URL` or is listed in `PIWI_CI_SERVER_HOSTS` (the desktop app reaches any
 address). See the [configuration reference](/reference/configuration).
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

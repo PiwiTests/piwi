@@ -1,3 +1,5 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { PIWI_FEATURE_GROUPS } from '#shared/piwi-features';
 import { DEMO_EXAMPLES, NO_DEMO_EXAMPLE, NO_DEMO_EXAMPLE_NEEDS } from '#shared/demo/demo-examples.mjs';
@@ -31,5 +33,34 @@ describe('the demo examples cover the feature catalog', () => {
       expect(examplePages.has(page), `${page} has an example, so it needs no reason`).toBe(false);
       expect(reason, page).toMatch(/^[A-Z].*\.$/);
     }
+  });
+});
+
+const PAGES_DIR = join(__dirname, '../../app/pages');
+
+/** Whether a route opens a page of `app/pages/`: each segment a file or folder of its name, or a dynamic one. */
+function opensPage(route: string): boolean {
+  const segments = route.split(/[?#]/)[0]!.split('/').filter(Boolean);
+  const walk = (dir: string, rest: string[]): boolean => {
+    if (rest.length === 0) return existsSync(join(dir, 'index.vue'));
+    return readdirSync(dir, { withFileTypes: true }).some((entry) => {
+      const name = entry.name.replace(/\.vue$/, '');
+      if (/^\[\.\.\.[^\]]+\]$/.test(name)) return true;
+      if (name !== rest[0] && !/^\[[^\]]+\]$/.test(name)) return false;
+      if (entry.isDirectory()) return walk(join(dir, entry.name), rest.slice(1));
+      return rest.length === 1 && entry.name.endsWith('.vue');
+    });
+  };
+  return walk(PAGES_DIR, segments);
+}
+
+describe('the demo examples open pages', () => {
+  test.each(DEMO_EXAMPLES.map((example) => [example.id, example.route] as const))('%s', (_id, route) => {
+    expect(opensPage(route), `${route} opens a page of app/pages`).toBe(true);
+  });
+
+  test('a mistyped route opens none', () => {
+    expect(opensPage('/projects/1/flaky')).toBe(false);
+    expect(opensPage('/settings/apikeys')).toBe(false);
   });
 });

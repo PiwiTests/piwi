@@ -1314,7 +1314,7 @@ const ROUTE_ENTITIES = [
   { pattern: /^\/test-cases\/(\d+)(?:[?#]|$)/, key: 'testCase' },
   { pattern: /^\/test-run-cases\/(\d+)(?:\/trace)?(?:[?#]|$)/, key: 'execution' },
   {
-    pattern: /^\/projects\/(\d+)(?:\/(?:coverage|bug-reports|selections|test-functions|locators))?(?:[?#]|$)/,
+    pattern: /^\/projects\/(\d+)(?:\/(?:coverage|bug-reports|selections|test-functions|locators|import))?(?:[?#]|$)/,
     key: 'project',
   },
   { pattern: /^\/failure-clusters\/(\d+)(?:[?#]|$)/, key: 'cluster' },
