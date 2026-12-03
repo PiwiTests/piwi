@@ -297,6 +297,8 @@ export interface ScmCommit {
   author: string;
   date: string;
   branch: string;
+  /** For a newest commit: how many of the project's newest runs it takes from the window of the commit before it. */
+  newestRuns?: number;
   files: ScmCommitFile[];
 }
 

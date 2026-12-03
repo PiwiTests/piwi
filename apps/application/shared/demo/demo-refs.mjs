@@ -30,7 +30,7 @@ export const DEMO_RUNS = Object.freeze({
    */
   checkoutChanges: 86,
   /** An interrupted run of e2e-checkout, with errors Playwright reported outside its tests. */
-  checkoutInterrupted: 89,
+  checkoutInterrupted: 88,
   /** A run of e2e-checkout whose tests lost tags past the limit. */
   checkoutTagsCut: 85,
   /** The run of e2e-checkout flagged as an environment incident. */

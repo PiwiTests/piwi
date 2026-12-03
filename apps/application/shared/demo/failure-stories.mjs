@@ -3830,6 +3830,23 @@ export const SCM_REPOS = {
     branches: ['main', 'develop', 'feature/new-ui'],
     commits: [
       {
+        sha: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
+        message: 'test: wait for the payment frame before paying',
+        author: 'Riley Park',
+        date: '2025-04-24T16:40:00Z',
+        branch: 'main',
+        newestRuns: 5,
+        files: [
+          {
+            filename: 'tests/helpers/payment.ts',
+            status: 'modified',
+            additions: 4,
+            deletions: 1,
+            patch: landedFix('checkout-pay-timeout'),
+          },
+        ],
+      },
+      {
         sha: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4',
         message: 'feat: add new payment provider integration',
         author: 'Alice Chen',
@@ -4009,6 +4026,23 @@ export const SCM_REPOS = {
     defaultBranch: 'main',
     branches: ['main', 'feature/new-ui'],
     commits: [
+      {
+        sha: '7a8b9c0d1e2f30415263748596a7b8c9d0e1f2a3',
+        message: 'style: tighten the spacing of the new card grid',
+        author: 'Eva Brown',
+        date: '2025-04-24T11:30:00Z',
+        branch: 'feature/new-ui',
+        newestRuns: 3,
+        files: [
+          {
+            filename: 'src/styles/card-grid.css',
+            status: 'modified',
+            additions: 2,
+            deletions: 2,
+            patch: `@@ -1,5 +1,5 @@\n .card-grid {\n   display: grid;\n-  gap: 24px;\n-  padding: 16px;\n+  gap: 16px;\n+  padding: 12px;\n }`,
+          },
+        ],
+      },
       {
         sha: '3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d',
         message: 'feat: showcase all button variants on demo page',

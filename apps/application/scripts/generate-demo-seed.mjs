@@ -989,19 +989,12 @@ const PROJECT_CONFIGS = {
 };
 
 /**
- * Clusters whose fix landed, so the demo shows the loop closing rather than
- * only the failures. All three verdicts appear, because they mean different
- * things: one is corroborated against the diagnosed change, one merely stopped
- * failing (the weaker and more common case), and one did not hold.
- *
- * Cluster 1 is the regression on purpose — it is the cluster a human already
- * marked resolved, so the demo shows triage and evidence disagreeing, which is
- * the reason they are two separate indicators. A story is quiet on the runs
- * `quiet` spans (positions from the project's newest, the end excluded): a fix
- * that held on the newest runs, where it landed; the regression on two runs
- * before it failed again. A fix that held lands on the run after the story's
- * last failure: for clusters 3 and 4, the first run of the commit that fixed
- * them in `SCM_REPOS`.
+ * Clusters whose fix landed, so the demo shows the loop closing rather than only the failures, with the verdict the
+ * server records for each (`replayFixVerification`): a fix the diagnosed change explains, fixes that merely stopped
+ * failing (the weaker and more common case), and one that did not hold. A story is quiet on the runs `quiet` spans
+ * (positions from the project's newest, the end excluded) and fails on the run before them, so the first of them can
+ * carry a fix; a regression fails again on the run after them. A fix lands only at another commit than the last
+ * failure's, the first run of the next commit of `SCM_REPOS`.
  */
 const CLUSTER_FIXES = {
   1: { verification: 'regressed', quiet: [3, 5] },
@@ -1010,7 +1003,7 @@ const CLUSTER_FIXES = {
   5: { verification: 'stopped-failing', quiet: [0, 3] },
   6: { verification: 'stopped-failing', quiet: [0, 4] },
   9: { verification: 'stopped-failing', quiet: [0, 2] },
-  10: { verification: 'diagnosis-verified', quiet: [0, 4] },
+  10: { verification: 'stopped-failing', quiet: [0, 4] },
 };
 
 /** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
@@ -1652,8 +1645,17 @@ for (const proj of DEMO_PROJECTS) {
   // commit lands and "What changed" genuinely correlates.
   const schedule = SCHEDULES[proj.id];
   const numRuns = schedule.length;
-  const commitWindow = Math.ceil(numRuns / commits.length);
-  const commitIdxForRun = (i) => Math.min(Math.floor(i / commitWindow), commits.length - 1);
+  // A newest commit that names its `newestRuns` takes that many of the newest runs from the window of the one before.
+  const headCommits = commits.filter((c, k) => commits.slice(0, k + 1).every((h) => h.newestRuns));
+  const headRuns = headCommits.reduce((n, c) => n + c.newestRuns, 0);
+  const commitWindow = Math.ceil(numRuns / (commits.length - headCommits.length));
+  const commitIdxForRun = (i) => {
+    if (i < headRuns) {
+      let end = 0;
+      return headCommits.findIndex((c) => i < (end += c.newestRuns));
+    }
+    return headCommits.length + Math.min(Math.floor(i / commitWindow), commits.length - headCommits.length - 1);
+  };
 
   const projectStories = FAILURE_STORIES.filter((s) => s.projectId === proj.id);
   const flakyCaseId = FLAKY_CASES[proj.id]
@@ -1684,8 +1686,9 @@ for (const proj of DEMO_PROJECTS) {
     const fixQuiet = CLUSTER_FIXES[story.clusterId]?.quiet;
     const [quietFrom, quietTo] = fixQuiet ?? [0, 0];
     const quiet = (i) => i >= quietFrom && i < quietTo;
-    // A fix that held lands right after the story's last failure.
-    const lastFailure = fixQuiet && quietFrom === 0 ? quietTo : -1;
+    // The story fails on the run before its quiet runs, so a fix can land on the first of them, and a regression fails
+    // again on the run after them.
+    const forced = new Set(fixQuiet ? [quietTo, ...(quietFrom > 0 ? [quietFrom - 1] : [])] : []);
     // A story that names its runs fires on exactly those, with no draw.
     if (story.firing.runs) {
       for (const i of story.firing.runs) {
@@ -1698,7 +1701,7 @@ for (const proj of DEMO_PROJECTS) {
     for (let i = 0; i < numRuns; i++) if (!quiet(i) && eligible(story, i)) eligibleRuns.push(i);
     const oldestEligible = eligibleRuns[eligibleRuns.length - 1];
     for (const i of eligibleRuns) {
-      if (i === oldestEligible || i === lastFailure || rng() < story.firing.chance) {
+      if (i === oldestEligible || forced.has(i) || rng() < story.firing.chance) {
         if (!firingByRun.has(i)) firingByRun.set(i, []);
         firingByRun.get(i).push(story);
       }
@@ -3536,74 +3539,110 @@ const CLUSTER_TRIAGE = {
       'Known issue — three buttons match the unscoped role query on the gallery page. The page intentionally demos multiple variants; the spec needs a name-scoped locator. Not an app bug.',
   },
   10: {
-    status: 'open',
+    status: 'resolved',
     triage_note:
-      'Set the users API’s default page size back to 25 so the users table renders 25 rows again; verified once the count assertion turned green.',
+      'The users API’s page size went back to 25 in its deployment settings, outside this repository, and the count assertion has passed on every run since.',
   },
 };
 
-/**
- * The run a fix landed in — a run where the cluster did **not** fail.
- *
- * Runs are generated newest-first, so ids descend as time advances: the run
- * after run 4 is run 3. That inversion is the whole subtlety here.
- *
- * A fix that held landed in the run straight after the cluster's newest
- * failure. A regression is the opposite shape — the cluster went quiet and the
- * failure returned — so its fix landed in the first run of a gap between two
- * failures.
- *
- * Returns null when the cluster still fails in the project's newest run: there
- * is no later run in which anything could have been observed to pass, and
- * claiming a fix anyway is how the demo would end up showing a cluster that is
- * failing and fixed at the same time.
- */
-function fixLandedRun(stats, verification, newestRunIdOfProject) {
-  if (verification === 'regressed') {
-    for (let i = 0; i < stats.failedRuns.length - 1; i++) {
-      const newer = stats.failedRuns[i];
-      const older = stats.failedRuns[i + 1];
-      // More than one id apart means a run in between with no failure.
-      if (older.runId - newer.runId > 1) return { runId: older.runId - 1 };
-    }
-    return null;
-  }
-
-  if (stats.lastRunId === null || stats.lastRunId <= newestRunIdOfProject) return null;
-  return { runId: stats.lastRunId - 1 };
-}
-
-/**
- * The resolution columns for a cluster, or nothing when no fix can be placed: dated as the server records a fix, at
- * its landing run's start, with the time to resolution running from the start of the run the cluster was first seen
- * in (`server/utils/fix-verification.ts`).
- */
 /** When a run ended, in seconds. */
 function runEndSec(runId) {
   const run = TEST_RUNS.find((r) => r.id === runId);
   return run.start_time + Math.ceil(run.duration / 1000);
 }
 
+/** The clusters the seed stores a completed diagnosis of, made before any fix of theirs landed. */
+const DIAGNOSED_CLUSTERS = new Set([1, 3, 6, 7, 10]);
+
+/**
+ * A story cluster's fix as the server records it (`server/utils/fix-verification.ts`), replayed over the project's CI
+ * runs in time order. A run where every test the cluster failed passed, started after its last failure, lands a fix
+ * when its commit differs and it ran on the failure's branch or the default one, and is flake evidence at the same
+ * commit. The fix is diagnosis-verified when the commits between the two runs changed the file the diagnosis patched,
+ * else stopped-failing. A failure after the fix, on its branch or the default one, regresses it, and a later quiet run
+ * can land another.
+ */
+function replayFixVerification(story) {
+  const repo = SCM_REPOS[story.projectId];
+  const shaIndex = (sha) => repo.commits.findIndex((c) => c.sha === sha);
+  const diagnosedFiles = DIAGNOSED_CLUSTERS.has(story.clusterId) ? [story.diagnosis.fix.file] : [];
+  const runs = TEST_RUNS.filter((run) => run.project_id === story.projectId && run.origin === 'ci').sort(
+    (a, b) => a.start_time - b.start_time || b.id - a.id,
+  );
+  const failedCases = new Set();
+  let lastSeen = null;
+  let fix = null;
+  let landedAs = null;
+  let verification = null;
+  let regressedIn = null;
+  let flakeEvidence = null;
+  for (const run of runs) {
+    const rows = executionsByRunId.get(run.id) ?? [];
+    const failing = rows.filter((row) => row.failure_cluster_id === story.clusterId);
+    if (failing.length > 0) {
+      for (const row of failing) failedCases.add(row.test_case_id);
+      if (fix && verification !== 'regressed' && [fix.branch, repo.defaultBranch].includes(run.branch)) {
+        verification = 'regressed';
+        regressedIn = run;
+      }
+      lastSeen = run;
+      continue;
+    }
+    if (!lastSeen || (fix && verification !== 'regressed')) continue;
+    const holds = [...failedCases].every((caseId) =>
+      rows.some((row) => row.test_case_id === caseId && row.status === 'passed'),
+    );
+    if (!holds) continue;
+    if (run.commit_sha === lastSeen.commit_sha) {
+      flakeEvidence = run;
+      continue;
+    }
+    if (run.branch !== lastSeen.branch && run.branch !== repo.defaultBranch) continue;
+    const range = repo.commits.slice(shaIndex(run.commit_sha), shaIndex(lastSeen.commit_sha));
+    const touched = range.some((commit) => commit.files.some((file) => diagnosedFiles.includes(file.filename)));
+    fix = run;
+    landedAs = touched ? 'diagnosis-verified' : 'stopped-failing';
+    verification = landedAs;
+    regressedIn = null;
+  }
+  return { fix, landedAs, verification, regressedIn, flakeEvidence };
+}
+
+/**
+ * The resolution columns of a story cluster, from `replayFixVerification`: dated as the server records a fix, at its
+ * landing run's start, with the time to resolution running from the start of the run the cluster was first seen in.
+ * `CLUSTER_FIXES` names the outcome each story is built for; a replay that ends elsewhere fails the generation.
+ */
 function buildClusterFix(story, stats) {
-  const fix = CLUSTER_FIXES[story.clusterId];
-  if (!fix) return {};
-
-  const landed = fixLandedRun(stats, fix.verification, newestRunByProject[story.projectId]);
-  if (!landed) throw new Error(`Cluster ${story.clusterId} has no run a fix could have landed in`);
-  const landedRun = TEST_RUNS.find((run) => run.id === landed.runId);
-
+  const replay = replayFixVerification(story);
+  const expected = CLUSTER_FIXES[story.clusterId]?.verification ?? null;
+  if (replay.verification !== expected) {
+    throw new Error(
+      `Cluster ${story.clusterId}: its runs record ${replay.verification} where the story expects ${expected}`,
+    );
+  }
+  if (!replay.fix) return { replay, flake_evidence_run_id: replay.flakeEvidence?.id ?? null };
   return {
-    fix_landed_run_id: landed.runId,
-    fix_landed_at: landedRun.start_time,
-    fix_commit: landedRun.commit_sha,
-    time_to_resolution_ms: landedRun.start_time * 1000 - stats.firstStartMs,
-    fix_verification: fix.verification,
+    replay,
+    fix_landed_run_id: replay.fix.id,
+    fix_landed_at: replay.fix.start_time,
+    fix_commit: replay.fix.commit_sha,
+    time_to_resolution_ms: replay.fix.start_time * 1000 - stats.firstStartMs,
+    fix_verification: replay.verification,
+    flake_evidence_run_id: replay.flakeEvidence?.id ?? null,
   };
+}
+
+const executionsByRunId = new Map();
+for (const row of TEST_RUNS_CASES) {
+  const rows = executionsByRunId.get(row.test_run_id);
+  if (rows) rows.push(row);
+  else executionsByRunId.set(row.test_run_id, [row]);
 }
 
 // Semantic vectors for a single pair so the demo shows "Fixed before": the open
 // cluster 9 (a report export that never becomes visible) resembles the resolved
-// cluster 10 (a table assertion that was diagnosis-verified). Both carry the same
+// cluster 10 (a table assertion whose failures stopped). Both carry the same
 // model+recipe tag and near-parallel vectors, so their cosine clears the memory
 // threshold even though their error text differs. Everything else uses the
 // deterministic fingerprint path with no vector.
@@ -3613,21 +3652,26 @@ const DEMO_CLUSTER_EMBEDDINGS = {
   9: [0.62, 0.4, 0.52, 0.34, 0.5, 0.48, 0.47, 0.44],
 };
 
+// What each cluster's runs record about its fix, by cluster id.
+const CLUSTER_FIX_REPLAYS = new Map();
 for (const story of FAILURE_STORIES) {
   const stats = clusterStats[story.clusterId];
   const fp = storyFingerprints.get(story.clusterId);
   const triage = CLUSTER_TRIAGE[story.clusterId] || {};
   const embedding = DEMO_CLUSTER_EMBEDDINGS[story.clusterId];
   const createdAt = stats.firstStartMs ? Math.floor(stats.firstStartMs / 1000) : ts('2025-04-20T09:00:00');
-  const fix = buildClusterFix(story, stats);
-  // A diagnosis-verified fix resolves an open cluster, its note gaining the line the server writes; a person resolves
-  // one that only stopped failing, a few hours after the fix landed.
-  const autoResolved = fix.fix_verification === 'diagnosis-verified' && (triage.status ?? 'open') === 'open';
-  const status = autoResolved ? 'resolved' : triage.status || 'open';
-  const resolvedLine = `Resolved automatically: diagnosis verified in run #${fix.fix_landed_run_id}`;
-  const triageNote = autoResolved
-    ? [triage.triage_note, resolvedLine].filter(Boolean).join('\n')
-    : triage.triage_note || null;
+  const { replay, ...fix } = buildClusterFix(story, stats);
+  CLUSTER_FIX_REPLAYS.set(story.clusterId, replay);
+  // A fix that landed diagnosis-verified resolves an open cluster, and its regression reopens it, each adding the line
+  // the server writes to the note; a person resolves one that only stopped failing, a few hours after the fix landed.
+  const autoResolved = replay.landedAs === 'diagnosis-verified' && (triage.status ?? 'open') === 'open';
+  const reopened = autoResolved && replay.regressedIn !== null;
+  const status = reopened ? 'open' : autoResolved ? 'resolved' : triage.status || 'open';
+  const systemLines = [
+    autoResolved ? `Resolved automatically: diagnosis verified in run #${replay.fix.id}` : null,
+    reopened ? `Reopened automatically: regressed in run #${replay.regressedIn.id}` : null,
+  ];
+  const triageNote = [triage.triage_note, ...systemLines].filter(Boolean).join('\n') || null;
   // Recording a fix stamps the cluster as its landing run ends; a person resolves it a few hours later.
   const fixRecordedAt = fix.fix_landed_run_id ? runEndSec(fix.fix_landed_run_id) : null;
   const updatedAt =
@@ -6549,7 +6593,7 @@ const HANDBACK_OUTCOMES = [];
       channel: row.channel ?? 'inferred',
       actor_user_id: null,
       actor_api_key_id: null,
-      run_id: null,
+      run_id: row.run_id ?? null,
       commit_sha: row.commit_sha ?? null,
       details: row.details ?? null,
       dedupe_key: [row.kind, `${row.subject_type}:${row.subject_id}`, key, row.outcome, ''].join('|'),
@@ -6647,33 +6691,42 @@ const HANDBACK_OUTCOMES = [];
       });
   }
 
-  // Diagnoses: the fixes of clusters 1 and 10 changed the files their diagnosis
-  // named; cluster 1 then failed again.
-  for (const clusterId of [1, 10]) {
+  // Diagnoses: a fix that changed the file its diagnosis named verifies it, and
+  // a failure after that fix records the regression.
+  const verifiedClusterIds = [...CLUSTER_FIX_REPLAYS]
+    .filter(([, replay]) => replay.landedAs === 'diagnosis-verified')
+    .map(([clusterId]) => clusterId);
+  for (const clusterId of verifiedClusterIds) {
     const cluster = FAILURE_CLUSTERS.find((c) => c.id === clusterId);
+    const replay = CLUSTER_FIX_REPLAYS.get(clusterId);
     const diagnosis = FAILURE_DIAGNOSES.find((d) => d.cluster_id === clusterId);
     const details = { diagnosisId: diagnosis.id, provider: diagnosis.provider, model: diagnosis.model };
     // The live key carries the version's start time, which the rebase would leave stale here.
     const key = `${diagnosis.id}@demo`;
     add({
+      project_id: cluster.project_id,
       kind: 'diagnosis',
       subject_type: 'cluster',
       subject_id: clusterId,
       suggestion_key: key,
       outcome: 'verified',
+      run_id: replay.fix.id,
       commit_sha: cluster.fix_commit,
       details,
-      at: cluster.fix_landed_at * 1000,
+      at: runEndSec(replay.fix.id) * 1000,
     });
-    if (cluster.fix_verification === 'regressed') {
+    if (replay.regressedIn) {
       add({
+        project_id: cluster.project_id,
         kind: 'diagnosis',
         subject_type: 'cluster',
         subject_id: clusterId,
         suggestion_key: key,
         outcome: 'regressed',
+        run_id: replay.regressedIn.id,
+        commit_sha: replay.regressedIn.commit_sha,
         details,
-        at: cluster.updated_at * 1000,
+        at: runEndSec(replay.regressedIn.id) * 1000,
       });
     }
   }
@@ -7834,7 +7887,10 @@ for (const gap of SCENARIO_GAPS) {
   const runIds = TEST_RUNS.filter((r) => r.project_id === proj.id)
     .sort((a, b) => a.start_time - b.start_time || b.id - a.id)
     .map((r) => r.id);
-  const escapedFixCommit = FAILURE_CLUSTERS.find((c) => c.id === 10).fix_commit;
+  // The users handler let a defect escape: a commit a cluster's fix landed in changed it.
+  const escapedFixCommit = FAILURE_CLUSTERS.filter((c) => c.project_id === proj.id && c.fix_commit)
+    .map((c) => SCM_REPOS[proj.id].commits.find((commit) => commit.sha === c.fix_commit))
+    .find((commit) => commit?.files.some((file) => file.filename === 'api/Users/UsersEndpoints.cs'))?.sha;
   const map = buildWebDashboardTestMap({ caseIds, runIds, features, escapedFixCommit, at: BASE_START_MS });
   GRAPH_NODES.push(...map.nodes);
   GRAPH_EDGES.push(...map.edges);

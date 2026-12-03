@@ -524,10 +524,10 @@ describe('failure page lines over the demo seed', () => {
 
   test('every rule reaches the seeded pages it is about', () => {
     const reached = (rule: () => RuleResult) => rule().checked;
-    // Cluster #5 stopped failing: State and Next both mark it resolved. Cluster #10's fix was verified: open again,
-    // with its patch applying at the fix, both lead with the patch.
+    // Cluster #5 stopped failing: State and Next both mark it resolved. Cluster #3's fix verified its diagnosis:
+    // open again, with its patch applying at the fix, both lead with the patch.
     expect(reached(verifiedFixRule)).toEqual(
-      expect.arrayContaining(['cluster #5', 'cluster #10, patch applying at its fix']),
+      expect.arrayContaining(['cluster #5', 'cluster #3, patch applying at its fix']),
     );
     const execution = (name: keyof typeof DEMO_EXECUTIONS) => `execution #${DEMO_EXECUTIONS[name]}`;
     // darkModeDidNotRun never started: its run stopped at its failure budget. cartDidNotRun was blocked by an
@@ -559,7 +559,7 @@ describe('failure page lines over the demo seed', () => {
     expect(reached(noUnassignedRule)).toEqual(expect.arrayContaining(['cluster #1', execution('payTimeoutLatest')]));
     // Apply the patch, replace the locator, mark resolved.
     expect(reached(sameClusterStepRule)).toEqual(
-      expect.arrayContaining(['cluster #1', 'cluster #2', 'cluster #10', 'cluster #10, patch applying at its fix']),
+      expect.arrayContaining(['cluster #1', 'cluster #2', 'cluster #10', 'cluster #3, patch applying at its fix']),
     );
   });
 });

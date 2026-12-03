@@ -6486,7 +6486,7 @@ const SCENES = [
       'Failure cluster page: the AI diagnosis, as the card under the situation block when the next step comes from it, else in the side panel of More ways to fix (dark)',
     tags: ['docs'],
     out: 'docs',
-    // Cluster 10 ships a stored, "diagnosis-verified" diagnosis in the demo seed.
+    // Cluster 10 ships a stored diagnosis in the demo seed.
     route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
     viewport: { width: 1600, height: 1600 },
     of: '[data-shot="cluster-diagnosis"]',
