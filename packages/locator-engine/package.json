@@ -1,6 +1,6 @@
 {
   "name": "@piwitests/locator-engine",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "description": "Evaluates Playwright locator chains against a page with Playwright's own matching rules: Piwi Picker's engine, and the snapshot frame's of the dashboard's trace view",
   "private": true,
   "license": "FSL-1.1-MIT",
