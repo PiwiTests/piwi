@@ -152,7 +152,7 @@ export const EN_COPY = {
         },
         incident: {
           title: 'When staging is down, not the tests',
-          body: 'Ten of eleven tests failed connecting to staging, so Piwi flagged the run as an environment incident. Flaky scores, baselines, fix verification and the CI gate leave it out, and the trend charts get one marker for it.',
+          body: 'Six of the seven tests that ran failed connecting to staging, so Piwi flagged the run as an environment incident. Flaky scores, baselines, fix verification and the CI gate leave it out, and the trend charts get one marker for it.',
         },
         alerts: {
           title: 'Alerts where you work',

@@ -2426,7 +2426,6 @@ export const FAILURE_STORIES = [
           status: 500,
           duration: 210,
           resourceType: null,
-          contentType: null,
           serverLogs: [
             {
               timestamp: 1745568000000,
@@ -2497,7 +2496,6 @@ export const FAILURE_STORIES = [
           status: 200,
           duration: 96,
           resourceType: null,
-          contentType: null,
         },
       ],
     },
@@ -2706,21 +2704,9 @@ export const FAILURE_STORIES = [
       ),
     ],
     aria: '- document:\n  - navigation "Loading…"\n  - img "Hero"',
-    evidence: {
-      // The landing page requests its hero once its script runs, and the
-      // image is still loading when the navigation gives up on "load".
-      failingNetwork: [
-        {
-          method: 'GET',
-          url: 'https://m.staging.shop.example.com/hero-4k.png',
-          status: 200,
-          duration: 27800,
-          resourceType: 'image',
-          contentType: 'image/png',
-          intoStepMs: 2400,
-        },
-      ],
-    },
+    // The landing page's hero image, which the reporter does not record, is still loading when the navigation gives up
+    // on "load".
+    evidence: {},
     appFiles: ['src/pages/index.vue'],
     suspectSha: '6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90',
     diagnosis: {
@@ -3181,20 +3167,22 @@ export const SIMULATOR_CALL_LOGS = {
 export const INCIDENT_HOST = 'staging.checkout.example.com';
 
 /**
- * The navigation a checkout test opens its first page with: the first `page.goto` of its body, else of its file's
- * beforeEach hook, at its call site.
+ * The navigation a checkout test opens its first page with, at its call site: the first `page.goto` of its file's
+ * beforeEach hook, which runs first, else of its body.
  *
  * @param {{ file: string, title: string }} test
  * @returns {{ path: string, location: string }}
  */
-function firstNavigation(test) {
+export function firstNavigation(test) {
   const lines = SOURCE_FILES[test.file] ?? [];
   const isTest = (line) => /^\s*test(\.(only|skip|fixme|fail))?\('/.test(line);
   const decl = lines.findIndex((line) => line.includes(`test('${test.title.replace(/'/g, "\\'")}'`));
   const end = lines.findIndex((line, i) => i > decl && isTest(line));
   const body = lines.slice(decl, end < 0 ? lines.length : end).map((line, i) => [decl + i, line]);
-  const hook = lines.slice(0, lines.findIndex(isTest)).map((line, i) => [i, line]);
-  for (const [index, line] of [...body, ...hook]) {
+  const hookStart = lines.findIndex((line) => /^\s*test\.beforeEach\(/.test(line));
+  const hookEnd = lines.findIndex((line, i) => i > hookStart && /^\s*\}\);/.test(line));
+  const hook = hookStart < 0 ? [] : lines.slice(hookStart, hookEnd).map((line, i) => [hookStart + i, line]);
+  for (const [index, line] of [...hook, ...body]) {
     const path = /page\.goto\('([^']+)'\)/.exec(line)?.[1];
     if (path) return { path, location: `${test.file}:${index + 1}:${line.indexOf('goto(') + 1}` };
   }

@@ -151,7 +151,7 @@ export const DE_COPY = {
         },
         incident: {
           title: 'Wenn Staging ausfällt und nicht die Tests',
-          body: 'Zehn von elf Tests scheiterten an der Verbindung zu Staging, also hat Piwi den Lauf als Umgebungsvorfall markiert. Instabilitäts-Scores, Baselines, Fix-Verifizierung und CI-Gate lassen ihn außen vor, und die Trenddiagramme erhalten eine einzige Markierung.',
+          body: 'Sechs der sieben ausgeführten Tests scheiterten an der Verbindung zu Staging, also hat Piwi den Lauf als Umgebungsvorfall markiert. Instabilitäts-Scores, Baselines, Fix-Verifizierung und CI-Gate lassen ihn außen vor, und die Trenddiagramme erhalten eine einzige Markierung.',
         },
         alerts: {
           title: 'Benachrichtigungen dort, wo Sie arbeiten',

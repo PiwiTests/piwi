@@ -50,6 +50,7 @@ import {
   storyEvidenceTimes,
   storyCoverageFiles,
   INCIDENT_HOST,
+  firstNavigation,
   incidentUrl,
   incidentNavigationError,
 } from '../shared/demo/failure-stories.mjs';
@@ -1517,6 +1518,12 @@ function buildNetwork(proj, storyEntry) {
   return base.map((req) => ({ ...req, serverTraces: buildServerTraces(req) }));
 }
 
+/** A value in [0, 1) that scatters with `a` and `b`, the same for the same pair. */
+function jitterOf(a, b) {
+  const h = Math.imul(a ^ Math.imul(b + 0x9e37, 0x85ebca6b), 0xc2b2ae35);
+  return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32;
+}
+
 /** The index of the model step a failing case stops at, -1 for a passing one or a test outside the model. */
 const failingStepIndex = (proj, title, storyEntry) =>
   storyEntry ? testModelStepIndex(proj.id, title, storyEntry.failingCase.call.location) : -1;
@@ -1525,8 +1532,8 @@ const failingStepIndex = (proj, title, storyEntry) =>
  * The requests one execution of run `runId` makes, at `runOrigin`. A web-dashboard test makes the requests of its Test
  * Map journey, plus the requests its failure story adds, with server spans only from the backend that records them;
  * any other test makes the requests of its test model up to the step it fails at, each a little faster or slower from
- * run to run, a failure story's own taking the place of the model's same request. The themed list is still built so
- * the random stream the rest of the seed reads is unchanged.
+ * run to run, a failure story's own taking the place of the model's same request. Each execution draws the themed
+ * list's jitter, whichever list it makes.
  */
 function executionRequests(proj, storyEntry, title, runOrigin, runId) {
   const themed = buildNetwork(proj, storyEntry);
@@ -1540,7 +1547,7 @@ function executionRequests(proj, storyEntry, title, runOrigin, runId) {
     return [...journey, ...fromStory];
   }
   const model = testModelRequests(proj.id, title, runOrigin, failingStepIndex(proj, title, storyEntry))?.map(
-    (req, i) => ({ ...req, duration: Math.round(req.duration * (0.8 + ((runId * 37 + i * 11) % 41) / 100)) }),
+    (req, i) => ({ ...req, duration: Math.round(req.duration * (0.8 + jitterOf(runId, i) * 0.4)) }),
   );
   if (!model) return themed;
   const own = model.map((req) => story.find(same(req)) ?? req);
@@ -1657,9 +1664,8 @@ function buildPageState(proj, storyEntry, title, runOrigin) {
 
 // Serial-group cascade: in one checkout run the first cart test fails, the cart
 // service answering its Add to cart with a 503, and the serial `Cart` describe
-// skips the rest — the tests it blocked link back to it. It rides a story-free
-// run so it neither collides with a cluster failure nor perturbs the
-// deterministic rng stream the rest of the seed depends on.
+// skips the rest — the tests it blocked link back to it. It rides a run where
+// no story fails a cart test, and draws nothing from the rng.
 const CASCADE_BLOCKER_LOCATION = 'tests/checkout/cart.spec.ts:4:3';
 /** The assertion the blocker fails at: the last step of its test model. */
 const CASCADE_BLOCKER_CALL = testModelSteps(1, 'should add item to cart', '').at(-1).location;
@@ -2062,28 +2068,28 @@ for (const proj of DEMO_PROJECTS) {
           location: entry.location,
         }));
       } else if (!isFailedCase && !isDidNotRunCase && proj.consolePassing && rng() < 0.3) {
-        // The lines of the pages the test opens, each logged once its page has loaded.
+        // The lines of the pages the test opens, each logged once its page has loaded (`pageStep`: timed below, once
+        // the page's requests are placed).
         const visits = testModelPageVisits(proj.id, caseDef.title) ?? [];
-        const stepStarts = modelStepStarts(proj.id, caseDef.title, steps);
-        const loadedAt = (visit) => (stepStarts?.[visit.step] ?? caseStartMs) + 200;
         const entries = proj.consolePassing.flatMap((entry) => {
           if (entry.pages) {
             const visit = visits.find((v) => entry.pages.includes(v.path));
-            return visit ? [{ entry, at: loadedAt(visit) }] : [];
+            return visit ? [{ entry, step: visit.step }] : [];
           }
-          if (!entry.text.includes('{path}')) return [{ entry, at: caseStartMs + 200 }];
+          if (!entry.text.includes('{path}')) return [{ entry, step: null }];
           return visits.map((visit) => ({
             entry: { ...entry, text: entry.text.replace('{path}', visit.path) },
-            at: loadedAt(visit),
+            step: visit.step,
           }));
         });
         consoleLogs = entries.length
-          ? entries.map(({ entry, at }, idx) => ({
+          ? entries.map(({ entry, step }, idx) => ({
               type: entry.type,
               text: entry.text,
-              timestamp: at + idx * 60,
+              timestamp: caseStartMs + 200 + idx * 60,
               location:
                 entry.location && proj.baseUrl ? entry.location.replace(proj.baseUrl, runOrigin) : entry.location,
+              ...(step === null ? {} : { pageStep: step }),
             }))
           : null;
       }
@@ -2191,6 +2197,8 @@ for (const proj of DEMO_PROJECTS) {
         const storyIndex = (req) => storyRequests.findIndex((o) => o.method === req.method && o.url === req.url);
         const stepStarts = modelStepStarts(proj.id, caseDef.title, steps);
         const stepCursors = new Map();
+        // When the page each step opens had loaded: its document's answer.
+        const pageLoaded = new Map();
         let requestStartMs = caseStartMs + SEED_FIRST_REQUEST_OFFSET_MS;
         for (const req of executionRequests(proj, storyEntry, caseDef.title, runOrigin, runId)) {
           if (unreached.some((o) => o.method === req.method && o.url === req.url)) continue;
@@ -2202,6 +2210,9 @@ for (const proj of DEMO_PROJECTS) {
           } else if (stepStart !== null) {
             startTime = stepCursors.get(req.step) ?? stepStart + SEED_STEP_REQUEST_OFFSET_MS;
             stepCursors.set(req.step, startTime + (req.duration ?? 0) + SEED_REQUEST_GAP_MS);
+            if (req.resourceType === 'document' || !pageLoaded.has(req.step)) {
+              pageLoaded.set(req.step, startTime + (req.duration ?? 0));
+            }
           } else {
             startTime = requestStartMs;
             requestStartMs += (req.duration ?? 0) + SEED_REQUEST_GAP_MS;
@@ -2228,6 +2239,16 @@ for (const proj of DEMO_PROJECTS) {
             server_logs: anchorServerLogs(req.serverLogs, startTime, req.duration),
             server_traces: req.serverTraces ?? null,
           });
+        }
+        // A page's console lines come once it has loaded, in order.
+        let lastLogged = 0;
+        for (const entry of consoleLogs ?? []) {
+          if (entry.pageStep !== undefined) {
+            const loaded = pageLoaded.get(entry.pageStep) ?? stepStarts?.[entry.pageStep] ?? caseStartMs;
+            entry.timestamp = Math.max(loaded + 20, lastLogged + 60);
+            delete entry.pageStep;
+          }
+          lastLogged = entry.timestamp;
         }
       }
     }
@@ -2308,6 +2329,10 @@ function markDidNotRun(row, reason, blockedBy) {
         row.status = 'failed';
         row.error = CASCADE_BLOCKER_ERROR;
         row.duration = duration;
+        if (row.step_events) {
+          row.step_events = buildSeedStepEvents(row.started_at, duration, null, false).stepEvents;
+          row.wasted_time_ms = 0;
+        }
         row.slowest_step = expectStep.title;
         row.slowest_step_duration = expectStep.duration;
         row.attempts = JSON.stringify([
@@ -2459,14 +2484,13 @@ function splitFlakyExecution(
       duration: i === stop ? failingDuration : Math.round(step.duration / 2),
       ...(i === stop ? { failed: true, error: { message: error.split('\n')[0] } } : {}),
     })),
-    step_events:
-      row.step_events?.map((e) => ({
-        ...e,
-        startedAt: halved(e.startedAt),
-        duration: Math.round((e.duration ?? 0) / 2),
-      })) ?? null,
+    step_events: row.step_events ? buildSeedStepEvents(row.started_at, failedDuration, null, false).stepEvents : null,
+    wasted_time_ms: 0,
     created_at: row.started_at,
   };
+  const slowest = failedRow.steps.reduce((a, b) => (b.duration > a.duration ? b : a), failedRow.steps[0]);
+  failedRow.slowest_step = slowest?.title ?? null;
+  failedRow.slowest_step_duration = slowest?.duration ?? null;
   TEST_RUNS_CASES.push(failedRow);
   const shift = failedDuration + SEED_WORKER_GAP_MS;
   const retryStart = row.started_at;
@@ -2484,9 +2508,14 @@ function splitFlakyExecution(
   ]);
 
   const copies = [];
+  const answered = [];
   for (const nr of requests) {
     if (nr.start_time < unreachedFrom) {
-      const start = retryStart + Math.round((nr.start_time - retryStart) / 2);
+      // A request that waited for another's answer still waits for it.
+      const after = answered
+        .filter(({ original }) => original.start_time + original.duration <= nr.start_time)
+        .reduce((at, { copy }) => Math.max(at, copy.start_time + copy.duration + SEED_REQUEST_GAP_MS), 0);
+      const start = Math.max(retryStart + Math.round((nr.start_time - retryStart) / 2), after);
       const copy = { ...nr, id: nrId++, test_runs_case_id: failedRow.id, start_time: start };
       const failed = failedMs(nr);
       if (failed != null) setRequestDuration(copy, failed);
@@ -2502,6 +2531,7 @@ function splitFlakyExecution(
       }
       NETWORK_REQUESTS.push(copy);
       copies.push(copy);
+      answered.push({ original: nr, copy });
     }
     nr.start_time += shift;
     const retry = retryMs(nr);
@@ -2564,11 +2594,19 @@ const FLAKE_SUSPECT_ERROR =
     if (!row || row.status !== 'passed') continue;
     const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
     if (row.retries !== 1) {
-      // A clean pass: the cart answers fast, bar a few slow ones that passed anyway.
+      // A clean pass: the cart answers fast, bar a few slow recalculations that answered before the assertion gave
+      // up, so the test passed anyway.
       const slow = index % 5 === 3 && slowPasses < FLAKE_SUSPECT_SLOW_PASSES;
       if (slow) slowPasses++;
+      const recalculated = requests.filter(isCart).at(-1);
+      const assertion = row.steps.at(-1);
       for (const nr of requests) {
-        if (isCart(nr)) setRequestDuration(nr, slow ? 1800 + index * 10 : 60 + ((index * 37) % 140));
+        if (!isCart(nr)) continue;
+        const answeredBy = assertion.startTime + assertion.duration - 30 - nr.start_time;
+        setRequestDuration(
+          nr,
+          slow && nr === recalculated ? Math.min(1800 + index * 10, answeredBy) : 60 + ((index * 37) % 140),
+        );
       }
       continue;
     }
@@ -2581,7 +2619,7 @@ const FLAKE_SUSPECT_ERROR =
       error: FLAKE_SUSPECT_ERROR,
       requests,
       failedMs: () => undefined,
-      lateMs: (nr) => (nr === recalculated ? 300 + ((index * 137) % 700) : undefined),
+      lateMs: (nr) => (nr === recalculated ? 40 + ((index * 137) % 120) : undefined),
       retryMs: (nr) => (isCart(nr) ? 60 + ((index * 37) % 140) : undefined),
     });
     FLAKE_DEMO.failedCartMs.push(failedRequests.filter(isCart).at(-1).duration);
@@ -2651,7 +2689,7 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
       error: FLAKE_FIX_ERROR,
       requests,
       failedMs: (nr) => (isCount(nr) ? 900 + ((index * 97) % 300) : undefined),
-      lateMs: (nr) => (isRows(nr) ? 200 + ((index * 211) % 500) : undefined),
+      lateMs: (nr) => (isRows(nr) ? 30 + ((index * 211) % 120) : undefined),
       retryMs: () => undefined,
     });
     for (const nr of failedRequests) {
@@ -3202,13 +3240,24 @@ const INCIDENT_MARKERS = [];
     row.duration = 120 + (row.id % 7) * 15;
     row.error = incidentNavigationError(caseDef);
     row.attempts = JSON.stringify([{ retry: 0, status: 'failed', duration: row.duration, startedAt: row.started_at }]);
-    // The page never loaded: no steps past the navigation, no page evidence.
-    row.steps = [];
+    // The page never loaded: the navigation is its one step, which failed, and there is no page evidence.
+    const navigation = {
+      title: 'Navigate',
+      subtitle: firstNavigation(caseDef).path,
+      category: 'navigation',
+      duration: row.duration - 20,
+      startTime: row.started_at + 10,
+      params: { url },
+      location: firstNavigation(caseDef).location,
+      failed: true,
+      error: { message: row.error.split('\n')[0] },
+    };
+    row.steps = [navigation];
     row.locator_pages_payload_id = null;
     row.step_events = null;
     row.wasted_time_ms = 0;
-    row.slowest_step = null;
-    row.slowest_step_duration = null;
+    row.slowest_step = navigation.title;
+    row.slowest_step_duration = navigation.duration;
     row.web_vitals = null;
     row.page_state = null;
     row.ai_usage = null;

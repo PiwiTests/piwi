@@ -329,6 +329,7 @@ export declare const SIMULATOR_CALL_LOGS: {
   checkoutPay: readonly string[];
 };
 export declare const INCIDENT_HOST: string;
+export declare function firstNavigation(test: { file: string; title: string }): { path: string; location: string };
 export declare function incidentUrl(test: { file: string; title: string }): string;
 export declare function incidentNavigationError(test: { file: string; title: string }): string;
 

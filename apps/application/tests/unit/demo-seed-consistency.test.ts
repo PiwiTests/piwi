@@ -1367,9 +1367,15 @@ function expectHoldsInSeed(label: string, route: string, want: DemoExampleExpect
   if (want.incident) {
     expect(want.run, `${label}: incident needs a run`).toBeTruthy();
     const [row] = q(
-      `select json_extract(metadata, '$.incident.rule') as rule from test_runs where id = ${want.run!.id}`,
+      `select json_extract(metadata, '$.incident.rule') as rule, json_extract(metadata, '$.incident.failedTests') as failed,
+              json_extract(metadata, '$.incident.executedTests') as executed from test_runs where id = ${want.run!.id}`,
     );
     expect(row?.rule, `${label}: the run is flagged as an incident`).toBeTruthy();
+    if (want.incident !== true) {
+      expect({ failed: row?.failed, executed: row?.executed }, `${label}: the incident's counts`).toEqual(
+        want.incident,
+      );
+    }
   }
   if (want.runErrors) {
     expect(want.run, `${label}: runErrors needs a run`).toBeTruthy();
@@ -2361,8 +2367,10 @@ describe('one model per test', () => {
       for (const c of project.cases) {
         const source = SOURCE_FILES[c.file];
         if (!source) continue;
-        const line = source.findIndex((l) => l.includes(`test('${c.title.replace(/'/g, "\\'")}'`)) + 1;
+        const declaration = `test('${c.title.replace(/'/g, "\\'")}'`;
+        const line = source.findIndex((l) => l.includes(declaration)) + 1;
         expect(c.declLine, `${c.file}: ${c.title}`).toBe(line);
+        expect(c.declColumn, `${c.file}: ${c.title}`).toBe(source[line - 1]!.indexOf(declaration) + 1);
       }
     }
   });
@@ -2382,7 +2390,7 @@ describe('one model per test', () => {
   const failed = () =>
     q(`SELECT trc.id, trc.steps, trc.error, trc.started_at, trc.page_state, tc.project_id AS project, tc.title
          FROM test_runs_cases trc JOIN test_cases tc ON tc.id = trc.test_case_id
-        WHERE trc.status IN ('failed', 'timedOut') AND trc.error IS NOT NULL AND trc.steps <> '[]'
+        WHERE trc.status IN ('failed', 'timedOut') AND trc.error IS NOT NULL
           AND tc.project_id IN (${MODELED_PROJECTS.join(',')})`).map((row) => ({
       id: row.id as number,
       project: row.project as number,
@@ -2413,28 +2421,57 @@ describe('one model per test', () => {
   });
 
   test('a request of a passing execution starts once the step that makes it has started', () => {
-    let checked = 0;
-    for (const row of q(`SELECT trc.id, trc.steps, tc.project_id AS project, tc.title FROM test_runs_cases trc
-        JOIN test_cases tc ON tc.id = trc.test_case_id
-       WHERE trc.status = 'passed' AND trc.retries = 0 AND tc.project_id IN (${MODELED_PROJECTS.join(',')})
-         AND trc.id % 7 = 0`)) {
+    const requestsOf = new Map<number, Row[]>();
+    for (const request of q(`SELECT nr.test_runs_case_id AS execution, nr.method, nr.url, nr.start_time
+        FROM network_requests nr JOIN test_runs r ON r.id = nr.test_run_id
+       WHERE r.project_id IN (${MODELED_PROJECTS.join(',')}) ORDER BY nr.id`)) {
+      const list = requestsOf.get(request.execution as number) ?? [];
+      list.push(request);
+      requestsOf.set(request.execution as number, list);
+    }
+    // A CI rerun's executions carry no requests.
+    const rows = q(`SELECT trc.id, trc.steps, tc.project_id AS project, tc.title FROM test_runs_cases trc
+        JOIN test_cases tc ON tc.id = trc.test_case_id JOIN test_runs r ON r.id = trc.test_run_id
+       WHERE trc.status = 'passed' AND r.origin <> 'ci-rerun' AND tc.project_id IN (${MODELED_PROJECTS.join(',')})`);
+    expect(rows.length).toBeGreaterThan(500);
+    for (const row of rows) {
       const steps = JSON.parse(row.steps as string) as Array<{ startTime: number; location?: string }>;
       const locations = (testModelSteps(row.project as number, row.title as string, '') ?? []).map((s) => s.location);
       const model = testModelRequests(row.project as number, row.title as string, '') ?? [];
-      const stored =
-        q(`SELECT method, url, start_time FROM network_requests WHERE test_runs_case_id = ${row.id as number}
-        ORDER BY id`);
-      expect(stored.length, `${row.title as string}`).toBe(model.length);
+      const stored = requestsOf.get(row.id as number) ?? [];
+      expect(stored.length, `${row.id as number} ${row.title as string}`).toBe(model.length);
       stored.forEach((request, i) => {
         const step = steps.find((s) => s.location === locations[model[i]!.step]);
         expect(request.method, `${row.title as string} #${i}`).toBe(model[i]!.method);
-        expect(request.start_time as number, `${row.title as string}: ${request.url as string}`).toBeGreaterThanOrEqual(
+        expect(request.start_time as number, `${row.id as number}: ${request.url as string}`).toBeGreaterThanOrEqual(
           step!.startTime,
         );
       });
+    }
+  });
+
+  test('a request of a passing execution or a flaky failed attempt answers before the execution ends', () => {
+    const late = q(`SELECT trc.id, tc.title, nr.url FROM network_requests nr
+        JOIN test_runs_cases trc ON trc.id = nr.test_runs_case_id JOIN test_cases tc ON tc.id = trc.test_case_id
+       WHERE tc.project_id IN (${MODELED_PROJECTS.join(',')}) AND nr.start_time + nr.duration > trc.started_at + trc.duration
+         AND (trc.status = 'passed' OR EXISTS (SELECT 1 FROM test_runs_cases o WHERE o.test_run_id = trc.test_run_id
+              AND o.test_case_id = trc.test_case_id AND o.status = 'passed'))`);
+    expect(late.slice(0, 8)).toEqual([]);
+  });
+
+  test('a page view is logged once its page’s document has answered', () => {
+    let checked = 0;
+    for (const row of q(`SELECT trc.id, json_extract(j.value, '$.text') AS text, json_extract(j.value, '$.timestamp') AS at
+        FROM test_runs_cases trc, json_each(trc.console_logs) j
+       WHERE trc.console_logs IS NOT NULL AND json_extract(j.value, '$.text') LIKE '[analytics] page view: %'`)) {
+      const path = (row.text as string).replace('[analytics] page view: ', '');
+      const [document] = q(`SELECT start_time + duration AS answered FROM network_requests
+        WHERE test_runs_case_id = ${row.id as number} AND resource_type = 'document' AND url LIKE '%${path}'
+        ORDER BY start_time LIMIT 1`);
+      expect(row.at as number, `${row.id as number} ${path}`).toBeGreaterThan(document!.answered as number);
       checked++;
     }
-    expect(checked).toBeGreaterThan(50);
+    expect(checked).toBeGreaterThan(20);
   });
 
   test('the request a flaky test’s failed attempt waited on answers after its assertion gave up', () => {

@@ -70,9 +70,12 @@ export const DEMO_EXAMPLES = [
     doc: 'features/environment-incidents',
     title: 'E2E Checkout › a run against staging while it was down',
     shows:
-      'Ten of eleven tests failed navigating to staging, so the run is an environment incident: not counted, with one incident marker.',
+      'Six of the seven tests that ran failed navigating to staging, so the run is an environment incident: not counted, with one incident marker.',
     route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
-    expect: { run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' }, incident: true },
+    expect: {
+      run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' },
+      incident: { failed: 6, executed: 7 },
+    },
   },
   {
     id: 'ai-diagnosis-stored',

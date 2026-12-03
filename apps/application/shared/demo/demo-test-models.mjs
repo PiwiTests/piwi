@@ -555,9 +555,9 @@ const BASE_DURATIONS = { document: 140, fetch: 60 };
 /**
  * The requests one execution of a test makes, in order: each page's as it loads, then each step's own, at `origin`
  * unless absolute, each with the index of the step that makes it (`step`). A duration is the request's usual one,
- * from its position. An API test's requests come from its request context, with no resource type and no content
- * type. With `stop`, the index of the step its execution failed at, only the requests of the earlier steps and of
- * the page a failing navigation was loading. Null for a test outside the model.
+ * from its position. An API test's requests come from its request context, with no resource type; a 204 answer has
+ * no content type. With `stop`, the index of the step its execution failed at, only the requests of the earlier steps
+ * and of the page a failing navigation was loading. Null for a test outside the model.
  */
 export function testModelRequests(projectId, title, origin, stop = -1) {
   const steps = flatSteps(projectId, title);
@@ -573,7 +573,7 @@ export function testModelRequests(projectId, title, origin, stop = -1) {
       status,
       duration: BASE_DURATIONS[type ?? 'fetch'] + ((i * 37 + path.length * 11) % 160),
       resourceType: type,
-      contentType: fromContext || status === 204 ? null : (contentType ?? 'application/json'),
+      contentType: status === 204 ? null : (contentType ?? 'application/json'),
       step,
     });
   };
