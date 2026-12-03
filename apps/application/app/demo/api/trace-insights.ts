@@ -20,6 +20,7 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readSocketMessages,
   resolveSnapshotFile,
   snapshotPhaseOf,
   traceFrameSource,
@@ -40,6 +41,7 @@ import {
 import type { AttemptCallLogs } from '#shared/attempt-diff';
 import type { TimelineTrace } from '#shared/failure-timeline';
 import { ariaJsonToText } from '#shared/aria-json';
+import { getCapturedRequestEvidence } from '#shared/handlers/test-cases';
 import type { TraceActionResponse, TraceModel, TraceModelResponse } from '~~/types/api';
 import { readZipEntries } from '../trace-zip.client';
 import { getDemoDb, getDemoDbBaseUrl } from '../db.client';
@@ -242,7 +244,9 @@ export async function apiGetDemoTraceNetwork(testRunsCaseId: number): Promise<un
   if (!path) return { status: 'no-trace' };
   const bundle = await getTraceBundle(path);
   if (!bundle) return { status: 'no-trace' };
-  return buildTraceNetwork(bundle.parsed, bundle.network);
+  const socketMessages = await readSocketMessages(bundle.network, bundle.readResource);
+  const captured = await getCapturedRequestEvidence(await getDemoDb(), testRunsCaseId);
+  return buildTraceNetwork(bundle.parsed, bundle.network, { socketMessages, captured });
 }
 
 /** GET /api/test-run-cases/:id/trace-network-body?sha1= — mirrors trace-network-body.get.ts. */

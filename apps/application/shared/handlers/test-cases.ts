@@ -65,6 +65,7 @@ import { pauseSpans, unpausedDuration, type FlatStep } from '@piwitests/core/ste
 import type { RunMetadata } from '../../server/utils/run-json-types';
 
 import type { DrizzleDB } from './db';
+import type { CapturedRequestEvidence } from '../../server/utils/trace-insights';
 import { clusterIssueFilings, clusterKnownIssues } from './known-issues';
 import { verdictDeployOf } from './deployed-changes';
 
@@ -1129,6 +1130,7 @@ export async function loadFailureClueInput(
     duration: nr.duration,
     startTime: nr.startTime ?? undefined,
     failure: nr.failure,
+    fulfilled: nr.fulfilled,
     serverLogs: (nr.serverLogs ?? null) as Array<{
       level?: string | null;
       message?: string | null;
@@ -1590,6 +1592,28 @@ export async function getAttemptDiff(
     testCaseId: current.testCaseId,
     differences,
   };
+}
+
+/**
+ * The requests the capture fixtures recorded for an execution whose backend logged or traced something: what a trace's
+ * request list joins by method, address and start. Shared by the trace-network route and the demo.
+ */
+export async function getCapturedRequestEvidence(db: DrizzleDB, id: number): Promise<CapturedRequestEvidence[]> {
+  return db
+    .select({
+      method: networkRequests.method,
+      url: networkRequests.url,
+      startTime: networkRequests.startTime,
+      serverLogs: networkRequests.serverLogs,
+      serverTraces: networkRequests.serverTraces,
+    })
+    .from(networkRequests)
+    .where(
+      and(
+        eq(networkRequests.testRunsCaseId, id),
+        or(isNotNull(networkRequests.serverLogs), isNotNull(networkRequests.serverTraces)),
+      ),
+    );
 }
 
 export async function getTestRunCaseTraces(db: DrizzleDB, id: number) {

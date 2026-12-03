@@ -8,7 +8,7 @@ import type { ApiResponse, TraceInfo } from '~~/types/api';
 import { storedTraceSource, type TracePageView } from '~/utils/trace-source';
 import { replaceQuery } from '~/utils/route-query';
 import { traceViewQuery, traceViewStateFromQuery, type TraceDetailsTab } from '~/utils/trace-view-url';
-import { TRACE_LIST_FILTERS } from '~/utils/trace-details';
+import { TRACE_LIST_FILTERS, TRACE_LIST_SEARCH } from '~/utils/trace-details';
 import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
 import { actionAt, capturedPage, traceActionRows } from '~/utils/trace-action-list';
 import { MAX_SCREEN_LANES, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
@@ -82,8 +82,10 @@ const tab = useViewState<TraceDetailsTab>('trace-details-tab', () => 'call');
 if (asked.tab) tab.value = asked.tab;
 /** The filters of the details' lists, which a mark or a link that opens a list sets back to the whole list. */
 const listFilters = TRACE_LIST_FILTERS.map((key) => useViewState<string>(key, () => 'all'));
+const listSearch = useViewState<string>(TRACE_LIST_SEARCH, () => '');
 function showWholeLists(): void {
   for (const filter of listFilters) filter.value = 'all';
+  listSearch.value = '';
 }
 if (asked.tab && asked.at != null) showWholeLists();
 const selected = computed(() => (selectedId.value ? (byId.value.get(selectedId.value) ?? null) : null));
@@ -418,6 +420,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               :project-key="execution?.testRun?.project?.id ?? null"
               :project-name="execution?.testRun?.project?.name ?? null"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
+              @select="listRef?.reveal($event)"
             />
           </div>
         </div>

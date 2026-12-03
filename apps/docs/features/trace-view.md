@@ -10,8 +10,8 @@ lang: en-US
 
 The trace view reads one execution's Playwright trace: every action the test ran, the page before, at the input of and
 after each one, and what each call did. **Open trace**, atop the [evidence card](./evidence), opens it at
-`/test-run-cases/:id/trace`. The **Screen** tab's list of traces also opens it, beside **Download**. Any execution with a
-trace has one, passing ones included: Playwright keeps a trace with `trace: 'on'`, `'retain-on-failure'` or
+`/test-run-cases/:id/trace`. Any execution with a trace has one, passing ones
+included: Playwright keeps a trace with `trace: 'on'`, `'retain-on-failure'` or
 `'on-first-retry'` (see [the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server, and the page reads
 it through the dashboard's own routes.
 
@@ -52,8 +52,8 @@ Above the page is its address at the moment shown: the last one the trace captur
 In a trace of several pages, the pages open then are listed by browser context, the one the action ran in marked;
 another page selects its last action by then.
 
-With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
-selection and the details stay, and the selected action's page comes back when the pointer leaves.
+With the pointer on another action, in the list or on the axis, **Page** previews its page; the selection and the
+details stay.
 
 - **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
   it.
@@ -70,7 +70,10 @@ Under the page, the details of the selected action follow the selection:
   locator resolved to, the states the call waited for, its retries, what took its pointer events, the value an
   assertion last received.
 - **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
-- **Network**: every request, with its headers, timings and body.
+- **Network**: every request with its headers, timings and body, a WebSocket's messages, and the
+  [backend logs and spans](/guide/backend-logs) recorded for it. Filter by text or type, sort by any column; a request
+  your `page.route` fulfilled, continued or aborted is tagged, as is one of the test's API client. **Copy as** gives a
+  request as cURL, `fetch` or Playwright; **HAR** downloads them all, masked.
 - **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
   the sources, opened in your editor from its path.
 - **Attachments**: what it attached (`testInfo.attach`), with what the steps under it attached, opened from the
@@ -83,7 +86,8 @@ Under the page, the details of the selected action follow the selection:
 **Console** and **Network** list the whole trace; **During this action** keeps what happened while the selected
 action ran, and **In the range shown** what happened in the span the time axis is zoomed on. In a trace of several
 pages, **Page** keeps what one page logged or requested: what the test wrote, and the requests of its own API client,
-belong to no page. In **Network**, the selected action's span is shaded behind every request.
+belong to no page. In **Network**, the selected action's span is shaded behind every request, **Started by this
+action** keeps the requests it started, and a request's details link to the action it started under.
 
 Typed text and anything shaped like a secret are hidden, as everywhere in the dashboard.
 

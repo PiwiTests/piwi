@@ -35,10 +35,12 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readSocketMessages,
   resolveSnapshotFile,
   traceFrameSource,
   traceImageContentType,
   traceSourceReader,
+  type CapturedRequestEvidence,
   type TraceResourceReader,
   type TraceResourceSnapshot,
   type TraceSourceReader,
@@ -471,11 +473,18 @@ export async function getTraceTimelineFromBlob(
   });
 }
 
-/** Full network activity from the trace's HAR-like stream. */
-export async function getTraceNetworkFromBlob(blobPath: string): Promise<TraceNetworkResponse> {
+/**
+ * Full network activity from the trace's HAR-like stream, with its WebSockets' messages and the backend logs and spans
+ * of the requests the capture fixtures recorded (`captured`).
+ */
+export async function getTraceNetworkFromBlob(
+  blobPath: string,
+  captured: readonly CapturedRequestEvidence[] = [],
+): Promise<TraceNetworkResponse> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle) return { status: 'no-trace' };
-  return buildTraceNetwork(bundle.parsed, bundle.network);
+  const socketMessages = await readSocketMessages(bundle.network, bundle.readResource);
+  return buildTraceNetwork(bundle.parsed, bundle.network, { socketMessages, captured });
 }
 
 /** One body resource referenced by the trace's network stream, classified for preview. */

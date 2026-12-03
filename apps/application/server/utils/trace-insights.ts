@@ -27,8 +27,11 @@ import type {
   TraceCallStackResponse,
   TraceFramePage,
   TraceFramesResponse,
+  ServerLogEntry,
+  ServerSpanEntry,
   TraceNetworkEntry,
   TraceNetworkResponse,
+  TraceSocketMessage,
   TraceSnapshotPhase,
   TraceSnapshotsResponse,
   TraceSnapshotStep,
@@ -43,6 +46,7 @@ import type {
   TimelineTraceEventKind,
 } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
+import { sanitizeUrl } from './sanitize';
 
 /** Reads one `resources/{name}` file of the trace — from the shared pool on the server, from the ZIP itself in the demo. */
 export type TraceResourceReader = (name: string) => Promise<Uint8Array | null>;
@@ -456,6 +460,12 @@ export interface TraceResourceSnapshot {
   pageref?: string;
   /** The frame that made the request. */
   _frameref?: string;
+  /** The test's API client that made the request (`APIRequestContext`); absent for a page's. */
+  _apiRequestRef?: string;
+  /** What the test's own route did with the request. */
+  _wasFulfilled?: boolean;
+  _wasContinued?: boolean;
+  _wasAborted?: boolean;
 }
 
 /** Parse `*.network` JSONL texts into their raw HAR-like snapshots (order preserved). */
@@ -577,8 +587,139 @@ const TRACE_NETWORK_MAX_ENTRIES = 500;
 /** Requests starting up to this long before the failing action still count as "during failure". */
 const FAILURE_WINDOW_LEAD_MS = 1000;
 
+/** The most messages a WebSocket's entry lists, and the most of one message's text it shows. */
+export const TRACE_SOCKET_MAX_MESSAGES = 200;
+const MAX_SOCKET_TEXT_CHARS = 500;
+/** The most WebSockets whose messages a request list reads, and the largest messages file it reads. */
+const MAX_SOCKETS_READ = 20;
+const MAX_SOCKET_FILE_BYTES = 2 * 1024 * 1024;
+/** How far apart a captured request's start and the trace's may be for the two to be one request. */
+const CAPTURED_MATCH_MS = 2000;
+
+/** A request the capture fixtures recorded (a `network_requests` row), with what its backend logged. */
+export interface CapturedRequestEvidence {
+  method: string;
+  /** Its address as stored: scheme, host and path (`sanitizeUrl`). */
+  url: string | null;
+  startTime: number | null;
+  serverLogs: unknown;
+  serverTraces: unknown;
+}
+
 export interface BuildNetworkOptions {
   maxEntries?: number;
+  /** Each WebSocket's messages file by its resource name (`socketMessageFiles`), as its text. */
+  socketMessages?: ReadonlyMap<string, string>;
+  /** The requests the capture fixtures recorded, whose backend logs and spans join the trace's. */
+  captured?: readonly CapturedRequestEvidence[];
+}
+
+/** The resource names of the WebSockets' messages files a request list reads, at most `MAX_SOCKETS_READ`. */
+export function socketMessageFiles(snapshots: readonly TraceResourceSnapshot[]): string[] {
+  const names: string[] = [];
+  for (const snapshot of snapshots) {
+    if (names.length >= MAX_SOCKETS_READ) break;
+    if (snapshot._resourceType !== 'websocket') continue;
+    const name = resourceBodyName(snapshot.response?.content);
+    if (name && !names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/**
+ * Reads the WebSockets' messages files a request list shows (`socketMessageFiles`), each up to
+ * `MAX_SOCKET_FILE_BYTES`, by its resource name. Node-free, so the server and the demo read them alike.
+ */
+export async function readSocketMessages(
+  snapshots: readonly TraceResourceSnapshot[],
+  readResource: TraceResourceReader,
+): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  for (const name of socketMessageFiles(snapshots)) {
+    const bytes = await readResource(name);
+    if (bytes && bytes.byteLength <= MAX_SOCKET_FILE_BYTES) texts.set(name, new TextDecoder().decode(bytes));
+  }
+  return texts;
+}
+
+/**
+ * A WebSocket's messages from its messages file (one JSON object a line: `send` or `receive`, its epoch `time`, its
+ * `opcode`, 2 for binary, and its `data`), placed `start` plus its offset from the request's `startedEpoch`. Text has
+ * its credentials hidden (`maskBodyText`) and is cut; a binary message is listed by its size.
+ */
+function socketMessages(
+  text: string,
+  start: number,
+  startedEpoch: number,
+): { messages: TraceSocketMessage[]; count: number } {
+  const messages: TraceSocketMessage[] = [];
+  let count = 0;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let raw: { type?: unknown; time?: unknown; opcode?: unknown; data?: unknown };
+    try {
+      raw = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (raw?.type !== 'send' && raw?.type !== 'receive') continue;
+    count++;
+    if (messages.length >= TRACE_SOCKET_MAX_MESSAGES) continue;
+    const offset = typeof raw.time === 'number' && Number.isFinite(startedEpoch) ? raw.time - startedEpoch : 0;
+    const data = typeof raw.data === 'string' ? raw.data : '';
+    const shown = maskBodyText(data, MAX_SOCKET_TEXT_CHARS);
+    messages.push({
+      at: start + Math.max(0, offset),
+      direction: raw.type === 'send' ? 'sent' : 'received',
+      ...(raw.opcode === 2
+        ? { bytes: Math.floor((data.length * 3) / 4) }
+        : { text: shown.truncated ? `${shown.content}…` : shown.content }),
+    });
+  }
+  return { messages, count };
+}
+
+/**
+ * Finds the captured request a trace's request is: the same method and address (as stored) and the nearest start
+ * within `CAPTURED_MATCH_MS`, each captured request matched once.
+ */
+function capturedMatcher(
+  captured: readonly CapturedRequestEvidence[],
+): (method: string, url: string, startedEpoch: number) => CapturedRequestEvidence | null {
+  const used = new Set<CapturedRequestEvidence>();
+  return (method, url, startedEpoch) => {
+    if (!Number.isFinite(startedEpoch)) return null;
+    const stored = sanitizeUrl(url);
+    let best: CapturedRequestEvidence | null = null;
+    let gap = Number.POSITIVE_INFINITY;
+    for (const row of captured) {
+      if (used.has(row) || row.method !== method || row.url !== stored || row.startTime == null) continue;
+      const apart = Math.abs(row.startTime - startedEpoch);
+      if (apart <= CAPTURED_MATCH_MS && apart < gap) {
+        best = row;
+        gap = apart;
+      }
+    }
+    if (best) used.add(best);
+    return best;
+  };
+}
+
+/** What a captured request's backend logged, when it logged anything. */
+function capturedEvidence(row: CapturedRequestEvidence | null): Pick<TraceNetworkEntry, 'serverLogs' | 'serverTraces'> {
+  if (!row) return {};
+  const logs = Array.isArray(row.serverLogs) && row.serverLogs.length ? (row.serverLogs as ServerLogEntry[]) : null;
+  const spans =
+    Array.isArray(row.serverTraces) && row.serverTraces.length ? (row.serverTraces as ServerSpanEntry[]) : null;
+  return { ...(logs ? { serverLogs: logs } : {}), ...(spans ? { serverTraces: spans } : {}) };
+}
+
+/** What the test's own route did with a request, as the trace recorded it. */
+function routeOutcome(snapshot: TraceResourceSnapshot): TraceNetworkEntry['route'] {
+  if (snapshot._wasFulfilled) return 'fulfilled';
+  if (snapshot._wasAborted) return 'aborted';
+  if (snapshot._wasContinued) return 'continued';
+  return undefined;
 }
 
 /**
@@ -617,6 +758,7 @@ export function buildTraceNetwork(
   const truncated = ordered.length > maxEntries;
   const kept = ordered.slice(0, maxEntries);
 
+  const matchCaptured = options.captured?.length ? capturedMatcher(options.captured) : null;
   const requests: TraceNetworkEntry[] = kept.map(({ snapshot, absStart }, index) => {
     const request = snapshot.request ?? {};
     const response = snapshot.response ?? {};
@@ -630,8 +772,15 @@ export function buildTraceNetwork(
       absStart <= (windowEndAbs ?? Number.POSITIVE_INFINITY) &&
       absStart + duration >= windowStartAbs;
 
-    const bodySha1 = resourceBodyName(content);
+    const isSocket = snapshot._resourceType === 'websocket';
+    const bodySha1 = isSocket ? undefined : resourceBodyName(content);
     const postDataText = request.postData?.text;
+    const startedEpoch = snapshot.startedDateTime ? Date.parse(snapshot.startedDateTime) : Number.NaN;
+    const messagesFile = isSocket ? resourceBodyName(content) : undefined;
+    const messagesText = messagesFile ? options.socketMessages?.get(messagesFile) : undefined;
+    const socket = messagesText != null ? socketMessages(messagesText, start, startedEpoch) : null;
+    const route = routeOutcome(snapshot);
+    const capturedRow = matchCaptured ? matchCaptured(request.method ?? 'GET', request.url ?? '', startedEpoch) : null;
 
     return {
       index,
@@ -658,10 +807,18 @@ export function buildTraceNetwork(
         ? maskBodyText(postDataText, MAX_POST_DATA_CHARS, request.postData?.mimeType).content
         : null,
       ...(typeof snapshot.pageref === 'string' && snapshot.pageref ? { pageId: snapshot.pageref } : {}),
+      ...(snapshot._apiRequestRef ? { api: true } : {}),
+      ...(route ? { route } : {}),
+      ...(Number.isFinite(startedEpoch) ? { startedDateTime: snapshot.startedDateTime } : {}),
+      ...(socket ? { messages: socket.messages, messageCount: socket.count } : {}),
+      ...capturedEvidence(capturedRow),
     };
   });
 
-  const timelineDuration = requests.reduce((max, r) => Math.max(max, r.start + r.duration), 0);
+  const timelineDuration = requests.reduce(
+    (max, r) => Math.max(max, r.start + r.duration, r.messages?.at(-1)?.at ?? 0),
+    0,
+  );
   const failingWindow =
     windowStartAbs != null
       ? {

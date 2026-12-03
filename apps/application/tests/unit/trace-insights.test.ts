@@ -12,7 +12,10 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readSocketMessages,
   sha1Hex,
+  socketMessageFiles,
+  TRACE_SOCKET_MAX_MESSAGES,
   traceSourceReader,
   type TraceResourceReader,
   type TraceResourceSnapshot,
@@ -421,6 +424,136 @@ describe('buildTraceNetwork', () => {
 
   test('returns empty for a trace without network entries', () => {
     expect(buildTraceNetwork(null, []).status).toBe('empty');
+  });
+});
+
+describe("a Playwright 1.65 trace's routes, API client and WebSocket", () => {
+  const entries = parseZipSync(readFileSync(join(__dirname, '../fixtures/trace-evidence-1.65.zip')));
+  const textsOf = (suffix: string) =>
+    entries.filter((e) => !e.name.includes('/') && e.name.endsWith(suffix)).map((e) => e.data.toString('utf8'));
+  const reader: TraceResourceReader = async (name) => entries.find((e) => e.name === `resources/${name}`)?.data ?? null;
+
+  async function network() {
+    const snapshots = parseNetworkTexts(textsOf('.network'));
+    const socketMessages = await readSocketMessages(snapshots, reader);
+    return buildTraceNetwork(parseTraceTexts(textsOf('.trace')), snapshots, { socketMessages });
+  }
+
+  test("tells what the test's routes did with each request, and marks the API client's", async () => {
+    const { requests } = await network();
+    const byPath = (path: string) => requests!.find((r) => new URL(r.url).pathname === path)!;
+    expect(byPath('/api/price').route).toBe('fulfilled');
+    expect(byPath('/api/blocked').route).toBe('aborted');
+    expect(byPath('/api/stock').route).toBe('continued');
+    expect(byPath('/api/items')).toMatchObject({ api: true, method: 'POST' });
+    expect(byPath('/api/items').pageId).toBeUndefined();
+    expect(byPath('/api/price').api).toBeUndefined();
+    expect(byPath('/api/price').startedDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  test("lists a WebSocket's messages on the waterfall's clock, and offers no body for it", async () => {
+    const { requests, timelineDuration } = await network();
+    const socket = requests!.find((r) => r.resourceType === 'websocket')!;
+    expect(socket).toMatchObject({ status: 101, messageCount: 1, bodyPreviewable: false });
+    expect(socket.messages).toEqual([{ at: expect.any(Number), direction: 'received', text: 'welcome' }]);
+    expect(socket.messages![0]!.at).toBeGreaterThanOrEqual(socket.start);
+    expect(timelineDuration).toBeGreaterThanOrEqual(socket.messages![0]!.at);
+  });
+});
+
+describe('WebSocket messages', () => {
+  const socket: TraceResourceSnapshot = {
+    startedDateTime: '2026-07-11T15:51:00.000Z',
+    time: 0,
+    _resourceType: 'websocket',
+    request: { method: 'GET', url: 'wss://x.test/live', headers: [] },
+    response: { status: 101, headers: [], content: { size: -1, mimeType: 'x-unknown', _file: 'resources/ws.jsonl' } },
+    _monotonicTime: 1000,
+  };
+  const epoch = Date.parse(socket.startedDateTime!);
+
+  async function messagesOf(lines: unknown[]) {
+    const text = lines.map((line) => JSON.stringify(line)).join('\n');
+    const socketMessages = await readSocketMessages([socket], mapReader({ 'ws.jsonl': text }));
+    return buildTraceNetwork(null, [socket], { socketMessages }).requests![0]!;
+  }
+
+  test('reads only the WebSockets, by their messages file', () => {
+    const page: TraceResourceSnapshot = { ...socket, _resourceType: 'fetch' };
+    expect(socketMessageFiles([socket, page])).toEqual(['ws.jsonl']);
+  });
+
+  test("places each message at its offset from the socket's start, hides credentials and sizes a binary one", async () => {
+    const entry = await messagesOf([
+      { type: 'send', time: epoch + 50, opcode: 1, data: '{"token":"abcdefghijklmnopqrstuvwxyz012345"}' },
+      { type: 'receive', time: epoch + 80, opcode: 2, data: 'AAAAAAAA' },
+    ]);
+    expect(entry.messages).toEqual([
+      { at: 50, direction: 'sent', text: `{"token":"${HIDDEN_VALUE}"}` },
+      { at: 80, direction: 'received', bytes: 6 },
+    ]);
+  });
+
+  test('keeps the first messages and counts them all', async () => {
+    const lines = Array.from({ length: TRACE_SOCKET_MAX_MESSAGES + 5 }, (_, i) => ({
+      type: 'receive',
+      time: epoch + i,
+      opcode: 1,
+      data: `tick ${i}`,
+    }));
+    const entry = await messagesOf(lines);
+    expect(entry.messages).toHaveLength(TRACE_SOCKET_MAX_MESSAGES);
+    expect(entry.messageCount).toBe(TRACE_SOCKET_MAX_MESSAGES + 5);
+    expect(entry.messages![0]!.text).toBe('tick 0');
+  });
+
+  test('cuts a long message', async () => {
+    const entry = await messagesOf([{ type: 'receive', time: epoch, opcode: 1, data: 'x'.repeat(2_000) }]);
+    expect(entry.messages![0]!.text!.length).toBeLessThan(600);
+    expect(entry.messages![0]!.text!.endsWith('…')).toBe(true);
+  });
+});
+
+describe('the backend evidence of a captured request', () => {
+  const request = (url: string, startedDateTime: string, method = 'GET'): TraceResourceSnapshot => ({
+    startedDateTime,
+    time: 10,
+    request: { method, url, headers: [] },
+    response: { status: 200, headers: [], content: { size: 2, mimeType: 'application/json' } },
+    _monotonicTime: Date.parse(startedDateTime),
+  });
+  const logs = [{ level: 'error', message: 'db down', timestamp: 1 }];
+
+  test('joins by method, stored address and nearest start, each captured request once', () => {
+    const at = Date.parse('2026-07-11T15:51:00.000Z');
+    const result = buildTraceNetwork(
+      null,
+      [
+        request('https://x.test/api/a?id=1', '2026-07-11T15:51:00.000Z'),
+        request('https://x.test/api/a?id=2', '2026-07-11T15:51:01.000Z'),
+        request('https://x.test/api/a', '2026-07-11T15:51:00.000Z', 'POST'),
+        request('https://x.test/api/b', '2026-07-11T15:51:10.000Z'),
+      ],
+      {
+        captured: [
+          { method: 'GET', url: 'https://x.test/api/a', startTime: at + 990, serverLogs: logs, serverTraces: null },
+          { method: 'GET', url: 'https://x.test/api/a', startTime: at + 5, serverLogs: null, serverTraces: [{}] },
+          { method: 'GET', url: 'https://x.test/api/b', startTime: at, serverLogs: logs, serverTraces: null },
+        ],
+      },
+    );
+    const find = (url: string, method = 'GET') => result.requests!.find((r) => r.url === url && r.method === method)!;
+    const [first, second, post, far] = [
+      find('https://x.test/api/a?id=1'),
+      find('https://x.test/api/a?id=2'),
+      find('https://x.test/api/a', 'POST'),
+      find('https://x.test/api/b'),
+    ];
+    expect(first!.serverTraces).toHaveLength(1);
+    expect(first!.serverLogs).toBeUndefined();
+    expect(second!.serverLogs).toEqual(logs);
+    expect(post!.serverLogs).toBeUndefined();
+    expect(far!.serverLogs).toBeUndefined();
   });
 });
 
