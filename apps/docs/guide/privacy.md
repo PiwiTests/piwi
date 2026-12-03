@@ -51,8 +51,9 @@ The **AI provider** alone receives your source code and the full failure context
 - **The API reference.** Rendered in-app from your instance's OpenAPI spec, with no third-party CDN, so it
   works offline.
 - **Screenshots, videos, HTML reports.** Stored on your disk or S3 bucket, served by your instance.
-- **HTML report execution.** Reports run their scripts in a CSP sandbox with a unique opaque origin and an
-  in-memory Web Storage for Playwright's settings, so they cannot read the dashboard's cookies or local storage. Uploaded reports remain untrusted active content.
+- **HTML report execution.** Reports run their scripts in a CSP sandbox with a unique opaque origin, with an
+  in-memory Web Storage facade for Playwright's settings UI, discarded with the report; they cannot read the
+  dashboard's cookies or local storage. Uploaded reports remain untrusted active content.
 - **Your IDE mapping.** The [Open in editor](/features/ide-integration) workspace root stays in your browser's
   local storage, never sent to the dashboard.
 
@@ -96,8 +97,9 @@ Never captured, so it cannot leak:
   (`#access_token=[masked]`).
 - **Sensitive headers.** Piwi's trace network view masks `Authorization`, `Cookie` and friends, and hides
   credentials in request addresses, headers, bodies, WebSocket messages and
-  [test errors](/reference/test-metadata#test-errors), server-side; a copied request and a HAR download keep them hidden.
-  The stored trace keeps its content unchanged, so the trace viewer and a downloaded trace still show them.
+  [test errors](/reference/test-metadata#test-errors), server-side.
+  Piwi stores the trace file split and compressed but with its content unchanged, so the trace viewer and a
+  downloaded trace still show them.
 - **Backend logs, in production.** The [backend-log integrations](./backend-logs) emit their header only
   in development and test environments by default.
 

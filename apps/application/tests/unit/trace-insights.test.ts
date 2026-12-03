@@ -486,11 +486,11 @@ describe('WebSocket messages', () => {
   test("places each message at its offset from the socket's start, hides credentials and sizes a binary one", async () => {
     const entry = await messagesOf([
       { type: 'send', time: epoch + 50, opcode: 1, data: '{"token":"abcdefghijklmnopqrstuvwxyz012345"}' },
-      { type: 'receive', time: epoch + 80, opcode: 2, data: 'AAAAAAAA' },
+      { type: 'receive', time: epoch + 80, opcode: 2, data: 'AAAAAA==' },
     ]);
     expect(entry.messages).toEqual([
       { at: 50, direction: 'sent', text: `{"token":"${HIDDEN_VALUE}"}` },
-      { at: 80, direction: 'received', bytes: 6 },
+      { at: 80, direction: 'received', bytes: 4 },
     ]);
   });
 
@@ -505,6 +505,32 @@ describe('WebSocket messages', () => {
     expect(entry.messages).toHaveLength(TRACE_SOCKET_MAX_MESSAGES);
     expect(entry.messageCount).toBe(TRACE_SOCKET_MAX_MESSAGES + 5);
     expect(entry.messages![0]!.text).toBe('tick 0');
+  });
+
+  test('hides the credentials a STOMP frame, a form or a JSON string inside JSON carries', async () => {
+    const entry = await messagesOf([
+      { type: 'send', time: epoch, opcode: 1, data: 'CONNECT\nlogin:admin\npasscode:Sup3rS3cret!\n\n\u0000' },
+      { type: 'send', time: epoch, opcode: 1, data: 'password=hunter2&room=1' },
+      { type: 'send', time: epoch, opcode: 1, data: '{"identifier":"{\\"token\\":\\"short-secret\\"}"}' },
+    ]);
+    const [stomp, form, nested] = entry.messages!.map((m) => m.text!);
+    expect(stomp).toContain(`passcode:${HIDDEN_VALUE}`);
+    expect(stomp).toContain('login:admin');
+    expect(form).toBe(`password=${HIDDEN_VALUE}&room=1`);
+    expect(nested).not.toContain('short-secret');
+    expect(nested).toContain(HIDDEN_VALUE);
+  });
+
+  test("leaves a socket's messages out, and says so, when its file is over the size read", async () => {
+    const big = Array.from({ length: 30_000 }, (_, i) =>
+      JSON.stringify({ type: 'receive', time: epoch + i, opcode: 1, data: 'x'.repeat(80) + i }),
+    ).join('\n');
+    const socketMessages = await readSocketMessages([socket], mapReader({ 'ws.jsonl': big }));
+    const entry = buildTraceNetwork(null, [socket], { socketMessages }).requests![0]!;
+    expect(entry).toMatchObject({ messagesSkipped: true });
+    expect(entry.messages).toBeUndefined();
+    // A list built without reading messages marks none skipped.
+    expect(buildTraceNetwork(null, [socket]).requests![0]!.messagesSkipped).toBeUndefined();
   });
 
   test('cuts a long message', async () => {

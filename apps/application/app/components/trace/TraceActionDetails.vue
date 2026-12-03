@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * The trace view's details of the selected action, in tabs: its **Call**, its call **Log**, the trace's **Console** and
- * **Network** (all of it, what happened during the action or in the range the time axis shows, or the requests the action
- * started; in a trace of several pages, on every page or on one), its **Source** (the call stack), the **Attachments** it made (with those of the
- * actions under it, shown in place) and the trace's **Metadata**.
+ * **Network** (all of it, what happened during the action or in the range the time axis shows, or the requests the
+ * action started; in a trace of several pages, on every page or on one), its **Source** (the call stack), the
+ * **Attachments** it made (with those of the actions under it, shown in place) and the trace's **Metadata**.
  */
 import type {
   AttachmentInfo,

@@ -192,9 +192,9 @@ function rowAccent(entry: TraceNetworkEntry): string {
 }
 
 const ROUTE_TITLES: Record<NonNullable<TraceNetworkEntry['route']>, string> = {
-  fulfilled: "The test's page.route answered it: no server did",
-  continued: "The test's page.route passed it on to the server",
-  aborted: "The test's page.route aborted it",
+  fulfilled: "The test's own route answered it: no server did",
+  continued: "The test's own route passed it on to the server",
+  aborted: "The test's own route aborted it",
 };
 
 /** How many of a request's backend logs are errors, and whether its backend recorded anything. */
@@ -234,7 +234,8 @@ function showAction(id: string) {
         :items="filterItems"
         size="xs"
         variant="link"
-        :ui="{ list: 'gap-2 flex-wrap', trigger: 'px-1.5' }"
+        class="min-w-0"
+        :ui="{ list: 'gap-2 overflow-x-auto', trigger: 'px-1.5 shrink-0' }"
       />
       <span v-if="windows && windows[0]" class="hidden sm:flex items-center gap-1.5 text-xs text-muted">
         <span class="inline-block w-3 h-2 rounded-sm bg-inverted/10 border border-inverted/30" />
@@ -291,7 +292,7 @@ function showAction(id: string) {
         icon="i-lucide-download"
         label="HAR"
         class="ml-auto"
-        title="Download every request as a HAR file: addresses, headers and posted data masked, no response body"
+        title="Download the requests of this list as a HAR file: addresses, headers and posted data masked, no response body"
         data-testid="trace-network-har"
         @click="downloadHar"
       />

@@ -282,10 +282,12 @@ const MAX_CLUES = 8;
 
 const DEFAULT_SLOW_REQUEST_MS = 1500;
 
-/** The clues that say why a locator matched nothing, which `locator-matched-nothing` yields to. */
+/**
+ * The clues that say why a locator matched nothing, which `locator-matched-nothing` yields to; a request no server
+ * answered does only when it answered an error (`explainsNothingMatched`).
+ */
 const EXPLAINS_NOTHING_MATCHED: ReadonlySet<FailureClueRule> = new Set<FailureClueRule>([
   'wrong-page',
-  'request-answered-by-route',
   'lock-holder-failed',
   'slow-request-overlapping-failure',
   'failed-request-before-failure',
@@ -577,7 +579,7 @@ export function buildFailureClues(input: FailureClueInput): FailureCluesReport {
         id: 'request-answered-by-route',
         rule: 'request-answered-by-route',
         strength: status >= 400 ? 'medium' : 'weak',
-        title: `The test's route answered ${method} ${path}`,
+        title: `No server answered ${method} ${path}`,
         detail:
           `No server sent the ${status > 0 ? `${status} ` : ''}response to ${method} ${path}${lead ? `, ${lead}` : ''}: ` +
           "the test's own route fulfilled it, or a cache or a service worker served it. The page went on with what the test gave it.",
@@ -1063,9 +1065,11 @@ export function buildFailureClues(input: FailureClueInput): FailureCluesReport {
   // cause; it belongs to the verdict's `since.fixedBefore` and the situation
   // sentence, so it is not emitted here.
 
-  // A wrong page, a failed lock holder, or a request that was slow, failed or erred on the backend around the failure
-  // says why the locator matched nothing.
-  if (clues.some((c) => EXPLAINS_NOTHING_MATCHED.has(c.rule))) {
+  // A wrong page, a failed lock holder, or a request that was slow, failed, erred on the backend or was answered with an
+  // error by no server around the failure says why the locator matched nothing.
+  const explainsNothingMatched = (c: FailureClue) =>
+    EXPLAINS_NOTHING_MATCHED.has(c.rule) || (c.rule === 'request-answered-by-route' && c.strength !== 'weak');
+  if (clues.some(explainsNothingMatched)) {
     const at = clues.findIndex((c) => c.rule === 'locator-matched-nothing');
     if (at >= 0) clues.splice(at, 1);
   }

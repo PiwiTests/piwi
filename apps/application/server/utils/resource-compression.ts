@@ -81,11 +81,13 @@ export function compressResource(data: Buffer): { data: Buffer; compressed: bool
 /**
  * Restore a stored resource to its original bytes. Bytes without the magic
  * prefix — every raw and every pre-compression resource — are returned
- * unchanged, so this is safe to apply at every pool read site.
+ * unchanged, so this is safe to apply at every pool read site. Past
+ * `maxBytes` it throws, the gunzip stopped there; without it, past the resource cap.
  */
-export function decodeResource(data: Buffer): Buffer {
+export function decodeResource(data: Buffer, maxBytes?: number): Buffer {
   if (data.length >= RES_GZIP_MAGIC.length && data.subarray(0, RES_GZIP_MAGIC.length).equals(RES_GZIP_MAGIC)) {
-    return gunzipSync(data.subarray(RES_GZIP_MAGIC.length), { maxOutputLength: MAX_RESOURCE_BYTES });
+    return gunzipSync(data.subarray(RES_GZIP_MAGIC.length), { maxOutputLength: maxBytes ?? MAX_RESOURCE_BYTES });
   }
+  if (maxBytes != null && data.length > maxBytes) throw new RangeError(`resource larger than ${maxBytes} bytes`);
   return data;
 }

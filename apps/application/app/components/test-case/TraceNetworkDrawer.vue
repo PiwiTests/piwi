@@ -23,9 +23,9 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:open': [value: boolean]; 'select-action': [id: string] }>();
 
 const ROUTE_WORDS: Record<NonNullable<TraceNetworkEntry['route']>, string> = {
-  fulfilled: "The test's page.route answered it: no server did.",
-  continued: "The test's page.route passed it on to the server.",
-  aborted: "The test's page.route aborted it.",
+  fulfilled: "The test's own route answered it: no server did.",
+  continued: "The test's own route passed it on to the server.",
+  aborted: "The test's own route aborted it.",
 };
 
 const { copy } = useCopy();
@@ -138,7 +138,7 @@ watch(
             <span v-if="entry.statusText" class="text-xs text-gray-500">{{ entry.statusText }}</span>
           </div>
           <code class="block text-xs break-all text-gray-700 dark:text-gray-300">{{ entry.url }}</code>
-          <p v-if="entry.failureText" class="text-xs text-red-600 dark:text-red-400 font-mono">
+          <p v-if="entry.failureText" class="text-xs font-mono" :class="STATUS_PALETTE.failed.text">
             {{ entry.failureText }}
           </p>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
@@ -159,7 +159,7 @@ watch(
             Started {{ action.during ? 'during' : 'after' }}
             <button
               type="button"
-              class="text-highlighted underline decoration-dotted underline-offset-2 hover:decoration-solid"
+              :class="['text-inherit', SENTENCE_LINK_CLASS]"
               @click="emit('select-action', action.id)"
             >
               {{ action.title }}
@@ -244,6 +244,10 @@ watch(
           <p v-else class="text-xs text-gray-400">It exchanged no message.</p>
           <p v-if="hiddenMessages > 0" class="mt-1 text-xs text-gray-400">And {{ hiddenMessages }} more, not listed.</p>
         </div>
+
+        <p v-else-if="entry.messagesSkipped" class="text-xs text-muted" data-testid="trace-request-messages-skipped">
+          Its messages are not shown: Piwi reads those of a trace's first 20 WebSockets, up to 2 MiB each.
+        </p>
 
         <!-- What the backend recorded while answering it -->
         <div v-if="entry.serverLogs?.length || entry.serverTraces?.length" data-testid="trace-request-backend">

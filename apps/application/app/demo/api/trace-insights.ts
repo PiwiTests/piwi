@@ -118,15 +118,15 @@ async function loadTraceBundle(path: string): Promise<DemoTraceBundle | null> {
   );
   const sourceEntries = new Map(entries.filter((e) => e.name.startsWith('src/')).map((e) => [e.name, e.data]));
 
-  const readResource: TraceResourceReader = async (name) => {
+  const readResource: TraceResourceReader = async (name, maxBytes) => {
     const exact = resources.get(name);
-    if (exact) return exact;
+    if (exact) return maxBytes != null && exact.byteLength > maxBytes ? null : exact;
     // A body ref (v8 `_sha1` or v9 `_file`, already normalized to the bare
     // name by `matchNetworkBodySha1`) may carry the stored extension or not —
     // match on the bare hash.
     const bare = name.split('.')[0]!;
     for (const [known, data] of resources) {
-      if (known.split('.')[0] === bare) return data;
+      if (known.split('.')[0] === bare) return maxBytes != null && data.byteLength > maxBytes ? null : data;
     }
     return null;
   };

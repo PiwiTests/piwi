@@ -123,6 +123,7 @@ describe('a request written out', () => {
       { name: 'Authorization', value: '[masked]' },
       { name: 'content-type', value: 'application/json' },
       { name: 'content-length', value: '12' },
+      { name: 'Accept-Encoding', value: 'gzip, br' },
     ],
     requestPostData: `{"note":"it's paid"}`,
   });
@@ -131,13 +132,25 @@ describe('a request written out', () => {
     expect(requestAsCurl(post)).toBe(
       [
         "curl 'https://shop.test/api/pay?token=<hidden>'",
-        '-X POST',
+        "-X 'POST'",
         "-H 'Authorization: [masked]'",
         "-H 'content-type: application/json'",
         `--data-raw '{"note":"it'\\''s paid"}'`,
+        '--compressed',
       ].join(' \\\n  '),
     );
     expect(requestAsCurl(entry(1))).toBe("curl 'https://shop.test/r1'");
+  });
+
+  it('quotes a method the page made up, so pasting the command runs nothing else', () => {
+    expect(requestAsCurl(entry(1, { method: '`id`|x' }))).toContain("-X '`id`|x'");
+  });
+
+  it('keeps a GET with a body a GET in cURL and Playwright; fetch sends none', () => {
+    const get = entry(1, { requestPostData: '{"q":1}' });
+    expect(requestAsCurl(get)).toContain("-X 'GET'");
+    expect(requestAsPlaywright(get)).toContain('data: ');
+    expect(requestAsFetch(get)).not.toContain('body');
   });
 
   it('as a fetch call and a Playwright call', () => {
@@ -158,5 +171,18 @@ describe('a request written out', () => {
     expect(har.log.entries[0].request.postData).toEqual({ mimeType: 'application/json', text: post.requestPostData });
     expect(har.log.entries[0].request.headers).toContainEqual({ name: 'Authorization', value: '[masked]' });
     expect(har.log.entries[1].startedDateTime).toBe('2026-07-11T15:51:00.000Z');
+  });
+
+  it('lists the pages its requests name, and places a request without a start by one that has it', () => {
+    const har = JSON.parse(
+      requestsAsHar([
+        entry(0, { pageId: 'page@1', start: 0, startedDateTime: '2026-07-11T15:51:00.000Z' }),
+        entry(1, { pageId: 'page@1', start: 250 }),
+      ]),
+    );
+    expect(har.log.pages).toEqual([
+      { startedDateTime: '2026-07-11T15:51:00.000Z', id: 'page@1', title: '', pageTimings: {} },
+    ]);
+    expect(har.log.entries[1].startedDateTime).toBe('2026-07-11T15:51:00.250Z');
   });
 });

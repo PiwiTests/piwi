@@ -81,12 +81,13 @@ stderr) and the trace's dialogs where the reporter recorded none, each mark of t
 moment; T14, every mark of the trace view's axis previews a page, its action's or the one running then. Built of Phase
 3: G4, the `trace-network` route tags each request the test's own route fulfilled, continued or aborted (`route`) and
 each of its API client (`api`), and joins the backend logs and spans the capture fixtures recorded for the same request
-(method, stored address and start within 2 s); the request list filters by text and type, sorts by any column, and its
+(method, stored address and the start both read from Playwright's wall time); the request list filters by text and type, sorts by any column, and its
 drawer copies a request as cURL, `fetch` or Playwright from the masked values and shows the backend's logs and spans
 (`RequestBackendEvidence`, shared with the captured list); G14, a WebSocket's messages (the first 200, masked and cut),
 ticked on its bar and listed in a **Messages** section of its drawer; X6, the action each request started under (by its
 page and time, `requestActions`), linked from the drawer, and a **Started by this action** filter; X8, **HAR** downloads
-the list as a HAR 1.2 file, masked, with no response body. The clue `request-answered-by-route` names a request no
+the list as a HAR 1.2 file, masked, with no response body; the messages of a trace's first 20 WebSockets are read,
+each file up to 2 MiB. The clue `request-answered-by-route` names a request no
 server answered (the reporter's `fulfilled`: the test's route, a cache or a service worker) before the failure, and a
 5xx answered that way is this clue, not a failed request. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),

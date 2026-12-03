@@ -161,23 +161,36 @@ export function requestsStartedBy(
   return started;
 }
 
-/** Headers a copied request leaves out: HTTP/2's pseudo-headers and the length, which the client sets. */
+/** Headers the client sets itself, which a copied request leaves out. */
+const CLIENT_HEADERS: ReadonlySet<string> = new Set(['content-length', 'accept-encoding', 'host', 'connection']);
+
+/** The headers a copied request sends: all but HTTP/2's pseudo-headers and those the client sets itself. */
 function copiedHeaders(entry: TraceNetworkEntry): { name: string; value: string }[] {
-  return entry.requestHeaders.filter((h) => !h.name.startsWith(':') && h.name.toLowerCase() !== 'content-length');
+  return entry.requestHeaders.filter((h) => !h.name.startsWith(':') && !CLIENT_HEADERS.has(h.name.toLowerCase()));
+}
+
+/** Whether the request accepted a compressed response: the copy then asks for one and decompresses it. */
+function acceptsCompressed(entry: TraceNetworkEntry): boolean {
+  return entry.requestHeaders.some((h) => h.name.toLowerCase() === 'accept-encoding');
 }
 
 const shellQuote = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
-/** The request as a cURL command for a POSIX shell. */
+/** The request as a cURL command for a POSIX shell, every value it holds quoted. */
 export function requestAsCurl(entry: TraceNetworkEntry): string {
   const parts = [`curl ${shellQuote(entry.url)}`];
-  if (entry.method !== 'GET') parts.push(`-X ${entry.method}`);
+  // With a body, curl sends a POST unless told otherwise.
+  if (entry.method !== 'GET' || entry.requestPostData) parts.push(`-X ${shellQuote(entry.method)}`);
   for (const header of copiedHeaders(entry)) parts.push(`-H ${shellQuote(`${header.name}: ${header.value}`)}`);
   if (entry.requestPostData) parts.push(`--data-raw ${shellQuote(entry.requestPostData)}`);
+  if (acceptsCompressed(entry)) parts.push('--compressed');
   return parts.join(' \\\n  ');
 }
 
-/** The options object of a `fetch` or Playwright call: method, headers, and the body under `bodyKey`. */
+/**
+ * The options object of a `fetch` or Playwright call: method, headers, and the body under `bodyKey`; `fetch` sends
+ * none with a GET or a HEAD.
+ */
 function callOptions(entry: TraceNetworkEntry, bodyKey: 'body' | 'data'): string | null {
   const lines: string[] = [];
   if (entry.method !== 'GET') lines.push(`  method: ${JSON.stringify(entry.method)},`);
@@ -187,7 +200,8 @@ function callOptions(entry: TraceNetworkEntry, bodyKey: 'body' | 'data'): string
     for (const header of headers) lines.push(`    ${JSON.stringify(header.name)}: ${JSON.stringify(header.value)},`);
     lines.push('  },');
   }
-  if (entry.requestPostData) lines.push(`  ${bodyKey}: ${JSON.stringify(entry.requestPostData)},`);
+  const bodyless = bodyKey === 'body' && (entry.method === 'GET' || entry.method === 'HEAD');
+  if (entry.requestPostData && !bodyless) lines.push(`  ${bodyKey}: ${JSON.stringify(entry.requestPostData)},`);
   return lines.length ? `{\n${lines.join('\n')}\n}` : null;
 }
 
@@ -205,12 +219,19 @@ export function requestAsPlaywright(entry: TraceNetworkEntry): string {
 }
 
 /**
- * The requests as a HAR 1.2 log: their masked headers, addresses and posted data, their timings and sizes, no response
- * body. A request whose start the trace did not record is placed by `origin` when the list has one.
+ * The requests as a HAR 1.2 log: their masked headers, addresses and posted data, their timings and sizes, the pages
+ * they name, no response body. A request whose start the trace did not record is placed by `origin` when the list has
+ * one, else by a request whose start it did.
  */
 export function requestsAsHar(requests: readonly TraceNetworkEntry[], origin?: number): string {
+  const known = requests.find((entry) => entry.startedDateTime);
+  const zero = origin ?? (known ? Date.parse(known.startedDateTime!) - known.start : 0);
   const startedOf = (entry: TraceNetworkEntry): string =>
-    entry.startedDateTime ?? new Date((origin ?? 0) + entry.start).toISOString();
+    entry.startedDateTime ?? new Date(zero + entry.start).toISOString();
+  const pages = new Map<string, string>();
+  for (const entry of requests) {
+    if (entry.pageId && !pages.has(entry.pageId)) pages.set(entry.pageId, startedOf(entry));
+  }
   const entries = requests.map((entry) => {
     const contentType = entry.requestHeaders.find((h) => h.name.toLowerCase() === 'content-type')?.value;
     return {
@@ -238,7 +259,8 @@ export function requestsAsHar(requests: readonly TraceNetworkEntry[], origin?: n
         content: { size: entry.responseBodySize ?? -1, mimeType: entry.mimeType ?? '' },
         redirectURL: '',
         headersSize: -1,
-        bodySize: entry.transferSize ?? -1,
+        bodySize: -1,
+        ...(entry.transferSize != null ? { _transferSize: entry.transferSize } : {}),
       },
       cache: {},
       timings: {
@@ -254,6 +276,11 @@ export function requestsAsHar(requests: readonly TraceNetworkEntry[], origin?: n
       ...(entry.pageId ? { pageref: entry.pageId } : {}),
     };
   });
-  const log = { version: '1.2', creator: { name: 'Piwi', version: '' }, entries };
+  const log = {
+    version: '1.2',
+    creator: { name: 'Piwi', version: '' },
+    pages: [...pages].map(([id, startedDateTime]) => ({ startedDateTime, id, title: '', pageTimings: {} })),
+    entries,
+  };
   return JSON.stringify({ log }, null, 2);
 }

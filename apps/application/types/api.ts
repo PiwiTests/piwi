@@ -1114,6 +1114,8 @@ export interface TraceNetworkEntry {
   /** A WebSocket's messages, its first `TRACE_SOCKET_MAX_MESSAGES`; `messageCount` says how many it exchanged. */
   messages?: TraceSocketMessage[];
   messageCount?: number;
+  /** A WebSocket whose messages were not read: past the trace's first 20, or a messages file over 2 MiB. */
+  messagesSkipped?: boolean;
   /** The backend logs and server spans the capture fixtures recorded for it, matched by method, address and start. */
   serverLogs?: ServerLogEntry[];
   serverTraces?: ServerSpanEntry[];

@@ -4,7 +4,7 @@
  * parents, then its logs in the order they were written, each with its stack trace folded.
  */
 import type { ServerLogEntry, ServerSpanEntry } from '~~/types/api';
-import { logLevelColor } from '~/utils/backend-logs';
+import { logLevelTextClass } from '~/utils/backend-logs';
 
 const props = defineProps<{
   logs: readonly ServerLogEntry[];
@@ -76,9 +76,7 @@ function toggleStack(index: number) {
 <template>
   <div class="space-y-2">
     <div v-if="bars.length > 0" class="space-y-1">
-      <div class="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400">
-        <UIcon name="i-lucide-waypoints" class="size-3.5" />Server trace
-      </div>
+      <p class="text-xs text-muted">Server trace</p>
       <div
         v-for="span in bars"
         :key="span.id"
@@ -116,9 +114,7 @@ function toggleStack(index: number) {
         class="rounded border border-default bg-white dark:bg-gray-900/60 p-2 text-xs"
       >
         <div class="flex items-start gap-2">
-          <UBadge :color="logLevelColor(log.level)" variant="soft" size="xs" class="shrink-0 capitalize">
-            {{ log.level }}
-          </UBadge>
+          <span class="shrink-0 font-mono lowercase" :class="logLevelTextClass(log.level)">{{ log.level }}</span>
           <span v-if="log.category" class="text-gray-400 shrink-0 font-mono">[{{ log.category }}]</span>
           <span class="font-mono break-all text-gray-700 dark:text-gray-300 flex-1 min-w-0">{{ log.message }}</span>
           <span v-if="log.timestamp" class="shrink-0 text-gray-400 tabular-nums" :title="fullTimestamp(log.timestamp)">
