@@ -8,7 +8,7 @@ lang: en-US
 
 <Needs reporter />
 
-A [filtered run that passes every affected test closes a cluster](./failure-clusters#did-the-fix-work). Piwi starts
+A [filtered run that passes every affected test closes a cluster](./failure-clusters#did-the-fix-work). Piwi can start
 that run in CI, and others: a page's **run button** opens a dialog whose **Where** lists the project's
 [CI actions](./ci-actions) beside your own apps ([Run on my machine](./run-on-my-machine)). It reads **Run on CI**,
 **Run on my machine** or **Run on my machine or CI**, after what you may use there; in the desktop app, it says what it
@@ -26,7 +26,7 @@ A re-run sends each test's `file:line` from its latest failure and the projects 
 the branch of the run it comes from. The **Re-run in CI** next step, and a Flake Lab one, open the dialog on CI.
 
 CI is **off by default**: a project starts it through the [CI actions](./ci-actions) of its **Settings**, each saying
-where Piwi starts CI and what it sends. The dialog, MCP and the API can name another action than the default, a branch
+where Piwi starts CI and what it sends. The dialog, MCP and the API can name another action, a branch
 and a value for each choice input.
 
 CI shows to people with [`run:control`](/operate/project-access#what-each-role-can-do) once an action that takes the

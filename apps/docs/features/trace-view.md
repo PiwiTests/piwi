@@ -53,7 +53,7 @@ In a trace of several pages, the pages open then are listed by browser context, 
 another page selects its last action by then.
 
 With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
-selection and details stay, and the selected page returns when the pointer leaves.
+selection and details stay, and its page returns when the pointer leaves.
 
 - **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
   it.

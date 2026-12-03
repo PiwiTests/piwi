@@ -135,11 +135,11 @@ or change anything. Grant it on All projects when CI should create
 projects from a new project name, else on the projects it reports to. A CI account that the upgrade to project
 roles made a Maintainer narrows the same way.
 
-> **Try it in the demo:** the [live demo](https://piwitests.dev/demo/) ships with seeded identities, from an
-> administrator to a viewer. Switch between them with the **Acting as** picker in the demo banner and watch the
-> projects and actions change. See [UI overview → Live demo](/features/ui-overview#live-demo).
-
 ## Try it in the demo
+
+The [live demo](https://piwitests.dev/demo/) ships with seeded identities, from an administrator to a viewer. Switch
+between them with the **Acting as** picker in the demo banner and watch the projects and actions change
+([UI overview → Live demo](/features/ui-overview#live-demo)).
 
 <DemoExamples />
 

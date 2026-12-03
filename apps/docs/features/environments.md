@@ -82,8 +82,8 @@ Where you pick it:
 - **[Run on my machine](./run-on-my-machine)**: the request's window offers the same picker, and the app's
   confirmation names the environment and lists its variables.
 - **[The desktop app](./desktop)**: its runs offer the environments of the project the folder is linked to. A folder
-  also linked to a team instance's project offers its environments too, read at each run, never kept on the
-  machine.
+  also linked to a team instance's project offers that project's environments, read from the instance at each run, never kept
+  locally.
 - **[The editors](./editors)**: VS Code and JetBrains run with the environment picked for the workspace folder. The
   editors' **Allow** question covers each new set of values, an environment's included.
 
