@@ -2319,6 +2319,30 @@ function traceViewScene(width, suffix) {
   };
 }
 
+/**
+ * The trace view's Network tab on the checkout Pay timeout: the request list with its text and type filters, its sort
+ * and its HAR download, then the quote request's drawer, its Copy as menu open.
+ */
+const traceNetworkScene = {
+  name: 'trace-network',
+  description:
+    "The trace view's request list, its filters, sort and HAR download, then a request's drawer with its Copy as menu",
+  tags: ['desktop'],
+  route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace?tab=network`,
+  viewport: { width: 1280, height: 1240 },
+  async run({ page, settle, shoot }) {
+    const rows = page.getByTestId('trace-network-row');
+    await rows.first().waitFor({ timeout: 60_000 });
+    await settle();
+    await shoot('list', { of: '[data-shot="trace-action-details"]', pad: 16 });
+    await rows.filter({ hasText: '/api/quote' }).click();
+    await page.getByTestId('trace-request-copy').click();
+    await page.getByRole('menuitem', { name: 'cURL (bash)' }).waitFor();
+    await settle();
+    await shoot('drawer');
+  },
+};
+
 /** The evidence card's Open trace, its menu open on the entry that keeps Playwright's trace viewer. */
 const openTraceMenuScene = {
   name: 'open-trace-menu',
@@ -11414,6 +11438,7 @@ const SCENES = [
   namedScreenshotScene(390, '-mobile'),
   traceViewScene(1280, ''),
   traceViewScene(390, '-mobile'),
+  traceNetworkScene,
   openTraceMenuScene,
   {
     name: 'flaky-list-suspects',

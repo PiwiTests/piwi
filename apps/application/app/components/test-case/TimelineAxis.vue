@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /**
- * The Timeline's time axis: one SVG that places a test's steps, requests, console entries, dialogs and backend log
- * entries on one clock, a lane per type, with the moment of failure marked by a dashed line and every time read from
- * it (`t+0`); for an execution that passed (`fromStart`), every time reads from the test's start and nothing is marked.
+ * The Timeline's time axis: one SVG that places a test's steps, its pages' navigations and events, requests, console
+ * entries, what the test wrote, dialogs and backend log entries on one clock, a lane per type, with the moment of
+ * failure marked by a dashed line and every time read from it (`t+0`); for an execution that passed (`fromStart`),
+ * every time reads from the test's start and nothing is marked. A step whose call retried carries a tick at each retry.
  *
  * - **Screen lanes** on top, one per page, while the host passes the trace's frames: each tile shows the page as it
  *   was at the tile's middle, dimmed when no new frame was painted since the tile before. Hovering a lane shows the
@@ -383,6 +384,25 @@ function stepClass(item: TimelineItem): string {
 function networkClass(item: TimelineItem): string {
   return item.failed ? 'fill-status-failed' : 'fill-sky-400/80 dark:fill-sky-500/70';
 }
+function pageMarkClass(item: TimelineItem): string {
+  return item.failed ? 'fill-status-failed' : 'fill-indigo-500 dark:fill-indigo-400';
+}
+/** A retry's tick, in a color that stands out from its bar's. */
+function retryClass(item: TimelineItem): string {
+  return item.failed ? 'stroke-white/90 dark:stroke-gray-950/80' : 'stroke-gray-600 dark:stroke-gray-200';
+}
+/** The retries of a step drawn inside its bar: those in the window. */
+function shownRetries(item: TimelineItem): number[] {
+  return (item.retries ?? []).filter((at) => at >= props.domain.start && at <= props.domain.end);
+}
+/** Each lane of point marks, with its marks' color. */
+const POINT_LANES = [
+  { lane: 'pages', mark: pageMarkClass },
+  { lane: 'console', mark: pointClass },
+  { lane: 'output', mark: () => 'fill-gray-400 dark:fill-gray-500' },
+  { lane: 'dialogs', mark: () => 'fill-teal-500' },
+  { lane: 'backend', mark: pointClass },
+] as const satisfies ReadonlyArray<{ lane: TimelineLane; mark: (item: TimelineItem) => string }>;
 function hotBarClass(item: TimelineItem): string {
   return item.id === props.hotItemId ? 'stroke-gray-900 dark:stroke-white' : '';
 }
@@ -634,6 +654,18 @@ function pauseTitle(pause: TimelinePause): string {
             :class="stepClass(item)"
           />
         </template>
+        <line
+          v-for="(at, i) in shownRetries(item)"
+          :key="`retry-${i}`"
+          :x1="xOf(at)"
+          :x2="xOf(at)"
+          :y1="laneY('steps') + 5"
+          :y2="laneY('steps') + LANE_H - 5"
+          stroke-width="1.5"
+          class="pointer-events-none"
+          :class="retryClass(item)"
+          data-timeline-retry
+        />
       </template>
 
       <!-- Network bars, each ending in an arrow where the window cuts it -->
@@ -663,47 +695,18 @@ function pauseTitle(pause: TimelinePause): string {
         </template>
       </template>
 
-      <!-- Console marks -->
-      <template v-for="item in lanes.console" :key="item.id">
+      <!-- Point marks: a page's events, console entries, what the test wrote, dialogs, backend log entries -->
+      <template v-for="{ lane, mark } in POINT_LANES" :key="lane">
         <circle
+          v-for="item in lanes[lane]"
+          :key="item.id"
           :cx="xOf(item.at)"
-          :cy="laneY('console') + LANE_H / 2"
+          :cy="laneY(lane) + LANE_H / 2"
           r="4"
           class="cursor-pointer"
-          :class="[pointClass(item), hotBarClass(item)]"
+          :class="[mark(item), hotBarClass(item)]"
           :stroke-width="item.id === hotItemId ? 1.5 : 0"
-          @click="emit('reveal', item)"
-          @mouseenter="show($event, item)"
-          @mousemove="move($event)"
-          @mouseleave="hide()"
-        />
-      </template>
-
-      <!-- Dialog marks -->
-      <template v-for="item in lanes.dialogs" :key="item.id">
-        <circle
-          :cx="xOf(item.at)"
-          :cy="laneY('dialogs') + LANE_H / 2"
-          r="4"
-          class="cursor-pointer fill-teal-500"
-          :class="hotBarClass(item)"
-          :stroke-width="item.id === hotItemId ? 1.5 : 0"
-          @click="emit('reveal', item)"
-          @mouseenter="show($event, item)"
-          @mousemove="move($event)"
-          @mouseleave="hide()"
-        />
-      </template>
-
-      <!-- Backend marks -->
-      <template v-for="item in lanes.backend" :key="item.id">
-        <circle
-          :cx="xOf(item.at)"
-          :cy="laneY('backend') + LANE_H / 2"
-          r="4"
-          class="cursor-pointer"
-          :class="[pointClass(item), hotBarClass(item)]"
-          :stroke-width="item.id === hotItemId ? 1.5 : 0"
+          :data-timeline-mark="lane"
           @click="emit('reveal', item)"
           @mouseenter="show($event, item)"
           @mousemove="move($event)"
@@ -766,7 +769,7 @@ function pauseTitle(pause: TimelinePause): string {
         :x2="failureX"
         :y1="TOP"
         :y2="marksBottom"
-        class="stroke-status-failed"
+        class="pointer-events-none stroke-status-failed"
         stroke-width="1.5"
         stroke-dasharray="4 3"
       />
@@ -824,6 +827,8 @@ function pauseTitle(pause: TimelinePause): string {
         <p v-else-if="hovered.kind === 'step' && hovered.duration != null" class="text-gray-500">
           <DurationValue :ms="hovered.duration" no-title /><template v-if="hovered.paused">
             · paused <DurationValue :ms="hovered.paused" no-title /></template
+          ><template v-if="hovered.retries?.length">
+            · {{ hovered.retries.length === 1 ? '1 retry' : `${hovered.retries.length} retries` }}</template
           ><span v-if="hovered.failed" :class="STATUS_PALETTE.failed.text"> · failed</span>
         </p>
         <p v-else-if="hovered.status" class="text-gray-500">{{ hovered.status }}</p>

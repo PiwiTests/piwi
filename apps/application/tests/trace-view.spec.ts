@@ -49,6 +49,25 @@ test.describe('Trace view', () => {
             error: "Error: expect(locator).toBeEnabled() failed\n\nLocator: getByRole('button', { name: 'Pay now' })",
             // The reporter's failure-time tree, which no moment of the trace view stands in for.
             ariaSnapshot: '- button "Failure time only"',
+            // The capture fixtures' record of a request the trace holds too, with what its backend logged.
+            networkRequests: [
+              {
+                method: 'GET',
+                url: 'http://127.0.0.1:38483/api/stock',
+                status: 200,
+                duration: 7,
+                startTime: Date.parse('2026-12-02T19:52:09.550Z'),
+                resourceType: 'fetch',
+                serverLogs: [
+                  {
+                    level: 'error',
+                    category: 'StockService',
+                    message: 'the stock service answered late',
+                    timestamp: 1,
+                  },
+                ],
+              },
+            ],
             steps: [
               { title: 'Navigate to "/"', category: 'navigation', duration: 40, startTime: 0 },
               // The call site the trace records for it, which joins the step to its action.
@@ -322,6 +341,82 @@ test.describe('Trace view', () => {
     await expect(tab('Call')).toHaveAttribute('tabindex', '-1');
   });
 
+  test("the requests: the route's and the API client's, a WebSocket's messages, the backend's logs, filters and copies", async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.goto(`/test-run-cases/${tracedId}/trace?tab=network`);
+    await waitForHydration(page);
+    const details = page.locator('[data-shot="trace-action-details"]');
+    const rows = details.getByTestId('trace-network-row');
+    const row = (path: string) => rows.filter({ hasText: path });
+    await details.getByRole('tab', { name: /^All/ }).click();
+
+    // What the test's route did with each request, and the request of its API client.
+    await expect(row('/api/price')).toContainText('route fulfilled');
+    await expect(row('/api/blocked')).toContainText('route aborted');
+    await expect(row('/api/stock')).toContainText('route continued');
+    await expect(row('/api/items').getByTestId('trace-network-api')).toHaveText('API');
+
+    // The WebSocket alone, its message ticked on its bar and listed in its details.
+    const types = details.getByTestId('trace-network-type');
+    await types.click();
+    await page.getByRole('option', { name: /^WS/ }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('1 message');
+    await expect(rows.first().getByTestId('trace-network-message-tick')).toHaveCount(1);
+    await rows.first().click();
+    const drawer = page.getByRole('dialog', { name: 'Request detail' });
+    await expect(drawer.getByTestId('trace-request-messages')).toContainText('received');
+    await expect(drawer.getByTestId('trace-request-messages')).toContainText('welcome');
+    await page.keyboard.press('Escape');
+    await types.click();
+    await page.getByRole('option', { name: /^All/ }).click();
+
+    // A text filter, and a sort either way.
+    const search = details.getByTestId('trace-network-search');
+    await search.fill('BLOCKED');
+    await expect(rows).toHaveCount(1);
+    await search.fill('');
+    await details.getByTestId('trace-network-sort').click();
+    await page.getByRole('option', { name: 'Name' }).click();
+    await expect(rows.first().locator('code')).toHaveText('/');
+    await details.getByTestId('trace-network-direction').click();
+    await expect(rows.first().locator('code')).toHaveText('/popup');
+
+    // The backend's logs for the request the capture fixtures recorded too, and the request as cURL.
+    await row('/api/stock').click();
+    await expect(drawer.getByTestId('trace-request-route')).toContainText('passed it on to the server');
+    await expect(drawer.getByTestId('trace-request-backend')).toContainText('the stock service answered late');
+    await drawer.getByTestId('trace-request-copy').click();
+    await page.getByRole('menuitem', { name: 'cURL (bash)' }).click();
+    await expect(page.getByText('cURL command copied', { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain("curl 'http://127.0.0.1:38483/api/stock'");
+
+    // The action the request started under, one click away; that action's requests, one filter away.
+    const startedUnder = drawer.getByTestId('trace-request-action');
+    await expect(startedUnder).toContainText(/Started (during|after) /);
+    const title = (await startedUnder.getByRole('button').textContent())!.trim();
+    await startedUnder.getByRole('button').click();
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('option', { selected: true })).toContainText(title);
+    await details.getByRole('tab', { name: /^Started by this action/ }).click();
+    await expect(row('/api/stock')).toHaveCount(1);
+
+    // Every request as a HAR file, its secrets hidden.
+    const download = page.waitForEvent('download');
+    await details.getByTestId('trace-network-har').click();
+    const har = JSON.parse(readFileSync(await (await download).path(), 'utf8')) as {
+      log: { entries: Array<{ request: { url: string } }> };
+    };
+    expect(har.log.entries.map((e) => e.request.url)).toEqual(
+      expect.arrayContaining(['http://127.0.0.1:38483/api/stock', 'ws://127.0.0.1:38483/live']),
+    );
+  });
+
   test('the address holds the selection; the Timeline and Open trace open the view at a step or a tab', async ({
     page,
   }) => {
@@ -500,6 +595,64 @@ test.describe('Trace view', () => {
     await expect(strip.getByRole('button')).toHaveCount(1);
     await expect(tab(1)).toHaveAttribute('aria-current', 'true');
     await expect(pane.getByTestId('trace-page-url')).toContainText('http://127.0.0.1:');
+  });
+
+  test("the trace's moments on the axis, retries inside a step, each line's time and one page's console", async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const details = page.locator('[data-shot="trace-action-details"]');
+    // The two pages opening, navigating, the one closing and the download; what the test wrote; the trace's dialog.
+    await expect(page.locator('[data-timeline-mark="pages"]')).toHaveCount(6);
+    await expect(page.locator('[data-timeline-mark="output"]')).toHaveCount(2);
+    await expect(page.locator('[data-timeline-mark="dialogs"]')).toHaveCount(1);
+    // The failing assertion checked the button again six times: a tick each, inside its bar.
+    await expect(page.locator('[data-timeline-retry]')).toHaveCount(6);
+
+    // A mark of the Pages lane previews the page of the action running then; a mark of the Output lane opens the
+    // console there. Marks of one moment stack, the last one drawn on top.
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    await page.locator('[data-timeline-mark="pages"]').last().hover();
+    await expect(pane.getByTestId('trace-page-preview')).toBeVisible();
+    await expect(pane).not.toContainText('The trace captured no');
+    await page.mouse.move(0, 0);
+    await page.locator('[data-timeline-mark="output"]').last().click();
+    await expect(details.getByRole('tab', { name: /^Console/ })).toHaveAttribute('aria-selected', 'true');
+
+    // In a trace of two pages, the console narrows to one: the popup logged nothing, the test's output belongs to none.
+    await details.getByRole('tab', { name: /^All/ }).click();
+    await expect(details).toContainText('stdout: the test starts');
+    const pages = details.getByTestId('trace-console-page');
+    await pages.click();
+    await page.getByRole('option', { name: 'Page 2' }).click();
+    await expect(details.getByText('No message on this page.')).toBeVisible();
+    await pages.click();
+    await page.getByRole('option', { name: /^Page 1/ }).click();
+    await expect(details).toContainText('Uncaught in the page');
+    await expect(details).not.toContainText('stdout: the test starts');
+    // A mark of the Output lane shows the console whole again, its line in it.
+    await page.locator('[data-timeline-mark="output"]').last().click();
+    await expect(details).toContainText('stdout: the test starts');
+    await expect(pages).toContainText('All pages');
+
+    // Each line of the assertion's call log with its time since the assertion began.
+    await page.getByRole('option', { name: /Expect "toBeEnabled"/ }).click();
+    await details.getByRole('tab', { name: /^Log/ }).click();
+    const times = details.getByTestId('trace-call-log-time');
+    await expect(times.first()).toHaveText(/^\+\d+ms$/);
+    await expect(times).toHaveCount(await details.getByTestId('trace-call-log').locator('li').count());
+
+    // On the execution's Timeline, a mark only the trace recorded opens the trace view there.
+    await page.goto(`/test-run-cases/${tracedId}`);
+    await waitForHydration(page);
+    await page.getByRole('tab', { name: /^Timeline/ }).click();
+    await page.getByRole('button', { name: 'Whole test' }).click();
+    await page.locator('[data-timeline-mark="pages"]').last().click();
+    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace\\?action=`));
+    // It opens on the action whose page shows at that moment, not on the failing action.
+    await expect(page.getByRole('option', { selected: true })).not.toContainText('toBeEnabled');
+    await expect(page.locator('[data-shot="trace-action-page"]')).not.toContainText('The trace captured no');
   });
 
   test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {

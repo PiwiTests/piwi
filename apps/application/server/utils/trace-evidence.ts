@@ -26,7 +26,7 @@ import {
   type TraceResource,
 } from './trace-events';
 import {
-  buildTimelineTraceActions,
+  buildTimelineTrace,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -35,10 +35,13 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readSocketMessages,
   resolveSnapshotFile,
   traceFrameSource,
   traceImageContentType,
   traceSourceReader,
+  type CapturedRequestEvidence,
+  type SocketMessages,
   type TraceResourceReader,
   type TraceResourceSnapshot,
   type TraceSourceReader,
@@ -58,7 +61,7 @@ import type {
 } from '../../types/api';
 import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallLogs } from './trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
-import type { TimelineTraceAction } from '#shared/failure-timeline';
+import type { TimelineTrace } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
@@ -99,6 +102,8 @@ interface TraceBundle {
   fullModel?: TraceModel;
   /** What the call log of each action says, once the attempt diff has read it. */
   callLogs?: AttemptCallLogs;
+  /** The WebSockets' first messages, once the request list has read them. */
+  socketMessages?: Map<string, SocketMessages>;
 }
 
 /** One ZIP entry kept compressed, detached from its archive, until a view asks for it. */
@@ -170,11 +175,11 @@ function lazyTraceManifest(blobPath: string): () => Promise<TraceBlobManifest | 
 }
 
 /** One file of the project pool, decoded; null when the name is unsafe or the file cannot be read. */
-async function readPoolFile(projectPrefix: string, name: string): Promise<Buffer | null> {
+async function readPoolFile(projectPrefix: string, name: string, maxBytes?: number): Promise<Buffer | null> {
   // Names come from the uploaded trace: only a single path segment may address the pool.
   if (!safeStorageSegment(name)) return null;
   try {
-    return decodeResource(await getStorage().readFile(`${projectPrefix}/trace-resources/${name}`));
+    return decodeResource(await getStorage().readFile(`${projectPrefix}/trace-resources/${name}`), maxBytes);
   } catch {
     return null;
   }
@@ -191,10 +196,11 @@ function traceResourceReader(
   manifest: () => Promise<TraceBlobManifest | null>,
 ): TraceResourceReader {
   const projectPrefix = traceProjectPrefix(blobPath);
-  return async (name) => {
+  return async (name, maxBytes) => {
     for (const candidate of resourceNameCandidates(name, inlineResources.keys())) {
       const entry = inlineResources.get(candidate);
       if (!entry) continue;
+      if (maxBytes != null && entry.meta.uncompressedSize > maxBytes) return null;
       try {
         return await decompressEntry(entry.data, entry.meta);
       } catch {
@@ -204,7 +210,7 @@ function traceResourceReader(
     if (!projectPrefix) return null;
     // Without a manifest only exact-shaped probes are possible.
     for (const candidate of resourceNameCandidates(name, (await manifest())?.resources ?? [])) {
-      const bytes = await readPoolFile(projectPrefix, candidate);
+      const bytes = await readPoolFile(projectPrefix, candidate, maxBytes);
       if (bytes) return bytes;
     }
     return null;
@@ -459,23 +465,33 @@ export async function getTraceCallStackFromBlob(
   return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath });
 }
 
-/** The trace's actions with their call stacks, for the failure timeline to join its steps to. */
-export async function getTraceTimelineActionsFromBlob(
+/** What the failure timeline reads of the trace: its start, its actions with their call stacks, and its events. */
+export async function getTraceTimelineFromBlob(
   blobPath: string,
   knownTestFilePath: string | null,
-): Promise<TimelineTraceAction[]> {
+): Promise<TimelineTrace | null> {
   const bundle = await loadTraceBundle(blobPath);
-  if (!bundle?.parsed) return [];
-  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, fullTraceModelOf(bundle, bundle.parsed), {
+  if (!bundle?.parsed) return null;
+  return buildTimelineTrace(bundle.parsed, bundle.stacks, fullTraceModelOf(bundle, bundle.parsed), {
     knownTestFilePath,
   });
 }
 
-/** Full network activity from the trace's HAR-like stream. */
-export async function getTraceNetworkFromBlob(blobPath: string): Promise<TraceNetworkResponse> {
+/**
+ * Full network activity from the trace's HAR-like stream: with `messages`, its WebSockets' messages (read once per
+ * loaded trace), and the backend logs and spans of the requests the capture fixtures recorded (`captured`).
+ */
+export async function getTraceNetworkFromBlob(
+  blobPath: string,
+  options: { captured?: readonly CapturedRequestEvidence[]; messages?: boolean } = {},
+): Promise<TraceNetworkResponse> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle) return { status: 'no-trace' };
-  return buildTraceNetwork(bundle.parsed, bundle.network);
+  if (options.messages) bundle.socketMessages ??= await readSocketMessages(bundle.network, bundle.readResource);
+  return buildTraceNetwork(bundle.parsed, bundle.network, {
+    ...(options.messages ? { socketMessages: bundle.socketMessages } : {}),
+    captured: options.captured,
+  });
 }
 
 /** One body resource referenced by the trace's network stream, classified for preview. */

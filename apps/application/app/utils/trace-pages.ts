@@ -1,7 +1,8 @@
 /**
  * The pages of a trace around an action: the page's address at a moment, and the pages open then, by the browser
  * context they belong to. A page is numbered in the order the trace first names it (Page 1, Page 2), a context in the
- * order its first page shows; the test runner's own context holds no page and is never counted.
+ * order its first page shows; the test runner's own context holds no page and is never counted. A page's address is
+ * the one its last capture recorded or its last navigation went to, whichever came last.
  */
 import type { TraceModel, TraceModelAction, TraceSnapshotPhase } from '~~/types/api';
 
@@ -10,7 +11,7 @@ export interface OpenPage {
   id: string;
   /** Its number in the trace, from 1. */
   number: number;
-  /** Its address at the moment, as the last capture of it by then recorded it; null when none did. */
+  /** Its address at the moment, from its last capture or navigation by then; null when neither came yet. */
   url: string | null;
   /** The number of the page that opened it, for a popup. */
   openerNumber: number | null;
@@ -34,22 +35,29 @@ export function momentOf(action: TraceModelAction, phase: TraceSnapshotPhase): n
   return phase === 'after' ? (action.end ?? action.start) : action.start;
 }
 
-/** The moments of a page's address as its actions' captures recorded them, in time order. */
-function addressesOf(actions: readonly TraceModelAction[], pageId: string): Array<{ at: number; url: string }> {
+/** What a page's address is read from: the captures of its actions, and its navigations among the events. */
+export type TracePageRecords = Pick<TraceModel, 'actions'> & Partial<Pick<TraceModel, 'events'>>;
+
+/** The moments of a page's address as its actions' captures recorded them and its navigations went, in time order. */
+function addressesOf(records: TracePageRecords, pageId: string): Array<{ at: number; url: string }> {
   const seen: Array<{ at: number; url: string }> = [];
-  for (const action of actions) {
+  for (const action of records.actions) {
     if (action.pageId !== pageId || !action.urls) continue;
     for (const phase of ['before', 'action', 'after'] as const) {
       const url = action.urls[phase];
       if (url) seen.push({ at: momentOf(action, phase), url });
     }
   }
+  for (const event of records.events ?? []) {
+    if (event.kind === 'navigation' && event.pageId === pageId && event.text)
+      seen.push({ at: event.at, url: event.text });
+  }
   return seen.sort((a, b) => a.at - b.at);
 }
 
-/** A page's address at `at`: the last its captures recorded by then, else the first after; null when none did. */
-export function pageUrlAt(actions: readonly TraceModelAction[], pageId: string, at: number): string | null {
-  const seen = addressesOf(actions, pageId);
+/** A page's address at `at`: the last recorded by then, else the first after; null when none was. */
+export function pageUrlAt(records: TracePageRecords, pageId: string, at: number): string | null {
+  const seen = addressesOf(records, pageId);
   return seen.findLast((entry) => entry.at <= at)?.url ?? seen[0]?.url ?? null;
 }
 
@@ -58,7 +66,7 @@ export function pageUrlAt(actions: readonly TraceModelAction[], pageId: string, 
  * page's address at that moment.
  */
 export function actionUrl(
-  actions: readonly TraceModelAction[],
+  records: TracePageRecords,
   action: TraceModelAction,
   phase: TraceSnapshotPhase,
 ): string | null {
@@ -70,12 +78,12 @@ export function actionUrl(
   };
   const captured = own ? nearest[phase].map((p) => own[p]).find(Boolean) : undefined;
   if (captured) return captured;
-  return action.pageId ? pageUrlAt(actions, action.pageId, momentOf(action, phase)) : null;
+  return action.pageId ? pageUrlAt(records, action.pageId, momentOf(action, phase)) : null;
 }
 
 /** The pages open at `at`, by browser context; the page `currentPageId` names is always among them. */
 export function openPagesAt(
-  model: Pick<TraceModel, 'pages' | 'contexts' | 'actions'>,
+  model: Pick<TraceModel, 'pages' | 'contexts' | 'actions'> & Partial<Pick<TraceModel, 'events'>>,
   at: number,
   currentPageId: string | null | undefined,
 ): OpenContext[] {
@@ -94,7 +102,7 @@ export function openPagesAt(
     list.push({
       id: page.id,
       number: numbers.get(page.id)!,
-      url: pageUrlAt(model.actions, page.id, at),
+      url: pageUrlAt(model, page.id, at),
       openerNumber: page.openerId ? (numbers.get(page.openerId) ?? null) : null,
       current: page.id === currentPageId,
       actionId,
@@ -107,6 +115,25 @@ export function openPagesAt(
       pages,
     }))
     .sort((a, b) => a.number - b.number);
+}
+
+/** A choice of page a list can narrow to: each page of the trace, by its number, the action's own marked. */
+export interface PageChoice {
+  label: string;
+  /** The page's id, or `all`. */
+  value: string;
+}
+
+/** The pages a list of the trace can narrow to, after `All pages`; none for a trace of one page. */
+export function pageChoices(pages: TraceModel['pages'], currentPageId: string | null | undefined): PageChoice[] {
+  if (pages.length < 2) return [];
+  return [
+    { label: 'All pages', value: 'all' },
+    ...pages.map((page, i) => ({
+      label: page.id === currentPageId ? `Page ${i + 1} (this action’s)` : `Page ${i + 1}`,
+      value: page.id,
+    })),
+  ];
 }
 
 /** An address as a page's tab names it: without its scheme, cut to `max` characters. */

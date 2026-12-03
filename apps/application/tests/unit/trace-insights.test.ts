@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
+import { HIDDEN_VALUE } from '@piwitests/core/mask';
 import {
   buildTraceBodyPreview,
   buildTraceCallStack,
@@ -11,7 +12,10 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readSocketMessages,
   sha1Hex,
+  socketMessageFiles,
+  TRACE_SOCKET_MAX_MESSAGES,
   traceSourceReader,
   type TraceResourceReader,
   type TraceResourceSnapshot,
@@ -265,6 +269,29 @@ describe('maskHeaders / maskBodyText', () => {
     expect(content).toContain('data:[masked]');
     expect(maskBodyText('x'.repeat(20), 10)).toEqual({ content: 'x'.repeat(10), truncated: true });
   });
+
+  test("hides the credentials a header's address, a form's fields and a JSON body hold, as the trace model does", () => {
+    const headers = maskHeaders([
+      { name: 'Referer', value: 'https://app.test/callback?code=4f2Kq9xLmN7pR3sT&state=ok' },
+      { name: 'Location', value: 'https://admin:hunter2@app.test/home' },
+    ]);
+    expect(headers.map((h) => h.value)).toEqual([
+      `https://app.test/callback?code=${HIDDEN_VALUE}&state=ok`,
+      `https://admin:${HIDDEN_VALUE}@app.test/home`,
+    ]);
+    const form = maskBodyText('password=hunter2&user=ada', 2000, 'application/x-www-form-urlencoded').content;
+    expect(form).toBe(`password=${HIDDEN_VALUE}&user=ada`);
+    const json = maskBodyText(JSON.stringify({ access_token: 'opaque-secret-value', user: 'ada' }, null, 2), 2000);
+    expect(json.content).not.toContain('opaque-secret-value');
+    expect(json.content).toContain('"user": "ada"');
+  });
+
+  test('hides a credential the cap cuts, none of it shown', () => {
+    const body = `${'x'.repeat(95)}&token=sk_live_${'a1B2c3D4'.repeat(4)}`;
+    const { content, truncated } = maskBodyText(body, 105);
+    expect(truncated).toBe(true);
+    expect(content).not.toContain('sk_live');
+  });
 });
 
 describe('buildTraceNetwork', () => {
@@ -279,6 +306,15 @@ describe('buildTraceNetwork', () => {
       ...overrides,
     };
   }
+
+  test("hides a request address's password and the query values named or shaped like credentials", () => {
+    const parsed = makeParsed({});
+    const url = 'https://ada:hunter2@app.test/login?token=abc123def456ghi&password=secret1&page=2';
+    const [request] = buildTraceNetwork(parsed, [snapshot({ request: { method: 'GET', url, headers: [] } })]).requests!;
+    expect(request!.url).toBe(
+      `https://ada:${HIDDEN_VALUE}@app.test/login?token=${HIDDEN_VALUE}&password=${HIDDEN_VALUE}&page=2`,
+    );
+  });
 
   test('builds a relative timeline and flags requests overlapping the failing window', () => {
     const failing = makeAction({ callId: 'call@9', startTime: 2500, endTime: 3000, error: { message: 'boom' } });
@@ -362,7 +398,7 @@ describe('buildTraceNetwork', () => {
     expect(result.requests).toHaveLength(3);
     expect(result.truncated).toBe(true);
     expect(result.totalBeforeCap).toBe(5);
-    expect(result.requests![0]!.url).toContain('[masked-token]');
+    expect(result.requests![0]!.url).toBe(`https://x.test/0?jwt=${HIDDEN_VALUE}`);
     expect(result.requests![0]!.requestHeaders).toEqual([{ name: 'Authorization', value: '[masked]' }]);
   });
 
@@ -388,6 +424,162 @@ describe('buildTraceNetwork', () => {
 
   test('returns empty for a trace without network entries', () => {
     expect(buildTraceNetwork(null, []).status).toBe('empty');
+  });
+});
+
+describe("a Playwright 1.65 trace's routes, API client and WebSocket", () => {
+  const entries = parseZipSync(readFileSync(join(__dirname, '../fixtures/trace-evidence-1.65.zip')));
+  const textsOf = (suffix: string) =>
+    entries.filter((e) => !e.name.includes('/') && e.name.endsWith(suffix)).map((e) => e.data.toString('utf8'));
+  const reader: TraceResourceReader = async (name) => entries.find((e) => e.name === `resources/${name}`)?.data ?? null;
+
+  async function network() {
+    const snapshots = parseNetworkTexts(textsOf('.network'));
+    const socketMessages = await readSocketMessages(snapshots, reader);
+    return buildTraceNetwork(parseTraceTexts(textsOf('.trace')), snapshots, { socketMessages });
+  }
+
+  test("tells what the test's routes did with each request, and marks the API client's", async () => {
+    const { requests } = await network();
+    const byPath = (path: string) => requests!.find((r) => new URL(r.url).pathname === path)!;
+    expect(byPath('/api/price').route).toBe('fulfilled');
+    expect(byPath('/api/blocked').route).toBe('aborted');
+    expect(byPath('/api/stock').route).toBe('continued');
+    expect(byPath('/api/items')).toMatchObject({ api: true, method: 'POST' });
+    expect(byPath('/api/items').pageId).toBeUndefined();
+    expect(byPath('/api/price').api).toBeUndefined();
+    expect(byPath('/api/price').startedDateTime).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  });
+
+  test("lists a WebSocket's messages on the waterfall's clock, and offers no body for it", async () => {
+    const { requests, timelineDuration } = await network();
+    const socket = requests!.find((r) => r.resourceType === 'websocket')!;
+    expect(socket).toMatchObject({ status: 101, messageCount: 1, bodyPreviewable: false });
+    expect(socket.messages).toEqual([{ at: expect.any(Number), direction: 'received', text: 'welcome' }]);
+    expect(socket.messages![0]!.at).toBeGreaterThanOrEqual(socket.start);
+    expect(timelineDuration).toBeGreaterThanOrEqual(socket.messages![0]!.at);
+  });
+});
+
+describe('WebSocket messages', () => {
+  const socket: TraceResourceSnapshot = {
+    startedDateTime: '2026-07-11T15:51:00.000Z',
+    time: 0,
+    _resourceType: 'websocket',
+    request: { method: 'GET', url: 'wss://x.test/live', headers: [] },
+    response: { status: 101, headers: [], content: { size: -1, mimeType: 'x-unknown', _file: 'resources/ws.jsonl' } },
+    _monotonicTime: 1000,
+  };
+  const epoch = Date.parse(socket.startedDateTime!);
+
+  async function messagesOf(lines: unknown[]) {
+    const text = lines.map((line) => JSON.stringify(line)).join('\n');
+    const socketMessages = await readSocketMessages([socket], mapReader({ 'ws.jsonl': text }));
+    return buildTraceNetwork(null, [socket], { socketMessages }).requests![0]!;
+  }
+
+  test('reads only the WebSockets, by their messages file', () => {
+    const page: TraceResourceSnapshot = { ...socket, _resourceType: 'fetch' };
+    expect(socketMessageFiles([socket, page])).toEqual(['ws.jsonl']);
+  });
+
+  test("places each message at its offset from the socket's start, hides credentials and sizes a binary one", async () => {
+    const entry = await messagesOf([
+      { type: 'send', time: epoch + 50, opcode: 1, data: '{"token":"abcdefghijklmnopqrstuvwxyz012345"}' },
+      { type: 'receive', time: epoch + 80, opcode: 2, data: 'AAAAAA==' },
+    ]);
+    expect(entry.messages).toEqual([
+      { at: 50, direction: 'sent', text: `{"token":"${HIDDEN_VALUE}"}` },
+      { at: 80, direction: 'received', bytes: 4 },
+    ]);
+  });
+
+  test('keeps the first messages and counts them all', async () => {
+    const lines = Array.from({ length: TRACE_SOCKET_MAX_MESSAGES + 5 }, (_, i) => ({
+      type: 'receive',
+      time: epoch + i,
+      opcode: 1,
+      data: `tick ${i}`,
+    }));
+    const entry = await messagesOf(lines);
+    expect(entry.messages).toHaveLength(TRACE_SOCKET_MAX_MESSAGES);
+    expect(entry.messageCount).toBe(TRACE_SOCKET_MAX_MESSAGES + 5);
+    expect(entry.messages![0]!.text).toBe('tick 0');
+  });
+
+  test('hides the credentials a STOMP frame, a form or a JSON string inside JSON carries', async () => {
+    const entry = await messagesOf([
+      { type: 'send', time: epoch, opcode: 1, data: 'CONNECT\nlogin:admin\npasscode:Sup3rS3cret!\n\n\u0000' },
+      { type: 'send', time: epoch, opcode: 1, data: 'password=hunter2&room=1' },
+      { type: 'send', time: epoch, opcode: 1, data: '{"identifier":"{\\"token\\":\\"short-secret\\"}"}' },
+    ]);
+    const [stomp, form, nested] = entry.messages!.map((m) => m.text!);
+    expect(stomp).toContain(`passcode:${HIDDEN_VALUE}`);
+    expect(stomp).toContain('login:admin');
+    expect(form).toBe(`password=${HIDDEN_VALUE}&room=1`);
+    expect(nested).not.toContain('short-secret');
+    expect(nested).toContain(HIDDEN_VALUE);
+  });
+
+  test("leaves a socket's messages out, and says so, when its file is over the size read", async () => {
+    const big = Array.from({ length: 30_000 }, (_, i) =>
+      JSON.stringify({ type: 'receive', time: epoch + i, opcode: 1, data: 'x'.repeat(80) + i }),
+    ).join('\n');
+    const socketMessages = await readSocketMessages([socket], mapReader({ 'ws.jsonl': big }));
+    const entry = buildTraceNetwork(null, [socket], { socketMessages }).requests![0]!;
+    expect(entry).toMatchObject({ messagesSkipped: true });
+    expect(entry.messages).toBeUndefined();
+    // A list built without reading messages marks none skipped.
+    expect(buildTraceNetwork(null, [socket]).requests![0]!.messagesSkipped).toBeUndefined();
+  });
+
+  test('cuts a long message', async () => {
+    const entry = await messagesOf([{ type: 'receive', time: epoch, opcode: 1, data: 'x'.repeat(2_000) }]);
+    expect(entry.messages![0]!.text!.length).toBeLessThan(600);
+    expect(entry.messages![0]!.text!.endsWith('…')).toBe(true);
+  });
+});
+
+describe('the backend evidence of a captured request', () => {
+  const request = (url: string, startedDateTime: string, method = 'GET'): TraceResourceSnapshot => ({
+    startedDateTime,
+    time: 10,
+    request: { method, url, headers: [] },
+    response: { status: 200, headers: [], content: { size: 2, mimeType: 'application/json' } },
+    _monotonicTime: Date.parse(startedDateTime),
+  });
+  const logs = [{ level: 'error', message: 'db down', timestamp: 1 }];
+
+  test('joins by method, stored address and nearest start, each captured request once', () => {
+    const at = Date.parse('2026-07-11T15:51:00.000Z');
+    const result = buildTraceNetwork(
+      null,
+      [
+        request('https://x.test/api/a?id=1', '2026-07-11T15:51:00.000Z'),
+        request('https://x.test/api/a?id=2', '2026-07-11T15:51:01.000Z'),
+        request('https://x.test/api/a', '2026-07-11T15:51:00.000Z', 'POST'),
+        request('https://x.test/api/b', '2026-07-11T15:51:10.000Z'),
+      ],
+      {
+        captured: [
+          { method: 'GET', url: 'https://x.test/api/a', startTime: at + 990, serverLogs: logs, serverTraces: null },
+          { method: 'GET', url: 'https://x.test/api/a', startTime: at + 5, serverLogs: null, serverTraces: [{}] },
+          { method: 'GET', url: 'https://x.test/api/b', startTime: at, serverLogs: logs, serverTraces: null },
+        ],
+      },
+    );
+    const find = (url: string, method = 'GET') => result.requests!.find((r) => r.url === url && r.method === method)!;
+    const [first, second, post, far] = [
+      find('https://x.test/api/a?id=1'),
+      find('https://x.test/api/a?id=2'),
+      find('https://x.test/api/a', 'POST'),
+      find('https://x.test/api/b'),
+    ];
+    expect(first!.serverTraces).toHaveLength(1);
+    expect(first!.serverLogs).toBeUndefined();
+    expect(second!.serverLogs).toEqual(logs);
+    expect(post!.serverLogs).toBeUndefined();
+    expect(far!.serverLogs).toBeUndefined();
   });
 });
 
@@ -434,7 +626,8 @@ describe('buildTraceBodyPreview', () => {
     expect(result.status).toBe('ok');
     expect(result.kind).toBe('json');
     expect(result.content).toContain('"ok": true');
-    expect(result.content).toContain('[masked-token]');
+    expect(result.content).toContain(`"token": "${HIDDEN_VALUE}"`);
+    expect(result.content).not.toContain('eyJ');
   });
 
   test('serves images as data URIs and rejects oversized ones', () => {

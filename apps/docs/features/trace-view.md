@@ -48,8 +48,9 @@ The screenshots and the trees are in a trace recorded with `snapshots.screen` an
 click, a fill, a hover, a check), or after it. A moment the selected action has nothing of is off: the view shows the
 nearest moment it has, and comes back to the one you chose on the next action that has it.
 
-Above the page is its address at the moment shown. In a trace of several pages, the pages open then are listed by
-browser context, the one the action ran in marked; another page selects its last action by then.
+Above the page is its address at the moment shown: the last one the trace captured or the page navigated to by then.
+In a trace of several pages, the pages open then are listed by browser context, the one the action ran in marked;
+another page selects its last action by then.
 
 With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
 selection and the details stay, and the selected action's page comes back when the pointer leaves.
@@ -65,10 +66,13 @@ Under the page, the details of the selected action follow the selection:
 - **Call**: its title, when it started (as the time axis counts: from the failure, `t-2.5s`, or from the start of a
   test that passed) and its duration; the first line of its error; an assertion's matcher, locator, expected and
   received values; for any other call, its parameters; what it returned.
-- **Log**: its call log, under what the log says: the element the locator resolved to, the states the call waited
-  for, its retries, what took its pointer events, the value an assertion last received.
+- **Log**: its call log, each line with its time since the action started, under what the log says: the element the
+  locator resolved to, the states the call waited for, its retries, what took its pointer events, the value an
+  assertion last received.
 - **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
-- **Network**: every request, with its headers, timings and body.
+- **Network**: every request with its headers, timings and body, a WebSocket's messages and its
+  [backend logs](/guide/backend-logs). Filter by text or type, sort any column, **Copy as** cURL, `fetch` or
+  Playwright, or download a masked **HAR**; your route's fulfilled, continued and aborted requests are tagged.
 - **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
   the sources, opened in your editor from its path.
 - **Attachments**: what it attached (`testInfo.attach`), with what the steps under it attached, opened from the
@@ -79,21 +83,31 @@ Under the page, the details of the selected action follow the selection:
   (viewport, locale, time zone, color scheme and the rest), and what the trace holds or was recorded without.
 
 **Console** and **Network** list the whole trace; **During this action** keeps what happened while the selected
-action ran, and **In the range shown** what happened in the span the time axis is zoomed on. In **Network**, the
-selected action's span is shaded behind every request.
+action ran, and **In the range shown** what happened in the span the time axis is zoomed on. In a trace of several
+pages, **Page** keeps what one page logged or requested: what the test wrote, and the requests of its own API client,
+belong to no page. In **Network**, the selected action's span is shaded, **Started by this action** keeps its
+requests, and a request links to the action it started under.
 
 Typed text and anything shaped like a secret are hidden, as everywhere in the dashboard.
 
 ## The time axis
 
 The [Timeline](./evidence#one-execution-diagnosis-first)'s axis sits on top, over the whole test: the page's
-screencast in its Screen lane, then the calls, steps, network, console and dialogs. For a failed execution it marks the
-failure and counts every time from it (`t-2.5s`); for one that passed, it counts from the test's start (`t+0`), and
-the action list does the same.
+screencast in its Screen lane, then the calls, steps, pages, network, console, output and dialogs. For a failed
+execution it marks the failure and counts every time from it (`t-2.5s`); for one that passed, it counts from the test's
+start (`t+0`), and the action list does the same.
 
+- **What the trace adds:** the **Pages** lane marks each page's navigations, the pages opened and closed and the
+  downloads; the **Output** lane what the test wrote to stdout and stderr; the **Dialogs** lane the trace's dialogs
+  when the capture fixtures recorded none. A tick inside a step's bar marks each try of its call that did not succeed
+  (an element not ready, an assertion that received another value) before it tried again. The trace's times are placed on the execution's clock from a step joined to its action, so a
+  frame, a navigation and a step that happened together line up.
 - **Selecting from the axis:** each step is joined to the trace action it ran as, by its title, its call site and when
-  it started, so a step's mark selects its own action, even in a loop. A request, a console entry or a frame of the
-  Screen lane selects the action running at that moment.
+  it started, so a step's mark selects its own action, even in a loop. Any other mark, or a frame of the Screen lane,
+  selects the action whose page shows at that moment, and a request, a console entry or a line of output opens the tab
+  that lists it, whole.
+- **Previewing from the axis:** with the pointer on a mark, **Page** previews the page of its action, or the page as
+  last captured at its moment.
 - **Showing the selection:** the selected action's mark is outlined on the axis.
 - **Resources:** when the run sampled its workers, **Resources** adds the CPU, memory and open pages of the worker that
   ran the test under the lanes, as on the Timeline.

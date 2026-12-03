@@ -9,6 +9,7 @@
  */
 import type { NetworkRequest, ServerLogEntry, ServerSpanEntry } from '~~/types/api';
 import { durationStandout, standoutReasonText, type DurationStandout } from '#shared/duration-standout';
+import { logLevelRank } from '~/utils/backend-logs';
 import SectionCard from '../shared/SectionCard.vue';
 import CollapsibleSectionCard from '../shared/CollapsibleSectionCard.vue';
 
@@ -128,15 +129,6 @@ function toggle(i: number) {
   expanded.value = next;
 }
 
-/** Per-log stack-trace expansion state, keyed by `${reqIndex}:${logIndex}`. */
-const stackOpen = ref<Set<string>>(new Set());
-function toggleStack(key: string) {
-  const next = new Set(stackOpen.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
-  stackOpen.value = next;
-}
-
 interface DecoratedRequest extends NetworkRequest {
   _index: number;
   logs: ServerLogEntry[];
@@ -149,68 +141,6 @@ interface DecoratedRequest extends NetworkRequest {
   path: string;
   /** Why the request's duration stands out, or null when it does not. */
   standout: DurationStandout | null;
-}
-
-interface SpanBar extends ServerSpanEntry {
-  offsetPct: number;
-  widthPct: number;
-  depth: number;
-}
-
-/** Lay spans out on a shared time axis (0–100%) with parent-chain indentation. */
-function buildWaterfall(spans: ServerSpanEntry[]): SpanBar[] {
-  if (spans.length === 0) return [];
-  const minStart = Math.min(...spans.map((s) => s.startMs));
-  const maxEnd = Math.max(...spans.map((s) => s.startMs + s.durMs));
-  const total = Math.max(1, maxEnd - minStart);
-  const byId = new Map(spans.map((s) => [s.id, s]));
-  const depthOf = (s: ServerSpanEntry): number => {
-    let depth = 0;
-    let cur: ServerSpanEntry | undefined = s;
-    const seen = new Set<string>();
-    while (cur?.parentId && byId.has(cur.parentId) && !seen.has(cur.id)) {
-      seen.add(cur.id);
-      cur = byId.get(cur.parentId);
-      depth++;
-      if (depth > 8) break;
-    }
-    return depth;
-  };
-  return [...spans]
-    .sort((a, b) => a.startMs - b.startMs || b.durMs - a.durMs)
-    .map((s) => ({
-      ...s,
-      offsetPct: ((s.startMs - minStart) / total) * 100,
-      widthPct: Math.max(1.5, (s.durMs / total) * 100),
-      depth: depthOf(s),
-    }));
-}
-
-/** Bar color for a span by outcome, then kind. */
-function spanColor(s: ServerSpanEntry): string {
-  if (s.status === 'error') return STATUS_PALETTE.failed.bg;
-  if (s.kind === 'db') return 'bg-violet-400 dark:bg-violet-500';
-  if (s.kind === 'client') return 'bg-sky-400 dark:bg-sky-500';
-  if (s.kind === 'internal') return 'bg-gray-400 dark:bg-gray-500';
-  return 'bg-emerald-400 dark:bg-emerald-500';
-}
-
-/** Normalize a log level across integrations (".NET" uses Title case, Nitro lowercase). */
-function levelRank(level: string): number {
-  const l = level.toLowerCase();
-  if (l === 'critical' || l === 'fatal') return 3;
-  if (l === 'error') return 2;
-  if (l === 'warning' || l === 'warn') return 1;
-  return 0;
-}
-
-function levelColor(level: string): 'error' | 'warning' | 'info' | 'neutral' {
-  const rank = levelRank(level);
-  if (rank >= 2) return 'error';
-  if (rank === 1) return 'warning';
-  const l = level.toLowerCase();
-  if (l === 'info' || l === 'information') return 'info';
-  return 'neutral';
 }
 
 /** Display the path portion of a request URL; full URL stays available on hover. */
@@ -241,7 +171,7 @@ const decorated = computed<DecoratedRequest[]>(() => {
     let errorLogCount = 0;
     let warnLogCount = 0;
     for (const log of logs) {
-      const rank = levelRank(log.level);
+      const rank = logLevelRank(log.level);
       if (rank >= 2) errorLogCount++;
       else if (rank === 1) warnLogCount++;
     }
@@ -497,81 +427,13 @@ function rowAccent(r: DecoratedRequest): string {
           </span>
         </button>
 
-        <!-- Server-side span waterfall for this request -->
-        <div v-if="req.spans.length > 0 && expanded.has(req._index)" class="px-2 pt-1.5 pb-2 pl-7 space-y-1">
-          <div class="flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400">
-            <UIcon name="i-lucide-waypoints" class="size-3.5" />Server trace
-          </div>
-          <div
-            v-for="span in buildWaterfall(req.spans)"
-            :key="span.id"
-            class="flex items-center gap-2 text-xs"
-            :title="span.status === 'error' ? `${span.name} (error)` : span.name"
-          >
-            <div
-              class="w-40 sm:w-56 shrink-0 flex items-center gap-1 min-w-0"
-              :style="{ paddingLeft: `${span.depth * 12}px` }"
-            >
-              <span v-if="span.kind" class="shrink-0 text-[10px] uppercase text-gray-400 font-mono hidden sm:inline">{{
-                span.kind
-              }}</span>
-              <span
-                class="truncate font-mono"
-                :class="span.status === 'error' ? STATUS_PALETTE.failed.text : 'text-gray-600 dark:text-gray-300'"
-                >{{ span.name }}</span
-              >
-            </div>
-            <div class="relative flex-1 h-3 rounded bg-gray-100 dark:bg-gray-800 min-w-0">
-              <div
-                class="absolute top-0 h-3 rounded"
-                :class="spanColor(span)"
-                :style="{ left: `${span.offsetPct}%`, width: `${span.widthPct}%` }"
-              />
-            </div>
-            <DurationValue :ms="span.durMs" class="w-12 shrink-0 text-right text-gray-500" />
-          </div>
-        </div>
-
-        <!-- Backend logs for this request -->
-        <div v-if="req.logs.length > 0 && expanded.has(req._index)" class="px-2 pb-2 pl-7 space-y-1.5">
-          <div
-            v-for="(log, li) in req.logs"
-            :key="li"
-            class="rounded border border-default bg-white dark:bg-gray-900/60 p-2 text-xs"
-          >
-            <div class="flex items-start gap-2">
-              <UBadge :color="levelColor(log.level)" variant="soft" size="xs" class="shrink-0 capitalize">
-                {{ log.level }}
-              </UBadge>
-              <span v-if="log.category" class="text-gray-400 shrink-0 font-mono">[{{ log.category }}]</span>
-              <span class="font-mono break-all text-gray-700 dark:text-gray-300 flex-1 min-w-0">{{ log.message }}</span>
-              <span
-                v-if="log.timestamp"
-                class="shrink-0 text-gray-400 tabular-nums"
-                :title="fullTimestamp(log.timestamp)"
-              >
-                {{ formatRelativeTime(log.timestamp) }}
-              </span>
-            </div>
-            <div v-if="log.stack" class="mt-1.5">
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 text-gray-400 hover:text-gray-600 dark:hover:text-gray-200"
-                @click="toggleStack(`${req._index}:${li}`)"
-              >
-                <UIcon
-                  :name="stackOpen.has(`${req._index}:${li}`) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                  class="size-3"
-                />
-                Stack trace
-              </button>
-              <pre
-                v-if="stackOpen.has(`${req._index}:${li}`)"
-                class="mt-1 whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-gray-500 dark:text-gray-400 max-h-48 overflow-y-auto"
-                >{{ log.stack }}</pre>
-            </div>
-          </div>
-        </div>
+        <!-- What the backend recorded while answering it -->
+        <RequestBackendEvidence
+          v-if="req.hasDetail && expanded.has(req._index)"
+          :logs="req.logs"
+          :spans="req.spans"
+          class="px-2 pt-1.5 pb-2 pl-7"
+        />
       </div>
     </div>
 

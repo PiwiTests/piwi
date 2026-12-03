@@ -30,7 +30,8 @@ else on **Source**; a weak clue never picks it, and it never opens on **State**.
   dialogs, with the failure marked, over a table giving each step's and request's offset (`t-1.1s`) and
   duration, colored only when it lasts at least 1 s and a third of the test, or twice its time in recent passing
   runs and 1 s more. **Around the failure** / **Whole test**, a drag across the axis and one chip per item type
-  filter both. A trace adds a **Screen** lane per page: hover for the page then, click for its frames. **Show the
+  filter both. A trace adds a **Screen** lane per page (hover for the page then, click for its frames) and
+  [its own moments](./trace-view#the-time-axis). **Show the
   page** puts it beside the steps for the hovered or picked row, in a card on hover, or as thumbnails; without a
   panel, a row's time opens it below. Hooks and fixtures fold into
   **Setup** and **Teardown** rows, open when the failure is there; what passed before the failure, but for the last
@@ -119,8 +120,8 @@ With an uploaded trace (`trace: 'retain-on-failure'` or `'on-first-retry'`), the
 
 - **Source → Full stack**: the failing action's whole call stack, each frame with its source,
   dependency frames folded, Open in editor on your project's frames.
-- **Network → Full trace**: every request the page made, on a waterfall with the failing action's window shaded, with
-  timing phases, headers and a capped body preview. Sensitive headers and token-shaped strings are masked on the server.
+- **Network → Full trace**: every request the page made, the [trace view's list](./trace-view#the-details) with the
+  failing action's window shaded. Sensitive headers and credentials are hidden on the server.
 
 ### Aria and screen snapshots
 
@@ -133,9 +134,9 @@ the Timeline tab where no Screen lane shows. Aria trees show the page at the fai
 
 ### Recovered from the trace without the fixtures
 
-With the reporter alone and a trace uploaded, the dashboard recovers the **console** entries, the **network requests**
-(failed and aborted included) and the failure-time **ARIA snapshot** at ingest. Cards showing
-it carry a **derived from the trace** chip; fixture-captured data is never replaced.
+With the reporter alone, ingest recovers from an uploaded trace the **console** entries, the **network requests**
+(failed and aborted included) and the failure-time **ARIA snapshot**, in cards marked **derived from the trace**;
+fixture-captured data is never replaced.
 
 ## Trace viewer
 

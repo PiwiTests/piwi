@@ -8,7 +8,7 @@ The trace view is a **new tool beside the Timeline, not a replacement for it**. 
 The Timeline tab stays the summary of an execution, and the two share their components and their list of actions
 (section 6.3).
 
-**Status.** Proposed 2026-12-01, revised 2026-12-02. Built: the three defects and the format watch of Phase 0, all but
+**Status.** Proposed 2026-12-01, revised 2026-12-02 and 2026-12-03. Built: the three defects and the format watch of Phase 0, all but
 three pieces of B2. B1 reads a 1.63+ trace's `src/` entries into the full call stack, B2 renders each iframe's own
 snapshot inside its page (the read-only and picker frames, and the demo), B3 names an action by its recorded title, and
 F1 lists every part of a trace as read or ignored (`TRACE_FORMAT`), checked against a trace recorded with the
@@ -28,7 +28,7 @@ text the model and the details show. G9: `trace-action` returns the stack of eve
 when the trace embeds it, and the model gives a library trace's actions, which record no stack inline, their call site
 from the `.stacks` file. G8 and G7: the trace model's events also list what the test wrote to stdout and stderr, each
 dialog and download, and each page opened or closed, and its pages name their opener and when they were closed; the
-Timeline does not read them yet (T12). G12: the model's contexts give the browser, the platform and how the page was
+Timeline reads them since T13. G12: the model's contexts give the browser, the platform and how the page was
 emulated (viewport, scale, touch, locale, time zone, geolocation, color scheme, reduced motion, forced colors, contrast,
 user agent), and the model the test's timeout, for the Metadata tab; a trace imported without the reporter stores the
 same options. Phase 1 is built. Built of Phase 2: T11, the Timeline card's parts the trace view will mount: its time
@@ -70,11 +70,31 @@ open without the trace model, carry neither; in the DOM, a box marks the element
 previews the page of the action under the pointer, in the list or on the axis, without changing the selection, and the
 axis offers the worker's **Resources** rows as the Timeline does. The model gives each action's address at the moments
 it captured its page (`urls`) and each page's browser context (`pages[].context`); the page pane shows the address and,
-in a trace of several pages, the pages open at that moment by context, the action's own marked. Everything else is to
-build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+in a trace of several pages, the pages open at that moment by context, the action's own marked. Built of Phase 2b: G15,
+the console's messages, the page errors and the requests name their page, and **Console** and **Network** narrow to one
+page in a trace of several; G16, the time of each line of a call log (`logAt`), shown in **Log** from the action's
+start, and the moments a call tried again (`retriedAt`), ticks inside its step's bar; G17, each page's navigations (the
+document requests of its main frame, with their status) as events of the model, which the page's address at a moment
+reads too; T13, the trace's moments on the axis of the Timeline and of the trace view, placed on the execution's clock
+by one shift (`traceShift`): a **Pages** lane (opened, navigated, downloaded, closed), an **Output** lane (stdout and
+stderr) and the trace's dialogs where the reporter recorded none, each mark of the Timeline opening the trace view at its
+moment; T14, every mark of the trace view's axis previews a page, its action's or the one running then. Built of Phase
+3: G4, the `trace-network` route tags each request the test's own route fulfilled, continued or aborted (`route`) and
+each of its API client (`api`), and joins the backend logs and spans the capture fixtures recorded for the same request
+(method, stored address and the start both read from Playwright's wall time); the request list filters by text and type, sorts by any column, and its
+drawer copies a request as cURL, `fetch` or Playwright from the masked values and shows the backend's logs and spans
+(`RequestBackendEvidence`, shared with the captured list); G14, a WebSocket's messages (the first 200, masked and cut),
+ticked on its bar and listed in a **Messages** section of its drawer; X6, the action each request started under (by its
+page and time, `requestActions`), linked from the drawer, and a **Started by this action** filter; X8, **HAR** downloads
+the list as a HAR 1.2 file, masked, with no response body; the messages of a trace's first 20 WebSockets are read,
+each file up to 2 MiB. The clue `request-answered-by-route` names a request no
+server answered (the reporter's `fulfilled`: the test's route, a cache or a service worker) before the failure, and a
+5xx answered that way is this clue, not a failed request. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
-adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects'
+adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of
+2026-12-03 adds Phase 2b, what the trace records with a time and no view shows yet on the axis (G15 to G17, T13, T14),
+and X17. The defects'
 issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
@@ -279,9 +299,12 @@ interface TraceModel {                              // as T1 builds it (`TraceMo
     start: number; end?: number; error?: string; location?: { file: string; line: number; column: number };
     has: { log: boolean; stack: boolean;
            dom: SnapshotPhase[]; aria: Array<'before' | 'after'>; screen: Array<'before' | 'after'> };
+    retriedAt?: number[];                           // when a try of the call did not succeed (G16)
   }>;
   failingActionId?: string;
-  events: Array<{ kind: 'console' | 'page-error'; at: number; text: string; level?: string }>;
+  events: Array<{ kind: 'console' | 'page-error' | 'stdout' | 'stderr' | 'dialog' | 'download'
+                        | 'page-open' | 'page-close' | 'navigation';
+                  at: number; text: string; level?: string; pageId?: string; url?: string }>;
   errors: string[];
   counts: { requests: number; frames: number };
   missing: Array<'snapshots' | 'screenshots' | 'sources' | 'aria'>;   // what this trace was recorded without
@@ -296,7 +319,7 @@ interface TraceModel {                              // as T1 builds it (`TraceMo
   id opens the calls' captures (`capturingAction`). A library call with no runner action is listed on its own.
 - **Added by the items that read them**: dialogs, downloads and pages opened and closed with their opener (G7),
   `stdout` and `stderr` (G8), an action's return value and attachments (G6), the page and action an error belongs to
-  (G1).
+  (G1), the page of each console message (G15), each navigation of a page (G17) and when a call retried (G16).
 - **Lazy parts**, each its own read: one action's details (parameters, return value, call log, stack with source,
   attachments), a snapshot document, an image, the request list, a body, a WebSocket's messages.
 - **Join with reporter data** by action: runner action to reporter step by title, location and order (today's match
@@ -433,6 +456,32 @@ Notes:
 - **T6**: action identifiers (`call@13`) are stable for a stored trace, since a blob is addressed by its content.
 - **G5**: prefer the reporter's `TestStep.attachments`; the trace's `after.attachments` serves a local file.
 
+### Phase 2b. One clock for everything recorded
+
+The trace records more moments than Phase 2 places, and Piwi records some of its own. Every timed record goes on the
+one time axis the Timeline and the trace view share, and every mark leads to the moment it stands for.
+
+| Item | What                                                                                                         | Effort |
+| ---- | ------------------------------------------------------------------------------------------------------------ | ------ |
+| G15  | The page of each console message, page error and request (`pageId`, `pageref`); in a trace of several pages, the **Console** and **Network** tabs narrow to one | S |
+| G16  | The time of each line of a call log: the **Log** tab gives each line's moment, the axis marks a call's retries inside its bar | S |
+| G17  | Navigations: each document request of a page's main frame is a `navigation` event, and a page's address between two captures follows it | S |
+| T13  | The trace model's events on the axis of both views: a **Pages** lane (navigations, pages opened and closed, downloads), an **Output** lane (`stdout`, `stderr`), and the trace's dialogs when the capture fixtures recorded none | M |
+| T14  | Every mark of the axis previews the page of the action running at its moment, without changing the selection | S |
+
+- **One clock shift.** The trace's clock is placed on the execution's once, by the timeline (`traceShift`): from a
+  step joined to its action (T12), else from the test's start when the trace was recorded apart. The Screen lane, the
+  trace's events and the trace view's selection all read it, so a frame, a navigation and a step that happened
+  together line up. A retry is placed inside its step's bar, from its offset in the action.
+- **One events list.** T13 reads the model's `events`, as G7 and G8 planned: the Timeline gains what it did not read
+  yet, and both views show the same marks. Console messages and page errors stay in the **Console** lane, from the
+  execution's console (the fixtures', or the trace's for a fixture-less run).
+- **Where a mark leads.** In the trace view a mark selects the action running at its moment. In the Timeline tab a mark
+  of the **Pages** or **Output** lane opens the trace view there, since no evidence tab lists them.
+- **G15 feeds X6**: the action a request started under is found by its page and its time.
+- **G17**: the trace has no navigation event. A page's main frame is the frame its captures name main, else the frame
+  of its first document request; a request of another frame is an iframe's and is not a navigation.
+
 ### Phase 3. Network parity
 
 | Item | What                                                                                                          | Effort |
@@ -524,6 +573,7 @@ feature graph, coverage, source control). Each item below puts one of those next
 | X14  | **What changed around the run**: deploy markers on the time axis, environment differences from the last green          | S      |
 | X15  | **Compare with the last green, without a passing trace**: the failing trace aligned with its last passing execution    | M      |
 | X16  | **Every Piwi pointer lands on a moment**: clues, AI citations, the assistant, issues and share links name an action    | M      |
+| X17  | **Piwi's own evidence in time**: Web Vitals and the reporter's screenshots stamped when taken; server spans on the axis | M      |
 
 - **X10** reads the joined reporter step (T12) across the test's executions (`test_runs_cases.steps`), as
   `usual-durations.get.ts` already does for one run. A sparkline per action, and a mark on the action where most
@@ -557,6 +607,12 @@ feature graph, coverage, source control). Each item below puts one of those next
   details, call log, ARIA snapshot and requests as its context (shares X7's readers). An issue filed from a failure
   (Jira, GitHub) carries the link and the snapshot of the failing moment. A share link opens the trace view of its
   execution (with T10, since a share link serves the export bundle).
+- **X17** puts on the axis what Piwi records with no moment today. The timeline lists the Web Vitals and the capture
+  fixtures' screenshots as unplaced: the reporter stamps each with the moment it read it (a field of the wire
+  contract, added in `shared/types.ts` and the reporter together), and the axis marks them on the Pages lane. A
+  captured request's server spans (`serverTraces`) are drawn as bars under it, once G4 joins the trace's requests to
+  the captured ones. The execution's video, the view T4 left, plays on the same clock: the page pane seeks it to the
+  selection.
 
 ## 9. Retiring the bundled trace viewer
 
@@ -616,17 +672,19 @@ feature graph, coverage, source control). Each item below puts one of those next
 | 0     | B1, B2, B3, F1                                  | 1.5 weeks  | Today's views are right on current Playwright                 |
 | 1     | T1, G1, G2, G6, G9, G7, G8, G12                 | 3 weeks    | Piwi reads everything a trace holds; clues and AI gain facts  |
 | 2     | T11, T12, T2, T3, T4, G3, T5, T6, T7, G5, G10   | 6 weeks    | The trace view exists; **Open trace** opens it                |
+| 2b    | G15, G16, G17, T13, T14                         | 1 week     | Every moment the trace records, on one clock in both views    |
 | 3     | G4, G14, X6, X8                                 | 1.5 weeks  | Network parity                                                |
 | 4     | G11, G13, F2                                    | 2.5 weeks  | Locator tools; parity reached                                 |
 | 5     | T8, T9, T10                                     | 2 weeks    | Local files, running tests, offline export                    |
 | 6     | R1 to R3                                        | 2 days     | The bundled trace viewer is removed                           |
 | Any   | X1, X2, X3, X4, X5, X7, X9                      | 5 weeks    | What a trace viewer cannot do, inside the trace               |
-| Any   | X10 to X16                                      | 5 weeks    | What a trace viewer cannot do, with the rest of Piwi's data   |
+| Any   | X10 to X17                                      | 6 weeks    | What a trace viewer cannot do, with the rest of Piwi's data   |
 
 Phases 0 and 1 are worth shipping even if the trace view is never built: every item improves the Timeline, the
 clues, the AI diagnosis and `explain_failure`. X4, X5, X9, X10, X14 and X15 can ship as soon as Phase 2 is in; X12
 needs Phase 3 (G4, X6); X13's in-place trial needs G11. X15 comes before X1 and X2: it gives the comparison with a
-green run to every test, with no recording cost.
+green run to every test, with no recording cost. Phase 2b follows Phase 2 directly, since every item after it reads
+its clock; X6 reads G15's page of each request, and X17's server spans wait for G4.
 
 Order decided for the items built on Piwi's data: **X15**, then **X10** (both read T12's join, after Phase 2),
 **X13** (after Phase 2, its in-place trial after G11), **X12** (after Phase 3). X11, X14 and X16 follow.

@@ -137,6 +137,12 @@ describe('formatRelativeTime', () => {
     expect(formatRelativeTime(new Date(Date.now() - 60_000))).toContain('ago');
   });
 
+  test('measures from the given clock', () => {
+    const start = Date.UTC(2026, 0, 1, 12, 0);
+    expect(formatRelativeTime(start, start + 5 * 60_000)).toBe('5 minutes ago');
+    expect(formatRelativeTime(start, start + 20 * 60_000)).toBe('20 minutes ago');
+  });
+
   test('returns N/A for a value that is no date, rather than throwing', () => {
     expect(formatRelativeTime('not a date')).toBe('N/A');
     expect(formatRelativeTime(new Date(Number.NaN))).toBe('N/A');

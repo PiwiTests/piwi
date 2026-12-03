@@ -691,7 +691,7 @@ test.describe('Situation block on seeded cases', () => {
 
     // Folded by default: the rows that passed early, but not the last three steps before the failure.
     await expect(passed).toHaveAttribute('aria-expanded', 'false');
-    await expect(passed).toContainText('2 steps · 2 requests');
+    await expect(passed).toContainText('2 steps · 1 page event · 2 requests');
     const firstRequest = timeline.getByText('https://shop.example.com/api/cart');
     await expect(firstRequest).toHaveCount(0);
     for (const kept of ["getByLabel('Card number')", "getByLabel('Expiry date')", "getByLabel('CVV')"]) {

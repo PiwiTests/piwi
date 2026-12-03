@@ -938,19 +938,35 @@ export interface TraceModelAction {
     aria: TraceSnapshotPhase[];
     screen: TraceSnapshotPhase[];
   };
+  /**
+   * When a try of the call did not succeed, epoch ms: each `retrying … action` line of its call log, or each check of
+   * an assertion that found another value and tried again, at most 1,000 (its first and last). Absent when it succeeded
+   * at its first try, or when the trace records no time for its call log's lines.
+   */
+  retriedAt?: number[];
 }
 
 /**
  * Something that happened in a trace outside an action: a console message or an uncaught error of a page, what the test
- * wrote to stdout or stderr, a dialog or a download a page started, a page opened or closed.
+ * wrote to stdout or stderr, a dialog or a download a page started, a page opened or closed, a page that navigated (the
+ * document request of its main frame).
  */
 export interface TraceModelEvent {
-  kind: 'console' | 'page-error' | 'stdout' | 'stderr' | 'dialog' | 'download' | 'page-open' | 'page-close';
+  kind:
+    | 'console'
+    | 'page-error'
+    | 'stdout'
+    | 'stderr'
+    | 'dialog'
+    | 'download'
+    | 'page-open'
+    | 'page-close'
+    | 'navigation';
   /** Epoch ms. */
   at: number;
   /**
-   * What happened, secrets hidden: a message, what the test wrote, a dialog's message, a download's file name. Empty
-   * for a page opened or closed.
+   * What happened, secrets hidden: a message, what the test wrote, a dialog's message, a download's file name, the
+   * address a page navigated to. Empty for a page opened or closed.
    */
   text: string;
   /** A console message's level (`log`, `warning`, `error`). */
@@ -959,10 +975,12 @@ export interface TraceModelEvent {
   dialogType?: string;
   /** Where a download came from, secrets hidden. */
   url?: string;
-  /** The page it happened in. */
+  /** The page it happened in; absent for what the test wrote. */
   pageId?: string;
   /** The page that opened a page (a popup's opener), for `page-open`. */
   openerPageId?: string;
+  /** The status the server answered a navigation with; 0 when the request failed. */
+  status?: number;
 }
 
 /** What a trace holds, read from the trace alone: its actions, pages and events, without any page or body. */
@@ -1016,6 +1034,8 @@ export interface TraceActionResponse {
   params?: Record<string, unknown>;
   /** Its call log, secrets hidden. */
   log?: string[];
+  /** When the trace recorded each line of `log`, epoch ms, one per line; absent when it recorded no time for one. */
+  logAt?: number[];
   /** What its call log says: the element's last state, its retries, what took its pointer events. */
   facts?: CallLogFacts;
   /** Its whole error, secrets hidden. */
@@ -1083,6 +1103,33 @@ export interface TraceNetworkEntry {
   bodyPreviewable?: boolean;
   /** Masked, capped request post data. */
   requestPostData?: string | null;
+  /** The page that made it (one of `TraceModel.pages`); absent for a request of the test's API client. */
+  pageId?: string;
+  /** Made by the test's API client (the `request` fixture, `APIRequestContext`), not by a page. */
+  api?: boolean;
+  /** What the test's own route did with it: answered it (`route.fulfill`), passed it on, or aborted it. */
+  route?: 'fulfilled' | 'continued' | 'aborted';
+  /** When it started, as the trace recorded it (ISO 8601). */
+  startedDateTime?: string;
+  /** A WebSocket's messages, its first `TRACE_SOCKET_MAX_MESSAGES`; `messageCount` says how many it exchanged. */
+  messages?: TraceSocketMessage[];
+  messageCount?: number;
+  /** A WebSocket whose messages were not read: past the trace's first 20, or a messages file over 2 MiB. */
+  messagesSkipped?: boolean;
+  /** The backend logs and server spans the capture fixtures recorded for it, matched by method, address and start. */
+  serverLogs?: ServerLogEntry[];
+  serverTraces?: ServerSpanEntry[];
+}
+
+/** A message a WebSocket sent or received. */
+export interface TraceSocketMessage {
+  /** Ms relative to the first request, on the clock of `TraceNetworkEntry.start`. */
+  at: number;
+  direction: 'sent' | 'received';
+  /** Its text, its credentials hidden and cut; absent for a binary message. */
+  text?: string;
+  /** A binary message's size, in bytes. */
+  bytes?: number;
 }
 
 /** `GET /api/test-runs/:id/cases/:caseId/trace-network` */

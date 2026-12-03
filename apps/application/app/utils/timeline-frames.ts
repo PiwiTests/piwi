@@ -5,6 +5,7 @@
  * share one set of rules.
  */
 import type { TraceFramesResponse } from '~~/types/api';
+import { TRACE_RECORDED_APART_MS, type FailureTimeline, type TimelineItemKind } from '#shared/failure-timeline';
 
 /** One frame on the timeline's clock. */
 export interface PlacedFrame {
@@ -29,30 +30,25 @@ export interface ScreenFrames {
   sampled: boolean;
 }
 
-/**
- * A trace whose test started further than this from the execution's own start
- * was recorded at another time than the execution (a fixture, a trace attached
- * again), so its frames are placed by that start instead of the wall clock.
- */
-export const RECORDED_APART_MS = 60_000;
-
 /** How many pages get a lane of their own; a test that opens more shows its first ones. */
 export const MAX_SCREEN_LANES = 3;
 
 /**
  * Each page's frames on the timeline's clock (`origin` in epoch ms, `testStart`
- * in ms after it). Frames stay where the wall clock puts them, unless the trace
- * was recorded apart from the execution: then the trace's test start lands on
- * the execution's.
+ * in ms after it), through the timeline's `traceShift`, which places every
+ * moment of the trace. Without one, frames stay where the wall clock puts them,
+ * unless the trace was recorded apart from the execution (a fixture, a trace
+ * attached again): then the trace's test start lands on the execution's.
  */
 export function placeTraceFrames(
   response: TraceFramesResponse | null | undefined,
-  clock: { origin: number; testStart: number },
+  clock: Pick<FailureTimeline, 'origin' | 'testStart' | 'traceShift'>,
 ): PlacedFramePage[] {
   if (response?.status !== 'ok') return [];
   const start = response.startEpochMs;
-  const apart = start != null && Math.abs(start - clock.origin - clock.testStart) > RECORDED_APART_MS;
-  const offset = apart ? clock.testStart - start : -clock.origin;
+  const apart = start != null && Math.abs(start - clock.origin - clock.testStart) > TRACE_RECORDED_APART_MS;
+  const offset =
+    clock.traceShift !== undefined ? -clock.origin - clock.traceShift : apart ? clock.testStart - start : -clock.origin;
   return response.pages
     .filter((page) => page.frames.length > 0)
     .map((page) => ({
@@ -100,7 +96,7 @@ export function frameAspect(pages: readonly PlacedFramePage[]): number {
 /** What the page panel shows the page for: a step (before or after it), an event of the list, or a moment. */
 export type PageSubject =
   | { kind: 'step'; key: string; label: string; at: number; end: number; failed: boolean; phase: 'before' | 'after' }
-  | { kind: 'event'; key: string; label: string; at: number; event: 'network' | 'console' | 'dialogs' | 'backend' }
+  | { kind: 'event'; key: string; label: string; at: number; event: Exclude<TimelineItemKind, 'step'> }
   | { kind: 'moment'; at: number; label: string | null };
 
 /** The moment a subject shows: a step's start before it, its end after it (the failing step's ends at the failure). */

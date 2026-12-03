@@ -45,6 +45,7 @@ export interface FailureCluePageDiff {
 /** The rule that produced a clue — stable ids, used for ordering and tests. */
 export type FailureClueRule =
   | 'failed-request-before-failure'
+  | 'request-answered-by-route'
   | 'slow-request-overlapping-failure'
   | 'console-mentions-target'
   | 'dialog-open-on-failure'
@@ -147,6 +148,8 @@ export interface FailureClueNetworkRequest {
   serverLogs?: Array<{ level?: string | null; message?: string | null; timestamp?: number | null }> | null;
   /** Why the request failed without a response (`net::ERR_CONNECTION_RESET`). */
   failure?: string | null;
+  /** No server sent its response: the test's own route fulfilled it, or a cache or a service worker served it. */
+  fulfilled?: boolean | null;
 }
 
 /** One console entry in the execution, with its epoch-ms timestamp. */
@@ -279,7 +282,10 @@ const MAX_CLUES = 8;
 
 const DEFAULT_SLOW_REQUEST_MS = 1500;
 
-/** The clues that say why a locator matched nothing, which `locator-matched-nothing` yields to. */
+/**
+ * The clues that say why a locator matched nothing, which `locator-matched-nothing` yields to; a request no server
+ * answered does only when it answered an error (`explainsNothingMatched`).
+ */
 const EXPLAINS_NOTHING_MATCHED: ReadonlySet<FailureClueRule> = new Set<FailureClueRule>([
   'wrong-page',
   'lock-holder-failed',
@@ -298,6 +304,7 @@ const REQUEST_END_SLACK_MS = 250;
 /** Rule precedence for the final tiebreak, in the order the rules are declared. */
 const RULE_ORDER: FailureClueRule[] = [
   'failed-request-before-failure',
+  'request-answered-by-route',
   'slow-request-overlapping-failure',
   'console-mentions-target',
   'dialog-open-on-failure',
@@ -514,14 +521,21 @@ export function buildFailureClues(input: FailureClueInput): FailureCluesReport {
     at != null && windowStart != null && windowEnd != null && at >= windowStart && at <= windowEnd;
 
   // ── failed-request-before-failure (strong) ─────────────────────────────────
-  // A 5xx/aborted request that ended within the lead window before the failure.
+  // A 5xx/aborted request that ended within the lead window before the failure. A response no server sent is the
+  // test's own (request-answered-by-route), not the server's failure.
   if (failureAt != null) {
     const leadFrom = leadStart(failureAt, TIMELINE_WINDOW_LEAD_MS, pauses);
     const failedRequests = positionedRequests
       .filter((p) => {
         const status = isFiniteNumber(p.req.status) ? p.req.status : 0;
         const bad = status >= 500 || status <= 0;
-        return bad && p.endAt != null && p.endAt <= failureAt + REQUEST_END_SLACK_MS && p.endAt >= leadFrom;
+        return (
+          bad &&
+          !p.req.fulfilled &&
+          p.endAt != null &&
+          p.endAt <= failureAt + REQUEST_END_SLACK_MS &&
+          p.endAt >= leadFrom
+        );
       })
       .sort((a, b) => (b.endAt ?? 0) - (a.endAt ?? 0));
     failedRequests.slice(0, 2).forEach((p, i) => {
@@ -542,6 +556,37 @@ export function buildFailureClues(input: FailureClueInput): FailureCluesReport {
         ...(p.endAt != null ? { at: p.endAt } : {}),
       });
     });
+  }
+
+  // ── request-answered-by-route (medium for an error response, else weak) ────
+  // The last request no server answered that ended within the lead window before the failure: what the page went on
+  // with came from the test's own route (or a cache or a service worker). One that answered an error comes first.
+  if (failureAt != null) {
+    const leadFrom = leadStart(failureAt, TIMELINE_WINDOW_LEAD_MS, pauses);
+    const statusOf = (p: (typeof positionedRequests)[number]) => (isFiniteNumber(p.req.status) ? p.req.status : 0);
+    const answered = positionedRequests
+      .filter(
+        (p) => p.req.fulfilled && p.endAt != null && p.endAt <= failureAt + REQUEST_END_SLACK_MS && p.endAt >= leadFrom,
+      )
+      .sort((a, b) => Number(statusOf(b) >= 400) - Number(statusOf(a) >= 400) || (b.endAt ?? 0) - (a.endAt ?? 0));
+    const p = answered[0];
+    if (p) {
+      const method = str(p.req.method) || 'GET';
+      const path = pathOf(p.req.url) ?? str(p.req.url) ?? '(unknown)';
+      const status = statusOf(p);
+      const lead = p.endAt != null ? formatLead(p.endAt, failureAt, pauses) : '';
+      add({
+        id: 'request-answered-by-route',
+        rule: 'request-answered-by-route',
+        strength: status >= 400 ? 'medium' : 'weak',
+        title: `No server answered ${method} ${path}`,
+        detail:
+          `No server sent the ${status > 0 ? `${status} ` : ''}response to ${method} ${path}${lead ? `, ${lead}` : ''}: ` +
+          "the test's own route fulfilled it, or a cache or a service worker served it. The page went on with what the test gave it.",
+        citations: [{ section: 'networkRequests', index: p.index }],
+        ...(p.endAt != null ? { at: p.endAt } : {}),
+      });
+    }
   }
 
   // ── slow-request-overlapping-failure (medium) ──────────────────────────────
@@ -1020,9 +1065,11 @@ export function buildFailureClues(input: FailureClueInput): FailureCluesReport {
   // cause; it belongs to the verdict's `since.fixedBefore` and the situation
   // sentence, so it is not emitted here.
 
-  // A wrong page, a failed lock holder, or a request that was slow, failed or erred on the backend around the failure
-  // says why the locator matched nothing.
-  if (clues.some((c) => EXPLAINS_NOTHING_MATCHED.has(c.rule))) {
+  // A wrong page, a failed lock holder, or a request that was slow, failed, erred on the backend or was answered with an
+  // error by no server around the failure says why the locator matched nothing.
+  const explainsNothingMatched = (c: FailureClue) =>
+    EXPLAINS_NOTHING_MATCHED.has(c.rule) || (c.rule === 'request-answered-by-route' && c.strength !== 'weak');
+  if (clues.some(explainsNothingMatched)) {
     const at = clues.findIndex((c) => c.rule === 'locator-matched-nothing');
     if (at >= 0) clues.splice(at, 1);
   }

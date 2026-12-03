@@ -27,4 +27,12 @@ describe('the trace view’s address', () => {
       tab: 'call',
     });
   });
+
+  it('names a moment, read back only as a whole number of milliseconds', () => {
+    expect(traceViewPath(7, { at: 1_796_241_130_264.4, tab: 'console' })).toBe(
+      '/test-run-cases/7/trace?tab=console&at=1796241130264',
+    );
+    expect(traceViewStateFromQuery({ at: '1796241130264' }).at).toBe(1_796_241_130_264);
+    for (const at of ['-5', '1e9', '12.5', '', ['1', '2']]) expect(traceViewStateFromQuery({ at }).at).toBeUndefined();
+  });
 });

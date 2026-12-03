@@ -42,6 +42,24 @@ const INTERCEPTS = /^(.*?) intercepts pointer events$/;
 const WAITING_FOR_STATES = /^waiting for element to be (.+)$/;
 const MAX_ELEMENT_CHARS = 300;
 
+/**
+ * The lines of a call log that mark a try that did not succeed, by their index in `raw`: each `retrying … action` line,
+ * or, when an assertion's log holds more of them, each `unexpected value` line after which it checked again (the last
+ * one left out for a call that failed: it gave up there). How many there are is the facts' `retries`.
+ */
+export function retryLineIndexes(raw: readonly string[], failed: boolean): number[] {
+  const retrying: number[] = [];
+  const checks: number[] = [];
+  raw.forEach((line, index) => {
+    const text = callLogLineText(line);
+    if (!text) return;
+    if (RETRYING.test(text)) retrying.push(index);
+    if (UNEXPECTED_VALUE.test(text)) checks.push(index);
+  });
+  const checkedAgain = failed ? checks.slice(0, -1) : checks;
+  return checkedAgain.length > retrying.length ? checkedAgain : retrying;
+}
+
 /** Text the log prints of the page, its secrets hidden and its length bounded. */
 function pageText(text: string): string {
   return hideSecretsInText(text).slice(0, MAX_ELEMENT_CHARS);
@@ -60,24 +78,18 @@ export function callLogFacts(raw: readonly string[], failed: boolean): CallLogFa
     if (read.stateLine) facts.stateLine = pageText(read.stateLine);
     if (read.state === 'resolved-count' && read.count !== null) facts.matched = read.count;
   }
-  let retried = 0;
-  let checks = 0;
   const waited = new Set<string>();
   for (const line of lines) {
     const resolved = RESOLVED_TO.exec(line);
     if (resolved) facts.resolvedTo = pageText(resolved[1]!);
-    if (RETRYING.test(line)) retried++;
     const value = UNEXPECTED_VALUE.exec(line);
-    if (value) {
-      checks++;
-      if (failed) facts.received = pageText(value[1]!);
-    }
+    if (value && failed) facts.received = pageText(value[1]!);
     const intercepts = INTERCEPTS.exec(line);
     if (intercepts) facts.interceptedBy = pageText(intercepts[1]!);
     const states = WAITING_FOR_STATES.exec(line);
     if (states) for (const state of states[1]!.split(/,\s*|\s+and\s+/)) if (state.trim()) waited.add(state.trim());
   }
-  facts.retries = Math.max(retried, failed ? checks - 1 : checks, 0);
+  facts.retries = retryLineIndexes(raw, failed).length;
   facts.waitedFor = [...waited];
   return facts;
 }

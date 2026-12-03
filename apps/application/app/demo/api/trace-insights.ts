@@ -11,7 +11,7 @@ import { and, eq } from 'drizzle-orm';
 import { files, testCases, testRunsCases } from '~~/server/database/schema.sqlite';
 import { parseTraceTexts, traceFileRank, type ParsedTraceData } from '~~/server/utils/trace-events';
 import {
-  buildTimelineTraceActions,
+  buildTimelineTrace,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -20,6 +20,7 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readSocketMessages,
   resolveSnapshotFile,
   snapshotPhaseOf,
   traceFrameSource,
@@ -38,8 +39,9 @@ import {
   traceCallLogs,
 } from '~~/server/utils/trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
-import type { TimelineTraceAction } from '#shared/failure-timeline';
+import type { TimelineTrace } from '#shared/failure-timeline';
 import { ariaJsonToText } from '#shared/aria-json';
+import { getCapturedRequestEvidence } from '#shared/handlers/test-cases';
 import type { TraceActionResponse, TraceModel, TraceModelResponse } from '~~/types/api';
 import { readZipEntries } from '../trace-zip.client';
 import { getDemoDb, getDemoDbBaseUrl } from '../db.client';
@@ -116,15 +118,15 @@ async function loadTraceBundle(path: string): Promise<DemoTraceBundle | null> {
   );
   const sourceEntries = new Map(entries.filter((e) => e.name.startsWith('src/')).map((e) => [e.name, e.data]));
 
-  const readResource: TraceResourceReader = async (name) => {
+  const readResource: TraceResourceReader = async (name, maxBytes) => {
     const exact = resources.get(name);
-    if (exact) return exact;
+    if (exact) return maxBytes != null && exact.byteLength > maxBytes ? null : exact;
     // A body ref (v8 `_sha1` or v9 `_file`, already normalized to the bare
     // name by `matchNetworkBodySha1`) may carry the stored extension or not —
     // match on the bare hash.
     const bare = name.split('.')[0]!;
     for (const [known, data] of resources) {
-      if (known.split('.')[0] === bare) return data;
+      if (known.split('.')[0] === bare) return maxBytes != null && data.byteLength > maxBytes ? null : data;
     }
     return null;
   };
@@ -199,12 +201,12 @@ export async function apiGetDemoTraceModel(testRunsCaseId: number): Promise<Trac
   return { status: 'ok', model: demoTraceModelOf(bundle, bundle.parsed) };
 }
 
-/** The trace's actions with their call stacks, for the failure timeline to join its steps to (mirrors timeline.get.ts). */
-export async function demoTraceTimelineActions(testRunsCaseId: number): Promise<TimelineTraceAction[] | null> {
+/** What the failure timeline reads of the trace: its start, its actions and its events (mirrors timeline.get.ts). */
+export async function demoTraceTimeline(testRunsCaseId: number): Promise<TimelineTrace | null> {
   const { path, filePath } = await resolveCaseTrace(testRunsCaseId);
   const bundle = path ? await getTraceBundle(path) : null;
   if (!bundle?.parsed) return null;
-  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, demoFullTraceModelOf(bundle, bundle.parsed), {
+  return buildTimelineTrace(bundle.parsed, bundle.stacks, demoFullTraceModelOf(bundle, bundle.parsed), {
     knownTestFilePath: filePath,
   });
 }
@@ -242,7 +244,9 @@ export async function apiGetDemoTraceNetwork(testRunsCaseId: number): Promise<un
   if (!path) return { status: 'no-trace' };
   const bundle = await getTraceBundle(path);
   if (!bundle) return { status: 'no-trace' };
-  return buildTraceNetwork(bundle.parsed, bundle.network);
+  const socketMessages = await readSocketMessages(bundle.network, bundle.readResource);
+  const captured = await getCapturedRequestEvidence(await getDemoDb(), testRunsCaseId);
+  return buildTraceNetwork(bundle.parsed, bundle.network, { socketMessages, captured });
 }
 
 /** GET /api/test-run-cases/:id/trace-network-body?sha1= — mirrors trace-network-body.get.ts. */

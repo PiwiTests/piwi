@@ -229,6 +229,45 @@ describe('failed-request-before-failure', () => {
   });
 });
 
+describe('request-answered-by-route', () => {
+  const mocked = {
+    method: 'GET',
+    url: '/api/price?id=1',
+    status: 503,
+    duration: 20,
+    startTime: T0 + 2_000,
+    fulfilled: true,
+  };
+
+  test("names the error a request no server sent answered, not the server's failure", () => {
+    const input = baseInput({ networkRequests: [mocked] });
+    const clue = runClues(input).find((c) => c.rule === 'request-answered-by-route');
+    expect(clue).toMatchObject({ strength: 'medium', title: 'No server answered GET /api/price' });
+    expect(clue!.detail).toContain('No server sent the 503 response to GET /api/price');
+    expect(clue!.citations[0]).toEqual({ section: 'networkRequests', index: 0 });
+    expect(rules(input)).not.toContain('failed-request-before-failure');
+  });
+
+  test('is weak for a success, and prefers the error response', () => {
+    const ok = { ...mocked, url: '/api/stock', status: 200, startTime: T0 + 2_500 };
+    expect(
+      runClues(baseInput({ networkRequests: [ok] })).find((c) => c.rule === 'request-answered-by-route'),
+    ).toMatchObject({
+      strength: 'weak',
+    });
+    const both = runClues(baseInput({ networkRequests: [mocked, ok] })).find(
+      (c) => c.rule === 'request-answered-by-route',
+    );
+    expect(both!.title).toContain('/api/price');
+  });
+
+  test('negative: a request a server answered does not fire', () => {
+    expect(rules(baseInput({ networkRequests: [{ ...mocked, fulfilled: false }] }))).not.toContain(
+      'request-answered-by-route',
+    );
+  });
+});
+
 describe('slow-request-overlapping-failure', () => {
   test('positive: a request slower than the threshold overlapping the failed step', () => {
     const input = baseInput({
@@ -672,6 +711,22 @@ describe('locator-matched-nothing', () => {
     });
     expect(rules(input)).toContain('slow-request-overlapping-failure');
     expect(rules(input)).not.toContain('locator-matched-nothing');
+  });
+
+  test('yields to an error no server sent, but not to a mocked success, which says nothing of the element', () => {
+    const mocked = { method: 'GET', url: '/api/menu', duration: 10, startTime: T0 + 2_000, fulfilled: true };
+    const withStatus = (status: number) =>
+      rules(
+        baseInput({
+          timeout: 4_000,
+          parsedError: parsePlaywrightError(NOT_FOUND),
+          healing: { source: 'aria-snapshot', ...signIn } as unknown as FailureClueInput['healing'],
+          networkRequests: [{ ...mocked, status }],
+        }),
+      );
+    expect(withStatus(200)).toEqual(expect.arrayContaining(['locator-matched-nothing', 'request-answered-by-route']));
+    expect(withStatus(500)).toContain('request-answered-by-route');
+    expect(withStatus(500)).not.toContain('locator-matched-nothing');
   });
 
   test('a time budget spent before the failed step stays its own cause', () => {

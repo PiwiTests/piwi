@@ -1,7 +1,8 @@
 /**
- * The failure timeline's type filter: which item types — steps, network
- * requests, console entries, dialogs, backend logs — the axis and the steps
- * table show, and what a hidden set leaves out. Pure, so the timeline card, its
+ * The failure timeline's type filter: which item types — steps, a page's
+ * navigations and events, network requests, console entries, the test's
+ * output, dialogs, backend logs — the axis and the steps table show, and what a
+ * hidden set leaves out. Pure, so the timeline card, its
  * chip row and the unit tests share one set of rules.
  *
  * The failing step always shows, whatever is hidden: it is the moment every
@@ -11,7 +12,15 @@ import type { TimelineItem, TimelineLane } from '#shared/failure-timeline';
 import { isConsoleErrorType } from '#shared/console-entries';
 
 /** Every item type, in the order the axis stacks its lanes and the chips read. */
-export const TIMELINE_TYPES: readonly TimelineLane[] = ['steps', 'network', 'console', 'dialogs', 'backend'];
+export const TIMELINE_TYPES: readonly TimelineLane[] = [
+  'steps',
+  'pages',
+  'network',
+  'console',
+  'output',
+  'dialogs',
+  'backend',
+];
 
 export interface TimelineTypeMeta {
   /** The lane label on the axis and the chip label. */
@@ -32,6 +41,13 @@ export const TIMELINE_TYPE_META: Record<TimelineLane, TimelineTypeMeta> = {
     one: 'step',
     many: 'steps',
   },
+  pages: {
+    label: 'Pages',
+    icon: 'i-lucide-app-window',
+    iconClass: 'text-indigo-500',
+    one: 'page event',
+    many: 'page events',
+  },
   network: {
     label: 'Network',
     icon: 'i-lucide-arrow-left-right',
@@ -45,6 +61,13 @@ export const TIMELINE_TYPE_META: Record<TimelineLane, TimelineTypeMeta> = {
     iconClass: 'text-amber-500',
     one: 'console entry',
     many: 'console entries',
+  },
+  output: {
+    label: 'Output',
+    icon: 'i-lucide-square-terminal',
+    iconClass: 'text-gray-500',
+    one: 'output line',
+    many: 'output lines',
   },
   dialogs: {
     label: 'Dialogs',
@@ -111,7 +134,15 @@ export function onlyHiddenTypes(type: TimelineLane): TimelineLane[] {
 
 /** How many of `items` each type has. */
 export function countTimelineTypes(items: readonly Pick<TimelineItem, 'lane'>[]): Record<TimelineLane, number> {
-  const counts: Record<TimelineLane, number> = { steps: 0, network: 0, console: 0, dialogs: 0, backend: 0 };
+  const counts: Record<TimelineLane, number> = {
+    steps: 0,
+    pages: 0,
+    network: 0,
+    console: 0,
+    output: 0,
+    dialogs: 0,
+    backend: 0,
+  };
   for (const item of items) counts[item.lane] += 1;
   return counts;
 }

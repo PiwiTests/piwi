@@ -42,6 +42,8 @@ const FILES = [
   'app/components/test-case/EvidenceVideoReview.vue',
   'app/components/test-case/TestCaseNetworkRequests.vue',
   'app/components/test-case/TraceNetworkList.vue',
+  'app/components/test-case/TraceNetworkDrawer.vue',
+  'app/components/test-case/RequestBackendEvidence.vue',
   'app/components/test-case/TestCasePerformancePanel.vue',
   'app/components/test-case/TestOutputCard.vue',
   'app/components/test-case/ExecutionCoverageSection.vue',
