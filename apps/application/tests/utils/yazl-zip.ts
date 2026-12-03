@@ -1,13 +1,25 @@
 import { expect } from 'vitest';
 import { ZipFile as YazlZipFile } from 'yazl';
 
-/** A ZIP as yazl, the writer of Playwright's traces and blob reports, writes it. */
+/**
+ * A ZIP as yazl, the writer of Playwright's traces and blob reports, writes it.
+ *
+ * yazl looks for the next entry to write from its first entry on, a time quadratic in the entry count. An uncompressed
+ * entry is written as soon as it is added, so each one is set aside from yazl's list until `end` writes the central
+ * directory: the same bytes, in linear time.
+ */
 export function yazlZip(
   entries: { name: string; data: Buffer }[],
   { zip64 = false, compress = false } = {},
 ): Promise<Buffer> {
   const zip = new YazlZipFile();
-  for (const { name, data } of entries) zip.addBuffer(data, name, { compress, forceZip64Format: zip64 });
+  const list = zip as unknown as { entries: unknown[] };
+  const written: unknown[] = [];
+  for (const { name, data } of entries) {
+    zip.addBuffer(data, name, { compress, forceZip64Format: zip64 });
+    if (!compress) written.push(list.entries.pop());
+  }
+  if (!compress) list.entries = written;
   zip.end({ forceZip64Format: zip64, comment: '' });
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
