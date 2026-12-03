@@ -14,16 +14,21 @@ const props = defineProps<{
 }>();
 
 const { viewUrl, viewUnavailable, onView } = useTraceLinks(() => props.trace);
+const { isDesktop, openWindow } = useDesktopWindow();
 
 const traceViewTo = computed(() => (props.testRunsCaseId ? `/test-run-cases/${props.testRunsCaseId}/trace` : null));
 
+/** The desktop shell opens the viewer in a window of its own; a browser follows the entry's link to a new tab. */
 const menuItems = computed<DropdownMenuItem[]>(() => [
   {
     label: "Open in Playwright's trace viewer",
-    to: viewUrl.value ?? undefined,
-    target: '_blank',
+    description: viewUnavailable.value ?? undefined,
+    to: isDesktop ? undefined : (viewUrl.value ?? undefined),
+    target: isDesktop ? undefined : '_blank',
     disabled: !!viewUnavailable.value,
-    onSelect: (event: Event) => onView(event as MouseEvent),
+    onSelect: () => {
+      if (isDesktop && viewUrl.value) void openWindow(viewUrl.value);
+    },
   },
 ]);
 </script>

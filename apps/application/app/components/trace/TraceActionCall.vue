@@ -24,8 +24,8 @@ watch(
     const ask = ++asked;
     failed.value = false;
     details.value = id ? (read.get(id) ?? null) : null;
+    loading.value = !!id && !details.value;
     if (!id || details.value) return;
-    loading.value = true;
     try {
       const answer = await source.action(id);
       read.set(id, answer);

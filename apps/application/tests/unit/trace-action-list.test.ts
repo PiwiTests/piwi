@@ -48,6 +48,15 @@ describe('traceActionRows', () => {
     expect(rows.find((r) => r.action.id === 'call@4')?.duration).toBeNull();
   });
 
+  it('lists the actions of a cycle of parents, from the first one that started', () => {
+    const rows = traceActionRows([
+      action('root', 0, 1),
+      action('b', 20, 30, { parentId: 'a' }),
+      action('a', 10, 40, { parentId: 'b' }),
+    ]);
+    expect(rows.map((r) => `${r.action.id}:${r.depth}`)).toEqual(['root:0', 'a:0', 'b:1']);
+  });
+
   it('lists an action that names itself its parent once, as a root', () => {
     const rows = traceActionRows([action('a', 0, 1, { parentId: 'a' })]);
     expect(rows.map((r) => [r.action.id, r.depth])).toEqual([['a', 0]]);
@@ -78,7 +87,11 @@ describe('stepping through the list', () => {
     expect(stepActionId(ids, 'hook@1', -1)).toBe('hook@1');
     expect(stepActionId(ids, 'call@4', 1)).toBe('call@4');
     expect(stepActionId(ids, 'call@4', Infinity)).toBe('call@4');
+    // The selection is filtered out: down enters at the top, up at the bottom, Home and End at theirs.
     expect(stepActionId(ids, 'unknown', 1)).toBe('hook@1');
+    expect(stepActionId(ids, 'unknown', -1)).toBe('call@4');
+    expect(stepActionId(ids, 'unknown', -Infinity)).toBe('hook@1');
+    expect(stepActionId(ids, 'unknown', Infinity)).toBe('call@4');
     expect(stepActionId([], 'hook@1', 1)).toBeNull();
   });
 

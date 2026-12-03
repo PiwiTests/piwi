@@ -2339,7 +2339,6 @@ const openTraceMenuScene = {
 };
 
 /**
- * A screenshot the test attached under a long step name, enlarged from the Screen/**
  * A screenshot the test attached under a long step name, enlarged from the Screen
  * tab of the passing cart total execution: the details give the name in full,
  * with its expected result on a line of its own.

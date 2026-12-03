@@ -69,6 +69,8 @@ const props = defineProps<{
   hotItemId?: string | null;
   /** A source location as the host shows it (relative to the project). */
   displayLocation: (location: string) => string;
+  /** What a Screen lane does when chosen, after its name: opening the page full screen by default. */
+  screenLaneAction?: string;
 }>();
 
 const emit = defineEmits<{
@@ -469,10 +471,11 @@ function pauseTitle(pause: TimelinePause): string {
             :width="plotWidth"
             :height="SCREEN_TILE_H"
             fill="transparent"
-            class="cursor-zoom-in outline-none focus-visible:stroke-primary focus-visible:stroke-2"
+            class="outline-none focus-visible:stroke-primary focus-visible:stroke-2"
+            :class="screenLaneAction ? 'cursor-pointer' : 'cursor-zoom-in'"
             role="button"
             tabindex="0"
-            :aria-label="`${screenLaneLabel(p)}: open the page as the trace recorded it, at the failure`"
+            :aria-label="`${screenLaneLabel(p)}: ${screenLaneAction ?? 'open the page as the trace recorded it, at the failure'}`"
             data-testid="timeline-screen-lane"
             @mousemove="onScreenMove($event, p)"
             @mouseleave="hideFrame"

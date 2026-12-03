@@ -19,7 +19,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ select: [id: string] }>();
 
-const query = ref('');
+const query = useViewState('trace-actions-filter', () => '');
 const shown = computed(() => filterTraceActionRows(props.rows, query.value));
 const shownIds = computed(() => shown.value.map((row) => row.action.id));
 const failed = computed(() => failedActionIds(shown.value));
@@ -29,6 +29,7 @@ const failurePlace = computed(() => {
 });
 
 const listRef = ref<HTMLElement | null>(null);
+useViewScroll(() => listRef.value, 'trace-actions');
 
 function optionId(id: string): string {
   return `trace-action-${id.replace(/[^\w-]/g, '_')}`;
@@ -53,7 +54,6 @@ function onKey(event: KeyboardEvent): void {
 
 function stepFailed(delta: 1 | -1): void {
   pick(stepFailure(shown.value, failed.value, props.selectedId, delta));
-  listRef.value?.focus();
 }
 
 defineExpose({ reveal: pick });

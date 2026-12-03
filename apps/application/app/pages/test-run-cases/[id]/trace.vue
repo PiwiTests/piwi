@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { testLabel } from '#shared/utils/test-label';
 import { resolveLocationRoot, stripLocationRoot } from '#shared/locator-chain';
-import type { TimelineItem } from '#shared/failure-timeline';
+import type { TimelineItem, TimelineLanes } from '#shared/failure-timeline';
 import type { ApiResponse, TraceInfo } from '~~/types/api';
 import { storedTraceSource } from '~/utils/trace-source';
+import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
 import { actionAt, traceActionRows } from '~/utils/trace-action-list';
 import { MAX_SCREEN_LANES, RECORDED_APART_MS, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
 import type { TimelineDomain } from '~/utils/timeline-axis';
@@ -27,13 +28,30 @@ const source = storedTraceSource(testRunsCaseId, {
 });
 
 // The trace is read in the browser: the page around it renders first.
-const { data: modelAnswer, status: modelStatus } = useAsyncData(
-  `trace-view-model-${testRunsCaseId}`,
-  () => source.model(),
-  { server: false, lazy: true },
-);
+const {
+  data: modelAnswer,
+  status: modelStatus,
+  error: modelError,
+  refresh: readModelAgain,
+} = useAsyncData(`trace-view-model-${testRunsCaseId}`, () => source.model(), { server: false, lazy: true });
 const model = computed(() => modelAnswer.value?.model ?? null);
-const modelLoading = computed(() => modelStatus.value === 'idle' || modelStatus.value === 'pending');
+
+const { data: traces, status: tracesStatus } = useFetch(`/api/test-run-cases/${testRunsCaseId}/traces`, {
+  server: false,
+  lazy: true,
+  transform: (r: { items: TraceInfo[] }) => r.items,
+});
+const { viewUrl, viewUnavailable, downloadUrl, onView, onDownload } = useTraceLinks(() => traces.value?.[0] ?? null);
+
+const loading = (status: string) => status === 'idle' || status === 'pending';
+/** What the page can show: the trace, a trace it could not read, or no trace at all. */
+const state = computed<'loading' | 'ready' | 'unreadable' | 'none'>(() => {
+  if (model.value) return 'ready';
+  if (loading(modelStatus.value)) return 'loading';
+  if (modelError.value) return 'unreadable';
+  if (loading(tracesStatus.value)) return 'loading';
+  return traces.value?.length ? 'unreadable' : 'none';
+});
 
 const rows = computed(() => (model.value ? traceActionRows(model.value.actions) : []));
 const byId = computed(() => new Map(rows.value.map((row) => [row.action.id, row.action])));
@@ -62,7 +80,9 @@ function select(id: string | null): void {
 // ── The time axis ────────────────────────────────────────────────────────────
 // The Timeline's axis over the whole test, its steps joined to the trace's actions: a mark selects its action, and
 // the selected action's mark is outlined.
-const { data: timeline } = await useExecutionTimeline(testRunsCaseId, true);
+const mounted = ref(false);
+onMounted(() => (mounted.value = true));
+const { data: timeline } = useExecutionTimeline(testRunsCaseId, mounted);
 const showAxis = computed(() => {
   const tl = timeline.value;
   if (!tl?.failedStep) return false;
@@ -75,6 +95,22 @@ const domain = computed<TimelineDomain>(() => {
   return { start: 0, end: tl ? Math.max(1, tl.end - tl.origin) : 1 };
 });
 const shade = computed(() => (zoom.value || !timeline.value ? null : timeline.value.window));
+
+/** Each lane's items that overlap the span shown: only those are drawn. */
+const axisLanes = computed<TimelineLanes | null>(() => {
+  const lanes = timeline.value?.lanes;
+  if (!lanes) return null;
+  const { start, end } = domain.value;
+  const keep = (items: TimelineItem[]) =>
+    items.filter((item) => item.at + (item.duration ?? 0) >= start && item.at <= end);
+  return {
+    steps: keep(lanes.steps),
+    network: keep(lanes.network),
+    console: keep(lanes.console),
+    dialogs: keep(lanes.dialogs),
+    backend: keep(lanes.backend),
+  };
+});
 
 const { data: framesData, frameUrl } = useTraceFrames(testRunsCaseId, showAxis);
 const framePages = computed(() => {
@@ -127,11 +163,16 @@ function displayLocation(location: string): string {
   return stripLocationRoot(location, locationRoot.value);
 }
 
-// ── Clock, viewport, trace file ──────────────────────────────────────────────
-/** The moment offsets read from, on the trace's clock: when the action that failed the test ended, else its start. */
+// ── Clock and viewport ───────────────────────────────────────────────────────
+/**
+ * The moment offsets read from, on the trace's clock: the axis's failure while it shows, so the list, the call and the
+ * axis read from one zero; else when the action that failed the test ended, else the trace's start.
+ */
 const anchor = computed(() => {
   const m = model.value;
   if (!m) return 0;
+  const tl = timeline.value;
+  if (tl?.failedStep) return tl.origin + tl.failureAt + clockOffset.value;
   const failing =
     (m.failingActionId ? byId.value.get(m.failingActionId) : undefined) ??
     rows.value.find((r) => r.action.error)?.action;
@@ -147,41 +188,22 @@ const viewport = computed(() => {
     : null;
 });
 
-const { data: traces } = useFetch(`/api/test-run-cases/${testRunsCaseId}/traces`, {
-  server: false,
-  lazy: true,
-  transform: (r: { items: TraceInfo[] }) => r.items,
-});
-const { viewUrl, viewUnavailable, downloadUrl, onView, onDownload } = useTraceLinks(() => traces.value?.[0] ?? null);
-
 const executionLabel = computed(
   () => (execution.value ? testLabel(execution.value) : '') || `Execution #${testRunsCaseId}`,
 );
 useSeoMeta({ title: () => `Trace · ${executionLabel.value}` });
+useViewScroll(() => dashboardPanelBody('trace-view'));
 </script>
 
 <template>
   <UDashboardPanel id="trace-view">
     <template #header>
-      <UDashboardNavbar>
+      <UDashboardNavbar data-tour="trace-view-heading">
         <template #leading>
           <UDashboardSidebarCollapse />
           <BreadcrumbNav
             :items="[
-              { label: 'Home', icon: 'i-lucide-house', to: '/' },
-              { label: 'Projects', to: '/projects' },
-              ...(execution?.testRun?.project?.id
-                ? [
-                    {
-                      label: execution.testRun.project.label || execution.testRun.project.name || 'Project',
-                      to: `/projects/${execution.testRun.project.id}`,
-                    },
-                  ]
-                : [{ label: 'Project' }]),
-              ...(execution?.testRun?.id
-                ? [{ label: `Run #${execution.testRun.id}`, to: `/test-runs/${execution.testRun.id}` }]
-                : [{ label: 'Test run' }]),
-              { label: executionLabel, to: `/test-run-cases/${testRunsCaseId}` },
+              ...executionBreadcrumb(execution, testRunsCaseId, `/test-run-cases/${testRunsCaseId}`),
               { label: 'Trace' },
             ]"
           />
@@ -195,11 +217,10 @@ useSeoMeta({ title: () => `Trace · ${executionLabel.value}` });
               target="_blank"
               size="xs"
               color="neutral"
-              variant="ghost"
+              variant="outline"
               label="Playwright's trace viewer"
               :title="viewUnavailable ?? 'Open this trace in Playwright\'s trace viewer'"
               :disabled="!!viewUnavailable"
-              class="max-sm:hidden"
               @click="onView"
             />
             <UButton
@@ -208,7 +229,7 @@ useSeoMeta({ title: () => `Trace · ${executionLabel.value}` });
               target="_blank"
               size="xs"
               color="neutral"
-              variant="ghost"
+              variant="outline"
               icon="i-lucide-download"
               aria-label="Download the trace"
               title="Download the trace"
@@ -220,7 +241,12 @@ useSeoMeta({ title: () => `Trace · ${executionLabel.value}` });
     </template>
 
     <template #body>
-      <LoadingState v-if="modelLoading" text="Reading the trace…" />
+      <LoadingState v-if="state === 'loading'" text="Reading the trace…" />
+      <ErrorState v-else-if="state === 'unreadable'" text="The trace could not be read.">
+        <template #action>
+          <UButton size="xs" color="neutral" variant="outline" label="Try again" @click="readModelAgain()" />
+        </template>
+      </ErrorState>
       <EmptyState
         v-else-if="!model"
         icon="i-lucide-file-archive"
@@ -228,18 +254,19 @@ useSeoMeta({ title: () => `Trace · ${executionLabel.value}` });
       />
       <template v-else>
         <div
-          v-if="showAxis && timeline"
+          v-if="showAxis && timeline && axisLanes"
           class="rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0"
           data-shot="trace-view-axis"
         >
           <TimelineAxis
             :timeline="timeline"
-            :lanes="timeline.lanes"
+            :lanes="axisLanes"
             :domain="domain"
             :shade="shade"
             :frames="screenFrames"
             :hot-item-id="selectedItemId"
             :display-location="displayLocation"
+            screen-lane-action="select the action running at that moment"
             @zoom="zoom = $event"
             @reveal="revealItem"
             @open-frame="openFrame"

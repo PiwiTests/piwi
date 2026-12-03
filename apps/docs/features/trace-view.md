@@ -17,18 +17,19 @@ it through the dashboard's own routes.
 
 <figure>
   <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the click's call with its timeout and call log">
-  <figcaption>The trace view opens on the action that failed the test: the page after it, and the call that timed out.</figcaption>
+  <figcaption>The trace view opens on the first action that failed: the page after it, and the call that timed out.</figcaption>
 </figure>
 
 ## The actions
 
 The list holds every action of the trace in the order they ran, each under the step, hook or fixture it ran in, with its
-duration. A red dot marks an action that failed. The view opens on the action that failed the test.
+duration. A red dot marks an action that failed. The view opens on the first action that failed, whose error is the
+one Playwright reports for the test.
 
 - **Filter actions** keeps the actions whose title holds the text, case and accents ignored, with the steps they ran in.
 - **The arrow keys** move through the list once it has focus; **Home** and **End** go to its first and last action.
-- **The arrows beside the count** ("Failure 1 of 2") go to the previous or next failed action, so a failed soft
-  assertion before the error that ended the test is one step away.
+- **The arrows beside the count** ("Failure 1 of 2") go to the previous or next failed action, so after a failed soft
+  assertion, the error that ended the test is one step away.
 
 ## The page
 
@@ -39,11 +40,13 @@ page at all.
 
 ## The call
 
-**Call** shows the selected action's title, when it started (from the failure, `t-2.5s`) and its duration. Below them:
+**Call** shows the selected action's title, when it started (from the failure, `t-2.5s`, as the time axis counts)
+and its duration. Below them:
 
 - the first line of its error;
 - an assertion's matcher, locator, expected and received values;
-- the call's parameters and what it returned;
+- for any other call, its parameters;
+- what it returned;
 - its call log.
 
 Typed text and anything shaped like a secret are hidden, as everywhere in the dashboard.

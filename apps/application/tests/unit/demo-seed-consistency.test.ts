@@ -1267,7 +1267,7 @@ const EXPECT_KEYS = new Set([
 ]);
 const ROUTE_ENTITIES = [
   { pattern: /^\/test-cases\/(\d+)(?:[?#]|$)/, key: 'testCase' },
-  { pattern: /^\/test-run-cases\/(\d+)(?:[?#]|$)/, key: 'execution' },
+  { pattern: /^\/test-run-cases\/(\d+)(?:\/trace)?(?:[?#]|$)/, key: 'execution' },
   { pattern: /^\/projects\/(\d+)(?:\/coverage)?(?:[?#]|$)/, key: 'project' },
   { pattern: /^\/failure-clusters\/(\d+)(?:[?#]|$)/, key: 'cluster' },
   { pattern: /^\/test-runs\/(\d+)(?:[?#]|$)/, key: 'run' },

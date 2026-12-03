@@ -34,6 +34,7 @@ import type { SuspectLinesAnswer } from '#shared/suspect-lines';
 import { suspectLinesSentence } from '~/utils/suspect-lines';
 import { coverageLossPreview } from '~/utils/coverage-insights';
 import { refetchKeeping } from '~/utils/refetch-keeping';
+import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
 import type { RunWhat } from '~/composables/useRunPlace';
 
 const route = useRoute();
@@ -868,24 +869,7 @@ const { handle: handleNextStepAction } = useNextStepActions({
       <UDashboardNavbar>
         <template #leading>
           <UDashboardSidebarCollapse />
-          <BreadcrumbNav
-            :items="[
-              { label: 'Home', icon: 'i-lucide-house', to: '/' },
-              { label: 'Projects', to: '/projects' },
-              ...(testCase?.testRun?.project?.id
-                ? [
-                    {
-                      label: testCase.testRun.project.label || testCase.testRun.project.name || 'Project',
-                      to: `/projects/${testCase.testRun.project.id}`,
-                    },
-                  ]
-                : [{ label: 'Project' }]),
-              ...(testCase?.testRun?.id
-                ? [{ label: `Run #${testCase.testRun.id}`, to: `/test-runs/${testCase.testRun.id}` }]
-                : [{ label: 'Test run' }]),
-              { label: (testCase ? testLabel(testCase) : '') || `Execution #${testCaseId}` },
-            ]"
-          />
+          <BreadcrumbNav :items="executionBreadcrumb(testCase, String(testCaseId))" />
         </template>
         <template #right>
           <div class="flex items-center gap-1 shrink-0 min-w-0">

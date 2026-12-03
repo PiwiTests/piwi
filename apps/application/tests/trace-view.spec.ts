@@ -74,7 +74,9 @@ test.describe('Trace view', () => {
     await expect(page.getByRole('option', { selected: true })).toContainText(SOFT);
   });
 
-  test('opens on the action that failed the test, and steps between the failed actions', async ({ page }) => {
+  test('opens on the first failed action, the error Playwright reports, and steps between the failed actions', async ({
+    page,
+  }) => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
     const selected = page.getByRole('option', { selected: true });
@@ -121,6 +123,20 @@ test.describe('Trace view', () => {
     await expect(page.getByText('No action matches “nothing like it”.')).toBeVisible();
   });
 
+  test('a trace that cannot be read says so, and reads it again on demand', async ({ page }) => {
+    let refuse = true;
+    await page.route('**/trace-model', (route) =>
+      refuse ? route.fulfill({ status: 500, json: { message: 'boom' } }) : route.fallback(),
+    );
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    await expect(page.getByText('The trace could not be read.')).toBeVisible();
+    await expect(page.getByText('This execution kept no trace.', { exact: false })).toHaveCount(0);
+    refuse = false;
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByRole('option', { selected: true })).toContainText(SOFT);
+  });
+
   test('an execution with no trace says so', async ({ page }) => {
     await page.goto(`/test-run-cases/${untracedId}/trace`);
     await waitForHydration(page);
@@ -132,12 +148,21 @@ test.describe('Trace view', () => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
     await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
+    // The failure that ended the test has a page: its frame is the widest thing the view holds.
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await expect(page.locator('[data-shot="trace-action-page"] iframe')).toBeVisible();
+    await expect(page.getByRole('link', { name: "Playwright's trace viewer" })).toBeVisible();
     const overflow = await page.evaluate(() => {
-      const panel = document.querySelector('#trace-view') ?? document.body;
-      return [...panel.querySelectorAll<HTMLElement>('[data-shot]')].filter(
+      const panel = document.querySelector('#dashboard-panel-trace-view > [data-slot="body"]');
+      const wide = [...document.querySelectorAll('[data-shot], [data-shot="trace-action-page"] iframe')].filter(
         (el) => el.getBoundingClientRect().right > window.innerWidth + 1,
-      ).length;
+      );
+      return {
+        panel: panel ? panel.scrollWidth - panel.clientWidth : null,
+        page: document.documentElement.scrollWidth - window.innerWidth,
+        wide: wide.map((el) => el.getAttribute('data-shot') ?? el.tagName),
+      };
     });
-    expect(overflow).toBe(0);
+    expect(overflow).toEqual({ panel: 0, page: 0, wide: [] });
   });
 });

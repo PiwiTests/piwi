@@ -16,7 +16,8 @@ export interface TraceActionRow {
 
 /**
  * The actions as a tree: each one under the action it ran inside, siblings in the order they started. An action whose
- * parent is not listed (the trace stopped listing, or it ran outside any) is a root.
+ * parent is not listed (the trace stopped listing, or it ran outside any) is a root, and so is the first action of a
+ * cycle of parents.
  */
 export function traceActionRows(actions: readonly TraceModelAction[]): TraceActionRow[] {
   const ids = new Set(actions.map((a) => a.id));
@@ -31,16 +32,21 @@ export function traceActionRows(actions: readonly TraceModelAction[]): TraceActi
   for (const list of children.values()) list.sort((a, b) => a.start - b.start);
   const rows: TraceActionRow[] = [];
   const seen = new Set<string>();
-  const visit = (parent: string | undefined, depth: number) => {
-    for (const action of children.get(parent) ?? []) {
+  const visit = (list: readonly TraceModelAction[], depth: number) => {
+    for (const action of list) {
       if (seen.has(action.id)) continue;
       seen.add(action.id);
       const duration = typeof action.end === 'number' ? Math.max(0, action.end - action.start) : null;
       rows.push({ action, depth, duration });
-      visit(action.id, depth + 1);
+      visit(children.get(action.id) ?? [], depth + 1);
     }
   };
-  visit(undefined, 0);
+  visit(children.get(undefined) ?? [], 0);
+  if (seen.size < actions.length)
+    visit(
+      [...actions].sort((a, b) => a.start - b.start),
+      0,
+    );
   return rows;
 }
 
@@ -65,14 +71,16 @@ export function failedActionIds(rows: readonly TraceActionRow[]): string[] {
 }
 
 /**
- * The id `delta` rows away from `current` (−1 the one above), held at the list's ends; the first row when `current`
- * is not listed. Null for an empty list.
+ * The id `delta` rows away from `current` (−1 the one above, ±Infinity the first or last), held at the list's ends.
+ * When `current` is not listed, a step down enters the list at its first row and a step up at its last. Null for an
+ * empty list.
  */
 export function stepActionId(ids: readonly string[], current: string | null, delta: number): string | null {
   if (ids.length === 0) return null;
   const at = current == null ? -1 : ids.indexOf(current);
-  if (at < 0) return ids[0]!;
-  return ids[Math.min(ids.length - 1, Math.max(0, at + delta))]!;
+  if (at >= 0) return ids[Math.min(ids.length - 1, Math.max(0, at + delta))]!;
+  const fromEnd = delta === Infinity || (delta < 0 && delta !== -Infinity);
+  return ids[fromEnd ? ids.length - 1 : 0]!;
 }
 
 /**
