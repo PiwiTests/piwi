@@ -366,7 +366,7 @@ const staleCluster: InsightRule = {
         insight(
           'stale-cluster',
           {
-            title: c.title || c.signature,
+            title: c.name,
             ageDays: c.ageDays,
             occurrences: c.occurrences,
             project: projectDisplay({ name: c.projectName, label: c.projectLabel }),
