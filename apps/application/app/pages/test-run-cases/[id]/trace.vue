@@ -15,7 +15,7 @@ import { MAX_SCREEN_LANES, placeTraceFrames, type ScreenFrames } from '~/utils/t
 import type { TimelineDomain } from '~/utils/timeline-axis';
 import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
 import { useTraceFrames } from '~/composables/useTraceFrames';
-import type { LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
+import type { Locatable, LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
 
 const route = useRoute();
 const router = useRouter();
@@ -98,7 +98,7 @@ const locatorIndex = ref(0);
 watch(selectedId, () => (locatorIndex.value = 0));
 /** What the page pane found, and whether it shows a DOM to look in. */
 const located = ref<LocateAnswer | null>(null);
-const locatable = ref(false);
+const locatable = ref<Locatable>('none');
 const locate = computed<LocateRequest | null>(() =>
   tab.value === 'locator' && locatorText.value.trim()
     ? { expression: locatorText.value, index: locatorIndex.value, testIdAttribute: model.value?.testIdAttribute }

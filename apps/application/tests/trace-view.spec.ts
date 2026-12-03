@@ -269,9 +269,17 @@ test.describe('Trace view', () => {
     // Another locator: every button of the page, the second chosen.
     await field.fill("getByRole('button')");
     await expect(tab.getByTestId('trace-locator-status')).toHaveText(/^[2-9] elements match\.$/);
-    await tab.getByRole('button', { name: 'Next match' }).click();
+    // The keyboard moves through them: the button keeps its focus while the page answers.
+    const next = tab.getByRole('button', { name: 'Next match' });
+    await next.focus();
+    await page.keyboard.press('Enter');
     await expect(tab.getByText(/^2 of \d$/)).toBeVisible();
+    await expect(next).toBeFocused();
     await expect(tab.getByTestId('trace-locator-matches').locator('[aria-current="true"]')).toContainText('2');
+    await page.keyboard.press('Enter');
+    await expect(tab.getByText(/^3 of \d$/)).toBeVisible();
+    // The outlines sit in the top layer, over anything the page showed there.
+    await expect(pane.frameLocator('iframe').locator('#piwi-locator-outlines:popover-open')).toHaveCount(1);
     await tab.getByRole('button', { name: "Use the action's locator" }).click();
     await expect(field).toHaveValue("getByRole('button', { name: 'Confirm' })");
 

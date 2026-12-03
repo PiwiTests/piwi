@@ -69,18 +69,24 @@ const iframeStyle = computed(() => {
 const locatorReady = ref(false);
 /** The id of the latest question: an answer to an older one is dropped. */
 let asked = 0;
+/** The locator the latest question looked for: choosing another of its matches keeps the answer shown meanwhile. */
+let askedFor = '';
 function askFrame(): void {
   const win = iframeRef.value?.contentWindow;
   if (!locatorReady.value || !win) return;
   asked += 1;
   const request = props.locate;
-  if (!request?.expression.trim()) {
+  const expression = request?.expression.trim() ?? '';
+  if (!request || !expression) {
+    askedFor = '';
     win.postMessage({ type: 'piwiLocateClear' }, '*');
     emit('located', null);
     return;
   }
-  emit('located', null);
-  win.postMessage({ type: 'piwiLocate', id: asked, ...request, expression: request.expression.trim() }, '*');
+  const looksFor = `${request.testIdAttribute ?? ''}\n${expression}`;
+  if (looksFor !== askedFor) emit('located', null);
+  askedFor = looksFor;
+  win.postMessage({ type: 'piwiLocate', id: asked, ...request, expression }, '*');
 }
 watch(
   () => [props.locate?.expression, props.locate?.index, props.locate?.testIdAttribute, locatorReady.value],

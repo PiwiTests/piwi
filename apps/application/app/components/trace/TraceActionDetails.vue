@@ -33,7 +33,7 @@ import { formatTimelineTime } from '~/utils/timeline';
 import { formatFromFailure } from '~/utils/timeline-axis';
 import { traceActionRows } from '~/utils/trace-action-list';
 import { requestActions, requestsStartedBy } from '~/utils/trace-network';
-import { actionLocatorOf, type LocateAnswer } from '~/utils/snapshot-locator';
+import { actionLocatorOf, type Locatable, type LocateAnswer } from '~/utils/snapshot-locator';
 
 const props = defineProps<{
   source: TraceSource;
@@ -56,7 +56,7 @@ const props = defineProps<{
   /** What the page pane found for the **Locator** tab's locator; null while it has not answered. */
   located: LocateAnswer | null;
   /** Whether the page pane shows a DOM to look for a locator in. */
-  locatable: boolean;
+  locatable: Locatable;
 }>();
 
 const emit = defineEmits<{

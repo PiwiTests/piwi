@@ -47,5 +47,7 @@ describe('the trace view’s address', () => {
     for (const locator of ['', '   ', 'x'.repeat(1001), ['a', 'b']]) {
       expect(traceViewStateFromQuery({ locator }).locator).toBeUndefined();
     }
+    // An address never names a locator it would not read back.
+    expect(traceViewQuery({ tab: 'locator', locator: 'x'.repeat(1001) }).locator).toBeUndefined();
   });
 });

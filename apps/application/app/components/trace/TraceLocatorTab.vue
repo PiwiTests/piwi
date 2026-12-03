@@ -5,13 +5,13 @@
  * one's accessibility tree as `ariaSnapshot()` writes it. It starts from the selected action's locator, which
  * **Use the action's locator** brings back.
  */
-import { matchLabel, type LocateAnswer } from '~/utils/snapshot-locator';
+import { matchLabel, type Locatable, type LocateAnswer } from '~/utils/snapshot-locator';
 
 const props = defineProps<{
   /** What the page pane found for the locator; null while it has not answered. */
   answer: LocateAnswer | null;
-  /** Whether the page pane shows a DOM to look in. */
-  locatable: boolean;
+  /** Whether the page pane shows a DOM to look in, and why not. */
+  locatable: Locatable;
   /** The locator the selected action used, when it used one. */
   actionLocator: string | null;
 }>();
@@ -51,7 +51,20 @@ function useActionLocator(): void {
   index.value = 0;
 }
 
-const found = computed(() => (props.answer?.ok ? props.answer : null));
+/** The latest answer for the locator, kept on screen while the page pane answers again or loads the next page. */
+const lastAnswer = ref<LocateAnswer | null>(null);
+watch(
+  () => props.answer,
+  (answer) => {
+    if (answer) lastAnswer.value = answer;
+  },
+  { immediate: true },
+);
+watch(locator, () => (lastAnswer.value = null));
+const pending = computed(() => !props.answer && !!locator.value.trim());
+const shown = computed(() => props.answer ?? lastAnswer.value);
+
+const found = computed(() => (shown.value?.ok ? shown.value : null));
 const listed = computed(() => found.value?.matches ?? []);
 const status = computed(() => {
   if (!locator.value.trim()) return 'Type a locator to find it on the page.';
@@ -62,10 +75,12 @@ const status = computed(() => {
   const shown = answer.count > listed.value.length ? ` The first ${listed.value.length} are listed.` : '';
   return `${answer.count} element${answer.count === 1 ? '' : 's'} match${answer.count === 1 ? 'es' : ''}.${shown}`;
 });
+/** Chooses a match by its place in the list, from the one the page pane chose: past either end, it wraps around. */
 function choose(at: number): void {
   const n = listed.value.length;
   if (n) index.value = ((at % n) + n) % n;
 }
+const chosenAt = computed(() => Math.max(found.value?.index ?? 0, 0));
 
 const { copy, copied } = useCopy();
 </script>
@@ -96,10 +111,11 @@ const { copy, copied } = useCopy();
       />
     </div>
 
-    <div v-if="!locatable" class="flex flex-wrap items-center gap-2">
+    <div v-if="locatable === 'other-view'" class="flex flex-wrap items-center gap-2">
       <p class="text-sm text-muted">The page pane shows no DOM to look in.</p>
       <UButton size="xs" color="neutral" variant="outline" label="Show the DOM" @click="emit('show-dom')" />
     </div>
+    <p v-else-if="locatable === 'none'" class="text-sm text-muted">The trace holds no DOM of this action to look in.</p>
     <template v-else>
       <div class="flex flex-wrap items-center gap-2">
         <p
@@ -117,7 +133,7 @@ const { copy, copied } = useCopy();
             variant="ghost"
             icon="i-lucide-chevron-up"
             aria-label="Previous match"
-            @click="choose(index - 1)"
+            @click="choose(chosenAt - 1)"
           />
           <span class="text-xs text-muted tabular-nums">{{ (found?.index ?? 0) + 1 }} of {{ listed.length }}</span>
           <UButton
@@ -126,12 +142,17 @@ const { copy, copied } = useCopy();
             variant="ghost"
             icon="i-lucide-chevron-down"
             aria-label="Next match"
-            @click="choose(index + 1)"
+            @click="choose(chosenAt + 1)"
           />
         </div>
       </div>
 
-      <ol v-if="listed.length" class="max-h-48 space-y-0.5 overflow-y-auto" data-testid="trace-locator-matches">
+      <ol
+        v-if="listed.length"
+        class="max-h-48 space-y-0.5 overflow-y-auto transition-opacity"
+        :class="{ 'opacity-60': pending }"
+        data-testid="trace-locator-matches"
+      >
         <li v-for="(match, i) in listed" :key="i">
           <button
             type="button"
@@ -147,7 +168,12 @@ const { copy, copied } = useCopy();
         </li>
       </ol>
 
-      <div v-if="found && found.index >= 0" class="space-y-1" data-testid="trace-locator-aria">
+      <div
+        v-if="found && found.index >= 0"
+        class="space-y-1 transition-opacity"
+        :class="{ 'opacity-60': pending }"
+        data-testid="trace-locator-aria"
+      >
         <div class="flex items-center gap-2">
           <h3 class="text-sm font-semibold text-highlighted">Accessibility snapshot</h3>
           <UButton

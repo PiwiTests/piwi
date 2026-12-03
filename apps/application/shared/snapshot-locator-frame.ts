@@ -29,46 +29,43 @@ interface LocateMessage {
   index?: number;
 }
 
-let engine: { attribute: string; engine: LocatorEngine } | null = null;
-let outlines: HTMLElement | null = null;
+/** The matches outlined, the one chosen among them, and the host of their outlines. */
+let shown: { matches: Element[]; chosen: number; host: HTMLElement; root: ShadowRoot } | null = null;
 
+/** What Piwi added to the page, which no locator matches: the outlines, the action's target box, the pointer, its scripts. */
+function addedByPiwi(element: Element): boolean {
+  if (element.id === OUTLINE_HOST || element.id === '__piwi_pointer') return true;
+  if (element.hasAttribute('data-piwi-target-mark')) return true;
+  return element.localName === 'script' && !!(element as HTMLScriptElement).nonce;
+}
+
+/** An engine for one query: it keeps what it read of the page, which the frame's own scripts change between queries. */
 function engineFor(attribute: string): LocatorEngine {
-  if (engine?.attribute !== attribute) {
-    const created = createLocatorEngine(document, {
-      testIdAttributes: [attribute],
-      ignore: (element) => element.id === OUTLINE_HOST,
-    });
-    engine = { attribute, engine: created };
-  }
-  return engine.engine;
+  return createLocatorEngine(document, { testIdAttributes: [attribute], ignore: addedByPiwi });
 }
 
 function clearOutlines(): void {
-  outlines?.remove();
-  outlines = null;
+  shown?.host.remove();
+  shown = null;
 }
 
-/** Outlines the matches over the page, in a closed shadow root the page's own styles never reach. */
-function drawOutlines(matches: readonly Element[], chosen: number): void {
-  clearOutlines();
-  const host = document.createElement('div');
-  host.id = OUTLINE_HOST;
-  host.style.cssText = 'all:initial;position:absolute;left:0;top:0;width:0;height:0;z-index:2147483647;';
-  const root = host.attachShadow({ mode: 'closed' });
-  const left = window.scrollX;
-  const top = window.scrollY;
+/** Each outline placed over its match as the page lays out now, in the viewport: a hidden match has none. */
+function placeOutlines(): void {
+  if (!shown) return;
+  const { matches, chosen, root } = shown;
+  root.replaceChildren();
   matches.forEach((element, index) => {
     const rect = element.getBoundingClientRect();
     if (!rect.width && !rect.height) return;
     const box = document.createElement('div');
     const strong = index === chosen;
     box.style.cssText = [
-      'position:absolute',
+      'position:fixed',
       'box-sizing:border-box',
       'pointer-events:none',
       'border-radius:3px',
-      `left:${rect.left + left}px`,
-      `top:${rect.top + top}px`,
+      `left:${rect.left}px`,
+      `top:${rect.top}px`,
       `width:${rect.width}px`,
       `height:${rect.height}px`,
       strong ? 'border:2px solid #7c3aed' : 'border:1px dashed #7c3aed',
@@ -77,8 +74,68 @@ function drawOutlines(matches: readonly Element[], chosen: number): void {
     ].join(';');
     root.appendChild(box);
   });
+}
+
+/**
+ * Outlines the visible matches over the page, in a closed shadow root the page's own styles never reach, in the top
+ * layer so a modal dialog or a popover the page showed does not cover them, and placed again whenever the layout or a
+ * scroll moves them.
+ */
+function drawOutlines(matches: Element[], chosen: number): void {
+  clearOutlines();
+  const host = document.createElement('div');
+  host.id = OUTLINE_HOST;
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText =
+    'all:initial;position:fixed;inset:0;margin:0;padding:0;border:0;background:transparent;overflow:visible;' +
+    'pointer-events:none;z-index:2147483647;';
+  const root = host.attachShadow({ mode: 'closed' });
   document.documentElement.appendChild(host);
-  outlines = host;
+  try {
+    host.setAttribute('popover', 'manual');
+    host.showPopover();
+  } catch {
+    // A browser without popovers keeps the outlines under the page's top layer.
+  }
+  shown = { matches, chosen, host, root };
+  placeOutlines();
+}
+
+let placing = 0;
+function placeSoon(): void {
+  cancelAnimationFrame(placing);
+  placing = requestAnimationFrame(placeOutlines);
+}
+document.addEventListener('scroll', placeSoon, true);
+window.addEventListener('resize', placeSoon);
+window.addEventListener('load', placeSoon);
+try {
+  new ResizeObserver(placeSoon).observe(document.documentElement);
+} catch {
+  // Without a ResizeObserver, the outlines follow scrolls and resizes alone.
+}
+
+/** Scrolls each scrolling box around `element`, inside the page, until it shows it. */
+function revealInScrollers(element: Element): void {
+  const page = document.scrollingElement;
+  for (let box = parentOf(element); box && box !== page && box !== document.body; box = parentOf(box)) {
+    if (box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth) continue;
+    const outer = box.getBoundingClientRect();
+    const inner = element.getBoundingClientRect();
+    if (inner.top < outer.top || inner.bottom > outer.bottom) {
+      box.scrollTop += inner.top - outer.top - Math.max(0, (outer.height - inner.height) / 2);
+    }
+    if (inner.left < outer.left || inner.right > outer.right) {
+      box.scrollLeft += inner.left - outer.left - Math.max(0, (outer.width - inner.width) / 2);
+    }
+  }
+}
+
+/** An element's parent, crossing out of a shadow root to its host. */
+function parentOf(element: Element): Element | null {
+  if (element.parentElement) return element.parentElement;
+  const root = element.getRootNode();
+  return root instanceof ShadowRoot ? root.host : null;
 }
 
 function describe(located: LocatorEngine, element: Element) {
@@ -108,19 +165,25 @@ function locate(message: LocateMessage): void {
     const located = engineFor(message.testIdAttribute || 'data-testid');
     const found = located.queryAll(chain);
     const matches = found.slice(0, MAX_MATCHES);
+    const described = matches.map((element) => describe(located, element));
     const chosen = Math.min(Math.max(message.index ?? 0, 0), Math.max(matches.length - 1, 0));
-    drawOutlines(matches, chosen);
     const current = matches[chosen];
+    const visibleChosen = !!current && described[chosen]!.visible;
+    if (current && visibleChosen) revealInScrollers(current);
+    drawOutlines(
+      matches.filter((_, i) => described[i]!.visible),
+      visibleChosen ? matches.filter((_, i) => described[i]!.visible).indexOf(current) : -1,
+    );
     reply({
       ok: true,
       count: found.length,
       index: current ? chosen : -1,
-      matches: matches.map((element) => describe(located, element)),
+      matches: described,
       aria: current ? ariaSnapshotOf(located.model, current) : '',
     });
-    if (current) {
+    if (current && visibleChosen) {
       const rect = current.getBoundingClientRect();
-      if (rect.width || rect.height) parent.postMessage({ type: 'piwiScrollTo', y: rect.top + window.scrollY }, '*');
+      parent.postMessage({ type: 'piwiScrollTo', y: rect.top + window.scrollY }, '*');
     }
   } catch (error) {
     clearOutlines();

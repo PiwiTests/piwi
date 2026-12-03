@@ -23,6 +23,12 @@ export interface LocatorMatch {
   visible: boolean;
 }
 
+/**
+ * Whether the page pane shows a DOM to look for a locator in: it does (`dom`), it is loading one (`loading`), it shows
+ * the action's screenshot or tree while the action has a DOM (`other-view`), or it has no DOM of the action (`none`).
+ */
+export type Locatable = 'dom' | 'loading' | 'other-view' | 'none';
+
 /** What the frame found: the matches (the first 50 listed), the one chosen and its accessibility tree, or why not. */
 export type LocateAnswer =
   | { ok: true; count: number; index: number; matches: LocatorMatch[]; aria: string }

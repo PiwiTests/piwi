@@ -66,7 +66,7 @@ export function traceViewQuery(state: TraceViewState): Record<string, string | u
     phase: state.phase ?? undefined,
     view: state.view ?? undefined,
     tab: state.tab ?? undefined,
-    locator: state.locator?.trim() || undefined,
+    locator: state.locator?.trim() && state.locator.length <= MAX_LOCATOR_CHARS ? state.locator.trim() : undefined,
     at: state.at == null ? undefined : String(Math.round(state.at)),
   };
 }

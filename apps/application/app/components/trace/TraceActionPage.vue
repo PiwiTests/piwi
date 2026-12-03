@@ -16,7 +16,7 @@ import type { SnapshotDocument, TracePageView, TraceSource } from '~/utils/trace
 import type { DomSnapshotMoment } from '~/composables/useDomSnapshot';
 import type { LightboxImage } from '~/utils/lightbox';
 import { snapshotTabDocument } from '~/utils/snapshot-tab';
-import type { LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
+import type { Locatable, LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
 import { actionUrl, momentOf, openPagesAt, shortUrl, type OpenPage } from '~/utils/trace-pages';
 
 const props = defineProps<{
@@ -48,8 +48,8 @@ const emit = defineEmits<{
   select: [actionId: string];
   /** What the DOM shown found for `locate`; null while it has not answered, or with nothing asked. */
   located: [answer: LocateAnswer | null];
-  /** Whether the pane shows a DOM to find a locator in. */
-  locatable: [locatable: boolean];
+  /** Whether the pane shows a DOM to find a locator in, and why not. */
+  locatable: [locatable: Locatable];
 }>();
 
 const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
@@ -194,12 +194,12 @@ const empty = computed(() => {
   return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}.`;
 });
 
-watch(
-  () => view.value === 'dom' && !!document.value,
-  (shows) => emit('locatable', shows),
-  { immediate: true },
-);
-onBeforeUnmount(() => emit('locatable', false));
+const locatable = computed<Locatable>(() => {
+  if (view.value === 'dom') return document.value ? 'dom' : loading.value ? 'loading' : 'none';
+  return props.views.includes('dom') && !!props.action?.has.dom.length ? 'other-view' : 'none';
+});
+watch(locatable, (state) => emit('locatable', state), { immediate: true });
+onBeforeUnmount(() => emit('locatable', 'none'));
 
 const lightbox = ref<number | null>(null);
 const lightboxImages = computed<LightboxImage[]>(() =>
