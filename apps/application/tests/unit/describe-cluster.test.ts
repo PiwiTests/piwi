@@ -28,6 +28,32 @@ describe('describeCluster', () => {
     expect(describeCluster(clusterFrom(error))).toBe("Timeout on getByLabel('Email address') in checkout.spec.ts");
   });
 
+  test("Playwright's test, hook and fixture timeouts name what ran out of time", () => {
+    const at = '\n\n    at tests/checkout.spec.ts:12:5';
+    const titles = [
+      [
+        `Test timeout of 30000ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Pay' })${at}`,
+        "Test timeout on getByRole('button') in checkout.spec.ts",
+      ],
+      [
+        `Test timeout of 30000ms exceeded while setting up "page".${at}`,
+        'Test timeout while setting up page in checkout.spec.ts',
+      ],
+      [
+        `Test timeout of 30000ms exceeded while running "beforeEach" hook.${at}`,
+        'Test timeout in beforeEach hook in checkout.spec.ts',
+      ],
+      [
+        `Tearing down "page" exceeded the test timeout of 30000ms.${at}`,
+        'Test timeout while tearing down page in checkout.spec.ts',
+      ],
+      [`"beforeAll" hook timeout of 30000ms exceeded.${at}`, 'Timeout in beforeAll hook in checkout.spec.ts'],
+      ['Fixture "account" timeout of 30000ms exceeded during setup.', 'Timeout in account fixture'],
+      ['Worker teardown timeout of 30000ms exceeded.', 'Worker teardown timeout'],
+    ];
+    for (const [error, title] of titles) expect(describeCluster(clusterFrom(error!)), error).toBe(title);
+  });
+
   test('a count mismatch names the matcher and the locator without its per-row options', () => {
     const error = `Error: expect(locator).toHaveCount(expected) failed\n\nLocator: getByRole('row', { name: 'Ada Lovelace' })\nExpected: 26\nReceived: 51\n\nCall log:\n  - waiting for getByRole('row', { name: 'Ada Lovelace' })\n  - 9 × locator resolved to 51 elements\n\n    at tests/admin/users.spec.ts:12:44`;
     expect(describeCluster(clusterFrom(error))).toBe("toHaveCount mismatch on getByRole('row') in users.spec.ts");

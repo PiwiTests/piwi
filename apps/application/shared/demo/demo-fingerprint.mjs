@@ -13,7 +13,7 @@
  * `shared/error-fingerprint.ts`; mirror its value.
  */
 
-const FINGERPRINT_VERSION = 6;
+const FINGERPRINT_VERSION = 7;
 
 // eslint-disable-next-line no-control-regex -- intentionally matches the ESC byte to strip ANSI color codes
 const ANSI_RE = new RegExp('\\u001B\\[[0-9;]*m', 'g');
@@ -57,7 +57,8 @@ export function classifyError(text) {
   if (/Target page, context or browser has been closed|Target closed|browser has been closed|Page crashed/i.test(text))
     return 'crash';
   if (/net::ERR_|NS_ERROR_|Navigation failed/i.test(text)) return 'navigation';
-  if (/Timeout \d+m?s exceeded|TimeoutError|Timed out \d+m?s/i.test(text)) return 'timeout';
+  if (/Timeout (?:of )?\d+m?s exceeded|exceeded the test timeout|TimeoutError|Timed out \d+m?s/i.test(text))
+    return 'timeout';
   return 'unknown';
 }
 
