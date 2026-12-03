@@ -21,6 +21,7 @@ after it.
 | Rule | Strength | Fires when |
 |---|---|---|
 | Failed request before the failure<br>`failed-request-before-failure` | strong | A request returned 5xx, or failed without a response (the clue names the browser's error, such as `net::ERR_CONNECTION_RESET`), in the 10 seconds before the moment of failure. |
+| Request answered by the test's route<br>`request-answered-by-route` | medium for an error response, else weak | No server sent the response to a request that ended in the 10 seconds before the moment of failure: the test's own `page.route` fulfilled it, or a cache or a service worker served it. The page went on with what the test gave it. A 5xx answered this way is this clue, not a failed request. |
 | Slow request overlapping the failure<br>`slow-request-overlapping-failure` | medium | A request slower than `PIWI_AI_SLOW_REQUEST_MS` (default 1,500 ms) was still in flight during the failed step. |
 | Console mentions the target<br>`console-mentions-target` | strong for an error or an uncaught page error, medium for a warning | A console entry in the failure window names the failing locator or route. |
 | Dialog open at the failure<br>`dialog-open-on-failure` | strong | A browser dialog (`alert`, `confirm`, `prompt`, `beforeunload`) closed in the failure window, so it was open when the action ran. Needs Playwright 1.63 or later. |
