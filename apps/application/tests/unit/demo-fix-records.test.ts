@@ -2,7 +2,10 @@
  * What the server records beside each fix it verifies, held against the demo seed: the incidental-catch gap
  * `recordIncidentalCatch` raises from a fix's range, read with the seed's tests and Test Map.
  */
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { Client } from '@libsql/client';
@@ -11,7 +14,8 @@ import { SCM_REPOS } from '#shared/demo/failure-stories.mjs';
 import { samePath } from '#shared/incidental-catch-rule';
 import { parseUnifiedDiff, stripAbPrefix } from '#shared/patch';
 
-const seedPath = fileURLToPath(new URL('../../public/demo/seed.sql', import.meta.url));
+const rootDir = fileURLToPath(new URL('../..', import.meta.url));
+let outDir: string | undefined;
 let client: Client;
 let db: DbClient;
 
@@ -19,12 +23,22 @@ beforeAll(async () => {
   const { createClient } = await import('@libsql/client');
   const { drizzle } = await import('drizzle-orm/libsql');
   const schema = await import('~~/server/database/schema.sqlite');
+  // A seed of its own: the tracked one is not committed, and other seed tests regenerate it concurrently.
+  outDir = mkdtempSync(join(tmpdir(), 'piwi-demo-fix-records-'));
+  execFileSync('node', ['scripts/generate-demo-seed.mjs'], {
+    cwd: rootDir,
+    stdio: 'ignore',
+    env: { ...process.env, PIWI_DEMO_SEED_OUTPUT_DIR: outDir },
+  });
   client = createClient({ url: ':memory:' });
-  await client.executeMultiple(readFileSync(seedPath, 'utf8'));
+  await client.executeMultiple(readFileSync(join(outDir, 'seed.sql'), 'utf8'));
   db = drizzle(client, { schema }) as unknown as DbClient;
 }, 120_000);
 
-afterAll(() => client?.close());
+afterAll(() => {
+  client?.close();
+  if (outDir) rmSync(outDir, { recursive: true, force: true });
+});
 
 const rows = async (sql: string, args: (string | number)[] = []) => (await client.execute({ sql, args })).rows;
 
