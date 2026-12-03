@@ -41,24 +41,24 @@ median duration; `--budget` (15 minutes by default) stops it from starting anoth
 
 ```text
   control                            0/10
-  1  delay GET /api/cart 1.8 s       3/4    stopped at 3 · same error as in CI          reproduced
+  1  delay GET /api/cart 5.9 s       3/4    stopped at 3 · same error as in CI          reproduced
   2  run with admin › resets catalog 1/10   same error as in CI                         not reproduced
-Verdict: reproduced by delay GET /api/cart 1.8 s (3/4 against 0/10, p = 0.011)
+Verdict: reproduced by delay GET /api/cart 5.9 s (3/4 against 0/10, p = 0.011)
 ```
 
 ## The conditions
 
 Each [suspect factor](./flaky-tests#suspects) becomes one condition:
 
-| Factor | Condition | How the arm applies it |
-|---|---|---|
-| Slow route | delay it to the failures' median duration | the fixtures hold each response until that long after the request started |
-| Failed route | fail it with the same status, or abort it | the fixtures answer with the status, or reset the connection |
-| Load | throttle the CPU ×4 | a DevTools session, so Chromium only |
-| Time zone, locale | run the browser in the runner's | `timezoneId` or `locale` of each context the test opens |
-| Alongside | run both tests together | both tests on two workers; only rounds where they overlapped count |
-| Before | run that test first | both tests on one worker; only rounds where it ran just before count |
-| Browser | pin the Playwright project | `--project` |
+| Factor            | Condition                                 | How the arm applies it                                                    |
+| ----------------- | ----------------------------------------- | ------------------------------------------------------------------------- |
+| Slow route        | delay it to the failures' median duration | the fixtures hold each response until that long after the request started |
+| Failed route      | fail it with the same status, or abort it | the fixtures answer with the status, or reset the connection              |
+| Load              | throttle the CPU ×4                       | a DevTools session, so Chromium only                                      |
+| Time zone, locale | run the browser in the runner's           | `timezoneId` or `locale` of each context the test opens                   |
+| Alongside         | run both tests together                   | both tests on two workers; only rounds where they overlapped count        |
+| Before            | run that test first                       | both tests on one worker; only rounds where it ran just before count      |
+| Browser           | pin the Playwright project                | `--project`                                                               |
 
 `--suspect <n>` runs only suspect `n`'s arm. `--all` also runs every condition at once when none reproduces alone.
 
@@ -68,11 +68,11 @@ A failure counts toward an arm only when its error matches one of the test's fai
 error message, so a different timeout or id still matches). A condition that breaks the test some other way, such
 as a delay that trips a timeout the test never hit in CI, is shown apart and has not reproduced the flake.
 
-| Verdict | When |
-|---|---|
-| **Reproduced** | at least half the arm's repetitions failed with a matching error, and a one-sided Fisher exact test against the control gives p < 0.05 |
-| **Amplified** | p < 0.05, but under half the repetitions failed |
-| **Not reproduced** | anything else |
+| Verdict            | When                                                                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| **Reproduced**     | at least half the arm's repetitions failed with a matching error, and a one-sided Fisher exact test against the control gives p < 0.05 |
+| **Amplified**      | p < 0.05, but under half the repetitions failed                                                                                        |
+| **Not reproduced** | anything else                                                                                                                          |
 
 The command prints the commit it tested next to the commit of the test's latest failure, and warns when they
 differ: a condition that reproduces on today's code says little about last month's failure. The control catches a

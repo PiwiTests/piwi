@@ -137,7 +137,7 @@ describe("the 'staging-down' scenario", () => {
       expect(r.steps, r.title).toEqual([]);
       expect(r.networkRequests, r.title).toEqual([
         expect.objectContaining({
-          url: incidentUrl(test.file),
+          url: incidentUrl(test),
           status: 0,
           resourceType: 'document',
           failure: 'net::ERR_CONNECTION_REFUSED',

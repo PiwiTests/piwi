@@ -6,7 +6,7 @@
  * plain-JS module, read by the seed generator and its tests.
  */
 
-import { DEMO_PROJECTS, FAILURE_STORIES, SOURCE_FILES, lineOf } from './failure-stories.mjs';
+import { DEMO_PROJECTS, SOURCE_FILES, lineOf } from './failure-stories.mjs';
 
 /**
  * Each project's origin in each environment its runs report: Production at the project's own domain, every other
@@ -45,23 +45,15 @@ export function projectOrigin(projectId, environment, index = 0) {
   return origins ? origins[index % origins.length] : null;
 }
 
-/** Hosts a project's pages load from that are not the project's own: its payment provider's SDK. */
-export const THIRD_PARTY_HOSTS = ['cdn.pay.example.com'];
-
-// A request: [method, path or absolute URL, status, resourceType (`fetch` when absent), contentType].
+// A request: [method, path or absolute URL, status, resourceType (`fetch` when absent), contentType]. Only the requests
+// the reporter records: documents and API calls, no script, stylesheet, font or image.
 const doc = (path) => ['GET', path, 200, 'document', 'text/html'];
-const asset = (path, type, contentType) => ['GET', path, 200, type, contentType];
 const api = (method, path, status = 200) => [method, path, status];
 
 /** The requests each page makes as it loads, by project and path (a path with a query has requests of its own). */
 const PAGES = {
   1: {
-    '/checkout': [
-      doc('/checkout'),
-      api('GET', '/api/cart'),
-      api('POST', '/api/checkout/quote'),
-      asset('https://cdn.pay.example.com/sdk.js', 'script', 'text/javascript'),
-    ],
+    '/checkout': [doc('/checkout'), api('GET', '/api/cart'), api('POST', '/api/checkout/quote')],
     '/orders/1042': [doc('/orders/1042'), api('GET', '/api/orders/1042')],
     '/cart': [doc('/cart'), api('GET', '/api/cart')],
     '/products/espresso-grinder': [doc('/products/espresso-grinder'), api('GET', '/api/products/espresso-grinder')],
@@ -69,39 +61,20 @@ const PAGES = {
   },
   2: {},
   3: {
-    '/components/button': [
-      doc('/components/button'),
-      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
-      asset('/assets/components-Bq7Yz.js', 'script', 'text/javascript'),
-      asset('/fonts/Inter-Variable.woff2', 'font', 'font/woff2'),
-    ],
-    '/components/modal': [
-      doc('/components/modal'),
-      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
-      asset('/assets/modal-C7hQx2.js', 'script', 'text/javascript'),
-    ],
-    '/components/modal?content=long': [
-      doc('/components/modal?content=long'),
-      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
-      asset('/assets/modal-C7hQx2.js', 'script', 'text/javascript'),
-      api('GET', '/api/content/long-article'),
-    ],
-    '/components/form': [
-      doc('/components/form'),
-      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
-      asset('/assets/form-Hk3pW1.js', 'script', 'text/javascript'),
-    ],
+    '/components/button': [doc('/components/button'), api('GET', '/api/tokens')],
+    '/components/modal': [doc('/components/modal')],
+    '/components/modal?content=long': [doc('/components/modal?content=long'), api('GET', '/api/content/long-article')],
+    '/components/form': [doc('/components/form')],
     '/components/table': [
       doc('/components/table'),
-      asset('/assets/tokens-D2mXq.css', 'stylesheet', 'text/css'),
-      asset('/assets/table-Rz8vN4.js', 'script', 'text/javascript'),
       api('GET', '/api/table/rows?page=1'),
       api('GET', '/api/table/count'),
     ],
   },
   4: {
-    '/': [doc('/'), asset('/hero-4k.png', 'image', 'image/png'), api('GET', '/api/products/featured')],
+    '/': [doc('/'), api('GET', '/api/products/featured')],
     '/browse': [api('GET', '/api/categories')],
+    '/products': [doc('/products'), api('GET', '/api/products')],
     '/products/42': [doc('/products/42'), api('GET', '/api/products/42')],
     '/notifications': [doc('/notifications'), api('GET', '/api/notifications')],
     '/checkout': [doc('/checkout'), api('GET', '/api/cart')],
@@ -125,7 +98,7 @@ const waitFor = (selector) => ({
 });
 const evaluate = (locator, needle) => ({ kind: 'evaluate', locator, needle });
 const dragTo = (locator, needle, opts = {}) => ({ kind: 'drag', locator, needle, ...opts });
-const goBack = () => ({ kind: 'goBack', needle: 'page.goBack()' });
+const goBack = (arrive) => ({ kind: 'goBack', needle: 'page.goBack()', arrive });
 const fetch = (method, path, status, needle) => ({ kind: 'fetch', method, path, status, needle });
 const helper = (name) => ({ kind: 'helper', name });
 
@@ -368,7 +341,12 @@ const TESTS = {
       click("getByRole('tab', { name: 'Browse' })", { arrive: '/browse' }),
       expectTo("getByRole('heading', { name: 'Browse' })", 'toBeVisible'),
     ],
-    'Back gesture navigates correctly': [goto('/products/42'), goBack(), check('expect(page).toHaveURL', 'toHaveURL')],
+    'Back gesture navigates correctly': [
+      goto('/products'),
+      goto('/products/42'),
+      goBack('/products'),
+      check('expect(page).toHaveURL', 'toHaveURL'),
+    ],
     'Swipe to dismiss works': [
       goto('/notifications'),
       tap("getByRole('button', { name: 'Dismiss' }).first()", { calls: [api('DELETE', '/api/notifications/3', 204)] }),
@@ -403,16 +381,6 @@ function specFileOf(projectId, title) {
   return DEMO_PROJECTS.find((p) => p.id === projectId)?.cases.find((c) => c.title === title)?.file ?? null;
 }
 
-/** `file:line` → column of the calls the failure stories' errors name, which keep their column. */
-const STORY_COLUMNS = new Map(
-  FAILURE_STORIES.flatMap((story) =>
-    story.failingCases.flatMap((c) => {
-      const match = /^(.+):(\d+):(\d+)$/.exec(c.call?.location ?? '');
-      return match ? [[`${match[1]}:${match[2]}`, Number(match[3])]] : [];
-    }),
-  ),
-);
-
 /** The method a step calls, as its line spells it: Playwright reports a call's column at that name. */
 function methodOf(step) {
   if (step.kind === 'expect' || step.kind === 'check') return `.${step.matcher}(`;
@@ -423,19 +391,22 @@ function methodOf(step) {
 }
 
 /**
- * `file:line:col` of the `nth` line holding `needle` from line `from` (1-based) of `file`: the column a failure story's
- * error gives that line, else the column of the method the step calls there.
+ * `file:line:col` of the `nth` line holding `needle` from line `from` (1-based) of `file`: the column of the method the
+ * step calls there.
  */
 function callSite(file, needle, from, nth, method) {
   const lines = SOURCE_FILES[file];
   if (!lines) throw new Error(`demo test models: no source for ${file}`);
+  // A test's calls end where the next test of its file is declared.
+  const next = lines.findIndex((line, i) => i >= from && /^\s*test(\.(only|skip|fixme|fail))?\('/.test(line));
+  const end = next < 0 ? lines.length : next;
   let seen = 0;
-  for (let i = from - 1; i < lines.length; i++) {
+  for (let i = from - 1; i < end; i++) {
     if (!lines[i].includes(needle)) continue;
     if (seen === nth) {
       const at = lines[i].indexOf(method, lines[i].indexOf(needle) - method.length);
       if (at < 0) throw new Error(`demo test models: ${method} is not on ${file}:${i + 1}`);
-      const column = STORY_COLUMNS.get(`${file}:${i + 1}`) ?? at + (method.startsWith('.') ? 2 : 1);
+      const column = at + (method.startsWith('.') ? 2 : 1);
       return `${file}:${i + 1}:${column}`;
     }
     seen++;
@@ -488,7 +459,11 @@ export function testModelSteps(projectId, title, origin) {
         location,
       };
     }
-    if (step.kind === 'goBack') return { title: 'Go back', category: 'navigation', weight: 600, location };
+    if (step.kind === 'goBack') {
+      page = step.arrive;
+      arrival = true;
+      return { title: 'Go back', category: 'navigation', weight: 600, location };
+    }
     if (step.kind === 'fetch') {
       return {
         title: step.method,
@@ -543,25 +518,52 @@ export function testModelDurationFactor(projectId, title) {
   return weightOf(title) / mean;
 }
 
-/** The pages a test visits, in order, by path: its navigations and the pages its steps lead to. */
-export function testModelPages(projectId, title) {
-  const steps = flatSteps(projectId, title);
-  if (!steps) return null;
-  return steps.flatMap((s) => (s.kind === 'goto' ? [s.path] : s.arrive ? [s.arrive] : []));
+/**
+ * The index of the step of a test's model at the `file:line` of `location`, a failing call's: the step a failing
+ * execution stops at. -1 when no step of the model is there.
+ */
+export function testModelStepIndex(projectId, title, location) {
+  const at = location?.replace(/:\d+$/, '');
+  return testModelSteps(projectId, title, '')?.findIndex((step) => step.location.replace(/:\d+$/, '') === at) ?? -1;
 }
 
-const BASE_DURATIONS = { document: 140, stylesheet: 60, script: 180, font: 90, image: 420, fetch: 60 };
+/**
+ * The pages a test visits, in order, by path: its navigations and the pages its steps lead to. With `stop`, the index
+ * of the step its execution failed at, only the pages it reached: those of the earlier steps, and the page a failing
+ * navigation was loading.
+ */
+export function testModelPages(projectId, title, stop = -1) {
+  return (
+    testModelPageVisits(projectId, title)
+      ?.filter((visit) => stop < 0 || visit.step < stop || (visit.step === stop && visit.navigation))
+      .map((visit) => visit.path) ?? null
+  );
+}
+
+/** Each page a test opens, in order: its path, the index of the step that opens it and whether that step navigates. */
+export function testModelPageVisits(projectId, title) {
+  const steps = flatSteps(projectId, title);
+  if (!steps) return null;
+  return steps.flatMap((s, step) => {
+    if (s.kind === 'goto') return [{ path: s.path, step, navigation: true }];
+    return s.arrive ? [{ path: s.arrive, step, navigation: false }] : [];
+  });
+}
+
+const BASE_DURATIONS = { document: 140, fetch: 60 };
 
 /**
  * The requests one execution of a test makes, in order: each page's as it loads, then each step's own, at `origin`
- * unless absolute. Durations follow from their position, so the seed's random stream is left untouched. An API
- * test's requests come from its request context, with no resource type. Null for a test outside the model.
+ * unless absolute, each with the index of the step that makes it (`step`). A duration is the request's usual one,
+ * from its position. An API test's requests come from its request context, with no resource type and no content
+ * type. With `stop`, the index of the step its execution failed at, only the requests of the earlier steps and of
+ * the page a failing navigation was loading. Null for a test outside the model.
  */
-export function testModelRequests(projectId, title, origin) {
+export function testModelRequests(projectId, title, origin, stop = -1) {
   const steps = flatSteps(projectId, title);
   if (!steps) return null;
   const out = [];
-  const add = ([method, path, status, resourceType, contentType], fromContext = false) => {
+  const add = (step, [method, path, status, resourceType, contentType], fromContext = false) => {
     const url = /^https?:/.test(path) ? path : `${origin}${path}`;
     const type = fromContext ? null : (resourceType ?? 'fetch');
     const i = out.length;
@@ -569,21 +571,24 @@ export function testModelRequests(projectId, title, origin) {
       method,
       url,
       status,
-      duration: (BASE_DURATIONS[type ?? 'fetch'] ?? 60) + ((i * 37 + path.length * 11) % 160),
+      duration: BASE_DURATIONS[type ?? 'fetch'] + ((i * 37 + path.length * 11) % 160),
       resourceType: type,
-      ...(contentType ? { contentType } : {}),
+      contentType: fromContext || status === 204 ? null : (contentType ?? 'application/json'),
+      step,
     });
   };
-  const load = (path) => {
+  const load = (step, path) => {
     const requests = PAGES[projectId][path] ?? PAGES[projectId][path.split('?')[0]];
     if (!requests) throw new Error(`demo test models: no page ${path} in project ${projectId}`);
-    for (const request of requests) add(request);
+    for (const request of requests) add(step, request);
   };
-  for (const step of steps) {
-    if (step.kind === 'goto') load(step.path);
-    if (step.kind === 'fetch') add([step.method, step.path, step.status], true);
-    for (const call of step.calls ?? []) add(call);
-    if (step.arrive) load(step.arrive);
+  for (const [i, step] of steps.entries()) {
+    if (stop >= 0 && i > stop) break;
+    if (step.kind === 'goto') load(i, step.path);
+    if (stop >= 0 && i === stop) break;
+    if (step.kind === 'fetch') add(i, [step.method, step.path, step.status], true);
+    for (const call of step.calls ?? []) add(i, call);
+    if (step.arrive) load(i, step.arrive);
   }
   return out;
 }

@@ -1036,7 +1036,7 @@ function stagingDownTests(): SimTest[] {
       networkRequests: [
         {
           method: 'GET',
-          url: incidentUrl(test.file),
+          url: incidentUrl(test),
           status: 0,
           duration: duration - 20,
           startTime: 10,

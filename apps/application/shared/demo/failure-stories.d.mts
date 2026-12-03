@@ -68,8 +68,9 @@ export interface StoryNetworkRequest {
   url: string;
   status: number;
   duration: number;
-  resourceType: string;
-  contentType?: string;
+  /** Null for a call of a test's request context. */
+  resourceType: string | null;
+  contentType?: string | null;
   /** For a story's slow request: how far into the failing step it starts, in ms. */
   intoStepMs?: number;
   serverLogs?: Array<{ timestamp: number; level: string; category: string; message: string; stack?: string }>;
@@ -255,7 +256,8 @@ export interface DemoProject {
   browserRotation: number[];
   /** The requests of a test outside the test models (`demo-test-models.mjs`): project 5's. */
   network?: StoryNetworkRequest[];
-  consolePassing: StoryConsoleEntry[] | null;
+  /** `{path}` in a text stands for each page a test opens; an entry with `pages` is logged on those pages only. */
+  consolePassing: Array<StoryConsoleEntry & { pages?: string[] }> | null;
   webVitals: boolean;
   pageState: {
     url: string;
@@ -327,8 +329,8 @@ export declare const SIMULATOR_CALL_LOGS: {
   checkoutPay: readonly string[];
 };
 export declare const INCIDENT_HOST: string;
-export declare function incidentUrl(file: string): string;
-export declare function incidentNavigationError(test: { file: string; declLine: number; declColumn: number }): string;
+export declare function incidentUrl(test: { file: string; title: string }): string;
+export declare function incidentNavigationError(test: { file: string; title: string }): string;
 
 export declare function renderSnippet(
   lines: string[],

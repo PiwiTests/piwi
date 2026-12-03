@@ -538,6 +538,7 @@ const MOBILE_NAV_SPEC = [
   '  });',
   '',
   "  test('Back gesture navigates correctly', async ({ page }) => {",
+  "    await page.goto('/products');",
   "    await page.goto('/products/42');",
   '    await page.goBack();',
   '    await expect(page).toHaveURL(/\\/products$/);',
@@ -1627,7 +1628,6 @@ const CART_SPEC = [
   "    await expect(page.getByTestId('cart-count')).toHaveText('1');",
   '  });',
   '',
-  '  // The cart keeps the item the previous test added.',
   "  test('should remove item from cart', async ({ page }) => {",
   "    await page.goto('/cart');",
   "    await page.getByRole('button', { name: 'Remove' }).click();",
@@ -2328,13 +2328,13 @@ export const FAILURE_STORIES = [
     projectId: 1,
     specFile: 'tests/checkout/checkout.spec.ts',
     locator: "getByLabel('Email address')",
-    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2)}:10`,
+    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2)}:44`,
     failingCases: [
       failingCase(
         'should complete checkout with Apple Pay',
         'tests/checkout/checkout.spec.ts',
         lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2),
-        10,
+        44,
         (frames) =>
           buildActionTimeoutError({
             action: 'locator.fill',
@@ -2425,7 +2425,8 @@ export const FAILURE_STORIES = [
           url: 'https://api.staging.shop.example.com/auth/login',
           status: 500,
           duration: 210,
-          resourceType: 'fetch',
+          resourceType: null,
+          contentType: null,
           serverLogs: [
             {
               timestamp: 1745568000000,
@@ -2495,7 +2496,8 @@ export const FAILURE_STORIES = [
           url: 'https://api.staging.shop.example.com/orders/1001/status',
           status: 200,
           duration: 96,
-          resourceType: 'fetch',
+          resourceType: null,
+          contentType: null,
         },
       ],
     },
@@ -2603,13 +2605,13 @@ export const FAILURE_STORIES = [
     projectId: 3,
     specFile: 'tests/ui/button.spec.ts',
     locator: "getByRole('button')",
-    captureLocation: `tests/ui/button.spec.ts:${lineOf(BUTTON_SPEC, "await page.getByRole('button').click();")}:16`,
+    captureLocation: `tests/ui/button.spec.ts:${lineOf(BUTTON_SPEC, "await page.getByRole('button').click();")}:36`,
     failingCases: [
       failingCase(
         'Button primary variant renders correctly',
         'tests/ui/button.spec.ts',
         lineOf(BUTTON_SPEC, "await page.getByRole('button').click();"),
-        37,
+        36,
         (frames) =>
           buildStrictModeError({
             action: 'locator.click',
@@ -2664,7 +2666,7 @@ export const FAILURE_STORIES = [
         'Tab bar navigation works correctly',
         'tests/mobile/navigation.spec.ts',
         lineOf(MOBILE_NAV_SPEC, "await page.goto('/');"),
-        14,
+        16,
         (frames) =>
           buildActionTimeoutError({
             action: 'page.goto',
@@ -2682,7 +2684,7 @@ export const FAILURE_STORIES = [
         'Back gesture navigates correctly',
         'tests/mobile/navigation.spec.ts',
         lineOf(MOBILE_NAV_SPEC, "await page.goto('/products/42');"),
-        14,
+        16,
         (frames) =>
           buildActionTimeoutError({
             action: 'page.goto',
@@ -2693,7 +2695,13 @@ export const FAILURE_STORIES = [
         [],
         {
           call: navigateCall('/products/42', 'https://m.staging.shop.example.com/products/42', actionTimeout(30000)),
-          before: [],
+          before: [
+            {
+              ...navigateCall('/products', 'https://m.staging.shop.example.com/products'),
+              location: callSite('tests/mobile/navigation.spec.ts', "await page.goto('/products');", 'goto'),
+              duration: 900,
+            },
+          ],
         },
       ),
     ],
@@ -2744,7 +2752,7 @@ export const FAILURE_STORIES = [
         'Text input shows keyboard on focus',
         'tests/mobile/forms.spec.ts',
         lineOf(MOBILE_FORMS_SPEC, "await page.getByLabel('Delivery notes').fill('Leave at the door');"),
-        47,
+        45,
         (frames) =>
           buildCrashError({
             action: 'locator.fill',
@@ -3173,30 +3181,49 @@ export const SIMULATOR_CALL_LOGS = {
 export const INCIDENT_HOST = 'staging.checkout.example.com';
 
 /**
- * The staging page a checkout spec file opens first: the path of its first `page.goto`.
+ * The navigation a checkout test opens its first page with: the first `page.goto` of its body, else of its file's
+ * beforeEach hook, at its call site.
  *
- * @param {string} file
+ * @param {{ file: string, title: string }} test
+ * @returns {{ path: string, location: string }}
+ */
+function firstNavigation(test) {
+  const lines = SOURCE_FILES[test.file] ?? [];
+  const isTest = (line) => /^\s*test(\.(only|skip|fixme|fail))?\('/.test(line);
+  const decl = lines.findIndex((line) => line.includes(`test('${test.title.replace(/'/g, "\\'")}'`));
+  const end = lines.findIndex((line, i) => i > decl && isTest(line));
+  const body = lines.slice(decl, end < 0 ? lines.length : end).map((line, i) => [decl + i, line]);
+  const hook = lines.slice(0, lines.findIndex(isTest)).map((line, i) => [i, line]);
+  for (const [index, line] of [...body, ...hook]) {
+    const path = /page\.goto\('([^']+)'\)/.exec(line)?.[1];
+    if (path) return { path, location: `${test.file}:${index + 1}:${line.indexOf('goto(') + 1}` };
+  }
+  throw new Error(`incidentUrl: ${test.title} opens no page`);
+}
+
+/**
+ * The staging page a checkout test opens first.
+ *
+ * @param {{ file: string, title: string }} test
  * @returns {string}
  */
-export function incidentUrl(file) {
-  const path = SOURCE_FILES[file]?.map((line) => /page\.goto\('([^']+)'\)/.exec(line)?.[1]).find(Boolean);
-  if (!path) throw new Error(`incidentUrl: ${file} opens no page`);
-  return `https://${INCIDENT_HOST}${path}`;
+export function incidentUrl(test) {
+  return `https://${INCIDENT_HOST}${firstNavigation(test).path}`;
 }
 
 /**
  * The error of a test whose first navigation found the staging host refusing connections, as Playwright reports it,
- * with the test's declaration as its frame.
+ * with that navigation's call site as its frame.
  *
- * @param {{ file: string, declLine: number, declColumn: number }} test
+ * @param {{ file: string, title: string }} test
  * @returns {string}
  */
 export function incidentNavigationError(test) {
-  const url = incidentUrl(test.file);
+  const url = incidentUrl(test);
   return (
     `Error: page.goto: net::ERR_CONNECTION_REFUSED at ${url}\n` +
     `Call log:\n  - navigating to "${url}", waiting until "load"\n\n` +
-    `    at ${test.file}:${test.declLine}:${test.declColumn}`
+    `    at ${firstNavigation(test).location}`
   );
 }
 
@@ -3267,26 +3294,46 @@ export const DEMO_PROJECTS = [
         declLine: decl(CHECKOUT_SPEC, 'should show error for invalid CVV'),
         declColumn: 3,
       },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should add item to cart', declLine: 4, declColumn: 3 },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should remove item from cart', declLine: 11, declColumn: 3 },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should update item quantity', declLine: 18, declColumn: 3 },
-      { file: 'tests/checkout/cart.spec.ts', title: 'should apply discount code', declLine: 25, declColumn: 3 },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should add item to cart',
+        declLine: decl(CART_SPEC, 'should add item to cart'),
+        declColumn: 3,
+      },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should remove item from cart',
+        declLine: decl(CART_SPEC, 'should remove item from cart'),
+        declColumn: 3,
+      },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should update item quantity',
+        declLine: decl(CART_SPEC, 'should update item quantity'),
+        declColumn: 3,
+      },
+      {
+        file: 'tests/checkout/cart.spec.ts',
+        title: 'should apply discount code',
+        declLine: decl(CART_SPEC, 'should apply discount code'),
+        declColumn: 3,
+      },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should display cart total correctly',
-        declLine: 33,
+        declLine: decl(CART_SPEC, 'should display cart total correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should fill and save shipping address',
-        declLine: 4,
+        declLine: decl(ADDRESS_SPEC, 'should fill and save shipping address'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should validate required address fields',
-        declLine: 13,
+        declLine: decl(ADDRESS_SPEC, 'should validate required address fields'),
         declColumn: 3,
       },
     ],
@@ -3329,10 +3376,11 @@ export const DEMO_PROJECTS = [
     ],
     /** Which browser config each run uses, cycled by run index (newest first). */
     browserRotation: [0, 0, 1, 0, 2, 0, 1, 0],
+    // A passing test's console: `{path}` stands for each page it opens, and an entry with `pages` is logged on those only.
     consolePassing: [
       {
         type: 'log',
-        text: '[analytics] page view: /checkout',
+        text: '[analytics] page view: {path}',
         location: 'https://staging.checkout.example.com/assets/analytics-Bh2kQ9.js:0:2209',
       },
     ],
@@ -3513,6 +3561,7 @@ export const DEMO_PROJECTS = [
         type: 'warning',
         text: '[Vue warn]: Extraneous non-props attributes (variant) were passed to component',
         location: 'https://integration.design.example.com/assets/components-Bq7Yz.js:0:8411',
+        pages: ['/components/button'],
       },
     ],
     webVitals: true,

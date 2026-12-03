@@ -6,7 +6,6 @@ export declare const PROJECT_ORIGINS: Record<
   Record<'production' | 'staging' | 'integration' | 'development', string[]>
 >;
 export declare function projectOrigin(projectId: number, environment: string, index?: number): string | null;
-export declare const THIRD_PARTY_HOSTS: string[];
 
 /** A request a test model makes. */
 export interface TestModelRequest {
@@ -15,13 +14,25 @@ export interface TestModelRequest {
   status: number;
   duration: number;
   resourceType: string | null;
-  contentType?: string;
+  contentType: string | null;
+  /** The index of the step that makes it. */
+  step: number;
 }
 
 export declare function testModelSteps(projectId: number, title: string, origin: string): DemoStepTitle[] | null;
 export declare function testModelDurationFactor(projectId: number, title: string): number;
-export declare function testModelPages(projectId: number, title: string): string[] | null;
-export declare function testModelRequests(projectId: number, title: string, origin: string): TestModelRequest[] | null;
+export declare function testModelStepIndex(projectId: number, title: string, location: string | undefined): number;
+export declare function testModelPages(projectId: number, title: string, stop?: number): string[] | null;
+export declare function testModelPageVisits(
+  projectId: number,
+  title: string,
+): Array<{ path: string; step: number; navigation: boolean }> | null;
+export declare function testModelRequests(
+  projectId: number,
+  title: string,
+  origin: string,
+  stop?: number,
+): TestModelRequest[] | null;
 
 /** The clip recorded for a test, by project and title. */
 export declare const TEST_CLIPS: Record<number, Record<string, string>>;

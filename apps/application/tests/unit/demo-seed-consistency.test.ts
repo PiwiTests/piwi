@@ -5,14 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { computeErrorFingerprint } from '#shared/error-fingerprint';
-import { resolveHealingForCase } from '~~/server/utils/locator-healing';
+import { extractErrorLocation, resolveHealingForCase } from '~~/server/utils/locator-healing';
 import { embeddingModelTag } from '~~/server/utils/cluster-similarity';
 import { validatePatch } from '#shared/patch';
 import { allDemoSourceFiles, getDemoChangesSince, getDemoDefaultRange } from '~~/app/demo/demo-scm';
 import {
+  DEMO_PROJECTS,
   DEMO_TEAMS,
   FAILURE_STORIES,
   SCM_REPOS,
+  SOURCE_FILES,
   SIMULATOR_ERRORS,
   storyCoverageFiles,
   storyForCase,
@@ -24,7 +26,14 @@ import { computeDemoFingerprint } from '#shared/demo/demo-fingerprint.mjs';
 import { firstRetryPassAfter, markingExperiments } from '#shared/handlers/flake-verified';
 import { flakeLabTestState } from '#shared/flake-lab';
 import { DEMO_EXAMPLES, type DemoExampleExpect } from '#shared/demo/demo-examples.mjs';
-import { TEST_CLIPS, THIRD_PARTY_HOSTS, projectOrigin, testModelSteps } from '#shared/demo/demo-test-models.mjs';
+import {
+  TEST_CLIPS,
+  projectOrigin,
+  testModelPages,
+  testModelRequests,
+  testModelStepIndex,
+  testModelSteps,
+} from '#shared/demo/demo-test-models.mjs';
 import { WEB_DASHBOARD_PROJECT_ID, webDashboardRequests } from '#shared/demo/demo-test-map.mjs';
 import { resourceFingerprint } from '#shared/resource-fingerprint.mjs';
 import type { WireResourceFinding } from '#shared/types';
@@ -2297,7 +2306,6 @@ describe('one model per test', () => {
       },
     );
 
-  // F-7
   test('a test whose title names a route calls it', () => {
     let checked = 0;
     for (const row of passing()) {
@@ -2313,8 +2321,7 @@ describe('one model per test', () => {
     expect(checked).toBeGreaterThan(10);
   });
 
-  // F-7
-  test('two tests of a project make the same requests only when they open the same page and call nothing else', () => {
+  test('two tests of a project make the same requests only when they open the same pages', () => {
     const rows = passing();
     const opened = (row: (typeof rows)[number]) =>
       row.steps.filter((step) => step.category === 'navigation').map((step) => step.subtitle);
@@ -2331,7 +2338,6 @@ describe('one model per test', () => {
     }
   });
 
-  // F-8
   test('every locator a story fails on is one its test uses when it passes', () => {
     const rows = passing();
     let checked = 0;
@@ -2350,33 +2356,129 @@ describe('one model per test', () => {
     expect(checked).toBeGreaterThan(5);
   });
 
-  test('every call a story fails on is a step of its test model', () => {
-    for (const story of FAILURE_STORIES.filter((s) => MODELED_PROJECTS.includes(s.projectId))) {
-      for (const failing of story.failingCases) {
-        const at = failing.call?.location?.replace(/:\d+$/, '');
-        const steps = testModelSteps(story.projectId, failing.title, 'https://example.test') ?? [];
-        expect(
-          steps.map((step) => step.location?.replace(/:\d+$/, '')),
-          `${failing.title}`,
-        ).toContain(at);
+  test('a test is declared on the line its spec source declares it', () => {
+    for (const project of DEMO_PROJECTS) {
+      for (const c of project.cases) {
+        const source = SOURCE_FILES[c.file];
+        if (!source) continue;
+        const line = source.findIndex((l) => l.includes(`test('${c.title.replace(/'/g, "\\'")}'`)) + 1;
+        expect(c.declLine, `${c.file}: ${c.title}`).toBe(line);
       }
     }
   });
 
-  // F-9
-  test('a request goes to the host of its run’s environment, or to a third party its page loads', () => {
-    const rows = q(`SELECT nr.url, r.project_id AS project, r.environment FROM network_requests nr
-      JOIN test_runs r ON r.id = nr.test_run_id WHERE r.project_id IN (${MODELED_PROJECTS.join(',')})`);
-    expect(rows.length).toBeGreaterThan(1000);
-    const wrong = rows.filter((row) => {
-      const host = new URL(row.url as string).host;
-      const origin = projectOrigin(row.project as number, row.environment as string);
-      return !THIRD_PARTY_HOSTS.includes(host) && (!origin || new URL(origin).host !== host);
-    });
+  test('every call a story fails on is a step of its test model, at the same column', () => {
+    for (const story of FAILURE_STORIES.filter((s) => MODELED_PROJECTS.includes(s.projectId))) {
+      for (const failing of story.failingCases) {
+        const steps = testModelSteps(story.projectId, failing.title, 'https://example.test') ?? [];
+        expect(
+          steps.map((step) => step.location),
+          `${failing.title}`,
+        ).toContain(failing.call?.location);
+      }
+    }
+  });
+
+  const failed = () =>
+    q(`SELECT trc.id, trc.steps, trc.error, trc.started_at, trc.page_state, tc.project_id AS project, tc.title
+         FROM test_runs_cases trc JOIN test_cases tc ON tc.id = trc.test_case_id
+        WHERE trc.status IN ('failed', 'timedOut') AND trc.error IS NOT NULL AND trc.steps <> '[]'
+          AND tc.project_id IN (${MODELED_PROJECTS.join(',')})`).map((row) => ({
+      id: row.id as number,
+      project: row.project as number,
+      title: row.title as string,
+      error: row.error as string,
+      steps: JSON.parse(row.steps as string) as Array<{ startTime: number; duration: number; location?: string }>,
+      pageUrl: row.page_state ? (JSON.parse(row.page_state as string) as { url: string }).url : null,
+    }));
+
+  test('a failing execution ends on the call its error names', () => {
+    const rows = failed();
+    expect(rows.length).toBeGreaterThan(50);
+    const wrong = rows.filter((row) => row.steps.at(-1)?.location !== extractErrorLocation(row.error));
+    expect(wrong.slice(0, 5).map((row) => `${row.id} ${row.title}`)).toEqual([]);
+  });
+
+  test('a failing execution makes no request once its failing call is over, and ends on a page it reached', () => {
+    for (const row of failed()) {
+      const last = row.steps.at(-1)!;
+      const late = q(`SELECT method, url FROM network_requests
+        WHERE test_runs_case_id = ${row.id} AND start_time > ${last.startTime + last.duration}`);
+      expect(late, `${row.id} ${row.title}`).toEqual([]);
+      if (!row.pageUrl) continue;
+      const stop = testModelStepIndex(row.project, row.title, extractErrorLocation(row.error) ?? undefined);
+      const reached = (testModelPages(row.project, row.title, stop) ?? []).map((path) => path.split('?')[0]);
+      expect(reached, `${row.id} ${row.title}`).toContain(new URL(row.pageUrl).pathname);
+    }
+  });
+
+  test('a request of a passing execution starts once the step that makes it has started', () => {
+    let checked = 0;
+    for (const row of q(`SELECT trc.id, trc.steps, tc.project_id AS project, tc.title FROM test_runs_cases trc
+        JOIN test_cases tc ON tc.id = trc.test_case_id
+       WHERE trc.status = 'passed' AND trc.retries = 0 AND tc.project_id IN (${MODELED_PROJECTS.join(',')})
+         AND trc.id % 7 = 0`)) {
+      const steps = JSON.parse(row.steps as string) as Array<{ startTime: number; location?: string }>;
+      const locations = (testModelSteps(row.project as number, row.title as string, '') ?? []).map((s) => s.location);
+      const model = testModelRequests(row.project as number, row.title as string, '') ?? [];
+      const stored =
+        q(`SELECT method, url, start_time FROM network_requests WHERE test_runs_case_id = ${row.id as number}
+        ORDER BY id`);
+      expect(stored.length, `${row.title as string}`).toBe(model.length);
+      stored.forEach((request, i) => {
+        const step = steps.find((s) => s.location === locations[model[i]!.step]);
+        expect(request.method, `${row.title as string} #${i}`).toBe(model[i]!.method);
+        expect(request.start_time as number, `${row.title as string}: ${request.url as string}`).toBeGreaterThanOrEqual(
+          step!.startTime,
+        );
+      });
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  test('the request a flaky test’s failed attempt waited on answers after its assertion gave up', () => {
+    const waitedOn: Record<string, RegExp> = {
+      'should apply discount code': /\/api\/cart$/,
+      'Table pagination works correctly': /\/api\/table\/rows\?page=2$/,
+    };
+    let checked = 0;
+    for (const row of failed().filter((r) => waitedOn[r.title])) {
+      const last = row.steps.at(-1)!;
+      const request = q(`SELECT url, start_time + duration AS ended FROM network_requests
+        WHERE test_runs_case_id = ${row.id} ORDER BY start_time DESC`).find((r) =>
+        waitedOn[row.title]!.test(r.url as string),
+      );
+      expect(request?.ended as number, `${row.id} ${row.title}`).toBeGreaterThan(last.startTime + last.duration);
+      checked++;
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  test('a request, a page and a console line are on the host of their run’s environment', () => {
+    const scoped = `r.project_id IN (${MODELED_PROJECTS.join(',')})`;
+    const urls = [
+      ...q(`SELECT nr.url, r.project_id AS project, r.environment FROM network_requests nr
+        JOIN test_runs r ON r.id = nr.test_run_id WHERE ${scoped}`),
+      ...q(`SELECT json_extract(trc.page_state, '$.url') AS url, r.project_id AS project, r.environment
+        FROM test_runs_cases trc JOIN test_runs r ON r.id = trc.test_run_id
+        WHERE ${scoped} AND trc.page_state IS NOT NULL`),
+      ...q(`SELECT json_extract(j.value, '$.location') AS url, r.project_id AS project, r.environment
+        FROM test_runs_cases trc JOIN test_runs r ON r.id = trc.test_run_id, json_each(trc.console_logs) j
+        WHERE ${scoped} AND trc.console_logs IS NOT NULL AND json_extract(j.value, '$.location') LIKE 'http%'`),
+      ...q(`SELECT json_extract(j.value, '$.params.url') AS url, r.project_id AS project, r.environment
+        FROM test_runs_cases trc JOIN test_runs r ON r.id = trc.test_run_id, json_each(trc.steps) j
+        WHERE ${scoped} AND json_extract(j.value, '$.params.url') IS NOT NULL`),
+    ];
+    expect(urls.length).toBeGreaterThan(1000);
+    const hostsOf = (project: number, environment: string) =>
+      [0, 1].map((i) => projectOrigin(project, environment, i)).flatMap((o) => (o ? [new URL(o).host] : []));
+    const wrong = urls.filter(
+      (row) => !hostsOf(row.project as number, row.environment as string).includes(new URL(row.url as string).host),
+    );
     expect(wrong.slice(0, 5)).toEqual([]);
   });
 
-  // F-10
   test('a video shows its own project’s test: its story’s clip, or the clip recorded for that test', () => {
     const storyClips = new Map(
       FAILURE_STORIES.filter((s) => s.media?.video).map((s) => [`demo/videos/${s.media!.video}`, s]),
@@ -2389,8 +2491,14 @@ describe('one model per test', () => {
       const story = storyClips.get(row.path as string);
       const own = TEST_CLIPS[row.project as number]?.[row.title as string];
       const label = `${row.title as string}: ${row.path as string}`;
-      if (story) expect(story.projectId, label).toBe(row.project);
-      else expect(`demo/videos/${own}`, label).toBe(row.path);
+      if (story) {
+        expect(story.projectId, label).toBe(row.project);
+        expect(story.clusterId, label).toBe(row.cluster);
+        expect(
+          story.failingCases.map((c) => c.title),
+          label,
+        ).toContain(row.title);
+      } else expect(`demo/videos/${own}`, label).toBe(row.path);
     }
   });
 });
