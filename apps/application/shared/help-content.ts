@@ -868,6 +868,19 @@ export const HELP_TOPICS = {
     ].join('\n'),
     doc: 'features/evidence#one-execution-diagnosis-first',
   },
+  'case.traceView': {
+    title: 'Reading the trace',
+    text: [
+      "Every action of the execution's Playwright trace, the page at each one and what each call did. One selection drives the page: pick an action in the list, a mark on the axis or a frame of its Screen lane.",
+      '',
+      '- **Actions** lists them as they ran, each under the step it ran in, with its duration; a red dot marks one that failed, a paperclip one that attached files. Filter them by text; the arrow keys move through the list, and the arrows beside the count go to the previous or next failed action.',
+      "- **Page** shows the page as the trace captured it before the action, at its input or after it: its **Screenshot** (at the action's input, the element it acted on boxed and where it clicked), its **DOM** rendered read-only with nothing of the page run (the element acted on boxed), or its **Accessibility tree**. **Pick a locator** opens the snapshot picker on the DOM shown. Above it, the page's address then and, in a trace of several pages, the pages open by browser context, the action's own marked. With the pointer on another action, in the list or on the axis, it previews that action's page; the selection stays.",
+      "- **The details** follow the action: its **Call** (parameters, or an assertion's matcher, expected and received values, what it returned, its error), its call **Log** and what the log says, the **Console** and **Network** of the trace, its **Source**, the **Attachments** it made (images and short texts shown in place, a screenshot assertion's expected and actual images compared) and the trace's **Metadata**. **Console** and **Network** can keep what happened during the action or in the range the axis is zoomed on. Typed text and secrets are hidden.",
+      "- **The axis** is the execution's Timeline over the whole test: each step's mark selects its action; drag across it to zoom in. **Resources** adds the worker's CPU, memory and open pages when the run sampled them. Times count from the failure, or from the start of a test that passed.",
+      '- **The address** holds the action, the moment, the view and the tab, so a copied link opens the view as it is.',
+    ].join('\n'),
+    doc: 'features/trace-view',
+  },
   // ── Setup & capabilities ──────────────────────────────────────────────
   'setup.presets': {
     title: 'What you want Piwi for',
@@ -1093,7 +1106,7 @@ export const HELP_TOPICS = {
   },
   'case.attempts': {
     title: 'Attempts',
-    text: 'When a test failed then passed on retry, this compares the failing attempt against the passing one and lists what differed — the error that was there then gone, a request that failed on only one attempt or was much slower on the failing one, a console error, a slower step, a duration or page-state change. Each difference links to the evidence it came from, and a request that is one of the test’s flake suspects links to it. That delta is the flakiness fingerprint, and it feeds the root-cause classifier.',
+    text: "When a test failed then passed on retry, this compares the failing attempt against the passing one and lists what differed — the error that was there then gone, the call log of the action that failed against the same action on the pass when both attempts kept a trace, which takes `trace: 'on'` (the element’s state or the value an assertion received, the retries), a request that failed on only one attempt or was much slower on the failing one, a console error, a slower step, a duration or page-state change. Each difference links to the evidence it came from, and a request that is one of the test’s flake suspects links to it. That delta is the flakiness fingerprint, and the root-cause classifier reads it, all but the call logs.",
     doc: 'features/flaky-tests#flaky-test-detection',
   },
 

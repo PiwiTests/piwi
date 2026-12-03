@@ -18,6 +18,8 @@ function traceWith(
     failingActionIndex: -1,
     contexts,
     errors: [],
+    output: [],
+    pageEvents: [],
     eventCount: 0,
     timeoutFallback: false,
     traceEndTime: 0,

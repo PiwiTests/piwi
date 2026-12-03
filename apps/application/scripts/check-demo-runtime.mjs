@@ -1284,6 +1284,28 @@ async function checkDemoFlows(page) {
     (await fileView.locator('[data-coverage-test]').count()) === 1,
     'a file’s coverage page lists the tests of the selected line',
   );
+
+  // The trace view reads the story's committed trace in the service worker, opens on the action that failed the
+  // test, and builds the page after it inline, since the demo has no server to serve the frame.
+  await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`, {
+    waitUntil: 'domcontentloaded',
+  });
+  const selectedAction = page.getByRole('option', { selected: true });
+  await selectedAction.waitFor({ timeout: 60000 }).catch(() => {});
+  check(
+    (await selectedAction.textContent().catch(() => ''))?.includes('Confirming total') === true,
+    'the trace view opens on the action that failed the test',
+  );
+  check(
+    await page
+      .locator('[data-shot="trace-action-page"] iframe')
+      .contentFrame()
+      .getByRole('button', { name: 'Confirming total' })
+      .waitFor({ timeout: 60000 })
+      .then(() => true)
+      .catch(() => false),
+    'the trace view shows the page after that action, built from the trace',
+  );
 }
 
 /**

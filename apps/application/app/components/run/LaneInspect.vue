@@ -21,7 +21,6 @@ import {
   type InspectMoment,
   type InspectSource,
 } from '~/utils/live-inspect';
-import { SEGMENTED_SELECTED_CLASS } from '~/utils';
 import { SELECTED_ROW_CLASS } from '@piwitests/run-ui/ui-classes';
 
 const props = defineProps<{
@@ -228,26 +227,12 @@ const waiting = computed(() => {
   <div class="space-y-2" data-testid="live-inspect" data-shot="live-inspect">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
       <UCheckbox v-model="follow" label="Follow the latest call" size="sm" data-testid="live-inspect-follow" />
-      <div
-        role="group"
-        aria-label="When the page was taken"
-        class="inline-flex rounded-lg border border-default bg-elevated/40 p-0.5"
-      >
-        <button
-          v-for="moment in SNAPSHOT_PHASES"
-          :key="moment.key"
-          type="button"
-          class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-          :class="shown?.phase === moment.key ? SEGMENTED_SELECTED_CLASS : 'text-muted hover:text-highlighted'"
-          :aria-pressed="shown?.phase === moment.key"
-          :disabled="!shownCall?.phases.includes(moment.key)"
-          :title="`The page ${moment.words}`"
-          :data-testid="`live-inspect-${moment.key}`"
-          @click="phase = moment.key"
-        >
-          {{ moment.label }}
-        </button>
-      </div>
+      <SnapshotMomentControl
+        :model-value="shown?.phase"
+        :available="shownCall?.phases ?? []"
+        test-id-prefix="live-inspect-"
+        @update:model-value="phase = $event"
+      />
       <UButton
         size="sm"
         color="neutral"

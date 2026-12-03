@@ -1,0 +1,122 @@
+---
+title: Trace view
+description: "Read a failed Playwright test's trace in the dashboard: every action, the page before, at the input of and after each one, and what each call did."
+lang: en-US
+---
+
+# Trace view
+
+<Needs reporter />
+
+The trace view reads one execution's Playwright trace: every action the test ran, the page before, at the input of and
+after each one, and what each call did. **Open trace**, atop the [evidence card](./evidence), opens it at
+`/test-run-cases/:id/trace`. The **Screen** tab's list of traces also opens it, beside **Download**. Any execution with a
+trace has one, passing ones included: Playwright keeps a trace with `trace: 'on'`, `'retain-on-failure'` or
+`'on-first-retry'` (see [the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server, and the page reads
+it through the dashboard's own routes.
+
+<figure>
+  <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the details of the click, open on its call and its timeout">
+  <figcaption>The trace view opens on the first action that failed: the page after it, and the call that timed out.</figcaption>
+</figure>
+
+## The actions
+
+The list holds every action of the trace in the order they ran, each under the step, hook or fixture it ran in, with its
+duration. A red dot marks an action that failed, and a paperclip with a count one that attached files. The view opens on the first action that failed, whose error is the
+one Playwright reports for the test.
+
+- **Filter actions** keeps the actions whose title holds the text, case and accents ignored, with the steps they ran in.
+- **The arrow keys** move through the list once it has focus; **Home** and **End** go to its first and last action.
+- **The arrows beside the count** ("Failure 1 of 2") go to the previous or next failed action, so after a failed soft
+  assertion, the error that ended the test is one step away.
+
+## The page
+
+**Page** shows the selected action's page as the trace captured it, in one of these views:
+
+- **DOM**: the page itself, rendered read-only, with its stylesheets and images from the trace and nothing of the
+  page's own scripts run. A box marks the element the action acted on.
+- **Screenshot**: the screenshot the trace took; **View larger**, or a click on it, opens it larger. At the action's
+  input, a box marks the element it acted on and a dot where it clicked, from what Playwright 1.63 and later record.
+- **Accessibility tree**: the page's ARIA snapshot, to read or copy (**Copy tree**).
+
+The screenshots and the trees are in a trace recorded with `snapshots.screen` and `snapshots.aria` (see
+[trace snapshots](/operate/storage#trace-snapshots)). A view the trace holds nothing for is not offered.
+
+**Before**, **Action** and **After** choose the moment: before the action, at its input (an action on an element: a
+click, a fill, a hover, a check), or after it. A moment the selected action has nothing of is off: the view shows the
+nearest moment it has, and comes back to the one you chose on the next action that has it.
+
+Above the page is its address at the moment shown. In a trace of several pages, the pages open then are listed by
+browser context, the one the action ran in marked; another page selects its last action by then.
+
+With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
+selection and the details stay, and the selected action's page comes back when the pointer leaves.
+
+- **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
+  it.
+- **Open in a new tab** opens the page or the screenshot alone.
+
+## The details
+
+Under the page, the details of the selected action follow the selection:
+
+- **Call**: its title, when it started (as the time axis counts: from the failure, `t-2.5s`, or from the start of a
+  test that passed) and its duration; the first line of its error; an assertion's matcher, locator, expected and
+  received values; for any other call, its parameters; what it returned.
+- **Log**: its call log, under what the log says: the element the locator resolved to, the states the call waited
+  for, its retries, what took its pointer events, the value an assertion last received.
+- **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
+- **Network**: every request, with its headers, timings and body.
+- **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
+  the sources, opened in your editor from its path.
+- **Attachments**: what it attached (`testInfo.attach`), with what the steps under it attached, opened from the
+  execution's files when the reporter kept them. An image and a short text show in place. The expected, actual and
+  diff images of a failed `toHaveScreenshot` show as one comparison: the **Diff**, the two images **Side by side**, or
+  one over the other behind a **Slider**.
+- **Metadata**: the Playwright version, the browser and platform, the test's timeout, how the page was emulated
+  (viewport, locale, time zone, color scheme and the rest), and what the trace holds or was recorded without.
+
+**Console** and **Network** list the whole trace; **During this action** keeps what happened while the selected
+action ran, and **In the range shown** what happened in the span the time axis is zoomed on. In **Network**, the
+selected action's span is shaded behind every request.
+
+Typed text and anything shaped like a secret are hidden, as everywhere in the dashboard.
+
+## The time axis
+
+The [Timeline](./evidence#one-execution-diagnosis-first)'s axis sits on top, over the whole test: the page's
+screencast in its Screen lane, then the calls, steps, network, console and dialogs. For a failed execution it marks the
+failure and counts every time from it (`t-2.5s`); for one that passed, it counts from the test's start (`t+0`), and
+the action list does the same.
+
+- **Selecting from the axis:** each step is joined to the trace action it ran as, by its title, its call site and when
+  it started, so a step's mark selects its own action, even in a loop. A request, a console entry or a frame of the
+  Screen lane selects the action running at that moment.
+- **Showing the selection:** the selected action's mark is outlined on the axis.
+- **Resources:** when the run sampled its workers, **Resources** adds the CPU, memory and open pages of the worker that
+  ran the test under the lanes, as on the Timeline.
+- **Zooming:** drag across the axis to zoom in, and double-click it to see the whole test again. While it is zoomed,
+  **Console** and **Network** can keep what happened in that span (**In the range shown**).
+
+## Links to a moment
+
+The address holds what the view shows: the selected action, the moment and view of its page and the details tab
+(`/test-run-cases/42/trace?action=call@13&phase=before&view=aria&tab=network`). It follows the selection, so a link
+you copy opens the view as you left it. An action's id names it for as long as the trace is kept.
+
+From the execution's evidence card, **Open trace** opens on the **Source**, **Network** or **Console** details when
+that tab shows there, and **Open in the trace view**, under each Timeline step that ran as a trace action, opens it at
+that action.
+
+## Playwright trace viewer
+
+The menu beside **Open trace** keeps **Open in Playwright's trace viewer**, and the trace view's header links to it too:
+[your instance serves it](./evidence#trace-viewer). **Download** saves the whole trace, which Playwright's own tools
+open (`npx playwright show-trace trace.zip`).
+
+## Related
+
+- [Failure evidence](./evidence): the execution's evidence card, which opens the trace view
+- [Capture fixtures](/guide/capture-fixtures): the console, network and page state the evidence card adds to a trace

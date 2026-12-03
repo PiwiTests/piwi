@@ -197,6 +197,12 @@ the trace so far**. The attempt must be traced. Where the button shows and what 
 [Open the trace so far](/features/watch-running-test#open-the-trace-so-far); the desktop app's **Inspect**, which reads
 the same trace: [Desktop app runs](/features/desktop-runs#watch).
 
+### Trace view
+
+**One execution's stored trace, read in the dashboard**: every action, the page before and after each one and what
+each call did, at `/test-run-cases/:id/trace`, opened with **Open trace**. Playwright's own trace viewer, which the
+dashboard also serves, stays one entry of that button's menu: [Trace view](/features/trace-view).
+
 ### Verification
 
 **A test run several times without retries and without the breakpoints, to see how often it passes** (**Verify ×3**

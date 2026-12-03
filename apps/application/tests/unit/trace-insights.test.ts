@@ -36,6 +36,8 @@ function makeParsed(overrides: Partial<ParsedTraceData> = {}): ParsedTraceData {
     failingActionIndex: failingAction ? 0 : -1,
     contexts: [],
     errors: [],
+    output: [],
+    pageEvents: [],
     eventCount: 0,
     timeoutFallback: false,
     traceEndTime: 0,
@@ -310,6 +312,20 @@ describe('buildTraceNetwork', () => {
     });
     expect(result.failingWindow).toEqual({ start: 500, end: 2000 });
     expect(result.timelineDuration).toBe(1900);
+    // No wall clock: the model reads the trace's own clock, and so does the zero.
+    expect(result.origin).toBe(1000);
+  });
+
+  test('places its zero on the wall clock the trace model reads', () => {
+    const contexts = [
+      { origin: 'library', wallTime: 1_780_000_000_000, monotonicTime: 500 },
+    ] as ParsedTraceData['contexts'];
+    const result = buildTraceNetwork(makeParsed({ contexts }), [snapshot({ _monotonicTime: 1000 })]);
+    expect(result.origin).toBe(1_780_000_000_500);
+    // Wall-clock starts match a model on the wall clock, never one on the trace's own.
+    const dated = [snapshot({ _monotonicTime: undefined, startedDateTime: '2026-07-11T15:50:59.000Z' })];
+    expect(buildTraceNetwork(makeParsed({ contexts }), dated).origin).toBe(Date.parse('2026-07-11T15:50:59.000Z'));
+    expect(buildTraceNetwork(makeParsed(), dated).origin).toBeUndefined();
   });
 
   test('falls back to startedDateTime deltas (no failure correlation) when monotonic time is missing', () => {

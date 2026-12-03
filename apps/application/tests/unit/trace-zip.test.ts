@@ -402,7 +402,7 @@ describe('ZIP64', () => {
     } finally {
       await file.close();
     }
-  }, 60_000);
+  });
 
   test('buildZip writes an archive of more than 65,535 entries that reads back whole', () => {
     const entries = Array.from({ length: 70_000 }, (_, i) => ({ name: `${i}.txt`, data: Buffer.from(String(i)) }));

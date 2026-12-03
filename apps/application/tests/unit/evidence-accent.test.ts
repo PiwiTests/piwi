@@ -23,10 +23,16 @@ const APP_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** The components of the evidence card and of the cluster page's affected tests. */
 const FILES = [
   'app/components/test-case/EvidenceTabs.vue',
+  'app/components/trace/OpenTraceButton.vue',
+  'app/components/trace/TraceActionList.vue',
+  'app/components/trace/TraceActionPage.vue',
+  'app/components/trace/TraceActionCall.vue',
   'app/components/test-case/DebugInEditorButton.vue',
   'app/components/test-case/TimelinePagePanel.vue',
   'app/components/test-case/TimelineToggle.vue',
   'app/components/test-case/FailureTimelineCard.vue',
+  'app/components/test-case/TimelineAxis.vue',
+  'app/components/test-case/TimelineStepList.vue',
   'app/components/test-case/TimelineTypeFilter.vue',
   'app/components/test-case/TimelineDuration.vue',
   'app/components/test-case/StepStatusMark.vue',

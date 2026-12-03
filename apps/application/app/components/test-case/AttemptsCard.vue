@@ -45,6 +45,7 @@ const applicable = computed(() => data.value?.applicable === true);
 // ── Per-kind presentation ──────────────────────────────────────────────────
 const KIND_ICON: Record<AttemptDiffEntry['kind'], string> = {
   error: 'i-lucide-circle-x',
+  'call-log': 'i-lucide-scroll-text',
   network: 'i-lucide-arrow-left-right',
   console: 'i-lucide-terminal',
   step: 'i-lucide-list-checks',

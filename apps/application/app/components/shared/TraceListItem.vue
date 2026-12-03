@@ -4,6 +4,8 @@ import type { TraceInfo } from '~~/types/api';
 const props = withDefaults(
   defineProps<{
     trace: TraceInfo;
+    /** The execution the trace belongs to: Open trace opens its trace view. */
+    testRunsCaseId?: number | null;
     showTime?: boolean;
   }>(),
   {
@@ -11,7 +13,7 @@ const props = withDefaults(
   },
 );
 
-const { name, viewUrl, viewUnavailable, downloadUrl, onView, onDownload } = useTraceLinks(() => props.trace);
+const { name, downloadUrl, onDownload } = useTraceLinks(() => props.trace);
 </script>
 
 <template>
@@ -23,18 +25,7 @@ const { name, viewUrl, viewUnavailable, downloadUrl, onView, onDownload } = useT
       <span v-if="showTime" class="text-xs text-gray-400 shrink-0">{{ formatRelativeTime(trace.createdAt) }}</span>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
-      <UButton
-        :to="viewUrl ?? undefined"
-        target="_blank"
-        icon="i-lucide-bug-play"
-        size="xs"
-        color="neutral"
-        variant="outline"
-        label="Open trace"
-        :disabled="!!viewUnavailable"
-        :title="viewUnavailable ?? undefined"
-        @click="onView"
-      />
+      <OpenTraceButton :trace="trace" :test-runs-case-id="testRunsCaseId" icon="i-lucide-bug-play" />
       <UButton
         :to="downloadUrl ?? undefined"
         target="_blank"

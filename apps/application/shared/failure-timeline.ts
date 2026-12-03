@@ -28,6 +28,7 @@ import {
   type TreeStepLike,
 } from '@piwitests/core/step-tree';
 import { parseCallsiteLocation } from './callsite-location';
+import { joinStepsToActions, type JoinAction } from './step-action-join';
 import type { TimelineResources } from './timeline-resources';
 
 /** The rows a lane groups. `backend` holds log entries attached to a request. */
@@ -86,6 +87,8 @@ export interface TimelineItem {
   ref: TimelineRef;
   /** The failed step, or a request that errored — drawn in the critical color. */
   failed?: boolean;
+  /** Steps only: the action of the execution's trace the step ran as (`call@13`), when the trace holds it. */
+  actionId?: string;
   /** Steps only: the call site the action came from, or null when unknown. */
   origin?: TimelineOrigin | null;
   /** Steps only: the enclosing `test.step` title or method name the action groups under. */
@@ -178,12 +181,10 @@ export interface TimelineTraceAnchor {
   failingActionEnd?: number | null;
 }
 
-/** One trace action's call stack, matched to a step by its call-site `location`. */
-export interface TimelineCallsite {
-  /** `file:line[:col]` of the action's innermost in-project frame. */
-  location: string;
-  /** Frames innermost-first, with function names when the trace recorded them. */
-  frames: Array<{ file: string; line: number; function?: string | null; inProject?: boolean }>;
+/** One action of the execution's trace (`TraceModel`), which a step joins by its title, call site and order. */
+export interface TimelineTraceAction extends JoinAction {
+  /** Its frames innermost-first, with function names when the trace recorded them. */
+  frames?: Array<{ file: string; line: number; function?: string | null; inProject?: boolean }>;
 }
 
 export interface FailureTimelineInput {
@@ -201,8 +202,8 @@ export interface FailureTimelineInput {
   traceAnchor?: TimelineTraceAnchor | null;
   /** The test's spec file (project-relative) — the boundary for the "enclosing method". */
   specFile?: string | null;
-  /** Per-action call stacks from the trace, matched to steps by call-site location. */
-  traceCallsites?: TimelineCallsite[] | null;
+  /** The trace's actions, in order: each step joins its own (`joinStepsToActions`) and takes its frames. */
+  traceActions?: TimelineTraceAction[] | null;
 }
 
 /** The default window reaches this far before the failed step… */
@@ -333,7 +334,7 @@ function normalizeSlashes(path: string): string {
   return path.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
-type CallsiteFrames = TimelineCallsite['frames'];
+type CallsiteFrames = NonNullable<TimelineTraceAction['frames']>;
 type CallsiteIndex = Map<string, Array<{ file: string; frames: CallsiteFrames }>>;
 
 /** A call site's file and line, slashes normalized, the `…/` of a shortened path dropped (column ignored). */
@@ -347,15 +348,21 @@ function bucketKey(file: string, line: number): string {
   return `${file.slice(file.lastIndexOf('/') + 1)}:${line}`;
 }
 
-/** The trace actions' frames, bucketed by `basename:line`; the first action at a call site wins. */
-function indexCallsites(callsites: TimelineCallsite[]): CallsiteIndex {
+/**
+ * The trace actions' frames, bucketed by the `basename:line` of each action's innermost in-project frame, which is
+ * where the reporter records a step's call site; the first action at a call site wins.
+ */
+function indexCallsites(actions: TimelineTraceAction[]): CallsiteIndex {
   const index: CallsiteIndex = new Map();
-  for (const cs of callsites) {
-    const at = callsiteFileLine(cs?.location);
-    if (!at || !Array.isArray(cs.frames)) continue;
+  for (const action of actions) {
+    const frames = Array.isArray(action?.frames) ? action.frames : [];
+    const anchor = frames.find((f) => f.inProject !== false) ?? frames[0];
+    if (!anchor) continue;
+    const at = callsiteFileLine(`${anchor.file}:${anchor.line}`);
+    if (!at) continue;
     const key = bucketKey(at.file, at.line);
     const bucket = index.get(key) ?? [];
-    if (!bucket.some((c) => c.file === at.file)) bucket.push({ file: at.file, frames: cs.frames });
+    if (!bucket.some((c) => c.file === at.file)) bucket.push({ file: at.file, frames });
     index.set(key, bucket);
   }
   return index;
@@ -391,7 +398,7 @@ function framesForStep(location: string | null, index: CallsiteIndex): CallsiteF
  */
 function deriveOrigin(
   location: string | null | undefined,
-  frames: TimelineCallsite['frames'] | null,
+  frames: CallsiteFrames | null,
   specFile: string | null,
 ): TimelineOrigin | null {
   const spec = specFile ? normalizeSlashes(specFile) : null;
@@ -529,8 +536,14 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     return best?.title ?? null;
   };
 
-  // Match each step to a trace action's frames by call-site file:line.
-  const callsites = indexCallsites(asArray(input.traceCallsites) as TimelineCallsite[]);
+  // Each step takes the frames of the trace action it joins; a step the trace holds no action or no stack for, those of
+  // the first action called on its line.
+  const traceActions = (asArray(input.traceActions) as TimelineTraceAction[]).filter(
+    (action) => action != null && typeof action.id === 'string',
+  );
+  const actionIds = joinStepsToActions(steps, traceActions);
+  const actionsById = new Map(traceActions.map((action) => [action.id, action]));
+  const callsites = indexCallsites(traceActions);
   const specFile = typeof input.specFile === 'string' ? input.specFile : null;
 
   let failedStep: FailureTimeline['failedStep'] = null;
@@ -543,7 +556,9 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     const failed = index === failedStepIndex;
     const label = clampLabel(stepLabel(step) || `Step ${index + 1}`);
     const location = typeof step.location === 'string' ? step.location : null;
-    const frames = framesForStep(location, callsites);
+    const actionId = actionIds[index] ?? null;
+    const action = actionId ? actionsById.get(actionId) : undefined;
+    const frames = action?.frames?.length ? action.frames : framesForStep(location, callsites);
     const stepOrigin = deriveOrigin(location, frames, specFile);
     const group = groupTitleFor(at, dur) ?? stepOrigin?.function ?? null;
     const subtitle = typeof step.subtitle === 'string' && step.subtitle.trim().length > 0 ? step.subtitle.trim() : null;
@@ -558,6 +573,7 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
       status: failed ? 'failed' : 'passed',
       kind: 'step',
       ref: { section: 'steps', index },
+      ...(actionId ? { actionId } : {}),
       origin: stepOrigin,
       group,
       ...(subtitle ? { subtitle } : {}),

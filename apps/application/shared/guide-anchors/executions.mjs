@@ -107,10 +107,20 @@ export const EXECUTIONS_ANCHORS = [
     kind: 'action',
     pages: ['/test-run-cases/[id]', '/failure-clusters/[id]'],
     describes:
-      'The Evidence card’s Open trace button, which opens the execution’s Playwright trace in the trace viewer.',
+      'The Evidence card’s Open trace button, which opens the execution’s trace view; its menu opens Playwright’s trace viewer.',
     shownWhen: 'When the run kept a trace of the execution.',
-    doc: 'features/evidence#trace-viewer',
+    doc: 'features/trace-view',
     sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`, expect: CHECKOUT_FAILURE },
+  },
+  {
+    id: 'trace-view-heading',
+    kind: 'page',
+    pages: ['/test-run-cases/[id]/trace'],
+    describes:
+      'The heading line of an execution’s trace view: the execution it reads, Playwright’s trace viewer for the same trace, and its download.',
+    help: 'case.traceView',
+    doc: 'features/trace-view',
+    sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`, expect: CHECKOUT_FAILURE },
   },
   {
     id: 'open-video-review',

@@ -25,6 +25,7 @@ import type { ClusterState } from '#shared/cluster-state';
 import type { NextStep } from '#shared/next-step';
 import type { HeadlinePart } from '#shared/describe-failure';
 import type { PageInteraction } from '#shared/page-interaction';
+import type { CallLogFacts } from '#shared/call-log-facts';
 import type { IssueFilingFailure, KnownIssueRef } from '#shared/handlers/known-issues';
 import type { AccessSummary, InstanceRole } from '#shared/permissions';
 export type { TestMetadata, TestSourceFrame };
@@ -895,7 +896,13 @@ export interface TraceModelAction {
   id: string;
   /** The action it ran inside. */
   parentId?: string;
+  /** The page it ran in: one of `TraceModel.pages`. */
   pageId?: string;
+  /**
+   * Its page's address at each moment the trace captured the page's DOM (before it, at its input, after it), its
+   * credentials and the trace's secret values hidden.
+   */
+  urls?: Partial<Record<TraceSnapshotPhase, string>>;
   kind: TraceActionKind;
   /** The action as a reader knows it (`Click getByRole('button')`), typed text and secrets hidden. */
   title: string;
@@ -909,24 +916,53 @@ export interface TraceModelAction {
   error?: string;
   /** Where the test called it, as the trace records it: an absolute path on the machine that ran the test. */
   location?: { file: string; line: number; column: number };
-  /** What the trace holds for it: a call log, a stack, and the moments its page was captured at. */
+  /** The attachments it made (`testInfo.attach`): their names and types; their bodies are the execution's files. */
+  attachments?: TraceActionAttachment[];
+  /**
+   * Where it acted at its input, in viewport pixels: the box of the element it acted on and the point the mouse went
+   * to, for an action the trace recorded them for (from Playwright 1.63), with the viewport of its browser context.
+   */
+  target?: {
+    box?: { x: number; y: number; width: number; height: number };
+    point?: { x: number; y: number };
+    viewport?: { width: number; height: number };
+  };
+  /**
+   * What the trace holds for it: a call log, a stack, and the moments its page was captured at. For `aria` and
+   * `screen`, `action` is a capture at its input and `after` one taken after the action besides it.
+   */
   has: {
     log: boolean;
     stack: boolean;
     dom: TraceSnapshotPhase[];
-    aria: Array<'before' | 'after'>;
-    screen: Array<'before' | 'after'>;
+    aria: TraceSnapshotPhase[];
+    screen: TraceSnapshotPhase[];
   };
 }
 
-/** Something that happened in a trace outside an action. */
+/**
+ * Something that happened in a trace outside an action: a console message or an uncaught error of a page, what the test
+ * wrote to stdout or stderr, a dialog or a download a page started, a page opened or closed.
+ */
 export interface TraceModelEvent {
-  kind: 'console' | 'page-error';
+  kind: 'console' | 'page-error' | 'stdout' | 'stderr' | 'dialog' | 'download' | 'page-open' | 'page-close';
   /** Epoch ms. */
   at: number;
+  /**
+   * What happened, secrets hidden: a message, what the test wrote, a dialog's message, a download's file name. Empty
+   * for a page opened or closed.
+   */
   text: string;
   /** A console message's level (`log`, `warning`, `error`). */
   level?: string;
+  /** A dialog's type (`alert`, `confirm`, `prompt`, `beforeunload`). */
+  dialogType?: string;
+  /** Where a download came from, secrets hidden. */
+  url?: string;
+  /** The page it happened in. */
+  pageId?: string;
+  /** The page that opened a page (a popup's opener), for `page-open`. */
+  openerPageId?: string;
 }
 
 /** What a trace holds, read from the trace alone: its actions, pages and events, without any page or body. */
@@ -936,6 +972,8 @@ export interface TraceModel {
   sdkLanguage?: string;
   /** The attribute `getByTestId` reads. */
   testIdAttribute?: string;
+  /** The test's timeout in milliseconds, as the runner recorded it. */
+  testTimeout?: number;
   /** Epoch ms of the trace's first and last moment. */
   start: number;
   end: number;
@@ -947,8 +985,12 @@ export interface TraceModel {
     title?: string;
     options: Record<string, unknown>;
   }>;
-  /** Each page an action ran in or a frame showed, with the first moment the trace names it (epoch ms). */
-  pages: Array<{ id: string; firstSeen: number }>;
+  /**
+   * Each page an action ran in, a frame showed or an event named: the first moment the trace names it, the browser
+   * context it belongs to (its index in `contexts`), the page that opened it (a popup's opener) and when it was closed
+   * (epoch ms).
+   */
+  pages: Array<{ id: string; firstSeen: number; context?: number; openerId?: string; closed?: number }>;
   actions: TraceModelAction[];
   /** The action that failed the test, when one did. */
   failingActionId?: string;
@@ -974,10 +1016,43 @@ export interface TraceActionResponse {
   params?: Record<string, unknown>;
   /** Its call log, secrets hidden. */
   log?: string[];
+  /** What its call log says: the element's last state, its retries, what took its pointer events. */
+  facts?: CallLogFacts;
   /** Its whole error, secrets hidden. */
   error?: string;
+  /**
+   * What the call returned, each part of its result as the trace viewer prints it (`value: "Evidence"`,
+   * `page: <Page>`), secrets hidden and a long value cut.
+   */
+  returned?: Record<string, string>;
+  /** An assertion's matcher, what it expected and, when it failed, what it received. */
+  assertion?: TraceAssertion;
   /** Its stack, each frame with its source when the trace embeds it. */
   stack?: TraceCallStackResponse;
+}
+
+/** An assertion of a trace (`expect(locator).toHaveText('Paid')`), as the action's details show it. */
+export interface TraceAssertion {
+  /** Its matcher (`toHaveText`). */
+  matcher?: string;
+  /** Whether it was negated (`expect(…).not.toBeVisible()`). */
+  negated: boolean;
+  /** The element it read, as a Playwright locator. */
+  locator?: string;
+  /** What it expected, as Playwright printed it; hidden when the element holds a secret. */
+  expected?: string;
+  /** What it received, when it failed; hidden when the element holds a secret. */
+  received?: string;
+  /** The timeout it failed after, in milliseconds. */
+  timeoutMs?: number;
+  /** The message the test gave it (`expect(price, 'the mocked price')`). */
+  message?: string;
+}
+
+/** An attachment a trace action made: its body is one of the execution's attachments, by name. */
+export interface TraceActionAttachment {
+  name: string;
+  contentType: string;
 }
 
 /** One request from the trace's HAR-like network stream (headers masked server-side). */
@@ -1018,6 +1093,11 @@ export interface TraceNetworkResponse {
   timelineDuration?: number;
   /** Failing action's window on the same relative timeline, for shading. */
   failingWindow?: { start: number; end: number } | null;
+  /**
+   * The timeline's zero (its first request) on the clock of the trace model's actions, in ms: a request starts at
+   * `origin + start`. Absent when the requests' clock and the actions' cannot be matched.
+   */
+  origin?: number;
   truncated?: boolean;
   totalBeforeCap?: number;
 }

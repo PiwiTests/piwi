@@ -34,7 +34,7 @@ import { sanitizeExecutionResources } from '../resource-report';
 import { FAILED_STATUS_KEYS, finalAttempts, finalAttemptsOfRuns, isFailedStatus, ranTest } from '../utils/test-counts';
 import { flakyRate, passRate, passRatePercent } from '../utils/pass-rate';
 import { finalAttemptSql, recentFlakySql, testCaseAggregates } from './test-case-aggregates';
-import { buildFailureTimeline, type FailureTimeline, type TimelineCallsite } from '../failure-timeline';
+import { buildFailureTimeline, type FailureTimeline, type TimelineTraceAction } from '../failure-timeline';
 import { timelineResources, type TimelineResources } from '../timeline-resources';
 import { readResourceReport } from './resource-reports';
 import {
@@ -54,7 +54,7 @@ import {
 import { parsePlaywrightError } from '../error-parse';
 import { failingStepParams } from '../describe-failure';
 import { failureHookContext, type FailureHookContext, type TreeStepLike } from '../step-tree';
-import { diffAttempts, type AttemptDiffEntry, type AttemptEvidence } from '../attempt-diff';
+import { diffAttempts, type AttemptCallLogs, type AttemptDiffEntry, type AttemptEvidence } from '../attempt-diff';
 import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { getEnvironmentDiff } from '../../server/utils/environment-diff';
 import { getPageDiff } from '../../server/utils/page-diff';
@@ -893,9 +893,10 @@ export async function getLastPassPageState(
  * the pure `buildFailureTimeline`; shared by the REST endpoint and the demo
  * mirror. Returns an empty timeline when the execution does not exist.
  *
- * Callers may pass `traceCallsites` (parsed from the stored trace, server-side)
- * to attach function names and the caller chain to each action; without them,
- * call sites come from the reporter's own `location` (file and line only).
+ * Callers may pass `traceActions` (the stored trace's actions with their call
+ * stacks): each step joins its own action (`joinStepsToActions`), whose id it
+ * carries and whose function names and caller chain it shows; without them, call
+ * sites come from the reporter's own `location` (file and line only).
  *
  * The stored trace records action times on a monotonic clock the execution's
  * epoch timestamps cannot be mixed with, so no trace anchor is fed here —
@@ -908,7 +909,7 @@ export async function getLastPassPageState(
 export async function getFailureTimeline(
   db: DrizzleDB,
   id: number,
-  opts: { traceCallsites?: TimelineCallsite[] | null } = {},
+  opts: { traceActions?: TimelineTraceAction[] | null } = {},
 ): Promise<FailureTimeline> {
   const [trc] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!trc) return buildFailureTimeline({});
@@ -938,7 +939,7 @@ export async function getFailureTimeline(
     consoleLogs: trc.consoleLogs,
     dialogs: trc.dialogs,
     specFile: testCase?.filePath ?? null,
-    traceCallsites: opts.traceCallsites ?? null,
+    traceActions: opts.traceActions ?? null,
     networkRequests: requests,
   });
   timeline.resources = await executionTimelineResources(db, trc, timeline);
@@ -1445,6 +1446,12 @@ async function loadAttemptEvidence(
   };
 }
 
+/** What the attempt diff reads besides the database: an attempt's trace, which the server and the demo each read. */
+export interface AttemptDiffPorts {
+  /** What the call log of each action of an execution's trace says; null when it kept none. */
+  callLogs?: (executionId: number) => Promise<AttemptCallLogs | null>;
+}
+
 /**
  * Diff the failing and passing attempts of one flaky execution. The per-attempt
  * outcomes come from the row's `attempts` JSON (recorded on every attempt row);
@@ -1461,7 +1468,11 @@ async function loadAttemptEvidence(
  * attempt or no failing/passing pair exists. Shared by the REST endpoint and
  * the demo mirror. Never 404s: "not applicable" is a valid answer.
  */
-export async function getAttemptDiff(db: DrizzleDB, id: number): Promise<AttemptDiffResult> {
+export async function getAttemptDiff(
+  db: DrizzleDB,
+  id: number,
+  ports: AttemptDiffPorts = {},
+): Promise<AttemptDiffResult> {
   const [current] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!current) return { applicable: false, reason: 'not-found', attempts: [], differences: [] };
 
@@ -1544,12 +1555,28 @@ export async function getAttemptDiff(db: DrizzleDB, id: number): Promise<Attempt
 
   const evidenceFor = async (attempt: AttemptMeta): Promise<AttemptEvidence> => {
     const row = rowByRetry.get(attempt.retry);
-    if (row) return loadAttemptEvidence(db, row);
     // The attempt was not stored as its own row — only its recorded duration is known.
-    return { error: null, duration: attempt.duration ?? null };
+    return row ? loadAttemptEvidence(db, row) : { error: null, duration: attempt.duration ?? null };
+  };
+  const callLogsFor = (attempt: AttemptMeta): Promise<AttemptCallLogs | null> => {
+    const row = rowByRetry.get(attempt.retry);
+    return row && ports.callLogs ? ports.callLogs(row.id).catch(() => null) : Promise.resolve(null);
+  };
+  // The failing attempt's trace is read only when the pass kept one: compared with nothing, it says nothing.
+  const callLogs = async (): Promise<[AttemptCallLogs | null, AttemptCallLogs | null]> => {
+    const passingLogs = await callLogsFor(passing);
+    return passingLogs ? [await callLogsFor(failing), passingLogs] : [null, null];
   };
 
-  const [failingEvidence, passingEvidence] = await Promise.all([evidenceFor(failing), evidenceFor(passing)]);
+  const [failingEvidence, passingEvidence, [failingLogs, passingLogs]] = await Promise.all([
+    evidenceFor(failing),
+    evidenceFor(passing),
+    callLogs(),
+  ]);
+  if (failingLogs && passingLogs) {
+    failingEvidence.callLogs = failingLogs;
+    passingEvidence.callLogs = passingLogs;
+  }
 
   const differences = diffAttempts(failingEvidence, passingEvidence);
 

@@ -1,0 +1,31 @@
+{"type": "context-options", "origin": "library", "browserName": "chromium", "platform": "linux", "wallTime": 1796200000000, "monotonicTime": 1000, "playwrightVersion": "1.65.1", "sdkLanguage": "javascript", "options": {"viewport": {"width": 1280, "height": 720}}}
+{"type": "before", "callId": "call@1", "startTime": 1100, "class": "Frame", "method": "goto", "params": {"url": "https://shop.test/checkout"}, "pageId": "page@1"}
+{"type": "log", "callId": "call@1", "time": 1101, "message": "navigating to \"https://shop.test/checkout\", waiting until \"load\""}
+{"type": "after", "callId": "call@1", "endTime": 1300}
+{"type": "before", "callId": "call@2", "startTime": 1400, "class": "Frame", "method": "click", "params": {"selector": "internal:role=button[name=\"Pay\"i]", "strict": true}, "pageId": "page@1"}
+{"type": "log", "callId": "call@2", "time": 1401, "message": "waiting for getByRole('button', { name: 'Pay' })"}
+{"type": "log", "callId": "call@2", "time": 1411, "message": "  locator resolved to <button disabled id=\"pay\">Pay</button>"}
+{"type": "log", "callId": "call@2", "time": 1421, "message": "attempting click action"}
+{"type": "log", "callId": "call@2", "time": 1431, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1441, "message": "  element is not enabled"}
+{"type": "log", "callId": "call@2", "time": 1451, "message": "retrying click action"}
+{"type": "log", "callId": "call@2", "time": 1461, "message": "  waiting 20ms"}
+{"type": "log", "callId": "call@2", "time": 1471, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1481, "message": "  element is not enabled"}
+{"type": "log", "callId": "call@2", "time": 1491, "message": "retrying click action"}
+{"type": "log", "callId": "call@2", "time": 1501, "message": "  waiting 100ms"}
+{"type": "log", "callId": "call@2", "time": 1511, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1521, "message": "  element is not enabled"}
+{"type": "log", "callId": "call@2", "time": 1531, "message": "retrying click action"}
+{"type": "log", "callId": "call@2", "time": 1541, "message": "  waiting 100ms"}
+{"type": "log", "callId": "call@2", "time": 1551, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1561, "message": "  element is not enabled"}
+{"type": "log", "callId": "call@2", "time": 1571, "message": "retrying click action"}
+{"type": "log", "callId": "call@2", "time": 1581, "message": "  waiting 500ms"}
+{"type": "log", "callId": "call@2", "time": 1591, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1601, "message": "  element is not enabled"}
+{"type": "log", "callId": "call@2", "time": 1611, "message": "retrying click action"}
+{"type": "log", "callId": "call@2", "time": 1621, "message": "  waiting 500ms"}
+{"type": "log", "callId": "call@2", "time": 1631, "message": "  waiting for element to be visible, enabled and stable"}
+{"type": "log", "callId": "call@2", "time": 1641, "message": "  element is not enabled"}
+{"type": "after", "callId": "call@2", "endTime": 9400, "error": {"message": "Timeout 8000ms exceeded.", "name": "TimeoutError"}}

@@ -54,10 +54,11 @@
  * The axis data comes pre-built from `/timeline` (the pure `buildFailureTimeline`);
  * step detail (error, params, duration) comes from the `steps` prop. Times
  * shown are relative to the failure moment (`t+0`), so the axis and the table read
- * against the same anchor.
+ * against the same anchor. The axis is `TimelineAxis` and the list
+ * `TimelineStepList`: the card holds the window, the type filter, the toggles,
+ * the full-screen frames and the rows the list shows.
  */
 import type { FailureTimeline, TimelineItem, TimelineLane, TimelineLanes } from '#shared/failure-timeline';
-import { isPageErrorType } from '#shared/console-entries';
 import type { AttachmentInfo, PerformanceStep } from '~~/types/api';
 import { useClusterSectionLocator } from '~/composables/useClusterSectionLocator';
 import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
@@ -72,21 +73,15 @@ import {
   timelineItemSeverity,
 } from '~/utils/timeline-type-filter';
 import SectionCard from '../shared/SectionCard.vue';
-import ChartTooltip from '../shared/ChartTooltip.vue';
 import ChartLegend from '../shared/ChartLegend.vue';
-import OpenInIdeLink from '../shared/OpenInIdeLink.vue';
-import StepLabel from './StepLabel.vue';
-import StepStatusMark from './StepStatusMark.vue';
-import StepParams from './StepParams.vue';
-import TimelineDuration from './TimelineDuration.vue';
+import TimelineAxis from './TimelineAxis.vue';
+import TimelineStepList from './TimelineStepList.vue';
 import TimelineTypeFilter from './TimelineTypeFilter.vue';
-import TimelinePagePanel from './TimelinePagePanel.vue';
 import TimelineToggle from './TimelineToggle.vue';
-import TimelineRowThumbnail from './TimelineRowThumbnail.vue';
 import { executionFailed } from '#shared/file-classify';
 import { resolveLocationRoot, stepLocations, stripLocationRoot } from '#shared/locator-chain';
-import { timelinePauseSpans, type TimelinePause } from '#shared/failure-timeline';
-import type { StepFailureRole, StepPhase } from '#shared/step-tree';
+import { timelinePauseSpans } from '#shared/failure-timeline';
+import type { StepPhase } from '#shared/step-tree';
 import { durationStandout } from '#shared/duration-standout';
 import {
   barPlace,
@@ -98,32 +93,33 @@ import {
   sectionSummaryText,
   stepsTrack,
   testTrack,
-  windowCutText,
-  windowCuts,
   type BarPlace,
   type BarTrack,
   type TimelineCitation,
-  type WindowCuts,
+  type TimelineEntry,
+  type TimelineEventEntry,
+  type TimelineSection,
+  type TimelineSectionEntry,
+  type TimelineStepEntry,
 } from '~/utils/timeline-rows';
 import type { LightboxImage, LightboxSubject } from '~/utils/lightbox';
 import {
   MAX_SCREEN_LANES,
-  clampFrameAspect,
-  frameAspect,
   frameIndexAt,
-  frameTiles,
-  pageInFront,
   placeTraceFrames,
-  stepFrames,
-  subjectMoment,
-  type PageSubject,
   type PageView,
   type PlacedFramePage,
+  type ScreenFrames,
 } from '~/utils/timeline-frames';
-import { orderedStepParams, pausedOverlap, stepLabel } from '@piwitests/core/step-analysis';
-import { formatTimelineTime, pauseReasonText } from '~/utils/timeline';
-import { RESOURCE_TRACK_COLOR, seriesPaths } from '~/utils/resource-tracks';
-import { resourceFacts, timelineResourceRows } from '~/utils/timeline-resource-rows';
+import {
+  callSpans,
+  formatAxisTick,
+  formatFromFailure,
+  pausesInWindow,
+  stepLabelAt,
+  type TimelineDomain,
+} from '~/utils/timeline-axis';
+import { pausedOverlap, stepLabel } from '@piwitests/core/step-analysis';
 
 const props = defineProps<{
   testRunsCaseId: number;
@@ -282,38 +278,9 @@ const shownLanes = computed<TimelineLanes>(() => {
 });
 const visibleLanes = computed<TimelineLane[]>(() => TIMELINE_TYPES.filter((lane) => shownLanes.value[lane].length > 0));
 
-// ── SVG geometry ─────────────────────────────────────────────────────────────
-const LABEL_W = 62;
-const PAD_R = 12;
-const TOP = 8;
-const LANE_H = 22;
-const AXIS_H = 18;
-
-const CALL_BAND_H = 16;
-const PAUSE_BAND_H = 16;
-
-const wrapper = ref<HTMLElement | null>(null);
-const { width } = useElementSize(wrapper);
-const svgWidth = computed(() => Math.max(0, width.value));
-const plotLeft = LABEL_W;
-const plotRight = computed(() => Math.max(plotLeft + 1, svgWidth.value - PAD_R));
-const plotWidth = computed(() => plotRight.value - plotLeft);
-// The "Calls" band sits above the lanes when at least one shown step has a call site, and the "Paused" band under it
-// when a stop is in the window.
-const hasCallBand = computed(() => shownLanes.value.steps.some((s) => s.origin != null || s.group != null));
-const shownPauses = computed<TimelinePause[]>(() =>
-  (data.value?.pauses ?? []).filter((p) => p.at + p.duration >= domain.value.start && p.at <= domain.value.end),
-);
-const hasPauseBand = computed(() => shownPauses.value.length > 0);
-const pauseBandTop = computed(() => bandsTop.value + (hasCallBand.value ? CALL_BAND_H : 0));
-const bandH = computed(() => (hasCallBand.value ? CALL_BAND_H : 0) + (hasPauseBand.value ? PAUSE_BAND_H : 0));
-const lanesTop = computed(() => bandsTop.value + bandH.value);
-
 // ── Screen lanes ─────────────────────────────────────────────────────────────
-// The trace's screencast on top of the axis, one lane per page: each tile shows
-// the page as it was at the tile's middle, dimmed when no new frame was painted
-// since the tile before. Hovering a lane shows the page at that moment, a click
-// opens the frames full screen there. On while the trace has frames, until the
+// The trace's screencast on top of the axis, one lane per page, and the page
+// each row of the list can show. On while the trace has frames, until the
 // viewer turns it off (kept per browser).
 const { data: framesData, frameUrl } = useTraceFrames(
   () => props.testRunsCaseId,
@@ -326,122 +293,19 @@ const framePages = computed<PlacedFramePage[]>(() => {
 });
 const showScreen = useLocalStorage('piwi-failure-timeline-screen', true, { initOnMounted: true });
 const screenOn = computed(() => showAxis.value && showScreen.value && framePages.value.length > 0);
-/** The list is an even sample of the frames: no tile or line may say no new frame was painted. */
-const framesSampled = computed(() => framesData.value?.capped === true);
-const SCREEN_TILE_H = 44;
-const SCREEN_LANE_H = SCREEN_TILE_H + 6;
-const screenAspect = computed(() => frameAspect(framePages.value));
-const bandsTop = computed(() => TOP + (screenOn.value ? framePages.value.length * SCREEN_LANE_H : 0));
-function screenLaneTop(page: number): number {
-  return TOP + page * SCREEN_LANE_H;
-}
-function screenLaneLabel(page: number): string {
-  return framePages.value.length > 1 ? `Page ${page + 1}` : 'Screen';
-}
-const screenTiles = computed(() => {
-  const count = Math.max(1, Math.floor(plotWidth.value / (SCREEN_TILE_H * screenAspect.value)));
-  const w = plotWidth.value / count;
-  return framePages.value.map((page) => {
-    const shown = frameTiles(page.frames, domain.value, count);
-    return shown.map((frame, i) => ({
-      x: plotLeft + i * w,
-      w,
-      src: frame >= 0 ? frameUrl(page.frames[frame]!.name) : null,
-      repeat: !framesSampled.value && i > 0 && frame === shown[i - 1],
-    }));
-  });
-});
+/** The frames the axis and the list show, while the Screen lanes are on. */
+const screenFrames = computed<ScreenFrames | null>(() =>
+  screenOn.value ? { pages: framePages.value, url: frameUrl, sampled: framesData.value?.capped === true } : null,
+);
 
-/** The innermost step running at a moment, as its label. */
-function stepLabelAt(at: number): string | null {
-  let best: TimelineItem | null = null;
-  for (const step of data.value?.lanes.steps ?? []) {
-    const d = step.duration ?? 0;
-    if (step.at <= at && at <= step.at + d && (!best || d < (best.duration ?? 0))) best = step;
-  }
-  return best?.label ?? null;
+/** A moment from the failure, as the axis and the list word it. */
+function formatRel(at: number): string {
+  return formatFromFailure(at, data.value?.failureAt ?? 0);
 }
 
 /** The frame a page showed at the failure. */
 function failureFrame(page: PlacedFramePage): number {
   return data.value ? frameIndexAt(page.frames, data.value.failureAt) : -1;
-}
-
-interface FrameHover {
-  src: string;
-  /** The moment under the pointer. */
-  at: number;
-  /** When the frame shown then was painted. */
-  paintedAt: number;
-  step: string | null;
-  atFailure: boolean;
-  aspect: number;
-}
-const hoveredFrame = ref<FrameHover | null>(null);
-// Mutated in place: only the floating element reads its coordinates, so a pointer move redraws it alone.
-const framePos = reactive({ x: 0, y: 0 });
-const FRAME_PREVIEW_W = 260;
-/** The preview's height: its 240 px image at the frame's aspect, and three lines. */
-function framePreviewHeight(aspect: number): number {
-  return 240 / aspect + 90;
-}
-/** Place a floating element beside the pointer, flipped to stay inside the window. */
-function placeFloating(pos: { x: number; y: number }, event: MouseEvent, width: number, height: number): void {
-  const margin = 8;
-  let x = event.clientX + 14;
-  if (x + width > window.innerWidth - margin) x = event.clientX - 14 - width;
-  let y = event.clientY + 14;
-  if (y + height > window.innerHeight - margin) y = event.clientY - 14 - height;
-  pos.x = Math.max(margin, x);
-  pos.y = Math.max(margin, y);
-}
-function hideFrame(): void {
-  hoveredFrame.value = null;
-}
-
-/** The plot x of a pointer event, held to the plot. */
-function plotXOf(event: MouseEvent): number {
-  const svg = (event.currentTarget as Element).closest('svg');
-  const box = svg?.getBoundingClientRect();
-  const x = box ? event.clientX - box.left : plotLeft;
-  return Math.max(plotLeft, Math.min(plotRight.value, x));
-}
-function atOfX(x: number): number {
-  const { start, end } = domain.value;
-  return start + ((x - plotLeft) / plotWidth.value) * (end - start);
-}
-
-function onScreenMove(event: MouseEvent, pageIndex: number): void {
-  if (drag.active) return;
-  const page = framePages.value[pageIndex];
-  const x = plotXOf(event);
-  const at = atOfX(x);
-  const index = page ? frameIndexAt(page.frames, at) : -1;
-  if (!page || index < 0) {
-    hideFrame();
-    return;
-  }
-  const frame = page.frames[index]!;
-  const aspect = clampFrameAspect(
-    frame.width > 0 && frame.height > 0 ? frame.width / frame.height : screenAspect.value,
-  );
-  placeFloating(framePos, event, FRAME_PREVIEW_W, framePreviewHeight(aspect));
-  if (hoveredFrame.value?.paintedAt === frame.at && hoveredFrame.value.src === frameUrl(frame.name)) {
-    hoveredFrame.value.at = at;
-    hoveredFrame.value.step = stepLabelAt(at);
-    return;
-  }
-  hoveredFrame.value = {
-    src: frameUrl(frame.name),
-    at,
-    paintedAt: frame.at,
-    step: stepLabelAt(at),
-    atFailure: index === failureFrame(page),
-    aspect,
-  };
-}
-function onScreenLeave(): void {
-  hideFrame();
 }
 
 // The frames of one page full screen, from the one a click or a key picked.
@@ -454,7 +318,7 @@ const lightboxImages = computed<LightboxImage[]>(() => {
     src: frameUrl(frame.name),
     name: `Page at ${formatRel(frame.at)}`,
     failed: i === atFailure,
-    step: stepLabelAt(frame.at),
+    step: stepLabelAt(data.value?.lanes.steps ?? [], frame.at),
     error: i === atFailure ? props.error || null : null,
   }));
 });
@@ -462,219 +326,41 @@ const lightboxIndex = computed<number | null>({
   get: () => lightbox.value?.index ?? null,
   set: (index) => (lightbox.value = index == null || !lightbox.value ? null : { ...lightbox.value, index }),
 });
-function openScreenAt(event: MouseEvent, pageIndex: number): void {
-  const page = framePages.value[pageIndex];
-  if (!page) return;
-  hideFrame();
-  lightbox.value = { page: pageIndex, index: Math.max(0, frameIndexAt(page.frames, atOfX(plotXOf(event)))) };
-}
-/** From the keyboard, a lane opens on the page at the failure. */
-function openScreenAtFailure(pageIndex: number): void {
-  const page = framePages.value[pageIndex];
-  if (page) lightbox.value = { page: pageIndex, index: Math.max(0, failureFrame(page)) };
+function openFrame(page: number, index: number): void {
+  lightbox.value = { page, index };
 }
 
-// ── Drag to zoom ─────────────────────────────────────────────────────────────
-// A mouse drag across the plot zooms the axis and the table to the range it
-// covers; the click that ends a drag opens nothing.
-const drag = reactive({ from: null as number | null, to: 0, active: false });
-let dragEnded = false;
-function onPlotDown(event: PointerEvent): void {
-  if (event.button !== 0 || event.pointerType !== 'mouse') return;
-  const box = (event.currentTarget as SVGSVGElement).getBoundingClientRect();
-  const x = event.clientX - box.left;
-  const y = event.clientY - box.top;
-  if (x < plotLeft || x > plotRight.value || y < TOP || y > marksBottom.value) return;
-  Object.assign(drag, { from: x, to: x, active: false });
+// ── Zoom and the window's shade ──────────────────────────────────────────────
+/** A moment of the zoomed range, as the axis's ticks word it. */
+function formatTick(at: number): string {
+  return formatAxisTick(at, data.value?.failureAt ?? 0, domain.value);
 }
-function onPlotPointerMove(event: PointerEvent): void {
-  onPlotMove(event);
-  if (drag.from == null) return;
-  if ((event.buttons & 1) === 0) {
-    // The button came up outside the axis: the drag is over without a zoom.
-    Object.assign(drag, { from: null, active: false });
-    return;
-  }
-  drag.to = plotXOf(event);
-  if (!drag.active && Math.abs(drag.to - drag.from) > 4) {
-    drag.active = true;
-    (event.currentTarget as SVGSVGElement).setPointerCapture(event.pointerId);
-    hide();
-    onScreenLeave();
-  }
-}
-function onPlotUp(): void {
-  if (drag.from != null && drag.active) {
-    const a = Math.min(drag.from, drag.to);
-    const b = Math.max(drag.from, drag.to);
-    if (b - a >= 8) zoom.value = { start: atOfX(a), end: atOfX(b) };
-    dragEnded = true;
-    setTimeout(() => (dragEnded = false), 0);
-  }
-  Object.assign(drag, { from: null, active: false });
-}
-function onPlotClickCapture(event: MouseEvent): void {
-  if (!dragEnded) return;
-  dragEnded = false;
-  event.stopPropagation();
-}
-const brush = computed(() =>
-  drag.active && drag.from != null ? { x: Math.min(drag.from, drag.to), w: Math.abs(drag.to - drag.from) } : null,
-);
-const lanesHeight = computed(() => visibleLanes.value.length * LANE_H);
+/** The default window, shaded in the whole-test view. */
+const windowShade = computed<TimelineDomain | null>(() => {
+  const tl = data.value;
+  if (!tl || zoom.value || mode.value !== 'whole' || tl.window.end <= tl.window.start) return null;
+  return { start: tl.window.start, end: tl.window.end };
+});
 
 // ── Resources rows ───────────────────────────────────────────────────────────
 // Off until the viewer turns them on: what the test's worker and its browsers
 // used while it ran, and the pages open in that worker, under the lanes.
-const RESOURCE_ROW_H = 20;
-const showResources = useLocalStorage('piwi-failure-timeline-resources', false, { initOnMounted: true });
-const resourceRows = computed(() => timelineResourceRows(data.value?.resources));
-const resourcesOn = computed(() => showResources.value && resourceRows.value.length > 0);
-const resourcesTop = computed(() => lanesTop.value + lanesHeight.value);
-const resourcesHeight = computed(() => (resourcesOn.value ? resourceRows.value.length * RESOURCE_ROW_H : 0));
-const resourceFillHeight = RESOURCE_ROW_H - 4;
-const resourcePaths = computed(() =>
-  resourceRows.value.map((row) => seriesPaths(row.points, row.yMax, row.step, resourceFillHeight)),
-);
-const resourceFactsText = computed(() => resourceFacts(data.value?.resources).join(' · '));
-const resourcesClipId = `failure-timeline-resources-${useId()}`;
-/** The rows' paths are built in ms; this places them on the window at the current width. */
-function resourceTransform(index: number): string {
-  const { start, end } = domain.value;
-  const k = end > start ? plotWidth.value / (end - start) : 0;
-  return `translate(${plotLeft - start * k}, ${resourcesTop.value + index * RESOURCE_ROW_H + 2}) scale(${k}, 1)`;
-}
-// The moment under the pointer while the rows show, anywhere over the plot, the lanes included. Only the cursor
-// reads it, so a pointer move redraws the cursor and not the card.
-const cursorState = reactive({ on: false, x: 0, clientX: 0, at: 0 });
-function onPlotMove(event: MouseEvent): void {
-  const svg = event.currentTarget as SVGSVGElement;
-  const box = svg.getBoundingClientRect();
-  const x = event.clientX - box.left;
-  const y = event.clientY - box.top;
-  if (!resourcesOn.value || x < plotLeft || x > plotRight.value || y < TOP || y > marksBottom.value) {
-    cursorState.on = false;
-    return;
-  }
-  const { start, end } = domain.value;
-  Object.assign(cursorState, {
-    on: true,
-    x,
-    clientX: event.clientX,
-    at: start + ((x - plotLeft) / plotWidth.value) * (end - start),
-  });
-}
+const {
+  show: showResources,
+  rows: resourceRows,
+  on: resourcesOn,
+  shownRows: shownResourceRows,
+  factsText: resourceFactsText,
+} = useTimelineResources(() => data.value?.resources);
 
-const marksBottom = computed(() => resourcesTop.value + resourcesHeight.value);
-const svgHeight = computed(() => marksBottom.value + AXIS_H);
-
-function xOf(at: number): number {
-  const { start, end } = domain.value;
-  const t = end > start ? (at - start) / (end - start) : 0;
-  return plotLeft + Math.max(0, Math.min(1, t)) * plotWidth.value;
-}
-
-/** Clamped {x, w} for a bar spanning [at, at+dur], never spilling past the plot. */
-function barRect(at: number, dur: number): { x: number; w: number } {
-  const x = xOf(at);
-  const end = xOf(at + Math.max(0, dur));
-  return { x, w: Math.max(2, end - x) };
-}
-
-function laneY(lane: TimelineLane): number {
-  return lanesTop.value + visibleLanes.value.indexOf(lane) * LANE_H;
-}
-
-/** Which edges of the window cut an item's bar: it started before the window, or runs on past it. */
-function barCuts(item: TimelineItem): WindowCuts {
-  return windowCuts(item, domain.value);
-}
-
-// A cut bar ends in a small arrow just outside the plot, on the side it continues.
-const CUT_SIDES = ['start', 'end'] as const;
-const CUT_ARROW_W = 5;
-function cutArrowPath(side: 'start' | 'end', laneTop: number): string {
-  const top = laneTop + 4;
-  const mid = laneTop + LANE_H / 2;
-  const bottom = laneTop + LANE_H - 4;
-  if (side === 'end') {
-    const x = plotRight.value + 2;
-    return `M ${x} ${top} L ${x + CUT_ARROW_W} ${mid} L ${x} ${bottom} Z`;
-  }
-  const x = plotLeft - 2;
-  return `M ${x} ${top} L ${x - CUT_ARROW_W} ${mid} L ${x} ${bottom} Z`;
-}
-
-const failureX = computed(() => (data.value ? xOf(data.value.failureAt) : 0));
-const failureInView = computed(
-  () => data.value != null && data.value.failureAt >= domain.value.start && data.value.failureAt <= domain.value.end,
-);
-const windowShade = computed(() => {
-  const tl = data.value;
-  if (!tl || zoom.value || mode.value !== 'whole' || tl.window.end <= tl.window.start) return null;
-  const x = xOf(tl.window.start);
-  return { x, w: Math.max(1, xOf(tl.window.end) - x) };
-});
-
-// ── Axis ticks (relative to the failure moment) ──────────────────────────────
-// Precision scales with the magnitude: tenths of a second when close, then
-// whole seconds, minutes and hours — so a far-off offset reads as `t+3h`, never
-// a spurious `t+10755.8s`.
-function formatRel(at: number): string {
-  const failureAt = data.value?.failureAt ?? 0;
-  const d = (at - failureAt) / 1000;
-  const a = Math.abs(d);
-  if (a < 0.05) return 't+0';
-  const sign = d < 0 ? '-' : '+';
-  let mag: string;
-  if (a < 10) mag = `${a.toFixed(1)}s`;
-  else if (a < 90) mag = `${Math.round(a)}s`;
-  else if (a < 3600) mag = `${Math.round(a / 60)}m`;
-  else mag = `${Math.round(a / 3600)}h`;
-  return `t${sign}${mag}`;
-}
-
-const ticks = computed(() => {
-  const { start, end } = domain.value;
-  const count = 5;
-  return Array.from({ length: count }, (_, i) => start + ((end - start) * i) / (count - 1));
-});
-/** Each tick's label, blank where it would repeat the one before (a short window rounds several to `t+0`). */
-const tickLabels = computed(() =>
-  ticks.value.map((tick, i, all) => {
-    const label = formatTick(tick);
-    return i > 0 && formatTick(all[i - 1]!) === label ? '' : label;
-  }),
-);
-/** A moment on the axis: in a window under 10 s, in seconds as precise as the window needs. */
-function formatTick(at: number): string {
-  const span = domain.value.end - domain.value.start;
-  if (span >= 10_000) return formatRel(at);
-  const digits = span < 1_000 ? 2 : 1;
-  const text = (Math.abs(at - (data.value?.failureAt ?? 0)) / 1000).toFixed(digits);
-  if (Number(text) === 0) return 't+0';
-  return `t${at < (data.value?.failureAt ?? 0) ? '-' : '+'}${text}s`;
-}
-
-// ── Marks and colors ─────────────────────────────────────────────────────────
-// A failure or an error takes the failed outcome color, a warning the warning
-// tone; every other mark keeps its lane's hue.
-function pointClass(item: TimelineItem): string {
-  const severity = timelineItemSeverity(item);
-  if (severity === 'error') return 'fill-status-failed';
-  if (severity === 'warning') return 'fill-warning';
-  return item.kind === 'backend' ? 'fill-violet-500' : 'fill-gray-400 dark:fill-gray-500';
-}
-function stepClass(item: TimelineItem): string {
-  return item.failed ? 'fill-status-failed' : 'fill-gray-300 dark:fill-gray-600';
-}
-function networkClass(item: TimelineItem): string {
-  return item.failed ? 'fill-status-failed' : 'fill-sky-400/80 dark:fill-sky-500/70';
-}
-
+// ── The key ──────────────────────────────────────────────────────────────────
 const WARNING_COLOR = 'var(--ui-warning)';
 
 const PAUSED_COLOR = 'rgb(107, 114, 128)';
+
+// The axis draws the Calls band when a shown step has a call site, and the Paused band when a stop is in the window.
+const hasCallBand = computed(() => callSpans(shownLanes.value.steps).length > 0);
+const hasPauseBand = computed(() => pausesInWindow(data.value?.pauses ?? [], domain.value).length > 0);
 
 const legendItems = computed(() => {
   const items: { color: string; label: string }[] = [];
@@ -703,77 +389,17 @@ const markKeyItems = computed(() => {
   return items;
 });
 
-// ── Tooltip ──────────────────────────────────────────────────────────────────
-const { data: hovered, pos, show, move, hide } = useChartTooltip<TimelineItem>();
-
-// A mark the type filter removes fires no mouseleave, so its tooltip goes with it.
-watch(hiddenTypeSet, () => hide());
-
-/** What the hovered bar's tooltip says about the window cutting it, if it does. */
-const hoveredCutText = computed(() => (hovered.value ? windowCutText(barCuts(hovered.value)) : null));
-
-function kindTag(item: TimelineItem): string {
-  if (item.kind === 'console' && isPageErrorType(item.status)) return 'page error';
-  if (item.kind === 'console') return `console ${item.status ?? ''}`.trim();
-  if (item.kind === 'backend') return `backend ${item.status ?? ''}`.trim();
-  if (item.kind === 'dialogs') return `dialog ${item.status ?? ''}`.trim();
-  return '';
-}
-
-// ── Call context (which method / test.step each action came from) ─────────────
-function basename(file: string): string {
-  const parts = file.split('/').filter(Boolean);
-  return parts[parts.length - 1] ?? file;
-}
-/** The band/group key: the method or test.step title, else the call-site file. */
-function callKey(item: TimelineItem): string | null {
-  return item.group ?? item.origin?.file ?? null;
-}
-function callLabel(item: TimelineItem): string {
-  return item.group ?? (item.origin ? basename(item.origin.file) : '');
-}
-/** Runs of consecutive shown steps that share a call site, drawn as one span in the band. */
-const callSpans = computed(() => {
-  const steps = shownLanes.value.steps;
-  const spans: Array<{
-    id: string;
-    key: string;
-    label: string;
-    start: number;
-    end: number;
-    origin: TimelineItem['origin'];
-  }> = [];
-  let cur: (typeof spans)[number] | null = null;
-  for (const step of steps) {
-    const key = callKey(step);
-    if (key == null) {
-      cur = null;
-      continue;
-    }
-    const end = step.at + (step.duration ?? 0);
-    if (cur && cur.key === key) {
-      cur.end = Math.max(cur.end, end);
-    } else {
-      cur = { id: step.id, key, label: callLabel(step), start: step.at, end, origin: step.origin ?? null };
-      spans.push(cur);
-    }
-  }
-  return spans;
-});
-
-function bandTitle(span: { label: string; origin: TimelineItem['origin'] }): string {
-  const where = span.origin ? ` · ${displayLocation(`${span.origin.file}:${span.origin.line}`)}` : '';
-  return `${span.label}${where}`;
-}
-
-// ── Stops at the pause bar ───────────────────────────────────────────────────
-const pausedPatternId = `failure-timeline-paused-${useId()}`;
-
-/** A stop's band, named on hover: why it stopped, the call it held, where, and how long. */
-function pauseTitle(pause: TimelinePause): string {
-  const where = pause.location ? ` · ${displayLocation(pause.location.replace(/:\d+$/, ''))}` : '';
-  return `${pauseReasonText(pause.reason)} · ${pause.label}${where} · ${formatDuration(pause.duration)}`;
-}
+// ── Hover across the axis and the list ───────────────────────────────────────
+// Hovering a row marks its bar on the axis, and hovering a bar marks its row.
+const hotItemId = ref<string | null>(null);
+const markedItemId = ref<string | null>(null);
+watch(
+  () => props.testRunsCaseId,
+  () => {
+    hotItemId.value = null;
+    markedItemId.value = null;
+  },
+);
 
 // ── The merged steps table ───────────────────────────────────────────────────
 // One row per step, with network / console / backend items interleaved in time
@@ -790,20 +416,9 @@ function stepPausedMs(row: StepRow): number {
   return pausedOverlap(row.step.startTime, row.step.duration, props.pauses ?? []);
 }
 
-type StepRow = {
-  kind: 'step';
-  item: TimelineItem | null;
-  step: PerformanceStep;
-  index: number;
-  /** The step's part in the failure; null for a step that passed. */
-  role: StepFailureRole | null;
-  /** The step that failed: its row carries the error and the page at that moment. */
-  failing: boolean;
-  /** The test caught the step's error and went on: the row is muted and carries the error on one line. */
-  recovered: boolean;
-  level: number;
-};
-type EventRow = { kind: 'event'; item: TimelineItem };
+/** A row before the list places it: what the step tree and the window say of it. */
+type StepRow = Omit<TimelineStepEntry, 'key' | 'nested' | 'cited' | 'bar' | 'group' | 'pausedMs'>;
+type EventRow = Pick<TimelineEventEntry, 'kind' | 'item'>;
 type MergedRow = StepRow | EventRow;
 
 function stepRow(step: PerformanceStep, index: number, item: TimelineItem | null): StepRow {
@@ -845,7 +460,7 @@ function resetOpenSections() {
   openSections.value = new Set(phase && phase !== 'body' ? [phase] : []);
 }
 watch(() => props.testRunsCaseId, resetOpenSections, { immediate: true });
-function toggleSection(section: TableSection) {
+function toggleSection(section: TimelineSection) {
   if (section === 'passed') {
     passedFolded.value = !passedFolded.value;
     return;
@@ -862,8 +477,6 @@ const SECTION_LABEL: Record<StepPhase, string> = { setup: 'Setup', body: 'Test',
 // They fold under one Passed row of the test body, which opens them in place;
 // the choice is kept per browser.
 const passedFolded = useTimelinePassedFold();
-/** A section of the table: a phase of the test, or the rows that passed before the failure. */
-type TableSection = StepPhase | 'passed';
 
 /** Whether a row's duration stands out, by the rule its duration column reads (`durationStandout`). */
 function rowStandsOut(row: MergedRow): boolean {
@@ -909,7 +522,7 @@ function rowSpan(row: MergedRow): [number, number] | null {
 }
 
 /** What the Passed row says it folds, one count per type, and how long from the first to the end of the last. */
-function passedFoldEntry(rows: MergedRow[], open: boolean, key: string): SectionEntry {
+function passedFoldEntry(rows: MergedRow[], open: boolean, key: string): TimelineSectionEntry {
   const counts = new Map<string, number>();
   let start = Infinity;
   let end = -Infinity;
@@ -943,49 +556,22 @@ function passedFoldEntry(rows: MergedRow[], open: boolean, key: string): Section
   };
 }
 
-// ── Step parameters ──────────────────────────────────────────────────────────
-// A step that carries parameters has a title that opens them; every step
-// starts closed, the failing one too.
-const openSteps = ref<Set<number>>(new Set());
-watch(
-  () => props.testRunsCaseId,
-  () => (openSteps.value = new Set()),
-);
-function hasParams(step: PerformanceStep): boolean {
-  return orderedStepParams(step.params).length > 0;
+/** A row as the list shows it: its key, whether a section holds it, what Most likely cites, its duration's bar. */
+function entryOf(row: MergedRow, nested: boolean): TimelineStepEntry | TimelineEventEntry {
+  const cited = isCited(row.item);
+  if (row.kind === 'step') {
+    return {
+      ...row,
+      key: `s-${row.index}`,
+      nested,
+      cited,
+      bar: stepBar(row),
+      group: tree.value.groups.has(row.index),
+      pausedMs: stepPausedMs(row),
+    };
+  }
+  return { ...row, key: row.item.id, nested, cited, bar: itemBar(row.item), testMs: requestTestMs(row.item) };
 }
-function toggleStep(index: number) {
-  const next = new Set(openSteps.value);
-  if (next.has(index)) next.delete(index);
-  else next.add(index);
-  openSteps.value = next;
-}
-/** The id of a step's parameter list, per layout: the phone cards and the table each render one. */
-function paramsId(layout: 'card' | 'row', index: number): string {
-  return `step-params-${layout}-${props.testRunsCaseId}-${index}`;
-}
-
-/** A step title's color: the failing step in the failed outcome color, a caught error muted. */
-function stepTitleClass(row: StepRow): string {
-  if (row.failing) return `${STATUS_PALETTE.failed.text} font-medium`;
-  return row.recovered ? 'text-muted' : '';
-}
-
-type SectionEntry = {
-  kind: 'section';
-  key: string;
-  section: TableSection;
-  label: string;
-  summary: string;
-  durationMs: number;
-  failed: boolean;
-  /** The failing step sits in this section, not only another failure. */
-  holdsFailure: boolean;
-  open: boolean;
-  /** The offset of the section's first row, for the Time column. */
-  at: number | null;
-};
-type RenderEntry = SectionEntry | (MergedRow & { key: string; nested: boolean });
 
 /** The rows in consecutive sections: the setup and teardown hooks around the test body. */
 const rowBlocks = computed(() =>
@@ -994,15 +580,14 @@ const rowBlocks = computed(() =>
   ),
 );
 
-const renderList = computed<RenderEntry[]>(() => {
-  const out: RenderEntry[] = [];
+const renderList = computed<TimelineEntry[]>(() => {
+  const out: TimelineEntry[] = [];
   rowBlocks.value.forEach((block, b) => {
-    const rowKey = (row: MergedRow) => (row.kind === 'step' ? `s-${row.index}` : row.item.id);
     if (block.section === 'body') {
       const folded = block.rows.filter((row) => passedRows.value.has(row));
       for (const row of block.rows) {
         if (row === folded[0]) out.push(passedFoldEntry(folded, !passedFolded.value, `section-passed-${b}`));
-        if (!passedRows.value.has(row) || !passedFolded.value) out.push({ ...row, key: rowKey(row), nested: false });
+        if (!passedRows.value.has(row) || !passedFolded.value) out.push(entryOf(row, false));
       }
       return;
     }
@@ -1021,20 +606,15 @@ const renderList = computed<RenderEntry[]>(() => {
       open,
       at: first.kind === 'step' ? (first.item?.at ?? null) : first.item.at,
     });
-    if (open) for (const row of block.rows) out.push({ ...row, key: rowKey(row), nested: true });
+    if (open) for (const row of block.rows) out.push(entryOf(row, true));
   });
   return out;
 });
 
-// ── The page in the list ─────────────────────────────────────────────────────
+// ── How the list shows the page ──────────────────────────────────────────────
 // With frames, each row of the list can show the page, three ways the reader
-// switches between (kept in a cookie): the side panel, where from `xl` a panel
-// beside the table shows the hovered row's page, else the picked one (the
-// failing step before it ran until a row's time, a row or a moment is picked);
-// a hover card, the page before and after the row under the pointer; or
-// thumbnails, a column of the page after each row. Where no side panel shows,
-// a row's time opens the page under that row. Hovering a
-// row also marks its bar on the axis, and hovering a bar marks its row.
+// switches between (kept in a cookie): the side panel, a hover card or
+// thumbnails (`TimelineStepList`).
 const pageView = useTimelinePageView();
 const PAGE_VIEW_CHOICES: readonly { value: PageView; label: string; title: string }[] = [
   {
@@ -1045,8 +625,7 @@ const PAGE_VIEW_CHOICES: readonly { value: PageView; label: string; title: strin
   { value: 'hover', label: 'Hover card', title: 'The page before and after the row under the pointer' },
   { value: 'thumbs', label: 'Thumbnails', title: 'The page after each row, in a column of the list' },
 ];
-const wide = useMediaQuery('(min-width: 80rem)');
-// The table shows from `md`, the stacked cards below: the page opens under a row of the one on screen.
+// The table shows from `md`, the stacked cards below.
 const tableShown = useMediaQuery('(min-width: 48rem)');
 // The stacked cards have no hover: their switch offers the side panel (a tap opens the page under the card) and the thumbnails.
 const PAGE_VIEW_OPTIONS = computed(() =>
@@ -1055,232 +634,6 @@ const PAGE_VIEW_OPTIONS = computed(() =>
 const shownPageView = computed<PageView>(() =>
   !tableShown.value && pageView.value === 'hover' ? 'panel' : pageView.value,
 );
-const pagePanelOn = computed(() => screenOn.value);
-const sidePanelOn = computed(() => pagePanelOn.value && wide.value && pageView.value === 'panel');
-const hoverCardOn = computed(() => pagePanelOn.value && pageView.value === 'hover');
-const thumbsOn = computed(() => pagePanelOn.value && pageView.value === 'thumbs');
-/** The table's column count, for a row that spans it. */
-const tableCols = computed(() => (showAxis.value ? 4 : 3) + (thumbsOn.value ? 1 : 0));
-type StepPhaseView = 'before' | 'after';
-const pagePick = ref<{ key: string; phase: StepPhaseView } | { at: number } | null>(null);
-const inlinePick = ref<{ key: string; phase: StepPhaseView } | null>(null);
-const hoverKey = ref<string | null>(null);
-watch(
-  () => props.testRunsCaseId,
-  () => {
-    pagePick.value = null;
-    inlinePick.value = null;
-    hoverKey.value = null;
-  },
-);
-
-const entriesByKey = computed(() => new Map(renderList.value.map((entry) => [entry.key, entry])));
-const failingEntry = computed(
-  () => renderList.value.find((entry) => entry.kind === 'step' && entry.failing && entry.item) ?? null,
-);
-
-/** A row of the list as what the panel shows the page for; null for a section or a row off the axis. */
-function rowSubject(entry: RenderEntry | undefined | null, phase: StepPhaseView): PageSubject | null {
-  if (!entry || entry.kind === 'section' || !entry.item) return null;
-  const item = entry.item;
-  if (entry.kind === 'step') {
-    const end = item.at + (item.duration ?? 0);
-    return {
-      kind: 'step',
-      key: entry.key,
-      label: stepLabel(entry.step),
-      at: item.at,
-      end,
-      failed: entry.failing,
-      phase,
-    };
-  }
-  if (item.kind === 'step') return null;
-  return { kind: 'event', key: entry.key, label: item.label, at: item.at, event: item.kind };
-}
-
-const panelSubject = computed<PageSubject | null>(() => {
-  const tl = data.value;
-  if (!sidePanelOn.value || !tl) return null;
-  const hovered = hoverKey.value ? entriesByKey.value.get(hoverKey.value) : undefined;
-  const hovering = hovered ? rowSubject(hovered, rowPhase(hovered)) : null;
-  if (hovering) return hovering;
-  const pick = pagePick.value;
-  if (pick && 'at' in pick) return { kind: 'moment', at: pick.at, label: stepLabelAt(pick.at) };
-  const picked = pick ? rowSubject(entriesByKey.value.get(pick.key), pick.phase) : null;
-  return (
-    picked ??
-    rowSubject(failingEntry.value, 'before') ?? { kind: 'moment', at: tl.failureAt, label: stepLabelAt(tl.failureAt) }
-  );
-});
-/** The row the side panel shows when no row is hovered. */
-const pickedKey = computed(() => {
-  const pick = pagePick.value;
-  if (pick && 'at' in pick) return null;
-  return pick && entriesByKey.value.has(pick.key) ? pick.key : (failingEntry.value?.key ?? null);
-});
-const inlineSubject = computed<PageSubject | null>(() =>
-  inlinePick.value && !sidePanelOn.value
-    ? rowSubject(entriesByKey.value.get(inlinePick.value.key), inlinePick.value.phase)
-    : null,
-);
-
-/** The phase a row opens on: the picked one for the picked row, else after a step, before the failing one. */
-function rowPhase(entry: RenderEntry): StepPhaseView {
-  const pick = pagePick.value;
-  if (pick && 'key' in pick && pick.key === entry.key) return pick.phase;
-  return entry.kind === 'step' && !entry.failing ? 'after' : 'before';
-}
-/** Show a row's page: in the side panel when it shows, else under the row (a second tap closes it). */
-function pickRow(entry: RenderEntry): void {
-  if (entry.kind === 'section') return;
-  const phase = rowPhase(entry);
-  if (sidePanelOn.value) pagePick.value = { key: entry.key, phase };
-  else inlinePick.value = inlinePick.value?.key === entry.key ? null : { key: entry.key, phase };
-}
-/** A click on a step row picks it, unless it lands on something of its own (a button, a link, a view). */
-function onStepRowClick(event: MouseEvent, entry: RenderEntry): void {
-  if (!pagePanelOn.value || window.getSelection()?.toString()) return;
-  if ((event.target as Element).closest('button, a, input, iframe, [role="tab"], [role="tablist"]')) return;
-  pickRow(entry);
-}
-/** The pointer reached the side panel: the row it shows becomes the pick, so the panel's controls act on it. */
-function keepHoveredRow(): void {
-  const entry = hoverKey.value ? entriesByKey.value.get(hoverKey.value) : undefined;
-  if (entry && entry.kind !== 'section') pagePick.value = { key: entry.key, phase: rowPhase(entry) };
-  hoverKey.value = null;
-}
-function onPanelPhase(phase: StepPhaseView): void {
-  const subject = panelSubject.value;
-  if (subject?.kind === 'step') pagePick.value = { key: subject.key, phase };
-}
-function onInlinePhase(phase: StepPhaseView): void {
-  if (inlinePick.value) inlinePick.value = { ...inlinePick.value, phase };
-}
-function onPanelOpen(page: number, frame: number): void {
-  hideFrame();
-  lightbox.value = { page, index: frame };
-}
-
-/** A row under a mouse pointer is hovered; a tap picks a row through its click instead. */
-function onRowEnter(event: PointerEvent, entry: RenderEntry): void {
-  if (event.pointerType === 'mouse') hoverKey.value = entry.key;
-}
-/** Over a block of its own (a page panel, the failing step's views), a row is no longer hovered. */
-function onRowBlockEnter(): void {
-  if (!sidePanelOn.value) hoverKey.value = null;
-}
-/** Back from the block onto the rest of its row. */
-function onRowBlockLeave(entry: RenderEntry): void {
-  if (!sidePanelOn.value) hoverKey.value = entry.key;
-}
-
-// The hover card follows the pointer over a row, kept inside the window.
-const HOVER_CARD_W = 368;
-/** The card's height: one image across it, or two side by side, at the pages' aspect, and two lines. */
-const hoverCardHeight = computed(() => {
-  const across = (hoverCard.value?.shots.length ?? 2) > 1 ? HOVER_CARD_W / 2 : HOVER_CARD_W;
-  return across / clampFrameAspect(screenAspect.value) + 60;
-});
-const hoverCardPos = reactive({ x: 0, y: 0 });
-function onRowMove(event: MouseEvent): void {
-  if (hoverCardOn.value) placeFloating(hoverCardPos, event, HOVER_CARD_W, hoverCardHeight.value);
-}
-/** The image of the page a placement names, with its caption. */
-function placedShot(place: { page: number; frame: number } | null, caption: string, at: number) {
-  const frame = place ? framePages.value[place.page]?.frames[place.frame] : null;
-  return frame ? { src: frameUrl(frame.name), caption: `${caption} · ${formatRel(at)}` } : null;
-}
-/** The hovered row's page: before and after a step, when it happened for an event. */
-const hoverCard = computed(() => {
-  const tl = data.value;
-  if (!hoverCardOn.value || !hoverKey.value || !tl) return null;
-  const subject = rowSubject(entriesByKey.value.get(hoverKey.value), 'before');
-  if (!subject || subject.kind === 'moment') return null;
-  if (subject.kind === 'event') {
-    const shot = placedShot(pageInFront(framePages.value, subject.at), 'When it happened', subject.at);
-    return shot ? { shots: [shot], unchanged: false, failedLast: false } : null;
-  }
-  const frames = stepFrames(framePages.value, subject, tl.failureAt, framesSampled.value);
-  const afterAt = subjectMoment({ ...subject, phase: 'after' }, tl.failureAt);
-  const shots = [
-    placedShot(frames.before, 'Before', subject.at),
-    placedShot(frames.after, subject.failed ? 'At the failure' : 'After', afterAt),
-  ].filter((shot) => shot != null);
-  return shots.length ? { shots, unchanged: frames.unchanged, failedLast: subject.failed } : null;
-});
-
-/**
- * A row's thumbnail: the page after a step, before the failing one ran (its
- * block shows the page at the failure), when an event happened.
- */
-function rowFrame(entry: RenderEntry): { page: number; frame: number; src: string; time: string } | null {
-  const tl = data.value;
-  const failing = entry.kind === 'step' && entry.failing;
-  const subject = thumbsOn.value && tl ? rowSubject(entry, failing ? 'before' : 'after') : null;
-  if (!subject || !tl) return null;
-  const at = subjectMoment(subject, tl.failureAt);
-  const place = pageInFront(framePages.value, at);
-  const frame = place ? framePages.value[place.page]!.frames[place.frame]! : null;
-  return place && frame ? { ...place, src: frameUrl(frame.name), time: formatRel(at) } : null;
-}
-function openRowFrame(entry: RenderEntry): void {
-  const frame = rowFrame(entry);
-  if (frame) onPanelOpen(frame.page, frame.frame);
-}
-
-/** The item of the hovered row, whose bar the axis marks. */
-const hotItemId = computed(() => {
-  const entry = hoverKey.value ? entriesByKey.value.get(hoverKey.value) : undefined;
-  return entry && entry.kind !== 'section' ? (entry.item?.id ?? null) : null;
-});
-/** A row whose bar is hovered, or that is hovered itself. */
-function isHotRow(entry: RenderEntry): boolean {
-  return (
-    entry.kind !== 'section' &&
-    entry.item != null &&
-    (hoverKey.value === entry.key || hovered.value?.id === entry.item.id)
-  );
-}
-/** The row background: the picked row's selection, else the hover mark. */
-function rowStateClass(entry: RenderEntry): string {
-  if (sidePanelOn.value && pickedKey.value === entry.key && !hoverKey.value) return SELECTED_ROW_CLASS;
-  if (!isHotRow(entry)) return '';
-  const failed = entry.kind === 'step' ? entry.failing : entry.kind === 'event' && entry.item.failed;
-  return failed ? 'ring-1 ring-inset ring-accented' : 'bg-elevated/50';
-}
-/** A row's time as a button: it shows the page at that moment, beside the list or under the row. */
-function timeButtonAttrs(entry: RenderEntry) {
-  const at = entry.kind !== 'section' && entry.item ? formatRel(entry.item.at) : '';
-  return {
-    type: 'button' as const,
-    class:
-      'rounded underline decoration-dotted underline-offset-2 hover:decoration-solid hover:text-default outline-none focus-visible:outline-2 focus-visible:outline-primary',
-    title: 'Show the page at this moment',
-    'aria-label': `Show the page at ${at}`,
-    'aria-pressed': sidePanelOn.value ? pickedKey.value === entry.key : undefined,
-    'aria-expanded': sidePanelOn.value ? undefined : inlinePick.value?.key === entry.key,
-  };
-}
-/** What every page panel under a row is given. */
-const inlinePanelProps = computed(() => ({
-  pages: framePages.value,
-  frameUrl,
-  formatTime: formatRel,
-  failureAt: data.value?.failureAt ?? 0,
-  sampled: framesSampled.value,
-  onOpen: onPanelOpen,
-  onPhase: onInlinePhase,
-}));
-function hotBarClass(item: TimelineItem): string {
-  return item.id === hotItemId.value ? 'stroke-gray-900 dark:stroke-white' : '';
-}
-
-/** The left inset of a step's title: its depth in the tree, plus one inside a section. */
-function stepIndent(row: StepRow & { nested: boolean }): Record<string, string> {
-  const level = row.level + (row.nested ? 1 : 0);
-  return level > 0 ? { paddingInlineStart: `${level * 1.25}rem` } : {};
-}
 
 // Step locations read relative to the project: the run's working directory,
 // else the root found from the test's own file.
@@ -1377,23 +730,6 @@ function stepBarStyle(step: PerformanceStep): BarPlace {
   return { left: 0, width };
 }
 
-// An interleaved event row: its type's icon (named on hover), the kind of a
-// console, backend or dialog entry as a prefix, and a request's duration.
-function eventIcon(item: TimelineItem): string {
-  return TIMELINE_TYPE_META[item.lane]?.icon ?? 'i-lucide-dot';
-}
-function eventIconClass(item: TimelineItem): string {
-  const severity = timelineItemSeverity(item);
-  if (severity === 'error') return 'text-status-failed';
-  if (severity === 'warning') return 'text-warning';
-  if (item.kind === 'console') return 'text-gray-400 dark:text-gray-500';
-  return TIMELINE_TYPE_META[item.lane]?.iconClass ?? '';
-}
-function eventTitle(item: TimelineItem): string {
-  const text = kindTag(item) || TIMELINE_TYPE_META[item.lane]?.one || item.kind;
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 // A request (or one of its backend logs) and a console entry are marked in their
 // own tab; a step or a dialog only opens it.
 function revealItem(item: TimelineItem) {
@@ -1478,399 +814,21 @@ function revealItem(item: TimelineItem) {
         <ChartLegend :items="showTypeFilter ? markKeyItems : legendItems" class="ml-auto" />
       </div>
 
-      <!-- SVG axis -->
-      <div v-if="showAxis && data" ref="wrapper" class="w-full">
-        <svg
-          v-if="plotWidth > 0"
-          :width="svgWidth"
-          :height="svgHeight"
-          class="block select-none"
-          :class="brush ? 'cursor-ew-resize' : ''"
-          @pointerdown="onPlotDown"
-          @pointermove="onPlotPointerMove"
-          @pointerup="onPlotUp"
-          @pointercancel="onPlotUp"
-          @click.capture="onPlotClickCapture"
-          @dblclick="zoom = null"
-          @mouseleave="cursorState.on = false"
-        >
-          <!-- Default-window shade (only meaningful in whole-test view) -->
-          <rect
-            v-if="windowShade"
-            :x="windowShade.x"
-            :y="TOP"
-            :width="windowShade.w"
-            :height="marksBottom - TOP"
-            class="fill-gray-400/10 dark:fill-gray-300/5"
-          />
-
-          <!-- Screen lanes: the page as the trace's screencast recorded it, one lane per page -->
-          <g v-if="screenOn" data-timeline-screen>
-            <g v-for="(tiles, p) in screenTiles" :key="framePages[p]!.pageId" :data-timeline-screen-page="p">
-              <text
-                :x="0"
-                :y="screenLaneTop(p) + SCREEN_TILE_H / 2"
-                dominant-baseline="middle"
-                class="fill-gray-500 dark:fill-gray-400 text-[10px]"
-              >
-                {{ screenLaneLabel(p) }}
-              </text>
-              <rect
-                :x="plotLeft"
-                :y="screenLaneTop(p)"
-                :width="plotWidth"
-                :height="SCREEN_TILE_H"
-                rx="3"
-                class="fill-gray-100 dark:fill-gray-800"
-              />
-              <template v-for="(tile, i) in tiles" :key="i">
-                <image
-                  v-if="tile.src"
-                  :href="tile.src"
-                  :x="tile.x + 0.5"
-                  :y="screenLaneTop(p)"
-                  :width="Math.max(1, tile.w - 1)"
-                  :height="SCREEN_TILE_H"
-                  preserveAspectRatio="xMidYMin slice"
-                  :opacity="tile.repeat ? 0.45 : 1"
-                  class="pointer-events-none"
-                />
-              </template>
-              <rect
-                :x="plotLeft"
-                :y="screenLaneTop(p)"
-                :width="plotWidth"
-                :height="SCREEN_TILE_H"
-                fill="transparent"
-                class="cursor-zoom-in outline-none focus-visible:stroke-primary focus-visible:stroke-2"
-                role="button"
-                tabindex="0"
-                :aria-label="`${screenLaneLabel(p)}: open the page as the trace recorded it, at the failure`"
-                data-testid="timeline-screen-lane"
-                @mousemove="onScreenMove($event, p)"
-                @mouseleave="onScreenLeave"
-                @click="openScreenAt($event, p)"
-                @keydown.enter.prevent="openScreenAtFailure(p)"
-                @keydown.space.prevent="openScreenAtFailure(p)"
-              />
-            </g>
-          </g>
-
-          <!-- Calls band: which method / test.step each run of actions came from -->
-          <g v-if="hasCallBand">
-            <text
-              :x="0"
-              :y="bandsTop + CALL_BAND_H / 2"
-              dominant-baseline="middle"
-              class="fill-gray-500 dark:fill-gray-400 text-[10px]"
-            >
-              Calls
-            </text>
-            <g v-for="span in callSpans" :key="span.id">
-              <rect
-                :x="barRect(span.start, span.end - span.start).x"
-                :y="bandsTop + 2"
-                :width="barRect(span.start, span.end - span.start).w"
-                :height="CALL_BAND_H - 4"
-                rx="2"
-                class="fill-indigo-600 dark:fill-indigo-500/60"
-              >
-                <title>{{ bandTitle(span) }}</title>
-              </rect>
-              <text
-                v-if="barRect(span.start, span.end - span.start).w > 44"
-                :x="barRect(span.start, span.end - span.start).x + 4"
-                :y="bandsTop + CALL_BAND_H / 2"
-                dominant-baseline="middle"
-                class="fill-white text-[9px] pointer-events-none"
-                :style="{ clipPath: `inset(0 0 0 0)` }"
-              >
-                {{
-                  span.label.length > Math.floor((barRect(span.start, span.end - span.start).w - 8) / 5.5)
-                    ? span.label.slice(
-                        0,
-                        Math.max(1, Math.floor((barRect(span.start, span.end - span.start).w - 8) / 5.5) - 1),
-                      ) + '…'
-                    : span.label
-                }}
-              </text>
-            </g>
-          </g>
-
-          <!-- Stops at the pause bar: a row of their own, and a hatched shade across the lanes -->
-          <g v-if="hasPauseBand" data-timeline-paused>
-            <defs>
-              <pattern
-                :id="pausedPatternId"
-                patternUnits="userSpaceOnUse"
-                width="6"
-                height="6"
-                patternTransform="rotate(45)"
-              >
-                <rect width="2" height="6" class="fill-gray-400/40 dark:fill-gray-500/40" />
-              </pattern>
-            </defs>
-            <text
-              :x="0"
-              :y="pauseBandTop + PAUSE_BAND_H / 2"
-              dominant-baseline="middle"
-              class="fill-gray-500 dark:fill-gray-400 text-[10px]"
-            >
-              Paused
-            </text>
-            <g v-for="pause in shownPauses" :key="pause.id">
-              <rect
-                :x="barRect(pause.at, pause.duration).x"
-                :y="lanesTop"
-                :width="barRect(pause.at, pause.duration).w"
-                :height="lanesHeight"
-                :fill="`url(#${pausedPatternId})`"
-                class="pointer-events-none"
-              />
-              <rect
-                :x="barRect(pause.at, pause.duration).x"
-                :y="pauseBandTop + 2"
-                :width="barRect(pause.at, pause.duration).w"
-                :height="PAUSE_BAND_H - 4"
-                rx="2"
-                class="fill-gray-600 dark:fill-gray-400/60"
-              >
-                <title>{{ pauseTitle(pause) }}</title>
-              </rect>
-              <text
-                v-if="barRect(pause.at, pause.duration).w > 44"
-                :x="barRect(pause.at, pause.duration).x + 4"
-                :y="pauseBandTop + PAUSE_BAND_H / 2"
-                dominant-baseline="middle"
-                class="fill-white text-[9px] pointer-events-none"
-              >
-                {{ formatTimelineTime(pause.duration) }}
-              </text>
-            </g>
-          </g>
-
-          <!-- Lane rows -->
-          <g v-for="lane in visibleLanes" :key="lane">
-            <text
-              :x="0"
-              :y="laneY(lane) + LANE_H / 2"
-              dominant-baseline="middle"
-              class="fill-gray-500 dark:fill-gray-400 text-[10px]"
-            >
-              {{ TIMELINE_TYPE_META[lane].label }}
-            </text>
-            <line
-              :x1="plotLeft"
-              :x2="plotRight"
-              :y1="laneY(lane) + LANE_H"
-              :y2="laneY(lane) + LANE_H"
-              class="stroke-gray-100 dark:stroke-gray-800"
-            />
-          </g>
-
-          <!-- Step bars, each ending in an arrow where the window cuts it -->
-          <template v-for="item in shownLanes.steps" :key="item.id">
-            <rect
-              :x="barRect(item.at, item.duration ?? 0).x"
-              :y="laneY('steps') + 4"
-              :width="barRect(item.at, item.duration ?? 0).w"
-              :height="LANE_H - 8"
-              rx="2"
-              class="cursor-pointer"
-              :class="[stepClass(item), hotBarClass(item)]"
-              :stroke-width="item.id === hotItemId ? 1.5 : 0"
-              @click="revealItem(item)"
-              @mouseenter="show($event, item)"
-              @mousemove="move($event)"
-              @mouseleave="hide()"
-            />
-            <template v-for="side in CUT_SIDES" :key="side">
-              <path
-                v-if="barCuts(item)[side]"
-                :d="cutArrowPath(side, laneY('steps'))"
-                data-testid="timeline-cut-arrow"
-                class="pointer-events-none"
-                :class="stepClass(item)"
-              />
-            </template>
-          </template>
-
-          <!-- Network bars, each ending in an arrow where the window cuts it -->
-          <template v-for="item in shownLanes.network" :key="item.id">
-            <rect
-              :x="barRect(item.at, item.duration ?? 0).x"
-              :y="laneY('network') + 4"
-              :width="barRect(item.at, item.duration ?? 0).w"
-              :height="LANE_H - 8"
-              rx="2"
-              class="cursor-pointer"
-              :class="[networkClass(item), hotBarClass(item)]"
-              :stroke-width="item.id === hotItemId ? 1.5 : 0"
-              @click="revealItem(item)"
-              @mouseenter="show($event, item)"
-              @mousemove="move($event)"
-              @mouseleave="hide()"
-            />
-            <template v-for="side in CUT_SIDES" :key="side">
-              <path
-                v-if="barCuts(item)[side]"
-                :d="cutArrowPath(side, laneY('network'))"
-                data-testid="timeline-cut-arrow"
-                class="pointer-events-none"
-                :class="networkClass(item)"
-              />
-            </template>
-          </template>
-
-          <!-- Console marks -->
-          <template v-for="item in shownLanes.console" :key="item.id">
-            <circle
-              :cx="xOf(item.at)"
-              :cy="laneY('console') + LANE_H / 2"
-              r="4"
-              class="cursor-pointer"
-              :class="[pointClass(item), hotBarClass(item)]"
-              :stroke-width="item.id === hotItemId ? 1.5 : 0"
-              @click="revealItem(item)"
-              @mouseenter="show($event, item)"
-              @mousemove="move($event)"
-              @mouseleave="hide()"
-            />
-          </template>
-
-          <!-- Dialog marks -->
-          <template v-for="item in shownLanes.dialogs" :key="item.id">
-            <circle
-              :cx="xOf(item.at)"
-              :cy="laneY('dialogs') + LANE_H / 2"
-              r="4"
-              class="cursor-pointer fill-teal-500"
-              :class="hotBarClass(item)"
-              :stroke-width="item.id === hotItemId ? 1.5 : 0"
-              @click="revealItem(item)"
-              @mouseenter="show($event, item)"
-              @mousemove="move($event)"
-              @mouseleave="hide()"
-            />
-          </template>
-
-          <!-- Backend marks -->
-          <template v-for="item in shownLanes.backend" :key="item.id">
-            <circle
-              :cx="xOf(item.at)"
-              :cy="laneY('backend') + LANE_H / 2"
-              r="4"
-              class="cursor-pointer"
-              :class="[pointClass(item), hotBarClass(item)]"
-              :stroke-width="item.id === hotItemId ? 1.5 : 0"
-              @click="revealItem(item)"
-              @mouseenter="show($event, item)"
-              @mousemove="move($event)"
-              @mouseleave="hide()"
-            />
-          </template>
-
-          <!-- Resources: the worker's CPU and memory, the pages open in it -->
-          <g v-if="resourcesOn" data-timeline-resources>
-            <defs>
-              <clipPath :id="resourcesClipId">
-                <rect :x="plotLeft" :y="resourcesTop" :width="plotWidth" :height="resourcesHeight" />
-              </clipPath>
-              <ResourceFillGradient
-                v-for="row in resourceRows"
-                :id="`${resourcesClipId}-${row.kind}-fill`"
-                :key="row.kind"
-                :height="resourceFillHeight"
-                :color-class="RESOURCE_TRACK_COLOR[row.kind]"
-              />
-            </defs>
-            <g v-for="(row, i) in resourceRows" :key="row.kind" :data-timeline-resource="row.kind">
-              <text
-                :x="0"
-                :y="resourcesTop + i * RESOURCE_ROW_H + RESOURCE_ROW_H / 2"
-                dominant-baseline="middle"
-                class="fill-gray-500 dark:fill-gray-400 text-[10px]"
-              >
-                {{ row.label }}
-                <title>{{ row.scaleLabel }}</title>
-              </text>
-              <line
-                :x1="plotLeft"
-                :x2="plotRight"
-                :y1="resourcesTop + (i + 1) * RESOURCE_ROW_H"
-                :y2="resourcesTop + (i + 1) * RESOURCE_ROW_H"
-                class="stroke-gray-100 dark:stroke-gray-800"
-              />
-              <g :clip-path="`url(#${resourcesClipId})`">
-                <g :transform="resourceTransform(i)" :class="RESOURCE_TRACK_COLOR[row.kind]">
-                  <path :d="resourcePaths[i]?.area" :fill="`url(#${resourcesClipId}-${row.kind}-fill)`" />
-                  <path
-                    :d="resourcePaths[i]?.line"
-                    fill="none"
-                    stroke-width="1.5"
-                    stroke-linejoin="round"
-                    vector-effect="non-scaling-stroke"
-                    stroke="currentColor"
-                  />
-                </g>
-              </g>
-            </g>
-          </g>
-
-          <!-- Failure marker line -->
-          <line
-            v-if="failureInView"
-            :x1="failureX"
-            :x2="failureX"
-            :y1="TOP"
-            :y2="marksBottom"
-            class="stroke-status-failed"
-            stroke-width="1.5"
-            stroke-dasharray="4 3"
-          />
-
-          <!-- The range a drag zooms to -->
-          <rect
-            v-if="brush"
-            :x="brush.x"
-            :y="TOP"
-            :width="brush.w"
-            :height="marksBottom - TOP"
-            class="fill-gray-500/10 stroke-gray-500 dark:fill-gray-400/10 dark:stroke-gray-400 pointer-events-none"
-            data-testid="timeline-zoom-brush"
-          />
-
-          <!-- Axis ticks -->
-          <g>
-            <text
-              v-for="(tick, i) in ticks"
-              :key="i"
-              :x="Math.max(plotLeft, Math.min(plotRight, xOf(tick)))"
-              :y="marksBottom + 12"
-              :text-anchor="i === 0 ? 'start' : i === ticks.length - 1 ? 'end' : 'middle'"
-              class="fill-gray-400 dark:fill-gray-500 text-[10px] tabular-nums"
-            >
-              {{ tickLabels[i] }}
-            </text>
-          </g>
-
-          <!-- The moment under the pointer: a line across the whole chart, its time on the axis, each row's value beside it -->
-          <FailureTimelineCursor
-            v-if="resourcesOn"
-            :state="cursorState"
-            :rows="resourceRows"
-            :rows-top="resourcesTop"
-            :row-height="RESOURCE_ROW_H"
-            :top="TOP"
-            :bottom="marksBottom"
-            :time-y="marksBottom + 12"
-            :plot-left="plotLeft"
-            :plot-right="plotRight"
-            :format-time="formatRel"
-            :tooltip-x="hovered ? pos.x : null"
-          />
-        </svg>
-      </div>
+      <TimelineAxis
+        v-if="showAxis && data"
+        :timeline="data"
+        :lanes="shownLanes"
+        :domain="domain"
+        :shade="windowShade"
+        :frames="screenFrames"
+        :resources="shownResourceRows"
+        :hot-item-id="hotItemId"
+        :display-location="displayLocation"
+        @zoom="zoom = $event"
+        @reveal="revealItem"
+        @open-frame="openFrame"
+        @hover="markedItemId = $event"
+      />
 
       <!-- What the test measured itself. -->
       <p
@@ -1927,7 +885,7 @@ function revealItem(item: TimelineItem) {
               ><span aria-hidden="true"> · </span>paused <DurationValue :ms="pausedTotal"
             /></template>
           </p>
-          <div v-if="pagePanelOn" class="ml-auto flex items-center gap-2">
+          <div v-if="screenOn" class="ml-auto flex items-center gap-2">
             <span class="text-xs text-muted">Show the page</span>
             <div
               role="group"
@@ -1951,569 +909,40 @@ function revealItem(item: TimelineItem) {
           </div>
         </div>
 
-        <!-- Phone layout (below `md`): one stacked card per row, so the Step and
-             Duration columns are never cut and the page never scrolls sideways.
-             The `md`-and-up table below carries the same rows unchanged. -->
-        <div class="md:hidden space-y-2">
-          <template v-for="entry in renderList" :key="`m-${entry.key}`">
-            <!-- A setup / teardown section: one row that folds its hooks and fixtures -->
-            <button
-              v-if="entry.kind === 'section'"
-              type="button"
-              class="flex w-full items-start gap-2 rounded-lg border border-default bg-elevated/40 p-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-primary"
-              :aria-expanded="entry.open ? 'true' : 'false'"
-              @click="toggleSection(entry.section)"
-            >
-              <UIcon
-                :name="entry.open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                class="mt-0.5 size-4 shrink-0 text-muted"
-              />
-              <span class="min-w-0 flex-1">
-                <span class="flex items-center gap-2 text-sm">
-                  <span class="font-medium" :class="entry.failed ? STATUS_PALETTE.failed.text : ''">{{
-                    entry.label
-                  }}</span>
-                  <DurationValue :ms="entry.durationMs" class="ml-auto text-xs text-muted" />
-                </span>
-                <span v-if="entry.summary" class="mt-0.5 block break-words text-xs text-muted">{{
-                  entry.summary
-                }}</span>
-              </span>
-            </button>
-
-            <!-- A step row -->
-            <div
-              v-else-if="entry.kind === 'step'"
-              class="rounded-lg border border-default p-2.5"
-              :class="entry.failing ? STATUS_PALETTE.failed.tint : ''"
-              :style="{ marginInlineStart: `${Math.min(entry.level + (entry.nested ? 1 : 0), 4) * 0.75}rem` }"
-              :data-cited="isCited(entry.item) ? '' : undefined"
-            >
-              <div class="flex items-center gap-2">
-                <StepStatusMark :role="entry.role" :not-run="status === 'didnotrun'" />
-                <span v-if="isCited(entry.item)" class="text-xs text-muted">Cited by Most likely</span>
-                <button
-                  v-if="showAxis && entry.item && pagePanelOn"
-                  v-bind="timeButtonAttrs(entry)"
-                  class="ml-auto tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap"
-                  @click.stop="pickRow(entry)"
-                >
-                  {{ formatRel(entry.item.at) }}
-                </button>
-                <span
-                  v-else-if="showAxis && entry.item"
-                  class="ml-auto tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap"
-                >
-                  {{ formatRel(entry.item.at) }}
-                </span>
-              </div>
-              <div class="mt-1.5 text-sm">
-                <button
-                  v-if="hasParams(entry.step)"
-                  type="button"
-                  class="inline-flex max-w-full items-start gap-1 rounded text-left break-words outline-none focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="stepTitleClass(entry)"
-                  :aria-expanded="openSteps.has(entry.index) ? 'true' : 'false'"
-                  :aria-controls="openSteps.has(entry.index) ? paramsId('card', entry.index) : undefined"
-                  data-testid="step-params-toggle"
-                  @click="toggleStep(entry.index)"
-                >
-                  <StepLabel :step="entry.step" />
-                  <UIcon
-                    :name="openSteps.has(entry.index) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                    class="mt-0.5 size-4 shrink-0 text-muted"
-                  />
-                </button>
-                <p v-else class="break-words" :class="stepTitleClass(entry)">
-                  <StepLabel :step="entry.step" />
-                </p>
-              </div>
-              <TimelineRowThumbnail
-                v-if="rowFrame(entry)"
-                :src="rowFrame(entry)!.src"
-                :time="rowFrame(entry)!.time"
-                class="mt-1.5 w-32"
-                @open="openRowFrame(entry)"
-              />
-              <StepParams
-                v-if="openSteps.has(entry.index)"
-                :id="paramsId('card', entry.index)"
-                :params="entry.step.params"
-                class="mt-1"
-              />
-              <ErrorText
-                v-if="entry.failing && entry.step.error?.message"
-                mode="block"
-                :text="entry.step.error.message"
-                class="mt-1"
-              />
-              <div v-else-if="entry.recovered" class="mt-1">
-                <p class="text-xs text-muted">Error caught, the test continued</p>
-                <ErrorText v-if="entry.step.error?.message" :text="entry.step.error.message" />
-              </div>
-              <OpenInIdeLink
-                v-if="entry.step.location"
-                :location="displayLocation(entry.step.location)"
-                :project-key="projectKey ?? undefined"
-                :project-name="projectName ?? undefined"
-                class="text-xs text-gray-400 dark:text-gray-500 mt-0.5"
-              />
-              <TimelineDuration
-                :ms="entry.step.duration"
-                :test-ms="durationMs"
-                :usual-ms="entry.item?.usual ?? null"
-                :bar="stepBar(entry)"
-                :group="tree.groups.has(entry.index)"
-                :failed="entry.failing"
-                :paused-ms="stepPausedMs(entry)"
-                class="mt-1.5"
-              />
-              <TimelinePagePanel
-                v-if="!tableShown && inlineSubject && inlinePick?.key === entry.key && data"
-                inline
-                class="mt-2.5 border-t border-default pt-2.5"
-                :subject="inlineSubject"
-                v-bind="inlinePanelProps"
-              />
-              <FailingStepSnapshot
-                v-if="entry.failing"
-                data-shot="failing-step-evidence"
-                :test-runs-case-id="testRunsCaseId"
-                :attachments="attachments"
-                :aria-snapshot="ariaSnapshot"
-                :step="stepLabel(entry.step)"
-                :error="error || entry.step.error?.message"
-                :subject="subject"
-                class="mt-2.5"
-              />
-            </div>
-
-            <!-- An interleaved network / console / backend row -->
-            <div
-              v-else
-              class="rounded-lg border border-default p-2.5 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60"
-              :class="entry.item.failed ? STATUS_PALETTE.failed.tint : ''"
-              :style="entry.nested ? { marginInlineStart: '0.75rem' } : undefined"
-              :data-cited="isCited(entry.item) ? '' : undefined"
-              @click="revealItem(entry.item)"
-            >
-              <div class="flex items-start gap-2">
-                <UIcon
-                  :name="eventIcon(entry.item)"
-                  class="mt-0.5 size-4 shrink-0"
-                  :class="eventIconClass(entry.item)"
-                  :title="eventTitle(entry.item)"
-                />
-                <span class="min-w-0 font-mono text-xs break-all text-gray-700 dark:text-gray-300">
-                  <span v-if="kindTag(entry.item)" class="mr-1.5 font-sans text-muted">{{ kindTag(entry.item) }}</span
-                  >{{ entry.item.label
-                  }}<span v-if="entry.item.kind === 'network'" class="text-gray-500"> → {{ entry.item.status }}</span>
-                </span>
-                <span v-if="isCited(entry.item)" class="ml-auto shrink-0 text-xs text-muted whitespace-nowrap"
-                  >Cited by Most likely</span
-                >
-                <button
-                  v-if="showAxis && pagePanelOn"
-                  v-bind="timeButtonAttrs(entry)"
-                  class="shrink-0 tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap"
-                  :class="isCited(entry.item) ? '' : 'ml-auto'"
-                  @click.stop="pickRow(entry)"
-                >
-                  {{ formatRel(entry.item.at) }}
-                </button>
-                <span
-                  v-else-if="showAxis"
-                  class="shrink-0 tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap"
-                  :class="isCited(entry.item) ? '' : 'ml-auto'"
-                >
-                  {{ formatRel(entry.item.at) }}
-                </span>
-              </div>
-              <TimelineRowThumbnail
-                v-if="rowFrame(entry)"
-                :src="rowFrame(entry)!.src"
-                :time="rowFrame(entry)!.time"
-                class="mt-1.5 w-32"
-                @open="openRowFrame(entry)"
-              />
-              <TimelineDuration
-                v-if="entry.item.duration != null"
-                :ms="entry.item.duration"
-                :test-ms="requestTestMs(entry.item)"
-                :usual-ms="entry.item.usual ?? null"
-                :bar="itemBar(entry.item)"
-                :failed="entry.item.failed"
-                class="mt-1.5"
-              />
-              <TimelinePagePanel
-                v-if="!tableShown && inlineSubject && inlinePick?.key === entry.key && data"
-                inline
-                class="mt-2.5 cursor-default border-t border-default pt-2.5"
-                :subject="inlineSubject"
-                @click.stop
-                v-bind="inlinePanelProps"
-              />
-            </div>
-          </template>
-        </div>
-
-        <!-- One table: steps, with network / console / backend items interleaved
-             in time order. `min-width` keeps the columns readable while the
-             wrapper (not the page) scrolls; on a phone the stacked cards above
-             replace it, so the table shows from `md` up. -->
-        <div
-          :class="sidePanelOn ? 'hidden md:grid grid-cols-[minmax(0,1fr)_22rem] items-start gap-3' : 'hidden md:block'"
-          @mouseleave="hoverKey = null"
+        <TimelineStepList
+          :entries="renderList"
+          :test-runs-case-id="testRunsCaseId"
+          :status="status"
+          :timeline="data ?? null"
+          :times="showAxis"
+          :duration-ms="durationMs"
+          :frames="screenFrames"
+          :page-view="pageView"
+          :marked-item-id="markedItemId"
+          :display-location="displayLocation"
+          :project-key="projectKey"
+          :project-name="projectName"
+          @toggle-section="toggleSection"
+          @reveal="revealItem"
+          @open-frame="openFrame"
+          @hover="hotItemId = $event"
         >
-          <TableScroller min-width="34rem" :bleed="false">
-            <table class="w-full min-w-[34rem] border-separate border-spacing-0 text-sm">
-              <thead>
-                <tr
-                  class="[&>th]:bg-elevated/50 [&>th]:border-y [&>th]:border-default [&>th]:px-3 [&>th]:py-2 [&>th]:text-left [&>th]:font-medium [&>th]:text-xs [&>th]:text-gray-500 dark:[&>th]:text-gray-400"
-                >
-                  <th v-if="showAxis" class="w-16 first:rounded-l-lg first:border-l">Time</th>
-                  <!-- `relative` keeps the hidden label inside the table's scroller -->
-                  <th class="relative w-8" :class="showAxis ? '' : 'first:rounded-l-lg first:border-l'">
-                    <span class="sr-only">Kind</span>
-                  </th>
-                  <th v-if="thumbsOn" class="w-24">Page</th>
-                  <th>Step</th>
-                  <th class="w-40 last:rounded-r-lg last:border-r">Duration</th>
-                </tr>
-              </thead>
-              <tbody @mouseleave="sidePanelOn || (hoverKey = null)">
-                <template v-for="entry in renderList" :key="entry.key">
-                  <!-- A setup / teardown section: one row that folds its hooks and fixtures -->
-                  <tr
-                    v-if="entry.kind === 'section'"
-                    class="bg-elevated/40 [&>td]:border-b [&>td]:border-default [&>td]:px-3 [&>td]:py-2 [&>td]:align-top"
-                  >
-                    <td v-if="showAxis" class="tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap">
-                      {{ entry.at != null ? formatRel(entry.at) : '' }}
-                    </td>
-                    <td>
-                      <span
-                        v-if="entry.failed"
-                        class="inline-flex items-center justify-center size-5 rounded-full text-xs leading-none"
-                        :class="STATUS_PALETTE.failed.chip"
-                        :title="entry.holdsFailure ? 'The failure happened here' : 'A step failed here too'"
-                        >✗</span
-                      >
-                    </td>
-                    <td v-if="thumbsOn" />
-                    <td>
-                      <button
-                        type="button"
-                        class="inline-flex max-w-full items-start gap-1.5 rounded text-left outline-none focus-visible:outline-2 focus-visible:outline-primary"
-                        :aria-expanded="entry.open ? 'true' : 'false'"
-                        @click="toggleSection(entry.section)"
-                      >
-                        <UIcon
-                          :name="entry.open ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                          class="mt-0.5 size-4 shrink-0 text-muted"
-                        />
-                        <span class="font-medium" :class="entry.failed ? STATUS_PALETTE.failed.text : ''">{{
-                          entry.label
-                        }}</span>
-                        <span v-if="entry.summary" class="min-w-0 break-words text-xs leading-5 text-muted">{{
-                          entry.summary
-                        }}</span>
-                      </button>
-                    </td>
-                    <td>
-                      <DurationValue :ms="entry.durationMs" class="text-sm text-muted" unit-class="opacity-60" />
-                    </td>
-                  </tr>
-
-                  <!-- A step row -->
-                  <template v-else-if="entry.kind === 'step'">
-                    <tr
-                      class="[&>td]:border-b [&>td]:border-default [&>td]:px-3 [&>td]:py-2 [&>td]:align-top"
-                      :class="[entry.failing ? STATUS_PALETTE.failed.tint : '', rowStateClass(entry)]"
-                      :data-cited="isCited(entry.item) ? '' : undefined"
-                      @pointerenter="onRowEnter($event, entry)"
-                      @mousemove="onRowMove"
-                      @click="onStepRowClick($event, entry)"
-                    >
-                      <td
-                        v-if="showAxis"
-                        class="tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap"
-                      >
-                        <button
-                          v-if="pagePanelOn && entry.item"
-                          v-bind="timeButtonAttrs(entry)"
-                          data-testid="timeline-row-page"
-                          @click.stop="pickRow(entry)"
-                        >
-                          {{ formatRel(entry.item.at) }}
-                        </button>
-                        <template v-else>{{ entry.item ? formatRel(entry.item.at) : '' }}</template>
-                      </td>
-                      <td>
-                        <StepStatusMark :role="entry.role" :not-run="status === 'didnotrun'" />
-                      </td>
-                      <td v-if="thumbsOn">
-                        <TimelineRowThumbnail
-                          v-if="rowFrame(entry)"
-                          :src="rowFrame(entry)!.src"
-                          :time="rowFrame(entry)!.time"
-                          class="w-20"
-                          data-testid="timeline-row-thumbnail"
-                          @open="openRowFrame(entry)"
-                        />
-                      </td>
-                      <td class="min-w-0">
-                        <div :style="stepIndent(entry)">
-                          <!-- A step with parameters opens them from its title. -->
-                          <div class="min-w-0">
-                            <button
-                              v-if="hasParams(entry.step)"
-                              type="button"
-                              class="inline-flex max-w-full items-start gap-1 rounded text-left break-words outline-none focus-visible:outline-2 focus-visible:outline-primary"
-                              :class="stepTitleClass(entry)"
-                              :aria-expanded="openSteps.has(entry.index) ? 'true' : 'false'"
-                              :aria-controls="openSteps.has(entry.index) ? paramsId('row', entry.index) : undefined"
-                              data-testid="step-params-toggle"
-                              @click="toggleStep(entry.index)"
-                            >
-                              <StepLabel :step="entry.step" />
-                              <UIcon
-                                :name="openSteps.has(entry.index) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-                                class="mt-0.5 size-4 shrink-0 text-muted"
-                              />
-                            </button>
-                            <span v-else class="break-words" :class="stepTitleClass(entry)">
-                              <StepLabel :step="entry.step" />
-                            </span>
-                            <span v-if="isCited(entry.item)" class="ml-1.5 text-xs text-muted whitespace-nowrap"
-                              >Cited by Most likely</span
-                            >
-                          </div>
-                          <StepParams
-                            v-if="openSteps.has(entry.index)"
-                            :id="paramsId('row', entry.index)"
-                            :params="entry.step.params"
-                            class="mt-1"
-                          />
-                          <ErrorText
-                            v-if="entry.failing && entry.step.error?.message"
-                            mode="block"
-                            :text="entry.step.error.message"
-                            class="mt-1"
-                          />
-                          <!-- Contained: the one-line error must not widen the column to its full length. -->
-                          <div v-else-if="entry.recovered" class="mt-1 [contain:inline-size]">
-                            <p class="text-xs text-muted">Error caught, the test continued</p>
-                            <ErrorText v-if="entry.step.error?.message" :text="entry.step.error.message" />
-                          </div>
-                          <OpenInIdeLink
-                            v-if="entry.step.location"
-                            :location="displayLocation(entry.step.location)"
-                            :project-key="projectKey ?? undefined"
-                            :project-name="projectName ?? undefined"
-                            class="text-xs text-gray-400 dark:text-gray-500 mt-0.5 break-all"
-                          />
-                          <!-- The page at the failing step: screenshot, DOM and ARIA, in the step's own block. -->
-                          <FailingStepSnapshot
-                            @mouseenter="onRowBlockEnter"
-                            @mouseleave="onRowBlockLeave(entry)"
-                            v-if="entry.failing"
-                            :test-runs-case-id="testRunsCaseId"
-                            :attachments="attachments"
-                            :aria-snapshot="ariaSnapshot"
-                            :step="stepLabel(entry.step)"
-                            :error="error || entry.step.error?.message"
-                            :subject="subject"
-                            class="mt-2.5"
-                          />
-                        </div>
-                      </td>
-                      <td>
-                        <TimelineDuration
-                          :ms="entry.step.duration"
-                          :test-ms="durationMs"
-                          :usual-ms="entry.item?.usual ?? null"
-                          :bar="stepBar(entry)"
-                          :group="tree.groups.has(entry.index)"
-                          :failed="entry.failing"
-                          :paused-ms="stepPausedMs(entry)"
-                          class="min-w-[6rem]"
-                        />
-                      </td>
-                    </tr>
-                    <tr
-                      v-if="tableShown && inlineSubject && inlinePick?.key === entry.key && data"
-                      @mouseenter="onRowBlockEnter"
-                    >
-                      <td :colspan="tableCols" class="border-b border-default bg-elevated/30 px-3 py-3">
-                        <TimelinePagePanel inline class="max-w-md" :subject="inlineSubject" v-bind="inlinePanelProps" />
-                      </td>
-                    </tr>
-                  </template>
-
-                  <!-- An interleaved network / console / backend row -->
-                  <template v-else>
-                    <tr
-                      class="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/60 [&>td]:border-b [&>td]:border-default [&>td]:px-3 [&>td]:py-2 [&>td]:align-top"
-                      :class="[entry.item.failed ? STATUS_PALETTE.failed.tint : '', rowStateClass(entry)]"
-                      :data-cited="isCited(entry.item) ? '' : undefined"
-                      @pointerenter="onRowEnter($event, entry)"
-                      @mousemove="onRowMove"
-                      @click="revealItem(entry.item)"
-                    >
-                      <td
-                        v-if="showAxis"
-                        class="tabular-nums text-xs text-gray-400 dark:text-gray-500 whitespace-nowrap"
-                      >
-                        <button
-                          v-if="pagePanelOn"
-                          v-bind="timeButtonAttrs(entry)"
-                          data-testid="timeline-row-page"
-                          @click.stop="pickRow(entry)"
-                        >
-                          {{ formatRel(entry.item.at) }}
-                        </button>
-                        <template v-else>{{ formatRel(entry.item.at) }}</template>
-                      </td>
-                      <td>
-                        <UIcon
-                          :name="eventIcon(entry.item)"
-                          class="size-4"
-                          :class="eventIconClass(entry.item)"
-                          :title="eventTitle(entry.item)"
-                        />
-                      </td>
-                      <td v-if="thumbsOn">
-                        <TimelineRowThumbnail
-                          v-if="rowFrame(entry)"
-                          :src="rowFrame(entry)!.src"
-                          :time="rowFrame(entry)!.time"
-                          class="w-20"
-                          data-testid="timeline-row-thumbnail"
-                          @open="openRowFrame(entry)"
-                        />
-                      </td>
-                      <td>
-                        <div :style="entry.nested ? { paddingInlineStart: '1.25rem' } : undefined">
-                          <span v-if="kindTag(entry.item)" class="mr-1.5 text-xs text-muted">{{
-                            kindTag(entry.item)
-                          }}</span>
-                          <span class="font-mono text-xs [overflow-wrap:anywhere] text-gray-700 dark:text-gray-300">{{
-                            entry.item.label
-                          }}</span>
-                          <span v-if="entry.item.kind === 'network'" class="font-mono text-xs text-gray-500">
-                            → {{ entry.item.status }}</span
-                          >
-                          <span v-if="isCited(entry.item)" class="ml-1.5 text-xs text-muted whitespace-nowrap"
-                            >Cited by Most likely</span
-                          >
-                        </div>
-                      </td>
-                      <td>
-                        <TimelineDuration
-                          v-if="entry.item.duration != null"
-                          :ms="entry.item.duration"
-                          :test-ms="requestTestMs(entry.item)"
-                          :usual-ms="entry.item.usual ?? null"
-                          :bar="itemBar(entry.item)"
-                          :failed="entry.item.failed"
-                          class="min-w-[6rem]"
-                        />
-                      </td>
-                    </tr>
-                    <tr
-                      v-if="tableShown && inlineSubject && inlinePick?.key === entry.key && data"
-                      @mouseenter="onRowBlockEnter"
-                    >
-                      <td :colspan="tableCols" class="border-b border-default bg-elevated/30 px-3 py-3">
-                        <TimelinePagePanel inline class="max-w-md" :subject="inlineSubject" v-bind="inlinePanelProps" />
-                      </td>
-                    </tr>
-                  </template>
-                </template>
-              </tbody>
-            </table>
-          </TableScroller>
-          <!-- The page at the hovered or picked row, from the trace's screencast. -->
-          <aside
-            v-if="sidePanelOn && panelSubject && data"
-            class="sticky top-3"
-            data-shot="timeline-page-panel"
-            @mouseenter="keepHoveredRow"
-          >
-            <TimelinePagePanel
-              :subject="panelSubject"
-              :pages="framePages"
-              :frame-url="frameUrl"
-              :format-time="formatRel"
-              :failure-at="data.failureAt"
-              :sampled="framesSampled"
-              @open="onPanelOpen"
-              @move="(at) => (pagePick = { at })"
-              @phase="onPanelPhase"
+          <!-- The page at the failing step: screenshot, DOM and ARIA, in the step's own block. -->
+          <template #failing="{ entry, layout }">
+            <FailingStepSnapshot
+              :data-shot="layout === 'card' ? 'failing-step-evidence' : undefined"
+              :test-runs-case-id="testRunsCaseId"
+              :attachments="attachments"
+              :aria-snapshot="ariaSnapshot"
+              :step="stepLabel(entry.step)"
+              :error="error || entry.step.error?.message"
+              :subject="subject"
+              class="mt-2.5"
             />
-          </aside>
-        </div>
+          </template>
+        </TimelineStepList>
       </template>
       <EmptyState v-else icon="i-lucide-list-checks" text="No steps recorded for this execution" />
     </div>
-
-    <Teleport to="body">
-      <ChartTooltip v-if="hovered" :pos="pos">
-        <p class="tabular-nums text-gray-500 dark:text-gray-400">{{ formatRel(hovered.at) }}</p>
-        <p class="font-mono break-words">{{ hovered.label }}</p>
-        <p v-if="hovered.kind === 'network'" class="text-gray-500">
-          → {{ hovered.status
-          }}<template v-if="hovered.duration != null"> · <DurationValue :ms="hovered.duration" no-title /></template>
-        </p>
-        <p v-else-if="hovered.kind === 'step' && hovered.duration != null" class="text-gray-500">
-          <DurationValue :ms="hovered.duration" no-title /><template v-if="hovered.paused">
-            · paused <DurationValue :ms="hovered.paused" no-title /></template
-          ><span v-if="hovered.failed" :class="STATUS_PALETTE.failed.text"> · failed</span>
-        </p>
-        <p v-else-if="hovered.status" class="text-gray-500">{{ hovered.status }}</p>
-        <p v-if="hoveredCutText" class="text-gray-500">{{ hoveredCutText }}</p>
-      </ChartTooltip>
-      <ChartTooltip v-if="hoveredFrame" :pos="framePos" data-testid="timeline-screen-preview">
-        <img
-          :src="hoveredFrame.src"
-          alt=""
-          class="block w-60 rounded border border-default bg-elevated object-cover object-top"
-          :style="{ aspectRatio: String(hoveredFrame.aspect) }"
-        />
-        <p class="mt-1.5 tabular-nums text-gray-500 dark:text-gray-400">{{ formatRel(hoveredFrame.at) }}</p>
-        <p v-if="hoveredFrame.step" class="font-mono break-words">{{ hoveredFrame.step }}</p>
-        <p class="text-gray-500 tabular-nums">
-          Recorded at {{ formatRel(hoveredFrame.paintedAt)
-          }}<template v-if="hoveredFrame.atFailure"> · on screen at the failure</template>
-        </p>
-      </ChartTooltip>
-      <ChartTooltip
-        v-else-if="hoverCard"
-        :pos="hoverCardPos"
-        :max-width="HOVER_CARD_W"
-        data-testid="timeline-page-hover-card"
-      >
-        <div :style="{ width: `${HOVER_CARD_W - 18}px` }">
-          <div :class="hoverCard.shots.length > 1 ? 'grid grid-cols-2 gap-2' : ''">
-            <figure v-for="(shot, i) in hoverCard.shots" :key="i" class="min-w-0">
-              <img
-                :src="shot.src"
-                alt=""
-                class="block w-full rounded border bg-elevated object-cover object-top"
-                :class="
-                  hoverCard.failedLast && i === hoverCard.shots.length - 1 ? 'border-status-failed' : 'border-default'
-                "
-                :style="{ aspectRatio: String(clampFrameAspect(screenAspect)) }"
-              />
-              <figcaption class="mt-1 text-xs text-muted tabular-nums">{{ shot.caption }}</figcaption>
-            </figure>
-          </div>
-          <p v-if="hoverCard.unchanged" class="mt-1.5 text-xs text-muted">
-            No new frame was painted while this step ran.
-          </p>
-        </div>
-      </ChartTooltip>
-    </Teleport>
   </SectionCard>
 </template>

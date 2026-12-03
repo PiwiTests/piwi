@@ -218,6 +218,71 @@ export function passedFoldSummary(counts: ReadonlyArray<{ count: number; one: st
     .join(' · ');
 }
 
+// ── The list's entries ───────────────────────────────────────────────────────
+
+/** A section of the list: a phase of the test, or the rows that passed before the failure. */
+export type TimelineSection = StepPhase | 'passed';
+
+/** A section's header row, which folds its rows. */
+export interface TimelineSectionEntry {
+  kind: 'section';
+  key: string;
+  section: TimelineSection;
+  label: string;
+  summary: string;
+  durationMs: number;
+  failed: boolean;
+  /** The failing step sits in this section, not only another failure. */
+  holdsFailure: boolean;
+  open: boolean;
+  /** The time of the section's first row, for the Time column. */
+  at: number | null;
+}
+
+/** What every row of the list carries. */
+interface TimelineRowEntry {
+  key: string;
+  /** Inside a Setup or Teardown section: indented one level more. */
+  nested: boolean;
+  /** The Most likely line cites it. */
+  cited: boolean;
+  /** Its duration's bar on the test's clock. */
+  bar: BarPlace;
+}
+
+/** A step's row. */
+export interface TimelineStepEntry extends TimelineRowEntry {
+  kind: 'step';
+  /** The step on the axis's clock; null when the list reads the steps alone. */
+  item: TimelineItem | null;
+  step: PerformanceStep;
+  /** The step's index in the execution's steps. */
+  index: number;
+  /** The step's part in the failure; null for a step that passed. */
+  role: StepFailureRole | null;
+  /** The step that failed: its row carries the error and the page at that moment. */
+  failing: boolean;
+  /** The test caught the step's error and went on: the row is muted and carries the error on one line. */
+  recovered: boolean;
+  /** Its depth in the step tree. */
+  level: number;
+  /** It only holds other steps: its time is theirs. */
+  group: boolean;
+  /** How long the test stood paused while it ran, in ms. */
+  pausedMs: number;
+}
+
+/** A request's, a console entry's, a dialog's or a backend log entry's row, between the steps. */
+export interface TimelineEventEntry extends TimelineRowEntry {
+  kind: 'event';
+  item: TimelineItem;
+  /** The test time its duration's share reads against, in ms. */
+  testMs: number | null;
+}
+
+/** One entry of the list, in the order it shows. */
+export type TimelineEntry = TimelineSectionEntry | TimelineStepEntry | TimelineEventEntry;
+
 // ── Duration bars and the window's cut edges ─────────────────────────────────
 
 /** Where a duration's bar sits on its track, in percent of the track. */

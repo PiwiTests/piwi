@@ -26,7 +26,7 @@ import {
   type TraceResource,
 } from './trace-events';
 import {
-  buildActionCallsites,
+  buildTimelineTraceActions,
   buildTraceBodyPreview,
   buildTraceCallStack,
   buildTraceFrames,
@@ -39,7 +39,6 @@ import {
   traceFrameSource,
   traceImageContentType,
   traceSourceReader,
-  type ActionCallsite,
   type TraceResourceReader,
   type TraceResourceSnapshot,
   type TraceSourceReader,
@@ -54,9 +53,12 @@ import type {
   TraceModel,
   TraceModelResponse,
   TraceNetworkResponse,
+  TraceSnapshotPhase,
   TraceSnapshotsResponse,
 } from '../../types/api';
-import { buildTraceActionDetails, buildTraceModel } from './trace-model';
+import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallLogs } from './trace-model';
+import type { AttemptCallLogs } from '#shared/attempt-diff';
+import type { TimelineTraceAction } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
@@ -93,6 +95,10 @@ interface TraceBundle {
   snapshotView?: TraceSnapshotsResponse;
   /** The trace model, once a view has built it. */
   model?: TraceModel;
+  /** The trace model listing every action, once the Timeline needed more than `model` lists. */
+  fullModel?: TraceModel;
+  /** What the call log of each action says, once the attempt diff has read it. */
+  callLogs?: AttemptCallLogs;
 }
 
 /** One ZIP entry kept compressed, detached from its archive, until a view asks for it. */
@@ -453,14 +459,16 @@ export async function getTraceCallStackFromBlob(
   return buildTraceCallStack(bundle.parsed, bundle.stacks, bundle.readSource, { knownTestFilePath });
 }
 
-/** Per-action call sites (lightweight display frames) for the failure timeline. */
-export async function getTraceActionCallsitesFromBlob(
+/** The trace's actions with their call stacks, for the failure timeline to join its steps to. */
+export async function getTraceTimelineActionsFromBlob(
   blobPath: string,
   knownTestFilePath: string | null,
-): Promise<ActionCallsite[]> {
+): Promise<TimelineTraceAction[]> {
   const bundle = await loadTraceBundle(blobPath);
-  if (!bundle || !bundle.parsed) return [];
-  return buildActionCallsites(bundle.parsed, bundle.stacks, { knownTestFilePath });
+  if (!bundle?.parsed) return [];
+  return buildTimelineTraceActions(bundle.parsed, bundle.stacks, fullTraceModelOf(bundle, bundle.parsed), {
+    knownTestFilePath,
+  });
 }
 
 /** Full network activity from the trace's HAR-like stream. */
@@ -536,11 +544,32 @@ function traceModelOf(bundle: TraceBundle, parsed: ParsedTraceData): TraceModel 
   return bundle.model;
 }
 
+/** The trace model listing every action, which the Timeline's join reads: the cached model when it lists them all. */
+function fullTraceModelOf(bundle: TraceBundle, parsed: ParsedTraceData): TraceModel {
+  const model = traceModelOf(bundle, parsed);
+  if (model.actions.length < MAX_MODEL_ACTIONS) return model;
+  bundle.fullModel ??= buildTraceModel(parsed, {
+    network: bundle.network,
+    stacks: bundle.stacks,
+    embedsSources: bundle.embedsSources,
+    maxActions: Infinity,
+  });
+  return bundle.fullModel;
+}
+
 /** What a stored trace holds: its actions, pages and events (`TraceModel`). */
 export async function getTraceModelFromBlob(blobPath: string): Promise<TraceModelResponse> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle?.parsed) return { status: 'no-trace' };
   return { status: 'ok', model: traceModelOf(bundle, bundle.parsed) };
+}
+
+/** What the call log of each action of a stored trace says, for the Attempts tab; null without a trace. */
+export async function getTraceCallLogsFromBlob(blobPath: string): Promise<AttemptCallLogs | null> {
+  const bundle = await loadTraceBundle(blobPath);
+  if (!bundle?.parsed) return null;
+  bundle.callLogs ??= traceCallLogs(bundle.parsed, traceModelOf(bundle, bundle.parsed));
+  return bundle.callLogs;
 }
 
 /** One action of a stored trace in detail: its arguments, call log, error and stack. */
@@ -574,7 +603,7 @@ export async function getTraceSnapshotResourceFromBlob(
   blobPath: string,
   callId: string,
   kind: 'aria' | 'screen',
-  phase: 'before' | 'after',
+  phase: TraceSnapshotPhase,
 ): Promise<TraceSnapshotResource | null> {
   const bundle = await loadTraceBundle(blobPath);
   const file = resolveSnapshotFile(bundle?.parsed ?? null, callId, kind, phase);

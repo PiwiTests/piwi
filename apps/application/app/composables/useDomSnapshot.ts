@@ -1,10 +1,12 @@
 import type { MaybeRefOrGetter } from 'vue';
 import { buildReadonlyDocument } from '~/utils/snapshot-picker-script';
 
-/** One trace action's snapshot moment: the page before it ran, or after it. */
+/** One trace action's snapshot moment: the page before it ran, at its input, or after it. */
 export interface DomSnapshotMoment {
   callId: string;
-  phase: 'before' | 'after';
+  phase: 'before' | 'action' | 'after';
+  /** That moment's page or none: never the failure-time page in its place. */
+  exact?: boolean;
 }
 
 interface DomSnapshotResponse {
@@ -43,7 +45,9 @@ export function useDomSnapshot(
   const query = computed<Record<string, string>>(() => {
     const moment = toValue(at);
     const params: Record<string, string> = {};
-    if (moment) Object.assign(params, { callId: moment.callId, phase: moment.phase });
+    if (moment) {
+      Object.assign(params, { callId: moment.callId, phase: moment.phase }, moment.exact ? { exact: '1' } : {});
+    }
     return params;
   });
 

@@ -15,7 +15,8 @@
  * decoration.
  *
  * Usage (from application/):
- *   node scripts/record-demo-media.mjs
+ *   node scripts/record-demo-media.mjs                 every scenario
+ *   node scripts/record-demo-media.mjs <name> [name…]  the named scenarios alone
  *
  * Output (committed to repo):
  *   public/demo/traces/*.zip
@@ -29,11 +30,18 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
 
-import { checkoutFormPage, buttonGalleryPage, adminReportsPage, mobileNavPage } from './demo-pages.mjs';
+import {
+  checkoutFormPage,
+  buttonGalleryPage,
+  adminReportsPage,
+  mobileNavPage,
+  cartDiscountPage,
+} from './demo-pages.mjs';
 import { resolveChromium } from './lib/dev-server.mjs';
 
 const require = createRequire(import.meta.url);
 const pw = require('playwright');
+const { expect } = require('@playwright/test');
 const chromium = pw.chromium;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -47,7 +55,37 @@ const EXECUTABLE = process.env.PIWI_DEMO_CHROMIUM || resolveChromium();
  * responses like the hung quote fetch), a `viewport`, an optional
  * `colorScheme`, the `run(page)` interaction, and which outputs to capture.
  */
+/** The cart's answer after `ms`: the discounted total. */
+const cartAnswer = (ms) =>
+  new Promise((resolve) =>
+    setTimeout(() => resolve({ status: 200, contentType: 'application/json', body: '{"total":"$85.50"}' }), ms),
+  );
+
+/** The flaky discount test's assertion, as `tests/checkout/cart.spec.ts` makes it. */
+async function checkCartTotal(page, baseUrl) {
+  await page.goto(`${baseUrl}/cart`);
+  await expect(page.getByTestId('cart-total'))
+    .toHaveText('$85.50', { timeout: 5000 })
+    .catch(() => {});
+}
+
 const SCENARIOS = [
+  {
+    // The flaky discount test's failed attempt: the cart answers after the assertion gave up.
+    name: 'cart-discount-failed-attempt',
+    viewport: { width: 640, height: 360 },
+    routes: { '/cart': () => cartDiscountPage(), '/api/cart': () => cartAnswer(6000) },
+    run: checkCartTotal,
+    outputs: ['trace'],
+  },
+  {
+    // Its retry: the cart answers soon, and the assertion passes once it has.
+    name: 'cart-discount-retry',
+    viewport: { width: 640, height: 360 },
+    routes: { '/cart': () => cartDiscountPage(), '/api/cart': () => cartAnswer(300) },
+    run: checkCartTotal,
+    outputs: ['trace'],
+  },
   {
     name: 'checkout-pay-timeout',
     viewport: { width: 640, height: 480 },
@@ -141,6 +179,9 @@ function startServer(routes) {
       if (typeof result === 'string') {
         res.writeHead(200, { 'content-type': 'text/html' });
         res.end(result);
+      } else if (result) {
+        res.writeHead(result.status, { 'content-type': result.contentType });
+        res.end(result.body);
       }
       // else: the handler's promise never resolves (simulated hang) — the
       // request just stays open, which is the point for the quote endpoint.
@@ -198,7 +239,10 @@ async function main() {
     args: ['--no-sandbox', '--disable-setuid-sandbox'],
   });
 
-  for (const scenario of SCENARIOS) {
+  const names = process.argv.slice(2);
+  const unknown = names.filter((name) => !SCENARIOS.some((scenario) => scenario.name === name));
+  if (unknown.length) throw new Error(`No scenario named ${unknown.join(', ')}`);
+  for (const scenario of SCENARIOS.filter((s) => names.length === 0 || names.includes(s.name))) {
     console.log(`Recording ${scenario.name}…`);
     const outputs = await recordScenario(browser, scenario);
     for (const file of outputs) {
