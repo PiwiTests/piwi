@@ -31,7 +31,7 @@ once its owner verified it. With authentication off, the instance is single-tena
 their own, and administrators can add global ones.
 
 <figure>
-  <img src="/screenshots/notifications.png" alt="Settings, Notifications: the SMTP status with the environment variables to set, a Slack channel, and its subscription to project 1's failed runs and new clusters">
+  <img src="/screenshots/notifications.png" alt="Settings, Notifications: the SMTP status with the environment variables to set, a Slack channel and the QA team's email, and three subscriptions: project 1's failed runs and new clusters on Slack, a daily digest of every project's clusters, and project 5's failed runs on the default branch, flakiness spikes and fixes">
   <figcaption><strong>Settings → Notifications</strong>: email delivery, the channels, and what each one is subscribed to.</figcaption>
 </figure>
 
