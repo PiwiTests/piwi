@@ -3518,10 +3518,15 @@ for (const shot of PASSING_SCREENSHOTS) {
 
 // The newest run of the first project keeps its video on the short passing and failing tests, as a suite
 // that records every test does, so the run page's Video tab has reels on several worker lanes. The long
-// failing tests keep none, which shows the tests a reel steps over. Attached last for the same reason.
+// failing tests keep none, which shows the tests a reel steps over. Attached last for the same reason. Each
+// short test plays its own clip, recorded by `scripts/record-demo-media.mjs`.
 {
+  const REEL_CLIPS = {
+    'should add item to cart': 'cart-add-item-blocked.webm',
+    'should fill and save shipping address': 'address-save.webm',
+    'should validate required address fields': 'address-validation.webm',
+  };
   const run = TEST_RUNS.find((r) => r.project_id === 1);
-  const clips = ['checkout-pay-timeout.webm', 'mobile-nav-timeout.webm', 'button-strict-mode.webm'];
   const MAX_CLIP_TEST_MS = 6000;
   const recorded = TEST_RUNS_CASES.filter(
     (t) =>
@@ -3529,15 +3534,13 @@ for (const shot of PASSING_SCREENSHOTS) {
       (t.status === 'passed' || t.status === 'failed') &&
       (t.retries ?? 0) === 0 &&
       t.duration <= MAX_CLIP_TEST_MS,
-  ).sort((a, b) => a.started_at - b.started_at || a.id - b.id);
-  recorded.forEach((trc, i) => {
-    attach(trc, {
-      type: 'attachment',
-      subtype: 'video',
-      label: 'video/webm',
-      relPath: `demo/videos/${clips[i % clips.length]}`,
-    });
-  });
+  );
+  for (const trc of recorded) {
+    const { title } = caseById.get(trc.test_case_id);
+    const clip = REEL_CLIPS[title];
+    if (!clip) throw new Error(`The Video tab's run records "${title}": record its clip in record-demo-media.mjs`);
+    attach(trc, { type: 'attachment', subtype: 'video', label: 'video/webm', relPath: `demo/videos/${clip}` });
+  }
 }
 
 // ── Build failure_clusters rows ────────────────────────────────────────────

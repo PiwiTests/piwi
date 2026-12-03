@@ -40,12 +40,12 @@ ${body}
 </body>
 </html>`;
 
-// ── Cart (project 1, the flaky "should apply discount code") ──
+// ── Cart (project 1: the flaky "should apply discount code" and the serial group's "should add item to cart") ──
 
 /**
- * The cart with a discount code applied. Its total reads the price before the discount until `/api/cart` answers with
- * the discounted one, so a check of the total made before the cart answers sees `$95.00`, and one made after it
- * `$85.50`: the recording server answers late for the failed attempt and soon for its retry.
+ * The cart's coupon form. Applying a coupon posts it, and the discount line reads `$0.00` until `/api/cart` answers
+ * with the recalculated cart, so a check made before the cart answers sees `$0.00`, and one made after it `-$9.50`:
+ * the recording server answers late for the failed attempt and soon for its retry.
  */
 export function cartDiscountPage() {
   return page(
@@ -53,14 +53,77 @@ export function cartDiscountPage() {
     '',
     `<div class="card">
       <h1>Your cart</h1>
-      <label for="code">Discount code</label>
-      <input id="code" value="SAVE10">
+      <label for="coupon">Coupon</label>
+      <input id="coupon">
+      <button class="primary" id="apply" style="margin-top:12px">Apply coupon</button>
+      <div class="hint">Discount: <strong data-testid="cart-discount">$0.00</strong></div>
       <div class="hint">Total: <strong data-testid="cart-total">$95.00</strong></div>
     </div>
     <script>
-      fetch('/api/cart')
-        .then((response) => response.json())
-        .then((cart) => { document.querySelector('[data-testid="cart-total"]').textContent = cart.total; });
+      document.getElementById('apply').addEventListener('click', () => {
+        fetch('/api/cart/coupon', { method: 'POST' })
+          .then(() => fetch('/api/cart'))
+          .then((response) => response.json())
+          .then((cart) => {
+            document.querySelector('[data-testid="cart-discount"]').textContent = cart.discount;
+            document.querySelector('[data-testid="cart-total"]').textContent = cart.total;
+          });
+      });
+    </script>`,
+  );
+}
+
+/** A product page whose cart badge counts the items `/api/cart/items` accepted. */
+export function productPage() {
+  return page(
+    'Acme Shop — Espresso grinder',
+    '',
+    `<div class="card">
+      <div class="hint">Cart: <span data-testid="cart-count">0</span></div>
+      <h1>Espresso grinder</h1>
+      <div class="hint">$29.99</div>
+      <button class="primary" id="add" style="margin-top:12px">Add to cart</button>
+    </div>
+    <script>
+      document.getElementById('add').addEventListener('click', () => {
+        fetch('/api/cart/items', { method: 'POST' }).then((response) => {
+          if (response.ok) document.querySelector('[data-testid="cart-count"]').textContent = '1';
+        });
+      });
+    </script>`,
+  );
+}
+
+/** The shipping address form: Save address checks the required fields, then saves the address. */
+export function addressFormPage() {
+  return page(
+    'Acme Shop — Shipping address',
+    '',
+    `<div class="card">
+      <h1>Shipping address</h1>
+      <label for="name">Full name</label>
+      <input id="name">
+      <label for="street">Street address</label>
+      <input id="street">
+      <label for="city">City</label>
+      <input id="city">
+      <button class="primary" id="save" style="margin-top:18px;width:100%">Save address</button>
+      <div id="result"></div>
+    </div>
+    <script>
+      document.getElementById('save').addEventListener('click', () => {
+        const result = document.getElementById('result');
+        const missing = [['name', 'Full name'], ['street', 'Street address']]
+          .filter(([id]) => !document.getElementById(id).value)
+          .map(([, label]) => '<p class="hint">' + label + ' is required</p>');
+        if (missing.length) {
+          result.innerHTML = missing.join('');
+          return;
+        }
+        fetch('/api/addresses/shipping', { method: 'PUT' }).then(() => {
+          result.innerHTML = '<div class="success" style="margin-top:12px">Address saved</div>';
+        });
+      });
     </script>`,
   );
 }
