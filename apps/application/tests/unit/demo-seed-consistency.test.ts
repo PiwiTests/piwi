@@ -24,6 +24,13 @@ import { computeDemoFingerprint } from '#shared/demo/demo-fingerprint.mjs';
 import { firstRetryPassAfter, markingExperiments } from '#shared/handlers/flake-verified';
 import { flakeLabTestState } from '#shared/flake-lab';
 import { DEMO_EXAMPLES, type DemoExampleExpect } from '#shared/demo/demo-examples.mjs';
+import {
+  TEST_CLIPS,
+  THIRD_PARTY_HOSTS,
+  modeledTests,
+  projectOrigin,
+  testModelSteps,
+} from '#shared/demo/demo-test-models.mjs';
 import { WEB_DASHBOARD_PROJECT_ID, webDashboardRequests } from '#shared/demo/demo-test-map.mjs';
 import { resourceFingerprint } from '#shared/resource-fingerprint.mjs';
 import type { WireResourceFinding } from '#shared/types';
@@ -2269,4 +2276,122 @@ describe('the seed loaded through libsql, as app:seed:dev and the server load it
       client.close();
     }
   }, 60_000);
+});
+
+describe('one model per test', () => {
+  const MODELED_PROJECTS = [1, 2, 3, 4];
+  /** Each modeled test's newest passing execution: its id, its steps and its requests, path and status. */
+  const passing = () =>
+    q(`SELECT tc.project_id AS project, tc.title, trc.id, trc.steps FROM test_runs_cases trc
+        JOIN test_cases tc ON tc.id = trc.test_case_id JOIN test_runs r ON r.id = trc.test_run_id
+       WHERE trc.status = 'passed' AND r.origin = 'ci' AND tc.project_id IN (${MODELED_PROJECTS.join(',')})
+         AND trc.started_at = (SELECT max(o.started_at) FROM test_runs_cases o JOIN test_runs orr ON orr.id = o.test_run_id
+                                WHERE o.test_case_id = trc.test_case_id AND o.status = 'passed' AND orr.origin = 'ci')`).map(
+      (row) => {
+        const requests =
+          q(`SELECT method, url, status FROM network_requests WHERE test_runs_case_id = ${row.id as number}
+                             ORDER BY start_time, id`).map((r) => {
+            const url = new URL(r.url as string);
+            return `${r.method as string} ${url.pathname}${url.search} ${r.status as number}`;
+          });
+        return { ...row, steps: JSON.parse(row.steps as string) as Array<Record<string, unknown>>, requests };
+      },
+    );
+
+  // F-7
+  test('a test whose title names a route calls it', () => {
+    let checked = 0;
+    for (const row of passing()) {
+      const named = /^(GET|POST|PUT|PATCH|DELETE) (\/\S*)/.exec(row.title as string);
+      if (!named) continue;
+      checked++;
+      const route = new RegExp(`^${named[1]} ${named[2].replace(/:\w+/g, '[^/?]+')}(\\?|\\s)`);
+      expect(
+        row.requests.some((r) => route.test(r)),
+        row.title as string,
+      ).toBe(true);
+    }
+    expect(checked).toBeGreaterThan(10);
+  });
+
+  // F-7
+  test('two tests of a project make the same requests only when they open the same page and call nothing else', () => {
+    const rows = passing();
+    const opened = (row: (typeof rows)[number]) =>
+      row.steps.filter((step) => step.category === 'navigation').map((step) => step.subtitle);
+    for (const a of rows) {
+      for (const b of rows) {
+        if (a.project !== b.project || (a.title as string) >= (b.title as string)) continue;
+        if (a.requests.join('\n') !== b.requests.join('\n')) continue;
+        expect(opened(a), `${a.title as string} / ${b.title as string}`).toEqual(opened(b));
+      }
+    }
+    for (const project of MODELED_PROJECTS) {
+      const lists = new Set(rows.filter((row) => row.project === project).map((row) => row.requests.join('\n')));
+      expect(lists.size, `project ${project}`).toBeGreaterThan(1);
+    }
+  });
+
+  // F-8
+  test('every locator a story fails on is one its test uses when it passes', () => {
+    const rows = passing();
+    let checked = 0;
+    for (const story of FAILURE_STORIES.filter((s) => MODELED_PROJECTS.includes(s.projectId))) {
+      for (const failing of story.failingCases) {
+        const locator = failing.call?.params?.locator;
+        if (!locator) continue;
+        checked++;
+        const row = rows.find((r) => r.project === story.projectId && r.title === failing.title);
+        expect(
+          row?.steps.some((step) => (step.params as Record<string, unknown> | undefined)?.locator === locator),
+          `${failing.title}: ${locator as string}`,
+        ).toBe(true);
+      }
+    }
+    expect(checked).toBeGreaterThan(5);
+  });
+
+  test('every call a story fails on is a step of its test model', () => {
+    for (const story of FAILURE_STORIES.filter((s) => MODELED_PROJECTS.includes(s.projectId))) {
+      for (const failing of story.failingCases) {
+        const at = failing.call?.location?.replace(/:\d+$/, '');
+        const steps = testModelSteps(story.projectId, failing.title, 'https://example.test') ?? [];
+        expect(
+          steps.map((step) => step.location?.replace(/:\d+$/, '')),
+          `${failing.title}`,
+        ).toContain(at);
+      }
+    }
+  });
+
+  // F-9
+  test('a request goes to the host of its run’s environment, or to a third party its page loads', () => {
+    const rows = q(`SELECT nr.url, r.project_id AS project, r.environment FROM network_requests nr
+      JOIN test_runs r ON r.id = nr.test_run_id WHERE r.project_id IN (${MODELED_PROJECTS.join(',')})`);
+    expect(rows.length).toBeGreaterThan(1000);
+    const wrong = rows.filter((row) => {
+      const host = new URL(row.url as string).host;
+      const origin = projectOrigin(row.project as number, row.environment as string);
+      return !THIRD_PARTY_HOSTS.includes(host) && (!origin || new URL(origin).host !== host);
+    });
+    expect(wrong.slice(0, 5)).toEqual([]);
+  });
+
+  // F-10
+  test('a video shows its own project’s test: its story’s clip, or the clip recorded for that test', () => {
+    const storyClips = new Map(
+      FAILURE_STORIES.filter((s) => s.media?.video).map((s) => [`demo/videos/${s.media!.video}`, s]),
+    );
+    const rows = q(`SELECT f.path, tc.project_id AS project, tc.title, trc.failure_cluster_id AS cluster
+      FROM files f JOIN test_runs_cases trc ON trc.id = f.test_runs_case_id JOIN test_cases tc ON tc.id = trc.test_case_id
+      WHERE f.path LIKE 'demo/videos/%'`);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      const story = storyClips.get(row.path as string);
+      const own = TEST_CLIPS[row.project as number]?.[row.title as string];
+      const label = `${row.title as string}: ${row.path as string}`;
+      if (story) expect(story.projectId, label).toBe(row.project);
+      else expect(`demo/videos/${own}`, label).toBe(row.path);
+    }
+  });
 });

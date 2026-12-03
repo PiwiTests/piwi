@@ -588,6 +588,18 @@ export function testModelRequests(projectId, title, origin) {
   return out;
 }
 
+/**
+ * The clip recorded for a test, by project and title (`scripts/record-demo-media.mjs`): the tests the newest checkout
+ * run's Video tab plays.
+ */
+export const TEST_CLIPS = {
+  1: {
+    'should add item to cart': 'cart-add-item-blocked.webm',
+    'should fill and save shipping address': 'address-save.webm',
+    'should validate required address fields': 'address-validation.webm',
+  },
+};
+
 /** The titles of the tests each project's model holds. */
 export function modeledTests(projectId) {
   return Object.keys(TESTS[projectId] ?? {});

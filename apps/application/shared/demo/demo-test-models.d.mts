@@ -23,3 +23,6 @@ export declare function testModelDurationFactor(projectId: number, title: string
 export declare function testModelPages(projectId: number, title: string): string[] | null;
 export declare function testModelRequests(projectId: number, title: string, origin: string): TestModelRequest[] | null;
 export declare function modeledTests(projectId: number): string[];
+
+/** The clip recorded for a test, by project and title. */
+export declare const TEST_CLIPS: Record<number, Record<string, string>>;

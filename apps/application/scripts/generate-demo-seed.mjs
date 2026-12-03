@@ -95,6 +95,7 @@ import {
 } from '../shared/demo/demo-test-map.mjs';
 import {
   PROJECT_ORIGINS,
+  TEST_CLIPS,
   projectOrigin,
   testModelDurationFactor,
   testModelPages,
@@ -1252,6 +1253,14 @@ const RUN_GREPS = {
 // fixed pool of workers and run back-to-back per worker (matching the demo
 // simulator), so the Workers timeline shows dense rows instead of large gaps.
 const SEED_WORKER_COUNT = 4;
+/** The suite-level hooks a spec file runs, by file: each worker that runs one of its tests runs the hook first. */
+const SUITE_HOOKS = {
+  'tests/api/products.spec.ts': {
+    title: 'beforeAll hook',
+    location: `tests/api/products.spec.ts:${lineOf(SOURCE_FILES['tests/api/products.spec.ts'], 'test.beforeAll(')}:8`,
+    ms: 160,
+  },
+};
 const SEED_WORKER_GAP_MS = 200;
 /** How long after a test starts its first captured request fires. */
 const SEED_FIRST_REQUEST_OFFSET_MS = 120;
@@ -1885,6 +1894,8 @@ for (const proj of DEMO_PROJECTS) {
     // their assigned worker, so timeline rows are dense rather than gappy.
     const runStartMs = startTime * 1000;
     const workerCursorMs = new Array(SEED_WORKER_COUNT).fill(0);
+    // The suite-level hooks each worker ran, as the reporter sends them (`setupSteps`).
+    const setupSteps = [];
 
     for (let j = 0; j < runCaseIds.length; j++) {
       const caseId = runCaseIds[j];
@@ -1908,6 +1919,22 @@ for (const proj of DEMO_PROJECTS) {
         : Math.max(500, Math.round((avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration) * durationFactor));
 
       const workerIndex = j % SEED_WORKER_COUNT;
+      // A worker runs a spec's beforeAll hook once, before the first of its tests it picks up.
+      const hook = SUITE_HOOKS[caseDef.file];
+      const hookRan = setupSteps.some((step) => step.workerIndex === workerIndex && step.location === hook?.location);
+      if (hook && !isDidNotRunCase && !hookRan) {
+        const duration = hook.ms + ((j * 37) % 60);
+        setupSteps.push({
+          title: hook.title,
+          category: 'hook',
+          startedAt: runStartMs + workerCursorMs[workerIndex],
+          duration,
+          status: 'passed',
+          location: hook.location,
+          workerIndex,
+        });
+        workerCursorMs[workerIndex] += duration + SEED_WORKER_GAP_MS;
+      }
       const caseStartMs = runStartMs + workerCursorMs[workerIndex];
 
       // A failing case runs its story: its steps end on the call its error
@@ -2124,6 +2151,7 @@ for (const proj of DEMO_PROJECTS) {
         }
       }
     }
+    if (setupSteps.length > 0) TEST_RUNS.find((r) => r.id === runId).setup_steps = setupSteps;
 
     runId++;
   }
@@ -3521,11 +3549,6 @@ for (const shot of PASSING_SCREENSHOTS) {
 // failing tests keep none, which shows the tests a reel steps over. Attached last for the same reason. Each
 // short test plays its own clip, recorded by `scripts/record-demo-media.mjs`.
 {
-  const REEL_CLIPS = {
-    'should add item to cart': 'cart-add-item-blocked.webm',
-    'should fill and save shipping address': 'address-save.webm',
-    'should validate required address fields': 'address-validation.webm',
-  };
   const run = TEST_RUNS.find((r) => r.project_id === 1);
   const MAX_CLIP_TEST_MS = 6000;
   const recorded = TEST_RUNS_CASES.filter(
@@ -3537,7 +3560,7 @@ for (const shot of PASSING_SCREENSHOTS) {
   );
   for (const trc of recorded) {
     const { title } = caseById.get(trc.test_case_id);
-    const clip = REEL_CLIPS[title];
+    const clip = TEST_CLIPS[1][title];
     if (!clip) throw new Error(`The Video tab's run records "${title}": record its clip in record-demo-media.mjs`);
     attach(trc, { type: 'attachment', subtype: 'video', label: 'video/webm', relPath: `demo/videos/${clip}` });
   }
@@ -6708,6 +6731,9 @@ function collectAnchorSec() {
   for (const r of NETWORK_REQUESTS) {
     for (const e of r.server_logs || []) bump(e.timestamp, 'ms');
   }
+  for (const r of TEST_RUNS) {
+    for (const e of r.setup_steps || []) bump(e.startedAt, 'ms');
+  }
   return max;
 }
 
@@ -7335,6 +7361,7 @@ const REBASE_SQL = [
   shiftJsonMs('test_runs_cases', 'console_logs', 'timestamp'),
   shiftJsonMs('test_runs_cases', 'dialogs', 'closedAt'),
   shiftJsonMs('test_runs_cases', 'attempts', 'startedAt'),
+  shiftJsonMs('test_runs', 'setup_steps', 'startedAt'),
   shiftJsonMs('network_requests', 'server_logs', 'timestamp'),
   `UPDATE test_run_resource_reports SET report = json_set(report, '$.timeline.startedAt', ` +
     `json_extract(report, '$.timeline.startedAt') + ${D_MS}) ` +

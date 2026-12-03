@@ -56,6 +56,10 @@ runs `npm run app:seed:demo`:
   (`settleRunDuration`, `durationStats`). The seed-consistency test's _dates follow the run history_ checks hold them.
 - **The failure pages' lines never contradict each other over the seed**: `tests/unit/failure-lines-coherence.test.ts`
   lists its rules in its header. A seed or policy change that trips one fixes the lines, never the rule.
+- **Every execution of a test runs that test's model**: project 5's Test Map, and `shared/demo/demo-test-models.mjs`
+  for projects 1 to 4 (the steps its spec's source runs, its pages, their requests, the origin of each environment), so
+  a test's passing and failing executions describe one page. A new test, step or story call goes in the model and its
+  spec source; the seed-consistency test's _one model per test_ checks hold them.
 - **The web-dashboard Test Map (`shared/demo/demo-test-map.mjs`) is what a live recompute writes**:
   `tests/unit/demo-test-map.test.ts` checks the seeded gaps (`demo-test-map-gaps.json`), control reach and feature
   groups, and scores each detector against the model's ground truth (`expectedWebDashboardGaps`,
