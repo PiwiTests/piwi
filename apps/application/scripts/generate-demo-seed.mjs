@@ -8730,6 +8730,34 @@ for (const gap of SCENARIO_GAPS) {
   PROBES.push(...map.probes);
   SCENARIO_GAPS.push(...map.gaps);
   TEST_FUNCTIONS.push(...map.functions);
+  // The checkout's payment helper, as a scan of its spec helpers finds it: each of its calls a step of the pattern.
+  const helper = SOURCE_FILES['tests/helpers/payment.ts'];
+  const calls = helper
+    .slice(helper.findIndex((line) => line.includes('function fillPaymentDetails(')))
+    .map((line) => /page\.(getByLabel|getByRole)\('([^']+)'(?:, \{ name: '([^']+)' \})?\)\.(fill|click)\(/.exec(line))
+    .filter(Boolean)
+    .map(([, by, first, name, action]) => ({
+      action,
+      target: by === 'getByRole' ? { role: first, name } : { role: 'textbox', name: first },
+    }));
+  if (calls.length !== 4) throw new Error('fillPaymentDetails no longer fills the card and clicks Pay');
+  TEST_FUNCTIONS.push({
+    project_id: 1,
+    name: 'fillPaymentDetails',
+    kind: 'helper',
+    module: '../helpers/payment',
+    receiver: null,
+    import_name: null,
+    params: [],
+    returns_page: 0,
+    url_pattern: '**/checkout',
+    steps: calls,
+    param_sources: [],
+    source: 'scanned',
+    confidence: 1,
+    created_at: BASE_START_MS,
+    updated_at: BASE_START_MS,
+  });
   // A changed file no test reached, among the files the combined coverage holds: the Coverage
   // tab's Gaps view names its lines run, and the Code view's tree counts it.
   SCENARIO_GAPS.push({
