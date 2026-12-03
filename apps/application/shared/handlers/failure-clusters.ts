@@ -85,15 +85,28 @@ export interface ClusterPatchFacts {
   patchAppliesCleanly: boolean;
   /** The patch still applied at the commit of the fix that landed in `fixLandedRunId`, its change not there. */
   patchAppliesAtFix: boolean;
+  /** The cluster's recorded fix, diagnosis-verified, stored a check of the patch at its commit that judged it. */
+  patchCheckedAtFix: boolean;
+  /** That check found the patch applying, its change not in the code. */
+  patchAppliesAtCheck: boolean;
+  /** The check stored at the cluster's latest diagnosis-verified fix found the patch in the code. */
+  patchInCodeAtCheck: boolean;
+  /** The diagnosis ran after the fix landed at `fixLandedAt`, so its own patch check read the code the fix left. */
+  diagnosedAfterFix: boolean;
 }
 
 export async function getClusterPatchFacts(
   db: DrizzleDB,
   clusterId: number,
-  cluster: { fixLandedRunId?: number | null } = {},
+  cluster: { fixLandedRunId?: number | null; fixLandedAt?: Date | null } = {},
 ): Promise<ClusterPatchFacts> {
   const [diag] = await db
-    .select({ status: failureDiagnoses.status, summary: failureDiagnoses.summary, details: failureDiagnoses.details })
+    .select({
+      status: failureDiagnoses.status,
+      summary: failureDiagnoses.summary,
+      details: failureDiagnoses.details,
+      createdAt: failureDiagnoses.createdAt,
+    })
     .from(failureDiagnoses)
     .where(and(eq(failureDiagnoses.clusterId, clusterId), eq(failureDiagnoses.scope, 'cluster')));
   if (!diag || diag.status !== 'completed') {
@@ -105,6 +118,10 @@ export async function getClusterPatchFacts(
       patchValidationStatus: null,
       patchAppliesCleanly: false,
       patchAppliesAtFix: false,
+      patchCheckedAtFix: false,
+      patchAppliesAtCheck: false,
+      patchInCodeAtCheck: false,
+      diagnosedAfterFix: false,
     };
   }
   const details = (diag.details ?? null) as {
@@ -113,6 +130,10 @@ export async function getClusterPatchFacts(
   const sf = details?.suggestedFix ?? null;
   const hasPatch = typeof sf?.patch === 'string' && sf.patch.trim() !== '';
   const validationStatus = storedPatchValidation(details)?.status ?? null;
+  // A check that could not read the code at the fix judges nothing.
+  const storedAtFix = storedPatchValidationAtFix(details);
+  const judged = storedAtFix && storedAtFix.status !== 'unchecked' ? storedAtFix : null;
+  const checkAtFix = judged && judged.runId === cluster.fixLandedRunId ? judged : null;
   return {
     diagnosisCompleted: true,
     summary: diag.summary ?? (typeof sf?.description === 'string' ? sf.description : null),
@@ -121,6 +142,11 @@ export async function getClusterPatchFacts(
     patchValidationStatus: hasPatch ? validationStatus : null,
     patchAppliesCleanly: hasPatch && patchApplies(validationStatus),
     patchAppliesAtFix: hasPatch && patchStillAppliesAtFix(storedPatchValidationAtFix(details), cluster.fixLandedRunId),
+    patchCheckedAtFix: hasPatch && checkAtFix != null,
+    patchAppliesAtCheck: hasPatch && checkAtFix != null && !checkAtFix.inCode && patchApplies(checkAtFix.status),
+    patchInCodeAtCheck: hasPatch && judged?.inCode === true,
+    diagnosedAfterFix:
+      cluster.fixLandedAt != null && diag.createdAt != null && diag.createdAt.getTime() > cluster.fixLandedAt.getTime(),
   };
 }
 
@@ -521,7 +547,10 @@ export async function getFailureCluster(
 
   // The cluster's diagnosed patch: whether it still applied at the verified fix's
   // commit decides both whether that fix is confirmed and the next step.
-  const patchFacts = await getClusterPatchFacts(db, clusterId, { fixLandedRunId: cluster.fixLandedRunId });
+  const patchFacts = await getClusterPatchFacts(db, clusterId, {
+    fixLandedRunId: cluster.fixLandedRunId,
+    fixLandedAt: cluster.fixLandedAt,
+  });
 
   const clusterState: ClusterState = computeClusterState(
     {
@@ -605,6 +634,10 @@ export async function getFailureCluster(
     patchValidationStatus: patchFacts.patchValidationStatus,
     patchAppliesCleanly: patchFacts.patchAppliesCleanly,
     patchAppliesAtFix: patchFacts.patchAppliesAtFix,
+    patchCheckedAtFix: patchFacts.patchCheckedAtFix,
+    patchAppliesAtCheck: patchFacts.patchAppliesAtCheck,
+    patchInCodeAtCheck: patchFacts.patchInCodeAtCheck,
+    diagnosedAfterFix: patchFacts.diagnosedAfterFix,
     errorKind: latestErrorKind,
     aiConfigured: opts.aiConfigured ?? false,
     ciRerunAvailable: opts.ciRerunAvailable ?? false,

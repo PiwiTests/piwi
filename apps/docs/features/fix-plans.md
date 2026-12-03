@@ -28,7 +28,7 @@ The plan also names one Playwright command for the affected tests, by file and t
 
 ## The next step
 
-The cluster and the [execution](./evidence#one-execution-diagnosis-first) page lead with a single **Next** line — one action chosen for you, with a word on why, not a row of equal buttons. A policy picks it from what the page knows, first match wins: open a **blocking** failure, **open the run** when the run stopped before the test, **mark resolved** a verified-but-open cluster (unless the diagnosis verified the fix and its patch still applies at the fix's commit: the patch comes first, with *Mark resolved* in its menu) or one whose ticket is Done and that stopped failing, **replace the locator** when [healing](./locator-healing) has one, **apply the diagnosed patch** (or follow the diagnosis when its patch is stale, unchecked or missing), **see what changed** when a fix regressed, **verify the flake fix** under the condition a
+The cluster and the [execution](./evidence#one-execution-diagnosis-first) page lead with a single **Next** line — one action, with a word on why. A policy picks it from what the page knows, first match wins: open a **blocking** failure, **open the run** when the run stopped before the test, **mark resolved** a verified-but-open cluster (unless the diagnosis verified the fix and its patch still applies at the fix's commit: the patch comes first, with *Mark resolved* in its menu) or one whose ticket is Done and that stopped failing, **replace the locator** when [healing](./locator-healing) has one, **apply the diagnosed patch** (or follow the diagnosis when its patch is stale, unchecked, missing or already landed), **see what changed** when a fix regressed (ahead of the diagnosis once a verified fix landed the patch), **verify the flake fix** under the condition a
 [Flake Lab](./flake-lab) experiment reproduced, **reproduce the flake** under its top untested suspect, **compare
 attempts** on a retry pass or a newly flaky test, **re-run in CI** for a crash or failed navigation (with [`run:control`](/operate/project-access#what-each-role-can-do)), **diagnose with AI**, else **reproduce locally**. A step that copies a change says where it comes from: the AI diagnosis with its confidence (and its summary when [**Most likely**](/reference/clues#most-likely) shows another explanation), or locator healing and what it captured the locator from. For a code change the line shows the change itself, up to six lines of the patch or the failing and the recommended locator, with how many lines it leaves out. **Copy apply command** copies `git apply` with the whole patch inline, to run at the repository root (bash, zsh, Git Bash) (**Download .patch** is the portable route), **Copy locator** copies the recommended locator (the primary without a line to rewrite), and **Full patch** opens the whole patch in the Diagnosis section. Where the fix is a code change, the step's **···** menu also holds **Copy retry command**; every other action lives in the toolbox below.
 
@@ -58,7 +58,7 @@ git switch --detach 9a8b7c6d5e4f30211203f4e5d6c7b8a99a8b7c6d
 # Install dependencies
 npm ci
 # Pin Playwright to the run's version
-npm install -D @playwright/test@1.52.0
+npm install -D @playwright/test@1.65.1
 # Install the browser
 npx playwright install chromium
 # Run the failing test

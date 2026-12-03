@@ -39,13 +39,16 @@ const suspect = (failing) => ({
   score: 1,
 });
 
-/** The failing run tested Integration, whose latest deploy marker named the commit the run built. */
-const deployed = { environment: 'Integration', commit: SUSPECT_SCENE_RANGE.to };
+/**
+ * The failing run tested Integration, whose latest deploy marker named the commit the run built: the newest one
+ * before the head commits only the latest runs built.
+ */
+const deployed = { environment: 'Integration', commit: commits.find((c) => !c.newestRuns).sha };
 
 const summary = (failingWithCoverage) => ({
-  changedFiles: 2,
-  changedLines: 4,
-  hunks: 2,
+  changedFiles: 3,
+  changedLines: 6,
+  hunks: 3,
   executedHunks: 1,
   executedLines: 0,
   failingWithCoverage,

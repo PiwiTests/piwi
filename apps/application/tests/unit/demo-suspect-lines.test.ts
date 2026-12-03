@@ -221,7 +221,7 @@ describe('demo suspect lines', () => {
         score: 1,
       },
     ]);
-    expect(answer.summary).toMatchObject({ changedFiles: 2, hunks: 2, executedHunks: 1 });
+    expect(answer.summary).toMatchObject({ changedFiles: 3, hunks: 3, executedHunks: 1 });
   });
 
   test('every failing execution of the covered run answers the same suspect for itself', async () => {

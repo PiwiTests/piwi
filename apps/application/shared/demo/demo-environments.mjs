@@ -5,6 +5,8 @@
  * whose clock is 3 s ahead of the runner's.
  */
 
+import { DEMO_BROWSER_VERSIONS } from './demo-versions.mjs';
+
 /** Minutes east of UTC, in winter, of the time zones the demo uses. */
 const UTC_OFFSETS = { UTC: 0, 'Europe/Paris': 60, 'America/New_York': -300 };
 
@@ -69,28 +71,20 @@ export function demoParisRunner() {
   };
 }
 
-/** The versions the newer and the older Playwright drive, by engine. */
-const BROWSER_VERSIONS = {
-  chromium: { newer: '141.0.7390.37', older: '140.0.7339.16' },
-  firefox: { newer: '142.0.1', older: '141.0' },
-  webkit: { newer: '26.0', older: '18.5' },
-};
-
 /**
  * A project's page, as the capture fixtures read it.
- * @param {{ project?: string, browserName?: string | null, shardIndex?: number | null, newer?: boolean, timeZone?: string, locale?: string }} [options]
+ * @param {{ project?: string, browserName?: string | null, shardIndex?: number | null, timeZone?: string, locale?: string }} [options]
  */
 export function demoBrowser({
   project = 'chromium',
   browserName = 'chromium',
   shardIndex = null,
-  newer = true,
   timeZone = 'UTC',
   locale = 'en-US',
 } = {}) {
   const french = locale.startsWith('fr');
-  const engine = browserName && browserName in BROWSER_VERSIONS ? browserName : 'chromium';
-  const version = BROWSER_VERSIONS[engine][newer ? 'newer' : 'older'];
+  const engine = browserName && browserName in DEMO_BROWSER_VERSIONS ? browserName : 'chromium';
+  const version = DEMO_BROWSER_VERSIONS[engine];
   const userAgents = {
     chromium: `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/${version} Safari/537.36`,
     firefox: `Mozilla/5.0 (X11; Linux x86_64; rv:${version}) Gecko/20100101 Firefox/${version}`,

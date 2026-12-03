@@ -72,6 +72,7 @@ import { computeDemoFingerprint } from '../shared/demo/demo-fingerprint.mjs';
 import { demoExecutionResources, demoResourceReport } from '../shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '../shared/demo/demo-run-projects.mjs';
 import { demoBrowser, demoCiRunner, demoParisRunner, demoServer } from '../shared/demo/demo-environments.mjs';
+import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '../shared/demo/demo-versions.mjs';
 import {
   environmentChangeMarkers,
   environmentDigest,
@@ -79,6 +80,9 @@ import {
   sanitizeEnvironmentSnapshot,
 } from '../shared/environment-snapshots.ts';
 import { durationStats } from '../shared/utils/stats.ts';
+import { classifyFailingRun, classifyQuietRun } from '../shared/fix-verification-rule.ts';
+import { causeNamedByTests, incidentalCatchCauses, samePath, testIdentity } from '../shared/incidental-catch-rule.ts';
+import { applyFilePatch, patchInCode, validatePatch } from '../shared/patch.ts';
 import { resourceFingerprint } from '../shared/resource-fingerprint.mjs';
 import {
   WEB_DASHBOARD_PROJECT_ID,
@@ -103,6 +107,11 @@ const DEMO_USERS = DEMO_ACCESS.users;
 const DEMO_GROUPS = DEMO_ACCESS.groups;
 /** The identity the demo opens as (`DEFAULT_DEMO_USER_ID`), an administrator. */
 const DEFAULT_DEMO_USER = DEMO_USERS.find((u) => u.id === 1);
+/** The developer persona: their editor runs and Flake Lab experiments. */
+const DEMO_DEVELOPER = DEMO_USERS.find((u) => u.username === 'riley-dev');
+/** The QA personas, who triage the clusters and quarantine the tests. */
+const DEMO_QA_LEAD = DEMO_USERS.find((u) => u.username === 'quinn-qa-lead');
+const DEMO_QA_ENGINEER = DEMO_USERS.find((u) => u.username === 'jordan-qa');
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -699,19 +708,6 @@ const MARKERS = [
   {
     id: 1,
     project_id: 1,
-    occurred_at: ts('2025-04-22T12:00:00Z'),
-    label: 'Deployed checkout v2.4.0',
-    description: 'Rolled out the new payment provider integration.',
-    category: 'deploy',
-    environment: null,
-    source: 'manual',
-    run_id: null,
-    created_at: ts('2025-04-22T12:00:00Z'),
-    updated_at: ts('2025-04-22T12:00:00Z'),
-  },
-  {
-    id: 2,
-    project_id: 1,
     occurred_at: ts('2025-04-20T09:00:00Z'),
     label: 'Enabled strict CSP in production',
     description: 'Tightened the content-security-policy header on the prod storefront.',
@@ -721,19 +717,6 @@ const MARKERS = [
     run_id: null,
     created_at: ts('2025-04-20T09:00:00Z'),
     updated_at: ts('2025-04-20T09:00:00Z'),
-  },
-  {
-    id: 3,
-    project_id: 1,
-    occurred_at: ts('2025-04-24T18:30:00Z'),
-    label: 'Upstream payment API outage',
-    description: 'Third-party sandbox was down for ~40 min; expect failed checkouts.',
-    category: 'incident',
-    environment: null,
-    source: 'manual',
-    run_id: null,
-    created_at: ts('2025-04-24T18:30:00Z'),
-    updated_at: ts('2025-04-24T18:30:00Z'),
   },
 ];
 
@@ -967,7 +950,7 @@ const PROJECT_CONFIGS = {
     nightly: '02:25',
     pushes: [0.7, 0.1],
     latestPush: '08:04',
-    interrupted: [5],
+    interrupted: [10],
     baseDuration: 82000,
     baseAvg: 2100,
     baseP90: 4800,
@@ -1000,7 +983,7 @@ const PROJECT_CONFIGS = {
     nightly: '03:10',
     pushes: [0.45],
     latestPush: '08:17',
-    interrupted: [9],
+    interrupted: [5],
     baseDuration: 210000,
     baseAvg: 5200,
     baseP90: 11000,
@@ -1009,22 +992,21 @@ const PROJECT_CONFIGS = {
 };
 
 /**
- * Clusters whose fix landed, so the demo shows the loop closing rather than
- * only the failures. All three verdicts appear, because they mean different
- * things: one is corroborated against the diagnosed change, one merely stopped
- * failing (the weaker and more common case), and one did not hold.
- *
- * Cluster 1 is the regression on purpose — it is the cluster a human already
- * marked resolved, so the demo shows triage and evidence disagreeing, which is
- * the reason they are two separate indicators. A story is quiet on the runs
- * `quiet` spans (positions from the project's newest, the end excluded): a fix
- * that held on the newest runs, where it landed; the regression on two runs
- * before it failed again.
+ * Clusters whose fix landed, so the demo shows the loop closing rather than only the failures, with the verdict the
+ * server records for each (`replayFixVerification`): a fix the diagnosed change explains, fixes that merely stopped
+ * failing (the weaker and more common case), and one that did not hold. A story is quiet on the runs `quiet` spans
+ * (positions from the project's newest, the end excluded) and fails on the run before them where it can fire there,
+ * so the first of them can carry a fix; a regression fails again on the run after them. A fix lands on the first run
+ * the server reads after the last failure, at another commit; a story that stops firing earlier lands it earlier.
  */
 const CLUSTER_FIXES = {
   1: { verification: 'regressed', quiet: [3, 5] },
-  6: { verification: 'stopped-failing', quiet: [0, 3] },
-  10: { verification: 'diagnosis-verified', quiet: [0, 3] },
+  3: { verification: 'diagnosis-verified', quiet: [0, 6] },
+  4: { verification: 'stopped-failing', quiet: [0, 9] },
+  5: { verification: 'stopped-failing', quiet: [0, 3] },
+  6: { verification: 'stopped-failing', quiet: [0, 4] },
+  9: { verification: 'stopped-failing', quiet: [0, 2] },
+  10: { verification: 'stopped-failing', quiet: [0, 4] },
 };
 
 /** Days of run history the seed stores, as an instance whose retention keeps 14 days holds. */
@@ -1122,8 +1104,12 @@ const CHECKOUT_BASE_URLS = {
 const ENVIRONMENT_TIME = ts('2025-04-10T09:00:00Z');
 const DISCOVERED_ENVIRONMENT_TIME = ts('2025-04-18T14:00:00Z');
 
-/** A project's declared environments, setting `BASE_URL` for each deployment `baseUrls` names by key. */
-function declaredEnvironments(baseUrls = {}) {
+/**
+ * A project's declared environments, setting `BASE_URL` for each deployment `baseUrls` names by key. The one its
+ * main runs test (`ciEnvironment`, from `PROJECT_CONFIGS`) is deployed from main, the other from develop.
+ */
+function declaredEnvironments(ciEnvironment, baseUrls = {}) {
+  const deployedFrom = (key) => (key === ciEnvironment ? 'main' : 'develop');
   const runVariables = (key) => [
     { name: 'TEST_ENV', value: key },
     ...(baseUrls[key] ? [{ name: 'BASE_URL', value: baseUrls[key] }] : []),
@@ -1143,7 +1129,7 @@ function declaredEnvironments(baseUrls = {}) {
     {
       key: 'integration',
       name: 'Integration',
-      description: 'Deployed from main after every merge.',
+      description: `Deployed from ${deployedFrom('integration')} after every merge.`,
       aliases: null,
       run_variables: runVariables('integration'),
       app_from_checkout: 0,
@@ -1154,7 +1140,7 @@ function declaredEnvironments(baseUrls = {}) {
     {
       key: 'staging',
       name: 'Staging',
-      description: 'Deployed from develop. Its data is reset every night at 02:00.',
+      description: `Deployed from ${deployedFrom('staging')} after every merge. Its data is reset every night at 02:00.`,
       aliases: ['stg'],
       run_variables: runVariables('staging'),
       app_from_checkout: 0,
@@ -1182,7 +1168,7 @@ for (const project of PROJECTS) {
     project.id === 1
       ? Object.fromEntries(['integration', 'staging', 'production'].map((key) => [key, CHECKOUT_BASE_URLS[key][0]]))
       : {};
-  const own = declaredEnvironments(baseUrls).map((environment) => ({
+  const own = declaredEnvironments(PROJECT_CONFIGS[project.id].environment, baseUrls).map((environment) => ({
     ...environment,
     discovered: 0,
     created_at: ENVIRONMENT_TIME,
@@ -1608,12 +1594,20 @@ function buildPageState(proj, storyEntry, title) {
 // It rides a story-free run so it neither collides with a cluster failure nor
 // perturbs the deterministic rng stream the rest of the seed depends on.
 const CASCADE_BLOCKER_LOCATION = 'tests/checkout/cart.spec.ts:4:3';
-const CASCADE_BLOCKER_ERROR =
-  'Error: expect(locator).toHaveText(expected)\n\n' +
-  "Locator: getByTestId('cart-count')\n" +
-  'Expected string: "1"\n' +
-  'Received string: "0"\n' +
-  '    at tests/checkout/cart.spec.ts:4:3';
+const CASCADE_BLOCKER_ERROR = buildWebAssertionError({
+  matcher: 'expect(locator).toHaveText(expected)',
+  locator: "getByTestId('cart-count')",
+  expected: '"1"',
+  received: '"0"',
+  timeoutMs: 5000,
+  callLog: [
+    'Expect "toHaveText" with timeout 5000ms',
+    "waiting for getByTestId('cart-count')",
+    '  9 × locator resolved to <span data-testid="cart-count">0</span>',
+    '    - unexpected value "0"',
+  ],
+  frames: [{ file: 'tests/checkout/cart.spec.ts', line: 4, column: 3 }],
+});
 const CASCADE_BLOCKED_TITLES = [
   'should remove item from cart',
   'should update item quantity',
@@ -1654,8 +1648,19 @@ for (const proj of DEMO_PROJECTS) {
   // commit lands and "What changed" genuinely correlates.
   const schedule = SCHEDULES[proj.id];
   const numRuns = schedule.length;
-  const commitWindow = Math.ceil(numRuns / commits.length);
-  const commitIdxForRun = (i) => Math.min(Math.floor(i / commitWindow), commits.length - 1);
+  // A newest commit that names its `newestRuns` takes that many of the newest runs from the window of the one before.
+  const headCommits = commits.filter((c, k) => commits.slice(0, k + 1).every((h) => h.newestRuns));
+  const headRuns = headCommits.reduce((n, c) => n + c.newestRuns, 0);
+  const commitWindow = Math.ceil(numRuns / (commits.length - headCommits.length));
+  // The head commits take their runs from the window of the commit after them, which keeps at least one.
+  if (headRuns >= commitWindow) throw new Error(`Project ${proj.id}: its head commits take every run of the next one`);
+  const commitIdxForRun = (i) => {
+    if (i < headRuns) {
+      let end = 0;
+      return headCommits.findIndex((c) => i < (end += c.newestRuns));
+    }
+    return headCommits.length + Math.min(Math.floor(i / commitWindow), commits.length - headCommits.length - 1);
+  };
 
   const projectStories = FAILURE_STORIES.filter((s) => s.projectId === proj.id);
   const flakyCaseId = FLAKY_CASES[proj.id]
@@ -1683,8 +1688,12 @@ for (const proj of DEMO_PROJECTS) {
   const firingByRun = new Map(); // runIndex → story[]
   rng = partRng(proj.id, 0xf12e);
   for (const story of projectStories) {
-    const [quietFrom, quietTo] = CLUSTER_FIXES[story.clusterId]?.quiet ?? [0, 0];
+    const fixQuiet = CLUSTER_FIXES[story.clusterId]?.quiet;
+    const [quietFrom, quietTo] = fixQuiet ?? [0, 0];
     const quiet = (i) => i >= quietFrom && i < quietTo;
+    // The story fails on the run before its quiet runs, so a fix can land on the first of them, and a regression fails
+    // again on the run after them.
+    const forced = new Set(fixQuiet ? [quietTo, ...(quietFrom > 0 ? [quietFrom - 1] : [])] : []);
     // A story that names its runs fires on exactly those, with no draw.
     if (story.firing.runs) {
       for (const i of story.firing.runs) {
@@ -1697,7 +1706,7 @@ for (const proj of DEMO_PROJECTS) {
     for (let i = 0; i < numRuns; i++) if (!quiet(i) && eligible(story, i)) eligibleRuns.push(i);
     const oldestEligible = eligibleRuns[eligibleRuns.length - 1];
     for (const i of eligibleRuns) {
-      if (i === oldestEligible || rng() < story.firing.chance) {
+      if (i === oldestEligible || forced.has(i) || rng() < story.firing.chance) {
         if (!firingByRun.has(i)) firingByRun.set(i, []);
         firingByRun.get(i).push(story);
       }
@@ -1770,9 +1779,10 @@ for (const proj of DEMO_PROJECTS) {
     const metadata = {
       ci: {
         provider: 'Jenkins',
-        buildNumber: String(1200 - i),
+        // Numbered with the rest of the job's builds in `numberJobBuilds`.
+        buildNumber: null,
         jobName: job,
-        buildUrl: `${jenkinsJobUrl(job)}${1200 - i}/`,
+        buildUrl: null,
       },
       scm: {
         commit: commit.sha,
@@ -1824,11 +1834,8 @@ for (const proj of DEMO_PROJECTS) {
       commit_sha: commit.sha,
       stream_token: null,
       instance_id: null,
-      // Newest runs are on a newer Playwright than older ones so the
-      // environment-diff card has a real version drift to show for failures
-      // whose last pass predates the bump.
-      playwright_version: i < 2 ? '1.52.0' : '1.51.0',
-      reporter_version: '0.7.0',
+      playwright_version: DEMO_PLAYWRIGHT_VERSION,
+      reporter_version: DEMO_PIWI_VERSION,
       is_full_run: partial ? 0 : 1,
       filter_details: partial ? JSON.stringify({ grep: event.kind === 'smoke' ? '@smoke' : RUN_GREPS[proj.id] }) : null,
       ...keepColumnsFor(proj.id, i, startTime),
@@ -2311,7 +2318,7 @@ function splitFlakyExecution(row, { error, requests, failedMs, retryMs }) {
 
 // ── Flake suspect (post-processing, rng-free) ───────────────────────────────
 // The checkout project's flaky test fails when `GET /api/cart` is slow: the
-// total it asserts is read before the cart answers. Each of its flaky runs
+// discount it asserts is read before the cart answers. Each of its flaky runs
 // gets the failed first attempt as its own execution row, the way the
 // reporter stores attempts, with the cart request slow on it; its passes keep
 // the cart fast, bar a few slow ones that passed anyway. The flake profile
@@ -2326,9 +2333,9 @@ const FLAKE_DEMO = { caseId: null, failedCartMs: [], failureCommit: null, traced
 const FLAKE_SUSPECT_SLOW_PASSES = 2;
 const FLAKE_SUSPECT_ERROR =
   'Error: expect(locator).toHaveText(expected) failed\n\n' +
-  "Locator:  getByTestId('cart-total')\n" +
-  'Expected: "$85.50"\n' +
-  'Received: "$95.00"\n' +
+  "Locator:  getByTestId('cart-discount')\n" +
+  'Expected: "-$9.50"\n' +
+  'Received: "$0.00"\n' +
   'Timeout:  5000ms\n' +
   '    at tests/checkout/cart.spec.ts:31:5';
 {
@@ -2539,6 +2546,32 @@ const ORDER_DEMO = { caseId: null, earlierCaseId: null, delays: new Map() };
         { retry: 0, status: row.status, duration: row.duration, startedAt: row.started_at },
       ]);
       run.flaky_tests -= 1;
+    }
+  }
+}
+
+// ── Each flaky test flaked (post-processing, rng-free) ──────────────────────
+// Every project's flaky test passed on retry at least twice, its oldest clean passes turned flaky where the draws gave
+// it fewer: the evidence its quarantine reason names.
+{
+  const runStart = new Map(TEST_RUNS.map((run) => [run.id, run.start_time]));
+  for (const [projectId, flaky] of Object.entries(FLAKY_CASES)) {
+    const caseDef = DEMO_PROJECTS.find((p) => p.id === Number(projectId)).cases.find((c) => c.title === flaky.title);
+    const caseId = caseIdByKey.get(`${projectId}\x00${caseDef.file}\x00${flaky.title}`);
+    const rows = TEST_RUNS_CASES.filter((row) => row.test_case_id === caseId).sort(
+      (a, b) => runStart.get(a.test_run_id) - runStart.get(b.test_run_id),
+    );
+    let flakyCount = rows.filter((row) => row.status === 'passed' && row.retries > 0).length;
+    for (const row of rows) {
+      if (flakyCount >= 2) break;
+      if (row.status !== 'passed' || row.retries !== 0 || row.started_at === null) continue;
+      row.retries = 1;
+      row.attempts = JSON.stringify([
+        { retry: 0, status: 'failed', duration: Math.round(row.duration / 2), startedAt: row.started_at },
+        { retry: 1, status: 'passed', duration: row.duration, startedAt: row.started_at + row.duration },
+      ]);
+      TEST_RUNS.find((run) => run.id === row.test_run_id).flaky_tests += 1;
+      flakyCount++;
     }
   }
 }
@@ -2917,14 +2950,14 @@ const SNAPSHOTS_BY_RUN = new Map();
       if (run.shard_total === 2) {
         push(run, demoCiRunner({ shardIndex: 1, newerImage: newer }));
         push(run, demoCiRunner({ shardIndex: 2, newerImage: newer, timeZone: 'America/New_York', host: 'fv-az207-3' }));
-        browsers(run, { shardIndex: 1, newer });
-        browsers(run, { shardIndex: 2, newer, timeZone: 'America/New_York' });
+        browsers(run, { shardIndex: 1 });
+        browsers(run, { shardIndex: 2, timeZone: 'America/New_York' });
       } else if (paris) {
         push(run, demoParisRunner());
-        browsers(run, { newer, timeZone: 'Europe/Paris', locale: 'fr-FR' });
+        browsers(run, { timeZone: 'Europe/Paris', locale: 'fr-FR' });
       } else {
         push(run, demoCiRunner({ newerImage: newer }));
-        browsers(run, { newer });
+        browsers(run);
       }
       if (run.project_id === 1) {
         const origin = new URL(DEMO_PROJECTS.find((p) => p.id === 1).baseUrl).origin;
@@ -3087,7 +3120,7 @@ const INCIDENT_MARKERS = [];
     },
     {
       message: 'Error: worker fixture "paymentSandbox" could not release the sandbox account: 423 Locked',
-      stack: '    at paymentSandbox (/home/runner/work/shop/shop/tests/support/fixtures.ts:42:13)',
+      stack: '    at paymentSandbox (/home/jenkins/agent/workspace/checkout/tests/support/fixtures.ts:42:13)',
       location: { file: 'tests/support/fixtures.ts', line: 42, column: 13 },
       parallelIndex: worker.worker_index,
       ...(worker.shard_index != null && { shardIndex: worker.shard_index }),
@@ -3096,8 +3129,8 @@ const INCIDENT_MARKERS = [];
     {
       message: 'Error: global teardown could not delete the test tenant ci-checkout-7f3a: 409 Conflict (open orders)',
       stack: [
-        '    at deleteTenant (/home/runner/work/shop/shop/tests/support/tenants.ts:31:11)',
-        '    at async globalTeardown (/home/runner/work/shop/shop/tests/global-teardown.ts:8:3)',
+        '    at deleteTenant (/home/jenkins/agent/workspace/checkout/tests/support/tenants.ts:31:11)',
+        '    at async globalTeardown (/home/jenkins/agent/workspace/checkout/tests/global-teardown.ts:8:3)',
       ].join('\n'),
       location: { file: 'tests/support/tenants.ts', line: 31, column: 11 },
     },
@@ -3181,6 +3214,9 @@ const INCIDENT_MARKERS = [];
 // not run), and the tests after it never run. In each interrupted run the first
 // of its unreached tests becomes that test, so the run page's count bar names
 // the gap it leaves ("1 interrupted") and the history strips draw it neutral.
+// It ran, as ingest stores it: on the lane that came free first, from then
+// until the run stopped, as its last other test ended, so it has a start, a lane
+// and a partial duration.
 {
   const interruptedRuns = new Map(TEST_RUNS.filter((run) => run.status === 'interrupted').map((run) => [run.id, run]));
   const firstUnreached = new Map();
@@ -3190,11 +3226,33 @@ const INCIDENT_MARKERS = [];
     if (!known || row.id < known.id) firstUnreached.set(row.test_run_id, row);
   }
   for (const [runId, row] of firstUnreached) {
+    const run = interruptedRuns.get(runId);
+    const ran = TEST_RUNS_CASES.filter((r) => r.test_run_id === runId && r.started_at !== null);
+    const stopMs = Math.max(...ran.map((r) => r.started_at + r.duration));
+    const laneEnds = new Map();
+    for (const r of ran) {
+      if (r.worker_index == null) continue;
+      const key = `${r.shard_index ?? ''}|${r.worker_index}`;
+      const end = r.started_at + r.duration + SEED_WORKER_GAP_MS;
+      const lane = laneEnds.get(key);
+      if (!lane || end > lane.end) laneEnds.set(key, { end, shard: r.shard_index ?? null, worker: r.worker_index });
+    }
+    const free = [...laneEnds.values()].sort((a, b) => a.end - b.end)[0];
+    const startedAt = free.end;
+    const duration = stopMs - startedAt;
+    if (duration < 1000) throw new Error(`Run ${runId}: no lane was free a second before its run stopped`);
     row.status = 'interrupted';
     row.did_not_run_reason = null;
     row.blocked_by = null;
-    row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration: 0, startedAt: null }]);
-    interruptedRuns.get(runId).did_not_run_tests -= 1;
+    row.started_at = startedAt;
+    row.created_at = startedAt;
+    row.duration = duration;
+    row.worker_index = free.worker;
+    row.shard_index = free.shard;
+    row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration, startedAt }]);
+    run.did_not_run_tests -= 1;
+    const runEndMs = run.start_time * 1000 + run.duration;
+    if (startedAt + duration > runEndMs) throw new Error(`Run ${runId}: its interrupted test ends after the run`);
   }
 }
 
@@ -3490,12 +3548,17 @@ const CLUSTER_TRIAGE = {
   1: {
     status: 'open',
     triage_note:
-      'Root cause identified: the new payment-provider SDK delays form interactivity on loaded CI runners. A fix landed and the cluster was closed, then regressed — reopened automatically. The fix did not hold; investigating the loaded-runner path again.',
+      'Root cause identified: the new payment-provider SDK delays the price quote on loaded CI runners, and the Pay click gives up before the quote resolves. The diagnosed wait for the quote is still to land.',
   },
   3: {
     status: 'open',
     triage_note:
       'Investigating — the auth service returns 500 on valid logins since the auth-flow refactor. Server logs show a null dereference in the login handler; fix in review.',
+  },
+  4: {
+    status: 'resolved',
+    triage_note:
+      'The status update stopped rejecting a transition it does not allow once payment capture moved to the webhook. It answers 409 again, and the test has passed on every run since.',
   },
   6: {
     status: 'ignored',
@@ -3503,68 +3566,211 @@ const CLUSTER_TRIAGE = {
       'Known issue — three buttons match the unscoped role query on the gallery page. The page intentionally demos multiple variants; the spec needs a name-scoped locator. Not an app bug.',
   },
   10: {
-    status: 'open',
+    status: 'resolved',
     triage_note:
-      'Set the users API’s default page size back to 25 so the users table renders 25 rows again; verified once the count assertion turned green.',
+      'The users API takes its page size from its deployment settings, which set it to 25 again, and the count assertion has passed on every run since. The code default is still 50: the diagnosed patch changes it.',
   },
 };
 
-/**
- * The run a fix landed in — a run where the cluster did **not** fail.
- *
- * Runs are generated newest-first, so ids descend as time advances: the run
- * after run 4 is run 3. That inversion is the whole subtlety here.
- *
- * A fix that held landed in the run straight after the cluster's newest
- * failure. A regression is the opposite shape — the cluster went quiet and the
- * failure returned — so its fix landed in the first run of a gap between two
- * failures.
- *
- * Returns null when the cluster still fails in the project's newest run: there
- * is no later run in which anything could have been observed to pass, and
- * claiming a fix anyway is how the demo would end up showing a cluster that is
- * failing and fixed at the same time.
- */
-function fixLandedRun(stats, verification, newestRunIdOfProject) {
-  if (verification === 'regressed') {
-    for (let i = 0; i < stats.failedRuns.length - 1; i++) {
-      const newer = stats.failedRuns[i];
-      const older = stats.failedRuns[i + 1];
-      // More than one id apart means a run in between with no failure.
-      if (older.runId - newer.runId > 1) return { runId: older.runId - 1 };
-    }
-    return null;
-  }
+/** When a run ended, in seconds. */
+function runEndSec(runId) {
+  const run = TEST_RUNS.find((r) => r.id === runId);
+  return run.start_time + Math.ceil(run.duration / 1000);
+}
 
-  if (stats.lastRunId === null || stats.lastRunId <= newestRunIdOfProject) return null;
-  return { runId: stats.lastRunId - 1 };
+/** The clusters the seed stores a completed diagnosis of, made before any fix of theirs landed. */
+const DIAGNOSED_CLUSTERS = new Set([1, 3, 6, 7, 10]);
+
+/** The statuses a test fails with. */
+const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
+
+/** The run origins fix verification never reads (`RUN_USES['fix-verification']`): lab, investigation and private runs. */
+const NOT_VERIFYING_ORIGINS = new Set(['flake-lab', 'probe', 'bisect', 'reproduce', 'request']);
+const verifiesFixes = (run) => !NOT_VERIFYING_ORIGINS.has(run.origin) && !run.metadata?.incident;
+
+/** A project's runs in the order the server reads them: by start time, then by id (`runStartedAfter`). */
+const runsInOrder = (projectId) =>
+  TEST_RUNS.filter((run) => run.project_id === projectId).sort((a, b) => a.start_time - b.start_time || a.id - b.id);
+
+/** The Playwright projects a run's config lists (`configuredProjectNames`): null when its metadata names none. */
+function configuredProjectNames(run) {
+  const names = (run.metadata?.htmlReport?.projects ?? []).map((p) => p?.name).filter((n) => typeof n === 'string');
+  return names.length > 0 ? new Set(names) : null;
 }
 
 /**
- * The resolution columns for a cluster, or nothing when no fix can be placed: dated as the server records a fix, at
- * its landing run's start, with the time to resolution running from the start of the run the cluster was first seen
- * in (`server/utils/fix-verification.ts`).
+ * The projects the configured-projects pass will record for a run, before it runs: the projects of its executions.
+ * The replay over the final runs reads what it recorded, and must agree.
+ */
+const projectsToBeConfigured = (run, rows) => {
+  const names = new Set(rows.map((row) => row.browser_name).filter(Boolean));
+  return names.size > 0 ? names : null;
+};
+
+/** Each run's executions, by run id. */
+function executionsByRunOf(rows) {
+  const byRun = new Map();
+  for (const row of rows) {
+    const list = byRun.get(row.test_run_id);
+    if (list) list.push(row);
+    else byRun.set(row.test_run_id, [row]);
+  }
+  return byRun;
+}
+
+/**
+ * Each test's passed or failed outcome per Playwright project in a run, keyed `case|project`, read as `testOutcomes`
+ * (`shared/utils/test-counts.ts`) reads it: the final attempt of each repetition, failed when one of them failed.
+ */
+function runTestOutcomes(rows) {
+  const finals = new Map();
+  for (const row of rows) {
+    const key = `${row.test_case_id}|${row.browser_name ?? ''}|${row.repeat_each_index ?? 0}`;
+    const kept = finals.get(key);
+    if (!kept || (row.retries ?? 0) >= (kept.retries ?? 0)) finals.set(key, row);
+  }
+  const outcomes = new Map();
+  for (const row of finals.values()) {
+    if (row.status !== 'passed' && !FAIL_STATUSES.includes(row.status)) continue;
+    const key = `${row.test_case_id}|${row.browser_name ?? ''}`;
+    if (outcomes.get(key) !== 'failed') outcomes.set(key, row.status === 'passed' ? 'passed' : 'failed');
+  }
+  return outcomes;
+}
+
+/**
+ * What a run says about one test of a cluster, as `verdictHere` in `server/utils/fix-verification.ts` reads it: it
+ * holds when it passed in each project of the run's config it last failed in, is unproven when the run did not run it
+ * or it failed in one of them, and silent when the run ran it only in other projects.
+ */
+function fixTestVerdict(configured, outcomes, caseId, failedIn) {
+  const ofCase = [...outcomes].filter(([key]) => key.startsWith(`${caseId}|`));
+  if (ofCase.length === 0) return 'unproven';
+  const outcomeIn = (project) => outcomes.get(`${caseId}|${project}`);
+  const listed = [...failedIn.projects].filter((project) => configured == null || configured.has(project));
+  const ran = listed.filter((project) => outcomeIn(project) != null);
+  if (ran.some((project) => outcomeIn(project) !== 'passed')) return 'unproven';
+  if (failedIn.anyProject || listed.length === 0) {
+    return ofCase.some(([, outcome]) => outcome === 'passed') ? 'holds' : 'unproven';
+  }
+  return ran.length > 0 ? 'holds' : 'silent';
+}
+
+/**
+ * A cluster's fixes as the server records them (`server/utils/fix-verification.ts`), replayed over its project's runs
+ * in time order with the server's own verdicts (`shared/fix-verification-rule.ts`). A run fix verification reads lands
+ * a fix when every test the cluster failed holds there, it started after the cluster was last seen, and it ran at
+ * another commit on the failure's branch or the default one; at the same commit it is flake evidence. The fix is
+ * diagnosis-verified when the range's commits changed a file the diagnosis patched, else stopped-failing. A failure
+ * after the fix, on its branch or the default one, regresses it, and a later quiet run can land another. Each landing
+ * keeps the range's changed files and the cluster's tests for what the server records beside it.
+ */
+function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executionsByRun, configuredProjects) {
+  const repo = SCM_REPOS[projectId];
+  const defaultBranch = repo?.defaultBranch ?? 'main';
+  const shaIndex = (sha) => repo?.commits.findIndex((c) => c.sha === sha) ?? -1;
+  const failedIn = new Map();
+  const landings = [];
+  let lastSeen = null;
+  let fix = null;
+  let landedAs = null;
+  let verification = null;
+  let regressedIn = null;
+  let flakeEvidence = null;
+  for (const run of runsInOrder(projectId)) {
+    const rows = executionsByRun.get(run.id) ?? [];
+    const member = rows.filter((row) => row.failure_cluster_id === clusterId);
+    const failing = member.some((row) => FAIL_STATUSES.includes(row.status));
+    // A run from an editor, or one fix verification never reads but an incident, moves no cluster's runs
+    // (`cluster-occurrences`).
+    const counts = run.origin !== 'editor' && !NOT_VERIFYING_ORIGINS.has(run.origin);
+    if (failing && (counts || !lastSeen)) lastSeen = run;
+    const eligible = verifiesFixes(run);
+    // Per test, the projects it failed in at its latest failing run, a run fix verification reads first.
+    for (const row of member) {
+      let kept = failedIn.get(row.test_case_id);
+      if (!kept || (eligible && !kept.eligible) || (eligible === kept.eligible && kept.run !== run)) {
+        failedIn.set(row.test_case_id, (kept = { run, eligible, projects: new Set(), anyProject: false }));
+      } else if (kept.run !== run) continue;
+      if (row.browser_name) kept.projects.add(row.browser_name);
+      else kept.anyProject = true;
+    }
+    if (!eligible) continue;
+    if (failing && fix && verification !== 'regressed') {
+      const verdict = classifyFailingRun({ runBranch: run.branch, fixBranch: fix.branch, defaultBranch });
+      if (verdict === 'regression') {
+        verification = 'regressed';
+        regressedIn = run;
+      }
+    }
+    if (!lastSeen || lastSeen === run || (fix && verification !== 'regressed')) continue;
+    const outcomes = runTestOutcomes(rows);
+    const configured = configuredProjects(run, rows);
+    const verdicts = [...failedIn].map(([caseId, failed]) => fixTestVerdict(configured, outcomes, caseId, failed));
+    if (verdicts.includes('unproven') || !verdicts.includes('holds')) continue;
+    const quiet = classifyQuietRun({
+      runBranch: run.branch,
+      runCommit: run.commit_sha,
+      failedBranch: lastSeen.branch,
+      failedCommit: lastSeen.commit_sha,
+      defaultBranch,
+    });
+    if (quiet === 'same-commit') {
+      flakeEvidence = run;
+      continue;
+    }
+    if (quiet === 'other-branch') continue;
+    const from = shaIndex(lastSeen.commit_sha);
+    const to = shaIndex(run.commit_sha);
+    const range = from >= 0 && to >= 0 && to < from ? repo.commits.slice(to, from) : null;
+    const changedFiles = range ? [...new Set(range.flatMap((c) => c.files.map((file) => file.filename)))] : null;
+    const touched = changedFiles?.some((file) => diagnosedFiles.some((d) => samePath(file, d))) ?? false;
+    fix = run;
+    landedAs = touched ? 'diagnosis-verified' : 'stopped-failing';
+    verification = landedAs;
+    regressedIn = null;
+    landings.push({ run, landedAs, range, changedFiles, caseIds: [...failedIn.keys()] });
+  }
+  return { fix, landedAs, verification, regressedIn, flakeEvidence, landings };
+}
+
+/** The cluster a story's fix is replayed for, with the files its diagnosis patched. */
+const storyFixInput = (story) => ({
+  projectId: story.projectId,
+  clusterId: story.clusterId,
+  diagnosedFiles: DIAGNOSED_CLUSTERS.has(story.clusterId) ? [story.diagnosis.fix.file] : [],
+});
+
+/**
+ * The resolution columns of a story cluster, from `replayFixVerification`: dated as the server records a fix, at its
+ * landing run's start, with the time to resolution running from the start of the run the cluster was first seen in.
+ * `CLUSTER_FIXES` names the outcome each story is built for; a replay that ends elsewhere fails the generation.
  */
 function buildClusterFix(story, stats) {
-  const fix = CLUSTER_FIXES[story.clusterId];
-  if (!fix) return {};
-
-  const landed = fixLandedRun(stats, fix.verification, newestRunByProject[story.projectId]);
-  if (!landed) throw new Error(`Cluster ${story.clusterId} has no run a fix could have landed in`);
-  const landedSec = TEST_RUNS.find((run) => run.id === landed.runId).start_time;
-
+  const replay = replayFixVerification(storyFixInput(story), executionsByRunId, projectsToBeConfigured);
+  const expected = CLUSTER_FIXES[story.clusterId]?.verification ?? null;
+  if (replay.verification !== expected) {
+    throw new Error(
+      `Cluster ${story.clusterId}: its runs record ${replay.verification} where the story expects ${expected}`,
+    );
+  }
+  if (!replay.fix) return { replay, flake_evidence_run_id: replay.flakeEvidence?.id ?? null };
   return {
-    fix_landed_run_id: landed.runId,
-    fix_landed_at: landedSec,
-    fix_commit: `demo${String(story.clusterId).padStart(3, '0')}`,
-    time_to_resolution_ms: landedSec * 1000 - stats.firstStartMs,
-    fix_verification: fix.verification,
+    replay,
+    fix_landed_run_id: replay.fix.id,
+    fix_landed_at: replay.fix.start_time,
+    fix_commit: replay.fix.commit_sha,
+    time_to_resolution_ms: replay.fix.start_time * 1000 - stats.firstStartMs,
+    fix_verification: replay.verification,
+    flake_evidence_run_id: replay.flakeEvidence?.id ?? null,
   };
 }
 
+const executionsByRunId = executionsByRunOf(TEST_RUNS_CASES);
+
 // Semantic vectors for a single pair so the demo shows "Fixed before": the open
 // cluster 9 (a report export that never becomes visible) resembles the resolved
-// cluster 10 (a table assertion that was diagnosis-verified). Both carry the same
+// cluster 10 (a table assertion whose failures stopped). Both carry the same
 // model+recipe tag and near-parallel vectors, so their cosine clears the memory
 // threshold even though their error text differs. Everything else uses the
 // deterministic fingerprint path with no vector.
@@ -3574,13 +3780,36 @@ const DEMO_CLUSTER_EMBEDDINGS = {
   9: [0.62, 0.4, 0.52, 0.34, 0.5, 0.48, 0.47, 0.44],
 };
 
+// What each cluster's runs record about its fix, by cluster id.
+const CLUSTER_FIX_REPLAYS = new Map();
 for (const story of FAILURE_STORIES) {
   const stats = clusterStats[story.clusterId];
   const fp = storyFingerprints.get(story.clusterId);
   const triage = CLUSTER_TRIAGE[story.clusterId] || {};
   const embedding = DEMO_CLUSTER_EMBEDDINGS[story.clusterId];
   const createdAt = stats.firstStartMs ? Math.floor(stats.firstStartMs / 1000) : ts('2025-04-20T09:00:00');
-  const updatedAt = stats.lastStartMs ? Math.floor(stats.lastStartMs / 1000) : createdAt;
+  const { replay, ...fix } = buildClusterFix(story, stats);
+  CLUSTER_FIX_REPLAYS.set(story.clusterId, replay);
+  // A fix that landed diagnosis-verified resolves an open cluster and its regression reopens it, each adding the line
+  // the server writes to the note. A cluster its triage resolves was resolved a few hours after its fix landed, and
+  // failed no more.
+  const autoResolved = replay.landedAs === 'diagnosis-verified' && (triage.status ?? 'open') === 'open';
+  if (triage.status === 'resolved' && replay.regressedIn) {
+    throw new Error(`Cluster ${story.clusterId}: a person resolved it, but its fix regressed`);
+  }
+  const reopened = autoResolved && replay.regressedIn !== null;
+  const status = reopened ? 'open' : autoResolved ? 'resolved' : triage.status || 'open';
+  const systemLines = [
+    autoResolved ? `Resolved automatically: diagnosis verified in run #${replay.fix.id}` : null,
+    reopened ? `Reopened automatically: regressed in run #${replay.regressedIn.id}` : null,
+  ];
+  const triageNote = [triage.triage_note, ...systemLines].filter(Boolean).join('\n') || null;
+  // Recording a fix stamps the cluster as its landing run ends; a person resolves it a few hours later.
+  const fixRecordedAt = fix.fix_landed_run_id ? runEndSec(fix.fix_landed_run_id) : null;
+  const updatedAt =
+    status === 'resolved' && fixRecordedAt
+      ? fixRecordedAt + (autoResolved ? 0 : 3 * 3600)
+      : Math.max(stats.lastStartMs ? Math.floor(stats.lastStartMs / 1000) : createdAt, fixRecordedAt ?? 0);
   FAILURE_CLUSTERS.push({
     id: story.clusterId,
     project_id: story.projectId,
@@ -3589,14 +3818,14 @@ for (const story of FAILURE_STORIES) {
     error_type: fp.errorType,
     selector: fp.selector,
     sample_error: story.failingCases[0].error,
-    status: triage.status || 'open',
-    triage_note: triage.triage_note || null,
+    status,
+    triage_note: triageNote,
     // A cluster that never fired falls back to the project's run span: first
     // seen = oldest run (highest id), last seen = newest run (lowest id).
     first_seen_run_id: stats.firstRunId ?? oldestRunByProject[story.projectId],
     last_seen_run_id: stats.lastRunId ?? newestRunByProject[story.projectId],
     occurrences: stats.occurrences || 1,
-    ...buildClusterFix(story, stats),
+    ...fix,
     ...(embedding ? { embedding: JSON.stringify(embedding), embedding_model: DEMO_EMBED_TAG } : {}),
     // Announced by the CI run that first failed into it.
     announced_at: createdAt,
@@ -3606,8 +3835,9 @@ for (const story of FAILURE_STORIES) {
 }
 
 // ── Demo inbox state — assignee + snooze so the inbox queues are exercisable ──
-// The failure inbox's Mine queue matches the signed-in user; assigning an open
-// cluster to the default demo user (Avery) gives that queue a row. One open
+// The failure inbox's Mine queue matches the signed-in user. The QA personas
+// triage the open clusters, and the default demo user (Avery) took one, so the
+// identity the demo opens as has a row in that queue. One open
 // cluster is snoozed "until it recurs" so the snooze state, its "Unsnooze"
 // action on the cluster page, and the fact that a snoozed cluster leaves every
 // queue are all demonstrable. A far-future deadline keeps it snoozed regardless
@@ -3616,6 +3846,16 @@ for (const story of FAILURE_STORIES) {
   const clusterById = new Map(FAILURE_CLUSTERS.map((c) => [c.id, c]));
   const assignMine = clusterById.get(7);
   if (assignMine) assignMine.assignee = DEFAULT_DEMO_USER.name;
+  for (const [clusterId, persona] of [
+    [1, DEMO_QA_LEAD],
+    [2, DEMO_QA_ENGINEER],
+    [8, DEMO_QA_LEAD],
+    [11, DEMO_QA_ENGINEER],
+  ]) {
+    const cluster = clusterById.get(clusterId);
+    if (cluster.status !== 'open') throw new Error(`Cluster ${clusterId} is not open to assign`);
+    cluster.assignee = persona.name;
+  }
   const snoozed = clusterById.get(9);
   if (snoozed) {
     snoozed.snoozed_until = Math.floor(Date.UTC(9999, 0, 1) / 1000);
@@ -3628,20 +3868,23 @@ for (const story of FAILURE_STORIES) {
 // actions are exercisable, plus one rejected pair that demonstrates a
 // dismissed suggestion. Each pair shares a project; cluster_a_id <
 // cluster_b_id as the unique pair index requires.
+// The LLM pair is judged an hour after the later of its two clusters first failed.
+const mobilePairJudgedAt =
+  Math.floor(Math.max(clusterStats[7].firstStartMs, clusterStats[11].firstStartMs) / 1000) + 3600;
 const MERGE_SUGGESTIONS = [
   {
     id: 1,
-    project_id: 2,
-    cluster_a_id: 3,
-    cluster_b_id: 4,
+    project_id: 4,
+    cluster_a_id: 7,
+    cluster_b_id: 11,
     score: 0.87,
     method: 'llm',
-    llm_confidence: 'high',
+    llm_confidence: 'medium',
     llm_reason:
-      'Both failures surface HTTP 5xx responses from the same service tier; the error signatures differ only by endpoint.',
+      'Both started failing at the commit that added the full-bleed hero image: the landing page load and the delivery form both wait on the same slow page.',
     status: 'pending',
-    created_at: ts('2025-04-24T10:00:00'),
-    updated_at: ts('2025-04-24T10:00:00'),
+    created_at: mobilePairJudgedAt,
+    updated_at: mobilePairJudgedAt,
   },
   {
     id: 2,
@@ -3689,7 +3932,7 @@ const QUARANTINED_TESTS = [];
       (newest, run) => (newest && newest.start_time >= run.start_time ? newest : run),
       null,
     )?.id ?? null;
-  const quarantine = (projectId, testCaseId, reason, source) =>
+  const quarantine = (projectId, testCaseId, reason, source, createdBy) =>
     QUARANTINED_TESTS.push({
       id: QUARANTINED_TESTS.length + 1,
       project_id: projectId,
@@ -3697,16 +3940,31 @@ const QUARANTINED_TESTS = [];
       reason,
       source,
       quarantined_at_run_id: newestRunBefore(projectId),
-      created_by: null,
+      created_by: createdBy.id,
       created_at: quarantinedAt,
       released_at: null,
       released_reason: null,
     });
 
   const quarantineSpec = [
-    { projectId: 1, reason: 'Times out on CI only — see cluster 1', source: 'proposed' },
-    { projectId: 2, reason: 'Search index warm-up races the assertion', source: 'manual' },
-    { projectId: 3, reason: 'Pagination flakes under parallel load', source: 'manual' },
+    {
+      projectId: 1,
+      reason: 'Passes on retry now and then: the cart loads slowly on CI.',
+      source: 'manual',
+      by: DEMO_QA_LEAD,
+    },
+    {
+      projectId: 2,
+      reason: 'Drops its connection to the search API now and then (socket hang up).',
+      source: 'manual',
+      by: DEMO_QA_ENGINEER,
+    },
+    {
+      projectId: 3,
+      reason: 'Fails now and then when the table rows load slowly.',
+      source: 'manual',
+      by: DEMO_QA_ENGINEER,
+    },
   ];
   for (const spec of quarantineSpec) {
     const flaky = FLAKY_CASES[spec.projectId];
@@ -3715,7 +3973,7 @@ const QUARANTINED_TESTS = [];
     const caseDef = proj?.cases.find((candidate) => candidate.title === flaky.title);
     if (!caseDef) continue;
     const caseId = caseIdByKey.get(`${spec.projectId}\x00${caseDef.file}\x00${caseDef.title}`);
-    if (caseId) quarantine(spec.projectId, caseId, spec.reason, spec.source);
+    if (caseId) quarantine(spec.projectId, caseId, spec.reason, spec.source, spec.by);
   }
 
   // A quarantined test whose cluster's fix has verified — the inbox's
@@ -3729,8 +3987,9 @@ const QUARANTINED_TESTS = [];
       quarantine(
         story.projectId,
         caseId,
-        'Held while the pagination fix was verified; the fix landed and held.',
+        'Fails on the users table’s page size until the pagination fix lands.',
         'manual',
+        DEMO_QA_LEAD,
       );
     }
   }
@@ -3777,9 +4036,12 @@ const demoPipeline = (input, output) => [
 const appliesPatch = { status: 'applies', filesChecked: 1, filesInPatch: 1, errors: [] };
 
 /** A diagnosis is written shortly after its cluster's latest occurrence. */
+// A diagnosis is dated from the cluster's last change, or, for a cluster a fix landed for, from 90 minutes before that
+// fix, since the fix a diagnosis verified came after it; never before the cluster opened.
 const diagnosisTs = (clusterId, minutes) => {
   const cluster = FAILURE_CLUSTERS.find((c) => c.id === clusterId);
-  return cluster.updated_at + minutes * 60;
+  const base = cluster.fix_landed_at ? cluster.fix_landed_at - 90 * 60 : cluster.updated_at;
+  return Math.max(base + minutes * 60, cluster.created_at + 5 * 60);
 };
 
 const FAILURE_DIAGNOSES = [
@@ -4825,7 +5087,7 @@ const RUN_TARGETS = [
     kind: 'desktop',
     device_name: 'Piwi Desktop on DEMO-LAPTOP (macOS)',
     platform: 'macos',
-    version: '0.68.0',
+    version: DEMO_PIWI_VERSION,
     project_ids: [1],
     last_seen_at: ts('2025-04-25T08:00:00') * 1000,
     created_at: ts('2025-04-20T09:00:00') * 1000,
@@ -6034,11 +6296,12 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       scm: { commit: commit.sha, branch: 'fix/cart-total', author: commit.author, commitMessage: commit.message },
     },
     origin: 'editor',
+    reporter_id: DEMO_DEVELOPER.id,
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
-    playwright_version: '1.64.1',
-    reporter_version: '0.59.0',
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
     is_full_run: 0,
     filter_details: JSON.stringify({ files: [`${file}:${caseDef.declLine}`] }),
     kept_at: null,
@@ -6072,11 +6335,12 @@ function seedCoverageReports(story, run, fragmentIdOf) {
     },
     // `runOrigin(metadata)`: the run the editor started.
     origin: 'editor',
+    reporter_id: DEMO_DEVELOPER.id,
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
-    playwright_version: '1.64.1',
-    reporter_version: '0.59.0',
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
     is_full_run: 0,
     filter_details: JSON.stringify({ files: [`${file}:${caseDef.declLine}`] }),
     kept_at: null,
@@ -6271,11 +6535,12 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       scm: { commit: commit.sha, branch: 'fix/cart-total', author: commit.author, commitMessage: commit.message },
     },
     origin: 'editor',
+    reporter_id: DEMO_DEVELOPER.id,
     commit_sha: commit.sha,
     stream_token: null,
     instance_id: null,
-    playwright_version: '1.64.1',
-    reporter_version: '0.68.0',
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
     is_full_run: 0,
     filter_details: JSON.stringify({ files: [`${caseDef.file}:${caseDef.declLine}`] }),
     kept_at: null,
@@ -6460,10 +6725,10 @@ const HANDBACK_OUTCOMES = [];
       channel: row.channel ?? 'inferred',
       actor_user_id: null,
       actor_api_key_id: null,
-      run_id: null,
+      run_id: row.run_id ?? null,
       commit_sha: row.commit_sha ?? null,
       details: row.details ?? null,
-      dedupe_key: [row.kind, `${row.subject_type}:${row.subject_id}`, key, row.outcome, ''].join('|'),
+      dedupe_key: [row.kind, `${row.subject_type}:${row.subject_id}`, key, row.outcome, row.run_id ?? ''].join('|'),
       created_at: Math.round(row.at),
     });
   };
@@ -6558,33 +6823,42 @@ const HANDBACK_OUTCOMES = [];
       });
   }
 
-  // Diagnoses: the fixes of clusters 1 and 10 changed the files their diagnosis
-  // named; cluster 1 then failed again.
-  for (const clusterId of [1, 10]) {
+  // Diagnoses: a fix that changed the file its diagnosis named verifies it, and
+  // a failure after that fix records the regression.
+  const verifiedClusterIds = [...CLUSTER_FIX_REPLAYS]
+    .filter(([, replay]) => replay.landedAs === 'diagnosis-verified')
+    .map(([clusterId]) => clusterId);
+  for (const clusterId of verifiedClusterIds) {
     const cluster = FAILURE_CLUSTERS.find((c) => c.id === clusterId);
+    const replay = CLUSTER_FIX_REPLAYS.get(clusterId);
     const diagnosis = FAILURE_DIAGNOSES.find((d) => d.cluster_id === clusterId);
     const details = { diagnosisId: diagnosis.id, provider: diagnosis.provider, model: diagnosis.model };
     // The live key carries the version's start time, which the rebase would leave stale here.
     const key = `${diagnosis.id}@demo`;
     add({
+      project_id: cluster.project_id,
       kind: 'diagnosis',
       subject_type: 'cluster',
       subject_id: clusterId,
       suggestion_key: key,
       outcome: 'verified',
+      run_id: replay.fix.id,
       commit_sha: cluster.fix_commit,
       details,
-      at: cluster.fix_landed_at * 1000,
+      at: runEndSec(replay.fix.id) * 1000,
     });
-    if (cluster.fix_verification === 'regressed') {
+    if (replay.regressedIn) {
       add({
+        project_id: cluster.project_id,
         kind: 'diagnosis',
         subject_type: 'cluster',
         subject_id: clusterId,
         suggestion_key: key,
         outcome: 'regressed',
+        run_id: replay.regressedIn.id,
+        commit_sha: replay.regressedIn.commit_sha,
         details,
-        at: cluster.updated_at * 1000,
+        at: runEndSec(replay.regressedIn.id) * 1000,
       });
     }
   }
@@ -6736,7 +7010,7 @@ const FLAKE_ARMS = [];
     commit_sha: FLAKE_DEMO.failureCommit,
     failure_commit_sha: FLAKE_DEMO.failureCommit,
     source: 'cli',
-    machine: 'dev-laptop',
+    machine: 'riley-laptop',
     playwright_project: 'chromium',
     verdict: 'reproduced',
     reproducing_arm_id: 2,
@@ -6845,7 +7119,7 @@ const FLAKE_FIX_COMMITS = {
       kind: 'reproduce',
       commit_sha: FLAKE_FIX_DEMO.failureCommit,
       source: 'desktop',
-      machine: 'design-laptop',
+      machine: 'riley-laptop',
       verdict: 'reproduced',
       reproducing_arm_id: 4,
       verifies_arm_id: null,
@@ -6856,7 +7130,7 @@ const FLAKE_FIX_COMMITS = {
       kind: 'verify',
       commit_sha: FLAKE_FIX_COMMITS.first,
       source: 'cli',
-      machine: 'design-laptop',
+      machine: 'riley-laptop',
       verdict: 'still-fails',
       reproducing_arm_id: 7,
       verifies_arm_id: 4,
@@ -6867,7 +7141,7 @@ const FLAKE_FIX_COMMITS = {
       kind: 'verify',
       commit_sha: FLAKE_FIX_COMMITS.second,
       source: 'cli',
-      machine: 'design-laptop',
+      machine: 'riley-laptop',
       verdict: 'verified',
       reproducing_arm_id: 9,
       verifies_arm_id: 4,
@@ -7064,6 +7338,28 @@ const gapRun = TEST_RUNS.filter((r) => r.project_id === 1 && r.origin === 'ci').
 gapRun.metadata.scm.remoteUrl = SCM_REPOS[1].repositoryUrl;
 gapRun.metadata.scm.prNumber = 418;
 gapRun.metadata.scm.baseBranch = SCM_REPOS[1].defaultBranch ?? 'main';
+
+/**
+ * The runs the Test Map's detectors read (`loadEvidenceWindow`): a project's newest 30 CI runs on its default branch,
+ * the environment incidents left out.
+ */
+const testMapWindow = (projectId) =>
+  TEST_RUNS.filter(
+    (run) =>
+      run.project_id === projectId &&
+      run.origin === 'ci' &&
+      run.branch === (SCM_REPOS[projectId]?.defaultBranch ?? 'main') &&
+      !run.metadata?.incident,
+  )
+    .sort((a, b) => b.start_time - a.start_time)
+    .slice(0, 30);
+/** How often a route answered in the Test Map's window, as its success-only detector counts it. */
+const observedRouteCount = (projectId, method, path) => {
+  const runIds = new Set(testMapWindow(projectId).map((run) => run.id));
+  return NETWORK_REQUESTS.filter(
+    (req) => runIds.has(req.test_run_id) && req.method === method && new URL(req.url).pathname === path,
+  ).length;
+};
 
 /** The function catalog: the web-dashboard model's page objects and helpers. */
 const TEST_FUNCTIONS = [];
@@ -7560,7 +7856,7 @@ const SCENARIO_GAPS = [
     class: 'blind-spot',
     key: 'src/api/orders.post.ts',
     title: 'src/api/orders.post.ts changed but not reached',
-    evidence: [`+41 −3 · no test in run #${gapRun.id} · 0 in 30 runs — observed reach.`],
+    evidence: [`+41 −3 · no test in run #${gapRun.id} or in the last 30 runs — observed reach.`],
     factors: { churn: 0.9, age: 0.8, escapeHistory: 1, priority: 0.7 },
     ticket: 'PROJ-418',
     test_run_id: gapRun.id,
@@ -7589,7 +7885,7 @@ const SCENARIO_GAPS = [
     class: 'blind-spot',
     key: 'src/api/cart.ts',
     title: 'src/api/cart.ts changed but not reached',
-    evidence: [`+12 −2 · no test in run #${gapRun.id} · 0 in 30 runs — observed reach.`],
+    evidence: [`+12 −2 · no test in run #${gapRun.id} or in the last 30 runs — observed reach.`],
     factors: { churn: 0.6, age: 0.5, escapeHistory: 0.1, priority: 0.5 },
     ticket: 'PROJ-418',
     test_run_id: gapRun.id,
@@ -7624,7 +7920,9 @@ const SCENARIO_GAPS = [
     class: 'blind-spot',
     key: 'GET /api/cart',
     title: 'GET /api/cart: no error path under test',
-    evidence: ['Observed 412 times over the last 30 runs, always 200 — observed reach, no error path exercised.'],
+    evidence: [
+      `Observed ${observedRouteCount(1, 'GET', '/api/cart')} times over the last 30 runs, always 200 — observed reach, no error path exercised.`,
+    ],
     factors: { churn: 0.1, age: 0.1, escapeHistory: 0.1, priority: 0.1 },
     status: 'open',
     created_at: BASE_START_MS,
@@ -7721,7 +8019,11 @@ for (const gap of SCENARIO_GAPS) {
   const runIds = TEST_RUNS.filter((r) => r.project_id === proj.id)
     .sort((a, b) => a.start_time - b.start_time || b.id - a.id)
     .map((r) => r.id);
-  const map = buildWebDashboardTestMap({ caseIds, runIds, features, at: BASE_START_MS });
+  // The users handler let a defect escape: a commit a cluster's fix landed in changed it.
+  const escapedFixCommit = FAILURE_CLUSTERS.filter((c) => c.project_id === proj.id && c.fix_commit)
+    .map((c) => SCM_REPOS[proj.id].commits.find((commit) => commit.sha === c.fix_commit))
+    .find((commit) => commit?.files.some((file) => file.filename === 'api/Users/UsersEndpoints.cs'))?.sha;
+  const map = buildWebDashboardTestMap({ caseIds, runIds, features, escapedFixCommit, at: BASE_START_MS });
   GRAPH_NODES.push(...map.nodes);
   GRAPH_EDGES.push(...map.edges);
   PROBES.push(...map.probes);
@@ -7736,7 +8038,7 @@ for (const gap of SCENARIO_GAPS) {
     class: 'blind-spot',
     key: 'src/composables/usePagination.ts',
     title: 'src/composables/usePagination.ts changed but not reached',
-    evidence: [`+18 −4 · no test in run #${runIds.at(-1)} · 0 in 30 runs — observed reach.`],
+    evidence: [`+18 −4 · no test in run #${runIds.at(-1)} or in the last 30 runs — observed reach.`],
     factors: { churn: 0.5, age: 0.3, escapeHistory: 0.1, priority: 0.4 },
     score: 0.2433,
     test_run_id: runIds.at(-1),
@@ -8269,11 +8571,8 @@ const REUSED_RESULTS = [];
           ...newest.metadata,
           scm: { ...newest.metadata?.scm, branch: 'feature/pass-reuse' },
           htmlReport: { ...newest.metadata?.htmlReport, projects: [] },
-          ci: newest.metadata?.ci && {
-            ...newest.metadata.ci,
-            buildNumber: `${newest.metadata.ci.buildNumber}-plan`,
-            buildUrl: undefined,
-          },
+          // A build of the same job that reports no build page.
+          ci: newest.metadata?.ci && { ...newest.metadata.ci, buildUrl: undefined },
           piwiPlan: { id: PLAN_ID },
         },
       });
@@ -8363,8 +8662,6 @@ const CI_DISPATCHES = [];
     const rerunId = Math.max(...TEST_RUNS.map((r) => r.id)) + 1;
     let executionId = Math.max(...TEST_RUNS_CASES.map((c) => c.id));
     const startTime = Math.floor((at + 4 * 60 * 1000) / 1000);
-    const buildNumber = String(1300 + rerunId);
-    const buildUrl = `${jenkinsJobUrl(action.target.fields.job)}${buildNumber}/`;
     // One worker runs the named tests one after the other, after the run's setup.
     let clockMs = startTime * 1000 + 1500;
     const executions = named.cases.map((failed) => {
@@ -8393,7 +8690,7 @@ const CI_DISPATCHES = [];
     const duration = clockMs - SEED_WORKER_GAP_MS + 900 - startTime * 1000;
     const metadata = {
       ...source.metadata,
-      ci: { ...source.metadata.ci, buildNumber, buildUrl },
+      ci: { ...source.metadata.ci, buildNumber: null, jobName: action.target.fields.job, buildUrl: null },
       piwiOrigin: { kind: 'ci-rerun', ref: row.id },
     };
     TEST_RUNS.push({
@@ -8426,7 +8723,8 @@ const CI_DISPATCHES = [];
     TEST_RUNS_CASES.push(...executions);
     CI_DISPATCHES.push({
       ...row,
-      url: buildUrl,
+      // The build's page, set in `numberJobBuilds`.
+      url: null,
       state: 'ended',
       run_id: rerunId,
       matched_at: startTime * 1000,
@@ -8440,6 +8738,212 @@ const CI_DISPATCHES = [];
     if (!failed) throw new Error('Cluster 3 has no failure eight hours before the newest run');
     const source = TEST_RUNS.find((r) => r.id === failed.runId);
     CI_DISPATCHES.push(dispatchOf(3, '5d1c0a0000000003', source, failed.startMs + 30 * 60 * 1000).row);
+  }
+}
+
+// ── Clusters of every other failure (rng-free) ─────────────────────────────
+// Ingest gives every failed result with an error a cluster (`assignFailureClusters`): a failed attempt of a test that
+// passed on retry, a failure of an environment incident and a failure no story tells alike. In time order, each joins
+// its project's cluster of the same fingerprint, or opens one, first seen in its run. A run from an editor joins
+// without counting an occurrence or moving the cluster's runs, as `cluster-occurrences` reads it, and announces
+// nothing, nor does an environment incident.
+{
+  const runById = new Map(TEST_RUNS.map((run) => [run.id, run]));
+  const unclustered = TEST_RUNS_CASES.filter(
+    (c) => c.error && c.failure_cluster_id == null && !['passed', 'skipped', 'interrupted'].includes(c.status),
+  ).sort(
+    (a, b) =>
+      runById.get(a.test_run_id).start_time - runById.get(b.test_run_id).start_time ||
+      (a.started_at ?? 0) - (b.started_at ?? 0) ||
+      a.id - b.id,
+  );
+  for (const execution of unclustered) {
+    const run = runById.get(execution.test_run_id);
+    const counts = run.origin !== 'editor';
+    const announces = counts && !run.metadata?.incident;
+    const fp = await computeDemoFingerprint(execution.error);
+    let cluster = FAILURE_CLUSTERS.find((c) => c.project_id === run.project_id && c.fingerprint === fp.fingerprint);
+    if (!cluster) {
+      cluster = {
+        id: Math.max(...FAILURE_CLUSTERS.map((c) => c.id)) + 1,
+        project_id: run.project_id,
+        fingerprint: fp.fingerprint,
+        signature: fp.signature,
+        error_type: fp.errorType,
+        selector: fp.selector,
+        sample_error: execution.error,
+        status: 'open',
+        triage_note: null,
+        first_seen_run_id: run.id,
+        last_seen_run_id: run.id,
+        occurrences: 0,
+        announced_at: announces ? run.start_time : null,
+        created_at: run.start_time,
+        updated_at: run.start_time,
+      };
+      FAILURE_CLUSTERS.push(cluster);
+    }
+    execution.failure_cluster_id = cluster.id;
+    if (!counts) continue;
+    cluster.occurrences++;
+    const first = runById.get(cluster.first_seen_run_id);
+    const last = runById.get(cluster.last_seen_run_id);
+    if (run.start_time < first.start_time) {
+      cluster.first_seen_run_id = run.id;
+      cluster.created_at = run.start_time;
+      if (announces) cluster.announced_at = run.start_time;
+    }
+    if (run.start_time > last.start_time) cluster.last_seen_run_id = run.id;
+    cluster.updated_at = Math.max(cluster.updated_at, run.start_time);
+  }
+}
+
+// ── Fixes as the server records them (rng-free) ────────────────────────────
+// The reporter sends the repository's remote with each run, which fix verification reads the range of a fix from.
+// Over the final runs, every cluster's fixes are replayed (`replayFixVerification`): a story cluster's must be the
+// ones its resolution columns already hold, and any other cluster takes its own. Beside each fix the server checks a
+// diagnosis-verified fix's commit against the diagnosed patch (`patchValidationAtFix`) and raises an incidental-catch
+// gap when the fixing change names a cause none of the cluster's tests is about (`server/utils/incidental-catch.ts`).
+{
+  for (const run of TEST_RUNS) {
+    const repo = SCM_REPOS[run.project_id];
+    if (repo && run.metadata?.scm) run.metadata.scm.remoteUrl = repo.repositoryUrl;
+  }
+  const executionsByRun = executionsByRunOf(TEST_RUNS_CASES);
+  const casesById = new Map(TEST_CASES.map((c) => [c.id, c]));
+  const sameRun = (a, b) => (a?.id ?? null) === (b?.id ?? null);
+  for (const cluster of FAILURE_CLUSTERS) {
+    const story = FAILURE_STORIES.find((s) => s.clusterId === cluster.id);
+    const input = story
+      ? storyFixInput(story)
+      : { projectId: cluster.project_id, clusterId: cluster.id, diagnosedFiles: [] };
+    const replay = replayFixVerification(input, executionsByRun, configuredProjectNames);
+    if (story) {
+      const early = CLUSTER_FIX_REPLAYS.get(cluster.id);
+      const same =
+        sameRun(early.fix, replay.fix) &&
+        early.verification === replay.verification &&
+        sameRun(early.regressedIn, replay.regressedIn) &&
+        sameRun(early.flakeEvidence, replay.flakeEvidence);
+      if (!same) throw new Error(`Cluster ${cluster.id}: the final runs record another fix than its story's`);
+    } else {
+      cluster.flake_evidence_run_id = replay.flakeEvidence?.id ?? null;
+      if (replay.fix) {
+        const firstStart = TEST_RUNS.find((run) => run.id === cluster.first_seen_run_id).start_time;
+        Object.assign(cluster, {
+          fix_landed_run_id: replay.fix.id,
+          fix_landed_at: replay.fix.start_time,
+          fix_commit: replay.fix.commit_sha,
+          time_to_resolution_ms: (replay.fix.start_time - firstStart) * 1000,
+          fix_verification: replay.verification,
+          updated_at: Math.max(cluster.updated_at, runEndSec((replay.regressedIn ?? replay.fix).id)),
+        });
+      }
+    }
+
+    // The diagnosed patch against its files at the commit of the latest diagnosis-verified fix: the code the cluster
+    // last failed at, with the range's changes to those files.
+    const verified = replay.landings.filter((landing) => landing.landedAs === 'diagnosis-verified').at(-1);
+    const diagnosis = verified && FAILURE_DIAGNOSES.find((d) => d.cluster_id === cluster.id && d.scope === 'cluster');
+    if (diagnosis) {
+      const details = JSON.parse(diagnosis.details);
+      const sources = new Map();
+      for (const path of input.diagnosedFiles) {
+        let content = SOURCE_FILES[path]?.join('\n');
+        if (content == null) continue;
+        for (const commit of [...verified.range].reverse()) {
+          const change = commit.files.find((file) => samePath(file.filename, path) && file.patch);
+          if (!change) continue;
+          content = applyFilePatch(content, change.patch);
+          if (content == null) throw new Error(`Cluster ${cluster.id}: ${commit.sha} does not apply to ${path}`);
+        }
+        sources.set(path, content);
+      }
+      const patch = details.suggestedFix?.patch;
+      details.patchValidationAtFix = {
+        ...validatePatch(patch, sources),
+        inCode: patchInCode(patch, sources),
+        runId: verified.run.id,
+        commit: verified.run.commit_sha,
+      };
+      diagnosis.details = JSON.stringify(details);
+    }
+
+    // Incidental catch, raised once per cluster and kept up to date by each fix that raises it again.
+    for (const landing of replay.landings) {
+      const diagnosedFiles = landing.landedAs === 'diagnosis-verified' ? input.diagnosedFiles : [];
+      const causes = incidentalCatchCauses(landing.changedFiles ?? [], diagnosedFiles);
+      if (causes.length === 0 || landing.caseIds.length === 0) continue;
+      const tests = landing.caseIds.map((id) => casesById.get(id));
+      const identities = tests.map((t) =>
+        testIdentity({
+          title: t.title,
+          suitePath: t.suite_path,
+          tags: t.tags ? JSON.parse(t.tags) : [],
+          feature: t.feature,
+          filePath: t.file_path,
+        }),
+      );
+      if (causeNamedByTests(causes, identities)) continue;
+      const at = runEndSec(landing.run.id) * 1000;
+      const key = `cluster:${cluster.id}`;
+      const gap = {
+        project_id: cluster.project_id,
+        kind: 'gap',
+        detector: 'incidental-catch',
+        class: 'fragile',
+        key,
+        title: `${causes[0]} is caught only incidentally`,
+        evidence: [
+          `Cause ${causes[0]} · caught by ${tests[0].title}, which is not about it — a targeted regression test would pin it.`,
+        ],
+        factors: { churn: 0.1, age: 0.1, escapeHistory: 0.1, priority: 0.1 },
+        score: 0.045,
+        failure_cluster_id: cluster.id,
+        test_run_id: landing.run.id,
+        status: 'open',
+        created_at: at,
+        updated_at: at,
+      };
+      const kept = SCENARIO_GAPS.find(
+        (g) => g.project_id === gap.project_id && g.detector === gap.detector && g.key === key,
+      );
+      if (kept) Object.assign(kept, { ...gap, created_at: kept.created_at });
+      else SCENARIO_GAPS.push(gap);
+    }
+  }
+}
+
+// ── Build numbers (rng-free) ────────────────────────────────────────────────
+// Each Jenkins job counts its own builds: the runs of a job, a re-run among them, take its numbers in time order, the
+// newest the job's latest build (`JOB_LATEST_BUILDS`). A dispatch a build answered links that build's page.
+{
+  const JOB_LATEST_BUILDS = {
+    checkout: 2418,
+    'api/smoke': 1563,
+    'design-system/components': 874,
+    'mobile-web/safari': 3127,
+    'admin-dashboard/e2e': 1291,
+  };
+  const byJob = new Map();
+  for (const run of TEST_RUNS) {
+    const job = run.metadata?.ci?.jobName;
+    if (!job) continue;
+    if (!(job in JOB_LATEST_BUILDS)) throw new Error(`Jenkins job ${job} has no build counter`);
+    byJob.set(job, [...(byJob.get(job) ?? []), run]);
+  }
+  for (const [job, runs] of byJob) {
+    runs.sort((a, b) => a.start_time - b.start_time || a.id - b.id);
+    runs.forEach((run, index) => {
+      const buildNumber = String(JOB_LATEST_BUILDS[job] - (runs.length - 1 - index));
+      const ci = { ...run.metadata.ci, buildNumber };
+      if (ci.buildUrl !== undefined) ci.buildUrl = `${jenkinsJobUrl(job)}${buildNumber}/`;
+      run.metadata = { ...run.metadata, ci };
+    });
+  }
+  for (const dispatch of CI_DISPATCHES) {
+    if (dispatch.url !== null || dispatch.run_id == null) continue;
+    dispatch.url = TEST_RUNS.find((run) => run.id === dispatch.run_id).metadata.ci.buildUrl;
   }
 }
 
@@ -8655,7 +9159,8 @@ for (const project of PROJECTS) {
 // Each project's CI environment (`PROJECT_CONFIGS`, Staging or Integration) is deployed: unless the project declines
 // markers, its deploy pipeline posts a deploy marker with the commit it deployed, half an hour before the first run
 // there that tested it, so each run reads its deployed commit from the latest one, and the Changes tab, the failure
-// pages, the pass reuse forecast and the environment's activity name its deploys.
+// pages, the pass reuse forecast and the environment's activity name its deploys. The pipeline deploys a commit that
+// ships code; a `test:` or `chore:` commit changes nothing deployed, so its runs test the deploy before it.
 const DEPLOY_MARKERS = [];
 for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
   // A project that declines markers posts none.
@@ -8671,6 +9176,8 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
     const meta = typeof run.metadata === 'string' ? JSON.parse(run.metadata) : run.metadata;
     const commit = meta?.scm?.commit ?? null;
     if (!commit || commit === deployed) continue;
+    const message = SCM_REPOS[projectId]?.commits.find((c) => c.sha === commit)?.message ?? '';
+    if (/^(test|chore)(\(.*\))?:/.test(message)) continue;
     deployed = commit;
     const at = run.start_time - 1800;
     DEPLOY_MARKERS.push({
@@ -8688,6 +9195,29 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
       updated_at: at,
     });
   }
+}
+// The release pipeline deploys a tagged version to Production 20 minutes after the tag, before its smoke run there.
+for (const smoke of TEST_RUNS.filter((run) => RUN_EVENTS.get(run.id)?.kind === 'smoke')) {
+  const release = TEST_RUNS.filter(
+    (run) =>
+      run.project_id === smoke.project_id && RUN_EVENTS.get(run.id)?.release && run.start_time < smoke.start_time,
+  ).sort((a, b) => b.start_time - a.start_time)[0];
+  const meta = typeof smoke.metadata === 'string' ? JSON.parse(smoke.metadata) : smoke.metadata;
+  const at = release.start_time + 1200;
+  DEPLOY_MARKERS.push({
+    project_id: smoke.project_id,
+    occurred_at: at,
+    label: `Production deploy ${RUN_EVENTS.get(release.id).release}`,
+    description: 'Posted by the release pipeline.',
+    category: 'deploy',
+    environment: 'production',
+    environment_id: seedEnvironmentId(smoke.project_id, 'production'),
+    commit: meta?.scm?.commit?.toLowerCase() ?? null,
+    source: 'manual',
+    run_id: null,
+    created_at: at,
+    updated_at: at,
+  });
 }
 
 // ── A run's average and 90th percentile test durations (post-processing) ────
@@ -8882,6 +9412,9 @@ function withTimeOrderedIds(table, row) {
   // The two columns that name one without a foreign key: an action's run, and the executions a result reuses.
   if (table === 'integration_actions' && out.entity_type === 'test_run') out.entity_id = newRunId(out.entity_id);
   if (table === 'reused_results') out.source_execution_ids = out.source_execution_ids.map(newExecutionId);
+  // An outcome's dedupe key ends with its run.
+  if (table === 'handback_outcomes' && out.run_id != null)
+    out.dedupe_key = out.dedupe_key.replace(/\|\d+$/, `|${out.run_id}`);
   for (const [column, value] of Object.entries(out)) {
     // An object is written as its JSON (`q`), so it is mapped as that text.
     if (typeof value === 'string') out[column] = withIdsInText(value);

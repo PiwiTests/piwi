@@ -2860,7 +2860,7 @@ const DESKTOP_UPDATE_RELEASE_NOTES = {
 /** A finished run of the checkout project whose tests all have a video. */
 const VIDEO_MARKS_RUN = DEMO_RUNS.checkoutLatest;
 /** One of its videoed tests: it checks a box and hovers the button a few ms apart, which merge into one mark, then clicks it. */
-const VIDEO_MARKS_EXECUTION = DEMO_EXECUTIONS.cartUngrouped;
+const VIDEO_MARKS_EXECUTION = DEMO_EXECUTIONS.cartNewFailure;
 
 /**
  * The marks under the video review: the lane of a test's actions on the run's Video tab, a click, a fill and the
@@ -5707,10 +5707,10 @@ const SCENES = [
     // A db-managed Jira connection makes the entry points appear; its base URL
     // points at a dead local port so the dedupe search fails fast (no real Jira).
     prepare: prepareJiraSceneConnection,
-    // A cluster no scene links an issue to, so its Issue line keeps Create issue.
+    // An open cluster no scene links an issue to, so its Issue line keeps Create issue.
     // The draft is answered as for a project bound to CHK / Bug whose required
     // fields have defaults; the pickers and the create screen come from routeJiraScreen.
-    route: `/failure-clusters/${DEMO_CLUSTERS['orders-status-transition']}`,
+    route: `/failure-clusters/${DEMO_CLUSTERS['mobile-goto-timeout']}`,
     viewport: { width: 1280, height: 1100 },
     async run({ page, shoot, settle }) {
       await routeJiraScreen(page);
@@ -5906,7 +5906,7 @@ const SCENES = [
     name,
     description,
     prepare: prepareJiraSceneConnection,
-    route: `/failure-clusters/${DEMO_CLUSTERS['orders-status-transition']}`,
+    route: `/failure-clusters/${DEMO_CLUSTERS['mobile-goto-timeout']}`,
     viewport: { width: 1280, height: 1300 },
     async run({ page, shoot, settle }) {
       await routeJiraScreen(page);
@@ -6582,7 +6582,7 @@ const SCENES = [
       'Failure cluster page: the AI diagnosis, as the card under the situation block when the next step comes from it, else in the side panel of More ways to fix (dark)',
     tags: ['docs'],
     out: 'docs',
-    // Cluster 10 ships a stored, "diagnosis-verified" diagnosis in the demo seed.
+    // Cluster 10 ships a stored diagnosis in the demo seed.
     route: `/failure-clusters/${DEMO_CLUSTERS['users-table-page-size']}`,
     viewport: { width: 1600, height: 1600 },
     of: '[data-shot="cluster-diagnosis"]',

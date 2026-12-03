@@ -94,8 +94,8 @@ export const CLUSTERS_ANCHORS = [
     shownWhen: 'When the failure stopped later tests of a serial group from running.',
     doc: 'guide/first-failure#_6-more-ways-to-fix',
     sample: {
-      route: `/test-run-cases/${DEMO_EXECUTIONS.cartUngrouped}`,
-      expect: { execution: { id: DEMO_EXECUTIONS.cartUngrouped, title: 'should add item to cart' } },
+      route: `/test-run-cases/${DEMO_EXECUTIONS.cartNewFailure}`,
+      expect: { execution: { id: DEMO_EXECUTIONS.cartNewFailure, title: 'should add item to cart' } },
     },
   },
   {
