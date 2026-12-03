@@ -102,8 +102,8 @@ start (`t+0`), and the action list does the same.
 - **Selecting from the axis:** each step is joined to the trace action it ran as, by its title, its call site and when
   it started, so a step's mark selects its own action, even in a loop. Any other mark, or a frame of the Screen lane,
   selects the action running at that moment, and a request or a console entry opens the tab that lists it.
-- **Previewing from the axis:** with the pointer on a mark, **Page** previews the page of its action, or of the action
-  running at its moment.
+- **Previewing from the axis:** with the pointer on a mark, **Page** previews the page of its action, or the page as
+  last captured at its moment.
 - **Showing the selection:** the selected action's mark is outlined on the axis.
 - **Resources:** when the run sampled its workers, **Resources** adds the CPU, memory and open pages of the worker that
   ran the test under the lanes, as on the Timeline.

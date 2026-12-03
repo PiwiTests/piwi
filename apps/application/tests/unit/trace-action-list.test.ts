@@ -129,4 +129,11 @@ describe('actionAt', () => {
     expect(actionAt(rows, 950)).toBe('call@4');
     expect(actionAt(rows, -5)).toBeNull();
   });
+
+  it('reads only the actions a filter keeps, unless it keeps none of them', () => {
+    const outer = (action: TraceModelAction) => action.id === 'step@1';
+    expect(actionAt(rows, 220, outer)).toBe('step@1');
+    expect(actionAt(rows, 950, outer)).toBe('step@1');
+    expect(actionAt(rows, 50, outer)).toBe('fix@1');
+  });
 });

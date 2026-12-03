@@ -106,9 +106,21 @@ export function stepFailure(
 
 /**
  * The innermost action running at a moment (epoch ms): the deepest row whose span holds it, the shortest among equals;
- * else the last action that started before it. Null before the first action.
+ * else the last action that started before it. Null before the first action. With `keep`, only the actions it keeps
+ * are read, unless it keeps none of these.
  */
-export function actionAt(rows: readonly TraceActionRow[], at: number): string | null {
+export function actionAt(
+  rows: readonly TraceActionRow[],
+  at: number,
+  keep?: (action: TraceModelAction) => boolean,
+): string | null {
+  if (keep) {
+    const kept = actionAt(
+      rows.filter((row) => keep(row.action)),
+      at,
+    );
+    if (kept) return kept;
+  }
   let best: TraceActionRow | null = null;
   let last: TraceActionRow | null = null;
   for (const row of rows) {

@@ -4,7 +4,7 @@ import { resolveLocationRoot, stripLocationRoot } from '#shared/locator-chain';
 import type { TimelineItem, TimelineLanes } from '#shared/failure-timeline';
 import { TIMELINE_TYPES } from '~/utils/timeline-type-filter';
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
-import type { ApiResponse, TraceInfo } from '~~/types/api';
+import type { ApiResponse, TraceInfo, TraceModelAction } from '~~/types/api';
 import { storedTraceSource, type TracePageView } from '~/utils/trace-source';
 import { replaceQuery } from '~/utils/route-query';
 import { traceViewQuery, traceViewStateFromQuery, type TraceDetailsTab } from '~/utils/trace-view-url';
@@ -172,16 +172,21 @@ const screenFrames = computed<ScreenFrames | null>(() =>
 const selectedItemId = computed(
   () => timeline.value?.lanes.steps.find((item) => item.actionId === selectedId.value)?.id ?? null,
 );
+/** Whether the trace captured an action's page at any moment. */
+const capturedPage = (action: TraceModelAction): boolean =>
+  action.has.dom.length > 0 || action.has.screen.length > 0 || action.has.aria.length > 0;
+
 /**
- * A mark under the pointer previews the page of its action: a step's own, any other mark's the action running at its
- * moment. None shows the selection's.
+ * A mark under the pointer previews the page of its action: a step's own, any other mark's the innermost action that
+ * captured its page running at its moment, else the last one before it. None shows the selection's.
  */
 function previewItem(itemId: string | null): void {
   const tl = timeline.value;
   const item = itemId && tl ? TIMELINE_TYPES.flatMap((lane) => tl.lanes[lane]).find((i) => i.id === itemId) : null;
   if (!item) return preview(null);
   const own = item.actionId && byId.value.has(item.actionId) ? item.actionId : null;
-  preview(own ?? (item.lane === 'steps' ? null : actionAt(rows.value, tl!.origin + item.at + clockOffset.value)));
+  const at = tl!.origin + item.at + clockOffset.value;
+  preview(own ?? (item.lane === 'steps' ? null : actionAt(rows.value, at, capturedPage)));
 }
 
 const {
