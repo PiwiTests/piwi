@@ -2615,20 +2615,42 @@ describe('pull request runs, the merge gate and auto-heal', () => {
     }
   });
 
-  test('an open heal pull request edits the call site its cluster’s failures stop at', () => {
-    const open = q(`SELECT payload FROM heal_actions WHERE status = 'opened'`);
-    expect(open.length).toBeGreaterThan(0);
-    for (const action of open) {
-      for (const edit of json<{ edits: Array<{ filePath: string; line: number; clusterId: number; oldLine: string }> }>(
-        action.payload,
-      ).edits) {
+  test('a heal action edits the call site a failure of its run stops at, as auto-heal builds it', () => {
+    const actions = q(
+      `SELECT h.run_id, h.payload, r.is_full_run, r.branch FROM heal_actions h JOIN test_runs r ON r.id = h.run_id`,
+    );
+    expect(actions.length).toBeGreaterThan(0);
+    const [settings] = q(`SELECT value FROM app_settings WHERE key = 'auto_heal'`);
+    const autoHeal = json<{ enabled: boolean; projects: number[]; minScore: number; commitMessage: string }>(
+      settings!.value,
+    );
+    expect(autoHeal.enabled).toBe(true);
+    for (const action of actions) {
+      expect([action.is_full_run, action.branch]).toEqual([1, SCM_REPOS[1]!.defaultBranch]);
+      const payload = json<{
+        title: string;
+        edits: Array<{ filePath: string; line: number; oldLine: string; executionId: number; score: number }>;
+      }>(action.payload);
+      expect(payload.title).toBe(autoHeal.commitMessage);
+      for (const edit of payload.edits) {
         const [failure] = q(
-          `SELECT error FROM test_runs_cases WHERE failure_cluster_id = ${edit.clusterId} ORDER BY id DESC LIMIT 1`,
+          `SELECT error, status FROM test_runs_cases WHERE id = ${edit.executionId} AND test_run_id = ${action.run_id}`,
         );
-        const location = extractErrorLocation(failure!.error as string)!;
-        expect(location).toContain(`${edit.filePath}:${edit.line}:`);
+        expect(failure?.status, `execution ${edit.executionId}`).toMatch(/^(failed|timedout)$/);
+        expect(extractErrorLocation(failure!.error as string)).toContain(`${edit.filePath}:${edit.line}:`);
         expect(SOURCE_FILES[edit.filePath]![edit.line - 1]).toBe(edit.oldLine);
+        expect(edit.score).toBeGreaterThanOrEqual(autoHeal.minScore);
       }
+    }
+  });
+
+  test('a gate names the clusters of its run’s new failures, and its run kept where it ran', () => {
+    for (const e of q(`SELECT run_id, cluster_ids FROM gate_evaluations`)) {
+      const newFailures = q(
+        `SELECT DISTINCT failure_cluster_id c FROM test_runs_cases WHERE test_run_id = ${e.run_id} AND is_new_regression = 1`,
+      ).map((row) => Number(row.c));
+      expect(json<number[]>(e.cluster_ids), `run ${e.run_id}`).toEqual(newFailures.sort((a, b) => a - b));
+      expect(q(`SELECT kind FROM test_run_environment_snapshots WHERE run_id = ${e.run_id}`).length).toBeGreaterThan(0);
     }
   });
 });

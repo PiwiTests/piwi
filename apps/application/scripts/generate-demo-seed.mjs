@@ -84,7 +84,9 @@ import { durationStats } from '../shared/utils/stats.ts';
 import { classifyFailingRun, classifyQuietRun } from '../shared/fix-verification-rule.ts';
 import { causeNamedByTests, incidentalCatchCauses, samePath, testIdentity } from '../shared/incidental-catch-rule.ts';
 import { applyFilePatch, patchInCode, validatePatch } from '../shared/patch.ts';
-import { DEFAULT_AUTO_HEAL, healBranchName, healDedupeKey, healEditKey, healSignature } from '../shared/auto-heal.ts';
+import { AUTO_HEAL_KEY, DEFAULT_AUTO_HEAL, healBranchName, healDedupeKey, healSignature } from '../shared/auto-heal.ts';
+import { DEFAULT_PR_FEEDBACK, PR_FEEDBACK_KEY } from '../shared/pr-feedback.ts';
+import { buildRerunPlan } from '../shared/retry-command.ts';
 import { evaluateGatePolicy } from '@piwitests/core/gate';
 import { resourceFingerprint } from '../shared/resource-fingerprint.mjs';
 import {
@@ -696,6 +698,18 @@ const APP_SETTINGS = [
     key: 'scm_credentials',
     value: { ids: [3] },
     updated_at: ts('2025-04-02T09:00:00'),
+  },
+  // Settings → Auto-heal: on for E2E Checkout, opening ready pull requests for a recommendation scoring 70 or more.
+  {
+    key: AUTO_HEAL_KEY,
+    value: { ...DEFAULT_AUTO_HEAL, enabled: true, projects: [1], minScore: 70, draft: false },
+    updated_at: ts('2025-04-20T09:00:00'),
+  },
+  // Settings → Pull request feedback: a comment and a commit status on every pull request run.
+  {
+    key: PR_FEEDBACK_KEY,
+    value: { ...DEFAULT_PR_FEEDBACK, enabled: true },
+    updated_at: ts('2025-04-20T09:00:00'),
   },
 ];
 // Runs kept forever: the v2.4.0 release run (by the release marker linked to
@@ -3140,6 +3154,8 @@ const TEST_RUN_ENVIRONMENT_SNAPSHOTS = [];
 const ENVIRONMENT_MARKERS = [];
 /** Run id → its snapshots, as the server reads them back. */
 const SNAPSHOTS_BY_RUN = new Map();
+/** Stores a snapshot of a run; the runs added after this pass store theirs with it. */
+let pushRunSnapshot = null;
 {
   const byProject = new Map();
   for (const run of TEST_RUNS) {
@@ -3171,6 +3187,7 @@ const SNAPSHOTS_BY_RUN = new Map();
     list.push(clean);
     SNAPSHOTS_BY_RUN.set(run.id, list);
   };
+  pushRunSnapshot = push;
   const browsers = (run, options) => {
     const projects = [...(projectsByRun.get(run.id) ?? new Map()).entries()].sort((x, y) => x[0].localeCompare(y[0]));
     for (const [project, browserName] of projects) push(run, demoBrowser({ ...options, project, browserName }));
@@ -5397,6 +5414,17 @@ const NOTIFICATION_CHANNELS = [
     updated_at: channelsCreatedAt + 600_000,
   },
 ];
+// The administrator created both channels for everyone, as `POST /api/channels` records it (`channelAuditEvent`).
+AUDIT_EVENTS.push(
+  ...NOTIFICATION_CHANNELS.map((channel) =>
+    auditEvent(new Date(channel.created_at).toISOString(), 'channel.created', 'demo-admin', {
+      subject_type: 'channel',
+      subject_id: channel.id,
+      subject_name: channel.name,
+      details: { type: channel.type, everyone: true },
+    }),
+  ),
+);
 const SUBSCRIPTIONS = [
   {
     channel_id: 2,
@@ -5417,7 +5445,7 @@ const SUBSCRIPTIONS = [
   {
     channel_id: QA_TEAM_CHANNEL_ID,
     project_id: WEB_DASHBOARD_PROJECT_ID,
-    events: ['flakiness.spike', 'cluster.fixed'],
+    events: ['run.failed', 'flakiness.spike', 'cluster.fixed'],
     filters: { defaultBranchOnly: true },
     mode: 'realtime',
     digest_at: null,
@@ -7046,8 +7074,18 @@ const ANCHOR_SEC = collectAnchorSec();
 // their own branch, a few minutes after each commit: each run holds a main run's results for the spec file the change
 // touches, moved to its own time. #412's run fails the checkout tests on cluster 1's disabled Pay button between that
 // cluster's fix and its return on main; #418's first run passes the discount test on a retry, its second passes.
-// Each run evaluated the merge gate and posted its comment, as `piwi gate` and pull-request feedback record them.
+// Each run evaluated the merge gate and posted its comment, as `piwi gate` and pull-request feedback record them. The
+// pull request job runs one browser project, the one of the run the gate compares it with.
 const GATE_POLICY = { failOnFlaky: true, maxNewRegressions: 0, maxUncoveredChanges: 0 };
+/** The policy as `gate.post.ts` stores it: the request's rules with the defaults of the ones it left out. */
+const STORED_GATE_POLICY = {
+  requireTags: [],
+  maxNewRegressions: GATE_POLICY.maxNewRegressions,
+  failOnNewCluster: false,
+  failOnFlaky: GATE_POLICY.failOnFlaky,
+  requireExecuted: [],
+  maxUncoveredChanges: GATE_POLICY.maxUncoveredChanges,
+};
 const PULL_REQUEST_RUNS = [];
 const GATE_EVALUATIONS = [];
 const PR_FEEDBACK_POSTS = [];
@@ -7069,13 +7107,34 @@ const PR_FEEDBACK_POSTS = [];
   };
   /** The cluster each copied execution's original joined. */
   const sourceClusters = new Map();
-  const countOf = (rows, pick) => rows.filter(pick).length;
   const unexpected = (row) => row.status === 'failed' || row.status === 'timedout';
-  const filesOf = (pull, upTo) =>
-    pull.commits
-      .slice(pull.commits.indexOf(upTo))
-      .flatMap((commit) => commit.files.map((file) => file.filename))
-      .filter((name, i, all) => all.indexOf(name) === i);
+  const SET_ASIDE_ORIGINS = new Set(['flake-lab', 'probe', 'request']);
+  /**
+   * The run `computeRunInsights` compares `run` with, as `selectBaselineRun` picks it: the newest earlier passing full
+   * run of the project, on the run's branch, then the branch it targets, then any, in its environment first.
+   */
+  const baselineOf = (run) => {
+    const earlier = TEST_RUNS.filter(
+      (r) =>
+        r.project_id === run.project_id &&
+        r.start_time < run.start_time &&
+        r.is_full_run === 1 &&
+        r.status === 'passed' &&
+        !SET_ASIDE_ORIGINS.has(r.origin),
+    ).sort((a, b) => b.start_time - a.start_time);
+    const target = run.metadata.scm.baseBranch ?? repo.defaultBranch;
+    for (const sameEnvironment of [true, false]) {
+      for (const branch of [run.branch, target, null]) {
+        const found = earlier.find(
+          (r) => (!sameEnvironment || r.environment === run.environment) && (branch === null || r.branch === branch),
+        );
+        if (found) return found;
+      }
+    }
+    return null;
+  };
+  const testKeyOf = (row) => `${row.test_case_id}|${row.browser_name ?? ''}`;
+  const flaky = (row) => row.status === 'passed' && (row.passed_after_failure ?? row.retries > 0);
 
   /** A run of `pull` at `commit`, `minutesAfter` its commit: `source`'s executions of `file`, with their requests. */
   const pullRequestRun = (pull, commit, source, file, minutesAfter) => {
@@ -7141,17 +7200,45 @@ const PR_FEEDBACK_POSTS = [];
       created_at: startTime,
       updated_at: startTime,
     };
+    const baseline = baselineOf(run);
+    if (!baseline) throw new Error(`#${pull.number}’s run has no baseline`);
+    const ranOn = TEST_RUNS_CASES.find((c) => c.test_run_id === baseline.id);
+    for (const row of rows) Object.assign(row, { browser_name: ranOn.browser_name, browser: ranOn.browser });
     settleRunDuration(run, rows);
     TEST_RUNS.push(run);
     TEST_RUNS_CASES.push(...rows);
     if (RUN_BASE_URLS.has(source.id)) RUN_BASE_URLS.set(id, RUN_BASE_URLS.get(source.id));
-    const record = { pull, commit, run, rows, finals };
+    // Its runner and server as the copied run recorded them; its browser as the baseline's.
+    for (const snapshot of SNAPSHOTS_BY_RUN.get(source.id) ?? []) {
+      if (snapshot.kind !== 'browser') pushRunSnapshot(run, snapshot);
+    }
+    for (const snapshot of SNAPSHOTS_BY_RUN.get(baseline.id) ?? []) {
+      if (snapshot.kind === 'browser') pushRunSnapshot(run, snapshot);
+    }
+    const record = { pull, commit, run, rows, finals: finalsOf(rows), baseline };
     PULL_REQUEST_RUNS.push(record);
     return record;
   };
 
-  /** The gate's evaluation of a pull request run, its warnings the changed files no test reached. */
-  const evaluate = ({ pull, commit, run, finals }, { newRegressions = 0, clusterIds = [], unreached = [] } = {}) => {
+  /**
+   * The gate's evaluation of a pull request run, from what `computeRunInsights` finds against its baseline: the tests
+   * that failed where the baseline passed, and those flaky where it passed cleanly. Ingest marks them on the rows.
+   */
+  const evaluate = ({ pull, commit, run, finals, baseline }) => {
+    const before = new Map(
+      finalsOf(TEST_RUNS_CASES.filter((c) => c.test_run_id === baseline.id)).map((row) => [testKeyOf(row), row]),
+    );
+    const regressions = [];
+    let newFlaky = 0;
+    for (const row of finals) {
+      const was = before.get(testKeyOf(row));
+      if (!was) continue;
+      if (unexpected(row) && !unexpected(was)) regressions.push(row);
+      if (flaky(row) && was.status === 'passed' && !flaky(was)) newFlaky++;
+      row.is_new_regression = unexpected(row) && !unexpected(was) ? 1 : 0;
+      row.is_new_flaky = flaky(row) && was.status === 'passed' && !flaky(was) ? 1 : 0;
+    }
+    const clusterIds = [...new Set(regressions.map((row) => sourceClusters.get(row)))].sort((a, b) => a - b);
     const result = evaluateGatePolicy(
       {
         runId: run.id,
@@ -7160,8 +7247,8 @@ const PR_FEEDBACK_POSTS = [];
         status: run.status,
         totalTests: run.total_tests,
         failedTests: run.failed_tests,
-        newRegressions,
-        newFlaky: countOf(finals, (row) => row.is_new_flaky),
+        newRegressions: regressions.length,
+        newFlaky,
         newClusters: 0,
         failingByTag: {},
         unmatchedTags: [],
@@ -7171,12 +7258,6 @@ const PR_FEEDBACK_POSTS = [];
       },
       GATE_POLICY,
     );
-    const warnings = unreached.length
-      ? [
-          `${unreached.length} uncovered ${unreached.length === 1 ? 'change' : 'changes'} (threshold 0): ` +
-            `changed ${unreached.length === 1 ? 'file' : 'files'} no test reached (${unreached.join(', ')}) — warn-only.`,
-        ]
-      : null;
     const evaluatedAt = run.start_time * 1000 + run.duration + 40_000;
     const row = {
       id: GATE_EVALUATIONS.length + 1,
@@ -7184,12 +7265,13 @@ const PR_FEEDBACK_POSTS = [];
       run_id: run.id,
       commit_sha: commit.sha,
       pr_number: pull.number,
-      policy: GATE_POLICY,
-      policy_hash: gatePolicyHash(GATE_POLICY),
+      policy: STORED_GATE_POLICY,
+      policy_hash: gatePolicyHash(STORED_GATE_POLICY),
       passed: result.passed ? 1 : 0,
       verdict: result.verdict,
       violations: result.violations,
-      warnings,
+      // The changed files are outside what change coverage observes, so `maxUncoveredChanges` counts none of them.
+      warnings: null,
       cluster_ids: clusterIds,
       source: 'cli',
       evaluated_at: evaluatedAt,
@@ -7209,7 +7291,7 @@ const PR_FEEDBACK_POSTS = [];
       repository_url: repo.repositoryUrl,
       pr_number: pull.number,
       comment_id: String(2_184_330_000 + pull.number),
-      statuses: ['piwi/tests', 'piwi/tests/gate'],
+      statuses: [DEFAULT_PR_FEEDBACK.statusContext],
       fixes: [],
       created_at: evaluatedAt - 15_000,
       updated_at: evaluatedAt + 5_000,
@@ -7225,11 +7307,10 @@ const PR_FEEDBACK_POSTS = [];
     if (!(prRun.run.start_time > replay.fix.start_time && runEndSec(prRun.run.id) < replay.regressedIn.start_time)) {
       throw new Error('#412 must run between cluster 1’s fix and its return');
     }
-    // Cluster 1's failures are new to the branch; the others fail on main too.
-    const regressions = prRun.finals.filter((row) => unexpected(row) && sourceClusters.get(row) === 1);
-    if (regressions.length === 0) throw new Error('#412’s run has no failure of cluster 1');
-    for (const row of regressions) row.is_new_regression = 1;
-    const evaluation = evaluate(prRun, { newRegressions: regressions.length, clusterIds: [1] });
+    const evaluation = evaluate(prRun);
+    if (evaluation.verdict !== 'failed' || !evaluation.cluster_ids.includes(1)) {
+      throw new Error('#412’s gate must fail on cluster 1’s new failures');
+    }
     // Merged twenty minutes after its run, while its gate still failed; cluster 1 failed on main in the next run.
     const mergedAt = runEndSec(prRun.run.id) * 1000 + 20 * 60_000;
     if (mergedAt >= replay.regressedIn.start_time * 1000) throw new Error('#412 must merge before cluster 1 returns');
@@ -7260,10 +7341,9 @@ const PR_FEEDBACK_POSTS = [];
     const greenSource = cartRuns.find(({ finals }) => finals.every((row) => row.retries === 0))?.run;
     if (!flakySource || !greenSource) throw new Error('No main run to copy #418’s cart runs from');
     const firstRun = pullRequestRun(pull, first, flakySource, 'tests/checkout/cart.spec.ts', 14);
-    for (const row of firstRun.finals) if (row.retries > 0) row.is_new_flaky = 1;
-    evaluate(firstRun, { unreached: filesOf(pull, first) });
+    if (evaluate(firstRun).verdict !== 'failed') throw new Error('#418’s first gate must fail on its flaky test');
     const headRun = pullRequestRun(pull, head, greenSource, 'tests/checkout/cart.spec.ts', 13);
-    evaluate(headRun, { unreached: ['src/api/orders.post.ts'] });
+    if (evaluate(headRun).verdict !== 'passed') throw new Error('#418’s second gate must pass');
     for (const evaluation of GATE_EVALUATIONS.filter((e) => e.pr_number === 418)) {
       evaluation.checked_at = runEndSec(headRun.run.id) * 1000 + 30 * 60_000;
     }
@@ -7332,8 +7412,8 @@ const SHARE_LINKS = [];
 // ── Hand-back outcomes and diagnosis ratings (rng-free) ────────────────────
 // What became of what Piwi handed back over the 14 stored days, so the Analytics
 // page's Hand-back outcomes section and the AI usage panel have something to
-// read: locator heals adopted and verified, auto-heal pull requests merged and
-// one closed, diagnoses rated and confirmed by the fix, failed gates with one
+// read: locator heals adopted and verified, the auto-heal pull request still
+// open, diagnoses rated and confirmed by the fix, failed gates with one
 // pull request merged anyway that then failed again, and a flaky test Flake
 // Lab proved fixed. Every row is placed before the anchor, so the rebase lands
 // it in the past.
@@ -7409,104 +7489,90 @@ const HEAL_ACTIONS = [];
     }
   });
 
-  // Auto-heal pull requests: five opened, three merged (two of them verified on main since), one closed, and the newest
-  // still open on cluster 2's email field, whose broken locator its locator-healing card offers to replace.
+  // Auto-heal: the run in which cluster 2's email field first failed queued a pull request replacing its locator with
+  // the one its locator-healing card recommends, as `maybeEnqueueHealAction` builds it, and it is still open.
   {
     const story = FAILURE_STORIES.find((s) => s.clusterId === 2);
     const [file, line] = story.captureLocation.split(':');
     const cluster = FAILURE_CLUSTERS.find((c) => c.id === 2);
-    const failure = TEST_RUNS_CASES.find(
-      (c) => c.test_run_id === cluster.first_seen_run_id && c.failure_cluster_id === 2,
-    );
+    const run = TEST_RUNS.find((r) => r.id === cluster.first_seen_run_id);
+    const failure = TEST_RUNS_CASES.find((c) => c.test_run_id === run.id && c.failure_cluster_id === 2);
     if (!SOURCE_FILES[file] || !failure) throw new Error('Cluster 2 has no call site to heal');
-    const anchored = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator.startsWith('getByTestId'));
-    const submit = "getByRole('button', { name: 'Submit' })";
-    const placeOrder = "getByRole('button', { name: 'Place order' })";
-    for (let n = 1; n <= 5; n++) {
-      const open = n === 5;
-      const testCase = open ? TEST_CASES.find((c) => c.id === failure.test_case_id) : shopCases[n - 1];
-      const createdAt = open ? runEndSec(cluster.first_seen_run_id) * 1000 + 20 * 60_000 : daysAgo(13 - n * 2);
-      // The execution the heal was derived from, which ended before it was opened.
-      const from = open ? failure : latestTrc(testCase.id, (t) => t.started_at + (t.duration ?? 0) < createdAt);
-      if (!from) throw new Error(`Test ${testCase.id} ran no execution before heal ${n}`);
-      const oldLine = open ? SOURCE_FILES[file][Number(line) - 1] : `    await page.${submit}.click();`;
-      const edit = {
-        filePath: open ? file : testCase.file_path,
-        line: open ? Number(line) : 20 + n - 1,
-        oldLine,
-        newLine: open ? oldLine.replace(story.locator, anchored.locator) : oldLine.replace(submit, placeOrder),
-        failingLocator: open ? story.locator : submit,
-        suggestedLocator: open ? anchored.locator : placeOrder,
-        score: open ? anchored.score : 90,
-        source: 'prior-run',
-        pickedByUser: false,
-        clusterId: open ? cluster.id : null,
-        executionId: from.id,
-        testTitle: testCase.title,
-        owner: null,
-      };
-      const signature = healSignature([edit]);
-      const prNumber = [401, 403, 405, 407, 409][n - 1];
-      const settledAt = n <= 3 ? daysAgo(12 - n * 2) : n === 4 ? daysAgo(4) : null;
-      const status = n <= 3 ? 'merged' : n === 4 ? 'closed' : 'opened';
-      const result = {
-        prNumber,
-        prUrl: `${SCM_REPOS[1].repositoryUrl}/pull/${prNumber}`,
-        commitSha: createHash('sha1').update(`heal ${signature}`).digest('hex'),
-        // The branch names the run, set once the runs are numbered (`healActionRow`).
-        branch: null,
-      };
-      HEAL_ACTIONS.push({
-        id: n,
-        project_id: 1,
-        run_id: from.test_run_id,
-        dedupe_key: healDedupeKey(1, signature),
-        kind: 'open-pr',
-        status,
-        attempts: 1,
-        payload: {
-          repositoryUrl: SCM_REPOS[1].repositoryUrl,
-          provider: 'github',
-          baseBranch: SCM_REPOS[1].defaultBranch,
-          baseSha: TEST_RUNS.find((r) => r.id === from.test_run_id).commit_sha,
-          branch: null,
-          commitMessage: 'test: heal broken locators',
-          title: `Heal ${edit.failingLocator} in ${testCase.title}`,
-          draft: false,
-          verifyCommand: `npx playwright test ${edit.filePath}:${edit.line}`,
-          edits: [edit],
-        },
-        result,
-        error: null,
-        scheduled_for: createdAt - 60_000,
-        created_at: createdAt - 60_000,
-        updated_at: settledAt ?? createdAt,
-        signature,
-      });
-      const key = healDedupeKey(1, signature);
-      const base = { kind: 'auto-heal-pr', subject_type: 'heal-action', subject_id: n, suggestion_key: key };
-      const shown = { prNumber, prUrl: result.prUrl };
-      const settled = { ...shown, testCaseIds: [testCase.id] };
-      add({
-        ...base,
-        outcome: 'suggested',
-        run_id: from.test_run_id,
-        commit_sha: result.commitSha,
-        details: shown,
-        at: createdAt,
-      });
-      if (n <= 3) add({ ...base, outcome: 'applied', commit_sha: result.commitSha, details: settled, at: settledAt });
-      if (n <= 2) add({ ...base, outcome: 'verified', details: settled, at: daysAgo(11 - n * 2) });
-      if (n === 4) {
-        add({
-          ...base,
-          outcome: 'rejected',
-          commit_sha: result.commitSha,
-          details: { ...settled, editKeys: [healEditKey(edit)] },
-          at: settledAt,
-        });
-      }
+    // Its repository is the remote the reporter sends with the run (`Fixes as the server records them`).
+    if (run.is_full_run !== 1 || run.branch !== SCM_REPOS[1].defaultBranch || !run.metadata?.scm) {
+      throw new Error('Auto-heal takes a full run of the default branch that names its repository');
     }
+    const settings = APP_SETTINGS.find((row) => row.key === AUTO_HEAL_KEY).value;
+    const failing = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator === story.locator);
+    const recommended = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator.startsWith('getByTestId'));
+    if (!failing || recommended.score < settings.minScore) throw new Error('Cluster 2’s heal fails the score gate');
+    const testCase = TEST_CASES.find((c) => c.id === failure.test_case_id);
+    const oldLine = SOURCE_FILES[file][Number(line) - 1];
+    const edit = {
+      filePath: file,
+      line: Number(line),
+      oldLine,
+      newLine: oldLine.replace(story.locator, recommended.locator),
+      failingLocator: `${failing.method}(${JSON.stringify(failing.args)})`,
+      suggestedLocator: recommended.locator,
+      score: recommended.score,
+      source: 'prior-run',
+      pickedByUser: false,
+      pickedAt: null,
+      clusterId: cluster.id,
+      executionId: failure.id,
+      testTitle: testCase.title,
+      owner: testCase.owner ?? null,
+    };
+    const signature = healSignature([edit]);
+    const queuedAt = runEndSec(run.id) * 1000 + 60_000;
+    const openedAt = queuedAt + 2 * 60_000;
+    const prNumber = 409;
+    const result = {
+      prNumber,
+      prUrl: `${SCM_REPOS[1].repositoryUrl}/pull/${prNumber}`,
+      commitSha: createHash('sha1').update(`heal ${signature}`).digest('hex'),
+      // The branch names the run, set once the runs are numbered (`healActionRow`).
+      branch: null,
+    };
+    HEAL_ACTIONS.push({
+      id: 1,
+      project_id: run.project_id,
+      run_id: run.id,
+      dedupe_key: healDedupeKey(run.project_id, signature),
+      kind: 'open-pr',
+      status: 'opened',
+      attempts: 1,
+      payload: {
+        repositoryUrl: SCM_REPOS[1].repositoryUrl,
+        provider: 'github',
+        baseBranch: SCM_REPOS[1].defaultBranch,
+        baseSha: run.commit_sha,
+        branch: null,
+        commitMessage: settings.commitMessage,
+        title: settings.commitMessage,
+        draft: settings.draft,
+        verifyCommand: buildRerunPlan([{ filePath: testCase.file_path, title: testCase.title }]).command,
+        edits: [edit],
+      },
+      result,
+      error: null,
+      scheduled_for: queuedAt,
+      created_at: queuedAt,
+      updated_at: openedAt,
+      signature,
+    });
+    add({
+      kind: 'auto-heal-pr',
+      subject_type: 'heal-action',
+      subject_id: 1,
+      suggestion_key: healDedupeKey(run.project_id, signature),
+      outcome: 'suggested',
+      run_id: run.id,
+      commit_sha: result.commitSha,
+      details: { prNumber, prUrl: result.prUrl },
+      at: openedAt,
+    });
   }
 
   // Diagnoses: a fix that changed the file its diagnosis named verifies it, and
@@ -7997,6 +8063,14 @@ const REBASE_SQL = [
   `UPDATE test_runs SET metadata = json_set(metadata, '$.incident.decidedAt', ` +
     `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(metadata, '$.incident.decidedAt'), '+' || ${D} || ' seconds')) ` +
     `WHERE json_valid(metadata) AND json_extract(metadata, '$.incident.decidedAt') IS NOT NULL;`,
+  ...[0, 1].flatMap((shard) =>
+    ['startTime', 'endTime'].map(
+      (field) =>
+        `UPDATE test_runs SET metadata = json_set(metadata, '$.shards[${shard}].${field}', ` +
+        `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(metadata, '$.shards[${shard}].${field}'), '+' || ${D} || ' seconds')) ` +
+        `WHERE json_valid(metadata) AND json_extract(metadata, '$.shards[${shard}].${field}') IS NOT NULL;`,
+    ),
+  ),
   `UPDATE test_runs SET server_coverage_gaps = json_set(server_coverage_gaps, '$[0].at', ` +
     `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(server_coverage_gaps, '$[0].at'), '+' || ${D} || ' seconds')) ` +
     `WHERE json_valid(server_coverage_gaps) AND json_extract(server_coverage_gaps, '$[0].at') IS NOT NULL;`,
