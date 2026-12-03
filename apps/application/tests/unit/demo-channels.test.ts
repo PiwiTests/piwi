@@ -96,7 +96,7 @@ describe('the demo notification channels', () => {
           '/api/subscriptions',
           'GET',
           undefined,
-          projectId ? new URLSearchParams({ projectId: String(projectId) }) : undefined,
+          projectId ? `projectId=${projectId}` : undefined,
         )) as { items: Array<{ id: number; events: string[]; mode: string; channel: { name: string } }> }
       ).items;
     expect((await listed(4)).map((s) => [s.id, s.channel.name])).toEqual([[subscription.id, 'Account email']]);
