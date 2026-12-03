@@ -190,7 +190,7 @@ test.describe('DOM snapshot live state', () => {
 /**
  * A canvas holds no pixels in a snapshot: the frame draws each from the screencast frame nearest the snapshot, cropped
  * to where the canvas sat, a canvas in a child frame too. Driven by `scripts/record-canvas-trace.mjs`'s trace: a red and
- * blue canvas on the page, a green and yellow one in its iframe.
+ * blue canvas on the page, a green and yellow one in its iframe, and another iframe scrolled 50 px down its document.
  */
 test.describe('DOM snapshot canvases', () => {
   const CANVAS_TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-canvas-1.65.zip', import.meta.url)));
@@ -216,5 +216,9 @@ test.describe('DOM snapshot canvases', () => {
     await expect(inner).toHaveAttribute('title', /^Drawn from the screencast frame nearest this moment/);
     expect(near([0, 160, 0])(await pixel(inner, 50, 50))).toBe(true);
     expect(near([240, 200, 0])(await pixel(inner, 150, 50))).toBe(true);
+
+    // A child frame scrolled down its own document shows it scrolled.
+    const scrolled = page.frameLocator('iframe#scrolled').locator('#low');
+    await expect.poll(() => scrolled.evaluate((el) => el.ownerDocument.scrollingElement!.scrollTop)).toBe(50);
   });
 });

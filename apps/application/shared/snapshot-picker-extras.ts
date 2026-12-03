@@ -260,10 +260,11 @@ export function installSnapshotPickerExtras() {
  * gets its shadow roots attached here too. The page's own scroll offset can't
  * apply in a frame as tall as its content, so it goes to the host as
  * `piwiScrollTo`, right after the frame's height; an open modal dialog or
- * popover goes instead, being what the page showed on top. Serialized with
- * `String(...)`, like the scripts around it.
+ * popover goes instead, being what the page showed on top. A child frame
+ * (`child`), whose iframe keeps the size the page gave it, scrolls its own
+ * document. Serialized with `String(...)`, like the scripts around it.
  */
-export function restoreSnapshotState() {
+export function restoreSnapshotState(child) {
   var doc = document;
   var g = window;
 
@@ -380,7 +381,7 @@ export function restoreSnapshotState() {
     each('[data-piwi-scroll-top],[data-piwi-scroll-left]', function (el) {
       var top = Number(el.getAttribute('data-piwi-scroll-top')) || 0;
       var left = Number(el.getAttribute('data-piwi-scroll-left')) || 0;
-      if (el === doc.documentElement || el === doc.body) {
+      if (!child && (el === doc.documentElement || el === doc.body)) {
         page = { x: left, y: top };
         return;
       }
@@ -389,6 +390,7 @@ export function restoreSnapshotState() {
     });
   }
   scroll();
+  if (child) g.addEventListener('load', scroll);
   markTargets();
   // Images change scroll heights as they load, so the offsets apply again then.
   g.addEventListener('load', scroll);

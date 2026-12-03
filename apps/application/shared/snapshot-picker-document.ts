@@ -211,14 +211,14 @@ export function stripNetworkReferences(html: string): string {
 export type ChildFrameWrap = (doc: string) => string;
 
 /**
- * A child frame's script: the page's recorded state put back (`restoreSnapshotState`), its canvases drawn from the
- * screencast its parent sends (`drawSnapshotCanvases`), then the frame made inert.
+ * A child frame's script: the page's recorded state put back (`restoreSnapshotState`, its own document's scroll
+ * included), its canvases drawn from the screencast its parent sends (`drawSnapshotCanvases`), then the frame made inert.
  */
 function childFrameScriptTag(nonce?: string): string {
   const restoreSrc = escScriptClose(String(restoreSnapshotState));
   const canvasSrc = escScriptClose(String(drawSnapshotCanvases));
   const inertSrc = escScriptClose(String(inertSnapshotFrame));
-  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})();(${canvasSrc})(true);}finally{(${inertSrc})();}</script>`;
+  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})(true);(${canvasSrc})(true);}finally{(${inertSrc})();}</script>`;
 }
 
 /**
