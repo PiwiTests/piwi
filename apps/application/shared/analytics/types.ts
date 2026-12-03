@@ -161,6 +161,8 @@ export interface AnalyticsClusterRow {
   projectName: string;
   projectLabel: string | null;
   title: string | null;
+  /** The name the dashboard shows (`describeCluster`): the AI title, else one composed from the error. */
+  name: string;
   signature: string;
   errorType: string | null;
   selector: string | null;
