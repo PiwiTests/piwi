@@ -250,6 +250,24 @@ describe('the trace model of a library trace (Playwright 1.60)', () => {
   });
 });
 
+describe('how many actions the model lists', () => {
+  test('lists at most `maxActions`, the earliest first, and counts them all', () => {
+    const entries = parseZipSync(readFileSync(join(__dirname, '../fixtures', 'trace-live-state-1.60.zip')));
+    const texts = (suffix: string) =>
+      entries
+        .filter((e) => !e.name.includes('/') && e.name.endsWith(suffix))
+        .sort((a, b) => traceFileRank(a.name) - traceFileRank(b.name))
+        .map((e) => e.data.toString('utf8'));
+    const parsed = parseTraceTexts(texts('.trace'));
+    const input = { network: [], stacks: parseStacksTexts(texts('.stacks')), embedsSources: false };
+    const all = buildTraceModel(parsed, { ...input, maxActions: Infinity });
+    const two = buildTraceModel(parsed, { ...input, maxActions: 2 });
+    expect(all.actions.length).toBeGreaterThan(2);
+    expect(two.actions).toEqual(all.actions.slice(0, 2));
+    expect(two.counts.actions).toBe(all.counts.actions);
+  });
+});
+
 describe("an action's call log", () => {
   test('hides the value of a secret request header and a typed text', async () => {
     const lines = [

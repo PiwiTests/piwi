@@ -15,6 +15,7 @@ import {
   type ParsedTraceData,
   type TraceAction,
   type TraceScreencastFrame,
+  type TraceSourceFrame,
 } from './trace-events';
 import { hideSecretsInError } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
@@ -254,9 +255,24 @@ function displayPathOf(
 }
 
 /**
- * The model's actions, in order, each with its call stack as lightweight display frames (no source windows): what the
- * failure timeline joins its steps to (`joinStepsToActions`). A runner action takes the frames of the library call
- * that ran for it when it records none of its own. Reads only the stacks index already parsed from the trace.
+ * Each runner action's library call with a stack in the `.stacks` file: the first that ran for it. A runner action
+ * records its own stack inline, a library call in the `.stacks` file.
+ */
+function libraryTwins(parsed: ParsedTraceData, stacks: TraceStacksIndex | null): Map<string, string> {
+  const twins = new Map<string, string>();
+  if (!stacks) return twins;
+  for (const a of parsed.actions) {
+    if (a.stepId && a.stepId !== a.callId && !twins.has(a.stepId) && stacks.byCallId.get(a.callId)?.length) {
+      twins.set(a.stepId, a.callId);
+    }
+  }
+  return twins;
+}
+
+/**
+ * The model's actions, in order, each with when it started and its call stack as lightweight display frames (no
+ * source windows): what the failure timeline joins its steps to (`joinStepsToActions`). An action's frames are its
+ * own in the `.stacks` file, else those of the library call that ran for it, else the stack it recorded inline.
  */
 export function buildTimelineTraceActions(
   parsed: ParsedTraceData | null,
@@ -266,29 +282,32 @@ export function buildTimelineTraceActions(
 ): TimelineTraceAction[] {
   if (!parsed || !model) return [];
   const known = normalizeSlashes(options.knownTestFilePath ?? '').replace(/^\.\//, '');
-  const root = stacks ? deriveProjectRoot(stacks.files, known) : null;
-  // A runner action's library call with a stack: the first that ran for it.
-  const twinOf = new Map<string, string>();
+  const inlineOf = new Map<string, TraceSourceFrame[]>();
   for (const a of parsed.actions) {
-    if (a.stepId && a.stepId !== a.callId && !twinOf.has(a.stepId) && stacks?.byCallId.get(a.callId)?.length) {
-      twinOf.set(a.stepId, a.callId);
-    }
+    if (a.inlineStack?.length && !inlineOf.has(a.callId)) inlineOf.set(a.callId, a.inlineStack);
   }
+  const inlineFiles = [...inlineOf.values()].flatMap((frames) => frames.map((f) => f.file));
+  const root = deriveProjectRoot([...(stacks?.files ?? []), ...inlineFiles], known);
+  const twins = libraryTwins(parsed, stacks);
   return model.actions.map((action) => {
     const own = stacks?.byCallId.get(action.id);
-    const twin = twinOf.get(action.id);
+    const twin = twins.get(action.id);
     const raw = own?.length ? own : twin ? stacks?.byCallId.get(twin) : undefined;
-    const frames: NonNullable<TimelineTraceAction['frames']> = [];
-    for (const [fileIdx, line, , functionName] of raw ?? []) {
-      const absPath = stacks!.files[fileIdx];
-      if (absPath === undefined) continue;
-      const { file, inProject } = displayPathOf(absPath, root, known);
-      frames.push({ file, line, function: functionName ?? null, inProject });
-    }
+    const recorded = raw?.length
+      ? raw.flatMap(([fileIdx, line, , functionName]) => {
+          const file = stacks!.files[fileIdx];
+          return file === undefined ? [] : [{ file, line, function: functionName }];
+        })
+      : (inlineOf.get(action.id) ?? []);
+    const frames: NonNullable<TimelineTraceAction['frames']> = recorded.map((frame) => {
+      const { file, inProject } = displayPathOf(frame.file, root, known);
+      return { file, line: frame.line, function: frame.function ?? null, inProject };
+    });
     return {
       id: action.id,
       title: action.title,
       kind: action.kind,
+      start: action.start,
       location: action.location ?? null,
       ...(frames.length > 0 ? { frames } : {}),
     };
@@ -308,10 +327,8 @@ function stackOfAction(
   if (!action) return { action: null, frames: null };
   const own = stacks.byCallId.get(callId);
   if (own?.length) return { action, frames: own };
-  const twin = parsed.actions.find(
-    (a) => a.stepId === callId && a.callId !== callId && stacks.byCallId.get(a.callId)?.length,
-  );
-  return { action, frames: twin ? stacks.byCallId.get(twin.callId)! : null };
+  const twin = libraryTwins(parsed, stacks).get(callId);
+  return { action, frames: twin ? stacks.byCallId.get(twin)! : null };
 }
 
 /**

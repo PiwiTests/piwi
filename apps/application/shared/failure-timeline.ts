@@ -536,8 +536,8 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     return best?.title ?? null;
   };
 
-  // Each step takes the frames of the trace action it joins; a step the trace holds no action for, those of the first
-  // action called on its line.
+  // Each step takes the frames of the trace action it joins; a step the trace holds no action or no stack for, those of
+  // the first action called on its line.
   const traceActions = (asArray(input.traceActions) as TimelineTraceAction[]).filter(
     (action) => action != null && typeof action.id === 'string',
   );
@@ -558,7 +558,7 @@ export function buildFailureTimeline(input: FailureTimelineInput): FailureTimeli
     const location = typeof step.location === 'string' ? step.location : null;
     const actionId = actionIds[index] ?? null;
     const action = actionId ? actionsById.get(actionId) : undefined;
-    const frames = action ? (Array.isArray(action.frames) ? action.frames : null) : framesForStep(location, callsites);
+    const frames = action?.frames?.length ? action.frames : framesForStep(location, callsites);
     const stepOrigin = deriveOrigin(location, frames, specFile);
     const group = groupTitleFor(at, dur) ?? stepOrigin?.function ?? null;
     const subtitle = typeof step.subtitle === 'string' && step.subtitle.trim().length > 0 ? step.subtitle.trim() : null;
