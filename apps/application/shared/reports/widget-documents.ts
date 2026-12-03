@@ -576,7 +576,7 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
       rows: data.clusters.slice(0, TOP_ROWS).map((c) =>
         row(
           {
-            cause: c.title || c.signature,
+            cause: c.name,
             project: name(c),
             occurrences: num(ctx, c.occurrences, 'count'),
             age: num(ctx, c.ageDays, 'days', 0),

@@ -7,7 +7,9 @@
  */
 import type { TableColumn } from '@nuxt/ui';
 import type { SortingState } from '@tanstack/vue-table';
-import type { EndpointSummary, TestRunSummary } from '~~/types/api';
+import type { ApiResponse, EndpointSummary, TestRunSummary } from '~~/types/api';
+
+type NetworkRequests = ApiResponse<typeof import('~~/server/api/test-runs/[id]/network-requests.get').default>;
 
 const props = defineProps<{
   projectId: string | number;
@@ -37,13 +39,26 @@ const runOptions = computed(() =>
   })),
 );
 
-const { data: endpoints, pending: loading } = await useFetch(() => `/api/test-runs/${runId.value}/network-requests`, {
-  lazy: true,
-  server: false,
-  immediate: false,
-  watch: [runId],
-  transform: (r: { items: EndpointSummary[] }) => r.items,
-});
+const endpoints = ref<EndpointSummary[] | null>(null);
+const loading = ref(false);
+
+// Immediate: the page can pick the run before the Performance tab mounts this card.
+watch(
+  [runId, fixturesDeclined],
+  async ([id, declined]) => {
+    if (id == null || declined) return;
+    loading.value = true;
+    try {
+      const response = await $fetch<NetworkRequests>(`/api/test-runs/${id}/network-requests`);
+      if (runId.value === id) endpoints.value = response.items;
+    } catch {
+      if (runId.value === id) endpoints.value = null;
+    } finally {
+      if (runId.value === id) loading.value = false;
+    }
+  },
+  { immediate: true },
+);
 
 const endpointColumns: TableColumn<EndpointSummary>[] = [
   { accessorKey: 'method', header: createSortHeader<EndpointSummary>('Method') },
