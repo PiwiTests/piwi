@@ -37,6 +37,7 @@ import {
   type ScreenFrames,
 } from '~/utils/timeline-frames';
 import { formatFromFailure, placeFloating, stepLabelAt } from '~/utils/timeline-axis';
+import { traceViewPath } from '~/utils/trace-view-url';
 import { orderedStepParams, stepLabel } from '@piwitests/core/step-analysis';
 
 const props = defineProps<{
@@ -478,13 +479,25 @@ const inlinePanelProps = computed(() => ({
           <p class="text-xs text-muted">Error caught, the test continued</p>
           <ErrorText v-if="entry.step.error?.message" :text="entry.step.error.message" />
         </div>
-        <OpenInIdeLink
-          v-if="entry.step.location"
-          :location="displayLocation(entry.step.location)"
-          :project-key="projectKey ?? undefined"
-          :project-name="projectName ?? undefined"
-          class="text-xs text-gray-400 dark:text-gray-500 mt-0.5"
-        />
+        <div
+          v-if="entry.step.location || entry.item?.actionId"
+          class="mt-0.5 flex flex-wrap items-baseline gap-x-3 text-xs"
+        >
+          <OpenInIdeLink
+            v-if="entry.step.location"
+            :location="displayLocation(entry.step.location)"
+            :project-key="projectKey ?? undefined"
+            :project-name="projectName ?? undefined"
+            class="text-gray-400 dark:text-gray-500"
+          />
+          <NuxtLink
+            v-if="entry.item?.actionId"
+            :to="traceViewPath(testRunsCaseId, { action: entry.item.actionId })"
+            class="text-muted underline decoration-dotted underline-offset-2 hover:decoration-solid"
+            data-testid="step-trace-view-link"
+            >Open in the trace view</NuxtLink
+          >
+        </div>
         <TimelineDuration
           :ms="entry.step.duration"
           :test-ms="durationMs"
@@ -720,13 +733,25 @@ const inlinePanelProps = computed(() => ({
                       <p class="text-xs text-muted">Error caught, the test continued</p>
                       <ErrorText v-if="entry.step.error?.message" :text="entry.step.error.message" />
                     </div>
-                    <OpenInIdeLink
-                      v-if="entry.step.location"
-                      :location="displayLocation(entry.step.location)"
-                      :project-key="projectKey ?? undefined"
-                      :project-name="projectName ?? undefined"
-                      class="text-xs text-gray-400 dark:text-gray-500 mt-0.5 break-all"
-                    />
+                    <div
+                      v-if="entry.step.location || entry.item?.actionId"
+                      class="mt-0.5 flex flex-wrap items-baseline gap-x-3 text-xs"
+                    >
+                      <OpenInIdeLink
+                        v-if="entry.step.location"
+                        :location="displayLocation(entry.step.location)"
+                        :project-key="projectKey ?? undefined"
+                        :project-name="projectName ?? undefined"
+                        class="text-gray-400 dark:text-gray-500 break-all"
+                      />
+                      <NuxtLink
+                        v-if="entry.item?.actionId"
+                        :to="traceViewPath(testRunsCaseId, { action: entry.item.actionId })"
+                        class="text-muted underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                        data-testid="step-trace-view-link"
+                        >Open in the trace view</NuxtLink
+                      >
+                    </div>
                     <!-- The failing step's own block: over it, the row is no longer hovered. -->
                     <div v-if="entry.failing" @mouseenter="onRowBlockEnter" @mouseleave="onRowBlockLeave(entry)">
                       <slot name="failing" :entry="entry" layout="row" />

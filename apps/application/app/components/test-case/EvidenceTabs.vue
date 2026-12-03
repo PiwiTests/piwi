@@ -31,6 +31,7 @@ import { resolveEvidenceState, type EvidenceState } from '#shared/evidence-state
 import type { CapabilityState } from '#shared/capabilities';
 import type { HelpTopicKey } from '~/utils/help-content';
 import { EVIDENCE_SECTION_TAB, type EvidenceTabValue } from '~/utils/evidence-sections';
+import type { TraceDetailsTab } from '~/utils/trace-view-url';
 import type { TimelineCitation } from '~/utils/timeline-rows';
 import { extractStepLocatorUses } from '#shared/locator-chain';
 import type { LightboxSubject } from '~/utils/lightbox';
@@ -318,6 +319,18 @@ const requestedTab = computed(() => {
 });
 const activeTab = ref<TabValue>(requestedTab.value ?? computeDefault());
 
+/** The trace view's details tab that shows what the tab shown here does: Open trace opens on it. */
+const TRACE_TAB_OF: Partial<Record<TabValue, TraceDetailsTab>> = {
+  source: 'source',
+  network: 'network',
+  console: 'console',
+  output: 'console',
+};
+const traceViewAt = computed(() => {
+  const tab = TRACE_TAB_OF[activeTab.value];
+  return tab ? { tab } : {};
+});
+
 // A fixture-backed default can be filtered out (the clue cited a source the
 // project never captured); fall back to the first tab that is actually shown.
 watch(tabs, (list) => {
@@ -562,6 +575,7 @@ defineExpose({ canLocate, revealSection, selectTab: (t: TabValue) => (activeTab.
             v-if="primaryTrace"
             :trace="primaryTrace"
             :test-runs-case-id="testRunsCaseId || null"
+            :at="traceViewAt"
             data-tour="open-trace"
           />
         </div>

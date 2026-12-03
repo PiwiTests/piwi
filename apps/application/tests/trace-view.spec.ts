@@ -43,7 +43,15 @@ test.describe('Trace view', () => {
             ariaSnapshot: '- button "Failure time only"',
             steps: [
               { title: 'Navigate to "/"', category: 'navigation', duration: 40, startTime: 0 },
-              { title: 'Expect "toBeEnabled"', category: 'assertion', duration: 500, startTime: 100, failed: true },
+              // The call site the trace records for it, which joins the step to its action.
+              {
+                title: 'Expect "toBeEnabled"',
+                category: 'assertion',
+                duration: 500,
+                startTime: 100,
+                failed: true,
+                location: 'evidence.spec.mjs:117:63',
+              },
             ],
           },
           { type: 'complete', ...UNTRACED, status: 'passed', duration: 300, steps: [] },
@@ -241,6 +249,42 @@ test.describe('Trace view', () => {
     await tab('Metadata').click();
     await expect(details.getByTestId('trace-metadata')).toContainText('1.65.1');
     await expect(details).toContainText('1280 × 720');
+  });
+
+  test('the address holds the selection; the Timeline and Open trace open the view at a step or a tab', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace?action=iqbw%40163&phase=before&view=aria&tab=log`);
+    await waitForHydration(page);
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    const details = page.locator('[data-shot="trace-action-details"]');
+    await expect(page.getByRole('option', { selected: true })).toContainText(
+      "getByRole('button', { name: 'Confirm' })",
+    );
+    await expect(pane.getByRole('button', { name: 'Accessibility tree' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(pane.getByRole('button', { name: 'Before', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(details.getByRole('tab', { name: /^Log/ })).toHaveAttribute('aria-selected', 'true');
+
+    // The address follows the selection.
+    await page.getByRole('textbox', { name: 'Filter actions' }).fill('Navigate');
+    await page
+      .getByRole('option', { name: /^Navigate/ })
+      .first()
+      .click();
+    await details.getByRole('tab', { name: /^Network/ }).click();
+    await expect(page).toHaveURL(/[?&]action=iqbw(@|%40)130&phase=before&view=aria&tab=network$/);
+
+    // Open trace opens on the tab the evidence card shows; a Timeline step, at its action.
+    await page.goto(`/test-run-cases/${tracedId}`);
+    await waitForHydration(page);
+    await page.getByRole('tab', { name: /^Network/ }).click();
+    await expect(page.getByRole('link', { name: 'Open trace' })).toHaveAttribute('href', /\/trace\?tab=network$/);
+    await page.getByRole('tab', { name: /^Timeline/ }).click();
+    const step = page.getByTestId('step-trace-view-link').filter({ visible: true });
+    await expect(step).toHaveCount(1);
+    await expect(step).toHaveAttribute('href', new RegExp(`/test-run-cases/${tracedId}/trace\\?action=iqbw%40198$`));
+    await step.click();
+    await expect(page.getByRole('option', { selected: true })).toContainText(HARD);
   });
 
   test('the arrow keys move through the list, and a filter keeps the matches with the steps they ran in', async ({

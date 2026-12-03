@@ -56,8 +56,11 @@ under its facts), **Console** (messages, page errors and the test's output, from
 **Source** (the action's stack), **Attachments** (what it attached, opened from the execution's files) and
 **Metadata** (the trace's Playwright, browser, platform, timeout, emulation and counts). **Console** and **Network** keep
 the whole trace, what happened during the action, or what happened in the range the axis is zoomed on; the network
-list shades the action's span, placed by the `trace-network` route's `origin`. The axis of a passing execution (T7)
-is to build. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+list shades the action's span, placed by the `trace-network` route's `origin`. T6: the address holds the selection
+(`?action=&phase=&view=&tab=`, `app/utils/trace-view-url.ts`) and follows it; each Timeline step joined to an action
+opens the trace view at it, and **Open trace** opens on the details tab matching the evidence card's (Source, Network,
+Console). Clues, citations and share links naming an action are X16's. The axis of a passing execution (T7) is to
+build. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects'

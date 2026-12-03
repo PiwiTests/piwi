@@ -5,6 +5,8 @@ import type { TimelineItem, TimelineLanes } from '#shared/failure-timeline';
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { ApiResponse, TraceInfo } from '~~/types/api';
 import { storedTraceSource, type TracePageView } from '~/utils/trace-source';
+import { replaceQuery } from '~/utils/route-query';
+import { traceViewQuery, traceViewStateFromQuery, type TraceDetailsTab } from '~/utils/trace-view-url';
 import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
 import { actionAt, traceActionRows } from '~/utils/trace-action-list';
 import { MAX_SCREEN_LANES, RECORDED_APART_MS, placeTraceFrames, type ScreenFrames } from '~/utils/timeline-frames';
@@ -13,7 +15,10 @@ import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
 import { useTraceFrames } from '~/composables/useTraceFrames';
 
 const route = useRoute();
+const router = useRouter();
 const testRunsCaseId = Number(route.params.id);
+/** What the address asks the view to show: the action, the moment and view of its page, the details tab. */
+const asked = traceViewStateFromQuery(route.query);
 
 type ExecutionDetail = ApiResponse<typeof import('~~/server/api/test-run-cases/[id].get').default>;
 const { data: execution, error: executionError } = await useFetch<ExecutionDetail>(
@@ -69,19 +74,30 @@ const pageViews = computed<TracePageView[]>(() => {
 const byId = computed(() => new Map(rows.value.map((row) => [row.action.id, row.action])));
 
 const selectedId = ref<string | null>(null);
-const phase = ref<SnapshotPhase>('after');
+const phase = ref<SnapshotPhase>(asked.phase ?? 'after');
+const view = ref<TracePageView | null>(asked.view ?? null);
+const tab = useViewState<TraceDetailsTab>('trace-details-tab', () => 'call');
+if (asked.tab) tab.value = asked.tab;
 const selected = computed(() => (selectedId.value ? (byId.value.get(selectedId.value) ?? null) : null));
 
-// The failing action is selected first, else the first that failed, else the first action.
+// The action the address names is selected first, else the failing action, else the first that failed, else the
+// first action.
 watch(
   model,
   (m) => {
     if (!m || (selectedId.value && byId.value.has(selectedId.value))) return;
-    const first = m.failingActionId ?? rows.value.find((row) => row.action.error)?.action.id;
-    selectedId.value = first && byId.value.has(first) ? first : (rows.value[0]?.action.id ?? null);
+    const first = [asked.action, m.failingActionId, rows.value.find((row) => row.action.error)?.action.id].find(
+      (id) => id && byId.value.has(id),
+    );
+    selectedId.value = first ?? rows.value[0]?.action.id ?? null;
   },
   { immediate: true },
 );
+
+// The address follows the selection, so a link to it opens the view as it is.
+watch([selectedId, phase, view, tab], ([action, moment, shown, details]) => {
+  if (action) void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details }));
+});
 
 const listRef = ref<{ reveal: (id: string | null) => void } | null>(null);
 function select(id: string | null): void {
@@ -305,6 +321,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
           <div class="min-w-0 space-y-4">
             <TraceActionPage
               v-model:phase="phase"
+              v-model:view="view"
               :source="source"
               :test-runs-case-id="testRunsCaseId"
               :action="selected"
@@ -313,6 +330,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
             />
             <TraceActionDetails
+              v-model:tab="tab"
               :source="source"
               :test-runs-case-id="testRunsCaseId"
               :model="model"

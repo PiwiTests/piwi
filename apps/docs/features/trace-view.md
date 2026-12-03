@@ -87,6 +87,16 @@ screencast in its Screen lane, then the calls, steps, network, console and dialo
 - **Zooming:** drag across the axis to zoom in, and double-click it to see the whole test again. While it is zoomed,
   **Console** and **Network** can keep what happened in that span (**In the range shown**).
 
+## Links to a moment
+
+The address holds what the view shows: the selected action, the moment and view of its page and the details tab
+(`/test-run-cases/42/trace?action=call@13&phase=before&view=aria&tab=network`). It follows the selection, so a link
+you copy opens the view as you left it. An action's id names it for as long as the trace is kept.
+
+From the execution's evidence card, **Open trace** opens on the **Source**, **Network** or **Console** details when
+that tab shows there, and **Open in the trace view**, under each Timeline step that ran as a trace action, opens it at
+that action.
+
 ## Playwright trace viewer
 
 The menu beside **Open trace** keeps **Open in Playwright's trace viewer**, and the trace view's header links to it too:

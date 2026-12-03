@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui';
 import type { TraceInfo } from '~~/types/api';
+import { traceViewPath, type TraceViewState } from '~/utils/trace-view-url';
 
 /**
  * Open trace: the execution's trace view, with Playwright's own trace viewer one entry of its menu. Without an
@@ -11,12 +12,14 @@ const props = defineProps<{
   /** The execution the trace belongs to: its trace view opens. */
   testRunsCaseId?: number | null;
   icon?: string;
+  /** What the trace view opens on: a details tab, an action. */
+  at?: TraceViewState;
 }>();
 
 const { viewUrl, viewUnavailable, onView } = useTraceLinks(() => props.trace);
 const { isDesktop, openWindow } = useDesktopWindow();
 
-const traceViewTo = computed(() => (props.testRunsCaseId ? `/test-run-cases/${props.testRunsCaseId}/trace` : null));
+const traceViewTo = computed(() => (props.testRunsCaseId ? traceViewPath(props.testRunsCaseId, props.at) : null));
 
 /** The desktop shell opens the viewer in a window of its own; a browser follows the entry's link to a new tab. */
 const menuItems = computed<DropdownMenuItem[]>(() => [

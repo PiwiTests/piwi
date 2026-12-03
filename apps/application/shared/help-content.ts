@@ -877,6 +877,7 @@ export const HELP_TOPICS = {
       '- **Page** shows the page as the trace captured it before the action, at its input or after it: its **Screenshot**, its **DOM** rendered read-only with nothing of the page run, or its **Accessibility tree**. **Pick a locator** opens the snapshot picker on the DOM shown.',
       "- **The details** follow the action: its **Call** (parameters, or an assertion's matcher, expected and received values, what it returned, its error), its call **Log** and what the log says, the **Console** and **Network** of the trace, its **Source**, the **Attachments** it made and the trace's **Metadata**. **Console** and **Network** can keep what happened during the action or in the range the axis is zoomed on. Typed text and secrets are hidden.",
       "- **The axis** is the execution's Timeline over the whole test: each step's mark selects its action; drag across it to zoom in.",
+      '- **The address** holds the action, the moment, the view and the tab, so a copied link opens the view as it is.',
     ].join('\n'),
     doc: 'features/trace-view',
   },

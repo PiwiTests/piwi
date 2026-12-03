@@ -24,6 +24,7 @@ import {
   type TraceSpan,
 } from '~/utils/trace-details';
 import { SELECTED_TAB_CLASS, fileApiUrl } from '~/utils';
+import type { TraceDetailsTab } from '~/utils/trace-view-url';
 
 const props = defineProps<{
   source: TraceSource;
@@ -41,10 +42,15 @@ const props = defineProps<{
   attachments: readonly AttachmentInfo[];
   projectKey?: string | number | null;
   projectName?: string | null;
+  /** The tab shown. */
+  tab: TraceDetailsTab;
 }>();
 
-type DetailsTab = 'call' | 'log' | 'console' | 'network' | 'source' | 'attachments' | 'metadata';
-const tab = useViewState<DetailsTab>('trace-details-tab', () => 'call');
+const emit = defineEmits<{ 'update:tab': [tab: TraceDetailsTab] }>();
+const tab = computed({
+  get: () => props.tab,
+  set: (value: TraceDetailsTab) => emit('update:tab', value),
+});
 
 // ── The action's details ─────────────────────────────────────────────────────
 const details = ref<TraceActionResponse | null>(null);

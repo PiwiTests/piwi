@@ -22,11 +22,13 @@ const props = defineProps<{
   phase: SnapshotPhase;
   /** The views the trace holds anything for, in the order they are offered; none for a trace recorded without them. */
   views: readonly TracePageView[];
+  /** The view chosen; the DOM, else the first view the trace holds, when none is or the trace holds none of it. */
+  view?: TracePageView | null;
   /** The page's viewport as the trace recorded it; the frame fills the stage when unknown. */
   viewport: { width: number; height: number } | null;
 }>();
 
-const emit = defineEmits<{ 'update:phase': [phase: SnapshotPhase] }>();
+const emit = defineEmits<{ 'update:phase': [phase: SnapshotPhase]; 'update:view': [view: TracePageView] }>();
 
 const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
 const NOUNS: Record<TracePageView, string> = { screenshot: 'screenshot', dom: 'page', aria: 'accessibility tree' };
@@ -44,13 +46,11 @@ const NEAREST: Record<SnapshotPhase, SnapshotPhase[]> = {
   after: ['action', 'before'],
 };
 
-const view = ref<TracePageView>(props.views.includes('dom') ? 'dom' : (props.views[0] ?? 'dom'));
-watch(
-  () => props.views,
-  (views) => {
-    if (!views.includes(view.value) && views[0]) view.value = views[0];
-  },
-);
+/** The view shown: the one chosen when the trace holds it, else the DOM, else the first view it holds. */
+const view = computed<TracePageView>(() => {
+  if (props.view && props.views.includes(props.view)) return props.view;
+  return props.views.includes('dom') ? 'dom' : (props.views[0] ?? 'dom');
+});
 
 /** The moments the selected action has something of in the view shown. */
 const available = computed<SnapshotPhase[]>(() => {
@@ -178,7 +178,7 @@ const { copy, copied } = useCopy();
           class="rounded-md px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors"
           :class="view === option ? SEGMENTED_SELECTED_CLASS : 'text-muted hover:text-highlighted'"
           :aria-pressed="view === option"
-          @click="view = option"
+          @click="emit('update:view', option)"
         >
           {{ VIEW_LABELS[option] }}
         </button>
