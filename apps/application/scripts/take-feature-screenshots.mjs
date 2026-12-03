@@ -5611,10 +5611,10 @@ const SCENES = [
     // A db-managed Jira connection makes the entry points appear; its base URL
     // points at a dead local port so the dedupe search fails fast (no real Jira).
     prepare: prepareJiraSceneConnection,
-    // A cluster no scene links an issue to, so its Issue line keeps Create issue.
+    // An open cluster no scene links an issue to, so its Issue line keeps Create issue.
     // The draft is answered as for a project bound to CHK / Bug whose required
     // fields have defaults; the pickers and the create screen come from routeJiraScreen.
-    route: `/failure-clusters/${DEMO_CLUSTERS['orders-status-transition']}`,
+    route: `/failure-clusters/${DEMO_CLUSTERS['mobile-goto-timeout']}`,
     viewport: { width: 1280, height: 1100 },
     async run({ page, shoot, settle }) {
       await routeJiraScreen(page);
@@ -5810,7 +5810,7 @@ const SCENES = [
     name,
     description,
     prepare: prepareJiraSceneConnection,
-    route: `/failure-clusters/${DEMO_CLUSTERS['orders-status-transition']}`,
+    route: `/failure-clusters/${DEMO_CLUSTERS['mobile-goto-timeout']}`,
     viewport: { width: 1280, height: 1300 },
     async run({ page, shoot, settle }) {
       await routeJiraScreen(page);
