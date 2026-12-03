@@ -85,10 +85,12 @@ export interface ClusterPatchFacts {
   patchAppliesCleanly: boolean;
   /** The patch still applied at the commit of the fix that landed in `fixLandedRunId`, its change not there. */
   patchAppliesAtFix: boolean;
-  /** A diagnosis-verified fix stored a check of the patch at its commit that judged it. */
+  /** The cluster's recorded fix, diagnosis-verified, stored a check of the patch at its commit that judged it. */
   patchCheckedAtFix: boolean;
   /** That check found the patch applying, its change not in the code. */
   patchAppliesAtCheck: boolean;
+  /** A check stored at one of the cluster's diagnosis-verified fixes found the patch in the code. */
+  patchInCodeAtCheck: boolean;
   /** The diagnosis ran after the fix landed at `fixLandedAt`, so its own patch check read the code the fix left. */
   diagnosedAfterFix: boolean;
 }
@@ -118,6 +120,7 @@ export async function getClusterPatchFacts(
       patchAppliesAtFix: false,
       patchCheckedAtFix: false,
       patchAppliesAtCheck: false,
+      patchInCodeAtCheck: false,
       diagnosedAfterFix: false,
     };
   }
@@ -129,7 +132,8 @@ export async function getClusterPatchFacts(
   const validationStatus = storedPatchValidation(details)?.status ?? null;
   // A check that could not read the code at the fix judges nothing.
   const storedAtFix = storedPatchValidationAtFix(details);
-  const checkAtFix = storedAtFix && storedAtFix.status !== 'unchecked' ? storedAtFix : null;
+  const judged = storedAtFix && storedAtFix.status !== 'unchecked' ? storedAtFix : null;
+  const checkAtFix = judged && judged.runId === cluster.fixLandedRunId ? judged : null;
   return {
     diagnosisCompleted: true,
     summary: diag.summary ?? (typeof sf?.description === 'string' ? sf.description : null),
@@ -140,6 +144,7 @@ export async function getClusterPatchFacts(
     patchAppliesAtFix: hasPatch && patchStillAppliesAtFix(storedPatchValidationAtFix(details), cluster.fixLandedRunId),
     patchCheckedAtFix: hasPatch && checkAtFix != null,
     patchAppliesAtCheck: hasPatch && checkAtFix != null && !checkAtFix.inCode && patchApplies(checkAtFix.status),
+    patchInCodeAtCheck: hasPatch && judged?.inCode === true,
     diagnosedAfterFix:
       cluster.fixLandedAt != null && diag.createdAt != null && diag.createdAt.getTime() > cluster.fixLandedAt.getTime(),
   };
@@ -631,6 +636,7 @@ export async function getFailureCluster(
     patchAppliesAtFix: patchFacts.patchAppliesAtFix,
     patchCheckedAtFix: patchFacts.patchCheckedAtFix,
     patchAppliesAtCheck: patchFacts.patchAppliesAtCheck,
+    patchInCodeAtCheck: patchFacts.patchInCodeAtCheck,
     diagnosedAfterFix: patchFacts.diagnosedAfterFix,
     errorKind: latestErrorKind,
     aiConfigured: opts.aiConfigured ?? false,

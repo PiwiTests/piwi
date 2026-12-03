@@ -3768,13 +3768,14 @@ for (const story of FAILURE_STORIES) {
   const createdAt = stats.firstStartMs ? Math.floor(stats.firstStartMs / 1000) : ts('2025-04-20T09:00:00');
   const { replay, ...fix } = buildClusterFix(story, stats);
   CLUSTER_FIX_REPLAYS.set(story.clusterId, replay);
-  // A fix that landed diagnosis-verified resolves an open cluster and a regression reopens a resolved one, each adding
-  // the line the server writes to the note. A cluster its triage resolves was resolved a few hours after its fix landed.
+  // A fix that landed diagnosis-verified resolves an open cluster and its regression reopens it, each adding the line
+  // the server writes to the note. A cluster its triage resolves was resolved a few hours after its fix landed, and
+  // failed no more.
   const autoResolved = replay.landedAs === 'diagnosis-verified' && (triage.status ?? 'open') === 'open';
-  const reopened =
-    replay.regressedIn !== null &&
-    (autoResolved ||
-      (triage.status === 'resolved' && replay.regressedIn.start_time > runEndSec(replay.fix.id) + 3 * 3600));
+  if (triage.status === 'resolved' && replay.regressedIn) {
+    throw new Error(`Cluster ${story.clusterId}: a person resolved it, but its fix regressed`);
+  }
+  const reopened = autoResolved && replay.regressedIn !== null;
   const status = reopened ? 'open' : autoResolved ? 'resolved' : triage.status || 'open';
   const systemLines = [
     autoResolved ? `Resolved automatically: diagnosis verified in run #${replay.fix.id}` : null,

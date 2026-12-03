@@ -547,9 +547,11 @@ async function writeFix(
   w: AnswerWriter,
   cluster: Cluster | null,
   executionId: number,
-): Promise<{ patch: boolean; patchInCode?: boolean; healing: string | null }> {
+): Promise<{ patch: boolean; patchInCode?: boolean; diagnosed: boolean; healing: string | null }> {
+  let diagnosed = false;
   if (cluster) {
     const { diagnosis } = await getClusterDiagnosis(w.env.db, cluster.id);
+    diagnosed = diagnosis?.status === 'completed';
     const details = (diagnosis?.details ?? null) as {
       suggestedFix?: { description?: string; file?: string | null; patch?: string | null };
     } | null;
@@ -578,7 +580,7 @@ async function writeFix(
         },
         validation,
       );
-      return { patch: true, patchInCode: inCode, healing: null };
+      return { patch: true, patchInCode: inCode, diagnosed, healing: null };
     }
   }
   const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
@@ -602,12 +604,14 @@ async function writeFix(
         ? `Line ${edit.line} of ${edit.filePath.split('/').pop()}`.slice(0, 60)
         : 'The replacement locator',
     });
-    return { patch: false, healing: recommended.locator };
+    return { patch: false, diagnosed, healing: recommended.locator };
   }
   w.text(
-    '**The fix.** None is on record yet: no AI diagnosis has run on this failure, and locator healing has no replacement for it.',
+    diagnosed
+      ? '**The fix.** None is on record yet: the AI diagnosis proposes no patch, and locator healing has no replacement for it.'
+      : '**The fix.** None is on record yet: no AI diagnosis has run on this failure, and locator healing has no replacement for it.',
   );
-  return { patch: false, healing: null };
+  return { patch: false, diagnosed, healing: null };
 }
 
 /** A one-stop guide to an anchor on the failure's page, when it renders for the user. */
@@ -688,7 +692,6 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: 'Download it or copy its apply command from the failure’s fix toolbox, then push the change.',
       tradeoff: 'Read it first: a diagnosis can be wrong',
       effort: 'small',
-      recommended: true,
       ...(guide ? { guide } : {}),
     });
   }
@@ -700,7 +703,6 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: `Use ${fix.healing} in the test, as locator healing recommends.`.slice(0, 120),
       tradeoff: 'Fixes the test, not the app: check the page changed on purpose',
       effort: 'small',
-      recommended: (!patchToApply && !whatChanged) || undefined,
       ...(guide ? { guide } : {}),
     });
   }
@@ -712,18 +714,16 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: 'The fix that landed did not hold: read the changes since it beside the failure.',
       tradeoff: 'A fix that did not hold may have changed the wrong thing',
       effort: 'medium',
-      recommended: !patchToApply || undefined,
       ...(guide ? { guide } : {}),
     });
   }
-  if (!fix.patch && cluster) {
+  if (!fix.diagnosed && cluster) {
     options.push({
       id: 'diagnose',
       title: 'Run the AI diagnosis',
       summary: 'Diagnose the failure from its evidence and source changes, with a patch checked against the source.',
       tradeoff: 'Spends the diagnosis model’s tokens on your instance',
       effort: 'small',
-      recommended: (!fix.healing && !whatChanged) || undefined,
     });
   }
   if (!execution.quarantined) {
@@ -744,11 +744,26 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       effort: 'small',
     });
   }
+  // The option the page's Next takes is the one recommended; with no Next, the first way to fix offered.
+  const nextOption = NEXT_STEP_OPTION[execution.nextStep?.kind ?? ''];
+  const recommended = execution.nextStep
+    ? options.find((option) => option.id === nextOption)
+    : options.find((option) => FIX_OPTION_IDS.includes(String(option.id)));
+  if (recommended) recommended.recommended = true;
   if (options.length >= 2) {
     w.block('offer_options', { id: BLOCK.fixWays, prompt: 'Ways to fix it:', options: options.slice(0, 4) });
   }
   return w.done('failure');
 }
+
+/** The way to fix each Next takes, by the Next's kind. */
+const NEXT_STEP_OPTION: Record<string, string> = {
+  'apply-patch': 'apply-patch',
+  'replace-locator': 'replace-locator',
+  'see-what-changed': 'what-changed',
+  diagnose: 'diagnose',
+};
+const FIX_OPTION_IDS = Object.values(NEXT_STEP_OPTION);
 
 /** A pick among the ways to fix: the change it makes, as a card to apply. */
 async function answerFixPick(w: AnswerWriter, reply: DemoReply): Promise<DemoAnswer> {

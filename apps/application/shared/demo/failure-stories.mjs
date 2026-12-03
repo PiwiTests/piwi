@@ -3805,7 +3805,6 @@ export const DEMO_PROJECTS = [
 // diagnoses blame — MUST be in these lists; run metadata walks these SHAs so
 // every commit shown on a run header exists in the repo history.
 
-/** The hunk of a story's suggested fix, as a commit's patch lists it: the fix that landed. */
 /** A helper appended to the payment helpers, which the checkout's tests do not call. */
 const PAYMENT_FRAME_HELPER = [
   '',
@@ -3815,6 +3814,7 @@ const PAYMENT_FRAME_HELPER = [
   '}',
 ];
 
+/** The hunk of a story's suggested fix, as a commit's patch lists it: the fix that landed. */
 function landedFix(key) {
   const { patch } = FAILURE_STORIES.find((story) => story.key === key).diagnosis.fix;
   return patch.replace(/^--- .*\n\+\+\+ .*\n/, '');

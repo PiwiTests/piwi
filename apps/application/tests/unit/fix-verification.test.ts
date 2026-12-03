@@ -1019,6 +1019,12 @@ describe("verifyClusterFixes — the diagnosed patch at the fix's commit", () =>
     // Validated when it was diagnosed, before the fix: it applied then.
     expect(facts.patchAppliesCleanly).toBe(true);
     expect(facts.patchAppliesAtFix).toBe(false);
+    expect(facts).toMatchObject({ patchCheckedAtFix: true, patchAppliesAtCheck: false, patchInCodeAtCheck: true });
+    // Found in the code at that fix, whichever fix the cluster holds since.
+    expect(await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green + 1 })).toMatchObject({
+      patchCheckedAtFix: false,
+      patchInCodeAtCheck: true,
+    });
 
     const detail = (await getFailureCluster(db as never, clusterId))!;
     expect(detail.clusterState.kind).toBe('fix-verified-open');
@@ -1035,13 +1041,18 @@ describe("verifyClusterFixes — the diagnosed patch at the fix's commit", () =>
     });
     expect(check).toMatchObject({ status: 'applies', inCode: false, runId: green, commit: 'fa2000' });
 
-    expect((await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green })).patchAppliesAtFix).toBe(
-      true,
-    );
+    expect(await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green })).toMatchObject({
+      patchAppliesAtFix: true,
+      patchCheckedAtFix: true,
+      patchAppliesAtCheck: true,
+      patchInCodeAtCheck: false,
+    });
     // The check belongs to that fix: another fix run is not covered by it.
-    expect((await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green + 1 })).patchAppliesAtFix).toBe(
-      false,
-    );
+    expect(await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green + 1 })).toMatchObject({
+      patchAppliesAtFix: false,
+      patchCheckedAtFix: false,
+      patchAppliesAtCheck: false,
+    });
 
     const detail = (await getFailureCluster(db as never, clusterId))!;
     expect(detail.clusterState.kind).toBe('fix-unconfirmed');
@@ -1053,9 +1064,11 @@ describe("verifyClusterFixes — the diagnosed patch at the fix's commit", () =>
   test('a file the check cannot read claims nothing', async () => {
     const { clusterId, green, check } = await verifiedFix('fa3000', { changed: ['src/checkout.ts'], atFix: {} });
     expect(check).toMatchObject({ status: 'unchecked', inCode: false, runId: green });
-    expect((await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green })).patchAppliesAtFix).toBe(
-      false,
-    );
+    expect(await getClusterPatchFacts(db as never, clusterId, { fixLandedRunId: green })).toMatchObject({
+      patchAppliesAtFix: false,
+      patchCheckedAtFix: false,
+      patchInCodeAtCheck: false,
+    });
   });
 });
 
