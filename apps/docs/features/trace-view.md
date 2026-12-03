@@ -70,7 +70,9 @@ Under the page, the details of the selected action follow the selection:
   locator resolved to, the states the call waited for, its retries, what took its pointer events, the value an
   assertion last received.
 - **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
-- **Network**: every request, with its headers, timings and body.
+- **Network**: every request with its headers, timings and body, a WebSocket's messages and its
+  [backend logs](/guide/backend-logs). Filter by text or type, sort any column, **Copy as** cURL, `fetch` or
+  Playwright, or download a masked **HAR**; your route's fulfilled, continued and aborted requests are tagged.
 - **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
   the sources, opened in your editor from its path.
 - **Attachments**: what it attached (`testInfo.attach`), with what the steps under it attached, opened from the
@@ -83,7 +85,8 @@ Under the page, the details of the selected action follow the selection:
 **Console** and **Network** list the whole trace; **During this action** keeps what happened while the selected
 action ran, and **In the range shown** what happened in the span the time axis is zoomed on. In a trace of several
 pages, **Page** keeps what one page logged or requested: what the test wrote, and the requests of its own API client,
-belong to no page. In **Network**, the selected action's span is shaded behind every request.
+belong to no page. In **Network**, the selected action's span is shaded, **Started by this action** keeps its
+requests, and a request links to the action it started under.
 
 Typed text and anything shaped like a secret are hidden, as everywhere in the dashboard.
 

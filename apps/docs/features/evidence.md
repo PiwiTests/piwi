@@ -120,8 +120,8 @@ With an uploaded trace (`trace: 'retain-on-failure'` or `'on-first-retry'`), the
 
 - **Source → Full stack**: the failing action's whole call stack, each frame with its source,
   dependency frames folded, Open in editor on your project's frames.
-- **Network → Full trace**: every request the page made, on a waterfall with the failing action's window shaded, with
-  timing phases, headers and a capped body preview. Sensitive headers and credentials are hidden on the server.
+- **Network → Full trace**: every request the page made, the [trace view's list](./trace-view#the-details) with the
+  failing action's window shaded. Sensitive headers and credentials are hidden on the server.
 
 ### Aria and screen snapshots
 

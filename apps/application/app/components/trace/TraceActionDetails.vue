@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
  * The trace view's details of the selected action, in tabs: its **Call**, its call **Log**, the trace's **Console** and
- * **Network** (all of it, or what happened during the action or in the range the time axis shows; in a trace of several
- * pages, on every page or on one), its **Source** (the call stack), the **Attachments** it made (with those of the
- * actions under it, shown in place) and the trace's **Metadata**.
+ * **Network** (all of it, what happened during the action or in the range the time axis shows, or the requests the
+ * action started; in a trace of several pages, on every page or on one), its **Source** (the call stack), the
+ * **Attachments** it made (with those of the actions under it, shown in place) and the trace's **Metadata**.
  */
 import type {
   AttachmentInfo,
@@ -30,6 +30,8 @@ import type { TraceDetailsTab } from '~/utils/trace-view-url';
 import { pageChoices } from '~/utils/trace-pages';
 import { formatTimelineTime } from '~/utils/timeline';
 import { formatFromFailure } from '~/utils/timeline-axis';
+import { traceActionRows } from '~/utils/trace-action-list';
+import { requestActions, requestsStartedBy } from '~/utils/trace-network';
 
 const props = defineProps<{
   source: TraceSource;
@@ -51,7 +53,7 @@ const props = defineProps<{
   tab: TraceDetailsTab;
 }>();
 
-const emit = defineEmits<{ 'update:tab': [tab: TraceDetailsTab] }>();
+const emit = defineEmits<{ 'update:tab': [tab: TraceDetailsTab]; select: [actionId: string] }>();
 const tab = computed({
   get: () => props.tab,
   set: (value: TraceDetailsTab) => emit('update:tab', value),
@@ -150,6 +152,16 @@ watch(
   { immediate: true },
 );
 const windows = computed(() => (network.value ? networkWindows(scopes.value, network.value.origin) : null));
+// Each request's action: the one of its page running when it started. The selected action's requests are offered.
+const actionRows = computed(() => traceActionRows(props.model.actions));
+const startedUnder = computed(() =>
+  network.value?.requests ? requestActions(network.value.requests, actionRows.value, network.value.origin) : null,
+);
+const startedBy = computed(() =>
+  startedUnder.value?.size && props.action
+    ? requestsStartedBy(startedUnder.value, actionRows.value, props.action.id)
+    : null,
+);
 const networkShown = computed<TraceNetworkResponse | null>(() => {
   const data = network.value;
   if (!data?.requests || pageFilter.value === 'all') return data;
@@ -344,6 +356,9 @@ function onTabKey(event: KeyboardEvent): void {
             :run-id="runId"
             :test-runs-case-id="testRunsCaseId"
             :windows="windows"
+            :actions="startedUnder"
+            :started-by="startedBy"
+            @select-action="emit('select', $event)"
           />
         </div>
         <EmptyState v-else text="The trace recorded no request." />

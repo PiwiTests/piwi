@@ -205,6 +205,13 @@ export function traceMetadataRows(model: TraceModel): FactRow[] {
 
 /**
  * The view states that narrow the trace view's Console and Network lists: the page (`TraceActionDetails`), the span of
- * the console (`TraceActionDetails`) and of the requests (`TraceNetworkList`). A mark that opens a list shows it whole.
+ * the console (`TraceActionDetails`), and the span and the type of the requests (`TraceNetworkList`). A mark that opens
+ * a list shows it whole: each of these back to `all`, and the request list's text filter (`TRACE_LIST_SEARCH`) empty.
  */
-export const TRACE_LIST_FILTERS = ['trace-details-page', 'trace-console-scope', 'trace-network-filter'] as const;
+export const TRACE_LIST_FILTERS = [
+  'trace-details-page',
+  'trace-console-scope',
+  'trace-network-filter',
+  'trace-network-type',
+] as const;
+export const TRACE_LIST_SEARCH = 'trace-network-search';

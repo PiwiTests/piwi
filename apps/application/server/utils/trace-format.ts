@@ -1,6 +1,7 @@
 /**
  * What Piwi makes of each part of a Playwright trace: the archive's root files and folders, every event type with its
- * keys, the keys of a frame's and a resource's snapshot and of a request's parts, and every method of an `event` event. Each part is `read`,
+ * keys, the keys of a frame's and a resource's snapshot and of a request's parts, every method of an `event` event and
+ * the keys of a WebSocket's messages. Each part is `read`,
  * naming what reads it, or `ignored`, saying why nothing does. `tests/unit/trace-format.test.ts` checks the recorded
  * traces against this list: after a Playwright upgrade, `scripts/record-evidence-trace.mjs` records its fixture again,
  * and anything the new trace holds that is not listed here fails the test by name.
@@ -27,6 +28,8 @@ export interface TraceFormatInventory {
   requestKeys: Record<RequestPart, Record<string, TraceFormatUse>>;
   /** The methods of an `event` event (`pageError`), whatever class sends them. */
   eventMethods: Record<string, TraceFormatUse>;
+  /** The keys of a line of a WebSocket's messages file, the resource its `response.content` names. */
+  socketMessageKeys: Record<string, TraceFormatUse>;
 }
 
 /** A part of a `resource-snapshot`'s snapshot, by its path. */
@@ -264,10 +267,10 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       _monotonicTime: read("the request's place on the time axis"),
       _resourceType: read('the kind of resource'),
       _failureText: read('why the request failed'),
-      _apiRequestRef: ignored("a request of the test's API client is listed with the page's"),
-      _wasFulfilled: ignored('a request a route answered is listed as any other'),
-      _wasAborted: ignored('a request a route aborted is listed as any other, with its failure'),
-      _wasContinued: ignored('a request a route passed on is listed as any other'),
+      _apiRequestRef: read("a request of the test's API client: the API tag of the request list"),
+      _wasFulfilled: read("the test's route answered it: the request list's route tag and the route clue"),
+      _wasAborted: read("the test's route aborted it: the request list's route tag"),
+      _wasContinued: read("the test's route passed it on: the request list's route tag"),
       _frameref: read("the frame that made it: a document request of a page's main frame is a navigation"),
       pageref: read('the page that made it: the Network tab narrows to a page, the navigations of each page'),
       _securityDetails: ignored('the TLS details are not shown'),
@@ -324,5 +327,11 @@ export const TRACE_FORMAT: TraceFormatInventory = {
     pageClosed: read("a page closed: the trace model's pages and events"),
     dialog: read("a dialog a page opened, its type and message: the trace model's events"),
     download: read("a download a page started, its file name and URL: the trace model's events"),
+  },
+  socketMessageKeys: {
+    type: read('whether the page sent the message or received it'),
+    time: read("the message's place on the time axis"),
+    opcode: read('whether the message is text or binary'),
+    data: read("the message's text, masked, or a binary message's size"),
   },
 };

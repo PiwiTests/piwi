@@ -1105,6 +1105,31 @@ export interface TraceNetworkEntry {
   requestPostData?: string | null;
   /** The page that made it (one of `TraceModel.pages`); absent for a request of the test's API client. */
   pageId?: string;
+  /** Made by the test's API client (the `request` fixture, `APIRequestContext`), not by a page. */
+  api?: boolean;
+  /** What the test's own route did with it: answered it (`route.fulfill`), passed it on, or aborted it. */
+  route?: 'fulfilled' | 'continued' | 'aborted';
+  /** When it started, as the trace recorded it (ISO 8601). */
+  startedDateTime?: string;
+  /** A WebSocket's messages, its first `TRACE_SOCKET_MAX_MESSAGES`; `messageCount` says how many it exchanged. */
+  messages?: TraceSocketMessage[];
+  messageCount?: number;
+  /** A WebSocket whose messages were not read: past the trace's first 20, or a messages file over 2 MiB. */
+  messagesSkipped?: boolean;
+  /** The backend logs and server spans the capture fixtures recorded for it, matched by method, address and start. */
+  serverLogs?: ServerLogEntry[];
+  serverTraces?: ServerSpanEntry[];
+}
+
+/** A message a WebSocket sent or received. */
+export interface TraceSocketMessage {
+  /** Ms relative to the first request, on the clock of `TraceNetworkEntry.start`. */
+  at: number;
+  direction: 'sent' | 'received';
+  /** Its text, its credentials hidden and cut; absent for a binary message. */
+  text?: string;
+  /** A binary message's size, in bytes. */
+  bytes?: number;
 }
 
 /** `GET /api/test-runs/:id/cases/:caseId/trace-network` */

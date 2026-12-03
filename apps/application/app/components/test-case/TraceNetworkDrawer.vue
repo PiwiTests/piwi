@@ -1,19 +1,52 @@
 <script setup lang="ts">
 /**
- * Detail drawer for one trace network request: request line, timing phases,
- * masked request/response headers, post data, and a lazily fetched capped
- * body preview (JSON pretty-printed, images inline). Bodies come from the
- * trace-network-body endpoint, addressed by the trace's own content hash.
+ * Detail drawer for one trace network request: request line, what the test's
+ * route did with it, the action it started under, timing phases, masked
+ * request/response headers, post data, a WebSocket's messages, the backend's
+ * logs and spans, and a lazily fetched capped body preview (JSON
+ * pretty-printed, images inline). Bodies come from the trace-network-body
+ * endpoint, addressed by the trace's own content hash. The request copies as a
+ * cURL command, a `fetch` call or a Playwright call, from its masked values.
  */
 import type { TraceBodyResponse, TraceNetworkEntry } from '~~/types/api';
+import { requestAsCurl, requestAsFetch, requestAsPlaywright, type RequestAction } from '~/utils/trace-network';
+import { formatTimelineTime } from '~/utils/timeline';
 
 const props = defineProps<{
   open: boolean;
   entry: TraceNetworkEntry | null;
+  /** The action it started under, which the drawer links to. */
+  action?: RequestAction | null;
   runId: number | null;
   testRunsCaseId: number;
 }>();
-const emit = defineEmits<{ 'update:open': [value: boolean] }>();
+const emit = defineEmits<{ 'update:open': [value: boolean]; 'select-action': [id: string] }>();
+
+const ROUTE_WORDS: Record<NonNullable<TraceNetworkEntry['route']>, string> = {
+  fulfilled: "The test's own route answered it: no server did.",
+  continued: "The test's own route passed it on to the server.",
+  aborted: "The test's own route aborted it.",
+};
+
+const { copy } = useCopy();
+const copyItems = computed(() => {
+  const entry = props.entry;
+  if (!entry || entry.resourceType === 'websocket') return [];
+  return [
+    { label: 'cURL (bash)', onSelect: () => copy(requestAsCurl(entry), { toast: 'cURL command copied' }) },
+    { label: 'fetch', onSelect: () => copy(requestAsFetch(entry), { toast: 'fetch call copied' }) },
+    { label: 'Playwright', onSelect: () => copy(requestAsPlaywright(entry), { toast: 'Playwright call copied' }) },
+  ];
+});
+
+/** A WebSocket message's moment, after the socket opened. */
+function messageOffset(at: number): string {
+  return `+${formatTimelineTime(Math.max(0, Math.round(at - (props.entry?.start ?? at))))}`;
+}
+const hiddenMessages = computed(() => {
+  const entry = props.entry;
+  return entry?.messageCount != null ? entry.messageCount - (entry.messages?.length ?? 0) : 0;
+});
 
 const PHASES = [
   { key: 'dns', label: 'DNS', color: 'bg-sky-400' },
@@ -105,7 +138,7 @@ watch(
             <span v-if="entry.statusText" class="text-xs text-gray-500">{{ entry.statusText }}</span>
           </div>
           <code class="block text-xs break-all text-gray-700 dark:text-gray-300">{{ entry.url }}</code>
-          <p v-if="entry.failureText" class="text-xs text-red-600 dark:text-red-400 font-mono">
+          <p v-if="entry.failureText" class="text-xs font-mono" :class="STATUS_PALETTE.failed.text">
             {{ entry.failureText }}
           </p>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
@@ -118,6 +151,31 @@ watch(
             <DurationValue :ms="entry.duration" />
             <UBadge v-if="entry.duringFailure" color="error" variant="subtle" size="xs">During failing action</UBadge>
           </div>
+          <p v-if="entry.route" class="text-xs text-muted" data-testid="trace-request-route">
+            {{ ROUTE_WORDS[entry.route] }}
+          </p>
+          <p v-if="entry.api" class="text-xs text-muted">Sent by the test's API client, not by a page.</p>
+          <p v-if="action" class="text-xs text-muted" data-testid="trace-request-action">
+            Started {{ action.during ? 'during' : 'after' }}
+            <button
+              type="button"
+              :class="['text-inherit', SENTENCE_LINK_CLASS]"
+              @click="emit('select-action', action.id)"
+            >
+              {{ action.title }}
+            </button>
+          </p>
+          <UDropdownMenu v-if="copyItems.length" :items="copyItems" :content="{ align: 'start' }">
+            <UButton
+              color="neutral"
+              variant="outline"
+              size="xs"
+              label="Copy as"
+              trailing-icon="i-lucide-chevron-down"
+              title="Copy the request, its secret values still hidden"
+              data-testid="trace-request-copy"
+            />
+          </UDropdownMenu>
         </div>
 
         <!-- Timing phases -->
@@ -165,8 +223,40 @@ watch(
           <CodeBlock :code="entry.requestPostData" :lang="isJsonPostData ? 'json' : 'text'" />
         </div>
 
+        <!-- A WebSocket's messages -->
+        <div v-if="entry.messages" data-testid="trace-request-messages">
+          <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">
+            Messages ({{ entry.messageCount ?? entry.messages.length }})
+          </p>
+          <div
+            v-if="entry.messages.length"
+            class="rounded border border-default divide-y divide-default max-h-72 overflow-y-auto"
+          >
+            <div v-for="(message, i) in entry.messages" :key="i" class="px-2 py-1 text-xs flex items-start gap-2">
+              <span class="shrink-0 w-14 text-muted tabular-nums">{{ messageOffset(message.at) }}</span>
+              <span class="shrink-0 w-16 text-muted">{{ message.direction }}</span>
+              <code v-if="message.text != null" class="break-all text-gray-700 dark:text-gray-300 min-w-0">{{
+                message.text
+              }}</code>
+              <span v-else class="text-muted">binary, {{ formatBytes(message.bytes ?? 0) }}</span>
+            </div>
+          </div>
+          <p v-else class="text-xs text-gray-400">It exchanged no message.</p>
+          <p v-if="hiddenMessages > 0" class="mt-1 text-xs text-gray-400">And {{ hiddenMessages }} more, not listed.</p>
+        </div>
+
+        <p v-else-if="entry.messagesSkipped" class="text-xs text-muted" data-testid="trace-request-messages-skipped">
+          Its messages are not shown: Piwi reads those of a trace's first 20 WebSockets, up to 2 MiB each.
+        </p>
+
+        <!-- What the backend recorded while answering it -->
+        <div v-if="entry.serverLogs?.length || entry.serverTraces?.length" data-testid="trace-request-backend">
+          <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Backend</p>
+          <RequestBackendEvidence :logs="entry.serverLogs ?? []" :spans="entry.serverTraces ?? []" />
+        </div>
+
         <!-- Response body preview -->
-        <div>
+        <div v-if="entry.resourceType !== 'websocket'">
           <p class="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1.5">Response body</p>
           <LoadingState v-if="bodyPending" text="Loading body…" :padded="false" />
           <template v-else-if="body">

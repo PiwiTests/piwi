@@ -55,7 +55,10 @@ function inventory(path: string) {
   const requestKeys = new Map<string, Set<string>>();
   const eventMethods = new Set<string>();
   const resourceTypes = new Set<string>();
-  for (const entry of parseZipSync(readFileSync(path))) {
+  const socketFiles = new Set<string>();
+  const socketMessageKeys = new Set<string>();
+  const entries = parseZipSync(readFileSync(path));
+  for (const entry of entries) {
     const slash = entry.name.indexOf('/');
     if (slash >= 0) folders.add(entry.name.slice(0, slash));
     else files.add(entry.name.slice(entry.name.lastIndexOf('.') + 1));
@@ -73,10 +76,20 @@ function inventory(path: string) {
       if (type === 'resource-snapshot' && snapshot && typeof snapshot === 'object') {
         for (const [part, of] of Object.entries(REQUEST_PARTS)) addKeys(requestKeys, part, of(snapshot));
         if (typeof snapshot._resourceType === 'string') resourceTypes.add(snapshot._resourceType);
+        const file = snapshot.response?.content?._file ?? snapshot.response?.content?._sha1;
+        if (snapshot._resourceType === 'websocket' && typeof file === 'string') {
+          socketFiles.add(`resources/${file.replace(/^resources\//, '')}`);
+        }
       }
     }
   }
-  return { files, folders, types, snapshotKeys, requestKeys, eventMethods, resourceTypes };
+  for (const entry of entries) {
+    if (!socketFiles.has(entry.name)) continue;
+    for (const line of entry.data.toString('utf8').split('\n')) {
+      if (line.trim()) for (const key of Object.keys(JSON.parse(line))) socketMessageKeys.add(key);
+    }
+  }
+  return { files, folders, types, snapshotKeys, requestKeys, eventMethods, resourceTypes, socketMessageKeys };
 }
 
 /** The texts of a trace's root files of one kind, in the order the parser reads them. */
@@ -118,6 +131,8 @@ describe('the trace format watch', () => {
     }
     for (const method of found.eventMethods)
       if (!TRACE_FORMAT.eventMethods[method]) unlisted.push(`event method "${method}"`);
+    for (const key of found.socketMessageKeys)
+      if (!TRACE_FORMAT.socketMessageKeys[key]) unlisted.push(`key "${key}" of a WebSocket's message`);
     expect(
       unlisted,
       'list each in TRACE_FORMAT (server/utils/trace-format.ts), read or ignored with the reason',
@@ -153,6 +168,7 @@ describe('the trace format watch', () => {
     );
     expect(found.requestKeys.get('request')).toContain('postData');
     expect(found.resourceTypes).toContain('websocket');
+    expect([...found.socketMessageKeys]).toEqual(expect.arrayContaining(['type', 'time', 'opcode', 'data']));
   });
 
   test.each(traces)('every stack $name holds belongs to an action the parser reads', ({ path }) => {
@@ -173,6 +189,7 @@ describe('the trace format watch', () => {
       ...Object.values(TRACE_FORMAT.snapshotKeys).flatMap((keys) => Object.values(keys)),
       ...Object.values(TRACE_FORMAT.requestKeys).flatMap((keys) => Object.values(keys)),
       ...Object.values(TRACE_FORMAT.eventMethods),
+      ...Object.values(TRACE_FORMAT.socketMessageKeys),
     ];
     for (const use of uses) expect(('read' in use ? use.read : use.ignored).trim().length).toBeGreaterThan(5);
   });
