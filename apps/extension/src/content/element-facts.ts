@@ -1,6 +1,6 @@
 import type { CopyAction, ElementFacts } from '../shared/copy-modes.js';
 import { assertionsFor } from './assertion-suggest.js';
-import { DomModel } from './engine-aria.js';
+import { DomModel } from '@piwitests/locator-engine/aria';
 import { isSensitiveField } from './sensitive-fields.js';
 
 /** The `<input>` types Playwright's `fill` accepts. */

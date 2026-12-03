@@ -260,10 +260,11 @@ export function installSnapshotPickerExtras() {
  * gets its shadow roots attached here too. The page's own scroll offset can't
  * apply in a frame as tall as its content, so it goes to the host as
  * `piwiScrollTo`, right after the frame's height; an open modal dialog or
- * popover goes instead, being what the page showed on top. Serialized with
- * `String(...)`, like the scripts around it.
+ * popover goes instead, being what the page showed on top. A child frame
+ * (`child`), whose iframe keeps the size the page gave it, scrolls its own
+ * document. Serialized with `String(...)`, like the scripts around it.
  */
-export function restoreSnapshotState() {
+export function restoreSnapshotState(child) {
   var doc = document;
   var g = window;
 
@@ -380,7 +381,7 @@ export function restoreSnapshotState() {
     each('[data-piwi-scroll-top],[data-piwi-scroll-left]', function (el) {
       var top = Number(el.getAttribute('data-piwi-scroll-top')) || 0;
       var left = Number(el.getAttribute('data-piwi-scroll-left')) || 0;
-      if (el === doc.documentElement || el === doc.body) {
+      if (!child && (el === doc.documentElement || el === doc.body)) {
         page = { x: left, y: top };
         return;
       }
@@ -430,11 +431,19 @@ export function restoreSnapshotState() {
   function markUp(el, attr) {
     for (; el; el = el.parentElement || (el.parentNode && el.parentNode.host)) el.setAttribute(attr, '');
   }
-  // A style the page's own rules come after, in the root (document or shadow root) holding `el`.
+  // A rule the page's own rules come after, in the root (document or shadow root) holding `el`: first in the root's
+  // first style sheet, which adds no element a locator could count, else in a style element of its own, first.
   function addStyle(el, css) {
+    var root = el.getRootNode ? el.getRootNode() : doc;
+    try {
+      var first = root.styleSheets && root.styleSheets[0];
+      if (first && !first.disabled && !first.media.length) {
+        first.insertRule(css, 0);
+        return;
+      }
+    } catch (err) {}
     var style = doc.createElement('style');
     style.textContent = css;
-    var root = el.getRootNode ? el.getRootNode() : doc;
     if (root === doc) (doc.head || doc.documentElement).prepend(style);
     else root.prepend(style);
   }
@@ -571,6 +580,134 @@ export function restoreSnapshotState() {
     g.parent.postMessage({ type: 'piwiContentHeight', height: height }, '*');
     g.parent.postMessage({ type: 'piwiScrollTo', y: y }, '*');
   }, 0);
+}
+
+/**
+ * Each canvas of the page drawn from the screencast frame nearest the snapshot, as Playwright's trace viewer draws it:
+ * a snapshot holds no canvas's pixels, so a canvas whose place in the page's viewport was recorded
+ * (`data-piwi-canvas-rect`, read and taken off) shows a checkerboard under the frame's image cropped to that place,
+ * once the image loaded; one placed past the viewport's right or bottom edge stays blank. With no image, or one that
+ * does not load, every canvas shows the checkerboard alone. The image comes from `data-piwi-screencast` on the top
+ * document (with `data-piwi-viewport`, the viewport it shows), or, in a child frame (`child`), from its parent's
+ * `piwiScreencast` message, and goes on to each child frame holding a canvas. Serialized with `String(...)`, never run
+ * in this module.
+ */
+export function drawSnapshotCanvases(child) {
+  try {
+    var doc = document;
+    var roots = [doc];
+    for (var r = 0; r < roots.length; r++) {
+      var all = roots[r].querySelectorAll('*');
+      for (var a = 0; a < all.length; a++) if (all[a].shadowRoot) roots.push(all[a].shadowRoot);
+    }
+    var find = function (selector) {
+      var found = [];
+      for (var i = 0; i < roots.length; i++) {
+        var matches = roots[i].querySelectorAll(selector);
+        for (var j = 0; j < matches.length; j++) found.push(matches[j]);
+      }
+      return found;
+    };
+    var canvases = find('canvas');
+    var frames = find('iframe').filter(function (frame) {
+      return /canvas/i.test(frame.getAttribute('srcdoc') || '');
+    });
+    if (!canvases.length && !frames.length) return;
+    var places = canvases.map(function (canvas) {
+      var rect = (canvas.getAttribute('data-piwi-canvas-rect') || '').split(',').map(Number);
+      canvas.removeAttribute('data-piwi-canvas-rect');
+      return rect.length === 4 && !rect.some(isNaN) ? rect : null;
+    });
+
+    var checkerboard = function (canvas) {
+      var context = canvas.getContext('2d');
+      if (!context) return null;
+      var tile = doc.createElement('canvas');
+      tile.width /= Math.floor(tile.width / 24);
+      tile.height /= Math.floor(tile.height / 24);
+      var paint = tile.getContext('2d');
+      paint.fillStyle = 'lightgray';
+      paint.fillRect(0, 0, tile.width, tile.height);
+      paint.fillStyle = 'white';
+      paint.fillRect(0, 0, tile.width / 2, tile.height / 2);
+      paint.fillRect(tile.width / 2, tile.height / 2, tile.width, tile.height);
+      context.fillStyle = context.createPattern(tile, 'repeat');
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return context;
+    };
+    var failed = function () {
+      for (var i = 0; i < canvases.length; i++) {
+        try {
+          checkerboard(canvases[i]);
+        } catch (err) {}
+      }
+    };
+
+    var done = false;
+    var draw = function (src, width, height) {
+      if (done) return;
+      done = true;
+      var usable = typeof src === 'string' && src.indexOf('data:image/') === 0 && width > 0 && height > 0;
+      var send = function (frame) {
+        try {
+          var message = usable
+            ? { type: 'piwiScreencast', src: src, width: width, height: height }
+            : { type: 'piwiScreencast', src: null };
+          frame.contentWindow.postMessage(message, '*');
+        } catch (err) {}
+      };
+      for (var f = 0; f < frames.length; f++) {
+        frames[f].addEventListener('load', send.bind(null, frames[f]));
+        send(frames[f]);
+      }
+      if (!canvases.length) return;
+      if (!usable) return failed();
+      var image = new Image();
+      image.onload = function () {
+        for (var i = 0; i < canvases.length; i++) {
+          try {
+            var rect = places[i];
+            if (!rect) continue;
+            var left = rect[0] / width;
+            var top = rect[1] / height;
+            var right = rect[2] / width;
+            var bottom = rect[3] / height;
+            if (left > 1 || top > 1) continue;
+            var canvas = canvases[i];
+            var context = checkerboard(canvas);
+            if (!context) continue;
+            var w = image.naturalWidth;
+            var h = image.naturalHeight;
+            context.drawImage(
+              image,
+              left * w,
+              top * h,
+              (right - left) * w,
+              (bottom - top) * h,
+              0,
+              0,
+              canvas.width,
+              canvas.height,
+            );
+          } catch (err) {}
+        }
+      };
+      image.onerror = failed;
+      image.src = src;
+    };
+
+    if (child) {
+      addEventListener('message', function (event) {
+        var data = event.data;
+        if (event.source !== parent || !data || data.type !== 'piwiScreencast') return;
+        draw(data.src, Number(data.width), Number(data.height));
+      });
+    } else {
+      var root = doc.documentElement;
+      var size = (root.getAttribute('data-piwi-viewport') || '').split('x');
+      draw(root.getAttribute('data-piwi-screencast'), Number(size[0]), Number(size[1]));
+    }
+  } catch (err) {}
 }
 
 /**

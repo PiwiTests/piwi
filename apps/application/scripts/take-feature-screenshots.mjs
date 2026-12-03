@@ -2343,6 +2343,27 @@ const traceNetworkScene = {
   },
 };
 
+/**
+ * The trace view's Locator tab on the checkout Pay timeout: `getByRole('textbox')` typed in, its matches outlined on the
+ * page after the failing click and listed, the first one chosen with its accessibility snapshot.
+ */
+const traceLocatorsScene = {
+  name: 'trace-locators',
+  description:
+    "The trace view's Locator tab: a locator's matches outlined on the action's page and listed, with the chosen one's accessibility snapshot",
+  tags: ['docs'],
+  out: 'docs',
+  colorScheme: 'light',
+  route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace?tab=locator&locator=${encodeURIComponent("getByRole('textbox')")}`,
+  viewport: { width: 1280, height: 1640 },
+  async run({ page, settle, shoot }) {
+    await page.getByTestId('trace-locator-matches').waitFor({ timeout: 60_000 });
+    await page.getByTestId('trace-locator-aria').locator('pre').waitFor({ timeout: 30_000 });
+    await settle();
+    await shoot(undefined, { of: ['[data-shot="trace-action-page"]', '[data-shot="trace-action-details"]'], pad: 16 });
+  },
+};
+
 /** The evidence card's Open trace, its menu open on the entry that keeps Playwright's trace viewer. */
 const openTraceMenuScene = {
   name: 'open-trace-menu',
@@ -11439,6 +11460,7 @@ const SCENES = [
   traceViewScene(1280, ''),
   traceViewScene(390, '-mobile'),
   traceNetworkScene,
+  traceLocatorsScene,
   openTraceMenuScene,
   {
     name: 'flaky-list-suspects',

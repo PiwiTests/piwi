@@ -20,10 +20,13 @@ import {
   type TraceFrameSnapshot,
 } from '~~/server/utils/trace-events';
 import { hideFrameSnapshotSecrets } from '@piwitests/core/live-inspect';
+import { screencastImageDataUri } from '~~/server/utils/trace-insights';
 import {
   DOM_SNAPSHOT_CAP_CHARS,
   extractDomSnapshot,
   snapshotMomentFromQuery,
+  MAX_SCREENCAST_URI_CHARS,
+  withCanvasScreencast,
   withPageInteraction,
   type DomSnapshotResult,
   type DomSnapshotSource,
@@ -113,8 +116,13 @@ async function loadTraceDomSnapshot(
   const decoder = new TextDecoder();
   const parsed = parseTraceTexts(traceEntries.map((entry) => decoder.decode(entry.data)));
   const data = live ? withLiveSecretsHidden(parsed) : parsed;
-  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames }, at);
-  return result.status === 'ok' && result.html ? result : null;
+  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames, canvases: childFrames }, at);
+  if (result.status !== 'ok' || !result.html) return null;
+  // A rendered page's canvases are drawn from the screencast frame nearest it, as the server's are.
+  const frameName = childFrames ? result.screencastFrame : undefined;
+  if (!frameName) return result;
+  const [frame] = await readZipEntries(bytes, (name) => name === frameName);
+  return withCanvasScreencast(result, screencastImageDataUri(frame?.data ?? null, MAX_SCREENCAST_URI_CHARS));
 }
 
 /**

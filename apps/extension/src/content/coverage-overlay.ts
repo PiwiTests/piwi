@@ -23,7 +23,7 @@ import { getCachedLocatorIndex } from '../shared/locator-index-cache.js';
 import { getLocatorBranchOverride, resolveLocatorBranch, setLocatorBranchOverride } from '../shared/locator-branch.js';
 import { requestLocatorIndex } from '../shared/locator-index-refresh.js';
 import { initI18n, t } from '../shared/i18n.js';
-import { isElementNode } from './engine-aria.js';
+import { isElementNode } from '@piwitests/locator-engine/aria';
 import { pageView, scanCoverage, scopeScan, widerScope, type CoverageScan } from './coverage-scan.js';
 import {
   brittleRows,
@@ -33,7 +33,7 @@ import {
   usePlace,
   type Replacement,
 } from './coverage-risk.js';
-import { createLocatorEngine, type LocatorEngine } from './locator-engine.js';
+import { createLocatorEngine, type LocatorEngine } from '@piwitests/locator-engine';
 import { CoverageLayer, type Drawable, type Frame } from './coverage-layer.js';
 import { CoveragePanel, type PanelStatus } from './coverage-panel.js';
 import { COVERAGE_CSS } from './coverage-style.js';

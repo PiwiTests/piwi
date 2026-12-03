@@ -1306,6 +1306,18 @@ async function checkDemoFlows(page) {
       .catch(() => false),
     'the trace view shows the page after that action, built from the trace',
   );
+
+  // The Locator tab looks for the action's own locator in that inline page, with the engine its document carries.
+  await page.getByRole('tab', { name: 'Locator', exact: true }).click();
+  const locatorStatus = page.getByTestId('trace-locator-status');
+  await locatorStatus
+    .filter({ hasText: /match/ })
+    .waitFor({ timeout: 60000 })
+    .catch(() => {});
+  check(
+    (await locatorStatus.textContent().catch(() => '')) === '1 element matches.',
+    'the Locator tab finds the action’s locator on the page, built from the trace',
+  );
 }
 
 /**

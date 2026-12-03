@@ -24,6 +24,7 @@ import { installPickerOverlay, probeElementAttrs, type PickerOverlayArg, type Pr
 import { cssImports, replaceCssUrls } from '#shared/css-urls';
 import { encodeFrameAttr, replaceChildFrames } from '#shared/snapshot-frames';
 import {
+  drawSnapshotCanvases,
   inertSnapshotFrame,
   installSnapshotPickerExtras,
   readonlySnapshotScript,
@@ -67,6 +68,7 @@ export function snapshotPickerScriptTag(config: SnapshotPickerConfig, nonce?: st
   const probeArg: ProbeArg = { keep: config.probedAttrs, includeStructural: false };
   const overlayArg: PickerOverlayArg = { transport: 'postMessage', probeArg };
   const restoreSrc = escScriptClose(String(restoreSnapshotState));
+  const canvasSrc = escScriptClose(String(drawSnapshotCanvases));
   const probeSrc = escScriptClose(String(probeElementAttrs));
   const extrasSrc = escScriptClose(String(installSnapshotPickerExtras));
   const overlaySrc = escScriptClose(String(installPickerOverlay));
@@ -85,6 +87,7 @@ export function snapshotPickerScriptTag(config: SnapshotPickerConfig, nonce?: st
     `addEventListener('unhandledrejection',function(e){__piwiReport(e.reason);});` +
     `try{` +
     `(${restoreSrc})();` +
+    `(${canvasSrc})(false);` +
     `globalThis.__piwiProbe = (${probeSrc});` +
     `(${extrasSrc})();` +
     `(${overlaySrc})(${JSON.stringify(overlayArg)});` +
@@ -207,11 +210,15 @@ export function stripNetworkReferences(html: string): string {
 /** How a child frame's document is wrapped before it becomes a `srcdoc`: with the policy a header would carry. */
 export type ChildFrameWrap = (doc: string) => string;
 
-/** A child frame's script: the page's recorded state put back (`restoreSnapshotState`), then the frame made inert. */
+/**
+ * A child frame's script: the page's recorded state put back (`restoreSnapshotState`, its own document's scroll
+ * included), its canvases drawn from the screencast its parent sends (`drawSnapshotCanvases`), then the frame made inert.
+ */
 function childFrameScriptTag(nonce?: string): string {
   const restoreSrc = escScriptClose(String(restoreSnapshotState));
+  const canvasSrc = escScriptClose(String(drawSnapshotCanvases));
   const inertSrc = escScriptClose(String(inertSnapshotFrame));
-  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})();}finally{(${inertSrc})();}</script>`;
+  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})(true);(${canvasSrc})(true);}finally{(${inertSrc})();}</script>`;
 }
 
 /**
@@ -244,11 +251,12 @@ export function buildPickerDocument(
   return expandSnapshotFrames(stripNetworkReferences(html), nonce, wrap) + snapshotPickerScriptTag(config, nonce);
 }
 
-/** The read-only document's script: the page's recorded state put back, then made inert and measured. */
+/** The read-only document's script: the page's recorded state put back, its canvases drawn, then made inert and measured. */
 export function readonlyScriptTag(nonce?: string): string {
   const restoreSrc = escScriptClose(String(restoreSnapshotState));
+  const canvasSrc = escScriptClose(String(drawSnapshotCanvases));
   const src = escScriptClose(String(readonlySnapshotScript));
-  return `<script${nonceAttr(nonce)}>(${restoreSrc})();(${src})();</script>`;
+  return `<script${nonceAttr(nonce)}>(${restoreSrc})();(${canvasSrc})(false);(${src})();</script>`;
 }
 
 /**

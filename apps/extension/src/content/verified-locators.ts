@@ -15,8 +15,8 @@ import {
   type LocatorCall,
   type LocatorChain,
 } from '@piwitests/core/locator-chain';
-import { DomModel, normalizeWhiteSpace, parentElementOrShadowHost } from './engine-aria.js';
-import { createLocatorEngine, type LocatorEngine } from './locator-engine.js';
+import { DomModel, normalizeWhiteSpace, parentElementOrShadowHost } from '@piwitests/locator-engine/aria';
+import { createLocatorEngine, type LocatorEngine } from '@piwitests/locator-engine';
 import { repeatedContainers, type ContainerOptions, type RepeatedContainer } from './repeated-container.js';
 
 /**

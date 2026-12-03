@@ -1,6 +1,11 @@
 import { parseLocatorChain, quoteJsString } from '@piwitests/core/locator-chain';
-import { normalizeWhiteSpace, parentElementOrShadowHost, tagNameOf, type DomModel } from './engine-aria.js';
-import type { LocatorEngine } from './locator-engine.js';
+import {
+  normalizeWhiteSpace,
+  parentElementOrShadowHost,
+  tagNameOf,
+  type DomModel,
+} from '@piwitests/locator-engine/aria';
+import type { LocatorEngine } from '@piwitests/locator-engine';
 import { repeatedContainers, type ContainerOptions } from './repeated-container.js';
 import { checkLocators, createPageEngine, engineContainerOptions, rankElement } from './verified-locators.js';
 

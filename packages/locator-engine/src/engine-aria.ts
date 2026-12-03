@@ -366,7 +366,8 @@ export const ARIA_EXPANDED_ROLES = [
   'switch',
 ];
 export const ARIA_LEVEL_ROLES = ['heading', 'listitem', 'row', 'treeitem'];
-const ARIA_DISABLED_ROLES = new Set([
+/** Roles `aria-disabled` applies to, as Playwright lists them. */
+export const ARIA_DISABLED_ROLES: ReadonlySet<string> = new Set([
   'application',
   'button',
   'composite',
@@ -973,7 +974,8 @@ export class DomModel {
     return flatString(element.getAttribute('title') || '');
   }
 
-  private cssContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
+  /** The text CSS `content` gives an element or its pseudo-element, as Playwright reads it (`getCSSContent`). */
+  cssContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
     const cache =
       pseudo === '::before' ? this.beforeContents : pseudo === '::after' ? this.afterContents : this.contents;
     if (cache.has(element)) return cache.get(element);
@@ -1282,7 +1284,7 @@ export class DomModel {
     if (tag === 'INPUT' && input.indeterminate) return 'mixed';
     if (tag === 'INPUT' && (input.type === 'checkbox' || input.type === 'radio')) return input.checked;
     if (ARIA_CHECKED_ROLES.includes(this.role(element) || '')) {
-      const checked = element.getAttribute('aria-checked');
+      const checked = element.getAttribute('aria-checked')?.toLowerCase();
       if (checked === 'true') return true;
       if (checked === 'mixed') return 'mixed';
       return false;
@@ -1297,7 +1299,7 @@ export class DomModel {
 
   pressed(element: Element): boolean | 'mixed' {
     if (ARIA_PRESSED_ROLES.includes(this.role(element) || '')) {
-      const pressed = element.getAttribute('aria-pressed');
+      const pressed = element.getAttribute('aria-pressed')?.toLowerCase();
       if (pressed === 'true') return true;
       if (pressed === 'mixed') return 'mixed';
     }
@@ -1315,9 +1317,7 @@ export class DomModel {
   expanded(element: Element): boolean | undefined {
     if (tagNameOf(element) === 'DETAILS') return (element as HTMLDetailsElement).open;
     if (ARIA_EXPANDED_ROLES.includes(this.role(element) || '')) {
-      const expanded = element.getAttribute('aria-expanded');
-      if (expanded === null) return undefined;
-      return expanded === 'true';
+      return ariaBoolean(element.getAttribute('aria-expanded'));
     }
     return undefined;
   }

@@ -234,6 +234,7 @@ export const PROJECT = {
   TIMELINE_DURATIONS: 'timeline-durations-test',
   TIMELINE_TYPE_FILTER: 'timeline-type-filter-test',
   TRACE_DEDUP: 'trace-dedup-test',
+  TRACE_FIDELITY: 'trace-fidelity-test',
   TRACE_INSIGHTS: 'trace-insights-test',
   TRACE_PREFLIGHT: 'trace-preflight-test',
   TRACE_SNAPSHOTS: 'trace-snapshots-test',

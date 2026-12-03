@@ -212,6 +212,7 @@ describe('renderInternalSelector', () => {
     expect(renderInternalSelector('internal:text="Hello"s')).toBe("getByText('Hello', { exact: true })");
     expect(renderInternalSelector('internal:attr=[placeholder="Search"i]')).toBe("getByPlaceholder('Search')");
     expect(renderInternalSelector('internal:testid=[data-testid="save"s]')).toBe("getByTestId('save')");
+    expect(renderInternalSelector('internal:testid=[data-qa="pay"s]')).toBe("getByTestId('pay')");
   });
 
   it('chains the parts and reads nth', () => {

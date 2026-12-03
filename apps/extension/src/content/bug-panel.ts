@@ -10,8 +10,8 @@ import { bugContextFrom, emptyBugEvidence, summarizeEvidence, type BugContext } 
 import { parseLocatorChain, renderLocatorChain } from '@piwitests/core/locator-chain';
 
 import { pickerOverlayStrings } from './picker-strings.js';
-import { DomModel } from './engine-aria.js';
-import { createLocatorEngine } from './locator-engine.js';
+import { DomModel } from '@piwitests/locator-engine/aria';
+import { createLocatorEngine } from '@piwitests/locator-engine';
 import { buildOutline, outlineRoot } from './bug-outline.js';
 import { NO_SCREENSHOT_TAKEN, stepViewIds, type ReportLanguage } from './bug-report-files.js';
 import { interfacePhrases } from '../shared/core-words.js';

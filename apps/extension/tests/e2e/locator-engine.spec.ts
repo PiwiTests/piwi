@@ -408,6 +408,89 @@ test.describe('locator engine matches Playwright', () => {
     });
   });
 
+  test('the accessibility snapshot of an element is the one Playwright writes', async ({ page }) => {
+    await servePages(page, ORIGIN, {
+      'aria.html': `<!doctype html><html><head><style>
+        .before::before { content: "Step "; } .contents { display: contents; } .hidden { display: none; }
+      </style></head><body>
+        <header><nav aria-label="Main"><ul>
+          <li><a href="/docs">Docs: getting started</a></li>
+          <li><a href="data:text/plain,hello">Download</a></li>
+          <li><a>No address</a></li>
+        </ul></nav></header>
+        <main id="main">
+          <h1>Checkout</h1>
+          <p>Total: <strong>$42.00</strong> <span role="generic">inline</span></p>
+          <form id="form" aria-label="Payment">
+            <label>Email <input type="email" value="buyer@example.com" placeholder="you@example.com"></label>
+            <label>Card <input placeholder="Card number" aria-invalid="true"></label>
+            <textarea aria-label="Note">it's paid
+on time</textarea>
+            <label><input type="checkbox" checked> Save the card</label>
+            <label><input type="checkbox" aria-checked="mixed"> Some</label>
+            <select aria-label="Country"><option>France</option><option selected>Spain</option></select>
+            <button type="submit" disabled>Pay now</button>
+            <button aria-pressed="true" aria-expanded="true">Options</button>
+          </form>
+          <details><summary>More</summary><p>Hidden while closed</p></details>
+          <div class="contents"><span>In contents</span></div>
+          <p class="hidden">Not shown</p>
+          <p aria-hidden="true">Not exposed</p>
+          <ol class="before"><li>One</li><li>- Two</li><li>123</li><li>yes</li></ol>
+          <table><tr><th>Name</th><th>Price</th></tr><tr><td>Mug</td><td>8</td></tr></table>
+          <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Logo"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+          <div id="states"><button aria-expanded="True">Capital</button><div role="checkbox" aria-checked="TRUE">Agree</div></div>
+          <div id="generics">Before<div role="generic"> </div><span role="generic"></span><div role="generic"><img alt=""></div>after</div>
+          <p class="contents" aria-hidden="true">Hidden contents</p>
+          <div id="owner" aria-owns="owned">Owner</div>
+          <div id="host"></div>
+        </main>
+        <section id="owned" aria-label="Owned region">Owned text</section>
+        <script>
+          document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
+            '<p>Shadow <slot></slot> text</p><button>In shadow</button>';
+        </script>
+      </body></html>`,
+    });
+    await page.goto(`${ORIGIN}/aria.html`);
+    await page.addScriptTag({ path: await engineBundle() });
+    const cases: Array<[string, string]> = [['aria.html', 'body']];
+    for (const selector of [
+      '#main',
+      '#form',
+      'nav',
+      'ol',
+      'table',
+      'details',
+      '#states',
+      '#generics',
+      '#owner',
+      '#host',
+    ]) {
+      cases.push(['aria.html', selector]);
+    }
+    const mismatches: string[] = [];
+    for (const [file, selector] of [...cases, ['locator-kinds.html', 'body'] as [string, string]]) {
+      if (!page.url().endsWith(file)) await openFixture(page, file);
+      const expected = await page.locator(selector).first().ariaSnapshot();
+      const actual = await page.evaluate(
+        (s) => (globalThis as unknown as { __piwiAriaSnapshot: (s: string) => string }).__piwiAriaSnapshot(s),
+        selector,
+      );
+      if (actual === expected) continue;
+      // The first line that differs, with the two before it.
+      const want = expected.split('\n');
+      const got = actual.split('\n');
+      const at = want.findIndex((line, i) => line !== got[i]);
+      const from = Math.max(0, (at < 0 ? got.length : at) - 2);
+      const to = (at < 0 ? got.length : at) + 3;
+      mismatches.push(
+        `${file} ${selector}, line ${(at < 0 ? want.length : at) + 1}\n--- playwright\n${want.slice(from, to).join('\n')}\n--- piwi\n${got.slice(from, to).join('\n')}`,
+      );
+    }
+    expect(mismatches.join('\n\n')).toBe('');
+  });
+
   test('one engine answers the same expression identically, cached or not', async ({ page }) => {
     await openFixture(page);
     const expressions = Object.values(LOCATOR_CASES).flat();

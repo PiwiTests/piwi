@@ -158,6 +158,10 @@ export interface TraceFrameSnapshot {
   isMainFrame?: boolean;
   /** The page's viewport size when the snapshot was taken (for scaled rendering). */
   viewport?: { width: number; height: number };
+  /** When it was taken, in the trace's own timebase (as action `startTime` and a screencast frame's `timestamp`). */
+  timestamp?: number;
+  /** When it was taken, in epoch ms: what the screencast frame its canvases are drawn from is matched with. */
+  wallTime?: number;
 }
 
 /**
@@ -223,6 +227,8 @@ export interface TraceScreencastFrame {
   height: number;
   /** When the trace recorded it, in the trace's own timebase (as action `startTime`). */
   timestamp: number;
+  /** When the browser showed it, in epoch ms, from Chromium: a snapshot's `wallTime` is matched with it. */
+  frameSwapWallTime?: number;
 }
 
 /** A top-level `error` event: one of the errors the test ended with. */
@@ -855,7 +861,7 @@ function screencastFrameOf(evt: Record<string, unknown>): TraceScreencastFrame |
       : typeof evt.sha1 === 'string' && evt.sha1
         ? `resources/${evt.sha1}`
         : null;
-  const { pageId, timestamp, width, height } = evt;
+  const { pageId, timestamp, width, height, frameSwapWallTime } = evt;
   if (!file || typeof pageId !== 'string' || typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null;
   return {
     pageId,
@@ -863,6 +869,7 @@ function screencastFrameOf(evt: Record<string, unknown>): TraceScreencastFrame |
     width: typeof width === 'number' && width > 0 ? width : 0,
     height: typeof height === 'number' && height > 0 ? height : 0,
     timestamp,
+    ...(typeof frameSwapWallTime === 'number' && Number.isFinite(frameSwapWallTime) ? { frameSwapWallTime } : {}),
   };
 }
 

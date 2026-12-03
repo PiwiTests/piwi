@@ -89,7 +89,18 @@ page and time, `requestActions`), linked from the drawer, and a **Started by thi
 the list as a HAR 1.2 file, masked, with no response body; the messages of a trace's first 20 WebSockets are read,
 each file up to 2 MiB. The clue `request-answered-by-route` names a request no
 server answered (the reporter's `fulfilled`: the test's route, a cache or a service worker) before the failure, and a
-5xx answered that way is this clue, not a failed request. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+5xx answered that way is this clue, not a failed request. Built of Phase 4: G11, the details' **Locator** tab: the
+action's own locator, or one typed there, is counted, outlined and listed on the DOM the page pane shows, at any of its
+moments, with the chosen match's accessibility snapshot as `ariaSnapshot()` writes it, and the address keeps it
+(`locator=`). The frame of `mode=locate` matches with Piwi Picker's engine, moved into its own package
+(`@piwitests/locator-engine`) and bundled into the frame. G13: a canvas in a rendered page is drawn from the
+screencast frame of its page shown nearest the snapshot, cropped to where Playwright recorded the canvas (shifted
+through the frames it sits in) over a checkerboard, chosen and drawn as the trace viewer does; unlike the viewer, Piwi
+sets no title on the canvas, since a locator would read it. The server and the demo inline that frame, and every frame
+mode draws it. F2: `tests/trace-fidelity.spec.ts` opens every moment of
+five fixture traces (1.60 to 1.65) in the bundled trace viewer and in Piwi's DOM view, each without its own marks, and
+holds the two to 0.2% of differing pixels; it found a child frame's own scroll unapplied, which a child frame now
+applies itself. Phase 4 is built. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of
@@ -509,7 +520,10 @@ one time axis the Timeline and the trace view share, and every mark leads to the
 | F2   | Fidelity check against the trace viewer (section 10)                                                        | M      |
 
 - **G11** parses with `@piwitests/core/locator-chain` (the one locator parser) and resolves in the frame script with
-  `picker-dom`'s role computation. It reads `testIdAttribute` from the trace model.
+  Piwi Picker's engine, which the extension's E2E holds to real Playwright, rather than `picker-dom`'s role computation,
+  which knows no hidden elements, `filter`, `and` or `or`. The engine is under the FSL, so it moved into a package of
+  its own (`@piwitests/locator-engine`), never into the MIT `picker-dom`. It reads `testIdAttribute` from the trace
+  model.
 
 ### Phase 5. Every trace source
 

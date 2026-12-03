@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@piwitests/core": "*",
+    "@piwitests/locator-engine": "*",
     "@piwitests/picker-dom": "*",
     "@piwitests/run-model": "*"
   },

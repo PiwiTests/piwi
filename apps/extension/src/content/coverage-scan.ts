@@ -1,7 +1,7 @@
 /**
  * Which elements of the current page a project's tests reach: every chain of
  * the project's locator index is resolved against the live DOM with the
- * Playwright-faithful engine (`locator-engine.ts`), and the matches are folded
+ * Playwright-faithful engine (`@piwitests/locator-engine`), and the matches are folded
  * per element — which chains reach it, which tests use those chains, whether
  * they operate it or only assert on it. The interactive elements no chain
  * reaches are the page's untested surface.
@@ -17,8 +17,13 @@
 import { tryParseLocatorChain, type LocatorChain } from '@piwitests/core/locator-chain';
 import type { LocatorIndex, LocatorIndexUse } from '@piwitests/core/locator-index';
 import { isInteractionAction } from '@piwitests/core/step-locators';
-import { normalizeWhiteSpace, parentElementOrShadowHost, tagNameOf, type DomModel } from './engine-aria.js';
-import { createLocatorEngine, type LocatorEngine } from './locator-engine.js';
+import {
+  normalizeWhiteSpace,
+  parentElementOrShadowHost,
+  tagNameOf,
+  type DomModel,
+} from '@piwitests/locator-engine/aria';
+import { createLocatorEngine, type LocatorEngine } from '@piwitests/locator-engine';
 
 /** Operated by at least one test (clicked, filled, …), or only asserted on. */
 type CoverageKind = 'operated' | 'checked';

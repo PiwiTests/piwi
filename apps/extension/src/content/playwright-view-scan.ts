@@ -1,5 +1,5 @@
-import { normalizeWhiteSpace, parentElementOrShadowHost, tagNameOf } from './engine-aria.js';
-import type { LocatorEngine } from './locator-engine.js';
+import { normalizeWhiteSpace, parentElementOrShadowHost, tagNameOf } from '@piwitests/locator-engine/aria';
+import type { LocatorEngine } from '@piwitests/locator-engine';
 import { createPageEngine, isPiwiElement } from './verified-locators.js';
 
 /**

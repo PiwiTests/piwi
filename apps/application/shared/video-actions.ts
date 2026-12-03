@@ -344,7 +344,8 @@ function renderSelectorPart(part: string): string {
     const method = { placeholder: 'getByPlaceholder', alt: 'getByAltText', title: 'getByTitle' }[attr[1]!]!;
     return textCall(method, attr[2]!) ?? fallback();
   }
-  const testId = /^internal:testid=\[data-testid=("(?:[^"\\]|\\.)*")s?\]$/.exec(text);
+  // The test id attribute the selector names is the one the test configured: Playwright writes `getByTestId` for any.
+  const testId = /^internal:testid=\[[\w-]+=("(?:[^"\\]|\\.)*")s?\]$/.exec(text);
   if (testId) return textCall('getByTestId', testId[1]!) ?? fallback();
   const hasText = /^internal:(has-text|has-not-text)=(.+)$/.exec(text);
   if (hasText) {

@@ -1,6 +1,6 @@
 import { parseLocatorChain, tryParseLocatorChain } from '@piwitests/core/locator-chain';
 import { assessLocatorChain, type LocatorStabilityRuleId } from '@piwitests/core/locator-stability';
-import { normalizeWhiteSpace } from './engine-aria.js';
+import { normalizeWhiteSpace } from '@piwitests/locator-engine/aria';
 import { elementFacts } from './element-facts.js';
 import { attachPanelShadow } from './panel-root.js';
 import {
