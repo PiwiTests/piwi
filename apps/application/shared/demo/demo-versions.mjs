@@ -1,7 +1,7 @@
 /**
  * The versions every demo run reports, the same on each: the Piwi release (the reporter's, the desktop app's), the
- * Playwright the reporter is built and tested with, and the browsers that Playwright release installs. The seed generator and the simulator read
- * them from here, so a new release moves both at the next seed.
+ * Playwright the reporter is built and tested with, and the browsers that Playwright release installs. The seed
+ * generator and the simulator read them from here, so a new release moves both at the next seed.
  */
 import reporter from '../../../../packages/reporter/package.json' with { type: 'json' };
 import playwright from 'playwright-core/package.json' with { type: 'json' };

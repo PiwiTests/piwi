@@ -64,61 +64,61 @@ export const DEMO_RUNS = Object.freeze({
 /** Executions (`test_runs_cases` rows), by what their page shows. */
 export const DEMO_EXECUTIONS = Object.freeze({
   /** The latest failure of the checkout Pay timeout, in the latest run, with the story's screenshot, trace and video. */
-  payTimeoutLatest: 1141,
+  payTimeoutLatest: 1143,
   /** A failure of the checkout Pay timeout in an earlier run: a new regression its test failed again after. */
-  payTimeoutEarlier: 921,
+  payTimeoutEarlier: 923,
   /** A failure first seen in the latest checkout run, whose cluster opened there. */
-  cartNewFailure: 1146,
+  cartNewFailure: 1148,
   /** A test that did not run, in the latest checkout run. */
-  cartDidNotRun: 1147,
+  cartDidNotRun: 1149,
   /** A passing execution, in the latest checkout run. */
-  addressPassing: 1152,
+  addressPassing: 1154,
   /** The checkout Pay timeout in `DEMO_RUNS.checkoutFailing`. */
-  payTimeoutFailingRun: 1050,
+  payTimeoutFailingRun: 1052,
   /** "should apply discount code" passing on retry, a flake the Flake Lab reproduced. */
-  discountPassedOnRetry: 1058,
+  discountPassedOnRetry: 1060,
   /** The Apple Pay failure of the renamed email field. */
-  applePayEmailRenamed: 1143,
+  applePayEmailRenamed: 1145,
   /** A passing checkout with its locators. */
-  creditCardPassing: 473,
+  creditCardPassing: 475,
   /** A passing cart test with its screenshot. */
-  cartTotalPassing: 482,
+  cartTotalPassing: 484,
   /** The api-integration login answering 500. */
-  apiLogin500: 682,
+  apiLogin500: 684,
   /** The api-integration order status update failure. */
-  apiOrderStatus: 691,
+  apiOrderStatus: 693,
   /** GET /auth/me failing behind the api-integration login answering 500. */
-  apiAuthMe: 841,
+  apiAuthMe: 843,
   /** The ui-components modal that never opens, with suspect lines. */
-  modalNeverOpens: 948,
+  modalNeverOpens: 950,
   /** A ui-components modal failure on a CSS locator no element of the page relates to. */
-  modalCssLocator: 949,
+  modalCssLocator: 951,
   /** The ui-components strict mode violation on the primary button. */
-  buttonStrictMode: 893,
+  buttonStrictMode: 895,
   /** The mobile-safari back gesture timing out on its page load. */
-  mobileBackGesture: 904,
+  mobileBackGesture: 906,
   /** The mobile-safari keyboard failure, which leads with a medium clue. */
-  mobileKeyboard: 1091,
+  mobileKeyboard: 1093,
   /** The mobile-safari date picker failure. */
-  mobileDatePicker: 1092,
+  mobileDatePicker: 1094,
   /** The web-dashboard CSV export failure. */
-  dashboardCsvExport: 523,
+  dashboardCsvExport: 525,
   /** A passing web-dashboard sign-in, with its source. */
-  ssoPassing: 713,
+  ssoPassing: 715,
   /** The web-dashboard users table showing the wrong page size, with server coverage. */
-  usersTablePageSize: 818,
+  usersTablePageSize: 820,
   /** "invites a user by email" passing in the same run, with server coverage by line. */
-  inviteUserPassing: 819,
+  inviteUserPassing: 821,
   /** "toggles dark mode" that did not run: the run hit its max failures. */
-  darkModeDidNotRun: 759,
+  darkModeDidNotRun: 761,
   /** "toggles dark mode" passing on retry. */
-  darkModePassedOnRetry: 1103,
+  darkModePassedOnRetry: 1105,
   /** The failed attempt of "toggles dark mode", with its source. */
-  darkModeFailedAttempt: 1104,
+  darkModeFailedAttempt: 1106,
   /** The test of `DEMO_RUNS.editorPaused`, paused at two breakpoints, then failed. */
-  editorPausedCartTotal: 1105,
+  editorPausedCartTotal: 1107,
   /** "should remove item from cart" skipped. */
-  cartRemoveSkipped: 1106,
+  cartRemoveSkipped: 1108,
 });
 
 /** Failure clusters, by the key of their story in `failure-stories.mjs`. */

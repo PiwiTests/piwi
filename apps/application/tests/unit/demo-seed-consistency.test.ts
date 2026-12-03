@@ -505,9 +505,9 @@ describe('cluster ↔ case ↔ file coherence', () => {
       and not exists (select 1 from test_runs_cases trc join test_runs tr on tr.id = trc.test_run_id
         where trc.failure_cluster_id = fc.id and tr.origin != 'editor')`);
     expect(local).toHaveLength(1);
-    const runs = q(`select distinct tr.origin from test_runs_cases trc join test_runs tr on tr.id = trc.test_run_id
+    const runs = q(`select distinct trc.test_run_id as run from test_runs_cases trc
       where trc.failure_cluster_id = ${local[0]!.id as number}`);
-    expect(runs.map((r) => r.origin)).toEqual(['editor']);
+    expect(runs.map((r) => r.run)).toEqual([DEMO_RUNS.editorPaused]);
     const ci = q(
       `select count(*) as n from test_runs where project_id = ${local[0]!.project_id as number} and origin = 'ci'`,
     );
@@ -1982,16 +1982,15 @@ describe('timeline markers', () => {
       if (runs.length === 0) continue;
       const from = Number(runs[0]!.start_time);
       const to = Number(runs.at(-1)!.start_time);
-      const lines = new Set(
-        q(
-          `SELECT occurred_at FROM markers WHERE project_id = ${project.id as number}
-            ${env ? `AND (environment_id IS NULL OR environment_id = ${env})` : ''}`,
-        )
-          .map((row) => Number(row.occurred_at))
-          .filter((at) => at >= from && at <= to)
-          .map((at) => Math.floor(at / 3600)),
-      );
-      expect(lines.size, `project ${project.id as number}`).toBeLessThanOrEqual(Math.ceil(runs.length / 3));
+      const times = q(
+        `SELECT occurred_at FROM markers WHERE project_id = ${project.id as number}
+          ${env ? `AND (environment_id IS NULL OR environment_id = ${env})` : ''}`,
+      )
+        .map((row) => Number(row.occurred_at))
+        .filter((at) => at >= from && at <= to)
+        .sort((a, b) => a - b);
+      const lines = times.filter((at, i) => i === 0 || at - times[i - 1]! >= 3600).length;
+      expect(lines, `project ${project.id as number}`).toBeLessThanOrEqual(Math.ceil(runs.length / 3));
     }
   });
 

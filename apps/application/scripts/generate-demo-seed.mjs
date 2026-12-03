@@ -1598,12 +1598,20 @@ function buildPageState(proj, storyEntry, title) {
 // It rides a story-free run so it neither collides with a cluster failure nor
 // perturbs the deterministic rng stream the rest of the seed depends on.
 const CASCADE_BLOCKER_LOCATION = 'tests/checkout/cart.spec.ts:4:3';
-const CASCADE_BLOCKER_ERROR =
-  'Error: expect(locator).toHaveText(expected)\n\n' +
-  "Locator: getByTestId('cart-count')\n" +
-  'Expected string: "1"\n' +
-  'Received string: "0"\n' +
-  '    at tests/checkout/cart.spec.ts:4:3';
+const CASCADE_BLOCKER_ERROR = buildWebAssertionError({
+  matcher: 'expect(locator).toHaveText(expected)',
+  locator: "getByTestId('cart-count')",
+  expected: '"1"',
+  received: '"0"',
+  timeoutMs: 5000,
+  callLog: [
+    'Expect "toHaveText" with timeout 5000ms',
+    "waiting for getByTestId('cart-count')",
+    '  9 × locator resolved to <span data-testid="cart-count">0</span>',
+    '    - unexpected value "0"',
+  ],
+  frames: [{ file: 'tests/checkout/cart.spec.ts', line: 4, column: 3 }],
+});
 const CASCADE_BLOCKED_TITLES = [
   'should remove item from cart',
   'should update item quantity',
@@ -2525,6 +2533,32 @@ const ORDER_DEMO = { caseId: null, earlierCaseId: null, delays: new Map() };
   }
 }
 
+// ── Each flaky test flaked (post-processing, rng-free) ──────────────────────
+// Every project's flaky test passed on retry at least twice, its oldest clean passes turned flaky where the draws gave
+// it fewer: the evidence its quarantine reason names.
+{
+  const runStart = new Map(TEST_RUNS.map((run) => [run.id, run.start_time]));
+  for (const [projectId, flaky] of Object.entries(FLAKY_CASES)) {
+    const caseDef = DEMO_PROJECTS.find((p) => p.id === Number(projectId)).cases.find((c) => c.title === flaky.title);
+    const caseId = caseIdByKey.get(`${projectId}\x00${caseDef.file}\x00${flaky.title}`);
+    const rows = TEST_RUNS_CASES.filter((row) => row.test_case_id === caseId).sort(
+      (a, b) => runStart.get(a.test_run_id) - runStart.get(b.test_run_id),
+    );
+    let flakyCount = rows.filter((row) => row.status === 'passed' && row.retries > 0).length;
+    for (const row of rows) {
+      if (flakyCount >= 2) break;
+      if (row.status !== 'passed' || row.retries !== 0 || row.started_at === null) continue;
+      row.retries = 1;
+      row.attempts = JSON.stringify([
+        { retry: 0, status: 'failed', duration: Math.round(row.duration / 2), startedAt: row.started_at },
+        { retry: 1, status: 'passed', duration: row.duration, startedAt: row.started_at + row.duration },
+      ]);
+      TEST_RUNS.find((run) => run.id === row.test_run_id).flaky_tests += 1;
+      flakyCount++;
+    }
+  }
+}
+
 // ── Failed attempts of the other retry passes (post-processing, rng-free) ───
 // The reporter stores every attempt as its own execution. Each remaining test
 // that passed on retry gets its failed first attempt as its own row, with the
@@ -3164,8 +3198,8 @@ const INCIDENT_MARKERS = [];
 // of its unreached tests becomes that test, so the run page's count bar names
 // the gap it leaves ("1 interrupted") and the history strips draw it neutral.
 // It ran, as ingest stores it: on the lane that came free first, from then
-// until the failure that stopped the run ended, so it has a start, a lane and a
-// partial duration.
+// until the run stopped, as its last other test ended, so it has a start, a lane
+// and a partial duration.
 {
   const interruptedRuns = new Map(TEST_RUNS.filter((run) => run.status === 'interrupted').map((run) => [run.id, run]));
   const firstUnreached = new Map();
@@ -3177,9 +3211,7 @@ const INCIDENT_MARKERS = [];
   for (const [runId, row] of firstUnreached) {
     const run = interruptedRuns.get(runId);
     const ran = TEST_RUNS_CASES.filter((r) => r.test_run_id === runId && r.started_at !== null);
-    const stopMs = Math.max(
-      ...ran.filter((r) => r.status === 'failed' || r.status === 'timedOut').map((r) => r.started_at + r.duration),
-    );
+    const stopMs = Math.max(...ran.map((r) => r.started_at + r.duration));
     const laneEnds = new Map();
     for (const r of ran) {
       if (r.worker_index == null) continue;
@@ -3546,6 +3578,12 @@ function fixLandedRun(stats, verification, newestRunIdOfProject) {
  * its landing run's start, with the time to resolution running from the start of the run the cluster was first seen
  * in (`server/utils/fix-verification.ts`).
  */
+/** When a run ended, in seconds. */
+function runEndSec(runId) {
+  const run = TEST_RUNS.find((r) => r.id === runId);
+  return run.start_time + Math.ceil(run.duration / 1000);
+}
+
 function buildClusterFix(story, stats) {
   const fix = CLUSTER_FIXES[story.clusterId];
   if (!fix) return {};
@@ -3590,12 +3628,12 @@ for (const story of FAILURE_STORIES) {
   const triageNote = autoResolved
     ? [triage.triage_note, resolvedLine].filter(Boolean).join('\n')
     : triage.triage_note || null;
+  // Recording a fix stamps the cluster as its landing run ends; a person resolves it a few hours later.
+  const fixRecordedAt = fix.fix_landed_run_id ? runEndSec(fix.fix_landed_run_id) : null;
   const updatedAt =
-    status === 'resolved' && fix.fix_landed_at
-      ? fix.fix_landed_at + (autoResolved ? 0 : 3 * 3600)
-      : stats.lastStartMs
-        ? Math.floor(stats.lastStartMs / 1000)
-        : createdAt;
+    status === 'resolved' && fixRecordedAt
+      ? fixRecordedAt + (autoResolved ? 0 : 3 * 3600)
+      : Math.max(stats.lastStartMs ? Math.floor(stats.lastStartMs / 1000) : createdAt, fixRecordedAt ?? 0);
   FAILURE_CLUSTERS.push({
     id: story.clusterId,
     project_id: story.projectId,
@@ -3822,9 +3860,12 @@ const demoPipeline = (input, output) => [
 const appliesPatch = { status: 'applies', filesChecked: 1, filesInPatch: 1, errors: [] };
 
 /** A diagnosis is written shortly after its cluster's latest occurrence. */
+// A diagnosis is dated from the cluster's last change, or, for a cluster a fix landed for, from 90 minutes before that
+// fix, since the fix a diagnosis verified came after it; never before the cluster opened.
 const diagnosisTs = (clusterId, minutes) => {
   const cluster = FAILURE_CLUSTERS.find((c) => c.id === clusterId);
-  return cluster.updated_at + minutes * 60;
+  const base = cluster.fix_landed_at ? cluster.fix_landed_at - 90 * 60 : cluster.updated_at;
+  return Math.max(base + minutes * 60, cluster.created_at + 5 * 60);
 };
 
 const FAILURE_DIAGNOSES = [
@@ -8516,7 +8557,8 @@ const CI_DISPATCHES = [];
 // Ingest gives every failed result with an error a cluster (`assignFailureClusters`): a failed attempt of a test that
 // passed on retry, a failure of an environment incident and a failure no story tells alike. In time order, each joins
 // its project's cluster of the same fingerprint, or opens one, first seen in its run. A run from an editor joins
-// without counting an occurrence, as `cluster-occurrences` reads it.
+// without counting an occurrence or moving the cluster's runs, as `cluster-occurrences` reads it, and announces
+// nothing, nor does an environment incident.
 {
   const runById = new Map(TEST_RUNS.map((run) => [run.id, run]));
   const unclustered = TEST_RUNS_CASES.filter(
@@ -8529,6 +8571,8 @@ const CI_DISPATCHES = [];
   );
   for (const execution of unclustered) {
     const run = runById.get(execution.test_run_id);
+    const counts = run.origin !== 'editor';
+    const announces = counts && !run.metadata?.incident;
     const fp = await computeDemoFingerprint(execution.error);
     let cluster = FAILURE_CLUSTERS.find((c) => c.project_id === run.project_id && c.fingerprint === fp.fingerprint);
     if (!cluster) {
@@ -8545,21 +8589,21 @@ const CI_DISPATCHES = [];
         first_seen_run_id: run.id,
         last_seen_run_id: run.id,
         occurrences: 0,
-        announced_at: run.start_time,
+        announced_at: announces ? run.start_time : null,
         created_at: run.start_time,
         updated_at: run.start_time,
       };
       FAILURE_CLUSTERS.push(cluster);
     }
     execution.failure_cluster_id = cluster.id;
-    if (run.origin !== 'editor') cluster.occurrences++;
+    if (!counts) continue;
+    cluster.occurrences++;
     const first = runById.get(cluster.first_seen_run_id);
     const last = runById.get(cluster.last_seen_run_id);
     if (run.start_time < first.start_time) {
-      // An earlier CI failure opened the cluster: it was announced then, and the editor run joined it later.
       cluster.first_seen_run_id = run.id;
       cluster.created_at = run.start_time;
-      if (run.origin !== 'editor') cluster.announced_at = run.start_time;
+      if (announces) cluster.announced_at = run.start_time;
     }
     if (run.start_time > last.start_time) cluster.last_seen_run_id = run.id;
     cluster.updated_at = Math.max(cluster.updated_at, run.start_time);
