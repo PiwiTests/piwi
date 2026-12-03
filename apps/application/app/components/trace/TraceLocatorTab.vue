@@ -66,7 +66,7 @@ const shown = computed(() => props.answer ?? lastAnswer.value);
 
 const found = computed(() => (shown.value?.ok ? shown.value : null));
 const listed = computed(() => found.value?.matches ?? []);
-const status = computed(() => {
+const answerText = computed(() => {
   if (!locator.value.trim()) return 'Type a locator to find it on the page.';
   const answer = props.answer;
   if (!answer) return 'Looking for it on the page…';
@@ -124,7 +124,7 @@ const { copy, copied } = useCopy();
           role="status"
           data-testid="trace-locator-status"
         >
-          {{ status }}
+          {{ answerText }}
         </p>
         <div v-if="listed.length > 1" class="flex items-center gap-1">
           <UButton

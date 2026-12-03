@@ -87,17 +87,17 @@ describe('storedTraceSource', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('serves a captured snapshot exactly from the read-only frame route, under the base path', async () => {
+  it('serves a captured snapshot exactly from the locate frame route, under the base path', async () => {
     const { fetch } = fakeFetch({ 'trace-model': MODEL });
     const source = storedTraceSource(7, { fetch, baseURL: '/piwi/' });
     expect(await source.snapshotDocument('call@1', 'before')).toEqual({
-      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=before&exact=1',
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=locate&callId=call%401&phase=before&exact=1',
     });
     expect(await source.snapshotDocument('call@1', 'after')).toEqual({
-      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=after&exact=1',
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=locate&callId=call%401&phase=after&exact=1',
     });
     expect(await source.snapshotDocument('call@2', 'action')).toEqual({
-      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%402&phase=action&exact=1',
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=locate&callId=call%402&phase=action&exact=1',
     });
     expect(source.image('page@1-1.jpeg')).toBe('/piwi/api/test-run-cases/7/trace-frame?name=page%401-1.jpeg');
   });
