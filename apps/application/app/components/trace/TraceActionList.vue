@@ -17,7 +17,11 @@ const props = defineProps<{
   anchor: number;
 }>();
 
-const emit = defineEmits<{ select: [id: string] }>();
+const emit = defineEmits<{
+  select: [id: string];
+  /** The action whose row is under the pointer, or null once the pointer leaves the list. */
+  hover: [id: string | null];
+}>();
 
 const query = useViewState('trace-actions-filter', () => '');
 const shown = computed(() => filterTraceActionRows(props.rows, query.value));
@@ -60,6 +64,30 @@ function onKey(event: KeyboardEvent): void {
 function stepFailed(delta: 1 | -1): void {
   pick(stepFailure(shown.value, failed.value, props.selectedId, delta));
 }
+
+// The row under the pointer, read as the pointer moves: a row the list scrolls under a pointer at rest is not hovered.
+let pointerAt = '';
+let hoveredId: string | null = null;
+function onPointerMove(event: MouseEvent): void {
+  const at = `${event.clientX},${event.clientY}`;
+  if (at === pointerAt) return;
+  pointerAt = at;
+  const row = event.target instanceof Element ? event.target.closest('[data-action-id]') : null;
+  const id = row?.getAttribute('data-action-id') ?? null;
+  if (id === hoveredId) return;
+  hoveredId = id;
+  emit('hover', id);
+}
+function onPointerLeave(): void {
+  pointerAt = '';
+  hoveredId = null;
+  emit('hover', null);
+}
+// A new selection ends the preview, so the row still under the pointer previews again once the pointer moves.
+watch(
+  () => props.selectedId,
+  () => (hoveredId = null),
+);
 
 defineExpose({ reveal: pick });
 </script>
@@ -109,6 +137,8 @@ defineExpose({ reveal: pick });
       :aria-activedescendant="selectedId && shownIds.includes(selectedId) ? optionId(selectedId) : undefined"
       class="min-h-0 flex-1 overflow-y-auto py-1 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
       @keydown="onKey"
+      @mousemove="onPointerMove"
+      @mouseleave="onPointerLeave"
     >
       <li
         v-for="row in shown"

@@ -32,6 +32,7 @@ test.describe('Trace view', () => {
   let screensId: number;
 
   test.beforeAll(async ({ request }) => {
+    const passedAt = Date.now() - 5000;
     const start = await retryPost(request, '/api/test-runs/start', {
       data: { projectName: PROJECT.TRACE_VIEW, startTime: new Date().toISOString() },
     });
@@ -68,9 +69,12 @@ test.describe('Trace view', () => {
             ...PASSED,
             status: 'passed',
             duration: 700,
+            // The worker the run's resource report samples, while the test ran a few seconds ago.
+            workerIndex: 0,
+            startedAt: passedAt,
             steps: [
-              { title: 'Set content', category: 'pw:api', duration: 20, startTime: 0 },
-              { title: 'Fill "Name"', category: 'pw:api', duration: 40, startTime: 60 },
+              { title: 'Set content', category: 'pw:api', duration: 20, startTime: passedAt },
+              { title: 'Fill "Name"', category: 'pw:api', duration: 40, startTime: passedAt + 60 },
             ],
           },
         ],
@@ -93,6 +97,30 @@ test.describe('Trace view', () => {
       testCases: Array<{ executionId: number; title: string }>;
     };
     untracedId = run.testCases.find((c) => c.title === UNTRACED.title)!.executionId;
+    // What worker 0 used, at one level from before the passing test to after it.
+    await retryPost(request, `/api/test-runs/${runId}/finish`, {
+      data: {
+        streamToken,
+        status: 'failed',
+        totalTests: 4,
+        resourceReport: {
+          v: 1,
+          findings: [],
+          counts: { leaked: 0, idle: 0, piling: 0, handle: 0, probable: 0 },
+          profile: null,
+          workers: [],
+          artifactBytes: {},
+          workerHealth: null,
+          timeline: {
+            startedAt: Date.now() - 60_000,
+            cpuPct: [[0, 40]],
+            memoryBytes: [[0, 512 * 1024 ** 2]],
+            pages: [{ worker: 0, points: [[0, 1]] }],
+            workers: [{ worker: 0, cpuCores: [[0, 1.5]], memoryBytes: [[0, 256 * 1024 ** 2]] }],
+          },
+        },
+      },
+    });
   });
 
   test('Open trace opens the trace view; its menu keeps Playwright’s trace viewer', async ({ page }) => {
@@ -401,6 +429,45 @@ test.describe('Trace view', () => {
     await expect(offsets.first()).toBeVisible();
     for (const title of await offsets.evaluateAll((spans) => spans.map((s) => s.getAttribute('title') ?? '')))
       expect(title).toMatch(/^t\+/);
+  });
+
+  test('the axis of an execution whose worker was sampled offers its Resources rows', async ({ page }) => {
+    await page.goto(`/test-run-cases/${passedId}/trace`);
+    await waitForHydration(page);
+    const axis = page.locator('[data-shot="trace-view-axis"]');
+    const toggle = axis.getByTestId('timeline-resources-toggle');
+    if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+    await expect(axis.locator('[data-timeline-resource]')).toHaveCount(3);
+    await toggle.click();
+    await expect(axis.locator('[data-timeline-resource]')).toHaveCount(0);
+  });
+
+  test('an action under the pointer previews its page; the selection, its details and the address stay', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const selected = page.getByRole('option', { selected: true });
+    await expect(selected).toContainText(SOFT);
+    await expect(page).toHaveURL(/action=/);
+    const address = page.url();
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    // The soft assertion captured no page.
+    await expect(pane.locator('iframe')).toHaveCount(0);
+
+    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).hover();
+    await expect(pane.getByTestId('trace-page-preview')).toHaveText(
+      "Previewing Click getByRole('button', { name: 'Confirm' })",
+    );
+    await expect(pane.frameLocator('iframe').locator('body')).toContainText('Confirm');
+    await expect(selected).toContainText(SOFT);
+    await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
+    expect(page.url()).toBe(address);
+
+    // Once the pointer leaves the list, the selected action's page again.
+    await page.mouse.move(0, 0);
+    await expect(pane.getByTestId('trace-page-preview')).toHaveCount(0);
+    await expect(pane.locator('iframe')).toHaveCount(0);
   });
 
   test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {

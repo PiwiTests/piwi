@@ -120,7 +120,6 @@ import {
   type TimelineDomain,
 } from '~/utils/timeline-axis';
 import { pausedOverlap, stepLabel } from '@piwitests/core/step-analysis';
-import { resourceFacts, timelineResourceRows } from '~/utils/timeline-resource-rows';
 
 const props = defineProps<{
   testRunsCaseId: number;
@@ -346,11 +345,13 @@ const windowShade = computed<TimelineDomain | null>(() => {
 // ── Resources rows ───────────────────────────────────────────────────────────
 // Off until the viewer turns them on: what the test's worker and its browsers
 // used while it ran, and the pages open in that worker, under the lanes.
-const showResources = useLocalStorage('piwi-failure-timeline-resources', false, { initOnMounted: true });
-const resourceRows = computed(() => timelineResourceRows(data.value?.resources));
-const resourcesOn = computed(() => showResources.value && resourceRows.value.length > 0);
-const shownResourceRows = computed(() => (resourcesOn.value ? resourceRows.value : []));
-const resourceFactsText = computed(() => resourceFacts(data.value?.resources).join(' · '));
+const {
+  show: showResources,
+  rows: resourceRows,
+  on: resourcesOn,
+  shownRows: shownResourceRows,
+  factsText: resourceFactsText,
+} = useTimelineResources(() => data.value?.resources);
 
 // ── The key ──────────────────────────────────────────────────────────────────
 const WARNING_COLOR = 'var(--ui-warning)';

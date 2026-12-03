@@ -249,7 +249,7 @@ export function installSnapshotPickerExtras() {
  * (`renderedAttributes` in `server/utils/dom-snapshot-render.ts` writes the
  * `data-piwi-*` markers): the custom elements the page had defined, so its
  * `:defined` styles match; modal dialogs and open popovers in the top layer;
- * every element's scroll offsets; an outline on the action's target; a dot
+ * every element's scroll offsets; a box over the action's target; a dot
  * where the mouse was, with the element under it styled as `:hover`; and, on
  * the failure-time snapshot, what the reporter read at test end
  * (`data-piwi-page-state`): the focused element styled as `:focus`, the
@@ -331,10 +331,49 @@ export function restoreSnapshotState() {
     el.showPopover();
   });
 
-  each('[data-piwi-target]', function (el) {
-    el.style.setProperty('outline', '2px solid #2563eb', 'important');
-    el.style.setProperty('outline-offset', '1px', 'important');
-  });
+  // The action's target: a box over it in the top layer, placed again whenever the layout or a scroll moves it.
+  var targets = each('[data-piwi-target]', function () {});
+  var targetMarks = [];
+  function markTargets() {
+    for (var i = 0; i < targets.length; i++) {
+      var mark = targetMarks[i];
+      if (!mark) {
+        mark = doc.createElement('div');
+        mark.setAttribute('data-piwi-target-mark', '');
+        mark.setAttribute('aria-hidden', 'true');
+        doc.documentElement.appendChild(mark);
+        targetMarks[i] = mark;
+        try {
+          mark.setAttribute('popover', 'manual');
+          mark.showPopover();
+        } catch (err) {}
+      }
+      var r = targets[i].getBoundingClientRect();
+      mark.style.cssText =
+        'position:fixed;inset:auto;left:' +
+        (r.left - 3) +
+        'px;top:' +
+        (r.top - 3) +
+        'px;width:' +
+        (r.width + 6) +
+        'px;height:' +
+        (r.height + 6) +
+        'px;margin:0;padding:0;box-sizing:border-box;overflow:visible;' +
+        'border:2px solid #0ea5e9;border-radius:4px;background:rgba(14,165,233,0.18);' +
+        'box-shadow:0 0 0 3px rgba(14,165,233,0.35);pointer-events:none;z-index:2147483646;' +
+        (r.width > 0 || r.height > 0 ? '' : 'display:none;');
+    }
+  }
+  if (targets.length) {
+    doc.addEventListener('scroll', markTargets, true);
+    g.addEventListener('resize', markTargets);
+    g.addEventListener('load', markTargets);
+    try {
+      var watcher = new ResizeObserver(markTargets);
+      watcher.observe(doc.documentElement);
+      for (var w = 0; w < targets.length; w++) watcher.observe(targets[w]);
+    } catch (err) {}
+  }
 
   var page = { x: 0, y: 0 };
   function scroll() {
@@ -350,6 +389,7 @@ export function restoreSnapshotState() {
     });
   }
   scroll();
+  markTargets();
   // Images change scroll heights as they load, so the offsets apply again then.
   g.addEventListener('load', scroll);
 

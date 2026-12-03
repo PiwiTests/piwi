@@ -107,6 +107,24 @@ function select(id: string | null): void {
   selectedId.value = id;
 }
 
+// ── Previewing an action's page ──────────────────────────────────────────────
+// The page pane shows the action whose row or step mark is under the pointer, the selection and the details staying
+// as they are; it shows the selected action again once the pointer leaves, or the selection changes.
+/** How long the pointer rests on an action before its page shows, so a sweep across the list loads nothing. */
+const PREVIEW_DELAY_MS = 120;
+const hoveredId = ref<string | null>(null);
+let previewTimer: ReturnType<typeof setTimeout> | undefined;
+function preview(id: string | null): void {
+  clearTimeout(previewTimer);
+  if (id === null) hoveredId.value = null;
+  else previewTimer = setTimeout(() => (hoveredId.value = id), PREVIEW_DELAY_MS);
+}
+onBeforeUnmount(() => clearTimeout(previewTimer));
+watch(selectedId, () => preview(null));
+const previewed = computed(() =>
+  hoveredId.value && hoveredId.value !== selectedId.value ? (byId.value.get(hoveredId.value) ?? null) : null,
+);
+
 // ── The time axis ────────────────────────────────────────────────────────────
 // The Timeline's axis over the whole test, its steps joined to the trace's actions: a mark selects its action, and
 // the selected action's mark is outlined. Times read from the failure, or from the test's start when it passed.
@@ -159,6 +177,19 @@ const screenFrames = computed<ScreenFrames | null>(() =>
 const selectedItemId = computed(
   () => timeline.value?.lanes.steps.find((item) => item.actionId === selectedId.value)?.id ?? null,
 );
+/** A step mark under the pointer previews its action's page; any other mark, or none, shows the selection's. */
+function previewItem(itemId: string | null): void {
+  const actionId = itemId ? timeline.value?.lanes.steps.find((item) => item.id === itemId)?.actionId : undefined;
+  preview(actionId && byId.value.has(actionId) ? actionId : null);
+}
+
+const {
+  show: showResources,
+  rows: resourceRows,
+  on: resourcesOn,
+  shownRows: shownResourceRows,
+  factsText: resourceFactsText,
+} = useTimelineResources(() => timeline.value?.resources);
 
 /**
  * The trace's clock less the axis's: 0 when the trace was recorded by the execution, else the gap a trace recorded at
@@ -300,12 +331,23 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
           class="rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0"
           data-shot="trace-view-axis"
         >
+          <div v-if="resourceRows.length > 0" class="mb-2 flex items-center gap-2">
+            <TimelineToggle
+              v-model="showResources"
+              data-testid="timeline-resources-toggle"
+              icon="i-lucide-cpu"
+              label="Resources"
+              title-on="Hide the CPU, memory and open pages of the worker that ran the test"
+              title-off="Show the CPU, memory and open pages of the worker that ran the test"
+            />
+          </div>
           <TimelineAxis
             :timeline="timeline"
             :lanes="axisLanes"
             :domain="domain"
             :shade="shade"
             :frames="screenFrames"
+            :resources="shownResourceRows"
             :hot-item-id="selectedItemId"
             :display-location="displayLocation"
             screen-lane-action="select the action running at that moment"
@@ -313,7 +355,15 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
             @zoom="zoom = $event"
             @reveal="revealItem"
             @open-frame="openFrame"
+            @hover="previewItem"
           />
+          <p
+            v-if="resourcesOn && resourceFactsText"
+            data-testid="timeline-resources-facts"
+            class="mt-2 text-xs text-muted tabular-nums"
+          >
+            {{ resourceFactsText }}
+          </p>
         </div>
 
         <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(16rem,24rem)_minmax(0,1fr)]" data-shot="trace-view">
@@ -324,6 +374,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
             :anchor="anchor"
             class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 max-lg:max-h-[50vh] lg:sticky lg:top-0 lg:max-h-[calc(100dvh-8rem)]"
             @select="select"
+            @hover="preview"
           />
           <div class="min-w-0 space-y-4">
             <TraceActionPage
@@ -331,7 +382,8 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               v-model:view="view"
               :source="source"
               :test-runs-case-id="testRunsCaseId"
-              :action="selected"
+              :action="previewed ?? selected"
+              :previewing="!!previewed"
               :views="pageViews"
               :viewport="viewport"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"

@@ -4,7 +4,8 @@
  * (rendered read-only, nothing of the page run) or its **Accessibility tree**, **Before** it, at its input (**Action**)
  * or **After** it. At its input, the screenshot marks the element the action acted on and the point it clicked. **Pick
  * a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the screenshot alone; **Copy
- * tree** copies the tree.
+ * tree** copies the tree. While another action is previewed (its row under the pointer), the pane shows that action's
+ * page and names it.
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModelAction } from '~~/types/api';
@@ -17,8 +18,10 @@ const props = defineProps<{
   source: TraceSource;
   /** The execution whose trace it is: the picker reads its page from there. */
   testRunsCaseId: number;
-  /** The selected action. */
+  /** The action whose page is shown: the selected one, or the one previewed. */
   action: TraceModelAction | null;
+  /** Whether `action` is previewed rather than selected. */
+  previewing?: boolean;
   /** The moment chosen: the page shows it when the action has it, else the nearest moment it has. */
   phase: SnapshotPhase;
   /** The views the trace holds anything for, in the order they are offered; none for a trace recorded without them. */
@@ -217,6 +220,14 @@ const { copy, copied } = useCopy();
           {{ VIEW_LABELS[option] }}
         </button>
       </div>
+      <p
+        v-if="previewing && action"
+        class="min-w-0 flex-1 basis-0 truncate text-xs text-muted"
+        :title="action.title"
+        data-testid="trace-page-preview"
+      >
+        Previewing {{ action.title }}
+      </p>
       <SnapshotMomentControl
         v-if="views.length"
         class="sm:ml-auto"
@@ -294,7 +305,7 @@ const { copy, copied } = useCopy();
             >
               <div
                 v-if="targetMarks.box"
-                class="absolute rounded-sm border-2 border-sky-500 bg-sky-500/15"
+                class="absolute rounded-sm border-2 border-sky-500 bg-sky-500/20 shadow-[0_0_0_3px_rgb(14_165_233/0.35)]"
                 :style="targetMarks.box"
                 data-testid="trace-screenshot-target-box"
               />

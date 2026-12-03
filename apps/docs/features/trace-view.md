@@ -36,7 +36,7 @@ one Playwright reports for the test.
 **Page** shows the selected action's page as the trace captured it, in one of these views:
 
 - **DOM**: the page itself, rendered read-only, with its stylesheets and images from the trace and nothing of the
-  page's own scripts run.
+  page's own scripts run. A box marks the element the action acted on.
 - **Screenshot**: the screenshot the trace took; **View larger**, or a click on it, opens it larger. At the action's
   input, a box marks the element it acted on and a dot where it clicked, from what Playwright 1.63 and later record.
 - **Accessibility tree**: the page's ARIA snapshot, to read or copy (**Copy tree**).
@@ -47,6 +47,9 @@ The screenshots and the trees are in a trace recorded with `snapshots.screen` an
 **Before**, **Action** and **After** choose the moment: before the action, at its input (an action on an element: a
 click, a fill, a hover, a check), or after it. A moment the selected action has nothing of is off: the view shows the
 nearest moment it has, and comes back to the one you chose on the next action that has it.
+
+With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
+selection and the details stay, and the selected action's page comes back when the pointer leaves.
 
 - **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
   it.
@@ -89,6 +92,8 @@ the action list does the same.
   it started, so a step's mark selects its own action, even in a loop. A request, a console entry or a frame of the
   Screen lane selects the action running at that moment.
 - **Showing the selection:** the selected action's mark is outlined on the axis.
+- **Resources:** when the run sampled its workers, **Resources** adds the CPU, memory and open pages of the worker that
+  ran the test under the lanes, as on the Timeline.
 - **Zooming:** drag across the axis to zoom in, and double-click it to see the whole test again. While it is zoomed,
   **Console** and **Network** can keep what happened in that span (**In the range shown**).
 
