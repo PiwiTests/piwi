@@ -107,13 +107,15 @@ function select(id: string | null): void {
 
 // ── The time axis ────────────────────────────────────────────────────────────
 // The Timeline's axis over the whole test, its steps joined to the trace's actions: a mark selects its action, and
-// the selected action's mark is outlined.
+// the selected action's mark is outlined. Times read from the failure, or from the test's start when it passed.
 const mounted = ref(false);
 onMounted(() => (mounted.value = true));
 const { data: timeline } = useExecutionTimeline(testRunsCaseId, mounted);
+/** Whether the execution failed: times then read from its failure, else from its start. */
+const failed = computed(() => !execution.value || isFailedStatus(execution.value.status));
 const showAxis = computed(() => {
   const tl = timeline.value;
-  if (!tl?.failedStep) return false;
+  if (!tl) return false;
   return Object.values(tl.lanes).reduce((n, items) => n + items.length, 0) >= 2;
 });
 const zoom = ref<TimelineDomain | null>(null);
@@ -122,7 +124,7 @@ const domain = computed<TimelineDomain>(() => {
   if (zoom.value) return zoom.value;
   return { start: 0, end: tl ? Math.max(1, tl.end - tl.origin) : 1 };
 });
-const shade = computed(() => (zoom.value || !timeline.value ? null : timeline.value.window));
+const shade = computed(() => (zoom.value || !timeline.value?.failedStep ? null : timeline.value.window));
 
 /** Each lane's items that overlap the span shown: only those are drawn. */
 const axisLanes = computed<TimelineLanes | null>(() => {
@@ -193,17 +195,19 @@ function displayLocation(location: string): string {
 
 // ── Clock and viewport ───────────────────────────────────────────────────────
 /**
- * The moment offsets read from, on the trace's clock: the axis's failure while it shows, so the list, the call and the
- * axis read from one zero; else when the action that failed the test ended, else the trace's start.
+ * The moment offsets read from, on the trace's clock, so the list, the call and the axis read from one zero: the
+ * axis's failure, or the test's start when it passed; without an axis, when the action that failed the test ended,
+ * else the trace's start.
  */
 const anchor = computed(() => {
   const m = model.value;
   if (!m) return 0;
   const tl = timeline.value;
-  if (tl?.failedStep) return tl.origin + tl.failureAt + clockOffset.value;
-  const failing =
-    (m.failingActionId ? byId.value.get(m.failingActionId) : undefined) ??
-    rows.value.find((r) => r.action.error)?.action;
+  if (tl) return tl.origin + (failed.value ? tl.failureAt : tl.testStart) + clockOffset.value;
+  const failing = failed.value
+    ? ((m.failingActionId ? byId.value.get(m.failingActionId) : undefined) ??
+      rows.value.find((r) => r.action.error)?.action)
+    : undefined;
   return failing ? (failing.end ?? failing.start) : m.start;
 });
 
@@ -303,6 +307,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
             :hot-item-id="selectedItemId"
             :display-location="displayLocation"
             screen-lane-action="select the action running at that moment"
+            :from-start="!failed"
             @zoom="zoom = $event"
             @reveal="revealItem"
             @open-frame="openFrame"

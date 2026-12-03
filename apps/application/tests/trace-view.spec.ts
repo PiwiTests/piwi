@@ -11,10 +11,12 @@ import { PROJECT } from '#shared/test-project-names';
  * assertion that ends the test (`toBeEnabled`, with its pages before and after).
  */
 const TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-evidence-1.65.zip', import.meta.url)));
-const TRACE_HASH = createHash('sha256').update(TRACE).digest('hex');
+/** The trace of a run that passed: its page, which embeds a frame, never failed the test. */
+const PASSED_TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-iframe-1.65.zip', import.meta.url)));
 
 const TRACED = { title: 'evidence — the order cannot be paid', location: 'tests/evidence.spec.mjs:20:1', retries: 0 };
 const UNTRACED = { title: 'evidence — the cart opens', location: 'tests/evidence.spec.mjs:80:1', retries: 0 };
+const PASSED = { title: 'evidence — the framed form fills', location: 'tests/frames.spec.mjs:5:1', retries: 0 };
 const SOFT = 'the mocked price';
 const HARD = `Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`;
 
@@ -23,6 +25,7 @@ test.describe('Trace view', () => {
 
   let tracedId: number;
   let untracedId: number;
+  let passedId: number;
 
   test.beforeAll(async ({ request }) => {
     const start = await retryPost(request, '/api/test-runs/start', {
@@ -55,17 +58,31 @@ test.describe('Trace view', () => {
             ],
           },
           { type: 'complete', ...UNTRACED, status: 'passed', duration: 300, steps: [] },
+          {
+            type: 'complete',
+            ...PASSED,
+            status: 'passed',
+            duration: 700,
+            steps: [
+              { title: 'Set content', category: 'pw:api', duration: 20, startTime: 0 },
+              { title: 'Fill "Name"', category: 'pw:api', duration: 40, startTime: 60 },
+            ],
+          },
         ],
       },
     });
-    const form = new FormData();
-    form.set('streamToken', streamToken);
-    form.set('testCase', JSON.stringify(TRACED));
-    form.set('trace_hash', TRACE_HASH);
-    form.append('trace', new Blob([TRACE], { type: 'application/zip' }), 'trace.zip');
-    const upload = await request.post(`/api/test-runs/${runId}/case-files`, { multipart: form });
-    expect(upload.ok()).toBeTruthy();
-    tracedId = (await upload.json()).executionId;
+    const uploadTrace = async (testCase: typeof TRACED, trace: Buffer): Promise<number> => {
+      const form = new FormData();
+      form.set('streamToken', streamToken);
+      form.set('testCase', JSON.stringify(testCase));
+      form.set('trace_hash', createHash('sha256').update(trace).digest('hex'));
+      form.append('trace', new Blob([trace], { type: 'application/zip' }), 'trace.zip');
+      const upload = await request.post(`/api/test-runs/${runId}/case-files`, { multipart: form });
+      expect(upload.ok()).toBeTruthy();
+      return (await upload.json()).executionId;
+    };
+    tracedId = await uploadTrace(TRACED, TRACE);
+    passedId = await uploadTrace(PASSED, PASSED_TRACE);
     const run = (await (await request.get(`/api/test-runs/${runId}`)).json()) as {
       testCases: Array<{ executionId: number; title: string }>;
     };
@@ -93,6 +110,8 @@ test.describe('Trace view', () => {
     await expect(selected).toContainText(SOFT);
     await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
     await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
+    // The axis marks the failure and reads every time from it.
+    await expect(page.locator('[data-shot="trace-view-axis"]').getByTestId('timeline-failure-line')).toHaveCount(1);
     // The soft assertion captured no page: the view says so rather than showing another moment's.
     await expect(page.getByText('The trace captured no page after this action.')).toBeVisible();
 
@@ -323,6 +342,23 @@ test.describe('Trace view', () => {
     refuse = false;
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(page.getByRole('option', { selected: true })).toContainText(SOFT);
+  });
+
+  test('a passing execution opens its trace view too: times read from its start, and no failure is marked', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${passedId}`);
+    await page.locator('[data-tour="open-trace"]').getByRole('link', { name: 'Open trace' }).click();
+    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${passedId}/trace`));
+    const axis = page.locator('[data-shot="trace-view-axis"]');
+    await expect(axis).toBeVisible();
+    await expect(axis.getByTestId('timeline-ticks').locator('text').first()).toHaveText('t+0');
+    await expect(axis.getByTestId('timeline-failure-line')).toHaveCount(0);
+    // Every action reads after the start, none before it.
+    const offsets = page.getByRole('option').locator('span[title^="t"]');
+    await expect(offsets.first()).toBeVisible();
+    for (const title of await offsets.evaluateAll((spans) => spans.map((s) => s.getAttribute('title') ?? '')))
+      expect(title).toMatch(/^t\+/);
   });
 
   test('an execution with no trace says so', async ({ page }) => {

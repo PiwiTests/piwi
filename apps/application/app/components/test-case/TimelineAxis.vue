@@ -2,11 +2,11 @@
 /**
  * The Timeline's time axis: one SVG that places a test's steps, requests, console entries, dialogs and backend log
  * entries on one clock, a lane per type, with the moment of failure marked by a dashed line and every time read from
- * it (`t+0`).
+ * it (`t+0`); for an execution that passed (`fromStart`), every time reads from the test's start and nothing is marked.
  *
  * - **Screen lanes** on top, one per page, while the host passes the trace's frames: each tile shows the page as it
  *   was at the tile's middle, dimmed when no new frame was painted since the tile before. Hovering a lane shows the
- *   page at that moment; a click opens the frames full screen there, Enter or Space at the failure (`open-frame`).
+ *   page at that moment; a click opens the frames full screen there, Enter or Space at the zero (`open-frame`).
  * - **Calls band** above the lanes, when a step has a call site: which method or `test.step` each run of actions came
  *   from. **Paused band** under it, for each stop at Piwi's pause bar in the window, with a hatched shade across the
  *   lanes.
@@ -71,6 +71,8 @@ const props = defineProps<{
   displayLocation: (location: string) => string;
   /** What a Screen lane does when chosen, after its name: opening the page full screen by default. */
   screenLaneAction?: string;
+  /** Read every time from the test's start, with no failure marked: the execution passed. */
+  fromStart?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -84,8 +86,11 @@ const emit = defineEmits<{
   hover: [id: string | null];
 }>();
 
+/** The moment every time reads from: the failure, else the test's start. */
+const zero = computed(() => (props.fromStart ? props.timeline.testStart : props.timeline.failureAt));
+
 function formatTime(at: number): string {
-  return formatFromFailure(at, props.timeline.failureAt);
+  return formatFromFailure(at, zero.value);
 }
 
 const visibleLanes = computed<TimelineLane[]>(() => TIMELINE_TYPES.filter((lane) => props.lanes[lane].length > 0));
@@ -145,9 +150,9 @@ const screenTiles = computed(() => {
   });
 });
 
-/** The frame a page showed at the failure. */
+/** The frame a page showed at the zero: the failure, else the test's start. */
 function failureFrame(page: PlacedFramePage): number {
-  return frameIndexAt(page.frames, props.timeline.failureAt);
+  return frameIndexAt(page.frames, zero.value);
 }
 
 interface FrameHover {
@@ -206,7 +211,14 @@ function onScreenMove(event: MouseEvent, pageIndex: number): void {
     hoveredFrame.value.step = step;
     return;
   }
-  hoveredFrame.value = { src, at, paintedAt: frame.at, step, atFailure: index === failureFrame(page), aspect };
+  hoveredFrame.value = {
+    src,
+    at,
+    paintedAt: frame.at,
+    step,
+    atFailure: !props.fromStart && index === failureFrame(page),
+    aspect,
+  };
 }
 
 function openScreenAt(event: MouseEvent, pageIndex: number): void {
@@ -215,7 +227,7 @@ function openScreenAt(event: MouseEvent, pageIndex: number): void {
   hideFrame();
   emit('open-frame', pageIndex, Math.max(0, frameIndexAt(page.frames, atOfX(plotXOf(event)))));
 }
-/** From the keyboard, a lane opens on the page at the failure. */
+/** From the keyboard, a lane opens on the page at the zero: the failure, else the test's start. */
 function openScreenAtFailure(pageIndex: number): void {
   const page = framePages.value[pageIndex];
   if (page) emit('open-frame', pageIndex, Math.max(0, failureFrame(page)));
@@ -342,7 +354,8 @@ function cutArrowPath(side: 'start' | 'end', laneTop: number): string {
 
 const failureX = computed(() => xOf(props.timeline.failureAt));
 const failureInView = computed(
-  () => props.timeline.failureAt >= props.domain.start && props.timeline.failureAt <= props.domain.end,
+  () =>
+    !props.fromStart && props.timeline.failureAt >= props.domain.start && props.timeline.failureAt <= props.domain.end,
 );
 const shadeRect = computed(() => {
   const shade = props.shade;
@@ -351,11 +364,9 @@ const shadeRect = computed(() => {
   return { x, w: Math.max(1, xOf(shade.end) - x) };
 });
 
-// ── Axis ticks (relative to the failure moment) ──────────────────────────────
+// ── Axis ticks (relative to the zero) ────────────────────────────────────────
 const ticks = computed(() => axisTicks(props.domain));
-const tickLabels = computed(() =>
-  axisTickLabels(ticks.value, (at) => formatAxisTick(at, props.timeline.failureAt, props.domain)),
-);
+const tickLabels = computed(() => axisTickLabels(ticks.value, (at) => formatAxisTick(at, zero.value, props.domain)));
 
 // ── Marks and colors ─────────────────────────────────────────────────────────
 // A failure or an error takes the failed outcome color, a warning the warning
@@ -750,6 +761,7 @@ function pauseTitle(pause: TimelinePause): string {
       <!-- Failure marker line -->
       <line
         v-if="failureInView"
+        data-testid="timeline-failure-line"
         :x1="failureX"
         :x2="failureX"
         :y1="TOP"
@@ -771,7 +783,7 @@ function pauseTitle(pause: TimelinePause): string {
       />
 
       <!-- Axis ticks -->
-      <g>
+      <g data-testid="timeline-ticks">
         <text
           v-for="(tick, i) in ticks"
           :key="i"

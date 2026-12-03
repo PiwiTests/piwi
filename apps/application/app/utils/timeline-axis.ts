@@ -12,7 +12,7 @@ export interface TimelineDomain {
 }
 
 /**
- * A moment from the failure, as the Timeline words it. The precision scales with the magnitude: tenths of a second
+ * A moment from the failure (or from another zero: a passing test's start), as the Timeline words it. The precision scales with the magnitude: tenths of a second
  * when close, then whole seconds, minutes and hours, so a far-off moment reads `t+3h`, never `t+10755.8s`.
  */
 export function formatFromFailure(at: number, failureAt: number): string {

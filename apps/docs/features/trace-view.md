@@ -10,9 +10,9 @@ lang: en-US
 
 The trace view reads one execution's Playwright trace: every action the test ran, the page before, at the input of and
 after each one, and what each call did. **Open trace**, atop the [evidence card](./evidence), opens it at
-`/test-run-cases/:id/trace`. The **Screen** tab's list of traces also opens it, beside **Download**. An execution has a
-trace when Playwright kept one (`trace: 'retain-on-failure'` or `'on-first-retry'`, see
-[the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server, and the page reads
+`/test-run-cases/:id/trace`. The **Screen** tab's list of traces also opens it, beside **Download**. Any execution with a
+trace has one, passing ones included: Playwright keeps a trace with `trace: 'on'`, `'retain-on-failure'` or
+`'on-first-retry'` (see [the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server, and the page reads
 it through the dashboard's own routes.
 
 <figure>
@@ -55,9 +55,9 @@ nearest moment it has, and comes back to the one you chose on the next action th
 
 Under the page, the details of the selected action follow the selection:
 
-- **Call**: its title, when it started (from the failure, `t-2.5s`, as the time axis counts) and its duration; the
-  first line of its error; an assertion's matcher, locator, expected and received values; for any other call, its
-  parameters; what it returned.
+- **Call**: its title, when it started (as the time axis counts: from the failure, `t-2.5s`, or from the start of a
+  test that passed) and its duration; the first line of its error; an assertion's matcher, locator, expected and
+  received values; for any other call, its parameters; what it returned.
 - **Log**: its call log, under what the log says: the element the locator resolved to, the states the call waited
   for, its retries, what took its pointer events, the value an assertion last received.
 - **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
@@ -77,8 +77,10 @@ Typed text and anything shaped like a secret are hidden, as everywhere in the da
 
 ## The time axis
 
-For a failed execution, the [Timeline](./evidence#one-execution-diagnosis-first)'s axis sits on top, over the whole test: the page's
-screencast in its Screen lane, then the calls, steps, network, console and dialogs.
+The [Timeline](./evidence#one-execution-diagnosis-first)'s axis sits on top, over the whole test: the page's
+screencast in its Screen lane, then the calls, steps, network, console and dialogs. For a failed execution it marks the
+failure and counts every time from it (`t-2.5s`); for one that passed, it counts from the test's start (`t+0`), and
+the action list does the same.
 
 - **Selecting from the axis:** each step is joined to the trace action it ran as, by its title, its call site and when
   it started, so a step's mark selects its own action, even in a loop. A request, a console entry or a frame of the
