@@ -25,6 +25,7 @@ import {
   DOM_SNAPSHOT_CAP_CHARS,
   extractDomSnapshot,
   snapshotMomentFromQuery,
+  MAX_SCREENCAST_URI_CHARS,
   withCanvasScreencast,
   withPageInteraction,
   type DomSnapshotResult,
@@ -115,13 +116,13 @@ async function loadTraceDomSnapshot(
   const decoder = new TextDecoder();
   const parsed = parseTraceTexts(traceEntries.map((entry) => decoder.decode(entry.data)));
   const data = live ? withLiveSecretsHidden(parsed) : parsed;
-  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames }, at);
+  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames, canvases: childFrames }, at);
   if (result.status !== 'ok' || !result.html) return null;
   // A rendered page's canvases are drawn from the screencast frame nearest it, as the server's are.
   const frameName = childFrames ? result.screencastFrame : undefined;
   if (!frameName) return result;
   const [frame] = await readZipEntries(bytes, (name) => name === frameName);
-  return withCanvasScreencast(result, screencastImageDataUri(frame?.data ?? null));
+  return withCanvasScreencast(result, screencastImageDataUri(frame?.data ?? null, MAX_SCREENCAST_URI_CHARS));
 }
 
 /**

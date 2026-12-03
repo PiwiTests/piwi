@@ -208,13 +208,14 @@ test.describe('DOM snapshot canvases', () => {
     await page.goto(`/api/test-run-cases/${execution}/dom-snapshot-frame?mode=readonly`);
 
     const chart = page.locator('canvas#chart');
-    await expect(chart).toHaveAttribute('title', /^Drawn from the screencast frame nearest this moment/);
-    expect(near([220, 0, 0])(await pixel(chart, 50, 50))).toBe(true);
+    await expect.poll(async () => near([220, 0, 0])(await pixel(chart, 50, 50))).toBe(true);
     expect(near([0, 0, 220])(await pixel(chart, 150, 50))).toBe(true);
+    // Nothing a locator reads is left on the canvas: no title, and the place it was drawn from is taken off.
+    await expect(chart).not.toHaveAttribute('title');
+    await expect(chart).not.toHaveAttribute('data-piwi-canvas-rect');
 
     const inner = page.frameLocator('iframe#child').locator('canvas#inner');
-    await expect(inner).toHaveAttribute('title', /^Drawn from the screencast frame nearest this moment/);
-    expect(near([0, 160, 0])(await pixel(inner, 50, 50))).toBe(true);
+    await expect.poll(async () => near([0, 160, 0])(await pixel(inner, 50, 50))).toBe(true);
     expect(near([240, 200, 0])(await pixel(inner, 150, 50))).toBe(true);
 
     // A child frame scrolled down its own document shows it scrolled.

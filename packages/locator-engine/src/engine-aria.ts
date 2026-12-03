@@ -1284,7 +1284,7 @@ export class DomModel {
     if (tag === 'INPUT' && input.indeterminate) return 'mixed';
     if (tag === 'INPUT' && (input.type === 'checkbox' || input.type === 'radio')) return input.checked;
     if (ARIA_CHECKED_ROLES.includes(this.role(element) || '')) {
-      const checked = element.getAttribute('aria-checked');
+      const checked = element.getAttribute('aria-checked')?.toLowerCase();
       if (checked === 'true') return true;
       if (checked === 'mixed') return 'mixed';
       return false;
@@ -1299,7 +1299,7 @@ export class DomModel {
 
   pressed(element: Element): boolean | 'mixed' {
     if (ARIA_PRESSED_ROLES.includes(this.role(element) || '')) {
-      const pressed = element.getAttribute('aria-pressed');
+      const pressed = element.getAttribute('aria-pressed')?.toLowerCase();
       if (pressed === 'true') return true;
       if (pressed === 'mixed') return 'mixed';
     }
@@ -1317,9 +1317,7 @@ export class DomModel {
   expanded(element: Element): boolean | undefined {
     if (tagNameOf(element) === 'DETAILS') return (element as HTMLDetailsElement).open;
     if (ARIA_EXPANDED_ROLES.includes(this.role(element) || '')) {
-      const expanded = element.getAttribute('aria-expanded');
-      if (expanded === null) return undefined;
-      return expanded === 'true';
+      return ariaBoolean(element.getAttribute('aria-expanded'));
     }
     return undefined;
   }

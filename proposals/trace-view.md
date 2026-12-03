@@ -94,9 +94,10 @@ action's own locator, or one typed there, is counted, outlined and listed on the
 moments, with the chosen match's accessibility snapshot as `ariaSnapshot()` writes it, and the address keeps it
 (`locator=`). The frame of `mode=locate` matches with Piwi Picker's engine, moved into its own package
 (`@piwitests/locator-engine`) and bundled into the frame. G13: a canvas in a rendered page is drawn from the
-screencast frame of its page nearest the snapshot, cropped to where Playwright recorded the canvas (shifted through the
-frames it sits in) over a checkerboard, as the trace viewer draws it, its title saying how far to trust it; the server
-and the demo inline that frame, and every frame mode draws it. F2: `tests/trace-fidelity.spec.ts` opens every moment of
+screencast frame of its page shown nearest the snapshot, cropped to where Playwright recorded the canvas (shifted
+through the frames it sits in) over a checkerboard, chosen and drawn as the trace viewer does; unlike the viewer, Piwi
+sets no title on the canvas, since a locator would read it. The server and the demo inline that frame, and every frame
+mode draws it. F2: `tests/trace-fidelity.spec.ts` opens every moment of
 five fixture traces (1.60 to 1.65) in the bundled trace viewer and in Piwi's DOM view, each without its own marks, and
 holds the two to 0.2% of differing pixels; it found a child frame's own scroll unapplied, which a child frame now
 applies itself. Phase 4 is built. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,

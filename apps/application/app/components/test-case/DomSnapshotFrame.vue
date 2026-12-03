@@ -67,16 +67,31 @@ const iframeStyle = computed(() => {
 // ── The locator tool, in a frame of `mode=locate` ────────────────────────────
 /** Whether the frame's locator tool is listening; it says so once its script ran. */
 const locatorReady = ref(false);
+/** The frame loaded and its locator tool never said it listens: the moment has no page to look in. */
+const locatorMissing = ref(false);
+/** How long after its load the frame has to say its locator tool listens. */
+const LOCATOR_READY_GRACE_MS = 1000;
+let readyCheck: ReturnType<typeof setTimeout> | undefined;
+function frameLoaded(): void {
+  clearTimeout(readyCheck);
+  readyCheck = setTimeout(() => {
+    if (!locatorReady.value) locatorMissing.value = true;
+  }, LOCATOR_READY_GRACE_MS);
+}
 /** The id of the latest question: an answer to an older one is dropped. */
 let asked = 0;
 /** The locator the latest question looked for: choosing another of its matches keeps the answer shown meanwhile. */
 let askedFor = '';
 function askFrame(): void {
+  const request = props.locate;
+  const expression = request?.expression.trim() ?? '';
+  if (locatorMissing.value) {
+    if (request && expression) emit('located', { ok: false, error: 'There is no page at this moment to look in.' });
+    return;
+  }
   const win = iframeRef.value?.contentWindow;
   if (!locatorReady.value || !win) return;
   asked += 1;
-  const request = props.locate;
-  const expression = request?.expression.trim() ?? '';
   if (!request || !expression) {
     askedFor = '';
     win.postMessage({ type: 'piwiLocateClear' }, '*');
@@ -89,7 +104,13 @@ function askFrame(): void {
   win.postMessage({ type: 'piwiLocate', id: asked, ...request, expression }, '*');
 }
 watch(
-  () => [props.locate?.expression, props.locate?.index, props.locate?.testIdAttribute, locatorReady.value],
+  () => [
+    props.locate?.expression,
+    props.locate?.index,
+    props.locate?.testIdAttribute,
+    locatorReady.value,
+    locatorMissing.value,
+  ],
   askFrame,
 );
 onBeforeUnmount(() => emit('located', null));
@@ -98,6 +119,7 @@ function handleMessage(event: MessageEvent) {
   if (!iframeRef.value || event.source !== iframeRef.value.contentWindow) return;
   if (event.data?.type === 'piwiLocatorReady') {
     locatorReady.value = true;
+    locatorMissing.value = false;
     return;
   }
   const result = readLocateAnswer(event.data);
@@ -127,6 +149,7 @@ watch(stageRef, (el) => {
 });
 onMounted(() => window.addEventListener('message', handleMessage));
 onBeforeUnmount(() => {
+  clearTimeout(readyCheck);
   window.removeEventListener('message', handleMessage);
   stageObserver?.disconnect();
 });
@@ -147,6 +170,7 @@ onBeforeUnmount(() => {
         class="bg-white"
         sandbox="allow-scripts"
         :title="title"
+        @load="frameLoaded"
       />
     </div>
   </div>

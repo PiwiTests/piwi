@@ -9,7 +9,6 @@
  */
 import { parseLocatorChain, type LocatorChain } from '@piwitests/core/locator-chain';
 import { createLocatorEngine, type LocatorEngine } from '@piwitests/locator-engine';
-import { normalizeWhiteSpace } from '@piwitests/locator-engine/aria';
 import { ariaSnapshotOf } from '@piwitests/locator-engine/aria-snapshot';
 
 /** How many matches the answer lists and the page outlines. */
@@ -23,7 +22,7 @@ interface LocateMessage {
   /** Echoed in the answer, so the host keeps only the answer to its latest question. */
   id: number;
   expression: string;
-  /** The attribute `getByTestId` reads, as the trace recorded it. */
+  /** The attribute `getByTestId` reads, as the trace recorded it: several are separated by commas. */
   testIdAttribute?: string;
   /** The match chosen, from 0. */
   index?: number;
@@ -41,13 +40,38 @@ function addedByPiwi(element: Element): boolean {
 
 /** An engine for one query: it keeps what it read of the page, which the frame's own scripts change between queries. */
 function engineFor(attribute: string): LocatorEngine {
-  return createLocatorEngine(document, { testIdAttributes: [attribute], ignore: addedByPiwi });
+  return createLocatorEngine(document, { testIdAttributes: attribute.split(','), ignore: addedByPiwi });
 }
 
+/** The boxes scrolled to show a match, with the offsets the snapshot gave them. */
+let scrolled: Array<{ box: Element; top: number; left: number }> = [];
+
+function restoreScrollers(): void {
+  for (const { box, top, left } of scrolled.reverse()) {
+    box.scrollTop = top;
+    box.scrollLeft = left;
+  }
+  scrolled = [];
+}
+
+/** Takes the outlines off and scrolls the boxes a match was shown in back to where the snapshot had them. */
 function clearOutlines(): void {
   shown?.host.remove();
   shown = null;
+  restoreScrollers();
 }
+
+/** The outline layer's backdrop stays clear whatever the page's own `::backdrop` rules say. */
+function clearBackdrop(): void {
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(`#${OUTLINE_HOST}::backdrop{background:none!important;backdrop-filter:none!important}`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  } catch {
+    // Without constructed style sheets, a page's backdrop rule reaches the outline layer.
+  }
+}
+clearBackdrop();
 
 /** Each outline placed over its match as the page lays out now, in the viewport: a hidden match has none. */
 function placeOutlines(): void {
@@ -82,7 +106,7 @@ function placeOutlines(): void {
  * scroll moves them.
  */
 function drawOutlines(matches: Element[], chosen: number): void {
-  clearOutlines();
+  shown?.host.remove();
   const host = document.createElement('div');
   host.id = OUTLINE_HOST;
   host.setAttribute('aria-hidden', 'true');
@@ -115,13 +139,16 @@ try {
   // Without a ResizeObserver, the outlines follow scrolls and resizes alone.
 }
 
-/** Scrolls each scrolling box around `element`, inside the page, until it shows it. */
+/** Scrolls each scrolling box around `element`, inside the page, until it shows it, keeping where each was. */
 function revealInScrollers(element: Element): void {
   const page = document.scrollingElement;
   for (let box = parentOf(element); box && box !== page && box !== document.body; box = parentOf(box)) {
     if (box.scrollHeight <= box.clientHeight && box.scrollWidth <= box.clientWidth) continue;
     const outer = box.getBoundingClientRect();
     const inner = element.getBoundingClientRect();
+    const hidden =
+      inner.top < outer.top || inner.bottom > outer.bottom || inner.left < outer.left || inner.right > outer.right;
+    if (hidden) scrolled.push({ box, top: box.scrollTop, left: box.scrollLeft });
     if (inner.top < outer.top || inner.bottom > outer.bottom) {
       box.scrollTop += inner.top - outer.top - Math.max(0, (outer.height - inner.height) / 2);
     }
@@ -140,7 +167,7 @@ function parentOf(element: Element): Element | null {
 
 function describe(located: LocatorEngine, element: Element) {
   const role = located.model.role(element);
-  const text = normalizeWhiteSpace(element.textContent ?? '');
+  const text = located.model.text(element).normalized;
   return {
     tag: element.localName,
     role: role && role !== 'generic' ? role : null,
@@ -169,6 +196,7 @@ function locate(message: LocateMessage): void {
     const chosen = Math.min(Math.max(message.index ?? 0, 0), Math.max(matches.length - 1, 0));
     const current = matches[chosen];
     const visibleChosen = !!current && described[chosen]!.visible;
+    restoreScrollers();
     if (current && visibleChosen) revealInScrollers(current);
     drawOutlines(
       matches.filter((_, i) => described[i]!.visible),

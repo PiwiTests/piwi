@@ -65,6 +65,10 @@
     <div role="none">Plain none</div>
     <div role="invalid-role button">First valid token</div>
     <div role="  switch  " aria-checked="false">Padded role</div>
+    <!-- States written in another case, as some templates write a boolean -->
+    <button type="button" aria-expanded="True">Capital expanded</button>
+    <button type="button" aria-pressed="TRUE">Capital pressed</button>
+    <div role="checkbox" aria-checked="True">Capital checked</div>
     <ol role="presentation">
       <li>Inherits presentation</li>
     </ol>

@@ -31,6 +31,7 @@ interface AriaNode {
   level?: number;
   pressed?: boolean | 'mixed';
   selected?: boolean;
+  ariaHidden?: boolean;
 }
 
 const TEXT_NODE = 3;
@@ -95,6 +96,7 @@ function toAriaNode(model: DomModel, element: Element): AriaNode | null {
   if (ARIA_LEVEL_ROLES.includes(role)) node.level = model.level(element);
   if (ARIA_PRESSED_ROLES.includes(role)) node.pressed = model.pressed(element);
   if (ARIA_SELECTED_ROLES.includes(role)) node.selected = model.selected(element);
+  if (element.getAttribute('aria-hidden')?.toLowerCase() === 'true') node.ariaHidden = true;
   if (element.nodeName === 'INPUT' || element.nodeName === 'TEXTAREA') {
     const type = (element as HTMLInputElement).type;
     if (type !== 'checkbox' && type !== 'radio' && type !== 'file') {
@@ -173,8 +175,10 @@ function joinText(node: AriaNode): void {
     if (typeof child === 'string') {
       buffer.push(child);
     } else {
-      flush();
       joinText(child);
+      // An empty generic node with no name says nothing: Playwright leaves it out, and joins the text around it.
+      if (child.role === 'generic' && !child.name && !child.children.length) continue;
+      flush();
       children.push(child);
     }
   }
@@ -234,6 +238,7 @@ function nodeKey(node: AriaNode): string {
   if (node.pressed === 'mixed') key += ' [pressed=mixed]';
   if (node.pressed === true) key += ' [pressed]';
   if (node.selected === true) key += ' [selected]';
+  if (node.ariaHidden) key += ' [aria-hidden]';
   return key;
 }
 

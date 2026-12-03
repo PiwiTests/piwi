@@ -116,6 +116,12 @@ export interface RenderOptions {
    * document, so it keeps its address either way.
    */
   childFrames?: boolean;
+  /**
+   * Called for each canvas rendered. With it, each canvas carries its recorded place in the page's viewport
+   * (`CANVAS_RECT_ATTR`), shifted through the frames it sits in, for the rendered page views to draw it from a
+   * screencast frame (`drawSnapshotCanvases`).
+   */
+  onCanvas?: () => void;
 }
 
 /** How deep child frames are rendered: a frame nested deeper shows empty. */
@@ -363,7 +369,7 @@ export function renderSnapshotHtml(
   snapshotName: string,
   options: RenderOptions = {},
 ): string | null {
-  const { dropStyles = false, onUnresolved, onTooLarge, childFrames = false } = options;
+  const { dropStyles = false, onUnresolved, onTooLarge, childFrames = false, onCanvas } = options;
   const target =
     snapshots.find((s) => s.snapshotName === snapshotName && s.isMainFrame !== false) ??
     snapshots.find((s) => s.snapshotName === snapshotName);
@@ -533,6 +539,7 @@ export function renderSnapshotHtml(
       // A shadow root is recorded as a `template` first in its host; as a
       // declarative shadow root, the browser attaches it while parsing.
       if (tagUpper === 'TEMPLATE' && attrs[LIVE.shadowRoot] !== undefined) open += ' shadowrootmode="open"';
+      if (tagUpper === 'CANVAS') onCanvas?.();
       for (const [name, value] of renderedAttributes(tagUpper, attrs, isTargetMark, offset)) {
         if (child && CHILD_FRAME_OWN_ATTRS.has(name.toLowerCase())) continue;
         open += ` ${name}="${escapeAttr(value)}"`;
@@ -577,7 +584,7 @@ export function renderSnapshotHtml(
   };
 
   try {
-    return renderFrame(target, [], { x: 0, y: 0 }) || null;
+    return renderFrame(target, [], onCanvas ? { x: 0, y: 0 } : null) || null;
   } catch (error) {
     if (error instanceof RenderTooLarge) onTooLarge?.();
     return null;
@@ -655,6 +662,8 @@ export interface SanitizeOptions {
 export interface SnapshotViewOptions extends SanitizeOptions {
   /** Render each child frame into the iframe that shows it (`RenderOptions.childFrames`). */
   childFrames?: boolean;
+  /** Called for each canvas rendered, which then carries its place (`RenderOptions.onCanvas`). */
+  onCanvas?: () => void;
 }
 
 /**
@@ -1019,16 +1028,23 @@ function renderStyledOrLean(
   onTooLarge?: () => void,
 ): { html: string; truncated: boolean } | null {
   let tooLarge = false;
-  const { childFrames } = options;
+  const { childFrames, onCanvas } = options;
   const styled = renderSnapshotHtml(snapshots, snapshotName, {
     onUnresolved,
     onTooLarge: () => (tooLarge = true),
     childFrames,
+    onCanvas,
   });
   if (!styled && !tooLarge) return null;
   const result = styled ? sanitizeDomSnapshot(styled, capChars, options) : null;
   if (result && !result.truncated) return result;
-  const lean = renderSnapshotHtml(snapshots, snapshotName, { dropStyles: true, onUnresolved, onTooLarge, childFrames });
+  const lean = renderSnapshotHtml(snapshots, snapshotName, {
+    dropStyles: true,
+    onUnresolved,
+    onTooLarge,
+    childFrames,
+    onCanvas,
+  });
   return lean ? sanitizeDomSnapshot(lean, capChars, options) : result;
 }
 
@@ -1040,12 +1056,13 @@ function renderStyledOrLean(
  * none, so the page-side action it drove stands in, in the same order. Finally
  * the frame's last recorded snapshot (final page state). `at` names one
  * action's snapshot to render first — the DOM beside a screenshot of the same
- * moment; with `exact`, that one or none.
+ * moment; with `exact`, that one or none. With `canvases`, each canvas carries its place, and a page holding one names
+ * the screencast frame to draw it from (`screencastFrame`).
  */
 export function extractDomSnapshot(
   data: ParsedTraceData,
   capChars: number,
-  options: SnapshotViewOptions = {},
+  options: Omit<SnapshotViewOptions, 'onCanvas'> & { canvases?: boolean } = {},
   at?: SnapshotMoment,
 ): DomSnapshotResult {
   if (data.frameSnapshots.length === 0) return { status: 'no-snapshot' };
@@ -1084,8 +1101,12 @@ export function extractDomSnapshot(
   const fallback = at?.exact ? [] : failureCandidates;
   const candidates = asked ? [asked, ...fallback] : fallback;
 
+  const { canvases, ...view } = options;
+  let canvas = false;
+  const onCanvas = canvases ? () => (canvas = true) : undefined;
   for (const name of candidates) {
-    const result = renderSanitizedSnapshot(data.frameSnapshots, name, capChars, options);
+    canvas = false;
+    const result = renderSanitizedSnapshot(data.frameSnapshots, name, capChars, { ...view, onCanvas });
     if (!result) continue;
     // The viewport of the snapshot we rendered (main frame preferred, mirroring
     // renderSnapshotHtml) so the client can render it at its true proportions.
@@ -1097,8 +1118,7 @@ export function extractDomSnapshot(
     const html = pointer
       ? result.html.replace(/<html\b/i, `<html data-piwi-pointer="${pointer.x},${pointer.y}"`)
       : result.html;
-    const screencastFrame =
-      rendered && html.includes(CANVAS_RECT_ATTR) ? nearestScreencastFrame(data.screencastFrames, rendered) : null;
+    const screencastFrame = rendered && canvas ? nearestScreencastFrame(data.screencastFrames, rendered) : null;
     return {
       status: 'ok',
       html,
@@ -1116,19 +1136,29 @@ export function extractDomSnapshot(
 
 /**
  * The screencast frame of a snapshot's page nearest the moment it was taken, by its archive entry: the image a canvas
- * of that page is drawn from, as Playwright's trace viewer draws it. Null when the snapshot names no page or no time,
- * or the trace holds no frame of that page.
+ * of that page is drawn from, chosen as Playwright's trace viewer chooses it. The snapshot's wall-clock time is matched
+ * with each frame's swap time when it has one and the page's first frame has one too, else its monotonic time with each
+ * frame's; of two frames as near, the later one in the trace. Null when the snapshot names no page or no time, or the
+ * trace holds no frame of that page.
  */
 export function nearestScreencastFrame(
   frames: readonly TraceScreencastFrame[],
-  snapshot: Pick<TraceFrameSnapshot, 'pageId' | 'timestamp'>,
+  snapshot: Pick<TraceFrameSnapshot, 'pageId' | 'timestamp' | 'wallTime'>,
 ): string | null {
-  const { pageId, timestamp } = snapshot;
-  if (!pageId || typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null;
+  const { pageId } = snapshot;
+  if (!pageId) return null;
+  const ofPage = frames.filter((frame) => frame.pageId === pageId);
+  const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+  const byWallTime = finite(snapshot.wallTime) && finite(ofPage[0]?.frameSwapWallTime);
+  const at = byWallTime ? snapshot.wallTime : snapshot.timestamp;
+  if (!finite(at)) return null;
   let nearest: TraceScreencastFrame | null = null;
-  for (const frame of frames) {
-    if (frame.pageId !== pageId) continue;
-    if (!nearest || Math.abs(frame.timestamp - timestamp) < Math.abs(nearest.timestamp - timestamp)) nearest = frame;
+  let distance = Infinity;
+  for (const frame of ofPage) {
+    const time = byWallTime ? frame.frameSwapWallTime : frame.timestamp;
+    if (!finite(time) || Math.abs(time - at) > distance) continue;
+    nearest = frame;
+    distance = Math.abs(time - at);
   }
   return nearest?.file ?? null;
 }

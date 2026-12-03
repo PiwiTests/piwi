@@ -81,6 +81,8 @@ async function piwiShot(context: BrowserContext, execution: number, moment: Mome
   await page.setViewportSize(viewport);
   await page.goto(`/api/test-run-cases/${execution}/dom-snapshot-frame?${query}`);
   await page.waitForLoadState('load');
+  // A moment Piwi renders nothing of is served an empty document, which a sparse page could pass for.
+  expect(await page.title(), `Piwi renders ${moment.phase} ${moment.id}`).not.toBe('No snapshot');
   for (const frame of page.frames()) {
     await frame.evaluate(() => {
       for (const mark of document.querySelectorAll('#__piwi_pointer, [data-piwi-target-mark]')) mark.remove();
@@ -96,9 +98,21 @@ async function piwiShot(context: BrowserContext, execution: number, moment: Mome
   return shot(page);
 }
 
-/** The page once its canvases are drawn, which waits on an image to load in both. */
+/**
+ * The page once its canvases are drawn: both draw each one when the screencast image has loaded, over a checkerboard,
+ * so a canvas is drawn once its first pixel is painted. A canvas left blank is waited on for a while, then shot as it
+ * is, for the comparison to tell.
+ */
 async function shot(page: Page): Promise<Buffer> {
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 100))));
+  for (const frame of page.frames()) {
+    const drawn = () =>
+      [...document.querySelectorAll('canvas')].every((canvas) => {
+        const context = canvas.getContext('2d');
+        return !context || !canvas.width || !canvas.height || context.getImageData(0, 0, 1, 1).data[3]! > 0;
+      });
+    await frame.waitForFunction(drawn, undefined, { timeout: 5_000 }).catch(() => {});
+  }
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const png = await page.screenshot();
   await page.close();
   return png;

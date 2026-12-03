@@ -206,7 +206,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         timestamp: read("the frame's place on the time axis"),
         width: read("the frame's size"),
         height: read("the frame's size"),
-        frameSwapWallTime: ignored('a frame is placed by its monotonic timestamp'),
+        frameSwapWallTime: read('the time a snapshot is matched with, to draw its canvases from the nearest frame'),
       },
     },
     console: {
@@ -253,7 +253,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
       doctype: read("the document's doctype"),
       viewport: read('the size the page is shown at'),
       timestamp: read('the screencast frame nearest it, which its canvases are drawn from'),
-      wallTime: ignored('its monotonic timestamp places it'),
+      wallTime: read('the screencast frame nearest it, matched by wall-clock time as the trace viewer does'),
       collectionTime: ignored('how long Playwright took to take the snapshot'),
       resourceOverrides: ignored('a stylesheet the page changed after loading it is inlined as it was fetched'),
     },

@@ -439,6 +439,9 @@ on time</textarea>
           <ol class="before"><li>One</li><li>- Two</li><li>123</li><li>yes</li></ol>
           <table><tr><th>Name</th><th>Price</th></tr><tr><td>Mug</td><td>8</td></tr></table>
           <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Logo"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+          <div id="states"><button aria-expanded="True">Capital</button><div role="checkbox" aria-checked="TRUE">Agree</div></div>
+          <div id="generics">Before<div role="generic"> </div><span role="generic"></span><div role="generic"><img alt=""></div>after</div>
+          <p class="contents" aria-hidden="true">Hidden contents</p>
           <div id="owner" aria-owns="owned">Owner</div>
           <div id="host"></div>
         </main>
@@ -452,7 +455,18 @@ on time</textarea>
     await page.goto(`${ORIGIN}/aria.html`);
     await page.addScriptTag({ path: await engineBundle() });
     const cases: Array<[string, string]> = [['aria.html', 'body']];
-    for (const selector of ['#main', '#form', 'nav', 'ol', 'table', 'details', '#owner', '#host']) {
+    for (const selector of [
+      '#main',
+      '#form',
+      'nav',
+      'ol',
+      'table',
+      'details',
+      '#states',
+      '#generics',
+      '#owner',
+      '#host',
+    ]) {
       cases.push(['aria.html', selector]);
     }
     const mismatches: string[] = [];

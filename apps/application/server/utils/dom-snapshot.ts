@@ -23,6 +23,7 @@ import {
   inlineImageSources,
   mediaMatchesViewport,
   maskCssText,
+  MAX_SCREENCAST_URI_CHARS,
   withCanvasScreencast,
   withPageInteraction,
   type DomSnapshotResult,
@@ -276,7 +277,11 @@ export async function getTraceDomSnapshot(
   if (!events) return { status: 'no-trace' };
 
   // The rendered page views keep the page's inline images and render its child frames; text consumers get neither.
-  const view = { keepInlineImages: options.inlineStyles, childFrames: options.inlineStyles };
+  const view = {
+    keepInlineImages: options.inlineStyles,
+    childFrames: options.inlineStyles,
+    canvases: options.inlineStyles,
+  };
   const result = extractDomSnapshot(events.parsed, capChars, view, options.at);
   if (!options.inlineStyles) return result;
   const assets = storedTraceAssets(blobPath, events.resourcesByUrl);
@@ -294,7 +299,7 @@ async function withStoredScreencast(result: DomSnapshotResult, blobPath: string)
   if (!result.screencastFrame) return result;
   try {
     const frame = await getTraceFrameFromBlob(blobPath, result.screencastFrame);
-    return withCanvasScreencast(result, screencastImageDataUri(frame?.bytes ?? null));
+    return withCanvasScreencast(result, screencastImageDataUri(frame?.bytes ?? null, MAX_SCREENCAST_URI_CHARS));
   } catch {
     return result;
   }

@@ -390,7 +390,6 @@ export function restoreSnapshotState(child) {
     });
   }
   scroll();
-  if (child) g.addEventListener('load', scroll);
   markTargets();
   // Images change scroll heights as they load, so the offsets apply again then.
   g.addEventListener('load', scroll);
@@ -432,11 +431,19 @@ export function restoreSnapshotState(child) {
   function markUp(el, attr) {
     for (; el; el = el.parentElement || (el.parentNode && el.parentNode.host)) el.setAttribute(attr, '');
   }
-  // A style the page's own rules come after, in the root (document or shadow root) holding `el`.
+  // A rule the page's own rules come after, in the root (document or shadow root) holding `el`: first in the root's
+  // first style sheet, which adds no element a locator could count, else in a style element of its own, first.
   function addStyle(el, css) {
+    var root = el.getRootNode ? el.getRootNode() : doc;
+    try {
+      var first = root.styleSheets && root.styleSheets[0];
+      if (first && !first.disabled && !first.media.length) {
+        first.insertRule(css, 0);
+        return;
+      }
+    } catch (err) {}
     var style = doc.createElement('style');
     style.textContent = css;
-    var root = el.getRootNode ? el.getRootNode() : doc;
     if (root === doc) (doc.head || doc.documentElement).prepend(style);
     else root.prepend(style);
   }
@@ -578,10 +585,12 @@ export function restoreSnapshotState(child) {
 /**
  * Each canvas of the page drawn from the screencast frame nearest the snapshot, as Playwright's trace viewer draws it:
  * a snapshot holds no canvas's pixels, so a canvas whose place in the page's viewport was recorded
- * (`data-piwi-canvas-rect`) first shows a checkerboard, then the frame's image cropped to that place. The image comes
- * from `data-piwi-screencast` on the top document (with `data-piwi-viewport`, the viewport it shows), or, in a child
- * frame (`child`), from its parent's `piwiScreencast` message, and goes on to each child frame in turn. Each canvas's
- * title says how it was drawn. Serialized with `String(...)`, never run in this module.
+ * (`data-piwi-canvas-rect`, read and taken off) shows a checkerboard under the frame's image cropped to that place,
+ * once the image loaded; one placed past the viewport's right or bottom edge stays blank. With no image, or one that
+ * does not load, every canvas shows the checkerboard alone. The image comes from `data-piwi-screencast` on the top
+ * document (with `data-piwi-viewport`, the viewport it shows), or, in a child frame (`child`), from its parent's
+ * `piwiScreencast` message, and goes on to each child frame holding a canvas. Serialized with `String(...)`, never run
+ * in this module.
  */
 export function drawSnapshotCanvases(child) {
   try {
@@ -599,15 +608,16 @@ export function drawSnapshotCanvases(child) {
       }
       return found;
     };
-    var canvases = find('canvas[data-piwi-canvas-rect]');
-    var frames = find('iframe');
+    var canvases = find('canvas');
+    var frames = find('iframe').filter(function (frame) {
+      return /canvas/i.test(frame.getAttribute('srcdoc') || '');
+    });
     if (!canvases.length && !frames.length) return;
-
-    var NONE = 'No screencast frame of this page was recorded to draw this canvas from.';
-    var UNREAD = 'The screencast frame to draw this canvas from could not be read.';
-    var OUTSIDE = 'This canvas was outside the viewport: no screencast frame shows it.';
-    var PARTIAL = 'Drawn in part from the screencast frame nearest this moment: the canvas reached past the viewport.';
-    var DRAWN = 'Drawn from the screencast frame nearest this moment, at the screencast’s resolution.';
+    var places = canvases.map(function (canvas) {
+      var rect = (canvas.getAttribute('data-piwi-canvas-rect') || '').split(',').map(Number);
+      canvas.removeAttribute('data-piwi-canvas-rect');
+      return rect.length === 4 && !rect.some(isNaN) ? rect : null;
+    });
 
     var checkerboard = function (canvas) {
       var context = canvas.getContext('2d');
@@ -625,20 +635,25 @@ export function drawSnapshotCanvases(child) {
       context.fillRect(0, 0, canvas.width, canvas.height);
       return context;
     };
-    for (var c = 0; c < canvases.length; c++) {
-      try {
-        checkerboard(canvases[c]);
-        canvases[c].title = NONE;
-      } catch (err) {}
-    }
+    var failed = function () {
+      for (var i = 0; i < canvases.length; i++) {
+        try {
+          checkerboard(canvases[i]);
+        } catch (err) {}
+      }
+    };
 
-    var drawn = false;
+    var done = false;
     var draw = function (src, width, height) {
-      if (drawn || typeof src !== 'string' || src.indexOf('data:image/') !== 0 || !(width > 0 && height > 0)) return;
-      drawn = true;
+      if (done) return;
+      done = true;
+      var usable = typeof src === 'string' && src.indexOf('data:image/') === 0 && width > 0 && height > 0;
       var send = function (frame) {
         try {
-          frame.contentWindow.postMessage({ type: 'piwiScreencast', src: src, width: width, height: height }, '*');
+          var message = usable
+            ? { type: 'piwiScreencast', src: src, width: width, height: height }
+            : { type: 'piwiScreencast', src: null };
+          frame.contentWindow.postMessage(message, '*');
         } catch (err) {}
       };
       for (var f = 0; f < frames.length; f++) {
@@ -646,21 +661,19 @@ export function drawSnapshotCanvases(child) {
         send(frames[f]);
       }
       if (!canvases.length) return;
+      if (!usable) return failed();
       var image = new Image();
       image.onload = function () {
         for (var i = 0; i < canvases.length; i++) {
           try {
-            var canvas = canvases[i];
-            var rect = canvas.getAttribute('data-piwi-canvas-rect').split(',').map(Number);
-            if (rect.length !== 4 || rect.some(isNaN)) continue;
+            var rect = places[i];
+            if (!rect) continue;
             var left = rect[0] / width;
             var top = rect[1] / height;
             var right = rect[2] / width;
             var bottom = rect[3] / height;
-            if (left > 1 || top > 1 || right < 0 || bottom < 0) {
-              canvas.title = OUTSIDE;
-              continue;
-            }
+            if (left > 1 || top > 1) continue;
+            var canvas = canvases[i];
             var context = checkerboard(canvas);
             if (!context) continue;
             var w = image.naturalWidth;
@@ -676,13 +689,10 @@ export function drawSnapshotCanvases(child) {
               canvas.width,
               canvas.height,
             );
-            canvas.title = left < 0 || top < 0 || right > 1 || bottom > 1 ? PARTIAL : DRAWN;
           } catch (err) {}
         }
       };
-      image.onerror = function () {
-        for (var i = 0; i < canvases.length; i++) canvases[i].title = UNREAD;
-      };
+      image.onerror = failed;
       image.src = src;
     };
 
