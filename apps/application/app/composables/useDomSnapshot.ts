@@ -1,10 +1,10 @@
 import type { MaybeRefOrGetter } from 'vue';
 import { buildReadonlyDocument } from '~/utils/snapshot-picker-script';
 
-/** One trace action's snapshot moment: the page before it ran, or after it. */
+/** One trace action's snapshot moment: the page before it ran, at its input, or after it. */
 export interface DomSnapshotMoment {
   callId: string;
-  phase: 'before' | 'after';
+  phase: 'before' | 'action' | 'after';
   /** That moment's page or none: never the failure-time page in its place. */
   exact?: boolean;
 }

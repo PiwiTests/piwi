@@ -911,6 +911,26 @@ export function capturingAction(actions: readonly TraceAction[], callId: string)
   return captured ?? ranFor ?? runner;
 }
 
+/** A frame snapshot's action and phase: from its own fields, else from its `<phase>@<callId>` name. */
+export function frameSnapshotMoment(snapshot: TraceFrameSnapshot): { callId: string; phase: string } | null {
+  if (snapshot.callId && snapshot.phase) return { callId: snapshot.callId, phase: snapshot.phase };
+  const name = snapshot.snapshotName;
+  const at = name ? name.indexOf('@') : -1;
+  if (!name || at <= 0) return null;
+  // Before 1.63 the snapshot at the input is named `input@…`; it is the `action` phase.
+  const phase = name.slice(0, at);
+  return { phase: phase === 'input' ? 'action' : phase, callId: name.slice(at + 1) };
+}
+
+/** The name of the snapshot of an action's page at its input (`action@…`, `input@…` before 1.63), or undefined. */
+export function inputSnapshotName(snapshots: readonly TraceFrameSnapshot[], callId: string): string | undefined {
+  const at = (s: TraceFrameSnapshot) => {
+    const moment = frameSnapshotMoment(s);
+    return moment?.phase === 'action' && moment.callId === callId && !!s.snapshotName;
+  };
+  return (snapshots.find((s) => at(s) && s.isMainFrame !== false) ?? snapshots.find(at))?.snapshotName;
+}
+
 /** Whether an action holds a screenshot, an accessibility tree or a pointer of its own. */
 function holdsCapture(action: TraceAction): boolean {
   return !!(

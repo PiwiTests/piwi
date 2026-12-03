@@ -109,8 +109,9 @@ test.describe('Trace view', () => {
     await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     const pane = page.locator('[data-shot="trace-action-page"]');
 
-    // The DOM is rendered before and after the action; its input-time page shows as a screenshot and a tree.
-    await expect(pane.getByRole('button', { name: 'Action' })).toBeDisabled();
+    // The DOM at the action's input, as the trace captured it while the click was under way.
+    await pane.getByRole('button', { name: 'Action' }).click();
+    await expect(pane.locator('iframe')).toHaveAttribute('src', /phase=action&exact=1/);
     await pane.getByRole('button', { name: 'Screenshot' }).click();
     await pane.getByRole('button', { name: 'Action' }).click();
     await expect(pane.locator('img')).toHaveAttribute('src', /trace-snapshot\?callId=[^&]+&kind=screen&phase=action$/);

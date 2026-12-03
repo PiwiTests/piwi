@@ -45,8 +45,7 @@ The screenshots and the trees are in a trace recorded with `snapshots.screen` an
 
 **Before**, **Action** and **After** choose the moment: before the action, at its input (an action that types or
 clicks), or after it. A moment the trace captured nothing of is off, and the view says so rather than showing another
-moment's page. The DOM is rendered before and after an action; its page at the input shows as its screenshot and
-tree.
+moment's page.
 
 - **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
   it.

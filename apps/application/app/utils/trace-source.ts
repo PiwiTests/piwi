@@ -26,8 +26,8 @@ export interface TraceSource {
   model(): Promise<TraceModelResponse>;
   /** One action in detail: its arguments, call log, error, stack and what it returned. */
   action(id: string): Promise<TraceActionResponse>;
-  /** The page as the trace captured it before or after an action, rendered read-only; null when it captured none. */
-  snapshotDocument(id: string, phase: 'before' | 'after'): Promise<SnapshotDocument | null>;
+  /** The page as the trace captured it at a moment of an action, rendered read-only; null when it captured none. */
+  snapshotDocument(id: string, phase: TraceSnapshotPhase): Promise<SnapshotDocument | null>;
   /** The URL of the screenshot the trace took of an action's page at a moment; null when it took none. */
   screenshot(id: string, phase: TraceSnapshotPhase): Promise<string | null>;
   /** The accessibility tree the trace captured of an action's page at a moment, as ARIA text; null when it has none. */

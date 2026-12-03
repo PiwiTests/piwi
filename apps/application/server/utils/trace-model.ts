@@ -34,6 +34,7 @@ import type {
 } from '../../types/api';
 import { readAssertion, shownStart } from './trace-call-values';
 import {
+  frameSnapshotMoment,
   SHOWN_CONTEXT_OPTIONS,
   type ParsedTraceData,
   type TraceAction,
@@ -78,17 +79,6 @@ function firstLine(text: string | undefined): string | undefined {
   if (!text) return undefined;
   const line = hideSecretsInError(stripAnsi(text)).split('\n')[0]!.trim();
   return line ? cutText(line, 500) : undefined;
-}
-
-/** A frame snapshot's action and phase: from its own fields, else from its `<phase>@<callId>` name. */
-function snapshotMoment(snapshot: ParsedTraceData['frameSnapshots'][number]): { callId: string; phase: string } | null {
-  if (snapshot.callId && snapshot.phase) return { callId: snapshot.callId, phase: snapshot.phase };
-  const name = snapshot.snapshotName;
-  const at = name ? name.indexOf('@') : -1;
-  if (!name || at <= 0) return null;
-  // Before 1.63 the snapshot at the input is named `input@…`; it is the `action` phase.
-  const phase = name.slice(0, at);
-  return { phase: phase === 'input' ? 'action' : phase, callId: name.slice(at + 1) };
 }
 
 const PHASES: readonly TraceSnapshotPhase[] = ['before', 'action', 'after'];
@@ -136,7 +126,7 @@ function domMoments(parsed: ParsedTraceData): Map<string, { phases: Set<TraceSna
   const moments = new Map<string, { phases: Set<TraceSnapshotPhase>; pageId?: string }>();
   for (const snapshot of parsed.frameSnapshots) {
     if (snapshot.isMainFrame === false) continue;
-    const moment = snapshotMoment(snapshot);
+    const moment = frameSnapshotMoment(snapshot);
     if (!moment || !(PHASES as readonly string[]).includes(moment.phase)) continue;
     const entry = moments.get(moment.callId) ?? moments.set(moment.callId, { phases: new Set() }).get(moment.callId)!;
     entry.phases.add(moment.phase as TraceSnapshotPhase);

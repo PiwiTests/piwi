@@ -96,6 +96,9 @@ describe('storedTraceSource', () => {
     expect(await source.snapshotDocument('call@1', 'after')).toEqual({
       url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=after&exact=1',
     });
+    expect(await source.snapshotDocument('call@2', 'action')).toEqual({
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%402&phase=action&exact=1',
+    });
     expect(source.image('page@1-1.jpeg')).toBe('/piwi/api/test-run-cases/7/trace-frame?name=page%401-1.jpeg');
   });
 
@@ -103,7 +106,7 @@ describe('storedTraceSource', () => {
     const { fetch, calls } = fakeFetch({ 'trace-model': MODEL });
     const source = storedTraceSource(7, { fetch, baseURL: '/', demo: true });
     expect(await source.snapshotDocument('call@2', 'before')).toBeNull();
-    // A capture at the action's input is not its page after it: the routes render no `action` phase.
+    // A capture at the action's input is not its page after it.
     expect(await source.snapshotDocument('call@2', 'after')).toBeNull();
     expect(await source.snapshotDocument('call@3', 'after')).toBeNull();
     expect(await source.snapshotDocument('call@9', 'after')).toBeNull();

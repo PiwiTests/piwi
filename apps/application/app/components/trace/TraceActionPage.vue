@@ -28,6 +28,8 @@ const emit = defineEmits<{ 'update:phase': [phase: SnapshotPhase] }>();
 
 const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
 const NOUNS: Record<TracePageView, string> = { screenshot: 'screenshot', dom: 'page', aria: 'accessibility tree' };
+/** How the picker names the moment, before the action's title. */
+const PICKER_WORDS: Record<SnapshotPhase, string> = { before: 'before', action: 'at the input of', after: 'after' };
 const MOMENT_WORDS: Record<SnapshotPhase, string> = {
   before: 'before this action',
   action: 'at this action’s input',
@@ -42,13 +44,13 @@ watch(
   },
 );
 
-/** The moments the selected action has something of in the view shown. The DOM is rendered before and after it. */
+/** The moments the selected action has something of in the view shown. */
 const available = computed<SnapshotPhase[]>(() => {
   const has = props.action?.has;
   if (!has) return [];
   if (view.value === 'screenshot') return has.screen;
   if (view.value === 'aria') return has.aria;
-  return has.dom.filter((phase) => phase !== 'action');
+  return has.dom;
 });
 
 const document = ref<SnapshotDocument | null>(null);
@@ -71,7 +73,7 @@ watch(
     loading.value = true;
     try {
       if (shown === 'dom') {
-        const answer = phase === 'action' ? null : await source.snapshotDocument(id, phase);
+        const answer = await source.snapshotDocument(id, phase);
         if (ask === asked) document.value = answer;
       } else if (shown === 'screenshot') {
         const answer = await source.screenshot(id, phase);
@@ -95,18 +97,13 @@ const shownTitle = computed(
 const empty = computed(() => {
   if (!props.views.length) return 'The trace was recorded without snapshots or screenshots, so it holds no page.';
   if (failed.value) return `The ${NOUNS[view.value]} could not be loaded.`;
-  if (view.value === 'dom' && props.phase === 'action' && props.action?.has.dom.includes('action')) {
-    return 'The page at this action’s input shows as its screenshot and accessibility tree.';
-  }
   return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[props.phase]}.`;
 });
 
 // ── Actions ──────────────────────────────────────────────────────────────────
 const picking = ref(false);
 const pickAt = computed<DomSnapshotMoment | null>(() =>
-  props.action && document.value && props.phase !== 'action'
-    ? { callId: props.action.id, phase: props.phase, exact: true }
-    : null,
+  props.action && document.value ? { callId: props.action.id, phase: props.phase, exact: true } : null,
 );
 
 /** An inline document opens from a URL of its own, let go when the next one is made or the pane goes. */
@@ -227,7 +224,7 @@ const { copy, copied } = useCopy();
       v-model:open="picking"
       :test-runs-case-id="testRunsCaseId"
       :at="pickAt"
-      :at-words="action ? { words: phase === 'before' ? 'before' : 'after', title: action.title } : null"
+      :at-words="action ? { words: PICKER_WORDS[phase], title: action.title } : null"
       :failing-locator="null"
     />
   </div>

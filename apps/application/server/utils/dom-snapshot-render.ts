@@ -26,6 +26,7 @@ import { sanitizePageInteraction } from '#shared/page-interaction';
 import { CHILD_FRAME_OWN_ATTRS, FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
 import {
   capturingAction,
+  inputSnapshotName,
   pageActionOf,
   type ParsedTraceData,
   type TraceAction,
@@ -869,7 +870,8 @@ export interface DomSnapshotResult {
 /** One action's snapshot moment: the page before it ran, or after it. */
 export interface SnapshotMoment {
   callId: string;
-  phase: 'before' | 'after';
+  /** Before the action, at its input, or after it. */
+  phase: 'before' | 'action' | 'after';
   /** Render this moment's snapshot or none: never the failure-time page in its place. */
   exact?: boolean;
 }
@@ -885,7 +887,7 @@ const MAX_CALL_ID_CHARS = 200;
 export function snapshotMomentFromQuery(query: Record<string, unknown>): SnapshotMoment | undefined {
   const { callId, phase } = query;
   if (typeof callId !== 'string' || !callId || callId.length > MAX_CALL_ID_CHARS) return undefined;
-  if (phase !== 'before' && phase !== 'after') return undefined;
+  if (phase !== 'before' && phase !== 'action' && phase !== 'after') return undefined;
   return query.exact === '1' || query.exact === 'true' ? { callId, phase, exact: true } : { callId, phase };
 }
 
@@ -1004,7 +1006,12 @@ export function extractDomSnapshot(
   const last = mains[mains.length - 1];
   if (last?.snapshotName && !failureCandidates.includes(last.snapshotName)) failureCandidates.push(last.snapshotName);
   const failureName = failureCandidates.find((name) => data.frameSnapshots.some((s) => s.snapshotName === name));
-  const asked = at?.phase === 'before' ? named?.beforeSnapshot : (named?.afterSnapshot ?? named?.snapshotName);
+  const asked =
+    at?.phase === 'before'
+      ? named?.beforeSnapshot
+      : at?.phase === 'action'
+        ? named && inputSnapshotName(data.frameSnapshots, named.callId)
+        : (named?.afterSnapshot ?? named?.snapshotName);
   const fallback = at?.exact ? [] : failureCandidates;
   const candidates = asked ? [asked, ...fallback] : fallback;
 

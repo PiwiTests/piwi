@@ -1136,6 +1136,34 @@ describe('withPageInteraction — the reporter’s focus, hover and selection', 
     expect(exact('call@9', 'after')).toEqual({ status: 'no-snapshot' });
   });
 
+  test('renders the page at an action’s input, named action@ or, before 1.63, input@', () => {
+    const atInput = (name: string, callId = 'call@2', phase: 'phase' | 'name' = 'name') =>
+      extractDomSnapshot(
+        {
+          ...data,
+          frameSnapshots: [
+            ...data.frameSnapshots,
+            snap(
+              phase === 'phase'
+                ? { callId, phase: 'action', snapshotName: name, html: ['HTML', {}, ['BODY', {}, 'typing']] }
+                : { callId, snapshotName: name, html: ['HTML', {}, ['BODY', {}, 'typing']] },
+            ),
+          ],
+        },
+        1_000_000,
+        {},
+        { callId: 'call@2', phase: 'action', exact: true },
+      );
+    expect(atInput('action@call@2', 'call@2', 'phase')).toMatchObject({ status: 'ok', snapshotName: 'action@call@2' });
+    expect(atInput('input@call@2')).toMatchObject({ status: 'ok', snapshotName: 'input@call@2' });
+    expect(atInput('input@call@2').html).toContain('typing');
+    // Another action's input, or none, is no page of this one's.
+    expect(atInput('input@call@1', 'call@1')).toEqual({ status: 'no-snapshot' });
+    expect(extractDomSnapshot(data, 1_000_000, {}, { callId: 'call@2', phase: 'action', exact: true })).toEqual({
+      status: 'no-snapshot',
+    });
+  });
+
   test('a moment asked for exactly has no ARIA tree in its place', async () => {
     const aria = '- button "Pay"';
     const moment = { callId: 'call@1', phase: 'before' as const };
@@ -1300,6 +1328,10 @@ describe('snapshotMomentFromQuery', () => {
     expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'after' })).toEqual({
       callId: 'call@17',
       phase: 'after',
+    });
+    expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'action' })).toEqual({
+      callId: 'call@17',
+      phase: 'action',
     });
     expect(snapshotMomentFromQuery({ callId: 'call@17' })).toBeUndefined();
     expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'during' })).toBeUndefined();
