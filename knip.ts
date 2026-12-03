@@ -101,6 +101,7 @@ const config: KnipConfig = {
       entry: ['app/**/*.{ts,vue}'],
     },
     'packages/run-model': {},
+    'packages/locator-engine': {},
     'packages/turbo': {
       // The reference workload's browser scripts, its benchmark config and its sign-in setup project, and the project
       // the `piwi-turbo` tests run through the command.

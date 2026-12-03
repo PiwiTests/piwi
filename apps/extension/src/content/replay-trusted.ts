@@ -1,6 +1,6 @@
 import { actionPoint, boxInTopViewport, type FallbackReason, type InputOp, type Point } from '../shared/cdp-input.js';
 import { t } from '../shared/i18n.js';
-import { DomModel } from './engine-aria.js';
+import { DomModel } from '@piwitests/locator-engine/aria';
 import { parentOf } from './hover-reveal.js';
 import { OWN_HOST_IDS } from './record-ui.js';
 import { optionFor, WHOLE_VALUE_TYPES } from './replay-actions.js';

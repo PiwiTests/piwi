@@ -6,7 +6,7 @@ import {
   type StepAssertion,
 } from '@piwitests/core/recording';
 import { suggestAssertions } from './assertion-suggest.js';
-import { DomModel } from './engine-aria.js';
+import { DomModel } from '@piwitests/locator-engine/aria';
 import { isSensitiveField } from './sensitive-fields.js';
 import {
   exclusive,

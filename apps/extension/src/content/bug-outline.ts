@@ -1,5 +1,10 @@
 import { BUG_EVIDENCE_LIMITS } from '@piwitests/core/bug-report';
-import { ARIA_CHECKED_ROLES, DomModel, normalizeWhiteSpace, parentElementOrShadowHost } from './engine-aria.js';
+import {
+  ARIA_CHECKED_ROLES,
+  DomModel,
+  normalizeWhiteSpace,
+  parentElementOrShadowHost,
+} from '@piwitests/locator-engine/aria';
 import { isSensitiveField } from './sensitive-fields.js';
 
 /**

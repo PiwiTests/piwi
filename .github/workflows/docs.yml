@@ -11,6 +11,7 @@ on:
       - 'apps/application/**'
       - 'packages/core/**'
       - 'packages/picker-dom/**'
+      - 'packages/locator-engine/**'
       - 'packages/run-ui/**'
       - 'packages/run-model/**'
       - 'packages/reporter/src/public/options.ts'

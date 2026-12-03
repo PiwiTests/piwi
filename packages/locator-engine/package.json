@@ -1,0 +1,23 @@
+{
+  "name": "@piwitests/locator-engine",
+  "version": "0.80.0",
+  "description": "Evaluates Playwright locator chains against a page with Playwright's own matching rules: Piwi Picker's engine, and the snapshot frame's of the dashboard's trace view",
+  "private": true,
+  "license": "FSL-1.1-MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/locator-engine.ts",
+    "./aria": "./src/engine-aria.ts",
+    "./selector": "./src/engine-selector.ts"
+  },
+  "scripts": {
+    "locator-engine:typecheck": "tsc --noEmit -p tsconfig.json",
+    "locator-engine:lint": "oxlint --config oxlint.config.mts .",
+    "locator-engine:lint:fix": "oxlint --config oxlint.config.mts . --fix",
+    "locator-engine:format": "oxfmt --config oxfmt.config.mts --write \"src/\"",
+    "locator-engine:format:check": "oxfmt --config oxfmt.config.mts --check \"src/\""
+  },
+  "dependencies": {
+    "@piwitests/core": "*"
+  }
+}

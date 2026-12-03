@@ -1,6 +1,6 @@
 import { parseLocatorChain } from '@piwitests/core/locator-chain';
-import { createLocatorEngine } from '../../src/content/locator-engine.js';
-import { DomModel } from '../../src/content/engine-aria.js';
+import { createLocatorEngine } from '@piwitests/locator-engine';
+import { DomModel } from '@piwitests/locator-engine/aria';
 import { buildOutline } from '../../src/content/bug-outline.js';
 import { checkLocators, createPageEngine, rankElement } from '../../src/content/verified-locators.js';
 

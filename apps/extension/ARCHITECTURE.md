@@ -1361,20 +1361,21 @@ report.
 
 ### The in-page locator engine
 
-The index's locator chains are evaluated by an in-page reimplementation of Playwright's selector engines:
+The index's locator chains are evaluated by an in-page reimplementation of Playwright's selector engines, the package
+`@piwitests/locator-engine` (`packages/locator-engine/`), which the dashboard's snapshot frame runs too:
 
-- `engine-aria.ts`: `DomModel`, which computes role, accessible name and description, ARIA states, hidden-for-ARIA,
+- `engine-aria.ts` (`@piwitests/locator-engine/aria`): `DomModel`, which computes role, accessible name and description, ARIA states, hidden-for-ARIA,
   visibility, element text and `getByLabel` labels, following Playwright's `roleUtils.ts` / `selectorUtils.ts`. Pure
   DOM, and no `instanceof` test on a node: a frame's nodes come from another realm (another JavaScript global), where
   `instanceof` fails.
-- `engine-selector.ts`: CSS (piercing open shadow roots, with Playwright's `:has-text()`, `:text()`, `:visible`,
+- `engine-selector.ts` (`@piwitests/locator-engine/selector`): CSS (piercing open shadow roots, with Playwright's `:has-text()`, `:text()`, `:visible`,
   `:scope` and the rest) and XPath.
   - `:is()`, `:where()`, `:not()` and `:has()` are evaluated here, as Playwright does: inside the scope and through open
     shadow roots.
   - A text pseudo-class takes quoted strings: `:has-text(Tailwind)` fails once matched against an element, as in
     Playwright.
   - Pseudo-elements and two combinators in a row are refused.
-- `locator-engine.ts`: `createLocatorEngine(doc, { testIdAttributes, ignore, strict })` evaluates a parsed
+- `locator-engine.ts` (`@piwitests/locator-engine`): `createLocatorEngine(doc, { testIdAttributes, ignore, strict })` evaluates a parsed
   `locator-chain`: every `getBy*`, `locator()`, `>>` parts, `filter`, `and` / `or`, `nth` / `first` / `last`, and
   frames.
   - A frame locator enters its first owner, as `count()` does, and `first()` / `nth()` on it pick the owner. `strict`
