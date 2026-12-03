@@ -42,6 +42,9 @@ test.describe('Performance UI Tests', () => {
             slowestStep: 'page.goto(http://localhost)',
             slowestStepDuration: 800,
             wastedTimeMs: 0,
+            networkRequests: [
+              { method: 'POST', url: 'http://localhost/api/orders', status: 201, duration: 450, resourceType: 'fetch' },
+            ],
           },
           {
             title: 'form submission is slow',
@@ -93,6 +96,8 @@ test.describe('Performance UI Tests', () => {
     await expect(page.getByText('Performance trend')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Slowest tests' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Slow endpoints' })).toBeVisible();
+    // The latest run is picked before the tab opens: its endpoints load with it.
+    await expect(page.getByRole('cell', { name: '/api/orders' })).toBeVisible();
   });
 
   test('should show slowest tests in performance tab', async ({ page }) => {
