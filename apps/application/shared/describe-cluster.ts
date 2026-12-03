@@ -111,7 +111,18 @@ export function clusterFallbackTitle(cluster: DescribableCluster): string {
       return `${assertionKind(signature) === 'Assertion failed' ? assertionKind(raw) : assertionKind(signature)}${onTarget}${inSpec}`;
     }
     case 'timeout': {
-      if (/\bTest timeout\b/i.test(signature)) return `Test timeout${inSpec}`;
+      const head = signature.replace(/^Error:\s*/, '');
+      const scope = /^"([^"]+)" (hook|modifier) timeout\b/.exec(head);
+      if (scope) return `Timeout in ${scope[1]} ${scope[2]}${inSpec}`;
+      const fixture = /^Fixture "([^"]+)" timeout\b/.exec(head)?.[1];
+      if (fixture) return `Timeout in ${fixture} fixture${inSpec}`;
+      if (/^Worker teardown timeout\b/.test(head)) return `Worker teardown timeout${inSpec}`;
+      if (/\bTest timeout\b|exceeded the test timeout/i.test(head)) {
+        const hook = /while running "([^"]+)" hook/.exec(head)?.[1];
+        const [, phase, fixture] = /(setting up|tearing down) "([^"]+)"/i.exec(head) ?? [];
+        const during = hook ? ` in ${hook} hook` : phase ? ` while ${phase.toLowerCase()} ${fixture}` : '';
+        return `Test timeout${onTarget || during}${inSpec}`;
+      }
       const action = /\b(?:locator|page|frame|element)\.(\w+): /.exec(signature)?.[1];
       return `Timeout${onTarget || (action ? ` on ${action}` : '')}${inSpec}`;
     }
