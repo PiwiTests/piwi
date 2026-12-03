@@ -360,6 +360,8 @@ interface ApplyResult {
   ok: boolean;
   offset: boolean;
   reason?: string;
+  /** The content with the hunks applied, when they applied. */
+  content?: string;
 }
 
 /** Dry-run apply a file's hunks against its content, tracking whether any hunk shifted. */
@@ -379,7 +381,19 @@ function applyHunks(content: string, hunks: PatchHunk[]): ApplyResult {
     lines = [...lines.slice(0, idx), ...newB, ...lines.slice(idx + oldB.length)];
   }
 
-  return { ok: true, offset };
+  return { ok: true, offset, content: lines.join('\n') };
+}
+
+/**
+ * A file's content with a patch of that one file applied (its hunks, with or without the `---`/`+++` header), or null
+ * when the patch does not parse or a hunk does not apply.
+ */
+export function applyFilePatch(content: string, patch: string): string | null {
+  const parsed = parseUnifiedDiff(/^--- /m.test(patch) ? patch : `--- a/file\n+++ b/file\n${patch}`);
+  const file = parsed.files[0];
+  if (!file) return null;
+  const result = applyHunks(content, file.hunks);
+  return result.ok ? (result.content ?? null) : null;
 }
 
 /** Case-exact lookup with an unambiguous path-suffix fallback (model may drop leading dirs). */

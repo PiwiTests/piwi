@@ -773,6 +773,7 @@ export async function getTestRunCase(
     patchValidationStatus: patchFacts?.patchValidationStatus ?? null,
     patchAppliesCleanly: patchFacts?.patchAppliesCleanly ?? false,
     patchAppliesAtFix: patchFacts?.patchAppliesAtFix ?? false,
+    patchCheckedAtFix: patchFacts?.patchCheckedAtFix ?? false,
     diagnosedAfterFix: patchFacts?.diagnosedAfterFix ?? false,
     why,
     errorKind: verdict?.kind ?? null,

@@ -540,8 +540,8 @@ describe('failure page lines over the demo seed', () => {
     expect(reached(retryPassRule)).toEqual(
       expect.arrayContaining([execution('darkModePassedOnRetry'), execution('discountPassedOnRetry')]),
     );
-    // The Pay timeout and cluster #1 lead with the quote story while Next applies the diagnosed patch.
-    expect(reached(diagnosisSourceRule)).toEqual(expect.arrayContaining([execution('payTimeoutLatest'), 'cluster #1']));
+    // The login 500 and cluster #3 lead with the story's server error while Next comes from the diagnosis.
+    expect(reached(diagnosisSourceRule)).toEqual(expect.arrayContaining([execution('apiLogin500'), 'cluster #3']));
     expect(reached(sameMostLikelyRule)).toEqual(expect.arrayContaining(['cluster #1', 'cluster #10']));
     // mobileKeyboard leads with a medium clue; Next diagnoses with AI, or reproduces it
     // locally without a provider. Both fallback steps must meet a strong or

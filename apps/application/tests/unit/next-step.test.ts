@@ -326,6 +326,19 @@ describe('computeNextStep — precedence between rows', () => {
     expect(s.why).toBe('The diagnosis suggests a patch that applies cleanly to the current code.');
   });
 
+  test('a regressed fix that put the diagnosed patch in the code sees what changed, not the patch', () => {
+    const regressed = {
+      diagnosisCompleted: true,
+      patchAppliesCleanly: true,
+      fixVerification: 'regressed',
+      fixCommit: '0f1e2d3c4b5a6978',
+      clusterStatus: 'open',
+    } as const;
+    expect(step({ ...regressed, patchCheckedAtFix: true, patchAppliesAtFix: false }).kind).toBe('see-what-changed');
+    expect(step({ ...regressed, patchCheckedAtFix: true, patchAppliesAtFix: true }).kind).toBe('apply-patch');
+    expect(step(regressed).kind).toBe('apply-patch');
+  });
+
   test('the blocker row wins over everything', () => {
     const s = step({
       status: 'didnotrun',

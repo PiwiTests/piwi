@@ -675,7 +675,9 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
   const options: Record<string, unknown>[] = [];
-  if (fix.patch) {
+  // A fix that put the diagnosed patch in the code and regressed leaves no patch to apply.
+  const patchToApply = fix.patch && execution.nextStep?.kind !== 'see-what-changed';
+  if (patchToApply) {
     const guide = await oneStop(w, 'diagnosis-fix', context, 'The diagnosed patch');
     options.push({
       id: 'apply-patch',
@@ -695,7 +697,19 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
       summary: `Use ${fix.healing} in the test, as locator healing recommends.`.slice(0, 120),
       tradeoff: 'Fixes the test, not the app: check the page changed on purpose',
       effort: 'small',
-      recommended: !fix.patch || undefined,
+      recommended: (!patchToApply && execution.nextStep?.kind !== 'see-what-changed') || undefined,
+      ...(guide ? { guide } : {}),
+    });
+  }
+  if (cluster && execution.nextStep?.kind === 'see-what-changed') {
+    const guide = await oneStop(w, 'what-changed-line', context, 'What changed');
+    options.push({
+      id: 'what-changed',
+      title: 'See what changed since the fix',
+      summary: 'The fix that landed did not hold: read the changes since it beside the failure.',
+      tradeoff: 'The diagnosed patch is in the code already: the diagnosis may be wrong',
+      effort: 'medium',
+      recommended: true,
       ...(guide ? { guide } : {}),
     });
   }

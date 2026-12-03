@@ -97,6 +97,8 @@ export interface NextStepInput {
    * change not there: checked when the fix was verified.
    */
   patchAppliesAtFix?: boolean;
+  /** A patch check was stored when the recorded fix landed: its fix was diagnosis-verified. */
+  patchCheckedAtFix?: boolean;
   /** The diagnosis ran after the verified fix landed, so its own patch check read the code the fix left. */
   diagnosedAfterFix?: boolean;
 
@@ -237,11 +239,13 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     input.patchAppliesAtFix === true;
   const patchFirst = fixUnconfirmed && input.clusterStatus === 'open';
   // A diagnosis-verified fix that landed after the diagnosis makes the check the diagnosis made stale: only the check
-  // at the fix says whether the patch is still to apply. A diagnosis made after the fix checked the code it left.
-  const patchStillToApply =
-    input.fixVerification === 'diagnosis-verified' && input.diagnosedAfterFix !== true
-      ? fixUnconfirmed
-      : input.patchAppliesCleanly === true;
+  // at the fix says whether the patch is still to apply, after a regression too. A diagnosis made after the fix
+  // checked the code it left.
+  const checkAtFixDecides =
+    input.diagnosedAfterFix !== true &&
+    (input.fixVerification === 'diagnosis-verified' ||
+      (input.fixVerification === 'regressed' && input.patchCheckedAtFix === true));
+  const patchStillToApply = checkAtFixDecides ? input.patchAppliesAtFix === true : input.patchAppliesCleanly === true;
   const hasCleanPatch = input.diagnosisCompleted === true && patchStillToApply;
 
   // 1 — a did-not-run cascade: open the failure that blocked this test. The
@@ -348,8 +352,8 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     };
   }
 
-  // 5 — a completed diagnosis whose patch is stale, unchecked, invalid or absent.
-  if (input.diagnosisCompleted) {
+  // 5 — a completed diagnosis whose patch is stale, unchecked, invalid or absent, its fix not regressed.
+  if (input.diagnosisCompleted && input.fixVerification !== 'regressed') {
     const shortfall = patchShortfall({ hasPatch: input.hasPatch, status: input.patchValidationStatus });
     return {
       kind: 'follow-diagnosis',

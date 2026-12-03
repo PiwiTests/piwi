@@ -85,6 +85,8 @@ export interface ClusterPatchFacts {
   patchAppliesCleanly: boolean;
   /** The patch still applied at the commit of the fix that landed in `fixLandedRunId`, its change not there. */
   patchAppliesAtFix: boolean;
+  /** A patch check was stored when the cluster's recorded fix landed. */
+  patchCheckedAtFix: boolean;
   /** The diagnosis ran after the fix landed at `fixLandedAt`, so its own patch check read the code the fix left. */
   diagnosedAfterFix: boolean;
 }
@@ -112,6 +114,7 @@ export async function getClusterPatchFacts(
       patchValidationStatus: null,
       patchAppliesCleanly: false,
       patchAppliesAtFix: false,
+      patchCheckedAtFix: false,
       diagnosedAfterFix: false,
     };
   }
@@ -129,6 +132,10 @@ export async function getClusterPatchFacts(
     patchValidationStatus: hasPatch ? validationStatus : null,
     patchAppliesCleanly: hasPatch && patchApplies(validationStatus),
     patchAppliesAtFix: hasPatch && patchStillAppliesAtFix(storedPatchValidationAtFix(details), cluster.fixLandedRunId),
+    patchCheckedAtFix:
+      hasPatch &&
+      cluster.fixLandedRunId != null &&
+      storedPatchValidationAtFix(details)?.runId === cluster.fixLandedRunId,
     diagnosedAfterFix:
       cluster.fixLandedAt != null && diag.createdAt != null && diag.createdAt.getTime() > cluster.fixLandedAt.getTime(),
   };
@@ -618,6 +625,7 @@ export async function getFailureCluster(
     patchValidationStatus: patchFacts.patchValidationStatus,
     patchAppliesCleanly: patchFacts.patchAppliesCleanly,
     patchAppliesAtFix: patchFacts.patchAppliesAtFix,
+    patchCheckedAtFix: patchFacts.patchCheckedAtFix,
     diagnosedAfterFix: patchFacts.diagnosedAfterFix,
     errorKind: latestErrorKind,
     aiConfigured: opts.aiConfigured ?? false,
