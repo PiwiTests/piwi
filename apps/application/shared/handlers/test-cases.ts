@@ -660,7 +660,10 @@ export async function getTestRunCase(
   const healing = await getLocatorHealing(db, id).catch(() => null);
   const healingFacts = await getHealingStepFacts(db, testCase?.projectId, healing);
   const patchFacts = failureCluster
-    ? await getClusterPatchFacts(db, failureCluster.id, { fixLandedRunId: failureCluster.fixLandedRunId })
+    ? await getClusterPatchFacts(db, failureCluster.id, {
+        fixLandedRunId: failureCluster.fixLandedRunId,
+        fixLandedAt: failureCluster.fixLandedAt,
+      })
     : null;
   // Whether a newer execution of the test, in the same Playwright project,
   // failed again or passed: sent for every execution, and said under a failing
@@ -770,6 +773,7 @@ export async function getTestRunCase(
     patchValidationStatus: patchFacts?.patchValidationStatus ?? null,
     patchAppliesCleanly: patchFacts?.patchAppliesCleanly ?? false,
     patchAppliesAtFix: patchFacts?.patchAppliesAtFix ?? false,
+    diagnosedAfterFix: patchFacts?.diagnosedAfterFix ?? false,
     why,
     errorKind: verdict?.kind ?? null,
     aiConfigured: opts.aiConfigured ?? false,

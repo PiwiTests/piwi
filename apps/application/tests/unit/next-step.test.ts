@@ -301,12 +301,29 @@ describe('computeNextStep — precedence between rows', () => {
       patchAppliesCleanly: true,
       fixVerification: 'diagnosis-verified',
     } as const;
-    for (const s of [
-      step({ ...verified, clusterStatus: 'resolved', patchAppliesAtFix: false }),
-      step({ ...verified, clusterStatus: 'resolved' }),
-    ]) {
-      expect(s.kind).not.toBe('apply-patch');
-    }
+    expect(step({ ...verified, clusterStatus: 'resolved', patchAppliesAtFix: false }).kind).toBe('follow-diagnosis');
+  });
+
+  test('a verified fix not checked at its commit offers no patch the diagnosis checked before it', () => {
+    const verified = {
+      diagnosisCompleted: true,
+      patchAppliesCleanly: true,
+      fixVerification: 'diagnosis-verified',
+      clusterStatus: 'resolved',
+    } as const;
+    expect(step(verified).kind).toBe('follow-diagnosis');
+  });
+
+  test('a diagnosis made after a verified fix offers its patch that applies', () => {
+    const s = step({
+      diagnosisCompleted: true,
+      patchAppliesCleanly: true,
+      fixVerification: 'diagnosis-verified',
+      clusterStatus: 'resolved',
+      diagnosedAfterFix: true,
+    });
+    expect(s.kind).toBe('apply-patch');
+    expect(s.why).toBe('The diagnosis suggests a patch that applies cleanly to the current code.');
   });
 
   test('the blocker row wins over everything', () => {

@@ -97,6 +97,8 @@ export interface NextStepInput {
    * change not there: checked when the fix was verified.
    */
   patchAppliesAtFix?: boolean;
+  /** The diagnosis ran after the verified fix landed, so its own patch check read the code the fix left. */
+  diagnosedAfterFix?: boolean;
 
   /** Verdict facts. */
   why?: FailureWhy | null;
@@ -234,10 +236,12 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     input.diagnosisCompleted === true &&
     input.patchAppliesAtFix === true;
   const patchFirst = fixUnconfirmed && input.clusterStatus === 'open';
-  // Once a diagnosis-verified fix landed, the check made when the diagnosis ran is stale: only the check at the fix
-  // says whether the patch is still to apply.
+  // A diagnosis-verified fix that landed after the diagnosis makes the check the diagnosis made stale: only the check
+  // at the fix says whether the patch is still to apply. A diagnosis made after the fix checked the code it left.
   const patchStillToApply =
-    input.fixVerification === 'diagnosis-verified' ? fixUnconfirmed : input.patchAppliesCleanly === true;
+    input.fixVerification === 'diagnosis-verified' && input.diagnosedAfterFix !== true
+      ? fixUnconfirmed
+      : input.patchAppliesCleanly === true;
   const hasCleanPatch = input.diagnosisCompleted === true && patchStillToApply;
 
   // 1 — a did-not-run cascade: open the failure that blocked this test. The
