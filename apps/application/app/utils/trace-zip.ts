@@ -1,5 +1,6 @@
 /**
- * Minimal browser-side ZIP reader for the demo's trace archives and imports.
+ * Minimal browser-side ZIP reader, for the trace archives and imports the app reads in the browser: a local trace
+ * file, the demo's traces and its imports.
  *
  * Mirrors the server's `trace-zip.ts`, including its split: walk the central
  * directory first, then inflate individual entries on demand. Importing a
@@ -21,13 +22,13 @@
 
 import { locateZipDirectory, locateZipDirectoryAt, zip64EntryValues } from '#shared/zip-directory';
 
-export interface DemoZipEntry {
+export interface ZipEntry {
   name: string;
   data: Uint8Array;
 }
 
 /** Central-directory metadata for one entry — no decompression performed. */
-export interface DemoZipEntryMeta {
+export interface ZipEntryMeta {
   name: string;
   /** Compression method: 0 = stored, 8 = deflated. */
   method: number;
@@ -115,11 +116,11 @@ function resolveDataStart(header: DataView, entry: CentralEntry, archiveSize: nu
  * Walk the central directory and return entry metadata, decompressing nothing.
  * Throws when the buffer is not a ZIP at all.
  */
-export function readZipDirectory(bytes: Uint8Array<ArrayBuffer>): DemoZipEntryMeta[] {
+export function readZipDirectory(bytes: Uint8Array<ArrayBuffer>): ZipEntryMeta[] {
   const { entryCount, cdOffset, cdEnd } = locateZipDirectory(bytes);
 
   const cd = bytes.subarray(cdOffset, cdEnd);
-  const metas: DemoZipEntryMeta[] = [];
+  const metas: ZipEntryMeta[] = [];
 
   for (const entry of parseDirectory(cd, entryCount)) {
     if (entry.localOffset + LOCAL_HEADER_SIZE > bytes.length) continue;
@@ -138,10 +139,7 @@ export function readZipDirectory(bytes: Uint8Array<ArrayBuffer>): DemoZipEntryMe
  * so reading it costs nothing until the caller keeps it. Returns null for a
  * corrupt entry or a compression method this reader does not implement.
  */
-export async function inflateZipEntry(
-  bytes: Uint8Array<ArrayBuffer>,
-  meta: DemoZipEntryMeta,
-): Promise<Uint8Array | null> {
+export async function inflateZipEntry(bytes: Uint8Array<ArrayBuffer>, meta: ZipEntryMeta): Promise<Uint8Array | null> {
   try {
     const compressed = bytes.subarray(meta.dataStart, meta.dataStart + meta.compressedSize);
     if (meta.method === 0) return compressed;
@@ -160,8 +158,8 @@ export async function inflateZipEntry(
 export async function readZipEntries(
   bytes: Uint8Array<ArrayBuffer>,
   include: (name: string) => boolean,
-): Promise<DemoZipEntry[]> {
-  const entries: DemoZipEntry[] = [];
+): Promise<ZipEntry[]> {
+  const entries: ZipEntry[] = [];
   for (const meta of readZipDirectory(bytes)) {
     if (!include(meta.name)) continue;
     const data = await inflateZipEntry(bytes, meta);
@@ -171,7 +169,7 @@ export async function readZipEntries(
 }
 
 /** An archive opened for reading, without any of it held in the JS heap. */
-export interface DemoZipBlobArchive {
+export interface ZipArchive {
   entryNames: string[];
   readEntry: (name: string) => Promise<Uint8Array | null>;
 }
@@ -184,7 +182,7 @@ export interface DemoZipBlobArchive {
  * where it wants them, so a 400 MB import costs the heap one inflated entry at
  * a time rather than the whole archive.
  */
-export async function openZipBlob(blob: Blob): Promise<DemoZipBlobArchive> {
+export async function openZipBlob(blob: Blob): Promise<ZipArchive> {
   const { entryCount, cdOffset, cdEnd } = await locateZipDirectoryAt(
     blob.size,
     async (start, length) => new Uint8Array(await blob.slice(start, start + length).arrayBuffer()),

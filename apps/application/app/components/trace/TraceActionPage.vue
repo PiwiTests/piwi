@@ -21,8 +21,8 @@ import { actionUrl, momentOf, openPagesAt, shortUrl, type OpenPage } from '~/uti
 
 const props = defineProps<{
   source: TraceSource;
-  /** The execution whose trace it is: the picker reads its page from there. */
-  testRunsCaseId: number;
+  /** The execution whose trace it is, which the picker reads its page from; none for a trace read in the browser. */
+  testRunsCaseId: number | null;
   /** The action whose page is shown: the selected one, or the one previewed. */
   action: TraceModelAction | null;
   /** Whether `action` is previewed rather than selected. */
@@ -209,7 +209,9 @@ const lightboxImages = computed<LightboxImage[]>(() =>
 // ── Actions ──────────────────────────────────────────────────────────────────
 const picking = ref(false);
 const pickAt = computed<DomSnapshotMoment | null>(() =>
-  props.action && document.value ? { callId: props.action.id, phase: shown.value, exact: true } : null,
+  props.testRunsCaseId != null && props.action && document.value
+    ? { callId: props.action.id, phase: shown.value, exact: true }
+    : null,
 );
 
 /** An inline document opens from a URL of its own, let go when the next one is made or the pane goes. */
@@ -429,7 +431,7 @@ const { copy, copied } = useCopy();
       <EmptyState v-else :text="empty" />
     </div>
     <SnapshotLocatorPicker
-      v-if="pickAt"
+      v-if="pickAt && testRunsCaseId != null"
       v-model:open="picking"
       :test-runs-case-id="testRunsCaseId"
       :at="pickAt"

@@ -2320,6 +2320,31 @@ function traceViewScene(width, suffix) {
 }
 
 /**
+ * A trace file opened from this machine at `/trace`: the drop zone, then the evidence trace read in the browser, its
+ * second failure selected, with **Open another** and **Import into a project** in the header.
+ */
+const localTraceScene = {
+  name: 'local-trace',
+  description: 'A trace file read in the browser at /trace: the drop zone, then the file in the trace view',
+  tags: ['desktop'],
+  route: '/trace',
+  viewport: { width: 1280, height: 1240 },
+  async run({ page, settle, shoot }) {
+    await page.getByTestId('local-trace-drop').waitFor({ timeout: 60_000 });
+    await settle();
+    await shoot('open');
+    await page
+      .getByTestId('local-trace-input')
+      .setInputFiles(join(__dirname, '..', 'tests', 'fixtures', 'trace-evidence-1.65.zip'));
+    await page.getByTestId('trace-failure-place').waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+    await settle();
+    await shoot('opened');
+  },
+};
+
+/**
  * The trace view's Network tab on the checkout Pay timeout: the request list with its text and type filters, its sort
  * and its HAR download, then the quote request's drawer, its Copy as menu open.
  */
@@ -11460,6 +11485,7 @@ const SCENES = [
   traceViewScene(1280, ''),
   traceViewScene(390, '-mobile'),
   traceNetworkScene,
+  localTraceScene,
   traceLocatorsScene,
   openTraceMenuScene,
   {

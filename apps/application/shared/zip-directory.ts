@@ -1,6 +1,6 @@
 /**
  * Where a ZIP archive's central directory is, and an entry's ZIP64 values: the part of reading a ZIP that the
- * server's reader (`server/utils/trace-zip.ts`) and the demo's (`app/demo/trace-zip.client.ts`) share. Pure, over
+ * server's reader (`server/utils/trace-zip.ts`) and the browser's (`app/utils/trace-zip.ts`) share. Pure, over
  * `Uint8Array`, so the demo's service worker runs it as the server does.
  */
 

@@ -1318,6 +1318,51 @@ async function checkDemoFlows(page) {
     (await locatorStatus.textContent().catch(() => '')) === '1 element matches.',
     'the Locator tab finds the action’s locator on the page, built from the trace',
   );
+
+  // A trace imported into the demo is kept in the browser's storage, and its execution opens in the trace view.
+  const traceFile = join(__dirname, '..', 'tests', 'fixtures', 'trace-evidence-1.65.zip');
+  await page.goto(`${ORIGIN}${BASE}projects/1/import`, { waitUntil: 'domcontentloaded' });
+  await waitForHydration(page);
+  await page.locator('input[type="file"]').setInputFiles(traceFile);
+  await page.getByRole('button', { name: /^Import 1 archive$/ }).click();
+  const importedRun = page.locator('a[href*="/test-runs/"]').first();
+  const importedRunHref = await importedRun
+    .waitFor({ timeout: 60000 })
+    .then(() => importedRun.getAttribute('href'))
+    .catch(() => null);
+  check(!!importedRunHref, 'a trace file imports into the demo');
+  if (importedRunHref) {
+    await page.goto(`${ORIGIN}${importedRunHref}`, { waitUntil: 'domcontentloaded' });
+    const importedCase = page.locator('a[href*="/test-run-cases/"]').first();
+    const importedCaseHref = await importedCase
+      .waitFor({ timeout: 60000 })
+      .then(() => importedCase.getAttribute('href'))
+      .catch(() => null);
+    await page.goto(`${ORIGIN}${importedCaseHref?.replace(/[?#].*$/, '')}/trace`, { waitUntil: 'domcontentloaded' });
+    check(
+      await page
+        .getByTestId('trace-failure-place')
+        .filter({ hasText: 'Failure 1 of 2' })
+        .waitFor({ timeout: 60000 })
+        .then(() => true)
+        .catch(() => false),
+      'the trace view opens a trace imported into the demo',
+    );
+  }
+
+  // A trace file opened at /trace is read in the page, never stored.
+  await page.goto(`${ORIGIN}${BASE}trace`, { waitUntil: 'domcontentloaded' });
+  await waitForHydration(page);
+  await page.getByTestId('local-trace-input').setInputFiles(traceFile);
+  check(
+    await page
+      .getByTestId('trace-failure-place')
+      .filter({ hasText: 'Failure 1 of 2' })
+      .waitFor({ timeout: 60000 })
+      .then(() => true)
+      .catch(() => false),
+    'a trace file on this machine opens in the trace view',
+  );
 }
 
 /**

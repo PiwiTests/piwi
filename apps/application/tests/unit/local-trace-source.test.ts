@@ -1,0 +1,92 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+
+/**
+ * A trace file read in the browser answers the trace view as the stored trace's routes answer it: the same model, the
+ * same action details, network, bodies and frames, built by the same builders from the archive's entries.
+ */
+
+const fixture = readFileSync(new URL('../fixtures/trace-evidence-1.65.zip', import.meta.url));
+const blobPath = 'legacy/trace.zip';
+vi.mock('../../server/storage', () => ({
+  getStorage: () => ({
+    async readFile(path: string) {
+      if (path !== 'legacy/trace.zip') throw new Error(`ENOENT: ${path}`);
+      return readFileSync(new URL('../fixtures/trace-evidence-1.65.zip', import.meta.url));
+    },
+  }),
+}));
+
+const stored = await import('../../server/utils/trace-evidence');
+const { openZipBlob } = await import('../../app/utils/trace-zip');
+const { openTraceArchive } = await import('../../app/utils/trace-archive');
+const { archiveCase, archiveTimeline, archiveTraceSource } = await import('../../app/utils/local-trace-source');
+
+async function openFixture() {
+  const archive = await openTraceArchive(await openZipBlob(new Blob([new Uint8Array(fixture)])));
+  return { archive, source: archiveTraceSource(archive) };
+}
+
+describe('archiveTraceSource', () => {
+  it('answers the model, actions, network and bodies as the stored readers do', async () => {
+    const { archive, source } = await openFixture();
+    const model = await source.model();
+    expect(model).toEqual(await stored.getTraceModelFromBlob(blobPath));
+    expect(model.status).toBe('ok');
+    const actions = model.status === 'ok' ? (model.model?.actions ?? []) : [];
+    expect(actions.length).toBeGreaterThan(0);
+
+    const known = archiveCase(archive)?.filePath ?? null;
+    for (const action of actions.slice(0, 12)) {
+      expect(await source.action(action.id), action.id).toEqual(
+        await stored.getTraceActionFromBlob(blobPath, action.id, known),
+      );
+    }
+
+    const network = await source.network();
+    expect(network).toEqual(await stored.getTraceNetworkFromBlob(blobPath, { messages: true }));
+    const withBody = network.requests?.find((e) => e.bodySha1);
+    expect(withBody?.bodySha1).toBeTruthy();
+    if (withBody?.bodySha1) {
+      expect(await source.body(withBody.bodySha1)).toEqual(
+        await stored.getTraceNetworkBodyFromBlob(blobPath, withBody.bodySha1),
+      );
+    }
+    expect(await source.body('../../etc/passwd')).toEqual({ status: 'not-found' });
+    source.close();
+  });
+
+  it('makes every listed frame an object URL before it answers, and lets them go on close', async () => {
+    const { source } = await openFixture();
+    const frames = await source.frames();
+    expect(frames).toEqual(await stored.getTraceFramesFromBlob(blobPath));
+    const names = frames.pages.flatMap((page) => page.frames.map((frame) => frame.name));
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) expect(source.image(name)).toMatch(/^blob:/);
+
+    const urls = new Set(names.map((name) => source.image(name)));
+    const revoked = vi.spyOn(URL, 'revokeObjectURL');
+    source.close();
+    expect(new Set(revoked.mock.calls.map(([url]) => url))).toEqual(urls);
+    expect(source.image(names[0]!)).toBe('');
+    revoked.mockRestore();
+  });
+
+  it('renders a captured page inline, with its policy and the locate script', async () => {
+    const { archive, source } = await openFixture();
+    const action = archive.model()!.actions.find((a) => a.has.dom.length > 0)!;
+    const doc = await source.snapshotDocument(action.id, action.has.dom[0]!);
+    const html = doc && 'html' in doc ? doc.html : '';
+    expect(html).toContain('http-equiv="Content-Security-Policy"');
+    expect(html).toMatch(/<script nonce="[^"]+"/);
+    expect(await source.snapshotDocument(action.id, 'nowhere' as never)).toBeNull();
+    source.close();
+  });
+
+  it('places the trace on a time axis, its steps joined to its actions', async () => {
+    const { archive } = await openFixture();
+    const timeline = archiveTimeline(archive);
+    expect(timeline).not.toBeNull();
+    expect(timeline!.lanes.steps.some((step) => step.actionId)).toBe(true);
+  });
+});

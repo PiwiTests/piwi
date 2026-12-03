@@ -201,6 +201,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         parent: 'Failure evidence',
       },
       {
+        title: 'Trace files',
+        summary: 'A trace.zip from your machine opened in the trace view, read in the browser with nothing uploaded.',
+        needs: [],
+        where: 'Command palette → Open a trace file',
+        doc: 'features/trace-files',
+        parent: 'Failure evidence',
+      },
+      {
         title: 'Run video',
         summary:
           'Play the videos of a finished run one test after another, grouped by worker or file, with a checklist.',

@@ -1224,7 +1224,8 @@ export function screencastImageDataUri(bytes: Uint8Array | null, maxChars = Infi
   return bytes && type ? `data:${type};base64,${bytesToBase64(bytes)}` : null;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+/** Bytes as base64, in chunks a call's arguments can hold. */
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {

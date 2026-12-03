@@ -123,6 +123,16 @@ export const EXECUTIONS_ANCHORS = [
     sample: { route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`, expect: CHECKOUT_FAILURE },
   },
   {
+    id: 'local-trace-heading',
+    kind: 'page',
+    pages: ['/trace'],
+    describes:
+      'The heading line of a trace file opened from this machine: the file read, another to open, and the project to import it into.',
+    help: 'trace.localFile',
+    doc: 'features/trace-files',
+    sample: { route: '/trace' },
+  },
+  {
     id: 'open-video-review',
     kind: 'action',
     pages: ['/test-run-cases/[id]', '/failure-clusters/[id]'],

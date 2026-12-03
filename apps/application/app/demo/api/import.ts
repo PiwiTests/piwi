@@ -17,7 +17,7 @@
 import { eq } from 'drizzle-orm';
 import { getDemoDb, putDemoImportedFile } from '../db.client';
 import { demoHttpError } from './http-error';
-import { openZipBlob, readZipEntries } from '../trace-zip.client';
+import { openZipBlob, readZipEntries } from '~/utils/trace-zip';
 import { publishDemoGlobalEvent } from '../run-events';
 import { persistRunCases, type RunCaseInput } from './reporter';
 import { projects } from '~~/server/database/schema.sqlite';

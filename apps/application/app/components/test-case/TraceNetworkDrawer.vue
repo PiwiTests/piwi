@@ -18,7 +18,10 @@ const props = defineProps<{
   /** The action it started under, which the drawer links to. */
   action?: RequestAction | null;
   runId: number | null;
-  testRunsCaseId: number;
+  /** The execution whose stored trace holds the bodies, read through its route unless `readBody` reads them. */
+  testRunsCaseId: number | null;
+  /** Reads a body by its `sha1` in the trace, from wherever the trace is. */
+  readBody?: ((sha1: string) => Promise<TraceBodyResponse>) | null;
 }>();
 const emit = defineEmits<{ 'update:open': [value: boolean]; 'select-action': [id: string] }>();
 
@@ -88,7 +91,15 @@ watch(
     });
     body.value = null;
     bodyPending.value = false;
-    if (!open || !sha1 || !props.runId) return;
+    const read =
+      props.readBody ??
+      (props.testRunsCaseId != null && props.runId
+        ? (name: string) =>
+            $fetch<TraceBodyResponse>(`/api/test-run-cases/${props.testRunsCaseId}/trace-network-body`, {
+              query: { sha1: name },
+            })
+        : null);
+    if (!open || !sha1 || !read) return;
     const cached = bodyCache.get(sha1);
     if (cached) {
       body.value = cached;
@@ -97,9 +108,7 @@ watch(
     bodyPending.value = true;
     let result: TraceBodyResponse;
     try {
-      result = await $fetch<TraceBodyResponse>(`/api/test-run-cases/${props.testRunsCaseId}/trace-network-body`, {
-        query: { sha1 },
-      });
+      result = await read(sha1);
       bodyCache.set(sha1, result);
     } catch {
       result = { status: 'not-found' };

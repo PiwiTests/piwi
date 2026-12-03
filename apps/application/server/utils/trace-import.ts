@@ -187,8 +187,16 @@ export async function parseTraceArchive(
     if (bytes) texts.push(decoder.decode(bytes));
   }
 
-  const parsed = parseTraceTexts(texts);
+  return importedTraceCase(parseTraceTexts(texts));
+}
 
+/**
+ * The execution a parsed trace records, as `parseTraceArchive` reads it from an archive: what the trace viewer of a
+ * local file places on its time axis, as an import of that file would.
+ *
+ * Throws `TraceImportError` when the trace has no context header, or no test title.
+ */
+export function importedTraceCase(parsed: ParsedTraceData): ParsedTraceImport {
   // The runner context anchors the test; the library context describes the
   // browser and carries the display title.
   const runnerContext = parsed.contexts.find((c) => c.origin === 'testRunner');

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { openZipBlob, readZipDirectory, readZipEntries } from '../../app/demo/trace-zip.client';
+import { openZipBlob, readZipDirectory, readZipEntries } from '../../app/utils/trace-zip';
 import { buildBlobReport, buildTraceArchive } from '../utils/blob-report-fixture';
 import { yazlZip, zip64ExtraField, zip64Offsets } from '../utils/yazl-zip';
 
