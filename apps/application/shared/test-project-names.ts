@@ -239,6 +239,7 @@ export const PROJECT = {
   TRACE_SNAPSHOTS: 'trace-snapshots-test',
   TRACE_RESOURCES: 'trace-resources-test',
   TRACE_VIEW: 'trace-view-test',
+  TRACE_VIEW_ATTACHMENTS: 'trace-view-attachments-test',
   TRACES_API: 'traces-api-test',
   UI_CREATED: 'ui-created',
   UI_TEST: 'ui-test-project',

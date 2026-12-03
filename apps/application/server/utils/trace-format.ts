@@ -90,7 +90,9 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         error: read("the action's error, and which action failed"),
         afterSnapshot: read("the action's after snapshot, named in a v8 trace"),
         annotations: REPORTER_ANNOTATIONS,
-        attachments: read("the names and types of the attachments an action made, in the action's details"),
+        attachments: read(
+          'the names and types of the attachments an action made, marked in the action list and shown under the action',
+        ),
         result: read("readCallResult: the value a call returned, in the action's details"),
         point: ignored('the point an action clicked is read from its `input` event'),
       },

@@ -260,6 +260,10 @@ test.describe('Trace view', () => {
 
     // What the step attached, which this execution kept in its trace alone.
     await pick('form-state', /Attach "form-state"/);
+    await expect(page.getByRole('option', { selected: true }).getByTestId('trace-action-attached')).toHaveAttribute(
+      'title',
+      'Attached 1 file',
+    );
     await tab('Attachments').click();
     await expect(details.getByText('form-state', { exact: true })).toBeVisible();
     await expect(details.getByText('Kept in the trace only')).toBeVisible();

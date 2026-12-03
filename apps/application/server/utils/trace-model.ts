@@ -267,6 +267,8 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       if (error) shown.error = hide(error);
       const location = action.location ?? stackLocation(parts, input.stacks);
       if (location) shown.location = location;
+      const attachments = parts.flatMap((a) => a.attachments ?? []);
+      if (attachments.length) shown.attachments = attachments;
       return shown;
     })
     .sort((a, b) => a.start - b.start);
@@ -538,8 +540,8 @@ export interface TraceActionInput {
 }
 
 /**
- * One action of the model in detail (`TraceActionResponse`): its arguments, call log, error, return value, assertion,
- * attachments and stack, a runner action reading those of the library calls that ran for it when it holds none of its
+ * One action of the model in detail (`TraceActionResponse`): its arguments, call log, error, return value, assertion
+ * and stack, a runner action reading those of the library calls that ran for it when it holds none of its
  * own. What a call read from a field that holds a secret, its return value or what it expected, is hidden whole, and
  * the values the trace's secret fields held are hidden wherever they show (`traceSecretValues`).
  */
@@ -583,8 +585,6 @@ export async function buildTraceActionDetails(
   if (shown.kind === 'expect') {
     response.assertion = hiddenAssertion(readAssertion({ parts, error: response.error, secretField }), hide);
   }
-  const attachments = parts.flatMap((a) => a.attachments ?? []);
-  if (attachments.length) response.attachments = attachments;
   const options = { knownTestFilePath: input.knownTestFilePath, callId: id };
   response.stack = input.stacks
     ? await buildTraceCallStack(parsed, input.stacks, input.readSource, options)

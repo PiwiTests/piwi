@@ -23,7 +23,7 @@ it through the dashboard's own routes.
 ## The actions
 
 The list holds every action of the trace in the order they ran, each under the step, hook or fixture it ran in, with its
-duration. A red dot marks an action that failed. The view opens on the first action that failed, whose error is the
+duration. A red dot marks an action that failed, and a paperclip with a count one that attached files. The view opens on the first action that failed, whose error is the
 one Playwright reports for the test.
 
 - **Filter actions** keeps the actions whose title holds the text, case and accents ignored, with the steps they ran in.
@@ -64,8 +64,10 @@ Under the page, the details of the selected action follow the selection:
 - **Network**: every request, with its headers, timings and body.
 - **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
   the sources, opened in your editor from its path.
-- **Attachments**: what it attached (`testInfo.attach`), opened from the execution's files when the reporter kept
-  them.
+- **Attachments**: what it attached (`testInfo.attach`), with what the steps under it attached, opened from the
+  execution's files when the reporter kept them. An image and a short text show in place. The expected, actual and
+  diff images of a failed `toHaveScreenshot` show as one comparison: the **Diff**, the two images **Side by side**, or
+  one over the other behind a **Slider**.
 - **Metadata**: the Playwright version, the browser and platform, the test's timeout, how the page was emulated
   (viewport, locale, time zone, color scheme and the rest), and what the trace holds or was recorded without.
 

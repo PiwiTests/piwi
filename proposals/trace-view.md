@@ -60,7 +60,12 @@ list shades the action's span, placed by the `trace-network` route's `origin`. T
 (`?action=&phase=&view=&tab=`, `app/utils/trace-view-url.ts`) and follows it; each Timeline step joined to an action
 opens the trace view at it, and **Open trace** opens on the details tab matching the evidence card's (Source, Network,
 Console). Clues, citations and share links naming an action are X16's. T7: an execution that passed has its trace
-view and its axis too, every time counted from the test's start, with no failure marked. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+view and its axis too, every time counted from the test's start, with no failure marked. G5: the trace model lists
+the attachments each action made; the list marks them, and **Attachments** shows an action's with those of the steps
+under it, an image or a short text in place and a screenshot assertion's images compared (diff, side by side, slider),
+read from the execution's files; one the trace alone keeps says so, its body not yet served (question 5 stays open
+for the Timeline without a trace).
+Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects'

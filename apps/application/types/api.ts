@@ -910,6 +910,8 @@ export interface TraceModelAction {
   error?: string;
   /** Where the test called it, as the trace records it: an absolute path on the machine that ran the test. */
   location?: { file: string; line: number; column: number };
+  /** The attachments it made (`testInfo.attach`): their names and types; their bodies are the execution's files. */
+  attachments?: TraceActionAttachment[];
   /**
    * What the trace holds for it: a call log, a stack, and the moments its page was captured at. For `aria` and
    * `screen`, `action` is a capture at its input and `after` one taken after the action besides it.
@@ -1009,8 +1011,6 @@ export interface TraceActionResponse {
   returned?: Record<string, string>;
   /** An assertion's matcher, what it expected and, when it failed, what it received. */
   assertion?: TraceAssertion;
-  /** The attachments the action made (`testInfo.attach`): their names and types. */
-  attachments?: TraceActionAttachment[];
   /** Its stack, each frame with its source when the trace embeds it. */
   stack?: TraceCallStackResponse;
 }

@@ -172,7 +172,7 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     expect(JSON.stringify(logs)).not.toContain('a@b.test');
   });
 
-  test("an action's details: what its call returned, an assertion's details and the attachments it made", async () => {
+  test("an action's details: what its call returned and an assertion's details; the model, what it attached", async () => {
     const evaluates = model.actions.filter((a) => a.title === 'Evaluate');
     const returned = await Promise.all(evaluates.map(async (a) => (await details(a.id)).returned?.value));
     expect(returned).toContain('{ price: 42 }');
@@ -192,8 +192,11 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     expect(enabled.assertion?.timeoutMs).toBe(500);
     expect((await details(byTitle(CONFIRM).id)).assertion).toBeUndefined();
 
-    expect((await details(byTitle('Attach "form-state"').id)).attachments).toEqual([
-      { name: 'form-state', contentType: 'text/plain' },
+    expect(byTitle('Attach "form-state"').attachments).toEqual([{ name: 'form-state', contentType: 'text/plain' }]);
+    expect(model.actions.filter((a) => a.attachments).map((a) => a.title)).toEqual([
+      'Attach "form-state"',
+      'Attach "error-context"',
+      'Attach "error-context"',
     ]);
   });
 

@@ -2,11 +2,11 @@
 /**
  * The trace view's details of the selected action, in tabs: its **Call**, its call **Log**, the trace's **Console** and
  * **Network** (all of it, or what happened during the action or in the range the time axis shows), its **Source** (the
- * call stack), the **Attachments** it made and the trace's **Metadata**.
+ * call stack), the **Attachments** it made (with those of the actions under it, shown in place) and the trace's
+ * **Metadata**.
  */
 import type {
   AttachmentInfo,
-  TraceActionAttachment,
   TraceActionResponse,
   TraceModel,
   TraceModelAction,
@@ -23,7 +23,8 @@ import {
   within,
   type TraceSpan,
 } from '~/utils/trace-details';
-import { SELECTED_TAB_CLASS, fileApiUrl } from '~/utils';
+import { SELECTED_TAB_CLASS } from '~/utils';
+import { actionAttachments, attachmentEntries } from '~/utils/trace-attachments';
 import type { TraceDetailsTab } from '~/utils/trace-view-url';
 
 const props = defineProps<{
@@ -84,7 +85,6 @@ watch(
 const log = computed(() => details.value?.log ?? []);
 const factRows = computed(() => callLogFactRows(details.value?.facts));
 const frames = computed(() => details.value?.stack?.frames ?? []);
-const made = computed<TraceActionAttachment[]>(() => details.value?.attachments ?? []);
 
 // ── Console and Network: the whole trace, or a span of it ────────────────────
 const scopes = computed(() => detailScopes(props.action, props.range, props.model.end));
@@ -128,19 +128,9 @@ watch(
 );
 const windows = computed(() => (network.value ? networkWindows(scopes.value, network.value.origin) : []));
 
-// ── Attachments ──────────────────────────────────────────────────────────────
-const config = useRuntimeConfig();
-const { isDesktop, openWindow } = useDesktopWindow();
-/** The execution's stored file of an attachment the action made, by its name. */
-function storedFile(attachment: TraceActionAttachment): string | null {
-  const file = props.attachments.find((a) => a.name === attachment.name);
-  return file ? fileApiUrl(file.path, file.contentType, config.app?.baseURL) : null;
-}
-function openStored(event: MouseEvent, url: string): void {
-  if (!isDesktop) return;
-  event.preventDefault();
-  void openWindow(url);
-}
+// ── Attachments: the action's own and those of the actions under it ─────────
+const attached = computed(() => (props.action ? actionAttachments(props.model.actions, props.action.id) : []));
+const made = computed(() => attachmentEntries(attached.value, props.attachments));
 
 // ── Metadata ─────────────────────────────────────────────────────────────────
 const metadataRows = computed(() => traceMetadataRows(props.model));
@@ -175,8 +165,8 @@ const tabs = computed(() => {
     {
       value: 'attachments' as const,
       label: 'Attachments',
-      count: made.value.length || null,
-      quiet: !made.value.length,
+      count: attached.value.length || null,
+      quiet: !attached.value.length,
     },
     { value: 'metadata' as const, label: 'Metadata', count: null, quiet: false },
   ];
@@ -282,26 +272,7 @@ const tabLabel = computed(() => tabs.value.find((t) => t.value === tab.value)?.l
       </template>
 
       <template v-else-if="tab === 'attachments'">
-        <LoadingState v-if="loading" text="Loading the attachments…" :padded="false" />
-        <ul v-else-if="made.length" class="divide-y divide-default">
-          <li v-for="(attachment, i) in made" :key="i" class="flex items-center justify-between gap-2 py-2">
-            <div class="min-w-0">
-              <p class="truncate text-sm text-highlighted">{{ attachment.name }}</p>
-              <p class="text-xs text-muted">{{ attachment.contentType }}</p>
-            </div>
-            <UButton
-              v-if="storedFile(attachment)"
-              :to="storedFile(attachment)!"
-              target="_blank"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              label="Open"
-              @click="openStored($event, storedFile(attachment)!)"
-            />
-            <span v-else class="shrink-0 text-xs text-muted">Kept in the trace only</span>
-          </li>
-        </ul>
+        <TraceAttachmentList v-if="made.length" :entries="made" :action-title="action?.title ?? null" />
         <EmptyState v-else text="This action attached nothing." />
       </template>
 

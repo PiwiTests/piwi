@@ -13,7 +13,7 @@ const props = defineProps<{
   rows: TraceActionRow[];
   /** The selected action's id. */
   selectedId: string | null;
-  /** The moment the offsets read from (epoch ms): the failure, else the trace's start. */
+  /** The moment the offsets read from (epoch ms): the failure, else the test's or the trace's start. */
   anchor: number;
 }>();
 
@@ -30,6 +30,11 @@ const failurePlace = computed(() => {
 
 const listRef = ref<HTMLElement | null>(null);
 useViewScroll(() => listRef.value, 'trace-actions');
+
+/** What the mark of an action that attached files says. */
+function attachedText(count: number): string {
+  return count === 1 ? 'Attached 1 file' : `Attached ${count} files`;
+}
 
 function optionId(id: string): string {
   return `trace-action-${id.replace(/[^\w-]/g, '_')}`;
@@ -124,6 +129,16 @@ defineExpose({ reveal: pick });
           :title="row.action.error ? 'Failed' : undefined"
         />
         <span class="min-w-0 flex-1 truncate text-highlighted" :title="row.action.title">{{ row.action.title }}</span>
+        <span
+          v-if="row.action.attachments?.length"
+          class="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted tabular-nums"
+          :title="attachedText(row.action.attachments.length)"
+          data-testid="trace-action-attached"
+        >
+          <UIcon name="i-lucide-paperclip" class="size-3" aria-hidden="true" />
+          <span aria-hidden="true">{{ row.action.attachments.length }}</span>
+          <span class="sr-only">{{ attachedText(row.action.attachments.length) }}</span>
+        </span>
         <span class="shrink-0 text-xs text-muted tabular-nums" :title="formatFromFailure(row.action.start, anchor)">
           <DurationValue :ms="row.duration" fallback="open" no-title />
         </span>

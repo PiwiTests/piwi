@@ -1,0 +1,103 @@
+/**
+ * The attachments the trace view shows under an action: the ones it made and the ones made by the actions it holds
+ * (an assertion's `Attach` steps), each with the execution's stored file of the same name, and the expected, actual
+ * and diff images of a screenshot assertion as one comparison.
+ */
+import type { AttachmentInfo, TraceActionAttachment, TraceModelAction } from '~~/types/api';
+import { isImageFile } from '~/utils/text-format';
+
+/** The largest text attachment previewed in place; a larger one opens on its own. */
+export const TEXT_PREVIEW_BYTES = 64 * 1024;
+
+export interface ShownAttachment {
+  name: string;
+  contentType: string;
+  /** The execution's stored file of it, by name; null for one the trace alone keeps. */
+  file: AttachmentInfo | null;
+  /** How it previews in place: as an image, as text, or not at all. */
+  preview: 'image' | 'text' | null;
+}
+
+/** The images a screenshot assertion attached: what it expected, what it got and where they differ. */
+export interface ImageComparison {
+  /** The name the images share (`cart` for `cart-expected.png`). */
+  name: string;
+  expected: ShownAttachment;
+  actual: ShownAttachment;
+  diff: ShownAttachment | null;
+}
+
+export type AttachmentEntry =
+  | { kind: 'file'; attachment: ShownAttachment }
+  | { kind: 'comparison'; comparison: ImageComparison };
+
+/** The attachments an action made, then those of the actions under it, in the model's order. */
+export function actionAttachments(actions: readonly TraceModelAction[], id: string): TraceActionAttachment[] {
+  const under = new Map<string, TraceModelAction[]>();
+  for (const action of actions) {
+    if (!action.parentId) continue;
+    const siblings = under.get(action.parentId);
+    if (siblings) siblings.push(action);
+    else under.set(action.parentId, [action]);
+  }
+  const made: TraceActionAttachment[] = [];
+  const seen = new Set<string>();
+  const visit = (action: TraceModelAction | undefined): void => {
+    if (!action || seen.has(action.id)) return;
+    seen.add(action.id);
+    made.push(...(action.attachments ?? []));
+    for (const child of under.get(action.id) ?? []) visit(child);
+  };
+  visit(actions.find((a) => a.id === id));
+  return made;
+}
+
+function previewOf(attachment: TraceActionAttachment, file: AttachmentInfo | null): ShownAttachment['preview'] {
+  if (!file) return null;
+  const type = attachment.contentType.toLowerCase();
+  if (type.startsWith('image/') && type !== 'image/svg+xml' && isImageFile(file.path, file.contentType)) {
+    return 'image';
+  }
+  const text = type.startsWith('text/') || type === 'application/json' || type.endsWith('+json');
+  return text && file.size != null && file.size <= TEXT_PREVIEW_BYTES ? 'text' : null;
+}
+
+const COMPARED = /^(.+)-(expected|actual|diff)(\.[a-z0-9]+)?$/i;
+
+/**
+ * What the Attachments tab lists: each attachment with its stored file and its preview, the images a screenshot
+ * assertion attached as one comparison, at the place of the first of them.
+ */
+export function attachmentEntries(
+  made: readonly TraceActionAttachment[],
+  files: readonly AttachmentInfo[],
+): AttachmentEntry[] {
+  const shown = made.map((attachment): ShownAttachment => {
+    const file = files.find((f) => f.name === attachment.name) ?? null;
+    return { ...attachment, file, preview: previewOf(attachment, file) };
+  });
+  const groups = new Map<string, Partial<Record<'expected' | 'actual' | 'diff', ShownAttachment>>>();
+  for (const attachment of shown) {
+    const match = attachment.preview === 'image' ? COMPARED.exec(attachment.name) : null;
+    if (!match) continue;
+    const key = match[1]!;
+    const group = groups.get(key) ?? {};
+    group[match[2]!.toLowerCase() as 'expected' | 'actual' | 'diff'] ??= attachment;
+    groups.set(key, group);
+  }
+  const entries: AttachmentEntry[] = [];
+  const placed = new Set<string>();
+  for (const attachment of shown) {
+    const key = attachment.preview === 'image' ? COMPARED.exec(attachment.name)?.[1] : undefined;
+    const group = key ? groups.get(key) : undefined;
+    if (key && group?.expected && group.actual) {
+      if (placed.has(key)) continue;
+      placed.add(key);
+      const { expected, actual, diff } = group;
+      entries.push({ kind: 'comparison', comparison: { name: key, expected, actual, diff: diff ?? null } });
+      continue;
+    }
+    entries.push({ kind: 'file', attachment });
+  }
+  return entries;
+}
