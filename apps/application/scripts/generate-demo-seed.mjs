@@ -754,7 +754,7 @@ const FLAKY_CASES = {
     error:
       'Error: apiRequestContext.get: socket hang up\n' +
       'Call log:\n' +
-      '  - → GET https://api.example.com/search?q=\n' +
+      `  - → GET ${projectOrigin(2, 'staging')}/search?q=\n` +
       '    at tests/api/search.spec.ts:13:34',
   },
   // Fixed, and verified by the flake-lab experiments below: it passes on the project's newest `quietRuns` runs.
@@ -6199,7 +6199,9 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   const base = new URL(projectOrigin(1, 'development'));
   const url = (path) => new URL(path, base).href;
   const file = caseDef.file;
-  const line = (n) => `${file}:${caseDef.declLine + n}`;
+  // The call sites of its steps, from its test model.
+  const callSites = testModelSteps(1, caseDef.title, base.origin).map((step) => step.location);
+  const [, failingColumn] = /:(\d+)$/.exec(callSites[3]);
 
   const T = BASE_START_MS - 90 * 60 * 1000;
   const stops = [
@@ -6219,7 +6221,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       `  9 × locator resolved to <output data-testid="cart-total">$54.98</output>`,
       '    - unexpected value "$54.98"',
     ],
-    frames: [{ file, line: caseDef.declLine + 4, column: 47 }],
+    frames: [{ file, line: caseDef.declLine + 4, column: Number(failingColumn) }],
   });
   const steps = [
     {
@@ -6229,7 +6231,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 400,
       duration: 620,
       params: { url: url('/cart') },
-      location: `${line(1)}:16`,
+      location: callSites[0],
     },
     {
       title: 'Click',
@@ -6238,7 +6240,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 1_060,
       duration: 4_200 + 260,
       params: { locator: "getByRole('button', { name: 'Add to cart' })" },
-      location: `${line(2)}:62`,
+      location: callSites[1],
     },
     {
       title: 'Fill "2"',
@@ -6247,7 +6249,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 5_560,
       duration: 210,
       params: { locator: "getByLabel('Quantity')", value: '2' },
-      location: `${line(3)}:40`,
+      location: callSites[2],
     },
     {
       title: 'Expect "toHaveText"',
@@ -6256,7 +6258,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       at: 5_800,
       duration: 6_400 + expectTimeoutMs + 20,
       params: { locator: "getByTestId('cart-total')", expected: '$59.98' },
-      location: `${line(4)}:47`,
+      location: callSites[3],
       failed: true,
       error: { message: error.split('\n')[0] },
     },
@@ -6418,7 +6420,7 @@ function seedCoverageReports(story, run, fragmentIdOf) {
         startedAt: T + stop.at,
         duration: stop.duration,
         status: 'breakpoint',
-        location: `${line(stop.line)}:5`,
+        location: `${file}:${caseDef.declLine + stop.line}:5`,
       })),
       {
         title: 'After Hooks',

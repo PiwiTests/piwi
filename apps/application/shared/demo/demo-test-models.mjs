@@ -413,15 +413,31 @@ const STORY_COLUMNS = new Map(
   ),
 );
 
-/** `file:line:col` of the `nth` line holding `needle` from line `from` (1-based) of `file`. */
-function callSite(file, needle, from, nth) {
+/** The method a step calls, as its line spells it: Playwright reports a call's column at that name. */
+function methodOf(step) {
+  if (step.kind === 'expect' || step.kind === 'check') return `.${step.matcher}(`;
+  if (step.kind === 'fetch') return `.${step.method.toLowerCase()}(`;
+  return (
+    { goto: 'goto(', goBack: 'goBack(', wait: 'waitForSelector(', drag: '.dragTo(' }[step.kind] ?? `.${step.kind}(`
+  );
+}
+
+/**
+ * `file:line:col` of the `nth` line holding `needle` from line `from` (1-based) of `file`: the column a failure story's
+ * error gives that line, else the column of the method the step calls there.
+ */
+function callSite(file, needle, from, nth, method) {
   const lines = SOURCE_FILES[file];
   if (!lines) throw new Error(`demo test models: no source for ${file}`);
   let seen = 0;
   for (let i = from - 1; i < lines.length; i++) {
-    const col = lines[i].indexOf(needle);
-    if (col < 0) continue;
-    if (seen === nth) return `${file}:${i + 1}:${STORY_COLUMNS.get(`${file}:${i + 1}`) ?? col + 1}`;
+    if (!lines[i].includes(needle)) continue;
+    if (seen === nth) {
+      const at = lines[i].indexOf(method, lines[i].indexOf(needle) - method.length);
+      if (at < 0) throw new Error(`demo test models: ${method} is not on ${file}:${i + 1}`);
+      const column = STORY_COLUMNS.get(`${file}:${i + 1}`) ?? at + (method.startsWith('.') ? 2 : 1);
+      return `${file}:${i + 1}:${column}`;
+    }
     seen++;
   }
   throw new Error(`demo test models: ${needle} is not in ${file} after line ${from}`);
@@ -458,7 +474,7 @@ export function testModelSteps(projectId, title, origin) {
     const key = `${step.file}\x00${step.from}\x00${needle}`;
     const nth = seen.get(key) ?? 0;
     seen.set(key, nth + 1);
-    const location = callSite(step.file, needle, step.from, nth);
+    const location = callSite(step.file, needle, step.from, nth, methodOf(step));
     const weight = STEP_WEIGHTS[step.kind] ?? 400;
     if (step.kind === 'goto') {
       page = step.path.split('?')[0];

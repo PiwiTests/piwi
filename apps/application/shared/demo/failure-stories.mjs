@@ -3165,13 +3165,15 @@ export const SIMULATOR_CALL_LOGS = {
 export const INCIDENT_HOST = 'staging.checkout.example.com';
 
 /**
- * The staging page a checkout spec file opens first: the file's path without `tests/` and `.spec.ts`.
+ * The staging page a checkout spec file opens first: the path of its first `page.goto`.
  *
  * @param {string} file
  * @returns {string}
  */
 export function incidentUrl(file) {
-  return `https://${INCIDENT_HOST}/${file.replace(/^tests\//, '').replace(/\.spec\.ts$/, '')}`;
+  const path = SOURCE_FILES[file]?.map((line) => /page\.goto\('([^']+)'\)/.exec(line)?.[1]).find(Boolean);
+  if (!path) throw new Error(`incidentUrl: ${file} opens no page`);
+  return `https://${INCIDENT_HOST}${path}`;
 }
 
 /**

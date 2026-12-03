@@ -253,7 +253,8 @@ export interface DemoProject {
   suites: Record<string, { suitePath: string[]; mode: string; annotations: Array<{ type: string }> }>;
   browsers: DemoBrowserProfile[];
   browserRotation: number[];
-  network: StoryNetworkRequest[];
+  /** The requests of a test outside the test models (`demo-test-models.mjs`): project 5's. */
+  network?: StoryNetworkRequest[];
   consolePassing: StoryConsoleEntry[] | null;
   webVitals: boolean;
   pageState: {
@@ -262,7 +263,8 @@ export interface DemoProject {
     sessionStorage: Array<{ key: string; length: number }>;
     cookies: Array<Record<string, unknown>>;
   } | null;
-  stepTitles: DemoStepTitle[];
+  /** The steps of a test outside the test models: project 5's. */
+  stepTitles?: DemoStepTitle[];
 }
 
 /** A themed step for a project's cases; `children` nest inside its time window. */
