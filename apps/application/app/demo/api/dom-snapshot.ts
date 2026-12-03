@@ -158,7 +158,9 @@ export async function apiGetDemoDomSnapshot(
 
   const tracePath = traceRows[0]?.path;
   const caseRow = caseRows[0];
-  const ariaHtml = caseRow?.aria ? renderAriaSnapshotHtml(caseRow.aria) : null;
+  const at = snapshotMomentFromQuery(Object.fromEntries(query ?? []));
+  // A moment asked for exactly is that moment's page or none: the failure-time tree is neither.
+  const ariaHtml = caseRow?.aria && !at?.exact ? renderAriaSnapshotHtml(caseRow.aria) : null;
   const story =
     caseRow?.projectId != null && caseRow.filePath && caseRow.title
       ? storyForCase(caseRow.projectId, caseRow.filePath, caseRow.title)
@@ -183,7 +185,6 @@ export async function apiGetDemoDomSnapshot(
   if (query?.get('source') === 'aria' && ariaHtml) return asAria();
 
   // A moment asked for exactly is the trace's page of that moment or none, as the server answers.
-  const at = snapshotMomentFromQuery(Object.fromEntries(query ?? []));
   if (at?.exact) {
     const result = tracePath ? await getTraceDomSnapshot(tracePath, at, false, childFrames) : null;
     return result?.status === 'ok' && result.html

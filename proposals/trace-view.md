@@ -176,9 +176,10 @@ between them (T3); whether the anchor should be the error that ended the test is
 
 Every feature of the 1.64.1 trace viewer, and where Piwi stands. **Yes**: available. **Part**: partly. **No**: missing.
 
-The **Piwi today** column says where Piwi has a feature anywhere, most often on the Timeline tab or the failing step's
-evidence. That is not parity: the retirement gate (section 9) counts a row only once the **trace view page** has the
-feature, for any action. A row marked **Yes** here still needs its item (T3, T4, T5) to count.
+The **Piwi today** column says where Piwi had a feature on 2026-12-02, anywhere, most often on the Timeline tab or the
+failing step's evidence; the Status paragraph says what has been built since. That is not parity: the retirement gate
+(section 9) counts a row only once the **trace view page** has the feature, for any action. A row marked **Yes** here
+still needs its item (T3, T4, T5) to count.
 
 ### Opening a trace
 

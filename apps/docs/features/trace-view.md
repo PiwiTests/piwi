@@ -37,16 +37,16 @@ one Playwright reports for the test.
 
 - **DOM**: the page itself, rendered read-only, with its stylesheets and images from the trace and nothing of the
   page's own scripts run.
-- **Screenshot**: the screenshot the trace took.
+- **Screenshot**: the screenshot the trace took; **View larger**, or a click on it, opens it larger.
 - **Accessibility tree**: the page's ARIA snapshot, to read or copy (**Copy tree**).
 
 The screenshots and the trees are in a trace recorded with `snapshots.screen` and `snapshots.aria` (see
 [trace snapshots](/operate/storage#trace-snapshots)). A view the trace holds nothing for is not offered.
 
-**Before**, **Action** and **After** choose the moment: before the action, at its input (an action that types or
-clicks), or after it. A moment the trace captured nothing of is off, and the view says so rather than showing another
-moment's page. The DOM is rendered before and after an action; its page at the input shows as its screenshot and
-tree.
+**Before**, **Action** and **After** choose the moment: before the action, at its input (an action on an element: a
+click, a fill, a hover, a check), or after it. A moment the selected action has nothing of is off: the view shows the
+nearest moment it has, and comes back to the one you chose on the next action that has it. The DOM is rendered before
+and after an action; its page at the input shows as its screenshot and tree.
 
 - **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
   it.

@@ -39,6 +39,8 @@ test.describe('Trace view', () => {
             status: 'failed',
             duration: 2000,
             error: "Error: expect(locator).toBeEnabled() failed\n\nLocator: getByRole('button', { name: 'Pay now' })",
+            // The reporter's failure-time tree, which no moment of the trace view stands in for.
+            ariaSnapshot: '- button "Failure time only"',
             steps: [
               { title: 'Navigate to "/"', category: 'navigation', duration: 40, startTime: 0 },
               { title: 'Expect "toBeEnabled"', category: 'assertion', duration: 500, startTime: 100, failed: true },
@@ -108,20 +110,36 @@ test.describe('Trace view', () => {
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('Confirm');
     await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     const pane = page.locator('[data-shot="trace-action-page"]');
+    const moment = (name: string) => pane.getByRole('button', { name, exact: true });
 
     // The DOM is rendered before and after the action; its input-time page shows as a screenshot and a tree.
-    await expect(pane.getByRole('button', { name: 'Action' })).toBeDisabled();
+    await expect(moment('Action')).toBeDisabled();
     await pane.getByRole('button', { name: 'Screenshot' }).click();
-    await pane.getByRole('button', { name: 'Action' }).click();
-    await expect(pane.locator('img')).toHaveAttribute('src', /trace-snapshot\?callId=[^&]+&kind=screen&phase=action$/);
+    await moment('Action').click();
+    const image = pane.getByRole('img', { name: /^The screenshot at this action’s input/ });
+    await expect(image).toHaveAttribute('src', /trace-snapshot\?callId=[^&]+&kind=screen&phase=action$/);
+    const served = await page.request.get((await image.getAttribute('src'))!);
+    expect(served.status()).toBe(200);
+    expect(served.headers()['content-type']).toBe('image/png');
+    await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await pane.getByRole('button', { name: 'View larger' }).click();
+    await expect(
+      page.getByRole('dialog').getByRole('img', { name: /^The screenshot at this action’s input/ }),
+    ).toBeVisible();
+    await page.keyboard.press('Escape');
 
+    // The tree before the click has no confirmation; the tree after it has.
     await pane.getByRole('button', { name: 'Accessibility tree' }).click();
-    await pane.getByRole('button', { name: 'Before' }).click();
-    await expect(pane.getByText('button "Confirm"')).toBeVisible();
+    const tree = page.getByRole('region', { name: /^The accessibility tree/ });
+    await moment('Before').click();
+    await expect(tree).toContainText('button "Confirm"');
+    await expect(tree).not.toContainText('confirmed');
+    await moment('After').click();
+    await expect(tree).toContainText('confirmed');
     await expect(pane.getByRole('button', { name: 'Copy tree' })).toBeVisible();
 
     await pane.getByRole('button', { name: 'DOM' }).click();
-    await pane.getByRole('button', { name: 'After' }).click();
+    await moment('After').click();
     const frame = pane.locator('iframe');
     await expect(frame).toHaveAttribute('src', /phase=after&exact=1/);
     const popup = context.waitForEvent('page');
@@ -134,6 +152,42 @@ test.describe('Trace view', () => {
     await expect(
       picker.getByText("Rendered from the page after Click getByRole('button', { name: 'Confirm' })"),
     ).toBeVisible();
+    // The picker at a moment offers that moment's page alone: never the failure-time tree in its place.
+    await expect(picker.getByRole('button', { name: 'Tree', exact: true })).toHaveCount(0);
+  });
+
+  test('the moment chosen stays: an action without it shows the nearest it has', async ({ page }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    const moment = (name: string) => pane.getByRole('button', { name, exact: true });
+    const filter = page.getByRole('textbox', { name: 'Filter actions' });
+    await filter.fill('Confirm');
+    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await pane.getByRole('button', { name: 'Screenshot' }).click();
+    await moment('Action').click();
+
+    // The assertion has no input: its page after it shows, and the next click shows its input again.
+    await filter.fill('toBeEnabled');
+    await page
+      .getByRole('option', { name: /toBeEnabled/ })
+      .first()
+      .click();
+    await expect(moment('Action')).toBeDisabled();
+    await expect(moment('After')).toHaveAttribute('aria-pressed', 'true');
+    await filter.fill('Confirm');
+    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await expect(moment('Action')).toHaveAttribute('aria-pressed', 'true');
+
+    // The first navigation's page before it held nothing accessible: an empty tree, not a missing one.
+    await filter.fill('Navigate');
+    await page
+      .getByRole('option', { name: /^Navigate/ })
+      .first()
+      .click();
+    await pane.getByRole('button', { name: 'Accessibility tree' }).click();
+    await moment('Before').click();
+    await expect(pane.getByText('The page before this action held no accessible element.')).toBeVisible();
   });
 
   test('the arrow keys move through the list, and a filter keeps the matches with the steps they ran in', async ({

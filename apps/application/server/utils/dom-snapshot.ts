@@ -327,7 +327,8 @@ export async function resolveCaseDomSnapshot(
 ): Promise<DomSnapshotResult> {
   // Render the ARIA tree up front (cheap) so we can both offer it as a toggle
   // and serve it directly without parsing the trace when it's the one requested.
-  const ariaHtml = ariaSnapshot ? renderAriaSnapshotHtml(ariaSnapshot) : null;
+  // A moment asked for exactly is that moment's page or none: the failure-time tree is neither.
+  const ariaHtml = ariaSnapshot && !options.at?.exact ? renderAriaSnapshotHtml(ariaSnapshot) : null;
   let domAvailable = !!traceBlobPath;
   const ariaAvailable = !!ariaHtml;
 
@@ -362,6 +363,6 @@ export async function resolveCaseDomSnapshot(
     // The trace produced no usable DOM — drop it as an option and fall back.
     domAvailable = false;
   }
-  if (ariaHtml && !options.at?.exact) return asAria();
+  if (ariaHtml) return asAria();
   return { status: 'no-trace', availableSources: sources() };
 }

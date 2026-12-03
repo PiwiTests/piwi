@@ -1143,6 +1143,13 @@ describe('withPageInteraction — the reporter’s focus, hover and selection', 
     const exact = await resolveCaseDomSnapshot(null, aria, 1_000_000, { at: { ...moment, exact: true } });
     expect(exact.status).not.toBe('ok');
     expect(exact.html).toBeUndefined();
+    // Nor when the tree is asked for: the picker's Tree view is the failure-time tree, not that moment's.
+    const asked = await resolveCaseDomSnapshot(null, aria, 1_000_000, {
+      source: 'aria',
+      at: { ...moment, exact: true },
+    });
+    expect(asked.html).toBeUndefined();
+    expect(asked.availableSources).toEqual([]);
   });
 
   test('hands the frame element paths only, on the failure-time snapshot only', () => {
