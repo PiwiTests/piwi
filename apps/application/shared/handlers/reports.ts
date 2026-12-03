@@ -654,7 +654,7 @@ export interface GenerateContext {
   timeZone: string;
   baseUrl?: string | null;
   piwiVersion?: string | null;
-  /** Queue one outbox row per channel; the demo has no outbox. */
+  /** Queue one outbox row per channel. */
   deliver: boolean;
   /**
    * Mint a share link to a snapshot that expires at the given instant, and

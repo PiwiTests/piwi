@@ -29,6 +29,7 @@ import {
   testFunctions,
   entityLinks,
   environments,
+  subscriptions,
 } from '~~/server/database/schema.sqlite';
 import {
   ADMIN_ACCESS,
@@ -201,7 +202,14 @@ import {
   apiSaveDashboard,
   apiSetDefaultDashboard,
 } from './dashboards';
-import { createDemoChannel, deleteDemoChannel, demoReportChannels, listDemoChannels } from './channels';
+import {
+  createDemoChannel,
+  deleteDemoChannel,
+  demoReportChannels,
+  getDemoSubscription,
+  listDemoChannels,
+  listDemoSubscriptions,
+} from './channels';
 import { apiPerfettoTestRun, apiPerfettoTestRunCase } from './perfetto';
 import { apiDemoChangelog } from './changelog';
 import {
@@ -5235,26 +5243,13 @@ routes.push(
   },
 );
 
-// ── Demo notification channels & subscriptions (stateful in-memory) ───────────
+// ── Demo notification channels & subscriptions (in the in-browser database) ───
 
-interface DemoSubscription {
-  id: number;
-  userId: number | null;
-  channelId: number;
-  projectId: number | null;
-  events: string[];
-  filters: Record<string, unknown> | null;
-  mode: string;
-  digestAt: string | null;
-  mutedUntil: string | null;
-  active: boolean;
-  channel: { id: number; name: string; type: string };
-  createdAt: string;
-  updatedAt: string;
+/** A subscription's events, as the server's schema takes them; null when they are not. */
+function demoSubscriptionEvents(events: unknown): string[] | null {
+  if (!Array.isArray(events) || events.length === 0 || events.length > NOTIFICATION_EVENTS.length) return null;
+  return events.every((e) => (NOTIFICATION_EVENTS as readonly unknown[]).includes(e)) ? (events as string[]) : null;
 }
-
-let _nextSubId = 1;
-const _demoSubs: DemoSubscription[] = [];
 
 routes.push(
   // Channels — stored in the in-browser database
@@ -5288,7 +5283,7 @@ routes.push(
         channelAuditEvent('channel.deleted', deleted, result.credentialDeleted ? { credentialDeleted: true } : {}),
       );
       // Like the server, a channel's subscriptions go with it.
-      for (let i = _demoSubs.length - 1; i >= 0; i--) if (_demoSubs[i]!.channelId === id) _demoSubs.splice(i, 1);
+      await db.delete(subscriptions).where(eq(subscriptions.channelId, id));
       return result;
     },
   },
@@ -5303,15 +5298,15 @@ routes.push(
     handler: () => Promise.resolve({ success: false, error: 'Not available in demo mode' }),
   },
 
-  // Subscriptions — stateful within the SW's lifetime
+  // Subscriptions — stored in the in-browser database
   {
     method: 'GET',
     pattern: /^\/api\/subscriptions$/,
-    handler: (_, __, q) => {
+    handler: async (_, __, q) => {
       const projectIdParam = q?.get('projectId');
-      const filtered =
-        projectIdParam != null ? _demoSubs.filter((s) => s.projectId === parseInt(projectIdParam)) : _demoSubs;
-      return Promise.resolve({ items: filtered });
+      return {
+        items: await listDemoSubscriptions(await getDemoDb(), projectIdParam ? parseInt(projectIdParam) : null),
+      };
     },
   },
   {
@@ -5321,88 +5316,81 @@ routes.push(
       const b = body as {
         channelId?: number;
         projectId?: number | null;
-        events?: string[];
+        events?: unknown;
         mode?: string;
         filters?: Record<string, unknown> | null;
         digestAt?: string | null;
       };
-      const events = b.events ?? [];
-      if (
-        events.length === 0 ||
-        events.length > NOTIFICATION_EVENTS.length ||
-        events.some((e) => !(NOTIFICATION_EVENTS as readonly string[]).includes(e))
-      ) {
-        throw demoHttpError(400, 'events must contain at least one valid event');
-      }
+      const events = demoSubscriptionEvents(b.events);
+      if (!events) throw demoHttpError(400, 'events must contain at least one valid event');
       const filters = subscriptionFiltersSchema.optional().safeParse(b.filters);
       const digest = digestAtSchema.optional().safeParse(b.digestAt);
       if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
       if (!digest.success) throw demoHttpError(400, 'Invalid request body');
-      const mode = b.mode === 'digest' ? 'digest' : 'realtime';
-      const digestAt = digest.data ?? null;
+      const db = await getDemoDb();
       const channelId = b.channelId ?? 1;
-      const channel = (await listDemoChannels(await getDemoDb())).find((c) => c.id === channelId);
+      const channel = (await listDemoChannels(db)).find((c) => c.id === channelId);
       if (!channel) throw demoHttpError(404, 'Channel not found');
-      const sub: DemoSubscription = {
-        id: _nextSubId++,
-        userId: null,
-        channelId,
-        projectId: b.projectId ?? null,
-        events,
-        filters: filters.data ?? null,
-        mode,
-        digestAt,
-        mutedUntil: null,
-        active: true,
-        channel: { id: channel.id, name: channel.name, type: channel.type },
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      _demoSubs.push(sub);
-      return { success: true, subscription: sub };
+      const [row] = await db
+        .insert(subscriptions)
+        .values({
+          userId: null,
+          channelId,
+          projectId: b.projectId ?? null,
+          events,
+          filters: filters.data ?? null,
+          mode: b.mode === 'digest' ? 'digest' : 'realtime',
+          digestAt: digest.data ?? null,
+          active: true,
+        })
+        .returning();
+      return { success: true, subscription: await getDemoSubscription(db, row!.id) };
     },
   },
   {
     method: 'PATCH',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
-    handler: (m, body) => {
-      const sub = _demoSubs.find((s) => s.id === parseInt(m[1]!));
-      if (!sub) throw demoHttpError(404, 'Subscription not found');
-      const b = body as Partial<DemoSubscription>;
-      if (b.events) {
-        if (
-          b.events.length === 0 ||
-          b.events.length > NOTIFICATION_EVENTS.length ||
-          b.events.some((e) => !(NOTIFICATION_EVENTS as readonly string[]).includes(e))
-        ) {
-          throw demoHttpError(400, 'events must contain at least one valid event');
-        }
-        sub.events = b.events;
+    handler: async (m, body) => {
+      const id = parseInt(m[1]!);
+      const db = await getDemoDb();
+      if (!(await getDemoSubscription(db, id))) throw demoHttpError(404, 'Subscription not found');
+      const b = body as {
+        events?: unknown;
+        mode?: string;
+        filters?: unknown;
+        digestAt?: unknown;
+        mutedUntil?: string | null;
+        active?: boolean;
+      };
+      const update: Partial<typeof subscriptions.$inferInsert> = { updatedAt: new Date() };
+      if (b.events !== undefined) {
+        const events = demoSubscriptionEvents(b.events);
+        if (!events) throw demoHttpError(400, 'events must contain at least one valid event');
+        update.events = events;
       }
-      if (b.mode !== undefined) sub.mode = b.mode === 'digest' ? 'digest' : 'realtime';
+      if (b.mode !== undefined) update.mode = b.mode === 'digest' ? 'digest' : 'realtime';
       if (b.filters !== undefined) {
         const filters = subscriptionFiltersSchema.nullable().safeParse(b.filters);
         if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
-        sub.filters = filters.data;
+        update.filters = filters.data;
       }
       if (b.digestAt !== undefined) {
         const digest = digestAtSchema.nullable().safeParse(b.digestAt);
         if (!digest.success) throw demoHttpError(400, 'Invalid request body');
-        sub.digestAt = digest.data;
+        update.digestAt = digest.data;
       }
-      if (b.mutedUntil !== undefined) sub.mutedUntil = b.mutedUntil;
-      if (b.active !== undefined) sub.active = b.active;
-      sub.updatedAt = new Date().toISOString();
-      return Promise.resolve({ success: true, subscription: sub });
+      if (b.mutedUntil !== undefined) update.mutedUntil = b.mutedUntil ? new Date(b.mutedUntil) : null;
+      if (b.active !== undefined) update.active = b.active;
+      await db.update(subscriptions).set(update).where(eq(subscriptions.id, id));
+      return { success: true, subscription: await getDemoSubscription(db, id) };
     },
   },
   {
     method: 'DELETE',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
-    handler: (m) => {
-      const idx = _demoSubs.findIndex((s) => s.id === parseInt(m[1]!));
-      if (idx >= 0) _demoSubs.splice(idx, 1);
-      return Promise.resolve({ success: true });
+    handler: async (m) => {
+      await (await getDemoDb()).delete(subscriptions).where(eq(subscriptions.id, parseInt(m[1]!)));
+      return { success: true };
     },
   },
 );

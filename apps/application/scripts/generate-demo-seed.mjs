@@ -5344,6 +5344,66 @@ const PROJECT_STARS = [5, 2].map((projectId, i, starred) => ({
   created_at: (Math.max(...starred.map(projectCreatedAt)) + 86_400) * 1000 + i,
 }));
 
+// Notification channels and what they are subscribed to: the checkout team's Slack channel takes E2E Checkout's
+// failures on its default branch and its new clusters as they happen, the QA team's mailbox gets a morning digest of
+// every project's new and regressed clusters and incidents, and follows Web Dashboard's flakiness as it happens. Id 1
+// is the demo's account email (`app/demo/api/demo-channel.ts`), which the demo stores when it first lists the channels.
+const QA_TEAM_CHANNEL_ID = 3;
+const channelsCreatedAt = (projectCreatedAt(1) + 2 * 86_400) * 1000;
+const NOTIFICATION_CHANNELS = [
+  {
+    id: 2,
+    name: '#checkout-alerts',
+    type: 'slack',
+    config: { webhookUrl: 'https://hooks.slack.com/services/T00000000/B00000000/demo-checkout-alerts' },
+    user_id: null,
+    verified: 1,
+    created_at: channelsCreatedAt,
+    updated_at: channelsCreatedAt,
+  },
+  {
+    id: QA_TEAM_CHANNEL_ID,
+    name: 'QA team',
+    type: 'email',
+    config: { address: 'qa-team@example.com' },
+    user_id: null,
+    verified: 1,
+    created_at: channelsCreatedAt + 600_000,
+    updated_at: channelsCreatedAt + 600_000,
+  },
+];
+const SUBSCRIPTIONS = [
+  {
+    channel_id: 2,
+    project_id: 1,
+    events: ['run.failed.default_branch', 'cluster.new', 'environment.incident'],
+    filters: null,
+    mode: 'realtime',
+    digest_at: null,
+  },
+  {
+    channel_id: QA_TEAM_CHANNEL_ID,
+    project_id: null,
+    events: ['cluster.new', 'cluster.regressed', 'environment.incident'],
+    filters: null,
+    mode: 'digest',
+    digest_at: '08:00',
+  },
+  {
+    channel_id: QA_TEAM_CHANNEL_ID,
+    project_id: WEB_DASHBOARD_PROJECT_ID,
+    events: ['flakiness.spike', 'cluster.fixed'],
+    filters: { defaultBranchOnly: true },
+    mode: 'realtime',
+    digest_at: null,
+  },
+].map((sub, i) => {
+  // Hours after both its channel and its project.
+  const from = Math.max(channelsCreatedAt, sub.project_id ? projectCreatedAt(sub.project_id) * 1000 : 0);
+  const at = from + (i + 1) * 3_600_000;
+  return { id: i + 1, user_id: null, ...sub, muted_until: null, active: 1, created_at: at, updated_at: at };
+});
+
 const ROLE_BINDINGS = [];
 let roleBindingId = 1;
 function bindRole(subject, binding) {
@@ -7532,6 +7592,9 @@ const REBASE_SQL = [
   `UPDATE credential_user_tokens SET created_at = created_at + ${D_MS}, tested_at = tested_at + ${D_MS}, last_used_at = last_used_at + ${D_MS};`,
   `UPDATE role_bindings SET created_at = created_at + ${D_MS};`,
   `UPDATE project_stars SET created_at = created_at + ${D_MS};`,
+  `UPDATE notification_channels SET created_at = created_at + ${D_MS}, updated_at = updated_at + ${D_MS};`,
+  // muted_until is nullable; NULL + delta stays NULL.
+  `UPDATE subscriptions SET created_at = created_at + ${D_MS}, updated_at = updated_at + ${D_MS}, muted_until = muted_until + ${D_MS};`,
   `UPDATE run_targets SET created_at = created_at + ${D_MS}, last_seen_at = last_seen_at + ${D_MS};`,
   // matched_at is nullable; NULL + delta stays NULL.
   `UPDATE ci_dispatches SET created_at = created_at + ${D_MS}, matched_at = matched_at + ${D_MS}, updated_at = updated_at + ${D_MS};`,
@@ -9722,6 +9785,8 @@ const lines = [
   '',
   '-- Starred projects (of the identity the demo opens as)',
   insert('project_stars', PROJECT_STARS),
+  insert('notification_channels', NOTIFICATION_CHANNELS),
+  insert('subscriptions', SUBSCRIPTIONS),
   '',
   '-- App settings (the `ai` key marks the demo provider as configured)',
   insert('app_settings', APP_SETTINGS),
