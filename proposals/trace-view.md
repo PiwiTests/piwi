@@ -96,7 +96,10 @@ moments, with the chosen match's accessibility snapshot as `ariaSnapshot()` writ
 (`@piwitests/locator-engine`) and bundled into the frame. G13: a canvas in a rendered page is drawn from the
 screencast frame of its page nearest the snapshot, cropped to where Playwright recorded the canvas (shifted through the
 frames it sits in) over a checkerboard, as the trace viewer draws it, its title saying how far to trust it; the server
-and the demo inline that frame, and every frame mode draws it. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+and the demo inline that frame, and every frame mode draws it. F2: `tests/trace-fidelity.spec.ts` opens every moment of
+five fixture traces (1.60 to 1.65) in the bundled trace viewer and in Piwi's DOM view, each without its own marks, and
+holds the two to 0.2% of differing pixels; it found a child frame's own scroll unapplied, which a child frame now
+applies itself. Phase 4 is built. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of
