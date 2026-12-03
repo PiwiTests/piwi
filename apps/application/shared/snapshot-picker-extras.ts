@@ -574,6 +574,131 @@ export function restoreSnapshotState() {
 }
 
 /**
+ * Each canvas of the page drawn from the screencast frame nearest the snapshot, as Playwright's trace viewer draws it:
+ * a snapshot holds no canvas's pixels, so a canvas whose place in the page's viewport was recorded
+ * (`data-piwi-canvas-rect`) first shows a checkerboard, then the frame's image cropped to that place. The image comes
+ * from `data-piwi-screencast` on the top document (with `data-piwi-viewport`, the viewport it shows), or, in a child
+ * frame (`child`), from its parent's `piwiScreencast` message, and goes on to each child frame in turn. Each canvas's
+ * title says how it was drawn. Serialized with `String(...)`, never run in this module.
+ */
+export function drawSnapshotCanvases(child) {
+  try {
+    var doc = document;
+    var roots = [doc];
+    for (var r = 0; r < roots.length; r++) {
+      var all = roots[r].querySelectorAll('*');
+      for (var a = 0; a < all.length; a++) if (all[a].shadowRoot) roots.push(all[a].shadowRoot);
+    }
+    var find = function (selector) {
+      var found = [];
+      for (var i = 0; i < roots.length; i++) {
+        var matches = roots[i].querySelectorAll(selector);
+        for (var j = 0; j < matches.length; j++) found.push(matches[j]);
+      }
+      return found;
+    };
+    var canvases = find('canvas[data-piwi-canvas-rect]');
+    var frames = find('iframe');
+    if (!canvases.length && !frames.length) return;
+
+    var NONE = 'No screencast frame of this page was recorded to draw this canvas from.';
+    var UNREAD = 'The screencast frame to draw this canvas from could not be read.';
+    var OUTSIDE = 'This canvas was outside the viewport: no screencast frame shows it.';
+    var PARTIAL = 'Drawn in part from the screencast frame nearest this moment: the canvas reached past the viewport.';
+    var DRAWN = 'Drawn from the screencast frame nearest this moment, at the screencast’s resolution.';
+
+    var checkerboard = function (canvas) {
+      var context = canvas.getContext('2d');
+      if (!context) return null;
+      var tile = doc.createElement('canvas');
+      tile.width /= Math.floor(tile.width / 24);
+      tile.height /= Math.floor(tile.height / 24);
+      var paint = tile.getContext('2d');
+      paint.fillStyle = 'lightgray';
+      paint.fillRect(0, 0, tile.width, tile.height);
+      paint.fillStyle = 'white';
+      paint.fillRect(0, 0, tile.width / 2, tile.height / 2);
+      paint.fillRect(tile.width / 2, tile.height / 2, tile.width, tile.height);
+      context.fillStyle = context.createPattern(tile, 'repeat');
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      return context;
+    };
+    for (var c = 0; c < canvases.length; c++) {
+      try {
+        checkerboard(canvases[c]);
+        canvases[c].title = NONE;
+      } catch (err) {}
+    }
+
+    var drawn = false;
+    var draw = function (src, width, height) {
+      if (drawn || typeof src !== 'string' || src.indexOf('data:image/') !== 0 || !(width > 0 && height > 0)) return;
+      drawn = true;
+      var send = function (frame) {
+        try {
+          frame.contentWindow.postMessage({ type: 'piwiScreencast', src: src, width: width, height: height }, '*');
+        } catch (err) {}
+      };
+      for (var f = 0; f < frames.length; f++) {
+        frames[f].addEventListener('load', send.bind(null, frames[f]));
+        send(frames[f]);
+      }
+      if (!canvases.length) return;
+      var image = new Image();
+      image.onload = function () {
+        for (var i = 0; i < canvases.length; i++) {
+          try {
+            var canvas = canvases[i];
+            var rect = canvas.getAttribute('data-piwi-canvas-rect').split(',').map(Number);
+            if (rect.length !== 4 || rect.some(isNaN)) continue;
+            var left = rect[0] / width;
+            var top = rect[1] / height;
+            var right = rect[2] / width;
+            var bottom = rect[3] / height;
+            if (left > 1 || top > 1 || right < 0 || bottom < 0) {
+              canvas.title = OUTSIDE;
+              continue;
+            }
+            var context = checkerboard(canvas);
+            if (!context) continue;
+            var w = image.naturalWidth;
+            var h = image.naturalHeight;
+            context.drawImage(
+              image,
+              left * w,
+              top * h,
+              (right - left) * w,
+              (bottom - top) * h,
+              0,
+              0,
+              canvas.width,
+              canvas.height,
+            );
+            canvas.title = left < 0 || top < 0 || right > 1 || bottom > 1 ? PARTIAL : DRAWN;
+          } catch (err) {}
+        }
+      };
+      image.onerror = function () {
+        for (var i = 0; i < canvases.length; i++) canvases[i].title = UNREAD;
+      };
+      image.src = src;
+    };
+
+    if (child) {
+      addEventListener('message', function (event) {
+        var data = event.data;
+        if (event.source !== parent || !data || data.type !== 'piwiScreencast') return;
+        draw(data.src, Number(data.width), Number(data.height));
+      });
+    } else {
+      var root = doc.documentElement;
+      var size = (root.getAttribute('data-piwi-viewport') || '').split('x');
+      draw(root.getAttribute('data-piwi-screencast'), Number(size[0]), Number(size[1]));
+    }
+  } catch (err) {}
+}
+
+/**
  * A child frame's in-frame script, after `restoreSnapshotState`: the frame is as inert as the page around it, so a
  * click on a link or a button, or a submit, leaves the recorded document in place. Serialized with `String(...)`, never
  * run in this module.

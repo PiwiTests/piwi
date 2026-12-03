@@ -93,7 +93,10 @@ server answered (the reporter's `fulfilled`: the test's route, a cache or a serv
 action's own locator, or one typed there, is counted, outlined and listed on the DOM the page pane shows, at any of its
 moments, with the chosen match's accessibility snapshot as `ariaSnapshot()` writes it, and the address keeps it
 (`locator=`). The frame of `mode=locate` matches with Piwi Picker's engine, moved into its own package
-(`@piwitests/locator-engine`) and bundled into the frame. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+(`@piwitests/locator-engine`) and bundled into the frame. G13: a canvas in a rendered page is drawn from the
+screencast frame of its page nearest the snapshot, cropped to where Playwright recorded the canvas (shifted through the
+frames it sits in) over a checkerboard, as the trace viewer draws it, its title saying how far to trust it; the server
+and the demo inline that frame, and every frame mode draws it. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of

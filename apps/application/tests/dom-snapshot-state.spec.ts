@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import type { APIRequestContext } from '@playwright/test';
+import type { APIRequestContext, Locator } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForHydration, retryPost } from './utils';
 import { PROJECT } from '#shared/test-project-names';
@@ -40,7 +40,7 @@ const PAGE_STATE = {
   indeterminate: [{ path: 'html:1/body:1/input:2', label: 'input#news' }],
 };
 
-async function uploadFailingCase(request: APIRequestContext, version: string): Promise<number> {
+async function uploadFailingCase(request: APIRequestContext, version: string, bytes = trace(version)): Promise<number> {
   const testCase = {
     title: `profile form keeps its state (${version})`,
     location: `tests/profile-${version}.spec.ts:3:1`,
@@ -65,7 +65,6 @@ async function uploadFailingCase(request: APIRequestContext, version: string): P
       ],
     },
   });
-  const bytes = trace(version);
   const form = new FormData();
   form.set('streamToken', streamToken);
   form.set('testCase', JSON.stringify(testCase));
@@ -185,5 +184,37 @@ test.describe('DOM snapshot live state', () => {
     await expect.poll(() => iframe.evaluate((el) => el.parentElement!.parentElement!.scrollTop)).toBeGreaterThan(0);
     // Opening the recorded modal leaves keyboard focus in the dashboard.
     expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('IFRAME');
+  });
+});
+
+/**
+ * A canvas holds no pixels in a snapshot: the frame draws each from the screencast frame nearest the snapshot, cropped
+ * to where the canvas sat, a canvas in a child frame too. Driven by `scripts/record-canvas-trace.mjs`'s trace: a red and
+ * blue canvas on the page, a green and yellow one in its iframe.
+ */
+test.describe('DOM snapshot canvases', () => {
+  const CANVAS_TRACE = readFileSync(fileURLToPath(new URL('./fixtures/trace-canvas-1.65.zip', import.meta.url)));
+  const pixel = (canvas: Locator, x: number, y: number) =>
+    canvas.evaluate(
+      (el: HTMLCanvasElement, [px, py]) =>
+        Array.from(el.getContext('2d')!.getImageData(px!, py!, 1, 1).data.slice(0, 3)),
+      [x, y],
+    );
+  const near = (expected: number[]) => (actual: number[]) =>
+    actual.every((channel, i) => Math.abs(channel - expected[i]!) <= 40);
+
+  test('the frame draws each canvas from the screencast, one in a child frame too', async ({ page, request }) => {
+    const execution = await uploadFailingCase(request, 'canvas', CANVAS_TRACE);
+    await page.goto(`/api/test-run-cases/${execution}/dom-snapshot-frame?mode=readonly`);
+
+    const chart = page.locator('canvas#chart');
+    await expect(chart).toHaveAttribute('title', /^Drawn from the screencast frame nearest this moment/);
+    expect(near([220, 0, 0])(await pixel(chart, 50, 50))).toBe(true);
+    expect(near([0, 0, 220])(await pixel(chart, 150, 50))).toBe(true);
+
+    const inner = page.frameLocator('iframe#child').locator('canvas#inner');
+    await expect(inner).toHaveAttribute('title', /^Drawn from the screencast frame nearest this moment/);
+    expect(near([0, 160, 0])(await pixel(inner, 50, 50))).toBe(true);
+    expect(near([240, 200, 0])(await pixel(inner, 150, 50))).toBe(true);
   });
 });

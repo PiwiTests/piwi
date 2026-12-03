@@ -8,7 +8,8 @@
  * directly.
  */
 import { getStorage } from '../storage';
-import { loadStoredTraceEvents } from './trace-evidence';
+import { getTraceFrameFromBlob, loadStoredTraceEvents } from './trace-evidence';
+import { screencastImageDataUri } from './trace-insights';
 import { decodeResource } from './resource-compression';
 import type { TraceResource } from './trace-events';
 import {
@@ -22,6 +23,7 @@ import {
   inlineImageSources,
   mediaMatchesViewport,
   maskCssText,
+  withCanvasScreencast,
   withPageInteraction,
   type DomSnapshotResult,
   type DomSnapshotSource,
@@ -278,11 +280,22 @@ export async function getTraceDomSnapshot(
   const result = extractDomSnapshot(events.parsed, capChars, view, options.at);
   if (!options.inlineStyles) return result;
   const assets = storedTraceAssets(blobPath, events.resourcesByUrl);
-  if (!assets) return result;
+  let inlined = result;
   try {
-    return await inlineSnapshotAssets(result, assets);
+    if (assets) inlined = await inlineSnapshotAssets(result, assets);
   } catch {
     // Inlining is best-effort decoration — never fail the snapshot over it.
+  }
+  return withStoredScreencast(inlined, blobPath);
+}
+
+/** A rendered page with the screencast frame its canvases are drawn from, read from the stored trace. */
+async function withStoredScreencast(result: DomSnapshotResult, blobPath: string): Promise<DomSnapshotResult> {
+  if (!result.screencastFrame) return result;
+  try {
+    const frame = await getTraceFrameFromBlob(blobPath, result.screencastFrame);
+    return withCanvasScreencast(result, screencastImageDataUri(frame?.bytes ?? null));
+  } catch {
     return result;
   }
 }

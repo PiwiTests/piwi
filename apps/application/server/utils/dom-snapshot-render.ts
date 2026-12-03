@@ -33,6 +33,7 @@ import {
   type ParsedTraceData,
   type TraceAction,
   type TraceFrameSnapshot,
+  type TraceScreencastFrame,
 } from './trace-events';
 
 /**
@@ -152,7 +153,38 @@ const LIVE = {
   customElements: '__playwright_custom_elements__',
   shadowRoot: '__playwright_shadow_root_',
   styleSheet: '__playwright_style_sheet_',
+  boundingRect: '__playwright_bounding_rect__',
 } as const;
+
+/** Where an element sat in its frame's viewport, in CSS pixels, as Playwright records a canvas's or an iframe's. */
+interface RecordedRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** A recorded bounding rect, or null when the value holds none (absent, not JSON, or a side not a finite number). */
+function recordedRect(value: unknown): RecordedRect | null {
+  if (typeof value !== 'string' || value.length > 400) return null;
+  let rect: Record<string, unknown>;
+  try {
+    rect = JSON.parse(value) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!rect || typeof rect !== 'object') return null;
+  const { left, top, right, bottom } = rect;
+  const sides = [left, top, right, bottom];
+  if (!sides.every((side) => typeof side === 'number' && Number.isFinite(side))) return null;
+  return { left: left as number, top: top as number, right: right as number, bottom: bottom as number };
+}
+
+/** Where a frame's viewport sits in the page's, in CSS pixels; null for a frame whose place was not recorded. */
+type FrameOffset = { x: number; y: number } | null;
+
+/** The marker of a canvas's place in the page's viewport, `left,top,right,bottom`, which the frame script draws into. */
+export const CANVAS_RECT_ATTR = 'data-piwi-canvas-rect';
 
 /** What a password field shows: that it holds something, never what. */
 export const PASSWORD_MASK = '••••••••';
@@ -212,7 +244,12 @@ type Attrs = Record<string, unknown>;
  * scroll offsets, a modal dialog, an open popover, the action's target, the
  * custom elements the page had defined.
  */
-function renderedAttributes(tagUpper: string, attrs: Attrs, isTargetMark: (value: unknown) => boolean) {
+function renderedAttributes(
+  tagUpper: string,
+  attrs: Attrs,
+  isTargetMark: (value: unknown) => boolean,
+  frameOffset: FrameOffset,
+) {
   const out = new Map<string, string>();
   for (const [name, value] of Object.entries(attrs)) {
     if (name.startsWith('__playwright')) continue;
@@ -266,6 +303,13 @@ function renderedAttributes(tagUpper: string, attrs: Attrs, isTargetMark: (value
   if (isTargetMark(attrs[LIVE.target])) out.set('data-piwi-target', '');
   const customElements = live(LIVE.customElements);
   if (tagUpper === 'BODY' && customElements) out.set('data-piwi-custom-elements', customElements);
+  // A canvas's pixels are not in the snapshot: its place in the page's viewport says what to crop from a screencast frame.
+  const rect = tagUpper === 'CANVAS' && frameOffset ? recordedRect(attrs[LIVE.boundingRect]) : null;
+  if (rect && frameOffset) {
+    const { x, y } = frameOffset;
+    const sides = [rect.left + x, rect.top + y, rect.right + x, rect.bottom + y];
+    out.set(CANVAS_RECT_ATTR, sides.map((side) => Math.round(side * 100) / 100).join(','));
+  }
   return out;
 }
 
@@ -387,8 +431,11 @@ export function renderSnapshotHtml(
     return list[low - 1] ?? null;
   };
 
-  /** One frame's snapshot as a document; '' when it renders nothing. `ancestors` are the frames it is nested in. */
-  const renderFrame = (frame: TraceFrameSnapshot, ancestors: readonly string[]): string => {
+  /**
+   * One frame's snapshot as a document; '' when it renders nothing. `ancestors` are the frames it is nested in, `offset`
+   * where its viewport sits in the page's.
+   */
+  const renderFrame = (frame: TraceFrameSnapshot, ancestors: readonly string[], offset: FrameOffset): string => {
     const frameList = frameLists.get(frame.frameId)!;
     const frameIndex = framePosition.get(frame)!;
 
@@ -439,7 +486,9 @@ export function renderSnapshotHtml(
       const child = childSnapshotOf(frame, attrs.src);
       if (!child || !child.frameId || child.frameId === frame.frameId || ancestors.includes(child.frameId)) return null;
       if (++references > MAX_RENDER_REFERENCES) throw new RenderTooLarge();
-      const html = renderFrame(child, [...ancestors, frame.frameId ?? '']);
+      const at = offset ? recordedRect(attrs[LIVE.boundingRect]) : null;
+      const childOffset = at && offset ? { x: offset.x + at.left, y: offset.y + at.top } : null;
+      const html = renderFrame(child, [...ancestors, frame.frameId ?? ''], childOffset);
       const url = typeof child.frameUrl === 'string' && /^https?:/i.test(child.frameUrl) ? child.frameUrl : undefined;
       return html ? { html, url } : null;
     };
@@ -484,7 +533,7 @@ export function renderSnapshotHtml(
       // A shadow root is recorded as a `template` first in its host; as a
       // declarative shadow root, the browser attaches it while parsing.
       if (tagUpper === 'TEMPLATE' && attrs[LIVE.shadowRoot] !== undefined) open += ' shadowrootmode="open"';
-      for (const [name, value] of renderedAttributes(tagUpper, attrs, isTargetMark)) {
+      for (const [name, value] of renderedAttributes(tagUpper, attrs, isTargetMark, offset)) {
         if (child && CHILD_FRAME_OWN_ATTRS.has(name.toLowerCase())) continue;
         open += ` ${name}="${escapeAttr(value)}"`;
       }
@@ -528,7 +577,7 @@ export function renderSnapshotHtml(
   };
 
   try {
-    return renderFrame(target, []) || null;
+    return renderFrame(target, [], { x: 0, y: 0 }) || null;
   } catch (error) {
     if (error instanceof RenderTooLarge) onTooLarge?.();
     return null;
@@ -860,6 +909,11 @@ export interface DomSnapshotResult {
   viewport?: { width: number; height: number };
   /** The rendered frame's document URL — the base for resolving `<link href>` when inlining stylesheets. */
   frameUrl?: string;
+  /**
+   * The archive entry of the screencast frame of the rendered page nearest its moment, when the page holds a canvas
+   * whose place was recorded: what `withCanvasScreencast` draws the canvases from.
+   */
+  screencastFrame?: string;
   /** Which representation `html` is — the trace DOM (`dom`) or the ARIA tree (`aria`). */
   source?: DomSnapshotSource;
   /**
@@ -1043,6 +1097,8 @@ export function extractDomSnapshot(
     const html = pointer
       ? result.html.replace(/<html\b/i, `<html data-piwi-pointer="${pointer.x},${pointer.y}"`)
       : result.html;
+    const screencastFrame =
+      rendered && html.includes(CANVAS_RECT_ATTR) ? nearestScreencastFrame(data.screencastFrames, rendered) : null;
     return {
       status: 'ok',
       html,
@@ -1052,9 +1108,47 @@ export function extractDomSnapshot(
       action: fa?.apiName,
       viewport: rendered?.viewport,
       frameUrl: rendered?.frameUrl,
+      ...(screencastFrame ? { screencastFrame } : {}),
     };
   }
   return { status: 'no-snapshot' };
+}
+
+/**
+ * The screencast frame of a snapshot's page nearest the moment it was taken, by its archive entry: the image a canvas
+ * of that page is drawn from, as Playwright's trace viewer draws it. Null when the snapshot names no page or no time,
+ * or the trace holds no frame of that page.
+ */
+export function nearestScreencastFrame(
+  frames: readonly TraceScreencastFrame[],
+  snapshot: Pick<TraceFrameSnapshot, 'pageId' | 'timestamp'>,
+): string | null {
+  const { pageId, timestamp } = snapshot;
+  if (!pageId || typeof timestamp !== 'number' || !Number.isFinite(timestamp)) return null;
+  let nearest: TraceScreencastFrame | null = null;
+  for (const frame of frames) {
+    if (frame.pageId !== pageId) continue;
+    if (!nearest || Math.abs(frame.timestamp - timestamp) < Math.abs(nearest.timestamp - timestamp)) nearest = frame;
+  }
+  return nearest?.file ?? null;
+}
+
+/** The longest screencast image a rendered page carries, as a `data:` URI. */
+export const MAX_SCREENCAST_URI_CHARS = 3_000_000;
+
+/**
+ * A rendered page with the screencast frame its canvases are drawn from (`screencastFrame`, read by the caller as a
+ * `data:` URI) and the viewport that frame shows, on `<html>` (`data-piwi-screencast`, `data-piwi-viewport`), for the
+ * frame script to crop each canvas from (`drawSnapshotCanvases`). Returned as is without an image, a viewport, or with
+ * an image longer than `MAX_SCREENCAST_URI_CHARS`.
+ */
+export function withCanvasScreencast(result: DomSnapshotResult, dataUri: string | null): DomSnapshotResult {
+  const { width, height } = result.viewport ?? {};
+  if (result.status !== 'ok' || !result.html || !dataUri || dataUri.length > MAX_SCREENCAST_URI_CHARS) return result;
+  if (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUri)) return result;
+  if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return result;
+  const attrs = `data-piwi-screencast="${dataUri}" data-piwi-viewport="${Math.round(width)}x${Math.round(height)}"`;
+  return { ...result, html: result.html.replace(/<html\b/i, `<html ${attrs}`) };
 }
 
 /**

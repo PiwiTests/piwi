@@ -158,6 +158,8 @@ export interface TraceFrameSnapshot {
   isMainFrame?: boolean;
   /** The page's viewport size when the snapshot was taken (for scaled rendering). */
   viewport?: { width: number; height: number };
+  /** When it was taken, in the trace's own timebase (as action `startTime` and a screencast frame's `timestamp`). */
+  timestamp?: number;
 }
 
 /**

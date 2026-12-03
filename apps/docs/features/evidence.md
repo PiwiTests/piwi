@@ -41,7 +41,7 @@ else on **Source**; a weak clue never picks it, and it never opens on **State**.
 - **Attempts**: shown when a test ran more than once, see [below](#attempts).
 - **Screen**: the page at the failure as views (**Screenshot**, **DOM**, **Accessibility tree**, **Visual diff**,
   [**Page diff**](#page-diff), **Video**) over the trace and attachments. **DOM** renders it as recorded (field values
-  with passwords masked, scroll, dialogs, shadow DOM, iframes, focus, the mouse), with the action's target outlined. **Open in picker** finds a
+  with passwords masked, scroll, dialogs, shadow DOM, iframes, canvases from the screencast, focus, the mouse), with the action's target outlined. **Open in picker** finds a
   locator on that DOM. Enlarged, a screenshot's details give its attached name in full, with the expected result
   on a line of its own.
 - **Source**: the test source as a call stack (the line that threw, with [Debug in my editor](./debug-in-editor), plus its callers), deepened
