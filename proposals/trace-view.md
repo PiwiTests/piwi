@@ -39,14 +39,14 @@ T12: one function joins an execution's steps to its trace's actions by title, ca
 (`joinStepsToActions`, `shared/step-action-join.ts`); each Timeline step carries the id of its action and takes that
 action's call stack, so each iteration of a loop names its own method and callers, and the trace view will read the same
 join. T2: the trace view reads a trace through one interface (`TraceSource`, `app/utils/trace-source.ts`); its stored
-implementation reads an execution's routes, the model once, and asks for a page only at a moment the model says the
-trace captured, since the snapshot routes otherwise render the failure-time page. Everything else is to build.
-Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1, B2, G1 to
-G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3), measures
-parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12), adds the
-items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects' issues: B1
-[#1727](https://github.com/PiwiTests/piwi/issues/1727), B2 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3
-[#1729](https://github.com/PiwiTests/piwi/issues/1729).
+implementation reads an execution's routes, the model once, and asks the snapshot routes for a moment exactly
+(`exact=1`), so a page is that moment's or none, never the failure-time page, the demo's authored page or the ARIA tree
+in its place. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its
+items keep their identifiers (B1, B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens
+to the Timeline (section 6.3), measures parity on the trace view page (sections 5 and 9), gives the Timeline and the
+trace view one action list (T12), adds the items built on the rest of Piwi's data (X10 to X16) and records four
+decisions (section 14). The defects' issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
+[#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
 Terms, each used with one meaning below:
 
@@ -290,9 +290,12 @@ interface TraceSource {
 }
 ```
 
+G3 adds the `action` phase to `snapshotDocument`; T4 adds an action's own screenshot and ARIA tree
+(`trace-snapshot?callId=&kind=&phase=`).
+
 | Trace source    | Reads from                                                    | Exists today                                  |
 | --------------- | ------------------------------------------------------------- | --------------------------------------------- |
-| **Stored**      | The API routes of `server/api/test-run-cases/[id]/trace-*`    | Yes; the model and action routes since T1     |
+| **Stored**      | The API routes of `server/api/test-run-cases/[id]/trace-*`    | Yes (`storedTraceSource`, T2)                 |
 | **Running test** | The run's stream (`InspectSource`, `HeardSnapshot`)          | Snapshots only (**Inspect**)                  |
 | **Local file**  | The ZIP, in the browser, with `app/demo/trace-zip.client.ts`  | The reader exists (the demo uses it)          |
 

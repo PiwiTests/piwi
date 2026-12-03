@@ -3,6 +3,7 @@
  * file the same way, each answering with the shapes of the stored trace's routes.
  */
 import type {
+  ApiResponse,
   TraceActionResponse,
   TraceBodyResponse,
   TraceFramesResponse,
@@ -10,7 +11,7 @@ import type {
   TraceModelResponse,
   TraceNetworkResponse,
 } from '~~/types/api';
-import { buildReadonlyDocument } from './snapshot-picker-script';
+import { snapshotFrameHtml, snapshotFrameInlineHtml, snapshotFrameNonce } from '~~/server/utils/snapshot-frame-html';
 
 /** The page at one moment of an action: a URL that serves the rendered document, or the document itself. */
 export type SnapshotDocument = { url: string } | { html: string };
@@ -38,26 +39,21 @@ export interface StoredTraceSourceOptions {
   fetch: <T>(path: string, options?: { query?: Record<string, string> }) => Promise<T>;
   /** The app's base path (`/`, `/demo/`), which a URL the browser loads itself carries. */
   baseURL: string;
-  /** The demo has no server to render a page: it builds the document from the snapshot's HTML. */
+  /** The demo has no server to render a page: it builds the document from the snapshot's HTML, as the server does. */
   demo?: boolean;
 }
 
-interface DomSnapshotResponse {
-  status: 'ok' | 'no-trace' | 'no-snapshot';
-  html?: string;
-  source?: 'dom' | 'aria';
-}
+type DomSnapshotResponse = ApiResponse<typeof import('~~/server/api/test-run-cases/[id]/dom-snapshot.get').default>;
 
-/** Whether the trace captured the page of an action at a phase: after it, or at its input when it has no after. */
+/** Whether the trace captured the page of an action at a phase. */
 function captured(action: TraceModelAction | undefined, phase: 'before' | 'after'): boolean {
-  const dom = action?.has.dom ?? [];
-  return phase === 'before' ? dom.includes('before') : dom.includes('after') || dom.includes('action');
+  return !!action?.has.dom.includes(phase);
 }
 
 /**
- * An execution's stored trace, read through its `/api/test-run-cases/:id/...` routes. The model is read once. A
- * snapshot is asked for only when the model lists it, since the snapshot routes render the failure-time page for a
- * moment the trace holds none of.
+ * An execution's stored trace, read through its `/api/test-run-cases/:id/...` routes. The model is read once. A page
+ * is asked for only at a moment the model lists, and exactly (`exact=1`): the snapshot routes answer that moment's
+ * page or none, never the failure-time page in its place.
  */
 export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSourceOptions): TraceSource {
   const route = `/api/test-run-cases/${testRunsCaseId}`;
@@ -83,14 +79,15 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
         )
       )
         return null;
-      const moment = { callId: id, phase };
+      const moment = { callId: id, phase, exact: '1' };
       if (!options.demo) {
         return { url: `${served}/dom-snapshot-frame?${new URLSearchParams({ mode: 'readonly', ...moment })}` };
       }
       const snapshot = await get<DomSnapshotResponse>(`${route}/dom-snapshot`, { query: moment });
-      return snapshot.status === 'ok' && snapshot.html && snapshot.source !== 'aria'
-        ? { html: buildReadonlyDocument(snapshot.html) }
-        : null;
+      if (snapshot.status !== 'ok' || !snapshot.html || snapshot.source === 'aria') return null;
+      // A document loaded inline takes no header: it carries the frame's policy itself, as the served frame's header.
+      const nonce = snapshotFrameNonce();
+      return { html: snapshotFrameInlineHtml(snapshotFrameHtml(snapshot.html, 'readonly', nonce), nonce) };
     },
     frames: () => get<TraceFramesResponse>(`${route}/trace-frames`),
     image: (name) => `${served}/trace-frame?name=${encodeURIComponent(name)}`,

@@ -870,6 +870,8 @@ export interface DomSnapshotResult {
 export interface SnapshotMoment {
   callId: string;
   phase: 'before' | 'after';
+  /** Render this moment's snapshot or none: never the failure-time page in its place. */
+  exact?: boolean;
 }
 
 /** Longest `callId` a snapshot request may name. */
@@ -877,12 +879,14 @@ const MAX_CALL_ID_CHARS = 200;
 
 /**
  * The snapshot moment a request names with `callId` and `phase` query
- * parameters, or undefined when it names none (or a malformed one).
+ * parameters (`exact=1`: that moment or none), or undefined when it names none
+ * (or a malformed one).
  */
 export function snapshotMomentFromQuery(query: Record<string, unknown>): SnapshotMoment | undefined {
   const { callId, phase } = query;
   if (typeof callId !== 'string' || !callId || callId.length > MAX_CALL_ID_CHARS) return undefined;
-  return phase === 'before' || phase === 'after' ? { callId, phase } : undefined;
+  if (phase !== 'before' && phase !== 'after') return undefined;
+  return query.exact === '1' || query.exact === 'true' ? { callId, phase, exact: true } : { callId, phase };
 }
 
 /**
@@ -974,7 +978,7 @@ function renderStyledOrLean(
  * none, so the page-side action it drove stands in, in the same order. Finally
  * the frame's last recorded snapshot (final page state). `at` names one
  * action's snapshot to render first — the DOM beside a screenshot of the same
- * moment.
+ * moment; with `exact`, that one or none.
  */
 export function extractDomSnapshot(
   data: ParsedTraceData,
@@ -1001,7 +1005,8 @@ export function extractDomSnapshot(
   if (last?.snapshotName && !failureCandidates.includes(last.snapshotName)) failureCandidates.push(last.snapshotName);
   const failureName = failureCandidates.find((name) => data.frameSnapshots.some((s) => s.snapshotName === name));
   const asked = at?.phase === 'before' ? named?.beforeSnapshot : (named?.afterSnapshot ?? named?.snapshotName);
-  const candidates = asked ? [asked, ...failureCandidates] : failureCandidates;
+  const fallback = at?.exact ? [] : failureCandidates;
+  const candidates = asked ? [asked, ...fallback] : fallback;
 
   for (const name of candidates) {
     const result = renderSanitizedSnapshot(data.frameSnapshots, name, capChars, options);

@@ -74,14 +74,14 @@ describe('storedTraceSource', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('serves a captured snapshot from the read-only frame route, under the base path', async () => {
+  it('serves a captured snapshot exactly from the read-only frame route, under the base path', async () => {
     const { fetch } = fakeFetch({ 'trace-model': MODEL });
     const source = storedTraceSource(7, { fetch, baseURL: '/piwi/' });
     expect(await source.snapshotDocument('call@1', 'before')).toEqual({
-      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=before',
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=before&exact=1',
     });
-    expect(await source.snapshotDocument('call@2', 'after')).toEqual({
-      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%402&phase=after',
+    expect(await source.snapshotDocument('call@1', 'after')).toEqual({
+      url: '/piwi/api/test-run-cases/7/dom-snapshot-frame?mode=readonly&callId=call%401&phase=after&exact=1',
     });
     expect(source.image('page@1-1.jpeg')).toBe('/piwi/api/test-run-cases/7/trace-frame?name=page%401-1.jpeg');
   });
@@ -90,6 +90,8 @@ describe('storedTraceSource', () => {
     const { fetch, calls } = fakeFetch({ 'trace-model': MODEL });
     const source = storedTraceSource(7, { fetch, baseURL: '/', demo: true });
     expect(await source.snapshotDocument('call@2', 'before')).toBeNull();
+    // A capture at the action's input is not its page after it: the routes render no `action` phase.
+    expect(await source.snapshotDocument('call@2', 'after')).toBeNull();
     expect(await source.snapshotDocument('call@3', 'after')).toBeNull();
     expect(await source.snapshotDocument('call@9', 'after')).toBeNull();
     expect(calls.map((c) => c.path)).toEqual(['/api/test-run-cases/7/trace-model']);
@@ -101,16 +103,22 @@ describe('storedTraceSource', () => {
     expect(await source.snapshotDocument('call@1', 'before')).toBeNull();
   });
 
-  it('builds the document in the demo, from the trace DOM alone', async () => {
+  it('builds the document in the demo, from the trace DOM of that moment alone, with its policy inline', async () => {
     const page = '<html><body><p>Cart</p></body></html>';
     const dom = fakeFetch({ 'trace-model': MODEL, 'dom-snapshot': { status: 'ok', html: page, source: 'dom' } });
     const demo = storedTraceSource(7, { fetch: dom.fetch, baseURL: '/demo/', demo: true });
     const document = await demo.snapshotDocument('call@1', 'after');
-    expect(document && 'html' in document && document.html).toContain('<p>Cart</p>');
+    const html = document && 'html' in document ? document.html : '';
+    expect(html).toContain('<p>Cart</p>');
+    expect(html).toMatch(/<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-/);
     expect(dom.calls[1]).toEqual({
       path: '/api/test-run-cases/7/dom-snapshot',
-      query: { callId: 'call@1', phase: 'after' },
+      query: { callId: 'call@1', phase: 'after', exact: '1' },
     });
+
+    const none = fakeFetch({ 'trace-model': MODEL, 'dom-snapshot': { status: 'no-snapshot' } });
+    const missing = storedTraceSource(7, { fetch: none.fetch, baseURL: '/demo/', demo: true });
+    expect(await missing.snapshotDocument('call@1', 'before')).toBeNull();
 
     const aria = fakeFetch({ 'trace-model': MODEL, 'dom-snapshot': { status: 'ok', html: page, source: 'aria' } });
     const fromAria = storedTraceSource(7, { fetch: aria.fetch, baseURL: '/demo/', demo: true });

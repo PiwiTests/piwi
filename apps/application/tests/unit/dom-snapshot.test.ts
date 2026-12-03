@@ -1126,6 +1126,25 @@ describe('withPageInteraction — the reporter’s focus, hover and selection', 
     expect(extractDomSnapshot(data, 1_000_000, {}, { callId: 'call@1', phase: 'after' }).atFailure).toBe(false);
   });
 
+  test('renders a moment asked for exactly, or none: never the failure-time page in its place', () => {
+    const exact = (callId: string, phase: 'before' | 'after') =>
+      extractDomSnapshot(data, 1_000_000, {}, { callId, phase, exact: true });
+    expect(exact('call@1', 'after')).toMatchObject({ status: 'ok', snapshotName: 'after@call@1', atFailure: false });
+    // call@1 has no page before it, and call@9 is no action: the failure-time page would stand in without `exact`.
+    expect(extractDomSnapshot(data, 1_000_000, {}, { callId: 'call@1', phase: 'before' }).atFailure).toBe(true);
+    expect(exact('call@1', 'before')).toEqual({ status: 'no-snapshot' });
+    expect(exact('call@9', 'after')).toEqual({ status: 'no-snapshot' });
+  });
+
+  test('a moment asked for exactly has no ARIA tree in its place', async () => {
+    const aria = '- button "Pay"';
+    const moment = { callId: 'call@1', phase: 'before' as const };
+    expect((await resolveCaseDomSnapshot(null, aria, 1_000_000, { at: moment })).source).toBe('aria');
+    const exact = await resolveCaseDomSnapshot(null, aria, 1_000_000, { at: { ...moment, exact: true } });
+    expect(exact.status).not.toBe('ok');
+    expect(exact.html).toBeUndefined();
+  });
+
   test('hands the frame element paths only, on the failure-time snapshot only', () => {
     const atFailure = withPageInteraction({ ...extractDomSnapshot(data, 1_000_000), source: 'dom' }, pageState);
     const attr = /data-piwi-page-state="([^"]*)"/.exec(atFailure.html!)![1]!.replace(/&quot;/g, '"');
@@ -1287,5 +1306,17 @@ describe('snapshotMomentFromQuery', () => {
     expect(snapshotMomentFromQuery({ callId: ['a', 'b'], phase: 'after' })).toBeUndefined();
     expect(snapshotMomentFromQuery({ callId: 'x'.repeat(201), phase: 'after' })).toBeUndefined();
     expect(snapshotMomentFromQuery({})).toBeUndefined();
+  });
+
+  test('reads `exact=1` as that moment or none', () => {
+    expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'before', exact: '1' })).toEqual({
+      callId: 'call@17',
+      phase: 'before',
+      exact: true,
+    });
+    expect(snapshotMomentFromQuery({ callId: 'call@17', phase: 'before', exact: '0' })).toEqual({
+      callId: 'call@17',
+      phase: 'before',
+    });
   });
 });

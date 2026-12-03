@@ -40,6 +40,14 @@ defineRouteMeta({
         description: 'Which snapshot of the `callId` action: before it ran or after it',
       },
       {
+        name: 'exact',
+        in: 'query',
+        required: false,
+        schema: { type: 'string', enum: ['1'] },
+        description:
+          'With `callId` and `phase`, render that snapshot or none: no failure-time page and no ARIA tree in its place (`no-snapshot`, an empty frame)',
+      },
+      {
         name: 'inlineStyles',
         in: 'query',
         required: false,

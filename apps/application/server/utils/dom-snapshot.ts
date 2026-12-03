@@ -302,7 +302,10 @@ export interface ResolveCaseDomSnapshotOptions {
    * be noise.
    */
   inlineStyles?: boolean;
-  /** One action's snapshot to render first — the DOM beside a screenshot of the same moment. */
+  /**
+   * One action's snapshot to render first — the DOM beside a screenshot of the same moment. With `exact`, that one or
+   * none: no failure-time page and no ARIA tree in its place.
+   */
   at?: SnapshotMoment;
   /** The case's page state: its focus, hover and selection apply to the failure-time snapshot. */
   pageState?: unknown;
@@ -354,9 +357,11 @@ export async function resolveCaseDomSnapshot(
     if (result.status === 'ok' && result.html) {
       return withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, options.pageState);
     }
+    // A moment asked for exactly has no stand-in.
+    if (options.at?.exact) return { status: 'no-snapshot', availableSources: sources() };
     // The trace produced no usable DOM — drop it as an option and fall back.
     domAvailable = false;
   }
-  if (ariaHtml) return asAria();
+  if (ariaHtml && !options.at?.exact) return asAria();
   return { status: 'no-trace', availableSources: sources() };
 }
