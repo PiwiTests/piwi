@@ -2298,7 +2298,7 @@ function screenshotLightboxScene(width, suffix) {
 
 /**
  * The trace view of the checkout Pay timeout: the Timeline's axis over the whole test, the action list with the
- * failing click selected, the page after it and its call. Wide for the docs, and at phone width.
+ * failing click selected, the page after it and its details, open on its call. Wide for the docs, and at phone width.
  */
 function traceViewScene(width, suffix) {
   const wide = width >= 1024;
@@ -2312,7 +2312,7 @@ function traceViewScene(width, suffix) {
     async run({ page, settle, shoot }) {
       await page.getByRole('option', { selected: true }).waitFor({ timeout: 60_000 });
       await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
-      await page.getByTestId('trace-call-log').waitFor({ timeout: 30_000 });
+      await page.getByTestId('trace-call-title').waitFor({ timeout: 30_000 });
       await settle();
       await shoot();
     },

@@ -219,13 +219,15 @@ describe('the trace model of a Playwright 1.63 test-runner trace', () => {
     expect(model.failingActionId).toBe('pw:api@46');
   });
 
-  test('keeps where an action acted at its input: the box of its element and, for a click, the point', () => {
+  test("keeps where an action acted at its input: the box of its element, a click's point, its context's viewport", () => {
     const fill = model.actions.find((a) => a.id === 'pw:api@44')!;
-    expect(fill.target).toEqual({ box: { x: 102.203125, y: 79.875, width: 185, height: 21 } });
+    const viewport = { width: 1280, height: 720 };
+    expect(fill.target).toEqual({ box: { x: 102.203125, y: 79.875, width: 185, height: 21 }, viewport });
     const click = model.actions.find((a) => a.target?.point)!;
     expect(click.target).toEqual({
       box: { x: 8, y: 100.875, width: 67.125, height: 21 },
       point: { x: 41.56, y: 111.37 },
+      viewport,
     });
     expect(model.actions.filter((a) => a.target)).toHaveLength(2);
   });
@@ -284,6 +286,46 @@ describe('how many actions the model lists', () => {
     expect(all.actions.length).toBeGreaterThan(2);
     expect(two.actions).toEqual(all.actions.slice(0, 2));
     expect(two.counts.actions).toBe(all.counts.actions);
+  });
+});
+
+describe('where an action acted, from its input event', () => {
+  test('keeps a box and a point made of finite numbers, a box of no negative size', () => {
+    const click = (id: string, input: Record<string, unknown>) => [
+      { type: 'before', callId: id, startTime: 1, class: 'Frame', method: 'click', params: {}, pageId: 'page@1' },
+      { type: 'input', callId: id, ...input },
+      { type: 'after', callId: id, endTime: 2 },
+    ];
+    const lines = [
+      { type: 'context-options', origin: 'library', browserName: 'chromium', wallTime: 1000, monotonicTime: 0 },
+      ...click('call@1', { point: { x: 5, y: 6 }, box: { x: 1, y: 2, width: 30, height: 10 } }),
+      ...click('call@2', { point: { x: 'a', y: 6 }, box: { x: 1, y: 2, width: -30, height: 10 } }),
+      ...click('call@3', { box: { x: 1, y: 2, width: 30 } }),
+      {
+        type: 'context-options',
+        origin: 'library',
+        browserName: 'chromium',
+        wallTime: 1000,
+        monotonicTime: 0,
+        options: { viewport: { width: 640, height: 360 } },
+      },
+      ...click('call@4', { box: { x: 4, y: 4, width: 8, height: 8 } }),
+    ];
+    // JSON cannot carry Infinity; a number too large for a double parses to it.
+    const text = lines
+      .map((l) => JSON.stringify(l))
+      .join('\n')
+      .replace('"x":5,', '"x":1e999,');
+    const model = buildTraceModel(parseTraceTexts([text]), { network: [], stacks: null, embedsSources: false });
+    const target = (id: string) => model.actions.find((a) => a.id === id)?.target;
+    expect(target('call@1')).toEqual({ box: { x: 1, y: 2, width: 30, height: 10 } });
+    expect(target('call@2')).toBeUndefined();
+    expect(target('call@3')).toBeUndefined();
+    // A context's viewport goes with the actions recorded after its options.
+    expect(target('call@4')).toEqual({
+      box: { x: 4, y: 4, width: 8, height: 8 },
+      viewport: { width: 640, height: 360 },
+    });
   });
 });
 

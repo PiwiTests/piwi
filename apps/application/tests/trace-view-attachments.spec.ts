@@ -100,13 +100,13 @@ test.describe('Trace view — attachments', () => {
     const trace = buildZip([
       { name: 'test.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n')) },
     ]);
-    form.set('trace_0', new Blob([trace], { type: 'application/zip' }), 'trace.zip');
+    form.set('trace_0', new Blob([new Uint8Array(trace)], { type: 'application/zip' }), 'trace.zip');
     form.set(
       'attach_meta_0',
       JSON.stringify(files.map(({ name, contentType }) => ({ name, contentType, originalName: name }))),
     );
     for (const file of files)
-      form.append('attach_file_0', new Blob([file.data], { type: file.contentType }), file.name);
+      form.append('attach_file_0', new Blob([new Uint8Array(file.data)], { type: file.contentType }), file.name);
     const res = await request.post('/api/test-runs/upload', { multipart: form });
     expect(res.ok()).toBe(true);
     const { runId } = (await res.json()) as { runId: number };

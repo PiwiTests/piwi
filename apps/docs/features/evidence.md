@@ -139,9 +139,9 @@ it carry a **derived from the trace** chip; fixture-captured data is never repla
 
 ## Trace viewer
 
-**Open trace**, atop the evidence card, opens the [trace view](./trace-view), and a Timeline step
+**Open trace**, atop the evidence card, opens the [trace view](./trace-view); a Timeline step opens it
 [at its action](./trace-view#links-to-a-moment). Its menu keeps **Open in Playwright's trace viewer**. The dashboard serves that viewer at `/trace-viewer/`, so traces stay on your server, with or without
-[authentication](/operate/authentication). The hosted `trace.playwright.dev` can't send your session cookie, so it
+[authentication](/operate/authentication). The hosted `trace.playwright.dev` can't send your session cookie: it
 needs authentication off.
 
 ## The test case page

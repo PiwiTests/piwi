@@ -29,7 +29,7 @@ const props = defineProps<{
 }>();
 
 /** `all`, `failed`, `duringFailure` without windows, or a window's key. */
-const filter = ref<string>('all');
+const filter = useViewState<string>('trace-network-filter', () => 'all');
 
 const requests = computed(() => props.data.requests ?? []);
 const windows = computed(() => props.windows ?? null);
@@ -58,11 +58,15 @@ const filterItems = computed(() => {
 });
 
 // A window the host no longer offers (the range shown, once the axis is reset) gives the whole list back.
-watch(windows, (list) => {
-  if (list && !['all', 'failed'].includes(filter.value) && !list.some((w) => w.key === filter.value)) {
-    filter.value = 'all';
-  }
-});
+watch(
+  windows,
+  (list) => {
+    if (list && !['all', 'failed'].includes(filter.value) && !list.some((w) => w.key === filter.value)) {
+      filter.value = 'all';
+    }
+  },
+  { immediate: true },
+);
 
 const visible = computed(() => {
   if (filter.value === 'failed') return requests.value.filter((r) => r.failed);
@@ -93,13 +97,19 @@ function barStyle(entry: TraceNetworkEntry): Record<string, string> {
   return { left: `${left}%`, width: `${width}%` };
 }
 
-/** The shaded span: the host's first window, else the failing action's, behind every bar. */
+/**
+ * The shaded span: the host's first window, else the failing action's, behind every bar, cut to the waterfall; none
+ * for a span that holds no moment of it.
+ */
 const shaded = computed(() => (windows.value ? (windows.value[0] ?? null) : (props.data.failingWindow ?? null)));
 const windowStyle = computed<Record<string, string> | null>(() => {
   const w = shaded.value;
-  if (!w || w.end < w.start) return null;
-  const left = Math.max(0, Math.min(100, (w.start / timeline.value) * 100));
-  const width = Math.max(0.5, Math.min(100 - left, ((w.end - w.start) / timeline.value) * 100));
+  if (!w) return null;
+  const start = Math.max(0, w.start);
+  const end = Math.min(timeline.value, w.end);
+  if (end <= start) return null;
+  const left = (start / timeline.value) * 100;
+  const width = Math.max(0.5, Math.min(100 - left, ((end - start) / timeline.value) * 100));
   return { left: `${left}%`, width: `${width}%` };
 });
 
@@ -206,6 +216,7 @@ function openDrawer(entry: TraceNetworkEntry) {
         <div class="relative h-1.5 mt-1 rounded bg-gray-100 dark:bg-gray-800 overflow-hidden">
           <div
             v-if="windowStyle"
+            data-testid="network-window-shade"
             class="absolute inset-y-0 border-x"
             :class="windows ? 'bg-inverted/10 border-inverted/30' : 'bg-status-failed/10 border-status-failed/30'"
             :style="windowStyle"

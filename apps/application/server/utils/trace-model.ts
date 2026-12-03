@@ -268,10 +268,12 @@ export function buildTraceModel(parsed: ParsedTraceData, input: TraceModelInput)
       const location = action.location ?? stackLocation(parts, input.stacks);
       if (location) shown.location = location;
       const attachments = parts.flatMap((a) => a.attachments ?? []);
-      if (attachments.length) shown.attachments = attachments;
-      const box = parts.find((a) => a.box)?.box;
-      const point = parts.find((a) => a.point)?.point;
-      if (box || point) shown.target = { ...(box ? { box } : {}), ...(point ? { point } : {}) };
+      if (attachments.length) shown.attachments = attachments.map((a) => ({ ...a, name: hide(a.name) }));
+      const acted = parts.find((a) => a.box || a.point);
+      if (acted) {
+        const { box, point, inputViewport: viewport } = acted;
+        shown.target = { ...(box ? { box } : {}), ...(point ? { point } : {}), ...(viewport ? { viewport } : {}) };
+      }
       return shown;
     })
     .sort((a, b) => a.start - b.start);

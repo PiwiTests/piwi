@@ -94,9 +94,11 @@ watch(
   { immediate: true },
 );
 
-// The address follows the selection, so a link to it opens the view as it is.
+// The address follows the selection, so a link to it opens the view as it is; never once the page is being left.
+const viewPath = route.path;
 watch([selectedId, phase, view, tab], ([action, moment, shown, details]) => {
-  if (action) void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details }));
+  if (!action || router.currentRoute.value.path !== viewPath) return;
+  void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details }));
 });
 
 const listRef = ref<{ reveal: (id: string | null) => void } | null>(null);

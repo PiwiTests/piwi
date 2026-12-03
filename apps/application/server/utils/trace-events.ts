@@ -90,6 +90,8 @@ export interface TraceAction {
   point?: { x: number; y: number };
   /** The box of the element the action acted on at its input, in viewport pixels: the `box` of its `input` event. */
   box?: { x: number; y: number; width: number; height: number };
+  /** The viewport of the browser context the action's `input` event was recorded in, when it set one. */
+  inputViewport?: { width: number; height: number };
 }
 
 export interface TraceConsoleEntry {
@@ -407,6 +409,11 @@ function base64Text(base64: string, max: number): string {
   }
 }
 
+/** Whether a value is a finite number. */
+function finite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
 /** The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden. */
 function readAttachments(value: unknown): TraceAction['attachments'] {
   if (!Array.isArray(value)) return undefined;
@@ -527,20 +534,17 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
       const callId = evt.callId as string;
       const action = callId ? openActions.get(callId) : undefined;
       const point = evt.point as { x?: unknown; y?: unknown } | undefined;
-      if (action && typeof point?.x === 'number' && typeof point.y === 'number') {
-        action.point = { x: point.x, y: point.y };
-      }
+      if (action && finite(point?.x) && finite(point?.y)) action.point = { x: point.x, y: point.y };
       const box = evt.box as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | undefined;
-      if (
-        action &&
-        [box?.x, box?.y, box?.width, box?.height].every((n) => typeof n === 'number' && Number.isFinite(n))
-      ) {
-        action.box = {
-          x: box!.x as number,
-          y: box!.y as number,
-          width: box!.width as number,
-          height: box!.height as number,
-        };
+      if (action && finite(box?.x) && finite(box?.y) && finite(box?.width) && finite(box?.height)) {
+        if (box.width >= 0 && box.height >= 0) {
+          action.box = { x: box.x, y: box.y, width: box.width, height: box.height };
+        }
+      }
+      // Each trace file opens with its context's options: the last read is the context this event was recorded in.
+      const viewport = contexts.at(-1)?.options?.viewport as { width?: unknown; height?: unknown } | undefined;
+      if (action && finite(viewport?.width) && finite(viewport?.height) && viewport.width > 0 && viewport.height > 0) {
+        action.inputViewport = { width: viewport.width, height: viewport.height };
       }
     }
 

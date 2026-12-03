@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Labelled facts of a trace, one per row (`Resolved to` · `<button disabled>Pay now</button>`). */
+/** Labeled facts of a trace, one per row (`Resolved to` · `<button disabled>Pay now</button>`). */
 import type { FactRow } from '~/utils/trace-details';
 
 defineProps<{ rows: readonly FactRow[] }>();

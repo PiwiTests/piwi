@@ -81,7 +81,7 @@ test.describe('Trace view', () => {
       form.set('streamToken', streamToken);
       form.set('testCase', JSON.stringify(testCase));
       form.set('trace_hash', createHash('sha256').update(trace).digest('hex'));
-      form.append('trace', new Blob([trace], { type: 'application/zip' }), 'trace.zip');
+      form.append('trace', new Blob([new Uint8Array(trace)], { type: 'application/zip' }), 'trace.zip');
       const upload = await request.post(`/api/test-runs/${runId}/case-files`, { multipart: form });
       expect(upload.ok()).toBeTruthy();
       return (await upload.json()).executionId;
@@ -263,6 +263,11 @@ test.describe('Trace view', () => {
     await details.getByRole('tab', { name: 'During this action (1)' }).click();
     await expect(details.getByRole('button', { name: /api\/items/ })).toHaveCount(1);
     await expect(details.getByRole('button', { name: /api\/price/ })).toHaveCount(0);
+    await expect(details.getByTestId('network-window-shade')).toHaveCount(1);
+    // An action over before the first request shades nothing.
+    await pick('Before Hooks', /^Before Hooks/);
+    await expect(details.getByRole('tab', { name: 'During this action (0)' })).toHaveAttribute('aria-selected', 'true');
+    await expect(details.getByTestId('network-window-shade')).toHaveCount(0);
 
     // What the step attached, which this execution kept in its trace alone.
     await pick('form-state', /Attach "form-state"/);
@@ -278,6 +283,15 @@ test.describe('Trace view', () => {
     await tab('Metadata').click();
     await expect(details.getByTestId('trace-metadata')).toContainText('1.65.1');
     await expect(details).toContainText('1280 × 720');
+
+    // The tabs are one keyboard stop, moved through with the arrow keys.
+    await tab('Metadata').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tab('Call')).toBeFocused();
+    await expect(tab('Call')).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('End');
+    await expect(tab('Metadata')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab('Call')).toHaveAttribute('tabindex', '-1');
   });
 
   test('the address holds the selection; the Timeline and Open trace open the view at a step or a tab', async ({
@@ -314,6 +328,24 @@ test.describe('Trace view', () => {
     await expect(step).toHaveAttribute('href', new RegExp(`/test-run-cases/${tracedId}/trace\\?action=iqbw%40198$`));
     await step.click();
     await expect(page.getByRole('option', { selected: true })).toContainText(HARD);
+  });
+
+  test('leaving the view before the trace is read keeps its address off the next page', async ({ page }) => {
+    // The trace arrives while the execution page is still loading, with the view not yet gone.
+    await page.route('**/trace-model', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fallback();
+    });
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    await page.route(`**/api/test-run-cases/${tracedId}`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      await route.fallback();
+    });
+    await page.getByRole('navigation').getByRole('link', { name: TRACED.title }).click();
+    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}$`), { timeout: 15_000 });
+    await page.waitForTimeout(500);
+    expect(new URL(page.url()).search).toBe('');
   });
 
   test('the arrow keys move through the list, and a filter keeps the matches with the steps they ran in', async ({

@@ -49,6 +49,16 @@ function openLarger(attachment: ShownAttachment | null): void {
   if (index >= 0) lightbox.value = index;
 }
 
+/** The stored files whose image did not load: each says so in its place. */
+const brokenImages = ref<Record<number, boolean>>({});
+
+/** An entry's identity: the stored files it shows, so a list of another action never reuses one's state. */
+function entryKey(entry: AttachmentEntry, index: number): string {
+  if (entry.kind === 'file') return `f:${entry.attachment.file?.id ?? `${index}:${entry.attachment.name}`}`;
+  const { expected, actual, diff } = entry.comparison;
+  return `c:${expected.file?.id}:${actual.file?.id}:${diff?.file?.id ?? ''}`;
+}
+
 // ── Texts shown in place, read once each ─────────────────────────────────────
 const texts = ref<Record<number, string | null>>({});
 const unreadable = ref<Record<number, boolean>>({});
@@ -76,7 +86,7 @@ function facts(attachment: ShownAttachment): string {
 <template>
   <div>
     <ul class="divide-y divide-default" data-testid="trace-attachments">
-      <li v-for="(entry, i) in entries" :key="i" class="py-2.5">
+      <li v-for="(entry, i) in entries" :key="entryKey(entry, i)" class="py-2.5">
         <TraceImageComparison
           v-if="entry.kind === 'comparison'"
           :comparison="entry.comparison"
@@ -105,19 +115,30 @@ function facts(attachment: ShownAttachment): string {
             />
             <span v-else class="shrink-0 text-xs text-muted">Kept in the trace only</span>
           </div>
-          <button
-            v-if="entry.attachment.preview === 'image' && entry.attachment.file"
-            type="button"
-            class="block cursor-zoom-in overflow-hidden rounded-md border border-default bg-elevated/40"
-            :title="`Open ${entry.attachment.name} larger`"
-            @click="openLarger(entry.attachment)"
-          >
-            <img :src="urlOf(entry.attachment.file)" :alt="entry.attachment.name" class="max-h-64" />
-          </button>
+          <template v-if="entry.attachment.preview === 'image' && entry.attachment.file">
+            <p v-if="brokenImages[entry.attachment.file.id]" class="text-xs text-muted">
+              The image could not be loaded.
+            </p>
+            <button
+              v-else
+              type="button"
+              class="block cursor-zoom-in overflow-hidden rounded-md border border-default bg-elevated/40"
+              :title="`Open ${entry.attachment.name} larger`"
+              @click="openLarger(entry.attachment)"
+            >
+              <img
+                :src="urlOf(entry.attachment.file)"
+                :alt="entry.attachment.name"
+                class="max-h-64"
+                @error="brokenImages[entry.attachment.file.id] = true"
+              />
+            </button>
+          </template>
           <template v-else-if="entry.attachment.preview === 'text' && entry.attachment.file">
             <p v-if="unreadable[entry.attachment.file.id]" class="text-xs text-muted">The text could not be loaded.</p>
             <pre
               v-else-if="texts[entry.attachment.file.id] != null"
+              role="region"
               class="max-h-64 overflow-auto rounded-md border border-default bg-elevated/40 p-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted"
               tabindex="0"
               :aria-label="entry.attachment.name"

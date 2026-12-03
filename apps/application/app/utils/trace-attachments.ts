@@ -1,13 +1,19 @@
 /**
  * The attachments the trace view shows under an action: the ones it made and the ones made by the actions it holds
- * (an assertion's `Attach` steps), each with the execution's stored file of the same name, and the expected, actual
- * and diff images of a screenshot assertion as one comparison.
+ * (an assertion's `Attach` steps), each with the execution's stored file of the same name (the nth attachment of a
+ * name in the trace is the nth stored file of that name), and the expected, actual and diff images of a screenshot
+ * assertion as one comparison.
  */
 import type { AttachmentInfo, TraceActionAttachment, TraceModelAction } from '~~/types/api';
 import { isImageFile } from '~/utils/text-format';
 
 /** The largest text attachment previewed in place; a larger one opens on its own. */
 export const TEXT_PREVIEW_BYTES = 64 * 1024;
+
+/** An attachment an action made, with how many of the same name the trace's earlier actions made. */
+export interface ActionAttachment extends TraceActionAttachment {
+  nth: number;
+}
 
 export interface ShownAttachment {
   name: string;
@@ -32,20 +38,30 @@ export type AttachmentEntry =
   | { kind: 'comparison'; comparison: ImageComparison };
 
 /** The attachments an action made, then those of the actions under it, in the model's order. */
-export function actionAttachments(actions: readonly TraceModelAction[], id: string): TraceActionAttachment[] {
+export function actionAttachments(actions: readonly TraceModelAction[], id: string): ActionAttachment[] {
   const under = new Map<string, TraceModelAction[]>();
+  const counted = new Map<string, number>();
+  const numbered = new Map<string, ActionAttachment[]>();
   for (const action of actions) {
+    numbered.set(
+      action.id,
+      (action.attachments ?? []).map((attachment) => {
+        const nth = counted.get(attachment.name) ?? 0;
+        counted.set(attachment.name, nth + 1);
+        return { ...attachment, nth };
+      }),
+    );
     if (!action.parentId) continue;
     const siblings = under.get(action.parentId);
     if (siblings) siblings.push(action);
     else under.set(action.parentId, [action]);
   }
-  const made: TraceActionAttachment[] = [];
+  const made: ActionAttachment[] = [];
   const seen = new Set<string>();
   const visit = (action: TraceModelAction | undefined): void => {
     if (!action || seen.has(action.id)) return;
     seen.add(action.id);
-    made.push(...(action.attachments ?? []));
+    made.push(...(numbered.get(action.id) ?? []));
     for (const child of under.get(action.id) ?? []) visit(child);
   };
   visit(actions.find((a) => a.id === id));
@@ -69,11 +85,12 @@ const COMPARED = /^(.+)-(expected|actual|diff)(\.[a-z0-9]+)?$/i;
  * assertion attached as one comparison, at the place of the first of them.
  */
 export function attachmentEntries(
-  made: readonly TraceActionAttachment[],
+  made: readonly ActionAttachment[],
   files: readonly AttachmentInfo[],
 ): AttachmentEntry[] {
-  const shown = made.map((attachment): ShownAttachment => {
-    const file = files.find((f) => f.name === attachment.name) ?? null;
+  const shown = made.map(({ nth, ...attachment }): ShownAttachment => {
+    const named = files.filter((f) => f.name === attachment.name).sort((a, b) => a.id - b.id);
+    const file = named[nth] ?? null;
     return { ...attachment, file, preview: previewOf(attachment, file) };
   });
   const groups = new Map<string, Partial<Record<'expected' | 'actual' | 'diff', ShownAttachment>>>();

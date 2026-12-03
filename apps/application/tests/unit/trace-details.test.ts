@@ -47,7 +47,7 @@ describe('the span the details narrow to', () => {
     expect(networkWindows(scopes, 900)).toEqual([
       { key: 'action', label: 'During this action', empty: 'No request ran during this action.', start: 100, end: 500 },
     ]);
-    expect(networkWindows(scopes, undefined)).toEqual([]);
+    expect(networkWindows(scopes, undefined)).toBeNull();
   });
 
   it('counts a moment and a request in flight at either end', () => {
@@ -145,5 +145,11 @@ describe('the trace’s metadata', () => {
       ['Recorded', '1 action, 2 events, 3 requests, 0 screencast frames'],
       ['Recorded without', 'sources'],
     ]);
+    const timeout = (testTimeout: number) =>
+      traceMetadataRows({ ...model, testTimeout }).find((r) => r.label === 'Test timeout')?.value;
+    expect(timeout(300_000)).toBe('5 minutes');
+    expect(timeout(90_000)).toBe('1 minute 30 seconds');
+    expect(timeout(3_600_000)).toBe('1 hour');
+    expect(timeout(0)).toBe('none');
   });
 });

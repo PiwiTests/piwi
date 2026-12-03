@@ -128,7 +128,7 @@ const percent = (value: number, of: number) => `${(value / of) * 100}%`;
  */
 const targetMarks = computed(() => {
   const target = props.action?.target;
-  const vp = props.viewport;
+  const vp = target?.viewport ?? props.viewport;
   const size = imageSize.value;
   if (view.value !== 'screenshot' || shown.value !== 'action' || !target || !vp || !size) return null;
   if (Math.abs(size.width / size.height - vp.width / vp.height) > 0.02) return null;
@@ -294,13 +294,13 @@ const { copy, copied } = useCopy();
             >
               <div
                 v-if="targetMarks.box"
-                class="absolute rounded-sm border-2 border-red-500 bg-red-500/10"
+                class="absolute rounded-sm border-2 border-sky-500 bg-sky-500/15"
                 :style="targetMarks.box"
                 data-testid="trace-screenshot-target-box"
               />
               <div
                 v-if="targetMarks.point"
-                class="absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-red-500 shadow-[0_0_0_1px_#b91c1c]"
+                class="absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-sky-500 shadow-[0_0_0_1px_#0369a1]"
                 :style="targetMarks.point"
                 data-testid="trace-screenshot-target-point"
               />

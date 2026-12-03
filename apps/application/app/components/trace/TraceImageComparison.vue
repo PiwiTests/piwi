@@ -20,6 +20,13 @@ const modes = computed<Mode[]>(() => (props.urls.diff ? ['diff', 'side', 'slider
 const mode = ref<Mode>(props.urls.diff ? 'diff' : 'side');
 /** Where the slider sits, in percent of the width from the left: the expected image shows left of it. */
 const position = ref(50);
+/** The images that did not load: each says so in its place. */
+const broken = ref<Partial<Record<'expected' | 'actual' | 'diff', boolean>>>({});
+const PART_WORDS = { expected: 'expected image', actual: 'actual image', diff: 'diff' } as const;
+const brokenText = computed(() => {
+  const parts = (['expected', 'actual', 'diff'] as const).filter((part) => broken.value[part]);
+  return parts.length ? `The ${parts.map((part) => PART_WORDS[part]).join(' and the ')} could not be loaded.` : null;
+});
 </script>
 
 <template>
@@ -52,7 +59,12 @@ const position = ref(50);
       title="Open the diff larger"
       @click="emit('open', 'diff')"
     >
-      <img :src="urls.diff" :alt="`${comparison.name}: where the actual image differs`" class="mx-auto max-h-96" />
+      <img
+        :src="urls.diff"
+        :alt="`${comparison.name}: where the actual image differs`"
+        class="mx-auto max-h-96"
+        @error="broken.diff = true"
+      />
     </button>
 
     <div v-else-if="mode === 'side'" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -63,7 +75,12 @@ const position = ref(50);
           :title="`Open the ${part} image larger`"
           @click="emit('open', part)"
         >
-          <img :src="urls[part]" :alt="`${comparison.name}: ${part}`" class="mx-auto max-h-96" />
+          <img
+            :src="urls[part]"
+            :alt="`${comparison.name}: ${part}`"
+            class="mx-auto max-h-96"
+            @error="broken[part] = true"
+          />
         </button>
         <figcaption class="text-xs text-muted">{{ part === 'expected' ? 'Expected' : 'Actual' }}</figcaption>
       </figure>
@@ -71,12 +88,18 @@ const position = ref(50);
 
     <div v-else class="space-y-1">
       <div class="relative mx-auto w-fit max-w-full overflow-hidden rounded-md border border-default bg-elevated/40">
-        <img :src="urls.actual" :alt="`${comparison.name}: actual`" class="block max-h-96 max-w-full" />
+        <img
+          :src="urls.actual"
+          :alt="`${comparison.name}: actual`"
+          class="block max-h-96 max-w-full"
+          @error="broken.actual = true"
+        />
         <img
           :src="urls.expected"
           :alt="`${comparison.name}: expected`"
-          class="absolute inset-0 block size-full object-fill"
+          class="absolute inset-0 block size-full object-contain object-left-top"
           :style="{ clipPath: `inset(0 ${100 - position}% 0 0)` }"
+          @error="broken.expected = true"
         />
         <div
           class="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-inverted/70"
@@ -96,5 +119,6 @@ const position = ref(50);
         <span>Actual</span>
       </div>
     </div>
+    <p v-if="brokenText" class="text-xs text-muted">{{ brokenText }}</p>
   </div>
 </template>

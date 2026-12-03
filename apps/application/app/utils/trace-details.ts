@@ -2,7 +2,7 @@
  * What the trace view's details tabs show of the selection: the span they narrow to, the console of the trace, the
  * facts of a call log and the trace's metadata, as plain values the tabs render.
  */
-import { formatDuration } from 'date-fns';
+import { formatDuration, intervalToDuration } from 'date-fns';
 import { PAGE_ERROR_TYPE } from '#shared/console-entries';
 import type { CallLogFacts } from '#shared/call-log-facts';
 import type { TraceModel, TraceModelAction, TraceModelEvent } from '~~/types/api';
@@ -53,9 +53,12 @@ export interface NetworkWindow extends TraceSpan {
   empty: string;
 }
 
-/** The scopes on the network list's clock, given its zero on the actions' clock; none when that zero is unknown. */
-export function networkWindows(scopes: readonly TraceScope[], origin: number | undefined): NetworkWindow[] {
-  if (origin === undefined) return [];
+/**
+ * The scopes on the network list's clock, given its zero on the actions' clock; null when that zero is unknown, so the
+ * list keeps its own failure window.
+ */
+export function networkWindows(scopes: readonly TraceScope[], origin: number | undefined): NetworkWindow[] | null {
+  if (origin === undefined) return null;
   return scopes.map((scope) => ({
     key: scope.key,
     label: scope.label,
@@ -94,7 +97,7 @@ export function traceConsoleEntries(events: readonly TraceModelEvent[]): TraceCo
   return entries;
 }
 
-/** A labelled fact of a call log (`Resolved to`, `<button disabled>Pay now</button>`); `code` values render mono. */
+/** A labeled fact of a call log (`Resolved to`, `<button disabled>Pay now</button>`); `code` values render mono. */
 export interface FactRow {
   label: string;
   value: string;
@@ -179,7 +182,10 @@ export function traceMetadataRows(model: TraceModel): FactRow[] {
   const platforms = [...new Set(model.contexts.map((c) => c.platform).filter((p): p is string => !!p))];
   if (platforms.length) rows.push({ label: 'Platform', value: platforms.join(', ') });
   if (model.testTimeout !== undefined) {
-    const timeout = model.testTimeout === 0 ? 'none' : formatDuration({ seconds: model.testTimeout / 1000 });
+    const timeout =
+      model.testTimeout === 0
+        ? 'none'
+        : formatDuration(intervalToDuration({ start: 0, end: model.testTimeout })) || `${model.testTimeout} ms`;
     rows.push({ label: 'Test timeout', value: timeout });
   }
   if (model.testIdAttribute) rows.push({ label: 'Test id attribute', value: model.testIdAttribute, code: true });
