@@ -158,17 +158,20 @@ export function getDemoCommitDiff(projectId: number, sha: string): ScmChanges | 
   };
 }
 
-/** Aggregate all commits newer than (and excluding) the baseline SHA. */
+/**
+ * Aggregate all commits newer than (and excluding) the baseline SHA, on the baseline's branch: the default branch, or
+ * the pull request branch whose commit it is.
+ */
 export function getDemoChangesSince(projectId: number, baselineSha: string | null): ScmChanges | null {
   const proj = getDemoScmProject(projectId);
   if (!proj) return null;
-  let commits = proj.commits;
-  if (baselineSha) {
-    const idx = proj.commits.findIndex((c) => c.sha === baselineSha || shortSha(c.sha) === baselineSha);
-    // Commits are newest-first; everything before the baseline index is newer.
-    commits = idx >= 0 ? proj.commits.slice(0, idx) : proj.commits;
-  }
-  return aggregateCommits(commits);
+  if (!baselineSha) return aggregateCommits(proj.commits);
+  const matches = (c: DemoCommit) => c.sha === baselineSha || shortSha(c.sha) === baselineSha;
+  const pullCommit = proj.pullRequestCommits.find(matches);
+  const commits = pullCommit ? proj.pullRequestCommits.filter((c) => c.branch === pullCommit.branch) : proj.commits;
+  // Commits are newest-first; everything before the baseline index is newer.
+  const idx = commits.findIndex(matches);
+  return aggregateCommits(idx >= 0 ? commits.slice(0, idx) : commits);
 }
 
 /**
@@ -188,7 +191,9 @@ export function getDemoChangesForShas(projectId: number, shas: string[]): ScmCha
   const proj = getDemoScmProject(projectId);
   if (!proj) return null;
   const set = new Set(shas);
-  const commits = proj.commits.filter((c) => set.has(c.sha) || set.has(shortSha(c.sha)));
+  const commits = [...proj.commits, ...proj.pullRequestCommits].filter(
+    (c) => set.has(c.sha) || set.has(shortSha(c.sha)),
+  );
   return aggregateCommits(commits);
 }
 

@@ -19,7 +19,8 @@ import {
 import { lastCompletePeriod, nextRunAt, zonedInstant } from '#shared/reports/schedule';
 import { addDays } from '#shared/analytics/period';
 import type { DrizzleDB } from '#shared/handlers/db';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
+import { REPORT_READY_EVENT } from '#shared/notification-events';
 import { demoReportChannels } from './api/channels';
 import { DEMO_CHANNEL } from './api/demo-channel';
 
@@ -60,8 +61,8 @@ export async function seedDemoReports(db: DrizzleDB): Promise<void> {
   await runReportSchedule(db, row!, { access: 'all', timeZone, deliver: true, now: runAt, runAt });
   await db
     .update(notificationDeliveries)
-    .set({ status: 'sent', attempts: 1, sentAt: new Date(runAt + 60_000) })
-    .where(eq(notificationDeliveries.status, 'pending'));
+    .set({ status: 'sent', attempts: 1, createdAt: new Date(runAt), sentAt: new Date(runAt + 60_000) })
+    .where(and(eq(notificationDeliveries.status, 'pending'), eq(notificationDeliveries.event, REPORT_READY_EVENT)));
   await createReportSnapshot(
     db,
     { dashboard: 'executive', scope: parseAnalyticsScope({ period: 'last-30d' }) },

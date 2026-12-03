@@ -201,6 +201,7 @@ import {
 import {
   apiCreateDashboard,
   apiDeleteDashboard,
+  apiDashboardShareLinks,
   apiDuplicateDashboard,
   apiGetDashboard,
   apiGetDashboardWidget,
@@ -217,6 +218,7 @@ import {
   listDemoChannels,
   listDemoSubscriptions,
 } from './channels';
+import { DEMO_CHANNEL } from './demo-channel';
 import { apiPerfettoTestRun, apiPerfettoTestRunCase } from './perfetto';
 import { apiDemoChangelog } from './changelog';
 import {
@@ -867,6 +869,14 @@ function demoRequester(ctx: DemoCtx | undefined): number {
     throw demoHttpError(403, 'Run on my machine needs sign-in turned on: a request belongs to the person who made it');
   }
   return ctx.actingUserId;
+}
+
+/** A subscription the acting user may change: their own, or any to an administrator. 404 otherwise. */
+async function ownedDemoSubscription(db: Awaited<ReturnType<typeof getDemoDb>>, id: number, ctx: DemoCtx | undefined) {
+  const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.id, id));
+  const owner = isAdministrator(demoAccess(ctx)) || (sub?.userId != null && sub.userId === (ctx?.actingUserId ?? null));
+  if (!sub || !owner) throw demoHttpError(404, 'Subscription not found');
+  return sub;
 }
 
 function demoAccess(ctx: DemoCtx | undefined): AccessSummary {
@@ -2858,7 +2868,9 @@ const routes: RouteEntry[] = [
         .where(eq(testRunsCases.id, id));
       const healAction =
         run && result.edit?.filePath != null
-          ? await findHealActionForCallSite(db as never, run.projectId, result.edit.filePath, result.edit.line)
+          ? await findHealActionForCallSite(db as never, run.projectId, result.edit.filePath, result.edit.line).catch(
+              () => null,
+            )
           : null;
       return { ...result, healAction };
     },
@@ -5318,48 +5330,66 @@ routes.push(
     handler: () => Promise.resolve({ success: false, error: 'Not available in demo mode' }),
   },
 
-  // Subscriptions — stored in the in-browser database
+  // Subscriptions — stored in the in-browser database, owned and scoped as the server's routes own them with sign-in
+  // on: the acting user's own, or a global one an administrator makes, read and changed by its owner or an
+  // administrator.
   {
     method: 'GET',
     pattern: /^\/api\/subscriptions$/,
-    handler: async (_, __, q) => {
+    handler: async (_, __, q, ctx) => {
       const projectIdParam = q?.get('projectId');
       return {
-        items: await listDemoSubscriptions(await getDemoDb(), projectIdParam ? parseInt(projectIdParam) : null),
+        items: await listDemoSubscriptions(
+          await getDemoDb(),
+          projectIdParam ? parseInt(projectIdParam) : null,
+          ctx?.actingUserId ?? null,
+        ),
       };
     },
   },
   {
     method: 'POST',
     pattern: /^\/api\/subscriptions$/,
-    handler: async (_, body) => {
+    handler: async (_, body, __, ctx) => {
       const b = body as {
         channelId?: number;
         projectId?: number | null;
         events?: unknown;
-        mode?: string;
+        mode?: unknown;
         filters?: Record<string, unknown> | null;
         digestAt?: string | null;
+        global?: boolean;
       };
       const events = demoSubscriptionEvents(b.events);
       if (!events) throw demoHttpError(400, 'events must contain at least one valid event');
       const filters = subscriptionFiltersSchema.optional().safeParse(b.filters);
       const digest = digestAtSchema.optional().safeParse(b.digestAt);
+      const mode = z.enum(['realtime', 'digest']).optional().safeParse(b.mode);
       if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
-      if (!digest.success) throw demoHttpError(400, 'Invalid request body');
+      if (!digest.success || !mode.success) throw demoHttpError(400, 'Invalid request body');
+      const isAdmin = isAdministrator(demoAccess(ctx));
+      if (b.global && !isAdmin) throw demoHttpError(403, 'Only administrators can create global subscriptions');
+      const projectId = b.projectId ?? null;
+      if (projectId == null) {
+        if ((ctx?.scope ?? 'all') !== 'all') {
+          throw demoHttpError(403, 'Only users with access to all projects can subscribe to every project');
+        }
+      } else {
+        assertDemoScope(ctx, projectId);
+      }
       const db = await getDemoDb();
-      const channelId = b.channelId ?? 1;
+      const channelId = b.channelId ?? DEMO_CHANNEL.id;
       const channel = (await listDemoChannels(db)).find((c) => c.id === channelId);
       if (!channel) throw demoHttpError(404, 'Channel not found');
       const [row] = await db
         .insert(subscriptions)
         .values({
-          userId: null,
+          userId: b.global ? null : (ctx?.actingUserId ?? null),
           channelId,
-          projectId: b.projectId ?? null,
+          projectId,
           events,
           filters: filters.data ?? null,
-          mode: b.mode === 'digest' ? 'digest' : 'realtime',
+          mode: mode.data ?? 'realtime',
           digestAt: digest.data ?? null,
           active: true,
         })
@@ -5370,25 +5400,40 @@ routes.push(
   {
     method: 'PATCH',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
-    handler: async (m, body) => {
+    handler: async (m, body, _q, ctx) => {
       const id = parseInt(m[1]!);
       const db = await getDemoDb();
-      if (!(await getDemoSubscription(db, id))) throw demoHttpError(404, 'Subscription not found');
+      const sub = await ownedDemoSubscription(db, id, ctx);
       const b = body as {
+        channelId?: unknown;
         events?: unknown;
-        mode?: string;
+        mode?: unknown;
         filters?: unknown;
         digestAt?: unknown;
-        mutedUntil?: string | null;
-        active?: boolean;
+        mutedUntil?: unknown;
+        active?: unknown;
       };
       const update: Partial<typeof subscriptions.$inferInsert> = { updatedAt: new Date() };
+      if (b.channelId !== undefined) {
+        const channelId = z.number().int().positive().safeParse(b.channelId);
+        if (!channelId.success) throw demoHttpError(400, 'Invalid request body');
+        const channel = (await listDemoChannels(db)).find((c) => c.id === channelId.data);
+        if (!channel) throw demoHttpError(404, 'Channel not found');
+        if (sub.userId === null && channel.userId !== null) {
+          throw demoHttpError(400, 'Global subscriptions require a global channel');
+        }
+        update.channelId = channelId.data;
+      }
       if (b.events !== undefined) {
         const events = demoSubscriptionEvents(b.events);
         if (!events) throw demoHttpError(400, 'events must contain at least one valid event');
         update.events = events;
       }
-      if (b.mode !== undefined) update.mode = b.mode === 'digest' ? 'digest' : 'realtime';
+      if (b.mode !== undefined) {
+        const mode = z.enum(['realtime', 'digest']).safeParse(b.mode);
+        if (!mode.success) throw demoHttpError(400, 'Invalid request body');
+        update.mode = mode.data;
+      }
       if (b.filters !== undefined) {
         const filters = subscriptionFiltersSchema.nullable().safeParse(b.filters);
         if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
@@ -5399,8 +5444,15 @@ routes.push(
         if (!digest.success) throw demoHttpError(400, 'Invalid request body');
         update.digestAt = digest.data;
       }
-      if (b.mutedUntil !== undefined) update.mutedUntil = b.mutedUntil ? new Date(b.mutedUntil) : null;
-      if (b.active !== undefined) update.active = b.active;
+      if (b.mutedUntil !== undefined) {
+        const mutedUntil = z.string().datetime().nullable().safeParse(b.mutedUntil);
+        if (!mutedUntil.success) throw demoHttpError(400, 'Invalid request body');
+        update.mutedUntil = mutedUntil.data ? new Date(mutedUntil.data) : null;
+      }
+      if (b.active !== undefined) {
+        if (typeof b.active !== 'boolean') throw demoHttpError(400, 'Invalid request body');
+        update.active = b.active;
+      }
       await db.update(subscriptions).set(update).where(eq(subscriptions.id, id));
       return { success: true, subscription: await getDemoSubscription(db, id) };
     },
@@ -5408,8 +5460,11 @@ routes.push(
   {
     method: 'DELETE',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
-    handler: async (m) => {
-      await (await getDemoDb()).delete(subscriptions).where(eq(subscriptions.id, parseInt(m[1]!)));
+    handler: async (m, _b, _q, ctx) => {
+      const id = parseInt(m[1]!);
+      const db = await getDemoDb();
+      await ownedDemoSubscription(db, id, ctx);
+      await db.delete(subscriptions).where(eq(subscriptions.id, id));
       return { success: true };
     },
   },
@@ -5531,7 +5586,7 @@ routes.push(
   {
     method: 'GET',
     pattern: /^\/api\/dashboards\/(\d+)\/share-links$/,
-    handler: async (m) => ({ items: await listEntityShareLinks(await getDemoDb(), 'dashboard', +m[1]!) }),
+    handler: async (m, _b, _q, ctx) => apiDashboardShareLinks(m[1]!, ctx?.actingUserId ?? null),
   },
   {
     method: 'GET',
@@ -5556,7 +5611,11 @@ routes.push(
       const db = await getDemoDb();
       const link = await getShareLink(db, +m[1]!);
       if (!link) throw demoHttpError(404, 'Share link not found');
-      if (link.projectId != null) assertDemoScope(ctx, link.projectId);
+      // As the server checks it: the report's projects, the dashboard's access, else the link's project.
+      if (link.entityKind === 'report') await apiGetReportSnapshot(link.entityId, ctx?.scope ?? 'all');
+      else if (link.entityKind === 'dashboard')
+        await apiDashboardShareLinks(String(link.entityId), ctx?.actingUserId ?? null);
+      else if (link.projectId != null) assertDemoScope(ctx, link.projectId);
       await revokeShareLink(db, link.id);
       return { success: true };
     },

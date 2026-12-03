@@ -1,4 +1,4 @@
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
 import { notificationChannels, subscriptions } from '~~/server/database/schema';
 import { sanitizeChannelConfig } from '~~/server/utils/channels';
 import { formatSubscription } from '~~/server/utils/subscriptions';
@@ -61,6 +61,12 @@ function toDemoChannel(row: typeof notificationChannels.$inferSelect): DemoChann
 
 /** Store the account email as the channel with `DEMO_CHANNEL.id`, unless it is stored already. */
 async function ensureDemoAccountChannel(db: DrizzleDB): Promise<void> {
+  // A read writes nothing once the row exists: a write schedules the database's save.
+  const [stored] = await db
+    .select({ id: notificationChannels.id })
+    .from(notificationChannels)
+    .where(eq(notificationChannels.id, DEMO_CHANNEL.id));
+  if (stored) return;
   await db
     .insert(notificationChannels)
     .values({
@@ -192,15 +198,22 @@ export async function demoReportChannels(db: DrizzleDB): Promise<ReportChannel[]
 }
 
 /**
- * The demo's subscriptions, stored in the in-browser database like its channels, each with its channel as the server
- * lists it; with `projectId`, only that project's.
+ * The demo's subscriptions a user reads, stored in the in-browser database like its channels, each with its channel as
+ * the server lists it: the global ones and the user's own; with `projectId`, only that project's.
  */
-export async function listDemoSubscriptions(db: DrizzleDB, projectId: number | null) {
+export async function listDemoSubscriptions(db: DrizzleDB, projectId: number | null, userId: number | null) {
   const channels = new Map((await listDemoChannels(db)).map((channel) => [channel.id, channel]));
   const rows = await db
     .select()
     .from(subscriptions)
-    .where(projectId == null ? undefined : eq(subscriptions.projectId, projectId))
+    .where(
+      and(
+        userId == null
+          ? isNull(subscriptions.userId)
+          : or(isNull(subscriptions.userId), eq(subscriptions.userId, userId)),
+        projectId == null ? undefined : eq(subscriptions.projectId, projectId),
+      ),
+    )
     .orderBy(subscriptions.id);
   return rows.flatMap((row) => {
     const channel = channels.get(row.channelId);

@@ -110,9 +110,23 @@ describe('the demo notification channels', () => {
     await expect(
       handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', { events: ['nope'] }),
     ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', { mutedUntil: 'tomorrow' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const { channel } = (await handleDemoRequest('/api/channels', 'POST', {
+      name: 'Release mail',
+      type: 'email',
+      config: { address: 'release@example.com' },
+    })) as { channel: { id: number } };
+    await handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', { channelId: channel.id });
+    expect((await listed(4))[0]!.channel.name).toBe('Release mail');
 
     await handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'DELETE');
     expect(await listed(4)).toEqual([]);
+    await expect(handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'DELETE')).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 
   test('keeps the account email', async () => {

@@ -14,7 +14,6 @@ export {
   listProjectShareLinks,
   revokeShareLink,
   type ShareLinkKind,
-  type ShareLinkSummary,
 } from '#shared/handlers/share-links';
 
 /** Full share token: `psl_` + 64 hex chars. */

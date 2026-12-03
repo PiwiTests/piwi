@@ -2,7 +2,7 @@
  * The share-link reads and the revoke the server's routes and the demo share: a link as the dashboard lists it
  * (everything but the token's hash) and its revocation. Minting and resolving a token stay on the server.
  */
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { shareLinks, type ShareLink } from '../../server/database/schema';
 import type { ExportKind } from '#shared/export/types';
 import type { DrizzleDB } from './db';
@@ -70,6 +70,10 @@ export async function getShareLink(db: DrizzleDB, id: number): Promise<ShareLink
   return rows[0] ?? null;
 }
 
+/** Revokes a link now; a link already revoked keeps the time it was revoked. */
 export async function revokeShareLink(db: DrizzleDB, id: number): Promise<void> {
-  await db.update(shareLinks).set({ revokedAt: new Date() }).where(eq(shareLinks.id, id));
+  await db
+    .update(shareLinks)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(shareLinks.id, id), isNull(shareLinks.revokedAt)));
 }

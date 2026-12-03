@@ -11,6 +11,7 @@ import { users } from '~~/server/database/schema.sqlite';
 import { getDemoDb } from '../db.client';
 import { demoHttpError } from './http-error';
 import { getUserAccess } from '#shared/handlers/role-bindings';
+import { listEntityShareLinks } from '#shared/handlers/share-links';
 import type { ProjectAccess } from '#shared/handlers/analytics/common';
 import {
   createDashboard,
@@ -81,6 +82,15 @@ export async function apiGetDashboard(
     const actor = await demoActor(actingUserId);
     const { definition } = await loadDashboardDefinition(db, id, actor);
     return getDashboard(db, id, actor, access, { scope: viewerScope(definition, query), touch: true });
+  });
+}
+
+/** GET /api/dashboards/:id/share-links: the links of a saved dashboard the viewer may open. */
+export async function apiDashboardShareLinks(id: string, actingUserId: number | null) {
+  return demoDashboard(async () => {
+    const db = await getDemoDb();
+    await loadDashboardDefinition(db, id, await demoActor(actingUserId));
+    return { items: await listEntityShareLinks(db, 'dashboard', Number(id)) };
   });
 }
 

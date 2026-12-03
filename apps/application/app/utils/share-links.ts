@@ -6,11 +6,12 @@ export interface ShareLinkSettings {
 }
 
 /**
- * Whether the dashboard offers share links: the **Share** button, the *Live
- * dashboard links* menu item and the switches that put a link in a report or
- * an issue. Only where the instance turns them on (`PIWI_SHARE_LINKS_ENABLED`),
- * and never in the desktop app, whose server has no public address, nor in the
- * demo, which has no server to open a link.
+ * Whether the dashboard mints share links: the switches that put a link in a
+ * report or an issue, and the Share dialog's create form. Only where the
+ * instance turns them on (`PIWI_SHARE_LINKS_ENABLED`), and never in the
+ * desktop app, whose server has no public address, nor in the demo, which has
+ * no server to open a link. The **Share** button and the *Live dashboard
+ * links* item follow `shareButtonOffered`.
  */
 export function shareLinksOffered(where: { enabled: boolean; desktop: boolean; demo: boolean }): boolean {
   return where.enabled && !where.desktop && !where.demo;

@@ -712,11 +712,11 @@ export const ANALYTICS_EXEMPTIONS = [
   {
     rule: 'help',
     key: 'share-links.badge',
-    reason: 'The share links dialog never renders in the demo, which has no share links.',
+    reason: 'The status badge shows only beside a link just minted, and the demo mints none.',
   },
   {
     rule: 'help',
     key: 'dashboards.live-links',
-    reason: 'The live dashboard links dialog never renders in the demo, which has no share links.',
+    reason: 'The live dashboard links dialog opens from a menu item of a saved dashboard; no route opens it.',
   },
 ];
