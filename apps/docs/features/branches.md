@@ -72,6 +72,10 @@ Notification subscriptions can filter by branch and alert only on the default br
 - **Branches are a run dimension, not entities.** There is no per-branch merge-readiness verdict, branch-class gate policy, or retention by branch class.
 - **A run needs a resolvable branch.** A purely local run with no CI variables, a detached `HEAD`, and no `PIWI_BRANCH` records no branch at all, so it will not appear under any branch filter.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [CI & sharding](/guide/ci) — how the branch and PR number are detected on each provider

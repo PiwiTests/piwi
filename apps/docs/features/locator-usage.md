@@ -101,6 +101,10 @@ has no page, and counts on every page.
 - **Matching is by chain text.** Two different chains that happen to resolve to the same element count separately. The counts tell you where to look, not that a test will break. To match on the element itself, open the page and use the extension's [Tested elements](./tested-elements), which evaluates every chain there.
 - **The index fills itself.** New runs are indexed as they arrive. When the server starts, it indexes each project's stored history once: for every test, Playwright project and branch, the latest passed execution, or the latest one when none passed. The rebuild endpoint empties a project's index and indexes its stored history again, which also splits by branch the uses indexed before branches were recorded (until then they count as the default branch's): see the [API docs](https://piwitests.dev/demo/settings/api), or `/settings/api` on your own instance.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Tested elements](./tested-elements): the elements your tests reach, on the page itself

@@ -45,6 +45,10 @@ Extraction is deliberately conservative. A function that branches on its argumen
 - **Against the current page**, the [extension](./extension) popup's **Test functions** checklist scores every function in the active project's catalog: **Ready to use here** (every step finds one element), **Partly found here**, or **Not on this page**.
 - **In the Test Map**, a method or helper on a page the suite reaches that no test runs is a *catalog method, no test calls* [scenario gap](./scenario-gaps): the cheapest test to add, since its steps exist. A step whose target comes from a parameter names no element, so a function whose every target does gets no verdict. See [Gap detectors](/reference/gap-detectors).
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Browser extension](./extension) — records against the catalog and consumes it

@@ -10,8 +10,9 @@
  * against the seed, so a seed change that moves an id fails there, naming the
  * example. The demo's guided tour states what its stops open in the same
  * vocabulary (`app/utils/demo-tour/profiles.ts`), and so do the guide anchors'
- * samples (`shared/guide-anchors/`), checked the same way. The vocabulary is
- * closed:
+ * samples (`shared/guide-anchors/`), checked the same way. An example on a page
+ * that shows no single entity (Home, Analytics, Settings) expects nothing. The
+ * vocabulary is closed:
  *
  * - `testCase: { id, title }`, `execution: { id, title }`, `project: { id, name }`,
  *   `cluster: { id, story }`, `run: { id, project }`: the entity the route opens
@@ -398,9 +399,304 @@ export const DEMO_EXAMPLES = [
     route: `/test-run-cases/${DEMO_EXECUTIONS.cartRemoveSkipped}`,
     expect: { execution: { id: DEMO_EXECUTIONS.cartRemoveSkipped, title: 'should remove item from cart' } },
   },
+  {
+    id: 'failure-inbox-home',
+    doc: 'features/failure-inbox',
+    title: 'Home › the failure inbox',
+    shows:
+      'The open failure clusters of every project, waiting for triage: one assigned to you, one snoozed until it fails again.',
+    route: '/',
+    expect: {},
+  },
+  {
+    id: 'run-video-checkout',
+    doc: 'features/run-video',
+    title: 'E2E Checkout › the videos of its latest run',
+    shows: 'The Video tab of the latest checkout run, which failed: the recording of each test it ran.',
+    route: `/test-runs/${DEMO_RUNS.checkoutLatest}?tab=video`,
+    expect: { run: { id: DEMO_RUNS.checkoutLatest, project: 'e2e-checkout' } },
+  },
+  {
+    id: 'run-environment-shards',
+    doc: 'features/run-environment',
+    title: 'Web Dashboard › a run on two shards in two time zones',
+    shows:
+      'The run’s environment names the runner of each shard: the second ran in America/New_York, which the run marks as differing between shards.',
+    route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
+    expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+  },
+  {
+    id: 'branches-checkout',
+    doc: 'features/branches',
+    title: 'E2E Checkout › runs on main, and on its other branches',
+    shows:
+      'The filters read main, the default branch. Pick another to see the runs of the two pull request branches or of the editor’s fix/cart-total.',
+    route: '/projects/1?tab=runs',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'deployed-environments-checkout',
+    doc: 'features/deployed-environments',
+    title: 'E2E Checkout › the deploys of Staging',
+    shows:
+      'Staging, the environment its CI runs test, with the deploys its pipeline posted and the commit each shipped.',
+    route: '/projects/1?tab=settings&section=environments',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'environments-checkout',
+    doc: 'features/environments',
+    title: 'E2E Checkout › its environments',
+    shows:
+      'Local, Integration, Staging and Production as the project declares them, and preview, found in the address of a deployment its tests ran against.',
+    route: '/projects/1?tab=settings&section=environments',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'test-selection-smoke',
+    doc: 'features/test-selection',
+    title: 'E2E Checkout › the Smoke tests selection',
+    shows: 'Smoke tests, the selection the smoke runs after each release, with the tests it matches today.',
+    route: '/projects/1/selections',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'dashboard-checkout-team',
+    doc: 'features/dashboards',
+    title: 'Analytics › the Checkout team dashboard',
+    shows: 'A saved dashboard shared with every signed-in user, its widgets scoped to the checkout.',
+    route: '/analytics/d/1',
+    expect: {},
+  },
+  {
+    id: 'quality-reports-list',
+    doc: 'features/quality-reports',
+    title: 'Quality reports › the weekly schedule and its snapshots',
+    shows:
+      'The weekly engineering report, mailed to the account email and the QA team, and three snapshots: the last weekly one, an executive report and E2E Checkout’s own.',
+    route: '/reports',
+    expect: {},
+  },
+  {
+    id: 'timeline-markers-checkout',
+    doc: 'features/timeline-markers',
+    title: 'E2E Checkout › markers on the runs chart',
+    shows:
+      'Staging deploys, the releases, a runner image change and the environment incident, on the chart of its runs.',
+    route: '/projects/1?tab=runs',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'bug-reports-checkout',
+    doc: 'features/bug-reports',
+    title: 'E2E Checkout › its bug reports',
+    shows: 'Two bug reports recorded with Piwi Picker: one still open, and one fixed without a regression test.',
+    route: '/projects/1/bug-reports',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'ci-rerun-answered',
+    doc: 'features/ci-rerun',
+    title: 'UI Components › a re-run in CI that passed',
+    shows:
+      'The cluster’s last re-run in CI: started two hours after its fix landed, answered by a one-test run that passed.',
+    route: `/failure-clusters/${DEMO_CLUSTERS['button-strict-mode']}`,
+    expect: { cluster: { id: DEMO_CLUSTERS['button-strict-mode'], story: 'button-strict-mode' } },
+  },
+  {
+    id: 'test-management-checkout',
+    doc: 'features/test-management',
+    title: 'E2E Checkout › bound to Zephyr Scale',
+    shows: 'The project bound to the demo’s Zephyr Scale connection in dry run, with the cases of its catalog.',
+    route: '/projects/1?tab=settings&section=test-management',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'locator-usage-checkout',
+    doc: 'features/locator-usage',
+    title: 'E2E Checkout › the locators its tests use',
+    shows: 'Every locator the checkout’s tests use on main, each with the tests and the call sites that use it.',
+    route: '/projects/1/locators',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'notifications-channels',
+    doc: 'features/notifications',
+    title: 'Settings › notification channels and subscriptions',
+    shows:
+      'A Slack channel and the QA team’s mailbox, subscribed to E2E Checkout’s failures on main, a morning digest of every project’s new clusters, and Web Dashboard’s flakiness.',
+    route: '/settings/notifications',
+    expect: {},
+  },
+  {
+    id: 'share-links-cluster',
+    doc: 'features/share-links',
+    title: 'E2E Checkout › a shared investigation',
+    shows:
+      'Share lists the 30-day link the QA lead made for this cluster, opened six times, and the link with no expiry it replaced, revoked.',
+    route: `/failure-clusters/${DEMO_CLUSTERS['checkout-email-renamed']}`,
+    expect: { cluster: { id: DEMO_CLUSTERS['checkout-email-renamed'], story: 'checkout-email-renamed' } },
+  },
+  {
+    id: 'auto-heal-open-pr',
+    doc: 'features/auto-heal',
+    title: 'E2E Checkout › a broken locator with its heal pull request',
+    shows:
+      'The locator healing card proposes the anchored email field and links the auto-heal pull request already open for this call site.',
+    route: `/test-run-cases/${DEMO_EXECUTIONS.applePayEmailRenamed}`,
+    expect: {
+      execution: { id: DEMO_EXECUTIONS.applePayEmailRenamed, title: 'should complete checkout with Apple Pay' },
+    },
+  },
+  {
+    id: 'merge-gate-outcomes',
+    doc: 'features/merge-gate',
+    title: 'Analytics › what the merge gate caught',
+    shows:
+      'Hand-back outcomes: the gate failed two pull request runs, one pull request was merged anyway, and the failure it caught came back on main.',
+    route: '/analytics',
+    expect: {},
+  },
+  {
+    id: 'uncovered-change-order-notes',
+    doc: 'features/uncovered-changes',
+    title: 'E2E Checkout › a pull request’s change no test reached',
+    shows:
+      'Pull request #418 changed src/api/orders.post.ts and no test reached it; its change to src/api/cart.ts was reached by its second run.',
+    route: '/projects/1?tab=gaps',
+    expect: { project: { id: 1, name: 'e2e-checkout' }, gaps: { detectors: ['changed-unreached'] } },
+  },
+  {
+    id: 'test-functions-checkout',
+    doc: 'features/test-functions',
+    title: 'E2E Checkout › its payment helper',
+    shows:
+      'fillPaymentDetails, found by a scan of the spec helpers, with the four steps a recorded test is matched against.',
+    route: '/projects/1/test-functions',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
+    id: 'reuse-forecast-dashboard',
+    doc: 'features/reuse-forecast',
+    title: 'Web Dashboard › its pass reuse forecast',
+    shows:
+      'The test time its recent runs spent re-running code an earlier pass had run unchanged, on main and on its other branches.',
+    route: '/projects/5/selections',
+    expect: { project: { id: 5, name: 'web-dashboard' } },
+  },
+  {
+    id: 'trace-view-pay-timeout',
+    doc: 'features/trace-view',
+    title: 'E2E Checkout › the trace of a Pay button timeout',
+    shows:
+      'The trace of the latest failure of cluster 1: each action, the page at that moment, and the click that timed out.',
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`,
+    expect: {
+      execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
+    },
+  },
+  {
+    id: 'analytics-overview',
+    doc: 'features/analytics',
+    title: 'Analytics › every project over 30 days',
+    shows: 'Pass rate, flakiness, failure clusters and hand-back outcomes across the five demo projects.',
+    route: '/analytics',
+    expect: {},
+  },
+  {
+    id: 'audit-log-settings',
+    doc: 'operate/audit-log',
+    title: 'Settings › the audit log',
+    shows:
+      'Who did what on the instance: sign-ins, the people and groups created, the roles changed, a credential and an API key saved.',
+    route: '/settings/audit-log',
+    expect: {},
+  },
+  {
+    id: 'project-access-users',
+    doc: 'operate/project-access',
+    title: 'Settings › people and their roles',
+    shows: 'The demo’s people, the groups they belong to and the role each holds, on every project or on one.',
+    route: '/settings/users',
+    expect: {},
+  },
+  {
+    id: 'api-keys-settings',
+    doc: 'operate/api-keys',
+    title: 'Settings › API keys',
+    shows: 'The key the desktop app on a laptop connects with: what it may do, and when it was last used.',
+    route: '/settings/api',
+    expect: {},
+  },
+  {
+    id: 'capabilities-settings',
+    doc: 'operate/capabilities',
+    title: 'Settings › the capabilities in use',
+    shows: 'The optional capabilities the instance uses, and those a project declines for itself.',
+    route: '/settings/capabilities',
+    expect: {},
+  },
 ];
 
 /** The examples a docs page renders, in registry order. */
 export function demoExamplesFor(doc) {
   return DEMO_EXAMPLES.filter((example) => example.doc === doc);
 }
+
+/**
+ * Why a feature of the catalog (`shared/piwi-features.ts`) has no demo example: what it needs that the demo, a
+ * browser page with no server, cannot hold. Every feature has an example or a reason here, by its docs page or by a
+ * need of its catalog entry (`tests/unit/demo-examples-catalog.test.ts`).
+ */
+export const NO_DEMO_EXAMPLE_NEEDS = {
+  editor: 'It runs in an editor extension, which the demo has none of.',
+  extension: 'It runs in the browser extension, which the demo has none of.',
+  desktop: 'It runs in the desktop app, which the demo has none of.',
+};
+
+export const NO_DEMO_EXAMPLE = {
+  'features/ui-overview': 'It describes every page; each feature’s own example opens one.',
+  'features/guides': 'A guide opens on the page it explains: the demo’s guided tour shows them.',
+  'guide/importing-runs': 'An import reads a report file the reader uploads; the demo holds no file of theirs.',
+  'features/offline-export': 'An export is a file the browser downloads, not a page of the demo.',
+  'features/assistant': 'It answers in a panel any page opens; the demo’s prepared questions are its examples.',
+  'guide/backend-logs': 'Backend logs come from an instrumentation package in the app under test.',
+  'features/watch-a-run': 'A run is followed while it reports, from a reporter connected to a server.',
+  'features/live-view': 'A live view streams from a run in progress, which needs a server.',
+  'features/watch-all': 'It streams every worker of a run in progress, which needs a server.',
+  'features/live-view-layers': 'Its layers stream from a run in progress, which needs a server.',
+  'features/live-inspect': 'It inspects the page of a worker still running, which needs a server.',
+  'features/hold-ci-failure': 'It holds a test of a CI run in progress, which needs a server.',
+  'features/pause-ci-test': 'It pauses a test of a CI run in progress, which needs a server.',
+  'features/share-live': 'It shares a local run while it reports, which needs a server.',
+  'features/stuck-tests': 'A stuck test is a test of a run in progress, which needs a server.',
+  'features/leak-history': 'The history of a leak is shown on the leaky run, which the resource-leaks example opens.',
+  'features/preflight': 'It checks the locators of a test before it runs, from the command line.',
+  'features/fix-plans': 'A fix plan, a reproduction and a bisection run on a machine with the repository.',
+  'features/pr-feedback': 'It posts to pull requests on a source-control host, which the demo has no access to.',
+  'features/ci-actions': 'A CI action triggers a pipeline on a CI server, which the demo cannot reach.',
+  'features/run-issues':
+    'Creating an issue needs a connected tracker; the issue-tracking examples show the linked ones.',
+  'features/issue-automation': 'It files issues in a connected tracker as runs finish, which needs a server.',
+  'features/change-impact': 'It reads a diff the reader gives on the command line or through the API.',
+  'features/run-variables': 'Run variables are read by a run that starts, which the demo cannot start.',
+  'features/css-coverage': 'No demo run recorded CSS coverage.',
+  'features/write-run-fix': 'It runs tests on the reader’s machine, from an editor or the command line.',
+  'features/watch-running-test': 'It watches a test running on the reader’s machine.',
+  'features/ai-steps': 'An AI step resolves a page while the test runs, with a configured model.',
+  'features/terminal-runs': 'It joins a run started from a terminal on the reader’s machine.',
+  'features/ide-integration': 'It opens a file in the reader’s editor.',
+  'features/run-on-my-machine': 'It starts a run on the reader’s machine through the desktop app.',
+  'features/piwi-runner': 'Piwi Runner runs on a machine of the team, connected to its instance.',
+  'features/mcp': 'An MCP client connects to a server; the demo has none to connect to.',
+  'features/agent-skills': 'Skills are files a coding agent installs from the repository.',
+  'features/agent-run-control': 'An agent controls a run in progress through a server.',
+  'features/command-line': 'The command line talks to a server of the reader’s.',
+  'operate/authentication': 'The demo switches between personas instead of signing in.',
+  'operate/two-factor-sign-in': 'The demo signs no one in.',
+  'operate/localization': 'Localization follows the reader’s browser and the instance’s settings.',
+  'operate/storage': 'Retention runs on a server, over the runs it keeps.',
+  'operate/backup-restore': 'A backup is taken of a server’s database.',
+  'operate/metrics': 'Metrics are pulled from a server by Prometheus or Grafana.',
+  'operate/tracing': 'Traces are sent by a server to an OpenTelemetry collector.',
+};

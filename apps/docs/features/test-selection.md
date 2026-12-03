@@ -6,11 +6,11 @@ lang: en-US
 
 # Test selections
 
-A **selection** is a named subset of your suite that Piwi resolves from the run history it already keeps, then hands
-back as a command you can run. Instead of a `@smoke` tag convention and a grep pattern in a CI file that drift apart,
+A **selection** is a named subset of your suite that Piwi resolves from its run history and hands
+back as a command to run. Instead of a `@smoke` tag convention and a grep pattern in a CI file that drift apart,
 you describe the subset once ("critical tests, under 15 s each, not quarantined") and `piwi run` turns it into the
 tests to run. A selection is resolved on demand, never frozen, so a renamed file or a newly flaky test is reflected
-the next time you resolve it.
+at its next resolution.
 
 ## Run one
 
@@ -180,6 +180,10 @@ Coverage here means the routes a test was _seen_ to hit on recent runs, not inst
   what tests were seen to run (frames, code reach, recorded coverage), never a build-time dependency graph.
 - **Not a way to hide failures.** [Quarantine](/features/flaky-tests) decides a test's verdict; a selection only decides whether
   it runs. The full suite stays your reference; selections are for the fast loops in between.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

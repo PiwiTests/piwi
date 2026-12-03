@@ -116,6 +116,10 @@ the reader's address, since such a proxy fetches for many readers.
 - A share URL is a capability: anyone holding it can view the page, and it can end up in browser history or proxy
   logs like any URL. Prefer short expiries, and revoke links when an investigation closes.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 - [Offline export](./offline-export) — the file to hand over when the recipient has no network path to your instance
 - [Access, roles and groups](/operate/project-access#what-each-role-can-do) — the project roles that can mint or revoke

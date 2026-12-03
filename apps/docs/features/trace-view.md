@@ -10,10 +10,10 @@ lang: en-US
 
 The trace view reads one execution's Playwright trace: every action the test ran, the page before, at the input of and
 after each one, and what each call did. **Open trace**, atop the [evidence card](./evidence), opens it at
-`/test-run-cases/:id/trace`. The **Screen** tab's list of traces also opens it, beside **Download**. Any execution with a
+`/test-run-cases/:id/trace`. The **Screen** tab's trace list also opens it, beside **Download**. Any execution with a
 trace has one, passing ones included: Playwright keeps a trace with `trace: 'on'`, `'retain-on-failure'` or
-`'on-first-retry'` (see [the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server, and the page reads
-it through the dashboard's own routes.
+`'on-first-retry'` (see [the reporter's configuration](/guide/reporter#basic-configuration)). The trace stays on your server; the page reads
+it through the dashboard's routes.
 
 <figure>
   <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the details of the click, open on its call and its timeout">
@@ -48,12 +48,12 @@ The screenshots and the trees are in a trace recorded with `snapshots.screen` an
 click, a fill, a hover, a check), or after it. A moment the selected action has nothing of is off: the view shows the
 nearest moment it has, and comes back to the one you chose on the next action that has it.
 
-Above the page is its address at the moment shown: the last one the trace captured or the page navigated to by then.
+Above the page is its address at that moment: the last the trace captured or the page navigated to by then.
 In a trace of several pages, the pages open then are listed by browser context, the one the action ran in marked;
 another page selects its last action by then.
 
 With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
-selection and the details stay, and the selected action's page comes back when the pointer leaves.
+selection and details stay, and the selected page returns when the pointer leaves.
 
 - **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
   it.
@@ -129,6 +129,10 @@ that action.
 The menu beside **Open trace** keeps **Open in Playwright's trace viewer**, and the trace view's header links to it too:
 [your instance serves it](./evidence#trace-viewer). **Download** saves the whole trace, which Playwright's own tools
 open (`npx playwright show-trace trace.zip`).
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

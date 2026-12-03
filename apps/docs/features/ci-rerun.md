@@ -8,7 +8,7 @@ lang: en-US
 
 <Needs reporter />
 
-A [filtered run that passes every affected test closes a cluster](./failure-clusters#did-the-fix-work). Piwi can start
+A [filtered run that passes every affected test closes a cluster](./failure-clusters#did-the-fix-work). Piwi starts
 that run in CI, and others: a page's **run button** opens a dialog whose **Where** lists the project's
 [CI actions](./ci-actions) beside your own apps ([Run on my machine](./run-on-my-machine)). It reads **Run on CI**,
 **Run on my machine** or **Run on my machine or CI**, after what you may use there; in the desktop app, it says what it
@@ -153,6 +153,10 @@ jobs:
 - A dispatch is one request: Piwi does not poll the CI, it waits for the run to report.
 - The demo runs only CI server actions: it records a dispatch without sending it, so its follow-up and its row in the
   runs list keep waiting for the run, and its Check answers as a job that declares the default parameters.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

@@ -53,7 +53,7 @@ fires no run event and no new-cluster, fixed, regressed, flakiness or performanc
 
 Sends native OS notifications to any open Piwi tab, even in the background, through the [Notifications API](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API); grant permission when prompted.
 
-- **With authentication**: create a channel of type `browser` in **Settings → Notifications** and subscribe it to events; the stream then delivers exactly the events and projects your subscriptions cover.
+- **With authentication**: create a channel of type `browser` in **Settings → Notifications** and subscribe it to events; the stream delivers the events and projects your subscriptions cover.
 - **Without authentication**: no channel is needed; the **bell** on each project page stores per-browser preferences (a cookie) for which events raise notifications.
 - **In the [desktop app](./desktop)**: on with no setup for failed runs and environment incidents; a project's bell changes them. On Windows and Linux, a click on one opens what it is about (on Windows, while the toast shows).
 
@@ -62,7 +62,7 @@ notifications**.
 
 ### Email
 
-Requires SMTP (see below). Sends to a destination address; [what each email shows](/reference/notification-events#emails). With authentication on, each user with an account email also gets an automatic **Account email** channel.
+Requires SMTP (see below). Sends to an address; [what each email shows](/reference/notification-events#emails). With authentication on, each user with an account email also gets an automatic **Account email** channel.
 
 ### Slack
 
@@ -103,7 +103,7 @@ The body, its fields and how to verify the signature are in
 
 ### Reaching the person who fixed it
 
-`cluster.fixed` and `cluster.regressed` resolve the fixing commit's author through the SCM provider, which for a private repository needs an [SCM credential](/guide/source-control) (for a regression, the author of the fix that did not hold). On top of the normal subscription routing, the event is then delivered to that person directly, when the commit's email belongs to a registered Piwi user who can open the project:
+`cluster.fixed` and `cluster.regressed` resolve the fixing commit's author through the SCM provider, which for a private repository needs an [SCM credential](/guide/source-control) (for a regression, the author of the fix that did not hold). Beyond the subscriptions, the event also goes to that person directly, when the commit's email belongs to a registered Piwi user who can open the project:
 
 - **Email**, through the same outbox, when SMTP is configured. The mail goes to that user's account email, never to the raw commit address, so a fix by an outside contributor never becomes a mail to a stranger.
 - **A browser notification** for that user, delivered even when they have no matching subscription.
@@ -164,6 +164,10 @@ Send a test email from **Settings → Notifications** to confirm delivery.
 - **A browser channel needs an open tab.** Nothing reaches a closed browser; the
   [desktop app](./desktop) shows OS notifications while its window is in the background.
 - **Email needs SMTP**, set through environment variables only.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

@@ -133,6 +133,10 @@ jobs uploaded their reports.
 - **A deployed environment.** A run against one reached the [deployed](/features/deployed-environments) application's
   lines: when its deployed commit is not the change's head, or is unknown, the section says so.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Scenario gaps & the Test Map](/features/scenario-gaps): the other gaps, and triage

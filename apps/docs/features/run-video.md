@@ -96,6 +96,10 @@ options to record every test. Playwright 1.61 adds `retain-on-first-failure`, `o
 (`video: { mode: 'retain-on-failure', fps: 30 }`) for smoother animations and scrolling, at more CPU. Videos can be
 large, so read [storage cleanup](/operate/storage#storage-management) first.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Failure evidence](./evidence): one failing execution, with its trace, screenshots and video

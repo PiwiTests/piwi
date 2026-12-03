@@ -130,7 +130,7 @@ export const SETUP_ANCHORS = [
     requires: { capability: 'bug-reports' },
     help: 'project.bug-reports',
     doc: 'features/bug-reports#the-report-s-page',
-    sample: { route: '/projects/1/bug-reports' },
+    sample: { route: '/projects/1/bug-reports', expect: { project: { id: 1, name: 'e2e-checkout' } } },
   },
   {
     id: 'bug-report-summary',

@@ -113,7 +113,7 @@ there, or none to remove it.
 - **Every change saves at once.** A change the server refuses is rolled back and reported.
 - **Inherited roles show faint.** A role a user holds only through a group or All projects appears faint, and its
   tooltip names its source.
-- **All projects** also covers projects created later. Removing a role there leaves the per-project roles as they were.
+- Removing a role on **All projects** leaves the per-project roles as they were.
 - **Administrators** can do everything everywhere, so their row is locked.
 - **Hovering or focusing a cell highlights its row and column.** Tab enters the grid as one stop, the arrow keys move
   between cells, and Space or Enter opens the role selector.
@@ -138,6 +138,10 @@ roles made a Maintainer narrows the same way.
 > **Try it in the demo:** the [live demo](https://piwitests.dev/demo/) ships with seeded identities, from an
 > administrator to a viewer. Switch between them with the **Acting as** picker in the demo banner and watch the
 > projects and actions change. See [UI overview → Live demo](/features/ui-overview#live-demo).
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

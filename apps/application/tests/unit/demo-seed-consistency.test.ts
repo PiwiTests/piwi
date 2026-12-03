@@ -1313,7 +1313,10 @@ const EXPECT_KEYS = new Set([
 const ROUTE_ENTITIES = [
   { pattern: /^\/test-cases\/(\d+)(?:[?#]|$)/, key: 'testCase' },
   { pattern: /^\/test-run-cases\/(\d+)(?:\/trace)?(?:[?#]|$)/, key: 'execution' },
-  { pattern: /^\/projects\/(\d+)(?:\/coverage)?(?:[?#]|$)/, key: 'project' },
+  {
+    pattern: /^\/projects\/(\d+)(?:\/(?:coverage|bug-reports|selections|test-functions|locators))?(?:[?#]|$)/,
+    key: 'project',
+  },
   { pattern: /^\/failure-clusters\/(\d+)(?:[?#]|$)/, key: 'cluster' },
   { pattern: /^\/test-runs\/(\d+)(?:[?#]|$)/, key: 'run' },
 ] as const;
@@ -1710,11 +1713,14 @@ describe('demo examples hold in the seed', () => {
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
 
+  // An example on a page that shows no single entity (Home, Analytics, Settings…) expects nothing.
   test.each(DEMO_EXAMPLES.map((e) => [e.id, e] as const))('%s', (id, example) => {
-    expect(
-      routeEntity(example.route),
-      `${id}: route ${example.route} opens a test case, an execution, a project, a cluster or a run`,
-    ).toBeTruthy();
+    if (!routeEntity(example.route)) {
+      expect(example.expect, `${id}: ${example.route} opens no seeded entity, so the example expects nothing`).toEqual(
+        {},
+      );
+      return;
+    }
     expectHoldsInSeed(id, example.route, example.expect);
   });
 });
