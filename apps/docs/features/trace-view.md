@@ -16,7 +16,7 @@ trace when Playwright kept one (`trace: 'retain-on-failure'` or `'on-first-retry
 it through the dashboard's own routes.
 
 <figure>
-  <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the click's call with its timeout and call log">
+  <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the details of the click, open on its call and its timeout">
   <figcaption>The trace view opens on the first action that failed: the page after it, and the call that timed out.</figcaption>
 </figure>
 
@@ -51,16 +51,27 @@ nearest moment it has, and comes back to the one you chose on the next action th
   it.
 - **Open in a new tab** opens the page or the screenshot alone.
 
-## The call
+## The details
 
-**Call** shows the selected action's title, when it started (from the failure, `t-2.5s`, as the time axis counts)
-and its duration. Below them:
+Under the page, the details of the selected action follow the selection:
 
-- the first line of its error;
-- an assertion's matcher, locator, expected and received values;
-- for any other call, its parameters;
-- what it returned;
-- its call log.
+- **Call**: its title, when it started (from the failure, `t-2.5s`, as the time axis counts) and its duration; the
+  first line of its error; an assertion's matcher, locator, expected and received values; for any other call, its
+  parameters; what it returned.
+- **Log**: its call log, under what the log says: the element the locator resolved to, the states the call waited
+  for, its retries, what took its pointer events, the value an assertion last received.
+- **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
+- **Network**: every request, with its headers, timings and body.
+- **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
+  the sources, opened in your editor from its path.
+- **Attachments**: what it attached (`testInfo.attach`), opened from the execution's files when the reporter kept
+  them.
+- **Metadata**: the Playwright version, the browser and platform, the test's timeout, how the page was emulated
+  (viewport, locale, time zone, color scheme and the rest), and what the trace holds or was recorded without.
+
+**Console** and **Network** list the whole trace; **During this action** keeps what happened while the selected
+action ran, and **In the range shown** what happened in the span the time axis is zoomed on. In **Network**, the
+selected action's span is shaded behind every request.
 
 Typed text and anything shaped like a secret are hidden, as everywhere in the dashboard.
 
@@ -73,7 +84,8 @@ screencast in its Screen lane, then the calls, steps, network, console and dialo
   it started, so a step's mark selects its own action, even in a loop. A request, a console entry or a frame of the
   Screen lane selects the action running at that moment.
 - **Showing the selection:** the selected action's mark is outlined on the axis.
-- **Zooming:** drag across the axis to zoom in, and double-click it to see the whole test again.
+- **Zooming:** drag across the axis to zoom in, and double-click it to see the whole test again. While it is zoomed,
+  **Console** and **Network** can keep what happened in that span (**In the range shown**).
 
 ## Playwright trace viewer
 

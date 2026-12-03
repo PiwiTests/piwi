@@ -51,8 +51,13 @@ before it, at its input or after it; the trace's captures at an input are kept a
 shown, **Open in a new tab** opens the page or the screenshot alone, and the moment control is live **Inspect**'s
 (`SnapshotMomentControl`). Left from T4: the execution's video as one more view. G3: the DOM routes render an action's
 page at its input (`phase=action`, the trace's `action@` or, before 1.63, `input@` snapshot), so every view of the pane
-has all three moments. Its details tabs (T5) and the axis of a passing execution (T7) are to build. Everything else is
-to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
+has all three moments. T5: the details under the page follow the selection in tabs: **Call**, **Log** (the call log
+under its facts), **Console** (messages, page errors and the test's output, from the trace model), **Network**,
+**Source** (the action's stack), **Attachments** (what it attached, opened from the execution's files) and
+**Metadata** (the trace's Playwright, browser, platform, timeout, emulation and counts). **Console** and **Network** keep
+the whole trace, what happened during the action, or what happened in the range the axis is zoomed on; the network
+list shades the action's span, placed by the `trace-network` route's `origin`. The axis of a passing execution (T7)
+is to build. Everything else is to build. Supersedes the plan of 2026-11-24 (*Trace evidence: closing the gaps*): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14). The defects'

@@ -95,6 +95,7 @@ test.describe('Trace view', () => {
     await expect(frame).toHaveAttribute('src', /callId=iqbw%40198&phase=after&exact=1/);
     await page.getByRole('button', { name: 'Before' }).click();
     await expect(frame).toHaveAttribute('src', /phase=before&exact=1/);
+    await page.getByRole('tab', { name: /^Log/ }).click();
     await expect(page.getByTestId('trace-call-log')).toContainText('toBeEnabled');
 
     await page.getByRole('button', { name: 'Next failed action' }).click();
@@ -189,6 +190,53 @@ test.describe('Trace view', () => {
     await pane.getByRole('button', { name: 'Accessibility tree' }).click();
     await moment('Before').click();
     await expect(pane.getByText('The page before this action held no accessible element.')).toBeVisible();
+  });
+
+  test('the details follow the action: its log and source, the console and network during it, what it attached', async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    const details = page.locator('[data-shot="trace-action-details"]');
+    const tab = (name: string) => details.getByRole('tab', { name: new RegExp(`^${name}`) });
+    const filter = page.getByRole('textbox', { name: 'Filter actions' });
+    const pick = async (text: string, option: RegExp) => {
+      await filter.fill(text);
+      await page.getByRole('option', { name: option }).first().click();
+    };
+
+    // The click's log says what its locator resolved to; its source is the test's line.
+    await pick('Confirm', /getByRole\('button', \{ name: 'Confirm' \}\)/);
+    await tab('Log').click();
+    await expect(details.getByTestId('trace-call-facts')).toContainText('Resolved to');
+    await expect(details.getByTestId('trace-call-log')).toContainText("getByRole('button', { name: 'Confirm' })");
+    await tab('Source').click();
+    await expect(details).toContainText('evidence.spec.mjs');
+
+    // The console holds the pages' messages and errors and the test's output; none came during the request.
+    await pick('items', /POST/);
+    await tab('Console').click();
+    await expect(details).toContainText('stdout: the test starts');
+    await expect(details).toContainText('Uncaught in the page');
+    await details.getByRole('tab', { name: /^During this action/ }).click();
+    await expect(details.getByText('No message during this action.')).toBeVisible();
+
+    // The network keeps the request the action made.
+    await tab('Network').click();
+    await details.getByRole('tab', { name: 'During this action (1)' }).click();
+    await expect(details.getByRole('button', { name: /api\/items/ })).toHaveCount(1);
+    await expect(details.getByRole('button', { name: /api\/price/ })).toHaveCount(0);
+
+    // What the step attached, which this execution kept in its trace alone.
+    await pick('form-state', /Attach "form-state"/);
+    await tab('Attachments').click();
+    await expect(details.getByText('form-state', { exact: true })).toBeVisible();
+    await expect(details.getByText('Kept in the trace only')).toBeVisible();
+
+    // What recorded the trace.
+    await tab('Metadata').click();
+    await expect(details.getByTestId('trace-metadata')).toContainText('1.65.1');
+    await expect(details).toContainText('1280 × 720');
   });
 
   test('the arrow keys move through the list, and a filter keeps the matches with the steps they ran in', async ({

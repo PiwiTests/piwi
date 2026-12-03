@@ -191,6 +191,14 @@ const anchor = computed(() => {
   return failing ? (failing.end ?? failing.start) : m.start;
 });
 
+/** The span the axis shows while zoomed, on the trace's clock: the details' Console and Network narrow to it. */
+const range = computed(() => {
+  const tl = timeline.value;
+  if (!zoom.value || !tl) return null;
+  const at = tl.origin + clockOffset.value;
+  return { start: at + zoom.value.start, end: at + zoom.value.end };
+});
+
 const viewport = computed(() => {
   const value = model.value?.contexts.find((c) => c.options.viewport)?.options.viewport as
     | { width?: unknown; height?: unknown }
@@ -304,10 +312,17 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
               :viewport="viewport"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
             />
-            <TraceActionCall
+            <TraceActionDetails
               :source="source"
+              :test-runs-case-id="testRunsCaseId"
+              :model="model"
               :action="selected"
               :anchor="anchor"
+              :range="range"
+              :run-id="execution?.testRun?.id ?? null"
+              :attachments="execution?.attachments ?? []"
+              :project-key="execution?.testRun?.project?.id ?? null"
+              :project-name="execution?.testRun?.project?.name ?? null"
               class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
             />
           </div>

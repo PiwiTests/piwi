@@ -1,43 +1,18 @@
 <script setup lang="ts">
+/** The details' Call tab: the selected action's title, start and duration, error, assertion, arguments and result. */
 import type { TraceActionResponse, TraceModelAction } from '~~/types/api';
-import type { TraceSource } from '~/utils/trace-source';
 import { formatFromFailure } from '~/utils/timeline-axis';
 
 const props = defineProps<{
-  source: TraceSource;
   /** The selected action. */
   action: TraceModelAction | null;
+  /** Its details, once read. */
+  details: TraceActionResponse | null;
+  loading: boolean;
+  failed: boolean;
   /** The moment its start reads from (epoch ms): the failure, else the trace's start. */
   anchor: number;
 }>();
-
-const details = ref<TraceActionResponse | null>(null);
-const loading = ref(false);
-const failed = ref(false);
-// Each action's details are read once per source; the latest selection wins.
-const read = new Map<string, TraceActionResponse>();
-let asked = 0;
-watch(
-  () => [props.source, props.action?.id] as const,
-  async ([source, id], before) => {
-    if (before && before[0] !== source) read.clear();
-    const ask = ++asked;
-    failed.value = false;
-    details.value = id ? (read.get(id) ?? null) : null;
-    loading.value = !!id && !details.value;
-    if (!id || details.value) return;
-    try {
-      const answer = await source.action(id);
-      read.set(id, answer);
-      if (ask === asked) details.value = answer;
-    } catch {
-      if (ask === asked) failed.value = true;
-    } finally {
-      if (ask === asked) loading.value = false;
-    }
-  },
-  { immediate: true },
-);
 
 const duration = computed(() => {
   const a = props.action;
@@ -54,19 +29,15 @@ function shown(value: unknown): string {
   }
 }
 
-const params = computed(() => Object.entries(details.value?.params ?? {}));
-const returned = computed(() => Object.entries(details.value?.returned ?? {}));
-const assertion = computed(() => details.value?.assertion ?? null);
-const log = computed(() => details.value?.log ?? []);
+const params = computed(() => Object.entries(props.details?.params ?? {}));
+const returned = computed(() => Object.entries(props.details?.returned ?? {}));
+const assertion = computed(() => props.details?.assertion ?? null);
 </script>
 
 <template>
   <div data-shot="trace-action-call">
-    <div class="border-b border-default px-3 py-2">
-      <h2 class="text-sm font-semibold text-highlighted">Call</h2>
-    </div>
     <EmptyState v-if="!action" text="Pick an action to see its call." />
-    <div v-else class="space-y-4 p-3">
+    <div v-else class="space-y-4">
       <div class="space-y-1">
         <p class="font-mono text-sm break-words text-highlighted" data-testid="trace-call-title">{{ action.title }}</p>
         <p class="text-xs text-muted">
@@ -110,13 +81,6 @@ const log = computed(() => details.value?.log ?? []);
           <dd class="font-mono break-words">{{ value }}</dd>
         </template>
       </dl>
-
-      <div v-if="log.length" class="space-y-1">
-        <h3 class="text-sm font-semibold text-highlighted">Log</h3>
-        <ol class="space-y-0.5 font-mono text-xs break-words text-muted" data-testid="trace-call-log">
-          <li v-for="(line, i) in log" :key="i">{{ line }}</li>
-        </ol>
-      </div>
 
       <LoadingState v-if="loading" text="Loading the call…" :padded="false" />
       <p v-else-if="failed" class="text-sm text-muted">The call's details could not be loaded.</p>

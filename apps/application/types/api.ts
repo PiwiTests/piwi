@@ -1077,6 +1077,11 @@ export interface TraceNetworkResponse {
   timelineDuration?: number;
   /** Failing action's window on the same relative timeline, for shading. */
   failingWindow?: { start: number; end: number } | null;
+  /**
+   * The timeline's zero (its first request) on the clock of the trace model's actions, in ms: a request starts at
+   * `origin + start`. Absent when the requests' clock and the actions' cannot be matched.
+   */
+  origin?: number;
   truncated?: boolean;
   totalBeforeCap?: number;
 }

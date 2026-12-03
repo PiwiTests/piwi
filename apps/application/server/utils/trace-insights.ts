@@ -594,11 +594,23 @@ export function buildTraceNetwork(
         }
       : null;
 
+  // The trace model's actions read the trace's clock through its wall clock when it has one: the waterfall's zero on
+  // that clock lets a view place a request against an action. Wall-clock starts match only a model that has one too.
+  const wall = parsed ? wallClockOf(parsed.contexts) : null;
+  const origin = monotonic
+    ? wall
+      ? wall(timelineStart)
+      : Math.round(timelineStart)
+    : wall
+      ? timelineStart
+      : undefined;
+
   return {
     status: 'ok',
     requests,
     timelineDuration,
     failingWindow,
+    ...(origin !== undefined ? { origin } : {}),
     truncated,
     totalBeforeCap: ordered.length,
   };
