@@ -304,6 +304,23 @@ describe('computeNextStep — precedence between rows', () => {
     expect(step({ ...verified, clusterStatus: 'resolved', patchAppliesAtFix: false }).kind).toBe('follow-diagnosis');
   });
 
+  test('a verified fix whose check found the patch stale says so, unless the diff is not valid', () => {
+    const verified = {
+      diagnosisCompleted: true,
+      hasPatch: true,
+      fixVerification: 'diagnosis-verified',
+      clusterStatus: 'resolved',
+      patchCheckedAtFix: true,
+      patchAppliesAtFix: false,
+      patchAppliesAtCheck: false,
+    } as const;
+    const stale = step({ ...verified, patchValidationStatus: null });
+    expect(stale.kind).toBe('follow-diagnosis');
+    expect(stale.shortfall).toBe('its patch did not apply at the fix’s commit');
+    expect(stale.why).toBe(`A diagnosis explains the failure, but ${stale.shortfall}.`);
+    expect(step({ ...verified, patchValidationStatus: 'invalid' }).shortfall).toBe('its patch is not a valid diff');
+  });
+
   test('a verified fix not checked at its commit offers no patch the diagnosis checked before it', () => {
     const verified = {
       diagnosisCompleted: true,

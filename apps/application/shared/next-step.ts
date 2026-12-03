@@ -53,6 +53,8 @@ export interface NextStep {
   primary: NextStepAction;
   secondary: NextStepAction[];
   source: NextStepSource | null;
+  /** On follow-diagnosis: why the diagnosis's patch is not the step, as a clause, or null when nothing is short. */
+  shortfall?: string | null;
 }
 
 export interface NextStepInput {
@@ -256,9 +258,12 @@ export function patchDecision(input: NextStepInput) {
       : regressedChecked
         ? input.patchAppliesAtCheck === true
         : input.patchAppliesCleanly === true;
-  // Why the patch is not the step when a check at the fix says so.
+  // Why the patch is not the step when a check at the fix says so; a diff that is not valid says it first.
   const staleAtFix =
-    (verifiedHere || regressedChecked) && input.patchCheckedAtFix === true && input.patchAppliesAtCheck !== true;
+    (verifiedHere || regressedChecked) &&
+    input.patchCheckedAtFix === true &&
+    !patchStillToApply &&
+    input.patchValidationStatus !== 'invalid';
   const shortfallAtFix = inCodeAtCheck
     ? 'a verified fix put its patch in the code'
     : staleAtFix
@@ -393,6 +398,7 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
       kind: 'follow-diagnosis',
       title: 'Follow the diagnosis',
       why: `A diagnosis explains the failure${shortfall ? `, but ${shortfall}` : ''}.`,
+      shortfall,
       primary: { label: 'Read the diagnosis', action: 'read-diagnosis', payload: withCluster },
       secondary: [{ label: 'Re-diagnose', action: 're-diagnose', payload: withCluster }],
     };

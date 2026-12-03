@@ -429,6 +429,20 @@ function diagnosisSourceRule(): RuleResult {
   return result;
 }
 
+/** Following the diagnosis, the source line shown in place of the reason says the reason's clause. */
+function followDiagnosisReasonRule(): RuleResult {
+  const result: RuleResult = { checked: [], violations: [] };
+  for (const p of all()) {
+    if (p.next?.kind !== 'follow-diagnosis' || !p.next.shortfall || !p.sourceLine) continue;
+    result.checked.push(p.label);
+    const clause = `${p.next.shortfall[0]!.toUpperCase()}${p.next.shortfall.slice(1)}.`;
+    if (!p.next.why.includes(p.next.shortfall) || !p.sourceLine.endsWith(clause)) {
+      result.violations.push(describePage(p));
+    }
+  }
+  return result;
+}
+
 /** A cluster page and its latest occurrence's page lead with the same Most likely. */
 function sameMostLikelyRule(): RuleResult {
   const result: RuleResult = { checked: [], violations: [] };
@@ -506,6 +520,10 @@ describe('failure page lines over the demo seed', () => {
     expect(diagnosisSourceRule().violations).toEqual([]);
   });
 
+  test('following the diagnosis, the source line gives the reason Next gives', () => {
+    expect(followDiagnosisReasonRule().violations).toEqual([]);
+  });
+
   test("a cluster and its latest occurrence's execution lead with the same Most likely", () => {
     expect(sameMostLikelyRule().violations).toEqual([]);
   });
@@ -544,6 +562,10 @@ describe('failure page lines over the demo seed', () => {
     // and cluster #3 with the server error while Next follows the diagnosis.
     expect(reached(diagnosisSourceRule)).toEqual(
       expect.arrayContaining([execution('payTimeoutLatest'), 'cluster #1', execution('apiLogin500'), 'cluster #3']),
+    );
+    // Cluster #3's verified fix put its patch in the code: the cluster page and the login 500 say so.
+    expect(reached(followDiagnosisReasonRule)).toEqual(
+      expect.arrayContaining(['cluster #3', execution('apiLogin500')]),
     );
     expect(reached(sameMostLikelyRule)).toEqual(expect.arrayContaining(['cluster #1', 'cluster #10']));
     // mobileKeyboard leads with a medium clue; Next diagnoses with AI, or reproduces it

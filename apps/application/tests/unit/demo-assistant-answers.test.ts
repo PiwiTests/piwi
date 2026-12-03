@@ -327,7 +327,18 @@ describe('why it failed', () => {
         options.filter((o) => o.recommended).map((o) => o.id),
         story,
       ).toEqual([way]);
+      // The replacement locator it offers was read from locator healing.
+      if (options.some((o) => o.id === 'replace-locator'))
+        expect(toolsOf(answer), story).toContain('get_locator_healing');
     }
+  });
+
+  test('on a cluster whose verified fix put the patch in the code: says so, and offers no patch', async () => {
+    const answer = await ask('Why did this fail?', `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`);
+    const text = textOf(answer);
+    expect(text).toContain('But a verified fix put its patch in the code.');
+    expect(text).toContain('**Next:** Follow the diagnosis.');
+    expect((only(answer, 'options')[0]?.options ?? []).map((o) => o.id)).not.toContain('apply-patch');
   });
 
   test('on a cluster whose diagnosed patch is still to apply: the patch, with its guide', async () => {

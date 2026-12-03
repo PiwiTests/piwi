@@ -37,6 +37,7 @@ import {
   getClusterDiagnosis,
   getClusterPatchFacts,
   getFailureCluster,
+  getHealingStepFacts,
   getOpenFailureClusters,
 } from '#shared/handlers/failure-clusters';
 import { patchDecision } from '#shared/next-step';
@@ -553,6 +554,7 @@ async function writeFix(
   w: AnswerWriter,
   cluster: Cluster | null,
   executionId: number,
+  projectId: number | null,
 ): Promise<{ patch: boolean; patchToApply: boolean; diagnosed: boolean; healing: string | null }> {
   let diagnosed = false;
   if (cluster) {
@@ -593,19 +595,13 @@ async function writeFix(
         patch: true,
         patchToApply: decision.patchStillToApply,
         diagnosed,
-        healing: await healingLocator(w, executionId),
+        healing: (await readHealing(w, executionId, projectId))?.recommended.locator ?? null,
       };
     }
   }
-  const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
-  const recommended = healing?.applicable !== false ? healing?.recommendation?.recommended : null;
-  if (healing && recommended) {
-    w.read('get_locator_healing', { executionId }, 'Read the replacement locators healing ranks', {
-      executionId,
-      source: healing.source,
-      recommended: { locator: recommended.locator, method: recommended.method },
-      edit: healing.edit ? { filePath: healing.edit.filePath, line: healing.edit.line } : null,
-    });
+  const read = await readHealing(w, executionId, projectId);
+  if (read) {
+    const { healing, recommended } = read;
     w.text(
       `**The fix.** The locator broke: locator healing recommends \`${recommended.locator}\` in its place, ranked from the last run where the test passed.`,
     );
@@ -628,10 +624,19 @@ async function writeFix(
   return { patch: false, patchToApply: false, diagnosed, healing: null };
 }
 
-/** The replacement locator healing recommends for an execution, if any. */
-async function healingLocator(w: AnswerWriter, executionId: number): Promise<string | null> {
+/** The replacement locator healing recommends for an execution, when the page's Next would offer it, read as a tool call. */
+async function readHealing(w: AnswerWriter, executionId: number, projectId: number | null) {
   const healing = await getLocatorHealing(w.env.db, executionId).catch(() => null);
-  return (healing?.applicable !== false ? healing?.recommendation?.recommended?.locator : null) ?? null;
+  const { hasHealingRecommendation } = await getHealingStepFacts(w.env.db, projectId, healing);
+  const recommended = hasHealingRecommendation ? healing?.recommendation?.recommended : null;
+  if (!healing || !recommended) return null;
+  w.read('get_locator_healing', { executionId }, 'Read the replacement locators healing ranks', {
+    executionId,
+    source: healing.source,
+    recommended: { locator: recommended.locator, method: recommended.method },
+    edit: healing.edit ? { filePath: healing.edit.filePath, line: healing.edit.line } : null,
+  });
+  return { healing, recommended };
 }
 
 /** A one-stop guide to an anchor on the failure's page, when it renders for the user. */
@@ -673,7 +678,9 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     .slice(0, CLUES_LISTED)
     .map((clue) => `- **${clue.title}** (${clue.strength}): ${clue.detail}`);
   if (clueLines.length) w.text(`The clues, strongest first:\n\n${clueLines.join('\n')}`);
-  if (execution.nextStep) w.text(`**Next:** ${execution.nextStep.title}. ${execution.nextStep.why}`);
+  // The Next of the page asked from: the cluster's on its page, else the execution's.
+  const nextStep = (clusterPageId ? cluster?.nextStep : null) ?? execution.nextStep ?? null;
+  if (nextStep) w.text(`**Next:** ${nextStep.title}. ${nextStep.why}`);
   if (cluster) {
     w.text(
       `${testLink} is one failure of ${w.link('cluster', cluster.id)}: ${plural(cluster.occurrences ?? 0, 'occurrence')} across ${plural(cluster.affectedTests, 'test')}${cluster.project ? ` in ${w.link('project', cluster.project.id)}` : ''}.`,
@@ -685,7 +692,7 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
 
-  const fix = await writeFix(w, cluster, execution.id);
+  const fix = await writeFix(w, cluster, execution.id, projectId);
   const repro = cluster ? await buildExecutionReproduce(db, execution.id) : null;
   if (cluster && repro?.reproduce.steps.some((step) => step.step === 'Run the failing test')) {
     const { steps, commit } = repro.reproduce;
@@ -765,8 +772,8 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     });
   }
   // The option the page's Next takes is the one recommended; with no Next, the first way to fix offered.
-  const nextOption = NEXT_STEP_OPTION[execution.nextStep?.kind ?? ''];
-  const recommended = execution.nextStep
+  const nextOption = NEXT_STEP_OPTION[nextStep?.kind ?? ''];
+  const recommended = nextStep
     ? options.find((option) => option.id === nextOption)
     : options.find((option) => FIX_OPTION_IDS.includes(String(option.id)));
   if (recommended) recommended.recommended = true;
