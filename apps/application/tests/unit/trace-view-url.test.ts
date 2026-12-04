@@ -13,7 +13,8 @@ describe('the trace view’s address', () => {
   it('reads back what it names, and nothing it does not know', () => {
     const state = { action: 'call@13', phase: 'action', view: 'dom', tab: 'log' } as const;
     expect(traceViewStateFromQuery(traceViewQuery(state))).toEqual(state);
-    expect(traceViewStateFromQuery({ action: ['a', 'b'], phase: 'during', view: 'video', tab: 'snapshot' })).toEqual({
+    expect(traceViewStateFromQuery(traceViewQuery({ view: 'video' })).view).toBe('video');
+    expect(traceViewStateFromQuery({ action: ['a', 'b'], phase: 'during', view: 'film', tab: 'snapshot' })).toEqual({
       action: undefined,
       phase: undefined,
       view: undefined,
