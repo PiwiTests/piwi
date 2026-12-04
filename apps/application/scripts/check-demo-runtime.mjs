@@ -1363,7 +1363,8 @@ async function checkDemoFlows(page) {
     'the Locator tab finds the action’s locator on the page, built from the trace',
   );
 
-  // A trace imported into the demo is kept in the browser's storage, and its execution opens in the trace view.
+  // A trace imported into the demo is kept in the browser's storage, and its execution opens in the trace view, on the
+  // error that ended the test (the second of its two failed actions, after a failed soft assertion).
   const traceFile = join(__dirname, '..', 'tests', 'fixtures', 'trace-evidence-1.65.zip');
   await page.goto(`${ORIGIN}${BASE}projects/1/import`, { waitUntil: 'domcontentloaded' });
   await waitForHydration(page);
@@ -1386,7 +1387,7 @@ async function checkDemoFlows(page) {
     check(
       await page
         .getByTestId('trace-failure-place')
-        .filter({ hasText: 'Failure 1 of 2' })
+        .filter({ hasText: 'Failure 2 of 2' })
         .waitFor({ timeout: 60000 })
         .then(() => true)
         .catch(() => false),
@@ -1401,7 +1402,7 @@ async function checkDemoFlows(page) {
   check(
     await page
       .getByTestId('trace-failure-place')
-      .filter({ hasText: 'Failure 1 of 2' })
+      .filter({ hasText: 'Failure 2 of 2' })
       .waitFor({ timeout: 60000 })
       .then(() => true)
       .catch(() => false),
