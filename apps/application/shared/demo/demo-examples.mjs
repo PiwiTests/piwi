@@ -690,6 +690,25 @@ export const DEMO_EXAMPLES = [
     route: '/settings/storage',
     expect: {},
   },
+  {
+    id: 'trace-locators-textbox',
+    doc: 'features/trace-locators',
+    title: 'E2E Checkout › a locator on the Pay timeout’s page',
+    shows:
+      "The Locator tab of the Pay timeout’s trace: getByRole('textbox') outlines the checkout page’s four fields, with the first one’s accessibility snapshot.",
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace?tab=locator&locator=${encodeURIComponent("getByRole('textbox')")}`,
+    expect: {
+      execution: { id: DEMO_EXECUTIONS.payTimeoutLatest, title: 'should complete checkout with credit card' },
+    },
+  },
+  {
+    id: 'local-trace-file',
+    doc: 'features/local-traces',
+    title: 'Open a trace file',
+    shows: 'Drop a trace.zip from your machine, or choose it: your browser reads it, and nothing is uploaded.',
+    route: '/trace',
+    expect: {},
+  },
 ];
 
 /** The examples a docs page renders, in registry order. */

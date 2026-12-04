@@ -35,7 +35,7 @@ evidence the [capture fixtures](/guide/capture-fixtures) record outside the trac
 **Import into a project**, in the header, hands the file to that project's
 [import page](/guide/importing-runs#importing-trace-files), which stores it as an execution with its trace.
 
-In the [live demo](/guide/importing-runs#trying-it-in-the-demo), a trace imported there opens in the trace view too,
+In the [live demo](/guide/importing-runs#try-it-in-the-demo), a trace imported there opens in the trace view too,
 read from your browser's storage.
 
 ## A running test
@@ -47,6 +47,10 @@ and arguments, the events and the requests. The page at each call is Inspect's, 
 Inspect stays open on the worker while the view shows. The screenshots, trees, screencast and response bodies wait for
 the stored trace, once the test ends. When the test ends, the view keeps what it last read; a trace past 96 MB so far
 opens in Playwright's trace viewer instead (**Open the trace so far**).
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 
