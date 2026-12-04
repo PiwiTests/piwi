@@ -5358,6 +5358,7 @@ routes.push(
           await getDemoDb(),
           projectIdParam ? parseInt(projectIdParam) : null,
           ctx?.actingUserId ?? null,
+          demoScope(ctx),
         ),
       };
     },
