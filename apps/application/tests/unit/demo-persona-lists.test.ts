@@ -27,10 +27,7 @@ const NOAH = 5;
 const RILEY = 8;
 
 /** Routes that answer rows of projects outside the scope, as their server twin does. */
-const OUTSIDE_SCOPE: Record<string, string> = {
-  '/api/subscriptions':
-    'lists every global subscription to every user, as `server/api/subscriptions/index.get.ts` does',
-};
+const OUTSIDE_SCOPE: Record<string, string> = {};
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
 let tmpDir: string;
