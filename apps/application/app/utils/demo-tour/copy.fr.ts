@@ -27,6 +27,10 @@ export const FR_COPY = {
     path: 'Vous êtes ici',
     finishedTitle: 'Fin de la visite',
     finishedBody: 'Les visites des autres rôles sont dans « Visite guidée », dans le bandeau.',
+    switchNote: 'Les visites passent par tous les projets : en lancer une fait passer la démo à {name}.',
+    switchedTitle: 'Vous agissez maintenant en tant que {name}',
+    switchedBody:
+      'La visite passe par tous les projets. Revenez à votre profil avec le menu des profils, dans le bandeau.',
   },
   profiles: {
     developer: {

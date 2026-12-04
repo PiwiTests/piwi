@@ -168,6 +168,34 @@ async function startTour(page, profile, language) {
 }
 
 /**
+ * Starts the developer tour as Sam, the viewer of one project: the prompt says the demo switches to the
+ * administrator, the pick reloads the demo as them, and the tour starts with a toast saying so.
+ */
+async function checkTourAsRestrictedPersona(page) {
+  await page.evaluate(() => localStorage.setItem('piwi-demo-user-id', '3'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('[data-cluster-row]').first().waitFor({ timeout: 60000 });
+  await page.getByTestId('tour-launch').click();
+  await page.getByTestId('tour-prompt').waitFor({ timeout: 10000 });
+  check(
+    await page.getByTestId('tour-switch-note').isVisible(),
+    'as a restricted persona, the tour prompt says a tour switches to the administrator',
+  );
+  await page.getByTestId('tour-profile-developer').click();
+  await page.waitForEvent('load', { timeout: 60000 }).catch(() => {});
+  const switched = await page
+    .getByText('Now acting as Avery (Admin)')
+    .waitFor({ timeout: 60000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(switched, 'a tour picked as a restricted persona reloads the demo as the administrator and says so');
+  const actingAs = await page.evaluate(() => localStorage.getItem('piwi-demo-user-id'));
+  check(actingAs === '1', 'the tour runs as the administrator', `acting as ${actingAs}`);
+}
+
+/**
  * Walks the tour that is starting with Next until Done. Each stop must show
  * its anchor highlighted and in view (a stop shown centered fails: every stop
  * has an anchor), a title, progress one further, the popover in `lang`, and
@@ -272,7 +300,7 @@ async function checkGuidedTour(browser, watch) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     check(!(await promptOpensBySelf(page)), 'after ×, a reload does not open the prompt');
 
-    await startTour(page, 'developer');
+    await checkTourAsRestrictedPersona(page);
     await walkTour(page, 'developer');
 
     await page.setViewportSize(PHONE);

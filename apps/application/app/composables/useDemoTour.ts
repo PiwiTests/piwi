@@ -4,6 +4,9 @@ import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 import { readTourPromptState, TOUR_PROMPT_STORAGE_KEY, type TourPromptState } from '~/utils/demo-tour/prompt-state';
 import type { TourProfile, TourProfileId } from '~/utils/demo-tour/types';
 import type { GuideRun } from '~/utils/guide/types';
+import { fillGuideText } from '~/utils/guide/markup';
+import { DEFAULT_DEMO_USER_ID, findDemoUser } from '~/demo/demo-users';
+import { InstanceRole } from '#shared/permissions';
 
 /** A key of the tour's own words, the `ui` block of the copy files. */
 type TourUiKey = keyof TourCopy['ui'];
@@ -66,6 +69,8 @@ function tourGuide(profile: TourProfile, language: TourLanguage, onFinish: () =>
 export function useDemoTour() {
   const toast = useToast();
   const guide = useGuide();
+  const config = useRuntimeConfig();
+  const { authState, setDemoUser } = useAuth();
 
   const language = useState<TourLanguage>('demo-tour-language', () =>
     import.meta.client ? preferredTourLanguage() : DEFAULT_TOUR_LANGUAGE,
@@ -118,14 +123,46 @@ export function useDemoTour() {
     });
   }
 
-  /** Starts a role's tour at its first stop. */
+  /**
+   * Whether the demo acts as a persona other than the administrator. Tours visit every project, so one starts as the
+   * administrator: picking it as another persona switches the demo first.
+   */
+  const actsAsRestrictedPersona = computed(
+    () => Boolean(config.public.demoMode) && authState.value.user?.role !== InstanceRole.ADMINISTRATOR,
+  );
+
+  /** The administrator persona a tour runs as. */
+  const tourPersonaName = findDemoUser(DEFAULT_DEMO_USER_ID).name;
+
+  /** Starts a role's tour at its first stop, switching the demo to the administrator first when it acts as another persona. */
   async function start(profileId: TourProfileId): Promise<void> {
     const profile = TOUR_PROFILES.find((p) => p.id === profileId);
     if (import.meta.server || !profile) return;
     promptOpen.value = false;
+    if (actsAsRestrictedPersona.value) {
+      remember({ decision: 'started', decidedAt: Date.now(), pendingTour: profileId });
+      setDemoUser(DEFAULT_DEMO_USER_ID);
+      return;
+    }
     remember({ decision: 'started', decidedAt: Date.now() });
     const tourLanguage = language.value;
     await guide.start(tourGuide(profile, tourLanguage, () => finished(tourLanguage)));
+  }
+
+  /** Starts the tour picked before the switch to the administrator, and says the demo now acts as them. */
+  async function resumePending(): Promise<void> {
+    const pending = readStoredState().pendingTour;
+    if (!pending) return;
+    remember({ pendingTour: undefined });
+    if (actsAsRestrictedPersona.value) return;
+    const words = copy.value.ui;
+    toast.add({
+      title: fillGuideText(words.switchedTitle, { name: tourPersonaName }),
+      description: words.switchedBody,
+      color: 'neutral',
+      icon: 'i-lucide-user-round-cog',
+    });
+    await start(pending);
   }
 
   return {
@@ -140,6 +177,9 @@ export function useDemoTour() {
     snooze,
     dismiss,
     start,
+    resumePending,
+    actsAsRestrictedPersona,
+    tourPersonaName,
     stop: guide.stop,
     /** What this browser decided about the prompt, from `localStorage`. */
     storedState: readStoredState,

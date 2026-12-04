@@ -26,6 +26,10 @@ export const ES_COPY = {
     path: 'Estás aquí',
     finishedTitle: 'Fin de la visita',
     finishedBody: 'Las visitas de los demás roles están en «Visita guiada», en la barra superior.',
+    switchNote: 'Las visitas recorren todos los proyectos, así que iniciar una cambia la demo a {name}.',
+    switchedTitle: 'Ahora actúas como {name}',
+    switchedBody:
+      'La visita recorre todos los proyectos. Vuelve a tu perfil con el menú de perfiles de la barra superior.',
   },
   profiles: {
     developer: {
