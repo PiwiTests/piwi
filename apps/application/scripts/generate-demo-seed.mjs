@@ -3793,10 +3793,11 @@ for (const shot of PASSING_SCREENSHOTS) {
   }
 }
 
-// The newest run of the first project keeps its video on the short passing and failing tests, as a suite
-// that records every test does, so the run page's Video tab has reels on several worker lanes. The long
-// failing tests keep none, which shows the tests a reel steps over. Attached last for the same reason. Each
-// short test plays its own clip, recorded by `scripts/record-demo-media.mjs`.
+// The newest run of the first project keeps a video on each test that ran in at most 6 s on its first
+// attempt, as a suite that records every test does, so the run page's Video tab has reels on several worker
+// lanes; the Pay timeout's failure there keeps its story's video (above). The other tests keep none, which
+// shows the tests a reel steps over. Attached last for the same reason. Each short test plays its own clip,
+// recorded by `scripts/record-demo-media.mjs`.
 {
   const run = TEST_RUNS.find((r) => r.project_id === 1);
   const MAX_CLIP_TEST_MS = 6000;

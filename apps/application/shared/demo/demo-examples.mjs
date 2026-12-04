@@ -413,7 +413,7 @@ export const DEMO_EXAMPLES = [
     doc: 'features/run-video',
     title: 'E2E Checkout › the videos of its latest run',
     shows:
-      'The Video tab of the latest checkout run, which failed: the recordings of its short tests on each worker lane, while its long failing tests kept none.',
+      'The Video tab of the latest checkout run, which failed: the Pay timeout’s recording, and two short passing tests’ on their own worker lanes.',
     route: `/test-runs/${DEMO_RUNS.checkoutLatest}?tab=video`,
     expect: { run: { id: DEMO_RUNS.checkoutLatest, project: 'e2e-checkout' } },
   },
@@ -650,7 +650,8 @@ export const DEMO_EXAMPLES = [
     id: 'ci-actions-api',
     doc: 'features/ci-actions',
     title: 'API Integration › its CI actions',
-    shows: 'Re-run failed tests, Smoke · staging and Nightly · Jenkins: what each starts in CI and what it sends.',
+    shows:
+      'Its four CI actions, from Re-run failed tests to Nightly · in your name: what each starts in CI and what it sends.',
     route: '/projects/2?tab=settings&section=ci',
     expect: { project: { id: 2, name: 'api-integration' } },
   },

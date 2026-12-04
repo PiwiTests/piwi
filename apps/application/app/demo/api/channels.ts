@@ -61,7 +61,7 @@ function toDemoChannel(row: typeof notificationChannels.$inferSelect): DemoChann
 
 /** Store the account email as the channel with `DEMO_CHANNEL.id`, unless it is stored already. */
 async function ensureDemoAccountChannel(db: DrizzleDB): Promise<void> {
-  // A read writes nothing once the row exists: a write schedules the database's save.
+  // Once the row exists, a read writes nothing.
   const [stored] = await db
     .select({ id: notificationChannels.id })
     .from(notificationChannels)

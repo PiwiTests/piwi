@@ -10,7 +10,7 @@ lang: en-US
 
 A small package in your backend attaches to each HTTP response what the server did for that request, and the
 [capture fixtures](./capture-fixtures) read it from the response while your tests run. Nothing leaves your backend
-but those response headers, or the coverage endpoints of a coverage build, and only in development and test environments by default.
+but those response headers, or what a coverage build's endpoints serve, and only in development and test environments by default.
 
 | Use | What you get | ASP.NET Core | Nitro / Nuxt |
 |---|---|:---:|:---:|

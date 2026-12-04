@@ -218,7 +218,6 @@ import {
   listDemoChannels,
   listDemoSubscriptions,
 } from './channels';
-import { DEMO_CHANNEL } from './demo-channel';
 import { apiPerfettoTestRun, apiPerfettoTestRunCase } from './perfetto';
 import { apiDemoChangelog } from './changelog';
 import {
@@ -5277,11 +5276,27 @@ routes.push(
 
 // ── Demo notification channels & subscriptions (in the in-browser database) ───
 
-/** A subscription's events, as the server's schema takes them; null when they are not. */
-function demoSubscriptionEvents(events: unknown): string[] | null {
-  if (!Array.isArray(events) || events.length === 0 || events.length > NOTIFICATION_EVENTS.length) return null;
-  return events.every((e) => (NOTIFICATION_EVENTS as readonly unknown[]).includes(e)) ? (events as string[]) : null;
-}
+/** A new subscription's body, as `server/api/subscriptions/index.post.ts` takes it. */
+const demoSubscriptionCreate = z.object({
+  channelId: z.number().int(),
+  projectId: z.number().int().nullable().optional(),
+  events: z.array(z.enum(NOTIFICATION_EVENTS)).min(1).max(NOTIFICATION_EVENTS.length),
+  filters: subscriptionFiltersSchema.optional(),
+  mode: z.enum(['realtime', 'digest']).optional(),
+  digestAt: digestAtSchema.optional(),
+  global: z.boolean().optional(),
+});
+
+/** A subscription's changes, as `server/api/subscriptions/[id].patch.ts` takes them. */
+const demoSubscriptionUpdate = z.object({
+  channelId: z.number().int().positive().optional(),
+  events: z.array(z.enum(NOTIFICATION_EVENTS)).max(NOTIFICATION_EVENTS.length).optional(),
+  filters: subscriptionFiltersSchema.nullable().optional(),
+  mode: z.enum(['realtime', 'digest']).optional(),
+  digestAt: digestAtSchema.nullable().optional(),
+  mutedUntil: z.string().datetime().nullable().optional(),
+  active: z.boolean().optional(),
+});
 
 routes.push(
   // Channels — stored in the in-browser database
@@ -5351,46 +5366,32 @@ routes.push(
     method: 'POST',
     pattern: /^\/api\/subscriptions$/,
     handler: async (_, body, __, ctx) => {
-      const b = body as {
-        channelId?: number;
-        projectId?: number | null;
-        events?: unknown;
-        mode?: unknown;
-        filters?: Record<string, unknown> | null;
-        digestAt?: string | null;
-        global?: boolean;
-      };
-      const events = demoSubscriptionEvents(b.events);
-      if (!events) throw demoHttpError(400, 'events must contain at least one valid event');
-      const filters = subscriptionFiltersSchema.optional().safeParse(b.filters);
-      const digest = digestAtSchema.optional().safeParse(b.digestAt);
-      const mode = z.enum(['realtime', 'digest']).optional().safeParse(b.mode);
-      if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
-      if (!digest.success || !mode.success) throw demoHttpError(400, 'Invalid request body');
+      const parsed = demoSubscriptionCreate.safeParse(body);
+      if (!parsed.success) throw demoHttpError(400, subscriptionFiltersError(parsed.error));
+      const { channelId, events, filters, mode, digestAt, global } = parsed.data;
+      const db = await getDemoDb();
+      const channel = (await listDemoChannels(db)).find((c) => c.id === channelId);
+      if (!channel) throw demoHttpError(404, 'Channel not found');
       const isAdmin = isAdministrator(demoAccess(ctx));
-      if (b.global && !isAdmin) throw demoHttpError(403, 'Only administrators can create global subscriptions');
-      const projectId = b.projectId ?? null;
+      if (global && !isAdmin) throw demoHttpError(403, 'Only administrators can create global subscriptions');
+      const projectId = parsed.data.projectId ?? null;
       if (projectId == null) {
-        if ((ctx?.scope ?? 'all') !== 'all') {
+        if (demoScope(ctx) !== 'all') {
           throw demoHttpError(403, 'Only users with access to all projects can subscribe to every project');
         }
       } else {
         assertDemoScope(ctx, projectId);
       }
-      const db = await getDemoDb();
-      const channelId = b.channelId ?? DEMO_CHANNEL.id;
-      const channel = (await listDemoChannels(db)).find((c) => c.id === channelId);
-      if (!channel) throw demoHttpError(404, 'Channel not found');
       const [row] = await db
         .insert(subscriptions)
         .values({
-          userId: b.global ? null : (ctx?.actingUserId ?? null),
+          userId: global ? null : (ctx?.actingUserId ?? null),
           channelId,
           projectId,
           events,
-          filters: filters.data ?? null,
-          mode: mode.data ?? 'realtime',
-          digestAt: digest.data ?? null,
+          filters: filters ?? null,
+          mode: mode ?? 'realtime',
+          digestAt: digestAt ?? null,
           active: true,
         })
         .returning();
@@ -5401,58 +5402,27 @@ routes.push(
     method: 'PATCH',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
     handler: async (m, body, _q, ctx) => {
+      const parsed = demoSubscriptionUpdate.safeParse(body);
+      if (!parsed.success) throw demoHttpError(400, subscriptionFiltersError(parsed.error));
       const id = parseInt(m[1]!);
       const db = await getDemoDb();
       const sub = await ownedDemoSubscription(db, id, ctx);
-      const b = body as {
-        channelId?: unknown;
-        events?: unknown;
-        mode?: unknown;
-        filters?: unknown;
-        digestAt?: unknown;
-        mutedUntil?: unknown;
-        active?: unknown;
-      };
+      const d = parsed.data;
       const update: Partial<typeof subscriptions.$inferInsert> = { updatedAt: new Date() };
-      if (b.channelId !== undefined) {
-        const channelId = z.number().int().positive().safeParse(b.channelId);
-        if (!channelId.success) throw demoHttpError(400, 'Invalid request body');
-        const channel = (await listDemoChannels(db)).find((c) => c.id === channelId.data);
+      if (d.channelId !== undefined) {
+        const channel = (await listDemoChannels(db)).find((c) => c.id === d.channelId);
         if (!channel) throw demoHttpError(404, 'Channel not found');
         if (sub.userId === null && channel.userId !== null) {
           throw demoHttpError(400, 'Global subscriptions require a global channel');
         }
-        update.channelId = channelId.data;
+        update.channelId = d.channelId;
       }
-      if (b.events !== undefined) {
-        const events = demoSubscriptionEvents(b.events);
-        if (!events) throw demoHttpError(400, 'events must contain at least one valid event');
-        update.events = events;
-      }
-      if (b.mode !== undefined) {
-        const mode = z.enum(['realtime', 'digest']).safeParse(b.mode);
-        if (!mode.success) throw demoHttpError(400, 'Invalid request body');
-        update.mode = mode.data;
-      }
-      if (b.filters !== undefined) {
-        const filters = subscriptionFiltersSchema.nullable().safeParse(b.filters);
-        if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
-        update.filters = filters.data;
-      }
-      if (b.digestAt !== undefined) {
-        const digest = digestAtSchema.nullable().safeParse(b.digestAt);
-        if (!digest.success) throw demoHttpError(400, 'Invalid request body');
-        update.digestAt = digest.data;
-      }
-      if (b.mutedUntil !== undefined) {
-        const mutedUntil = z.string().datetime().nullable().safeParse(b.mutedUntil);
-        if (!mutedUntil.success) throw demoHttpError(400, 'Invalid request body');
-        update.mutedUntil = mutedUntil.data ? new Date(mutedUntil.data) : null;
-      }
-      if (b.active !== undefined) {
-        if (typeof b.active !== 'boolean') throw demoHttpError(400, 'Invalid request body');
-        update.active = b.active;
-      }
+      if (d.events !== undefined) update.events = d.events;
+      if (d.filters !== undefined) update.filters = d.filters;
+      if (d.mode !== undefined) update.mode = d.mode;
+      if (d.digestAt !== undefined) update.digestAt = d.digestAt;
+      if (d.mutedUntil !== undefined) update.mutedUntil = d.mutedUntil ? new Date(d.mutedUntil) : null;
+      if (d.active !== undefined) update.active = d.active;
       await db.update(subscriptions).set(update).where(eq(subscriptions.id, id));
       return { success: true, subscription: await getDemoSubscription(db, id) };
     },
@@ -5611,8 +5581,8 @@ routes.push(
       const db = await getDemoDb();
       const link = await getShareLink(db, +m[1]!);
       if (!link) throw demoHttpError(404, 'Share link not found');
-      // As the server checks it: the report's projects, the dashboard's access, else the link's project.
-      if (link.entityKind === 'report') await apiGetReportSnapshot(link.entityId, ctx?.scope ?? 'all');
+      // As the server checks it: share:create on the report's projects, the dashboard's access, else the link's project.
+      if (link.entityKind === 'report') await apiGetReportSnapshot(link.entityId, demoScope(ctx, 'share:create'));
       else if (link.entityKind === 'dashboard')
         await apiDashboardShareLinks(String(link.entityId), ctx?.actingUserId ?? null);
       else if (link.projectId != null) assertDemoScope(ctx, link.projectId);
