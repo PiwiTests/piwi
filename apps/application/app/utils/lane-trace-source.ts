@@ -52,6 +52,7 @@ export function laneTraceSource(base: string, at: LaneTraceAt, fetch: Fetch): Tr
       return { status: 'no-trace', pages: [], total: 0, capped: false, startEpochMs: null };
     },
     image: () => '',
+    attachment: () => null,
     network: () => fetch<TraceNetworkResponse>(lanePath(base, 'network'), { query }),
     async body(): Promise<TraceBodyResponse> {
       return { status: 'not-found' };

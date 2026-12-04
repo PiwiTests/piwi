@@ -262,13 +262,49 @@ function failingChainEnds(steps: readonly TreeStepLike[], parents: readonly numb
     });
 }
 
+/** The categories of an attachment's step, which Playwright adds after an error too (its error context). */
+const ATTACH_CATEGORIES = new Set(['attach', 'test.attach']);
+
+/** Whether a step's title is Playwright's for `expect.soft` (`Expect "soft toBeVisible"`, `expect.soft.toBe`). */
+export function isSoftAssertionTitle(title: unknown): boolean {
+  return /^(?:Expect "soft |expect\.soft\.)/.test(str(title));
+}
+
+/**
+ * The failing chain that stopped the test: the last one of its body, when no
+ * other step of the body but an attachment started after it ended and it is no
+ * soft assertion. A soft assertion that failed is followed by more of the body;
+ * the error that ended the test is not. Null when the body has no such chain, a
+ * step's times are unknown, or the body went on.
+ */
+function stoppingChainEnd(
+  steps: readonly TreeStepLike[],
+  ends: readonly number[],
+  phases: readonly StepPhase[],
+): number | null {
+  const body = ends.filter((i) => phases[i] === 'body');
+  const last = body[body.length - 1];
+  if (last === undefined || isSoftAssertionTitle(steps[last]!.title)) return null;
+  const start = num(steps[last]!.startTime);
+  if (start === null) return null;
+  const end = start + (num(steps[last]!.duration) ?? 0);
+  for (let i = 0; i < steps.length; i++) {
+    if (phases[i] !== 'body' || isCaptureStep(steps[i]!) || ATTACH_CATEGORIES.has(str(steps[i]!.category))) continue;
+    const at = num(steps[i]!.startTime);
+    if (at !== null && at > end) return null;
+  }
+  return last;
+}
+
 /**
  * The step that failed: the innermost step of the failing chain that carries
  * the test's own error, skipping the capture's own steps and the errors the
- * test caught. `error` is the execution's error text: the chain whose error
- * matches it, thrown where the text points, wins; then the one whose error only
- * matches its first line. Without a match, the last failing chain of the test
- * body, else of setup, else of teardown. Null when no step failed.
+ * test caught. The chain that stopped the test comes first, so after a failed
+ * soft assertion the error that ended the test wins. `error` is the execution's
+ * error text: the chain whose error matches it, thrown where the text points,
+ * wins; then the one whose error only matches its first line. Without a match,
+ * the last failing chain of the test body, else of setup, else of teardown.
+ * Null when no step failed.
  */
 export function failingStepIndex(
   steps: readonly TreeStepLike[],
@@ -278,6 +314,10 @@ export function failingStepIndex(
   const ends = failingChainEnds(steps, parents);
   if (ends.length === 0) return null;
   const phases = stepPhases(steps, parents);
+  const stopped = stoppingChainEnd(steps, ends, phases);
+  if (stopped !== null && (!error || errorHeads(error).includes(firstLine(errorMessage(steps[stopped]!))))) {
+    return stopped;
+  }
   if (error) {
     const heads = errorHeads(error);
     const headOf = (i: number) => firstLine(errorMessage(steps[i]!));

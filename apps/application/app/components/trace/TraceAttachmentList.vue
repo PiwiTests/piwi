@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * The attachments shown under an action (`attachmentEntries`): each with its name, type and size, and **Open** for one
- * the execution kept as a file. An image shows in place and opens larger on a click; a short text shows in place; the
- * images of a screenshot assertion are compared (`TraceImageComparison`). One the trace alone keeps says so.
+ * whose body the execution or the trace keeps. An image shows in place and opens larger on a click; a short text shows
+ * in place; the images of a screenshot assertion are compared (`TraceImageComparison`). One the trace alone keeps
+ * says so.
  */
-import type { AttachmentInfo } from '~~/types/api';
 import type { AttachmentEntry, ShownAttachment } from '~/utils/trace-attachments';
 import type { LightboxImage } from '~/utils/lightbox';
 
@@ -13,11 +13,6 @@ const props = defineProps<{
   /** The action that made them, named on an image opened larger. */
   actionTitle?: string | null;
 }>();
-
-const config = useRuntimeConfig();
-function urlOf(file: AttachmentInfo): string {
-  return fileApiUrl(file.path, file.contentType, config.app?.baseURL);
-}
 
 const { isDesktop, openWindow } = useDesktopWindow();
 function openStored(event: MouseEvent, url: string): void {
@@ -30,7 +25,7 @@ function openStored(event: MouseEvent, url: string): void {
 const lightboxImages = computed<LightboxImage[]>(() =>
   props.entries.flatMap((entry): LightboxImage[] => {
     const image = (attachment: ShownAttachment | null, name: string): LightboxImage[] =>
-      attachment?.file ? [{ src: urlOf(attachment.file), name, step: props.actionTitle ?? null }] : [];
+      attachment?.body ? [{ src: attachment.body.url, name, step: props.actionTitle ?? null }] : [];
     if (entry.kind === 'file') {
       return entry.attachment.preview === 'image' ? image(entry.attachment, entry.attachment.name) : [];
     }
@@ -44,41 +39,45 @@ const lightboxImages = computed<LightboxImage[]>(() =>
 );
 const lightbox = ref<number | null>(null);
 function openLarger(attachment: ShownAttachment | null): void {
-  if (!attachment?.file) return;
-  const index = lightboxImages.value.findIndex((image) => image.src === urlOf(attachment.file!));
+  const url = attachment?.body?.url;
+  if (!url) return;
+  const index = lightboxImages.value.findIndex((image) => image.src === url);
   if (index >= 0) lightbox.value = index;
 }
 
-/** The stored files whose image did not load: each says so in its place. */
-const brokenImages = ref<Record<number, boolean>>({});
+/** The bodies whose image did not load, by key: each says so in its place. */
+const brokenImages = ref<Record<string, boolean>>({});
 
-/** An entry's identity: the stored files it shows, so a list of another action never reuses one's state. */
+/** An entry's identity: the bodies it shows, so a list of another action never reuses one's state. */
 function entryKey(entry: AttachmentEntry, index: number): string {
-  if (entry.kind === 'file') return `f:${entry.attachment.file?.id ?? `${index}:${entry.attachment.name}`}`;
+  if (entry.kind === 'file') return entry.attachment.body?.key ?? `n:${index}:${entry.attachment.name}`;
   const { expected, actual, diff } = entry.comparison;
-  return `c:${expected.file?.id}:${actual.file?.id}:${diff?.file?.id ?? ''}`;
+  return `c:${expected.body?.key}:${actual.body?.key}:${diff?.body?.key ?? ''}`;
 }
 
 // ── Texts shown in place, read once each ─────────────────────────────────────
-const texts = ref<Record<number, string | null>>({});
-const unreadable = ref<Record<number, boolean>>({});
+const texts = ref<Record<string, string | null>>({});
+/** Why a text did not show, by key: it could not be loaded, or it is too long to show here. */
+const unreadable = ref<Record<string, 'failed' | 'long'>>({});
 watch(
   () => props.entries,
   (entries) => {
     for (const entry of entries) {
-      const file = entry.kind === 'file' && entry.attachment.preview === 'text' ? entry.attachment.file : null;
-      if (!file || file.id in texts.value) continue;
-      texts.value[file.id] = null;
-      $fetch<string>(urlOf(file), { responseType: 'text' })
-        .then((text) => (texts.value[file.id] = text))
-        .catch(() => (unreadable.value[file.id] = true));
+      const body = entry.kind === 'file' && entry.attachment.preview === 'text' ? entry.attachment.body : null;
+      if (!body || body.key in texts.value) continue;
+      texts.value[body.key] = null;
+      $fetch<string>(body.textUrl, { responseType: 'text' })
+        .then((text) => (texts.value[body.key] = text))
+        .catch((error: { statusCode?: number }) => {
+          unreadable.value[body.key] = error?.statusCode === 413 ? 'long' : 'failed';
+        });
     }
   },
   { immediate: true },
 );
 
 function facts(attachment: ShownAttachment): string {
-  const size = attachment.file?.size;
+  const size = attachment.body?.size;
   return size != null ? `${attachment.contentType} · ${formatBytes(size)}` : attachment.contentType;
 }
 </script>
@@ -91,9 +90,9 @@ function facts(attachment: ShownAttachment): string {
           v-if="entry.kind === 'comparison'"
           :comparison="entry.comparison"
           :urls="{
-            expected: urlOf(entry.comparison.expected.file!),
-            actual: urlOf(entry.comparison.actual.file!),
-            diff: entry.comparison.diff?.file ? urlOf(entry.comparison.diff.file) : null,
+            expected: entry.comparison.expected.body!.url,
+            actual: entry.comparison.actual.body!.url,
+            diff: entry.comparison.diff?.body?.url ?? null,
           }"
           @open="openLarger(entry.comparison[$event])"
         />
@@ -103,20 +102,22 @@ function facts(attachment: ShownAttachment): string {
               <p class="truncate text-sm text-highlighted">{{ entry.attachment.name }}</p>
               <p class="text-xs text-muted">{{ facts(entry.attachment) }}</p>
             </div>
-            <UButton
-              v-if="entry.attachment.file"
-              :to="urlOf(entry.attachment.file)"
-              target="_blank"
-              size="xs"
-              color="neutral"
-              variant="outline"
-              label="Open"
-              @click="openStored($event, urlOf(entry.attachment.file))"
-            />
-            <span v-else class="shrink-0 text-xs text-muted">Kept in the trace only</span>
+            <div class="flex shrink-0 items-center gap-2">
+              <span v-if="!entry.attachment.body?.stored" class="text-xs text-muted">Kept in the trace only</span>
+              <UButton
+                v-if="entry.attachment.body"
+                :to="entry.attachment.body.url"
+                target="_blank"
+                size="xs"
+                color="neutral"
+                variant="outline"
+                label="Open"
+                @click="openStored($event, entry.attachment.body.url)"
+              />
+            </div>
           </div>
-          <template v-if="entry.attachment.preview === 'image' && entry.attachment.file">
-            <p v-if="brokenImages[entry.attachment.file.id]" class="text-xs text-muted">
+          <template v-if="entry.attachment.preview === 'image' && entry.attachment.body">
+            <p v-if="brokenImages[entry.attachment.body.key]" class="text-xs text-muted">
               The image could not be loaded.
             </p>
             <button
@@ -127,22 +128,28 @@ function facts(attachment: ShownAttachment): string {
               @click="openLarger(entry.attachment)"
             >
               <img
-                :src="urlOf(entry.attachment.file)"
+                :src="entry.attachment.body.url"
                 :alt="entry.attachment.name"
                 class="max-h-64"
-                @error="brokenImages[entry.attachment.file.id] = true"
+                @error="brokenImages[entry.attachment.body.key] = true"
               />
             </button>
           </template>
-          <template v-else-if="entry.attachment.preview === 'text' && entry.attachment.file">
-            <p v-if="unreadable[entry.attachment.file.id]" class="text-xs text-muted">The text could not be loaded.</p>
+          <template v-else-if="entry.attachment.preview === 'text' && entry.attachment.body">
+            <p v-if="unreadable[entry.attachment.body.key]" class="text-xs text-muted">
+              {{
+                unreadable[entry.attachment.body.key] === 'long'
+                  ? 'The text is too long to show here: Open shows it whole.'
+                  : 'The text could not be loaded.'
+              }}
+            </p>
             <pre
-              v-else-if="texts[entry.attachment.file.id] != null"
+              v-else-if="texts[entry.attachment.body.key] != null"
               role="region"
               class="max-h-64 overflow-auto rounded-md border border-default bg-elevated/40 p-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted"
               tabindex="0"
               :aria-label="entry.attachment.name"
-              >{{ texts[entry.attachment.file.id] }}</pre>
+              >{{ texts[entry.attachment.body.key] }}</pre>
           </template>
         </div>
       </li>

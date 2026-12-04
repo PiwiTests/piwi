@@ -1348,7 +1348,8 @@ describe('extractDomSnapshot — a runner action', () => {
         error: { message: 'Error: expect(locator).toBeVisible() failed' },
       },
       { type: 'error', message: 'Error: expect(locator).toBeVisible() failed' },
-      { type: 'before', callId: 'expect@9', class: 'Test', method: 'expect', startTime: 500 },
+      { type: 'before', callId: 'hook@8', class: 'Test', method: 'hook', title: 'After Hooks', startTime: 450 },
+      { type: 'before', callId: 'expect@9', class: 'Test', method: 'expect', startTime: 500, parentId: 'hook@8' },
       {
         type: 'after',
         callId: 'expect@9',
@@ -1356,6 +1357,7 @@ describe('extractDomSnapshot — a runner action', () => {
         error: { message: 'Error: expect(locator).toHaveURL() failed' },
       },
       { type: 'error', message: 'Error: expect(locator).toHaveURL() failed' },
+      { type: 'after', callId: 'hook@8', endTime: 720 },
     ];
     const pageEvents = [
       { type: 'before', callId: 'call@3', class: 'Frame', method: 'expect', startTime: 101 },

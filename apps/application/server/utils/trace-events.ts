@@ -13,7 +13,7 @@ import { hideSecretsInText } from '@piwitests/core/mask';
 import { hideTypedStepTitle, stepLabel } from '@piwitests/core/step-analysis';
 import { stripAnsi } from '#shared/error-parse';
 import { pageErrorStackPlace, pageErrorText } from '#shared/error-text';
-import { sameCodeLocation } from '#shared/step-tree';
+import { isSoftAssertionTitle, sameCodeLocation } from '#shared/step-tree';
 import { traceCallAction } from '#shared/video-actions';
 import { safeStorageSegment } from './sanitize-filename';
 import { readCallResult } from './trace-call-values';
@@ -62,8 +62,11 @@ export interface TraceAction {
   logAt?: number[];
   /** What the call returned, each part of its result written as the trace viewer prints it (`readCallResult`). */
   result?: Record<string, string>;
-  /** The attachments a runner action made (`testInfo.attach`): their names and types, their bodies left out. */
-  attachments?: Array<{ name: string; contentType: string }>;
+  /**
+   * The attachments a runner action made (`testInfo.attach`): their names and types, their bodies left out, and the
+   * `sha1` of a body the trace keeps (`attachments/<sha1>`).
+   */
+  attachments?: Array<{ name: string; contentType: string; sha1?: string }>;
   snapshotName?: string;
   beforeSnapshot?: string;
   afterSnapshot?: string;
@@ -426,16 +429,26 @@ function finite(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-/** The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden. */
+/** A body the trace keeps of an attachment: `attachments/<sha1>`. */
+const TRACE_ATTACHMENT_FILE_RE = /^attachments\/([0-9a-f]{40})$/;
+
+/**
+ * The names and types of the attachments an `after` event lists, at most 50, credentials in a name hidden, with the
+ * `sha1` of each body the trace keeps.
+ */
 function readAttachments(value: unknown): TraceAction['attachments'] {
   if (!Array.isArray(value)) return undefined;
   const attachments = value
-    .filter((item): item is { name: string; contentType?: unknown } => typeof item?.name === 'string')
+    .filter((item): item is { name: string; contentType?: unknown; file?: unknown } => typeof item?.name === 'string')
     .slice(0, 50)
-    .map((item) => ({
-      name: hideSecretsInText(item.name).slice(0, 200),
-      contentType: typeof item.contentType === 'string' ? item.contentType.slice(0, 100) : 'application/octet-stream',
-    }));
+    .map((item) => {
+      const sha1 = typeof item.file === 'string' ? TRACE_ATTACHMENT_FILE_RE.exec(item.file)?.[1] : undefined;
+      return {
+        name: hideSecretsInText(item.name).slice(0, 200),
+        contentType: typeof item.contentType === 'string' ? item.contentType.slice(0, 100) : 'application/octet-stream',
+        ...(sha1 ? { sha1 } : {}),
+      };
+    });
   return attachments.length ? attachments : undefined;
 }
 
@@ -908,20 +921,59 @@ function firstLine(message: string | undefined): string {
 }
 
 /**
+ * The action that raised the error that stopped the test: the last runner action of the test body whose error is one
+ * of the test's, when no runner action of the body but an attachment started after it ended and it is no soft
+ * assertion (Playwright attaches its error context there); the innermost
+ * errored action inside it with the same error. A failed soft assertion is followed by more of the body. -1 when the
+ * body went on, or no body action raised one of the test's errors.
+ */
+function stoppingActionIndex(actions: readonly TraceAction[], errors: readonly TraceErrorEvent[]): number {
+  const heads = new Set(errors.map((e) => firstLine(e.message)).filter(Boolean));
+  const byId = new Map<string, TraceAction>();
+  for (const a of actions) if (!byId.has(a.callId) || a.class === 'Test') byId.set(a.callId, a);
+  const inHook = (action: TraceAction): boolean => {
+    const seen = new Set<TraceAction>();
+    for (
+      let a: TraceAction | undefined = action;
+      a && !seen.has(a);
+      a = a.parentId ? byId.get(a.parentId) : undefined
+    ) {
+      seen.add(a);
+      if (a.class === 'Test' && (a.method === 'hook' || a.method === 'fixture')) return true;
+    }
+    return false;
+  };
+  const body = actions.flatMap((a, i) => (a.class === 'Test' && !inHook(a) ? [i] : []));
+  const raised = body.filter((i) => actions[i]!.error && heads.has(firstLine(actions[i]!.error!.message)));
+  if (raised.length === 0) return -1;
+  const last = actions[latestAction(actions, raised)]!;
+  if (last.endTime === undefined || isSoftAssertionTitle(last.title)) return -1;
+  if (body.some((i) => actions[i]!.method !== 'test.attach' && actions[i]!.startTime > last.endTime!)) return -1;
+  const head = firstLine(last.error!.message);
+  const same = actions.flatMap((a, i) =>
+    a.error && firstLine(a.error.message) === head && (a === last || actionHolds(actions, last, a)) ? [i] : [],
+  );
+  return innermostAction(actions, same);
+}
+
+/**
  * The action that raised the test's own error. A run can hold several errored
  * actions: an error the test caught and went on from, a runner step around the
  * action that threw (it carries the same error), and the page-side twin of a
- * runner action (`Frame.expect`, which only says `Expect failed`). The trace's
- * test-level `error` events name the errors the test ended with, in order: the
- * action whose error reads the same first line and was called where the event's
- * stack points wins, then one that matches the first line alone — the innermost
- * of them, and the latest when several remain. Without a match, the latest
- * errored action, preferring the runner's `Test.*` actions. -1 when no action
- * errored.
+ * runner action (`Frame.expect`, which only says `Expect failed`). The action that
+ * stopped the test wins, so after a failed soft assertion the error that ended the
+ * test is the one named. Else the trace's test-level `error` events name the errors
+ * the test ended with, in order: the action whose error reads the same first line
+ * and was called where the event's stack points wins, then one that matches the
+ * first line alone — the innermost of them, and the latest when several remain.
+ * Without a match, the latest errored action, preferring the runner's `Test.*`
+ * actions. -1 when no action errored.
  */
 export function fatalActionIndex(actions: readonly TraceAction[], errors: readonly TraceErrorEvent[]): number {
   const errored = actions.flatMap((action, i) => (action.error ? [i] : []));
   if (errored.length === 0) return -1;
+  const stopped = stoppingActionIndex(actions, errors);
+  if (stopped >= 0) return stopped;
   const headOf = (i: number) => firstLine(actions[i]!.error!.message);
   for (const error of errors) {
     const head = firstLine(error.message);

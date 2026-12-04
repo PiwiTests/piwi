@@ -196,7 +196,9 @@ describe('the trace model of a Playwright 1.65 test-runner trace', () => {
     expect(enabled.assertion?.timeoutMs).toBe(500);
     expect((await details(byTitle(CONFIRM).id)).assertion).toBeUndefined();
 
-    expect(byTitle('Attach "form-state"').attachments).toEqual([{ name: 'form-state', contentType: 'text/plain' }]);
+    expect(byTitle('Attach "form-state"').attachments).toEqual([
+      { name: 'form-state', contentType: 'text/plain', sha1: 'c3b0c04f6922bcd08e18859670facf5fd71a6b6b' },
+    ]);
     expect(model.actions.filter((a) => a.attachments).map((a) => a.title)).toEqual([
       'Attach "form-state"',
       'Attach "error-context"',
@@ -736,7 +738,7 @@ describe('the trace model of an unusual trace', () => {
     const shown = await details(soft.id);
     expect(shown.stack?.status).toBe('ok');
     expect(shown.stack?.frames?.[0]?.file).toContain('evidence.spec.mjs');
-    expect(model.failingActionId).toBe(soft.id);
+    expect(model.failingActionId).toBe(byTitle(`Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`).id);
   });
 
   test('the input-time snapshot of a trace before 1.63 is the action phase', () => {

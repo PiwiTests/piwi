@@ -62,6 +62,7 @@ export function liveTraceSource(base: string, at: LiveTraceAt, fetch: Fetch, inl
       return { status: 'no-trace', pages: [], total: 0, capped: false, startEpochMs: null };
     },
     image: () => '',
+    attachment: () => null,
     network: () => fetch<TraceNetworkResponse>(path('network'), { query }),
     async body(): Promise<TraceBodyResponse> {
       return { status: 'not-found' };

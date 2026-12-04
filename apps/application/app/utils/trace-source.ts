@@ -15,8 +15,14 @@ import type {
 import { ariaJsonTreeToText, parseAriaJsonTree } from '#shared/aria-json';
 import { snapshotFrameHtml, snapshotFrameInlineHtml, snapshotFrameNonce } from '~~/server/utils/snapshot-frame-html';
 
-/** A way of showing an action's page: its screenshot, its DOM or its accessibility tree. */
-export type TracePageView = 'screenshot' | 'dom' | 'aria';
+/** A way of showing an action's page: its screenshot, its DOM, its accessibility tree or the execution's video. */
+export type TracePageView = 'screenshot' | 'dom' | 'aria' | 'video';
+
+/** The video the execution recorded, and when its first frame was shown, in epoch ms: the trace's clock. */
+export interface TraceVideo {
+  src: string;
+  startMs: number;
+}
 
 /** The page at one moment of an action: a URL that serves the rendered document, or the document itself. */
 export type SnapshotDocument = { url: string } | { html: string };
@@ -42,6 +48,11 @@ export interface TraceSource {
   frames(): Promise<TraceFramesResponse>;
   /** The URL of one screencast frame, by its name in the trace. */
   image(name: string): string;
+  /**
+   * The URL of the body of an attachment the trace keeps, by the `sha1` the model lists, answering 413 past `limit`
+   * bytes when one is given; null where the source serves none.
+   */
+  attachment(sha1: string, limit?: number): string | null;
   /** Every request the trace recorded. */
   network(): Promise<TraceNetworkResponse>;
   /** One request's or response's body, by its `sha1` in the trace. */
@@ -114,6 +125,8 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
     },
     frames: () => get<TraceFramesResponse>(`${route}/trace-frames`),
     image: (name) => `${served}/trace-frame?name=${encodeURIComponent(name)}`,
+    attachment: (sha1, limit) =>
+      `${served}/trace-attachment?sha1=${encodeURIComponent(sha1)}${limit === undefined ? '' : `&limit=${limit}`}`,
     network: () => get<TraceNetworkResponse>(`${route}/trace-network`),
     body: (sha1) => get<TraceBodyResponse>(`${route}/trace-network-body`, { query: { sha1 } }),
   };

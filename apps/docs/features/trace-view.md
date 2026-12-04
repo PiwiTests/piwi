@@ -16,7 +16,7 @@ trace has one, passing ones included: Playwright keeps a trace with `trace: 'on'
 
 <figure>
   <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the details of the click, open on its call and its timeout">
-  <figcaption>The trace view opens on the first action that failed: the page after it, and the call that timed out.</figcaption>
+  <figcaption>The trace view opens on the action that failed the test: the page after it, and the call that timed out.</figcaption>
 </figure>
 
 On a wide screen the view fills the window and each pane scrolls on its own. Drag the edge between two panes to resize
@@ -25,16 +25,16 @@ them; a double-click resets it.
 ## The actions
 
 The list holds every action of the trace in the order they ran, each under the step, hook or fixture it ran in, with its
-duration. A red dot marks an action that failed, and a paperclip with a count one that attached files. The view opens on the first action that failed, whose error is the
-one Playwright reports for the test.
+duration. A red dot marks an action that failed, and a paperclip with a count one that attached files. The view opens on the action whose error ended the test: after a failed soft assertion, the failure
+that stopped it.
 
 - **The chevron** folds what ran under an action. Hooks start folded unless something in them failed; a folded action
   also shows its own time, outside what it holds ("own 19ms · 140ms").
 - **Filter actions** keeps the actions whose title holds the text, case and accents ignored, with the steps they ran in.
 - **The arrow keys** move through the list once it has focus: **Right** unfolds, **Left** folds or goes to the parent,
   **Home** and **End** go to the first and last action shown.
-- **The arrows beside the count** ("Failure 1 of 2") go to the previous or next failed action, so after a failed soft
-  assertion, the error that ended the test is one step away.
+- **The arrows beside the count** ("Failure 2 of 2") go to the previous or next failed action, so a failed soft
+  assertion before the error that ended the test is one step away.
 
 ## The page
 
@@ -45,6 +45,7 @@ one Playwright reports for the test.
 - **Screenshot**: the screenshot the trace took; **View larger**, or a click on it, opens it larger. At the action's
   input, a box marks the element it acted on and a dot where it clicked, from what Playwright 1.63 and later record.
 - **Accessibility tree**: the page's ARIA snapshot, to read or copy (**Copy tree**).
+- **Video**: the execution's [video](./run-video), where the action started (**Before**) or ended (**After**).
 
 The screenshots and the trees are in a trace recorded with `snapshots.screen` and `snapshots.aria` (see
 [trace snapshots](/operate/storage#trace-snapshots)). A view the trace holds nothing for is not offered.
@@ -78,7 +79,7 @@ Under the page, the details of the selected action follow the selection:
 - **Source**: where the test called it, each frame of its stack with the code around the line when the trace holds
   the sources, opened in your editor from its path.
 - **Attachments**: what it and the steps under it attached (`testInfo.attach`), from the execution's files when the
-  reporter kept them; an image and a short text show in place. The expected, actual and
+  reporter kept them, else from the trace; an image and a short text show in place. The expected, actual and
   diff images of a failed `toHaveScreenshot` show as one comparison: the **Diff**, the two images **Side by side**, or
   one over the other behind a **Slider**.
 - **Metadata**: the Playwright version, the browser and platform, the test's timeout, how the page was emulated, and
@@ -121,9 +122,8 @@ The address holds what the view shows: the selected action, the moment and view 
 (`/test-run-cases/42/trace?action=call@13&phase=before&view=aria&tab=network`). It follows the selection, so a link
 you copy opens the view as you left it. An action's id names it for as long as the trace is kept.
 
-From the execution's evidence card, **Open trace** opens on the **Source**, **Network** or **Console** details when
-that tab shows there, and **Open in the trace view**, under each Timeline step that ran as a trace action, opens it at
-that action.
+[Open trace](./evidence#trace-viewer) opens on the **Source**, **Network** or **Console** details when that tab
+shows on the evidence card.
 
 ## Playwright trace viewer
 

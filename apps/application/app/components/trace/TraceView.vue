@@ -9,7 +9,7 @@ import type { FailureTimeline, TimelineItem, TimelineLanes } from '#shared/failu
 import { TIMELINE_TYPES } from '~/utils/timeline-type-filter';
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { AttachmentInfo, TraceFramesResponse, TraceModel } from '~~/types/api';
-import type { TracePageView, TraceSource } from '~/utils/trace-source';
+import type { TracePageView, TraceSource, TraceVideo } from '~/utils/trace-source';
 import { replaceQuery } from '~/utils/route-query';
 import { traceViewQuery, traceViewStateFromQuery, type TraceDetailsTab } from '~/utils/trace-view-url';
 import { TRACE_LIST_FILTERS, TRACE_LIST_SEARCH } from '~/utils/trace-details';
@@ -31,6 +31,8 @@ const props = withDefaults(
     runId?: number | null;
     /** The execution's stored files: an attachment an action made opens from there. */
     attachments?: readonly AttachmentInfo[];
+    /** The video the execution recorded, one more view of the page; none for a trace without one. */
+    video?: TraceVideo | null;
     projectKey?: string | number | null;
     projectName?: string | null;
     /** The test's spec file and the working directory it ran in: a call's location reads from the project's root. */
@@ -41,6 +43,7 @@ const props = withDefaults(
     testRunsCaseId: null,
     runId: null,
     attachments: () => [],
+    video: null,
     projectKey: null,
     projectName: null,
     specFile: null,
@@ -68,13 +71,17 @@ const asked = traceViewStateFromQuery(route.query);
 
 const rows = computed(() => traceActionRows(props.model.actions));
 
-/** The page's views the trace holds anything for: its DOM, the screenshots and the accessibility trees it took. */
+/**
+ * The page's views the trace holds anything for: its DOM, the screenshots and the accessibility trees it took; then the
+ * execution's video, when it recorded one.
+ */
 const pageViews = computed<TracePageView[]>(() => {
   const m = props.model;
   const views: TracePageView[] = [];
   if (m.actions.some((a) => a.has.screen.length)) views.push('screenshot');
   if (!m.missing.includes('snapshots')) views.push('dom');
   if (m.actions.some((a) => a.has.aria.length)) views.push('aria');
+  if (props.video) views.push('video');
   return views;
 });
 const byId = computed(() => new Map(rows.value.map((row) => [row.action.id, row.action])));
@@ -378,6 +385,7 @@ const viewport = computed(() => {
           :views="pageViews"
           :viewport="viewport"
           :model="model"
+          :video="video"
           :locate="locate"
           class="shrink-0 rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 sm:h-(--trace-page) lg:h-[min(var(--trace-page),calc(100%-12.375rem))]"
           @select="listRef?.reveal($event)"

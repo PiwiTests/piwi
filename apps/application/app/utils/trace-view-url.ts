@@ -22,7 +22,7 @@ export const TRACE_DETAILS_TABS = [
 export type TraceDetailsTab = (typeof TRACE_DETAILS_TABS)[number];
 
 const PHASES: readonly SnapshotPhase[] = ['before', 'action', 'after'];
-const VIEWS: readonly TracePageView[] = ['screenshot', 'dom', 'aria'];
+const VIEWS: readonly TracePageView[] = ['screenshot', 'dom', 'aria', 'video'];
 
 /** What the trace view shows; a part left out is the view's own choice. */
 export interface TraceViewState {

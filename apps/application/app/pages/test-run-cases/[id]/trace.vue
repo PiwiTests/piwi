@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { testLabel } from '#shared/utils/test-label';
-import type { ApiResponse, TraceInfo } from '~~/types/api';
-import { storedTraceSource } from '~/utils/trace-source';
+import type { ApiResponse, AttachmentInfo, TraceInfo } from '~~/types/api';
+import { storedTraceSource, type TraceVideo } from '~/utils/trace-source';
+import { createPageEndMs, videoTimingMap, type TimingStep } from '#shared/video-reel';
 import { executionBreadcrumb } from '~/utils/execution-breadcrumb';
 import { useExecutionTimeline } from '~/composables/useExecutionTimeline';
 
@@ -52,6 +53,21 @@ onMounted(() => (mounted.value = true));
 const { data: timeline } = useExecutionTimeline(testRunsCaseId, mounted);
 /** Whether the execution failed: times then read from its failure, else from its start. */
 const failed = computed(() => !execution.value || isFailedStatus(execution.value.status));
+
+/** The video the execution recorded (Playwright's own, else the first attached), timed as its Video tab times it. */
+const video = computed<TraceVideo | null>(() => {
+  const run = execution.value;
+  if (!run) return null;
+  const found = ((run.attachments ?? []) as AttachmentInfo[]).filter((att) => isVideoFile(att.path, att.contentType));
+  const own = found.find((att) => att.name === 'video') ?? found[0];
+  const map = videoTimingMap({
+    startedAtMs: run.startedAt ?? null,
+    durationMs: run.duration ?? null,
+    createPageEndMs: createPageEndMs(run.steps as TimingStep[] | null),
+  });
+  if (!own || !map) return null;
+  return { src: fileApiUrl(own.path, own.contentType, config.app.baseURL), startMs: map.videoStartMs };
+});
 
 const executionLabel = computed(
   () => (execution.value ? testLabel(execution.value) : '') || `Execution #${testRunsCaseId}`,
@@ -126,6 +142,7 @@ useViewScroll(() => dashboardPanelBody('trace-view'));
         :test-runs-case-id="testRunsCaseId"
         :run-id="execution?.testRun?.id ?? null"
         :attachments="execution?.attachments ?? []"
+        :video="video"
         :project-key="execution?.testRun?.project?.id ?? null"
         :project-name="execution?.testRun?.project?.name ?? null"
         :spec-file="execution?.filePath ?? null"

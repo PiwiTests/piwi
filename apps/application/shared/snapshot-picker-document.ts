@@ -28,6 +28,7 @@ import {
   inertSnapshotFrame,
   installSnapshotPickerExtras,
   readonlySnapshotScript,
+  relayFramePointer,
   restoreSnapshotState,
 } from '#shared/snapshot-picker-extras';
 
@@ -212,13 +213,15 @@ export type ChildFrameWrap = (doc: string) => string;
 
 /**
  * A child frame's script: the page's recorded state put back (`restoreSnapshotState`, its own document's scroll
- * included), its canvases drawn from the screencast its parent sends (`drawSnapshotCanvases`), then the frame made inert.
+ * included), its canvases drawn from the screencast its parent sends (`drawSnapshotCanvases`), then the frame made inert
+ * and its pointer told to its parent (`relayFramePointer`).
  */
 function childFrameScriptTag(nonce?: string): string {
   const restoreSrc = escScriptClose(String(restoreSnapshotState));
   const canvasSrc = escScriptClose(String(drawSnapshotCanvases));
   const inertSrc = escScriptClose(String(inertSnapshotFrame));
-  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})(true);(${canvasSrc})(true);}finally{(${inertSrc})();}</script>`;
+  const relaySrc = escScriptClose(String(relayFramePointer));
+  return `<script${nonceAttr(nonce)}>try{(${restoreSrc})(true);(${canvasSrc})(true);}finally{(${inertSrc})();(${relaySrc})();}</script>`;
 }
 
 /**

@@ -1202,3 +1202,12 @@ export function withPageInteraction(result: DomSnapshotResult, pageState: unknow
   const attr = `data-piwi-page-state="${escapeAttr(JSON.stringify(forFrame))}"`;
   return { ...result, html: result.html.replace(/<html\b/i, `<html ${attr}`) };
 }
+
+/**
+ * The AI context's section of the failure-time DOM, from text whose child frames are written inside their iframes
+ * (`childFramesAsText`): the server's and the demo's alike.
+ */
+export function domSnapshotSectionMarkdown(html: string, snapshotName?: string, truncated = false): string {
+  const origin = snapshotName ? ` (trace snapshot \`${snapshotName}\`)` : '';
+  return `## DOM Snapshot (failure time, from trace)\nSanitized HTML of the page as Playwright recorded it around the failing action${origin} — field values as typed, password fields masked, handlers and script bodies removed, each frame's page written inside its \`<iframe>\`; \`data-piwi-target\` marks the element the action targeted:\n\`\`\`html\n${html}${truncated ? '\n[truncated]' : ''}\n\`\`\``;
+}

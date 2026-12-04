@@ -8,7 +8,7 @@ import {
   type SnapshotPhase,
 } from '@piwitests/core/live-inspect';
 import { stripNetworkReferences } from '#shared/snapshot-picker-document';
-import { DOM_SNAPSHOT_CAP_CHARS, renderSanitizedSnapshot } from './dom-snapshot-render';
+import { DOM_SNAPSHOT_CAP_CHARS, renderSanitizedSnapshot, renderSnapshotHtml } from './dom-snapshot-render';
 import { inlineSnapshotAssets, type SnapshotAssets } from './snapshot-assets';
 import type { TraceFrameSnapshot, TraceResource } from './trace-events';
 import { WorkerTraceLines, type TraceLinesAdded } from './live-trace-lines';
@@ -18,14 +18,14 @@ import type { LiveTraceLinesAt } from '@piwitests/core/live-trace';
  * What the run page's live view keeps for **Inspect** (`@piwitests/core/live-inspect`), in memory alone, for one run;
  * and what the desktop app's server keeps for its window's Inspect of a lane, read from the test's own trace on this
  * machine (`desktop-inspect.ts`), saying why a page does not show in its own words (`InspectWords`):
- * each worker's snapshots of its running test's pages' main frames as they came, and the resources they name. Each
+ * each worker's snapshots of its running test's pages' frames as they came, and the resources they name. Each
  * snapshot counts its JSON and its header (`heldBytes`). A worker's are bounded by `MAX_WORKER_SNAPSHOTS` bytes and
  * `MAX_WORKER_SNAPSHOT_COUNT` snapshots, the run's by `MAX_RUN_SNAPSHOTS` and `MAX_RUN_SNAPSHOT_COUNT`, the oldest going
  * first; the resources by `MAX_RUN_RESOURCES` bytes and `MAX_RUN_RESOURCE_COUNT`, the least recently used first; and
  * every run's store together by the instance's `InspectBudget`, past which a new one is refused (`full`). Nothing is
  * written anywhere: the run's live view drops it with the run (`clear`, after which it keeps nothing), a worker's
- * snapshots go as its test ends, and every snapshot and resource as the project starts masking elements. A snapshot of a frame other than a page's main one is
- * not kept: the snapshot view renders a page's main frame alone. Every lookup and change takes a constant time, but
+ * snapshots go as its test ends, and every snapshot and resource as the project starts masking elements. A child frame's
+ * snapshots are kept for the iframe that shows the frame, and its watches hear of none of them. Every lookup and change takes a constant time, but
  * what goes, each once.
  *
  * A frame's snapshots read as chains (`Chain`), each from a full one (`full`), each that is not full referring to the
@@ -64,6 +64,8 @@ const MAX_CACHED_CHARS = 8_000_000;
 const HELD_OVERHEAD = 256;
 /** The most places of a frame a render reads back from the snapshot it renders: a reference further back is a gap. */
 const MAX_CHAIN_SPAN = 65_536;
+/** The most child frames a page renders inside its iframes: one beyond them shows its iframe empty. */
+const MAX_RENDERED_CHILD_FRAMES = 32;
 /** The most moments let go a worker's store remembers, with why, to tell a page no longer kept from one never sent. */
 const MAX_LET_GO = 4096;
 
@@ -175,11 +177,12 @@ export interface LiveSnapshotPage {
 export type LiveSnapshotRefusal = { status: 404 | 410; message: string };
 
 /**
- * What `addSnapshot` and `addResource` did: kept it (`kept`), held it already (`held`), passed it over (`ignored`: a
- * frame other than a page's main one, one past a worker's bound alone, or any once the run's view ended), or refused
- * it, the instance's Inspect full (`full`).
+ * What `addSnapshot` and `addResource` did: kept it (`kept`, a page's main-frame snapshot its watches hear of, or a
+ * resource), kept a child frame's snapshot, which renders inside the iframe that shows it and tells nothing
+ * (`kept-frame`), held it already (`held`), passed it over (`ignored`: one past a worker's bound alone, or any once the
+ * run's view ended), or refused it, the instance's Inspect full (`full`).
  */
-export type InspectAdded = 'kept' | 'held' | 'ignored' | 'full';
+export type InspectAdded = 'kept' | 'kept-frame' | 'held' | 'ignored' | 'full';
 
 /** The key of a call's moment: the one snapshot of a page's main frame taken then. */
 function momentKey(call: string, phase: SnapshotPhase): string {
@@ -208,6 +211,8 @@ class WorkerSnapshots {
   bytes = 0;
   /** How many snapshots it let go: a page rendered before one went may no longer be what renders. */
   removals = 0;
+  /** How many child frames' snapshots it kept: a page rendered before one came may show its frames as they were. */
+  frameAdds = 0;
 
   remember(moment: string, why: LetGo): void {
     this.letGo.delete(moment);
@@ -239,7 +244,7 @@ function parsedSnapshot(held: HeldSnapshot): TraceFrameSnapshot | null {
     snapshotName: `${held.phase}@${held.call}`,
     pageId: held.page,
     frameId: held.frame,
-    isMainFrame: true,
+    isMainFrame: held.main,
   };
 }
 
@@ -256,13 +261,49 @@ function lazySnapshot(held: HeldSnapshot): TraceFrameSnapshot {
     snapshotName: `${held.phase}@${held.call}`,
     pageId: held.page,
     frameId: held.frame,
-    isMainFrame: true,
+    isMainFrame: held.main,
     get html() {
       if (!read) html = parsedSnapshot(held)?.html;
       read = true;
       return html;
     },
   };
+}
+
+/**
+ * A frame's chain by place in its frame, from its first snapshot held (`MAX_CHAIN_SPAN` back at most) to `last`, which
+ * reads as `shown`: a place the store does not hold stays empty, and a reference to it does not resolve. Each snapshot
+ * placed joins `named`, whose resources the page inlines.
+ */
+function chainUpTo(
+  chain: Chain,
+  last: HeldSnapshot,
+  named: HeldSnapshot[],
+  shown: TraceFrameSnapshot,
+): TraceFrameSnapshot[] {
+  let lowest = last.index;
+  for (const index of chain.snapshots.keys()) lowest = Math.min(lowest, index);
+  const first = Math.max(lowest, last.index - MAX_CHAIN_SPAN);
+  const list: TraceFrameSnapshot[] = [];
+  for (let index = first; index <= last.index; index++) {
+    list.push({ frameId: last.frame, isMainFrame: last.main, html: undefined });
+  }
+  for (const held of chain.snapshots.values()) {
+    if (held.index < first || held.index > last.index) continue;
+    named.push(held);
+    list[held.index - first] = held === last ? shown : lazySnapshot(held);
+  }
+  return list;
+}
+
+/** Whether a frame's chain renders its snapshot `name` with every reference resolved, within a render's budget. */
+function rendersWhole(chain: TraceFrameSnapshot[], name: string): boolean {
+  let whole = true;
+  const html = renderSnapshotHtml(chain, name, {
+    onUnresolved: () => (whole = false),
+    onTooLarge: () => (whole = false),
+  });
+  return whole && html !== null;
 }
 
 /** A viewport as a snapshot records it: whole positive pixels; null for anything else. */
@@ -302,6 +343,7 @@ interface HeldResource {
 interface CachedPage {
   target: HeldSnapshot;
   removals: number;
+  frameAdds: number;
   resourcesGone: number;
   page: LiveSnapshotPage;
   bytes: number;
@@ -334,10 +376,11 @@ export class RunInspect {
 
   /**
    * Keep a worker's snapshot (`worker`, its `liveWorkerKey`), within the bounds: `kept` when it is one the store did
-   * not hold, of a page's main frame, which its watches then hear of.
+   * not hold, of a page's main frame, which its watches then hear of; `kept-frame` for a child frame's, which a page
+   * renders inside the iframe that shows it.
    */
   addSnapshot(worker: string, snapshot: LiveSnapshot & { data: Uint8Array; test: string | null }): InspectAdded {
-    if (this.ended || !snapshot.main) return 'ignored';
+    if (this.ended) return 'ignored';
     const store = this.workers.get(worker) ?? new WorkerSnapshots();
     this.workers.set(worker, store);
     const moment = momentKey(snapshot.call, snapshot.phase);
@@ -356,9 +399,13 @@ export class RunInspect {
     };
     chain.snapshots.set(held.index, held);
     store.order.set(held.seq, held);
-    store.moments.set(moment, held);
+    if (held.main) {
+      store.moments.set(moment, held);
+      store.letGo.delete(moment);
+    } else {
+      store.frameAdds++;
+    }
     store.frameMoments.add(`${held.frame}\n${moment}`);
-    store.letGo.delete(moment);
     store.bytes += bytes;
     this.order.set(held.seq, held);
     this.snapshotBytes += bytes;
@@ -369,7 +416,8 @@ export class RunInspect {
     while (this.snapshotBytes > MAX_RUN_SNAPSHOTS || this.order.size > MAX_RUN_SNAPSHOT_COUNT) {
       this.remove(this.order.values().next().value!, 'bounds');
     }
-    return store.order.has(held.seq) ? 'kept' : 'ignored';
+    if (!store.order.has(held.seq)) return 'ignored';
+    return held.main ? 'kept' : 'kept-frame';
   }
 
   /** Keep a resource, within the bounds; one the store holds already is used again. */
@@ -432,20 +480,23 @@ export class RunInspect {
     return this.traces.get(worker) ?? null;
   }
 
-  /** The snapshots kept of a worker, in the order they came, as its watches hear them. */
+  /** The main-frame snapshots kept of a worker, in the order they came, as its watches hear them. */
   heard(worker: string): HeardSnapshot[] {
-    return [...(this.workers.get(worker)?.order.values() ?? [])].map((held) => ({
-      call: held.call,
-      title: held.title,
-      phase: held.phase,
-      page: held.page,
-      frame: held.frame,
-      main: held.main,
-      full: held.full,
-      index: held.index,
-      at: held.at,
-      test: held.test,
-    }));
+    const held = [...(this.workers.get(worker)?.order.values() ?? [])];
+    return held
+      .filter((snapshot) => snapshot.main)
+      .map((held) => ({
+        call: held.call,
+        title: held.title,
+        phase: held.phase,
+        page: held.page,
+        frame: held.frame,
+        main: held.main,
+        full: held.full,
+        index: held.index,
+        at: held.at,
+        test: held.test,
+      }));
   }
 
   /** How many bytes of snapshots, of resources and of pages kept rendered the store holds, and how many of each. */
@@ -495,16 +546,19 @@ export class RunInspect {
     if (
       cached?.target === target &&
       cached.removals === store.removals &&
+      cached.frameAdds === store.frameAdds &&
       cached.resourcesGone === this.resourcesGone
     ) {
       this.pages.delete(key);
       this.pages.set(key, cached);
       return cached.page;
     }
-    const removals = store.removals;
+    const { removals, frameAdds } = store;
     const resourcesGone = this.resourcesGone;
-    const page = await this.renderNow(target);
-    if (!('status' in page)) this.keepPage(key, { target, removals, resourcesGone, page, bytes: 2 * page.html.length });
+    const page = await this.renderNow(store, target);
+    if (!('status' in page)) {
+      this.keepPage(key, { target, removals, frameAdds, resourcesGone, page, bytes: 2 * page.html.length });
+    }
     return page;
   }
 
@@ -593,9 +647,15 @@ export class RunInspect {
     const chain = held.chain;
     if (chain.snapshots.get(held.index) === held) chain.snapshots.delete(held.index);
     if (held.full && chain.start === 'full') chain.start = 'let-go';
-    if (!chain.snapshots.size) store.chains.get(held.frame)?.all.delete(chain);
-    // A chain whose start never came says so of its snapshots, whatever let them go.
-    store.remember(moment, why === 'bounds' && chain.start === 'unsent' ? 'unsent' : why);
+    if (!chain.snapshots.size) {
+      const frame = store.chains.get(held.frame);
+      frame?.all.delete(chain);
+      // A child frame that holds nothing goes whole; a main frame keeps its chain's start, which says why a page went.
+      if (frame && !held.main && !frame.all.size && !frame.latest.snapshots.size) store.chains.delete(held.frame);
+    }
+    // A chain whose start never came says so of its snapshots, whatever let them go. A child frame's moment is its
+    // page's, which says why of its own.
+    if (held.main) store.remember(moment, why === 'bounds' && chain.start === 'unsent' ? 'unsent' : why);
   }
 
   private dropResources(): void {
@@ -635,47 +695,78 @@ export class RunInspect {
     }
   }
 
-  /** Render a snapshot from its chain, saying why not when it does not render. */
-  private async renderNow(target: HeldSnapshot): Promise<LiveSnapshotPage | LiveSnapshotRefusal> {
-    const chain = target.chain;
-    let lowest = target.index;
-    for (const index of chain.snapshots.keys()) lowest = Math.min(lowest, index);
-    // The chain by place in its frame, from its first snapshot held to the one rendered: a place the store does not
-    // hold stays empty, and a reference to it does not resolve.
-    const first = Math.max(lowest, target.index - MAX_CHAIN_SPAN);
-    const parsed: TraceFrameSnapshot[] = [];
-    for (let index = first; index <= target.index; index++) {
-      parsed.push({ frameId: target.frame, isMainFrame: true, html: undefined });
-    }
+  /**
+   * Render a snapshot from its chain, its page's child frames from theirs (each frame's snapshot of the same moment,
+   * else its latest one before it), saying why not when it does not render.
+   */
+  private async renderNow(
+    store: WorkerSnapshots,
+    target: HeldSnapshot,
+  ): Promise<LiveSnapshotPage | LiveSnapshotRefusal> {
     const rendered = parsedSnapshot(target);
     if (!rendered?.snapshotName) return { status: 410, message: this.words.unreadable };
     const named: HeldSnapshot[] = [];
-    for (const held of chain.snapshots.values()) {
-      if (held.index < first || held.index > target.index) continue;
-      named.push(held);
-      parsed[held.index - first] = held === target ? rendered : lazySnapshot(held);
+    const page = chainUpTo(target.chain, target, named, rendered);
+    // The child frames of the page, each by its snapshot of the same moment, else its latest before it: the most recent
+    // first, `MAX_RENDERED_CHILD_FRAMES` at most, and only one whose chain renders whole on its own.
+    const candidates: HeldSnapshot[] = [];
+    for (const [frame, { all }] of store.chains) {
+      if (frame === target.frame) continue;
+      let upTo: HeldSnapshot | null = null;
+      for (const chain of all) {
+        for (const held of chain.snapshots.values()) {
+          if (held.page !== target.page || held.main) continue;
+          const sameMoment = held.call === target.call && held.phase === target.phase;
+          if ((sameMoment || held.at <= target.at) && (!upTo || held.index > upTo.index)) upTo = held;
+        }
+      }
+      if (upTo) candidates.push(upTo);
     }
-    const gap = { status: 410 as const, message: chain.start === 'let-go' ? this.words.gone : this.words.unsent };
-    let unresolved = false;
+    candidates.sort((a, b) => b.at - a.at || b.seq - a.seq);
+    // Each child frame's chain comes before the page's, so a child's snapshot taken before the page's reads as earlier.
+    const parsed: TraceFrameSnapshot[] = [];
+    let frames = 0;
+    for (const upTo of candidates) {
+      if (frames >= MAX_RENDERED_CHILD_FRAMES) break;
+      const ownNamed: HeldSnapshot[] = [];
+      const own = chainUpTo(upTo.chain, upTo, ownNamed, lazySnapshot(upTo));
+      if (!rendersWhole(own, `${upTo.phase}@${upTo.call}`)) continue;
+      frames++;
+      parsed.push(...own);
+      named.push(...ownNamed);
+    }
+    parsed.push(...page);
+    const gap = {
+      status: 410 as const,
+      message: target.chain.start === 'let-go' ? this.words.gone : this.words.unsent,
+    };
     let tooLarge = false;
-    const sanitized = renderSanitizedSnapshot(
-      parsed,
-      rendered.snapshotName,
-      DOM_SNAPSHOT_CAP_CHARS,
-      { keepInlineImages: true },
-      () => (unresolved = true),
-      () => (tooLarge = true),
-    );
+    const render = (list: TraceFrameSnapshot[], childFrames: boolean) => {
+      let unresolved = false;
+      const html = renderSanitizedSnapshot(
+        list,
+        rendered.snapshotName!,
+        DOM_SNAPSHOT_CAP_CHARS,
+        { keepInlineImages: true, childFrames },
+        () => (unresolved = true),
+        () => (tooLarge = true),
+      );
+      return { html, unresolved };
+    };
+    // Past the render's budget with its frames, the page renders as its own chain holds it.
+    let framed = frames > 0 ? render(parsed, true) : null;
+    if (!framed?.html || framed.unresolved) framed = render(page, false);
+    const sanitized = framed.html;
     if (!sanitized && tooLarge) return { status: 410, message: this.words.tooLarge };
-    if (!sanitized || unresolved) return gap;
+    if (!sanitized || framed.unresolved) return gap;
     const viewport = viewportOf(rendered.viewport);
     target.viewport = viewport;
     const frameUrl = typeof rendered.frameUrl === 'string' ? rendered.frameUrl : undefined;
-    const page = await inlineSnapshotAssets(
+    const inlined = await inlineSnapshotAssets(
       { status: 'ok', html: sanitized.html, ...(viewport ? { viewport } : {}), ...(frameUrl ? { frameUrl } : {}) },
       this.assets(named),
     );
-    return { html: stripNetworkReferences(page.html ?? sanitized.html), viewport };
+    return { html: stripNetworkReferences(inlined.html ?? sanitized.html), viewport };
   }
 
   /** Why the store holds no snapshot of a call's moment of a worker: it let it go, saying why, or never had it. */

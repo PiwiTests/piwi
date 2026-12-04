@@ -377,7 +377,7 @@ describe('the reader of a lane’s trace, on a trace written by hand', () => {
     own.reader.close();
   });
 
-  it('says a trace takes no DOM snapshots once its calls came with none, and keeps nothing of another frame', async () => {
+  it('says a trace takes no DOM snapshots once its calls came with none, and tells nothing of another frame', async () => {
     const traces = path.join(root, 'none', 'traces');
     fs.mkdirSync(traces, { recursive: true });
     fs.writeFileSync(
@@ -499,6 +499,43 @@ describe('the secrets a trace’s fields held', () => {
     );
     const { html } = await shown(traces, 'c@1', (own) => own.reader.turn());
     expect(html).not.toContain(PASSWORD);
+  });
+
+  it('are hidden in a child frame its page renders inside the iframe, which its watches do not hear of', async () => {
+    const traces = path.join(root, 'child-frame', 'traces');
+    fs.mkdirSync(traces, { recursive: true });
+    fs.writeFileSync(
+      path.join(traces, 't1.trace'),
+      [
+        beforeLine('c@1', 'fill', { selector: 'iframe >> internal:control=enter-frame >> #f1', value: PASSWORD }),
+        snapshotLine(
+          'c@1',
+          'after',
+          [
+            'HTML',
+            {},
+            ['BODY', {}, ['LABEL', { for: 'f1' }, 'PIN'], ['INPUT', { id: 'f1', __playwright_value_: PASSWORD }]],
+          ],
+          'frame@2',
+          'page@1',
+          false,
+        ),
+        snapshotLine('c@1', 'after', [
+          'HTML',
+          {},
+          ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@2' }], ['P', {}, `Code: ${PASSWORD}`]],
+        ]),
+        '',
+      ].join('\n'),
+    );
+    let kept: DesktopInspectNotice[] = [];
+    const { html } = await shown(traces, 'c@1', async (own) => {
+      await own.reader.turn();
+      kept = own.kept;
+    });
+    expect(html).toContain('data-piwi-frame-html="&lt;html&gt;&lt;body&gt;&lt;label for=&quot;f1&quot;&gt;PIN');
+    expect(html).not.toContain(PASSWORD);
+    expect(kept.map((notice) => notice.frame)).toEqual(['frame@1']);
   });
 
   it('stop the main frame’s pages, saying why, while a frame in it cannot be read whole', async () => {

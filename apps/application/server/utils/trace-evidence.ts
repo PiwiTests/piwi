@@ -63,6 +63,7 @@ import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallL
 import type { AttemptCallLogs } from '#shared/attempt-diff';
 import type { TimelineTrace } from '#shared/failure-timeline';
 import { safeStorageSegment } from './sanitize-filename';
+import { MAX_TRACE_ATTACHMENT_BYTES } from './trace-attachment-type';
 import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
 
 /** Path of the execution's stored (slim) trace blob, or null when no trace was uploaded. */
@@ -602,6 +603,32 @@ export async function getTraceActionFromBlob(
     readSource: bundle.readSource,
     knownTestFilePath,
   });
+}
+
+/**
+ * The body of an attachment an action of a stored trace made and the trace keeps (`attachments/<sha1>`), with the
+ * type the action gave it: only one the trace's actions list is served. Null when the trace keeps no such body, or
+ * one past `MAX_TRACE_ATTACHMENT_BYTES`.
+ */
+export async function getTraceAttachmentFromBlob(
+  blobPath: string,
+  sha1: string,
+): Promise<{ bytes: Buffer; contentType: string } | null> {
+  const bundle = await loadTraceBundle(blobPath);
+  let listed: { contentType: string } | undefined;
+  for (const action of bundle?.parsed?.actions ?? []) {
+    listed ??= action.attachments?.find((attachment) => attachment.sha1 === sha1);
+    if (listed) break;
+  }
+  if (!listed) return null;
+  const archive = await readTraceArchive(blobPath);
+  const meta = archive?.metas.find((m) => m.name === `attachments/${sha1}`);
+  if (!archive || !meta || meta.uncompressedSize > MAX_TRACE_ATTACHMENT_BYTES) return null;
+  try {
+    return { bytes: await decompressEntry(archive.zip, meta), contentType: listed.contentType };
+  } catch {
+    return null;
+  }
 }
 
 /** A single snapshot file served out of the trace: raw bytes plus the content type to send. */

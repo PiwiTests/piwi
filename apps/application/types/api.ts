@@ -916,7 +916,10 @@ export interface TraceModelAction {
   error?: string;
   /** Where the test called it, as the trace records it: an absolute path on the machine that ran the test. */
   location?: { file: string; line: number; column: number };
-  /** The attachments it made (`testInfo.attach`): their names and types; their bodies are the execution's files. */
+  /**
+   * The attachments it made (`testInfo.attach`): their names and types; their bodies are the execution's files, else the
+   * trace's own copy (`sha1`).
+   */
   attachments?: TraceActionAttachment[];
   /**
    * Where it acted at its input, in viewport pixels: the box of the element it acted on and the point the mouse went
@@ -1077,6 +1080,8 @@ export interface TraceAssertion {
 export interface TraceActionAttachment {
   name: string;
   contentType: string;
+  /** The body the trace keeps, by its name in the trace (`attachments/<sha1>`); absent when it keeps none. */
+  sha1?: string;
 }
 
 /** One request from the trace's HAR-like network stream (headers masked server-side). */

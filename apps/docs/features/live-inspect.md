@@ -101,7 +101,7 @@ Inspect says why:
 
 ## Limits
 
-- **The test's `page`, its main frame.** An iframe's content is not shown, nor another page of the test.
+- **The test's `page`**, its iframes included. Another page of the test is not shown.
 - **A worker of an older reporter** sends no page: Inspect waits for one.
 - **A trace's snapshots, not the live page.** A page shows what Playwright recorded at a call: an element that
   appears between two calls shows at the next.
