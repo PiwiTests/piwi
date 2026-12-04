@@ -16,6 +16,7 @@ import {
   type LiveStop,
 } from '@piwitests/core/live-view';
 import type { LiveSnapshot } from '@piwitests/core/live-inspect';
+import { liveTraceLinesHeader } from '@piwitests/core/live-trace';
 import { parseRunToHub, type RunToHub } from '@piwitests/core/run-channel';
 import { detectCi } from '../../../packages/reporter/src/internal/support/ci';
 import { PROJECT } from '#shared/test-project-names';
@@ -1373,6 +1374,57 @@ test.describe('Live view of a run', () => {
       // Inspect closed: the worker is no longer asked for snapshots.
       await panel.getByRole('button', { name: 'Inspect', exact: true }).click();
       await expect.poll(inspects, { timeout: 10_000 }).toBe(false);
+
+      // The trace view of the test so far, Inspect open again: built from the trace lines the worker sends while it is
+      // open, each call's page Inspect's.
+      await panel.getByRole('button', { name: 'Inspect', exact: true }).click();
+      await expect.poll(inspects, { timeout: 10_000 }).toBe(true);
+      expect(
+        worker
+          .heard()
+          .filter((message) => message.type === 'view')
+          .at(-1)?.trace,
+      ).toBe(true);
+      const lines = [
+        { version: 8, type: 'context-options', wallTime: Date.now() - 5000, monotonicTime: 0, options: {} },
+        ...[1, 2, 3, 4].flatMap((n) => [
+          {
+            type: 'before',
+            callId: `call@${n}`,
+            startTime: n * 100,
+            class: 'Frame',
+            method: 'click',
+            apiName: 'locator.click',
+            title: `Click getByRole('button', { name: 'Step call@${n}' })`,
+            pageId: 'page@1',
+          },
+          ...(n === 3 ? ['before', 'after'] : ['before']).map((phase) => ({
+            type: 'frame-snapshot',
+            snapshot: { callId: `call@${n}`, phase, pageId: 'page@1', frameId: 'frame@1', timestamp: n * 100 },
+          })),
+          ...(n < 4 ? [{ type: 'after', callId: `call@${n}`, endTime: n * 100 + 50 }] : []),
+        ]),
+      ];
+      await panel.getByTestId('live-trace-open').click();
+      await expect(page).toHaveURL(/\/test-runs\/\d+\/live-trace\?worker=0/);
+      // The page's own watch has Inspect open: the worker sends its lines to it.
+      await expect(page.getByTestId('live-trace-none')).toContainText('No action of this worker', { timeout: 30_000 });
+      await expect.poll(inspects, { timeout: 10_000 }).toBe(true);
+      await send(
+        liveTraceLinesHeader(id, { stream: 1, file: 'trace', from: 0 }, title),
+        Buffer.from(`${lines.map((line) => JSON.stringify(line)).join('\n')}\n`),
+      );
+      await expect(page.getByText("Click getByRole('button', { name: 'Step call@4' })").first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await page.getByText("Click getByRole('button', { name: 'Step call@3' })").first().click();
+      await expect(
+        page
+          .locator('iframe')
+          .first()
+          .contentFrame()
+          .getByRole('heading', { name: /^(Paying|Paid)$/ }),
+      ).toBeVisible({ timeout: 15_000 });
     } finally {
       await run.end();
     }

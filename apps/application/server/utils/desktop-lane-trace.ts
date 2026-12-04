@@ -6,17 +6,21 @@
  * open on the lane, whose page pane reads Inspect's pages: those keep the reporter's secret removal, so the model offers
  * the DOM alone, never a screenshot or a tree. Nothing is written: the latest reads are kept in memory
  * (`MAX_KEPT_READS`), each until its files grow, its lane runs another test or none, or nobody read it for
- * `KEPT_IDLE_MS`. A read that took long is answered again for a while (`REUSE_COST_FACTOR`), so a large trace is not
- * parsed again on every look, and the routes asking at once share one read. A trace past `MAX_LANE_TRACE_BYTES` is not
+ * `KEPT_IDLE_MS`. A read is answered again for a while though its trace grew (`rereadsRunningTrace`), so a large trace is
+ * not parsed again on every look, and the routes asking at once share one read. A trace past `MAX_LANE_TRACE_BYTES` is not
  * read, saying why.
  */
 import * as path from 'node:path';
 import type { LaneTrace } from '@piwitests/editor/run-host';
-import { parseTraceTexts, type ParsedTraceData } from './trace-events';
-import { buildTraceNetwork, parseNetworkTexts, type TraceResourceSnapshot } from './trace-insights';
-import { buildTraceActionDetails, buildTraceModel } from './trace-model';
+import {
+  buildRunningTrace,
+  rereadsRunningTrace,
+  runningTraceAction,
+  runningTraceNetwork,
+  type RunningTraceRead,
+} from './running-trace';
 import { desktopAttemptFiles, openDesktopTraceFile, sameDesktopTraceFolder } from './desktop-inspect';
-import type { TraceActionResponse, TraceModel, TraceNetworkResponse } from '~~/types/api';
+import type { TraceActionResponse, TraceNetworkResponse } from '~~/types/api';
 
 const MB = 1024 * 1024;
 /** The most bytes of a running test's trace files read for its trace view, its network files included. */
@@ -25,16 +29,9 @@ export const MAX_LANE_TRACE_BYTES = 96 * MB;
 const MAX_KEPT_READS = 2;
 /** How long a read nobody asks for is kept. */
 export const KEPT_IDLE_MS = 10_000;
-/** A read that took over `SLOW_READ_MS` is answered again, though its trace grew, for this many times its cost. */
-const REUSE_COST_FACTOR = 4;
-const SLOW_READ_MS = 250;
 
 /** What the trace view of a lane reads of its running test's trace so far. */
-export interface LaneTraceRead {
-  parsed: ParsedTraceData;
-  network: TraceResourceSnapshot[];
-  model: TraceModel;
-}
+export type LaneTraceRead = RunningTraceRead;
 
 /** Why a lane's trace cannot be read now, in a sentence that names no file. */
 export interface LaneTraceRefusal {
@@ -151,7 +148,7 @@ async function readLaneTraceNow(trace: Pick<LaneTrace, 'traces' | 'base'>, key: 
   }
   const signature = sizes.join(',');
   const known = kept.get(key);
-  const recent = known && known.cost > SLOW_READ_MS && started - known.at < known.cost * REUSE_COST_FACTOR;
+  const recent = known && !rereadsRunningTrace(known, started);
   if (known && (known.signature === signature || recent)) {
     keep(key, known);
     return known.read;
@@ -169,15 +166,8 @@ async function readLaneTraceNow(trace: Pick<LaneTrace, 'traces' | 'base'>, key: 
     const text = await readFile(file.name, size);
     if (text !== null) (file.network ? networkTexts : traceTexts).push(text);
   }
-  const parsed = parseTraceTexts(traceTexts);
-  if (parsed.actions.length === 0) return { status: 404, message: LANE_TRACE_EMPTY };
-  const network = parseNetworkTexts(networkTexts);
-  const built = buildTraceModel(parsed, { network, stacks: null, embedsSources: false });
-  const model: TraceModel = {
-    ...built,
-    actions: built.actions.map((action) => ({ ...action, has: { ...action.has, aria: [], screen: [] } })),
-  };
-  const read: LaneTraceRead = { parsed, network, model };
+  const read = buildRunningTrace(traceTexts, networkTexts);
+  if (!read) return { status: 404, message: LANE_TRACE_EMPTY };
   const now = Date.now();
   keep(key, { signature, read, at: now, cost: now - started });
   return read;
@@ -185,17 +175,12 @@ async function readLaneTraceNow(trace: Pick<LaneTrace, 'traces' | 'base'>, key: 
 
 /** One action of a lane's trace so far in detail, as a stored trace's `trace-action` answers it. */
 export function laneTraceAction(read: LaneTraceRead, id: string): Promise<TraceActionResponse> {
-  return buildTraceActionDetails(read.parsed, read.model, id, { stacks: null, readSource: async () => null });
+  return runningTraceAction(read, id);
 }
 
 /** The requests of a lane's trace so far, as a stored trace's `trace-network` answers them, with no body to read. */
 export function laneTraceNetwork(read: LaneTraceRead): TraceNetworkResponse {
-  const network = buildTraceNetwork(read.parsed, read.network);
-  if (!network.requests) return network;
-  return {
-    ...network,
-    requests: network.requests.map(({ bodySha1: _body, ...request }) => ({ ...request, bodyPreviewable: false })),
-  };
+  return runningTraceNetwork(read);
 }
 
 /** What a lane's trace is read through: the window's Inspect of the lane, and the lane's checked trace file. */

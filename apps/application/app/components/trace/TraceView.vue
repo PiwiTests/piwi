@@ -48,6 +48,19 @@ const props = withDefaults(
   },
 );
 
+// ── Pane sizes ───────────────────────────────────────────────────────────────
+// From `lg` up the view fills the panel's height and each pane scrolls on its own, the page never. The action list's
+// width (from `lg` up) and the page pane's height (from `sm` up, leaving the details 12rem from `lg` up) are set by
+// their handles and kept for the next trace, in rem. Below `lg` the panes stack and the page scrolls as one document.
+const LIST_WIDTH = { min: 14, initial: 24, max: 48 } as const;
+const PAGE_HEIGHT = { min: 12, initial: 32, max: 80 } as const;
+const listWidth = useLocalStorage<number>('piwi-trace-list-width', LIST_WIDTH.initial, { initOnMounted: true });
+const pageHeight = useLocalStorage<number>('piwi-trace-page-height', PAGE_HEIGHT.initial, { initOnMounted: true });
+const paneSizes = computed(() => ({
+  '--trace-list': `${listWidth.value}rem`,
+  '--trace-page': `${pageHeight.value}rem`,
+}));
+
 const route = useRoute();
 const router = useRouter();
 /** What the address asks the view to show: the action, the moment and view of its page, the details tab, the locator. */
@@ -288,93 +301,121 @@ const viewport = computed(() => {
 </script>
 
 <template>
-  <div
-    v-if="showAxis && timeline && axisLanes"
-    class="rounded-lg border border-default bg-default p-3 max-sm:rounded-none max-sm:border-x-0"
-    data-shot="trace-view-axis"
-  >
-    <div v-if="resourceRows.length > 0" class="mb-2 flex items-center gap-2">
-      <TimelineToggle
-        v-model="showResources"
-        data-testid="timeline-resources-toggle"
-        icon="i-lucide-cpu"
-        label="Resources"
-        title-on="Hide the CPU, memory and open pages of the worker that ran the test"
-        title-off="Show the CPU, memory and open pages of the worker that ran the test"
-      />
-    </div>
-    <TimelineAxis
-      :timeline="timeline"
-      :lanes="axisLanes"
-      :domain="domain"
-      :shade="shade"
-      :frames="screenFrames"
-      :resources="shownResourceRows"
-      :hot-item-id="selectedItemId"
-      :display-location="displayLocation"
-      screen-lane-action="select the action running at that moment"
-      :from-start="!failed"
-      @zoom="zoom = $event"
-      @reveal="revealItem"
-      @open-frame="openFrame"
-      @hover="previewItem"
-    />
-    <p
-      v-if="resourcesOn && resourceFactsText"
-      data-testid="timeline-resources-facts"
-      class="mt-2 text-xs text-muted tabular-nums"
+  <div class="flex flex-col gap-1.5 lg:min-h-0 lg:flex-1" :style="paneSizes">
+    <div
+      v-if="showAxis && timeline && axisLanes"
+      class="shrink-0 rounded-lg border border-default bg-default p-2 max-sm:rounded-none max-sm:border-x-0"
+      data-shot="trace-view-axis"
     >
-      {{ resourceFactsText }}
-    </p>
-  </div>
+      <div v-if="resourceRows.length > 0" class="mb-2 flex items-center gap-2">
+        <TimelineToggle
+          v-model="showResources"
+          data-testid="timeline-resources-toggle"
+          icon="i-lucide-cpu"
+          label="Resources"
+          title-on="Hide the CPU, memory and open pages of the worker that ran the test"
+          title-off="Show the CPU, memory and open pages of the worker that ran the test"
+        />
+      </div>
+      <TimelineAxis
+        :timeline="timeline"
+        :lanes="axisLanes"
+        :domain="domain"
+        :shade="shade"
+        :frames="screenFrames"
+        :resources="shownResourceRows"
+        :hot-item-id="selectedItemId"
+        :display-location="displayLocation"
+        screen-lane-action="select the action running at that moment"
+        :from-start="!failed"
+        @zoom="zoom = $event"
+        @reveal="revealItem"
+        @open-frame="openFrame"
+        @hover="previewItem"
+      />
+      <p
+        v-if="resourcesOn && resourceFactsText"
+        data-testid="timeline-resources-facts"
+        class="mt-2 text-xs text-muted tabular-nums"
+      >
+        {{ resourceFactsText }}
+      </p>
+    </div>
 
-  <div class="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(16rem,24rem)_minmax(0,1fr)]" data-shot="trace-view">
-    <TraceActionList
-      ref="listRef"
-      :rows="rows"
-      :selected-id="selectedId"
-      :anchor="anchor"
-      class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 max-lg:max-h-[50vh] lg:sticky lg:top-0 lg:max-h-[calc(100dvh-8rem)]"
-      @select="select"
-      @hover="preview"
-    />
-    <div class="min-w-0 space-y-4">
-      <TraceActionPage
-        v-model:phase="phase"
-        v-model:view="view"
-        :source="source"
-        :test-runs-case-id="testRunsCaseId"
-        :action="previewed ?? selected"
-        :previewing="!!previewed"
-        :views="pageViews"
-        :viewport="viewport"
-        :model="model"
-        :locate="locate"
-        class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
-        @select="listRef?.reveal($event)"
-        @located="located = $event"
-        @locatable="locatable = $event"
-      />
-      <TraceActionDetails
-        v-model:tab="tab"
-        v-model:locator="locatorText"
-        v-model:locator-index="locatorIndex"
-        :located="located"
-        :locatable="locatable"
-        :source="source"
-        :test-runs-case-id="testRunsCaseId"
-        :model="model"
-        :action="selected"
-        :anchor="anchor"
-        :range="range"
-        :run-id="runId"
-        :attachments="attachments"
-        :project-key="projectKey"
-        :project-name="projectName"
-        class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0"
-        @select="listRef?.reveal($event)"
-        @show-dom="view = 'dom'"
-      />
+    <div
+      class="grid grid-cols-1 gap-1.5 lg:min-h-0 lg:flex-1 lg:grid-cols-[var(--trace-list)_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]"
+      data-shot="trace-view"
+    >
+      <div class="relative min-w-0 lg:min-h-0">
+        <TraceActionList
+          ref="listRef"
+          :rows="rows"
+          :selected-id="selectedId"
+          :anchor="anchor"
+          class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 max-lg:max-h-[50vh] lg:h-full"
+          @select="select"
+          @hover="preview"
+        />
+        <ResizeHandle
+          v-model:size="listWidth"
+          :min="LIST_WIDTH.min"
+          :max="LIST_WIDTH.max"
+          :initial="LIST_WIDTH.initial"
+          label="Resize the action list"
+          axis="x"
+          class="absolute inset-y-0 -right-1.5 w-1.5 rounded-full max-lg:hidden"
+          data-testid="trace-list-resize"
+        />
+      </div>
+      <div class="flex min-w-0 flex-col lg:min-h-0">
+        <TraceActionPage
+          v-model:phase="phase"
+          v-model:view="view"
+          :source="source"
+          :test-runs-case-id="testRunsCaseId"
+          :action="previewed ?? selected"
+          :previewing="!!previewed"
+          :views="pageViews"
+          :viewport="viewport"
+          :model="model"
+          :locate="locate"
+          class="shrink-0 rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 sm:h-(--trace-page) lg:h-[min(var(--trace-page),calc(100%-12.375rem))]"
+          @select="listRef?.reveal($event)"
+          @located="located = $event"
+          @locatable="locatable = $event"
+        />
+        <ResizeHandle
+          v-model:size="pageHeight"
+          :min="PAGE_HEIGHT.min"
+          :max="PAGE_HEIGHT.max"
+          :initial="PAGE_HEIGHT.initial"
+          label="Resize the page"
+          axis="y"
+          measure="previous"
+          class="h-1.5 shrink-0 rounded-full max-sm:invisible"
+          data-testid="trace-page-resize"
+        />
+        <TraceActionDetails
+          v-model:tab="tab"
+          v-model:locator="locatorText"
+          v-model:locator-index="locatorIndex"
+          :located="located"
+          :locatable="locatable"
+          :source="source"
+          :test-runs-case-id="testRunsCaseId"
+          :model="model"
+          :action="selected"
+          :anchor="anchor"
+          :range="range"
+          :run-id="runId"
+          :attachments="attachments"
+          :project-key="projectKey"
+          :project-name="projectName"
+          class="rounded-lg border border-default bg-default max-sm:rounded-none max-sm:border-x-0 lg:min-h-0 lg:flex-1"
+          @select="listRef?.reveal($event)"
+          @show-dom="view = 'dom'"
+        />
+      </div>
     </div>
   </div>
 </template>

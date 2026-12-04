@@ -24,6 +24,7 @@ import {
   type WorkerToInstance,
 } from '@piwitests/core/live-view';
 import { MAX_RESOURCE_BYTES, MAX_SNAPSHOT_BYTES, SNAPSHOTS_PER_SECOND } from '@piwitests/core/live-inspect';
+import { MAX_LIVE_TRACE_BYTES } from '@piwitests/core/live-trace';
 import {
   LANE_LAYERS,
   LANE_TEXTS_PER_SECOND,
@@ -47,7 +48,14 @@ import type { DbClient } from '../database';
 import { projects, testRuns } from '../database/schema';
 import { apiError } from './api-error';
 import type { EventStreamSink } from './event-stream';
-import { InspectBudget, MAX_INSPECT_BYTES, RunInspect, SNAPSHOT_MASKED, type HeardSnapshot } from './live-inspect';
+import {
+  InspectBudget,
+  MAX_INSPECT_BYTES,
+  MAX_RUN_TRACE_BYTES,
+  RunInspect,
+  SNAPSHOT_MASKED,
+  type HeardSnapshot,
+} from './live-inspect';
 import { runEventBus, type GlobalRunEvent } from './run-events';
 import { timingSafeEqualStr } from './timing-safe';
 
@@ -359,7 +367,7 @@ export interface LiveViewCounts {
 type PendingKind = 'image' | 'call-log' | 'text';
 
 /** Why a relay refused. */
-export type LiveViewRefusal = { status: 403 | 404 | 409 | 410 | 429 | 503; message: string };
+export type LiveViewRefusal = { status: 403 | 404 | 409 | 410 | 413 | 429 | 503; message: string };
 
 /**
  * What a watch shows, as its page hears it after a change: the full view as the page asked it (null for none, or once
@@ -733,6 +741,35 @@ export class LiveViewRelay {
         this.deliverLayer(link, 'filmstrip', { ...message, ...idOf(link.id) });
         return null;
       }
+      case 'trace-lines': {
+        if (![...link.viewers].some((viewer) => viewer.inspect)) {
+          return { status: 409, message: 'No watch has Inspect open on this worker: it sends no trace.' };
+        }
+        if (this.masked(run)) return { status: 409, message: SNAPSHOT_MASKED };
+        run.inspect ??= new RunInspect(this.inspectBudget);
+        if ('refused' in message) {
+          run.inspect.refuseTraceLines(liveWorkerKey(link.id), message.stream, message.refused);
+          return null;
+        }
+        if (!run.inspectBytes.take(message.text.length)) {
+          const most = MAX_INSPECT_BYTES_PER_RUN / MB;
+          return { status: 429, message: `The workers of a run send ${most} MB of pages a second at most.` };
+        }
+        const added = run.inspect.addTraceLines(liveWorkerKey(link.id), message.at, message.text);
+        if (added === 'out-of-order') {
+          return { status: 409, message: 'These trace lines do not follow those the instance keeps of their file.' };
+        }
+        if (added === 'too-large') {
+          return { status: 413, message: `The instance keeps ${MAX_LIVE_TRACE_BYTES / MB} MB of a test’s trace.` };
+        }
+        if (added === 'full') {
+          return {
+            status: 503,
+            message: `This instance keeps ${MAX_RUN_TRACE_BYTES / MB} MB of a run’s trace lines and ${MAX_INSPECT_BYTES / MB} MB of live runs’ pages at most: more as tests end.`,
+          };
+        }
+        return null;
+      }
       case 'snapshot':
       case 'resource': {
         if (![...link.viewers].some((viewer) => viewer.inspect)) {
@@ -768,10 +805,9 @@ export class LiveViewRelay {
                 test: message.test,
               });
         if (added === 'full') {
-          const most = MAX_INSPECT_BYTES / MB;
           return {
             status: 503,
-            message: `This instance keeps ${most} MB of live runs’ pages at most: more as runs end.`,
+            message: `This instance keeps ${MAX_RUN_TRACE_BYTES / MB} MB of a run’s trace lines and ${MAX_INSPECT_BYTES / MB} MB of live runs’ pages at most: more as tests end.`,
           };
         }
         if (added === 'kept' && message.type === 'snapshot') {
@@ -966,6 +1002,11 @@ export class LiveViewRelay {
     if (ask.inspect !== undefined && ask.inspect !== viewer.inspect) {
       viewer.inspect = ask.inspect;
       if (!viewer.inspect) viewer.notices = [];
+      // No watch has Inspect open on the worker any more: its trace lines go.
+      const shown = viewer.link;
+      if (!viewer.inspect && shown && ![...shown.viewers].some((other) => other.inspect)) {
+        run.inspect?.dropTraceLines(liveWorkerKey(shown.id));
+      }
       if (viewer.link) {
         told.add(viewer.link);
         this.tellKept(run, viewer, viewer.link);
@@ -1308,7 +1349,12 @@ export class LiveViewRelay {
 
   /** The watch shows no worker in full any more, nor waits for a lane's; what it had waiting of it goes nowhere. */
   private leaveFocus(run: RunLive, viewer: Viewer): void {
-    viewer.link?.viewers.delete(viewer);
+    const link = viewer.link;
+    link?.viewers.delete(viewer);
+    // The last watch with Inspect open on the worker left: its trace lines go.
+    if (link && viewer.inspect && ![...link.viewers].some((other) => other.inspect)) {
+      run.inspect?.dropTraceLines(liveWorkerKey(link.id));
+    }
     viewer.link = null;
     viewer.lane = null;
     viewer.focus = null;
@@ -1373,7 +1419,16 @@ export class LiveViewRelay {
     const controller = [...link.viewers].some((viewer) => viewer.controller);
     const listed = LANE_LAYERS.filter((layer) => layers.has(layer));
     const seen = view.fps ? view : { ...DEFAULT_SIZE, fps: LIVE_FRAME_FPS };
-    const asked = { ...seen, full, layers: listed, inspect, ...(controller ? { controller: true as const } : {}) };
+    // The trace view's lines go with Inspect's pages: an instance that takes them says so with every Inspect.
+    const trace = inspect;
+    const asked = {
+      ...seen,
+      full,
+      layers: listed,
+      inspect,
+      trace,
+      ...(controller ? { controller: true as const } : {}),
+    };
     const key = `${asked.width}x${asked.height}@${asked.fps}${full ? ' full' : ''} ${listed.join(',')}${inspect ? ' inspect' : ''}${controller ? ' controller' : ''}`;
     const resend = link.attached && full && link.told !== null && count <= link.told.count;
     link.attached = false;

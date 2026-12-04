@@ -699,7 +699,8 @@ async function answerQuestion(panel, answer, pick) {
 
 /**
  * Runs the **Stuck test** scenario and opens its PayPal test's lane panel from its row's **Watch**: the panel says it
- * shows no image, its call log waits on the disabled Pay button, and Inspect shows the checkout page at that click.
+ * shows no image, its call log waits on the disabled Pay button, Inspect shows the checkout page at that click, and
+ * Open in the trace view shows the test's actions.
  * `watch` attaches the checks every page of the demo gets.
  */
 async function checkDemoLiveView(browser, watch) {
@@ -743,6 +744,18 @@ async function checkDemoLiveView(browser, watch) {
         () => false,
       ),
       'Inspect shows the checkout page at the Pay click, from the demo’s trace',
+    );
+    await panel.getByTestId('live-trace-open').click();
+    check(
+      await page
+        .getByText("Click getByRole('button'")
+        .first()
+        .waitFor({ timeout: 30000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      'Open in the trace view shows the running test’s actions, from the demo’s trace',
     );
   } finally {
     await context.close();
@@ -1291,7 +1304,7 @@ async function checkDemoFlows(page) {
   await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`, {
     waitUntil: 'domcontentloaded',
   });
-  const selectedAction = page.getByRole('option', { selected: true });
+  const selectedAction = page.getByRole('treeitem', { selected: true });
   await selectedAction.waitFor({ timeout: 60000 }).catch(() => {});
   check(
     (await selectedAction.textContent().catch(() => ''))?.includes('Confirming total') === true,

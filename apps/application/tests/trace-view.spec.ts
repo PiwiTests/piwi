@@ -151,7 +151,7 @@ test.describe('Trace view', () => {
     await page.keyboard.press('Escape');
     await page.locator('[data-tour="open-trace"]').getByRole('link', { name: 'Open trace' }).click();
     await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace$`));
-    await expect(page.getByRole('option', { selected: true })).toContainText(SOFT);
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(SOFT);
   });
 
   test('opens on the first failed action, the error Playwright reports, and steps between the failed actions', async ({
@@ -159,7 +159,7 @@ test.describe('Trace view', () => {
   }) => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
-    const selected = page.getByRole('option', { selected: true });
+    const selected = page.getByRole('treeitem', { selected: true });
     await expect(selected).toContainText(SOFT);
     await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
     await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
@@ -189,7 +189,7 @@ test.describe('Trace view', () => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('Confirm');
-    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await page.getByRole('treeitem', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     const pane = page.locator('[data-shot="trace-action-page"]');
     const moment = (name: string) => pane.getByRole('button', { name, exact: true });
 
@@ -250,7 +250,7 @@ test.describe('Trace view', () => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('Confirm');
-    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await page.getByRole('treeitem', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     const pane = page.locator('[data-shot="trace-action-page"]');
     await pane.getByRole('button', { name: 'DOM' }).click();
     await pane.getByRole('button', { name: 'Before', exact: true }).click();
@@ -302,26 +302,26 @@ test.describe('Trace view', () => {
     const moment = (name: string) => pane.getByRole('button', { name, exact: true });
     const filter = page.getByRole('textbox', { name: 'Filter actions' });
     await filter.fill('Confirm');
-    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await page.getByRole('treeitem', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     await pane.getByRole('button', { name: 'Screenshot' }).click();
     await moment('Action').click();
 
     // The assertion has no input: its page after it shows, and the next click shows its input again.
     await filter.fill('toBeEnabled');
     await page
-      .getByRole('option', { name: /toBeEnabled/ })
+      .getByRole('treeitem', { name: /toBeEnabled/ })
       .first()
       .click();
     await expect(moment('Action')).toBeDisabled();
     await expect(moment('After')).toHaveAttribute('aria-pressed', 'true');
     await filter.fill('Confirm');
-    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await page.getByRole('treeitem', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     await expect(moment('Action')).toHaveAttribute('aria-pressed', 'true');
 
     // The first navigation's page before it held nothing accessible: an empty tree, not a missing one.
     await filter.fill('Navigate');
     await page
-      .getByRole('option', { name: /^Navigate/ })
+      .getByRole('treeitem', { name: /^Navigate/ })
       .first()
       .click();
     await pane.getByRole('button', { name: 'Accessibility tree' }).click();
@@ -339,7 +339,7 @@ test.describe('Trace view', () => {
     const filter = page.getByRole('textbox', { name: 'Filter actions' });
     const pick = async (text: string, option: RegExp) => {
       await filter.fill(text);
-      await page.getByRole('option', { name: option }).first().click();
+      await page.getByRole('treeitem', { name: option }).first().click();
     };
 
     // The click's log says what its locator resolved to; its source is the test's line.
@@ -371,7 +371,7 @@ test.describe('Trace view', () => {
 
     // What the step attached, which this execution kept in its trace alone.
     await pick('form-state', /Attach "form-state"/);
-    await expect(page.getByRole('option', { selected: true }).getByTestId('trace-action-attached')).toHaveAttribute(
+    await expect(page.getByRole('treeitem', { selected: true }).getByTestId('trace-action-attached')).toHaveAttribute(
       'title',
       'Attached 1 file',
     );
@@ -455,7 +455,7 @@ test.describe('Trace view', () => {
     const title = (await startedUnder.getByRole('button').textContent())!.trim();
     await startedUnder.getByRole('button').click();
     await expect(drawer).toBeHidden();
-    await expect(page.getByRole('option', { selected: true })).toContainText(title);
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(title);
     await details.getByRole('tab', { name: /^Started by this action/ }).click();
     await expect(row('/api/stock')).toHaveCount(1);
 
@@ -477,7 +477,7 @@ test.describe('Trace view', () => {
     await waitForHydration(page);
     const pane = page.locator('[data-shot="trace-action-page"]');
     const details = page.locator('[data-shot="trace-action-details"]');
-    await expect(page.getByRole('option', { selected: true })).toContainText(
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(
       "getByRole('button', { name: 'Confirm' })",
     );
     await expect(pane.getByRole('button', { name: 'Accessibility tree' })).toHaveAttribute('aria-pressed', 'true');
@@ -487,7 +487,7 @@ test.describe('Trace view', () => {
     // The address follows the selection.
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('Navigate');
     await page
-      .getByRole('option', { name: /^Navigate/ })
+      .getByRole('treeitem', { name: /^Navigate/ })
       .first()
       .click();
     await details.getByRole('tab', { name: /^Network/ }).click();
@@ -503,7 +503,7 @@ test.describe('Trace view', () => {
     await expect(step).toHaveCount(1);
     await expect(step).toHaveAttribute('href', new RegExp(`/test-run-cases/${tracedId}/trace\\?action=iqbw%40198$`));
     await step.click();
-    await expect(page.getByRole('option', { selected: true })).toContainText(HARD);
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(HARD);
   });
 
   test('leaving the view before the trace is read keeps its address off the next page', async ({ page }) => {
@@ -529,20 +529,39 @@ test.describe('Trace view', () => {
   }) => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
-    const list = page.getByRole('listbox', { name: 'Actions' });
-    const selected = page.getByRole('option', { selected: true });
+    const list = page.getByRole('tree', { name: 'Actions' });
+    const selected = page.getByRole('treeitem', { selected: true });
     await expect(selected).toContainText(SOFT);
     await list.focus();
     await page.keyboard.press('ArrowDown');
     await expect(selected).toContainText(HARD);
+    // The hooks start folded, each saying how long it ran outside what it holds; Right unfolds one, Left folds it.
     await page.keyboard.press('Home');
     await expect(selected).toContainText('Before Hooks');
+    await expect(selected).toHaveAttribute('aria-expanded', 'false');
+    await expect(selected.getByTestId('trace-action-own-time')).toContainText('own');
+    await expect(page.getByRole('treeitem', { name: /^Fixture "browserName"/ })).toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    await expect(selected).toHaveAttribute('aria-expanded', 'true');
+    await expect(selected.getByTestId('trace-action-own-time')).toHaveCount(0);
+    await page.keyboard.press('ArrowRight');
+    await expect(selected).toHaveAttribute('aria-level', '2');
+    await page.keyboard.press('ArrowLeft');
+    await expect(selected).toContainText('Before Hooks');
+    await page.keyboard.press('ArrowLeft');
+    await expect(selected).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('End');
+    await expect(selected).toContainText('Worker Cleanup');
+    await expect(selected).toHaveAttribute('aria-expanded', 'false');
+    // A click on the fold mark unfolds it without selecting another action.
+    await selected.getByTestId('trace-action-fold').click();
+    await expect(selected).toHaveAttribute('aria-expanded', 'true');
     await page.keyboard.press('End');
     await expect(selected).toContainText('Fixture "browserName"');
 
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('EMAIL');
-    await expect(page.getByRole('option')).toHaveText([/^fill the form/, /^Fill "<hidden>" getByLabel\('Email'\)/]);
-    await page.getByRole('option', { name: /getByLabel\('Email'\)/ }).click();
+    await expect(page.getByRole('treeitem')).toHaveText([/^fill the form/, /^Fill "<hidden>" getByLabel\('Email'\)/]);
+    await page.getByRole('treeitem', { name: /getByLabel\('Email'\)/ }).click();
     await expect(page.getByTestId('trace-call-title')).toContainText("getByLabel('Email')");
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('nothing like it');
     await expect(page.getByText('No action matches “nothing like it”.')).toBeVisible();
@@ -559,7 +578,7 @@ test.describe('Trace view', () => {
     await expect(page.getByText('This execution kept no trace.', { exact: false })).toHaveCount(0);
     refuse = false;
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByRole('option', { selected: true })).toContainText(SOFT);
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(SOFT);
   });
 
   test('a passing execution opens its trace view too: times read from its start, and no failure is marked', async ({
@@ -573,7 +592,7 @@ test.describe('Trace view', () => {
     await expect(axis.getByTestId('timeline-ticks').locator('text').first()).toHaveText('t+0');
     await expect(axis.getByTestId('timeline-failure-line')).toHaveCount(0);
     // Every action reads after the start, none before it.
-    const offsets = page.getByRole('option').locator('span[title^="t"]');
+    const offsets = page.getByRole('treeitem').locator('span[title^="t"]');
     await expect(offsets.first()).toBeVisible();
     for (const title of await offsets.evaluateAll((spans) => spans.map((s) => s.getAttribute('title') ?? '')))
       expect(title).toMatch(/^t\+/);
@@ -595,7 +614,7 @@ test.describe('Trace view', () => {
   }) => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
-    const selected = page.getByRole('option', { selected: true });
+    const selected = page.getByRole('treeitem', { selected: true });
     await expect(selected).toContainText(SOFT);
     await expect(page).toHaveURL(/action=/);
     const address = page.url();
@@ -603,7 +622,7 @@ test.describe('Trace view', () => {
     // The soft assertion captured no page.
     await expect(pane.locator('iframe')).toHaveCount(0);
 
-    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).hover();
+    await page.getByRole('treeitem', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).hover();
     await expect(pane.getByTestId('trace-page-preview')).toHaveText(
       "Previewing Click getByRole('button', { name: 'Confirm' })",
     );
@@ -625,7 +644,7 @@ test.describe('Trace view', () => {
     const filter = page.getByRole('textbox', { name: 'Filter actions' });
     // While the popup is open: both pages, in the one browser context; the popup's own calls name no page.
     await filter.fill('Wait for load state');
-    await page.getByRole('option', { name: /^Wait for load state/ }).click();
+    await page.getByRole('treeitem', { name: /^Wait for load state/ }).click();
     const strip = pane.getByTestId('trace-open-pages');
     await expect(strip.getByText('Context 1 · chromium', { exact: true })).toBeVisible();
     const tab = (n: number) => strip.getByRole('button', { name: new RegExp(`^Page ${n}\\b`) });
@@ -637,14 +656,14 @@ test.describe('Trace view', () => {
     // Page 1 shows its last action by then: the click that opened the popup, its page marked.
     await filter.fill('');
     await tab(1).click();
-    await expect(page.getByRole('option', { selected: true })).toContainText(
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(
       "Click getByRole('link', { name: 'Open popup' })",
     );
     await expect(tab(1)).toHaveAttribute('aria-current', 'true');
     await expect(pane.getByTestId('trace-page-url')).toContainText(/http:\/\/127\.0\.0\.1:\d+\/$/);
 
     // Once the popup has closed, one page is left: the strip lists it alone, and the address stays.
-    await page.getByRole('option', { name: /Expect "toBeEnabled"/ }).click();
+    await page.getByRole('treeitem', { name: /Expect "toBeEnabled"/ }).click();
     await expect(strip.getByRole('button')).toHaveCount(1);
     await expect(tab(1)).toHaveAttribute('aria-current', 'true');
     await expect(pane.getByTestId('trace-page-url')).toContainText('http://127.0.0.1:');
@@ -690,7 +709,7 @@ test.describe('Trace view', () => {
     await expect(pages).toContainText('All pages');
 
     // Each line of the assertion's call log with its time since the assertion began.
-    await page.getByRole('option', { name: /Expect "toBeEnabled"/ }).click();
+    await page.getByRole('treeitem', { name: /Expect "toBeEnabled"/ }).click();
     await details.getByRole('tab', { name: /^Log/ }).click();
     const times = details.getByTestId('trace-call-log-time');
     await expect(times.first()).toHaveText(/^\+\d+ms$/);
@@ -704,14 +723,14 @@ test.describe('Trace view', () => {
     await page.locator('[data-timeline-mark="pages"]').last().click();
     await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace\\?action=`));
     // It opens on the action whose page shows at that moment, not on the failing action.
-    await expect(page.getByRole('option', { selected: true })).not.toContainText('toBeEnabled');
+    await expect(page.getByRole('treeitem', { selected: true })).not.toContainText('toBeEnabled');
     await expect(page.locator('[data-shot="trace-action-page"]')).not.toContainText('The trace captured no');
   });
 
   test('at its input, the screenshot marks the element the action acted on and where it clicked', async ({ page }) => {
     await page.goto(`/test-run-cases/${screensId}/trace?action=pw%3Aapi%4045&phase=action&view=screenshot`);
     await waitForHydration(page);
-    await expect(page.getByRole('option', { selected: true })).toContainText(
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(
       "Click getByRole('button', { name: 'Pay now' })",
     );
     const pane = page.locator('[data-shot="trace-action-page"]');
@@ -733,7 +752,7 @@ test.describe('Trace view', () => {
     await expect(pane.getByRole('img', { name: /^The screenshot before this action/ })).toBeVisible();
     await expect(box).toHaveCount(0);
     // A fill marks its field, with no click point.
-    await page.getByRole('option', { name: /^Fill/ }).click();
+    await page.getByRole('treeitem', { name: /^Fill/ }).click();
     await pane.getByRole('button', { name: 'Action', exact: true }).click();
     await expect(box).toBeVisible();
     await expect(pane.getByTestId('trace-screenshot-target-point')).toHaveCount(0);
