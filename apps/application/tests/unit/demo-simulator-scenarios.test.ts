@@ -1,5 +1,20 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { DEMO_PROJECTS, INCIDENT_HOST, incidentNavigationError, incidentUrl } from '#shared/demo/failure-stories.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEMO_PROJECTS,
+  DEMO_TEAMS,
+  INCIDENT_HOST,
+  SCM_REPOS,
+  incidentNavigationError,
+  incidentUrl,
+} from '#shared/demo/failure-stories.mjs';
+import { testModelSteps, testModelUsualMs } from '#shared/demo/demo-test-models.mjs';
+import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl } from '#shared/demo/demo-ci.mjs';
+import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '#shared/demo/demo-versions.mjs';
 import { streamSimulation, type StreamedRun } from './demo-simulator-harness';
 
 /**
@@ -73,6 +88,91 @@ describe('every scenario', () => {
         expect(test.browser?.projectName, `${scenario.id}: ${test.title}`).toEqual(expect.any(String));
       }
     }
+  });
+});
+
+describe('the seed’s model', () => {
+  test('every scenario builds a commit of the checkout history, by its author, in the next build of its job', () => {
+    const repo = SCM_REPOS[1]!;
+    for (const scenario of simulator.DEMO_SCENARIOS) {
+      const { scm, ci } = scenario.metadata() as {
+        scm: { commit: string; branch: string; author: string; commitMessage: string; remoteUrl: string };
+        ci?: { buildNumber: string; jobName: string; buildUrl: string };
+      };
+      const commit = repo.commits.find((c) => c.sha === scm.commit);
+      expect(commit, scenario.id).toBeDefined();
+      expect(scm, scenario.id).toEqual({
+        commit: commit!.sha,
+        branch: commit!.branch,
+        author: commit!.author,
+        commitMessage: commit!.message,
+        remoteUrl: repo.repositoryUrl,
+      });
+      expect(DEMO_TEAMS[1]!.members, scenario.id).toContain(scm.author);
+      if (!ci) continue;
+      expect(Number(ci.buildNumber), scenario.id).toBeGreaterThan(DEMO_JOB_LATEST_BUILDS[ci.jobName]!);
+      expect(ci.buildUrl, scenario.id).toBe(`${jenkinsJobUrl(ci.jobName)}${ci.buildNumber}/`);
+    }
+  });
+
+  test('a simulated run reports the seed’s Playwright and reporter versions', async () => {
+    let setup: Record<string, unknown> | undefined;
+    await streamSimulation(simulator, 'passing', {
+      onRequest: (url, body) => {
+        if (url.endsWith('/setup')) setup = body;
+      },
+    });
+    expect(setup).toMatchObject({ playwrightVersion: DEMO_PLAYWRIGHT_VERSION, reporterVersion: DEMO_PIWI_VERSION });
+  });
+
+  test('each test runs its model’s steps, for about its usual time', async () => {
+    const run = await streamSimulation(simulator, 'passing');
+    const results = finalResults(run);
+    expect(results).toHaveLength(DEMO_PROJECTS.find((p) => p.id === 1)!.cases.length);
+    for (const result of results) {
+      const usual = testModelUsualMs(1, result.title);
+      const { duration } = result as unknown as { duration: number };
+      expect(duration, result.title).toBeGreaterThanOrEqual(usual / 2);
+      expect(duration, result.title).toBeLessThanOrEqual(usual * 2);
+      const model = testModelSteps(1, result.title, '')!;
+      expect(
+        (result.steps as Array<{ title: string; location: string }>).map((s) => `${s.title} ${s.location}`),
+        result.title,
+      ).toEqual(model.map((s) => `${s.title} ${s.location}`));
+    }
+  });
+});
+
+describe('a simulated passing run against the seeded runs', () => {
+  let seededMedianMs = 0;
+
+  beforeAll(async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'piwi-demo-sim-seed-'));
+    try {
+      execFileSync('node', ['scripts/generate-demo-seed.mjs'], {
+        cwd: fileURLToPath(new URL('../..', import.meta.url)),
+        stdio: 'ignore',
+        env: { ...process.env, PIWI_DEMO_SEED_OUTPUT_DIR: dir },
+      });
+      const { createClient } = await import('@libsql/client');
+      const client = createClient({ url: ':memory:' });
+      await client.executeMultiple(readFileSync(join(dir, 'seed.sql'), 'utf8'));
+      const { rows } = await client.execute(
+        "select duration from test_runs where project_id = 1 and status = 'passed' and origin = 'ci' order by duration",
+      );
+      client.close();
+      seededMedianMs = Number(rows[Math.floor(rows.length / 2)]!.duration);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('lasts between half and twice the median of the project’s seeded passing runs', async () => {
+    const run = await streamSimulation(simulator, 'passing');
+    const duration = Number(run.finish?.duration);
+    expect(seededMedianMs).toBeGreaterThan(0);
+    expect(duration).toBeGreaterThanOrEqual(seededMedianMs / 2);
+    expect(duration).toBeLessThanOrEqual(seededMedianMs * 2);
   });
 });
 

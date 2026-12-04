@@ -518,6 +518,26 @@ export function testModelDurationFactor(projectId, title) {
   return weightOf(title) / mean;
 }
 
+/** The average duration of a project's tests, in ms, from which each test's usual duration follows its model. */
+export const PROJECT_AVERAGE_TEST_MS = { 1: 4200, 2: 2100, 3: 8500, 4: 5800, 5: 5200 };
+
+/** How long a test usually runs, in ms: its project's average times its model's duration factor. */
+export function testModelUsualMs(projectId, title) {
+  return Math.round(PROJECT_AVERAGE_TEST_MS[projectId] * testModelDurationFactor(projectId, title));
+}
+
+/**
+ * The error of the checkout discount test's failed first attempt, in its flaky runs: the cart recalculated after the
+ * coupon answered, once the assertion had given up.
+ */
+export const CHECKOUT_FLAKY_ERROR =
+  'Error: expect(locator).toHaveText(expected) failed\n\n' +
+  "Locator:  getByTestId('cart-discount')\n" +
+  'Expected: "-$9.50"\n' +
+  'Received: "$0.00"\n' +
+  'Timeout:  5000ms\n' +
+  `    at ${testModelSteps(1, 'should apply discount code', '').at(-1).location}`;
+
 /**
  * The index of the step of a test's model at the `file:line` of `location`, a failing call's: the step a failing
  * execution stops at. -1 when no step of the model is there.

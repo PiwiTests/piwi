@@ -99,6 +99,8 @@ import {
   webDashboardStepTitles,
 } from '../shared/demo/demo-test-map.mjs';
 import {
+  CHECKOUT_FLAKY_ERROR,
+  PROJECT_AVERAGE_TEST_MS,
   PROJECT_ORIGINS,
   TEST_CLIPS,
   projectOrigin,
@@ -109,6 +111,7 @@ import {
   testModelStepIndex,
   testModelSteps,
 } from '../shared/demo/demo-test-models.mjs';
+import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl } from '../shared/demo/demo-ci.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Overridable so concurrent callers (e.g. two unit test files regenerating in
@@ -253,14 +256,6 @@ const TAGS = [
 const QA_BOT_CREDENTIAL_ID = 6;
 /** The per-user Jenkins credential API Integration's Nightly in your name runs with: each person's own token. */
 const PER_USER_CREDENTIAL_ID = 7;
-
-/** A Jenkins job's page (`api/integration` → `https://jenkins.example.com/job/api/job/integration/`). */
-function jenkinsJobUrl(job) {
-  return `https://jenkins.example.com/${job
-    .split('/')
-    .map((name) => `job/${name}`)
-    .join('/')}/`;
-}
 
 /**
  * The CI actions of a project whose tests run in one Jenkins job: a single action, the default for re-runs (the
@@ -974,7 +969,7 @@ const PROJECT_CONFIGS = {
     latestPush: '08:30',
     interrupted: [3],
     baseDuration: 145000,
-    baseAvg: 4200,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[1],
     baseP90: 8900,
     flakyRate: 0.18,
   },
@@ -985,7 +980,7 @@ const PROJECT_CONFIGS = {
     latestPush: '08:04',
     interrupted: [10],
     baseDuration: 82000,
-    baseAvg: 2100,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[2],
     baseP90: 4800,
     flakyRate: 0.12,
   },
@@ -996,7 +991,7 @@ const PROJECT_CONFIGS = {
     latestPush: '07:41',
     interrupted: [4],
     baseDuration: 310000,
-    baseAvg: 8500,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[3],
     baseP90: 18000,
     flakyRate: 0.2,
   },
@@ -1007,7 +1002,7 @@ const PROJECT_CONFIGS = {
     latestPush: null,
     interrupted: [2],
     baseDuration: 190000,
-    baseAvg: 5800,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[4],
     baseP90: 12000,
     flakyRate: 0.15,
   },
@@ -1018,7 +1013,7 @@ const PROJECT_CONFIGS = {
     latestPush: '08:17',
     interrupted: [5],
     baseDuration: 210000,
-    baseAvg: 5200,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[5],
     baseP90: 11000,
     flakyRate: 0.15,
   },
@@ -2572,13 +2567,6 @@ const FLAKE_SUSPECT_MIN_FLAKY_RUNS = 7;
  */
 const FLAKE_DEMO = { caseId: null, failedCartMs: [], failureCommit: null, tracedAttempts: null };
 const FLAKE_SUSPECT_SLOW_PASSES = 2;
-const FLAKE_SUSPECT_ERROR =
-  'Error: expect(locator).toHaveText(expected) failed\n\n' +
-  "Locator:  getByTestId('cart-discount')\n" +
-  'Expected: "-$9.50"\n' +
-  'Received: "$0.00"\n' +
-  'Timeout:  5000ms\n' +
-  `    at ${modelCallSite(1, 'should apply discount code', -1)}`;
 {
   const flaky = FLAKY_CASES[1];
   const caseDef = DEMO_PROJECTS.find((p) => p.id === 1).cases.find((c) => c.title === flaky.title);
@@ -2633,7 +2621,7 @@ const FLAKE_SUSPECT_ERROR =
     FLAKE_DEMO.failureCommit ??= run.metadata?.scm?.commit ?? null;
     const recalculated = requests.filter(isCart).at(-1);
     const failedRequests = splitFlakyExecution(row, {
-      error: FLAKE_SUSPECT_ERROR,
+      error: CHECKOUT_FLAKY_ERROR,
       requests,
       failedMs: () => undefined,
       lateMs: (nr) => (nr === recalculated ? 40 + ((index * 137) % 120) : undefined),
@@ -9761,29 +9749,19 @@ const CI_DISPATCHES = [];
 
 // ── Build numbers (rng-free) ────────────────────────────────────────────────
 // Each Jenkins job counts its own builds: the runs of a job, a re-run among them, take its numbers in time order, the
-// newest the job's latest build (`JOB_LATEST_BUILDS`). A dispatch a build answered links that build's page.
+// newest the job's latest build (`DEMO_JOB_LATEST_BUILDS`). A dispatch a build answered links that build's page.
 {
-  const JOB_LATEST_BUILDS = {
-    checkout: 2418,
-    // The multibranch job's pull request jobs, counting from their first build.
-    'checkout/PR-412': 1,
-    'checkout/PR-418': 2,
-    'api/smoke': 1563,
-    'design-system/components': 874,
-    'mobile-web/safari': 3127,
-    'admin-dashboard/e2e': 1291,
-  };
   const byJob = new Map();
   for (const run of TEST_RUNS) {
     const job = run.metadata?.ci?.jobName;
     if (!job) continue;
-    if (!(job in JOB_LATEST_BUILDS)) throw new Error(`Jenkins job ${job} has no build counter`);
+    if (!(job in DEMO_JOB_LATEST_BUILDS)) throw new Error(`Jenkins job ${job} has no build counter`);
     byJob.set(job, [...(byJob.get(job) ?? []), run]);
   }
   for (const [job, runs] of byJob) {
     runs.sort((a, b) => a.start_time - b.start_time || a.id - b.id);
     runs.forEach((run, index) => {
-      const buildNumber = String(JOB_LATEST_BUILDS[job] - (runs.length - 1 - index));
+      const buildNumber = String(DEMO_JOB_LATEST_BUILDS[job] - (runs.length - 1 - index));
       const ci = { ...run.metadata.ci, buildNumber };
       if (ci.buildUrl !== undefined) ci.buildUrl = `${jenkinsJobUrl(job)}${buildNumber}/`;
       run.metadata = { ...run.metadata, ci };
