@@ -115,6 +115,10 @@ judged. Any other reader of the project gets the verdict only: nothing is stored
 
 The pull-request comment reports a run's failures; it never blocks a merge. The gate does.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [CI & sharding](/guide/ci#blocking-a-merge): the gate in a CI job, and its output

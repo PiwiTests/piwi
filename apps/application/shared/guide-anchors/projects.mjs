@@ -905,7 +905,7 @@ export const PROJECTS_ANCHORS = [
     describes:
       'The project’s Locators page: pasted locators checked against the chains its tests use, and the index of every chain, for one branch or all.',
     doc: 'features/locator-usage#the-locators-page',
-    sample: { route: '/projects/1/locators' },
+    sample: { route: '/projects/1/locators', expect: PROJECT_1 },
   },
   {
     id: 'locator-check',
@@ -915,7 +915,7 @@ export const PROJECTS_ANCHORS = [
       'Check locators: paste locators, one per line as Piwi Picker copies them, or lines of test code, to list the tests reaching each one.',
     help: 'project.locator-check',
     doc: 'features/locator-usage#the-locators-page',
-    sample: { route: '/projects/1/locators' },
+    sample: { route: '/projects/1/locators', expect: PROJECT_1 },
   },
   {
     id: 'locator-index',
@@ -925,7 +925,7 @@ export const PROJECTS_ANCHORS = [
       'Locators your tests use: every locator chain the steps of the project’s runs recorded, the ones shared by the most tests first, with the tests using each.',
     help: 'project.locator-index',
     doc: 'features/locator-usage#branches',
-    sample: { route: '/projects/1/locators' },
+    sample: { route: '/projects/1/locators', expect: PROJECT_1 },
   },
   {
     id: 'project-selections-page',
@@ -934,7 +934,7 @@ export const PROJECTS_ANCHORS = [
     describes:
       'The project’s Selections page: the named subsets of the suite resolved from its run history, which piwi run and piwi select run.',
     doc: 'features/test-selection',
-    sample: { route: '/projects/1/selections' },
+    sample: { route: '/projects/1/selections', expect: PROJECT_1 },
   },
   {
     id: 'project-test-functions-page',
@@ -943,7 +943,7 @@ export const PROJECTS_ANCHORS = [
     describes:
       'The project’s Test functions page: the page-object methods and helpers a recording is matched against, to call your own code instead of raw locators.',
     doc: 'features/test-functions',
-    sample: { route: '/projects/1/test-functions' },
+    sample: { route: '/projects/1/test-functions', expect: PROJECT_1 },
   },
 ];
 

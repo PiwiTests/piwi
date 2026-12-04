@@ -21,8 +21,8 @@ The same plan is reachable three ways:
 
 - **On the cluster and execution pages**: the [**Next**](#the-next-step) line, and the
   [**More ways to fix**](#more-ways-to-fix) toolbox, with a **Copy as Markdown** action for a ticket.
-- **As Markdown**: the REST API returns the same rendering as plain text, so an export or a script can drop it straight into an issue (see the [API docs](https://piwitests.dev/demo/settings/api)).
-- **For agents** — the `get_fix_plan` [MCP tool](/reference/mcp-tools#get_fix_plan) returns the structured plan, so a coding agent gets in one call what a person reads on the card.
+- **As Markdown**: the REST API returns the same rendering as plain text, so a script can drop it into an issue (see the [API docs](https://piwitests.dev/demo/settings/api)).
+- **For agents** — the `get_fix_plan` [MCP tool](/reference/mcp-tools#get_fix_plan) returns the structured plan, so an agent gets in one call what a person reads.
 
 The plan also names one Playwright command for the affected tests, by file and title in the projects they failed in, so a moved line still matches; the bisect and every re-run use the same tests, and Piwi records the fix once they pass. A test whose file path or title a command cannot name, when the others need the filter it lacks, is listed under the command as left out: run it yourself.
 
@@ -87,6 +87,10 @@ An open cluster often isn't new — the same failure, or one close to it, was fi
 A match is scored deterministically (the same fingerprint family: error kind, masked message, masked locator; the same failing locator; the same spec file or test), and, when an [embedding model](/guide/ai-provider#model-roles) stored vectors for both clusters with the same model, by their similarity too; no model is called. The top three matches are shown, each with **when** it was resolved, the **commit** that fixed it (linked when the repository host is known), **how long** it stayed open, the triage note, the earlier diagnosis and its thumbs feedback (a diagnosis rated unhelpful shows only the thumbs-down, never its text), and one short reason it matched ("same error and locator", "same spec, similar message (0.91)"); the Markdown export and the MCP tool also name its owner. Nothing matches → the section renders nothing, no empty-state noise.
 
 **Apply the same triage** adds the earlier cluster's triage note below the open one's, prefixed `Same as cluster #N:` so the history reads as an intentional reuse; the lines already in the note stay, those Piwi added since the page loaded included. It never changes the open cluster's status — a new cluster is never marked resolved just because an old one was. The same top match is fed to the AI diagnosis as a *Previously fixed similar failure* clue, so the model can reuse a known fix rather than re-derive it.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

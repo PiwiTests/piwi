@@ -10,7 +10,7 @@ lang: en-US
 
 A small package in your backend attaches to each HTTP response what the server did for that request, and the
 [capture fixtures](./capture-fixtures) read it from the response while your tests run. Nothing leaves your backend
-except in those response headers, or from the coverage endpoints of a coverage build, and only in development and test environments by default.
+but those response headers, or what a coverage build's endpoints serve, and only in development and test environments by default.
 
 | Use | What you get | ASP.NET Core | Nitro / Nuxt |
 |---|---|:---:|:---:|
@@ -21,7 +21,7 @@ except in those response headers, or from the coverage endpoints of a coverage b
 | [Server probes](#server-probes) | A fault injected inside the server for one request (**Experimental**) | ✓ | ✓ |
 | [Server coverage](/features/server-coverage) | Backend files, functions and lines each test ran, from a coverage build | ✓ | ✓ |
 
-**Active only in non-production environments by default.** The ASP.NET Core integration emits its headers in the Development and Test environments unless you [choose others](#choosing-the-environments); the Nitro/Nuxt integration only when `NODE_ENV` is `development` or `test`. Both honor `PIWI_TEST_LOGS_DISABLED`: set it to `true` to turn capture off anywhere, or to `false` to force capture on in a production-mode test deployment.
+**Active only in non-production environments by default.** The ASP.NET Core integration emits its headers in the Development and Test environments unless you [choose others](#choosing-the-environments); the Nitro/Nuxt integration only when `NODE_ENV` is `development` or `test`. Both honor `PIWI_TEST_LOGS_DISABLED`: set it to `true` to turn capture off, or `false` to force it on in a production-mode test deployment.
 
 ## Install
 
@@ -196,6 +196,10 @@ const entries = JSON.parse(gunzipSync(Buffer.from(header, 'base64')).toString('u
 ```
 
 Cap entries at a reasonable limit (50 is the default in the provided integrations) and truncate long messages to avoid bloating responses.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

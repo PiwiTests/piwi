@@ -87,6 +87,10 @@ Settings → Auto-heal (administrator only):
 - Retries use progressive backoff and record the provider's own error on the action, so a failure is visible rather
   than silent.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Locator healing](./locator-healing): how the replacement locator is chosen

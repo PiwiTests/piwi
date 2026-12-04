@@ -26,7 +26,7 @@ A re-run sends each test's `file:line` from its latest failure and the projects 
 the branch of the run it comes from. The **Re-run in CI** next step, and a Flake Lab one, open the dialog on CI.
 
 CI is **off by default**: a project starts it through the [CI actions](./ci-actions) of its **Settings**, each saying
-where Piwi starts CI and what it sends. The dialog, MCP and the API can name another action than the default, a branch
+where Piwi starts CI and what it sends. The dialog, MCP and the API can name another action, a branch
 and a value for each choice input.
 
 CI shows to people with [`run:control`](/operate/project-access#what-each-role-can-do) once an action that takes the
@@ -153,6 +153,10 @@ jobs:
 - A dispatch is one request: Piwi does not poll the CI, it waits for the run to report.
 - The demo runs only CI server actions: it records a dispatch without sending it, so its follow-up and its row in the
   runs list keep waiting for the run, and its Check answers as a job that declares the default parameters.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

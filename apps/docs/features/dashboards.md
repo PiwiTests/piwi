@@ -146,6 +146,10 @@ reason on the Quality reports page, until their owner picks another dashboard.
 The [MCP server](./mcp) has `list_dashboards` and `get_dashboard`, which returns every widget's data,
 the JSON the page renders, over the dashboard's scope; each key you pass replaces the dashboard's.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 - [Analytics](./analytics): the scope, the periods and the widgets of Overview
 - [Quality reports](./quality-reports): a dashboard as a document, on a schedule

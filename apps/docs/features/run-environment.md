@@ -80,6 +80,10 @@ PowerShell command reproduces neither reliably: set `use.timezoneId` and `use.lo
 instead.
 [Fails on CI, passes locally](/recipes/fails-on-ci) walks through it from the run page to the fix.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Failure evidence](./evidence): the State tab and the rest of a failure's evidence.

@@ -29,6 +29,7 @@ import {
   testFunctions,
   entityLinks,
   environments,
+  subscriptions,
 } from '~~/server/database/schema.sqlite';
 import {
   ADMIN_ACCESS,
@@ -153,6 +154,13 @@ import { fixPlanSuspectLines } from '#shared/suspect-lines';
 import { getLocatorAlternatives } from '~~/server/utils/locator-alternatives';
 import { branchFailuresOrError } from '~~/server/utils/branch-failures';
 import { getLocatorHealing, saveLocatorPick } from '~~/server/utils/locator-healing';
+import { findHealActionForCallSite } from '~~/server/utils/heal/lookup';
+import {
+  getShareLink,
+  listEntityShareLinks,
+  listProjectShareLinks,
+  revokeShareLink,
+} from '#shared/handlers/share-links';
 import {
   backfillLocatorUsages,
   getExecutionLocators,
@@ -193,6 +201,7 @@ import {
 import {
   apiCreateDashboard,
   apiDeleteDashboard,
+  apiDashboardShareLinks,
   apiDuplicateDashboard,
   apiGetDashboard,
   apiGetDashboardWidget,
@@ -201,7 +210,14 @@ import {
   apiSaveDashboard,
   apiSetDefaultDashboard,
 } from './dashboards';
-import { createDemoChannel, deleteDemoChannel, demoReportChannels, listDemoChannels } from './channels';
+import {
+  createDemoChannel,
+  deleteDemoChannel,
+  demoReportChannels,
+  getDemoSubscription,
+  listDemoChannels,
+  listDemoSubscriptions,
+} from './channels';
 import { apiPerfettoTestRun, apiPerfettoTestRunCase } from './perfetto';
 import { apiDemoChangelog } from './changelog';
 import {
@@ -852,6 +868,14 @@ function demoRequester(ctx: DemoCtx | undefined): number {
     throw demoHttpError(403, 'Run on my machine needs sign-in turned on: a request belongs to the person who made it');
   }
   return ctx.actingUserId;
+}
+
+/** A subscription the acting user may change: their own, or any to an administrator. 404 otherwise. */
+async function ownedDemoSubscription(db: Awaited<ReturnType<typeof getDemoDb>>, id: number, ctx: DemoCtx | undefined) {
+  const [sub] = await db.select().from(subscriptions).where(eq(subscriptions.id, id));
+  const owner = isAdministrator(demoAccess(ctx)) || (sub?.userId != null && sub.userId === (ctx?.actingUserId ?? null));
+  if (!sub || !owner) throw demoHttpError(404, 'Subscription not found');
+  return sub;
 }
 
 function demoAccess(ctx: DemoCtx | undefined): AccessSummary {
@@ -2831,8 +2855,23 @@ const routes: RouteEntry[] = [
     method: 'GET',
     pattern: /^\/api\/test-run-cases\/(\d+)\/locator-healing$/,
     handler: async (m, _b, _q, ctx) => {
-      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
-      return getLocatorHealing(await getDemoDb(), +m[1]!);
+      const id = +m[1]!;
+      await assertDemoEntityScope(ctx, 'execution', id);
+      const db = await getDemoDb();
+      const result = await getLocatorHealing(db, id);
+      // The heal pull request covering this call site, matched by call site as the server's route does.
+      const [run] = await db
+        .select({ projectId: testRuns.projectId })
+        .from(testRunsCases)
+        .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
+        .where(eq(testRunsCases.id, id));
+      const healAction =
+        run && result.edit?.filePath != null
+          ? await findHealActionForCallSite(db as never, run.projectId, result.edit.filePath, result.edit.line).catch(
+              () => null,
+            )
+          : null;
+      return { ...result, healAction };
     },
   },
   {
@@ -5235,26 +5274,29 @@ routes.push(
   },
 );
 
-// ── Demo notification channels & subscriptions (stateful in-memory) ───────────
+// ── Demo notification channels & subscriptions (in the in-browser database) ───
 
-interface DemoSubscription {
-  id: number;
-  userId: number | null;
-  channelId: number;
-  projectId: number | null;
-  events: string[];
-  filters: Record<string, unknown> | null;
-  mode: string;
-  digestAt: string | null;
-  mutedUntil: string | null;
-  active: boolean;
-  channel: { id: number; name: string; type: string };
-  createdAt: string;
-  updatedAt: string;
-}
+/** A new subscription's body, as `server/api/subscriptions/index.post.ts` takes it. */
+const demoSubscriptionCreate = z.object({
+  channelId: z.number().int(),
+  projectId: z.number().int().nullable().optional(),
+  events: z.array(z.enum(NOTIFICATION_EVENTS)).min(1).max(NOTIFICATION_EVENTS.length),
+  filters: subscriptionFiltersSchema.optional(),
+  mode: z.enum(['realtime', 'digest']).optional(),
+  digestAt: digestAtSchema.optional(),
+  global: z.boolean().optional(),
+});
 
-let _nextSubId = 1;
-const _demoSubs: DemoSubscription[] = [];
+/** A subscription's changes, as `server/api/subscriptions/[id].patch.ts` takes them. */
+const demoSubscriptionUpdate = z.object({
+  channelId: z.number().int().positive().optional(),
+  events: z.array(z.enum(NOTIFICATION_EVENTS)).max(NOTIFICATION_EVENTS.length).optional(),
+  filters: subscriptionFiltersSchema.nullable().optional(),
+  mode: z.enum(['realtime', 'digest']).optional(),
+  digestAt: digestAtSchema.nullable().optional(),
+  mutedUntil: z.string().datetime().nullable().optional(),
+  active: z.boolean().optional(),
+});
 
 routes.push(
   // Channels — stored in the in-browser database
@@ -5288,7 +5330,7 @@ routes.push(
         channelAuditEvent('channel.deleted', deleted, result.credentialDeleted ? { credentialDeleted: true } : {}),
       );
       // Like the server, a channel's subscriptions go with it.
-      for (let i = _demoSubs.length - 1; i >= 0; i--) if (_demoSubs[i]!.channelId === id) _demoSubs.splice(i, 1);
+      await db.delete(subscriptions).where(eq(subscriptions.channelId, id));
       return result;
     },
   },
@@ -5303,106 +5345,97 @@ routes.push(
     handler: () => Promise.resolve({ success: false, error: 'Not available in demo mode' }),
   },
 
-  // Subscriptions — stateful within the SW's lifetime
+  // Subscriptions — stored in the in-browser database, owned and scoped as the server's routes own them with sign-in
+  // on: the acting user's own, or a global one an administrator makes, read and changed by its owner or an
+  // administrator.
   {
     method: 'GET',
     pattern: /^\/api\/subscriptions$/,
-    handler: (_, __, q) => {
+    handler: async (_, __, q, ctx) => {
       const projectIdParam = q?.get('projectId');
-      const filtered =
-        projectIdParam != null ? _demoSubs.filter((s) => s.projectId === parseInt(projectIdParam)) : _demoSubs;
-      return Promise.resolve({ items: filtered });
+      return {
+        items: await listDemoSubscriptions(
+          await getDemoDb(),
+          projectIdParam ? parseInt(projectIdParam) : null,
+          ctx?.actingUserId ?? null,
+        ),
+      };
     },
   },
   {
     method: 'POST',
     pattern: /^\/api\/subscriptions$/,
-    handler: async (_, body) => {
-      const b = body as {
-        channelId?: number;
-        projectId?: number | null;
-        events?: string[];
-        mode?: string;
-        filters?: Record<string, unknown> | null;
-        digestAt?: string | null;
-      };
-      const events = b.events ?? [];
-      if (
-        events.length === 0 ||
-        events.length > NOTIFICATION_EVENTS.length ||
-        events.some((e) => !(NOTIFICATION_EVENTS as readonly string[]).includes(e))
-      ) {
-        throw demoHttpError(400, 'events must contain at least one valid event');
-      }
-      const filters = subscriptionFiltersSchema.optional().safeParse(b.filters);
-      const digest = digestAtSchema.optional().safeParse(b.digestAt);
-      if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
-      if (!digest.success) throw demoHttpError(400, 'Invalid request body');
-      const mode = b.mode === 'digest' ? 'digest' : 'realtime';
-      const digestAt = digest.data ?? null;
-      const channelId = b.channelId ?? 1;
-      const channel = (await listDemoChannels(await getDemoDb())).find((c) => c.id === channelId);
+    handler: async (_, body, __, ctx) => {
+      const parsed = demoSubscriptionCreate.safeParse(body);
+      if (!parsed.success) throw demoHttpError(400, subscriptionFiltersError(parsed.error));
+      const { channelId, events, filters, mode, digestAt, global } = parsed.data;
+      const db = await getDemoDb();
+      const channel = (await listDemoChannels(db)).find((c) => c.id === channelId);
       if (!channel) throw demoHttpError(404, 'Channel not found');
-      const sub: DemoSubscription = {
-        id: _nextSubId++,
-        userId: null,
-        channelId,
-        projectId: b.projectId ?? null,
-        events,
-        filters: filters.data ?? null,
-        mode,
-        digestAt,
-        mutedUntil: null,
-        active: true,
-        channel: { id: channel.id, name: channel.name, type: channel.type },
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      };
-      _demoSubs.push(sub);
-      return { success: true, subscription: sub };
+      const isAdmin = isAdministrator(demoAccess(ctx));
+      if (global && !isAdmin) throw demoHttpError(403, 'Only administrators can create global subscriptions');
+      const projectId = parsed.data.projectId ?? null;
+      if (projectId == null) {
+        if (demoScope(ctx) !== 'all') {
+          throw demoHttpError(403, 'Only users with access to all projects can subscribe to every project');
+        }
+      } else {
+        assertDemoScope(ctx, projectId);
+      }
+      const [row] = await db
+        .insert(subscriptions)
+        .values({
+          userId: global ? null : (ctx?.actingUserId ?? null),
+          channelId,
+          projectId,
+          events,
+          filters: filters ?? null,
+          mode: mode ?? 'realtime',
+          digestAt: digestAt ?? null,
+          active: true,
+        })
+        .returning();
+      return { success: true, subscription: await getDemoSubscription(db, row!.id) };
     },
   },
   {
     method: 'PATCH',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
-    handler: (m, body) => {
-      const sub = _demoSubs.find((s) => s.id === parseInt(m[1]!));
-      if (!sub) throw demoHttpError(404, 'Subscription not found');
-      const b = body as Partial<DemoSubscription>;
-      if (b.events) {
-        if (
-          b.events.length === 0 ||
-          b.events.length > NOTIFICATION_EVENTS.length ||
-          b.events.some((e) => !(NOTIFICATION_EVENTS as readonly string[]).includes(e))
-        ) {
-          throw demoHttpError(400, 'events must contain at least one valid event');
+    handler: async (m, body, _q, ctx) => {
+      const parsed = demoSubscriptionUpdate.safeParse(body);
+      if (!parsed.success) throw demoHttpError(400, subscriptionFiltersError(parsed.error));
+      const id = parseInt(m[1]!);
+      const db = await getDemoDb();
+      const sub = await ownedDemoSubscription(db, id, ctx);
+      const d = parsed.data;
+      const update: Partial<typeof subscriptions.$inferInsert> = { updatedAt: new Date() };
+      if (d.channelId !== undefined) {
+        const channel = (await listDemoChannels(db)).find((c) => c.id === d.channelId);
+        if (!channel) throw demoHttpError(404, 'Channel not found');
+        if (sub.userId === null && channel.userId !== null) {
+          throw demoHttpError(400, 'Global subscriptions require a global channel');
         }
-        sub.events = b.events;
+        update.channelId = d.channelId;
       }
-      if (b.mode !== undefined) sub.mode = b.mode === 'digest' ? 'digest' : 'realtime';
-      if (b.filters !== undefined) {
-        const filters = subscriptionFiltersSchema.nullable().safeParse(b.filters);
-        if (!filters.success) throw demoHttpError(400, subscriptionFiltersError(filters.error));
-        sub.filters = filters.data;
-      }
-      if (b.digestAt !== undefined) {
-        const digest = digestAtSchema.nullable().safeParse(b.digestAt);
-        if (!digest.success) throw demoHttpError(400, 'Invalid request body');
-        sub.digestAt = digest.data;
-      }
-      if (b.mutedUntil !== undefined) sub.mutedUntil = b.mutedUntil;
-      if (b.active !== undefined) sub.active = b.active;
-      sub.updatedAt = new Date().toISOString();
-      return Promise.resolve({ success: true, subscription: sub });
+      if (d.events !== undefined) update.events = d.events;
+      if (d.filters !== undefined) update.filters = d.filters;
+      if (d.mode !== undefined) update.mode = d.mode;
+      if (d.digestAt !== undefined) update.digestAt = d.digestAt;
+      if (d.mutedUntil !== undefined) update.mutedUntil = d.mutedUntil ? new Date(d.mutedUntil) : null;
+      if (d.active !== undefined) update.active = d.active;
+      await db.update(subscriptions).set(update).where(eq(subscriptions.id, id));
+      return { success: true, subscription: await getDemoSubscription(db, id) };
     },
   },
   {
     method: 'DELETE',
     pattern: /^\/api\/subscriptions\/(\d+)$/,
-    handler: (m) => {
-      const idx = _demoSubs.findIndex((s) => s.id === parseInt(m[1]!));
-      if (idx >= 0) _demoSubs.splice(idx, 1);
-      return Promise.resolve({ success: true });
+    handler: async (m, _b, _q, ctx) => {
+      const id = parseInt(m[1]!);
+      const db = await getDemoDb();
+      await ownedDemoSubscription(db, id, ctx);
+      await db.delete(subscriptions).where(eq(subscriptions.id, id));
+      return { success: true };
     },
   },
 );
@@ -5481,6 +5514,81 @@ routes.push(
     method: 'GET',
     pattern: /^\/api\/reports\/snapshots\/(\d+)\/export$/,
     handler: (m, _b, q, ctx) => apiExportReportSnapshot(+m[1]!, q, ctx?.scope ?? 'all'),
+  },
+);
+
+// ── Share links: the seeded ones, listed and revoked; none minted ────────────
+// A share link opens a page the instance serves, which the demo has no server for.
+
+const DEMO_SHARE_LINK_REFUSAL = 'The demo cannot create a share link: your own instance serves the page it opens.';
+
+routes.push(
+  {
+    method: 'GET',
+    pattern: /^\/api\/share-links\/settings$/,
+    handler: () => Promise.resolve({ enabled: false, maxTtlDays: 30 }),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-run-cases\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
+      return { items: await listEntityShareLinks(await getDemoDb(), 'execution', +m[1]!) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/failure-clusters\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'cluster', +m[1]!);
+      return { items: await listEntityShareLinks(await getDemoDb(), 'cluster', +m[1]!) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/reports\/snapshots\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => {
+      // Only a reader of the snapshot lists its links.
+      await apiGetReportSnapshot(+m[1]!, ctx?.scope ?? 'all');
+      return { items: await listEntityShareLinks(await getDemoDb(), 'report', +m[1]!) };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/dashboards\/(\d+)\/share-links$/,
+    handler: async (m, _b, _q, ctx) => apiDashboardShareLinks(m[1]!, ctx?.actingUserId ?? null),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/projects\/(\d+)\/share-links$/,
+    permission: 'project:manage',
+    handler: async (m, _b, _q, ctx) => {
+      if (ctx) assertDemoScope(ctx, +m[1]!);
+      return { items: await listProjectShareLinks(await getDemoDb(), +m[1]!) };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/(?:test-run-cases|failure-clusters|reports\/snapshots|dashboards)\/\d+\/share-links$/,
+    permission: 'share:create',
+    handler: () => Promise.reject(demoHttpError(400, DEMO_SHARE_LINK_REFUSAL)),
+  },
+  {
+    method: 'DELETE',
+    pattern: /^\/api\/share-links\/(\d+)$/,
+    permission: 'share:create',
+    handler: async (m, _b, _q, ctx) => {
+      const db = await getDemoDb();
+      const link = await getShareLink(db, +m[1]!);
+      if (!link) throw demoHttpError(404, 'Share link not found');
+      // As the server checks it: share:create on the report's projects, the dashboard's access, else the link's project.
+      if (link.entityKind === 'report') await apiGetReportSnapshot(link.entityId, demoScope(ctx, 'share:create'));
+      else if (link.entityKind === 'dashboard')
+        await apiDashboardShareLinks(String(link.entityId), ctx?.actingUserId ?? null);
+      else if (link.projectId != null) assertDemoScope(ctx, link.projectId);
+      await revokeShareLink(db, link.id);
+      return { success: true };
+    },
   },
 );
 

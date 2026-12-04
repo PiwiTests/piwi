@@ -1941,24 +1941,6 @@ const JIRA_FIELD_DEFAULTS = {
   components: { value: [{ id: '10200' }], label: 'Checkout' },
 };
 
-/**
- * One Slack channel subscribed to project 1, so the notifications settings
- * capture neither section empty. Reruns reuse the rows from the previous run
- * instead of duplicating them.
- */
-async function prepareTeamSlackChannel({ base, request }) {
-  const list = await (await request.get(`${base}/api/channels`)).json();
-  if (list.items.some((c) => c.name === 'Team Slack')) return;
-  const ch = await (
-    await request.post(`${base}/api/channels`, {
-      data: { name: 'Team Slack', type: 'slack', config: { webhookUrl: 'https://hooks.slack.com/services/T/B/x' } },
-    })
-  ).json();
-  await request.post(`${base}/api/subscriptions`, {
-    data: { channelId: ch.channel.id, projectId: 1, events: ['run.failed', 'cluster.new'] },
-  });
-}
-
 /** A variable's value in `apps/application/.env`, the file `nuxt dev` reads, or undefined when the file sets none. */
 function appEnvFileValue(name) {
   const file = join(APP_DIR, '.env');
@@ -6900,7 +6882,6 @@ const SCENES = [
     out: 'docs',
     route: '/settings/notifications',
     viewport: { width: 1280, height: 1250 },
-    prepare: prepareTeamSlackChannel,
   },
   {
     name: 'mcp-client-setup',
@@ -12868,7 +12849,6 @@ const SCENES = [
     route: '/settings/notifications',
     viewport: { width: 1280, height: 1250 },
     outputs: ['notifications-settings.png', 'notifications-settings-bell.png'],
-    prepare: prepareTeamSlackChannel,
     async run({ page, shoot, goto, settle }) {
       await shoot();
       await goto('/projects/1');

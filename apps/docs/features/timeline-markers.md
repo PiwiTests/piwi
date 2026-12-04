@@ -117,6 +117,10 @@ deployed environment's passes stand in only for runs against the commit deployed
 
 Markers can also be managed through the REST API. See the interactive [API docs](https://piwitests.dev/demo/settings/api) for request and response shapes.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Regression or flake?](/recipes/regression-or-flaky): correlating a failure with a deploy

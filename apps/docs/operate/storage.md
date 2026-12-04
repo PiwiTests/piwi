@@ -91,10 +91,10 @@ PIWI_S3_SECRET_ACCESS_KEY=your-r2-secret-key
 
 ## Storage management
 
-The **Settings › Storage** page (`/settings/storage`) provides administrators with:
+**Settings › Storage** (`/settings/storage`) gives administrators:
 
 - **Storage analysis** — total storage and file count, the projects that take the most, a breakdown by file kind, growth over time, and the on-disk size (local only), which also surfaces untracked files left on disk.
-- **Cleanup** — permanently delete all test runs older than a configurable number of days (7, 14, 30, 60, 90, 180, or 365 days). [Kept runs](#keeping-runs-forever) are skipped, and so are each project's newest runs when `PIWI_RETENTION_MIN_RUNS` is set. A confirmation dialog is shown before any data is deleted, and the result says how many runs were skipped.
+- **Cleanup** — permanently delete all test runs older than a configurable number of days (7, 14, 30, 60, 90, 180, or 365 days). [Kept runs](#keeping-runs-forever) are skipped, and so are each project's newest runs when `PIWI_RETENTION_MIN_RUNS` is set. A dialog confirms before deleting, and the result says how many runs were skipped.
 
 <figure>
   <img src="/screenshots/storage-analysis.png" alt="Settings, Storage: the total storage and its growth, storage over time, the space taken by each file kind, and the projects that take the most">
@@ -177,6 +177,10 @@ The two kinds cost very differently:
 - **`screen`** adds a **PNG per action per phase** — by far the trace's biggest cost, growing with the page size and the number of actions. It stays **opt-in**: enable it only when you want the filmstrip and the before/after screenshots, and pair it with [data retention](#data-retention) so the extra bytes are swept. Enable it with `use: { trace: { mode: 'retain-on-failure', snapshots: { dom: true, screen: true } } }`.
 
 Identical screenshots, common between consecutive actions and across runs, are stored once in the shared pool.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 - [Database](./database) — SQLite versus PostgreSQL, and what lives there instead

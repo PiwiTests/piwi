@@ -87,6 +87,10 @@ them forever ([configuration reference](/reference/configuration#piwi-retention-
 - **A failure to record an event never undoes the change.** It is written once the change is made, and a failure to
   write it is logged in the server's output.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Authentication](./authentication): signing in, and the instance roles

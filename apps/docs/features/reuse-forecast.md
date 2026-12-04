@@ -93,6 +93,10 @@ reports are merged by `merge-reports` claims no plan, so its reuse is not record
 
 Commands: [`plan`](/reference/cli#plan). Design record: [pass reuse](https://github.com/PiwiTests/piwi/blob/main/proposals/pass-reuse.md).
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Test selections](/features/test-selection): saved subsets, balanced shards and the CI guard

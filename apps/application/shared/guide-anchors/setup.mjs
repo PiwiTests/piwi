@@ -130,7 +130,7 @@ export const SETUP_ANCHORS = [
     requires: { capability: 'bug-reports' },
     help: 'project.bug-reports',
     doc: 'features/bug-reports#the-report-s-page',
-    sample: { route: '/projects/1/bug-reports' },
+    sample: { route: '/projects/1/bug-reports', expect: { project: { id: 1, name: 'e2e-checkout' } } },
   },
   {
     id: 'bug-report-summary',
@@ -203,7 +203,7 @@ export const SETUP_ANCHORS = [
     requires: { permission: 'storage:manage' },
     help: 'project.import',
     doc: 'guide/importing-runs',
-    sample: { route: '/projects/1/import' },
+    sample: { route: '/projects/1/import', expect: { project: { id: 1, name: 'e2e-checkout' } } },
   },
   {
     id: 'import-choose-files',
@@ -213,7 +213,7 @@ export const SETUP_ANCHORS = [
       'The Choose files button of Import past runs: picks the report-*.zip archives to import, one run each; they can also be dropped on the page.',
     requires: { permission: 'storage:manage' },
     doc: 'guide/importing-runs#importing-them',
-    sample: { route: '/projects/1/import' },
+    sample: { route: '/projects/1/import', expect: { project: { id: 1, name: 'e2e-checkout' } } },
   },
 ];
 

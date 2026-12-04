@@ -107,6 +107,10 @@ An editor follows one project per folder: the one with the lowest id.
   command, and tells an agent to set them.
 - Listing the tests of a config for the editors' test tree sets no variable.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Environments](./environments)

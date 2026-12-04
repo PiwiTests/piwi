@@ -85,7 +85,7 @@ It means the tests that match **today**, with their whole history. The widgets t
 stored executions, final attempt per test, browser and `--repeat-each` repetition, so they reach back only
 as far as retention keeps runs. A widget that cannot narrow (the failure clusters) says so above its card.
 
-With one project in scope, *Save as selection* stores the tags as a selection you can run with
+With one project in scope, *Save as selection* stores the tags as a selection to run with
 `piwi run <key>`.
 
 ### Sharing a view
@@ -166,6 +166,10 @@ Each one is optional. Over the period an analytics dashboard shows, a target is 
 
 A weekly target (wasted CI minutes) is scaled to the length of the period, so a 30-day period is checked
 against about four weeks of it.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

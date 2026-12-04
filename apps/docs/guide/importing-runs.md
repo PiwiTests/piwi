@@ -142,13 +142,6 @@ Piwi therefore matches it against the paths the project already knows: a stored 
 imported `checkout.spec.ts`. Import a blob report — or let the reporter run once — before importing traces for a
 project, and the traces will attach to the right test cases.
 
-## Trying it in the demo
-
-The [live demo](https://piwitests.dev/demo/) supports importing, and nothing you drop on it is uploaded: the archive is
-parsed and stored in your browser, so you can see your own suite in the dashboard before installing anything. Its size
-limit comes from the storage your browser has free, not from a server, and the imported data is cleared when you reset
-the demo.
-
 ## Size limits
 
 Each archive is uploaded whole, so it must fit under the server's limit — **500 MB** by default, under 2 GB in any
@@ -166,6 +159,15 @@ instead of failing mid-upload.
   params, and no screenshots or videos — a trace holds only itself.
 - **Administrators only.** Importing can create projects and back-dates history, so no project role grants it.
 - **One archive per request.** The page handles batching for you.
+
+## Try it in the demo
+
+The [live demo](https://piwitests.dev/demo/) supports importing, and nothing you drop on it is uploaded: the archive is
+parsed and stored in your browser, so you can see your suite in the dashboard before installing anything. Its size
+limit comes from the storage your browser has free, not from a server, and the imported data is cleared when you reset
+the demo.
+
+<DemoExamples />
 
 ## Related
 

@@ -75,6 +75,10 @@ commits and application versions its recent runs ran against, each with where th
   its own wins over the marker.
 - Bisect never walks the history of an application kept in another repository.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Environments](./environments)

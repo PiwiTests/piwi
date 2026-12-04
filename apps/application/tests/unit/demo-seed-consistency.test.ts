@@ -178,7 +178,9 @@ describe('runs and executions are numbered in time order', () => {
         for (const { v } of rows(`select "${name}" v from "${table}" where typeof("${name}") = 'text'`)) {
           const text = v as string;
           const ids = [
-            ...text.matchAll(/"(?:runId|baselineRunId|firstRunId|failingRunId|baselineTestRunsCaseId)"\s*:\s*(\d+)/g),
+            ...text.matchAll(
+              /"(?:runId|baselineRunId|firstRunId|failingRunId|escapedRunId|baselineTestRunsCaseId|executionId)"\s*:\s*(\d+)/g,
+            ),
             ...text.matchAll(/(?:\b(?:run|Piwi) #|:test_run:)(\d+)/g),
             ...text.matchAll(/(?:test-runs|test-run-cases)\/(\d+)/g),
             ...text.matchAll(/^reports\/\d+\/(\d+)\//g),
@@ -220,9 +222,13 @@ describe('dates follow the run history', () => {
     expect(new Set(minutes).size).toBe(minutes.length);
   });
 
-  test('no timestamp is after the newest moment of the seed, but the end of a snooze', () => {
-    // A snooze's end lies ahead; a cluster snoozed for good stores year 9999.
-    const FORWARD = new Set(['scenario_gaps.snoozed_until', 'failure_clusters.snoozed_until']);
+  test('no timestamp is after the newest moment of the seed, but the end of a snooze or of a share link', () => {
+    // A snooze's end lies ahead; a cluster snoozed for good stores year 9999. A share link expires ahead too.
+    const FORWARD = new Set([
+      'scenario_gaps.snoozed_until',
+      'failure_clusters.snoozed_until',
+      'share_links.expires_at',
+    ]);
     const latest = loadedAtMs + 5_000;
     const late: string[] = [];
     for (const { table, column } of timestampColumns()) {
@@ -703,14 +709,15 @@ describe('suggested-fix patches and SCM references', () => {
     }
   });
 
-  test('every run metadata.scm.commit exists in that project SCM history', () => {
+  test('every run metadata.scm.commit exists in that project SCM history, or a pull request of it', () => {
     const rows = q('select id, project_id, metadata from test_runs');
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
       const meta = JSON.parse(r.metadata as string) as { scm?: { commit?: string } };
       const repo = SCM_REPOS[r.project_id as keyof typeof SCM_REPOS]!;
+      const commits = [...repo.commits, ...(repo.pullRequests ?? []).flatMap((pr) => pr.commits)];
       expect(
-        repo.commits.some((c) => c.sha === meta.scm?.commit),
+        commits.some((c) => c.sha === meta.scm?.commit),
         `run ${r.id} scm commit`,
       ).toBe(true);
     }
@@ -1306,7 +1313,10 @@ const EXPECT_KEYS = new Set([
 const ROUTE_ENTITIES = [
   { pattern: /^\/test-cases\/(\d+)(?:[?#]|$)/, key: 'testCase' },
   { pattern: /^\/test-run-cases\/(\d+)(?:\/trace)?(?:[?#]|$)/, key: 'execution' },
-  { pattern: /^\/projects\/(\d+)(?:\/coverage)?(?:[?#]|$)/, key: 'project' },
+  {
+    pattern: /^\/projects\/(\d+)(?:\/(?:coverage|bug-reports|selections|test-functions|locators|import))?(?:[?#]|$)/,
+    key: 'project',
+  },
   { pattern: /^\/failure-clusters\/(\d+)(?:[?#]|$)/, key: 'cluster' },
   { pattern: /^\/test-runs\/(\d+)(?:[?#]|$)/, key: 'run' },
 ] as const;
@@ -1703,11 +1713,14 @@ describe('demo examples hold in the seed', () => {
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
 
+  // An example on a page that shows no single entity (Home, Analytics, Settings…) expects nothing.
   test.each(DEMO_EXAMPLES.map((e) => [e.id, e] as const))('%s', (id, example) => {
-    expect(
-      routeEntity(example.route),
-      `${id}: route ${example.route} opens a test case, an execution, a project, a cluster or a run`,
-    ).toBeTruthy();
+    if (!routeEntity(example.route)) {
+      expect(example.expect, `${id}: ${example.route} opens no seeded entity, so the example expects nothing`).toEqual(
+        {},
+      );
+      return;
+    }
     expectHoldsInSeed(id, example.route, example.expect);
   });
 });
@@ -2536,6 +2549,129 @@ describe('one model per test', () => {
           label,
         ).toContain(row.title);
       } else expect(`demo/videos/${own}`, label).toBe(row.path);
+    }
+  });
+});
+
+// The checkout repository's pull requests ran CI on their own branch: each run, the gate's evaluation of it and the
+// comment posted for it agree, and the hand-back outcomes of the gate and of auto-heal name rows that exist.
+describe('pull request runs, the merge gate and auto-heal', () => {
+  const json = <T>(value: unknown) => JSON.parse(value as string) as T;
+  const pullRequests = SCM_REPOS[1]!.pullRequests ?? [];
+
+  test('a pull request run is on its branch, at one of its commits, from its CI job', () => {
+    const runs = q(
+      `SELECT id, branch, commit_sha, metadata FROM test_runs WHERE json_extract(metadata, '$.scm.prNumber') IS NOT NULL`,
+    );
+    expect(runs.length).toBeGreaterThan(0);
+    for (const run of runs) {
+      const meta = json<{ scm: { prNumber: number; branch: string }; ci: { jobName: string } }>(run.metadata);
+      const pull = pullRequests.find((pr) => pr.number === meta.scm.prNumber);
+      expect(pull, `run ${run.id}`).toBeTruthy();
+      expect([run.branch, meta.scm.branch]).toEqual([pull!.branch, pull!.branch]);
+      expect(pull!.commits.map((c) => c.sha)).toContain(run.commit_sha);
+      expect(meta.ci.jobName).toBe(`checkout/PR-${pull!.number}`);
+    }
+  });
+
+  test('a gate evaluation is of its pull request’s run, fails on its violations, and an override escaped on main', () => {
+    const evaluations = q(
+      `SELECT g.*, r.metadata, r.start_time FROM gate_evaluations g JOIN test_runs r ON r.id = g.run_id`,
+    );
+    expect(evaluations.length).toBeGreaterThan(0);
+    for (const e of evaluations) {
+      expect(json<{ scm: { prNumber: number } }>(e.metadata).scm.prNumber, `evaluation ${e.id}`).toBe(e.pr_number);
+      const violations = json<unknown[]>(e.violations);
+      expect(e.verdict).toBe(violations.length > 0 ? 'failed' : 'passed');
+      expect(
+        q(`SELECT id FROM pr_feedback_posts WHERE run_id = ${e.run_id} AND pr_number = ${e.pr_number}`),
+      ).toHaveLength(1);
+      if (!e.overridden) continue;
+      expect(e.pr_state).toBe('merged');
+      const [escape] = q(`SELECT id, branch, start_time FROM test_runs WHERE id = ${e.escaped_run_id}`);
+      expect(escape!.branch).toBe(SCM_REPOS[1]!.defaultBranch);
+      expect(Number(escape!.start_time) * 1000).toBeGreaterThan(Number(e.pr_settled_at));
+      const clusters = json<number[]>(e.cluster_ids);
+      expect(
+        q(
+          `SELECT id FROM test_runs_cases WHERE test_run_id = ${escape!.id} AND failure_cluster_id IN (${clusters.join(',')})`,
+        ).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+
+  test('every gate and auto-heal outcome names a stored evaluation or heal action, with its pull request', () => {
+    const outcomes = q(
+      `SELECT kind, subject_id, details FROM handback_outcomes WHERE kind IN ('gate', 'auto-heal-pr')`,
+    );
+    expect(outcomes.length).toBeGreaterThan(0);
+    for (const o of outcomes) {
+      const [row] =
+        o.kind === 'gate'
+          ? q(`SELECT pr_number pr FROM gate_evaluations WHERE id = ${o.subject_id}`)
+          : q(`SELECT json_extract(result, '$.prNumber') pr FROM heal_actions WHERE id = ${o.subject_id}`);
+      expect(row, `${o.kind} ${o.subject_id}`).toBeTruthy();
+      expect(json<{ prNumber: number }>(o.details).prNumber).toBe(row!.pr);
+    }
+  });
+
+  test('a heal action edits the call site a failure of its run stops at, as auto-heal builds it', () => {
+    const actions = q(
+      `SELECT h.run_id, h.payload, r.project_id, r.is_full_run, r.branch, r.start_time FROM heal_actions h JOIN test_runs r ON r.id = h.run_id`,
+    );
+    expect(actions.length).toBeGreaterThan(0);
+    const [settings] = q(`SELECT value FROM app_settings WHERE key = 'auto_heal'`);
+    const autoHeal = json<{ enabled: boolean; projects: number[]; minScore: number; commitMessage: string }>(
+      settings!.value,
+    );
+    expect(autoHeal.enabled).toBe(true);
+    for (const action of actions) {
+      expect([action.is_full_run, action.branch]).toEqual([1, SCM_REPOS[1]!.defaultBranch]);
+      expect(autoHeal.projects).toContain(Number(action.project_id));
+      const payload = json<{
+        title: string;
+        edits: Array<{
+          filePath: string;
+          line: number;
+          oldLine: string;
+          executionId: number;
+          score: number;
+          suggestedLocator: string;
+          pickedByUser: boolean;
+          pickedAt: string | null;
+        }>;
+      }>(action.payload);
+      expect(payload.title).toBe(autoHeal.commitMessage);
+      for (const edit of payload.edits) {
+        const [failure] = q(
+          `SELECT error, status, test_case_id FROM test_runs_cases WHERE id = ${edit.executionId} AND test_run_id = ${action.run_id}`,
+        );
+        expect(failure?.status, `execution ${edit.executionId}`).toMatch(/^(failed|timedout)$/);
+        expect(extractErrorLocation(failure!.error as string)).toContain(`${edit.filePath}:${edit.line}:`);
+        expect(SOURCE_FILES[edit.filePath]![edit.line - 1]).toBe(edit.oldLine);
+        if (!edit.pickedByUser) {
+          expect(edit.score).toBeGreaterThanOrEqual(autoHeal.minScore);
+          continue;
+        }
+        // A pick waives the score gate: it is stored first among the call site's alternatives, before the run.
+        expect(Date.parse(edit.pickedAt!)).toBeLessThan(Number(action.start_time) * 1000);
+        const picks = q(`SELECT alternatives FROM locator_snapshots WHERE test_case_id = ${failure!.test_case_id}`).map(
+          (row) => json<Array<{ locator: string; pickedByUser?: boolean; pickedAt?: string }>>(row.alternatives)[0],
+        );
+        expect(picks).toContainEqual(
+          expect.objectContaining({ locator: edit.suggestedLocator, pickedByUser: true, pickedAt: edit.pickedAt }),
+        );
+      }
+    }
+  });
+
+  test('a gate names the clusters of its run’s new failures, and its run kept where it ran', () => {
+    for (const e of q(`SELECT run_id, cluster_ids FROM gate_evaluations`)) {
+      const newFailures = q(
+        `SELECT DISTINCT failure_cluster_id c FROM test_runs_cases WHERE test_run_id = ${e.run_id} AND is_new_regression = 1`,
+      ).map((row) => Number(row.c));
+      expect(json<number[]>(e.cluster_ids), `run ${e.run_id}`).toEqual(newFailures.sort((a, b) => a - b));
+      expect(q(`SELECT kind FROM test_run_environment_snapshots WHERE run_id = ${e.run_id}`).length).toBeGreaterThan(0);
     }
   });
 });
