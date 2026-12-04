@@ -30,8 +30,6 @@ const RULES: readonly MatchRule[] = [
     words: /^(where|show me|take me|point me|walk me|guide me)\b|\b(where (is|are|do|can|does)|show me)\b/,
   },
   { answer: 'flaky', words: /\b(flak(y|e|es|iness|iest)|unstable|quarantin\w*)\b/ },
-  { answer: 'slow', words: /\b(slow\w*|fastest|durations?|takes? (so )?long|longest)\b/ },
-  { answer: 'gaps', words: /\b(gaps?|untested|not tested|miss(es|ing)?|test map|exposure)\b/ },
   {
     answer: 'failure',
     pages: ['/test-run-cases/[id]', '/failure-clusters/[id]'],
@@ -42,6 +40,8 @@ const RULES: readonly MatchRule[] = [
     pages: ['/test-runs/[id]'],
     words: /\b(chang\w*|baseline|compar\w*|since|differ\w*|regress\w*|new|fail\w*|why)\b/,
   },
+  { answer: 'slow', words: /\b(slow\w*|fastest|durations?|takes? (so )?long|longest)\b/ },
+  { answer: 'gaps', words: /\b(gaps?|untested|not tested|miss(es|ing)?|test map|exposure)\b/ },
   {
     answer: 'inbox',
     words: /\b(inbox|triage|open (failures?|clusters?)|(is|are) (failing|broken)|needs? (attention|fixing))\b/,

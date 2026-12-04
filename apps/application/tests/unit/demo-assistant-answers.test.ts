@@ -259,6 +259,12 @@ describe('matching a question to a prepared answer', () => {
     expect(matchDemoQuestion('which tests take so long?', '/projects/[id]')).toBe('slow');
     expect(matchDemoQuestion('What is untested here?', '/projects/[id]')).toBe('gaps');
     expect(matchDemoQuestion('What needs attention?', '/')).toBe('inbox');
+    expect(matchDemoQuestion('Why is the email field missing?', '/test-run-cases/[id]')).toBe('failure');
+    expect(matchDemoQuestion('Why did the Pay click take so long?', '/test-run-cases/[id]')).toBe('failure');
+    expect(matchDemoQuestion('Why is this run slower than its baseline?', '/test-runs/[id]')).toBe('run-changes');
+    expect(matchDemoQuestion('Which tests are missing compared to the baseline?', '/test-runs/[id]')).toBe(
+      'run-changes',
+    );
     expect(matchDemoQuestion('What is the weather tomorrow?', '/')).toBeNull();
   });
 
@@ -474,6 +480,13 @@ describe('the slowest tests, the gaps and the inbox', () => {
 
     const gaps = await ask('What do this project’s tests miss?', '/projects/5', viewer);
     expect(gaps.answer).toBe('prepared-questions');
+  });
+
+  test('the gaps of a project that switched off its Test Map are not listed', async () => {
+    const answer = await ask('What do this project’s tests miss?', '/projects/4');
+    expect(answer.answer).toBe('gaps');
+    expect(toolsOf(answer)).toEqual([]);
+    expect(only(answer, 'navigate')).toEqual([]);
   });
 });
 

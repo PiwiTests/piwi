@@ -3,7 +3,7 @@
  * each with its call site and the page it runs on, the requests its pages and its steps make, and the origin a run in
  * each environment tests. The seed generator builds every execution of a test from it, so a test's passing and
  * failing executions describe the same page, and a failure story runs the same steps up to its failing call. Pure
- * plain-JS module, read by the seed generator and its tests.
+ * plain-JS module, read by the seed generator, the demo's run simulator and their tests.
  */
 
 import { DEMO_PROJECTS, SOURCE_FILES, lineOf } from './failure-stories.mjs';

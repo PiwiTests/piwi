@@ -21,6 +21,7 @@ vi.mock('~~/app/demo/db.client', async (importOriginal) => ({
 
 const { handleDemoRequest } = await import('~~/app/demo/api/router');
 
+const AVERY = 1;
 const SAM = 3;
 const NOAH = 5;
 const RILEY = 8;
@@ -78,11 +79,14 @@ function projectIdsIn(value: unknown, found = new Set<number>()): Set<number> {
   return found;
 }
 
+/** The projects a list route names to `userId`; none when it refuses the request, as a server route answers 4xx. */
 async function projectIdsAs(userId: number, path: string): Promise<number[]> {
   try {
     return [...projectIdsIn(await handleDemoRequest(path, 'GET', undefined, undefined, userId))].sort();
-  } catch {
-    return [];
+  } catch (error) {
+    const status = (error as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500) return [];
+    throw new Error(`${path} failed for user ${userId}: ${String(error)}`, { cause: error });
   }
 }
 
@@ -90,6 +94,12 @@ describe('the demo list routes answer only the projects a persona reads', () => 
   test('the route table yields the list routes', () => {
     expect(listPaths()).toEqual(expect.arrayContaining(['/api/gaps/inbox', '/api/flake-lab/inbox', '/api/projects']));
   });
+
+  test('the administrator gets rows of several projects', async () => {
+    const seen = new Set<number>();
+    for (const path of listPaths()) for (const id of await projectIdsAs(AVERY, path)) seen.add(id);
+    expect(seen.size).toBeGreaterThan(1);
+  }, 120_000);
 
   test('the persona with no role gets no row of any project', async () => {
     const leaks: string[] = [];

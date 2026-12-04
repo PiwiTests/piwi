@@ -123,10 +123,7 @@ export function useDemoTour() {
     });
   }
 
-  /**
-   * Whether the demo acts as a persona other than the administrator. Tours visit every project, so one starts as the
-   * administrator: picking it as another persona switches the demo first.
-   */
+  /** Whether the demo acts as a persona other than the administrator, as whom every tour runs. */
   const actsAsRestrictedPersona = computed(
     () => Boolean(config.public.demoMode) && authState.value.user?.role !== InstanceRole.ADMINISTRATOR,
   );
@@ -144,7 +141,7 @@ export function useDemoTour() {
       setDemoUser(DEFAULT_DEMO_USER_ID);
       return;
     }
-    remember({ decision: 'started', decidedAt: Date.now() });
+    remember({ decision: 'started', decidedAt: Date.now(), pendingTour: undefined });
     const tourLanguage = language.value;
     await guide.start(tourGuide(profile, tourLanguage, () => finished(tourLanguage)));
   }

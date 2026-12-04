@@ -29,7 +29,7 @@ import { ASSISTANT_ACTIONS, type AssistantActionId } from '#shared/assistant-act
 import type { AssistantRecordedReply } from '#shared/handlers/assistant';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { can, holdsAnywhere, type AccessSummary } from '#shared/permissions';
-import type { CapabilityId, CapabilityState } from '#shared/capabilities';
+import { capabilityHidden, type CapabilityId, type CapabilityState } from '#shared/capabilities';
 import { resolveProjectStates } from '#shared/handlers/capabilities';
 import { resolveInstanceStates } from '#shared/handlers/setup-status';
 import { getFailureClues, getTestRunCase } from '#shared/handlers/test-cases';
@@ -1039,9 +1039,18 @@ async function gapsProject(w: AnswerWriter) {
   const projects = await listProjects(db, scope);
   const named = await pageProject(db, w.question.context);
   const candidates = named === null ? projects : projects.filter((p: { id: number }) => p.id === named);
-  let best: { id: number; name: string; gaps: Awaited<ReturnType<typeof listScenarioGaps>> } | null = null;
+  let best: {
+    id: number;
+    name: string;
+    gaps: Awaited<ReturnType<typeof listScenarioGaps>>;
+    hidden?: true;
+  } | null = null;
   for (const project of candidates) {
     if (!w.reads(project.id)) continue;
+    if (capabilityHidden('test-map', (await w.projectCapabilityStates(project.id))['test-map'], false)) {
+      if (named !== null) best = { id: project.id, name: project.name, gaps: [], hidden: true };
+      continue;
+    }
     const gaps = await listScenarioGaps(db, project.id, { limit: 200, mutedLast: true });
     if (!best || gaps.length > best.gaps.length || named !== null) best = { id: project.id, name: project.name, gaps };
   }
@@ -1051,6 +1060,10 @@ async function gapsProject(w: AnswerWriter) {
 async function answerGaps(w: AnswerWriter): Promise<DemoAnswer> {
   const project = await gapsProject(w);
   if (!project) return preparedQuestions(w);
+  if (project.hidden) {
+    w.text(`${w.link('project', project.id)} has its Test Map switched off, so Piwi finds no gap in it.`);
+    return w.done('gaps');
+  }
   const { gaps } = project;
   w.read('list_scenario_gaps', { projectId: project.id }, `Listed the open scenario gaps of ${project.name}`, {
     projectId: project.id,

@@ -154,6 +154,8 @@ interface SimTest {
   networkRequests: Array<Record<string, unknown>>;
   webVitals: Record<string, unknown> | null;
   pageState?: Record<string, unknown> | null;
+  /** The index of the model step the test failed at: its locator calls stop there. */
+  modelStop?: number;
   browser?: Record<string, unknown> | null;
   tags?: string[];
   locks?: string[];
@@ -320,8 +322,8 @@ const EXPIRED_CARD_MESSAGE = "getByText('Your card has expired')";
 
 /**
  * A new environment-sensitive error, built with the same reporter-faithful error builder the seed fixtures use, at the
- * expired-card test's last assertion: the message renders, but in a color the dark theme hides. No seeded story has
- * it, so it opens a cluster of its own beside the environment differences of the light-mode passes.
+ * expired-card test's last assertion: under the dark color scheme the message renders hidden. No seeded story has it,
+ * so it opens a cluster of its own.
  */
 const ENV_DRIFT_ERROR = buildWebAssertionError({
   matcher: 'expect(locator).toBeVisible()',
@@ -362,7 +364,7 @@ const DISCOUNT_TITLE = 'should apply discount code';
 const FLAKY_ASSERTION_ERROR =
   'Error: expect(locator).toHaveText(expected) failed\n\n' +
   "Locator:  getByTestId('cart-total')\n" +
-  'Expected: "$42.97"\n' +
+  'Expected: "$59.98"\n' +
   'Received: "$0.00"\n' +
   'Timeout:  5000ms\n' +
   `    at ${modelStep(CART_TOTAL_TITLE, "getByTestId('cart-total')").location}`;
@@ -398,10 +400,13 @@ function buildSteps(title: string, duration: number, { slowActions = false, stop
     }));
 }
 
-/** The page each of a test's locator calls ran on, as the capture fixtures send it (`locatorPages`), from its model. */
-function buildLocatorPages(title: string): Array<Record<string, unknown>> {
+/**
+ * The page each of a test's locator calls ran on, as the capture fixtures send it (`locatorPages`), from its model.
+ * With `stop`, the index of the step the test failed at, only the calls up to it.
+ */
+function buildLocatorPages(title: string, stop = -1): Array<Record<string, unknown>> {
   return testModelSteps(DEMO_PROJECT_ID, title, CHECKOUT_ORIGIN)!
-    .filter((step) => step.location && step.page && step.params?.locator)
+    .filter((step, i) => (stop < 0 || i <= stop) && step.location && step.page && step.params?.locator)
     .map((step) => ({
       location: step.location,
       locator: step.params!.locator,
@@ -506,9 +511,12 @@ function buildWebVitals(title: string, slow = false): Record<string, unknown> {
   };
 }
 
-/** The state of the last page a checkout test opens, from its model. */
-function buildPageState(title: string): Record<string, unknown> {
-  const page = testModelPages(DEMO_PROJECT_ID, title)!.at(-1)!;
+/**
+ * The state of the last page a checkout test opens, from its model. With `stop`, the index of the step the test failed
+ * at, the last page it reached.
+ */
+function buildPageState(title: string, stop = -1): Record<string, unknown> {
+  const page = testModelPages(DEMO_PROJECT_ID, title, stop)!.at(-1)!;
   return {
     url: `${CHECKOUT_ORIGIN}${page}`,
     hash: null,
@@ -836,12 +844,7 @@ function baseTests(opts: BaseTestOptions = {}): SimTest[] {
  */
 function failAtStep(test: SimTest, subtitle: string, error: string, attempt: Partial<SimAttempt> = {}): void {
   const stop = testModelSteps(DEMO_PROJECT_ID, test.title, CHECKOUT_ORIGIN)!.findIndex((s) => s.subtitle === subtitle);
-  const steps = buildSteps(test.title, test.duration, { stop });
-  const failing = steps.at(-1)!;
-  const timeoutMs = Number(/Timeout:?\s+(\d+)ms/.exec(error)?.[1] ?? 0);
-  if (timeoutMs) failing.duration = vary(timeoutMs, 0.02);
-  failing.failed = true;
-  failing.error = { message: error.split('\n')[0]! };
+  const steps = stepsToFailure(test, stop, error);
   const duration = steps.reduce((sum, step) => sum + step.duration, 0);
   const slowest = steps.reduce((a, b) => (a.duration > b.duration ? a : b));
   test.steps = steps;
@@ -849,7 +852,29 @@ function failAtStep(test: SimTest, subtitle: string, error: string, attempt: Par
   test.slowestStep = slowest.title;
   test.slowestStepDuration = slowest.duration;
   test.networkRequests = buildNetworkRequests(test.title, { stop });
+  test.pageState = buildPageState(test.title, stop);
+  test.modelStop = stop;
   test.attempts = [{ status: 'failed', duration, error, ...attempt }];
+}
+
+/**
+ * A checkout test's steps up to the model step `stop`, which fails with `error`: it takes the timeout its error waited,
+ * or its usual share of the test without one.
+ */
+function stepsToFailure(test: SimTest, stop: number, error: string): SimStep[] {
+  const steps = buildSteps(test.title, test.duration, { stop });
+  const failing = steps.at(-1)!;
+  const timeoutMs = Number(/Timeout:?\s+(\d+)ms/.exec(error)?.[1] ?? 0);
+  if (timeoutMs) failing.duration = vary(timeoutMs, 0.02);
+  failing.failed = true;
+  failing.error = { message: error.split('\n')[0]! };
+  return steps;
+}
+
+/** The index of the model step an error's innermost frame points at, in a checkout test. */
+function errorStop(title: string, error: string): number {
+  const location = /\n\s+at (?:.* \()?([^\s()]+:\d+:\d+)\)?/.exec(error)?.[1];
+  return testModelStepIndex(DEMO_PROJECT_ID, title, location);
 }
 
 /** The checkout project's repository, whose history the demo's source control serves. */
@@ -877,7 +902,8 @@ function nextBuildNumber(job: string): string {
   } catch {
     // No storage: the job counts on from the seed.
   }
-  const next = Math.max(Number(taken[job]) || 0, DEMO_JOB_LATEST_BUILDS[job] ?? 0) + 1;
+  const stored = Number(taken[job]);
+  const next = Math.max(Number.isSafeInteger(stored) ? stored : 0, DEMO_JOB_LATEST_BUILDS[job] ?? 0) + 1;
   try {
     localStorage.setItem(SIMULATED_BUILDS_KEY, JSON.stringify({ ...taken, [job]: next }));
   } catch {
@@ -958,7 +984,9 @@ function asPayTimeout(tests: SimTest[], i: number, hangMs = 0): void {
     beforeEach: authoredBeforeEachMs(failingCase, { scale }),
   });
   tests[i]!.wastedTimeMs = null;
-  tests[i]!.pageState = { ...tests[i]!.pageState, ...CLUSTER1_STORY.evidence.pageInteraction };
+  const stop = testModelStepIndex(DEMO_PROJECT_ID, failingCase.title, payClick.location);
+  tests[i]!.pageState = { ...buildPageState(failingCase.title, stop), ...CLUSTER1_STORY.evidence.pageInteraction };
+  tests[i]!.modelStop = stop;
   tests[i]!.attempts = [
     {
       status: 'failed',
@@ -986,7 +1014,6 @@ function asPayTimeout(tests: SimTest[], i: number, hangMs = 0): void {
   // the Pay click would send never goes out.
   const own = CLUSTER1_STORY.evidence.failingNetwork ?? [];
   const skipped = [...own, ...(CLUSTER1_STORY.evidence.unreachedNetwork ?? [])];
-  const stop = testModelStepIndex(DEMO_PROJECT_ID, failingCase.title, payClick.location);
   const base = buildNetworkRequests(failingCase.title, { stop }).filter(
     (r) => !skipped.some((o) => o.method === r.method && o.url === r.url),
   );
@@ -1108,10 +1135,11 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
         [CART_TOTAL_TITLE, FLAKY_ASSERTION_ERROR],
       ] as const) {
         const test = tests.find((t) => t.title === title)!;
+        const failedSteps = stepsToFailure(test, errorStop(title, error), error);
         test.attempts = [
           {
             status: 'failed',
-            duration: vary(5600, 0.08),
+            duration: failedSteps.reduce((sum, step) => sum + step.duration, 0),
             error,
             testAnnotations: [{ type: 'slow' }],
           },
@@ -1513,13 +1541,16 @@ async function runShardedSimulation(
     shardedTests[i % shardCount]!.push(allTests[i]!);
   }
 
-  // Create shard-specific scenarios (override tests + workers per shard)
+  // Create shard-specific scenarios (override tests + workers per shard). The shards are one CI build, so they share
+  // its metadata and its build number.
+  const metadata = scenario.metadata();
   const shardScenarios = shardedTests.map((tests) => {
     const { shardCount: _, ...rest } = scenario;
     return {
       ...rest,
       workers: Math.max(1, Math.ceil(scenario.workers / shardCount)),
       tests: () => tests,
+      metadata: () => metadata,
     };
   });
 
@@ -2121,7 +2152,7 @@ async function runSingleSimulation(
             networkRequests: stamped.networkRequests,
             webVitals: test.webVitals,
             pageState: test.pageState ?? null,
-            locatorPages: test.steps?.length ? buildLocatorPages(test.title) : null,
+            locatorPages: test.steps?.length ? buildLocatorPages(test.title, test.modelStop) : null,
             // AI steps run as steps: a test that ran none used none.
             aiUsage: test.steps.length ? ((await buildAiUsage({ file: test.file, title: test.title })) ?? null) : null,
             tags: test.tags,

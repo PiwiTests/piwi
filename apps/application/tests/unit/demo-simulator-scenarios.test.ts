@@ -143,6 +143,34 @@ describe('the seed’s model', () => {
   });
 });
 
+describe('a failing test', () => {
+  test('reports the pages and locator calls up to its failure, and none after', async () => {
+    const run = await streamSimulation(simulator, 'failures');
+    const failed = run.events.filter((e) => e.type === 'complete' && e.status === 'failed') as Array<
+      Record<string, unknown>
+    >;
+    expect(failed.length).toBeGreaterThan(0);
+    for (const result of failed) {
+      const steps = result.steps as Array<{ location: string; failed?: boolean }>;
+      const reached = new Set(steps.map((step) => step.location));
+      const pages = (result.locatorPages ?? []) as Array<{ location: string; page: string }>;
+      for (const entry of pages) expect(reached, `${result.title}: ${entry.location}`).toContain(entry.location);
+      const lastPage = pages.at(-1)?.page;
+      const pageState = result.pageState as { url: string } | null;
+      if (lastPage && pageState) expect(new URL(pageState.url).pathname, result.title as string).toBe(lastPage);
+    }
+  });
+
+  test('fails a flaky attempt after the steps before its error and the timeout it waited', () => {
+    const flaky = simulator.DEMO_SCENARIOS.find((s) => s.id === 'flaky')!.tests();
+    for (const test of flaky.filter((t) => t.attempts.length > 1)) {
+      const [failed] = test.attempts;
+      const timeoutMs = Number(/Timeout:\s+(\d+)ms/.exec(failed!.error!)![1]);
+      expect(failed!.duration, test.title).toBeGreaterThan(timeoutMs);
+    }
+  });
+});
+
 describe('a simulated passing run against the seeded runs', () => {
   let seededMedianMs = 0;
 
@@ -289,6 +317,18 @@ describe('a sharded simulation', () => {
     expect(progress.every(([, t]) => t === total)).toBe(true);
     expect(progress.map(([c]) => c)).toEqual([...progress.map(([c]) => c)].sort((a, b) => a - b));
     expect(progress.at(-1)).toEqual([total, total]);
+  });
+
+  test('reports one build number for every shard of the run', async () => {
+    const builds: string[] = [];
+    await streamSimulation(simulator, 'sharded', {
+      onRequest: (url, body) => {
+        const ci = (body?.metadata as { ci?: { buildNumber: string } } | undefined)?.ci;
+        if (url.endsWith('/begin') && ci) builds.push(ci.buildNumber);
+      },
+    });
+    expect(builds.length).toBeGreaterThan(1);
+    expect(new Set(builds).size).toBe(1);
   });
 
   test("lists the run's projects from every shard, though each shard runs one browser", async () => {

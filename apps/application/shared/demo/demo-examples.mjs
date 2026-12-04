@@ -439,7 +439,7 @@ export const DEMO_EXAMPLES = [
     doc: 'features/branches',
     title: 'E2E Checkout › runs on main, and on its other branches',
     shows:
-      'The filters read main, the default branch. Pick another to see the runs of the two pull request branches or of the editor’s fix/cart-total.',
+      'The filters read main, the default branch. Pick another to see the runs of the two pull request branches, or fix/cart-total with Include partial runs for the editor’s runs of a few tests.',
     route: '/projects/1?tab=runs',
     expect: { project: { id: 1, name: 'e2e-checkout' } },
   },

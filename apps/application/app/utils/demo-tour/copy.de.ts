@@ -26,9 +26,10 @@ export const DE_COPY = {
     path: 'Sie sind hier',
     finishedTitle: 'Ende der Tour',
     finishedBody: 'Die Touren der anderen Rollen finden Sie unter „Geführte Tour“ in der Leiste oben.',
-    switchNote: 'Die Touren führen durch alle Projekte, daher wechselt die Demo beim Start zu {name}.',
+    switchNote:
+      'Die Touren zeigen alle Projekte und die Einstellungen des Administrators, daher wechselt die Demo beim Start zu {name}.',
     switchedTitle: 'Sie handeln jetzt als {name}',
-    switchedBody: 'Die Tour führt durch alle Projekte. Wechseln Sie über das Personenmenü in der Leiste oben zurück.',
+    switchedBody: 'Wechseln Sie über das Menü Acting as in der Leiste oben zurück.',
   },
   profiles: {
     developer: {

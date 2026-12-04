@@ -183,7 +183,7 @@ async function checkTourAsRestrictedPersona(page) {
   );
   await page.getByTestId('tour-profile-developer').click();
   const switched = await page
-    .getByText('Now acting as Avery (Admin)')
+    .getByText('Now acting as Avery (Admin)', { exact: true })
     .waitFor({ timeout: 60000 })
     .then(
       () => true,

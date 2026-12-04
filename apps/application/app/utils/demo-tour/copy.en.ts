@@ -27,9 +27,10 @@ export const EN_COPY = {
     path: 'You are here',
     finishedTitle: 'That’s the tour',
     finishedBody: 'The other roles’ tours are under Guided tour, in the banner.',
-    switchNote: 'Tours visit every project, so starting one switches the demo to {name}.',
+    switchNote:
+      'Tours show every project and the administrator’s settings, so starting one switches the demo to {name}.',
     switchedTitle: 'Now acting as {name}',
-    switchedBody: 'The tour visits every project. Switch back with the persona menu in the banner.',
+    switchedBody: 'Switch back from the Acting as menu in the banner.',
   },
   profiles: {
     developer: {

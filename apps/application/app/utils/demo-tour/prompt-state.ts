@@ -1,7 +1,8 @@
 import { isTourLanguage, type TourLanguage } from './languages';
 import type { TourProfileId } from './types';
 
-const PROFILE_IDS: readonly TourProfileId[] = ['developer', 'qa', 'product', 'platform'];
+const PROFILES = { developer: true, qa: true, product: true, platform: true } satisfies Record<TourProfileId, true>;
+const PROFILE_IDS = Object.keys(PROFILES) as TourProfileId[];
 
 /** The `localStorage` key holding what a browser decided about the tour's prompt. */
 export const TOUR_PROMPT_STORAGE_KEY = 'piwi-demo-tour';
