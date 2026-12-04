@@ -1823,6 +1823,8 @@ describe('the named seeded ids hold in the seed', () => {
     apiFailing: { project: 'api-integration', status: 'failed' },
     apiLoginAndOrders: { project: 'api-integration', status: 'failed' },
     componentsModalFailing: { project: 'ui-components', status: 'failed' },
+    componentsModalBaseline: { project: 'ui-components', status: 'passed' },
+    dashboardUsersBaseline: { project: 'web-dashboard', status: 'passed' },
     mobileFailing: { project: 'mobile-safari', status: 'failed' },
     dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
     dashboardPassing: { project: 'web-dashboard', status: 'passed' },

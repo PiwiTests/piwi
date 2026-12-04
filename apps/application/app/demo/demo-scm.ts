@@ -184,9 +184,28 @@ export function getDemoChangesSince(projectId: number, baselineSha: string | nul
 }
 
 /**
- * The range a demo cluster's What changed reads with no baseline picked, full
- * SHAs: from the project's oldest commit, as if it were the last passing run's,
- * to its newest. The diagnosis context diffs it and the suspect lines join it.
+ * The changes of the commits after `fromSha` up to `toSha`, newest first, as a provider compares them: on the default
+ * branch (and the commit simulated runs build after it), or on the pull request branch `toSha` is on, down to the
+ * branch's first commit when `fromSha` is not on it. Null when the history holds no such range.
+ */
+export function getDemoChangesBetween(projectId: number, fromSha: string, toSha: string): ScmChanges | null {
+  const proj = getDemoScmProject(projectId);
+  if (!proj) return null;
+  const is = (sha: string) => (c: DemoCommit) => c.sha === sha || shortSha(c.sha) === sha;
+  const pull = proj.pullRequestCommits.find(is(toSha));
+  const history = pull
+    ? proj.pullRequestCommits.filter((c) => c.branch === pull.branch)
+    : [...(proj.simulatedHead ? [proj.simulatedHead] : []), ...proj.commits];
+  const to = history.findIndex(is(toSha));
+  const from = history.findIndex(is(fromSha));
+  if (to < 0 || (!pull && from < 0) || (from >= 0 && from < to)) return null;
+  return aggregateCommits(history.slice(to, from < 0 ? history.length : from));
+}
+
+/**
+ * The range a demo cluster's diagnosis context diffs when its suspect lines
+ * know none, full SHAs: from the project's oldest commit, as if it were the last
+ * passing run's, to its newest.
  */
 export function getDemoDefaultRange(projectId: number): { from: string; to: string } | null {
   const commits = getDemoScmProject(projectId)?.commits;

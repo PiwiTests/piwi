@@ -4584,7 +4584,7 @@ const FAILURE_DIAGNOSES = [
           evidence: [
             'Expected 26 rows (header + 25), received 51: exactly two pages plus the header [executionError]',
             'The users API request returns 50 records [networkRequests]',
-            'The failing test ran 3 of the 13 changed lines, UsersEndpoints.cs 40 to 42: the ListUsers statements that size, fetch and return the page [suspectLines]',
+            'The failing test ran 3 of the 7 changed lines, UsersEndpoints.cs 40 to 42: the ListUsers statements that size, fetch and return the page [suspectLines]',
             'The pagination change shipped in the suspect commit [scmInvestigation]',
           ],
         },
@@ -4598,7 +4598,7 @@ const FAILURE_DIAGNOSES = [
       evidence: [
         'Deterministic 26-vs-51 row count mismatch [executionError]',
         'GET /api/users?page=1 returns 50 records on failing runs [networkRequests]',
-        'The failing test ran 3 of the 13 changed lines, UsersEndpoints.cs 40 to 42, which page the query [suspectLines]',
+        'The failing test ran 3 of the 7 changed lines, UsersEndpoints.cs 40 to 42, which page the query [suspectLines]',
         'The "server-driven pagination" commit pages ListUsers by DefaultPageSize 50 unless the request sends pageSize [scmInvestigation]',
       ],
       investigationSteps: [

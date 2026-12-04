@@ -2378,7 +2378,7 @@ export const FAILURE_STORIES = [
       },
     },
     media: { screenshot: 'checkout-contact-restructured.png', trace: 'email-label-renamed.zip' },
-    firing: { startAgo: 2, chance: 0.9 },
+    firing: { startAgo: 2, chance: 1 },
   },
 
   {
@@ -2586,11 +2586,11 @@ export const FAILURE_STORIES = [
       },
     },
     media: { screenshot: 'components-modal-stuck.png' },
-    firing: { startAgo: 6, chance: 0.6 },
+    firing: { startAgo: 6, chance: 1 },
     // The browser coverage of the newest run the cluster fails in: the modal
     // tests run the modal controller, the button tests the button page. Of the
-    // two files changed since the oldest commit, the failing tests reached only
-    // the controller, so it is the cluster's one suspect.
+    // two files changed since its last green run, the failing tests reached
+    // only the controller, so it is the cluster's one suspect.
     coverage: {
       'tests/ui/modal.spec.ts': ['src/components/modal-controller.ts'],
       'tests/ui/button.spec.ts': ['src/pages/components/button.vue'],
@@ -2909,7 +2909,7 @@ export const FAILURE_STORIES = [
       },
     },
     media: { screenshot: 'admin-users-table.png' },
-    firing: { startAgo: 4, chance: 0.85 },
+    firing: { startAgo: 4, chance: 1 },
     // The coverage of the newest run the cluster fails in, recorded from a
     // coverage build of the ASP.NET Core API and from Chromium: the three users
     // tests request `GET /api/users`, and the other tests make no request to

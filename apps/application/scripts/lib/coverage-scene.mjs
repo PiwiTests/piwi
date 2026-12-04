@@ -9,12 +9,12 @@
  * own handlers answer exactly these, so the scenes show what the live demo
  * shows.
  */
-import { DEMO_EXECUTIONS } from '../../shared/demo/demo-refs.mjs';
+import { DEMO_EXECUTIONS, DEMO_RUNS } from '../../shared/demo/demo-refs.mjs';
 import { FAILURE_STORIES, SCM_REPOS, sourceText } from '../../shared/demo/failure-stories.mjs';
 
 const story = FAILURE_STORIES.find((s) => s.key === 'users-table-page-size');
 const commits = SCM_REPOS[story.projectId].commits;
-const newer = commits.slice(0, -1);
+const suspectAt = commits.findIndex((c) => c.sha === story.suspectSha);
 
 /** The execution the scenes open: the users story's failing test in its covered run. */
 export const COVERAGE_SCENE_EXECUTION = DEMO_EXECUTIONS.usersTablePageSize;
@@ -28,20 +28,20 @@ export const COVERAGE_SCENE_PROJECT = story.projectId;
 /** `GET /api/test-run-cases/:id/suspect-lines` of `COVERAGE_SCENE_EXECUTION` in the demo. */
 export const COVERAGE_SCENE_SUSPECT_LINES = {
   available: true,
-  range: { from: commits[commits.length - 1].sha, to: commits[0].sha },
-  // The run tested Integration, whose latest deploy marker named the commit the run built: the Playwright bump, one
-  // commit before the newest.
-  deployed: { environment: 'Integration', commit: commits[1].sha },
+  // The run tested Integration, whose latest deploy marker named the story's suspect commit, and the last green run's
+  // its parent: the range between them is the suspect commit alone.
+  range: { from: commits[suspectAt + 1].sha, to: story.suspectSha },
+  baselineRunId: DEMO_RUNS.dashboardUsersBaseline,
+  deployed: { environment: 'Integration', commit: story.suspectSha },
   summary: {
-    changedFiles: 2,
-    changedLines: 13,
-    hunks: 4,
+    changedFiles: 1,
+    changedLines: 7,
+    hunks: 3,
     executedHunks: 1,
     executedLines: 3,
     failingWithCoverage: 1,
     passingWithCoverage: 4,
   },
-  unreadFiles: 2,
   suspects: [
     {
       path: 'api/Users/UsersEndpoints.cs',
@@ -54,14 +54,7 @@ export const COVERAGE_SCENE_SUSPECT_LINES = {
       score: 0.577,
     },
   ],
-  changedPaths: [
-    ...new Set(
-      newer
-        .flatMap((c) => c.files)
-        .filter((f) => f.status !== 'removed' && f.status !== 'deleted')
-        .map((f) => f.filename),
-    ),
-  ],
+  changedPaths: ['api/Users/UsersEndpoints.cs'],
 };
 
 /**

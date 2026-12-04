@@ -65,11 +65,16 @@ describe('demo suspect lines', () => {
 
   test("a covered story's cluster has the changed hunks its failing tests reached, ranked", async () => {
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
-    const { getDemoDefaultRange } = await import('~~/app/demo/demo-scm');
+    const { getDemoChangesBetween } = await import('~~/app/demo/demo-scm');
     for (const story of covered) {
       const answer = await demoClusterSuspectLines(db, story.clusterId);
       expect(answer.available, story.key).toBe(true);
-      expect(answer.range).toEqual(getDemoDefaultRange(story.projectId));
+      // The range from the last green run to the failing one brings the story's suspect commit.
+      const commits = getDemoChangesBetween(story.projectId, answer.range!.from, answer.range!.to)!.commits;
+      expect(
+        commits.map((c) => c.sha),
+        story.key,
+      ).toContain(story.suspectSha);
       expect(answer.suspects.length, story.key).toBeGreaterThan(0);
       // The story's own app files are what its failing tests ran.
       expect(story.appFiles).toContain(answer.suspects[0]!.path);
@@ -107,20 +112,19 @@ describe('demo suspect lines', () => {
         score: 0.577,
       },
     ]);
-    // The pagination commit's constant and parameters are not statements, and
-    // the stylesheet is no code coverage reads; package.json and the reports
-    // page changed with no patch. The run's two settings tests recorded
-    // coverage too, of other files.
+    // The range is the pagination commit alone, whose constant and parameters
+    // are not statements. The run's two settings tests recorded coverage too,
+    // of other files.
     expect(answer.summary).toEqual({
-      changedFiles: 2,
-      changedLines: 13,
-      hunks: 4,
+      changedFiles: 1,
+      changedLines: 7,
+      hunks: 3,
       executedHunks: 1,
       executedLines: 3,
       failingWithCoverage: 1,
       passingWithCoverage: 4,
     });
-    expect(answer.unreadFiles).toBe(2);
+    expect(answer.unreadFiles).toBeUndefined();
   });
 
   test('server coverage names the blob of the version the canned history ends on', () => {
@@ -221,7 +225,7 @@ describe('demo suspect lines', () => {
         score: 1,
       },
     ]);
-    expect(answer.summary).toMatchObject({ changedFiles: 3, hunks: 3, executedHunks: 1 });
+    expect(answer.summary).toMatchObject({ changedFiles: 2, hunks: 2, executedHunks: 1 });
   });
 
   test('every failing execution of the covered run answers the same suspect for itself', async () => {
