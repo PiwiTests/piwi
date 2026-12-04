@@ -39,6 +39,7 @@
  */
 
 import { readFile } from 'node:fs/promises';
+import { unzipSync } from 'fflate';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1362,6 +1363,18 @@ async function checkDemoFlows(page) {
       .then(() => true)
       .catch(() => false),
     'a trace file on this machine opens in the trace view',
+  );
+
+  // An execution's ZIP export carries its trace's trace view beside the archive, written in the service worker.
+  const exported = await page.evaluate(async (url) => {
+    const response = await fetch(url);
+    return response.ok ? Array.from(new Uint8Array(await response.arrayBuffer())) : null;
+  }, `${ORIGIN}${BASE}api/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/export?format=zip`);
+  const exportedNames = exported ? Object.keys(unzipSync(new Uint8Array(exported))) : [];
+  check(
+    exportedNames.some((name) => /\/traces\/[^/]+\.html$/.test(name)),
+    'an execution’s ZIP export carries its trace view beside the trace',
+    exportedNames.filter((name) => name.includes('/traces/')).join(', '),
   );
 }
 
