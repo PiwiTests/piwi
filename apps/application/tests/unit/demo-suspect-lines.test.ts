@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { canonicalCoverageFile, decodeFunctionRanges, decodeLineRanges } from '@piwitests/core/coverage';
 import { FAILURE_STORIES, SCM_REPOS, sourceText, storyCoverageFiles } from '#shared/demo/failure-stories.mjs';
 import { DEMO_EXAMPLES } from '#shared/demo/demo-examples.mjs';
+import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
 import * as scene from '../../scripts/lib/suspect-lines-scene.mjs';
 import * as coverageScene from '../../scripts/lib/coverage-scene.mjs';
 
@@ -65,11 +66,16 @@ describe('demo suspect lines', () => {
 
   test("a covered story's cluster has the changed hunks its failing tests reached, ranked", async () => {
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
-    const { getDemoDefaultRange } = await import('~~/app/demo/demo-scm');
+    const { getDemoChangesBetween } = await import('~~/app/demo/demo-scm');
     for (const story of covered) {
       const answer = await demoClusterSuspectLines(db, story.clusterId);
       expect(answer.available, story.key).toBe(true);
-      expect(answer.range).toEqual(getDemoDefaultRange(story.projectId));
+      // The range from the last green run to the failing one brings the story's suspect commit.
+      const commits = getDemoChangesBetween(story.projectId, answer.range!.from, answer.range!.to)!.commits;
+      expect(
+        commits.map((c) => c.sha),
+        story.key,
+      ).toContain(story.suspectSha);
       expect(answer.suspects.length, story.key).toBeGreaterThan(0);
       // The story's own app files are what its failing tests ran.
       expect(story.appFiles).toContain(answer.suspects[0]!.path);
@@ -107,20 +113,19 @@ describe('demo suspect lines', () => {
         score: 0.577,
       },
     ]);
-    // The pagination commit's constant and parameters are not statements, and
-    // the stylesheet is no code coverage reads; package.json and the reports
-    // page changed with no patch. The run's two settings tests recorded
-    // coverage too, of other files.
+    // The range is the pagination commit alone, whose constant and parameters
+    // are not statements. The run's two settings tests recorded coverage too,
+    // of other files.
     expect(answer.summary).toEqual({
-      changedFiles: 2,
-      changedLines: 13,
-      hunks: 4,
+      changedFiles: 1,
+      changedLines: 7,
+      hunks: 3,
       executedHunks: 1,
       executedLines: 3,
       failingWithCoverage: 1,
       passingWithCoverage: 4,
     });
-    expect(answer.unreadFiles).toBe(2);
+    expect(answer.unreadFiles).toBeUndefined();
   });
 
   test('server coverage names the blob of the version the canned history ends on', () => {
@@ -221,7 +226,7 @@ describe('demo suspect lines', () => {
         score: 1,
       },
     ]);
-    expect(answer.summary).toMatchObject({ changedFiles: 3, hunks: 3, executedHunks: 1 });
+    expect(answer.summary).toMatchObject({ changedFiles: 2, hunks: 2, executedHunks: 1 });
   });
 
   test('every failing execution of the covered run answers the same suspect for itself', async () => {
@@ -243,9 +248,10 @@ describe('demo suspect lines', () => {
     }
   });
 
-  test("the cluster's context lists them, puts their files first, and names the head the card marks them on", async () => {
+  test("the cluster's context lists them, and puts their files first when it diffs the range they were read on", async () => {
     const { getClusterContext } = await import('~~/app/demo/api/diagnosis-context');
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
+    const sameDiff: string[] = [];
     for (const story of covered) {
       const answer = await demoClusterSuspectLines(db, story.clusterId);
       const context = await getClusterContext(db, story.clusterId);
@@ -254,9 +260,15 @@ describe('demo suspect lines', () => {
       expect('suspectLines' in context.coverage ? context.coverage.suspectLines : undefined).toMatchObject({
         suspects: answer.suspects.length,
       });
-      expect(context.scmChanges?.files[0]?.filename).toBe(answer.suspects[0]!.path);
-      expect(answer.range!.to.startsWith(context.coverage.scm!.range!.to)).toBe(true);
+      // The context diffs the first-seen run's range, as the server's does.
+      if (answer.range!.to.startsWith(context.coverage.scm!.range!.to)) {
+        sameDiff.push(story.key);
+        expect(context.scmChanges?.files[0]?.filename, story.key).toBe(answer.suspects[0]!.path);
+      } else {
+        expect(section?.markdown, story.key).toContain('of another range than these lines');
+      }
     }
+    expect(sameDiff.length).toBeGreaterThan(0);
   });
 
   test('the screenshot scenes serve what the demo answers', async () => {
@@ -268,10 +280,13 @@ describe('demo suspect lines', () => {
     expect(await demoExecutionSuspectLines(db, scene.SUSPECT_SCENE_EXECUTION.id)).toEqual(
       scene.SUSPECT_SCENE_EXECUTION.answer,
     );
-    const context = await getClusterContext(db, scene.SUSPECT_SCENE_CLUSTER.id);
-    const shown = scene.withSceneChanges({ coverage: { scm: null } });
-    expect(shown.scmChanges).toEqual(context.scmChanges);
-    expect(shown.coverage.scm.range).toEqual(context.coverage.scm?.range);
+    // The modal story's cluster, and the button story's, which the coverage hint's scene opens.
+    for (const id of [scene.SUSPECT_SCENE_CLUSTER.id, DEMO_CLUSTERS['button-strict-mode']]) {
+      const context = await getClusterContext(db, id);
+      const shown = scene.withSceneChanges({ coverage: { scm: null } }, id);
+      expect(shown.scmChanges, `cluster ${id}`).toEqual(context.scmChanges);
+      expect(shown.coverage.scm.range, `cluster ${id}`).toEqual(context.coverage.scm?.range);
+    }
   });
 
   test('the Coverage section scenes serve what the demo answers', async () => {
@@ -296,7 +311,16 @@ describe('demo suspect lines', () => {
 
   test('a cluster whose tests recorded no coverage answers so', async () => {
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
-    for (const story of FAILURE_STORIES.filter((s) => !s.coverage)) {
+    const covered = new Set(
+      (
+        await client.execute(
+          'SELECT DISTINCT failure_cluster_id AS id FROM test_runs_cases WHERE coverage_payload_id IS NOT NULL',
+        )
+      ).rows.map((row) => Number(row.id)),
+    );
+    const uncovered = FAILURE_STORIES.filter((s) => !s.coverage && !covered.has(s.clusterId));
+    expect(uncovered.length).toBeGreaterThan(0);
+    for (const story of uncovered) {
       const answer = await demoClusterSuspectLines(db, story.clusterId);
       expect(answer, story.key).toMatchObject({ available: false, reason: 'no-coverage' });
     }

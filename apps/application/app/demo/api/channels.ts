@@ -1,7 +1,7 @@
-import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { notificationChannels, subscriptions } from '~~/server/database/schema';
 import { sanitizeChannelConfig } from '~~/server/utils/channels';
-import { formatSubscription } from '~~/server/utils/subscriptions';
+import { formatSubscription, visibleSubscriptionsWhere } from '~~/server/utils/subscriptions';
 import {
   CHANNEL_TYPES,
   channelConfigProblem,
@@ -201,19 +201,17 @@ export async function demoReportChannels(db: DrizzleDB): Promise<ReportChannel[]
  * The demo's subscriptions a user reads, stored in the in-browser database like its channels, each with its channel as
  * the server lists it: the global ones and the user's own; with `projectId`, only that project's.
  */
-export async function listDemoSubscriptions(db: DrizzleDB, projectId: number | null, userId: number | null) {
+export async function listDemoSubscriptions(
+  db: DrizzleDB,
+  projectId: number | null,
+  userId: number | null,
+  scope: 'all' | Set<number>,
+) {
   const channels = new Map((await listDemoChannels(db)).map((channel) => [channel.id, channel]));
   const rows = await db
     .select()
     .from(subscriptions)
-    .where(
-      and(
-        userId == null
-          ? isNull(subscriptions.userId)
-          : or(isNull(subscriptions.userId), eq(subscriptions.userId, userId)),
-        projectId == null ? undefined : eq(subscriptions.projectId, projectId),
-      ),
-    )
+    .where(visibleSubscriptionsWhere(userId, scope, projectId))
     .orderBy(subscriptions.id);
   return rows.flatMap((row) => {
     const channel = channels.get(row.channelId);

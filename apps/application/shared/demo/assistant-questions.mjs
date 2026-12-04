@@ -49,6 +49,27 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     sample: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
   },
   {
+    id: 'which-tests-are-slow',
+    answer: 'slow',
+    question: 'Which tests in this project are slowest?',
+    pages: ['/projects/[id]'],
+    sample: '/projects/1',
+  },
+  {
+    id: 'what-do-tests-miss',
+    answer: 'gaps',
+    question: 'What do this project’s tests miss?',
+    pages: ['/projects/[id]'],
+    sample: '/projects/5',
+  },
+  {
+    id: 'what-needs-attention',
+    answer: 'inbox',
+    question: 'What is failing right now?',
+    pages: ['/'],
+    sample: '/',
+  },
+  {
     id: 'run-in-ci',
     answer: 'ci',
     question: 'How do I run this suite in CI?',
@@ -59,8 +80,8 @@ export const DEMO_ASSISTANT_QUESTIONS = [
     id: 'set-up-sharding',
     answer: 'ci',
     question: 'How do I set up sharding?',
-    pages: ['/projects/[id]', '/settings/connect'],
-    sample: '/projects/5',
+    pages: ['/settings/connect'],
+    sample: '/settings/connect',
   },
   {
     id: 'show-network-requests',

@@ -1,15 +1,17 @@
-import { eq, and, or, isNull } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { getDatabase } from '../../database';
 import { optionalIntQuery } from '../../utils/query-params';
 import { subscriptions, notificationChannels } from '../../database/schema';
 import { requireAuth } from '../../utils/auth';
-import { formatSubscription } from '../../utils/subscriptions';
+import { getProjectScope } from '../../utils/project-access';
+import { formatSubscription, visibleSubscriptionsWhere } from '../../utils/subscriptions';
 
 defineRouteMeta({
   openAPI: {
     tags: ['Notifications'],
     summary: 'List subscriptions',
-    description: "Returns the current user's subscriptions plus global (admin-managed) ones.",
+    description:
+      "Returns the current user's subscriptions plus the global (admin-managed) ones of the projects they can read and of every project.",
     'x-required-permission': 'signed-in',
     parameters: [{ name: 'projectId', in: 'query', schema: { type: 'integer' } }],
   },
@@ -25,12 +27,7 @@ export default eventHandler(async (event) => {
     .select({ sub: subscriptions, channel: notificationChannels })
     .from(subscriptions)
     .innerJoin(notificationChannels, eq(subscriptions.channelId, notificationChannels.id))
-    .where(
-      and(
-        or(isNull(subscriptions.userId), eq(subscriptions.userId, user.id)),
-        projectId ? eq(subscriptions.projectId, projectId) : undefined,
-      ),
-    );
+    .where(visibleSubscriptionsWhere(user.id, await getProjectScope(db, user), projectId));
 
   return {
     items: rows.map(({ sub, channel }) => formatSubscription(sub, channel)),

@@ -51,6 +51,8 @@ export interface DemoScmProject {
   commits: DemoCommit[];
   /** The commits of the pull requests that ran CI, each on its own branch, newest first. */
   pullRequestCommits: DemoCommit[];
+  /** The default branch's commit after `commits`, which only simulated runs build. */
+  simulatedHead: DemoCommit | null;
   /** SHAs the diagnoses flag as most-suspect (fed into `autoSelectedCommits`). */
   suspectShas: string[];
   /** Full source files shown to the model to ground patch suggestions. */
@@ -74,6 +76,7 @@ export const DEMO_SCM_PROJECTS: Record<number, DemoScmProject> = Object.fromEntr
         ],
         commits: repo.commits as DemoCommit[],
         pullRequestCommits: (repo.pullRequests ?? []).flatMap((pr) => pr.commits) as DemoCommit[],
+        simulatedHead: (repo.simulatedHead as DemoCommit | undefined) ?? null,
         suspectShas: [...new Set(suspectShas)],
         sourceFiles: projectSourceFilePaths(projectId).map((path) => ({ path, content: sourceText(path) })),
       } satisfies DemoScmProject,
@@ -129,6 +132,11 @@ function shortSha(sha: string): string {
   return sha.slice(0, 7);
 }
 
+/** Every commit a run can name: the default branch's, the pull requests' and the one simulated runs build. */
+function knownCommits(proj: DemoScmProject): DemoCommit[] {
+  return [...(proj.simulatedHead ? [proj.simulatedHead] : []), ...proj.commits, ...proj.pullRequestCommits];
+}
+
 /** Commit list in the shape the commit picker/browser expects. */
 export function listDemoCommits(projectId: number, limit = 50, branch?: string): CommitListItem[] {
   const proj = getDemoScmProject(projectId);
@@ -149,7 +157,7 @@ export function listDemoCommits(projectId: number, limit = 50, branch?: string):
 export function getDemoCommitDiff(projectId: number, sha: string): ScmChanges | null {
   const proj = getDemoScmProject(projectId);
   if (!proj) return null;
-  const commit = [...proj.commits, ...proj.pullRequestCommits].find((c) => c.sha === sha || shortSha(c.sha) === sha);
+  const commit = knownCommits(proj).find((c) => c.sha === sha || shortSha(c.sha) === sha);
   if (!commit) return null;
   return {
     commits: [{ sha: commit.sha, message: commit.message }],
@@ -167,6 +175,7 @@ export function getDemoChangesSince(projectId: number, baselineSha: string | nul
   if (!proj) return null;
   if (!baselineSha) return aggregateCommits(proj.commits);
   const matches = (c: DemoCommit) => c.sha === baselineSha || shortSha(c.sha) === baselineSha;
+  if (proj.simulatedHead && matches(proj.simulatedHead)) return aggregateCommits([]);
   const pullCommit = proj.pullRequestCommits.find(matches);
   const commits = pullCommit ? proj.pullRequestCommits.filter((c) => c.branch === pullCommit.branch) : proj.commits;
   // Commits are newest-first; everything before the baseline index is newer.
@@ -175,9 +184,32 @@ export function getDemoChangesSince(projectId: number, baselineSha: string | nul
 }
 
 /**
- * The range a demo cluster's What changed reads with no baseline picked, full
- * SHAs: from the project's oldest commit, as if it were the last passing run's,
- * to its newest. The diagnosis context diffs it and the suspect lines join it.
+ * The changes of the commits after `fromSha` up to `toSha`, oldest first, as a provider compares them: on the default
+ * branch (and the commit simulated runs build after it), or on the pull request branch `toSha` is on. A revision names
+ * a commit by its full SHA or any prefix of seven characters or more; with `fromSha` not on that history, every commit
+ * of it up to `toSha`. Null when the history holds no `toSha`, or `fromSha` is newer.
+ */
+export function getDemoChangesBetween(projectId: number, fromSha: string, toSha: string): ScmChanges | null {
+  const proj = getDemoScmProject(projectId);
+  if (!proj) return null;
+  const is = (revision: string) => {
+    const prefix = revision.trim().toLowerCase();
+    return (c: DemoCommit) => prefix.length >= 7 && c.sha.startsWith(prefix);
+  };
+  const pull = proj.pullRequestCommits.find(is(toSha));
+  const history = pull
+    ? proj.pullRequestCommits.filter((c) => c.branch === pull.branch)
+    : [...(proj.simulatedHead ? [proj.simulatedHead] : []), ...proj.commits];
+  const to = history.findIndex(is(toSha));
+  const from = history.findIndex(is(fromSha));
+  if (to < 0 || (from >= 0 && from < to)) return null;
+  return aggregateCommits(history.slice(to, from < 0 ? history.length : from));
+}
+
+/**
+ * The range a demo cluster's diagnosis context diffs when its suspect lines
+ * know none, full SHAs: from the project's oldest commit, as if it were the last
+ * passing run's, to its newest.
  */
 export function getDemoDefaultRange(projectId: number): { from: string; to: string } | null {
   const commits = getDemoScmProject(projectId)?.commits;
@@ -191,9 +223,7 @@ export function getDemoChangesForShas(projectId: number, shas: string[]): ScmCha
   const proj = getDemoScmProject(projectId);
   if (!proj) return null;
   const set = new Set(shas);
-  const commits = [...proj.commits, ...proj.pullRequestCommits].filter(
-    (c) => set.has(c.sha) || set.has(shortSha(c.sha)),
-  );
+  const commits = knownCommits(proj).filter((c) => set.has(c.sha) || set.has(shortSha(c.sha)));
   return aggregateCommits(commits);
 }
 

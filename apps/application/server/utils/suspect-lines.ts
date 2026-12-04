@@ -27,11 +27,11 @@ import {
   type ClusterSuspectLinesAnswer,
   type SuspectLinesAnswer,
   type SuspectLinesKnown,
-  type SuspectLinesReason,
 } from '#shared/suspect-lines';
 import { deployedEnvironmentOf } from '#shared/handlers/deployed-changes';
 import type { DbClient } from '../database';
 import { computeRegressionContext } from './regression-context';
+import { suspectRangeOf, type SuspectRange } from './suspect-range';
 import type { RunMetadata } from './run-json-types';
 import { createScmProvider } from './scm';
 import type { ScmChanges } from './scm/ScmProvider';
@@ -44,65 +44,8 @@ const MAX_CACHED_ANSWERS = 200;
 const answers = new TtlCache<SuspectLinesAnswer>(ANSWER_TTL_MS, MAX_CACHED_ANSWERS);
 const scmFailures = new TtlCache<SuspectLinesAnswer>(FAILED_SCM_TTL_MS, MAX_CACHED_ANSWERS);
 
-/** The range of a run's suspect lines, or why there is none. */
-type SuspectRange =
-  | {
-      from: string;
-      to: string;
-      repositoryUrl: string | null;
-      baselineRunId: number;
-      deployed?: SuspectLinesKnown['deployed'];
-    }
-  | { reason: SuspectLinesReason; known: SuspectLinesKnown };
-
-/**
- * The range from the last green run's commit to the run's, as the regression context gives it. A run of a deployed
- * environment reads its application's range, between the deployed commits; with its own deployed commit unknown, it
- * reads the tests' range and says so (`deployed.commit` null).
- */
 async function rangeOf(db: DbClient, run: SuspectRun): Promise<SuspectRange> {
-  const regression = await computeRegressionContext(db, run);
-  if (!regression.hasGreen) return { reason: 'no-baseline', known: {} };
-  const baselineRunId = regression.lastGreenRunId;
-  const { lastGreenCommit, currentCommit, commitRange, deployed: changes } = regression;
-  const deployed = changes
-    ? { environment: changes.environment.name, commit: changes.current?.commit ?? null }
-    : undefined;
-  if (changes?.current) {
-    if (changes.range) {
-      return {
-        from: changes.range.fromSha,
-        to: changes.range.toSha,
-        repositoryUrl: changes.range.repositoryUrl,
-        baselineRunId,
-        deployed,
-      };
-    }
-    const known = { baselineRunId, deployed };
-    if (changes.baseline) {
-      return {
-        reason: 'no-changes',
-        known: { ...known, range: { from: changes.baseline.commit, to: changes.current.commit } },
-      };
-    }
-    return { reason: 'no-baseline', known };
-  }
-  if (commitRange) {
-    return {
-      from: commitRange.fromSha,
-      to: commitRange.toSha,
-      repositoryUrl: commitRange.repositoryUrl,
-      baselineRunId,
-      deployed,
-    };
-  }
-  if (lastGreenCommit && lastGreenCommit === currentCommit) {
-    return {
-      reason: 'no-changes',
-      known: { range: { from: lastGreenCommit, to: currentCommit }, baselineRunId, deployed },
-    };
-  }
-  return { reason: 'no-baseline', known: { baselineRunId, deployed } };
+  return suspectRangeOf(await computeRegressionContext(db, run));
 }
 
 /** The changes of a range from the project's provider; null when there is none or it failed. */

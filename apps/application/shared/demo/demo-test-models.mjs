@@ -3,10 +3,10 @@
  * each with its call site and the page it runs on, the requests its pages and its steps make, and the origin a run in
  * each environment tests. The seed generator builds every execution of a test from it, so a test's passing and
  * failing executions describe the same page, and a failure story runs the same steps up to its failing call. Pure
- * plain-JS module, read by the seed generator and its tests.
+ * plain-JS module, read by the seed generator, the demo's run simulator and their tests.
  */
 
-import { DEMO_PROJECTS, SOURCE_FILES, lineOf } from './failure-stories.mjs';
+import { DEMO_PROJECTS, SOURCE_FILES, declarationLine } from './failure-stories.mjs';
 
 /**
  * Each project's origin in each environment its runs report: Production at the project's own domain, every other
@@ -104,6 +104,8 @@ const helper = (name) => ({ kind: 'helper', name });
 
 const PAY = "getByRole('button', { name: 'Pay' })";
 const EMAIL = "getByLabel('Email address')";
+/** The email field by its role and a name both its labels hold: "Email address", and "Contact email" after ee12ab3. */
+const ANY_EMAIL = "getByRole('textbox', { name: /email/i })";
 const CONFIRMED = "getByText('Order confirmed')";
 
 /** The helpers specs call, each in its own file. */
@@ -128,13 +130,13 @@ const TESTS = {
   1: {
     'should complete checkout with credit card': [
       before('/checkout'),
-      fill(EMAIL, 'buyer@example.com'),
+      fill(ANY_EMAIL, 'buyer@example.com'),
       helper('fillPaymentDetails'),
       expectTo(CONFIRMED, 'toBeVisible'),
     ],
     'should complete checkout with PayPal': [
       before('/checkout'),
-      fill(EMAIL, 'buyer@example.com'),
+      fill(ANY_EMAIL, 'buyer@example.com'),
       click("getByRole('button', { name: 'Continue with PayPal' })", {
         calls: [api('POST', '/api/payments/paypal/session', 201)],
       }),
@@ -152,7 +154,7 @@ const TESTS = {
     ],
     'should show error for expired card': [
       before('/checkout'),
-      fill(EMAIL, 'buyer@example.com'),
+      fill(ANY_EMAIL, 'buyer@example.com'),
       fill("getByLabel('Card number')", '4000 0000 0000 0069'),
       fill("getByLabel('Expiry date')", '01/20'),
       click(PAY, { calls: [api('POST', '/api/payments/authorize', 402)] }),
@@ -419,7 +421,7 @@ function flatSteps(projectId, title) {
   const steps = TESTS[projectId]?.[title];
   if (!steps) return null;
   const file = specFileOf(projectId, title);
-  const decl = lineOf(SOURCE_FILES[file], `test('${title.replace(/'/g, "\\'")}'`);
+  const decl = declarationLine(SOURCE_FILES[file], title);
   return steps.flatMap((step) =>
     step.kind === 'helper'
       ? HELPERS[step.name].steps.map((s) => ({ ...s, file: HELPERS[step.name].file, from: 1 }))
@@ -518,6 +520,57 @@ export function testModelDurationFactor(projectId, title) {
   return weightOf(title) / mean;
 }
 
+/** The average duration of a project's tests, in ms, from which each test's usual duration follows its model. */
+export const PROJECT_AVERAGE_TEST_MS = { 1: 4200, 2: 2100, 3: 8500, 4: 5800, 5: 5200 };
+
+/** How long a test usually runs, in ms: its project's average times its model's duration factor. */
+export function testModelUsualMs(projectId, title) {
+  return Math.round(PROJECT_AVERAGE_TEST_MS[projectId] * testModelDurationFactor(projectId, title));
+}
+
+/** The checkout test that skips itself where its CI has no card network sandbox (`CARD_SANDBOX_URL`). */
+export const EXPIRED_CARD_TEST = 'should show error for expired card';
+
+/** How many of the checkout project's newest runs had the card network sandbox on staging: it reached staging then. */
+const STAGING_CARD_SANDBOX_RUNS = 8;
+
+/**
+ * Whether a checkout run in `environment` had the card network sandbox, `newest` its place among the project's runs
+ * (0 the newest). Production and integration have it, development never, staging for its newest runs.
+ */
+function hasCardSandbox(environment, newest) {
+  if (environment === 'development' || environment === 'local') return false;
+  return environment !== 'staging' || newest < STAGING_CARD_SANDBOX_RUNS;
+}
+
+/** How many of the checkout project's newest runs have the CVV test switched off with `test.fixme()`. */
+const FIXME_NEWEST_RUNS = 6;
+
+/**
+ * The annotations a checkout test is skipped with in a run in `environment`, `newest` its place among the project's
+ * runs (0 the newest); null when it runs. The CVV test is switched off with `test.fixme()` in the newest runs, and
+ * the expired-card test skips itself with `test.skip(condition, reason)` without the card network sandbox.
+ */
+export function checkoutSkipAnnotations(title, environment, newest) {
+  if (title === 'should show error for invalid CVV' && newest < FIXME_NEWEST_RUNS) return [{ type: 'fixme' }];
+  if (title === EXPIRED_CARD_TEST && !hasCardSandbox(environment, newest)) {
+    return [{ type: 'skip', description: 'Needs the card network sandbox (CARD_SANDBOX_URL)' }];
+  }
+  return null;
+}
+
+/**
+ * The error of the checkout discount test's failed first attempt, in its flaky runs: the cart recalculated after the
+ * coupon answered, once the assertion had given up.
+ */
+export const CHECKOUT_FLAKY_ERROR =
+  'Error: expect(locator).toHaveText(expected) failed\n\n' +
+  "Locator:  getByTestId('cart-discount')\n" +
+  'Expected: "-$9.50"\n' +
+  'Received: "$0.00"\n' +
+  'Timeout:  5000ms\n' +
+  `    at ${testModelSteps(1, 'should apply discount code', '').at(-1).location}`;
+
 /**
  * The index of the step of a test's model at the `file:line` of `location`, a failing call's: the step a failing
  * execution stops at. -1 when no step of the model is there.
@@ -602,5 +655,6 @@ export const TEST_CLIPS = {
     'should add item to cart': 'cart-add-item-blocked.webm',
     'should fill and save shipping address': 'address-save.webm',
     'should validate required address fields': 'address-validation.webm',
+    'should show error for expired card': 'expired-card.webm',
   },
 };

@@ -29,8 +29,16 @@
  * - `declaredMore: n`: the cluster's links end with *and n more named by its
  *   tests*.
  * - `lab`: the test's Flake Lab state (`#shared/flake-lab`'s `FlakeLabTestState`).
- * - `resources: 'leaky'`: the run's resource report names at least one leak.
- * - `incident: true`: the run is flagged as an environment incident.
+ * - `labArm: { failed, runs }`: the test's newest Flake Lab experiment ran its
+ *   first arm after the control that many times, failing that many as the test does.
+ * - `resources: 'leaky' | { leakedTests }`: the run's resource report names at
+ *   least one leak; with `leakedTests`, its leaks span that many tests.
+ * - `incident: true | { failed, executed }`: the run is flagged as an
+ *   environment incident; with counts, that many of that many tests failed.
+ * - `errorSays: string[]`: the execution's error, else the error of the
+ *   cluster's executions, holds each string.
+ * - `shards: { count, workers }`: the run ran on that many shards, each with
+ *   that many workers.
  * - `coverageGap: 'restarted' | 'unreachable'`: part of the run's server
  *   coverage is missing, for that reason: a backend restarted during the run,
  *   or was unreachable at its end.
@@ -431,7 +439,7 @@ export const DEMO_EXAMPLES = [
     doc: 'features/branches',
     title: 'E2E Checkout › runs on main, and on its other branches',
     shows:
-      'The filters read main, the default branch. Pick another to see the runs of the two pull request branches or of the editor’s fix/cart-total.',
+      'The filters read main, the default branch. Pick another to see the runs of the two pull request branches, or fix/cart-total with Include partial runs for the editor’s runs of a few tests.',
     route: '/projects/1?tab=runs',
     expect: { project: { id: 1, name: 'e2e-checkout' } },
   },
@@ -543,7 +551,7 @@ export const DEMO_EXAMPLES = [
     doc: 'features/auto-heal',
     title: 'E2E Checkout › a broken locator with its heal pull request',
     shows:
-      'The locator healing card proposes the anchored email field and links the auto-heal pull request already open for this call site.',
+      'The locator healing card proposes the email field by its new name and links the auto-heal pull request already open for this call site.',
     route: `/test-run-cases/${DEMO_EXECUTIONS.applePayEmailRenamed}`,
     expect: {
       execution: { id: DEMO_EXECUTIONS.applePayEmailRenamed, title: 'should complete checkout with Apple Pay' },
@@ -584,6 +592,15 @@ export const DEMO_EXAMPLES = [
       'The test time its recent runs spent re-running code an earlier pass had run unchanged, on main and on its other branches.',
     route: '/projects/5/selections',
     expect: { project: { id: 5, name: 'web-dashboard' } },
+  },
+  {
+    id: 'reuse-forecast-checkout',
+    doc: 'features/reuse-forecast',
+    title: 'E2E Checkout › its pass reuse forecast',
+    shows:
+      'The flaky discount test retried on code an earlier pass had run unchanged, and the Pay button timeouts failed on it.',
+    route: '/projects/1/selections',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
   },
   {
     id: 'trace-view-pay-timeout',

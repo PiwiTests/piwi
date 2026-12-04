@@ -289,13 +289,13 @@ const CHECKOUT_SPEC = [
   '  });',
   '',
   "  test('should complete checkout with credit card', async ({ page }) => {",
-  "    await page.getByLabel('Email address').fill('buyer@example.com');",
+  "    await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
   '    await fillPaymentDetails(page);',
   "    await expect(page.getByText('Order confirmed')).toBeVisible();",
   '  });',
   '',
   "  test('should complete checkout with PayPal', async ({ page }) => {",
-  "    await page.getByLabel('Email address').fill('buyer@example.com');",
+  "    await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
   "    await page.getByRole('button', { name: 'Continue with PayPal' }).click();",
   '    await fillPaymentDetails(page);',
   "    await expect(page.getByText('Order confirmed')).toBeVisible();",
@@ -309,14 +309,14 @@ const CHECKOUT_SPEC = [
   '',
   "  test('should show error for expired card', async ({ page }) => {",
   "    test.skip(!process.env.CARD_SANDBOX_URL, 'Needs the card network sandbox (CARD_SANDBOX_URL)');",
-  "    await page.getByLabel('Email address').fill('buyer@example.com');",
+  "    await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
   "    await page.getByLabel('Card number').fill('4000 0000 0000 0069');",
   "    await page.getByLabel('Expiry date').fill('01/20');",
   "    await page.getByRole('button', { name: 'Pay' }).click();",
   "    await expect(page.getByText('Your card has expired')).toBeVisible();",
   '  });',
   '',
-  "  test('should show error for invalid CVV', async ({ page }) => {",
+  "  test.fixme('should show error for invalid CVV', async ({ page }) => {",
   "    await page.getByLabel('Card number').fill('4242 4242 4242 4242');",
   "    await page.getByLabel('CVV').fill('12');",
   "    await page.getByRole('button', { name: 'Pay' }).click();",
@@ -1913,7 +1913,8 @@ const CHECKOUT_PAY_DOM = `<!DOCTYPE html><html lang="en"><head><meta charset="ut
   .layout { display: grid; grid-template-columns: 1fr 320px; gap: 24px; max-width: 980px; margin: 32px auto; }
   form { background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 24px; }
   label { display: block; font-weight: 600; margin: 14px 0 4px; }
-  input { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; }
+  input, select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; background: #fff; }
+  .field { padding: 2px 0; border: 0; margin: 0; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   button { margin-top: 20px; width: 100%; padding: 11px; border: 0; border-radius: 6px; background: #4353ff; color: #fff; font: inherit; font-weight: 600; }
   button[disabled] { background: #b6bcf5; }
@@ -1926,8 +1927,14 @@ const CHECKOUT_PAY_DOM = `<!DOCTYPE html><html lang="en"><head><meta charset="ut
 <header>Shop — Secure checkout</header>
 <div class="layout">
   <form id="checkout" data-testid="checkout-form" aria-label="Checkout">
-    <label for="checkout-email">Email address</label>
-    <input id="checkout-email" data-testid="email-input" type="email" name="email" placeholder="your@email.com" autocomplete="email" />
+    <fieldset class="field" data-testid="email-field">
+      <label for="contact-method">Contact method</label>
+      <select id="contact-method" data-testid="contact-method" name="contactMethod">
+        <option value="email">Email</option>
+        <option value="sms">Text message</option>
+      </select>
+      <input id="checkout-email" type="email" name="email" aria-label="Contact email" />
+    </fieldset>
     <label for="card-number">Card number</label>
     <input id="card-number" data-testid="card-number" name="cardNumber" placeholder="4242 4242 4242 4242" inputmode="numeric" />
     <div class="row">
@@ -1960,20 +1967,20 @@ const CHECKOUT_CONTACT_DOM = `<!DOCTYPE html><html lang="en"><head><meta charset
   form { background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 24px; max-width: 620px; margin: 32px auto; }
   label { display: block; font-weight: 600; margin: 14px 0 4px; }
   input, select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; background: #fff; }
-  .field { padding: 2px 0; }
+  .field { padding: 2px 0; border: 0; margin: 0; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   button { margin-top: 20px; width: 100%; padding: 11px; border: 0; border-radius: 6px; background: #4353ff; color: #fff; font: inherit; font-weight: 600; }
 </style></head><body>
 <header>Shop — Secure checkout</header>
 <form id="checkout" data-testid="checkout-form" aria-label="Checkout">
-  <div class="field" data-testid="email-field">
+  <fieldset class="field" data-testid="email-field">
     <label for="contact-method">Contact method</label>
-    <select id="contact-method" name="contactMethod">
-      <option>Email</option>
-      <option>Phone</option>
-      <option>SMS</option>
+    <select id="contact-method" data-testid="contact-method" name="contactMethod">
+      <option value="email">Email</option>
+      <option value="sms">Text message</option>
     </select>
-  </div>
+    <input id="checkout-email" type="email" name="email" aria-label="Contact email" />
+  </fieldset>
   <label for="card-number">Card number</label>
   <input id="card-number" data-testid="card-number" name="cardNumber" placeholder="4242 4242 4242 4242" inputmode="numeric" />
   <div class="row">
@@ -2171,14 +2178,16 @@ function checkoutStepsBefore(nth, extra = []) {
       duration: 900,
       hook: 'beforeEach',
     },
-    field(
-      'Email address',
-      'buyer@example.com',
-      "await page.getByLabel('Email address').fill('buyer@example.com');",
-      spec,
-      420,
-      nth,
-    ),
+    {
+      ...fillCall("getByRole('textbox', { name: /email/i })", 'buyer@example.com'),
+      location: callSite(
+        spec,
+        "await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
+        'fill',
+        nth,
+      ),
+      duration: 420,
+    },
     ...extra,
     field('Card number', '4242 4242 4242 4242', "await page.getByLabel('Card number').fill(TEST_CARD);", helper, 380),
     field('Expiry date', '12/30', "await page.getByLabel('Expiry date').fill('12/30');", helper, 260),
@@ -2229,13 +2238,17 @@ export const FAILURE_STORIES = [
       ),
     ],
     aria:
-      '- document:\n  - form "Checkout":\n    - textbox "Email address"\n    - textbox "Card number"\n' +
+      '- document:\n  - form "Checkout":\n' +
+      '    - group:\n      - combobox "Contact method":\n        - option "Email" [selected]\n' +
+      '        - option "Text message"\n      - textbox "Contact email"\n    - textbox "Card number"\n' +
       '    - textbox "Expiry date"\n    - textbox "CVV"\n    - button "Pay now" [disabled]',
     // The page as it last passed: the pay button was named "Pay" and enabled.
     // Diffed against the failure it reads as a renamed, now-disabled button —
     // exactly why the `name: 'Pay'` locator stopped matching.
     baselineAria:
-      '- document:\n  - form "Checkout":\n    - textbox "Email address"\n    - textbox "Card number"\n' +
+      '- document:\n  - form "Checkout":\n' +
+      '    - group:\n      - combobox "Contact method":\n        - option "Email" [selected]\n' +
+      '        - option "Text message"\n      - textbox "Contact email"\n    - textbox "Card number"\n' +
       '    - textbox "Expiry date"\n    - textbox "CVV"\n    - button "Pay"',
     domSnapshot: { viewport: DOM_SNAPSHOT_VIEWPORT, html: CHECKOUT_PAY_DOM },
     evidence: {
@@ -2328,12 +2341,12 @@ export const FAILURE_STORIES = [
     projectId: 1,
     specFile: 'tests/checkout/checkout.spec.ts',
     locator: "getByLabel('Email address')",
-    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2)}:44`,
+    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');")}:44`,
     failingCases: [
       failingCase(
         'should complete checkout with Apple Pay',
         'tests/checkout/checkout.spec.ts',
-        lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2),
+        lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');"),
         44,
         (frames) =>
           buildActionTimeoutError({
@@ -2357,7 +2370,9 @@ export const FAILURE_STORIES = [
       ),
     ],
     aria:
-      '- document:\n  - form "Checkout":\n    - combobox "Contact method"\n    - textbox "Card number"\n' +
+      '- document:\n  - form "Checkout":\n' +
+      '    - group:\n      - combobox "Contact method":\n        - option "Email" [selected]\n' +
+      '        - option "Text message"\n      - textbox "Contact email"\n    - textbox "Card number"\n' +
       '    - textbox "Expiry date"\n    - textbox "CVV"\n    - button "Pay now"',
     domSnapshot: { viewport: DOM_SNAPSHOT_VIEWPORT, html: CHECKOUT_CONTACT_DOM },
     evidence: {},
@@ -2368,17 +2383,17 @@ export const FAILURE_STORIES = [
       kind: 'stale-locator',
       area: 'checkout / contact details',
       fix: {
-        description: 'Anchor the field to its stable per-field wrapper instead of the renamed label.',
+        description: 'Find the field by its role and its new name, “Contact email”, as locator healing recommends.',
         file: 'tests/checkout/checkout.spec.ts',
         patch: derivePatch('tests/checkout/checkout.spec.ts', CHECKOUT_SPEC, {
-          at: lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2),
+          at: lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');"),
           remove: 1,
-          add: ["    await page.getByTestId('email-field').getByRole('textbox').fill('buyer@example.com');"],
+          add: ["    await page.getByRole('textbox', { name: 'Contact email' }).fill('buyer@example.com');"],
         }),
       },
     },
     media: { screenshot: 'checkout-contact-restructured.png', trace: 'email-label-renamed.zip' },
-    firing: { startAgo: 2, chance: 0.9 },
+    firing: { startAgo: 2, chance: 1 },
   },
 
   {
@@ -2586,11 +2601,11 @@ export const FAILURE_STORIES = [
       },
     },
     media: { screenshot: 'components-modal-stuck.png' },
-    firing: { startAgo: 6, chance: 0.6 },
+    firing: { startAgo: 6, chance: 1 },
     // The browser coverage of the newest run the cluster fails in: the modal
     // tests run the modal controller, the button tests the button page. Of the
-    // two files changed since the oldest commit, the failing tests reached only
-    // the controller, so it is the cluster's one suspect.
+    // two files changed since its last green run, the failing tests reached
+    // only the controller, so it is the cluster's one suspect.
     coverage: {
       'tests/ui/modal.spec.ts': ['src/components/modal-controller.ts'],
       'tests/ui/button.spec.ts': ['src/pages/components/button.vue'],
@@ -2909,7 +2924,7 @@ export const FAILURE_STORIES = [
       },
     },
     media: { screenshot: 'admin-users-table.png' },
-    firing: { startAgo: 4, chance: 0.85 },
+    firing: { startAgo: 4, chance: 1 },
     // The coverage of the newest run the cluster fails in, recorded from a
     // coverage build of the ASP.NET Core API and from Chromium: the three users
     // tests request `GET /api/users`, and the other tests make no request to
@@ -3176,7 +3191,7 @@ export const INCIDENT_HOST = 'staging.checkout.example.com';
 export function firstNavigation(test) {
   const lines = SOURCE_FILES[test.file] ?? [];
   const isTest = (line) => /^\s*test(\.(only|skip|fixme|fail))?\('/.test(line);
-  const decl = lines.findIndex((line) => line.includes(`test('${test.title.replace(/'/g, "\\'")}'`));
+  const decl = declarationLine(lines, test.title) - 1;
   const end = lines.findIndex((line, i) => i > decl && isTest(line));
   const body = lines.slice(decl, end < 0 ? lines.length : end).map((line, i) => [decl + i, line]);
   const hookStart = lines.findIndex((line) => /^\s*test\.beforeEach\(/.test(line));
@@ -3239,9 +3254,17 @@ export function storyForCase(projectId, filePath, title) {
 // profiles, and per-project evidence themes. The seed generator, the simulator
 // and the consistency test all read the same lists.
 
-/** Declaration line of `test('<title>', …)` in an authored source file. */
-function decl(sourceLines, title) {
-  return lineOf(sourceLines, `test('${title.replace(/'/g, "\\'")}'`);
+/**
+ * Declaration line (1-based) of `test('<title>', …)` in an authored source file, `test.fixme('<title>', …)` and the
+ * other modifiers included.
+ */
+export function declarationLine(sourceLines, title) {
+  const quoted = `('${title.replace(/'/g, "\\'")}'`;
+  const at = sourceLines.findIndex(
+    (line) => /^\s*test(\.(only|skip|fixme|fail))?\(/.test(line) && line.includes(quoted),
+  );
+  if (at < 0) throw new Error(`declarationLine: no test ${title}`);
+  return at + 1;
 }
 
 const DESKTOP = { deviceScaleFactor: 1, isMobile: false, hasTouch: false };
@@ -3255,73 +3278,73 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should complete checkout with credit card',
-        declLine: decl(CHECKOUT_SPEC, 'should complete checkout with credit card'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should complete checkout with credit card'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should complete checkout with PayPal',
-        declLine: decl(CHECKOUT_SPEC, 'should complete checkout with PayPal'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should complete checkout with PayPal'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should complete checkout with Apple Pay',
-        declLine: decl(CHECKOUT_SPEC, 'should complete checkout with Apple Pay'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should complete checkout with Apple Pay'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should show error for expired card',
-        declLine: decl(CHECKOUT_SPEC, 'should show error for expired card'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should show error for expired card'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should show error for invalid CVV',
-        declLine: decl(CHECKOUT_SPEC, 'should show error for invalid CVV'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should show error for invalid CVV'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should add item to cart',
-        declLine: decl(CART_SPEC, 'should add item to cart'),
+        declLine: declarationLine(CART_SPEC, 'should add item to cart'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should remove item from cart',
-        declLine: decl(CART_SPEC, 'should remove item from cart'),
+        declLine: declarationLine(CART_SPEC, 'should remove item from cart'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should update item quantity',
-        declLine: decl(CART_SPEC, 'should update item quantity'),
+        declLine: declarationLine(CART_SPEC, 'should update item quantity'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should apply discount code',
-        declLine: decl(CART_SPEC, 'should apply discount code'),
+        declLine: declarationLine(CART_SPEC, 'should apply discount code'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should display cart total correctly',
-        declLine: decl(CART_SPEC, 'should display cart total correctly'),
+        declLine: declarationLine(CART_SPEC, 'should display cart total correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should fill and save shipping address',
-        declLine: decl(ADDRESS_SPEC, 'should fill and save shipping address'),
+        declLine: declarationLine(ADDRESS_SPEC, 'should fill and save shipping address'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should validate required address fields',
-        declLine: decl(ADDRESS_SPEC, 'should validate required address fields'),
+        declLine: declarationLine(ADDRESS_SPEC, 'should validate required address fields'),
         declColumn: 3,
       },
     ],
@@ -3402,19 +3425,19 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/api/auth.spec.ts',
         title: 'POST /auth/login returns 200 with valid credentials',
-        declLine: decl(AUTH_SPEC, 'POST /auth/login returns 200 with valid credentials'),
+        declLine: declarationLine(AUTH_SPEC, 'POST /auth/login returns 200 with valid credentials'),
         declColumn: 3,
       },
       {
         file: 'tests/api/auth.spec.ts',
         title: 'POST /auth/login returns 401 with invalid credentials',
-        declLine: decl(AUTH_SPEC, 'POST /auth/login returns 401 with invalid credentials'),
+        declLine: declarationLine(AUTH_SPEC, 'POST /auth/login returns 401 with invalid credentials'),
         declColumn: 3,
       },
       {
         file: 'tests/api/auth.spec.ts',
         title: 'GET /auth/me returns current user',
-        declLine: decl(AUTH_SPEC, 'GET /auth/me returns current user'),
+        declLine: declarationLine(AUTH_SPEC, 'GET /auth/me returns current user'),
         declColumn: 3,
       },
       {
@@ -3444,19 +3467,19 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/api/orders.spec.ts',
         title: 'POST /orders creates order',
-        declLine: decl(ORDERS_SPEC, 'POST /orders creates order'),
+        declLine: declarationLine(ORDERS_SPEC, 'POST /orders creates order'),
         declColumn: 3,
       },
       {
         file: 'tests/api/orders.spec.ts',
         title: 'GET /orders/:id returns order details',
-        declLine: decl(ORDERS_SPEC, 'GET /orders/:id returns order details'),
+        declLine: declarationLine(ORDERS_SPEC, 'GET /orders/:id returns order details'),
         declColumn: 3,
       },
       {
         file: 'tests/api/orders.spec.ts',
         title: 'PUT /orders/:id/status updates order status',
-        declLine: decl(ORDERS_SPEC, 'PUT /orders/:id/status updates order status'),
+        declLine: declarationLine(ORDERS_SPEC, 'PUT /orders/:id/status updates order status'),
         declColumn: 3,
       },
       { file: 'tests/api/search.spec.ts', title: 'GET /search returns results', declLine: 4, declColumn: 3 },
@@ -3488,31 +3511,31 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/ui/button.spec.ts',
         title: 'Button primary variant renders correctly',
-        declLine: decl(BUTTON_SPEC, 'Button primary variant renders correctly'),
+        declLine: declarationLine(BUTTON_SPEC, 'Button primary variant renders correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/button.spec.ts',
         title: 'Button disabled state renders correctly',
-        declLine: decl(BUTTON_SPEC, 'Button disabled state renders correctly'),
+        declLine: declarationLine(BUTTON_SPEC, 'Button disabled state renders correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/button.spec.ts',
         title: 'Button loading state renders correctly',
-        declLine: decl(BUTTON_SPEC, 'Button loading state renders correctly'),
+        declLine: declarationLine(BUTTON_SPEC, 'Button loading state renders correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/modal.spec.ts',
         title: 'Modal opens and closes correctly',
-        declLine: decl(MODAL_SPEC, 'Modal opens and closes correctly'),
+        declLine: declarationLine(MODAL_SPEC, 'Modal opens and closes correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/modal.spec.ts',
         title: 'Modal with large content scrolls correctly',
-        declLine: decl(MODAL_SPEC, 'Modal with large content scrolls correctly'),
+        declLine: declarationLine(MODAL_SPEC, 'Modal with large content scrolls correctly'),
         declColumn: 3,
       },
       { file: 'tests/ui/form.spec.ts', title: 'Form validation shows errors correctly', declLine: 4, declColumn: 3 },
@@ -3568,13 +3591,13 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/mobile/navigation.spec.ts',
         title: 'Tab bar navigation works correctly',
-        declLine: decl(MOBILE_NAV_SPEC, 'Tab bar navigation works correctly'),
+        declLine: declarationLine(MOBILE_NAV_SPEC, 'Tab bar navigation works correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/mobile/navigation.spec.ts',
         title: 'Back gesture navigates correctly',
-        declLine: decl(MOBILE_NAV_SPEC, 'Back gesture navigates correctly'),
+        declLine: declarationLine(MOBILE_NAV_SPEC, 'Back gesture navigates correctly'),
         declColumn: 3,
       },
       { file: 'tests/mobile/gestures.spec.ts', title: 'Swipe to dismiss works', declLine: 4, declColumn: 3 },
@@ -3582,13 +3605,13 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/mobile/forms.spec.ts',
         title: 'Text input shows keyboard on focus',
-        declLine: decl(MOBILE_FORMS_SPEC, 'Text input shows keyboard on focus'),
+        declLine: declarationLine(MOBILE_FORMS_SPEC, 'Text input shows keyboard on focus'),
         declColumn: 3,
       },
       {
         file: 'tests/mobile/forms.spec.ts',
         title: 'Date picker works correctly',
-        declLine: decl(MOBILE_FORMS_SPEC, 'Date picker works correctly'),
+        declLine: declarationLine(MOBILE_FORMS_SPEC, 'Date picker works correctly'),
         declColumn: 3,
       },
       { file: 'tests/mobile/media.spec.ts', title: 'Images load with correct dimensions', declLine: 4, declColumn: 3 },
@@ -3643,61 +3666,61 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/admin/login.spec.ts',
         title: 'signs in with SSO redirect',
-        declLine: decl(LOGIN_SPEC, 'signs in with SSO redirect'),
+        declLine: declarationLine(LOGIN_SPEC, 'signs in with SSO redirect'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/login.spec.ts',
         title: 'shows an error for a revoked account',
-        declLine: decl(LOGIN_SPEC, 'shows an error for a revoked account'),
+        declLine: declarationLine(LOGIN_SPEC, 'shows an error for a revoked account'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/users.spec.ts',
         title: 'Users table paginates 25 rows per page',
-        declLine: decl(USERS_SPEC, 'Users table paginates 25 rows per page'),
+        declLine: declarationLine(USERS_SPEC, 'Users table paginates 25 rows per page'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/users.spec.ts',
         title: 'invites a user by email',
-        declLine: decl(USERS_SPEC, 'invites a user by email'),
+        declLine: declarationLine(USERS_SPEC, 'invites a user by email'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/users.spec.ts',
         title: 'filters users by role',
-        declLine: decl(USERS_SPEC, 'filters users by role'),
+        declLine: declarationLine(USERS_SPEC, 'filters users by role'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/reports.spec.ts',
         title: 'renders the revenue chart',
-        declLine: decl(REPORTS_SPEC, 'renders the revenue chart'),
+        declLine: declarationLine(REPORTS_SPEC, 'renders the revenue chart'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/reports.spec.ts',
         title: 'exports the monthly report as CSV',
-        declLine: decl(REPORTS_SPEC, 'exports the monthly report as CSV'),
+        declLine: declarationLine(REPORTS_SPEC, 'exports the monthly report as CSV'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/settings.spec.ts',
         title: 'updates the organization name',
-        declLine: decl(SETTINGS_SPEC, 'updates the organization name'),
+        declLine: declarationLine(SETTINGS_SPEC, 'updates the organization name'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/settings.spec.ts',
         title: 'rotates the API token',
-        declLine: decl(SETTINGS_SPEC, 'rotates the API token'),
+        declLine: declarationLine(SETTINGS_SPEC, 'rotates the API token'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/settings.spec.ts',
         title: 'toggles dark mode',
-        declLine: decl(SETTINGS_SPEC, 'toggles dark mode'),
+        declLine: declarationLine(SETTINGS_SPEC, 'toggles dark mode'),
         declColumn: 3,
       },
     ],
@@ -3948,10 +3971,23 @@ function changedFile(filename, startLine, lines) {
   };
 }
 
+/** The change of #412: Pay stays disabled until the card form is valid. */
+const PAY_BUTTON_STATE = changedFile('src/components/PayButton.vue', 1, [
+  ' <script setup lang="ts">',
+  '-defineProps<{ ready: boolean }>();',
+  '+defineProps<{ ready: boolean; cardValid: boolean }>();',
+  ' </script>',
+  ' ',
+  ' <template>',
+  '-  <button type="submit" :disabled="!ready">Pay</button>',
+  '+  <button type="submit" :disabled="!ready || !cardValid">Pay</button>',
+  ' </template>',
+]);
+
 /**
  * The checkout repository's pull requests that ran its CI: their commits are on their own branch, outside the history
  * of `main` that the runs walk. #412 keeps Pay disabled until the card form is valid, which brings back the disabled
- * Pay button of cluster 1; it was merged. #418 lets a shopper add a note to an order and is still open.
+ * Pay button of cluster 1; it was merged into `main` by its merge commit. #418 lets a shopper add a note to an order and is still open.
  */
 const CHECKOUT_PULL_REQUESTS = [
   {
@@ -3968,19 +4004,7 @@ const CHECKOUT_PULL_REQUESTS = [
         author: 'Alice Chen',
         date: '2025-04-24T08:52:00Z',
         branch: 'fix/pay-button-state',
-        files: [
-          changedFile('src/components/PayButton.vue', 1, [
-            ' <script setup lang="ts">',
-            '-defineProps<{ ready: boolean }>();',
-            '+defineProps<{ ready: boolean; cardValid: boolean }>();',
-            ' </script>',
-            ' ',
-            ' <template>',
-            '-  <button type="submit" :disabled="!ready">Pay</button>',
-            '+  <button type="submit" :disabled="!ready || !cardValid">Pay</button>',
-            ' </template>',
-          ]),
-        ],
+        files: [PAY_BUTTON_STATE],
       },
     ],
   },
@@ -4048,12 +4072,22 @@ export const SCM_REPOS = {
     branches: ['main', 'develop', 'feature/new-ui'],
     commits: [
       {
+        // #412 merged after its run: the newest runs on main build its change, and cluster 1 fails again there.
+        sha: 'f4c12a3b5d6e7f80912a3b4c5d6e7f8091a2b3c4',
+        message: 'Merge pull request #412 from example/fix/pay-button-state',
+        author: 'Alice Chen',
+        date: '2025-04-24T17:05:00Z',
+        branch: 'main',
+        newestRuns: 3,
+        files: [PAY_BUTTON_STATE],
+      },
+      {
         sha: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
         message: 'test: add a helper that waits for the payment frame',
         author: 'Riley Park',
         date: '2025-04-24T16:40:00Z',
         branch: 'main',
-        newestRuns: 5,
+        newestRuns: 2,
         files: [
           {
             filename: 'tests/helpers/payment.ts',
@@ -4140,6 +4174,22 @@ export const SCM_REPOS = {
         files: [{ filename: 'src/lib/cart.ts', status: 'modified', additions: 22, deletions: 15 }],
       },
     ],
+    simulatedHead: {
+      sha: '7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f809',
+      message: 'fix: label the contact email field Email address again',
+      author: 'Riley Park',
+      date: '2025-04-25T10:15:00Z',
+      branch: 'main',
+      files: [
+        {
+          filename: 'src/components/ContactFields.vue',
+          status: 'modified',
+          additions: 2,
+          deletions: 1,
+          patch: `@@ -6,4 +6,5 @@\n       <option value="sms">Text message</option>\n     </select>\n-    <input id="checkout-email" type="email" aria-label="Contact email" />\n+    <label for="checkout-email">Email address</label>\n+    <input id="checkout-email" type="email" autocomplete="email" />\n   </fieldset>`,
+        },
+      ],
+    },
     pullRequests: CHECKOUT_PULL_REQUESTS,
   },
   2: {

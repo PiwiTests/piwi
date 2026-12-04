@@ -13370,7 +13370,7 @@ async function serveSuspectLinesScene(page, clusterId = SUSPECT_SCENE_CLUSTER.id
     (url) => url.pathname === `/api/failure-clusters/${clusterId}/context`,
     async (route) => {
       const response = await route.fetch();
-      await route.fulfill({ response, json: withSceneChanges(await response.json()) });
+      await route.fulfill({ response, json: withSceneChanges(await response.json(), clusterId) });
     },
   );
 }

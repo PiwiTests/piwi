@@ -6,6 +6,7 @@ import { TOUR_LANGUAGES, type TourLanguage } from '~/utils/demo-tour/languages';
 import { boldLabels, plainGuideText } from '~/utils/guide/markup';
 import { routeOnPage } from '~/utils/guide/stops';
 import type { TourProfileId, TourStopCopy } from '~/utils/demo-tour/types';
+import { DEMO_USERS } from '~~/app/demo/demo-users';
 
 /**
  * The guided tour's registry against its copy and the guide anchors: every role
@@ -230,5 +231,52 @@ describe('tour anchors', () => {
       return [`${name}: ${stop.route} is none of ${anchor.id}'s pages (${anchor.pages.join(', ')})`];
     });
     expect(problems).toEqual([]);
+  });
+});
+
+/** The numbers a stop's copy quotes that are no seeded fact: a window or scale of the screen, or the simulator's. */
+const SCREEN_NUMBERS: Record<string, { numbers: number[]; why: string }> = {
+  'developer/simulate': { numbers: [2], why: 'the Pay timeouts of the simulator’s “Run with failures”' },
+  'qa/flaky': { numbers: [0, 100], why: 'the flaky score’s scale' },
+  'qa/suspects': { numbers: [30], why: 'the days the suspects compare' },
+  'qa/slow': { numbers: [30], why: 'Playwright’s default test timeout, in seconds' },
+  'product/health': { numbers: [20], why: 'the runs the health strip shows' },
+  'product/analytics': { numbers: [30], why: 'the period Analytics opens on' },
+  'product/personas': { numbers: [DEMO_USERS.length], why: 'the people the demo seeds to act as' },
+};
+
+const NUMBER_WORDS = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'];
+
+/** The numbers a text quotes, in digits or in words from two; "one" reads as an article. */
+function quotedNumbers(text: string): number[] {
+  const digits = [...text.matchAll(/(?<![\w-])\d+(?:\.\d+)?(?![\w-])/g)].map((m) => Number(m[0]));
+  const words = [...text.toLowerCase().matchAll(/\b[a-z]+\b/g)]
+    .map((m) => NUMBER_WORDS.indexOf(m[0]))
+    .filter((n) => n >= 2);
+  return [...digits, ...words];
+}
+
+/** Every number an `expect` names, as a value or inside a string value. */
+function expectedNumbers(value: unknown): number[] {
+  if (typeof value === 'number') return [value];
+  if (typeof value === 'string') return [...value.matchAll(/\d+/g)].map((m) => Number(m[0]));
+  if (Array.isArray(value)) return value.flatMap(expectedNumbers);
+  if (value && typeof value === 'object') return Object.values(value).flatMap(expectedNumbers);
+  return [];
+}
+
+describe('tour numbers', () => {
+  test('every number a stop’s copy quotes is in its expect, which the seed check reads', () => {
+    const unbacked: string[] = [];
+    for (const profile of TOUR_PROFILES) {
+      for (const stop of profile.stops) {
+        const name = `${profile.id}/${stop.id}`;
+        const words = stopCopy('en', profile.id, stop.id)!;
+        const text = plainGuideText([words.body, ...Object.values(words.points ?? {})].join(' '));
+        const backed = new Set([...expectedNumbers(stop.expect), ...(SCREEN_NUMBERS[name]?.numbers ?? [])]);
+        for (const n of quotedNumbers(text)) if (!backed.has(n)) unbacked.push(`${name}: ${n}`);
+      }
+    }
+    expect(unbacked).toEqual([]);
   });
 });

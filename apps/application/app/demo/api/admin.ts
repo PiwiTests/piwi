@@ -15,7 +15,6 @@ export async function apiGetAdminStats() {
   const stats = await getAdminStats(await getDemoDb());
   return {
     ...stats,
-    storageSizeOnDisk: null,
     databaseLocation: 'In-browser database (demo)',
     storageLocation: 'In-browser storage (demo)',
   };

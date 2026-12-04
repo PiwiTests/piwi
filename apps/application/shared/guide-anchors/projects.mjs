@@ -312,7 +312,7 @@ export const PROJECTS_ANCHORS = [
     shownWhen: 'When a test of the lab has a next step.',
     requires: { capability: 'flake-lab' },
     doc: 'features/flake-lab#run-an-experiment',
-    sample: { route: '/projects/3?tab=flake-lab', expect: PROJECT_3 },
+    sample: { route: '/projects/1?tab=flake-lab', expect: PROJECT_1 },
   },
   {
     id: 'flake-lab-experiments',

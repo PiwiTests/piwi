@@ -57,7 +57,7 @@ const SHOTS = [
   {
     file: 'checkout-error-banner.png',
     route: '/checkout',
-    page: () => checkoutFormPage({ pending: true }),
+    page: () => checkoutFormPage({ pending: true, contactRestructured: true }),
     extraRoutes: { '/api/quote': () => new Promise(() => {}) },
     viewport: { width: 460, height: 620 },
   },

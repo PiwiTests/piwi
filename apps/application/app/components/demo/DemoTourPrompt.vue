@@ -8,7 +8,8 @@ import { TOUR_LANGUAGE_INFO, TOUR_LANGUAGES, type TourLanguage } from '~/utils/d
 import { fillGuideText } from '~/utils/guide/markup';
 import { TOUR_PROFILES } from '~/utils/demo-tour/profiles';
 
-const { promptOpen, language, copy, setLanguage, start, snooze, dismiss } = useDemoTour();
+const { promptOpen, language, copy, setLanguage, start, snooze, dismiss, actsAsRestrictedPersona, tourPersonaName } =
+  useDemoTour();
 
 const id = useId();
 const languageItems = TOUR_LANGUAGES.map((code) => ({ label: TOUR_LANGUAGE_INFO[code].label, value: code }));
@@ -62,6 +63,9 @@ const selectedLanguage = computed({
             />
           </div>
           <p :id="`${id}-body`" class="mt-0.5 text-sm text-muted">{{ copy.ui.promptBody }}</p>
+          <p v-if="actsAsRestrictedPersona" class="mt-1.5 text-xs text-muted" data-testid="tour-switch-note">
+            {{ fillGuideText(copy.ui.switchNote, { name: tourPersonaName }) }}
+          </p>
         </div>
       </div>
 

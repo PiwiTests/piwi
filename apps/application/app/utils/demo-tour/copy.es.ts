@@ -26,6 +26,10 @@ export const ES_COPY = {
     path: 'Estás aquí',
     finishedTitle: 'Fin de la visita',
     finishedBody: 'Las visitas de los demás roles están en «Visita guiada», en la barra superior.',
+    switchNote:
+      'Las visitas muestran todos los proyectos y los ajustes del administrador, así que iniciar una cambia la demo a {name}.',
+    switchedTitle: 'Ahora actúas como {name}',
+    switchedBody: 'Vuelve a tu perfil desde el menú Acting as de la barra superior.',
   },
   profiles: {
     developer: {
@@ -77,7 +81,7 @@ export const ES_COPY = {
         },
         flaky: {
           title: 'Pruebas inestables, ordenadas por lo que cuestan',
-          body: 'Las pruebas que fallan y luego pasan, ordenadas por el tiempo de CI que desperdician sus reintentos. Cada fila dice lo que cuesta la prueba, cuán inestable es y qué hacer con ella.',
+          body: 'Las pruebas que pasan en un reintento o alternan entre runs, ordenadas por el tiempo de CI que desperdician sus reintentos: una prueba que solo alterna no desperdicia nada. Cada fila dice lo que cuesta la prueba, cuán inestable es y qué hacer con ella.',
           points: {
             wasted: 'Los minutos de CI que desperdiciaron sus reintentos, que fijan el orden.',
             score: 'Su puntuación de inestabilidad, de 0 a 100, según sus reintentos y alternancias.',
@@ -100,7 +104,7 @@ export const ES_COPY = {
         },
         gaps: {
           title: 'Lo que tus pruebas no cubren',
-          body: 'El Test Map dibuja las funciones de la aplicación a partir de lo que alcanzan las pruebas y lista las pruebas que aún no existen, ordenadas por exposición. Una de ellas: las pruebas siguen pasando cuando POST /api/orders falla.',
+          body: 'El Test Map dibuja las funciones de la aplicación a partir de lo que alcanzan las pruebas y lista las pruebas que aún no existen, ordenadas por exposición. Una de ellas: una sonda hizo fallar ClickHouse detrás de GET /api/reports/revenue, la página no lo manejó y ninguna prueba cubre ese caso.',
         },
         combined: {
           title: 'Todas las suites, una sola tasa',
@@ -126,7 +130,7 @@ export const ES_COPY = {
         },
         reports: {
           title: 'Informes que se envían solos',
-          body: 'Una programación envía un informe de calidad a sus canales cada día, semana o mes, en inglés o francés, y guarda cada uno aquí como instantánea. **Weekly engineering report** es una de ellas; en esta demo no se envía nada.',
+          body: 'Una programación envía un informe de calidad a sus canales cada día, semana o mes, en inglés o francés, y guarda cada uno aquí como instantánea. **Weekly engineering report** es una de ellas; su último informe se envió a sus canales, aunque esta demo no envía correos reales.',
         },
         issue: {
           title: 'Los fallos se convierten en tickets',
@@ -134,7 +138,7 @@ export const ES_COPY = {
         },
         personas: {
           title: 'Míralo como lo ve tu equipo',
-          body: '**Acting as** recarga la demo como una de las siete personas de ejemplo, desde la administración hasta una parte interesada que solo puede leer E2E Checkout. Cada una ve lo que su rol permite.',
+          body: '**Acting as** recarga la demo como una de las ocho personas de ejemplo, desde la administración hasta una parte interesada que solo puede leer E2E Checkout. Cada una ve lo que su rol permite.',
         },
       },
     },
@@ -156,7 +160,7 @@ export const ES_COPY = {
         },
         alerts: {
           title: 'Alertas donde trabajas',
-          body: 'Un canal es adonde van las alertas: un correo, un webhook de Slack o Microsoft Teams, o un webhook propio. Una suscripción elige luego los proyectos y los eventos, como un run fallido, un grupo de fallos nuevo o un incidente de entorno.',
+          body: 'Un canal es adonde van las alertas: un correo, un webhook de Slack o Microsoft Teams, o un webhook propio. Una suscripción elige sus proyectos y eventos: aquí **#checkout-alerts** recibe los runs fallidos de E2E Checkout en main, los grupos nuevos y los incidentes, y **QA team** un resumen de todos los proyectos.',
         },
         setup: {
           title: 'Qué está activado',

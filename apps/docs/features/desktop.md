@@ -143,7 +143,8 @@ The app serves the [MCP server](/features/mcp) with local tools a hosted instanc
 ## Updates
 
 **Settings → About → Updates** checks for a newer release (also at startup), lists what changed since your version,
-breaking changes first, and installs it on restart; the tray's **Check for updates…** installs and restarts.
+breaking changes first, and installs it on restart. While an update is on offer, **Check again** replaces it with the
+newest release. The tray's **Check for updates…** installs and restarts.
 The `.exe` needs no admin rights; the `.msi` does. Downloads are signature-checked.
 
 ## Limits
