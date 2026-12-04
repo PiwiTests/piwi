@@ -658,6 +658,9 @@ const ANSWER_BLOCKS = {
   ci: ['question'],
   guide: ['guide'],
   about: ['navigate'],
+  slow: ['navigate'],
+  gaps: ['navigate'],
+  inbox: ['guide'],
 };
 /** How long an answer has to finish streaming. */
 const ANSWER_WAIT_MS = 30000;

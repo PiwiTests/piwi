@@ -256,6 +256,9 @@ describe('matching a question to a prepared answer', () => {
     expect(matchDemoQuestion('Can I run it on GitLab?', '/')).toBe('ci');
     expect(matchDemoQuestion('Where do I set the SCM token?', '/')).toBe('guide');
     expect(matchDemoQuestion('what’s Piwi', '/')).toBe('about');
+    expect(matchDemoQuestion('which tests take so long?', '/projects/[id]')).toBe('slow');
+    expect(matchDemoQuestion('What is untested here?', '/projects/[id]')).toBe('gaps');
+    expect(matchDemoQuestion('What needs attention?', '/')).toBe('inbox');
     expect(matchDemoQuestion('What is the weather tomorrow?', '/')).toBeNull();
   });
 
@@ -454,6 +457,23 @@ describe('why a quarantined test failed', () => {
     const ways = only(answer, 'options')[0]!.options.map((o) => o.id);
     expect(ways).not.toContain('quarantine');
     expect(ways.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('the slowest tests, the gaps and the inbox', () => {
+  test('read the projects the persona reads, and no other', async () => {
+    const viewer: Asker = { access: demoAccessFor(3), userId: 3 };
+    const inbox = await ask('What is failing right now?', '/', viewer);
+    const read = inbox.parts.flatMap((p) => (p.kind === 'tool' ? (p.call.entities ?? []) : []));
+    expect(read.filter((e) => e.type === 'cluster').length).toBeGreaterThan(0);
+    expect(read.filter((e) => e.type === 'project').map((e) => e.id)).toEqual([1]);
+
+    const slow = await ask('Which tests in this project are slowest?', '/projects/1', viewer);
+    expect(slow.answer).toBe('slow');
+    expect(only(slow, 'navigate').map((b) => b.route)).toEqual(['/projects/1?tab=performance']);
+
+    const gaps = await ask('What do this project’s tests miss?', '/projects/5', viewer);
+    expect(gaps.answer).toBe('prepared-questions');
   });
 });
 

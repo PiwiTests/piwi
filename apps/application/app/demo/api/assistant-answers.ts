@@ -41,7 +41,8 @@ import {
   getOpenFailureClusters,
 } from '#shared/handlers/failure-clusters';
 import { patchDecision } from '#shared/next-step';
-import { getProject, getProjectFlakyTests, listProjects } from '#shared/handlers/projects';
+import { getProject, getProjectFlakyTests, getProjectSlowTests, listProjects } from '#shared/handlers/projects';
+import { listScenarioGaps } from '#shared/handlers/scenario-gaps';
 import { RELEASE_AFTER_CONSECUTIVE_PASSES, getQuarantinedCaseIds } from '#shared/handlers/quarantine';
 import { buildExecutionReproduce } from '#shared/handlers/reproduce';
 import { computeRunInsights } from '#shared/handlers/run-insights';
@@ -959,6 +960,162 @@ async function answerFlakyPicks(w: AnswerWriter, reply: DemoReply): Promise<Demo
   return w.done('flaky');
 }
 
+// ── Slow tests ────────────────────────────────────────────────────────────────
+
+/** The runs the slow tests answer reads, as the project's **Slowest tests** card does. */
+const SLOW_RUNS = 50;
+/** The most tests an answer lists. */
+const LISTED = 5;
+
+/** A duration in seconds, to one decimal. */
+function seconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** The project a question is about: the page's, else the one the user reads with the most runs. */
+async function questionProject(w: AnswerWriter): Promise<{ id: number; name: string } | null> {
+  const { db, scope } = w.env;
+  const projects = await listProjects(db, scope);
+  const named = await pageProject(db, w.question.context);
+  if (named !== null) {
+    const project = projects.find((p: { id: number }) => p.id === named);
+    return project && w.reads(project.id) ? { id: project.id, name: project.name } : null;
+  }
+  const busiest = [...projects].sort((a, b) => b.totalRuns - a.totalRuns)[0];
+  return busiest ? { id: busiest.id, name: busiest.name } : null;
+}
+
+async function answerSlow(w: AnswerWriter): Promise<DemoAnswer> {
+  const project = await questionProject(w);
+  if (!project) return preparedQuestions(w);
+  const slow = (await getProjectSlowTests(w.env.db, project.id, SLOW_RUNS)) as Array<{
+    id: number;
+    title: string;
+    avgDuration: number;
+    maxDuration: number;
+    latestDuration: number;
+    trend: 'faster' | 'slower' | 'stable';
+  }>;
+  w.read('get_slow_tests', { projectId: project.id }, `Listed the slowest tests of ${project.name}`, {
+    projectId: project.id,
+    projectName: project.name,
+    items: slow.slice(0, 25).map((t) => ({
+      testCaseId: t.id,
+      title: t.title,
+      avgDuration: t.avgDuration,
+      maxDuration: t.maxDuration,
+      latestDuration: t.latestDuration,
+      trend: t.trend,
+    })),
+  });
+  if (slow.length === 0) {
+    w.text(`${w.link('project', project.id)} has no test with a duration in its recent runs.`);
+    return w.done('slow');
+  }
+  const lines = slow
+    .slice(0, LISTED)
+    .map(
+      (t) =>
+        `- ${w.link('test-case', t.id)}: ${seconds(t.avgDuration)} on average, ${seconds(t.maxDuration)} at worst, ${seconds(t.latestDuration)} in its latest run${t.trend === 'stable' ? '' : `; getting ${t.trend}`}`,
+    );
+  w.text(
+    `The slowest tests of ${w.link('project', project.id)} over its last ${SLOW_RUNS} runs, by average duration:`,
+    lines.join('\n'),
+    'The project’s **Performance** tab ranks them all, with each one’s trend.',
+  );
+  w.block('navigate', {
+    id: 'open-performance',
+    route: `/projects/${project.id}?tab=performance`,
+    label: `Open the Performance tab of ${project.name}`,
+  });
+  return w.done('slow');
+}
+
+// ── Scenario gaps ─────────────────────────────────────────────────────────────
+
+/** The project a gaps question is about: the page's, else the one the user reads with the most open gaps. */
+async function gapsProject(w: AnswerWriter) {
+  const { db, scope } = w.env;
+  const projects = await listProjects(db, scope);
+  const named = await pageProject(db, w.question.context);
+  const candidates = named === null ? projects : projects.filter((p: { id: number }) => p.id === named);
+  let best: { id: number; name: string; gaps: Awaited<ReturnType<typeof listScenarioGaps>> } | null = null;
+  for (const project of candidates) {
+    if (!w.reads(project.id)) continue;
+    const gaps = await listScenarioGaps(db, project.id, { limit: 200, mutedLast: true });
+    if (!best || gaps.length > best.gaps.length || named !== null) best = { id: project.id, name: project.name, gaps };
+  }
+  return best;
+}
+
+async function answerGaps(w: AnswerWriter): Promise<DemoAnswer> {
+  const project = await gapsProject(w);
+  if (!project) return preparedQuestions(w);
+  const { gaps } = project;
+  w.read('list_scenario_gaps', { projectId: project.id }, `Listed the open scenario gaps of ${project.name}`, {
+    projectId: project.id,
+    projectName: project.name,
+    items: gaps.slice(0, 20).map((g) => ({
+      id: g.id,
+      detector: g.detector,
+      class: g.class,
+      title: g.title,
+      score: g.score,
+      testCaseId: g.testCaseId,
+    })),
+  });
+  if (gaps.length === 0) {
+    w.text(`${w.link('project', project.id)} has no open scenario gap: its Test Map finds nothing its tests miss.`);
+    return w.done('gaps');
+  }
+  const lines = gaps
+    .slice(0, LISTED)
+    .map((g) => `- ${g.title} (${g.class}, ${g.detector}${g.score == null ? '' : `, score ${g.score.toFixed(2)}`})`);
+  w.text(
+    `${w.link('project', project.id)} has ${plural(gaps.length, 'open scenario gap')}: tests that do not exist yet, ranked by exposure. The first ones:`,
+    lines.join('\n'),
+    'On the project’s **Coverage** tab, **Gaps** lists them all, where you accept, snooze or dismiss each, and **Map** draws them on the features they belong to.',
+  );
+  w.block('navigate', {
+    id: 'open-gaps',
+    route: `/projects/${project.id}?tab=coverage&view=gaps`,
+    label: `Open the gaps of ${project.name}`,
+  });
+  return w.done('gaps');
+}
+
+// ── The failure inbox ─────────────────────────────────────────────────────────
+
+async function answerInbox(w: AnswerWriter): Promise<DemoAnswer> {
+  const open = await getOpenFailureClusters(w.env.db, w.env.scope, 200);
+  w.read('list_open_clusters', {}, 'Listed the open failure clusters', {
+    items: open.map((c) => ({
+      id: c.id,
+      title: describeCluster(c),
+      projectId: c.projectId,
+      projectName: c.projectName,
+      occurrences: c.occurrences,
+    })),
+  });
+  if (open.length === 0) {
+    w.text('No failure cluster is open in the projects you read: the **Failure inbox** is empty.');
+    return w.done('inbox');
+  }
+  const projects = new Set(open.map((c) => c.projectId)).size;
+  const lines = [...open]
+    .sort((a, b) => b.occurrences - a.occurrences || b.id - a.id)
+    .slice(0, LISTED)
+    .map((c) => `- ${w.link('cluster', c.id)} in ${c.projectName}: ${plural(c.occurrences, 'occurrence')}`);
+  w.text(
+    `The **Failure inbox** holds ${plural(open.length, 'open failure cluster')} across ${plural(projects, 'project')}, one per root cause. The ones seen most:`,
+    lines.join('\n'),
+    'Resolve, assign, snooze or quarantine a row there, and the decision covers every test in it.',
+  );
+  const guide = await oneStop(w, 'failure-inbox-row', w.question.context, 'The failure inbox');
+  if (guide) w.block('show_guide', { id: 'show-inbox', ...guide });
+  return w.done('inbox');
+}
+
 // ── What changed in a run ─────────────────────────────────────────────────────
 
 async function answerRunChanges(w: AnswerWriter): Promise<DemoAnswer> {
@@ -1306,7 +1463,7 @@ async function answerAbout(w: AnswerWriter): Promise<DemoAnswer> {
   const runs = projects.reduce((n: number, p: { totalRuns: number }) => n + p.totalRuns, 0);
   w.text(
     `**${POSITIONING.tagline}** ${POSITIONING.summary}`,
-    `This demo runs in your browser on sample data you can read: ${plural(projects.length, 'project')} with ${plural(runs, 'run')}, and ${plural(open.length, 'open failure cluster')}. It has no AI model, so I answer prepared questions, each computed from that data: on a failure, why it failed and the ways to fix it; on a project, which tests are flaky, with a card to quarantine each; on a run, what changed since its baseline; anywhere, how to run the suite in CI, and where something is, as a guide on the screens. The **Ask about this page** questions are those of the page you are on. On your own instance, the assistant answers any question with the AI model you configure, reading your data with your access.`,
+    `This demo runs in your browser on sample data you can read: ${plural(projects.length, 'project')} with ${plural(runs, 'run')}, and ${plural(open.length, 'open failure cluster')}. It has no AI model, so I answer prepared questions, each computed from that data: on a failure, why it failed and the ways to fix it; on a project, which tests are flaky, with a card to quarantine each, which are slowest and which tests it misses; on Home, the open failures across projects; on a run, what changed since its baseline; anywhere, how to run the suite in CI, and where something is, as a guide on the screens. The **Ask about this page** questions are those of the page you are on. On your own instance, the assistant answers any question with the AI model you configure, reading your data with your access.`,
   );
   const facts = await w.anchorFacts();
   const offered = (route: string) => {
@@ -1383,6 +1540,9 @@ const ANSWERS: Record<DemoAssistantAnswer, (w: AnswerWriter) => Promise<DemoAnsw
   ci: answerCi,
   guide: answerGuide,
   about: answerAbout,
+  slow: answerSlow,
+  gaps: answerGaps,
+  inbox: answerInbox,
 };
 
 /** The reply-taking blocks, and the answer each pick gets. */

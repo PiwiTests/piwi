@@ -10,9 +10,21 @@
  * - `run-changes`: on a run, what changed since its baseline;
  * - `ci`: which CI runs the suite, then the steps to report from it, sharded;
  * - `guide`: where something is, as a guide on the screens;
- * - `about`: what Piwi is and what the demo's assistant answers, with links to try it.
+ * - `about`: what Piwi is and what the demo's assistant answers, with links to try it;
+ * - `slow`: on a project, its slowest tests over its recent runs;
+ * - `gaps`: on a project, its open scenario gaps, the tests it misses;
+ * - `inbox`: the open failure clusters across the projects the user reads.
  */
-export type DemoAssistantAnswer = 'failure' | 'flaky' | 'run-changes' | 'ci' | 'guide' | 'about';
+export type DemoAssistantAnswer =
+  | 'failure'
+  | 'flaky'
+  | 'run-changes'
+  | 'ci'
+  | 'guide'
+  | 'about'
+  | 'slow'
+  | 'gaps'
+  | 'inbox';
 
 export interface DemoAssistantQuestion {
   /** Kebab-case, unique. */
