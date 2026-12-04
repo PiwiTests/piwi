@@ -1484,7 +1484,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     },
     speed: 2,
     workers: 4,
-    environment: 'production',
+    environment: 'staging',
     playwrightVersion: DEMO_NEXT_PLAYWRIGHT_VERSION,
     metadata: () => buildMetadata(),
     tests: (environment) => {

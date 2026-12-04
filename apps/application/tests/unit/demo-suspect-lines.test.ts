@@ -296,7 +296,16 @@ describe('demo suspect lines', () => {
 
   test('a cluster whose tests recorded no coverage answers so', async () => {
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
-    for (const story of FAILURE_STORIES.filter((s) => !s.coverage)) {
+    const covered = new Set(
+      (
+        await client.execute(
+          'SELECT DISTINCT failure_cluster_id AS id FROM test_runs_cases WHERE coverage_payload_id IS NOT NULL',
+        )
+      ).rows.map((row) => Number(row.id)),
+    );
+    const uncovered = FAILURE_STORIES.filter((s) => !s.coverage && !covered.has(s.clusterId));
+    expect(uncovered.length).toBeGreaterThan(0);
+    for (const story of uncovered) {
       const answer = await demoClusterSuspectLines(db, story.clusterId);
       expect(answer, story.key).toMatchObject({ available: false, reason: 'no-coverage' });
     }

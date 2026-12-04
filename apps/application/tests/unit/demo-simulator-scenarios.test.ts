@@ -217,10 +217,14 @@ describe('a simulated run against the seeded runs', () => {
         "select duration from test_runs where project_id = 1 and status = 'passed' and origin = 'ci' order by duration",
       );
       seededMedianMs = Number(rows[Math.floor(rows.length / 2)]!.duration);
+      const envDrift = simulator.DEMO_SCENARIOS.find((s) => s.id === 'env-drift')!;
       const passes = await client.execute({
-        sql: `select count(*) as n from test_runs_cases trc join test_cases tc on tc.id = trc.test_case_id
-              where tc.project_id = 1 and tc.title = ? and trc.status = 'passed'`,
-        args: [EXPIRED_CARD_TEST],
+        sql: `select count(*) as n from test_runs_cases trc
+              join test_cases tc on tc.id = trc.test_case_id
+              join test_runs r on r.id = trc.test_run_id
+              where tc.project_id = 1 and tc.title = ? and trc.status = 'passed'
+                and r.environment = ? and trc.browser_name = 'Chromium'`,
+        args: [EXPIRED_CARD_TEST, envDrift.environment],
       });
       expiredCardPasses = Number(passes.rows[0]!.n);
       client.close();
@@ -229,7 +233,7 @@ describe('a simulated run against the seeded runs', () => {
     }
   }, 120_000);
 
-  test('the env-drift failure has seeded passes of its test to compare its environment with', () => {
+  test('the env-drift failure has seeded Chromium passes of its test in its environment to compare with', () => {
     expect(expiredCardPasses).toBeGreaterThan(0);
   });
 

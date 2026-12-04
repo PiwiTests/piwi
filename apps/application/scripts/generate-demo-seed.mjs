@@ -6083,44 +6083,61 @@ const LOCATOR_SNAPSHOTS = [
 // ── Code reach (the source files each test executed) ─────────────────────────
 // A nightly code-reach sample on the main project: each test reaches the
 // components and modules its stories name, stamped with the project's latest run.
-const CODE_REACH_FILES = [
-  'src/components/CheckoutForm.vue',
-  'src/lib/cart.ts',
-  'src/lib/payment-provider.ts',
-  'src/pages/index.vue',
-  'src/components/ContactFields.vue',
-  'src/services/orders.ts',
-  'src/components/RevenueChart.vue',
-  'src/pages/reports/monthly.vue',
-];
+/** Which app files each test reached, as the ingest derives it from the test's coverage. */
 const CODE_REACH = [];
-{
-  const mainProject = DEMO_PROJECTS[0].id;
-  const latestRun = TEST_RUNS.filter((r) => r.project_id === mainProject).reduce(laterRun);
-  let crId = 1;
-  for (const [i, caseId] of (caseIdsByProject[mainProject] ?? []).entries()) {
-    const first = i % CODE_REACH_FILES.length;
-    const files = [
-      ...new Set([
-        CODE_REACH_FILES[first],
-        CODE_REACH_FILES[(first + 3) % CODE_REACH_FILES.length],
-        'src/pages/index.vue',
-      ]),
-    ];
-    for (const file of files.sort()) {
-      CODE_REACH.push({
-        id: crId++,
-        project_id: mainProject,
-        test_case_id: caseId,
-        branch: '',
-        file,
-        origin: 'client',
-        last_seen_run_id: latestRun.id,
-        last_seen_at: latestRun.start_time * 1000,
-      });
-    }
+
+/** Line or function ranges as the coverage columns store them: `1-4,7`. */
+const ranges = (list) =>
+  (list ?? []).map(([start, end]) => (start === end ? String(start) : `${start}-${end}`)).join(',');
+/** Each project's coverage fragments by their canonical content, so a file seen twice is stored once. */
+const fragmentIds = new Map();
+/** The id of a test's coverage of one file, as the ingest stores it: seen again, its last-seen time moves on. */
+const fragmentId = (projectId, entry, seenAt) => {
+  const file =
+    typeof entry === 'string'
+      ? { runtime: 'browser', path: entry, blob: null, functions: '', lines: '' }
+      : { ...entry, functions: ranges(entry.functions), lines: ranges(entry.lines) };
+  const canonical = JSON.stringify([file.runtime, file.path, file.blob ?? '', file.functions, file.lines]);
+  const key = `${projectId}\x00${canonical}`;
+  if (!fragmentIds.has(key)) {
+    const id = COVERAGE_FRAGMENTS.length + 1;
+    COVERAGE_FRAGMENTS.push({
+      id,
+      project_id: projectId,
+      hash: createHash('sha256').update(canonical).digest('hex'),
+      runtime: file.runtime,
+      path: file.path,
+      blob: file.blob,
+      functions: file.functions || null,
+      lines: file.lines || null,
+      created_at: seenAt,
+      last_seen_at: seenAt,
+    });
+    fragmentIds.set(key, id);
   }
-}
+  const id = fragmentIds.get(key);
+  const fragment = COVERAGE_FRAGMENTS[id - 1];
+  fragment.last_seen_at = Math.max(fragment.last_seen_at, seenAt);
+  return id;
+};
+/** The payload of fragment ids an execution's coverage names, stored once per project and content. */
+const coveragePayloadId = (projectId, ids, createdAt) => {
+  const content = JSON.stringify([...ids].sort((a, b) => a - b));
+  const key = `${projectId}\x00coverage\x00${content}`;
+  if (!casePayloadIds.has(key)) {
+    const id = CASE_PAYLOADS.length + 1;
+    CASE_PAYLOADS.push({
+      id,
+      project_id: projectId,
+      hash: createHash('sha256').update(content).digest('hex'),
+      content,
+      size: content.length,
+      created_at: createdAt,
+    });
+    casePayloadIds.set(key, id);
+  }
+  return casePayloadIds.get(key);
+};
 
 // ── Coverage (the suspect lines of a story's cluster) ─────────────────────────
 // A story with `coverage` gets it on every execution of the newest run its
@@ -6128,7 +6145,7 @@ const CODE_REACH = [];
 // (`canonicalCoverageFile`'s fields, hashed), a payload of fragment ids per
 // execution, and per test case and runtime the fragments of that run
 // (`test_coverage`, on the run's branch, '' for the default one). A browser
-// file names its path only, and only a Chromium execution records it; a server
+// file of a story names its path only, and only a Chromium execution records it; a server
 // file names its git blob, the functions that ran and the executed lines. A
 // story with `runCoverage` also gets the run's own coverage (`run_coverage`),
 // with each server file's executable lines. Joined with the demo's canned
@@ -6148,9 +6165,13 @@ const CHECKOUT_PAGE_FILES = {
   '/orders/1042': ['src/pages/orders/[id].vue'],
 };
 
+/** The lines the browser runs of a checkout app file whose source the demo does not hold. */
+const CHECKOUT_FILE_LINES = 40;
+
 /**
  * The checkout app's files `pages` load, at `commitSha`: each with the git blob id of its version there, which
- * changes with every commit that changes the file. A file a commit adds is in none before it. A pull request's
+ * changes with every commit that changes the file, and the lines the browser ran: the whole module, which it runs on
+ * load. A file a commit adds is in none before it. A pull request's
  * commit holds its branch's changes over the default branch as it stood then.
  */
 function checkoutFilesAt(pages, commitSha) {
@@ -6168,7 +6189,8 @@ function checkoutFilesAt(pages, commitSha) {
     const added = repo.commits.find((c) => c.files.some((f) => f.filename === path && f.status === 'added'));
     if (added && !history.includes(added)) return [];
     const version = change?.sha ?? 'base';
-    return [{ path, blob: createHash('sha1').update(`blob ${path}\0${version}`).digest('hex') }];
+    const blob = createHash('sha1').update(`blob ${path}\0${version}`).digest('hex');
+    return [{ path, blob, lines: [[1, SOURCE_FILES[path]?.length ?? CHECKOUT_FILE_LINES]] }];
   });
 }
 
@@ -6369,51 +6391,6 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   pushReport(DEVELOP_COMMITS[1], 'develop', 'unit-front', 'lcov', frontLater, run.start_time - 86400);
 }
 {
-  const ranges = (list) =>
-    (list ?? []).map(([start, end]) => (start === end ? String(start) : `${start}-${end}`)).join(',');
-  const fragmentIds = new Map();
-  const fragmentId = (projectId, entry, seenAt) => {
-    const file =
-      typeof entry === 'string'
-        ? { runtime: 'browser', path: entry, blob: null, functions: '', lines: '' }
-        : { ...entry, functions: ranges(entry.functions), lines: ranges(entry.lines) };
-    const canonical = JSON.stringify([file.runtime, file.path, file.blob ?? '', file.functions, file.lines]);
-    const key = `${projectId}\x00${canonical}`;
-    if (!fragmentIds.has(key)) {
-      const id = COVERAGE_FRAGMENTS.length + 1;
-      COVERAGE_FRAGMENTS.push({
-        id,
-        project_id: projectId,
-        hash: createHash('sha256').update(canonical).digest('hex'),
-        runtime: file.runtime,
-        path: file.path,
-        blob: file.blob,
-        functions: file.functions || null,
-        lines: file.lines || null,
-        created_at: seenAt,
-        last_seen_at: seenAt,
-      });
-      fragmentIds.set(key, id);
-    }
-    return fragmentIds.get(key);
-  };
-  const coveragePayloadId = (projectId, ids, createdAt) => {
-    const content = JSON.stringify([...ids].sort((a, b) => a - b));
-    const key = `${projectId}\x00coverage\x00${content}`;
-    if (!casePayloadIds.has(key)) {
-      const id = CASE_PAYLOADS.length + 1;
-      CASE_PAYLOADS.push({
-        id,
-        project_id: projectId,
-        hash: createHash('sha256').update(content).digest('hex'),
-        content,
-        size: content.length,
-        created_at: createdAt,
-      });
-      casePayloadIds.set(key, id);
-    }
-    return casePayloadIds.get(key);
-  };
   /** A coverage report's file as a fragment, under the runtime `report`, hashed as `canonicalCoverageFile` hashes it. */
   const fragmentIdOfReportFile = (projectId, file, seenAt) => {
     const columns = {
@@ -6524,47 +6501,6 @@ function seedCoverageReports(story, run, fragmentIdOf) {
       ]);
       seedCoverageReports(story, run, fragmentIdOfReportFile);
       seedCoverageDaily(story, run);
-    }
-  }
-
-  // The checkout app records its browser coverage on Chromium: each execution names the files of the pages it
-  // reached, at the versions its run's commit holds, so the pass reuse forecast tells a failure with the code
-  // unchanged since a pass from one after a change. Each test's latest execution gives its test coverage.
-  {
-    const projectId = 1;
-    const project = PROJECTS.find((p) => p.id === projectId);
-    const latest = new Map();
-    const runs = TEST_RUNS.filter((r) => r.project_id === projectId && r.commit_sha).sort(
-      (a, b) => a.start_time - b.start_time || b.id - a.id,
-    );
-    for (const run of runs) {
-      for (const trc of TEST_RUNS_CASES) {
-        if (trc.test_run_id !== run.id || (trc.status !== 'failed' && trc.status !== 'passed')) continue;
-        if (trc.coverage_payload_id || trc.browser?.browserName !== 'chromium') continue;
-        const steps = typeof trc.steps === 'string' ? JSON.parse(trc.steps) : (trc.steps ?? []);
-        if (!steps.length) continue;
-        const { title } = caseById.get(trc.test_case_id);
-        const stop = trc.status === 'failed' ? testModelStepIndex(projectId, title, steps.at(-1).location) : -1;
-        const files = checkoutFilesAt(testModelPages(projectId, title, stop), run.commit_sha);
-        if (!files.length) continue;
-        const ids = files.map((file) => fragmentId(projectId, { runtime: 'browser', ...file }, run.start_time));
-        trc.coverage_payload_id = coveragePayloadId(projectId, ids, run.start_time);
-        latest.set(trc.test_case_id, { run, ids });
-      }
-    }
-    for (const [testCaseId, { run, ids }] of latest) {
-      for (const id of ids) {
-        TEST_COVERAGE.push({
-          id: TEST_COVERAGE.length + 1,
-          project_id: projectId,
-          test_case_id: testCaseId,
-          branch: run.branch && run.branch !== project?.default_branch ? run.branch : '',
-          runtime: COVERAGE_FRAGMENTS[id - 1].runtime,
-          fragment_id: id,
-          last_seen_run_id: run.id,
-          last_seen_at: run.start_time * 1000,
-        });
-      }
     }
   }
 
@@ -7436,6 +7372,68 @@ const PR_FEEDBACK_POSTS = [];
     if (evaluate(headRun).verdict !== 'passed') throw new Error('#418’s second gate must pass');
     for (const evaluation of GATE_EVALUATIONS.filter((e) => e.pr_number === 418)) {
       evaluation.checked_at = runEndSec(headRun.run.id) * 1000 + 30 * 60_000;
+    }
+  }
+}
+
+// ── The checkout app's browser coverage (rng-free) ────────────────────────────
+// The checkout app records its browser coverage on Chromium: each execution names the files of the pages it reached,
+// each at the version its run's commit holds with the lines the browser ran, so the pass reuse forecast tells a failure
+// with the code unchanged since a pass from one after a change. Per test and branch, the files of its executions in
+// its latest run give its test coverage and the app files it reaches (`code_reach`), as the ingest stores both from
+// one capture. Pull request runs get theirs at their own commit.
+{
+  const projectId = 1;
+  const project = PROJECTS.find((p) => p.id === projectId);
+  const latest = new Map();
+  const runs = TEST_RUNS.filter((r) => r.project_id === projectId).sort(
+    (a, b) => a.start_time - b.start_time || b.id - a.id,
+  );
+  for (const run of runs) {
+    const branch = run.branch && run.branch !== project?.default_branch ? run.branch : '';
+    for (const trc of TEST_RUNS_CASES) {
+      if (trc.test_run_id !== run.id) continue;
+      trc.coverage_payload_id = null;
+      if (!run.commit_sha || (trc.status !== 'failed' && trc.status !== 'passed')) continue;
+      if (trc.browser?.browserName !== 'chromium') continue;
+      const steps = typeof trc.steps === 'string' ? JSON.parse(trc.steps) : (trc.steps ?? []);
+      if (!steps.length) continue;
+      const { title } = caseById.get(trc.test_case_id);
+      const stop = trc.status === 'failed' ? testModelStepIndex(projectId, title, steps.at(-1).location) : -1;
+      const files = checkoutFilesAt(testModelPages(projectId, title, stop), run.commit_sha);
+      if (!files.length) continue;
+      const ids = files.map((file) => fragmentId(projectId, { runtime: 'browser', ...file }, run.start_time));
+      trc.coverage_payload_id = coveragePayloadId(projectId, ids, run.start_time);
+      const key = `${trc.test_case_id}\x00${branch}`;
+      const seen = latest.get(key);
+      if (!seen || seen.run !== run) latest.set(key, { run, branch, testCaseId: trc.test_case_id, ids: new Set(ids) });
+      else for (const id of ids) seen.ids.add(id);
+    }
+  }
+  for (const { run, branch, testCaseId, ids } of latest.values()) {
+    for (const id of [...ids].sort((a, b) => a - b)) {
+      TEST_COVERAGE.push({
+        id: TEST_COVERAGE.length + 1,
+        project_id: projectId,
+        test_case_id: testCaseId,
+        branch,
+        runtime: COVERAGE_FRAGMENTS[id - 1].runtime,
+        fragment_id: id,
+        last_seen_run_id: run.id,
+        last_seen_at: run.start_time * 1000,
+      });
+    }
+    for (const file of [...new Set([...ids].map((id) => COVERAGE_FRAGMENTS[id - 1].path))].sort()) {
+      CODE_REACH.push({
+        id: CODE_REACH.length + 1,
+        project_id: projectId,
+        test_case_id: testCaseId,
+        branch,
+        file,
+        origin: 'client',
+        last_seen_run_id: run.id,
+        last_seen_at: run.start_time * 1000,
+      });
     }
   }
 }
