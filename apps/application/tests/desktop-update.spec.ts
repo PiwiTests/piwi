@@ -246,6 +246,17 @@ test.describe('Desktop update card', () => {
     expect(invocations.filter((cmd) => cmd === 'desktop_get_release_notes')).toHaveLength(2);
   });
 
+  test('withdraws the offer when a check finds nothing newer', async ({ page }) => {
+    await installFakeBridge(page, 'uptodate', { pending: true });
+    await page.goto('/settings/about');
+    await waitForHydration(page);
+
+    await expect(page.getByText('Version 99.0.0 is available')).toBeVisible();
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText("You're on the latest version.")).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Install update' })).toHaveCount(0);
+  });
+
   test('sums up the release notes of an available update', async ({ page }) => {
     await installFakeBridge(page, 'available', { pending: true });
     await page.goto('/settings/about');

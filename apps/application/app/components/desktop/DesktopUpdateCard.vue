@@ -232,7 +232,7 @@ const progressPercent = computed(() => {
           <UButton
             size="xs"
             color="neutral"
-            variant="soft"
+            variant="outline"
             icon="i-lucide-refresh-cw"
             :loading="checking"
             @click="check"
@@ -243,7 +243,7 @@ const progressPercent = computed(() => {
       </template>
 
       <template v-else>
-        <div class="flex items-start justify-between gap-3" data-shot="desktop-update-card">
+        <div class="flex flex-wrap items-start justify-between gap-3" data-shot="desktop-update-card">
           <div class="space-y-1 min-w-0">
             <p class="text-sm font-medium">Version {{ status.version }} is available</p>
             <p v-if="notesLoading" class="text-xs text-muted">Loading what's new…</p>
@@ -291,7 +291,7 @@ const progressPercent = computed(() => {
               v-if="!installing"
               size="xs"
               color="neutral"
-              variant="soft"
+              variant="outline"
               icon="i-lucide-refresh-cw"
               :loading="checking"
               @click="check"
