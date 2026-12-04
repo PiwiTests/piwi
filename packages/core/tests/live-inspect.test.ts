@@ -1,3 +1,4 @@
+import { MAX_LIVE_TRACE_DATA } from '../src/live-trace';
 import { describe, expect, test } from 'vitest';
 import {
   LIVE_INSPECT_DATA_LIMITS,
@@ -331,7 +332,7 @@ describe('the Inspect messages a worker posts', () => {
   test('take a frame’s bound from a reader that names none for them', () => {
     const resource = encodeLiveMessage(liveResourceHeader(ID, { sha1: SHA1, contentType: 'image/png' }), bytes(5000));
     expect(decodeLiveMessage(resource, { maxData: 4096 })).toBe('A live message’s data is 4096 bytes at most.');
-    expect(LIVE_WORKER_POST_LIMITS.byType).toBe(LIVE_INSPECT_DATA_LIMITS);
+    expect(LIVE_WORKER_POST_LIMITS.byType).toEqual({ ...LIVE_INSPECT_DATA_LIMITS, 'trace-lines': MAX_LIVE_TRACE_DATA });
     expect(MAX_LIVE_INSPECT_MESSAGE).toBe(8 + MAX_LIVE_HEADER + MAX_SNAPSHOT_BYTES);
   });
 

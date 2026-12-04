@@ -66,6 +66,7 @@ import {
   type LiveResource,
   type LiveSnapshot,
 } from './live-inspect';
+import { MAX_LIVE_TRACE_DATA, readLiveTraceLines, type LiveTraceLinesAt } from './live-trace';
 import { tryParseLocatorChain } from './locator-chain';
 import { hideSecretsInText, hideTypedText, hideSecretsInLog } from './mask';
 import type { StopReason } from './run-channel';
@@ -401,7 +402,8 @@ export function parseLiveMasks(value: unknown): string[] | null {
  * full views ask beside the images (`@piwitests/core/live-layers`: `events`, `text` and `filmstrip`; the call log goes
  * with `full`), none from an instance that does not say them; `text` asks for the page's text now (a viewer asked).
  * `view`'s `inspect` says a full view has Inspect open (`@piwitests/core/live-inspect`), false from an instance that
- * does not say it, and its `controller` that one of the full views is a person who may control the project's runs
+ * does not say it, its `trace` that the instance takes the test's trace lines with the snapshots
+ * (`@piwitests/core/live-trace`), false without Inspect or from an instance that does not say it, and its `controller` that one of the full views is a person who may control the project's runs
  * (`run:control`), absent otherwise. To a worker that said it can hold (`LIVE_HOLD_FEATURE`), the instance says as the
  * stream opens, and as a project admin changes it, how long the project holds a failing CI test for its controllers
  * (`hold`, in ms, `MAX_LIVE_HOLD_MINUTES` at most, null while the setting is off), and asks it to end such a hold
@@ -422,6 +424,7 @@ export type InstanceToWorker =
       full: boolean;
       layers: LaneLayer[];
       inspect: boolean;
+      trace: boolean;
       controller?: true;
     }
   | { type: 'resend' }
@@ -743,7 +746,9 @@ export function parseInstanceToWorker(data: string): InstanceToWorker | null {
     const full = typeof value.full === 'boolean' ? value.full : true;
     const layers = (readLaneLayers(value.layers) ?? []).filter((layer) => layer !== 'calls');
     const inspect = value.inspect === true;
-    const view = { type: 'view' as const, ...size, fps: Math.min(LIVE_FRAME_FPS, value.fps), full, layers, inspect };
+    const trace = inspect && value.trace === true;
+    const fps = Math.min(LIVE_FRAME_FPS, value.fps);
+    const view = { type: 'view' as const, ...size, fps, full, layers, inspect, trace };
     return value.controller === true && full ? { ...view, controller: true } : view;
   }
   if (value.type === 'resend') return { type: 'resend' };
@@ -777,7 +782,10 @@ export const MAX_LIVE_INSPECT_MESSAGE = 8 + MAX_LIVE_HEADER + MAX_SNAPSHOT_BYTES
  * The bounds a reader of what a worker posts holds each live message to: a frame's data, and the larger data of the
  * Inspect types (`snapshot`, `resource`) for those types alone.
  */
-export const LIVE_WORKER_POST_LIMITS: LiveMessageLimits = { maxData: MAX_LIVE_FRAME, byType: LIVE_INSPECT_DATA_LIMITS };
+export const LIVE_WORKER_POST_LIMITS: LiveMessageLimits = {
+  maxData: MAX_LIVE_FRAME,
+  byType: { ...LIVE_INSPECT_DATA_LIMITS, 'trace-lines': MAX_LIVE_TRACE_DATA },
+};
 
 /**
  * A live message: a JSON object (`header`), and bytes (`data`, an image), null when it carries none. On the wire, the
@@ -1030,28 +1038,45 @@ export function liveResourceHeader(id: LiveWorkerId, resource: LiveResource): Re
   return { type: 'resource', ...id, sha1: resource.sha1, contentType: resource.contentType };
 }
 
+/** Lines of a worker's test's trace (`@piwitests/core/live-trace`), or why no more come (`refused`). */
+export type LiveWorkerTraceLines = LiveWorkerId & { type: 'trace-lines'; test: string | null } & (
+    | { at: LiveTraceLinesAt; text: string }
+    | { refused: string }
+  );
+
 /** Everything a worker posts as a live message (`LIVE_FRAME_TYPE`), as `readLiveWorkerPost` reads it. */
 export type LiveWorkerPost =
   | LiveWorkerFrame
   | LiveWorkerThumb
   | LiveWorkerSnapshot
   | LiveWorkerSnapshotRefusal
-  | LiveWorkerResource;
+  | LiveWorkerResource
+  | LiveWorkerTraceLines;
 
 /**
  * What a worker posted as a live message, checked field by field: a frame (`readLiveWorkerFrame`), an image of its
  * test's filmstrip (`thumb`: its fields as `@piwitests/core/live-layers` reads them, its data a JPEG of
  * `MAX_LANE_THUMB` bytes at most), a DOM snapshot of its page or why none goes (`snapshot`), or a resource a snapshot
- * names (`resource`), both as `@piwitests/core/live-inspect` reads them; why not, as a sentence, when it is none of
- * them. A reader of the message itself takes the Inspect types' larger data (`LIVE_WORKER_POST_LIMITS`).
+ * names (`resource`), both as `@piwitests/core/live-inspect` reads them, or lines of its test's trace (`trace-lines`,
+ * as `@piwitests/core/live-trace` reads them); why not, as a sentence, when it is none of them. A reader of the message itself takes the Inspect types' larger data (`LIVE_WORKER_POST_LIMITS`).
  */
 export function readLiveWorkerPost(message: LiveMessage): LiveWorkerPost | string {
   const { header, data } = message;
-  if (header.type !== 'thumb' && header.type !== 'snapshot' && header.type !== 'resource') {
+  if (
+    header.type !== 'thumb' &&
+    header.type !== 'snapshot' &&
+    header.type !== 'resource' &&
+    header.type !== 'trace-lines'
+  ) {
     return readLiveWorkerFrame(message);
   }
   const id = readLiveWorkerId(header.shard, header.worker, header.slot);
   if (!id) return 'The message names no worker: a worker index, and a shard from 1 when the run is sharded.';
+  if (header.type === 'trace-lines') {
+    const read = readLiveTraceLines(header, data);
+    if (typeof read === 'string') return read;
+    return { type: 'trace-lines', ...id, ...read, test: readLiveTestTitle(header.test) };
+  }
   if (header.type === 'snapshot') {
     const test = readLiveTestTitle(header.test);
     if (typeof header.refused === 'string' && header.refused.trim()) {

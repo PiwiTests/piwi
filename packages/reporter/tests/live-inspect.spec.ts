@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Page } from '@playwright/test';
 import { MAX_SNAPSHOT_BACKLOG } from '@piwitests/core/live-inspect';
+import { MAX_LIVE_TRACE_BYTES } from '@piwitests/core/live-trace';
 import {
   LIVE_FRAME_BYTE_RATE,
   LIVE_WORKER_POST_LIMITS,
@@ -24,7 +25,8 @@ import { TraceTail } from '../src/internal/capture/lane-layers.js';
  * Inspect's producer apart from a run: why no snapshot goes for a project that masks elements; the trace's lines and
  * those passed over for their length, numbered in their order; the snapshots waiting as Inspect opens and later, within
  * their bound; the bytes a second the live view's frames and Inspect share, which never keep a snapshot waiting more
- * than once; and nothing posted once Inspect closed.
+ * than once; the test's trace lines the trace view takes, file by file and hidden; and nothing posted once Inspect
+ * closed.
  */
 
 const ID = { shard: null, worker: 1, slot: 0 };
@@ -40,7 +42,9 @@ const PNG = Buffer.from(
 interface Inner {
   queue: Array<{ fields: { index: number; full: boolean; frame: string }; bytes: number; waited: boolean }>;
   queued: number;
-  source: { dir: string; files: () => Promise<string[]>; own: null } | null;
+  source: { dir: string; base?: string; files: () => Promise<string[]>; own: null } | null;
+  traceBytes: number;
+  pumpTrace(): void;
   caughtUp: boolean;
   counts: Map<string, number>;
   read(): Promise<boolean>;
@@ -88,6 +92,7 @@ function inspectOf(page: Page, link: Partial<InspectLink> = {}) {
     },
     budget: new LiveByteBudget(),
     sent: new Set(),
+    trace: false,
     ...link,
   });
   return { inspect, posts };
@@ -182,7 +187,7 @@ describe('Inspect of a page', () => {
     text += `${snapshotLine(iframe, FULL('D'), { main: false })}\n`;
     fs.writeFileSync(file, text);
     const { inspect } = inspectOf(closedPage());
-    inner(inspect).source = { dir, files: async () => [file], own: null };
+    inner(inspect).source = { dir, base: 'a', files: async () => [file], own: null };
     await inner(inspect).read();
     await inner(inspect).read();
     expect(inner(inspect).queue.map((one) => one.fields.index)).toEqual([0, 1, 3]);
@@ -326,5 +331,83 @@ describe('a trace file read as it grows', () => {
     expect(await tail.read()).toEqual(['a', { head: 'y'.repeat(50) }, 'b', { head: 'z'.repeat(30) }]);
     fs.appendFileSync(file, 'zz\nc\n');
     expect(await tail.read()).toEqual(['c']);
+  });
+});
+
+describe('the trace lines of the trace view', () => {
+  const BASE = 'abc-retry0';
+  const traceLines = (posts: Array<LiveWorkerPost | string>) =>
+    posts.flatMap((post) => (typeof post === 'object' && post.type === 'trace-lines' && 'at' in post ? [post] : []));
+
+  function attempt() {
+    const dir = tempDir();
+    const before = { type: 'before', callId: 'call@1', method: 'goto', params: { url: 'https://u:pw@shop.test/' } };
+    fs.writeFileSync(
+      path.join(dir, `${BASE}.trace`),
+      [
+        JSON.stringify(before),
+        snapshotLine(MAIN, FULL('the page')),
+        JSON.stringify({ type: 'screencast-frame', sha1: 'a.jpeg' }),
+        JSON.stringify({ type: 'after', callId: 'call@1' }),
+        '',
+      ].join('\n'),
+    );
+    fs.writeFileSync(
+      path.join(dir, `${BASE}.network`),
+      `${JSON.stringify({ type: 'resource-snapshot', snapshot: { request: { url: 'https://shop.test/api' } } })}\n`,
+    );
+    fs.writeFileSync(path.join(dir, `${BASE}-recording1.trace`), `${JSON.stringify({ type: 'log', message: 'x' })}\n`);
+    const files = [`${BASE}-recording1.trace`, `${BASE}.trace`].map((name) => path.join(dir, name));
+    return { dir, files };
+  }
+
+  it('go file by file, whole, hidden, a snapshot without its page, when the instance takes them', async () => {
+    const { dir, files } = attempt();
+    const { inspect, posts } = inspectOf(closedPage(), { trace: true });
+    inner(inspect).source = { dir, base: BASE, files: async () => files, own: null };
+    await inner(inspect).read();
+    inner(inspect).pumpTrace();
+    await vi.waitFor(() => expect(traceLines(posts)).toHaveLength(3));
+    const byFile = Object.fromEntries(traceLines(posts).map((post) => [post.at.file, post]));
+    expect(Object.keys(byFile).sort()).toEqual(['network', 'recording1.trace', 'trace']);
+    expect(Object.values(byFile).every((post) => post.at.from === 0 && post.test === 'pays')).toBe(true);
+    const lines = byFile
+      .trace!.text.trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(lines.map((line) => line.type)).toEqual(['before', 'frame-snapshot', 'after']);
+    expect(byFile.trace!.text).not.toContain('u:pw');
+    expect(lines[1].snapshot.html).toBeUndefined();
+
+    // A line the trace gains goes after those that went, saying where.
+    fs.appendFileSync(files[1]!, `${JSON.stringify({ type: 'log', callId: 'call@1', message: 'waiting' })}\n`);
+    await inner(inspect).read();
+    inner(inspect).pumpTrace();
+    await vi.waitFor(() => expect(traceLines(posts)).toHaveLength(4));
+    expect(traceLines(posts)[3]!.at).toEqual({ file: 'trace', from: Buffer.byteLength(byFile.trace!.text) });
+    await inspect.close();
+  });
+
+  it('go not at all while the instance does not take them, and stop, saying why, past their bound', async () => {
+    const { dir, files } = attempt();
+    const off = inspectOf(closedPage());
+    inner(off.inspect).source = { dir, base: BASE, files: async () => files, own: null };
+    await inner(off.inspect).read();
+    inner(off.inspect).pumpTrace();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(traceLines(off.posts)).toEqual([]);
+    await off.inspect.close();
+
+    const full = inspectOf(closedPage(), { trace: true });
+    inner(full.inspect).source = { dir, base: BASE, files: async () => files, own: null };
+    inner(full.inspect).traceBytes = MAX_LIVE_TRACE_BYTES - 10;
+    await inner(full.inspect).read();
+    await vi.waitFor(() =>
+      expect(full.posts).toContainEqual(expect.objectContaining({ type: 'trace-lines', refused: expect.any(String) })),
+    );
+    inner(full.inspect).pumpTrace();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(traceLines(full.posts)).toEqual([]);
+    await full.inspect.close();
   });
 });

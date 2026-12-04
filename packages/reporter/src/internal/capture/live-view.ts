@@ -1150,6 +1150,7 @@ function applyLayers(own: Link, before: ReadonlySet<LaneLayer>): void {
       post: (body) => postBody(own, body, LIVE_FRAME_TYPE),
       budget,
       sent: inspectSent,
+      trace: !!own.asked?.trace,
     });
     layerRuns.inspect = inspect;
     void inspect.open();

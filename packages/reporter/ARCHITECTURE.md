@@ -679,7 +679,12 @@ What the package does to a user's run, process by process.
   (`isInspectResourceBytes`), once per run; the header names each by its address hidden as
   the snapshot's are (`hideResourceUrl`). A project with masks (or masks this reporter cannot
   read), or a runner's trace without DOM snapshots (`snapshots` off, or without `dom` in
-  1.64's object form), gets a `snapshot` that says why instead.
+  1.64's object form), gets a `snapshot` that says why instead. When the instance takes them
+  too (`view`'s `trace`), the same reads queue every line of each file as
+  `@piwitests/core/live-trace` lets it go (`trace-lines`): a DOM snapshot without its page, no
+  screencast frame, ARIA snapshot or screenshot, every string hidden with the attempt's known
+  values, a file's lines in order, 1 MB a message, one in flight, 16 MB an attempt at most;
+  the instance builds the trace view of the running test from them.
 - A page has one screencast client of its own. In a worker that can open a view (a run
   connection or a live view connection), `instrumentPage` hands the test `page.screencast`
   behind a proxy (`guardScreencast`): the test's `start` or `stop` first ends the client a

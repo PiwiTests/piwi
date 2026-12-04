@@ -209,6 +209,7 @@ describe('what the viewers ask of a worker', () => {
       full: true,
       layers: [],
       inspect: false,
+      trace: false,
     });
     expect(parseInstanceToWorker(JSON.stringify({ type: 'view', width: 4000, height: 50, fps: 30 }))).toEqual({
       type: 'view',
@@ -218,6 +219,7 @@ describe('what the viewers ask of a worker', () => {
       full: true,
       layers: [],
       inspect: false,
+      trace: false,
     });
     expect(
       parseInstanceToWorker(JSON.stringify({ type: 'view', width: 320, height: 200, fps: LIVE_TILE_FPS, full: false })),

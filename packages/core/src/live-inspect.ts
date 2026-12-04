@@ -509,7 +509,7 @@ function hideSrcset(value: string): string {
 }
 
 /** How a snapshot's strings are hidden: as a text or an attribute's value, and as an address. */
-interface StringHider {
+export interface StringHider {
   text: (value: string) => string;
   url: (value: string) => string;
   srcset: (value: string) => string;
@@ -522,7 +522,11 @@ interface StringHider {
  * (`hideSecretsInText`, each `url(…)` in it read as an address), the images' and fonts' `data:` addresses kept. A blank
  * string is left as it is.
  */
-function stringHider(secrets: readonly string[]): StringHider {
+/**
+ * What a live message's text keeps of `secrets` and the shapes of a secret: a card number hidden whole, each known
+ * value, and what `hideSecretsInText` and `hideSecretsInUrl` hide, as a snapshot hides its text and addresses.
+ */
+export function liveStringHider(secrets: readonly string[]): StringHider {
   const hideKnown = knownValuesHider(secrets);
   const by =
     (hide: (value: string) => string) =>
@@ -684,7 +688,7 @@ function labelledSecret(attributes: Record<string, unknown>, labels: SecretLabel
  * Pure: the snapshot given is left as it was.
  */
 export function hideSnapshotSecrets(html: unknown, options: SnapshotSecretOptions): unknown {
-  return hideHtml(html, options, stringHider(options.secrets));
+  return hideHtml(html, options, liveStringHider(options.secrets));
 }
 
 /**
@@ -786,7 +790,7 @@ export function hideFrameSnapshotSecrets(
   snapshot: Record<string, unknown>,
   options: SnapshotSecretOptions,
 ): Record<string, unknown> | null {
-  const hide = stringHider(options.secrets);
+  const hide = liveStringHider(options.secrets);
   const html = hideHtml(snapshot.html, options, hide);
   if (html === null) return null;
   const shown: Record<string, unknown> = { ...snapshot, html };
@@ -805,7 +809,7 @@ export function hideFrameSnapshotSecrets(
  * hid names; null for one that is not http(s), or longer than `MAX_RESOURCE_URL`.
  */
 export function hideResourceUrl(url: string, secrets: readonly string[] = []): string | null {
-  return resolveResourceUrl(stringHider(secrets).url(url), null);
+  return resolveResourceUrl(liveStringHider(secrets).url(url), null);
 }
 
 /** The longest stylesheet read for the resources it names, in characters. */

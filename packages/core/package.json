@@ -1,9 +1,9 @@
 {
   "name": "@piwitests/core",
   "version": "0.81.0",
-  "license": "MIT",
-  "description": "Pure cross-cutting logic and wire shapes shared by the dashboard and the Playwright reporter",
   "private": true,
+  "description": "Pure cross-cutting logic and wire shapes shared by the dashboard and the Playwright reporter",
+  "license": "MIT",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
@@ -34,6 +34,7 @@
     "./live-view": "./src/live-view.ts",
     "./live-layers": "./src/live-layers.ts",
     "./live-inspect": "./src/live-inspect.ts",
+    "./live-trace": "./src/live-trace.ts",
     "./live-lane": "./src/live-lane.ts",
     "./live-layer-bounds": "./src/live-layer-bounds.ts",
     "./editor-discovery": "./src/editor-discovery.ts",
