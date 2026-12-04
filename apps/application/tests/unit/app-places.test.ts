@@ -68,7 +68,7 @@ describe('the places registry', () => {
 describe('the readers of the registry', () => {
   test.each([
     ['pages/projects/[id]/index.vue', ['PROJECT_TABS', 'PROJECT_FAILURE_VIEWS', 'PROJECT_MENU_PAGES']],
-    ['pages/test-runs/[id].vue', ['RUN_TABS']],
+    ['pages/test-runs/[id]/index.vue', ['RUN_TABS']],
     ['components/project/ProjectCoverageTab.vue', ['PROJECT_COVERAGE_VIEWS']],
   ])('%s builds its places from the lists', (file, lists) => {
     const text = source(file);
@@ -81,7 +81,7 @@ describe('the readers of the registry', () => {
   // A reader that wrote a place's label itself would drift from the list: none holds one as a whole literal.
   test.each([
     ['pages/projects/[id]/index.vue', [...PROJECT_TABS, ...PROJECT_FAILURE_VIEWS, ...PROJECT_MENU_PAGES]],
-    ['pages/test-runs/[id].vue', [...RUN_TABS]],
+    ['pages/test-runs/[id]/index.vue', [...RUN_TABS]],
     ['components/project/ProjectCoverageTab.vue', [...PROJECT_COVERAGE_VIEWS]],
   ])('%s writes no label of the lists itself', (file, places) => {
     const text = source(file);

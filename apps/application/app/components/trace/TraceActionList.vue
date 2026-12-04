@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import {
+  ancestorActionIds,
+  defaultFoldedActionIds,
   failedActionIds,
   filterTraceActionRows,
+  ownActionTimes,
+  parentActionIds,
   stepActionId,
   stepFailure,
+  unfoldedActionRows,
   type TraceActionRow,
 } from '~/utils/trace-action-list';
 import { formatFromFailure } from '~/utils/timeline-axis';
@@ -24,9 +29,55 @@ const emit = defineEmits<{
 }>();
 
 const query = useViewState('trace-actions-filter', () => '');
-const shown = computed(() => filterTraceActionRows(props.rows, query.value));
+const filtering = computed(() => query.value.trim() !== '');
+const filtered = computed(() => filterTraceActionRows(props.rows, query.value));
+
+// ── Folding ──────────────────────────────────────────────────────────────────
+// A row with rows under it folds them away. The hooks start folded unless something in them failed; a row the reader
+// folded or unfolded keeps that, as the trace grows too. A filter shows every row it keeps, folded or not.
+const parents = computed(() => parentActionIds(props.rows));
+const foldedByDefault = computed(() => defaultFoldedActionIds(props.rows));
+const foldChoices = useViewState<Record<string, boolean>>('trace-actions-folds', () => ({}));
+function isFolded(id: string): boolean {
+  return parents.value.has(id) && (foldChoices.value[id] ?? foldedByDefault.value.has(id));
+}
+const folded = computed(() => new Set([...parents.value].filter(isFolded)));
+const shown = computed(() => (filtering.value ? filtered.value : unfoldedActionRows(filtered.value, folded.value)));
 const shownIds = computed(() => shown.value.map((row) => row.action.id));
-const failed = computed(() => failedActionIds(shown.value));
+const ownTimes = computed(() => ownActionTimes(props.rows));
+/** How many rows each row has under it. */
+const childCounts = computed(() => {
+  const counts = new Map<string, number>();
+  props.rows.forEach((row, i) => {
+    let j = i + 1;
+    while (j < props.rows.length && props.rows[j]!.depth > row.depth) j++;
+    if (j > i + 1) counts.set(row.action.id, j - i - 1);
+  });
+  return counts;
+});
+
+function setFolded(id: string, fold: boolean): void {
+  foldChoices.value = { ...foldChoices.value, [id]: fold };
+  // Folding away the selected action selects the row that folded it.
+  if (fold && props.selectedId && ancestorActionIds(props.rows, props.selectedId).includes(id)) emit('select', id);
+}
+function toggle(id: string): void {
+  setFolded(id, !isFolded(id));
+}
+/** Unfold the rows an action ran inside, so its row shows. */
+function unfoldTo(id: string): void {
+  const closed = ancestorActionIds(props.rows, id).filter(isFolded);
+  if (!closed.length) return;
+  foldChoices.value = { ...foldChoices.value, ...Object.fromEntries(closed.map((a) => [a, false])) };
+}
+// The selected action's row always shows, however it was selected: the address, the page, the axis, a failure.
+watch(
+  () => [props.selectedId, props.rows] as const,
+  ([id]) => id && unfoldTo(id),
+  { immediate: true },
+);
+
+const failed = computed(() => failedActionIds(filtered.value));
 const failurePlace = computed(() => {
   const at = props.selectedId == null ? -1 : failed.value.indexOf(props.selectedId);
   return at < 0 ? null : at + 1;
@@ -40,6 +91,17 @@ function attachedText(count: number): string {
   return count === 1 ? 'Attached 1 file' : `Attached ${count} files`;
 }
 
+/** The rows under a row, in words: "action", "12 actions". */
+function underText(id: string): string {
+  const count = childCounts.value.get(id) ?? 0;
+  return count === 1 ? 'action' : `${count} actions`;
+}
+
+/** What the time a folded row ran outside the rows under it says. */
+function ownText(id: string, own: number): string {
+  return `Ran ${formatDuration(own)} outside the ${underText(id)} under it`;
+}
+
 function optionId(id: string): string {
   return `trace-action-${id.replace(/[^\w-]/g, '_')}`;
 }
@@ -47,6 +109,7 @@ function optionId(id: string): string {
 /** Select an action and bring its row into view. */
 function pick(id: string | null): void {
   if (id == null) return;
+  unfoldTo(id);
   emit('select', id);
   void nextTick(() => {
     listRef.value?.querySelector(`#${CSS.escape(optionId(id))}`)?.scrollIntoView({ block: 'nearest' });
@@ -54,15 +117,27 @@ function pick(id: string | null): void {
 }
 
 function onKey(event: KeyboardEvent): void {
+  const id = props.selectedId;
+  // Right unfolds a folded row, else goes to the row under it; Left folds an open row, else goes to the row above it.
+  if ((event.key === 'ArrowRight' || event.key === 'ArrowLeft') && id && !filtering.value) {
+    event.preventDefault();
+    const open = parents.value.has(id) && !isFolded(id);
+    if (event.key === 'ArrowRight') {
+      if (parents.value.has(id) && !open) setFolded(id, false);
+      else if (open) pick(stepActionId(shownIds.value, id, 1));
+    } else if (open) setFolded(id, true);
+    else pick(ancestorActionIds(props.rows, id)[0] ?? null);
+    return;
+  }
   const deltas: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, Home: -Infinity, End: Infinity };
   const delta = deltas[event.key];
   if (delta === undefined) return;
   event.preventDefault();
-  pick(stepActionId(shownIds.value, props.selectedId, delta));
+  pick(stepActionId(shownIds.value, id, delta));
 }
 
 function stepFailed(delta: 1 | -1): void {
-  pick(stepFailure(shown.value, failed.value, props.selectedId, delta));
+  pick(stepFailure(filtered.value, failed.value, props.selectedId, delta));
 }
 
 // The row under the pointer, read as the pointer moves: a row the list scrolls under a pointer at rest is not hovered.
@@ -94,7 +169,7 @@ defineExpose({ reveal: pick });
 
 <template>
   <div class="flex min-h-0 flex-col" data-shot="trace-action-list">
-    <div class="flex flex-wrap items-center gap-2 border-b border-default p-3">
+    <div class="flex flex-wrap items-center gap-2 border-b border-default p-2">
       <UInput
         v-model="query"
         icon="i-lucide-search"
@@ -127,11 +202,11 @@ defineExpose({ reveal: pick });
         />
       </div>
     </div>
-    <p v-if="!shown.length" class="p-4 text-sm text-muted">No action matches “{{ query.trim() }}”.</p>
+    <p v-if="!shown.length" class="p-3 text-sm text-muted">No action matches “{{ query.trim() }}”.</p>
     <ul
       v-else
       ref="listRef"
-      role="listbox"
+      role="tree"
       tabindex="0"
       aria-label="Actions"
       :aria-activedescendant="selectedId && shownIds.includes(selectedId) ? optionId(selectedId) : undefined"
@@ -144,15 +219,33 @@ defineExpose({ reveal: pick });
         v-for="row in shown"
         :id="optionId(row.action.id)"
         :key="row.action.id"
-        role="option"
+        role="treeitem"
+        :aria-level="row.depth + 1"
+        :aria-expanded="!filtering && parents.has(row.action.id) ? !folded.has(row.action.id) : undefined"
         :aria-selected="row.action.id === selectedId ? 'true' : 'false'"
         :data-action-id="row.action.id"
         :data-failed="row.action.error ? '' : undefined"
-        class="flex cursor-pointer items-center gap-2 py-1 pr-3 text-sm"
+        :data-folded="!filtering && folded.has(row.action.id) ? '' : undefined"
+        class="flex cursor-pointer items-center gap-1.5 py-1 pr-2 text-sm"
         :class="row.action.id === selectedId ? SELECTED_ROW_CLASS : 'hover:bg-elevated/50'"
-        :style="{ paddingLeft: `${0.75 + Math.min(row.depth, 8) * 0.875}rem` }"
+        :style="{ paddingLeft: `${0.25 + Math.min(row.depth, 8) * 0.875}rem` }"
         @click="pick(row.action.id)"
       >
+        <span
+          v-if="!filtering && parents.has(row.action.id)"
+          class="-my-1 inline-flex size-5 shrink-0 items-center justify-center rounded text-muted hover:bg-accented/60 hover:text-highlighted"
+          :title="folded.has(row.action.id) ? `Unfold the ${underText(row.action.id)} under it` : 'Fold'"
+          data-testid="trace-action-fold"
+          @click.stop="toggle(row.action.id)"
+        >
+          <UIcon
+            name="i-lucide-chevron-right"
+            class="size-3.5 transition-transform"
+            :class="folded.has(row.action.id) ? '' : 'rotate-90'"
+            aria-hidden="true"
+          />
+        </span>
+        <span v-else class="size-5 shrink-0" aria-hidden="true" />
         <span
           class="size-1.5 shrink-0 rounded-full"
           :class="row.action.error ? STATUS_PALETTE.failed.bg : 'bg-transparent'"
@@ -168,6 +261,14 @@ defineExpose({ reveal: pick });
           <UIcon name="i-lucide-paperclip" class="size-3" aria-hidden="true" />
           <span aria-hidden="true">{{ row.action.attachments.length }}</span>
           <span class="sr-only">{{ attachedText(row.action.attachments.length) }}</span>
+        </span>
+        <span
+          v-if="!filtering && folded.has(row.action.id) && ownTimes.has(row.action.id)"
+          class="shrink-0 text-xs text-muted tabular-nums"
+          :title="ownText(row.action.id, ownTimes.get(row.action.id)!)"
+          data-testid="trace-action-own-time"
+        >
+          own <DurationValue :ms="ownTimes.get(row.action.id)!" no-title /> ·
         </span>
         <span class="shrink-0 text-xs text-muted tabular-nums" :title="formatFromFailure(row.action.start, anchor)">
           <DurationValue :ms="row.duration" fallback="open" no-title />

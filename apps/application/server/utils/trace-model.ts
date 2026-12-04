@@ -5,6 +5,7 @@
  * server and the demo build it from the same parsed trace.
  */
 import { snapshotFieldSecrets } from '@piwitests/core/live-inspect';
+import { TRACE_TYPING_METHODS, TRACE_TYPING_TITLE } from '@piwitests/core/live-trace';
 import {
   CUT_MARK,
   cutText,
@@ -518,10 +519,6 @@ export function isTraceActionId(id: string): boolean {
   return /^[\w.:-]{1,80}@[\w.:-]{1,80}$/.test(id);
 }
 
-/** Library methods whose `value` or `text` argument is the text they type (`Frame.fill`, `Page.keyboardType`). */
-const TYPING_METHODS = new Set(['fill', 'type', 'keyboardType', 'keyboardInsertText']);
-/** How a runner action that types titles itself: its text is then its `value` argument. */
-const TYPING_TITLE = /^(?:Fill|Type|Insert)\b/;
 const MAX_PARAM_DEPTH = 4;
 
 /**
@@ -546,7 +543,9 @@ function shownValue(value: unknown, depth: number, key?: string): unknown {
 
 /** Whether an action types text: a library call's fill or typing, or a runner action titled as one. */
 function typesText(action: TraceAction): boolean {
-  return action.class === 'Test' ? TYPING_TITLE.test(action.title ?? '') : TYPING_METHODS.has(action.method ?? '');
+  return action.class === 'Test'
+    ? TRACE_TYPING_TITLE.test(action.title ?? '')
+    : TRACE_TYPING_METHODS.has(action.method ?? '');
 }
 
 /** An action's arguments, the text it typed hidden as its title hides it. */

@@ -7,10 +7,12 @@ import {
   listDemoCommits,
   getDemoCommitDiff,
   getDemoChangesSince,
+  getDemoChangesBetween,
   getDemoChangesForShas,
   getDemoAggregate,
 } from '~~/app/demo/demo-scm';
 import { validatePatch } from '#shared/patch';
+import { SCM_REPOS } from '#shared/demo/failure-stories.mjs';
 
 describe('demo SCM history', () => {
   test('every project has a repo URL, branches, and a suspect commit with a patch', () => {
@@ -71,6 +73,39 @@ describe('demo SCM history', () => {
     expect(agg.filesChanged).toBeGreaterThan(0);
     expect(agg.linesAdded).toBeGreaterThanOrEqual(0);
     expect(agg.linesRemoved).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('getDemoChangesBetween', () => {
+  const main = SCM_REPOS[3]!.commits.map((c) => c.sha);
+  // Newest first, as the history lists them; a compare lists them oldest first.
+  const shas = (changes: { commits: Array<{ sha: string }> } | null) =>
+    changes ? changes.commits.map((c) => c.sha).reverse() : null;
+
+  test('takes the commits after the first revision up to the second', () => {
+    expect(shas(getDemoChangesBetween(3, main[3]!, main[1]!))).toEqual([main[1], main[2]]);
+    expect(shas(getDemoChangesBetween(3, main[1]!, main[1]!))).toEqual([]);
+  });
+
+  test('reads a revision from any prefix of seven characters or more', () => {
+    expect(shas(getDemoChangesBetween(3, main[3]!.slice(0, 10), main[1]!.slice(0, 7)))).toEqual([main[1], main[2]]);
+    expect(getDemoChangesBetween(3, main[3]!, main[1]!.slice(0, 6))).toBeNull();
+  });
+
+  test('takes every commit up to the second when the first is not on its history, and none when it is newer', () => {
+    expect(shas(getDemoChangesBetween(3, 'feedface00', main[2]!))).toEqual(main.slice(2));
+    expect(getDemoChangesBetween(3, main[1]!, main[3]!)).toBeNull();
+    expect(getDemoChangesBetween(3, main[3]!, 'feedface00')).toBeNull();
+  });
+
+  test('reads the checkout commit only simulated runs build, and a pull request branch', () => {
+    const repo = SCM_REPOS[1]!;
+    expect(shas(getDemoChangesBetween(1, repo.commits[0]!.sha, repo.simulatedHead!.sha))).toEqual([
+      repo.simulatedHead!.sha,
+    ]);
+    const pull = repo.pullRequests!.find((p) => p.commits.length > 1)!;
+    const [newest, older] = pull.commits;
+    expect(shas(getDemoChangesBetween(1, older!.sha, newest!.sha))).toEqual([newest!.sha]);
   });
 });
 

@@ -2,12 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { TraceModelAction } from '~~/types/api';
 import {
   actionAt,
+  ancestorActionIds,
   capturedPage,
+  defaultFoldedActionIds,
   failedActionIds,
   filterTraceActionRows,
+  ownActionTimes,
+  parentActionIds,
   stepActionId,
   stepFailure,
   traceActionRows,
+  unfoldedActionRows,
 } from '~/utils/trace-action-list';
 
 function action(id: string, start: number, end: number | undefined, extra: Partial<TraceModelAction> = {}) {
@@ -144,5 +149,58 @@ describe('actionAt', () => {
     expect(actionAt(rows, 220, outer)).toBe('step@1');
     expect(actionAt(rows, 950, outer)).toBe('step@1');
     expect(actionAt(rows, 50, outer)).toBe('fix@1');
+  });
+});
+
+describe('folding', () => {
+  const rows = traceActionRows(ACTIONS);
+
+  it('names the rows with rows under them, and the rows an action ran inside', () => {
+    expect([...parentActionIds(rows)]).toEqual(['hook@1', 'step@1']);
+    expect(ancestorActionIds(rows, 'call@2')).toEqual(['step@1']);
+    expect(ancestorActionIds(rows, 'step@1')).toEqual([]);
+    expect(ancestorActionIds(rows, 'nope')).toEqual([]);
+  });
+
+  it('folds a hook by default unless it or a row under it failed', () => {
+    expect([...defaultFoldedActionIds(rows)]).toEqual(['hook@1']);
+    const failing = traceActionRows([
+      action('hook@1', 0, 100, { kind: 'hook', title: 'After Hooks' }),
+      action('fix@1', 10, 90, { kind: 'fixture', parentId: 'hook@1' }),
+      action('call@1', 20, 30, { parentId: 'fix@1', error: 'Closed' }),
+      action('hook@2', 200, 300, { kind: 'hook', title: 'Before Hooks' }),
+    ]);
+    expect([...defaultFoldedActionIds(failing)]).toEqual([]);
+  });
+
+  it('hides the rows under a folded row, however deep', () => {
+    const nested = traceActionRows([
+      action('a', 0, 100, { kind: 'hook' }),
+      action('b', 10, 90, { parentId: 'a' }),
+      action('c', 20, 30, { parentId: 'b' }),
+      action('d', 200, 300),
+    ]);
+    expect(unfoldedActionRows(nested, new Set(['a'])).map((r) => r.action.id)).toEqual(['a', 'd']);
+    expect(unfoldedActionRows(nested, new Set(['b'])).map((r) => r.action.id)).toEqual(['a', 'b', 'd']);
+    expect(unfoldedActionRows(nested, new Set()).map((r) => r.action.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  it("counts a row's own time outside its direct children, overlaps once and clipped to its span", () => {
+    const times = ownActionTimes(
+      traceActionRows([
+        action('p', 0, 100, { kind: 'step' }),
+        action('c1', 10, 40, { parentId: 'p' }),
+        action('c2', 30, 50, { parentId: 'p' }),
+        action('g', 31, 49, { parentId: 'c2' }),
+        action('c3', 90, 150, { parentId: 'p' }),
+        action('open', 200, undefined, { kind: 'step' }),
+        action('o1', 210, 220, { parentId: 'open' }),
+      ]),
+    );
+    // 100 ms less 10–50 and 90–100.
+    expect(times.get('p')).toBe(50);
+    expect(times.get('c2')).toBe(2);
+    expect(times.has('c1')).toBe(false);
+    expect(times.has('open')).toBe(false);
   });
 });

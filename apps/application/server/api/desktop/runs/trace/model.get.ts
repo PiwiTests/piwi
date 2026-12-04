@@ -5,6 +5,7 @@ import { apiError } from '../../../../utils/api-error';
 import { readDesktopInspectLane } from '../../../../utils/desktop-inspect';
 import { desktopLaneTrace } from '../../../../utils/desktop-lane-trace';
 import { desktopRuns } from '../../../../utils/desktop-runs';
+import { runningTraceLogLines } from '../../../../utils/running-trace';
 
 defineRouteMeta({
   openAPI: {
@@ -31,5 +32,5 @@ export default eventHandler(async (event) => {
   if (!lane) throw apiError({ statusCode: 400, message: 'Name the window’s stream, the run and its lane' });
   const read = await desktopLaneTrace(runs, lane);
   if ('status' in read) throw apiError({ statusCode: read.status, message: read.message });
-  return { status: 'ok' as const, model: read.model };
+  return { status: 'ok' as const, model: read.model, logLines: runningTraceLogLines(read) };
 });

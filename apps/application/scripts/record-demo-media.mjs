@@ -146,20 +146,38 @@ const SCENARIOS = [
     name: 'checkout-pay-timeout',
     viewport: { width: 640, height: 480 },
     routes: {
-      '/checkout': () => checkoutFormPage({ pending: true }),
+      '/checkout': () => checkoutFormPage({ pending: true, contactRestructured: true }),
       // Never resolves — the Pay button stays disabled, so the click below
       // genuinely times out waiting for "enabled" (real actionability check).
       '/api/quote': () => new Promise(() => {}),
     },
     async run(page, baseUrl) {
       await page.goto(`${baseUrl}/checkout`);
-      await page.getByLabel('Email address').fill('buyer@example.com');
+      await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');
       await page
         .getByRole('button', { name: 'Confirming total…' })
         .click({ timeout: 2500 })
         .catch(() => {});
     },
     outputs: ['trace', 'video'],
+  },
+  {
+    // The expired-card test where the card network sandbox declines the card.
+    name: 'expired-card',
+    viewport: { width: 640, height: 480 },
+    routes: {
+      '/checkout': () => checkoutFormPage({ declinesExpiredCard: true, contactRestructured: true }),
+      '/api/payments/authorize': () => json({ error: 'card_expired' }, 402),
+    },
+    async run(page, baseUrl) {
+      await page.goto(`${baseUrl}/checkout`);
+      await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');
+      await page.getByLabel('Card number').fill('4000 0000 0000 0069');
+      await page.getByLabel('Expiry date').fill('01/20');
+      await page.getByRole('button', { name: 'Pay' }).click();
+      await expect(page.getByText('Your card has expired')).toBeVisible();
+    },
+    outputs: ['video'],
   },
   {
     name: 'email-label-renamed',

@@ -47,6 +47,10 @@ export const DEMO_RUNS = Object.freeze({
   dashboardCoverageRestart: 75,
   /** A failed run of ui-components, where the modal never opens. */
   componentsModalFailing: 87,
+  /** The last green run of ui-components before `componentsModalFailing`: where its suspect lines' range starts. */
+  componentsModalBaseline: 29,
+  /** The last green run of web-dashboard before the users story's covered run: where its suspect lines' range starts. */
+  dashboardUsersBaseline: 56,
   /** A failed run of mobile-safari: the tab bar, the back gesture, the keyboard and the date picker. */
   mobileFailing: 102,
   /** An interrupted run of web-dashboard that reached its max failures, leaving tests that did not run. */

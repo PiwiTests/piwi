@@ -54,10 +54,10 @@ import type { TraceCallStackResponse, TraceNetworkResponse } from '~~/types/api'
 import { renderAppStateMarkdown, type PageStateLike } from '#shared/page-state';
 import { getLastPassPageState } from '#shared/handlers/test-cases';
 import type { ContextSection, DiagnosisContextCoverage, ScmChanges } from '~~/types/api';
-import { getDemoScmProject, getDemoChangesSince, getDemoChangesForShas, getDemoDefaultRange } from '../demo-scm';
+import { getDemoScmProject, getDemoChangesBetween, getDemoChangesForShas, getDemoDefaultRange } from '../demo-scm';
 import { suspectLinesContext } from '#shared/suspect-lines';
 import { storyByClusterId } from '#shared/demo/failure-stories.mjs';
-import { demoClusterSuspectLines } from './suspect-lines';
+import { demoClusterSuspectLines, demoClusterSuspectLinesForChanges, demoRegression } from './suspect-lines';
 import { coverageDivergenceContext } from '#shared/handlers/coverage-insights';
 import { environmentContextSection } from '#shared/handlers/environment-context';
 
@@ -547,19 +547,53 @@ async function locatorHealingMd(
 
 // ── SCM sections (canned) ────────────────────────────────────────────────────
 
-function scmChangesFor(projectId: number, baseCommit: string | null, selectedShas: string[]): ScmChanges | null {
-  if (selectedShas.length) return getDemoChangesForShas(projectId, selectedShas);
-  // Default baseline: the oldest known commit, so every newer commit (including the
-  // suspect) appears as "what changed since the last green run".
-  return getDemoChangesSince(projectId, baseCommit || getDemoDefaultRange(projectId)?.from || null);
+/**
+ * The range the cluster's diagnosis diffs, full SHAs, as the server's: the commit range of its first-seen run from the
+ * last green run's commit, a pinned baseline replacing its start, or from the pinned baseline to the run's commit with
+ * no green run. With neither, the canned history's oldest to newest commit.
+ */
+async function scmRangeFor(
+  db: DrizzleDB,
+  projectId: number,
+  firstSeenRunId: number | null,
+  baseCommit: string | null,
+): Promise<{ from: string; to: string } | null> {
+  const [run] = firstSeenRunId
+    ? await db
+        .select({
+          id: testRuns.id,
+          projectId: testRuns.projectId,
+          status: testRuns.status,
+          startTime: testRuns.startTime,
+          environment: testRuns.environment,
+          environmentId: testRuns.environmentId,
+          branch: testRuns.branch,
+          metadata: testRuns.metadata,
+        })
+        .from(testRuns)
+        .where(eq(testRuns.id, firstSeenRunId))
+    : [];
+  const regression = run ? await demoRegression(db, run) : null;
+  const pinned = baseCommit?.trim() || null;
+  if (regression?.hasGreen && regression.commitRange) {
+    return { from: pinned ?? regression.commitRange.fromSha, to: regression.commitRange.toSha };
+  }
+  const commit = (run?.metadata as { scm?: { commit?: string } } | null)?.scm?.commit;
+  if (pinned && commit) return { from: pinned, to: commit };
+  return getDemoDefaultRange(projectId);
 }
 
-/** The range a baseline diff compares, as short SHAs; none for hand-picked commits. */
-function scmRangeFor(projectId: number, baseCommit: string | null, selectedShas: string[]) {
-  const range = getDemoDefaultRange(projectId);
-  if (selectedShas.length || !range) return null;
-  return { from: (baseCommit || range.from).slice(0, 7), to: range.to.slice(0, 7) };
+function scmChangesFor(
+  projectId: number,
+  range: { from: string; to: string } | null,
+  selectedShas: string[],
+): ScmChanges | null {
+  if (selectedShas.length) return getDemoChangesForShas(projectId, selectedShas);
+  return range ? getDemoChangesBetween(projectId, range.from, range.to) : null;
 }
+
+const shortRange = (range: { from: string; to: string } | null) =>
+  range && { from: range.from.slice(0, 7), to: range.to.slice(0, 7) };
 
 function scmInvestigationMd(changes: ScmChanges): string {
   const lines = ['## What Changed (SCM diff since last green)', ''];
@@ -794,13 +828,17 @@ async function assemble(
   push(section('priorDiagnosis', 'Prior Assessment', await priorDiagnosisMd(db, cluster.id)));
 
   // SCM (canned)
-  const scmChanges = scmChangesFor(projectId, opts.baseCommit, opts.selectedShas);
+  const scmRange = opts.selectedShas.length
+    ? null
+    : await scmRangeFor(db, projectId, cluster.firstSeenRunId, opts.baseCommit);
+  const scmChanges = scmChangesFor(projectId, scmRange, opts.selectedShas);
   if (scmChanges && scmChanges.files.length) {
-    // The changed lines the failing tests ran, over the default range, with their files first.
-    const suspects = await demoClusterSuspectLines(db, cluster.id);
+    // The changed lines the failing tests ran, with their files first when they were read on this diff.
+    const suspects = scmRange
+      ? await demoClusterSuspectLinesForChanges(db, cluster.id, scmChanges, scmRange)
+      : await demoClusterSuspectLines(db, cluster.id);
     if (suspects.available) {
-      const shown = scmRangeFor(projectId, opts.baseCommit, opts.selectedShas);
-      const context = suspectLinesContext(suspects, scmChanges.files, shown);
+      const context = suspectLinesContext(suspects, scmChanges.files, shortRange(scmRange));
       scmChanges.files = context.files;
       push(section('suspectLines', 'Changed Lines the Failing Tests Executed', context.markdown));
       coverage = { ...coverage, suspectLines: context.coverage };
@@ -837,7 +875,7 @@ async function assemble(
         patchesOmitted: false,
         patchesTruncated: false,
         baselineKind: opts.baseCommit ? 'manual' : 'run-green',
-        range: scmRangeFor(projectId, opts.baseCommit, opts.selectedShas),
+        range: shortRange(scmRange),
       },
     };
   } else {

@@ -1,7 +1,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { RUNNING_TRACE_REREAD_MS } from '../../server/utils/running-trace';
 import { readZipEntries } from '../../app/utils/trace-zip';
 import {
   LANE_TRACE_EMPTY,
@@ -78,7 +79,14 @@ describe('readLaneTrace', () => {
     const first = await readLaneTrace({ traces, base: BASE });
     expect(await readLaneTrace({ traces, base: BASE })).toBe(first);
     fs.appendFileSync(path.join(traces, `${BASE}.trace`), '\n');
-    expect(await readLaneTrace({ traces, base: BASE })).not.toBe(first);
+    // Within a second of its read, a grown trace is answered as it was read; after it, read again.
+    expect(await readLaneTrace({ traces, base: BASE })).toBe(first);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + RUNNING_TRACE_REREAD_MS });
+    try {
+      expect(await readLaneTrace({ traces, base: BASE })).not.toBe(first);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps a line the file ends inside for a later read', async () => {

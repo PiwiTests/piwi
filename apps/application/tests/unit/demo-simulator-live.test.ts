@@ -81,7 +81,7 @@ describe("the 'stuck' scenario's workers", () => {
     const pages = ofTest.flatMap((m) => (m.type === 'snapshot' && 'call' in m ? [`${m.phase}@${m.call}`] : []));
     const attempt = /:(\d+)$/.exec(pages[0] ?? '')?.[1];
     expect(pages).toEqual(
-      ['after@call@8', 'before@call@10', 'after@call@10', 'before@call@12', 'after@call@12'].map(
+      ['after@eozk@8', 'before@eozk@10', 'after@eozk@10', 'before@eozk@12', 'after@eozk@12'].map(
         (page) => `${page}:${attempt}`,
       ),
     );
@@ -93,12 +93,19 @@ describe("the 'stuck' scenario's workers", () => {
     const steps = run.events.filter((e) => e.type === 'step-begin' && e.parentTitle === TITLE);
     expect(steps.at(-1)).toMatchObject({ title: 'Click', subtitle: "getByRole('button', { name: 'Pay' })" });
 
-    // Any other test has the one call of it the trace holds: the checkout page once it navigated there. Each attempt
-    // names its calls apart, so a view that follows a lane takes each test's pages afresh.
-    const others = messages.filter((m) => m.type === 'snapshot' && m.test !== TITLE);
+    // Any other test on the checkout page has the calls of it the trace holds: the page once it navigated there, and
+    // around the email fill of a test that makes it; a test elsewhere says the demo has none. Each attempt names its
+    // calls apart, so a view that follows a lane takes each test's pages afresh.
+    const others = messages.filter((m) => m.type === 'snapshot' && m.test !== TITLE && 'call' in m);
+    const elsewhere = messages.filter((m) => m.type === 'snapshot' && m.test !== TITLE && !('call' in m));
+    expect(elsewhere.length).toBeGreaterThan(0);
+    for (const m of elsewhere) expect(m).toMatchObject({ refused: expect.any(String) });
     expect(others.length).toBeGreaterThan(0);
-    for (const m of others) expect(m).toMatchObject({ call: expect.stringMatching(/^call@8:\d+$/), phase: 'after' });
-    const calls = others.map((m) => (m as { call: string }).call);
+    for (const m of others) {
+      const { call, phase } = m as { call: string; phase: string };
+      expect(`${phase}@${call.split(':')[0]}`).toMatch(/^(after@eozk@8|before@eozk@10|after@eozk@10)$/);
+    }
+    const calls = others.map((m) => `${(m as { phase: string }).phase}@${(m as { call: string }).call}`);
     expect(new Set(calls).size).toBe(calls.length);
     for (const m of messages) {
       expect(m).toMatchObject({ shard: null, worker: expect.any(Number) });

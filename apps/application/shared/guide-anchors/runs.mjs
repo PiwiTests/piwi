@@ -513,6 +513,12 @@ export const RUNS_ANCHORS = [
 /** @type {readonly import('./index.d.mts').GuideAnchorExemption[]} */
 export const RUNS_EXEMPTIONS = [
   {
+    rule: 'page',
+    key: '/test-runs/[id]/live-trace',
+    reason:
+      'The trace view of a worker’s running test opens from Inspect of a live run’s worker, while the test runs, and the seed has no run in progress.',
+  },
+  {
     rule: 'help',
     key: 'run.live-view-setup',
     reason: 'Live-view readiness shows only while a run is reporting, and the seed has no run in progress.',

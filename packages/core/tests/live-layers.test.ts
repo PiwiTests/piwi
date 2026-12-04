@@ -676,6 +676,7 @@ describe('the layers on the live view', () => {
       full: true,
       layers: ['events', 'text'],
       inspect: false,
+      trace: false,
     });
     expect(
       parseInstanceToWorker(JSON.stringify({ type: 'view', width: 640, height: 400, fps: 4, full: true })),

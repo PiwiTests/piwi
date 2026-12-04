@@ -1,6 +1,7 @@
 /**
- * The trace view's action list: the trace model's actions as a tree in the order they ran, the rows a text filter
- * keeps, the failed actions to step between, and the action running at a moment.
+ * The trace view's action list: the trace model's actions as a tree in the order they ran, the rows a fold hides and
+ * a text filter keeps, how long each ran outside the actions under it, the failed actions to step between, and the
+ * action running at a moment.
  */
 import type { TraceModelAction } from '~~/types/api';
 import { foldText } from '#shared/utils/fold-text';
@@ -137,4 +138,86 @@ export function actionAt(
     if (better) best = row;
   }
   return (best ?? last)?.action.id ?? null;
+}
+
+/** The ids of the rows that have rows under them. */
+export function parentActionIds(rows: readonly TraceActionRow[]): Set<string> {
+  const parents = new Set<string>();
+  rows.forEach((row, i) => {
+    const next = rows[i + 1];
+    if (next && next.depth > row.depth) parents.add(row.action.id);
+  });
+  return parents;
+}
+
+/** The ids of the rows a row ran inside, the nearest first. */
+export function ancestorActionIds(rows: readonly TraceActionRow[], id: string): string[] {
+  const at = rows.findIndex((row) => row.action.id === id);
+  if (at < 0) return [];
+  const ancestors: string[] = [];
+  let depth = rows[at]!.depth;
+  for (let i = at - 1; i >= 0 && depth > 0; i--) {
+    if (rows[i]!.depth >= depth) continue;
+    ancestors.push(rows[i]!.action.id);
+    depth = rows[i]!.depth;
+  }
+  return ancestors;
+}
+
+/** The hooks that start folded: each hook with rows under it, unless it or a row under it failed. */
+export function defaultFoldedActionIds(rows: readonly TraceActionRow[]): Set<string> {
+  const folded = new Set<string>();
+  rows.forEach((row, i) => {
+    if (row.action.kind !== 'hook') return;
+    let failed = !!row.action.error;
+    let j = i + 1;
+    for (; j < rows.length && rows[j]!.depth > row.depth; j++) failed ||= !!rows[j]!.action.error;
+    if (j > i + 1 && !failed) folded.add(row.action.id);
+  });
+  return folded;
+}
+
+/** The rows that show: every row but those under a folded one. */
+export function unfoldedActionRows(rows: readonly TraceActionRow[], folded: ReadonlySet<string>): TraceActionRow[] {
+  const shown: TraceActionRow[] = [];
+  let hiddenUnder: number | null = null;
+  for (const row of rows) {
+    if (hiddenUnder !== null && row.depth > hiddenUnder) continue;
+    hiddenUnder = folded.has(row.action.id) ? row.depth : null;
+    shown.push(row);
+  }
+  return shown;
+}
+
+/**
+ * How long each row with rows under it ran outside them, in ms: its duration less the time its direct children ran,
+ * overlaps counted once and clipped to its own span. Absent for a row the trace never closed.
+ */
+export function ownActionTimes(rows: readonly TraceActionRow[]): Map<string, number> {
+  const times = new Map<string, number>();
+  rows.forEach((row, i) => {
+    const { start, end } = row.action;
+    if (typeof end !== 'number') return;
+    const spans: Array<[number, number]> = [];
+    for (let j = i + 1; j < rows.length && rows[j]!.depth > row.depth; j++) {
+      const child = rows[j]!;
+      if (child.depth !== row.depth + 1) continue;
+      const from = Math.max(start, child.action.start);
+      const to = Math.min(end, child.action.end ?? end);
+      if (to > from) spans.push([from, to]);
+    }
+    if (!spans.length) return;
+    spans.sort((a, b) => a[0] - b[0]);
+    let covered = 0;
+    let [from, to] = spans[0]!;
+    for (const [a, b] of spans.slice(1)) {
+      if (a > to) {
+        covered += to - from;
+        [from, to] = [a, b];
+      } else to = Math.max(to, b);
+    }
+    covered += to - from;
+    times.set(row.action.id, Math.max(0, end - start - covered));
+  });
+  return times;
 }

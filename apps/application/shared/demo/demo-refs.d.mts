@@ -13,6 +13,8 @@ export declare const DEMO_RUNS: Readonly<{
   apiFailing: number;
   apiLoginAndOrders: number;
   componentsModalFailing: number;
+  componentsModalBaseline: number;
+  dashboardUsersBaseline: number;
   mobileFailing: number;
   dashboardMaxFailures: number;
   dashboardPassing: number;

@@ -168,6 +168,33 @@ async function startTour(page, profile, language) {
 }
 
 /**
+ * Starts the developer tour as Sam, the viewer of one project: the prompt says the demo switches to the
+ * administrator, the pick reloads the demo as them, and the tour starts with a toast saying so.
+ */
+async function checkTourAsRestrictedPersona(page) {
+  await page.evaluate(() => localStorage.setItem('piwi-demo-user-id', '3'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('[data-cluster-row]').first().waitFor({ timeout: 60000 });
+  await page.getByTestId('tour-launch').click();
+  await page.getByTestId('tour-prompt').waitFor({ timeout: 10000 });
+  check(
+    await page.getByTestId('tour-switch-note').isVisible(),
+    'as a restricted persona, the tour prompt says a tour switches to the administrator',
+  );
+  await page.getByTestId('tour-profile-developer').click();
+  const switched = await page
+    .getByText('Now acting as Avery (Admin)', { exact: true })
+    .waitFor({ timeout: 60000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(switched, 'a tour picked as a restricted persona reloads the demo as the administrator and says so');
+  const actingAs = await page.evaluate(() => localStorage.getItem('piwi-demo-user-id'));
+  check(actingAs === '1', 'the tour runs as the administrator', `acting as ${actingAs}`);
+}
+
+/**
  * Walks the tour that is starting with Next until Done. Each stop must show
  * its anchor highlighted and in view (a stop shown centered fails: every stop
  * has an anchor), a title, progress one further, the popover in `lang`, and
@@ -272,7 +299,7 @@ async function checkGuidedTour(browser, watch) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     check(!(await promptOpensBySelf(page)), 'after ×, a reload does not open the prompt');
 
-    await startTour(page, 'developer');
+    await checkTourAsRestrictedPersona(page);
     await walkTour(page, 'developer');
 
     await page.setViewportSize(PHONE);
@@ -630,6 +657,9 @@ const ANSWER_BLOCKS = {
   ci: ['question'],
   guide: ['guide'],
   about: ['navigate'],
+  slow: ['navigate'],
+  gaps: ['navigate'],
+  inbox: ['guide'],
 };
 /** How long an answer has to finish streaming. */
 const ANSWER_WAIT_MS = 30000;
@@ -699,7 +729,8 @@ async function answerQuestion(panel, answer, pick) {
 
 /**
  * Runs the **Stuck test** scenario and opens its PayPal test's lane panel from its row's **Watch**: the panel says it
- * shows no image, its call log waits on the disabled Pay button, and Inspect shows the checkout page at that click.
+ * shows no image, its call log waits on the disabled Pay button, Inspect shows the checkout page at that click, and
+ * Open in the trace view shows the test's actions.
  * `watch` attaches the checks every page of the demo gets.
  */
 async function checkDemoLiveView(browser, watch) {
@@ -743,6 +774,18 @@ async function checkDemoLiveView(browser, watch) {
         () => false,
       ),
       'Inspect shows the checkout page at the Pay click, from the demo’s trace',
+    );
+    await panel.getByTestId('live-trace-open').click();
+    check(
+      await page
+        .getByText("Click getByRole('button'")
+        .first()
+        .waitFor({ timeout: 30000 })
+        .then(
+          () => true,
+          () => false,
+        ),
+      'Open in the trace view shows the running test’s actions, from the demo’s trace',
     );
   } finally {
     await context.close();
@@ -1291,7 +1334,7 @@ async function checkDemoFlows(page) {
   await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`, {
     waitUntil: 'domcontentloaded',
   });
-  const selectedAction = page.getByRole('option', { selected: true });
+  const selectedAction = page.getByRole('treeitem', { selected: true });
   await selectedAction.waitFor({ timeout: 60000 }).catch(() => {});
   check(
     (await selectedAction.textContent().catch(() => ''))?.includes('Confirming total') === true,

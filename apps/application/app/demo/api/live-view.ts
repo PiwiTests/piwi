@@ -9,11 +9,11 @@
  * runs no browser: the pages its simulated workers name are moments of the committed checkout trace
  * (`DEMO_INSPECT_TRACE`, `DEMO_TRACE_CALLS`), rendered as the server renders a stored trace's (`dom-snapshot.ts`), and
  * served as the server serves a live page: the read-only render or the picker's, as a sandboxed document
- * (`snapshot-frame-html.ts`), or its viewport (`format=json`). The demo's watch lives in the page, so any watch of a
- * live run may read them.
+ * (`snapshot-frame-html.ts`), or its viewport (`format=json`). The trace view of a worker's running test is that
+ * trace's (`apiGetDemoLiveTrace`). The demo's watch lives in the page, so any watch of a live run may read them.
  */
 import { eq } from 'drizzle-orm';
-import { liveWorkerKey, readWorkerToInstance, type LiveWorkerId } from '@piwitests/core/live-view';
+import { liveWorkerKey, readLiveWorkerId, readWorkerToInstance, type LiveWorkerId } from '@piwitests/core/live-view';
 import { isLiveControlCommand } from '@piwitests/core/live-view';
 import {
   CONTROL_CANNOT_PAUSE,
@@ -38,26 +38,41 @@ import {
 } from '~~/server/utils/snapshot-frame-html';
 import { DEMO_INSPECT_TRACE, DEMO_TRACE_CALLS, demoTraceCall, type DemoTracePhase } from '../live-calls';
 import { readLiveSnapshotQuery } from '~~/server/utils/live-snapshot-query';
+import {
+  LIVE_TRACE_EMPTY,
+  runningTraceAction,
+  runningTraceNetwork,
+  runningTraceOf,
+} from '~~/server/utils/running-trace';
+import { demoTraceArchive } from '../trace-archives';
 import { getDemoDb } from '../db.client';
 import { getDemoTraceMoment } from './dom-snapshot';
 import { demoHttpError } from './http-error';
 import { publishDemoControl, publishDemoLetGo, publishDemoRunEvent } from '../run-events';
 
-export async function apiGetDemoLiveSnapshot(runId: number, query: URLSearchParams): Promise<unknown> {
-  const params = Object.fromEntries(query);
-  const read = readLiveSnapshotQuery(params);
-  if (typeof read === 'string') throw demoHttpError(400, read);
-  const { call, phase } = read;
+/** Refuse a request about a run that is not live, as the instance's relay does. */
+async function assertDemoLiveRun(runId: number): Promise<void> {
   const db = await getDemoDb();
   const [run] = await db.select({ status: testRuns.status }).from(testRuns).where(eq(testRuns.id, runId));
   if (!run) throw demoHttpError(404, 'No such watch of this run.');
   if (!(UNFINISHED_RUN_STATUSES as readonly string[]).includes(run.status)) {
     throw demoHttpError(410, 'The run is no longer live.');
   }
+}
+
+export async function apiGetDemoLiveSnapshot(runId: number, query: URLSearchParams): Promise<unknown> {
+  const params = Object.fromEntries(query);
+  const read = readLiveSnapshotQuery(params);
+  if (typeof read === 'string') throw demoHttpError(400, read);
+  const { call, phase } = read;
+  await assertDemoLiveRun(runId);
+  // A call Inspect names is a step's (`demoCallId`); one the trace view names is the trace's own.
   const traced = Object.values(DEMO_TRACE_CALLS).find((one) => one.call === demoTraceCall(call));
-  const page = traced?.phases.includes(phase as DemoTracePhase)
-    ? await getDemoTraceMoment(DEMO_INSPECT_TRACE, { callId: traced.call, phase: phase as DemoTracePhase })
-    : null;
+  const page = traced
+    ? traced.phases.includes(phase as DemoTracePhase)
+      ? await getDemoTraceMoment(DEMO_INSPECT_TRACE, { callId: traced.call, phase: phase as DemoTracePhase })
+      : null
+    : await getDemoTraceMoment(DEMO_INSPECT_TRACE, { callId: call, phase });
   if (!page?.html) throw demoHttpError(404, 'The demo has no page of this call at that moment.');
   if (params.format === 'json') return { viewport: page.viewport ?? null };
   const nonce = snapshotFrameNonce();
@@ -66,6 +81,30 @@ export async function apiGetDemoLiveSnapshot(runId: number, query: URLSearchPara
     status: 200,
     headers: snapshotFrameHeaders(nonce),
   });
+}
+
+/**
+ * The trace view of a demo worker's running test (`GET /api/test-runs/:id/live-view/watch/:watch/trace/<part>`): the
+ * committed trace its Inspect's pages are moments of, built as the instance builds a worker's from its lines
+ * (`runningTraceOf`): its model, an action in detail (`action=`), or its requests.
+ */
+export async function apiGetDemoLiveTrace(
+  runId: number,
+  part: 'model' | 'action' | 'network',
+  query: URLSearchParams,
+): Promise<unknown> {
+  if (!readLiveWorkerId(query.get('shard'), query.get('worker'))) {
+    throw demoHttpError(400, 'Name the worker: worker from 0, and shard from 1');
+  }
+  await assertDemoLiveRun(runId);
+  const archive = await demoTraceArchive(DEMO_INSPECT_TRACE);
+  const read = archive?.parsed ? runningTraceOf(archive.parsed, archive.network) : null;
+  if (!read) throw demoHttpError(404, LIVE_TRACE_EMPTY);
+  if (part === 'model') return { status: 'ok', model: read.model };
+  if (part === 'network') return runningTraceNetwork(read);
+  const action = query.get('action');
+  if (!action) throw demoHttpError(400, 'Name the action by its id');
+  return runningTraceAction(read, action);
 }
 
 /** The held failures of the simulated workers of each live run, by `liveWorkerKey`. */

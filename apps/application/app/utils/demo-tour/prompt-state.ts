@@ -1,4 +1,8 @@
 import { isTourLanguage, type TourLanguage } from './languages';
+import type { TourProfileId } from './types';
+
+const PROFILES = { developer: true, qa: true, product: true, platform: true } satisfies Record<TourProfileId, true>;
+const PROFILE_IDS = Object.keys(PROFILES) as TourProfileId[];
 
 /** The `localStorage` key holding what a browser decided about the tour's prompt. */
 export const TOUR_PROMPT_STORAGE_KEY = 'piwi-demo-tour';
@@ -18,6 +22,8 @@ export interface TourPromptState {
   decidedAt?: number;
   /** The tour language picked in the prompt. */
   language?: TourLanguage;
+  /** A tour picked as a persona other than the administrator, started once the demo reloads as the administrator. */
+  pendingTour?: TourProfileId;
 }
 
 /** The stored state from its raw `localStorage` value; anything missing or malformed is left out. */
@@ -29,11 +35,12 @@ export function readTourPromptState(raw: string | null): TourPromptState {
     return {};
   }
   if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
-  const { decision, decidedAt, language } = parsed as Record<string, unknown>;
+  const { decision, decidedAt, language, pendingTour } = parsed as Record<string, unknown>;
   const state: TourPromptState = {};
   if (DECISIONS.includes(decision as TourPromptDecision)) state.decision = decision as TourPromptDecision;
   if (typeof decidedAt === 'number' && Number.isFinite(decidedAt)) state.decidedAt = decidedAt;
   if (isTourLanguage(language)) state.language = language;
+  if (PROFILE_IDS.includes(pendingTour as TourProfileId)) state.pendingTour = pendingTour as TourProfileId;
   return state;
 }
 

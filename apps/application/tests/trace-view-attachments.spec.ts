@@ -117,7 +117,7 @@ test.describe('Trace view — attachments', () => {
   test('the list marks what attached; the Attachments tab compares the images and shows the note', async ({ page }) => {
     await page.goto(`/test-run-cases/${executionId}/trace?tab=attachments`);
     await waitForHydration(page);
-    const row = (title: string) => page.getByRole('option').filter({ hasText: title });
+    const row = (title: string) => page.getByRole('treeitem').filter({ hasText: title });
     await expect(row(SCREENSHOT)).toBeVisible();
     await expect(row('Attach "cart-diff.png"').getByTestId('trace-action-attached')).toHaveAttribute(
       'title',
