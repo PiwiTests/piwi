@@ -269,6 +269,29 @@ describe('Inspect’s store of a run', () => {
     expect(store.heard('w').map((s) => s.call)).toEqual(['call@1', 'call@2']);
   });
 
+  test('renders each child frame it holds whole, a broken one empty beside it, the most recent first', async () => {
+    const store = new RunInspect();
+    const body = (text: string) => ['HTML', {}, ['BODY', {}, text]];
+    // Frames the page showed earlier, which take no room from the one it shows now.
+    for (let i = 0; i < 40; i++) {
+      store.addSnapshot(
+        'w',
+        snapshot(`old@${i}`, 'before', body('OLD'), { main: false, frame: `old@${i}`, at: AT - 100 }),
+      );
+    }
+    store.addSnapshot('w', snapshot('call@1', 'before', body('GOOD'), { main: false, frame: 'frame@2' }));
+    // A chain whose start never came.
+    store.addSnapshot(
+      'w',
+      snapshot('call@1', 'before', ['HTML', {}, [[1, 0]]], { main: false, frame: 'frame@3', full: false, index: 1 }),
+    );
+    const iframes = ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@2' }], ['IFRAME', { src: '/snapshot/frame@3' }]];
+    store.addSnapshot('w', snapshot('call@1', 'before', ['HTML', {}, iframes]));
+    const shown = await store.render('w', 'call@1', 'before');
+    expect(shown).toMatchObject({ html: expect.stringContaining('GOOD') });
+    expect(shown).toMatchObject({ html: expect.stringContaining('<iframe ></iframe>') });
+  });
+
   test('renders a page whose child frame it no longer holds whole, its iframe empty', async () => {
     const store = new RunInspect();
     const page = ['HTML', {}, ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@2' }]]];

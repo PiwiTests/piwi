@@ -8,7 +8,7 @@ import {
   type SnapshotPhase,
 } from '@piwitests/core/live-inspect';
 import { stripNetworkReferences } from '#shared/snapshot-picker-document';
-import { DOM_SNAPSHOT_CAP_CHARS, renderSanitizedSnapshot } from './dom-snapshot-render';
+import { DOM_SNAPSHOT_CAP_CHARS, renderSanitizedSnapshot, renderSnapshotHtml } from './dom-snapshot-render';
 import { inlineSnapshotAssets, type SnapshotAssets } from './snapshot-assets';
 import type { TraceFrameSnapshot, TraceResource } from './trace-events';
 import { WorkerTraceLines, type TraceLinesAdded } from './live-trace-lines';
@@ -18,14 +18,14 @@ import type { LiveTraceLinesAt } from '@piwitests/core/live-trace';
  * What the run page's live view keeps for **Inspect** (`@piwitests/core/live-inspect`), in memory alone, for one run;
  * and what the desktop app's server keeps for its window's Inspect of a lane, read from the test's own trace on this
  * machine (`desktop-inspect.ts`), saying why a page does not show in its own words (`InspectWords`):
- * each worker's snapshots of its running test's pages' main frames as they came, and the resources they name. Each
+ * each worker's snapshots of its running test's pages' frames as they came, and the resources they name. Each
  * snapshot counts its JSON and its header (`heldBytes`). A worker's are bounded by `MAX_WORKER_SNAPSHOTS` bytes and
  * `MAX_WORKER_SNAPSHOT_COUNT` snapshots, the run's by `MAX_RUN_SNAPSHOTS` and `MAX_RUN_SNAPSHOT_COUNT`, the oldest going
  * first; the resources by `MAX_RUN_RESOURCES` bytes and `MAX_RUN_RESOURCE_COUNT`, the least recently used first; and
  * every run's store together by the instance's `InspectBudget`, past which a new one is refused (`full`). Nothing is
  * written anywhere: the run's live view drops it with the run (`clear`, after which it keeps nothing), a worker's
- * snapshots go as its test ends, and every snapshot and resource as the project starts masking elements. A snapshot of a frame other than a page's main one is
- * not kept: the snapshot view renders a page's main frame alone. Every lookup and change takes a constant time, but
+ * snapshots go as its test ends, and every snapshot and resource as the project starts masking elements. A child frame's
+ * snapshots are kept for the iframe that shows the frame, and its watches hear of none of them. Every lookup and change takes a constant time, but
  * what goes, each once.
  *
  * A frame's snapshots read as chains (`Chain`), each from a full one (`full`), each that is not full referring to the
@@ -177,14 +177,10 @@ export interface LiveSnapshotPage {
 export type LiveSnapshotRefusal = { status: 404 | 410; message: string };
 
 /**
- * What `addSnapshot` and `addResource` did: kept it (`kept`), held it already (`held`), passed it over (`ignored`: a
- * frame other than a page's main one, one past a worker's bound alone, or any once the run's view ended), or refused
- * it, the instance's Inspect full (`full`).
- */
-/**
- * What keeping a snapshot or a resource did: `kept` a page's main-frame snapshot its watches hear of, `kept-frame` a child
- * frame's, which renders inside the page's iframe and tells nothing, `held` one the store held already, `ignored`, or
- * `full` for the instance's budget.
+ * What `addSnapshot` and `addResource` did: kept it (`kept`, a page's main-frame snapshot its watches hear of, or a
+ * resource), kept a child frame's snapshot, which renders inside the iframe that shows it and tells nothing
+ * (`kept-frame`), held it already (`held`), passed it over (`ignored`: one past a worker's bound alone, or any once the
+ * run's view ended), or refused it, the instance's Inspect full (`full`).
  */
 export type InspectAdded = 'kept' | 'kept-frame' | 'held' | 'ignored' | 'full';
 
@@ -298,6 +294,16 @@ function chainUpTo(
     list[held.index - first] = held === last ? shown : lazySnapshot(held);
   }
   return list;
+}
+
+/** Whether a frame's chain renders its snapshot `name` with every reference resolved, within a render's budget. */
+function rendersWhole(chain: TraceFrameSnapshot[], name: string): boolean {
+  let whole = true;
+  const html = renderSnapshotHtml(chain, name, {
+    onUnresolved: () => (whole = false),
+    onTooLarge: () => (whole = false),
+  });
+  return whole && html !== null;
 }
 
 /** A viewport as a snapshot records it: whole positive pixels; null for anything else. */
@@ -641,7 +647,12 @@ export class RunInspect {
     const chain = held.chain;
     if (chain.snapshots.get(held.index) === held) chain.snapshots.delete(held.index);
     if (held.full && chain.start === 'full') chain.start = 'let-go';
-    if (!chain.snapshots.size) store.chains.get(held.frame)?.all.delete(chain);
+    if (!chain.snapshots.size) {
+      const frame = store.chains.get(held.frame);
+      frame?.all.delete(chain);
+      // A child frame that holds nothing goes whole; a main frame keeps its chain's start, which says why a page went.
+      if (frame && !held.main && !frame.all.size && !frame.latest.snapshots.size) store.chains.delete(held.frame);
+    }
     // A chain whose start never came says so of its snapshots, whatever let them go. A child frame's moment is its
     // page's, which says why of its own.
     if (held.main) store.remember(moment, why === 'bounds' && chain.start === 'unsent' ? 'unsent' : why);
@@ -696,11 +707,11 @@ export class RunInspect {
     if (!rendered?.snapshotName) return { status: 410, message: this.words.unreadable };
     const named: HeldSnapshot[] = [];
     const page = chainUpTo(target.chain, target, named, rendered);
-    // Each child frame's chain comes before the page's, so a child's snapshot taken before the page's reads as earlier.
-    const parsed: TraceFrameSnapshot[] = [];
-    let frames = 0;
+    // The child frames of the page, each by its snapshot of the same moment, else its latest before it: the most recent
+    // first, `MAX_RENDERED_CHILD_FRAMES` at most, and only one whose chain renders whole on its own.
+    const candidates: HeldSnapshot[] = [];
     for (const [frame, { all }] of store.chains) {
-      if (frame === target.frame || frames >= MAX_RENDERED_CHILD_FRAMES) continue;
+      if (frame === target.frame) continue;
       let upTo: HeldSnapshot | null = null;
       for (const chain of all) {
         for (const held of chain.snapshots.values()) {
@@ -709,9 +720,20 @@ export class RunInspect {
           if ((sameMoment || held.at <= target.at) && (!upTo || held.index > upTo.index)) upTo = held;
         }
       }
-      if (!upTo) continue;
+      if (upTo) candidates.push(upTo);
+    }
+    candidates.sort((a, b) => b.at - a.at || b.seq - a.seq);
+    // Each child frame's chain comes before the page's, so a child's snapshot taken before the page's reads as earlier.
+    const parsed: TraceFrameSnapshot[] = [];
+    let frames = 0;
+    for (const upTo of candidates) {
+      if (frames >= MAX_RENDERED_CHILD_FRAMES) break;
+      const ownNamed: HeldSnapshot[] = [];
+      const own = chainUpTo(upTo.chain, upTo, ownNamed, lazySnapshot(upTo));
+      if (!rendersWhole(own, `${upTo.phase}@${upTo.call}`)) continue;
       frames++;
-      parsed.push(...chainUpTo(upTo.chain, upTo, named, lazySnapshot(upTo)));
+      parsed.push(...own);
+      named.push(...ownNamed);
     }
     parsed.push(...page);
     const gap = {
@@ -731,7 +753,7 @@ export class RunInspect {
       );
       return { html, unresolved };
     };
-    // A child frame the store no longer holds whole leaves its iframe empty: the page renders as its own chain holds it.
+    // Past the render's budget with its frames, the page renders as its own chain holds it.
     let framed = frames > 0 ? render(parsed, true) : null;
     if (!framed?.html || framed.unresolved) framed = render(page, false);
     const sanitized = framed.html;

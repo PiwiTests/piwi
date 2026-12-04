@@ -66,8 +66,18 @@ const NOUNS: Record<TracePageView, string> = {
   aria: 'accessibility tree',
   video: 'video',
 };
-/** The video shows the page as the action starts (`before`) and as it ends (`after`): it has no input moment of its own. */
-const VIDEO_PHASES: SnapshotPhase[] = ['before', 'after'];
+/**
+ * The trace's first page, which the execution's video films: one video per page is attached under the same name, and
+ * its clock is the first page's.
+ */
+const videoPage = computed(() => {
+  const pages = props.model?.pages ?? [];
+  return pages.length > 1 ? [...pages].sort((a, b) => a.firstSeen - b.firstSeen)[0]!.id : null;
+});
+/** Whether the video films the action's page: always in a trace of one page. */
+const videoShowsAction = computed(
+  () => !videoPage.value || !props.action?.pageId || props.action.pageId === videoPage.value,
+);
 /** How the picker names the moment, before the action's title. */
 const PICKER_WORDS: Record<SnapshotPhase, string> = { before: 'before', action: 'at the input of', after: 'after' };
 const MOMENT_WORDS: Record<SnapshotPhase, string> = {
@@ -92,7 +102,12 @@ const view = computed<TracePageView>(() => {
 const available = computed<SnapshotPhase[]>(() => {
   const has = props.action?.has;
   if (!has) return [];
-  if (view.value === 'video') return props.video ? VIDEO_PHASES : [];
+  // The video shows the page as the action starts (`before`) and, once it ended, as it ends (`after`): it has no input
+  // moment of its own.
+  if (view.value === 'video') {
+    if (!props.video || !videoShowsAction.value) return [];
+    return props.action?.end != null ? ['before', 'after'] : ['before'];
+  }
   if (view.value === 'screenshot') return has.screen;
   if (view.value === 'aria') return has.aria;
   return has.dom;
@@ -192,23 +207,42 @@ const videoAt = computed<number | null>(() => {
   if (view.value !== 'video' || !props.video || !props.action) return null;
   return (momentOf(props.action, shown.value) - props.video.startMs) / 1000;
 });
-/** The video's length, once it loaded: a moment past it shows its last frame, and says so. */
+/** The video's length, once it is known: a moment past it shows its last frame, and says so. */
 const videoLength = ref<number | null>(null);
 watch(
   () => props.video?.src,
   () => (videoLength.value = null),
 );
-function seekVideo(): void {
+function readVideoLength(): void {
+  const duration = videoEl.value?.duration;
+  videoLength.value = duration !== undefined && Number.isFinite(duration) ? duration : null;
+}
+/** The selected action's moment the video was last seeked to: a playing video stays where it plays until it changes. */
+let seekedFor: string | null = null;
+/**
+ * Seek the video to the moment shown, and pause it there. A playing video is left playing while another action is
+ * previewed, and when the preview ends on the moment it was seeked to; `force` seeks it all the same.
+ */
+function seekVideo(force = false): void {
   const el = videoEl.value;
   // Before its metadata the video has no time to seek to: `loadedmetadata` seeks it then.
   if (!el || videoAt.value === null || el.readyState < 1) return;
-  const length = Number.isFinite(el.duration) ? el.duration : null;
-  videoLength.value = length;
+  const moment = `${props.action?.id}@${shown.value}`;
+  if (!force && !el.paused && (props.previewing || moment === seekedFor)) return;
+  if (!props.previewing) seekedFor = moment;
+  readVideoLength();
   el.pause();
   const at = Math.max(0, videoAt.value);
-  el.currentTime = length === null ? at : Math.min(at, length);
+  el.currentTime = videoLength.value === null ? at : Math.min(at, videoLength.value);
 }
-watch(videoAt, seekVideo, { flush: 'post' });
+watch(
+  () => [videoAt.value, shown.value, props.action?.id] as const,
+  () => seekVideo(),
+  { flush: 'post' },
+);
+function videoFailed(): void {
+  failed.value = true;
+}
 /** `0:04.2`: a moment in the video, as its controls show it, to a tenth of a second. */
 function videoTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
@@ -248,6 +282,9 @@ const shownTitle = computed(
 const empty = computed(() => {
   if (!props.views.length) return 'The trace was recorded without snapshots or screenshots, so it holds no page.';
   if (failed.value) return `The ${NOUNS[view.value]} could not be loaded.`;
+  if (view.value === 'video' && props.video && props.action && !videoShowsAction.value) {
+    return 'The video films the test’s first page, not the page this action ran in.';
+  }
   if (tree.value === '') return `The page ${MOMENT_WORDS[shown.value]} held no accessible element.`;
   return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}.`;
 });
@@ -485,7 +522,7 @@ const { copy, copied } = useCopy();
       >
         <MarkdownPreview :text="'```yaml\n' + tree + '\n```'" />
       </div>
-      <template v-else-if="view === 'video' && video && action">
+      <template v-else-if="view === 'video' && video && action && videoShowsAction && !failed">
         <div
           class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-black sm:min-h-0 sm:flex-1 sm:[container-type:size]"
         >
@@ -498,7 +535,9 @@ const { copy, copied } = useCopy();
             :aria-label="shownTitle"
             class="block w-full max-sm:max-h-[28rem] sm:max-h-[calc(100cqh-2px)] sm:w-auto sm:max-w-full"
             data-testid="trace-video"
-            @loadedmetadata="seekVideo"
+            @loadedmetadata="seekVideo(true)"
+            @durationchange="readVideoLength"
+            @error="videoFailed"
           />
         </div>
         <p v-if="videoNote" class="text-xs text-muted" data-testid="trace-video-moment">{{ videoNote }}</p>

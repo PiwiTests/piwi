@@ -49,10 +49,10 @@ export interface TraceSource {
   /** The URL of one screencast frame, by its name in the trace. */
   image(name: string): string;
   /**
-   * The URL of the body of an attachment the trace keeps, by the `sha1` the model lists; null where the source serves
-   * none.
+   * The URL of the body of an attachment the trace keeps, by the `sha1` the model lists, answering 413 past `limit`
+   * bytes when one is given; null where the source serves none.
    */
-  attachment(sha1: string): string | null;
+  attachment(sha1: string, limit?: number): string | null;
   /** Every request the trace recorded. */
   network(): Promise<TraceNetworkResponse>;
   /** One request's or response's body, by its `sha1` in the trace. */
@@ -125,7 +125,8 @@ export function storedTraceSource(testRunsCaseId: number, options: StoredTraceSo
     },
     frames: () => get<TraceFramesResponse>(`${route}/trace-frames`),
     image: (name) => `${served}/trace-frame?name=${encodeURIComponent(name)}`,
-    attachment: (sha1) => `${served}/trace-attachment?sha1=${encodeURIComponent(sha1)}`,
+    attachment: (sha1, limit) =>
+      `${served}/trace-attachment?sha1=${encodeURIComponent(sha1)}${limit === undefined ? '' : `&limit=${limit}`}`,
     network: () => get<TraceNetworkResponse>(`${route}/trace-network`),
     body: (sha1) => get<TraceBodyResponse>(`${route}/trace-network-body`, { query: { sha1 } }),
   };

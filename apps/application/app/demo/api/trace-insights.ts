@@ -31,7 +31,11 @@ import type { TraceArchive } from '~~/server/utils/trace-archive';
 import { demoTraceArchive } from '../trace-archives';
 import { getDemoDb } from '../db.client';
 import { binaryResponse } from './files';
-import { MAX_TRACE_ATTACHMENT_BYTES, servedTraceAttachmentType } from '~~/server/utils/trace-attachment-type';
+import {
+  MAX_TRACE_ATTACHMENT_BYTES,
+  servedTraceAttachmentType,
+  traceAttachmentLimit,
+} from '~~/server/utils/trace-attachment-type';
 import { demoHttpError } from './http-error';
 
 const SHA1_NAME_RE = /^[a-f0-9]{40}(\.[a-z0-9]{1,10})?$/;
@@ -167,12 +171,15 @@ export async function apiGetDemoTraceSnapshots(testRunsCaseId: number): Promise<
 /** GET /api/test-run-cases/:id/trace-attachment?sha1= — mirrors trace-attachment.get.ts. */
 export async function apiGetDemoTraceAttachment(testRunsCaseId: number, query?: URLSearchParams): Promise<unknown> {
   const sha1 = query?.get('sha1') ?? '';
-  if (!/^[0-9a-f]{40}$/.test(sha1)) return undefined;
+  const limit = traceAttachmentLimit(query?.get('limit') ?? undefined);
+  if (!/^[0-9a-f]{40}$/.test(sha1)) throw demoHttpError(400, 'sha1 must be 40 lowercase hex characters');
+  if (limit === undefined) throw demoHttpError(400, 'limit must be a whole number of bytes');
   const { path } = await resolveCaseTrace(testRunsCaseId);
   const bundle = path ? await demoTraceArchive(path) : null;
   const listed = bundle?.parsed?.actions.flatMap((action) => action.attachments ?? []).find((a) => a.sha1 === sha1);
   const bytes = bundle && listed ? await bundle.readEntry(`attachments/${sha1}`) : null;
   if (!bytes || !listed || bytes.length > MAX_TRACE_ATTACHMENT_BYTES) return undefined;
+  if (limit !== null && bytes.length > limit) throw demoHttpError(413, `The attachment is longer than ${limit} bytes`);
   return binaryResponse(bytes, 'attachment', servedTraceAttachmentType(listed.contentType).contentType);
 }
 

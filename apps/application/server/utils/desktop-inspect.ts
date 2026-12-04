@@ -16,8 +16,8 @@
  *   each numbered in its frame as Playwright numbers them, a line past `MAX_SNAPSHOT_LINE` counted where it was and
  *   passed over. Of the network file: each resource a page loaded (`resource-snapshot`) that `inspectResourceType`
  *   allows, by its page and address.
- * - **What is kept.** The snapshots of every page's main frame, from the main frame's last full snapshot as Inspect
- *   opens (`MAX_SNAPSHOT_BACKLOG` bytes and `MAX_WAITING` snapshots at most, the oldest after a frame's full one left
+ * - **What is kept.** The snapshots of every page's frames (a child frame's for the iframe that shows it), from each
+ *   frame's last full snapshot as Inspect opens (`MAX_SNAPSHOT_BACKLOG` bytes and `MAX_WAITING` snapshots at most, the oldest after a frame's full one left
  *   out), then each new one, in the trace's order; the reading and the keeping run in slices (`SLICE_MS`,
  *   `SLICE_ITEMS`), the server's other work running between them. Before one is kept, what its page's secrets show is
  *   removed (`hideFrameSnapshotSecrets`) with the attempt's secrets as the trace tells them: the values the secret

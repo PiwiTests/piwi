@@ -18,7 +18,9 @@ export interface ActionAttachment extends TraceActionAttachment {
 /** Where an attachment's body opens: the execution's stored file, else the trace's own copy. */
 export interface AttachmentBody {
   url: string;
-  /** Its identity among the bodies shown: `f:<file id>` or `t:<sha1>`. */
+  /** Where its text is read to show in place: refused past `TEXT_PREVIEW_BYTES` when its size is not known. */
+  textUrl: string;
+  /** Its identity among the attachments shown: `f:<file id>`, or `t:<name>#<nth>:<sha1>` for the trace's copy. */
   key: string;
   /** Its size in bytes; null when only the trace knows it. */
   size: number | null;
@@ -35,10 +37,13 @@ export interface ShownAttachment {
   preview: 'image' | 'text' | null;
 }
 
-/** The URLs of an attachment's body: of a stored file, and of a body the trace keeps (none where it serves none). */
+/**
+ * The URLs of an attachment's body: of a stored file, and of a body the trace keeps, refused past `limit` bytes when one
+ * is given (none where it serves none).
+ */
 export interface AttachmentUrls {
   file: (file: AttachmentInfo) => string;
-  trace: (sha1: string) => string | null;
+  trace: (sha1: string, limit?: number) => string | null;
 }
 
 /** The images a screenshot assertion attached: what it expected, what it got and where they differ. */
@@ -100,7 +105,8 @@ function previewOf(
     : TRACE_IMAGE_TYPES.has(type);
   if (image) return 'image';
   const text = type.startsWith('text/') || type === 'application/json' || type.endsWith('+json');
-  return text && body.size != null && body.size <= TEXT_PREVIEW_BYTES ? 'text' : null;
+  // A body the trace keeps has no size known here: its text URL refuses one too long to show.
+  return text && (body.size === null ? !body.stored : body.size <= TEXT_PREVIEW_BYTES) ? 'text' : null;
 }
 
 const COMPARED = /^(.+)-(expected|actual|diff)(\.[a-z0-9]+)?$/i;
@@ -118,10 +124,17 @@ export function attachmentEntries(
     const named = files.filter((f) => f.name === attachment.name).sort((a, b) => a.id - b.id);
     const file = named[nth] ?? null;
     const traced = !file && sha1 ? urls.trace(sha1) : null;
+    const stored = file ? urls.file(file) : null;
     const body: AttachmentBody | null = file
-      ? { url: urls.file(file), key: `f:${file.id}`, size: file.size ?? null, stored: true }
+      ? { url: stored!, textUrl: stored!, key: `f:${file.id}`, size: file.size ?? null, stored: true }
       : traced
-        ? { url: traced, key: `t:${sha1}`, size: null, stored: false }
+        ? {
+            url: traced,
+            textUrl: urls.trace(sha1!, TEXT_PREVIEW_BYTES) ?? traced,
+            key: `t:${attachment.name}#${nth}:${sha1}`,
+            size: null,
+            stored: false,
+          }
         : null;
     return { ...attachment, body, preview: previewOf(attachment, file, body) };
   });

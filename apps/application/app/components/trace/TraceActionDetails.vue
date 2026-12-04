@@ -193,7 +193,7 @@ const attached = computed(() => (props.action ? actionAttachments(props.model.ac
 const config = useRuntimeConfig();
 const attachmentUrls: AttachmentUrls = {
   file: (file) => fileApiUrl(file.path, file.contentType, config.app?.baseURL),
-  trace: (sha1) => props.source.attachment(sha1),
+  trace: (sha1, limit) => props.source.attachment(sha1, limit),
 };
 const made = computed(() => attachmentEntries(attached.value, props.attachments, attachmentUrls));
 

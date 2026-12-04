@@ -57,7 +57,8 @@ function entryKey(entry: AttachmentEntry, index: number): string {
 
 // ── Texts shown in place, read once each ─────────────────────────────────────
 const texts = ref<Record<string, string | null>>({});
-const unreadable = ref<Record<string, boolean>>({});
+/** Why a text did not show, by key: it could not be loaded, or it is too long to show here. */
+const unreadable = ref<Record<string, 'failed' | 'long'>>({});
 watch(
   () => props.entries,
   (entries) => {
@@ -65,9 +66,11 @@ watch(
       const body = entry.kind === 'file' && entry.attachment.preview === 'text' ? entry.attachment.body : null;
       if (!body || body.key in texts.value) continue;
       texts.value[body.key] = null;
-      $fetch<string>(body.url, { responseType: 'text' })
+      $fetch<string>(body.textUrl, { responseType: 'text' })
         .then((text) => (texts.value[body.key] = text))
-        .catch(() => (unreadable.value[body.key] = true));
+        .catch((error: { statusCode?: number }) => {
+          unreadable.value[body.key] = error?.statusCode === 413 ? 'long' : 'failed';
+        });
     }
   },
   { immediate: true },
@@ -133,7 +136,13 @@ function facts(attachment: ShownAttachment): string {
             </button>
           </template>
           <template v-else-if="entry.attachment.preview === 'text' && entry.attachment.body">
-            <p v-if="unreadable[entry.attachment.body.key]" class="text-xs text-muted">The text could not be loaded.</p>
+            <p v-if="unreadable[entry.attachment.body.key]" class="text-xs text-muted">
+              {{
+                unreadable[entry.attachment.body.key] === 'long'
+                  ? 'The text is too long to show here: Open shows it whole.'
+                  : 'The text could not be loaded.'
+              }}
+            </p>
             <pre
               v-else-if="texts[entry.attachment.body.key] != null"
               role="region"

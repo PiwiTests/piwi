@@ -409,6 +409,9 @@ test.describe('Trace view', () => {
       'x-content-type-options': 'nosniff',
     });
     expect(await body.text()).toBe(FORM_STATE);
+    // A short text shows in place, read under the preview's limit.
+    await expect(details.getByRole('region', { name: 'form-state' })).toHaveText(FORM_STATE);
+    expect((await page.request.get(`${href}&limit=2`)).status()).toBe(413);
 
     // What recorded the trace.
     await tab('Metadata').click();

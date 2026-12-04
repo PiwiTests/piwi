@@ -16,7 +16,10 @@ const action = (id: string, parentId?: string, names: string[] = []): TraceModel
 const first = (made: Array<{ name: string; contentType: string }>) => made.map((a) => ({ ...a, nth: 0 }));
 
 /** Where a stored file and a body the trace keeps open. */
-const URLS = { file: (f: AttachmentInfo) => `/files/${f.id}`, trace: (sha1: string) => `/trace/${sha1}` };
+const URLS = {
+  file: (f: AttachmentInfo) => `/files/${f.id}`,
+  trace: (sha1: string, limit?: number) => `/trace/${sha1}${limit === undefined ? '' : `?limit=${limit}`}`,
+};
 const SHA1 = 'c3b0c04f6922bcd08e18859670facf5fd71a6b6b';
 
 let nextId = 1;
@@ -90,20 +93,29 @@ describe('the attachments shown under an action', () => {
     expect(entries[5]).toMatchObject({ kind: 'file', attachment: { body: null } });
   });
 
-  it('opens one the execution did not keep from the trace, a raster image in place, where the source serves it', () => {
+  it('opens one the execution did not keep from the trace, an image and a text in place, where the source serves it', () => {
     const made = [
       { name: 'shot', contentType: 'image/png', sha1: SHA1 },
-      { name: 'page', contentType: 'text/html', sha1: SHA1 },
+      { name: 'notes', contentType: 'text/plain', sha1: SHA1 },
+      { name: 'drawing', contentType: 'image/svg+xml', sha1: SHA1 },
       { name: 'stored', contentType: 'text/plain', sha1: SHA1 },
     ];
     const entries = attachmentEntries(first(made), [file('stored', 'text/plain')], URLS);
+    const trace = (name: string) => ({
+      url: `/trace/${SHA1}`,
+      textUrl: `/trace/${SHA1}?limit=${TEXT_PREVIEW_BYTES}`,
+      key: `t:${name}#0:${SHA1}`,
+      size: null,
+      stored: false,
+    });
     expect(entries.map((e) => (e.kind === 'file' ? [e.attachment.preview, e.attachment.body] : null))).toEqual([
-      ['image', { url: `/trace/${SHA1}`, key: `t:${SHA1}`, size: null, stored: false }],
-      [null, { url: `/trace/${SHA1}`, key: `t:${SHA1}`, size: null, stored: false }],
+      ['image', trace('shot')],
+      ['text', trace('notes')],
+      [null, trace('drawing')],
       ['text', expect.objectContaining({ stored: true })],
     ]);
     const none = attachmentEntries(first(made), [], { ...URLS, trace: () => null });
-    expect(none.map((e) => (e.kind === 'file' ? e.attachment.body : undefined))).toEqual([null, null, null]);
+    expect(none.map((e) => (e.kind === 'file' ? e.attachment.body : undefined))).toEqual([null, null, null, null]);
   });
 
   it('shows the images of a screenshot assertion as one comparison, where the first of them was', () => {

@@ -120,7 +120,9 @@ and the requests stay in the archive. Phase 5 is built. Built on 2026-12-04: the
 (the before and after hooks folded at first, unless one failed), a folded action showing its own time beside its
 duration; the panes resize by their handles (the list's width, the page's height), and from `lg` up the view fills the
 panel, each pane scrolling inside it; and the views open on the error that ended the test, not on a soft assertion that
-failed before it (`failingStepIndex` in core, `failingActionId` in the trace model), the soft one a step away. Phase 6
+failed before it (`failingStepIndex` in core, `failingActionId` in the trace model), the soft one a step away; a test
+whose last failure is a soft assertion given its own message (`expect.soft(value, 'message')`, titled by the message
+alone) opens on it, as on one that stopped the test. Phase 6
 is R1 alone: the bundled trace viewer stays as a fallback (section 9). To build: the items of section 8 not built yet,
 X14 as a clue rule among them; X2 is dropped. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),

@@ -17,3 +17,9 @@ export function servedTraceAttachmentType(declared: string): { contentType: stri
   }
   return { contentType: 'application/octet-stream', inline: false };
 }
+
+/** A `limit` asked for: null when none is, undefined when it is no whole number of bytes. */
+export function traceAttachmentLimit(value: unknown): number | null | undefined {
+  if (value === undefined || value === null || value === '') return null;
+  return typeof value === 'string' && /^\d{1,9}$/.test(value) ? Number(value) : undefined;
+}

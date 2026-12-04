@@ -218,9 +218,11 @@ export function installSnapshotPickerExtras() {
   g.__piwiSnapshotExtras = {
     onPick: function () {
       clearHints();
+      stopFramePointer();
     },
     onClose: function () {
       clearHints();
+      stopFramePointer();
       g.removeEventListener('message', onParentMsg, false);
       for (var i = 0; i < INERT_EVENTS.length; i++) doc.removeEventListener(INERT_EVENTS[i], stop, true);
     },
@@ -244,8 +246,13 @@ export function installSnapshotPickerExtras() {
   }
 
   // ── A child frame's pointer (`relayFramePointer`): the picker sees it on the iframe, which a click picks, and a note
-  // says so. ────
+  // says so, until the pointer leaves the frame or the picking ends. ────
   var frameNote = null;
+  var framePicking = true;
+  function stopFramePointer() {
+    framePicking = false;
+    hideFrameNote();
+  }
   function hideFrameNote() {
     if (frameNote && frameNote.parentNode) frameNote.parentNode.removeChild(frameNote);
     frameNote = null;
@@ -269,7 +276,9 @@ export function installSnapshotPickerExtras() {
   }
   g.addEventListener('message', function (event) {
     var data = event.data;
-    if (!data || data.type !== 'piwiFramePointer' || (data.event !== 'mousemove' && data.event !== 'click')) return;
+    if (!framePicking || !data || data.type !== 'piwiFramePointer') return;
+    if (data.event === 'leave') return hideFrameNote();
+    if (data.event !== 'mousemove' && data.event !== 'click') return;
     var frames = doc.querySelectorAll('iframe');
     for (var i = 0; i < frames.length; i++) {
       if (frames[i].contentWindow !== event.source) continue;
@@ -293,9 +302,9 @@ export function installSnapshotPickerExtras() {
 }
 
 /**
- * A child frame's pointer, told to its parent as `piwiFramePointer` (a move or a click, where in the frame), and its own
- * child frames' told on in its parent's terms: the picker of the page sees each on the iframe that holds it. Serialized
- * with `String(...)`, never run in this module.
+ * A child frame's pointer, told to its parent as `piwiFramePointer` (a move or a click, where in the frame, or `leave`
+ * as it leaves the frame), and its own child frames' told on in its parent's terms: the picker of the page sees each on
+ * the iframe that holds it. Serialized with `String(...)`, never run in this module.
  */
 export function relayFramePointer() {
   var tell = function (type, x, y) {
@@ -315,6 +324,9 @@ export function relayFramePointer() {
     },
     true,
   );
+  document.addEventListener('mouseout', function (event) {
+    if (!event.relatedTarget) tell('leave', 0, 0);
+  });
   addEventListener('message', function (event) {
     var data = event.data;
     if (!data || data.type !== 'piwiFramePointer') return;

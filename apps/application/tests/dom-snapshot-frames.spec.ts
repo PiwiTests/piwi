@@ -85,6 +85,10 @@ test.describe('DOM snapshot child frames', () => {
     await expect(page.locator('#__piwi_picker_highlight')).toBeVisible();
     await inside.click();
     expect(await picked).toMatchObject({ tagName: 'iframe', attributes: { id: 'child' } });
+    // The picking ended: the note goes, and the frame's pointer outlines nothing more.
+    await expect(page.locator('[data-piwi-frame-note]')).toHaveCount(0);
+    await inside.hover({ position: { x: 2, y: 2 } });
+    await expect(page.locator('[data-piwi-frame-note]')).toHaveCount(0);
   });
 
   for (const mode of ['readonly', 'pick']) {
