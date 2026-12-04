@@ -6081,9 +6081,7 @@ const LOCATOR_SNAPSHOTS = [
 // to the current time and shifting everything else by the same delta keeps the
 // data's internal spacing intact and guarantees nothing lands in the future.
 // ── Code reach (the source files each test executed) ─────────────────────────
-// A nightly code-reach sample on the main project: each test reaches the
-// components and modules its stories name, stamped with the project's latest run.
-/** Which app files each test reached, as the ingest derives it from the test's coverage. */
+/** Which app files each test reached, as the ingest derives it from the test's coverage (the checkout pass fills it). */
 const CODE_REACH = [];
 
 /** Line or function ranges as the coverage columns store them: `1-4,7`. */
@@ -6190,7 +6188,14 @@ function checkoutFilesAt(pages, commitSha) {
     if (added && !history.includes(added)) return [];
     const version = change?.sha ?? 'base';
     const blob = createHash('sha1').update(`blob ${path}\0${version}`).digest('hex');
-    return [{ path, blob, lines: [[1, SOURCE_FILES[path]?.length ?? CHECKOUT_FILE_LINES]] }];
+    // A version's length: the latest version's, less what each later commit of the default branch added to it.
+    const at = change ? repo.commits.indexOf(change) : repo.commits.length;
+    const later = at >= 0 ? repo.commits.slice(0, at) : [];
+    const length = later.reduce(
+      (n, c) => n - c.files.filter((f) => f.filename === path).reduce((d, f) => d + f.additions - f.deletions, 0),
+      SOURCE_FILES[path]?.length ?? CHECKOUT_FILE_LINES,
+    );
+    return [{ path, blob, lines: [[1, length]] }];
   });
 }
 
