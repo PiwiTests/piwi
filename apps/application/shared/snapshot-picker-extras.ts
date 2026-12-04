@@ -271,8 +271,9 @@ export function installSnapshotPickerExtras() {
         ';font:12px/1.4 system-ui,sans-serif;color:#fff;background:#3b0764;padding:2px 6px;border-radius:4px;';
       doc.body.appendChild(frameNote);
     }
+    // Below the frame, clear of the label the picker writes above what it outlines.
     frameNote.style.left = Math.max(0, r.left) + 'px';
-    frameNote.style.top = Math.max(0, r.top - 22) + 'px';
+    frameNote.style.top = Math.max(0, Math.min(r.bottom + 6, g.innerHeight - 24)) + 'px';
   }
   g.addEventListener('message', function (event) {
     var data = event.data;
