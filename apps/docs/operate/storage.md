@@ -93,7 +93,7 @@ PIWI_S3_SECRET_ACCESS_KEY=your-r2-secret-key
 
 **Settings › Storage** (`/settings/storage`) gives administrators:
 
-- **Storage analysis** — total storage and file count, the projects that take the most, a breakdown by file kind, growth over time, and the on-disk size (local only), which also surfaces untracked files left on disk. Measuring it reads every stored file, which can take minutes with millions of files.
+- **Storage analysis** — total storage and file count, the projects that take the most, a breakdown by file kind, growth over time, and the on-disk size (local only), which also surfaces untracked files left on disk.
 - **Cleanup** — permanently delete all test runs older than a configurable number of days (7, 14, 30, 60, 90, 180, or 365 days). [Kept runs](#keeping-runs-forever) are skipped, and so are each project's newest runs when `PIWI_RETENTION_MIN_RUNS` is set. A dialog confirms before deleting, and the result says how many runs were skipped.
 
 <figure>
