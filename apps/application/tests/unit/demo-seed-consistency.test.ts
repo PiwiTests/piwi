@@ -2617,7 +2617,7 @@ describe('pull request runs, the merge gate and auto-heal', () => {
 
   test('a heal action edits the call site a failure of its run stops at, as auto-heal builds it', () => {
     const actions = q(
-      `SELECT h.run_id, h.payload, r.is_full_run, r.branch FROM heal_actions h JOIN test_runs r ON r.id = h.run_id`,
+      `SELECT h.run_id, h.payload, r.project_id, r.is_full_run, r.branch, r.start_time FROM heal_actions h JOIN test_runs r ON r.id = h.run_id`,
     );
     expect(actions.length).toBeGreaterThan(0);
     const [settings] = q(`SELECT value FROM app_settings WHERE key = 'auto_heal'`);
@@ -2627,19 +2627,40 @@ describe('pull request runs, the merge gate and auto-heal', () => {
     expect(autoHeal.enabled).toBe(true);
     for (const action of actions) {
       expect([action.is_full_run, action.branch]).toEqual([1, SCM_REPOS[1]!.defaultBranch]);
+      expect(autoHeal.projects).toContain(Number(action.project_id));
       const payload = json<{
         title: string;
-        edits: Array<{ filePath: string; line: number; oldLine: string; executionId: number; score: number }>;
+        edits: Array<{
+          filePath: string;
+          line: number;
+          oldLine: string;
+          executionId: number;
+          score: number;
+          suggestedLocator: string;
+          pickedByUser: boolean;
+          pickedAt: string | null;
+        }>;
       }>(action.payload);
       expect(payload.title).toBe(autoHeal.commitMessage);
       for (const edit of payload.edits) {
         const [failure] = q(
-          `SELECT error, status FROM test_runs_cases WHERE id = ${edit.executionId} AND test_run_id = ${action.run_id}`,
+          `SELECT error, status, test_case_id FROM test_runs_cases WHERE id = ${edit.executionId} AND test_run_id = ${action.run_id}`,
         );
         expect(failure?.status, `execution ${edit.executionId}`).toMatch(/^(failed|timedout)$/);
         expect(extractErrorLocation(failure!.error as string)).toContain(`${edit.filePath}:${edit.line}:`);
         expect(SOURCE_FILES[edit.filePath]![edit.line - 1]).toBe(edit.oldLine);
-        expect(edit.score).toBeGreaterThanOrEqual(autoHeal.minScore);
+        if (!edit.pickedByUser) {
+          expect(edit.score).toBeGreaterThanOrEqual(autoHeal.minScore);
+          continue;
+        }
+        // A pick waives the score gate: it is stored first among the call site's alternatives, before the run.
+        expect(Date.parse(edit.pickedAt!)).toBeLessThan(Number(action.start_time) * 1000);
+        const picks = q(`SELECT alternatives FROM locator_snapshots WHERE test_case_id = ${failure!.test_case_id}`).map(
+          (row) => json<Array<{ locator: string; pickedByUser?: boolean; pickedAt?: string }>>(row.alternatives)[0],
+        );
+        expect(picks).toContainEqual(
+          expect.objectContaining({ locator: edit.suggestedLocator, pickedByUser: true, pickedAt: edit.pickedAt }),
+        );
       }
     }
   });

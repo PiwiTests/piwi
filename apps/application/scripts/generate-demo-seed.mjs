@@ -699,16 +699,17 @@ const APP_SETTINGS = [
     value: { ids: [3] },
     updated_at: ts('2025-04-02T09:00:00'),
   },
-  // Settings → Auto-heal: on for E2E Checkout, opening ready pull requests for a recommendation scoring 70 or more.
+  // Settings → Auto-heal: on for E2E Checkout, opening ready pull requests.
   {
     key: AUTO_HEAL_KEY,
-    value: { ...DEFAULT_AUTO_HEAL, enabled: true, projects: [1], minScore: 70, draft: false },
+    value: { ...DEFAULT_AUTO_HEAL, enabled: true, projects: [1], draft: false },
     updated_at: ts('2025-04-20T09:00:00'),
   },
-  // Settings → Pull request feedback: a comment and a commit status on every pull request run.
+  // Settings → Pull request feedback: a comment on the pull request a run belongs to, and no commit status, which
+  // every run would post.
   {
     key: PR_FEEDBACK_KEY,
-    value: { ...DEFAULT_PR_FEEDBACK, enabled: true },
+    value: { ...DEFAULT_PR_FEEDBACK, enabled: true, status: false },
     updated_at: ts('2025-04-20T09:00:00'),
   },
 ];
@@ -5425,7 +5426,26 @@ AUDIT_EVENTS.push(
       details: { type: channel.type, everyone: true },
     }),
   ),
+  // The administrator turned auto-heal and pull-request feedback on, as their settings routes record it
+  // (`settingsChangedEvent`).
+  ...[
+    ['auto-heal', DEFAULT_AUTO_HEAL, AUTO_HEAL_KEY],
+    ['pr-feedback', DEFAULT_PR_FEEDBACK, PR_FEEDBACK_KEY],
+  ].map(([area, before, key]) => {
+    const after = APP_SETTINGS.find((row) => row.key === key);
+    return auditEvent(new Date(after.updated_at * 1000).toISOString(), 'settings.changed', 'demo-admin', {
+      subject_type: 'instance',
+      details: {
+        area,
+        changed: Object.keys(before).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after.value[k])),
+      },
+    });
+  }),
 );
+// The log's ids follow its times, as an autoincrement key gives them.
+AUDIT_EVENTS.sort((a, b) => a.created_at - b.created_at).forEach((row, i) => {
+  row.id = i + 1;
+});
 const SUBSCRIPTIONS = [
   {
     channel_id: 2,
@@ -7283,7 +7303,7 @@ const PR_FEEDBACK_POSTS = [];
       checked_at: null,
     };
     GATE_EVALUATIONS.push(row);
-    // The comment Piwi keeps on the pull request, refreshed by each run, and the commit statuses the host accepted.
+    // The comment Piwi keeps on the pull request, refreshed by each run.
     PR_FEEDBACK_POSTS.push({
       id: PR_FEEDBACK_POSTS.length + 1,
       project_id: run.project_id,
@@ -7292,7 +7312,7 @@ const PR_FEEDBACK_POSTS = [];
       repository_url: repo.repositoryUrl,
       pr_number: pull.number,
       comment_id: String(2_184_330_000 + pull.number),
-      statuses: [DEFAULT_PR_FEEDBACK.statusContext],
+      statuses: [],
       fixes: [],
       created_at: evaluatedAt - 15_000,
       updated_at: evaluatedAt + 5_000,
@@ -7490,36 +7510,51 @@ const HEAL_ACTIONS = [];
     }
   });
 
-  // Auto-heal: the run in which cluster 2's email field first failed queued a pull request replacing its locator with
-  // the one its locator-healing card recommends, as `maybeEnqueueHealAction` builds it, and it is still open.
+  // Auto-heal: the morning after cluster 2's email field first failed, the QA lead picked its replacement in the
+  // snapshot picker, which `saveLocatorPick` stores first among the call site's alternatives. The renamed label makes
+  // the stored name suspect, so only a pick lets auto-heal propose it: the next failing full run of main queued the
+  // pull request, as `maybeEnqueueHealAction` builds it, and it is still open.
   {
     const story = FAILURE_STORIES.find((s) => s.clusterId === 2);
     const [file, line] = story.captureLocation.split(':');
     const cluster = FAILURE_CLUSTERS.find((c) => c.id === 2);
-    const run = TEST_RUNS.find((r) => r.id === cluster.first_seen_run_id);
-    const failure = TEST_RUNS_CASES.find((c) => c.test_run_id === run.id && c.failure_cluster_id === 2);
-    if (!SOURCE_FILES[file] || !failure) throw new Error('Cluster 2 has no call site to heal');
-    // Its repository is the remote the reporter sends with the run (`Fixes as the server records them`).
-    if (run.is_full_run !== 1 || run.branch !== SCM_REPOS[1].defaultBranch || !run.metadata?.scm) {
-      throw new Error('Auto-heal takes a full run of the default branch that names its repository');
-    }
-    const settings = APP_SETTINGS.find((row) => row.key === AUTO_HEAL_KEY).value;
+    const pickedAt = (Math.floor(runEndSec(cluster.first_seen_run_id) / 86_400) + 1) * 86_400 + 9 * 3600 + 20 * 60;
     const failing = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator === story.locator);
     const recommended = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator.startsWith('getByTestId'));
-    if (!failing || recommended.score < settings.minScore) throw new Error('Cluster 2’s heal fails the score gate');
+    const pick = { ...recommended, pickedByUser: true, pickedAt: new Date(pickedAt * 1000).toISOString() };
+    const snapshot = LOCATOR_SNAPSHOTS.find(
+      (row) => row.test_case_id === 3 && row.alternatives === ALT_CHECKOUT_EMAIL_RENAMED,
+    );
+    if (!failing || !snapshot) throw new Error('Cluster 2’s call site has no snapshot to pick in');
+    snapshot.alternatives = [pick, ...ALT_CHECKOUT_EMAIL_RENAMED.filter((alt) => alt.locator !== pick.locator)];
+    snapshot.last_seen_at = Math.max(snapshot.last_seen_at, pickedAt * 1000);
+    const run = TEST_RUNS.filter(
+      (r) =>
+        r.project_id === 1 &&
+        r.origin === 'ci' &&
+        r.is_full_run === 1 &&
+        r.branch === SCM_REPOS[1].defaultBranch &&
+        r.start_time > pickedAt &&
+        TEST_RUNS_CASES.some((c) => c.test_run_id === r.id && c.failure_cluster_id === 2),
+    ).sort((a, b) => a.start_time - b.start_time)[0];
+    const failure = run && TEST_RUNS_CASES.find((c) => c.test_run_id === run.id && c.failure_cluster_id === 2);
+    if (!SOURCE_FILES[file] || !failure) throw new Error('Cluster 2 has no failure after its pick to heal');
+    // Its repository is the remote the reporter sends with the run (`Fixes as the server records them`).
+    if (!run.metadata?.scm) throw new Error('Auto-heal takes a run that names its repository');
+    const settings = APP_SETTINGS.find((row) => row.key === AUTO_HEAL_KEY).value;
     const testCase = TEST_CASES.find((c) => c.id === failure.test_case_id);
     const oldLine = SOURCE_FILES[file][Number(line) - 1];
     const edit = {
       filePath: file,
       line: Number(line),
       oldLine,
-      newLine: oldLine.replace(story.locator, recommended.locator),
+      newLine: oldLine.replace(story.locator, pick.locator),
       failingLocator: `${failing.method}(${JSON.stringify(failing.args)})`,
-      suggestedLocator: recommended.locator,
-      score: recommended.score,
+      suggestedLocator: pick.locator,
+      score: pick.score,
       source: 'prior-run',
-      pickedByUser: false,
-      pickedAt: null,
+      pickedByUser: true,
+      pickedAt: pick.pickedAt,
       clusterId: cluster.id,
       executionId: failure.id,
       testTitle: testCase.title,
@@ -8064,6 +8099,12 @@ const REBASE_SQL = [
   `UPDATE test_runs SET metadata = json_set(metadata, '$.incident.decidedAt', ` +
     `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(metadata, '$.incident.decidedAt'), '+' || ${D} || ' seconds')) ` +
     `WHERE json_valid(metadata) AND json_extract(metadata, '$.incident.decidedAt') IS NOT NULL;`,
+  `UPDATE locator_snapshots SET alternatives = json_set(alternatives, '$[0].pickedAt', ` +
+    `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(alternatives, '$[0].pickedAt'), '+' || ${D} || ' seconds')) ` +
+    `WHERE json_valid(alternatives) AND json_extract(alternatives, '$[0].pickedAt') IS NOT NULL;`,
+  `UPDATE heal_actions SET payload = json_set(payload, '$.edits[0].pickedAt', ` +
+    `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(payload, '$.edits[0].pickedAt'), '+' || ${D} || ' seconds')) ` +
+    `WHERE json_valid(payload) AND json_extract(payload, '$.edits[0].pickedAt') IS NOT NULL;`,
   ...[0, 1].flatMap((shard) =>
     ['startTime', 'endTime'].map(
       (field) =>
