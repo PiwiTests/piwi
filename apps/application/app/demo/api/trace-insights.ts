@@ -1,7 +1,7 @@
 /**
  * Trace-derived evidence for demo mode: the trace model, an action's details, the call stack, the network, the
  * snapshots and the screencast, read in the browser from a trace the demo holds (committed, or imported by the
- * visitor) through the shared trace archive (`~/utils/trace-archive`). Every stream runs through the exact node-free
+ * visitor) through the shared trace archive (`~~/server/utils/trace-archive`). Every stream runs through the exact node-free
  * builders the server uses (`~~/server/utils/trace-insights`, `trace-model`), so the demo behaves like production,
  * source resolution from `src/` and `resources/src@{sha1}.txt` entries included.
  */

@@ -1,5 +1,5 @@
 /**
- * A trace the trace view reads in the browser, from an archive (`~/utils/trace-archive`): a local file nothing
+ * A trace the trace view reads in the browser, from an archive (`~~/server/utils/trace-archive`): a local file nothing
  * uploads. It answers the trace view's questions with the shapes of a stored trace's routes, built by the same
  * node-free builders, and places the test on a time axis from the trace alone, as an import of the file would.
  */
@@ -46,12 +46,14 @@ export function archiveCase(archive: TraceArchive) {
  */
 export function archiveTraceSource(archive: TraceArchive): ArchiveTraceSource {
   const urls = new Map<string, string>();
+  let closed = false;
   const imageUrl = async (key: string, read: () => Promise<Uint8Array | null>): Promise<string | null> => {
     const known = urls.get(key);
     if (known) return known;
     const bytes = await read().catch(() => null);
     const type = bytes ? traceImageContentType(bytes) : null;
-    if (!bytes || !type) return null;
+    // A read that ends after the source closed makes no address: nothing would let it go.
+    if (!bytes || !type || closed) return null;
     const url = URL.createObjectURL(new Blob([bytes as Uint8Array<ArrayBuffer>], { type }));
     urls.set(key, url);
     return url;
@@ -100,6 +102,7 @@ export function archiveTraceSource(archive: TraceArchive): ArchiveTraceSource {
       // An image's address is asked for as it renders: every frame the axis may draw is made ready first.
       for (const page of frames.pages) {
         for (const frame of page.frames) {
+          if (closed) return frames;
           const source = traceFrameSource(parsed, frame.name);
           if (!source) continue;
           await imageUrl(frame.name, () =>
@@ -120,6 +123,7 @@ export function archiveTraceSource(archive: TraceArchive): ArchiveTraceSource {
       return match && bytes ? buildTraceBodyPreview(bytes, match.mimeType) : { status: 'not-found' };
     },
     close() {
+      closed = true;
       for (const url of urls.values()) URL.revokeObjectURL(url);
       urls.clear();
     },

@@ -1,5 +1,5 @@
 /**
- * The traces the demo holds, opened as trace archives (`~/utils/trace-archive`): a committed trace from the demo's
+ * The traces the demo holds, opened as trace archives (`~~/server/utils/trace-archive`): a committed trace from the demo's
  * static assets, or one a visitor imported, from IndexedDB. Each is opened once and shared by every view of it; a
  * failed open is not kept, so a transient fetch error recovers on the next request.
  */

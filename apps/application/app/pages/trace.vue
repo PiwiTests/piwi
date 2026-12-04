@@ -22,10 +22,12 @@ interface OpenedTrace {
 }
 
 const toast = useToast();
+const router = useRouter();
+const route = useRoute();
 const opened = shallowRef<OpenedTrace | null>(null);
 const opening = ref(false);
 const failure = ref<string | null>(null);
-/** Each file opened gets a view of its own, which reads its selection from scratch. */
+/** Each file opened gets a view of its own, which reads its selection from scratch: a file dropped anywhere opens. */
 const openedCount = ref(0);
 
 async function open(file: File): Promise<void> {
@@ -36,6 +38,9 @@ async function open(file: File): Promise<void> {
     const model = archive.model();
     if (!model) throw new Error('This file holds no Playwright trace: a trace is the `trace.zip` a test run writes.');
     const testCase = archiveCase(archive);
+    // The address and the kept lists name the trace shown: another file opens on its own.
+    await router.replace({ query: {} });
+    clearViewState(route.path);
     opened.value?.source.close();
     opened.value = {
       file,
@@ -90,7 +95,7 @@ const importItems = computed(() =>
     label: project.label || project.name,
     onSelect: () => {
       if (!opened.value) return;
-      handOverImport(opened.value.file);
+      handOverImport(opened.value.file, project.id);
       void navigateTo(`/projects/${project.id}/import`);
     },
   })),
@@ -98,7 +103,12 @@ const importItems = computed(() =>
 </script>
 
 <template>
-  <UDashboardPanel id="local-trace">
+  <UDashboardPanel
+    id="local-trace"
+    @dragover.prevent="dragging = true"
+    @dragleave.prevent="dragging = false"
+    @drop.prevent="onDrop"
+  >
     <template #header>
       <UDashboardNavbar data-tour="local-trace-heading">
         <template #leading>
@@ -163,9 +173,6 @@ const importItems = computed(() =>
           class="rounded-lg border-2 border-dashed p-8 text-center transition-colors"
           :class="dragging ? 'border-primary bg-primary/5' : 'border-default'"
           data-testid="local-trace-drop"
-          @dragover.prevent="dragging = true"
-          @dragleave.prevent="dragging = false"
-          @drop.prevent="onDrop"
         >
           <p class="text-sm text-highlighted leading-relaxed">
             Drop a Playwright <code>trace.zip</code> here, or choose one. It is read in this browser: nothing is

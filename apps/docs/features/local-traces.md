@@ -13,7 +13,8 @@ and the trace of a test the [desktop app](./desktop-runs) runs.
 
 A `trace.zip` from your machine opens without being uploaded: **Open a trace file**,
 in the command palette, opens `/trace`, where you drop the file or choose it. Your browser reads it, and the view is the
-one a stored trace opens in, with the time axis built from the trace alone.
+one a stored trace opens in, with the time axis built from the trace alone when the trace records its test (a trace
+a test runner wrote does; one from `context.tracing` alone has no axis).
 
 A test writes its trace with `trace: 'on'` or `'retain-on-failure'` in the Playwright config, under `test-results/`.
 
@@ -21,7 +22,7 @@ A test writes its trace with `trace: 'on'` or `'retain-on-failure'` in the Playw
 
 Everything the trace holds: the actions, the page before, at the input of and after each one, its screenshots and
 trees, the call log, the console, the requests with their bodies, the source when the trace embeds it, and the
-screencast on the axis. What Piwi adds from a run is not there: the execution's history, its failure cluster, and the
+screencast on the axis when there is one. What Piwi adds from a run is not there: the execution's history, its failure cluster, and the
 evidence the [capture fixtures](/guide/capture-fixtures) record outside the trace, such as the backend's logs.
 
 ### Keeping it

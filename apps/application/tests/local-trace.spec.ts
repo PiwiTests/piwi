@@ -54,6 +54,11 @@ test.describe('A local trace file', () => {
     );
     expect(sent.filter((r) => !r.includes('/__nuxt') && !r.includes('/_nuxt'))).toEqual([]);
 
+    // Another file opens on its own first failure, not on the action chosen in the one before.
+    await expect(page).toHaveURL(/[?&]action=/);
+    await page.getByTestId('local-trace-input').setInputFiles(TRACE);
+    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
+
     await page.getByTestId('local-trace-import').click();
     await page.getByRole('menuitem', { name: PROJECT.LOCAL_TRACE }).click();
     await expect(page).toHaveURL(/\/projects\/\d+\/import$/);

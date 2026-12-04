@@ -27,6 +27,19 @@ async function openFixture() {
   return { archive, source: archiveTraceSource(archive) };
 }
 
+describe('handOverImport', () => {
+  it("hands a file to its project's import page alone, once", async () => {
+    const { handOverImport, takeHandedImport } = await import('../../app/utils/import-handover');
+    const file = new File([new Uint8Array([1])], 'trace.zip');
+    handOverImport(file, 4);
+    expect(takeHandedImport('4')).toBe(file);
+    expect(takeHandedImport(4)).toBeNull();
+    handOverImport(file, 4);
+    expect(takeHandedImport(5)).toBeNull();
+    expect(takeHandedImport(4)).toBeNull();
+  });
+});
+
 describe('archiveTraceSource', () => {
   it('answers the model, actions, network and bodies as the stored readers do', async () => {
     const { archive, source } = await openFixture();
@@ -70,6 +83,18 @@ describe('archiveTraceSource', () => {
     expect(new Set(revoked.mock.calls.map(([url]) => url))).toEqual(urls);
     expect(source.image(names[0]!)).toBe('');
     revoked.mockRestore();
+  });
+
+  it('makes no image address once closed, for a read still under way', async () => {
+    const { source } = await openFixture();
+    const created = vi.spyOn(URL, 'createObjectURL');
+    const reading = source.frames();
+    source.close();
+    const frames = await reading;
+    expect(created).not.toHaveBeenCalled();
+    const name = frames.pages[0]?.frames[0]?.name;
+    expect(name && source.image(name)).toBeFalsy();
+    created.mockRestore();
   });
 
   it('renders a captured page inline, with its policy and the locate script', async () => {

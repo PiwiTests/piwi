@@ -98,7 +98,7 @@ const failed = ref(false);
 // The latest request wins: a slower answer for an action, a moment or a view left since is dropped.
 let asked = 0;
 watch(
-  () => [props.source, props.action?.id, shown.value, view.value] as const,
+  () => [props.source, props.action?.id, shown.value, view.value, available.value.includes(shown.value)] as const,
   async ([source, id, phase, kind]) => {
     const ask = ++asked;
     document.value = null;

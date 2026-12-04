@@ -99,4 +99,18 @@ describe('a ZIP export', () => {
     expect(file('report.html')).toContain('<a href="evidence/pay-1/traces/trace.html">trace view</a>');
     expect(file('README.txt')).toContain('has its trace view beside it');
   });
+
+  it('leaves a trace view out when it does not fit the total budget, and says so', async () => {
+    const built = await buildExport(bundle(), 'zip', 1, {
+      reader: { read: async () => TRACE },
+      budget: { maxInlineBytes: 1024, maxTotalBytes: TRACE.length + 1000 },
+      tracePage: (bytes, asset, exportCase) =>
+        serverTracePage(bytes, { title: exportCase.title, archiveName: asset.name }),
+    });
+    const entries = parseZipSync(Buffer.from(built.bytes));
+    expect(entries.some((e) => e.name === 'evidence/pay-1/traces/trace.zip')).toBe(true);
+    expect(entries.some((e) => e.name === 'evidence/pay-1/traces/trace.html')).toBe(false);
+    const data = JSON.parse(entries.find((e) => e.name === 'data.json')!.data.toString('utf8'));
+    expect(data.omitted).toEqual([expect.objectContaining({ name: 'trace.html', reason: 'budget-exhausted' })]);
+  });
 });

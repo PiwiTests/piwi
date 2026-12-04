@@ -9634,9 +9634,10 @@ const SCENES = [
         const executionId = await ingestTraceSnapshotCase(page.request, base);
         const stored = `${base.replace(/\/$/, '')}/api/test-run-cases/${executionId}`;
         const proxy = (part) => async (route) => {
+          // The stored route names the action by `action`, the lane's by `id`.
           const id = new URL(route.request().url()).searchParams.get('id');
           try {
-            const answer = await fetch(`${stored}/${part}${id ? `?id=${encodeURIComponent(id)}` : ''}`);
+            const answer = await fetch(`${stored}/${part}${id ? `?action=${encodeURIComponent(id)}` : ''}`);
             await route.fulfill({ json: await answer.json() });
           } catch {
             // The scene ended while the view still read the trace.

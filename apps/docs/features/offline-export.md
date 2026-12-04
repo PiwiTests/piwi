@@ -80,8 +80,9 @@ linked from the report's **Files**: the actions in the order they ran, each with
 error, call log) and its page before, at its input and after it, rendered from the trace in a sandboxed frame. It
 opens in any browser with no network and runs no script of its own. The screencast and the requests stay in the
 archive: `npx playwright show-trace trace.zip` opens it, or [Open a trace file](./local-traces#a-trace-file) on any
-Piwi instance. A file carries 24 MB of pages at most, the failing actions' first; a page past that is named as left
-out.
+Piwi instance. A file carries about 24 MB of pages at most, the failing actions' first; a page past that is named as left
+out. It shows the first 40 lines of each call log and the first 10,000 actions, and counts against the export's size
+cap: a page that does not fit is listed under what the export left out.
 
 ## Perfetto trace
 

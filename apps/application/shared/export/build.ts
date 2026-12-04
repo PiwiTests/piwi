@@ -217,6 +217,8 @@ export async function buildExport(
 
   const entries: ExportZipEntry[] = [];
   const tracePages = new Set<string>();
+  // A trace page counts against the total budget too, after the evidence it shows.
+  let room = opts.budget.maxTotalBytes - [...bytesByPath.values()].reduce((sum, bytes) => sum + bytes.length, 0);
   for (const exportCase of bundle.cases) {
     for (const asset of exportCase.assets) {
       const bytes = bytesByPath.get(asset.storagePath);
@@ -224,8 +226,14 @@ export async function buildExport(
       entries.push({ path: asset.zipPath, data: bytes, precompressed: isPrecompressed(asset) });
       if (asset.kind === 'trace' && opts.tracePage) {
         const page = await opts.tracePage(bytes, asset, exportCase).catch(() => null);
-        if (page) {
-          entries.push({ path: tracePagePath(asset), data: page });
+        const data = page ? new TextEncoder().encode(page) : null;
+        if (data && data.length > room) {
+          const path = tracePagePath(asset);
+          const name = path.slice(path.lastIndexOf('/') + 1);
+          bundle.omitted.push({ name, kind: 'trace page', bytes: data.length, reason: 'budget-exhausted' });
+        } else if (data) {
+          room -= data.length;
+          entries.push({ path: tracePagePath(asset), data });
           tracePages.add(asset.storagePath);
         }
       }

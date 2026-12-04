@@ -48,7 +48,7 @@ const {
 onMounted(async () => {
   await loadLimit();
   // A trace the trace view of a local file handed over (**Import into a project**) is staged at once.
-  const handed = takeHandedImport();
+  const handed = takeHandedImport(projectId);
   if (handed) await addFiles([handed]);
 });
 
