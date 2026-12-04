@@ -46,7 +46,7 @@ import {
   testModelSteps,
   testModelUsualMs,
 } from '#shared/demo/demo-test-models.mjs';
-import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl } from '#shared/demo/demo-ci.mjs';
+import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl, shipsCode } from '#shared/demo/demo-ci.mjs';
 import { demoExternalId, demoLocks, demoTags, demoTestMeta, buildAiUsage } from '#shared/demo/demo-test-meta.mjs';
 import { demoExecutionResources, demoResourceReport } from '#shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '#shared/demo/demo-run-projects.mjs';
@@ -1663,11 +1663,50 @@ export async function runSimulation(
   hooks: SimulationHooks = {},
   ctl: SimulationController = { stopped: false },
 ): Promise<{ runId: number; status: string }> {
-  if (scenario.shardCount && scenario.shardCount > 1) {
-    return runShardedSimulation(scenario, hooks, ctl);
+  // One build: its deploy and every shard of its run read the same metadata.
+  const metadata = scenario.metadata();
+  const built = { ...scenario, metadata: () => metadata };
+  await postDeploy(built.environment, metadata);
+  if (built.shardCount && built.shardCount > 1) {
+    return runShardedSimulation(built, hooks, ctl);
   }
 
-  return runSingleSimulation(scenario, hooks, ctl);
+  return runSingleSimulation(built, hooks, ctl);
+}
+
+/** The environment the checkout's deploy pipeline deploys and marks, as in the seed: its CI environment. */
+const DEPLOYED_ENVIRONMENT = 'staging';
+
+/**
+ * The deploy a simulated run of the deployed environment tests: when the commit it builds ships code and the
+ * environment's latest deploy is another commit, the deploy pipeline posts its marker as the run starts, as the
+ * seed's does, so the run reads its application at that commit. A persona that may not write markers posts none, and
+ * the run reads the deploy before.
+ */
+async function postDeploy(environment: string, metadata: Record<string, unknown>): Promise<void> {
+  const scm = metadata.scm as { commit?: string; commitMessage?: string } | undefined;
+  if (environment !== DEPLOYED_ENVIRONMENT || !scm?.commit || !shipsCode(scm.commitMessage ?? '')) return;
+  const markersUrl = `/api/projects/${DEMO_PROJECT_ID}/markers`;
+  try {
+    const { items } = await $fetch<{
+      items: Array<{ category: string; environment: string | null; commit: string | null }>;
+    }>(markersUrl);
+    const deploys = items.filter((m) => m.category === 'deploy' && m.environment === DEPLOYED_ENVIRONMENT);
+    if (deploys.at(-1)?.commit === scm.commit.toLowerCase()) return;
+    await $fetch(markersUrl, {
+      method: 'POST',
+      body: {
+        label: `Staging deploy ${deploys.length + 1}`,
+        occurredAt: new Date().toISOString(),
+        category: 'deploy',
+        environment: DEPLOYED_ENVIRONMENT,
+        commit: scm.commit,
+        description: 'Posted by the deploy pipeline.',
+      },
+    });
+  } catch {
+    // Not allowed to write markers: staging keeps its deploy.
+  }
 }
 
 async function runSingleSimulation(

@@ -21,3 +21,8 @@ export function jenkinsJobUrl(job) {
     .map((name) => `job/${name}`)
     .join('/')}/`;
 }
+
+/** Whether a deploy pipeline deploys a commit: one that ships code, which a `test:` or `chore:` commit does not. */
+export function shipsCode(message) {
+  return !/^(test|chore)(\(.*\))?:/.test(message);
+}

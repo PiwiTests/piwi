@@ -112,7 +112,7 @@ import {
   testModelStepIndex,
   testModelSteps,
 } from '../shared/demo/demo-test-models.mjs';
-import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl } from '../shared/demo/demo-ci.mjs';
+import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl, shipsCode } from '../shared/demo/demo-ci.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Overridable so concurrent callers (e.g. two unit test files regenerating in
@@ -10080,7 +10080,7 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
     const commit = meta?.scm?.commit ?? null;
     if (!commit || commit === deployed || meta.scm.prNumber) continue;
     const message = SCM_REPOS[projectId]?.commits.find((c) => c.sha === commit)?.message ?? '';
-    if (/^(test|chore)(\(.*\))?:/.test(message)) continue;
+    if (!shipsCode(message)) continue;
     deployed = commit;
     const at = run.start_time - 1800;
     DEPLOY_MARKERS.push({

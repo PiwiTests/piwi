@@ -181,6 +181,42 @@ describe('a skipped test', () => {
   });
 });
 
+describe('a simulated run of staging', () => {
+  /** The requests a scenario makes, with staging's deploys answering the markers' list. */
+  async function deploysOf(id: string, deploys: Array<{ commit: string }>) {
+    const requests: Array<{ url: string; method?: string; body?: Record<string, unknown> }> = [];
+    const items = deploys.map((d) => ({ category: 'deploy', environment: 'staging', commit: d.commit }));
+    await streamSimulation(simulator, id, {
+      onRequest: (url, body, method) => requests.push({ url, method, body }),
+      answer: (url, method) => (url.endsWith('/markers') && method === 'GET' ? { items } : undefined),
+    });
+    const posted = requests.filter((r) => r.url.endsWith('/markers') && r.method === 'POST');
+    const setup = requests.findIndex((r) => r.url.endsWith('/setup'));
+    return { requests, posted, setup };
+  }
+
+  test('posts the deploy of the commit it builds when staging runs another, before the run starts', async () => {
+    const head = SCM_REPOS[1]!.simulatedHead!.sha;
+    const { requests, posted, setup } = await deploysOf('passing', [{ commit: 'aaaaaaa' }, { commit: 'bbbbbbb' }]);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.body).toMatchObject({
+      label: 'Staging deploy 3',
+      category: 'deploy',
+      environment: 'staging',
+      commit: head,
+    });
+    expect(requests.indexOf(posted[0]!)).toBeLessThan(setup);
+  });
+
+  test('posts none when staging already runs that commit, and a run of another environment none', async () => {
+    const head = SCM_REPOS[1]!.simulatedHead!.sha;
+    expect((await deploysOf('passing', [{ commit: head }])).posted).toEqual([]);
+    const integration = simulator.DEMO_SCENARIOS.find((s) => s.environment === 'integration')!;
+    const { requests } = await deploysOf(integration.id, []);
+    expect(requests.some((r) => r.url.endsWith('/markers'))).toBe(false);
+  });
+});
+
 describe('every scenario’s tests', () => {
   test('run against the host of its environment', () => {
     for (const scenario of simulator.DEMO_SCENARIOS) {
