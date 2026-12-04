@@ -4140,6 +4140,22 @@ export const SCM_REPOS = {
         files: [{ filename: 'src/lib/cart.ts', status: 'modified', additions: 22, deletions: 15 }],
       },
     ],
+    simulatedHead: {
+      sha: '7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f809',
+      message: 'fix: label the contact email field Email address again',
+      author: 'Riley Park',
+      date: '2025-04-25T10:15:00Z',
+      branch: 'main',
+      files: [
+        {
+          filename: 'src/components/ContactFields.vue',
+          status: 'modified',
+          additions: 2,
+          deletions: 1,
+          patch: `@@ -6,4 +6,5 @@\n       <option value="sms">Text message</option>\n     </select>\n-    <input id="checkout-email" type="email" aria-label="Contact email" />\n+    <label for="checkout-email">Email address</label>\n+    <input id="checkout-email" type="email" autocomplete="email" />\n   </fieldset>`,
+        },
+      ],
+    },
     pullRequests: CHECKOUT_PULL_REQUESTS,
   },
   2: {

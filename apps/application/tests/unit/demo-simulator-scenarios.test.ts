@@ -99,7 +99,7 @@ describe('the seed’s model', () => {
         scm: { commit: string; branch: string; author: string; commitMessage: string; remoteUrl: string };
         ci?: { buildNumber: string; jobName: string; buildUrl: string };
       };
-      const commit = repo.commits.find((c) => c.sha === scm.commit);
+      const commit = [repo.simulatedHead!, ...repo.commits].find((c) => c.sha === scm.commit);
       expect(commit, scenario.id).toBeDefined();
       expect(scm, scenario.id).toEqual({
         commit: commit!.sha,
@@ -113,6 +113,16 @@ describe('the seed’s model', () => {
       expect(Number(ci.buildNumber), scenario.id).toBeGreaterThan(DEMO_JOB_LATEST_BUILDS[ci.jobName]!);
       expect(ci.buildUrl, scenario.id).toBe(`${jenkinsJobUrl(ci.jobName)}${ci.buildNumber}/`);
     }
+  });
+
+  test('a run that names no commit builds the one after the seeded history', () => {
+    const repo = SCM_REPOS[1]!;
+    const head = repo.simulatedHead!;
+    expect(head.branch).toBe(repo.defaultBranch);
+    expect(Date.parse(head.date)).toBeGreaterThan(Date.parse(repo.commits[0]!.date));
+    expect(repo.commits.map((c) => c.sha)).not.toContain(head.sha);
+    const passing = simulator.DEMO_SCENARIOS.find((s) => s.id === 'passing')!.metadata() as { scm: { commit: string } };
+    expect(passing.scm.commit).toBe(head.sha);
   });
 
   test('a simulated run reports the seed’s Playwright and reporter versions', async () => {

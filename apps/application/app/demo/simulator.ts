@@ -880,10 +880,13 @@ function errorStop(title: string, error: string): number {
 /** The checkout project's repository, whose history the demo's source control serves. */
 const CHECKOUT_REPO = SCM_REPOS[DEMO_PROJECT_ID]!;
 
-/** A commit of the checkout repository's `main` by its short sha; the newest one without. */
+/**
+ * A commit of the checkout repository's `main` by its short sha; without one, the commit after the seeded history,
+ * which only simulated runs build.
+ */
 function checkoutCommit(short?: string) {
   const commits = CHECKOUT_REPO.commits.filter((c) => c.branch === CHECKOUT_REPO.defaultBranch);
-  const commit = short ? commits.find((c) => c.sha.startsWith(short)) : commits[0];
+  const commit = short ? commits.find((c) => c.sha.startsWith(short)) : CHECKOUT_REPO.simulatedHead;
   if (!commit) throw new Error(`demo simulator: no commit ${short} on the checkout repository's main`);
   return commit;
 }
@@ -913,7 +916,7 @@ function nextBuildNumber(job: string): string {
 }
 
 /**
- * A simulated run's metadata: the checkout commit it built (`commit`, a short sha of `main`; the newest without), with
+ * A simulated run's metadata: the checkout commit it built (`commit`, a short sha of `main`; without one, the commit only simulated runs build), with
  * its author and message, and the next build of the Jenkins job the seeded runs of `main` ran in.
  */
 function buildMetadata(
@@ -1294,10 +1297,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     speed: 15,
     workers: 3,
     environment: 'staging',
-    metadata: () =>
-      buildMetadata({
-        commit: 'a1b2c3d',
-      }),
+    metadata: () => buildMetadata(),
     // The PayPal checkout test waits `STUCK_HANG_MS` on its Pay click, the button disabled for good, then fails with
     // its seeded story's error: a failure, so it never becomes one of the passes a later stuck check reads.
     tests: () => {
@@ -1324,7 +1324,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     workers: 3,
     environment: 'local',
     metadata: () => {
-      const metadata = buildMetadata({ commit: 'a1b2c3d', ci: false });
+      const metadata = buildMetadata({ ci: false });
       const ref = `terminal-4242-${Date.now()}`;
       return {
         ...metadata,
@@ -1350,7 +1350,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'staging',
     metadata: () =>
       buildMetadata({
-        commit: 'ee12ab3',
+        commit: '0f1e2d3',
       }),
     tests: () => {
       const tests = baseTests();
@@ -1386,7 +1386,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     pausable: true,
     metadata: () =>
       buildMetadata({
-        commit: 'ee12ab3',
+        commit: '0f1e2d3',
       }),
     tests: () => baseTests(),
   },
@@ -1405,7 +1405,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'staging',
     metadata: () =>
       buildMetadata({
-        commit: 'ee12ab3',
+        commit: '0f1e2d3',
       }),
     tests: () => {
       const tests = baseTests();

@@ -323,6 +323,8 @@ export interface ScmRepo {
   defaultBranch: string;
   branches: string[];
   commits: ScmCommit[];
+  /** The commit after `commits` that the demo's simulated runs build: no seeded run has it. */
+  simulatedHead?: ScmCommit;
   pullRequests?: ScmPullRequest[];
 }
 
