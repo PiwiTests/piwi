@@ -16,6 +16,11 @@ in the command palette, opens `/trace`, where you drop the file or choose it. Yo
 one a stored trace opens in, with the time axis built from the trace alone when the trace records its test (a trace
 a test runner wrote does; one from `context.tracing` alone has no axis).
 
+<figure>
+  <img src="/screenshots/local-trace-file.png" alt="A trace file opened from this machine in the trace view: the file name in the header beside Open another and Import into a project, the time axis, the action list, the page after the failing assertion and its call">
+  <figcaption>A trace file read in the browser, on its failing assertion, with nothing uploaded.</figcaption>
+</figure>
+
 A test writes its trace with `trace: 'on'` or `'retain-on-failure'` in the Playwright config, under `test-results/`.
 
 ### What a file alone shows

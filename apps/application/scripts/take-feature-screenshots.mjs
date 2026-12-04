@@ -2344,6 +2344,30 @@ const localTraceScene = {
   },
 };
 
+/** The local traces page's image: the evidence trace read from this machine, its failing call selected, in light. */
+const localTraceFileScene = {
+  name: 'local-trace-file',
+  description: 'A trace file from this machine read in the trace view at /trace, its failing call selected',
+  tags: ['docs'],
+  out: 'docs',
+  colorScheme: 'light',
+  route: '/trace',
+  viewport: { width: 1280, height: 1240 },
+  async run({ page, settle, shoot }) {
+    await page.getByTestId('local-trace-drop').waitFor({ timeout: 60_000 });
+    await page
+      .getByTestId('local-trace-input')
+      .setInputFiles(join(__dirname, '..', 'tests', 'fixtures', 'trace-evidence-1.65.zip'));
+    await page.getByTestId('trace-failure-place').waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+    await settle();
+    // Selecting the action scrolls the panel to it: the image opens on the page's header.
+    await page.locator('#dashboard-panel-local-trace > [data-slot="body"]').evaluate((el) => el.scrollTo(0, 0));
+    await shoot();
+  },
+};
+
 /**
  * The trace view's Network tab on the checkout Pay timeout: the request list with its text and type filters, its sort
  * and its HAR download, then the quote request's drawer, its Copy as menu open.
@@ -11513,6 +11537,7 @@ const SCENES = [
   traceViewScene(390, '-mobile'),
   traceNetworkScene,
   localTraceScene,
+  localTraceFileScene,
   traceLocatorsScene,
   openTraceMenuScene,
   {
