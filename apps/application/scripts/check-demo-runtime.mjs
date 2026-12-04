@@ -1304,7 +1304,7 @@ async function checkDemoFlows(page) {
   await page.goto(`${ORIGIN}${BASE}test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`, {
     waitUntil: 'domcontentloaded',
   });
-  const selectedAction = page.getByRole('option', { selected: true });
+  const selectedAction = page.getByRole('treeitem', { selected: true });
   await selectedAction.waitFor({ timeout: 60000 }).catch(() => {});
   check(
     (await selectedAction.textContent().catch(() => ''))?.includes('Confirming total') === true,

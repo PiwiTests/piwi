@@ -37,7 +37,7 @@ test.describe('A local trace file', () => {
 
     // The page, rendered inline from the file.
     await page.getByRole('textbox', { name: 'Filter actions' }).fill('Confirm');
-    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    await page.getByRole('treeitem', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
     const pane = page.locator('[data-shot="trace-action-page"]');
     await pane.getByRole('button', { name: 'DOM' }).click();
     await pane.getByRole('button', { name: 'After', exact: true }).click();

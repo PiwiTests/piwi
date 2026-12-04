@@ -2292,7 +2292,7 @@ function traceViewScene(width, suffix) {
     route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace`,
     viewport: { width, height: wide ? 1240 : 2000 },
     async run({ page, settle, shoot }) {
-      await page.getByRole('option', { selected: true }).waitFor({ timeout: 60_000 });
+      await page.getByRole('treeitem', { selected: true }).waitFor({ timeout: 60_000 });
       await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
       await page.getByTestId('trace-call-title').waitFor({ timeout: 30_000 });
       await settle();

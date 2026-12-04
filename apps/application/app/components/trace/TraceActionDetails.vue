@@ -259,8 +259,8 @@ function onTabKey(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div data-shot="trace-action-details">
-    <div class="border-b border-default px-3 py-2">
+  <div class="flex flex-col" data-shot="trace-action-details">
+    <div class="shrink-0 border-b border-default px-2 py-1.5">
       <div
         ref="tabStrip"
         class="flex flex-wrap items-center gap-1"
@@ -290,7 +290,7 @@ function onTabKey(event: KeyboardEvent): void {
       </div>
     </div>
 
-    <div :id="panelId" class="p-3" role="tabpanel" :aria-labelledby="tabId(tab)">
+    <div :id="panelId" class="min-h-0 flex-1 overflow-y-auto p-2" role="tabpanel" :aria-labelledby="tabId(tab)">
       <TraceActionCall
         v-if="tab === 'call'"
         :action="action"

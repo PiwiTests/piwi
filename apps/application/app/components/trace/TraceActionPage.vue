@@ -8,7 +8,7 @@
  * page and names it. Above the page: its address at the moment shown and, in a trace of several pages, the pages open
  * then by browser context, the action's own marked; another page selects its last action by then (`select`). The DOM
  * finds and outlines the locator `locate` names (`located`), and the pane says whether it shows one to look in
- * (`locatable`).
+ * (`locatable`). From `sm` up the page fills the pane's height, which the parent sets; on a phone it is 28rem high.
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModel, TraceModelAction } from '~~/types/api';
@@ -251,7 +251,7 @@ const { copy, copied } = useCopy();
 
 <template>
   <div class="flex flex-col" data-shot="trace-action-page">
-    <div class="flex flex-wrap items-center gap-2 border-b border-default px-3 py-2">
+    <div class="flex flex-wrap items-center gap-2 border-b border-default px-2 py-1.5">
       <h2 class="text-sm font-semibold text-highlighted">Page</h2>
       <div
         v-if="views.length > 1"
@@ -288,7 +288,7 @@ const { copy, copied } = useCopy();
         @update:model-value="emit('update:phase', $event)"
       />
     </div>
-    <div class="space-y-3 p-3">
+    <div class="space-y-2 p-2 sm:flex sm:min-h-0 sm:flex-1 sm:flex-col sm:gap-2 sm:space-y-0">
       <div
         v-if="openPages.length"
         role="group"
@@ -377,18 +377,18 @@ const { copy, copied } = useCopy();
         :viewport="viewport"
         :title="shownTitle"
         :locate="locate"
-        stage-class="h-[28rem] lg:h-[32rem]"
+        stage-class="max-sm:h-[28rem] sm:min-h-0 sm:flex-1"
         @located="emit('located', $event)"
       />
       <template v-else-if="view === 'screenshot' && screenshot">
         <div
-          class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-elevated/40 sm:h-[28rem] lg:h-[32rem]"
+          class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-elevated/40 sm:min-h-0 sm:flex-1 sm:[container-type:size]"
         >
           <div class="relative w-full sm:w-auto sm:max-w-full">
             <img
               :src="screenshot"
               :alt="shownTitle"
-              class="block w-full cursor-zoom-in sm:max-h-[calc(28rem-2px)] sm:w-auto sm:max-w-full lg:max-h-[calc(32rem-2px)]"
+              class="block w-full cursor-zoom-in sm:max-h-[calc(100cqh-2px)] sm:w-auto sm:max-w-full"
               @click="lightbox = 0"
               @load="screenshotLoaded"
               @error="screenshotFailed"
@@ -425,7 +425,7 @@ const { copy, copied } = useCopy();
         v-else-if="view === 'aria' && tree"
         role="region"
         tabindex="0"
-        class="max-h-[32rem] overflow-auto rounded-md border border-default outline-none focus-visible:outline-2 focus-visible:outline-primary"
+        class="overflow-auto rounded-md max-sm:max-h-[28rem] sm:min-h-0 sm:flex-1 border border-default outline-none focus-visible:outline-2 focus-visible:outline-primary"
         :aria-label="shownTitle"
       >
         <MarkdownPreview :text="'```yaml\n' + tree + '\n```'" />
