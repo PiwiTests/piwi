@@ -81,7 +81,7 @@ export const EN_COPY = {
         },
         flaky: {
           title: 'Flaky tests, ranked by cost',
-          body: 'Tests that fail and then pass, ranked by the CI time their retries waste. Each row says what the test costs, how flaky it is and what to do about it.',
+          body: 'Tests that pass on a retry or flip between runs, ranked by the CI time their retries waste: a test that only flips wastes none. Each row says what the test costs, how flaky it is and what to do about it.',
           points: {
             wasted: 'The CI minutes its retries wasted, which set the order.',
             score: 'Its flaky score, from 0 to 100, from its retries and flips.',
@@ -103,7 +103,7 @@ export const EN_COPY = {
         },
         gaps: {
           title: 'What your tests miss',
-          body: 'The Test Map draws the app’s features from what the tests reach, then lists the tests that do not exist yet, ranked by exposure. One of them here: the tests still pass when POST /api/orders breaks.',
+          body: 'The Test Map draws the app’s features from what the tests reach, then lists the tests that do not exist yet, ranked by exposure. One of them here: a probe made ClickHouse fail behind GET /api/reports/revenue, the page did not handle it, and no test covers that state.',
         },
         combined: {
           title: 'Every suite, one ratio',
@@ -129,7 +129,7 @@ export const EN_COPY = {
         },
         reports: {
           title: 'Reports that send themselves',
-          body: 'A schedule sends a quality report to its channels every day, week or month, in English or French, and keeps each one here as a snapshot. **Weekly engineering report** is one; in this demo, nothing is sent.',
+          body: 'A schedule sends a quality report to its channels every day, week or month, in English or French, and keeps each one here as a snapshot. **Weekly engineering report** is one; its latest report went to its channels, though this demo sends no real email.',
         },
         issue: {
           title: 'Failures become tickets',
@@ -137,7 +137,7 @@ export const EN_COPY = {
         },
         personas: {
           title: 'See it as your team does',
-          body: '**Acting as** reloads the demo as one of seven seeded people, from an administrator to a stakeholder who can only read E2E Checkout. Each sees what their role allows.',
+          body: '**Acting as** reloads the demo as one of eight seeded people, from an administrator to a stakeholder who can only read E2E Checkout. Each sees what their role allows.',
         },
       },
     },
@@ -159,7 +159,7 @@ export const EN_COPY = {
         },
         alerts: {
           title: 'Alerts where you work',
-          body: 'A channel is where alerts go: email, a Slack or Microsoft Teams webhook, or a webhook of your own. A subscription then picks the projects and the events, such as a failed run, a new failure cluster or an environment incident.',
+          body: 'A channel is where alerts go: email, a Slack or Microsoft Teams webhook, or a webhook of your own. A subscription picks its projects and events: here **#checkout-alerts** gets E2E Checkout’s failed runs on main, new clusters and incidents, and **QA team** a digest across every project.',
         },
         setup: {
           title: 'What is switched on',

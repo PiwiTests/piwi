@@ -29,8 +29,16 @@
  * - `declaredMore: n`: the cluster's links end with *and n more named by its
  *   tests*.
  * - `lab`: the test's Flake Lab state (`#shared/flake-lab`'s `FlakeLabTestState`).
- * - `resources: 'leaky'`: the run's resource report names at least one leak.
- * - `incident: true`: the run is flagged as an environment incident.
+ * - `labArm: { failed, runs }`: the test's newest Flake Lab experiment ran its
+ *   first arm after the control that many times, failing that many as the test does.
+ * - `resources: 'leaky' | { leakedTests }`: the run's resource report names at
+ *   least one leak; with `leakedTests`, its leaks span that many tests.
+ * - `incident: true | { failed, executed }`: the run is flagged as an
+ *   environment incident; with counts, that many of that many tests failed.
+ * - `errorSays: string[]`: the execution's error, else the error of the
+ *   cluster's executions, holds each string.
+ * - `shards: { count, workers }`: the run ran on that many shards, each with
+ *   that many workers.
  * - `coverageGap: 'restarted' | 'unreachable'`: part of the run's server
  *   coverage is missing, for that reason: a backend restarted during the run,
  *   or was unreachable at its end.

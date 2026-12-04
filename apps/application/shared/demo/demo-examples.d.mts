@@ -23,7 +23,10 @@ export interface DemoExampleExpect {
     | 'inconclusive'
     | 'verified'
     | 'flaked-again';
-  resources?: 'leaky';
+  /** The test's newest Flake Lab experiment ran its first arm after the control `runs` times, failing `failed`. */
+  labArm?: { failed: number; runs: number };
+  /** The run's resource report names a leak; with `leakedTests`, its leaks span that many tests. */
+  resources?: 'leaky' | { leakedTests: number };
   /** The run is flagged as an incident; with counts, its failed and executed tests are these. */
   incident?: true | { failed: number; executed: number };
   /** The run holds errors Playwright reported outside its tests. */
@@ -38,6 +41,10 @@ export interface DemoExampleExpect {
   combinedCoverage?: { suites: number; filesWithoutData: number };
   supersededCoverage?: { branch: string; carried: string };
   insight?: 'divergence' | 'path-variation';
+  /** The execution's error, else the error of the cluster's executions, holds each string. */
+  errorSays?: string[];
+  /** The run ran on `count` shards, each with `workers` workers. */
+  shards?: { count: number; workers: number };
 }
 
 export interface DemoExample {
