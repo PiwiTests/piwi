@@ -1,7 +1,7 @@
 import { getDatabase } from '../../database';
 import { getStorageAnalysis } from '#shared/handlers/admin-storage';
 import { requireAuth } from '../../utils/auth';
-import { getDataLocation } from '../../utils/data-location';
+import { getDataLocation, getStorageSizeOnDisk } from '../../utils/data-location';
 import { instanceLimits } from '../../utils/operator-limits';
 import { storageQuotaState } from '../../utils/storage-quota';
 import type { StorageAnalysis } from '../../../types/api';
@@ -21,5 +21,11 @@ export default eventHandler(async (event): Promise<StorageAnalysis> => {
 
   const db = await getDatabase();
   const analysis = await getStorageAnalysis(db);
-  return { ...analysis, ...(await getDataLocation()), quota: await storageQuotaState(db), limits: instanceLimits() };
+  return {
+    ...analysis,
+    storageSizeOnDisk: await getStorageSizeOnDisk(),
+    ...getDataLocation(),
+    quota: await storageQuotaState(db),
+    limits: instanceLimits(),
+  };
 });

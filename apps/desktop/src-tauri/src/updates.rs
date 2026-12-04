@@ -380,7 +380,7 @@ pub async fn desktop_check_update(app: AppHandle) -> Result<UpdateStatus, String
 }
 
 /// Ask the endpoint for a newer version and park a found one for
-/// `desktop_install_update`.
+/// `desktop_install_update`; with none newer, drop the one parked earlier.
 async fn check(app: &AppHandle) -> Result<UpdateStatus, String> {
     if !is_supported(app) {
         return Ok(UpdateStatus::bare("unsupported"));
@@ -408,7 +408,10 @@ async fn check(app: &AppHandle) -> Result<UpdateStatus, String> {
                 .replace(update);
             Ok(status)
         }
-        None => Ok(UpdateStatus::bare("uptodate")),
+        None => {
+            app.state::<PendingUpdate>().0.lock().unwrap().take();
+            Ok(UpdateStatus::bare("uptodate"))
+        }
     }
 }
 
