@@ -23,9 +23,6 @@ export function getDataLocation(): DataLocation {
   return { databaseLocation, storageLocation };
 }
 
-/** The walk of each storage folder under way: requests that arrive during one wait for it, rather than walk again. */
-const walks = new Map<string, Promise<number>>();
-
 /**
  * Bytes under the storage folder, measured on disk; null for a remote store (S3) or storage that cannot be opened.
  * The size can exceed the tracked total when untracked files linger. Walking every file takes minutes on a folder of
@@ -39,12 +36,5 @@ export async function getStorageSizeOnDisk(): Promise<number | null> {
     // An S3 configuration missing its bucket or region opens no storage: nothing to measure.
     root = null;
   }
-  if (root === null) return null;
-
-  let walk = walks.get(root);
-  if (!walk) {
-    walk = getDirectorySize(root).finally(() => walks.delete(root));
-    walks.set(root, walk);
-  }
-  return walk;
+  return root === null ? null : getDirectorySize(root);
 }

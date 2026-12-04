@@ -7,8 +7,8 @@ import { S3StorageAdapter } from '../../server/storage/s3';
 import type { StorageAdapter } from '../../server/storage/types';
 
 /**
- * `GET /api/admin/storage` measures the storage folder on disk for local storage, once for the requests that arrive
- * during a walk, and walks nothing on S3, whose `storageSizeOnDisk` is null. `GET /api/admin/stats` names where the
+ * `GET /api/admin/storage` measures the storage folder on disk for local storage, and walks nothing on S3, whose
+ * `storageSizeOnDisk` is null. `GET /api/admin/stats` names where the
  * data lives and walks nothing.
  */
 
@@ -69,20 +69,6 @@ describe('GET /api/admin/storage', () => {
     expect(answer.storageLocation).toBe(resolve(folder));
     expect(answer).toMatchObject({ trackedTotal: 7 });
     expect(walked).toEqual([resolve(folder)]);
-  });
-
-  test('walks the folder once for the requests that arrive during a walk, and again for a later one', async () => {
-    writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
-    useLocalStorage();
-
-    const answers = await Promise.all([storageRoute({}), storageRoute({})]);
-
-    expect(answers.map((a) => a.storageSizeOnDisk)).toEqual([1234, 1234]);
-    expect(walked).toHaveLength(1);
-
-    writeFileSync(join(folder, 'other.html'), 'x'.repeat(6));
-    expect((await storageRoute({})).storageSizeOnDisk).toBe(1240);
-    expect(walked).toHaveLength(2);
   });
 
   test('walks nothing on S3, and reports no size on disk', async () => {
