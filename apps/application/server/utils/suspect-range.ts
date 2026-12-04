@@ -1,7 +1,6 @@
 /**
  * The range a run's suspect lines read, from its regression context: from the last green run's commit to the run's,
- * or for a run of a deployed environment between their deployed commits. Pure, so the demo reads its range by the
- * same rule.
+ * or for a run of a deployed environment between their deployed commits. The server and the demo both read it.
  */
 import type { SuspectLinesKnown, SuspectLinesReason } from '#shared/suspect-lines';
 import type { RegressionContextResult } from './regression-context';

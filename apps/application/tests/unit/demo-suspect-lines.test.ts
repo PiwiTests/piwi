@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { canonicalCoverageFile, decodeFunctionRanges, decodeLineRanges } from '@piwitests/core/coverage';
 import { FAILURE_STORIES, SCM_REPOS, sourceText, storyCoverageFiles } from '#shared/demo/failure-stories.mjs';
 import { DEMO_EXAMPLES } from '#shared/demo/demo-examples.mjs';
+import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
 import * as scene from '../../scripts/lib/suspect-lines-scene.mjs';
 import * as coverageScene from '../../scripts/lib/coverage-scene.mjs';
 
@@ -247,9 +248,10 @@ describe('demo suspect lines', () => {
     }
   });
 
-  test("the cluster's context lists them, puts their files first, and names the head the card marks them on", async () => {
+  test("the cluster's context lists them, and puts their files first when it diffs the range they were read on", async () => {
     const { getClusterContext } = await import('~~/app/demo/api/diagnosis-context');
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
+    const sameDiff: string[] = [];
     for (const story of covered) {
       const answer = await demoClusterSuspectLines(db, story.clusterId);
       const context = await getClusterContext(db, story.clusterId);
@@ -258,9 +260,15 @@ describe('demo suspect lines', () => {
       expect('suspectLines' in context.coverage ? context.coverage.suspectLines : undefined).toMatchObject({
         suspects: answer.suspects.length,
       });
-      expect(context.scmChanges?.files[0]?.filename).toBe(answer.suspects[0]!.path);
-      expect(answer.range!.to.startsWith(context.coverage.scm!.range!.to)).toBe(true);
+      // The context diffs the first-seen run's range, as the server's does.
+      if (answer.range!.to.startsWith(context.coverage.scm!.range!.to)) {
+        sameDiff.push(story.key);
+        expect(context.scmChanges?.files[0]?.filename, story.key).toBe(answer.suspects[0]!.path);
+      } else {
+        expect(section?.markdown, story.key).toContain('of another range than these lines');
+      }
     }
+    expect(sameDiff.length).toBeGreaterThan(0);
   });
 
   test('the screenshot scenes serve what the demo answers', async () => {
@@ -272,10 +280,13 @@ describe('demo suspect lines', () => {
     expect(await demoExecutionSuspectLines(db, scene.SUSPECT_SCENE_EXECUTION.id)).toEqual(
       scene.SUSPECT_SCENE_EXECUTION.answer,
     );
-    const context = await getClusterContext(db, scene.SUSPECT_SCENE_CLUSTER.id);
-    const shown = scene.withSceneChanges({ coverage: { scm: null } });
-    expect(shown.scmChanges).toEqual(context.scmChanges);
-    expect(shown.coverage.scm.range).toEqual(context.coverage.scm?.range);
+    // The modal story's cluster, and the button story's, which the coverage hint's scene opens.
+    for (const id of [scene.SUSPECT_SCENE_CLUSTER.id, DEMO_CLUSTERS['button-strict-mode']]) {
+      const context = await getClusterContext(db, id);
+      const shown = scene.withSceneChanges({ coverage: { scm: null } }, id);
+      expect(shown.scmChanges, `cluster ${id}`).toEqual(context.scmChanges);
+      expect(shown.coverage.scm.range, `cluster ${id}`).toEqual(context.coverage.scm?.range);
+    }
   });
 
   test('the Coverage section scenes serve what the demo answers', async () => {

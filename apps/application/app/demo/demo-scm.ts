@@ -184,21 +184,25 @@ export function getDemoChangesSince(projectId: number, baselineSha: string | nul
 }
 
 /**
- * The changes of the commits after `fromSha` up to `toSha`, newest first, as a provider compares them: on the default
- * branch (and the commit simulated runs build after it), or on the pull request branch `toSha` is on, down to the
- * branch's first commit when `fromSha` is not on it. Null when the history holds no such range.
+ * The changes of the commits after `fromSha` up to `toSha`, oldest first, as a provider compares them: on the default
+ * branch (and the commit simulated runs build after it), or on the pull request branch `toSha` is on. A revision names
+ * a commit by its full SHA or any prefix of seven characters or more; with `fromSha` not on that history, every commit
+ * of it up to `toSha`. Null when the history holds no `toSha`, or `fromSha` is newer.
  */
 export function getDemoChangesBetween(projectId: number, fromSha: string, toSha: string): ScmChanges | null {
   const proj = getDemoScmProject(projectId);
   if (!proj) return null;
-  const is = (sha: string) => (c: DemoCommit) => c.sha === sha || shortSha(c.sha) === sha;
+  const is = (revision: string) => {
+    const prefix = revision.trim().toLowerCase();
+    return (c: DemoCommit) => prefix.length >= 7 && c.sha.startsWith(prefix);
+  };
   const pull = proj.pullRequestCommits.find(is(toSha));
   const history = pull
     ? proj.pullRequestCommits.filter((c) => c.branch === pull.branch)
     : [...(proj.simulatedHead ? [proj.simulatedHead] : []), ...proj.commits];
   const to = history.findIndex(is(toSha));
   const from = history.findIndex(is(fromSha));
-  if (to < 0 || (!pull && from < 0) || (from >= 0 && from < to)) return null;
+  if (to < 0 || (from >= 0 && from < to)) return null;
   return aggregateCommits(history.slice(to, from < 0 ? history.length : from));
 }
 

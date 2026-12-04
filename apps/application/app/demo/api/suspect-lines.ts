@@ -20,7 +20,7 @@ import {
 } from '#shared/suspect-lines';
 import { eq } from 'drizzle-orm';
 import type { DrizzleDB } from '#shared/handlers/db';
-import { deployedChanges } from '#shared/handlers/deployed-changes';
+import { deployedChanges, deployedEnvironmentOf } from '#shared/handlers/deployed-changes';
 import { resolveFallbackBranch } from '#shared/handlers/baseline-scope';
 import { buildCommitRange } from '#shared/utils/run-metadata';
 import { projects } from '~~/server/database/schema';
@@ -28,14 +28,19 @@ import { selectBaselineRun } from '~~/server/utils/branch-baseline';
 import { resolveRunBranch } from '~~/server/utils/run-branch';
 import type { RunMetadata } from '~~/server/utils/run-json-types';
 import { FALLBACK_DEFAULT_BRANCH, normalizeGitUrl } from '~~/server/utils/scm/git-url';
-import { suspectRangeOf, type SuspectRange } from '~~/server/utils/suspect-range';
+import { suspectRangeOf } from '~~/server/utils/suspect-range';
+import type { ScmChanges } from '~~/server/utils/scm/ScmProvider';
 import { getDemoChangesBetween } from '../demo-scm';
 
+/** The commit a run built, from its metadata. */
+const runCommit = (run: Pick<SuspectRun, 'metadata'>) => (run.metadata as RunMetadata | null)?.scm?.commit ?? null;
+
 /**
- * The range of a run's suspect lines by the server's rule, from the demo's baseline: the last green run the baseline
- * ladder picks, on the run's branch or the one it forked from, with the project's stored default branch.
+ * A run's regression context as the server computes it, from the demo's baseline: the last green run the baseline
+ * ladder picks, on the run's branch or the one it forked from, with the project's stored default branch; the commit
+ * range from that run's commit to this one's, and for a run of a deployed environment the deploys between them.
  */
-async function demoRange(db: DrizzleDB, run: SuspectRun): Promise<SuspectRange> {
+export async function demoRegression(db: DrizzleDB, run: SuspectRun) {
   const metadata = run.metadata as RunMetadata | null;
   const branch = run.branch ?? resolveRunBranch(metadata);
   const [project] = await db
@@ -50,11 +55,11 @@ async function demoRange(db: DrizzleDB, run: SuspectRun): Promise<SuspectRange> 
     environment: run.environment,
     fallbackBranch: fallback.branch,
   });
-  if (!selection) return suspectRangeOf({ hasGreen: false });
+  if (!selection) return { hasGreen: false as const };
   const lastGreen = selection.run;
   const greenMetadata = lastGreen.metadata as RunMetadata | null;
   const lastGreenCommit = greenMetadata?.scm?.commit ?? null;
-  const currentCommit = metadata?.scm?.commit ?? null;
+  const currentCommit = runCommit(run);
   const repositoryUrl = normalizeGitUrl(metadata?.scm?.remoteUrl ?? greenMetadata?.scm?.remoteUrl ?? null);
   const deployed =
     run.environmentId != null
@@ -70,19 +75,19 @@ async function demoRange(db: DrizzleDB, run: SuspectRun): Promise<SuspectRange> 
           lastGreen,
         )
       : null;
-  return suspectRangeOf({
-    hasGreen: true,
+  return {
+    hasGreen: true as const,
     lastGreenRunId: lastGreen.id,
     lastGreenCommit,
     currentCommit,
     commitRange: buildCommitRange(repositoryUrl, lastGreenCommit, currentCommit),
     deployed,
-  });
+  };
 }
 
 /** The suspect lines of failing executions of one run, over the range the server reads, in the demo's history. */
 async function joinDemoChanges(db: DrizzleDB, run: SuspectRun, failingIds: number[]): Promise<SuspectLinesAnswer> {
-  const range = await demoRange(db, run);
+  const range = suspectRangeOf(await demoRegression(db, run));
   if ('reason' in range) return unavailableSuspectLines(range.reason, range.known);
   const known = {
     range: { from: range.from, to: range.to },
@@ -110,4 +115,23 @@ export async function demoClusterSuspectLines(db: DrizzleDB, clusterId: number):
   const target = await clusterSuspectTarget(db, clusterId);
   if (target.reason) return { ...unavailableSuspectLines(target.reason), runId: target.runId };
   return { ...(await joinDemoChanges(db, target.run, target.failingIds)), runId: target.run.id };
+}
+
+/**
+ * A failure cluster's suspect lines joined with the changes of `range` its diagnosis context diffs, as the server's
+ * `clusterSuspectLinesForChanges`: when the cluster's newest covered run built `range.to` outside a deployed
+ * environment; else the cluster's own suspect lines.
+ */
+export async function demoClusterSuspectLinesForChanges(
+  db: DrizzleDB,
+  clusterId: number,
+  changes: ScmChanges,
+  range: { from: string; to: string },
+): Promise<ClusterSuspectLinesAnswer> {
+  const target = await clusterSuspectTarget(db, clusterId);
+  if (target.reason) return { ...unavailableSuspectLines(target.reason), runId: target.runId };
+  if (runCommit(target.run) !== range.to || (await deployedEnvironmentOf(db, target.run.environmentId))) {
+    return demoClusterSuspectLines(db, clusterId);
+  }
+  return { ...(await joinSuspectChanges(db, target.run, target.failingIds, changes, { range })), runId: target.run.id };
 }

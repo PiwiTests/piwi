@@ -57,7 +57,7 @@ import type { ContextSection, DiagnosisContextCoverage, ScmChanges } from '~~/ty
 import { getDemoScmProject, getDemoChangesBetween, getDemoChangesForShas, getDemoDefaultRange } from '../demo-scm';
 import { suspectLinesContext } from '#shared/suspect-lines';
 import { storyByClusterId } from '#shared/demo/failure-stories.mjs';
-import { demoClusterSuspectLines } from './suspect-lines';
+import { demoClusterSuspectLines, demoClusterSuspectLinesForChanges, demoRegression } from './suspect-lines';
 import { coverageDivergenceContext } from '#shared/handlers/coverage-insights';
 import { environmentContextSection } from '#shared/handlers/environment-context';
 
@@ -548,16 +548,39 @@ async function locatorHealingMd(
 // ── SCM sections (canned) ────────────────────────────────────────────────────
 
 /**
- * The range a baseline diff compares, full SHAs: the one the cluster's suspect lines read (from its last green run's
- * commit to its run's), else the canned history's oldest to newest; a pinned baseline replaces its start.
+ * The range the cluster's diagnosis diffs, full SHAs, as the server's: the commit range of its first-seen run from the
+ * last green run's commit, a pinned baseline replacing its start, or from the pinned baseline to the run's commit with
+ * no green run. With neither, the canned history's oldest to newest commit.
  */
-function scmRangeFor(
+async function scmRangeFor(
+  db: DrizzleDB,
   projectId: number,
-  suspectRange: { from: string; to: string } | undefined,
+  firstSeenRunId: number | null,
   baseCommit: string | null,
-): { from: string; to: string } | null {
-  const range = suspectRange ?? getDemoDefaultRange(projectId);
-  return range ? { from: baseCommit || range.from, to: range.to } : null;
+): Promise<{ from: string; to: string } | null> {
+  const [run] = firstSeenRunId
+    ? await db
+        .select({
+          id: testRuns.id,
+          projectId: testRuns.projectId,
+          status: testRuns.status,
+          startTime: testRuns.startTime,
+          environment: testRuns.environment,
+          environmentId: testRuns.environmentId,
+          branch: testRuns.branch,
+          metadata: testRuns.metadata,
+        })
+        .from(testRuns)
+        .where(eq(testRuns.id, firstSeenRunId))
+    : [];
+  const regression = run ? await demoRegression(db, run) : null;
+  const pinned = baseCommit?.trim() || null;
+  if (regression?.hasGreen && regression.commitRange) {
+    return { from: pinned ?? regression.commitRange.fromSha, to: regression.commitRange.toSha };
+  }
+  const commit = (run?.metadata as { scm?: { commit?: string } } | null)?.scm?.commit;
+  if (pinned && commit) return { from: pinned, to: commit };
+  return getDemoDefaultRange(projectId);
 }
 
 function scmChangesFor(
@@ -805,11 +828,15 @@ async function assemble(
   push(section('priorDiagnosis', 'Prior Assessment', await priorDiagnosisMd(db, cluster.id)));
 
   // SCM (canned)
-  const suspects = await demoClusterSuspectLines(db, cluster.id);
-  const scmRange = opts.selectedShas.length ? null : scmRangeFor(projectId, suspects.range, opts.baseCommit);
+  const scmRange = opts.selectedShas.length
+    ? null
+    : await scmRangeFor(db, projectId, cluster.firstSeenRunId, opts.baseCommit);
   const scmChanges = scmChangesFor(projectId, scmRange, opts.selectedShas);
   if (scmChanges && scmChanges.files.length) {
-    // The changed lines the failing tests ran, with their files first.
+    // The changed lines the failing tests ran, with their files first when they were read on this diff.
+    const suspects = scmRange
+      ? await demoClusterSuspectLinesForChanges(db, cluster.id, scmChanges, scmRange)
+      : await demoClusterSuspectLines(db, cluster.id);
     if (suspects.available) {
       const context = suspectLinesContext(suspects, scmChanges.files, shortRange(scmRange));
       scmChanges.files = context.files;

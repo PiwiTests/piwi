@@ -85,17 +85,20 @@ export const SUSPECT_SCENE_EXECUTION = {
 };
 
 /**
- * The cluster's diagnosis context with the demo's What changed: the commits
- * of the range, their files with the suspect's first, and the range.
+ * A project 3 cluster's diagnosis context with the demo's What changed, as the server diffs it: the range of the
+ * cluster's first-seen run, which built its story's suspect commit, from the oldest commit its last green run built.
+ * The suspect lines were read on another range (the newest covered run's deploys), so the files keep their order.
  */
-export function withSceneChanges(context) {
-  const files = inRange.flatMap((c) => c.files);
-  files.sort((a, b) => Number(b.filename === suspect(0).path) - Number(a.filename === suspect(0).path));
+export function withSceneChanges(context, clusterId = SUSPECT_SCENE_CLUSTER.id) {
+  const story = FAILURE_STORIES.find((s) => s.clusterId === clusterId);
+  const to = commits.findIndex((c) => c.sha === story.suspectSha);
+  const range = commits.slice(to, -1);
+  const files = range.flatMap((c) => c.files);
   return {
     ...context,
     scmChanges: {
       // Oldest first, as the providers list a range's commits.
-      commits: inRange.map((c) => ({ sha: c.sha, message: c.message })).reverse(),
+      commits: range.map((c) => ({ sha: c.sha, message: c.message })).reverse(),
       files,
       patchesOmitted: false,
     },
@@ -107,14 +110,14 @@ export function withSceneChanges(context) {
         hasCommitRange: true,
         baseCommitUsed: null,
         provider: 'github',
-        commitsCount: inRange.length,
+        commitsCount: range.length,
         filesCount: files.length,
         patchedFilesCount: files.filter((f) => f.patch).length,
         patchesOmitted: false,
         patchesTruncated: false,
         baselineKind: 'run-green',
         error: null,
-        range: { from: SUSPECT_SCENE_RANGE.from.slice(0, 7), to: SUSPECT_SCENE_RANGE.to.slice(0, 7) },
+        range: { from: commits.at(-1).sha.slice(0, 7), to: story.suspectSha.slice(0, 7) },
       },
     },
   };
