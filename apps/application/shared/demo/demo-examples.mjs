@@ -594,6 +594,15 @@ export const DEMO_EXAMPLES = [
     expect: { project: { id: 5, name: 'web-dashboard' } },
   },
   {
+    id: 'reuse-forecast-checkout',
+    doc: 'features/reuse-forecast',
+    title: 'E2E Checkout › its pass reuse forecast',
+    shows:
+      'The flaky discount test retried on code an earlier pass had run unchanged, and the Pay button timeouts failed on it.',
+    route: '/projects/1/selections',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
+  },
+  {
     id: 'trace-view-pay-timeout',
     doc: 'features/trace-view',
     title: 'E2E Checkout › the trace of a Pay button timeout',
