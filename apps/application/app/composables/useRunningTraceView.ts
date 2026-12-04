@@ -9,7 +9,7 @@ const READ_GIVEN_UP_MS = 20_000;
 
 /**
  * What the trace view of a running test shows: the attempt it last read, its title, its model, and the source its
- * panes read, a new one each time the trace grew, a call runs on or the source changed, so the details and the
+ * panes read, a new one each time the trace grew, its call log too, or the source changed, so the details and the
  * requests of a call that went on are read again.
  */
 export interface RunningTraceShown {
@@ -19,6 +19,8 @@ export interface RunningTraceShown {
   source: TraceSource;
   /** The source it was read from, which a new connection replaces. */
   from: TraceSource;
+  /** What grew of the trace when it was read (`grown`). */
+  grown: string;
 }
 
 /** The HTTP status of a failed read, when it has one. */
@@ -29,10 +31,10 @@ function statusOf(error: unknown): number | null {
   return typeof status === 'number' ? status : null;
 }
 
-/** What changes as a trace grows: its actions, those that ended, its events and its errors. */
-function grown(model: TraceModel): string {
+/** What changes as a trace grows: its actions, those that ended, its events, its errors and its call log's lines. */
+function grown(model: TraceModel, logLines: number | undefined): string {
   const ended = model.actions.filter((action) => action.end !== undefined).length;
-  return `${model.actions.length}:${ended}:${model.events.length}:${model.errors.length}`;
+  return `${model.actions.length}:${ended}:${model.events.length}:${model.errors.length}:${logLines ?? 0}`;
 }
 
 /**
@@ -68,24 +70,26 @@ export function useRunningTraceView(options: {
     readingSince = started;
     try {
       const answer = await source.model();
-      if (options.attempt() !== now || options.source() !== source) return;
+      // A read given up on, a newer one begun since, or another test or connection: its answer is dropped.
+      if (readingSince !== started || options.attempt() !== now || options.source() !== source) return;
       refusedBefore = false;
       if (answer.status === 'ok' && answer.model) {
         const before = shown.value?.attempt === now ? shown.value : null;
-        const running = answer.model.actions.some((action) => action.end === undefined);
-        if (!before || before.from !== source || running || grown(before.model) !== grown(answer.model)) {
+        const grew = grown(answer.model, answer.logLines);
+        if (!before || before.from !== source || before.grown !== grew) {
           shown.value = {
             attempt: now,
             title: options.title(),
             model: answer.model,
             source: { ...source },
             from: source,
+            grown: grew,
           };
         }
         said.value = answer.note ?? null;
       }
     } catch (error) {
-      if (options.attempt() !== now) return;
+      if (readingSince !== started || options.attempt() !== now) return;
       const refused = statusOf(error) === 409;
       if (!refused || refusedBefore) said.value = errorMessage(error);
       refusedBefore = refused;

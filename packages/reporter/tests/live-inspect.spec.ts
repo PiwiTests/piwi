@@ -46,6 +46,7 @@ interface Inner {
   traceBytes: number;
   tracePosting: boolean;
   traceResumeAt: number;
+  readSecrets(): Promise<string[] | null>;
   pumpTrace(): void;
   caughtUp: boolean;
   counts: Map<string, number>;
@@ -422,10 +423,13 @@ describe('the trace lines of the trace view', () => {
       await vi.waitFor(() => expect(posts).toHaveLength(count));
       await vi.waitFor(() => expect(inner(inspect).tracePosting).toBe(false));
     };
-    // Not answered: the same lines go again.
+    // Not answered: the same lines go again as they went, though the file gained one since.
     await pump(1);
+    fs.appendFileSync(files[0]!, `${JSON.stringify({ type: 'log', callId: 'call@1', message: 'waiting' })}\n`);
+    await inner(inspect).read();
     await pump(2);
     expect(traceLines(posts)[1]!.at).toEqual(traceLines(posts)[0]!.at);
+    expect(traceLines(posts)[1]!.text).toBe(traceLines(posts)[0]!.text);
     // The next file, to a full instance: nothing goes until it was left a while.
     await pump(3);
     inner(inspect).pumpTrace();
@@ -439,6 +443,18 @@ describe('the trace lines of the trace view', () => {
     inner(inspect).pumpTrace();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(posts).toHaveLength(5);
+    await inspect.close();
+  });
+
+  it('go on with the secrets read last while a read of the page’s fails', async () => {
+    const { dir, files } = attempt();
+    const { inspect, posts } = inspectOf(closedPage(), { trace: true });
+    inner(inspect).source = { dir, base: BASE, files: async () => files, own: null };
+    inner(inspect).readSecrets = async () => null;
+    await inner(inspect).read();
+    inner(inspect).pumpTrace();
+    await vi.waitFor(() => expect(traceLines(posts).length).toBeGreaterThan(0));
+    expect(posts.some((post) => typeof post === 'object' && 'refused' in post)).toBe(false);
     await inspect.close();
   });
 

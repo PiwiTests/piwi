@@ -93,8 +93,9 @@ import { callMethod, internalCall } from './quiet-capture.js';
  *   ARIA snapshot or screenshot; each string hidden with the attempt's secrets the snapshots use, read again each read),
  *   from each file's start, in a stream of this Inspect's (`stream`): a file's in order, the files in turn,
  *   `MAX_LIVE_TRACE_DATA` bytes a message, one in flight, each after one wait for the budget. One the instance did not
- *   answer goes again; one it refused stops the lines, the viewers hearing why, but for a full instance, which is asked
- *   again `TRACE_FULL_WAIT_MS` later. `MAX_LIVE_TRACE_BYTES` of them at most, past which the viewers hear why.
+ *   answer goes again as it was; one it refused stops the lines, the viewers hearing why, but for a full instance,
+ *   which is asked again `TRACE_FULL_WAIT_MS` later. `MAX_LIVE_TRACE_BYTES` of them at most, past which the viewers
+ *   hear why. A read of the page's secrets that fails leaves the secrets read last.
  */
 
 /** How often the trace is read for new snapshots while Inspect is open. */
@@ -410,16 +411,18 @@ interface Source {
   own: OwnTrace | null;
 }
 
-/** A file's trace lines that wait to go, and how many bytes of its lines went before them. */
+/**
+ * A file's trace lines that wait to go, how many bytes of its lines went before them, and the message posted of them
+ * the instance did not answer, which goes again as it was.
+ */
 interface TraceOut {
   sent: number;
   lines: string[];
+  unanswered: { data: Buffer; count: number } | null;
 }
 
 /** Why no more of a test's trace lines go, as a viewer reads it. */
 const TRACE_TOO_LARGE = `The trace view has the test's trace up to ${MAX_LIVE_TRACE_BYTES / 1024 / 1024} MB of it: open the stored trace once the test ends.`;
-const TRACE_UNREAD_SECRETS =
-  "The trace view has the test's trace up to here: its page's secret fields could not be read, so no more of it is sent.";
 const TRACE_REFUSED =
   "The trace view has the test's trace up to here: the instance took no more of it. Open the stored trace once the test ends.";
 /** How long a full instance is left before trace lines are posted to it again. */
@@ -489,6 +492,8 @@ export class LiveInspect {
   private readonly traceCleaner = new LiveTraceCleaner();
   private readonly traceStream = ++lastTraceStream;
   private traceBytes = 0;
+  /** Whether the trace lines' cleaner has the secrets read from the attempt's pages. */
+  private traceKnown = false;
   /** Why no more of the test's trace lines go, and how many times it may still be posted; null while they go. */
   private traceRefusal: { why: string; tries: number } | null = null;
   private tracePosting = false;
@@ -613,25 +618,27 @@ export class LiveInspect {
     const source = this.source;
     if (!source) return false;
     let behind = false;
-    // The lines go hidden with the secrets the snapshots use, read again as they are.
-    let traced = this.link.trace && !this.traceRefusal;
+    // The lines go hidden with the secrets the snapshots use, read again as they are: those read last while a read
+    // fails, the values the attempt knows before any.
+    const traced = this.link.trace && !this.traceRefusal;
     if (traced) {
       const secrets = await this.readSecrets();
-      if (secrets) this.traceCleaner.know(secrets);
-      else {
-        this.refuseTrace(TRACE_UNREAD_SECRETS);
-        traced = false;
-      }
+      if (secrets) {
+        this.traceCleaner.know(secrets);
+        this.traceKnown = true;
+      } else if (!this.traceKnown) this.traceCleaner.know(knownSecrets());
     }
     for (const file of await source.files()) {
       const networkFile = file.replace(/\.trace$/, '.network');
       const network = this.tail(networkFile, MAX_NETWORK_LINE);
       const networkKey = traced ? liveTraceFileOf(path.basename(networkFile), source.base) : null;
+      // The requests' lines are cleaned after the actions' of the same read, which teach what the calls typed.
+      const networkLines: string[] = [];
       for (let i = 0; i < MAX_READS_A_TURN && !this.closed; i++) {
         for (const line of await network.read()) {
           if (typeof line !== 'string') continue;
           if (line.startsWith(RESOURCE_LINE)) this.takeResource(line);
-          if (networkKey) this.takeTraceLine(networkKey, line);
+          if (networkKey) networkLines.push(line);
         }
         if (!network.behind) break;
       }
@@ -646,6 +653,7 @@ export class LiveInspect {
         }
         if (!trace.behind) break;
       }
+      if (networkKey) for (const line of networkLines) this.takeTraceLine(networkKey, line);
       behind ||= network.behind || trace.behind;
     }
     return behind;
@@ -872,7 +880,7 @@ export class LiveInspect {
     this.traceBytes += bytes;
     let out = this.traceOut.get(file);
     if (!out) {
-      out = { sent: 0, lines: [] };
+      out = { sent: 0, lines: [], unanswered: null };
       this.traceOut.set(file, out);
     }
     out.lines.push(shown);
@@ -911,8 +919,8 @@ export class LiveInspect {
 
   /**
    * Post the trace lines that wait, a file's in order and the files in turn, `MAX_LIVE_TRACE_DATA` bytes a message at
-   * most, one message in flight, each after one wait for the budget: one the instance did not answer goes again next
-   * turn, a full instance is asked again `TRACE_FULL_WAIT_MS` later, and any other refusal stops the lines.
+   * most, one message in flight, each after one wait for the budget: one the instance did not answer goes again as it
+   * was next turn, a full instance is asked again `TRACE_FULL_WAIT_MS` later, and any other refusal stops the lines.
    */
   private pumpTrace(): void {
     if (this.closed || this.tracePosting || Date.now() < this.traceResumeAt) return;
@@ -920,19 +928,23 @@ export class LiveInspect {
     const entry = this.nextTraceFile();
     if (!entry) return;
     const [file, out] = entry;
-    let size = 0;
-    let count = 0;
-    for (const line of out.lines) {
-      const bytes = Buffer.byteLength(line) + 1;
-      if (count > 0 && size + bytes > MAX_LIVE_TRACE_DATA) break;
-      size += bytes;
-      count += 1;
+    if (!out.unanswered) {
+      let size = 0;
+      let count = 0;
+      for (const line of out.lines) {
+        const bytes = Buffer.byteLength(line) + 1;
+        if (count > 0 && size + bytes > MAX_LIVE_TRACE_DATA) break;
+        size += bytes;
+        count += 1;
+      }
+      const data = Buffer.from(`${out.lines.slice(0, count).join('\n')}\n`);
+      if (data.length > MAX_LIVE_TRACE_DATA) {
+        out.lines.splice(0, 1);
+        return this.pumpTrace();
+      }
+      out.unanswered = { data, count };
     }
-    const data = Buffer.from(`${out.lines.slice(0, count).join('\n')}\n`);
-    if (data.length > MAX_LIVE_TRACE_DATA) {
-      out.lines.splice(0, 1);
-      return this.pumpTrace();
-    }
+    const { data, count } = out.unanswered;
     this.tracePosting = true;
     void (async () => {
       const wait = this.link.budget.wait();
@@ -953,6 +965,7 @@ export class LiveInspect {
         this.refuseTrace(TRACE_REFUSED);
         return false;
       }
+      out.unanswered = null;
       out.lines.splice(0, count);
       out.sent += data.length;
       this.traceLast = file;

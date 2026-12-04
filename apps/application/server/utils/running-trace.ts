@@ -55,6 +55,13 @@ export function runningTraceOf(parsed: ParsedTraceData, network: TraceResourceSn
   return { parsed, network, model };
 }
 
+/** How many call log lines a running test's trace holds so far: they grow while a call waits. */
+export function runningTraceLogLines(read: RunningTraceRead): number {
+  let lines = 0;
+  for (const action of read.parsed.actions) lines += action.log?.length ?? 0;
+  return lines;
+}
+
 /** One action of a running test's trace so far in detail, as a stored trace's `trace-action` answers it. */
 export function runningTraceAction(read: RunningTraceRead, id: string): Promise<TraceActionResponse> {
   return buildTraceActionDetails(read.parsed, read.model, id, { stacks: null, readSource: async () => null });

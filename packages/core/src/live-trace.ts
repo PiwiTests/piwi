@@ -76,6 +76,27 @@ export const TRACE_TYPING_METHODS: ReadonlySet<string> = new Set([
 /** The title of a runner step that types text. */
 export const TRACE_TYPING_TITLE = /^(?:Fill|Type|Insert)\b/;
 
+/** The most values the lines teach a cleaner: past them, what a call types is hidden in its own line alone. */
+export const MAX_LEARNED_TRACE_VALUES = 256;
+
+/** The keys whose values name what a line is, which the instance reads it by: never a secret, never hidden. */
+const NAMING_KEYS = new Set([
+  'type',
+  'class',
+  'method',
+  'apiName',
+  'callId',
+  'stepId',
+  'parentId',
+  'pageId',
+  'frameId',
+  'phase',
+  'snapshotName',
+  'sha1',
+  '_sha1',
+  'version',
+]);
+
 /** Whether a key of a line holds an address. */
 function holdsAddress(key: string): boolean {
   return key === 'url' || key.endsWith('Url') || key.endsWith('URL');
@@ -152,6 +173,7 @@ export class LiveTraceCleaner {
   private learn(values: readonly string[]): void {
     let grew = false;
     for (const value of values) {
+      if (this.learned.size >= MAX_LEARNED_TRACE_VALUES) break;
       if (!value.trim() || this.learned.has(value)) continue;
       this.learned.add(value);
       grew = true;
@@ -163,9 +185,15 @@ export class LiveTraceCleaner {
     this.hide = liveStringHider([...this.secrets, ...this.learned]);
   }
 
-  /** `value` with each string hidden: an address as an address, a credential's pair whole; too deep, an empty object. */
+  /**
+   * `value` with each string hidden: an address as an address, a credential's pair whole, what names the line as it is;
+   * too deep, an empty object.
+   */
   private hidden(value: unknown, key: string, cookies: boolean, depth: number): unknown {
-    if (typeof value === 'string') return holdsAddress(key) ? this.hide.url(value) : this.hide.text(value);
+    if (typeof value === 'string') {
+      if (NAMING_KEYS.has(key)) return value;
+      return holdsAddress(key) ? this.hide.url(value) : this.hide.text(value);
+    }
     if (depth > 32) return {};
     if (value === null || typeof value !== 'object') return value;
     if (Array.isArray(value)) return value.map((one) => this.hidden(one, key, cookies, depth + 1));
@@ -177,12 +205,6 @@ export class LiveTraceCleaner {
     }
     return out;
   }
-}
-
-/** Where a message's lines go: the file, and how many bytes of that file's lines went before them. */
-export interface LiveTraceLinesAt {
-  file: LiveTraceFile;
-  from: number;
 }
 
 /** Where a message's lines go: the worker's stream of lines, the file, and how many bytes of its lines went before. */

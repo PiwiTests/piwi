@@ -64,8 +64,8 @@ export class WorkerTraceLines {
   }
 
   /**
-   * Keep a message's lines at `at`, within the bounds and `room`, the bytes the run may still hold; one already kept
-   * is taken as it is.
+   * Keep a message's lines at `at`, within the bounds and `room`, the memory the run's other workers leave this one;
+   * one already kept is taken as it is.
    */
   add(at: LiveTraceLinesAt, text: string, room = Number.POSITIVE_INFINITY): TraceLinesAdded {
     if (!this.follows(at.stream)) return 'ignored';
@@ -75,7 +75,7 @@ export class WorkerTraceLines {
     if (at.from + bytes <= kept) return 'kept';
     if (at.from !== kept) return 'out-of-order';
     if (this.bytes + bytes > MAX_LIVE_TRACE_BYTES) return 'too-large';
-    if (bytes * HELD_PER_BYTE > room || !this.budget.fits(bytes * HELD_PER_BYTE)) return 'full';
+    if (this.held() + bytes * HELD_PER_BYTE > room || !this.budget.fits(bytes * HELD_PER_BYTE)) return 'full';
     if (!file) {
       file = { chunks: [], bytes: 0 };
       this.files.set(at.file, file);

@@ -78,18 +78,20 @@ const tab = computed({
 const details = ref<TraceActionResponse | null>(null);
 const loading = ref(false);
 const failed = ref(false);
-// Each action's details are read once per source; the latest selection wins.
+// Each action's details are read once per source; the latest selection wins. A new source (a running test's trace
+// that grew) reads the action shown again, which stays shown until the new answer comes.
 const read = new Map<string, TraceActionResponse>();
 let asked = 0;
 watch(
   () => [props.source, props.action?.id] as const,
   async ([source, id], before) => {
+    const kept = before && before[0] !== source && before[1] === id && !failed.value ? details.value : null;
     if (before && before[0] !== source) read.clear();
     const ask = ++asked;
     failed.value = false;
-    details.value = id ? (read.get(id) ?? null) : null;
+    details.value = id ? (read.get(id) ?? kept) : null;
     loading.value = !!id && !details.value;
-    if (!id || details.value) return;
+    if (!id || read.has(id)) return;
     try {
       const answer = await source.action(id);
       read.set(id, answer);
@@ -151,12 +153,14 @@ const consoleShown = computed(() => {
 
 const network = ref<TraceNetworkResponse | null>(null);
 const networkFailed = ref(false);
-// The requests are read the first time the tab opens, once per source.
+// The requests are read the first time the tab opens, once per source; those shown stay until a new source's come.
+let networkOf: TraceSource | null = null;
 watch(
   () => [tab.value, props.source] as const,
   async ([shown, source], before) => {
-    if (before && before[1] !== source) network.value = null;
-    if (shown !== 'network' || network.value) return;
+    if (before && before[1] !== source && shown !== 'network') network.value = null;
+    if (shown !== 'network' || (network.value && networkOf === source)) return;
+    networkOf = source;
     networkFailed.value = false;
     try {
       const answer = await source.network();

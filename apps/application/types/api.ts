@@ -1026,6 +1026,8 @@ export interface TraceModelResponse {
   model?: TraceModel;
   /** A running test's trace only: why no more of it comes, though the view shows what came. */
   note?: string;
+  /** A running test's trace only: how many call log lines it holds, which grow while a call waits. */
+  logLines?: number;
 }
 
 /** One action's details: its arguments, call log, error and stack, read when the action is selected. */

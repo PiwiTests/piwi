@@ -4,6 +4,7 @@ import {
   requireRouteId,
   resolveRunProjectId,
 } from '../../../../../../../utils/project-access';
+import { runningTraceLogLines } from '../../../../../../../utils/running-trace';
 import type { TraceModelResponse } from '~~/types/api';
 
 defineRouteMeta({
@@ -26,5 +27,10 @@ export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'test run ID');
   const { user } = await requireResolvedProjectAccess(event, id, resolveRunProjectId, 'Test run');
   const read = requireLiveWorkerTrace(event, id, user);
-  return { status: 'ok', model: read.model, ...(read.note ? { note: read.note } : {}) } satisfies TraceModelResponse;
+  return {
+    status: 'ok',
+    model: read.model,
+    logLines: runningTraceLogLines(read),
+    ...(read.note ? { note: read.note } : {}),
+  } satisfies TraceModelResponse;
 });

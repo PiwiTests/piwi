@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  MAX_LEARNED_TRACE_VALUES,
   MAX_LIVE_TRACE_DATA,
   MAX_LIVE_TRACE_LINE,
   isLiveTraceFile,
@@ -134,6 +135,36 @@ describe('the lines of a running test’s trace', () => {
     expect(
       cleaner.line(JSON.stringify({ type: 'after', callId: 'call@5', result: { value: 'prefilled-pw' } })),
     ).not.toContain('prefilled-pw');
+  });
+
+  test('keep what names a line, whatever a call typed, and learn a bounded number of values', () => {
+    const cleaner = new LiveTraceCleaner();
+    for (const typed of ['Test', 'before', 'GET', 'fill']) {
+      cleaner.line(JSON.stringify({ type: 'before', callId: 'call@1', method: 'fill', params: { value: typed } }));
+    }
+    const step = JSON.parse(
+      cleaner.line(
+        JSON.stringify({ type: 'before', callId: 'step@2', class: 'Test', method: 'fill', title: 'Click' }),
+      )!,
+    );
+    expect(step).toMatchObject({ type: 'before', class: 'Test', method: 'fill', callId: 'step@2' });
+    const request = JSON.parse(
+      cleaner.line(JSON.stringify({ type: 'resource-snapshot', snapshot: { request: { method: 'GET' } } }))!,
+    );
+    expect(request.snapshot.request.method).toBe('GET');
+
+    for (let n = 0; n < MAX_LEARNED_TRACE_VALUES + 10; n++) {
+      cleaner.line(
+        JSON.stringify({
+          type: 'before',
+          callId: `call@${n + 9}`,
+          method: 'fill',
+          params: { value: `typed-${n}-long` },
+        }),
+      );
+    }
+    const last = `typed-${MAX_LEARNED_TRACE_VALUES + 5}-long`;
+    expect(cleaner.line(JSON.stringify({ type: 'log', message: `${last} shown` }))).toContain(last);
   });
 
   test('reach the instance in order, whole lines of UTF-8 text in their file, or say why no more come', () => {

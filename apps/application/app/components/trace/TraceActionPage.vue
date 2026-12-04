@@ -95,11 +95,14 @@ const tree = ref<string | null>(null);
 const loading = ref(false);
 const failed = ref(false);
 
-// The latest request wins: a slower answer for an action, a moment or a view left since is dropped.
+// The latest request wins: a slower answer for an action, a moment or a view left since is dropped. A page at a
+// moment never changes, so a new source alone (a running test's trace that grew) keeps the page shown.
 let asked = 0;
 watch(
   () => [props.source, props.action?.id, shown.value, view.value, available.value.includes(shown.value)] as const,
-  async ([source, id, phase, kind]) => {
+  async ([source, id, phase, kind, offered], before) => {
+    const same = before && before[1] === id && before[2] === phase && before[3] === kind && before[4] === offered;
+    if (same && !failed.value && (document.value || screenshot.value || tree.value)) return;
     const ask = ++asked;
     document.value = null;
     screenshot.value = null;
