@@ -56,7 +56,7 @@ describe('a simulated run cut short', () => {
     const interrupted = withStatus(results, 'interrupted');
     const didNotRun = withStatus(results, 'didnotrun');
 
-    expect(results).toHaveLength(scenario.tests().length);
+    expect(results).toHaveLength(scenario.tests(scenario.environment).length);
     expect(interrupted).toHaveLength(scenario.workers);
     for (const r of interrupted) expect(r.error, r.title).toBeNull();
     expect(didNotRun).toHaveLength(results.length - scenario.workers);

@@ -27,6 +27,10 @@ export const FR_COPY = {
     path: 'Vous êtes ici',
     finishedTitle: 'Fin de la visite',
     finishedBody: 'Les visites des autres rôles sont dans « Visite guidée », dans le bandeau.',
+    switchNote:
+      'Les visites montrent tous les projets et les réglages de l’administrateur : en lancer une fait passer la démo à {name}.',
+    switchedTitle: 'Vous agissez maintenant en tant que {name}',
+    switchedBody: 'Revenez à votre profil depuis le menu Acting as, dans le bandeau.',
   },
   profiles: {
     developer: {
@@ -78,7 +82,7 @@ export const FR_COPY = {
         },
         flaky: {
           title: 'Les tests instables, classés par coût',
-          body: 'Les tests qui échouent puis passent, classés selon le temps de CI que gaspillent leurs nouvelles tentatives. Chaque ligne dit ce que le test coûte, à quel point il est instable et quoi en faire.',
+          body: 'Les tests qui passent après une nouvelle tentative ou alternent d’un run à l’autre, classés selon le temps de CI que gaspillent leurs nouvelles tentatives : un test qui ne fait qu’alterner n’en gaspille aucun. Chaque ligne dit ce que le test coûte, à quel point il est instable et quoi en faire.',
           points: {
             wasted: 'Les minutes de CI gaspillées par ses nouvelles tentatives, qui fixent l’ordre.',
             score: 'Son score d’instabilité, de 0 à 100, tiré de ses tentatives et de ses bascules.',
@@ -101,7 +105,7 @@ export const FR_COPY = {
         },
         gaps: {
           title: 'Ce que vos tests ne couvrent pas',
-          body: 'La Test Map dessine les fonctionnalités de l’application à partir de ce que les tests atteignent, puis liste les tests qui n’existent pas encore, classés par exposition. En voici un : les tests passent toujours quand POST /api/orders casse.',
+          body: 'La Test Map dessine les fonctionnalités de l’application à partir de ce que les tests atteignent, puis liste les tests qui n’existent pas encore, classés par exposition. En voici un : une sonde a fait échouer ClickHouse derrière GET /api/reports/revenue, la page ne l’a pas géré, et aucun test ne couvre ce cas.',
         },
         combined: {
           title: 'Toutes les suites, un seul taux',
@@ -127,7 +131,7 @@ export const FR_COPY = {
         },
         reports: {
           title: 'Des rapports qui partent tout seuls',
-          body: 'Une planification envoie un rapport qualité à ses canaux chaque jour, semaine ou mois, en anglais ou en français, et conserve chacun ici comme instantané. **Weekly engineering report** en est une ; dans cette démo, rien n’est envoyé.',
+          body: 'Une planification envoie un rapport qualité à ses canaux chaque jour, semaine ou mois, en anglais ou en français, et conserve chacun ici comme instantané. **Weekly engineering report** en est une ; son dernier rapport est parti vers ses canaux, mais cette démo n’envoie aucun vrai e-mail.',
         },
         issue: {
           title: 'Des échecs aux tickets',
@@ -135,7 +139,7 @@ export const FR_COPY = {
         },
         personas: {
           title: 'Voyez-le comme votre équipe',
-          body: '**Acting as** recharge la démo au nom de l’une des sept personnes de l’exemple, d’un compte administrateur à une partie prenante qui ne peut que consulter E2E Checkout. Chacune voit ce que son rôle permet.',
+          body: '**Acting as** recharge la démo au nom de l’une des huit personnes de l’exemple, d’un compte administrateur à une partie prenante qui ne peut que consulter E2E Checkout. Chacune voit ce que son rôle permet.',
         },
       },
     },
@@ -157,7 +161,7 @@ export const FR_COPY = {
         },
         alerts: {
           title: 'Des alertes là où vous travaillez',
-          body: 'Un canal est la destination des alertes : un e-mail, un webhook Slack ou Microsoft Teams, ou votre propre webhook. Un abonnement choisit ensuite les projets et les événements, comme un run en échec, un nouveau groupe d’échecs ou un incident d’environnement.',
+          body: 'Un canal est la destination des alertes : un e-mail, un webhook Slack ou Microsoft Teams, ou votre propre webhook. Un abonnement choisit ses projets et ses événements : ici, **#checkout-alerts** reçoit les runs en échec de E2E Checkout sur main, les nouveaux groupes et les incidents, et **QA team** un résumé de tous les projets.',
         },
         setup: {
           title: 'Ce qui est activé',

@@ -99,8 +99,11 @@ import {
   webDashboardStepTitles,
 } from '../shared/demo/demo-test-map.mjs';
 import {
+  CHECKOUT_FLAKY_ERROR,
+  PROJECT_AVERAGE_TEST_MS,
   PROJECT_ORIGINS,
   TEST_CLIPS,
+  checkoutSkipAnnotations,
   projectOrigin,
   testModelDurationFactor,
   testModelPageVisits,
@@ -109,6 +112,7 @@ import {
   testModelStepIndex,
   testModelSteps,
 } from '../shared/demo/demo-test-models.mjs';
+import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl, shipsCode } from '../shared/demo/demo-ci.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Overridable so concurrent callers (e.g. two unit test files regenerating in
@@ -253,14 +257,6 @@ const TAGS = [
 const QA_BOT_CREDENTIAL_ID = 6;
 /** The per-user Jenkins credential API Integration's Nightly in your name runs with: each person's own token. */
 const PER_USER_CREDENTIAL_ID = 7;
-
-/** A Jenkins job's page (`api/integration` → `https://jenkins.example.com/job/api/job/integration/`). */
-function jenkinsJobUrl(job) {
-  return `https://jenkins.example.com/${job
-    .split('/')
-    .map((name) => `job/${name}`)
-    .join('/')}/`;
-}
 
 /**
  * The CI actions of a project whose tests run in one Jenkins job: a single action, the default for re-runs (the
@@ -974,7 +970,7 @@ const PROJECT_CONFIGS = {
     latestPush: '08:30',
     interrupted: [3],
     baseDuration: 145000,
-    baseAvg: 4200,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[1],
     baseP90: 8900,
     flakyRate: 0.18,
   },
@@ -985,7 +981,7 @@ const PROJECT_CONFIGS = {
     latestPush: '08:04',
     interrupted: [10],
     baseDuration: 82000,
-    baseAvg: 2100,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[2],
     baseP90: 4800,
     flakyRate: 0.12,
   },
@@ -996,7 +992,7 @@ const PROJECT_CONFIGS = {
     latestPush: '07:41',
     interrupted: [4],
     baseDuration: 310000,
-    baseAvg: 8500,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[3],
     baseP90: 18000,
     flakyRate: 0.2,
   },
@@ -1007,7 +1003,7 @@ const PROJECT_CONFIGS = {
     latestPush: null,
     interrupted: [2],
     baseDuration: 190000,
-    baseAvg: 5800,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[4],
     baseP90: 12000,
     flakyRate: 0.15,
   },
@@ -1018,7 +1014,7 @@ const PROJECT_CONFIGS = {
     latestPush: '08:17',
     interrupted: [5],
     baseDuration: 210000,
-    baseAvg: 5200,
+    baseAvg: PROJECT_AVERAGE_TEST_MS[5],
     baseP90: 11000,
     flakyRate: 0.15,
   },
@@ -2388,23 +2384,15 @@ function markDidNotRun(row, reason, blockedBy) {
 // environments that have no card sandbox. Only clean passes are rewritten, so no
 // failure story, flaky retry or cascade is touched.
 {
-  const checkoutKey = (title) => caseIdByKey.get(`1\x00tests/checkout/checkout.spec.ts\x00${title}`);
-  const fixmeCaseId = checkoutKey('should show error for invalid CVV');
-  const skipCaseId = checkoutKey('should show error for expired card');
-  const FIXME_NEWEST_RUNS = 6;
-  const NO_SANDBOX_ENVIRONMENTS = new Set(['staging', 'development']);
-  const SKIP_REASON = 'Needs the card network sandbox (CARD_SANDBOX_URL)';
+  const titleOf = new Map(TEST_CASES.filter((c) => c.project_id === 1).map((c) => [c.id, c.title]));
 
   // Project 1 runs, newest first — the newest run has the smallest id.
   const proj1Runs = TEST_RUNS.filter((r) => r.project_id === 1).sort((a, b) => a.id - b.id);
   const skippedTrcIds = new Set();
   for (const [index, run] of proj1Runs.entries()) {
     const annotationsFor = (caseId) => {
-      if (caseId === fixmeCaseId && index < FIXME_NEWEST_RUNS) return [{ type: 'fixme' }];
-      if (caseId === skipCaseId && NO_SANDBOX_ENVIRONMENTS.has(run.environment)) {
-        return [{ type: 'skip', description: SKIP_REASON }];
-      }
-      return null;
+      const title = titleOf.get(caseId);
+      return title ? checkoutSkipAnnotations(title, run.environment, index) : null;
     };
     for (const row of TEST_RUNS_CASES) {
       if (row.test_run_id !== run.id) continue;
@@ -2572,13 +2560,6 @@ const FLAKE_SUSPECT_MIN_FLAKY_RUNS = 7;
  */
 const FLAKE_DEMO = { caseId: null, failedCartMs: [], failureCommit: null, tracedAttempts: null };
 const FLAKE_SUSPECT_SLOW_PASSES = 2;
-const FLAKE_SUSPECT_ERROR =
-  'Error: expect(locator).toHaveText(expected) failed\n\n' +
-  "Locator:  getByTestId('cart-discount')\n" +
-  'Expected: "-$9.50"\n' +
-  'Received: "$0.00"\n' +
-  'Timeout:  5000ms\n' +
-  `    at ${modelCallSite(1, 'should apply discount code', -1)}`;
 {
   const flaky = FLAKY_CASES[1];
   const caseDef = DEMO_PROJECTS.find((p) => p.id === 1).cases.find((c) => c.title === flaky.title);
@@ -2633,7 +2614,7 @@ const FLAKE_SUSPECT_ERROR =
     FLAKE_DEMO.failureCommit ??= run.metadata?.scm?.commit ?? null;
     const recalculated = requests.filter(isCart).at(-1);
     const failedRequests = splitFlakyExecution(row, {
-      error: FLAKE_SUSPECT_ERROR,
+      error: CHECKOUT_FLAKY_ERROR,
       requests,
       failedMs: () => undefined,
       lateMs: (nr) => (nr === recalculated ? 40 + ((index * 137) % 120) : undefined),
@@ -4595,7 +4576,7 @@ const FAILURE_DIAGNOSES = [
           evidence: [
             'Expected 26 rows (header + 25), received 51: exactly two pages plus the header [executionError]',
             'The users API request returns 50 records [networkRequests]',
-            'The failing test ran 3 of the 13 changed lines, UsersEndpoints.cs 40 to 42: the ListUsers statements that size, fetch and return the page [suspectLines]',
+            'The failing test ran 3 of the 7 changed lines, UsersEndpoints.cs 40 to 42: the ListUsers statements that size, fetch and return the page [suspectLines]',
             'The pagination change shipped in the suspect commit [scmInvestigation]',
           ],
         },
@@ -4609,7 +4590,7 @@ const FAILURE_DIAGNOSES = [
       evidence: [
         'Deterministic 26-vs-51 row count mismatch [executionError]',
         'GET /api/users?page=1 returns 50 records on failing runs [networkRequests]',
-        'The failing test ran 3 of the 13 changed lines, UsersEndpoints.cs 40 to 42, which page the query [suspectLines]',
+        'The failing test ran 3 of the 7 changed lines, UsersEndpoints.cs 40 to 42, which page the query [suspectLines]',
         'The "server-driven pagination" commit pages ListUsers by DefaultPageSize 50 unless the request sends pageSize [scmInvestigation]',
       ],
       investigationSteps: [
@@ -5543,23 +5524,80 @@ const ALT_CHECKOUT_PAY = [
   { locator: "locator('#checkout-pay')", method: 'locator', args: { selector: '#checkout-pay' }, score: 65 },
 ];
 
-const ALT_CHECKOUT_EMAIL = [
-  { locator: "getByTestId('email-input')", method: 'getByTestId', args: { testId: 'email-input' }, score: 100 },
-  { locator: "getByLabel('Email address')", method: 'getByLabel', args: { label: 'Email address' }, score: 85 },
+// Alternatives for the email field as the contact-method selector renders it: an input named by its aria-label, in the
+// `email-field` wrapper.
+const ALT_CHECKOUT_CONTACT_EMAIL = [
   {
-    locator: "getByPlaceholder('your@email.com')",
-    method: 'getByPlaceholder',
-    args: { placeholder: 'your@email.com' },
-    score: 80,
+    locator: "getByRole('textbox', { name: 'Contact email' })",
+    method: 'getByRole',
+    args: { role: 'textbox', name: 'Contact email' },
+    score: 90,
+  },
+  { locator: "getByLabel('Contact email')", method: 'getByLabel', args: { label: 'Contact email' }, score: 85 },
+  {
+    locator: "getByTestId('email-field').getByRole('textbox')",
+    method: 'getByRole',
+    args: { role: 'textbox', anchorTestId: 'email-field' },
+    score: 72,
   },
   { locator: "locator('#checkout-email')", method: 'locator', args: { selector: '#checkout-email' }, score: 65 },
 ];
 
+/**
+ * The email fill of the card and PayPal tests, as the reporter captures it in the newest runs: the locator's regex
+ * name reaches the server as `{}`, so its fingerprint holds the role alone; the field is the contact-method selector's
+ * input.
+ */
+const contactEmailCapture = (testCaseId, title) => ({
+  id: lsId++,
+  test_case_id: testCaseId,
+  location: modelStepSite(1, title, "getByRole('textbox', { name: /email/i })"),
+  used_method: 'getByRole',
+  used_args: ['textbox', { name: {} }],
+  used_args_fp: locatorSig('getByRole', ['textbox']),
+  element_tag: 'input',
+  element_attrs: {
+    type: 'email',
+    id: 'checkout-email',
+    'aria-label': 'Contact email',
+    accessibleName: 'Contact email',
+    center: { x: 640, y: 540 },
+    rolePosition: { role: 'textbox', count: 4, index: 0 },
+    ancestors: [
+      {
+        tag: 'fieldset',
+        depth: 1,
+        testId: 'email-field',
+        role: 'group',
+        ariaLabel: null,
+        scopedRoleCount: 1,
+        testIdCount: 1,
+      },
+      {
+        tag: 'form',
+        depth: 2,
+        testId: 'checkout-form',
+        id: 'checkout',
+        role: null,
+        ariaLabel: 'Checkout',
+        scopedRoleCount: 4,
+        testIdCount: 1,
+        idCount: 1,
+        roleCount: 1,
+      },
+    ],
+  },
+  element_text: '',
+  alternatives: ALT_CHECKOUT_CONTACT_EMAIL,
+  ...seenOnRun(1, 'tests/checkout/checkout.spec.ts', title),
+});
+
 // Alternatives for the email field that later fails on a label rename (cluster
-// #2's showcase). Unlike ALT_CHECKOUT_EMAIL this field has NO data-testid of its
-// own — so capture generates an ancestor-scoped alternative (72) from the
+// #2's showcase), as captured before the rename. The field has NO data-testid of
+// its own, so capture generates an ancestor-scoped alternative (72) from the
 // per-field `email-field` wrapper. When the label changes, the two name-based
-// alternatives (90/85) go stale and healing recommends the anchored one.
+// alternatives (90/85) go stale, and healing finds the field by its place among
+// the form's textboxes under its new name.
 const ALT_CHECKOUT_EMAIL_RENAMED = [
   {
     locator: "getByRole('textbox', { name: 'Email address' })",
@@ -5716,8 +5754,8 @@ const LOCATOR_SNAPSHOTS = [
   // The last passing run captured the email field at its call site; the field
   // has an id and sits inside a per-field `email-field` wrapper (so an
   // ancestor-scoped locator is unique) but no data-testid of its own. When the
-  // label later changes, healing flags the name-based alternatives as stale and
-  // recommends the surviving `getByTestId('email-field').getByRole('textbox')`.
+  // label later changes to "Contact email", healing matches the field by its
+  // place among the form's four textboxes and recommends its new name.
   {
     id: lsId++,
     test_case_id: 3,
@@ -5731,16 +5769,15 @@ const LOCATOR_SNAPSHOTS = [
       id: 'checkout-email',
       accessibleName: 'Email address',
       center: { x: 640, y: 300 },
-      // Captured when the checkout step had four form fields; at failure time
-      // the step is restructured (email replaced), so the same-role count no
-      // longer matches and no confident rename is possible → stale.
+      // The first of the form's four textboxes: the contact-method selector
+      // keeps them four, so the renamed field is found at the same place.
       rolePosition: { role: 'textbox', count: 4, index: 0 },
       ancestors: [
         {
-          tag: 'div',
+          tag: 'fieldset',
           depth: 1,
           testId: 'email-field',
-          role: null,
+          role: 'group',
           ariaLabel: null,
           scopedRoleCount: 1,
           testIdCount: 1,
@@ -5750,7 +5787,7 @@ const LOCATOR_SNAPSHOTS = [
           depth: 2,
           testId: 'checkout-form',
           role: null,
-          ariaLabel: null,
+          ariaLabel: 'Checkout',
           scopedRoleCount: 4,
           testIdCount: 1,
         },
@@ -5765,44 +5802,7 @@ const LOCATOR_SNAPSHOTS = [
   // Shows that the reporter captures every locator action in a run, not just
   // the one that later fails — these populate the test-case detail page. The
   // email fill sits in the spec; the card fields live in the shared helper.
-  {
-    id: lsId++,
-    test_case_id: 1,
-    location: modelStepSite(1, 'should complete checkout with credit card', "getByLabel('Email address')"),
-    used_method: 'getByLabel',
-    used_args: ['Email address'],
-    used_args_fp: locatorSig('getByLabel', ['Email address']),
-    element_tag: 'input',
-    element_attrs: {
-      type: 'email',
-      id: 'checkout-email',
-      'data-testid': 'email-input',
-      placeholder: 'your@email.com',
-      autocomplete: 'email',
-      accessibleName: 'Email address',
-      center: { x: 640, y: 540 },
-      // Structural context captured by newer reporters — powers the
-      // renamed-element positional match at heal time.
-      rolePosition: { role: 'textbox', count: 5, index: 0 },
-      ancestors: [
-        {
-          tag: 'form',
-          depth: 2,
-          testId: 'checkout-form',
-          id: 'checkout',
-          role: null,
-          ariaLabel: null,
-          scopedRoleCount: 5,
-          testIdCount: 1,
-          idCount: 1,
-          roleCount: 1,
-        },
-      ],
-    },
-    element_text: '',
-    alternatives: ALT_CHECKOUT_EMAIL,
-    ...seenOnRun(1, 'tests/checkout/checkout.spec.ts', 'should complete checkout with credit card'),
-  },
+  contactEmailCapture(1, 'should complete checkout with credit card'),
   {
     id: lsId++,
     test_case_id: 1,
@@ -5845,26 +5845,7 @@ const LOCATOR_SNAPSHOTS = [
   },
 
   // ── Additional captures from the PayPal checkout flow (test_case_id 2) ─────
-  {
-    id: lsId++,
-    test_case_id: 2,
-    location: modelStepSite(1, 'should complete checkout with PayPal', "getByLabel('Email address')"),
-    used_method: 'getByLabel',
-    used_args: ['Email address'],
-    used_args_fp: locatorSig('getByLabel', ['Email address']),
-    element_tag: 'input',
-    element_attrs: {
-      type: 'email',
-      id: 'checkout-email',
-      'data-testid': 'email-input',
-      placeholder: 'your@email.com',
-      autocomplete: 'email',
-      center: { x: 640, y: 540 },
-    },
-    element_text: '',
-    alternatives: ALT_CHECKOUT_EMAIL,
-    ...seenOnRun(1, 'tests/checkout/checkout.spec.ts', 'should complete checkout with PayPal'),
-  },
+  contactEmailCapture(2, 'should complete checkout with PayPal'),
   {
     id: lsId++,
     test_case_id: 2,
@@ -6092,46 +6073,61 @@ const LOCATOR_SNAPSHOTS = [
 // to the current time and shifting everything else by the same delta keeps the
 // data's internal spacing intact and guarantees nothing lands in the future.
 // ── Code reach (the source files each test executed) ─────────────────────────
-// A nightly code-reach sample on the main project: each test reaches the
-// components and modules its stories name, stamped with the project's latest run.
-const CODE_REACH_FILES = [
-  'src/components/CheckoutForm.vue',
-  'src/lib/cart.ts',
-  'src/lib/payment-provider.ts',
-  'src/pages/index.vue',
-  'src/components/ContactFields.vue',
-  'src/services/orders.ts',
-  'src/components/RevenueChart.vue',
-  'src/pages/reports/monthly.vue',
-];
+/** Which app files each test reached, as the ingest derives it from the test's coverage (the checkout pass fills it). */
 const CODE_REACH = [];
-{
-  const mainProject = DEMO_PROJECTS[0].id;
-  const latestRun = TEST_RUNS.filter((r) => r.project_id === mainProject).reduce(laterRun);
-  let crId = 1;
-  for (const [i, caseId] of (caseIdsByProject[mainProject] ?? []).entries()) {
-    const first = i % CODE_REACH_FILES.length;
-    const files = [
-      ...new Set([
-        CODE_REACH_FILES[first],
-        CODE_REACH_FILES[(first + 3) % CODE_REACH_FILES.length],
-        'src/pages/index.vue',
-      ]),
-    ];
-    for (const file of files.sort()) {
-      CODE_REACH.push({
-        id: crId++,
-        project_id: mainProject,
-        test_case_id: caseId,
-        branch: '',
-        file,
-        origin: 'client',
-        last_seen_run_id: latestRun.id,
-        last_seen_at: latestRun.start_time * 1000,
-      });
-    }
+
+/** Line or function ranges as the coverage columns store them: `1-4,7`. */
+const ranges = (list) =>
+  (list ?? []).map(([start, end]) => (start === end ? String(start) : `${start}-${end}`)).join(',');
+/** Each project's coverage fragments by their canonical content, so a file seen twice is stored once. */
+const fragmentIds = new Map();
+/** The id of a test's coverage of one file, as the ingest stores it: seen again, its last-seen time moves on. */
+const fragmentId = (projectId, entry, seenAt) => {
+  const file =
+    typeof entry === 'string'
+      ? { runtime: 'browser', path: entry, blob: null, functions: '', lines: '' }
+      : { ...entry, functions: ranges(entry.functions), lines: ranges(entry.lines) };
+  const canonical = JSON.stringify([file.runtime, file.path, file.blob ?? '', file.functions, file.lines]);
+  const key = `${projectId}\x00${canonical}`;
+  if (!fragmentIds.has(key)) {
+    const id = COVERAGE_FRAGMENTS.length + 1;
+    COVERAGE_FRAGMENTS.push({
+      id,
+      project_id: projectId,
+      hash: createHash('sha256').update(canonical).digest('hex'),
+      runtime: file.runtime,
+      path: file.path,
+      blob: file.blob,
+      functions: file.functions || null,
+      lines: file.lines || null,
+      created_at: seenAt,
+      last_seen_at: seenAt,
+    });
+    fragmentIds.set(key, id);
   }
-}
+  const id = fragmentIds.get(key);
+  const fragment = COVERAGE_FRAGMENTS[id - 1];
+  fragment.last_seen_at = Math.max(fragment.last_seen_at, seenAt);
+  return id;
+};
+/** The payload of fragment ids an execution's coverage names, stored once per project and content. */
+const coveragePayloadId = (projectId, ids, createdAt) => {
+  const content = JSON.stringify([...ids].sort((a, b) => a - b));
+  const key = `${projectId}\x00coverage\x00${content}`;
+  if (!casePayloadIds.has(key)) {
+    const id = CASE_PAYLOADS.length + 1;
+    CASE_PAYLOADS.push({
+      id,
+      project_id: projectId,
+      hash: createHash('sha256').update(content).digest('hex'),
+      content,
+      size: content.length,
+      created_at: createdAt,
+    });
+    casePayloadIds.set(key, id);
+  }
+  return casePayloadIds.get(key);
+};
 
 // ── Coverage (the suspect lines of a story's cluster) ─────────────────────────
 // A story with `coverage` gets it on every execution of the newest run its
@@ -6139,11 +6135,62 @@ const CODE_REACH = [];
 // (`canonicalCoverageFile`'s fields, hashed), a payload of fragment ids per
 // execution, and per test case and runtime the fragments of that run
 // (`test_coverage`, on the run's branch, '' for the default one). A browser
-// file names its path only, and only a Chromium execution records it; a server
+// file of a story names its path only, and only a Chromium execution records it; a server
 // file names its git blob, the functions that ran and the executed lines. A
 // story with `runCoverage` also gets the run's own coverage (`run_coverage`),
 // with each server file's executable lines. Joined with the demo's canned
 // changes, the cluster and its executions get suspect lines.
+/** The checkout app's files each page of its tests loads, as the browser's coverage names them. */
+const CHECKOUT_PAGE_FILES = {
+  '/checkout': [
+    'src/components/CheckoutForm.vue',
+    'src/components/ContactFields.vue',
+    'src/components/PayButton.vue',
+    'src/lib/payment-provider.ts',
+    'src/lib/cart.ts',
+  ],
+  '/checkout/address': ['src/components/AddressForm.vue'],
+  '/cart': ['src/pages/cart.vue', 'src/lib/cart.ts'],
+  '/products/espresso-grinder': ['src/pages/products/[slug].vue', 'src/lib/cart.ts'],
+  '/orders/1042': ['src/pages/orders/[id].vue'],
+};
+
+/** The lines the browser runs of a checkout app file whose source the demo does not hold. */
+const CHECKOUT_FILE_LINES = 40;
+
+/**
+ * The checkout app's files `pages` load, at `commitSha`: each with the git blob id of its version there, which
+ * changes with every commit that changes the file, and the lines the browser ran: the whole module, which it runs on
+ * load. A file a commit adds is in none before it. A pull request's
+ * commit holds its branch's changes over the default branch as it stood then.
+ */
+function checkoutFilesAt(pages, commitSha) {
+  const repo = SCM_REPOS[1];
+  const paths = [...new Set(pages.flatMap((page) => CHECKOUT_PAGE_FILES[page] ?? []))];
+  const pullRequest = (repo.pullRequests ?? []).find((pr) => pr.commits.some((c) => c.sha === commitSha));
+  const branchCommits = pullRequest
+    ? pullRequest.commits.slice(pullRequest.commits.findIndex((c) => c.sha === commitSha))
+    : [];
+  const at = Date.parse((branchCommits[0] ?? repo.commits.find((c) => c.sha === commitSha))?.date ?? '');
+  const history = [...branchCommits, ...repo.commits.filter((c) => Date.parse(c.date) <= at)];
+  return paths.flatMap((path) => {
+    const change = history.find((c) => c.files.some((f) => f.filename === path));
+    if (change?.files.find((f) => f.filename === path).status === 'removed') return [];
+    const added = repo.commits.find((c) => c.files.some((f) => f.filename === path && f.status === 'added'));
+    if (added && !history.includes(added)) return [];
+    const version = change?.sha ?? 'base';
+    const blob = createHash('sha1').update(`blob ${path}\0${version}`).digest('hex');
+    // A version's length: the latest version's, less what each later commit of the default branch added to it.
+    const at = change ? repo.commits.indexOf(change) : repo.commits.length;
+    const later = at >= 0 ? repo.commits.slice(0, at) : [];
+    const length = later.reduce(
+      (n, c) => n - c.files.filter((f) => f.filename === path).reduce((d, f) => d + f.additions - f.deletions, 0),
+      SOURCE_FILES[path]?.length ?? CHECKOUT_FILE_LINES,
+    );
+    return [{ path, blob, lines: [[1, length]] }];
+  });
+}
+
 const COVERAGE_FRAGMENTS = [];
 const TEST_COVERAGE = [];
 const RUN_COVERAGE = [];
@@ -6341,51 +6388,6 @@ function seedCoverageReports(story, run, fragmentIdOf) {
   pushReport(DEVELOP_COMMITS[1], 'develop', 'unit-front', 'lcov', frontLater, run.start_time - 86400);
 }
 {
-  const ranges = (list) =>
-    (list ?? []).map(([start, end]) => (start === end ? String(start) : `${start}-${end}`)).join(',');
-  const fragmentIds = new Map();
-  const fragmentId = (projectId, entry, seenAt) => {
-    const file =
-      typeof entry === 'string'
-        ? { runtime: 'browser', path: entry, blob: null, functions: '', lines: '' }
-        : { ...entry, functions: ranges(entry.functions), lines: ranges(entry.lines) };
-    const canonical = JSON.stringify([file.runtime, file.path, file.blob ?? '', file.functions, file.lines]);
-    const key = `${projectId}\x00${canonical}`;
-    if (!fragmentIds.has(key)) {
-      const id = COVERAGE_FRAGMENTS.length + 1;
-      COVERAGE_FRAGMENTS.push({
-        id,
-        project_id: projectId,
-        hash: createHash('sha256').update(canonical).digest('hex'),
-        runtime: file.runtime,
-        path: file.path,
-        blob: file.blob,
-        functions: file.functions || null,
-        lines: file.lines || null,
-        created_at: seenAt,
-        last_seen_at: seenAt,
-      });
-      fragmentIds.set(key, id);
-    }
-    return fragmentIds.get(key);
-  };
-  const coveragePayloadId = (projectId, ids, createdAt) => {
-    const content = JSON.stringify([...ids].sort((a, b) => a - b));
-    const key = `${projectId}\x00coverage\x00${content}`;
-    if (!casePayloadIds.has(key)) {
-      const id = CASE_PAYLOADS.length + 1;
-      CASE_PAYLOADS.push({
-        id,
-        project_id: projectId,
-        hash: createHash('sha256').update(content).digest('hex'),
-        content,
-        size: content.length,
-        created_at: createdAt,
-      });
-      casePayloadIds.set(key, id);
-    }
-    return casePayloadIds.get(key);
-  };
   /** A coverage report's file as a fragment, under the runtime `report`, hashed as `canonicalCoverageFile` hashes it. */
   const fragmentIdOfReportFile = (projectId, file, seenAt) => {
     const columns = {
@@ -7371,6 +7373,68 @@ const PR_FEEDBACK_POSTS = [];
   }
 }
 
+// ── The checkout app's browser coverage (rng-free) ────────────────────────────
+// The checkout app records its browser coverage on Chromium: each execution names the files of the pages it reached,
+// each at the version its run's commit holds with the lines the browser ran, so the pass reuse forecast tells a failure
+// with the code unchanged since a pass from one after a change. Per test and branch, the files of its executions in
+// its latest run give its test coverage and the app files it reaches (`code_reach`), as the ingest stores both from
+// one capture. Pull request runs get theirs at their own commit.
+{
+  const projectId = 1;
+  const project = PROJECTS.find((p) => p.id === projectId);
+  const latest = new Map();
+  const runs = TEST_RUNS.filter((r) => r.project_id === projectId).sort(
+    (a, b) => a.start_time - b.start_time || b.id - a.id,
+  );
+  for (const run of runs) {
+    const branch = run.branch && run.branch !== project?.default_branch ? run.branch : '';
+    for (const trc of TEST_RUNS_CASES) {
+      if (trc.test_run_id !== run.id) continue;
+      trc.coverage_payload_id = null;
+      if (!run.commit_sha || (trc.status !== 'failed' && trc.status !== 'passed')) continue;
+      if (trc.browser?.browserName !== 'chromium') continue;
+      const steps = typeof trc.steps === 'string' ? JSON.parse(trc.steps) : (trc.steps ?? []);
+      if (!steps.length) continue;
+      const { title } = caseById.get(trc.test_case_id);
+      const stop = trc.status === 'failed' ? testModelStepIndex(projectId, title, steps.at(-1).location) : -1;
+      const files = checkoutFilesAt(testModelPages(projectId, title, stop), run.commit_sha);
+      if (!files.length) continue;
+      const ids = files.map((file) => fragmentId(projectId, { runtime: 'browser', ...file }, run.start_time));
+      trc.coverage_payload_id = coveragePayloadId(projectId, ids, run.start_time);
+      const key = `${trc.test_case_id}\x00${branch}`;
+      const seen = latest.get(key);
+      if (!seen || seen.run !== run) latest.set(key, { run, branch, testCaseId: trc.test_case_id, ids: new Set(ids) });
+      else for (const id of ids) seen.ids.add(id);
+    }
+  }
+  for (const { run, branch, testCaseId, ids } of latest.values()) {
+    for (const id of [...ids].sort((a, b) => a - b)) {
+      TEST_COVERAGE.push({
+        id: TEST_COVERAGE.length + 1,
+        project_id: projectId,
+        test_case_id: testCaseId,
+        branch,
+        runtime: COVERAGE_FRAGMENTS[id - 1].runtime,
+        fragment_id: id,
+        last_seen_run_id: run.id,
+        last_seen_at: run.start_time * 1000,
+      });
+    }
+    for (const file of [...new Set([...ids].map((id) => COVERAGE_FRAGMENTS[id - 1].path))].sort()) {
+      CODE_REACH.push({
+        id: CODE_REACH.length + 1,
+        project_id: projectId,
+        test_case_id: testCaseId,
+        branch,
+        file,
+        origin: 'client',
+        last_seen_run_id: run.id,
+        last_seen_at: run.start_time * 1000,
+      });
+    }
+  }
+}
+
 /** A gate policy's hash, as `gatePolicyHash` stores it: its non-empty keys sorted, as JSON, SHA-256, 16 hex digits. */
 function gatePolicyHash(policy) {
   const canonical = (value) => {
@@ -7511,16 +7575,21 @@ const HEAL_ACTIONS = [];
   });
 
   // Auto-heal: the morning after cluster 2's email field first failed, the QA lead picked its replacement in the
-  // snapshot picker, which `saveLocatorPick` stores first among the call site's alternatives. The renamed label makes
-  // the stored name suspect, so only a pick lets auto-heal propose it: the next failing full run of main queued the
-  // pull request, as `maybeEnqueueHealAction` builds it, and it is still open.
+  // snapshot picker, the field by its role and new name as healing recommends it, which `saveLocatorPick` stores first
+  // among the call site's alternatives: the next failing full run of main queued the pull request, as
+  // `maybeEnqueueHealAction` builds it, and it is still open.
   {
     const story = FAILURE_STORIES.find((s) => s.clusterId === 2);
     const [file, line] = story.captureLocation.split(':');
     const cluster = FAILURE_CLUSTERS.find((c) => c.id === 2);
     const pickedAt = (Math.floor(runEndSec(cluster.first_seen_run_id) / 86_400) + 1) * 86_400 + 9 * 3600 + 20 * 60;
     const failing = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator === story.locator);
-    const recommended = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator.startsWith('getByTestId'));
+    const recommended = {
+      locator: "getByRole('textbox', { name: 'Contact email' })",
+      method: 'getByRole',
+      args: { role: 'textbox', name: 'Contact email' },
+      score: 90,
+    };
     const pick = { ...recommended, pickedByUser: true, pickedAt: new Date(pickedAt * 1000).toISOString() };
     const snapshot = LOCATOR_SNAPSHOTS.find(
       (row) => row.test_case_id === 3 && row.alternatives === ALT_CHECKOUT_EMAIL_RENAMED,
@@ -9761,29 +9830,19 @@ const CI_DISPATCHES = [];
 
 // ── Build numbers (rng-free) ────────────────────────────────────────────────
 // Each Jenkins job counts its own builds: the runs of a job, a re-run among them, take its numbers in time order, the
-// newest the job's latest build (`JOB_LATEST_BUILDS`). A dispatch a build answered links that build's page.
+// newest the job's latest build (`DEMO_JOB_LATEST_BUILDS`). A dispatch a build answered links that build's page.
 {
-  const JOB_LATEST_BUILDS = {
-    checkout: 2418,
-    // The multibranch job's pull request jobs, counting from their first build.
-    'checkout/PR-412': 1,
-    'checkout/PR-418': 2,
-    'api/smoke': 1563,
-    'design-system/components': 874,
-    'mobile-web/safari': 3127,
-    'admin-dashboard/e2e': 1291,
-  };
   const byJob = new Map();
   for (const run of TEST_RUNS) {
     const job = run.metadata?.ci?.jobName;
     if (!job) continue;
-    if (!(job in JOB_LATEST_BUILDS)) throw new Error(`Jenkins job ${job} has no build counter`);
+    if (!(job in DEMO_JOB_LATEST_BUILDS)) throw new Error(`Jenkins job ${job} has no build counter`);
     byJob.set(job, [...(byJob.get(job) ?? []), run]);
   }
   for (const [job, runs] of byJob) {
     runs.sort((a, b) => a.start_time - b.start_time || a.id - b.id);
     runs.forEach((run, index) => {
-      const buildNumber = String(JOB_LATEST_BUILDS[job] - (runs.length - 1 - index));
+      const buildNumber = String(DEMO_JOB_LATEST_BUILDS[job] - (runs.length - 1 - index));
       const ci = { ...run.metadata.ci, buildNumber };
       if (ci.buildUrl !== undefined) ci.buildUrl = `${jenkinsJobUrl(job)}${buildNumber}/`;
       run.metadata = { ...run.metadata, ci };
@@ -10026,7 +10085,7 @@ for (const [projectId, cfg] of Object.entries(PROJECT_CONFIGS)) {
     const commit = meta?.scm?.commit ?? null;
     if (!commit || commit === deployed || meta.scm.prNumber) continue;
     const message = SCM_REPOS[projectId]?.commits.find((c) => c.sha === commit)?.message ?? '';
-    if (/^(test|chore)(\(.*\))?:/.test(message)) continue;
+    if (!shipsCode(message)) continue;
     deployed = commit;
     const at = run.start_time - 1800;
     DEPLOY_MARKERS.push({

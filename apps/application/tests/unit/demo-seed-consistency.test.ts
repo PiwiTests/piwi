@@ -8,7 +8,7 @@ import { computeErrorFingerprint } from '#shared/error-fingerprint';
 import { extractErrorLocation, resolveHealingForCase } from '~~/server/utils/locator-healing';
 import { embeddingModelTag } from '~~/server/utils/cluster-similarity';
 import { validatePatch } from '#shared/patch';
-import { allDemoSourceFiles, getDemoChangesSince, getDemoDefaultRange } from '~~/app/demo/demo-scm';
+import { allDemoSourceFiles } from '~~/app/demo/demo-scm';
 import {
   DEMO_PROJECTS,
   DEMO_TEAMS,
@@ -1309,6 +1309,9 @@ const EXPECT_KEYS = new Set([
   'combinedCoverage',
   'supersededCoverage',
   'insight',
+  'labArm',
+  'errorSays',
+  'shards',
 ]);
 const ROUTE_ENTITIES = [
   { pattern: /^\/test-cases\/(\d+)(?:[?#]|$)/, key: 'testCase' },
@@ -1373,6 +1376,39 @@ function expectHoldsInSeed(label: string, route: string, want: DemoExampleExpect
     );
     const leaks = parts.reduce((sum, part) => sum + part.counts.leaked, 0);
     expect(leaks, `${label}: the run's report names a leak`).toBeGreaterThan(0);
+    if (want.resources !== 'leaky') {
+      const findings = q(`select report from test_run_resource_reports where run_id = ${want.run!.id}`).flatMap(
+        (row) => (JSON.parse(String(row.report)) as { findings: Array<{ verdict: string; tests: number }> }).findings,
+      );
+      const tests = findings.filter((f) => f.verdict === 'leaked').reduce((sum, f) => sum + f.tests, 0);
+      expect(tests, `${label}: the tests its leaks span`).toBe(want.resources.leakedTests);
+    }
+  }
+  if (want.errorSays) {
+    expect(want.execution ?? want.cluster, `${label}: errorSays needs an execution or a cluster`).toBeTruthy();
+    const errors = (
+      want.execution
+        ? q(`select error from test_runs_cases where id = ${want.execution.id}`)
+        : q(`select error from test_runs_cases where failure_cluster_id = ${want.cluster!.id} and error is not null`)
+    ).map((row) => String(row.error));
+    for (const said of want.errorSays) {
+      expect(
+        errors.some((error) => error.includes(said)),
+        `${label}: the error says ${said}`,
+      ).toBe(true);
+    }
+  }
+  if (want.shards) {
+    expect(want.run, `${label}: shards needs a run`).toBeTruthy();
+    const [run] = q(
+      `select json_array_length(metadata, '$.shards') as count from test_runs where id = ${want.run!.id}`,
+    );
+    expect(Number(run?.count), `${label}: the run's shards`).toBe(want.shards.count);
+    const workers = q(`
+      select count(distinct parallel_index) as workers from test_runs_cases
+      where test_run_id = ${want.run!.id} and parallel_index is not null group by shard_index
+    `).map((row) => Number(row.workers));
+    expect(workers, `${label}: each shard's workers`).toEqual(Array(want.shards.count).fill(want.shards.workers));
   }
   if (want.incident) {
     expect(want.run, `${label}: incident needs a run`).toBeTruthy();
@@ -1478,9 +1514,14 @@ function expectHoldsInSeed(label: string, route: string, want: DemoExampleExpect
         `${label}: the failing tests' coverage of ${path} names lines`,
       ).toBe(true);
     }
-    const range = getDemoDefaultRange(story.projectId);
-    const changed = range ? getDemoChangesSince(story.projectId, range.from)?.files.map((f) => f.filename) : [];
-    expect(changed, `${label}: the canned changes change ${path}`).toContain(path);
+    // The cluster's range runs up to its failing run, which built the story's suspect commit.
+    const suspect = SCM_REPOS[story.projectId as keyof typeof SCM_REPOS]!.commits.find(
+      (c) => c.sha === story.suspectSha,
+    );
+    expect(
+      suspect?.files.map((f) => f.filename),
+      `${label}: the story's suspect commit changes ${path}`,
+    ).toContain(path);
     const recorded = q(`
       select id from test_runs_cases
       where failure_cluster_id = ${want.cluster!.id} and coverage_payload_id is not null
@@ -1622,6 +1663,18 @@ function expectHoldsInSeed(label: string, route: string, want: DemoExampleExpect
       ? { flakedAgainAt: firstRetryPassAfter(seededExecutions(testCaseId), mark.finishedAt) ? 'yes' : null }
       : null;
     expect(flakeLabTestState(experiments, fix), `${label}: the test's lab state`).toBe(want.lab);
+  }
+  if (want.labArm) {
+    expect(want.testCase, `${label}: labArm needs a test case`).toBeTruthy();
+    const [arm] = q(`
+      select a.runs, a.matching_failures as failed from flake_arms a
+      join flake_experiments e on e.id = a.experiment_id
+      where e.test_case_id = ${want.testCase!.id} and e.finished_at is not null and a.position = 1
+      order by e.finished_at desc, e.id desc limit 1
+    `);
+    expect({ failed: Number(arm?.failed), runs: Number(arm?.runs) }, `${label}: the lab's first arm`).toEqual(
+      want.labArm,
+    );
   }
 }
 
@@ -1775,6 +1828,8 @@ describe('the named seeded ids hold in the seed', () => {
     apiFailing: { project: 'api-integration', status: 'failed' },
     apiLoginAndOrders: { project: 'api-integration', status: 'failed' },
     componentsModalFailing: { project: 'ui-components', status: 'failed' },
+    componentsModalBaseline: { project: 'ui-components', status: 'passed' },
+    dashboardUsersBaseline: { project: 'web-dashboard', status: 'passed' },
     mobileFailing: { project: 'mobile-safari', status: 'failed' },
     dashboardMaxFailures: { project: 'web-dashboard', status: 'interrupted' },
     dashboardPassing: { project: 'web-dashboard', status: 'passed' },
@@ -2380,10 +2435,12 @@ describe('one model per test', () => {
       for (const c of project.cases) {
         const source = SOURCE_FILES[c.file];
         if (!source) continue;
-        const declaration = `test('${c.title.replace(/'/g, "\\'")}'`;
-        const line = source.findIndex((l) => l.includes(declaration)) + 1;
+        // `test(…)`, or `test.fixme(…)` and the other modifiers.
+        const quoted = `('${c.title.replace(/'/g, "\\'")}'`;
+        const line = source.findIndex((l) => /^\s*test(\.\w+)?\(/.test(l) && l.includes(quoted)) + 1;
+        expect(line, `${c.file}: ${c.title}`).toBeGreaterThan(0);
         expect(c.declLine, `${c.file}: ${c.title}`).toBe(line);
-        expect(c.declColumn, `${c.file}: ${c.title}`).toBe(source[line - 1]!.indexOf(declaration) + 1);
+        expect(c.declColumn, `${c.file}: ${c.title}`).toBe(source[line - 1]!.indexOf('test') + 1);
       }
     }
   });

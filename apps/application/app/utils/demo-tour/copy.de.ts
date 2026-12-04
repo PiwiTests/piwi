@@ -26,6 +26,10 @@ export const DE_COPY = {
     path: 'Sie sind hier',
     finishedTitle: 'Ende der Tour',
     finishedBody: 'Die Touren der anderen Rollen finden Sie unter „Geführte Tour“ in der Leiste oben.',
+    switchNote:
+      'Die Touren zeigen alle Projekte und die Einstellungen des Administrators, daher wechselt die Demo beim Start zu {name}.',
+    switchedTitle: 'Sie handeln jetzt als {name}',
+    switchedBody: 'Wechseln Sie über das Menü Acting as in der Leiste oben zurück.',
   },
   profiles: {
     developer: {
@@ -77,7 +81,7 @@ export const DE_COPY = {
         },
         flaky: {
           title: 'Instabile Tests, nach Kosten sortiert',
-          body: 'Tests, die fehlschlagen und dann bestehen, sortiert nach der CI-Zeit, die ihre Wiederholungen kosten. Jede Zeile sagt, was der Test kostet, wie instabil er ist und was zu tun ist.',
+          body: 'Tests, die bei einer Wiederholung bestehen oder zwischen Läufen wechseln, sortiert nach der CI-Zeit, die ihre Wiederholungen kosten: Ein Test, der nur wechselt, kostet keine. Jede Zeile sagt, was der Test kostet, wie instabil er ist und was zu tun ist.',
           points: {
             wasted: 'Die CI-Minuten, die seine Wiederholungen gekostet haben; sie bestimmen die Reihenfolge.',
             score: 'Sein Instabilitäts-Score von 0 bis 100, aus Wiederholungen und Statuswechseln.',
@@ -99,7 +103,7 @@ export const DE_COPY = {
         },
         gaps: {
           title: 'Was Ihre Tests nicht abdecken',
-          body: 'Die Test Map zeichnet die Funktionen der App aus dem, was die Tests erreichen, und listet die Tests auf, die es noch nicht gibt, sortiert nach Risikoexposition. Einer davon hier: Die Tests bestehen weiter, wenn POST /api/orders ausfällt.',
+          body: 'Die Test Map zeichnet die Funktionen der App aus dem, was die Tests erreichen, und listet die Tests auf, die es noch nicht gibt, sortiert nach Risikoexposition. Einer davon hier: Eine Probe ließ ClickHouse hinter GET /api/reports/revenue ausfallen, die Seite fing das nicht ab, und kein Test deckt diesen Fall ab.',
         },
         combined: {
           title: 'Alle Suites, eine Quote',
@@ -125,7 +129,7 @@ export const DE_COPY = {
         },
         reports: {
           title: 'Berichte, die sich selbst verschicken',
-          body: 'Ein Zeitplan schickt einen Qualitätsbericht täglich, wöchentlich oder monatlich an seine Kanäle, auf Englisch oder Französisch, und bewahrt jeden hier als Snapshot auf. **Weekly engineering report** ist einer davon; in dieser Demo wird nichts verschickt.',
+          body: 'Ein Zeitplan schickt einen Qualitätsbericht täglich, wöchentlich oder monatlich an seine Kanäle, auf Englisch oder Französisch, und bewahrt jeden hier als Snapshot auf. **Weekly engineering report** ist einer davon; sein letzter Bericht ging an seine Kanäle, auch wenn diese Demo keine echten E-Mails verschickt.',
         },
         issue: {
           title: 'Aus Fehlschlägen werden Tickets',
@@ -133,7 +137,7 @@ export const DE_COPY = {
         },
         personas: {
           title: 'So, wie Ihr Team es sieht',
-          body: '**Acting as** lädt die Demo als eine von sieben Beispielpersonen neu, von der Administration bis zu jemandem, der E2E Checkout nur lesen darf. Jede sieht, was ihre Rolle erlaubt.',
+          body: '**Acting as** lädt die Demo als eine von acht Beispielpersonen neu, von der Administration bis zu jemandem, der E2E Checkout nur lesen darf. Jede sieht, was ihre Rolle erlaubt.',
         },
       },
     },
@@ -155,7 +159,7 @@ export const DE_COPY = {
         },
         alerts: {
           title: 'Benachrichtigungen dort, wo Sie arbeiten',
-          body: 'Ein Kanal ist das Ziel von Benachrichtigungen: eine E-Mail, ein Slack- oder Microsoft-Teams-Webhook oder ein eigener Webhook. Ein Abonnement wählt dann Projekte und Ereignisse, etwa einen fehlgeschlagenen Lauf, einen neuen Fehlercluster oder einen Umgebungsvorfall.',
+          body: 'Ein Kanal ist das Ziel von Benachrichtigungen: eine E-Mail, ein Slack- oder Microsoft-Teams-Webhook oder ein eigener Webhook. Ein Abonnement wählt seine Projekte und Ereignisse: Hier erhält **#checkout-alerts** die fehlgeschlagenen Läufe von E2E Checkout auf main, neue Cluster und Vorfälle, und **QA team** eine Zusammenfassung aller Projekte.',
         },
         setup: {
           title: 'Was eingeschaltet ist',

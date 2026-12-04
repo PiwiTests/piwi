@@ -26,6 +26,7 @@ const BASE_CSS = `
   button.primary:disabled { background: #a1a1aa; cursor: default; }
   .hint { font-size: 12px; color: #71717a; margin-top: 8px; }
   .success { padding: 12px; border-radius: 8px; background: #f0fdf4; color: #15803d; font-size: 14px; font-weight: 600; }
+  .card-error { margin-top: 12px; padding: 12px; border-radius: 8px; background: #fef2f2; color: #b91c1c; font-size: 14px; }
 `;
 
 const page = (title, bodyCss, body) => `<!doctype html>
@@ -137,7 +138,12 @@ export function addressFormPage() {
  * `contactRestructured` swaps the labeled email field for the combobox +
  * aria-labeled input shape from the "renamed label" story.
  */
-export function checkoutFormPage({ pending = false, contactRestructured = false, confirmed = false } = {}) {
+export function checkoutFormPage({
+  pending = false,
+  contactRestructured = false,
+  confirmed = false,
+  declinesExpiredCard = false,
+} = {}) {
   if (confirmed) {
     return page(
       'Acme Shop — Checkout',
@@ -163,7 +169,14 @@ export function checkoutFormPage({ pending = false, contactRestructured = false,
         const pay = document.getElementById('pay');
         fetch('/api/quote').then(() => { pay.disabled = false; pay.textContent = 'Pay'; });
       </script>`
-    : '';
+    : declinesExpiredCard
+      ? `<script>
+        document.getElementById('pay').addEventListener('click', async () => {
+          const res = await fetch('/api/payments/authorize', { method: 'POST' });
+          if (res.status === 402) document.getElementById('card-error').hidden = false;
+        });
+      </script>`
+      : '';
 
   return page(
     'Acme Shop — Checkout',
@@ -180,6 +193,7 @@ export function checkoutFormPage({ pending = false, contactRestructured = false,
       <input id="cvv" value="123">
       <button class="primary" id="pay" ${pending ? 'disabled' : ''} style="margin-top:18px;width:100%">${pending ? 'Confirming total…' : 'Pay'}</button>
       ${pending ? '<p class="hint">Calculating your order total…</p>' : ''}
+      ${declinesExpiredCard ? '<p id="card-error" role="alert" class="card-error" hidden>Your card has expired</p>' : ''}
     </div>
     ${script}`,
   );

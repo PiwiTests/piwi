@@ -1,5 +1,20 @@
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { DEMO_PROJECTS, INCIDENT_HOST, incidentNavigationError, incidentUrl } from '#shared/demo/failure-stories.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEMO_PROJECTS,
+  DEMO_TEAMS,
+  INCIDENT_HOST,
+  SCM_REPOS,
+  incidentNavigationError,
+  incidentUrl,
+} from '#shared/demo/failure-stories.mjs';
+import { EXPIRED_CARD_TEST, projectOrigin, testModelSteps, testModelUsualMs } from '#shared/demo/demo-test-models.mjs';
+import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl } from '#shared/demo/demo-ci.mjs';
+import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '#shared/demo/demo-versions.mjs';
 import { streamSimulation, type StreamedRun } from './demo-simulator-harness';
 
 /**
@@ -69,10 +84,229 @@ describe("the simulator's menu", () => {
 describe('every scenario', () => {
   test("names each test's browser, so it compares with the seeded history kept per browser", () => {
     for (const scenario of simulator.DEMO_SCENARIOS) {
-      for (const test of scenario.tests()) {
+      for (const test of scenario.tests(scenario.environment)) {
         expect(test.browser?.projectName, `${scenario.id}: ${test.title}`).toEqual(expect.any(String));
       }
     }
+  });
+});
+
+describe('the seed’s model', () => {
+  test('every scenario builds a commit of the checkout history, by its author, in the next build of its job', () => {
+    const repo = SCM_REPOS[1]!;
+    for (const scenario of simulator.DEMO_SCENARIOS) {
+      const { scm, ci } = scenario.metadata() as {
+        scm: { commit: string; branch: string; author: string; commitMessage: string; remoteUrl: string };
+        ci?: { buildNumber: string; jobName: string; buildUrl: string };
+      };
+      const commit = [repo.simulatedHead!, ...repo.commits].find((c) => c.sha === scm.commit);
+      expect(commit, scenario.id).toBeDefined();
+      expect(scm, scenario.id).toEqual({
+        commit: commit!.sha,
+        branch: commit!.branch,
+        author: commit!.author,
+        commitMessage: commit!.message,
+        remoteUrl: repo.repositoryUrl,
+      });
+      expect(DEMO_TEAMS[1]!.members, scenario.id).toContain(scm.author);
+      if (!ci) continue;
+      expect(Number(ci.buildNumber), scenario.id).toBeGreaterThan(DEMO_JOB_LATEST_BUILDS[ci.jobName]!);
+      expect(ci.buildUrl, scenario.id).toBe(`${jenkinsJobUrl(ci.jobName)}${ci.buildNumber}/`);
+    }
+  });
+
+  test('a run that names no commit builds the one after the seeded history', () => {
+    const repo = SCM_REPOS[1]!;
+    const head = repo.simulatedHead!;
+    expect(head.branch).toBe(repo.defaultBranch);
+    expect(Date.parse(head.date)).toBeGreaterThan(Date.parse(repo.commits[0]!.date));
+    expect(repo.commits.map((c) => c.sha)).not.toContain(head.sha);
+    const passing = simulator.DEMO_SCENARIOS.find((s) => s.id === 'passing')!.metadata() as { scm: { commit: string } };
+    expect(passing.scm.commit).toBe(head.sha);
+  });
+
+  test('a simulated run reports the seed’s Playwright and reporter versions', async () => {
+    let setup: Record<string, unknown> | undefined;
+    await streamSimulation(simulator, 'passing', {
+      onRequest: (url, body) => {
+        if (url.endsWith('/setup')) setup = body;
+      },
+    });
+    expect(setup).toMatchObject({ playwrightVersion: DEMO_PLAYWRIGHT_VERSION, reporterVersion: DEMO_PIWI_VERSION });
+  });
+
+  test('each test runs its model’s steps, for about its usual time', async () => {
+    const run = await streamSimulation(simulator, 'passing');
+    const results = finalResults(run);
+    expect(results).toHaveLength(DEMO_PROJECTS.find((p) => p.id === 1)!.cases.length);
+    for (const result of results) {
+      if (result.status === 'skipped') continue;
+      const usual = testModelUsualMs(1, result.title);
+      const { duration } = result as unknown as { duration: number };
+      expect(duration, result.title).toBeGreaterThanOrEqual(usual / 2);
+      expect(duration, result.title).toBeLessThanOrEqual(usual * 2);
+      const model = testModelSteps(1, result.title, '')!;
+      expect(
+        (result.steps as Array<{ title: string; location: string }>).map((s) => `${s.title} ${s.location}`),
+        result.title,
+      ).toEqual(model.map((s) => `${s.title} ${s.location}`));
+    }
+  });
+});
+
+describe('a skipped test', () => {
+  const skips = (run: StreamedRun) =>
+    finalResults(run)
+      .filter((r) => r.status === 'skipped')
+      .map((r) => [r.title, (r as unknown as { testAnnotations: unknown }).testAnnotations]);
+
+  test('skips as in the newest seeded runs, without a worker, and counts in the run’s skipped tests', async () => {
+    // Staging has the card network sandbox in the newest runs: only the CVV test, switched off, is skipped.
+    const run = await streamSimulation(simulator, 'passing');
+    expect(skips(run)).toEqual([['should show error for invalid CVV', [{ type: 'fixme' }]]]);
+    const skipped = finalResults(run).find((r) => r.status === 'skipped') as unknown as Record<string, unknown>;
+    expect(skipped).toMatchObject({ duration: 0, steps: [], workerIndex: null, parallelIndex: null });
+    expect(run.events.some((e) => e.type === 'begin' && e.title === skipped.title)).toBe(false);
+    expect(run.finish).toMatchObject({ skippedTests: 1 });
+    const results = finalResults(run);
+    expect(Number(run.finish?.passedTests)).toBe(results.filter((r) => r.status === 'passed').length);
+  });
+
+  test('includes the expired-card test where its environment has no card sandbox', async () => {
+    const run = await streamSimulation(simulator, 'breakpoint');
+    expect(skips(run)).toContainEqual([
+      EXPIRED_CARD_TEST,
+      [{ type: 'skip', description: 'Needs the card network sandbox (CARD_SANDBOX_URL)' }],
+    ]);
+  });
+});
+
+describe('a simulated run of staging', () => {
+  /** The requests a scenario makes, with staging's deploys answering the markers' list. */
+  async function deploysOf(id: string, deploys: Array<{ commit: string }>) {
+    const requests: Array<{ url: string; method?: string; body?: Record<string, unknown> }> = [];
+    const items = deploys.map((d) => ({ category: 'deploy', environment: 'staging', commit: d.commit }));
+    await streamSimulation(simulator, id, {
+      onRequest: (url, body, method) => requests.push({ url, method, body }),
+      answer: (url, method) => (url.endsWith('/markers') && method === 'GET' ? { items } : undefined),
+    });
+    const posted = requests.filter((r) => r.url.endsWith('/markers') && r.method === 'POST');
+    const setup = requests.findIndex((r) => r.url.endsWith('/setup'));
+    return { requests, posted, setup };
+  }
+
+  test('posts the deploy of the commit it builds when staging runs another, before the run starts', async () => {
+    const head = SCM_REPOS[1]!.simulatedHead!.sha;
+    const { requests, posted, setup } = await deploysOf('passing', [{ commit: 'aaaaaaa' }, { commit: 'bbbbbbb' }]);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.body).toMatchObject({
+      label: 'Staging deploy 3',
+      category: 'deploy',
+      environment: 'staging',
+      commit: head,
+    });
+    expect(requests.indexOf(posted[0]!)).toBeLessThan(setup);
+  });
+
+  test('posts none when staging already runs that commit, and a run of another environment none', async () => {
+    const head = SCM_REPOS[1]!.simulatedHead!.sha;
+    expect((await deploysOf('passing', [{ commit: head }])).posted).toEqual([]);
+    const integration = simulator.DEMO_SCENARIOS.find((s) => s.environment === 'integration')!;
+    const { requests } = await deploysOf(integration.id, []);
+    expect(requests.some((r) => r.url.endsWith('/markers'))).toBe(false);
+  });
+});
+
+describe('every scenario’s tests', () => {
+  test('run against the host of its environment', () => {
+    for (const scenario of simulator.DEMO_SCENARIOS) {
+      if (scenario.id === 'staging-down') continue;
+      const origin = simulator.scenarioOrigin(scenario);
+      expect(origin, scenario.id).toBe(projectOrigin(1, scenario.environment));
+      for (const test of scenario.tests(scenario.environment)) {
+        const urls = (test.networkRequests as Array<{ url: string }>).map((r) => new URL(r.url).origin);
+        expect(new Set(urls), `${scenario.id}: ${test.title}`).toEqual(new Set([origin]));
+        const pageState = test.pageState as { url: string } | null | undefined;
+        if (pageState) expect(new URL(pageState.url).origin, `${scenario.id}: ${test.title}`).toBe(origin);
+      }
+    }
+  });
+});
+
+describe('a failing test', () => {
+  test('reports the pages and locator calls up to its failure, and none after', async () => {
+    const run = await streamSimulation(simulator, 'failures');
+    const failed = run.events.filter((e) => e.type === 'complete' && e.status === 'failed') as Array<
+      Record<string, unknown>
+    >;
+    expect(failed.length).toBeGreaterThan(0);
+    for (const result of failed) {
+      const steps = result.steps as Array<{ location: string; failed?: boolean }>;
+      const reached = new Set(steps.map((step) => step.location));
+      const pages = (result.locatorPages ?? []) as Array<{ location: string; page: string }>;
+      for (const entry of pages) expect(reached, `${result.title}: ${entry.location}`).toContain(entry.location);
+      const lastPage = pages.at(-1)?.page;
+      const pageState = result.pageState as { url: string } | null;
+      if (lastPage && pageState) expect(new URL(pageState.url).pathname, result.title as string).toBe(lastPage);
+    }
+  });
+
+  test('fails a flaky attempt after the steps before its error and the timeout it waited', () => {
+    const scenario = simulator.DEMO_SCENARIOS.find((s) => s.id === 'flaky')!;
+    const flaky = scenario.tests(scenario.environment);
+    for (const test of flaky.filter((t) => t.attempts.length > 1)) {
+      const [failed] = test.attempts;
+      const timeoutMs = Number(/Timeout:\s+(\d+)ms/.exec(failed!.error!)![1]);
+      expect(failed!.duration, test.title).toBeGreaterThan(timeoutMs);
+    }
+  });
+});
+
+describe('a simulated run against the seeded runs', () => {
+  let seededMedianMs = 0;
+  let expiredCardPasses = 0;
+
+  beforeAll(async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'piwi-demo-sim-seed-'));
+    try {
+      execFileSync('node', ['scripts/generate-demo-seed.mjs'], {
+        cwd: fileURLToPath(new URL('../..', import.meta.url)),
+        stdio: 'ignore',
+        env: { ...process.env, PIWI_DEMO_SEED_OUTPUT_DIR: dir },
+      });
+      const { createClient } = await import('@libsql/client');
+      const client = createClient({ url: ':memory:' });
+      await client.executeMultiple(readFileSync(join(dir, 'seed.sql'), 'utf8'));
+      const { rows } = await client.execute(
+        "select duration from test_runs where project_id = 1 and status = 'passed' and origin = 'ci' order by duration",
+      );
+      seededMedianMs = Number(rows[Math.floor(rows.length / 2)]!.duration);
+      const envDrift = simulator.DEMO_SCENARIOS.find((s) => s.id === 'env-drift')!;
+      const passes = await client.execute({
+        sql: `select count(*) as n from test_runs_cases trc
+              join test_cases tc on tc.id = trc.test_case_id
+              join test_runs r on r.id = trc.test_run_id
+              where tc.project_id = 1 and tc.title = ? and trc.status = 'passed'
+                and r.environment = ? and trc.browser_name = 'Chromium'`,
+        args: [EXPIRED_CARD_TEST, envDrift.environment],
+      });
+      expiredCardPasses = Number(passes.rows[0]!.n);
+      client.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('the env-drift failure has seeded Chromium passes of its test in its environment to compare with', () => {
+    expect(expiredCardPasses).toBeGreaterThan(0);
+  });
+
+  test('lasts between half and twice the median of the project’s seeded passing runs', async () => {
+    const run = await streamSimulation(simulator, 'passing');
+    const duration = Number(run.finish?.duration);
+    expect(seededMedianMs).toBeGreaterThan(0);
+    expect(duration).toBeGreaterThanOrEqual(seededMedianMs / 2);
+    expect(duration).toBeLessThanOrEqual(seededMedianMs * 2);
   });
 });
 
@@ -112,7 +346,7 @@ describe('every simulated run', () => {
 describe('every attempt', () => {
   test('carries a fixme annotation only when skipped, as Playwright adds it only to a test it skips', () => {
     for (const scenario of simulator.DEMO_SCENARIOS) {
-      for (const test of scenario.tests()) {
+      for (const test of scenario.tests(scenario.environment)) {
         for (const attempt of test.attempts) {
           if ((attempt.status as string) === 'skipped') continue;
           const types = (attempt.testAnnotations ?? []).map((a) => a.type);
@@ -184,11 +418,24 @@ describe('a sharded simulation', () => {
     await streamSimulation(simulator, 'sharded', {
       hooks: { onProgress: (completed, _failed, total) => progress.push([completed, total]) },
     });
-    const total = simulator.DEMO_SCENARIOS.find((s) => s.id === 'sharded')!.tests().length;
+    const sharded = simulator.DEMO_SCENARIOS.find((s) => s.id === 'sharded')!;
+    const total = sharded.tests(sharded.environment).length;
 
     expect(progress.every(([, t]) => t === total)).toBe(true);
     expect(progress.map(([c]) => c)).toEqual([...progress.map(([c]) => c)].sort((a, b) => a - b));
     expect(progress.at(-1)).toEqual([total, total]);
+  });
+
+  test('reports one build number for every shard of the run', async () => {
+    const builds: string[] = [];
+    await streamSimulation(simulator, 'sharded', {
+      onRequest: (url, body) => {
+        const ci = (body?.metadata as { ci?: { buildNumber: string } } | undefined)?.ci;
+        if (url.endsWith('/begin') && ci) builds.push(ci.buildNumber);
+      },
+    });
+    expect(builds.length).toBeGreaterThan(1);
+    expect(new Set(builds).size).toBe(1);
   });
 
   test("lists the run's projects from every shard, though each shard runs one browser", async () => {

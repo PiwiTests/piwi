@@ -15,7 +15,8 @@ const realSetTimeout = globalThis.setTimeout;
 /**
  * Run a simulator scenario against a stubbed reporter API on fake timers and return what it sent. Load the simulator
  * in a `beforeAll` and pass it: its module graph is large, and it reads `$fetch` at call time, so the stub applies.
- * `onRequest` sees each request before it is answered, as a test that stops the run on one needs.
+ * `onRequest` sees each request before it is answered, as a test that stops the run on one needs; `answer` answers a
+ * request when it returns anything but `undefined`.
  */
 export async function streamSimulation(
   simulator: Simulator,
@@ -23,15 +24,19 @@ export async function streamSimulation(
   opts: {
     hooks?: SimulationHooks;
     ctl?: SimulationController;
-    onRequest?: (url: string, body: Record<string, unknown> | undefined) => void;
+    onRequest?: (url: string, body: Record<string, unknown> | undefined, method: string) => void;
+    answer?: (url: string, method: string) => unknown;
   } = {},
 ): Promise<StreamedRun> {
   vi.useFakeTimers();
   const sent: StreamedRun = { events: [], finish: null };
   vi.stubGlobal(
     '$fetch',
-    vi.fn(async (url: string, init?: { body?: Record<string, unknown> }) => {
-      opts.onRequest?.(url, init?.body);
+    vi.fn(async (url: string, init?: { body?: Record<string, unknown>; method?: string }) => {
+      const method = init?.method ?? 'GET';
+      opts.onRequest?.(url, init?.body, method);
+      const answer = opts.answer?.(url, method);
+      if (answer !== undefined) return answer;
       if (url.endsWith('/setup')) return { runId: 1, projectId: 1, setupToken: 'setup' };
       if (url.endsWith('/begin')) return { streamToken: 'stream' };
       if (url.endsWith('/finish')) sent.finish = init?.body ?? null;

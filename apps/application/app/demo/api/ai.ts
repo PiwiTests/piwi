@@ -485,10 +485,10 @@ function buildScript(kind: DiagnosisKind, ev: ClusterEvidence, story: FailureSto
             category: 'test-bug',
             likelihood: 80,
             rootCause:
-              'The locator keys on a label/name that was renamed; a structure-anchored locator survives the change.',
+              'The locator keys on a label or name that was renamed; the element is still on the page under its new name.',
             evidence: [
               'The failing ARIA snapshot no longer contains the captured accessible name [ariaSnapshot]',
-              'Locator healing flags the name-based alternatives as stale and recommends an anchored one [locatorHealing]',
+              'Locator healing finds the captured element under its new name, at the same place in the page [locatorHealing]',
               `The markup change shipped in ${suspectLine} [scmInvestigation]`,
             ],
           },
@@ -517,7 +517,7 @@ function buildScript(kind: DiagnosisKind, ev: ClusterEvidence, story: FailureSto
           'A fill timeout on a locator that used to work — first question: did the element change, or is the page slow?\n\n',
           'The stored capture from the last passing run has the old accessible name; the failing ARIA snapshot does not contain it anywhere.\n\n',
           `That is a rename, not slowness. ${suspectLine} restructured this exact markup.\n\n`,
-          'Locator healing already excludes the stale name-based alternatives and recommends the anchored one. Writing up as a test-side locator fix.\n\n',
+          "Locator healing found the same element under its new name, at its place among the page's fields. Writing up as a test-side locator fix.\n\n",
         ],
       };
 

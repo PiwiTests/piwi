@@ -43,6 +43,10 @@ describe('readTourPromptState', () => {
       language: 'fr',
     });
     expect(readTourPromptState('{"language":"de"}')).toEqual({ language: 'de' });
+    expect(readTourPromptState('{"decision":"started","pendingTour":"qa"}')).toEqual({
+      decision: 'started',
+      pendingTour: 'qa',
+    });
   });
 
   test('is empty for nothing stored, or for what is not a state', () => {
@@ -52,9 +56,11 @@ describe('readTourPromptState', () => {
   });
 
   test('drops the fields it does not recognize', () => {
-    expect(readTourPromptState('{"decision":"maybe","decidedAt":"yesterday","language":"pt","extra":true}')).toEqual(
-      {},
-    );
+    expect(
+      readTourPromptState(
+        '{"decision":"maybe","decidedAt":"yesterday","language":"pt","pendingTour":"sales","extra":true}',
+      ),
+    ).toEqual({});
     expect(readTourPromptState('{"decision":"dismissed","decidedAt":1e400}')).toEqual({ decision: 'dismissed' });
   });
 });

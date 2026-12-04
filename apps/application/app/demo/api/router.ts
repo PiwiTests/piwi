@@ -289,7 +289,7 @@ import {
   updateEnvironment,
 } from '#shared/handlers/environments';
 import { environmentInputSchema, environmentPatchSchema } from '#shared/environments';
-import { SOLE_USER } from '#shared/own-runs';
+import { SOLE_USER, type RunViewer } from '#shared/own-runs';
 import { listTags, createTag, updateTag, deleteTag } from '#shared/handlers/tags';
 import {
   listProjectMarkers,
@@ -730,6 +730,14 @@ async function recordDemoProjectEvent(
 /** Whether the acting user holds `permission` (on `projectId` for a project permission). */
 function demoCan(ctx: DemoCtx | undefined, permission: Parameters<typeof can>[1], projectId?: number): boolean {
   return !ctx || can(ctx.access, permission, projectId);
+}
+
+/**
+ * Who reads a runs list (mirrors `runViewerOf`): the acting persona, whose own runs are the ones they reported or
+ * requested; with no persona (the API playground without one), the one person of an instance without authentication.
+ */
+function demoRunViewer(ctx: DemoCtx | undefined): RunViewer {
+  return ctx?.actingUserId ? { authEnabled: true, userId: ctx.actingUserId } : SOLE_USER;
 }
 
 /** The projects where the acting user holds `permission` (mirrors `getProjectScope(db, user, permission)`). */
@@ -1180,7 +1188,7 @@ const routes: RouteEntry[] = [
       const project = await getProject(await getDemoDb(), +m[1]!, {
         runLimit,
         scope: parseProjectRunScope(q),
-        viewer: SOLE_USER,
+        viewer: demoRunViewer(ctx),
       });
       if (!project) return project;
       const {
@@ -1844,8 +1852,8 @@ const routes: RouteEntry[] = [
     handler: async (_, __, ___, ctx) => {
       const db = await getDemoDb();
       return {
-        items: await getRecentTestRuns(db, ctx?.scope, SOLE_USER),
-        runsLast24h: await countRunsLast24h(db, ctx?.scope, SOLE_USER),
+        items: await getRecentTestRuns(db, ctx?.scope, demoRunViewer(ctx)),
+        runsLast24h: await countRunsLast24h(db, ctx?.scope, demoRunViewer(ctx)),
       };
     },
   },
@@ -3204,7 +3212,7 @@ const routes: RouteEntry[] = [
     handler: async (m, _b, q, ctx) => {
       await assertDemoEntityScope(ctx, 'project', +m[1]!);
       const limit = Number(q?.get('limit')) || undefined;
-      return listKeptRuns(await getDemoDb(), +m[1]!, { limit, viewer: SOLE_USER });
+      return listKeptRuns(await getDemoDb(), +m[1]!, { limit, viewer: demoRunViewer(ctx) });
     },
   },
 
@@ -3772,7 +3780,10 @@ const routes: RouteEntry[] = [
   {
     method: 'GET',
     pattern: /^\/api\/gaps\/inbox$/,
-    handler: async () => ({ items: await listAcceptedUnwritten(await getDemoDb(), 'all') }),
+    handler: async (_m, _b, _q, ctx) => {
+      const scope = demoScope(ctx);
+      return { items: await listAcceptedUnwritten(await getDemoDb(), scope === 'all' ? 'all' : [...scope]) };
+    },
   },
   {
     method: 'GET',
@@ -3784,9 +3795,12 @@ const routes: RouteEntry[] = [
   {
     method: 'GET',
     pattern: /^\/api\/gaps\/precision$/,
-    handler: async () => {
+    handler: async (_m, _b, _q, ctx) => {
       const db = await getDemoDb();
-      const rows = await db.select({ id: projects.id, name: projects.name }).from(projects);
+      const scope = demoScope(ctx);
+      const rows = (await db.select({ id: projects.id, name: projects.name }).from(projects)).filter(
+        (p) => scope === 'all' || scope.has(p.id),
+      );
       const items = [];
       for (const p of rows) {
         const detectors = await loadDetectorPrecision(db, p.id);
