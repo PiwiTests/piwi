@@ -221,3 +221,44 @@ describe('the demo router reads the ids of a path as the server routes do', () =
     expect(await as(AVERY).get('/api/users/1abc/api-keys')).toBeUndefined();
   });
 });
+
+describe('the demo subscriptions belong to their user, as the server’s do', () => {
+  const patch = (userId: number, id: number, body: unknown) =>
+    handleDemoRequest(`/api/subscriptions/${id}`, 'PATCH', body, undefined, userId);
+  const remove = (userId: number, id: number) =>
+    handleDemoRequest(`/api/subscriptions/${id}`, 'DELETE', undefined, undefined, userId);
+  const listed = async (userId: number) =>
+    ((await as(userId).get('/api/subscriptions')).items as Array<{ id: number }>).map((s) => s.id);
+
+  test('a member subscribes to a project they read, and only they and an administrator change it', async () => {
+    const { subscription } = await as(SAM).post('/api/subscriptions', {
+      channelId: 1,
+      projectId: 1,
+      events: ['run.failed'],
+    });
+    expect(await listed(SAM)).toContain(subscription.id);
+    expect(await listed(PRIYA)).not.toContain(subscription.id);
+
+    expect(await refusal(patch(PRIYA, subscription.id, { mode: 'digest' }))).toMatchObject({ statusCode: 404 });
+    expect(await refusal(remove(PRIYA, subscription.id))).toMatchObject({ statusCode: 404 });
+    await patch(AVERY, subscription.id, { mode: 'digest' });
+    await remove(SAM, subscription.id);
+    expect(await listed(SAM)).not.toContain(subscription.id);
+  });
+
+  test('a member subscribes neither globally, nor to every project, nor to a project they cannot read', async () => {
+    const events = ['run.failed'];
+    for (const body of [
+      { channelId: 1, projectId: 1, events, global: true },
+      { channelId: 1, projectId: null, events },
+      { channelId: 1, projectId: 2, events },
+    ]) {
+      expect(await refusal(as(SAM).post('/api/subscriptions', body)), JSON.stringify(body)).toMatchObject({
+        statusCode: 403,
+      });
+    }
+    expect(await refusal(as(SAM).post('/api/subscriptions', { projectId: 1, events }))).toMatchObject({
+      statusCode: 400,
+    });
+  });
+});

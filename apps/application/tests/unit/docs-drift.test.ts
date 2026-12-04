@@ -971,7 +971,7 @@ describe('demo examples', () => {
   });
 
   test('every example route is a demo route, from the demo root', () => {
-    for (const example of DEMO_EXAMPLES) expect(example.route, example.id).toMatch(/^\/(?!demo\/)\S+$/);
+    for (const example of DEMO_EXAMPLES) expect(example.route, example.id).toMatch(/^\/(?!demo\/)\S*$/);
   });
 });
 

@@ -21,7 +21,9 @@ Share links are **off by default**. Set `PIWI_SHARE_LINKS_ENABLED=true` to allow
 
 The **Share** button, the *Live dashboard links* menu item and the switches that add a link to a scheduled report or
 an issue show only while share links are enabled. The [desktop app](./desktop) never shows them, since its server has
-no public address, and neither does the [live demo](https://piwitests.dev/demo/), which runs without a server.
+no public address. The [live demo](https://piwitests.dev/demo/), which runs without a server, shows the **Share**
+button and the *Live dashboard links* item, without the report and issue switches: it lists the links seeded on a
+failure cluster and can revoke one, but creates none.
 
 ## Creating a link
 
@@ -114,6 +116,10 @@ the reader's address, since such a proxy fetches for many readers.
   page is never cached; the two images may be, for five minutes.
 - A share URL is a capability: anyone holding it can view the page, and it can end up in browser history or proxy
   logs like any URL. Prefer short expiries, and revoke links when an investigation closes.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 - [Offline export](./offline-export) — the file to hand over when the recipient has no network path to your instance

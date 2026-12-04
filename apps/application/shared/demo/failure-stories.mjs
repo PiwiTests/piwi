@@ -3931,6 +3931,116 @@ export const DEMO_TEAMS = {
   5: { name: 'Admin team', members: ['Sofia Garcia', 'Tom Becker'] },
 };
 
+/**
+ * A changed file of a commit: one hunk, its lines prefixed with ` `, `+` or `-` as a patch lists them, counted.
+ */
+function changedFile(filename, startLine, lines) {
+  const additions = lines.filter((line) => line.startsWith('+')).length;
+  const deletions = lines.filter((line) => line.startsWith('-')).length;
+  const before = lines.length - additions;
+  const after = lines.length - deletions;
+  return {
+    filename,
+    status: 'modified',
+    additions,
+    deletions,
+    patch: `@@ -${startLine},${before} +${startLine},${after} @@\n${lines.join('\n')}`,
+  };
+}
+
+/**
+ * The checkout repository's pull requests that ran its CI: their commits are on their own branch, outside the history
+ * of `main` that the runs walk. #412 keeps Pay disabled until the card form is valid, which brings back the disabled
+ * Pay button of cluster 1; it was merged. #418 lets a shopper add a note to an order and is still open.
+ */
+const CHECKOUT_PULL_REQUESTS = [
+  {
+    number: 412,
+    title: 'Keep Pay disabled until the card form is valid',
+    branch: 'fix/pay-button-state',
+    baseBranch: 'main',
+    author: 'Alice Chen',
+    state: 'merged',
+    commits: [
+      {
+        sha: 'b4c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d',
+        message: 'fix: keep Pay disabled until the card form is valid',
+        author: 'Alice Chen',
+        date: '2025-04-24T08:52:00Z',
+        branch: 'fix/pay-button-state',
+        files: [
+          changedFile('src/components/PayButton.vue', 1, [
+            ' <script setup lang="ts">',
+            '-defineProps<{ ready: boolean }>();',
+            '+defineProps<{ ready: boolean; cardValid: boolean }>();',
+            ' </script>',
+            ' ',
+            ' <template>',
+            '-  <button type="submit" :disabled="!ready">Pay</button>',
+            '+  <button type="submit" :disabled="!ready || !cardValid">Pay</button>',
+            ' </template>',
+          ]),
+        ],
+      },
+    ],
+  },
+  {
+    number: 418,
+    title: 'Let a shopper add a note to an order',
+    branch: 'feature/DEMO-66-order-notes',
+    baseBranch: 'main',
+    author: 'Riley Park',
+    state: 'open',
+    // Newest first, as a repository lists them.
+    commits: [
+      {
+        sha: 'd1e2f3a4b5c6d7e8f90a1b2c3d4e5f6a7b8c9d0e',
+        message: 'fix: keep the order note when the cart is refreshed',
+        author: 'Riley Park',
+        date: '2025-04-25T05:48:00Z',
+        branch: 'feature/DEMO-66-order-notes',
+        files: [
+          changedFile('src/api/cart.ts', 18, [
+            '   const cart = await loadCart(sessionId);',
+            '-  return { items: cart.items, total: cart.total };',
+            '+  return { items: cart.items, total: cart.total, note: cart.note ?? null };',
+            ' }',
+          ]),
+        ],
+      },
+      {
+        sha: 'c7d8e9f0a1b2c3d4e5f60718293a4b5c6d7e8f91',
+        message: 'feat: let a shopper add a note to an order (DEMO-66)',
+        author: 'Riley Park',
+        date: '2025-04-24T14:58:00Z',
+        branch: 'feature/DEMO-66-order-notes',
+        files: [
+          changedFile('src/api/orders.post.ts', 12, [
+            ' export default defineEventHandler(async (event) => {',
+            '-  const { cartId, payment } = await readBody(event);',
+            '+  const { cartId, payment, note } = await readBody(event);',
+            '+  if (note != null && (typeof note !== "string" || note.length > NOTE_MAX_LENGTH)) {',
+            "+    throw createError({ statusCode: 400, statusMessage: 'The note is too long' });",
+            '+  }',
+            '   const cart = await loadCart(cartId);',
+            '-  const order = await createOrder(cart, payment);',
+            '+  const order = await createOrder(cart, payment, { note: note?.trim() || null });',
+            '+  if (order.note) await notifyFulfillment(order.id, order.note);',
+            '   return { orderId: order.id };',
+            ' });',
+          ]),
+          changedFile('src/api/cart.ts', 30, [
+            ' export async function updateCart(sessionId: string, patch: CartPatch) {',
+            '+  if (patch.note !== undefined) patch.note = patch.note?.slice(0, NOTE_MAX_LENGTH) ?? null;',
+            '   return saveCart(sessionId, patch);',
+            ' }',
+          ]),
+        ],
+      },
+    ],
+  },
+];
+
 export const SCM_REPOS = {
   1: {
     repositoryUrl: 'https://github.com/example/shop-web',
@@ -4030,6 +4140,7 @@ export const SCM_REPOS = {
         files: [{ filename: 'src/lib/cart.ts', status: 'modified', additions: 22, deletions: 15 }],
       },
     ],
+    pullRequests: CHECKOUT_PULL_REQUESTS,
   },
   2: {
     repositoryUrl: 'https://github.com/example/shop-api',

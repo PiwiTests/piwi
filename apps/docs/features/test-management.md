@@ -106,6 +106,10 @@ among its links, as the key, and removing the link there does not delete anythin
 - If you would rather have Zephyr own the test run, Playwright's built-in `junit` reporter writes a file Zephyr Scale
   can import itself. Use one or the other for a project, not both, or the results are recorded twice.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Zephyr Scale Cloud](/operate/zephyr-scale): connect it, bind a project and read the test case catalog

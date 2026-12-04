@@ -151,6 +151,10 @@ the *Quality report* and *Schedule…* actions and the *Quality reports* page, a
 the MCP tools; the analytics page and the metric tools stay, since analytics is core. A schedule or a
 snapshot counts as use, so the capability stays on while one exists: delete them first.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Analytics](./analytics): the same metrics, explored on the page

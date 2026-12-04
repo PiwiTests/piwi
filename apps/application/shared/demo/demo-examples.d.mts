@@ -58,3 +58,8 @@ export declare const DEMO_EXAMPLES: readonly DemoExample[];
 
 /** The examples a docs page renders, in registry order. */
 export declare function demoExamplesFor(doc: string): DemoExample[];
+
+/** Why a feature of the catalog has no demo example, by a need of its catalog entry. */
+export declare const NO_DEMO_EXAMPLE_NEEDS: Readonly<Record<string, string>>;
+/** Why a feature of the catalog has no demo example, by its docs page. */
+export declare const NO_DEMO_EXAMPLE: Readonly<Record<string, string>>;

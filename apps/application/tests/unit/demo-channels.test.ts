@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { projects } from '../../server/database/schema.sqlite';
 import { openTempDb, type TempDb } from './temp-db';
 
 /**
- * The demo's notification channels: a channel added in the demo is stored in its database and listed after the
- * account email, validated and returned as the server's routes do.
+ * The demo's notification channels and subscriptions: a channel or a subscription added in the demo is stored in its
+ * database, a channel listed after the account email, validated and returned as the server's routes do.
  */
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set,
@@ -30,6 +31,10 @@ let close: () => Promise<void>;
 
 beforeAll(async () => {
   ({ db, close } = await openTempDb());
+  await db.insert(projects).values([
+    { id: 3, name: 'api' },
+    { id: 4, name: 'web' },
+  ]);
   state.db = db;
 });
 
@@ -77,6 +82,51 @@ describe('the demo notification channels', () => {
     expect((await list()).some((c) => c.id === team.id)).toBe(false);
     const subs = (await handleDemoRequest('/api/subscriptions', 'GET')) as { items: unknown[] };
     expect(subs.items).toEqual([]);
+  });
+
+  test('keeps a subscription in its database: listed by project, changed and removed', async () => {
+    const { subscription } = (await handleDemoRequest('/api/subscriptions', 'POST', {
+      channelId: 1,
+      projectId: 4,
+      events: ['run.failed'],
+    })) as { subscription: { id: number } };
+    const listed = async (projectId?: number) =>
+      (
+        (await handleDemoRequest(
+          '/api/subscriptions',
+          'GET',
+          undefined,
+          projectId ? `projectId=${projectId}` : undefined,
+        )) as { items: Array<{ id: number; events: string[]; mode: string; channel: { name: string } }> }
+      ).items;
+    expect((await listed(4)).map((s) => [s.id, s.channel.name])).toEqual([[subscription.id, 'Account email']]);
+    expect(await listed(3)).toEqual([]);
+
+    await handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', {
+      events: ['cluster.new'],
+      mode: 'digest',
+    });
+    expect((await listed(4))[0]).toMatchObject({ events: ['cluster.new'], mode: 'digest' });
+    await expect(
+      handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', { events: ['nope'] }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', { mutedUntil: 'tomorrow' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+
+    const { channel } = (await handleDemoRequest('/api/channels', 'POST', {
+      name: 'Release mail',
+      type: 'email',
+      config: { address: 'release@example.com' },
+    })) as { channel: { id: number } };
+    await handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'PATCH', { channelId: channel.id });
+    expect((await listed(4))[0]!.channel.name).toBe('Release mail');
+
+    await handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'DELETE');
+    expect(await listed(4)).toEqual([]);
+    await expect(handleDemoRequest(`/api/subscriptions/${subscription.id}`, 'DELETE')).rejects.toMatchObject({
+      statusCode: 404,
+    });
   });
 
   test('keeps the account email', async () => {

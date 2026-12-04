@@ -27,6 +27,10 @@ applies: **captured, nothing happened**, **not applicable** (backend logs need a
 [backend integration](/guide/backend-logs)), or **declined** for this project
 ([Declining a capability](#declining-a-capability)). The AI diagnosis's **Data coverage** block uses the same words.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Getting started](/guide/getting-started): connect a first suite

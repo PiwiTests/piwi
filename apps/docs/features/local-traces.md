@@ -35,7 +35,7 @@ evidence the [capture fixtures](/guide/capture-fixtures) record outside the trac
 **Import into a project**, in the header, hands the file to that project's
 [import page](/guide/importing-runs#importing-trace-files), which stores it as an execution with its trace.
 
-In the [live demo](/guide/importing-runs#trying-it-in-the-demo), a trace imported there opens in the trace view too,
+In the [live demo](/guide/importing-runs#try-it-in-the-demo), a trace imported there opens in the trace view too,
 read from your browser's storage.
 
 ## A running test
@@ -56,6 +56,10 @@ screenshot, tree or screencast frame; the text each call typed, a header or cook
 cookie's value go hidden. Past 16 MB of them, the view keeps what came and says why. When the test ends, the view
 keeps the actions it read and the details it opened. A reporter older than this feature sends none, and the view says
 so.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

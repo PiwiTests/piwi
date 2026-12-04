@@ -129,6 +129,10 @@ uses the session for every request of the run; the global setup step signs in on
 registers the run. A sign-in that fails while the dashboard is down is tried again with the stream. API keys are still
 preferred for CI: they need no sign-in round-trip, and each one can be revoked on its own.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Authentication](./authentication): turning sign-in on, instance roles and user management

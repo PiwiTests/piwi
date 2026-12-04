@@ -1,6 +1,7 @@
-import { desc, eq } from 'drizzle-orm';
-import { notificationChannels } from '~~/server/database/schema';
+import { and, desc, eq, isNull, or } from 'drizzle-orm';
+import { notificationChannels, subscriptions } from '~~/server/database/schema';
 import { sanitizeChannelConfig } from '~~/server/utils/channels';
+import { formatSubscription } from '~~/server/utils/subscriptions';
 import {
   CHANNEL_TYPES,
   channelConfigProblem,
@@ -25,7 +26,8 @@ import { demoHttpError } from './http-error';
 /**
  * The demo's notification channels: the visitor's account email, plus the
  * channels added in the demo, stored in the in-browser database like every
- * other demo write. Every channel is global, as on a server without
+ * other demo write. The account email is the table's first row, created on
+ * first use as the server creates a user's own. Every channel is global, as on a server without
  * authentication. Nothing is ever sent, so no secret is stored: a channel
  * keeps only the config fields the server would return. A Slack channel
  * posting through the Web API names a Slack credential, as the server's
@@ -57,9 +59,33 @@ function toDemoChannel(row: typeof notificationChannels.$inferSelect): DemoChann
   };
 }
 
+/** Store the account email as the channel with `DEMO_CHANNEL.id`, unless it is stored already. */
+async function ensureDemoAccountChannel(db: DrizzleDB): Promise<void> {
+  // Once the row exists, a read writes nothing.
+  const [stored] = await db
+    .select({ id: notificationChannels.id })
+    .from(notificationChannels)
+    .where(eq(notificationChannels.id, DEMO_CHANNEL.id));
+  if (stored) return;
+  await db
+    .insert(notificationChannels)
+    .values({
+      id: DEMO_CHANNEL.id,
+      name: DEMO_CHANNEL.name,
+      type: DEMO_CHANNEL.type,
+      config: {},
+      userId: DEMO_CHANNEL.userId,
+      verified: DEMO_CHANNEL.verified,
+    })
+    .onConflictDoNothing();
+}
+
 export async function listDemoChannels(db: DrizzleDB): Promise<DemoChannel[]> {
+  await ensureDemoAccountChannel(db);
   const rows = await db.select().from(notificationChannels).orderBy(notificationChannels.id);
-  return [DEMO_CHANNEL, ...rows.map(toDemoChannel)];
+  return rows.map((row) =>
+    row.id === DEMO_CHANNEL.id ? { ...toDemoChannel(row), config: DEMO_CHANNEL.config } : toDemoChannel(row),
+  );
 }
 
 /** Validate a new channel as the server's route does, and store it. */
@@ -107,7 +133,6 @@ export async function createDemoChannel(
     stored = { credentialId, channelId: String(stored.channelId ?? '').trim() };
   }
 
-  // Ids follow the account email's, which lives outside the table.
   const [last] = await db
     .select({ id: notificationChannels.id })
     .from(notificationChannels)
@@ -166,14 +191,40 @@ export async function deleteDemoChannel(
 
 /** Every channel a report schedule can name, as the server's `loadReportChannels` lists them. */
 export async function demoReportChannels(db: DrizzleDB): Promise<ReportChannel[]> {
-  return [
-    {
-      id: DEMO_CHANNEL.id,
-      name: DEMO_CHANNEL.name,
-      type: DEMO_CHANNEL.type,
-      userId: DEMO_CHANNEL.userId,
-      address: DEMO_CHANNEL.config.address,
-    },
-    ...(await loadReportChannels(db)),
-  ];
+  await ensureDemoAccountChannel(db);
+  return (await loadReportChannels(db)).map((channel) =>
+    channel.id === DEMO_CHANNEL.id ? { ...channel, address: DEMO_CHANNEL.config.address } : channel,
+  );
+}
+
+/**
+ * The demo's subscriptions a user reads, stored in the in-browser database like its channels, each with its channel as
+ * the server lists it: the global ones and the user's own; with `projectId`, only that project's.
+ */
+export async function listDemoSubscriptions(db: DrizzleDB, projectId: number | null, userId: number | null) {
+  const channels = new Map((await listDemoChannels(db)).map((channel) => [channel.id, channel]));
+  const rows = await db
+    .select()
+    .from(subscriptions)
+    .where(
+      and(
+        userId == null
+          ? isNull(subscriptions.userId)
+          : or(isNull(subscriptions.userId), eq(subscriptions.userId, userId)),
+        projectId == null ? undefined : eq(subscriptions.projectId, projectId),
+      ),
+    )
+    .orderBy(subscriptions.id);
+  return rows.flatMap((row) => {
+    const channel = channels.get(row.channelId);
+    return channel ? [formatSubscription(row, channel)] : [];
+  });
+}
+
+/** One of the demo's subscriptions, with its channel; null when it does not exist. */
+export async function getDemoSubscription(db: DrizzleDB, id: number) {
+  const [row] = await db.select().from(subscriptions).where(eq(subscriptions.id, id));
+  if (!row) return null;
+  const channel = (await listDemoChannels(db)).find((c) => c.id === row.channelId);
+  return channel ? formatSubscription(row, channel) : null;
 }

@@ -160,6 +160,10 @@ The [MCP server](./mcp) has `list_bug_reports`, `get_bug_report` (the steps in w
 and the reproductions), `render_steps`, which writes a report's failing test, or any steps file's, and
 `set_bug_report_status`, which dismisses, reopens or closes a report.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Record a bug report](./report-a-bug): recording a report in Piwi Picker

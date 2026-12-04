@@ -2,12 +2,13 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { computed, ref } from 'vue';
-import { shareLinksOffered } from '../../app/utils/share-links';
+import { shareButtonOffered, shareLinksOffered } from '../../app/utils/share-links';
 import { useShareLinksOffered, useShareLinksOfferedOnOpen } from '../../app/composables/useShareLinksOffered';
 
 /**
  * Share links show only where they work: the instance turns them on, and the
- * dashboard is neither the desktop app nor the demo. The composables read the
+ * dashboard is neither the desktop app nor the demo. The demo offers a page's
+ * Share button alone, to list the links it seeded. The composables read the
  * instance's setting from `/api/share-links/settings`, with the Nuxt
  * auto-imports they call stubbed as globals.
  */
@@ -54,6 +55,18 @@ describe('shareLinksOffered', () => {
   });
 });
 
+describe('shareButtonOffered', () => {
+  test('offers the Share button where share links are offered, and in the demo', () => {
+    expect(shareButtonOffered({ enabled: true, desktop: false, demo: false })).toBe(true);
+    expect(shareButtonOffered({ enabled: false, desktop: false, demo: true })).toBe(true);
+  });
+
+  test('offers none while share links are disabled, nor in the desktop app', () => {
+    expect(shareButtonOffered({ enabled: false, desktop: false, demo: false })).toBe(false);
+    expect(shareButtonOffered({ enabled: true, desktop: true, demo: false })).toBe(false);
+  });
+});
+
 describe('useShareLinksOffered', () => {
   test('offers share links when the server says they are enabled', async () => {
     const nuxt = stubNuxt({ desktop: false, demo: false, answer: { enabled: true } });
@@ -71,15 +84,16 @@ describe('useShareLinksOffered', () => {
     expect((await useShareLinksOffered()).value).toBe(false);
   });
 
-  test('in the desktop app and the demo, offers none and reads nothing', async () => {
-    for (const where of [
-      { desktop: true, demo: false },
-      { desktop: false, demo: true },
-    ]) {
-      const nuxt = stubNuxt({ ...where, answer: { enabled: true } });
-      expect((await useShareLinksOffered()).value).toBe(false);
-      expect(nuxt.reads).toEqual([]);
-    }
+  test('in the desktop app, offers none and reads nothing', async () => {
+    const nuxt = stubNuxt({ desktop: true, demo: false, answer: { enabled: true } });
+    expect((await useShareLinksOffered()).value).toBe(false);
+    expect(nuxt.reads).toEqual([]);
+  });
+
+  test('in the demo, offers the Share button without reading the settings', async () => {
+    const nuxt = stubNuxt({ desktop: false, demo: true, answer: { enabled: false } });
+    expect((await useShareLinksOffered()).value).toBe(true);
+    expect(nuxt.reads).toEqual([]);
   });
 });
 
@@ -106,12 +120,17 @@ describe('useShareLinksOfferedOnOpen', () => {
     expect(failed.offered.value).toBe(false);
   });
 
-  test('in the desktop app, offers none and reads nothing', async () => {
-    const nuxt = stubNuxt({ desktop: true, demo: false, answer: { enabled: true } });
-    const { offered, load } = useShareLinksOfferedOnOpen();
-    await load();
-    expect(offered.value).toBe(false);
-    expect(nuxt.reads).toEqual([]);
+  test('in the desktop app and the demo, offers none and reads nothing', async () => {
+    for (const where of [
+      { desktop: true, demo: false },
+      { desktop: false, demo: true },
+    ]) {
+      const nuxt = stubNuxt({ ...where, answer: { enabled: true } });
+      const { offered, load } = useShareLinksOfferedOnOpen();
+      await load();
+      expect(offered.value).toBe(false);
+      expect(nuxt.reads).toEqual([]);
+    }
   });
 });
 

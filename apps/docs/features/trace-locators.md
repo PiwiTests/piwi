@@ -59,6 +59,10 @@ looking for it again.
 - **The page as the trace captured it.** What the page's own scripts would have changed since is not there: the
   snapshot runs none of them.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Trace view](./trace-view): the actions, their pages and their details

@@ -82,8 +82,8 @@ Where you pick it:
 - **[Run on my machine](./run-on-my-machine)**: the request's window offers the same picker, and the app's
   confirmation names the environment and lists its variables.
 - **[The desktop app](./desktop)**: its runs offer the environments of the project the folder is linked to. A folder
-  also linked to a project of a team instance offers that project's environments too, read from that instance at
-  each run, never kept on the machine.
+  also linked to a team instance's project offers that project's environments, read from the instance at each run, never kept
+  locally.
 - **[The editors](./editors)**: VS Code and JetBrains run with the environment picked for the workspace folder. The
   editors' **Allow** question covers each new set of values, an environment's included.
 
@@ -168,7 +168,7 @@ These rules govern what Piwi starts. A command you type in a terminal stays your
 ## Copy from another project
 
 **Copy from another project**, in **Project → Settings → Environments**, copies the declared environments of a project
-you can read into one you manage: every field, at the end of its list. An environment whose key or one of its aliases
+you can read into one you manage: every field, at its list's end. An environment whose key or one of its aliases
 the project already names is left as it is, and listed. Nothing links a copy to its source: a value that differs per
 project, such as a tenant's `BASE_URL`, is edited on each copy.
 
@@ -188,6 +188,10 @@ The run page names the run's environment, and says when the run may not have tes
 - Each project has its own environments: a Staging in two projects is two records, kept apart.
 - A filter (notifications, issue automation, test management) keeps keys and `*` patterns, matched against a run's
   environment key and aliases.
+
+## Try it in the demo
+
+<DemoExamples />
 
 ## Related
 

@@ -1,19 +1,20 @@
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { shareLinks, type ShareLink } from '../database/schema';
 import type { DbClient } from '../database';
 import { hashToken } from './token-hash';
 import { isReadOnly } from './operator-limits';
-import type { ExportKind } from '#shared/export/types';
+import type { ShareLinkKind } from '#shared/handlers/share-links';
 
 export const SHARE_TOKEN_PREFIX = 'psl_';
 
-/**
- * What a share link opens: an execution or a failure cluster (an offline
- * export), a report snapshot (its stored quality report), or a saved
- * dashboard (rendered live as a quality report at every view).
- */
-export type ShareLinkKind = ExportKind | 'report' | 'dashboard';
+export {
+  getShareLink,
+  listEntityShareLinks,
+  listProjectShareLinks,
+  revokeShareLink,
+  type ShareLinkKind,
+} from '#shared/handlers/share-links';
 
 /** Full share token: `psl_` + 64 hex chars. */
 const SHARE_TOKEN_RE = /^psl_[0-9a-f]{64}$/;
@@ -130,64 +131,4 @@ export async function recordShareLinkView(db: DbClient, id: number): Promise<voi
     .update(shareLinks)
     .set({ lastViewedAt: new Date(), viewCount: sql`${shareLinks.viewCount} + 1` })
     .where(eq(shareLinks.id, id));
-}
-
-/** UI-facing row — everything except the hash, which never leaves the server. */
-export interface ShareLinkSummary {
-  id: number;
-  entityKind: string;
-  entityId: number;
-  tokenPrefix: string;
-  createdBy: number | null;
-  createdAt: Date;
-  expiresAt: Date | null;
-  revokedAt: Date | null;
-  lastViewedAt: Date | null;
-  viewCount: number;
-}
-
-function toSummary(link: ShareLink): ShareLinkSummary {
-  return {
-    id: link.id,
-    entityKind: link.entityKind,
-    entityId: link.entityId,
-    tokenPrefix: link.tokenPrefix,
-    createdBy: link.createdBy,
-    createdAt: link.createdAt,
-    expiresAt: link.expiresAt,
-    revokedAt: link.revokedAt,
-    lastViewedAt: link.lastViewedAt,
-    viewCount: link.viewCount,
-  };
-}
-
-export async function listEntityShareLinks(
-  db: DbClient,
-  entityKind: ShareLinkKind,
-  entityId: number,
-): Promise<ShareLinkSummary[]> {
-  const rows = await db
-    .select()
-    .from(shareLinks)
-    .where(and(eq(shareLinks.entityKind, entityKind), eq(shareLinks.entityId, entityId)))
-    .orderBy(desc(shareLinks.createdAt));
-  return rows.map(toSummary);
-}
-
-export async function listProjectShareLinks(db: DbClient, projectId: number): Promise<ShareLinkSummary[]> {
-  const rows = await db
-    .select()
-    .from(shareLinks)
-    .where(eq(shareLinks.projectId, projectId))
-    .orderBy(desc(shareLinks.createdAt));
-  return rows.map(toSummary);
-}
-
-export async function getShareLink(db: DbClient, id: number): Promise<ShareLink | null> {
-  const rows = await db.select().from(shareLinks).where(eq(shareLinks.id, id));
-  return rows[0] ?? null;
-}
-
-export async function revokeShareLink(db: DbClient, id: number): Promise<void> {
-  await db.update(shareLinks).set({ revokedAt: new Date() }).where(eq(shareLinks.id, id));
 }

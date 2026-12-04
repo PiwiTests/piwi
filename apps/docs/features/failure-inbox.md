@@ -53,6 +53,10 @@ Resolve, ignore, snooze and assign on one row can be undone for a few seconds. A
 Over the [MCP server](/features/mcp), `list_open_clusters` takes the same `queue`, and each triage action has a
 [tool](/reference/mcp-tools): `triage_cluster`, `decide_merge_suggestion`, `link_issue` and `unlink_issue`.
 
+## Try it in the demo
+
+<DemoExamples />
+
 ## Related
 
 - [Failure clusters](./failure-clusters): how failures are grouped, the cluster page, and whether the fix worked
