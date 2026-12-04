@@ -4,28 +4,14 @@ import { getDirectorySize } from './filesize';
 
 /** Where the instance keeps its data, as the admin storage and stats routes report it. */
 export interface DataLocation {
-  /** Bytes under the storage folder, measured on disk; null for a remote store (S3) or storage that cannot be opened. */
-  storageSizeOnDisk: number | null;
   /** The SQLite file's absolute path, or a label for PostgreSQL that names no credential. */
   databaseLocation: string;
   /** The storage folder's absolute path, or the S3 bucket's name. */
   storageLocation: string;
 }
 
-/**
- * The database's and the storage's location, and the storage's size on disk. The size can exceed the tracked total
- * when untracked files linger. Only a store with a folder on this server's disk is walked.
- */
-export async function getDataLocation(): Promise<DataLocation> {
-  let root: string | null;
-  try {
-    root = getStorage().localRoot();
-  } catch {
-    // An S3 configuration missing its bucket or region opens no storage: nothing to measure.
-    root = null;
-  }
-  const storageSizeOnDisk = root === null ? null : await getDirectorySize(root);
-
+/** Where the database and the storage live. Reads no file. */
+export function getDataLocation(): DataLocation {
   const databaseLocation = process.env.PIWI_DATABASE_URL
     ? 'PostgreSQL (external database)'
     : resolve(process.env.PIWI_DATABASE_PATH || '.data/piwi.db');
@@ -34,5 +20,31 @@ export async function getDataLocation(): Promise<DataLocation> {
       ? `S3 bucket: ${process.env.PIWI_S3_BUCKET || '(not set)'}`
       : resolve(process.env.PIWI_STORAGE_PATH || '.data/storage');
 
-  return { storageSizeOnDisk, databaseLocation, storageLocation };
+  return { databaseLocation, storageLocation };
+}
+
+/** The walk of each storage folder under way: requests that arrive during one wait for it, rather than walk again. */
+const walks = new Map<string, Promise<number>>();
+
+/**
+ * Bytes under the storage folder, measured on disk; null for a remote store (S3) or storage that cannot be opened.
+ * The size can exceed the tracked total when untracked files linger. Walking every file takes minutes on a folder of
+ * millions, so only the storage analysis asks for it.
+ */
+export async function getStorageSizeOnDisk(): Promise<number | null> {
+  let root: string | null;
+  try {
+    root = getStorage().localRoot();
+  } catch {
+    // An S3 configuration missing its bucket or region opens no storage: nothing to measure.
+    root = null;
+  }
+  if (root === null) return null;
+
+  let walk = walks.get(root);
+  if (!walk) {
+    walk = getDirectorySize(root).finally(() => walks.delete(root));
+    walks.set(root, walk);
+  }
+  return walk;
 }

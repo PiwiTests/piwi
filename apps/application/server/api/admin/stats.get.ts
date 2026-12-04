@@ -8,7 +8,7 @@ defineRouteMeta({
     tags: ['Admin'],
     summary: 'Get admin statistics',
     description:
-      'Returns aggregate statistics about projects, test runs, test cases, files, and storage disk usage. Requires `storage:manage` (administrators only).',
+      'Returns aggregate statistics about projects, test runs, test cases and files (their tracked size), and where the database and the storage live. It reads no file in the storage folder: `GET /api/admin/storage` measures its size on disk. Requires `storage:manage` (administrators only).',
     'x-required-permission': 'storage:manage',
   },
 });
@@ -17,5 +17,5 @@ export default eventHandler(async (event) => {
   await requireAuth(event);
 
   const stats = await getAdminStats(await getDatabase());
-  return { ...stats, ...(await getDataLocation()) };
+  return { ...stats, ...getDataLocation() };
 });
