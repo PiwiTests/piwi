@@ -894,7 +894,7 @@ export const HELP_TOPICS = {
   'trace.runningTest': {
     title: 'The trace of a running test',
     text: [
-      'The trace view of the test a worker runs now, read from its own growing trace on this machine and read again as it grows.',
+      'The trace view of the test a worker runs now, read from its own growing trace (on this machine in the desktop app, sent by the worker on a live run) and read again as it grows.',
       '',
       "- **The page** at each call is Inspect's, so Inspect stays open on the worker while this view shows.",
       '- **Not yet in it**: the screenshots, trees, screencast and response bodies the trace holds, which the stored trace shows once the test ends.',

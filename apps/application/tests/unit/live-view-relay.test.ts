@@ -76,6 +76,7 @@ const view = (width: number, height: number, fps: number, full: boolean, layers:
   full,
   layers,
   inspect,
+  trace: inspect,
 });
 
 /** A stream as a test reads it: what was sent, whether it is backed up, and its close. */
@@ -1609,6 +1610,28 @@ describe('Inspect', () => {
     });
     return { live, at, sinks, entry };
   }
+
+  test('keeps the trace lines a worker sends while a watch inspects it, in order, and refuses them otherwise', () => {
+    const { live, sinks } = inspected(1);
+    const lines = (from: number, text: string) => ({
+      type: 'trace-lines' as const,
+      shard: null,
+      worker: 0,
+      at: { file: 'trace', from },
+      text,
+      test: 'pays',
+    });
+    const text = '{"type":"before","callId":"call@1","method":"click"}\n';
+    expect(live.receive(7, lines(0, text))).toBeNull();
+    expect(live.receive(7, lines(3, text))).toMatchObject({ status: 409 });
+    const id = (sinks[0]!.sent[0] as { watch: string }).watch;
+    const store = live.inspectOf(7, id, null);
+    if ('status' in store) throw new Error(store.message);
+    expect(store.traceLines(':0')?.size()).toBe(text.length);
+    // Without a watch that inspects it, the worker sends none.
+    live.changeWatch(7, id, null, { inspect: false });
+    expect(live.receive(7, lines(text.length, text))).toMatchObject({ status: 409 });
+  });
 
   test('takes a worker’s snapshots as it paces them, and its resources by their bytes, counted apart', () => {
     const { live, at } = inspected(1);

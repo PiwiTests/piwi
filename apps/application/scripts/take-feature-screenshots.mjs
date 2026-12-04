@@ -8599,10 +8599,10 @@ const SCENES = [
   {
     name: 'run-live-inspect',
     description:
-      'The lane panel of a CI run’s worker with Inspect open: the page at the test’s latest call as a document, its stylesheet inlined, the Pay button outlined at the click’s action, Before / Action / After and the calls whose page came, at 1280 px; the same in the sheet at 390 px',
+      'The lane panel of a CI run’s worker with Inspect open: the page at the test’s latest call as a document, its stylesheet inlined, the Pay button outlined at the click’s action, Before / Action / After and the calls whose page came, at 1280 px; the same in the sheet at 390 px; then Open in the trace view: the trace view of the running test, built from the trace lines the worker sends, the click still running',
     route: '/projects',
     viewport: { width: 1280, height: 1400 },
-    outputs: ['run-live-inspect.png', 'run-live-inspect-narrow.png'],
+    outputs: ['run-live-inspect.png', 'run-live-inspect-narrow.png', 'run-live-inspect-trace.png'],
     async run({ page, base, goto, shoot, settle }) {
       const request = page.request;
       const ok = async (response, what) => {
@@ -8693,6 +8693,10 @@ const SCENES = [
         const panel = page.getByTestId('lane-panel');
         await panel.getByTestId('live-frame').waitFor({ timeout: 30_000 });
 
+        if ((await panel.getByTestId('live-inspect-section').getAttribute('data-state')) !== 'open') {
+          await panel.getByRole('button', { name: 'Inspect', exact: true }).click();
+        }
+        await panel.getByText('Waiting for the page at the test’s next call').waitFor({ timeout: 30_000 });
         // The page's stylesheet, then its snapshot at each call, as the worker posts them while Inspect is open.
         const css = LIVE_VIEW_CHECKOUT.slice(
           LIVE_VIEW_CHECKOUT.indexOf('<style>') + 7,
@@ -8773,9 +8777,6 @@ const SCENES = [
           };
           await post(liveMessage(header, Buffer.from(JSON.stringify(json))), binary);
         }
-        if ((await panel.getByTestId('live-inspect-section').getAttribute('data-state')) !== 'open') {
-          await panel.getByRole('button', { name: 'Inspect', exact: true }).click();
-        }
         const inspect = panel.getByTestId('live-inspect');
         const shown = inspect.getByTestId('live-inspect-frame').locator('iframe').contentFrame();
         await shown.getByRole('button', { name: 'Pay €84.90' }).waitFor({ timeout: 30_000 });
@@ -8799,6 +8800,123 @@ const SCENES = [
         await sheet.getByTestId('live-inspect').evaluate((node) => node.scrollIntoView({ block: 'start' }));
         await settle();
         await shoot('narrow', { of: '[role="dialog"]', pad: 0 });
+
+        // The trace lines of the same calls, as the worker sends them while Inspect is open: a page's snapshot without
+        // the page, the click still waiting on the button.
+        const start = Date.now() - 21_000;
+        const lines = [
+          {
+            version: 8,
+            type: 'context-options',
+            browserName: 'chromium',
+            platform: 'linux',
+            wallTime: start,
+            monotonicTime: 0,
+            sdkLanguage: 'javascript',
+            options: { viewport: { width: 1280, height: 800 } },
+          },
+        ];
+        const steps = [
+          ['call@41', 'goto', 'page.goto', { url: '/checkout' }, 'Navigate to "/checkout"', 1_000, 1_900],
+          [
+            'call@47',
+            'fill',
+            'locator.fill',
+            { selector: 'internal:label="Email"i', value: 'jo@example.test' },
+            moments[1][1],
+            3_000,
+            3_400,
+          ],
+          [
+            'call@52',
+            'fill',
+            'locator.fill',
+            { selector: 'internal:label="Card number"i', value: '<hidden>' },
+            moments[2][1],
+            4_000,
+            4_300,
+          ],
+          [
+            'call@55',
+            'fill',
+            'locator.fill',
+            { selector: 'internal:label="Password"i', value: '<hidden>' },
+            moments[3][1],
+            5_000,
+            5_300,
+          ],
+          [
+            'call@58',
+            'click',
+            'locator.click',
+            { selector: 'internal:role=button[name="Pay €84.90"i]' },
+            call.title,
+            6_000,
+            null,
+          ],
+        ];
+        for (const [callId, method, apiName, params, title, at, end] of steps) {
+          lines.push({
+            type: 'before',
+            callId,
+            startTime: at,
+            apiName,
+            class: 'Frame',
+            method,
+            params,
+            title,
+            pageId: 'page@3',
+          });
+          for (const [moment, , phase] of moments.filter(([id]) => id === callId)) {
+            lines.push({
+              type: 'frame-snapshot',
+              snapshot: {
+                callId: moment,
+                phase,
+                pageId: 'page@3',
+                frameId: 'frame@4',
+                frameUrl: 'https://shop.example.test/checkout',
+                timestamp: at + 50,
+                viewport: { width: 1280, height: 800 },
+              },
+            });
+          }
+          if (end) lines.push({ type: 'after', callId, endTime: end });
+        }
+        lines.push(
+          {
+            type: 'log',
+            callId: 'call@58',
+            time: 6_010,
+            message: "waiting for getByRole('button', { name: 'Pay €84.90' })",
+          },
+          {
+            type: 'log',
+            callId: 'call@58',
+            time: 6_100,
+            message: '  - locator resolved to <button>Pay €84.90</button>',
+          },
+          { type: 'log', callId: 'call@58', time: 6_200, message: '  - element is not enabled' },
+        );
+        const text = lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
+        await ok(
+          await request.post(`${base}/api/test-runs/${run.id}/live-view`, {
+            headers: { Authorization: `Bearer ${run.key}`, ...binary },
+            data: liveMessage({ type: 'trace-lines', ...id, file: 'trace', from: 0, test }, Buffer.from(text)),
+          }),
+          'trace lines',
+        );
+        await page.setViewportSize({ width: 1280, height: 900 });
+        sending = setInterval(send, 500);
+        await goto(`/test-runs/${run.id}/live-trace?worker=0&slot=0`);
+        // The click still waiting on the button, its call log so far.
+        await page.getByText(call.title, { exact: true }).first().click({ timeout: 60_000 });
+        await page.getByRole('tab', { name: 'Log' }).click();
+        await page.getByText('element is not enabled').first().waitFor({ timeout: 30_000 });
+        clearInterval(sending);
+        await page.mouse.move(0, 0);
+        await settle();
+        await shoot('trace');
       } finally {
         clearInterval(sending);
         closeStream();

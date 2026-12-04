@@ -11,6 +11,8 @@ import { stripNetworkReferences } from '#shared/snapshot-picker-document';
 import { DOM_SNAPSHOT_CAP_CHARS, renderSanitizedSnapshot } from './dom-snapshot-render';
 import { inlineSnapshotAssets, type SnapshotAssets } from './snapshot-assets';
 import type { TraceFrameSnapshot, TraceResource } from './trace-events';
+import { WorkerTraceLines, type TraceLinesAdded } from './live-trace-lines';
+import type { LiveTraceLinesAt } from '@piwitests/core/live-trace';
 
 /**
  * What the run page's live view keeps for **Inspect** (`@piwitests/core/live-inspect`), in memory alone, for one run;
@@ -320,6 +322,8 @@ export class RunInspect {
   private pageBytes = 0;
   /** Whether its run's view ended (`clear`): it keeps nothing more. */
   private ended = false;
+  /** Each worker's lines of its current test's trace, for the trace view. */
+  private readonly traces = new Map<string, WorkerTraceLines>();
 
   constructor(
     private readonly budget: InspectBudget = new InspectBudget(),
@@ -390,6 +394,33 @@ export class RunInspect {
     return 'kept';
   }
 
+  /** Keep a worker's lines of its test's trace (`@piwitests/core/live-trace`), within the bounds. */
+  addTraceLines(worker: string, at: LiveTraceLinesAt, text: string, test: string | null): TraceLinesAdded {
+    if (this.ended) return 'ignored';
+    let lines = this.traces.get(worker);
+    if (!lines) {
+      lines = new WorkerTraceLines(this.budget);
+      this.traces.set(worker, lines);
+    }
+    return lines.add(at, text, test);
+  }
+
+  /** The worker says why no more of its test's trace lines come. */
+  refuseTraceLines(worker: string, why: string): void {
+    if (this.ended) return;
+    let lines = this.traces.get(worker);
+    if (!lines) {
+      lines = new WorkerTraceLines(this.budget);
+      this.traces.set(worker, lines);
+    }
+    lines.refused = why;
+  }
+
+  /** The lines kept of a worker's test's trace; null for none. */
+  traceLines(worker: string): WorkerTraceLines | null {
+    return this.traces.get(worker) ?? null;
+  }
+
   /** The snapshots kept of a worker, in the order they came, as its watches hear them. */
   heard(worker: string): HeardSnapshot[] {
     return [...(this.workers.get(worker)?.order.values() ?? [])].map((held) => ({
@@ -428,8 +459,9 @@ export class RunInspect {
    * The viewport of the page at a call's moment of the worker, as its snapshot records it, read from that snapshot
    * alone; a refusal when the store does not hold it.
    */
-  viewport(worker: string, call: string, phase: SnapshotPhase): LiveSnapshotPage['viewport'] | LiveSnapshotRefusal {
+  viewport(worker: string, asked: string, phase: SnapshotPhase): LiveSnapshotPage['viewport'] | LiveSnapshotRefusal {
     const store = this.workers.get(worker);
+    const call = this.callOf(store, worker, asked, phase);
     const target = store?.moments.get(momentKey(call, phase));
     if (!target) return this.missing(store, call, phase);
     if (target.viewport === undefined) target.viewport = viewportOfData(target.data);
@@ -442,8 +474,9 @@ export class RunInspect {
    * until its chain lets a snapshot go or a resource goes. A refusal when the store does not hold it, or not a snapshot
    * it refers to, or it costs more to render than a render may.
    */
-  async render(worker: string, call: string, phase: SnapshotPhase): Promise<LiveSnapshotPage | LiveSnapshotRefusal> {
+  async render(worker: string, asked: string, phase: SnapshotPhase): Promise<LiveSnapshotPage | LiveSnapshotRefusal> {
     const store = this.workers.get(worker);
+    const call = this.callOf(store, worker, asked, phase);
     const target = store?.moments.get(momentKey(call, phase));
     if (!store || !target) return this.missing(store, call, phase);
     const key = `${worker}\n${momentKey(call, phase)}`;
@@ -464,8 +497,18 @@ export class RunInspect {
     return page;
   }
 
+  /**
+   * The call a page is kept under: `asked`, or, for a call the trace view names by the trace's id of it, the runner step
+   * the worker's trace lines name for it.
+   */
+  private callOf(store: WorkerSnapshots | undefined, worker: string, asked: string, phase: SnapshotPhase): string {
+    if (!store || store.moments.has(momentKey(asked, phase))) return asked;
+    return this.traces.get(worker)?.stepOf(asked) ?? asked;
+  }
+
   /** The worker's test ended: its snapshots go, and a page of one says so. */
   endTest(worker: string): void {
+    this.traces.get(worker)?.clear();
     const store = this.workers.get(worker);
     if (!store) return;
     for (const held of [...store.order.values()]) this.remove(held, 'test-ended');
@@ -475,6 +518,7 @@ export class RunInspect {
 
   /** The project began masking elements: every snapshot and resource goes, and a page of one says so. */
   mask(): void {
+    for (const lines of this.traces.values()) lines.clear();
     for (const held of [...this.order.values()]) this.remove(held, 'masked');
     for (const store of this.workers.values()) store.chains.clear();
     this.dropResources();
@@ -487,6 +531,8 @@ export class RunInspect {
    */
   clear(): void {
     this.ended = true;
+    for (const lines of this.traces.values()) lines.clear();
+    this.traces.clear();
     for (const held of [...this.order.values()]) this.remove(held, 'bounds');
     this.dropResources();
     this.dropPages(null);

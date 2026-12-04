@@ -106,8 +106,10 @@ shown in the trace view, nothing uploaded, with **Import into a project** to kee
 (`snapshot-assets.ts`) runs in the browser too. T9, for the desktop app: **Open in the trace view**, under Inspect of a
 lane of the Local runs tray, opens the trace view of the running test, its model and each action's details built by
 the app's server from the test's own growing trace (`desktop-lane-trace.ts`) and read again as it grows, its pages
-Inspect's; the screenshots, trees, screencast and response bodies wait for the stored trace. Not yet built of T9: the
-same on the instance's run page, which needs the reporter to send the trace's actions over the live view. T10: a ZIP export
+Inspect's; the screenshots, trees, screencast and response bodies wait for the stored trace. On an instance's run
+page, the same button opens it in place of the run page: while Inspect is open, the reporter sends the test's trace lines over the
+live view (`trace-lines`, cleaned as Inspect's pages are, 16 MB a test), and the instance builds the view from them in
+memory with the desktop app's builders (`running-trace.ts`, `live-trace-lines.ts`). T10: a ZIP export
 carries each trace's trace view beside its archive, one HTML file that opens with no network and runs no script of
 its own (`trace-page.ts`): the actions, each call, and the page at each moment in a sandboxed frame; the screencast
 and the requests stay in the archive. Everything else is to build. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
@@ -244,12 +246,12 @@ still needs its item (T3, T4, T5) to count.
 
 ### Opening a trace
 
-| Trace viewer                                    | Piwi today                                                     | Item |
-| ----------------------------------------------- | -------------------------------------------------------------- | ---- |
-| A stored trace                                  | Yes, through the bundled trace viewer                          | T3   |
-| A local file, by drag and drop or a file picker | Yes, read in the browser; **Import** keeps it in a project     | T8   |
-| A running test's trace (live)                   | Part: the desktop app's trace view; the run page's **Inspect** | T9   |
-| Several trace files of one test merged          | Yes (multi-file traces are parsed together)                    |      |
+| Trace viewer                                    | Piwi today                                                 | Item |
+| ----------------------------------------------- | ---------------------------------------------------------- | ---- |
+| A stored trace                                  | Yes, through the bundled trace viewer                      | T3   |
+| A local file, by drag and drop or a file picker | Yes, read in the browser; **Import** keeps it in a project | T8   |
+| A running test's trace (live)                   | Yes: the desktop app's lanes and the run page's workers    | T9   |
+| Several trace files of one test merged          | Yes (multi-file traces are parsed together)                |      |
 
 ### Actions and time
 
@@ -407,7 +409,7 @@ T4 added an action's own screenshot and ARIA tree (`trace-snapshot?callId=&kind=
 | Trace source     | Reads from                                                 | Exists today                  |
 | ---------------- | ---------------------------------------------------------- | ----------------------------- |
 | **Stored**       | The API routes of `server/api/test-run-cases/[id]/trace-*` | Yes (`storedTraceSource`, T2) |
-| **Running test** | The desktop app's server, from the test's own trace        | Desktop app (T9)              |
+| **Running test** | The trace lines the server reads or the worker sends       | Built (T9)                    |
 | **Local file**   | The ZIP, in the browser, with `app/utils/trace-archive.ts` | Built (T8)                    |
 
 ### 6.3 A trace view page, built from the Timeline's parts

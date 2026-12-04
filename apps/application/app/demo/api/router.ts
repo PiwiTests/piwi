@@ -167,7 +167,13 @@ import { contextStalenessHash } from '#shared/diagnosis-staleness';
 import { getEnvironmentDiff } from '~~/server/utils/environment-diff';
 import { getPageDiff } from '~~/server/utils/page-diff';
 import { apiGetDemoDomSnapshot } from './dom-snapshot';
-import { apiDemoControl, apiDemoLetGo, apiGetDemoLiveSnapshot, apiPostDemoLiveStop } from './live-view';
+import {
+  apiDemoControl,
+  apiDemoLetGo,
+  apiGetDemoLiveSnapshot,
+  apiGetDemoLiveTrace,
+  apiPostDemoLiveStop,
+} from './live-view';
 import { findDemoUser } from '../demo-users';
 import {
   apiExecutionBugReport,
@@ -1771,6 +1777,31 @@ const routes: RouteEntry[] = [
     handler: async (m, _b, query, ctx) => {
       await assertDemoEntityScope(ctx, 'run', +m[1]!);
       return apiGetDemoLiveSnapshot(+m[1]!, query ?? new URLSearchParams());
+    },
+  },
+  // The trace view of a simulated worker's running test: the committed checkout trace, as the server builds a worker's.
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-runs\/(\d+)\/live-view\/watch\/([^/]+)\/trace\/model$/,
+    handler: async (m, _b, query, ctx) => {
+      await assertDemoEntityScope(ctx, 'run', +m[1]!);
+      return apiGetDemoLiveTrace(+m[1]!, 'model', query ?? new URLSearchParams());
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-runs\/(\d+)\/live-view\/watch\/([^/]+)\/trace\/action$/,
+    handler: async (m, _b, query, ctx) => {
+      await assertDemoEntityScope(ctx, 'run', +m[1]!);
+      return apiGetDemoLiveTrace(+m[1]!, 'action', query ?? new URLSearchParams());
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-runs\/(\d+)\/live-view\/watch\/([^/]+)\/trace\/network$/,
+    handler: async (m, _b, query, ctx) => {
+      await assertDemoEntityScope(ctx, 'run', +m[1]!);
+      return apiGetDemoLiveTrace(+m[1]!, 'network', query ?? new URLSearchParams());
     },
   },
 

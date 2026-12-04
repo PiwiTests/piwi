@@ -8,18 +8,12 @@
  */
 import { testName } from '@piwitests/run-model/stop';
 import { workerNumber } from '#shared/worker-lane';
-import type { TraceModel } from '~~/types/api';
-import type { TraceSource } from '~/utils/trace-source';
 import { laneTraceSource } from '~/utils/lane-trace-source';
 
 const route = useRoute();
-const router = useRouter();
 const runRef = String(route.query.ref ?? '');
 const lane = Number(route.query.lane);
 const workerLabel = `Worker ${workerNumber(lane) ?? '?'}`;
-
-/** How often the view reads the trace again while the test runs. */
-const READ_EVERY_MS = 2000;
 
 const hub = useDesktopRunHub();
 const inspectHost = inject(RUN_VIEW_HOST, PLAIN_RUN_VIEW_HOST).inspect;
@@ -36,67 +30,19 @@ const reader = computed(() => {
   return viewer ? laneTraceSource(base, { viewer, ref: runRef, lane }, (path, options) => $fetch(path, options)) : null;
 });
 
-/**
- * What the view shows: the attempt it last read, its title, its model, and the source its panes read, a new one each
- * time the trace grew, so the details and the requests of a call that went on are read again.
- */
-const shown = shallowRef<{ attempt: string; title: string | null; model: TraceModel; source: TraceSource } | null>(
-  null,
-);
-
-/** What changes as a trace grows: its actions, those that ended, its events and its errors. */
-function grown(model: TraceModel): string {
-  const ended = model.actions.filter((action) => action.end !== undefined).length;
-  return `${model.actions.length}:${ended}:${model.events.length}:${model.errors.length}`;
-}
-/** Why the trace does not show now, in the server's words; null while it reads. */
-const said = ref<string | null>(null);
-const reading = ref(false);
-
-async function read(): Promise<void> {
-  const now = attempt.value;
-  const source = reader.value;
-  if (reading.value || !source || !now) return;
-  reading.value = true;
-  try {
-    const answer = await source.model();
-    if (attempt.value !== now) return;
-    if (answer.status === 'ok' && answer.model) {
-      const before = shown.value?.attempt === now ? shown.value : null;
-      if (!before || grown(before.model) !== grown(answer.model)) {
-        shown.value = { attempt: now, title: title.value, model: answer.model, source: { ...source } };
-      }
-      said.value = null;
-    }
-  } catch (error) {
-    if (attempt.value === now) said.value = errorMessage(error);
-  } finally {
-    reading.value = false;
-  }
-}
+const { shown, said, failed } = useRunningTraceView({
+  source: () => reader.value,
+  attempt: () => attempt.value,
+  title: () => title.value,
+  query: () => ({ ref: runRef, lane: String(lane) }),
+});
 
 let unshow: (() => void) | null = null;
-let timer: ReturnType<typeof setInterval> | null = null;
 onMounted(async () => {
   if (inspectHost && !hub.inspecting(runRef, lane)) await hub.setInspect(runRef, lane, inspectHost);
   unshow = hub.showInspect(runRef, lane);
-  void read();
-  timer = setInterval(() => void read(), READ_EVERY_MS);
 });
-onBeforeUnmount(() => {
-  unshow?.();
-  if (timer) clearInterval(timer);
-});
-// The lane's next test opens afresh: its own selection, and nothing said of the test before.
-watch(attempt, async (next) => {
-  if (next && shown.value && shown.value.attempt !== next) {
-    shown.value = null;
-    said.value = null;
-    await router.replace({ query: { ref: runRef, lane: String(lane) } });
-    clearViewState(route.path);
-  }
-  if (next) void read();
-});
+onBeforeUnmount(() => unshow?.());
 
 /** Why nothing more comes: the test ended, or the run did. */
 const ended = computed(() => {
@@ -106,7 +52,6 @@ const ended = computed(() => {
   }
   return null;
 });
-const failed = computed(() => !!shown.value?.model.actions.some((a) => a.error));
 
 useSeoMeta({ title: () => `Trace so far · ${shown.value?.title ?? title.value ?? workerLabel}` });
 useViewScroll(() => dashboardPanelBody('lane-trace'));

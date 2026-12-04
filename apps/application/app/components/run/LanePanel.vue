@@ -16,7 +16,8 @@
  * one larger; the page's events, newest first (console errors, uncaught errors, failed, pending and API requests, what
  * the backend logged under its request); and, opened, the page's text as roles and names, masked by the worker,
  * searched with case and accents ignored, the lines naming the element the shown call targets marked; and, opened,
- * **Inspect** (`LaneInspect`): the page at each call as a document, the worker sending its snapshots while it is open.
+ * **Inspect** (`LaneInspect`): the page at each call as a document, the worker sending its snapshots while it is open,
+ * and **Open in the trace view**, the trace view of the test so far (`pages/test-runs/[id]/live-trace.vue`).
  * Each is of the test the view shows, and let go with it; Inspect's of the lane's next test, sent before its first
  * image, wait for the view to move on to it. Watching only: nothing here reaches the test, but **Let it go** on a
  * failed CI test held for the people who may control the run (`LaneHeld`), which ends its hold, and, while the
@@ -204,6 +205,15 @@ const runtimeConfig = useRuntimeConfig();
 const inspectBase = (runtimeConfig.app.baseURL || '/').replace(/\/$/, '');
 const inspectSourceOf = runtimeConfig.public.demoMode ? demoInspectSource : teamInspectSource;
 const inspectSource = computed(() => inspectSourceOf(inspectBase, props.runId, props.live.watchId.value));
+/** The trace view of the worker's running test (`pages/test-runs/[id]/live-trace.vue`), which holds its own watch. */
+const liveTraceRoute = computed(() => ({
+  path: `/test-runs/${props.runId}/live-trace`,
+  query: {
+    worker: String(props.worker),
+    ...(props.shard !== null ? { shard: String(props.shard) } : {}),
+    ...(props.slot != null ? { slot: String(props.slot) } : {}),
+  },
+}));
 
 /**
  * Let go of the layers of the test the view showed: the next one's come afresh, but for what Inspect heard of the
@@ -1129,6 +1139,17 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
           Inspect
         </UButton>
         <template #content>
+          <div v-if="!ended && !inspectTestEnded" class="flex justify-end pt-1">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="outline"
+              label="Open in the trace view"
+              title="The trace view of this test so far: its actions, each call's log and error, its events and requests"
+              :to="liveTraceRoute"
+              data-testid="live-trace-open"
+            />
+          </div>
           <LaneInspect
             class="pt-1"
             :source="inspectSource"

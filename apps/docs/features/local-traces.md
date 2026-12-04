@@ -1,6 +1,6 @@
 ---
 title: Local traces
-description: "Open a Playwright trace.zip from your machine in the trace view without uploading it, or the trace of a test running in the desktop app as it grows."
+description: "Open a Playwright trace.zip from your machine in the trace view without uploading it, or the trace of a running test as it grows."
 lang: en-US
 ---
 
@@ -47,6 +47,13 @@ and arguments, the events and the requests. The page at each call is Inspect's, 
 Inspect stays open on the worker while the view shows. The screenshots, trees, screencast and response bodies wait for
 the stored trace, once the test ends. When the test ends, the view keeps what it last read; a trace past 96 MB so far
 opens in Playwright's trace viewer instead (**Open the trace so far**).
+
+On a live run's page, **Open in the trace view**, under [Inspect](./live-inspect) in a worker's lane panel, opens the
+same view of the test that worker runs, keeping Inspect open on it. The worker sends the lines of its
+test's trace while Inspect is open, [cleaned as its pages are](./live-inspect#what-is-sent-and-what-is-not), and the
+dashboard builds the view from them, in memory, until the test ends. They hold no page, screenshot, tree or
+screencast frame, every text hidden as a page's is; past 16 MB of them, the view keeps what came and says why. A
+reporter older than this feature sends none, and the view says so.
 
 ## Related
 

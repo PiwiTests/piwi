@@ -10,8 +10,8 @@ lang: en-US
 
 Under a worker's [live view](./live-view), **Inspect** shows its test's page as a document rather than an image: the
 DOM Playwright's trace takes at each call (before the call, at its action and after it), rendered by the dashboard
-with its stylesheets and images, and the locator picker on it. It is for a CI test that waits on an element: you see
-the page as the test sees it, at the call it is stuck on, and pick the locator to use while the test still waits. It
+with its stylesheets and images, and the locator picker on it. For a CI test that waits on an element, you see the page
+at the call it is stuck on and pick the locator to use while it still waits. It
 works in a CI run or a run [shared from a developer's machine](./share-live), and the dashboard stores none of it. The
 [desktop app](./desktop-runs#watch) shows the same view of its own runs, from the test's own trace.
 
@@ -20,8 +20,7 @@ works in a CI run or a run [shared from a developer's machine](./share-live), an
 In the lane panel of a running test, open **Inspect** under the image.
 
 - **The latest call.** The view opens on the page at the latest call the worker sent, and shows each new call as it
-  comes while **Follow the latest call** is on: about three a second at most while they keep coming, the latest
-  each time.
+  comes while **Follow the latest call** is on, about three a second at most.
 - **Before, Action, After.** The page before the call ran, at its action (where a click or a fill acts, for an input
   action) and after it. A moment the worker sent no page of stays greyed out.
 - **The calls.** Under the page, each call whose page came, the latest last. Choosing an older one turns following
@@ -29,6 +28,7 @@ In the lane panel of a running test, open **Inspect** under the image.
 - **Pick a locator** opens the [snapshot picker](./evidence#one-execution-diagnosis-first) on the page shown: click an
   element to get the locators that target it, ranked, to copy. Picking turns following off. Nothing is saved: the
   test is still running.
+- **Open in the trace view** shows [the test so far](./local-traces#a-running-test).
 
 As the test ends, the dashboard lets its pages go: the page shown stays, but no other call's page opens and Pick a
 locator is off. The view goes on with the lane's next test, as the image does, following its latest call. When no
@@ -77,7 +77,7 @@ page comes, Inspect says why, in place of the page or above the calls it already
 The pages and their resources stay in the dashboard server's memory, for the run alone, and only those of each
 worker's running test: a worker's pages go as its test ends. It keeps each worker's latest 32 MB of pages (8,192 at
 most), 128 MB for the run's workers together (32,768), the resources they name, the 64 MB used last (4,096), and the
-8 rendered pages read last, until one they are built from goes. Every live run's together take 512 MB at most:
+8 rendered pages read last, until one they are built from goes, and each worker's trace lines. Every live run's together take 512 MB at most:
 past it, no new page is kept until runs end. Nothing goes to the database, the disk, the logs or an export, and it all
 goes when the run ends.
 

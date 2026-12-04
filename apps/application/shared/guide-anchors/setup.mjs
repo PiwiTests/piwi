@@ -274,6 +274,6 @@ export const SETUP_EXEMPTIONS = [
     rule: 'help',
     key: 'trace.runningTest',
     reason:
-      'The trace view of a running test opens only in the desktop app, from Inspect of a lane of its Local runs tray, while the test runs.',
+      'The trace view of a running test opens from Inspect of a live run’s worker or of a lane of the desktop app’s tray, while the test runs.',
   },
 ];
