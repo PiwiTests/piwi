@@ -2383,12 +2383,12 @@ export const FAILURE_STORIES = [
       kind: 'stale-locator',
       area: 'checkout / contact details',
       fix: {
-        description: 'Anchor the field to its stable per-field wrapper instead of the renamed label.',
+        description: 'Find the field by its role and its new name, “Contact email”, as locator healing recommends.',
         file: 'tests/checkout/checkout.spec.ts',
         patch: derivePatch('tests/checkout/checkout.spec.ts', CHECKOUT_SPEC, {
           at: lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');"),
           remove: 1,
-          add: ["    await page.getByTestId('email-field').getByRole('textbox').fill('buyer@example.com');"],
+          add: ["    await page.getByRole('textbox', { name: 'Contact email' }).fill('buyer@example.com');"],
         }),
       },
     },

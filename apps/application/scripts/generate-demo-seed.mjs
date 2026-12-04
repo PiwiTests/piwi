@@ -5593,10 +5593,11 @@ const contactEmailCapture = (testCaseId, title) => ({
 });
 
 // Alternatives for the email field that later fails on a label rename (cluster
-// #2's showcase), as it rendered before the rename. The field has NO data-testid of
+// #2's showcase), as captured before the rename. The field has NO data-testid of
 // its own, so capture generates an ancestor-scoped alternative (72) from the
 // per-field `email-field` wrapper. When the label changes, the two name-based
-// alternatives (90/85) go stale and healing recommends the anchored one.
+// alternatives (90/85) go stale, and healing finds the field by its place among
+// the form's textboxes under its new name.
 const ALT_CHECKOUT_EMAIL_RENAMED = [
   {
     locator: "getByRole('textbox', { name: 'Email address' })",
@@ -5753,8 +5754,8 @@ const LOCATOR_SNAPSHOTS = [
   // The last passing run captured the email field at its call site; the field
   // has an id and sits inside a per-field `email-field` wrapper (so an
   // ancestor-scoped locator is unique) but no data-testid of its own. When the
-  // label later changes, healing flags the name-based alternatives as stale and
-  // recommends the surviving `getByTestId('email-field').getByRole('textbox')`.
+  // label later changes to "Contact email", healing matches the field by its
+  // place among the form's four textboxes and recommends its new name.
   {
     id: lsId++,
     test_case_id: 3,
@@ -5768,9 +5769,8 @@ const LOCATOR_SNAPSHOTS = [
       id: 'checkout-email',
       accessibleName: 'Email address',
       center: { x: 640, y: 300 },
-      // Captured when the checkout step had four form fields; at failure time
-      // the step is restructured (email replaced), so the same-role count no
-      // longer matches and no confident rename is possible → stale.
+      // The first of the form's four textboxes: the contact-method selector
+      // keeps them four, so the renamed field is found at the same place.
       rolePosition: { role: 'textbox', count: 4, index: 0 },
       ancestors: [
         {
@@ -7575,16 +7575,21 @@ const HEAL_ACTIONS = [];
   });
 
   // Auto-heal: the morning after cluster 2's email field first failed, the QA lead picked its replacement in the
-  // snapshot picker, which `saveLocatorPick` stores first among the call site's alternatives. The renamed label makes
-  // the stored name suspect, so only a pick lets auto-heal propose it: the next failing full run of main queued the
-  // pull request, as `maybeEnqueueHealAction` builds it, and it is still open.
+  // snapshot picker, the field by its role and new name as healing recommends it, which `saveLocatorPick` stores first
+  // among the call site's alternatives: the next failing full run of main queued the pull request, as
+  // `maybeEnqueueHealAction` builds it, and it is still open.
   {
     const story = FAILURE_STORIES.find((s) => s.clusterId === 2);
     const [file, line] = story.captureLocation.split(':');
     const cluster = FAILURE_CLUSTERS.find((c) => c.id === 2);
     const pickedAt = (Math.floor(runEndSec(cluster.first_seen_run_id) / 86_400) + 1) * 86_400 + 9 * 3600 + 20 * 60;
     const failing = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator === story.locator);
-    const recommended = ALT_CHECKOUT_EMAIL_RENAMED.find((alt) => alt.locator.startsWith('getByTestId'));
+    const recommended = {
+      locator: "getByRole('textbox', { name: 'Contact email' })",
+      method: 'getByRole',
+      args: { role: 'textbox', name: 'Contact email' },
+      score: 90,
+    };
     const pick = { ...recommended, pickedByUser: true, pickedAt: new Date(pickedAt * 1000).toISOString() };
     const snapshot = LOCATOR_SNAPSHOTS.find(
       (row) => row.test_case_id === 3 && row.alternatives === ALT_CHECKOUT_EMAIL_RENAMED,

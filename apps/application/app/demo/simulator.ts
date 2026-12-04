@@ -1457,7 +1457,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     icon: 'i-lucide-wand-sparkles',
     group: 'causes',
     result: {
-      text: 'The renamed field joined its known cluster, where healing recommends the locator that survived the rename.',
+      text: 'The renamed field joined its known cluster, where healing finds the field under its new name.',
       link: { label: 'Open the cluster', to: () => `/failure-clusters/${CLUSTER2_STORY.clusterId}` },
     },
     speed: 2,

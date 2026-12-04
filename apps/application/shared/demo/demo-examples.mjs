@@ -551,7 +551,7 @@ export const DEMO_EXAMPLES = [
     doc: 'features/auto-heal',
     title: 'E2E Checkout › a broken locator with its heal pull request',
     shows:
-      'The locator healing card proposes the anchored email field and links the auto-heal pull request already open for this call site.',
+      'The locator healing card proposes the email field by its new name and links the auto-heal pull request already open for this call site.',
     route: `/test-run-cases/${DEMO_EXECUTIONS.applePayEmailRenamed}`,
     expect: {
       execution: { id: DEMO_EXECUTIONS.applePayEmailRenamed, title: 'should complete checkout with Apple Pay' },
