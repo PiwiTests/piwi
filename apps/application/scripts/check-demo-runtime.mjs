@@ -1191,7 +1191,7 @@ async function checkDemoFlows(page) {
     `${sectionBytes.length} bytes as ${sectionXlsx.suggestedFilename()}`,
   );
 
-  // The Reports page lists the two report snapshots the demo seeds when its
+  // The Reports page lists the three report snapshots the demo seeds when its
   // database opens, and one opens on its own page.
   await page.goto(`${ORIGIN}${BASE}reports`, { waitUntil: 'domcontentloaded' });
   const snapshots = page.getByTestId('snapshot-list').locator('li');
@@ -1200,8 +1200,8 @@ async function checkDemoFlows(page) {
     .waitFor({ timeout: 60000 })
     .catch(() => {});
   check(
-    (await snapshots.count()) === 2,
-    'the Reports page lists the two seeded snapshots',
+    (await snapshots.count()) === 3,
+    'the Reports page lists the three seeded snapshots',
     `${await snapshots.count()}`,
   );
   check(await page.getByTestId('schedule-list').isVisible(), 'the Reports page lists the seeded schedule');
