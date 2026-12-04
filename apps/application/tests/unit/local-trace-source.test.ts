@@ -19,7 +19,7 @@ vi.mock('../../server/storage', () => ({
 
 const stored = await import('../../server/utils/trace-evidence');
 const { openZipBlob } = await import('../../app/utils/trace-zip');
-const { openTraceArchive } = await import('../../app/utils/trace-archive');
+const { openTraceArchive } = await import('../../server/utils/trace-archive');
 const { archiveCase, archiveTimeline, archiveTraceSource } = await import('../../app/utils/local-trace-source');
 
 async function openFixture() {

@@ -7,7 +7,7 @@
 import type { FailureTimeline } from '#shared/failure-timeline';
 import type { ProjectWithStats, TraceModel } from '~~/types/api';
 import { openZipBlob } from '~/utils/trace-zip';
-import { openTraceArchive } from '~/utils/trace-archive';
+import { openTraceArchive } from '~~/server/utils/trace-archive';
 import { archiveCase, archiveTimeline, archiveTraceSource, type ArchiveTraceSource } from '~/utils/local-trace-source';
 import { handOverImport } from '~/utils/import-handover';
 

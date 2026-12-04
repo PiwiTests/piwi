@@ -21,7 +21,7 @@ The **Export** button sits on a test-case execution (`/test-run-cases/:id`), on 
 | Format | What you get |
 |--------|--------------|
 | **HTML** | One file. Screenshots and video are embedded as `data:` URIs; error, steps, console, what the test wrote to stdout and stderr, network, ARIA snapshot, test source and the AI diagnosis are all inline. Double-click it. |
-| **ZIP** | `report.html` plus the raw artifacts on disk — full-size video, reconstructed `trace.zip` archives, console and network logs, `stdout.txt` and `stderr.txt` — and `data.json` with everything the report shows, machine-readable. |
+| **ZIP** | `report.html` plus the raw artifacts on disk — full-size video, reconstructed `trace.zip` archives each with its [trace view](#reading-an-exported-trace), console and network logs, `stdout.txt` and `stderr.txt` — and `data.json` with everything the report shows, machine-readable. |
 | **PDF** | A formatted document generated directly — no browser print dialog, so it is identical on the web app, the desktop app and the demo. Screenshots embed; video and trace archives can't live in a PDF, so they're listed as omitted (use ZIP to keep them). |
 | **Markdown / JSON** | Text only, for pasting into an issue or feeding an agent. |
 
@@ -75,10 +75,13 @@ content.
 
 ## Reading an exported trace
 
-The ZIP carries reconstructed `trace.zip` archives, but reading one still needs a Playwright trace
-viewer — `npx playwright show-trace trace.zip`, or the [bundled viewer](./evidence#trace-viewer) on any
-Piwi instance. Bundling the viewer's assets into the export itself is on the
-[roadmap](https://github.com/PiwiTests/piwi/blob/main/ROADMAP.md).
+Beside each `trace.zip` it carries, the ZIP has its [trace view](./trace-view) as one HTML file (`trace.html`),
+linked from the report's **Files**: the actions in the order they ran, each with its call (arguments, assertion,
+error, call log) and its page before, at its input and after it, rendered from the trace in a sandboxed frame. It
+opens in any browser with no network and runs no script of its own. The screencast and the requests stay in the
+archive: `npx playwright show-trace trace.zip` opens it, or [Open a trace file](./local-traces#a-trace-file) on any
+Piwi instance. A file carries 24 MB of pages at most, the failing actions' first; a page past that is named as left
+out.
 
 ## Perfetto trace
 

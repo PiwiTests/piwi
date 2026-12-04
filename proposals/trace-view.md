@@ -107,8 +107,10 @@ shown in the trace view, nothing uploaded, with **Import into a project** to kee
 lane of the Local runs tray, opens the trace view of the running test, its model and each action's details built by
 the app's server from the test's own growing trace (`desktop-lane-trace.ts`) and read again as it grows, its pages
 Inspect's; the screenshots, trees, screencast and response bodies wait for the stored trace. Not yet built of T9: the
-same on the instance's run page, which needs the reporter to send the trace's actions over the live view. Everything
-else is to build. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
+same on the instance's run page, which needs the reporter to send the trace's actions over the live view. T10: a ZIP export
+carries each trace's trace view beside its archive, one HTML file that opens with no network and runs no script of
+its own (`trace-page.ts`): the actions, each call, and the page at each moment in a sandboxed frame; the screencast
+and the requests stay in the archive. Everything else is to build. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of

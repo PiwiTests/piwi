@@ -20,7 +20,7 @@ import {
   type DomSnapshotSource,
   type SnapshotMoment,
 } from '~~/server/utils/dom-snapshot-render';
-import { archivePage } from '~/utils/trace-archive';
+import { archivePage } from '~~/server/utils/trace-archive';
 import { demoTraceArchive } from '../trace-archives';
 import { getDemoDb } from '../db.client';
 

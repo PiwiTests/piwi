@@ -3,7 +3,7 @@
  * static assets, or one a visitor imported, from IndexedDB. Each is opened once and shared by every view of it; a
  * failed open is not kept, so a transient fetch error recovers on the next request.
  */
-import { openTraceArchive, type TraceArchive } from '~/utils/trace-archive';
+import { openTraceArchive, type TraceArchive } from '~~/server/utils/trace-archive';
 import { openZipBlob } from '~/utils/trace-zip';
 import { getDemoDbBaseUrl, getDemoImportedFile } from './db.client';
 

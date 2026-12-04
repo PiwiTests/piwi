@@ -62,6 +62,8 @@ import type { ExportAsset, ExportBundle, ExportCase, ExportRun, ExportRunTest } 
 interface RenderOptions {
   /** Resolves an asset to a URL usable from the rendered document, or null to omit it. */
   assetUrl: (asset: ExportAsset) => string | null;
+  /** The trace view written beside a trace archive, as a URL from the document; null when none was. */
+  tracePageUrl?: (asset: ExportAsset) => string | null;
 }
 
 const STYLES = `
@@ -480,7 +482,11 @@ function renderDiagnosis(diagnosis: Record<string, any> | null): RawHtml {
 }
 
 /** A case's evidence, and how many items it shows. */
-function renderAssets(exportCase: ExportCase, assetUrl: RenderOptions['assetUrl']): { html: RawHtml; count: number } {
+function renderAssets(
+  exportCase: ExportCase,
+  assetUrl: RenderOptions['assetUrl'],
+  tracePageUrl: RenderOptions['tracePageUrl'],
+): { html: RawHtml; count: number } {
   const pick = (kind: string) => exportCase.assets.filter((a) => a.kind === kind);
   const out: (RawHtml | string)[] = [];
 
@@ -523,8 +529,9 @@ function renderAssets(exportCase: ExportCase, assetUrl: RenderOptions['assetUrl'
   const fileRows = [...pick('trace'), ...pick('attachment')].map((a) => {
     const url = assetUrl(a);
     const label = url ? html`<a href="${url}">${a.name}</a>` : html`${a.name} <span class="meta">(not included)</span>`;
+    const page = a.kind === 'trace' ? (tracePageUrl?.(a) ?? null) : null;
     return html`<tr>
-      <td>${label}</td>
+      <td>${label}${page ? html` · <a href="${page}">trace view</a>` : ''}</td>
       <td>${a.kind}</td>
       <td class="num">${fmtBytes(a.size)}</td>
     </tr>`;
@@ -547,7 +554,8 @@ function renderAssets(exportCase: ExportCase, assetUrl: RenderOptions['assetUrl'
           </table>
         </div>
         <p class="meta">
-          Trace archives open at <code>trace.playwright.dev</code> or in any Playwright trace viewer.
+          A trace's <em>trace view</em> opens in this browser with no network: its actions, each call and the page
+          before and after it. The archive opens in Playwright's trace viewer (<code>npx playwright show-trace</code>).
         </p>`,
     );
   }
@@ -734,7 +742,7 @@ function renderCase(exportCase: ExportCase, opts: RenderOptions, caseOpts: CaseO
 
   parts.push(renderDiagnosis(exportCase.diagnosis));
 
-  const evidence = renderAssets(exportCase, opts.assetUrl);
+  const evidence = renderAssets(exportCase, opts.assetUrl, opts.tracePageUrl);
   if (toHtmlString(evidence.html).trim()) {
     parts.push(details('Evidence', evidence.html, { kind: 'evidence', open: true, count: evidence.count }));
   }

@@ -20,7 +20,7 @@ import { importedTraceCase } from '~~/server/utils/trace-import';
 import { snapshotFrameHtml, snapshotFrameInlineHtml, snapshotFrameNonce } from '~~/server/utils/snapshot-frame-html';
 import { buildFailureTimeline, type FailureTimeline } from '#shared/failure-timeline';
 import { ariaJsonTreeToText, parseAriaJsonTree } from '#shared/aria-json';
-import { archivePage, type TraceArchive } from './trace-archive';
+import { archivePage, type TraceArchive } from '~~/server/utils/trace-archive';
 import type { TraceSource } from './trace-source';
 
 /** A trace source over an archive, which holds the images it shows until it is closed. */

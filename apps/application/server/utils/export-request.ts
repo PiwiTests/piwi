@@ -4,7 +4,7 @@ import { buildExport } from '#shared/export/build';
 import { EXPORT_FORMATS, type ExportBundle, type ExportFormat } from '#shared/export/types';
 import { sanitizeFilename } from './sanitize-filename';
 import { publicBaseUrl } from './public-base-url';
-import { resolveExportBudget, serverAssetReader } from './export-assets';
+import { resolveExportBudget, serverAssetReader, serverTracePage } from './export-assets';
 import { dashboardVersion } from './app-version';
 
 /** The requested format, defaulting to HTML. */
@@ -35,6 +35,8 @@ export async function sendExport(event: H3Event, bundle: ExportBundle, format: E
   const built = await buildExport(bundle, format, id, {
     reader: serverAssetReader,
     budget: resolveExportBudget(),
+    tracePage: (bytes, asset, exportCase) =>
+      serverTracePage(bytes, { title: exportCase.title, archiveName: asset.name }),
   });
 
   setResponseHeader(event, 'Content-Type', built.contentType);

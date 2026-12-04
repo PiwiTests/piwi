@@ -27,7 +27,7 @@ import type { TimelineTrace } from '#shared/failure-timeline';
 import { ariaJsonToText } from '#shared/aria-json';
 import { getCapturedRequestEvidence } from '#shared/handlers/test-cases';
 import type { TraceActionResponse, TraceModelResponse } from '~~/types/api';
-import type { TraceArchive } from '~/utils/trace-archive';
+import type { TraceArchive } from '~~/server/utils/trace-archive';
 import { demoTraceArchive } from '../trace-archives';
 import { getDemoDb } from '../db.client';
 import { binaryResponse } from './files';

@@ -1,7 +1,7 @@
 /**
- * A trace archive read in the browser: a local trace file, or a trace the demo holds. Its event streams are parsed
- * once, its resources, sources, snapshots and frames read from the archive as asked, so a large archive never sits
- * whole in memory. Everything built from it goes through the server's node-free builders, as a stored trace's routes
+ * A trace archive read from its ZIP: a local trace file or a trace the demo holds, read in the browser, or a trace an
+ * offline export renders. Its event streams are parsed once, its resources, sources, snapshots and frames read from the
+ * archive as asked, so a large archive never sits whole in memory. Everything built from it goes through the server's node-free builders, as a stored trace's routes
  * do, so the trace view shows a local file as it shows a stored trace.
  */
 import {
@@ -10,7 +10,7 @@ import {
   traceFileRank,
   type ParsedTraceData,
   type TraceResource,
-} from '~~/server/utils/trace-events';
+} from './trace-events';
 import {
   parseNetworkTexts,
   parseStacksTexts,
@@ -20,8 +20,8 @@ import {
   type TraceResourceSnapshot,
   type TraceSourceReader,
   type TraceStacksIndex,
-} from '~~/server/utils/trace-insights';
-import { buildTraceModel, MAX_MODEL_ACTIONS } from '~~/server/utils/trace-model';
+} from './trace-insights';
+import { buildTraceModel, MAX_MODEL_ACTIONS } from './trace-model';
 import {
   DOM_SNAPSHOT_CAP_CHARS,
   extractDomSnapshot,
@@ -29,10 +29,16 @@ import {
   withCanvasScreencast,
   type DomSnapshotResult,
   type SnapshotMoment,
-} from '~~/server/utils/dom-snapshot-render';
-import { inlineSnapshotAssets } from '~~/server/utils/snapshot-assets';
+} from './dom-snapshot-render';
+import { inlineSnapshotAssets } from './snapshot-assets';
 import type { TraceModel } from '~~/types/api';
-import type { ZipArchive } from './trace-zip';
+
+/** A ZIP's entries, as a trace archive reads them: the browser's reader (`app/utils/trace-zip.ts`) or the server's. */
+export interface TraceZip {
+  readonly entryNames: readonly string[];
+  /** An entry's bytes, or null when it cannot be read. */
+  readEntry(name: string): Promise<Uint8Array | null>;
+}
 
 export interface TraceArchive {
   /** The archive's entries, by name. */
@@ -60,7 +66,7 @@ export interface TraceArchive {
  * Opens a ZIP as a trace archive: the `.trace`, `.stacks` and `.network` streams are read and parsed now, everything
  * else when asked for.
  */
-export async function openTraceArchive(zip: ZipArchive): Promise<TraceArchive> {
+export async function openTraceArchive(zip: TraceZip): Promise<TraceArchive> {
   const decoder = new TextDecoder();
   const textsOf = async (suffix: string) => {
     // The streams sit at the archive's root, as Playwright writes them and the server reads them.
