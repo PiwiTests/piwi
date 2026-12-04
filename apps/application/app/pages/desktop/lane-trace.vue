@@ -25,9 +25,13 @@ const attempt = computed(() => (worker.value?.test ? `${worker.value.test.id}#${
 const title = computed(() => (worker.value?.test ? testName(worker.value.test) : null));
 
 /** Where the view reads the trace: the server, through the window's stream, while it is open. */
+/** Whether this window has asked for Inspect on the lane, which the trace's routes need. */
+const inspectOpen = ref(false);
 const reader = computed(() => {
   const viewer = hub.state.viewer;
-  return viewer ? laneTraceSource(base, { viewer, ref: runRef, lane }, (path, options) => $fetch(path, options)) : null;
+  return viewer && inspectOpen.value
+    ? laneTraceSource(base, { viewer, ref: runRef, lane }, (path, options) => $fetch(path, options))
+    : null;
 });
 
 const { shown, said, failed } = useRunningTraceView({
@@ -41,6 +45,7 @@ let unshow: (() => void) | null = null;
 onMounted(async () => {
   if (inspectHost && !hub.inspecting(runRef, lane)) await hub.setInspect(runRef, lane, inspectHost);
   unshow = hub.showInspect(runRef, lane);
+  inspectOpen.value = true;
 });
 onBeforeUnmount(() => unshow?.());
 

@@ -48,7 +48,14 @@ import type { DbClient } from '../database';
 import { projects, testRuns } from '../database/schema';
 import { apiError } from './api-error';
 import type { EventStreamSink } from './event-stream';
-import { InspectBudget, MAX_INSPECT_BYTES, RunInspect, SNAPSHOT_MASKED, type HeardSnapshot } from './live-inspect';
+import {
+  InspectBudget,
+  MAX_INSPECT_BYTES,
+  MAX_RUN_TRACE_BYTES,
+  RunInspect,
+  SNAPSHOT_MASKED,
+  type HeardSnapshot,
+} from './live-inspect';
 import { runEventBus, type GlobalRunEvent } from './run-events';
 import { timingSafeEqualStr } from './timing-safe';
 
@@ -741,14 +748,14 @@ export class LiveViewRelay {
         if (this.masked(run)) return { status: 409, message: SNAPSHOT_MASKED };
         run.inspect ??= new RunInspect(this.inspectBudget);
         if ('refused' in message) {
-          run.inspect.refuseTraceLines(liveWorkerKey(link.id), message.refused);
+          run.inspect.refuseTraceLines(liveWorkerKey(link.id), message.stream, message.refused);
           return null;
         }
         if (!run.inspectBytes.take(message.text.length)) {
           const most = MAX_INSPECT_BYTES_PER_RUN / MB;
           return { status: 429, message: `The workers of a run send ${most} MB of pages a second at most.` };
         }
-        const added = run.inspect.addTraceLines(liveWorkerKey(link.id), message.at, message.text, message.test);
+        const added = run.inspect.addTraceLines(liveWorkerKey(link.id), message.at, message.text);
         if (added === 'out-of-order') {
           return { status: 409, message: 'These trace lines do not follow those the instance keeps of their file.' };
         }
@@ -756,10 +763,9 @@ export class LiveViewRelay {
           return { status: 413, message: `The instance keeps ${MAX_LIVE_TRACE_BYTES / MB} MB of a test’s trace.` };
         }
         if (added === 'full') {
-          const most = MAX_INSPECT_BYTES / MB;
           return {
             status: 503,
-            message: `This instance keeps ${most} MB of live runs’ pages at most: more as runs end.`,
+            message: `This instance keeps ${MAX_RUN_TRACE_BYTES / MB} MB of a run’s trace lines and ${MAX_INSPECT_BYTES / MB} MB of live runs’ pages at most: more as tests end.`,
           };
         }
         return null;
@@ -799,10 +805,9 @@ export class LiveViewRelay {
                 test: message.test,
               });
         if (added === 'full') {
-          const most = MAX_INSPECT_BYTES / MB;
           return {
             status: 503,
-            message: `This instance keeps ${most} MB of live runs’ pages at most: more as runs end.`,
+            message: `This instance keeps ${MAX_RUN_TRACE_BYTES / MB} MB of a run’s trace lines and ${MAX_INSPECT_BYTES / MB} MB of live runs’ pages at most: more as tests end.`,
           };
         }
         if (added === 'kept' && message.type === 'snapshot') {
@@ -997,6 +1002,11 @@ export class LiveViewRelay {
     if (ask.inspect !== undefined && ask.inspect !== viewer.inspect) {
       viewer.inspect = ask.inspect;
       if (!viewer.inspect) viewer.notices = [];
+      // No watch has Inspect open on the worker any more: its trace lines go.
+      const shown = viewer.link;
+      if (!viewer.inspect && shown && ![...shown.viewers].some((other) => other.inspect)) {
+        run.inspect?.dropTraceLines(liveWorkerKey(shown.id));
+      }
       if (viewer.link) {
         told.add(viewer.link);
         this.tellKept(run, viewer, viewer.link);
@@ -1339,7 +1349,12 @@ export class LiveViewRelay {
 
   /** The watch shows no worker in full any more, nor waits for a lane's; what it had waiting of it goes nowhere. */
   private leaveFocus(run: RunLive, viewer: Viewer): void {
-    viewer.link?.viewers.delete(viewer);
+    const link = viewer.link;
+    link?.viewers.delete(viewer);
+    // The last watch with Inspect open on the worker left: its trace lines go.
+    if (link && viewer.inspect && ![...link.viewers].some((other) => other.inspect)) {
+      run.inspect?.dropTraceLines(liveWorkerKey(link.id));
+    }
     viewer.link = null;
     viewer.lane = null;
     viewer.focus = null;

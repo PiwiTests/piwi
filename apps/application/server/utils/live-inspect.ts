@@ -47,6 +47,8 @@ export const MAX_WORKER_SNAPSHOTS = 32 * MB;
 export const MAX_WORKER_SNAPSHOT_COUNT = 8192;
 /** The most bytes of snapshots kept of one run, its workers together: the run's oldest go first. */
 export const MAX_RUN_SNAPSHOTS = 128 * MB;
+/** The most memory a run's workers' trace lines are counted as (`HELD_PER_BYTE`), together. */
+export const MAX_RUN_TRACE_BYTES = 128 * MB;
 /** The most snapshots kept of one run, its workers together: the run's oldest go first. */
 export const MAX_RUN_SNAPSHOT_COUNT = 32_768;
 /** The most bytes of resources kept of one run: the least recently used go first. */
@@ -394,26 +396,35 @@ export class RunInspect {
     return 'kept';
   }
 
-  /** Keep a worker's lines of its test's trace (`@piwitests/core/live-trace`), within the bounds. */
-  addTraceLines(worker: string, at: LiveTraceLinesAt, text: string, test: string | null): TraceLinesAdded {
+  /**
+   * Keep a worker's lines of its test's trace (`@piwitests/core/live-trace`), within the bounds, its workers' together
+   * held to `MAX_RUN_TRACE_BYTES`.
+   */
+  addTraceLines(worker: string, at: LiveTraceLinesAt, text: string): TraceLinesAdded {
     if (this.ended) return 'ignored';
-    let lines = this.traces.get(worker);
-    if (!lines) {
-      lines = new WorkerTraceLines(this.budget);
-      this.traces.set(worker, lines);
-    }
-    return lines.add(at, text, test);
+    let held = 0;
+    for (const [key, lines] of this.traces) if (key !== worker) held += lines.held();
+    return this.traceLinesOf(worker).add(at, text, MAX_RUN_TRACE_BYTES - held);
   }
 
-  /** The worker says why no more of its test's trace lines come. */
-  refuseTraceLines(worker: string, why: string): void {
-    if (this.ended) return;
+  /** The worker's stream `stream` says why no more of its test's trace lines come. */
+  refuseTraceLines(worker: string, stream: number, why: string): void {
+    if (!this.ended) this.traceLinesOf(worker).refuse(stream, why);
+  }
+
+  /** No watch has Inspect open on the worker any more: its trace lines go. */
+  dropTraceLines(worker: string): void {
+    this.traces.get(worker)?.clear();
+    this.traces.delete(worker);
+  }
+
+  private traceLinesOf(worker: string): WorkerTraceLines {
     let lines = this.traces.get(worker);
     if (!lines) {
       lines = new WorkerTraceLines(this.budget);
       this.traces.set(worker, lines);
     }
-    lines.refused = why;
+    return lines;
   }
 
   /** The lines kept of a worker's test's trace; null for none. */

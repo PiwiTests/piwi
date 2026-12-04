@@ -4,16 +4,29 @@ import type { TraceSource } from '~/utils/trace-source';
 /** How often the trace view of a running test reads its trace again while the test runs. */
 export const RUNNING_TRACE_EVERY_MS = 2000;
 
+/** A read that has not answered for this long no longer holds the next one back. */
+const READ_GIVEN_UP_MS = 20_000;
+
 /**
  * What the trace view of a running test shows: the attempt it last read, its title, its model, and the source its
- * panes read, a new one each time the trace grew, so the details and the requests of a call that went on are read
- * again.
+ * panes read, a new one each time the trace grew, a call runs on or the source changed, so the details and the
+ * requests of a call that went on are read again.
  */
 export interface RunningTraceShown {
   attempt: string;
   title: string | null;
   model: TraceModel;
   source: TraceSource;
+  /** The source it was read from, which a new connection replaces. */
+  from: TraceSource;
+}
+
+/** The HTTP status of a failed read, when it has one. */
+function statusOf(error: unknown): number | null {
+  const status =
+    (error as { statusCode?: unknown; status?: unknown } | null)?.statusCode ??
+    (error as { status?: unknown } | null)?.status;
+  return typeof status === 'number' ? status : null;
 }
 
 /** What changes as a trace grows: its actions, those that ended, its events and its errors. */
@@ -26,7 +39,9 @@ function grown(model: TraceModel): string {
  * The trace view of a running test, read again every `RUNNING_TRACE_EVERY_MS` from `source` while the page shows:
  * `attempt` names the test it runs now (null between tests), `title` its name. The view keeps what it last read once
  * the test ends; the next test opens afresh, its own selection and filters (`query`, the page's own query, is what its
- * address keeps). The desktop app's trace view of a lane and the run page's of a worker read it alike.
+ * address keeps). A 409, Inspect not yet open where the source reads, is said only when the next read answers it too;
+ * the model's `note`, why no more of the trace comes, is said above the view. The desktop app's trace view of a lane
+ * and the run page's of a worker read it alike.
  */
 export function useRunningTraceView(options: {
   source: () => TraceSource | null;
@@ -39,27 +54,43 @@ export function useRunningTraceView(options: {
   const shown = shallowRef<RunningTraceShown | null>(null);
   /** Why the trace does not show now, in the server's words; null while it reads. */
   const said = ref<string | null>(null);
-  let reading = false;
+  /** When the read in flight started; null with none. */
+  let readingSince: number | null = null;
+  /** Whether the last read was refused with a 409. */
+  let refusedBefore = false;
 
   async function read(): Promise<void> {
     const now = options.attempt();
     const source = options.source();
-    if (reading || !source || !now) return;
-    reading = true;
+    if (!source || !now) return;
+    if (readingSince !== null && Date.now() - readingSince < READ_GIVEN_UP_MS) return;
+    const started = Date.now();
+    readingSince = started;
     try {
       const answer = await source.model();
-      if (options.attempt() !== now) return;
+      if (options.attempt() !== now || options.source() !== source) return;
+      refusedBefore = false;
       if (answer.status === 'ok' && answer.model) {
         const before = shown.value?.attempt === now ? shown.value : null;
-        if (!before || grown(before.model) !== grown(answer.model)) {
-          shown.value = { attempt: now, title: options.title(), model: answer.model, source: { ...source } };
+        const running = answer.model.actions.some((action) => action.end === undefined);
+        if (!before || before.from !== source || running || grown(before.model) !== grown(answer.model)) {
+          shown.value = {
+            attempt: now,
+            title: options.title(),
+            model: answer.model,
+            source: { ...source },
+            from: source,
+          };
         }
-        said.value = null;
+        said.value = answer.note ?? null;
       }
     } catch (error) {
-      if (options.attempt() === now) said.value = errorMessage(error);
+      if (options.attempt() !== now) return;
+      const refused = statusOf(error) === 409;
+      if (!refused || refusedBefore) said.value = errorMessage(error);
+      refusedBefore = refused;
     } finally {
-      reading = false;
+      if (readingSince === started) readingSince = null;
     }
   }
 
@@ -73,21 +104,19 @@ export function useRunningTraceView(options: {
   });
   // The next test opens afresh: its own selection, and nothing said of the test before.
   watch(options.attempt, async (next) => {
+    said.value = null;
+    refusedBefore = false;
     if (next && shown.value && shown.value.attempt !== next) {
       shown.value = null;
-      said.value = null;
       await router.replace({ query: options.query() });
       clearViewState(route.path);
     }
     if (next) void read();
   });
-  // The source opened (the connection its routes are read through): read at once.
-  watch(
-    () => !!options.source(),
-    (open) => {
-      if (open) void read();
-    },
-  );
+  // The source opened, or a new connection replaced it: read at once.
+  watch(options.source, (open) => {
+    if (open) void read();
+  });
 
   const failed = computed(() => !!shown.value?.model.actions.some((a) => a.error));
   return { shown, said, failed, read };

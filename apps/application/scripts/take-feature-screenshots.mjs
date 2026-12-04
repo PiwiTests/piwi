@@ -8599,10 +8599,15 @@ const SCENES = [
   {
     name: 'run-live-inspect',
     description:
-      'The lane panel of a CI run’s worker with Inspect open: the page at the test’s latest call as a document, its stylesheet inlined, the Pay button outlined at the click’s action, Before / Action / After and the calls whose page came, at 1280 px; the same in the sheet at 390 px; then Open in the trace view: the trace view of the running test, built from the trace lines the worker sends, the click still running',
+      'The lane panel of a CI run’s worker with Inspect open: the page at the test’s latest call as a document, its stylesheet inlined, the Pay button outlined at the click’s action, Before / Action / After and the calls whose page came, at 1280 px; the same in the sheet at 390 px; then Open in the trace view: the trace view of the running test, built from the trace lines the worker sends, the click still running, also at 390 px',
     route: '/projects',
     viewport: { width: 1280, height: 1400 },
-    outputs: ['run-live-inspect.png', 'run-live-inspect-narrow.png', 'run-live-inspect-trace.png'],
+    outputs: [
+      'run-live-inspect.png',
+      'run-live-inspect-narrow.png',
+      'run-live-inspect-trace.png',
+      'run-live-inspect-trace-narrow.png',
+    ],
     async run({ page, base, goto, shoot, settle }) {
       const request = page.request;
       const ok = async (response, what) => {
@@ -8899,16 +8904,24 @@ const SCENES = [
           { type: 'log', callId: 'call@58', time: 6_200, message: '  - element is not enabled' },
         );
         const text = lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
-        await ok(
-          await request.post(`${base}/api/test-runs/${run.id}/live-view`, {
-            headers: { Authorization: `Bearer ${run.key}`, ...binary },
-            data: liveMessage({ type: 'trace-lines', ...id, file: 'trace', from: 0, test }, Buffer.from(text)),
-          }),
-          'trace lines',
-        );
         await page.setViewportSize({ width: 1280, height: 900 });
         sending = setInterval(send, 500);
         await goto(`/test-runs/${run.id}/live-trace?worker=0&slot=0`);
+        // The page's own watch has Inspect open: the worker sends its lines to it.
+        await page
+          .getByText(/No action of this worker/)
+          .first()
+          .waitFor({ timeout: 60_000 });
+        await ok(
+          await request.post(`${base}/api/test-runs/${run.id}/live-view`, {
+            headers: { Authorization: `Bearer ${run.key}`, ...binary },
+            data: liveMessage(
+              { type: 'trace-lines', ...id, stream: 1, file: 'trace', from: 0, test },
+              Buffer.from(text),
+            ),
+          }),
+          'trace lines',
+        );
         // The click still waiting on the button, its call log so far.
         await page.getByText(call.title, { exact: true }).first().click({ timeout: 60_000 });
         await page.getByRole('tab', { name: 'Log' }).click();
@@ -8917,6 +8930,12 @@ const SCENES = [
         await page.mouse.move(0, 0);
         await settle();
         await shoot('trace');
+
+        // At 390 px.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByText('element is not enabled').first().waitFor({ timeout: 30_000 });
+        await settle();
+        await shoot('trace-narrow');
       } finally {
         clearInterval(sending);
         closeStream();
@@ -9794,6 +9813,12 @@ const SCENES = [
         await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
         await settle();
         await shoot('trace');
+
+        // At 390 px.
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.getByText('element is not enabled').first().waitFor({ timeout: 30_000 });
+        await settle();
+        await shoot('trace-narrow');
       } finally {
         await finish();
       }

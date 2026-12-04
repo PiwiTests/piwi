@@ -4,8 +4,9 @@
  * error, its events and requests, built by the instance from the lines of its trace the worker sends while Inspect is
  * open (`liveTraceSource`), and the page at each call from Inspect. The page holds a watch of its own on the worker,
  * Inspect open, at a small size (`useLiveWatch`), while it shows. The worker is named by `?worker=`, `?shard=` and
- * `?slot=` as the run's live view names it. When the test ends, the view keeps what it last read and says so; the
- * worker's next test opens afresh.
+ * `?slot=` as the run's live view names it; the view follows the lane as Playwright restarts its worker, reading the trace
+ * of the worker its messages name. When the test ends, the view keeps the actions it last read and says so; the lane's
+ * next test opens afresh.
  */
 import type { LiveWorkerId } from '@piwitests/core/live-view';
 import { liveWorkerName } from '#shared/live-view';
@@ -23,13 +24,17 @@ function queryNumber(value: unknown): number | null {
   const number = typeof value === 'string' && /^\d{1,6}$/.test(value) ? Number(value) : Number.NaN;
   return Number.isInteger(number) ? number : null;
 }
-const workerIndex = queryNumber(route.query.worker) ?? 0;
+const workerIndex = queryNumber(route.query.worker);
+if (workerIndex === null)
+  throw createError({ statusCode: 400, statusMessage: 'Name the worker: worker from 0', fatal: true });
 const shard = queryNumber(route.query.shard);
 const slot = queryNumber(route.query.slot);
 const worker: LiveWorkerId = { shard, worker: workerIndex, ...(slot !== null ? { slot } : {}) };
 const workerLabel = capitalize(liveWorkerName(worker));
+/** The worker the lane runs on now, as its messages name it: a restarted worker sends its own trace lines. */
+const current = ref<LiveWorkerId>({ shard, worker: workerIndex });
 const query = () => ({
-  worker: String(workerIndex),
+  worker: String(current.value.worker),
   ...(shard !== null ? { shard: String(shard) } : {}),
   ...(slot !== null ? { slot: String(slot) } : {}),
 });
@@ -46,11 +51,17 @@ const viewEnded = ref<string | null>(null);
 
 function hear(event: LiveFocusEvent): void {
   if (event.kind === 'state') {
-    if (event.state.kind === 'closed') viewEnded.value = 'The view of this worker closed.';
+    if (event.state.kind === 'closed') viewEnded.value ??= closedSentence(event.state.status);
     return;
   }
-  if (event.kind === 'refused') return;
+  if (event.kind === 'refused') {
+    viewEnded.value = closedSentence(event.status);
+    return;
+  }
   const message = event.message;
+  if ('worker' in message && typeof message.worker === 'number' && message.worker !== current.value.worker) {
+    current.value = { shard: message.shard ?? null, worker: message.worker };
+  }
   if (message.type === 'test-ended') {
     test.value = null;
     return;
@@ -69,6 +80,14 @@ function hear(event: LiveFocusEvent): void {
   }
 }
 
+/** Why the instance shows no view of the worker, from the status it refused it with. */
+function closedSentence(status: number | null): string {
+  if (status === 410)
+    return 'This run is no longer live: once its results are stored, each execution has its trace view.';
+  if (status === 403 || status === 404) return 'The instance shows no live view of this run to you.';
+  return 'The view of this worker closed: the view shows the trace as it last read it.';
+}
+
 let unshow: (() => void) | null = null;
 onMounted(() => {
   unshow = live.show(worker, hear);
@@ -85,7 +104,12 @@ const demo = !!useRuntimeConfig().public.demoMode;
 const reader = computed(() => {
   const watch = live.watchId.value;
   return watch
-    ? liveTraceSource(base, { runId, watch, worker }, (path, options) => $fetch(path, options as never), demo)
+    ? liveTraceSource(
+        base,
+        { runId, watch, worker: current.value },
+        (path, options) => $fetch(path, options as never),
+        demo,
+      )
     : null;
 });
 const attempt = computed(() => (test.value ? `${turn.value}:${test.value}` : null));
@@ -101,7 +125,7 @@ const { shown, said, failed } = useRunningTraceView({
 const ended = computed(() => {
   if (viewEnded.value) return viewEnded.value;
   if (shown.value && shown.value.attempt !== attempt.value) {
-    return 'The test ended: the view shows its trace as it last read it.';
+    return 'The test ended: the view shows the actions it last read, and the details it opened.';
   }
   return null;
 });
@@ -150,9 +174,14 @@ function capitalize(text: string): string {
         :failed="failed"
       />
       <EmptyState
-        v-else-if="said || !attempt"
+        v-else-if="said || !attempt || viewEnded"
         icon="i-lucide-file-archive"
-        :text="said ?? 'This worker runs no test now: the trace view shows the test it runs next.'"
+        :text="
+          said ??
+          (viewEnded
+            ? 'Nothing of this worker’s trace came.'
+            : 'This worker runs no test now: the trace view shows the test it runs next.')
+        "
         data-testid="live-trace-none"
       />
       <LoadingState v-else text="Reading the trace so far…" />

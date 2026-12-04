@@ -77,7 +77,7 @@ page comes, Inspect says why, in place of the page or above the calls it already
 The pages and their resources stay in the dashboard server's memory, for the run alone, and only those of each
 worker's running test: a worker's pages go as its test ends. It keeps each worker's latest 32 MB of pages (8,192 at
 most), 128 MB for the run's workers together (32,768), the resources they name, the 64 MB used last (4,096), and the
-8 rendered pages read last, until one they are built from goes, and each worker's trace lines. Every live run's together take 512 MB at most:
+8 rendered pages read last, until one they are built from goes. Trace view lines: 128 MB a run. Every live run's together take 512 MB at most:
 past it, no new page is kept until runs end. Nothing goes to the database, the disk, the logs or an export, and it all
 goes when the run ends.
 

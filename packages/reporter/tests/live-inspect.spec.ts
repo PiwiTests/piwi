@@ -44,6 +44,8 @@ interface Inner {
   queued: number;
   source: { dir: string; base?: string; files: () => Promise<string[]>; own: null } | null;
   traceBytes: number;
+  tracePosting: boolean;
+  traceResumeAt: number;
   pumpTrace(): void;
   caughtUp: boolean;
   counts: Map<string, number>;
@@ -384,7 +386,59 @@ describe('the trace lines of the trace view', () => {
     await inner(inspect).read();
     inner(inspect).pumpTrace();
     await vi.waitFor(() => expect(traceLines(posts)).toHaveLength(4));
-    expect(traceLines(posts)[3]!.at).toEqual({ file: 'trace', from: Buffer.byteLength(byFile.trace!.text) });
+    expect(traceLines(posts)[3]!.at).toEqual({
+      stream: byFile.trace!.at.stream,
+      file: 'trace',
+      from: Buffer.byteLength(byFile.trace!.text),
+    });
+    // The next Inspect's lines are of a larger stream, which the instance starts over on.
+    const next = inspectOf(closedPage(), { trace: true });
+    inner(next.inspect).source = { dir, base: BASE, files: async () => files, own: null };
+    await inner(next.inspect).read();
+    inner(next.inspect).pumpTrace();
+    await vi.waitFor(() => expect(traceLines(next.posts).length).toBeGreaterThan(0));
+    expect(traceLines(next.posts)[0]!.at.stream).toBeGreaterThan(byFile.trace!.at.stream);
+    await next.inspect.close();
+    await inspect.close();
+  });
+
+  it('go again when the instance did not answer, wait on a full one, and stop, saying why, once it refused', async () => {
+    const { dir, files } = attempt();
+    const statuses: Array<number | null> = [null, 200, 503, 409];
+    const posts: Array<LiveWorkerPost | string> = [];
+    const { inspect } = inspectOf(closedPage(), {
+      trace: true,
+      post: async (body) => {
+        const message = decodeLiveMessage(body, LIVE_WORKER_POST_LIMITS);
+        const read = typeof message === 'string' ? message : readLiveWorkerPost(message);
+        posts.push(read);
+        return typeof read === 'object' && read.type === 'trace-lines' && 'at' in read ? statuses.shift()! : 200;
+      },
+    });
+    inner(inspect).source = { dir, base: BASE, files: async () => files, own: null };
+    await inner(inspect).read();
+    const pump = async (count: number) => {
+      inner(inspect).pumpTrace();
+      await vi.waitFor(() => expect(posts).toHaveLength(count));
+      await vi.waitFor(() => expect(inner(inspect).tracePosting).toBe(false));
+    };
+    // Not answered: the same lines go again.
+    await pump(1);
+    await pump(2);
+    expect(traceLines(posts)[1]!.at).toEqual(traceLines(posts)[0]!.at);
+    // The next file, to a full instance: nothing goes until it was left a while.
+    await pump(3);
+    inner(inspect).pumpTrace();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posts).toHaveLength(3);
+    inner(inspect).traceResumeAt = 0;
+    // Refused: no more lines, and the viewers hear why.
+    await pump(4);
+    await pump(5);
+    expect(posts[4]).toMatchObject({ type: 'trace-lines', refused: expect.stringContaining('took no more') });
+    inner(inspect).pumpTrace();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posts).toHaveLength(5);
     await inspect.close();
   });
 
@@ -402,6 +456,7 @@ describe('the trace lines of the trace view', () => {
     inner(full.inspect).source = { dir, base: BASE, files: async () => files, own: null };
     inner(full.inspect).traceBytes = MAX_LIVE_TRACE_BYTES - 10;
     await inner(full.inspect).read();
+    inner(full.inspect).pumpTrace();
     await vi.waitFor(() =>
       expect(full.posts).toContainEqual(expect.objectContaining({ type: 'trace-lines', refused: expect.any(String) })),
     );

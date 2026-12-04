@@ -1611,13 +1611,13 @@ describe('Inspect', () => {
     return { live, at, sinks, entry };
   }
 
-  test('keeps the trace lines a worker sends while a watch inspects it, in order, and refuses them otherwise', () => {
+  test('keeps the trace lines a worker sends while a watch inspects it, in order, lets them go as the last closes it', () => {
     const { live, sinks } = inspected(1);
     const lines = (from: number, text: string) => ({
       type: 'trace-lines' as const,
       shard: null,
       worker: 0,
-      at: { file: 'trace', from },
+      at: { stream: 1, file: 'trace', from },
       text,
       test: 'pays',
     });
@@ -1628,8 +1628,9 @@ describe('Inspect', () => {
     const store = live.inspectOf(7, id, null);
     if ('status' in store) throw new Error(store.message);
     expect(store.traceLines(':0')?.size()).toBe(text.length);
-    // Without a watch that inspects it, the worker sends none.
+    // Without a watch that inspects it, the lines go, and the worker sends none.
     live.changeWatch(7, id, null, { inspect: false });
+    expect(store.traceLines(':0')).toBeNull();
     expect(live.receive(7, lines(text.length, text))).toMatchObject({ status: 409 });
   });
 

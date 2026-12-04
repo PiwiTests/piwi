@@ -1,13 +1,10 @@
-import { liveWorkerKey, readLiveWorkerId } from '@piwitests/core/live-view';
-import { isAuthEnabled } from '../../../../../../../utils/auth';
-import { liveViewRelay } from '../../../../../../../utils/live-view';
-import { liveRunningTrace } from '../../../../../../../utils/live-trace-lines';
-import { runningTraceNetwork } from '../../../../../../../utils/running-trace';
+import { requireLiveWorkerTrace } from '../../../../../../../utils/live-trace-route';
 import {
   requireResolvedProjectAccess,
   requireRouteId,
   resolveRunProjectId,
 } from '../../../../../../../utils/project-access';
+import { runningTraceNetwork } from '../../../../../../../utils/running-trace';
 
 defineRouteMeta({
   openAPI: {
@@ -28,14 +25,6 @@ defineRouteMeta({
 export default eventHandler(async (event) => {
   const id = requireRouteId(event, 'id', 'test run ID');
   const { user } = await requireResolvedProjectAccess(event, id, resolveRunProjectId, 'Test run');
-  const query = getQuery(event);
-  const worker = readLiveWorkerId(query.shard, query.worker);
-  if (!worker) throw apiError({ statusCode: 400, message: 'Name the worker: worker from 0, and shard from 1' });
-  const watch = getRouterParam(event, 'watch') ?? '';
-  const person = isAuthEnabled(event) ? user.id : null;
-  const inspect = liveViewRelay.inspectOf(id, watch, person);
-  if ('status' in inspect) throw apiError({ statusCode: inspect.status, message: inspect.message });
-  const read = liveRunningTrace(inspect, liveWorkerKey(worker));
-  if ('status' in read) throw apiError({ statusCode: read.status, message: read.message });
+  const read = requireLiveWorkerTrace(event, id, user);
   return runningTraceNetwork(read);
 });

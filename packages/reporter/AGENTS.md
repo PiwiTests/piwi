@@ -100,8 +100,8 @@ responsibilities.
      attempt's secrets, none for a project with masks, nor while a page's secret fields cannot be read, nor one it
      cannot read whole, and never a script, a document, an SVG nor bytes of another kind than their type; and, when
      the instance takes them (`view`'s `trace`), the lines of the same trace files as `@piwitests/core/live-trace`
-     lets each go, every string hidden with the attempt's known values (`tests/live-view-inspect.spec.ts`,
-     `tests/live-inspect.spec.ts`);
+     lets each go, every string hidden with the attempt's secrets, what its fields held and its calls typed
+     (`tests/live-view-inspect.spec.ts`, `tests/live-inspect.spec.ts`);
    - `PIWI_RUN_CHANNEL` and `PIWI_EDITOR_SEND` taken out of the worker's `process.env` while each test runs
      (`hideRunChannel`; picks still reach the editor through `editorSendAddress`), so a process the test starts gets
      neither, and put back after it, since Playwright passes a worker's environment changes to the projects that

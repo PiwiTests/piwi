@@ -4,8 +4,7 @@ import {
   MAX_LIVE_TRACE_LINE,
   isLiveTraceFile,
   liveTraceFileOf,
-  liveTraceHider,
-  liveTraceLine,
+  LiveTraceCleaner,
   liveTraceLinesHeader,
   liveTraceRefusalHeader,
   readLiveTraceLines,
@@ -33,25 +32,20 @@ describe('the lines of a running test’s trace', () => {
   });
 
   test('go with every string hidden, a snapshot without its page, and leave out what Inspect or no one shows', () => {
-    const secrets = ['hunter2'];
-    const none = liveTraceHider([]);
-    const fill = liveTraceLine(
-      JSON.stringify({ type: 'before', callId: 'call@1', method: 'fill', params: { value: 'hunter2' } }),
-      liveTraceHider(secrets),
-    )!;
-    expect(fill).not.toContain('hunter2');
-    expect(JSON.parse(fill)).toMatchObject({ type: 'before', callId: 'call@1', method: 'fill' });
+    const cleaner = new LiveTraceCleaner();
+    cleaner.know(['hunter2-long']);
+    const said = cleaner.line(JSON.stringify({ type: 'log', callId: 'call@0', message: 'hunter2-long typed' }))!;
+    expect(said).not.toContain('hunter2-long');
 
-    const log = liveTraceLine(
+    const log = cleaner.line(
       JSON.stringify({ type: 'log', callId: 'call@1', message: 'navigating to "https://u:pw@shop.test/?token=abc"' }),
-      none,
     )!;
     expect(log).not.toContain('u:pw');
 
-    const card = liveTraceLine(JSON.stringify({ type: 'input', callId: 'call@2', text: '4242 4242 4242 4242' }), none);
+    const card = cleaner.line(JSON.stringify({ type: 'input', callId: 'call@2', text: '4242 4242 4242 4242' }));
     expect(card).not.toContain('4242 4242');
 
-    const snapshot = liveTraceLine(
+    const snapshot = cleaner.line(
       JSON.stringify({
         type: 'frame-snapshot',
         snapshot: {
@@ -62,7 +56,6 @@ describe('the lines of a running test’s trace', () => {
           html: ['HTML'],
         },
       }),
-      none,
     )!;
     expect(JSON.parse(snapshot).snapshot).toEqual({
       callId: 'call@1',
@@ -72,44 +65,119 @@ describe('the lines of a running test’s trace', () => {
     });
 
     for (const type of ['screencast-frame', 'aria-snapshot', 'screenshot']) {
-      expect(liveTraceLine(JSON.stringify({ type, callId: 'call@1' }), none), type).toBeNull();
+      expect(cleaner.line(JSON.stringify({ type, callId: 'call@1' })), type).toBeNull();
     }
-    expect(liveTraceLine('not json', none)).toBeNull();
-    expect(liveTraceLine(JSON.stringify({ type: 'log', message: 'x'.repeat(MAX_LIVE_TRACE_LINE) }), none)).toBeNull();
+    expect(cleaner.line('not json')).toBeNull();
+    expect(cleaner.line(JSON.stringify({ type: 'log', message: 'x'.repeat(MAX_LIVE_TRACE_LINE) }))).toBeNull();
+  });
+
+  test('hide what a call typed, a credential’s header or cookie, and what a secret field held, in every later line', () => {
+    const cleaner = new LiveTraceCleaner();
+    const fill = JSON.parse(
+      cleaner.line(
+        JSON.stringify({
+          type: 'before',
+          callId: 'call@1',
+          class: 'Frame',
+          method: 'fill',
+          params: { selector: '#pw', value: 'S3cr3t!pass' },
+        }),
+      )!,
+    );
+    expect(fill.params).toEqual({ selector: '#pw', value: '<hidden>' });
+    expect(cleaner.line(JSON.stringify({ type: 'log', callId: 'call@2', message: 'got "S3cr3t!pass"' }))).not.toContain(
+      'S3cr3t!pass',
+    );
+
+    const step = JSON.parse(
+      cleaner.line(
+        JSON.stringify({
+          type: 'before',
+          callId: 'step@3',
+          class: 'Test',
+          title: 'Fill "x"',
+          params: { value: 'pin' },
+        }),
+      )!,
+    );
+    expect(step.params.value).toBe('<hidden>');
+
+    const request = cleaner.line(
+      JSON.stringify({
+        type: 'resource-snapshot',
+        snapshot: {
+          request: {
+            url: 'https://shop.test/api?access_token=abc123',
+            headers: [
+              { name: 'Cookie', value: 'connect.sid=s%3Aabcdef' },
+              { name: 'Authorization', value: 'Bearer xyz123' },
+              { name: 'Accept', value: 'text/html' },
+            ],
+            cookies: [{ name: 'theme', value: 'dark-but-private' }],
+          },
+        },
+      }),
+    )!;
+    expect(request).not.toMatch(/abcdef|xyz123|abc123|dark-but-private/);
+    expect(request).toContain('text/html');
+
+    cleaner.line(
+      JSON.stringify({
+        type: 'frame-snapshot',
+        snapshot: {
+          callId: 'call@4',
+          phase: 'before',
+          html: ['HTML', {}, ['BODY', {}, ['INPUT', { type: 'password', __playwright_value_: 'prefilled-pw' }]]],
+        },
+      }),
+    );
+    expect(
+      cleaner.line(JSON.stringify({ type: 'after', callId: 'call@5', result: { value: 'prefilled-pw' } })),
+    ).not.toContain('prefilled-pw');
   });
 
   test('reach the instance in order, whole lines of UTF-8 text in their file, or say why no more come', () => {
     const lines = `${JSON.stringify({ type: 'before', callId: 'call@1' })}\n`;
-    const message = encodeLiveMessage(liveTraceLinesHeader(ID, { file: 'trace', from: 120 }, 'pays'), text(lines));
+    const message = encodeLiveMessage(
+      liveTraceLinesHeader(ID, { stream: 7, file: 'trace', from: 120 }, 'pays'),
+      text(lines),
+    );
     const decoded = decodeLiveMessage(message, LIVE_WORKER_POST_LIMITS);
     if (typeof decoded === 'string') throw new Error(decoded);
     expect(readLiveWorkerPost(decoded)).toEqual({
       type: 'trace-lines',
       ...ID,
-      at: { file: 'trace', from: 120 },
+      at: { stream: 7, file: 'trace', from: 120 },
       text: lines,
       test: 'pays',
     });
 
     const refused = decodeLiveMessage(
-      encodeLiveMessage(liveTraceRefusalHeader(ID, 'The trace is over 16 MB so far.', 'pays')),
+      encodeLiveMessage(liveTraceRefusalHeader(ID, 7, 'The trace is over 16 MB so far.', 'pays')),
       LIVE_WORKER_POST_LIMITS,
     );
     if (typeof refused === 'string') throw new Error(refused);
     expect(readLiveWorkerPost(refused)).toMatchObject({
       type: 'trace-lines',
+      stream: 7,
       refused: 'The trace is over 16 MB so far.',
     });
 
-    expect(readLiveTraceLines({ file: '../x', from: 0 }, text('{}\n'))).toBe(
+    expect(readLiveTraceLines({ file: 'trace', from: 0 }, text('{}\n'))).toBe(
+      'Trace lines name the stream of lines they belong to.',
+    );
+
+    expect(readLiveTraceLines({ stream: 1, file: '../x', from: 0 }, text('{}\n'))).toBe(
       'Trace lines name the file of the attempt they come from.',
     );
-    expect(readLiveTraceLines({ file: 'trace', from: -1 }, text('{}\n'))).toMatch(/bytes of their file/);
-    expect(readLiveTraceLines({ file: 'trace', from: 0 }, text('{}'))).toBe('Trace lines end with a whole line.');
-    expect(readLiveTraceLines({ file: 'trace', from: 0 }, new Uint8Array([0xff, 0x0a]))).toBe(
+    expect(readLiveTraceLines({ stream: 1, file: 'trace', from: -1 }, text('{}\n'))).toMatch(/bytes of their file/);
+    expect(readLiveTraceLines({ stream: 1, file: 'trace', from: 0 }, text('{}'))).toBe(
+      'Trace lines end with a whole line.',
+    );
+    expect(readLiveTraceLines({ stream: 1, file: 'trace', from: 0 }, new Uint8Array([0xff, 0x0a]))).toBe(
       'Trace lines are UTF-8 text.',
     );
-    expect(readLiveTraceLines({ file: 'trace', from: 0 }, new Uint8Array(MAX_LIVE_TRACE_DATA + 1))).toMatch(
+    expect(readLiveTraceLines({ stream: 1, file: 'trace', from: 0 }, new Uint8Array(MAX_LIVE_TRACE_DATA + 1))).toMatch(
       /KB of text/,
     );
   });

@@ -49,11 +49,13 @@ the stored trace, once the test ends. When the test ends, the view keeps what it
 opens in Playwright's trace viewer instead (**Open the trace so far**).
 
 On a live run's page, **Open in the trace view**, under [Inspect](./live-inspect) in a worker's lane panel, opens the
-same view of the test that worker runs, keeping Inspect open on it. The worker sends the lines of its
-test's trace while Inspect is open, [cleaned as its pages are](./live-inspect#what-is-sent-and-what-is-not), and the
-dashboard builds the view from them, in memory, until the test ends. They hold no page, screenshot, tree or
-screencast frame, every text hidden as a page's is; past 16 MB of them, the view keeps what came and says why. A
-reporter older than this feature sends none, and the view says so.
+same view of the test that worker runs, keeping Inspect open on it. The worker sends the lines of its test's trace
+while Inspect is open, [cleaned as its pages are](./live-inspect#what-is-sent-and-what-is-not), and the dashboard
+builds the view from them, in memory, until the test ends or no one has Inspect open on it. They hold no page,
+screenshot, tree or screencast frame; the text each call typed, a header or cookie that holds a credential and every
+cookie's value go hidden. Past 16 MB of them, the view keeps what came and says why. When the test ends, the view
+keeps the actions it read and the details it opened. A reporter older than this feature sends none, and the view says
+so.
 
 ## Related
 

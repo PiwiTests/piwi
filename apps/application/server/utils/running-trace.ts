@@ -16,6 +16,20 @@ import type { TraceActionResponse, TraceModel, TraceNetworkResponse } from '~~/t
 export const LIVE_TRACE_EMPTY =
   "No action of this worker's test has come yet: the trace view shows its calls as they run. An older Piwi reporter sends none.";
 
+/** The least time between two builds of a running test's trace view, though its trace grew between them. */
+export const RUNNING_TRACE_REREAD_MS = 1000;
+/** A build is answered again, though the trace grew, for this many times what it cost, when that is longer. */
+const RUNNING_TRACE_COST_FACTOR = 10;
+
+/**
+ * Whether a running test's trace view built at `read.at`, at a cost of `read.cost` milliseconds, is built again at
+ * `now` from a trace that grew: after `RUNNING_TRACE_REREAD_MS`, and `RUNNING_TRACE_COST_FACTOR` times its cost, so
+ * building a large trace takes a tenth of the server's time at most.
+ */
+export function rereadsRunningTrace(read: { at: number; cost: number }, now: number): boolean {
+  return now - read.at >= Math.max(RUNNING_TRACE_REREAD_MS, read.cost * RUNNING_TRACE_COST_FACTOR);
+}
+
 /** What the trace view of a running test reads of its trace so far. */
 export interface RunningTraceRead {
   parsed: ParsedTraceData;

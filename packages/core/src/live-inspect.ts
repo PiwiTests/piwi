@@ -522,10 +522,6 @@ export interface StringHider {
  * (`hideSecretsInText`, each `url(…)` in it read as an address), the images' and fonts' `data:` addresses kept. A blank
  * string is left as it is.
  */
-/**
- * What a live message's text keeps of `secrets` and the shapes of a secret: a card number hidden whole, each known
- * value, and what `hideSecretsInText` and `hideSecretsInUrl` hide, as a snapshot hides its text and addresses.
- */
 export function liveStringHider(secrets: readonly string[]): StringHider {
   const hideKnown = knownValuesHider(secrets);
   const by =

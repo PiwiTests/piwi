@@ -1041,7 +1041,7 @@ export function liveResourceHeader(id: LiveWorkerId, resource: LiveResource): Re
 /** Lines of a worker's test's trace (`@piwitests/core/live-trace`), or why no more come (`refused`). */
 export type LiveWorkerTraceLines = LiveWorkerId & { type: 'trace-lines'; test: string | null } & (
     | { at: LiveTraceLinesAt; text: string }
-    | { refused: string }
+    | { stream: number; refused: string }
   );
 
 /** Everything a worker posts as a live message (`LIVE_FRAME_TYPE`), as `readLiveWorkerPost` reads it. */
@@ -1058,7 +1058,8 @@ export type LiveWorkerPost =
  * test's filmstrip (`thumb`: its fields as `@piwitests/core/live-layers` reads them, its data a JPEG of
  * `MAX_LANE_THUMB` bytes at most), a DOM snapshot of its page or why none goes (`snapshot`), or a resource a snapshot
  * names (`resource`), both as `@piwitests/core/live-inspect` reads them, or lines of its test's trace (`trace-lines`,
- * as `@piwitests/core/live-trace` reads them); why not, as a sentence, when it is none of them. A reader of the message itself takes the Inspect types' larger data (`LIVE_WORKER_POST_LIMITS`).
+ * as `@piwitests/core/live-trace` reads them); why not, as a sentence, when it is none of them. A reader of the
+ * message itself takes the Inspect types' larger data (`LIVE_WORKER_POST_LIMITS`).
  */
 export function readLiveWorkerPost(message: LiveMessage): LiveWorkerPost | string {
   const { header, data } = message;

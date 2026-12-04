@@ -1405,12 +1405,15 @@ test.describe('Live view of a run', () => {
           ...(n < 4 ? [{ type: 'after', callId: `call@${n}`, endTime: n * 100 + 50 }] : []),
         ]),
       ];
-      await send(
-        liveTraceLinesHeader(id, { file: 'trace', from: 0 }, title),
-        Buffer.from(`${lines.map((line) => JSON.stringify(line)).join('\n')}\n`),
-      );
       await panel.getByTestId('live-trace-open').click();
       await expect(page).toHaveURL(/\/test-runs\/\d+\/live-trace\?worker=0/);
+      // The page's own watch has Inspect open: the worker sends its lines to it.
+      await expect(page.getByTestId('live-trace-none')).toContainText('No action of this worker', { timeout: 30_000 });
+      await expect.poll(inspects, { timeout: 10_000 }).toBe(true);
+      await send(
+        liveTraceLinesHeader(id, { stream: 1, file: 'trace', from: 0 }, title),
+        Buffer.from(`${lines.map((line) => JSON.stringify(line)).join('\n')}\n`),
+      );
       await expect(page.getByText("Click getByRole('button', { name: 'Step call@4' })").first()).toBeVisible({
         timeout: 30_000,
       });
