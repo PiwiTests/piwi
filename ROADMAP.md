@@ -208,8 +208,6 @@ Everything else — analytics, quality reports, notifications, the CI gate, PR f
   [proposals/first-class-branches.md](proposals/first-class-branches.md).
 - **Exporting whole runs** — [offline export](https://piwitests.dev/features/offline-export) covers one execution and one failure cluster today; a whole run, and a
   test's history across runs, would follow the same shape.
-- **Self-sufficient trace archives** — an export can carry the trace files, but reading them still needs a Playwright
-  trace viewer. Bundling the viewer's assets would close that gap, at roughly 10 MB per export.
 - **Playwright for .NET** — an MIT NuGet package writing Piwi's run report from NUnit, MSTest and xUnit suites that
   use Playwright, beside the ASP.NET Core instrumentation: run history, failure grouping, flaky scores and traces for
   C# suites. Design record in [proposals/playwright-dotnet.md](proposals/playwright-dotnet.md).

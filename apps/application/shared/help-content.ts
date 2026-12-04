@@ -881,6 +881,26 @@ export const HELP_TOPICS = {
     ].join('\n'),
     doc: 'features/trace-view',
   },
+  'trace.localFile': {
+    title: 'A trace file read here',
+    text: [
+      'The trace view of a Playwright `trace.zip` from this machine. The file is read in this browser: nothing is uploaded, and the trace is gone when the page closes.',
+      '',
+      "- **The view** is the one an execution's stored trace opens in, its time axis built from the trace alone, as importing it would place it.",
+      "- **Import into a project** hands the file to that project's import page, which keeps it as a run of the project with its history.",
+    ].join('\n'),
+    doc: 'features/local-traces#a-trace-file',
+  },
+  'trace.runningTest': {
+    title: 'The trace of a running test',
+    text: [
+      'The trace view of the test a worker runs now, read from its own growing trace on this machine and read again as it grows.',
+      '',
+      "- **The page** at each call is Inspect's, so Inspect stays open on the worker while this view shows.",
+      '- **Not yet in it**: the screenshots, trees, screencast and response bodies the trace holds, which the stored trace shows once the test ends.',
+    ].join('\n'),
+    doc: 'features/local-traces#a-running-test',
+  },
   // ── Setup & capabilities ──────────────────────────────────────────────
   'setup.presets': {
     title: 'What you want Piwi for',

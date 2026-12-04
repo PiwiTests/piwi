@@ -21,6 +21,14 @@ export function useViewState<T>(key: string, init: () => T): Ref<T> {
   return useState<T>(`view:${route.path}:${key}`, init);
 }
 
+/**
+ * Lets go of the view state the page `path` keeps, for a page whose content changed underneath it (another trace file
+ * opened, a lane's next test): its lists open again as they first do. Called once the views reading it are gone.
+ */
+export function clearViewState(path: string): void {
+  clearNuxtState((stateKey) => stateKey.startsWith(`view:${path}:`), { reset: false });
+}
+
 /** Marks `path` as the page shown last, and clears the view state of the pages past `KEPT_PAGES`. */
 function keepPage(path: string) {
   const pages = useState<string[]>('view-pages', () => []);

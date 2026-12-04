@@ -37,7 +37,8 @@ import { actionLocatorOf, type Locatable, type LocateAnswer } from '~/utils/snap
 
 const props = defineProps<{
   source: TraceSource;
-  testRunsCaseId: number;
+  /** The execution whose trace it is; none for a trace read in the browser. */
+  testRunsCaseId: number | null;
   model: TraceModel;
   /** The selected action. */
   action: TraceModelAction | null;
@@ -381,6 +382,7 @@ function onTabKey(event: KeyboardEvent): void {
             :kept="network?.requests?.length"
             :run-id="runId"
             :test-runs-case-id="testRunsCaseId"
+            :read-body="source.body"
             :windows="windows"
             :actions="startedUnder"
             :started-by="startedBy"

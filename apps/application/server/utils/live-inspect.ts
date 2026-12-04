@@ -9,7 +9,7 @@ import {
 } from '@piwitests/core/live-inspect';
 import { stripNetworkReferences } from '#shared/snapshot-picker-document';
 import { DOM_SNAPSHOT_CAP_CHARS, renderSanitizedSnapshot } from './dom-snapshot-render';
-import { inlineSnapshotAssets, type SnapshotAssets } from './dom-snapshot';
+import { inlineSnapshotAssets, type SnapshotAssets } from './snapshot-assets';
 import type { TraceFrameSnapshot, TraceResource } from './trace-events';
 
 /**

@@ -8,7 +8,7 @@ import {
   renderSnapshotHtml,
   type DomSnapshotResult,
 } from '../../server/utils/dom-snapshot-render';
-import { inlineSnapshotAssets } from '../../server/utils/dom-snapshot';
+import { inlineSnapshotAssets } from '../../server/utils/snapshot-assets';
 import { parseTraceTexts, type TraceFrameSnapshot, type TraceResource } from '../../server/utils/trace-events';
 import { snapshotFrameHtml, snapshotFrameInlineHtml } from '../../server/utils/snapshot-frame-html';
 import { buildReadonlyDocument, expandSnapshotFrames } from '#shared/snapshot-picker-document';

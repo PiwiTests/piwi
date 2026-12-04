@@ -195,7 +195,7 @@ interface TraceGap {
  * Whether `folder` is still the folder checked: a folder, spelled as the file system spells it with every link
  * followed, so that neither it nor a folder above it is a link. Null when it is not there.
  */
-async function sameFolder(folder: string): Promise<boolean | null> {
+export async function sameDesktopTraceFolder(folder: string): Promise<boolean | null> {
   try {
     const [stat, real] = await Promise.all([fs.lstat(folder), fs.realpath(folder)]);
     return stat.isDirectory() && real === folder;
@@ -208,7 +208,7 @@ async function sameFolder(folder: string): Promise<boolean | null> {
 const OPEN_PLAIN = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
 
 /** Opens a regular file for reading, never through a link, and nothing else; null when it cannot. */
-async function openPlain(file: string): Promise<fs.FileHandle | null> {
+export async function openDesktopTraceFile(file: string): Promise<fs.FileHandle | null> {
   let handle: fs.FileHandle;
   try {
     handle = await fs.open(file, OPEN_PLAIN);
@@ -610,6 +610,11 @@ export class DesktopTraceReader {
     this.schedule(0);
   }
 
+  /** The step a page of the call `call` is kept under: its runner step, which a call id read so far names. */
+  stepOf(call: string): string {
+    return this.calls.get(call)?.step ?? call;
+  }
+
   /** Nothing more is read nor kept: what the frames' chains counted is given back to the budget. */
   close(): void {
     this.closed = true;
@@ -890,7 +895,7 @@ export class DesktopTraceReader {
    * the reader, saying why.
    */
   private async holds(folder: string): Promise<boolean | null> {
-    const same = await sameFolder(folder);
+    const same = await sameDesktopTraceFolder(folder);
     if (same === false && !this.closed) {
       this.tell(FOLDER_MOVED);
       this.close();
@@ -901,7 +906,7 @@ export class DesktopTraceReader {
   /** Open a file of the trace folder or its resources folder to read, the folder checked again right before. */
   private async open(file: string): Promise<fs.FileHandle | null> {
     if (!(await this.holds(path.dirname(file))) || this.closed) return null;
-    return openPlain(file);
+    return openDesktopTraceFile(file);
   }
 
   /**
@@ -1333,7 +1338,7 @@ export class DesktopInspects {
     const open = this.storeOf(viewer, ref, lane);
     if (!open) return { status: 409, message: 'This window has no Inspect open on that lane: open it first.' };
     if (!open.store) return { status: 404, message: DESKTOP_INSPECT_WORDS.missing };
-    return open.store.render(open.key, call, phase);
+    return open.store.render(open.key, this.stepOf(ref, lane, call), phase);
   }
 
   /** The viewport of the page at a call's moment of a lane the window has Inspect open on; a refusal otherwise. */
@@ -1347,7 +1352,12 @@ export class DesktopInspects {
     const open = this.storeOf(viewer, ref, lane);
     if (!open) return { status: 409, message: 'This window has no Inspect open on that lane: open it first.' };
     if (!open.store) return { status: 404, message: DESKTOP_INSPECT_WORDS.missing };
-    return open.store.viewport(open.key, call, phase);
+    return open.store.viewport(open.key, this.stepOf(ref, lane, call), phase);
+  }
+
+  /** A page is kept by its call's step: a call named by the trace's id of it (the trace view's) reads its step's. */
+  private stepOf(ref: string, lane: number, call: string): string {
+    return this.lanes.get(laneKey(ref, lane))?.reader?.stepOf(call) ?? call;
   }
 
   /** The server stops: every lane's reading stops, and what it kept goes. */

@@ -14,7 +14,7 @@
  * trace's requests have no usual duration), a failed request's bar keeps the
  * failed outcome color. Clicking a row opens the detail drawer.
  */
-import type { TraceNetworkEntry, TraceNetworkResponse } from '~~/types/api';
+import type { TraceBodyResponse, TraceNetworkEntry, TraceNetworkResponse } from '~~/types/api';
 import { durationStandout, standoutReasonText, type DurationStandout } from '#shared/duration-standout';
 import { requestIn, TRACE_LIST_FILTERS, TRACE_LIST_SEARCH, type NetworkWindow } from '~/utils/trace-details';
 import {
@@ -34,7 +34,10 @@ import { logLevelRank } from '~/utils/backend-logs';
 const props = defineProps<{
   data: TraceNetworkResponse;
   runId: number | null;
-  testRunsCaseId: number;
+  /** The execution the requests belong to; none for a trace read in the browser. */
+  testRunsCaseId: number | null;
+  /** Reads a body by its `sha1` in the trace, from wherever the trace is (the drawer's `readBody`). */
+  readBody?: ((sha1: string) => Promise<TraceBodyResponse>) | null;
   /** The test's duration, in ms — a request's duration stands out against it. */
   testDurationMs?: number | null;
   /**
@@ -210,7 +213,7 @@ function backendOf(entry: TraceNetworkEntry): { errors: number; any: boolean } {
 const { saveBlob } = useDesktopDownload();
 async function downloadHar(): Promise<void> {
   const har = requestsAsHar(requests.value, props.data.origin);
-  await saveBlob(new Blob([har], { type: 'application/json' }), `requests-${props.testRunsCaseId}.har`);
+  await saveBlob(new Blob([har], { type: 'application/json' }), `requests-${props.testRunsCaseId ?? 'trace'}.har`);
 }
 
 const selected = ref<TraceNetworkEntry | null>(null);
@@ -409,6 +412,7 @@ function showAction(id: string) {
       :action="selected ? (actions?.get(selected.index) ?? null) : null"
       :run-id="runId"
       :test-runs-case-id="testRunsCaseId"
+      :read-body="readBody"
       @select-action="showAction"
     />
   </div>

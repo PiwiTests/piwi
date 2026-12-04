@@ -201,6 +201,15 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         parent: 'Failure evidence',
       },
       {
+        title: 'Local traces',
+        summary:
+          'A trace.zip from your machine in the trace view with nothing uploaded, and the trace of a desktop run’s test as it grows.',
+        needs: [],
+        where: 'Command palette → Open a trace file; Local runs → Inspect',
+        doc: 'features/local-traces',
+        parent: 'Failure evidence',
+      },
+      {
         title: 'Run video',
         summary:
           'Play the videos of a finished run one test after another, grouped by worker or file, with a checklist.',

@@ -15,6 +15,7 @@ import type {
   ExportAssetReader,
   ExportBudget,
   ExportBundle,
+  ExportCase,
   ExportFormat,
   ExportOmissionReason,
 } from './types';
@@ -22,6 +23,16 @@ import type {
 export interface BuildExportOptions {
   reader: ExportAssetReader;
   budget: ExportBudget;
+  /**
+   * The trace view of a trace archive as one HTML file (`renderTracePage`), written beside it in a ZIP; null for an
+   * archive it cannot read. Each side passes its own, as it passes its reader.
+   */
+  tracePage?: (bytes: Uint8Array, asset: ExportAsset, exportCase: ExportCase) => Promise<string | null>;
+}
+
+/** Where a trace archive's trace view goes in a ZIP: beside it, as `.html`. */
+export function tracePagePath(asset: ExportAsset): string {
+  return `${asset.zipPath.replace(/\.zip$/i, '')}.html`;
 }
 
 export interface BuiltExport {
@@ -134,8 +145,9 @@ function readmeText(bundle: ExportBundle): string {
     '  data.json              Everything in the report, machine-readable.',
     '  evidence/<case>/       Screenshots, video, traces, logs per test execution.',
     '',
-    'Trace archives (evidence/*/traces/*.zip) are Playwright traces. Open them at',
-    'https://trace.playwright.dev or with `npx playwright show-trace <file>`.',
+    'Each trace archive (evidence/*/traces/*.zip) has its trace view beside it (*.html):',
+    'its actions, each call and the page before and after it, in any browser with no network.',
+    'The archive itself opens with `npx playwright show-trace <file>`.',
     '',
   ];
   if (bundle.omitted.length) {
@@ -204,11 +216,27 @@ export async function buildExport(
   const bytesByPath = await readAssets(bundle, opts, () => true);
 
   const entries: ExportZipEntry[] = [];
+  const tracePages = new Set<string>();
+  // A trace page counts against the total budget too, after the evidence it shows.
+  let room = opts.budget.maxTotalBytes - [...bytesByPath.values()].reduce((sum, bytes) => sum + bytes.length, 0);
   for (const exportCase of bundle.cases) {
     for (const asset of exportCase.assets) {
       const bytes = bytesByPath.get(asset.storagePath);
       if (!bytes) continue;
       entries.push({ path: asset.zipPath, data: bytes, precompressed: isPrecompressed(asset) });
+      if (asset.kind === 'trace' && opts.tracePage) {
+        const page = await opts.tracePage(bytes, asset, exportCase).catch(() => null);
+        const data = page ? new TextEncoder().encode(page) : null;
+        if (data && data.length > room) {
+          const path = tracePagePath(asset);
+          const name = path.slice(path.lastIndexOf('/') + 1);
+          bundle.omitted.push({ name, kind: 'trace page', bytes: data.length, reason: 'budget-exhausted' });
+        } else if (data) {
+          room -= data.length;
+          entries.push({ path: tracePagePath(asset), data });
+          tracePages.add(asset.storagePath);
+        }
+      }
     }
 
     const d = exportCase.detail as Record<string, any>;
@@ -255,6 +283,7 @@ export async function buildExport(
   // Rendered last: `omitted` is only complete once every asset has been read.
   const html = renderExportHtml(bundle, {
     assetUrl: (asset) => (bytesByPath.has(asset.storagePath) ? asset.zipPath : null),
+    tracePageUrl: (asset) => (tracePages.has(asset.storagePath) ? tracePagePath(asset) : null),
   });
   entries.unshift(
     { path: 'report.html', data: html },

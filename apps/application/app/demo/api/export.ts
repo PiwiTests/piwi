@@ -22,6 +22,9 @@ import {
   type ExecutionReplaySummary,
 } from '#shared/handlers/execution-bug-report';
 import { getDemoDb, getDemoDbBaseUrl, getDemoImportedFile } from '../db.client';
+import { openZipBlob } from '~/utils/trace-zip';
+import { openTraceArchive } from '~~/server/utils/trace-archive';
+import { renderTracePage } from '~~/server/utils/trace-page';
 import { demoHttpError } from './http-error';
 
 /**
@@ -64,6 +67,11 @@ async function respond(
   const built = await buildExport(bundle, format, id, {
     reader: demoAssetReader,
     budget: { maxInlineBytes: DEFAULT_EXPORT_MAX_INLINE_BYTES, maxTotalBytes: DEFAULT_EXPORT_MAX_BYTES },
+    tracePage: async (bytes, asset, exportCase) =>
+      renderTracePage(await openTraceArchive(await openZipBlob(new Blob([bytes as Uint8Array<ArrayBuffer>]))), {
+        title: exportCase.title,
+        archiveName: asset.name,
+      }),
   });
 
   return new Response(built.bytes as BufferSource, {

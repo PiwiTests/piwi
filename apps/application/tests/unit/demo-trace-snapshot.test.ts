@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, test, expect } from 'vitest';
-import { readZipEntries } from '../../app/demo/trace-zip.client';
+import { readZipEntries } from '../../app/utils/trace-zip';
 import { parseTraceTexts, traceFileRank } from '../../server/utils/trace-events';
 import {
   extractDomSnapshot,

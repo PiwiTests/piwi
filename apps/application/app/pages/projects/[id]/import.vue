@@ -5,6 +5,7 @@
  * limit, archives the project already has — is decided before any bytes move.
  */
 import type { ProjectDetails } from '~~/types/api';
+import { takeHandedImport } from '~/utils/import-handover';
 
 const route = useRoute();
 const projectId = route.params.id as string;
@@ -44,7 +45,12 @@ const {
   clearFinished,
 } = useBlobReportImport(projectName);
 
-onMounted(loadLimit);
+onMounted(async () => {
+  await loadLimit();
+  // A trace the trace view of a local file handed over (**Import into a project**) is staged at once.
+  const handed = takeHandedImport(projectId);
+  if (handed) await addFiles([handed]);
+});
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
@@ -126,6 +132,12 @@ const finishedCount = computed(() => entries.value.filter((e) => ['imported', 'd
               <p>
                 Each archive imports as one completed run, with its traces, screenshots and videos. Importing the same
                 archive twice does nothing, so an interrupted batch is safe to repeat.
+              </p>
+              <p>
+                To look at one trace without importing it,
+                <NuxtLink to="/trace" class="underline decoration-dotted underline-offset-2 hover:decoration-solid">
+                  open it in the trace view</NuxtLink
+                >: it is read in this browser, and nothing is uploaded.
               </p>
             </div>
 

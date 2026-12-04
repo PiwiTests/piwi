@@ -364,6 +364,22 @@ const groups = computed<CommandPaletteGroup[]>(() => {
     },
     ...authoredGuides.paletteGroups(),
     {
+      id: 'open',
+      label: 'Open',
+      items: [
+        {
+          id: 'open-trace-file',
+          label: 'Open a trace file',
+          suffix: 'Read in this browser, nothing uploaded',
+          icon: 'i-lucide-file-archive',
+          to: '/trace',
+          onSelect: () => {
+            open.value = false;
+          },
+        },
+      ],
+    },
+    {
       id: 'code',
       label: 'Code',
       items: [

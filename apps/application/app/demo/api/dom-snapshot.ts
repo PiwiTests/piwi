@@ -1,39 +1,28 @@
 /**
- * DOM snapshots for demo mode, parsed from the real committed demo trace.
- *
- * The server extracts DOM snapshots from trace ZIPs with node-only inflation
- * (zlib); the demo does the same in the browser with a DataView central
- * directory walk + DecompressionStream (`../trace-zip.client.ts`) and then
- * runs the exact same node-free parsing/rendering the server uses
- * (`trace-events.ts` + `dom-snapshot-render.ts`), so the locator picker and
- * the DOM snapshot card show the genuine failure-time DOM — viewport and all —
- * of `public/demo/traces/checkout-pay-timeout.zip`.
+ * DOM snapshots for demo mode, rendered from the traces the demo holds: the committed ones
+ * (`public/demo/traces/*.zip`) and the ones a visitor imported. The archive is read in the browser
+ * (`../trace-archives.ts`) and rendered with the exact node-free code the server uses (`trace-events.ts`,
+ * `dom-snapshot-render.ts`, `snapshot-assets.ts`), so the locator picker and the DOM snapshot card show the genuine
+ * failure-time DOM, viewport and all.
  */
 import { and, eq } from 'drizzle-orm';
 import { files, testCases, testRunsCases } from '~~/server/database/schema.sqlite';
 import { storyForCase } from '#shared/demo/failure-stories.mjs';
 import { renderAriaSnapshotHtml } from '~~/server/utils/dom-snapshot-aria';
-import {
-  parseTraceTexts,
-  traceFileRank,
-  type ParsedTraceData,
-  type TraceFrameSnapshot,
-} from '~~/server/utils/trace-events';
+import type { ParsedTraceData, TraceFrameSnapshot } from '~~/server/utils/trace-events';
 import { hideFrameSnapshotSecrets } from '@piwitests/core/live-inspect';
-import { screencastImageDataUri } from '~~/server/utils/trace-insights';
 import {
   DOM_SNAPSHOT_CAP_CHARS,
   extractDomSnapshot,
   snapshotMomentFromQuery,
-  MAX_SCREENCAST_URI_CHARS,
-  withCanvasScreencast,
   withPageInteraction,
   type DomSnapshotResult,
   type DomSnapshotSource,
   type SnapshotMoment,
 } from '~~/server/utils/dom-snapshot-render';
-import { readZipEntries } from '../trace-zip.client';
-import { getDemoDb, getDemoDbBaseUrl } from '../db.client';
+import { archivePage } from '~~/server/utils/trace-archive';
+import { demoTraceArchive } from '../trace-archives';
+import { getDemoDb } from '../db.client';
 
 /**
  * A trace's pages as a live worker sends them for Inspect: each frame snapshot with its secret fields' values removed
@@ -49,10 +38,7 @@ export function withLiveSecretsHidden(data: ParsedTraceData): ParsedTraceData {
   };
 }
 
-/** Only committed demo assets may be fetched (mirrors files.ts). */
-const ALLOWED_TRACE_PREFIX = 'demo/traces/';
-
-// The committed trace is immutable for the lifetime of a build — parse it once
+// A trace the demo holds is immutable for the lifetime of a build — parse it once
 // and share the result between the picker, the DOM snapshot card and the AI
 // context builder. Failed loads are not cached so a transient fetch error can
 // recover on the next request.
@@ -101,28 +87,14 @@ async function loadTraceDomSnapshot(
   live = false,
   childFrames = false,
 ): Promise<DomSnapshotResult | null> {
-  if (!path.startsWith(ALLOWED_TRACE_PREFIX)) return null;
-
-  const base = getDemoDbBaseUrl().replace(/\/$/, '');
-  const response = await fetch(`${base}/${path}`);
-  if (!response.ok) return null;
-  const bytes = new Uint8Array(await response.arrayBuffer());
-
-  const traceEntries = (await readZipEntries(bytes, (name) => name.endsWith('.trace'))).sort(
-    (a, b) => traceFileRank(a.name) - traceFileRank(b.name),
-  );
-  if (traceEntries.length === 0) return null;
-
-  const decoder = new TextDecoder();
-  const parsed = parseTraceTexts(traceEntries.map((entry) => decoder.decode(entry.data)));
-  const data = live ? withLiveSecretsHidden(parsed) : parsed;
-  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames, canvases: childFrames }, at);
-  if (result.status !== 'ok' || !result.html) return null;
-  // A rendered page's canvases are drawn from the screencast frame nearest it, as the server's are.
-  const frameName = childFrames ? result.screencastFrame : undefined;
-  if (!frameName) return result;
-  const [frame] = await readZipEntries(bytes, (name) => name === frameName);
-  return withCanvasScreencast(result, screencastImageDataUri(frame?.data ?? null, MAX_SCREENCAST_URI_CHARS));
+  const archive = await demoTraceArchive(path);
+  if (!archive?.parsed) return null;
+  const data = live ? withLiveSecretsHidden(archive.parsed) : archive.parsed;
+  // A rendered page view inlines the page's resources and draws its canvases, as the server's does.
+  const result = childFrames
+    ? await archivePage(archive, at, { data })
+    : extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, {}, at);
+  return result.status === 'ok' && result.html ? result : null;
 }
 
 /**

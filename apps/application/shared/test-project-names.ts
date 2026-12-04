@@ -150,6 +150,7 @@ export const PROJECT = {
   LIVE_VIEW_PAUSE: 'live-view-pause-test',
   LIVE_VIEW_READINESS: 'live-view-readiness-test',
   LIVE_VIEW_STREAM: 'live-view-stream-test',
+  LOCAL_TRACE: 'local-trace-test',
   LOCATOR_HEAL_NAVIGATION: 'locator-heal-navigation-test',
   LOCATORS_PAGE: 'locators-page-test',
   MALFORMED: 'malformed-project',
