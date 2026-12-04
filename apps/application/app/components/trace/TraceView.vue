@@ -95,6 +95,15 @@ const locate = computed<LocateRequest | null>(() =>
     : null,
 );
 
+// The address follows the selection, so a link to it opens the view as it is; never once the page is being left. It
+// is watched before the selection is first made, which it then writes.
+const viewPath = route.path;
+watch([selectedId, phase, view, tab, locatorText], ([action, moment, shown, details, locator]) => {
+  if (!action || router.currentRoute.value.path !== viewPath) return;
+  const looked = details === 'locator' ? locator : null;
+  void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details, locator: looked }));
+});
+
 // The action the address names is selected first, else the one whose page shows at the moment it names, else the
 // failing action, else the first that failed, else the first action.
 watch(
@@ -111,14 +120,6 @@ watch(
   },
   { immediate: true },
 );
-
-// The address follows the selection, so a link to it opens the view as it is; never once the page is being left.
-const viewPath = route.path;
-watch([selectedId, phase, view, tab, locatorText], ([action, moment, shown, details, locator]) => {
-  if (!action || router.currentRoute.value.path !== viewPath) return;
-  const looked = details === 'locator' ? locator : null;
-  void replaceQuery(router, traceViewQuery({ action, phase: moment, view: shown, tab: details, locator: looked }));
-});
 
 const listRef = ref<{ reveal: (id: string | null) => void } | null>(null);
 function select(id: string | null): void {
