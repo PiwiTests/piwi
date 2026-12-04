@@ -530,15 +530,31 @@ export function testModelUsualMs(projectId, title) {
 export const EXPIRED_CARD_TEST = 'should show error for expired card';
 
 /** How many of the checkout project's newest runs had the card network sandbox on staging: it reached staging then. */
-export const STAGING_CARD_SANDBOX_RUNS = 8;
+const STAGING_CARD_SANDBOX_RUNS = 8;
 
 /**
  * Whether a checkout run in `environment` had the card network sandbox, `newest` its place among the project's runs
  * (0 the newest). Production and integration have it, development never, staging for its newest runs.
  */
-export function hasCardSandbox(environment, newest) {
+function hasCardSandbox(environment, newest) {
   if (environment === 'development' || environment === 'local') return false;
   return environment !== 'staging' || newest < STAGING_CARD_SANDBOX_RUNS;
+}
+
+/** How many of the checkout project's newest runs have the CVV test switched off with `test.fixme()`. */
+const FIXME_NEWEST_RUNS = 6;
+
+/**
+ * The annotations a checkout test is skipped with in a run in `environment`, `newest` its place among the project's
+ * runs (0 the newest); null when it runs. The CVV test is switched off with `test.fixme()` in the newest runs, and
+ * the expired-card test skips itself with `test.skip(condition, reason)` without the card network sandbox.
+ */
+export function checkoutSkipAnnotations(title, environment, newest) {
+  if (title === 'should show error for invalid CVV' && newest < FIXME_NEWEST_RUNS) return [{ type: 'fixme' }];
+  if (title === EXPIRED_CARD_TEST && !hasCardSandbox(environment, newest)) {
+    return [{ type: 'skip', description: 'Needs the card network sandbox (CARD_SANDBOX_URL)' }];
+  }
+  return null;
 }
 
 /**

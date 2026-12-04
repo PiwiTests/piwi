@@ -140,6 +140,7 @@ describe('the seed’s model', () => {
     const results = finalResults(run);
     expect(results).toHaveLength(DEMO_PROJECTS.find((p) => p.id === 1)!.cases.length);
     for (const result of results) {
+      if (result.status === 'skipped') continue;
       const usual = testModelUsualMs(1, result.title);
       const { duration } = result as unknown as { duration: number };
       expect(duration, result.title).toBeGreaterThanOrEqual(usual / 2);
@@ -150,6 +151,33 @@ describe('the seed’s model', () => {
         result.title,
       ).toEqual(model.map((s) => `${s.title} ${s.location}`));
     }
+  });
+});
+
+describe('a skipped test', () => {
+  const skips = (run: StreamedRun) =>
+    finalResults(run)
+      .filter((r) => r.status === 'skipped')
+      .map((r) => [r.title, (r as unknown as { testAnnotations: unknown }).testAnnotations]);
+
+  test('skips as in the newest seeded runs, without a worker, and counts in the run’s skipped tests', async () => {
+    // Staging has the card network sandbox in the newest runs: only the CVV test, switched off, is skipped.
+    const run = await streamSimulation(simulator, 'passing');
+    expect(skips(run)).toEqual([['should show error for invalid CVV', [{ type: 'fixme' }]]]);
+    const skipped = finalResults(run).find((r) => r.status === 'skipped') as unknown as Record<string, unknown>;
+    expect(skipped).toMatchObject({ duration: 0, steps: [], workerIndex: null, parallelIndex: null });
+    expect(run.events.some((e) => e.type === 'begin' && e.title === skipped.title)).toBe(false);
+    expect(run.finish).toMatchObject({ skippedTests: 1 });
+    const results = finalResults(run);
+    expect(Number(run.finish?.passedTests)).toBe(results.filter((r) => r.status === 'passed').length);
+  });
+
+  test('includes the expired-card test where its environment has no card sandbox', async () => {
+    const run = await streamSimulation(simulator, 'breakpoint');
+    expect(skips(run)).toContainEqual([
+      EXPIRED_CARD_TEST,
+      [{ type: 'skip', description: 'Needs the card network sandbox (CARD_SANDBOX_URL)' }],
+    ]);
   });
 });
 

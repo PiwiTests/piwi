@@ -100,11 +100,10 @@ import {
 } from '../shared/demo/demo-test-map.mjs';
 import {
   CHECKOUT_FLAKY_ERROR,
-  EXPIRED_CARD_TEST,
   PROJECT_AVERAGE_TEST_MS,
   PROJECT_ORIGINS,
   TEST_CLIPS,
-  hasCardSandbox,
+  checkoutSkipAnnotations,
   projectOrigin,
   testModelDurationFactor,
   testModelPageVisits,
@@ -2385,22 +2384,15 @@ function markDidNotRun(row, reason, blockedBy) {
 // environments that have no card sandbox. Only clean passes are rewritten, so no
 // failure story, flaky retry or cascade is touched.
 {
-  const checkoutKey = (title) => caseIdByKey.get(`1\x00tests/checkout/checkout.spec.ts\x00${title}`);
-  const fixmeCaseId = checkoutKey('should show error for invalid CVV');
-  const skipCaseId = checkoutKey(EXPIRED_CARD_TEST);
-  const FIXME_NEWEST_RUNS = 6;
-  const SKIP_REASON = 'Needs the card network sandbox (CARD_SANDBOX_URL)';
+  const titleOf = new Map(TEST_CASES.filter((c) => c.project_id === 1).map((c) => [c.id, c.title]));
 
   // Project 1 runs, newest first — the newest run has the smallest id.
   const proj1Runs = TEST_RUNS.filter((r) => r.project_id === 1).sort((a, b) => a.id - b.id);
   const skippedTrcIds = new Set();
   for (const [index, run] of proj1Runs.entries()) {
     const annotationsFor = (caseId) => {
-      if (caseId === fixmeCaseId && index < FIXME_NEWEST_RUNS) return [{ type: 'fixme' }];
-      if (caseId === skipCaseId && !hasCardSandbox(run.environment, index)) {
-        return [{ type: 'skip', description: SKIP_REASON }];
-      }
-      return null;
+      const title = titleOf.get(caseId);
+      return title ? checkoutSkipAnnotations(title, run.environment, index) : null;
     };
     for (const row of TEST_RUNS_CASES) {
       if (row.test_run_id !== run.id) continue;

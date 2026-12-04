@@ -38,6 +38,7 @@ import {
 import {
   CHECKOUT_FLAKY_ERROR,
   EXPIRED_CARD_TEST,
+  checkoutSkipAnnotations,
   projectOrigin,
   testModelPages,
   testModelRequests,
@@ -108,7 +109,8 @@ interface SimStep {
 }
 
 interface SimAttempt {
-  status: 'passed' | 'failed';
+  /** A skipped test has one attempt, which runs nothing: Playwright reports it without a worker. */
+  status: 'passed' | 'failed' | 'skipped';
   /** Overrides the test duration for this attempt (e.g. a timeout) */
   duration?: number;
   /**
@@ -863,6 +865,37 @@ function baseTests(opts: BaseTestOptions): SimTest[] {
 }
 
 /**
+ * A run's tests with the checkout tests that skip in it skipped, as in the newest seeded runs: the CVV test switched
+ * off with `test.fixme()`, and the expired-card test skipping itself without the card network sandbox. Only a test
+ * that would pass cleanly is skipped, as the seed does.
+ */
+function withSkips(tests: SimTest[], environment: string): SimTest[] {
+  return tests.map((test) => {
+    const annotations = checkoutSkipAnnotations(test.title, environment, 0);
+    const [only, ...more] = test.attempts;
+    if (!annotations || more.length || only?.status !== 'passed' || only.stopMs || only.hangMs) return test;
+    return {
+      ...test,
+      duration: 0,
+      attempts: [{ status: 'skipped', duration: 0, testAnnotations: annotations }],
+      steps: [],
+      stepEvents: null,
+      slowestStep: null,
+      slowestStepDuration: null,
+      wastedTimeMs: 0,
+      networkRequests: [],
+      webVitals: null,
+      pageState: null,
+    };
+  });
+}
+
+/** The tests a scenario's run plans, with what skips in its environment skipped. */
+function plannedTests(scenario: DemoScenario): SimTest[] {
+  return withSkips(scenario.tests(scenario.environment), scenario.environment);
+}
+
+/**
  * A checkout test that fails at the step of its model on `subtitle` with `error`: its steps and requests end there,
  * the failing step taking the timeout its error waited, or its usual share of the test without one.
  */
@@ -1559,7 +1592,7 @@ async function runShardedSimulation(
   ctl: SimulationController = { stopped: false },
 ): Promise<{ runId: number; status: string }> {
   const shardCount = scenario.shardCount ?? 2;
-  const allTests = scenario.tests(scenario.environment);
+  const allTests = plannedTests(scenario);
   const runLabel = `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   // Split tests round-robin across shards
@@ -1650,7 +1683,7 @@ async function runSingleSimulation(
     runTests?: SimTest[];
   },
 ): Promise<{ runId: number; status: string }> {
-  const tests = scenario.tests(scenario.environment);
+  const tests = plannedTests(scenario);
   const startTime = new Date();
   const runLabel = shardOverride?.runLabel;
   const instanceId = runLabel ? `${simulatorInstanceId()}|${runLabel}` : simulatorInstanceId();
@@ -1712,6 +1745,7 @@ async function runSingleSimulation(
   let failedCount = 0;
   let flakyCount = 0;
   let interruptedCount = 0;
+  let skippedCount = 0;
   let queueIndex = 0;
   let virtualEnd = virtualStart;
 
@@ -1903,6 +1937,38 @@ async function runSingleSimulation(
   const maxFailures = scenario.maxFailures ?? Infinity;
   const cutShort = () => ctl.stopped || completed >= stopAfter || failedCount >= maxFailures;
 
+  /** A skipped test's result, which Playwright reports without running it in a worker. */
+  async function postSkipped(test: SimTest, startedAt: number): Promise<void> {
+    await postEvents([
+      {
+        type: 'complete',
+        title: test.title,
+        location: test.location,
+        status: 'skipped',
+        duration: 0,
+        timeout: 30000,
+        error: null,
+        retries: 0,
+        repeatEachIndex: 0,
+        attempts: [{ retry: 0, status: 'skipped', duration: 0, startedAt }],
+        steps: [],
+        stepEvents: null,
+        networkRequests: [],
+        workerIndex: null,
+        parallelIndex: null,
+        shardIndex: shardOverride?.shardIndex ?? null,
+        startedAt,
+        browser: test.browser ?? null,
+        suitePath: test.suitePath ?? null,
+        suiteConfig: test.suiteConfig ?? null,
+        tags: test.tags,
+        locks: test.locks,
+        testMeta: test.testMeta,
+        testAnnotations: test.attempts[0]!.testAnnotations ?? null,
+      },
+    ]);
+  }
+
   // Each simulated worker pulls tests from a shared queue, mirroring how
   // Playwright distributes tests across parallel workers. Timestamps and
   // durations are reported on a virtual clock so the persisted data stays
@@ -1924,6 +1990,13 @@ async function runSingleSimulation(
     while (!cutShort()) {
       const test = tests[queueIndex++];
       if (!test) return;
+      if (test.attempts[0]?.status === 'skipped') {
+        await postSkipped(test, virtualNow);
+        completed++;
+        skippedCount++;
+        hooks.onProgress?.(completed, failedCount, tests.length);
+        continue;
+      }
 
       let finalDuration = test.duration;
       // The status each attempt of the test ended with.
@@ -2300,9 +2373,9 @@ async function runSingleSimulation(
       startTime: startTime.toISOString(),
       duration: virtualEnd - virtualStart,
       totalTests: tests.length,
-      passedTests: completed - failedCount,
+      passedTests: completed - failedCount - skippedCount,
       failedTests: failedCount,
-      skippedTests: 0,
+      skippedTests: skippedCount,
       // Tests that never ran because the run was cut short (interrupted/maxFailures); the interrupted
       // ones count in the total only.
       didNotRunTests: tests.length - completed - interruptedCount,
