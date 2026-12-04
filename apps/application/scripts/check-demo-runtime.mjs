@@ -182,7 +182,6 @@ async function checkTourAsRestrictedPersona(page) {
     'as a restricted persona, the tour prompt says a tour switches to the administrator',
   );
   await page.getByTestId('tour-profile-developer').click();
-  await page.waitForEvent('load', { timeout: 60000 }).catch(() => {});
   const switched = await page
     .getByText('Now acting as Avery (Admin)')
     .waitFor({ timeout: 60000 })
