@@ -371,6 +371,9 @@ describe('the reader of a lane’s trace, on a trace written by hand', () => {
     const own = readerOf(traces, 't1', (call) => runner.get(call) ?? null);
     await own.reader.turn();
     expect(own.kept.map((n) => [n.call, n.title])).toEqual([['step@9', "Click getByRole('button', { name: 'Pay' })"]]);
+    // The trace view names the call by the trace's id of it: its page is the step's.
+    expect(own.reader.stepOf('call@5')).toBe('step@9');
+    expect(own.reader.stepOf('step@9')).toBe('step@9');
     own.reader.close();
   });
 

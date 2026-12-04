@@ -25,6 +25,11 @@ const inspect = computed(() => inspects.inspectOf(runRef.value, lane.value) ?? N
 const source = computed(() => desktopInspectSource(base, hub.state.viewer, { ref: runRef.value, lane: lane.value }));
 /** No test runs on the lane now: the server let the last one's pages go. */
 const testEnded = computed(() => !props.worker.test);
+/**
+ * The trace view opens in the main window, beside its tray: a window of its own (a worker's, a run's output) holds the
+ * runs' stream only while it shows its own page.
+ */
+const opensTraceView = useRoute().meta.layout !== false;
 
 let unshow: (() => void) | null = null;
 onMounted(() => {
@@ -35,7 +40,7 @@ onBeforeUnmount(() => unshow?.());
 
 <template>
   <div>
-    <div v-if="!testEnded" class="flex justify-end border-t border-default px-2.5 pt-2">
+    <div v-if="opensTraceView && !testEnded" class="flex justify-end border-t border-default px-2.5 pt-2">
       <UButton
         size="xs"
         color="neutral"
@@ -48,7 +53,7 @@ onBeforeUnmount(() => unshow?.());
     </div>
     <LaneInspect
       class="px-2.5 py-2"
-      :class="testEnded ? 'border-t border-default' : ''"
+      :class="opensTraceView && !testEnded ? '' : 'border-t border-default'"
       :source="source"
       :heard="inspect.heard"
       :refused="inspect.refused"

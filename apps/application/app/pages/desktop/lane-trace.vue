@@ -7,12 +7,16 @@
  * the test ends, the view keeps what it last read and says so; the next test of the lane opens afresh.
  */
 import { testName } from '@piwitests/run-model/stop';
+import { workerNumber } from '#shared/worker-lane';
 import type { TraceModel } from '~~/types/api';
+import type { TraceSource } from '~/utils/trace-source';
 import { laneTraceSource } from '~/utils/lane-trace-source';
 
 const route = useRoute();
+const router = useRouter();
 const runRef = String(route.query.ref ?? '');
 const lane = Number(route.query.lane);
+const workerLabel = `Worker ${workerNumber(lane) ?? '?'}`;
 
 /** How often the view reads the trace again while the test runs. */
 const READ_EVERY_MS = 2000;
@@ -26,26 +30,42 @@ const worker = computed(() => session.value?.workers.find((w) => w.parallelIndex
 const attempt = computed(() => (worker.value?.test ? `${worker.value.test.id}#${worker.value.test.retry}` : null));
 const title = computed(() => (worker.value?.test ? testName(worker.value.test) : null));
 
-const source = computed(() => {
+/** Where the view reads the trace: the server, through the window's stream, while it is open. */
+const reader = computed(() => {
   const viewer = hub.state.viewer;
   return viewer ? laneTraceSource(base, { viewer, ref: runRef, lane }, (path, options) => $fetch(path, options)) : null;
 });
 
-/** What the view shows: the attempt it last read, its title, and its model. */
-const shown = shallowRef<{ attempt: string; title: string | null; model: TraceModel } | null>(null);
+/**
+ * What the view shows: the attempt it last read, its title, its model, and the source its panes read, a new one each
+ * time the trace grew, so the details and the requests of a call that went on are read again.
+ */
+const shown = shallowRef<{ attempt: string; title: string | null; model: TraceModel; source: TraceSource } | null>(
+  null,
+);
+
+/** What changes as a trace grows: its actions, those that ended, its events and its errors. */
+function grown(model: TraceModel): string {
+  const ended = model.actions.filter((action) => action.end !== undefined).length;
+  return `${model.actions.length}:${ended}:${model.events.length}:${model.errors.length}`;
+}
 /** Why the trace does not show now, in the server's words; null while it reads. */
 const said = ref<string | null>(null);
 const reading = ref(false);
 
 async function read(): Promise<void> {
   const now = attempt.value;
-  if (reading.value || !source.value || !now) return;
+  const source = reader.value;
+  if (reading.value || !source || !now) return;
   reading.value = true;
   try {
-    const answer = await source.value.model();
+    const answer = await source.model();
     if (attempt.value !== now) return;
     if (answer.status === 'ok' && answer.model) {
-      shown.value = { attempt: now, title: title.value, model: answer.model };
+      const before = shown.value?.attempt === now ? shown.value : null;
+      if (!before || grown(before.model) !== grown(answer.model)) {
+        shown.value = { attempt: now, title: title.value, model: answer.model, source: { ...source } };
+      }
       said.value = null;
     }
   } catch (error) {
@@ -67,9 +87,14 @@ onBeforeUnmount(() => {
   unshow?.();
   if (timer) clearInterval(timer);
 });
-// The lane's next test opens afresh.
-watch(attempt, (next) => {
-  if (next && shown.value && shown.value.attempt !== next) shown.value = null;
+// The lane's next test opens afresh: its own selection, and nothing said of the test before.
+watch(attempt, async (next) => {
+  if (next && shown.value && shown.value.attempt !== next) {
+    shown.value = null;
+    said.value = null;
+    await router.replace({ query: { ref: runRef, lane: String(lane) } });
+    clearViewState(route.path);
+  }
   if (next) void read();
 });
 
@@ -83,7 +108,7 @@ const ended = computed(() => {
 });
 const failed = computed(() => !!shown.value?.model.actions.some((a) => a.error));
 
-useSeoMeta({ title: () => `Trace so far · ${shown.value?.title ?? title.value ?? `Worker ${lane + 1}`}` });
+useSeoMeta({ title: () => `Trace so far · ${shown.value?.title ?? title.value ?? workerLabel}` });
 useViewScroll(() => dashboardPanelBody('lane-trace'));
 </script>
 
@@ -96,7 +121,7 @@ useViewScroll(() => dashboardPanelBody('lane-trace'));
           <BreadcrumbNav
             :items="[
               { label: 'Home', icon: 'i-lucide-house', to: '/' },
-              { label: `Worker ${lane + 1}` },
+              { label: workerLabel },
               { label: shown?.title ?? title ?? 'Trace so far' },
             ]"
           />
@@ -113,9 +138,9 @@ useViewScroll(() => dashboardPanelBody('lane-trace'));
         {{ said }}
       </p>
       <TraceView
-        v-if="shown && source"
+        v-if="shown"
         :key="shown.attempt"
-        :source="source"
+        :source="shown.source"
         :model="shown.model"
         :timeline="null"
         :failed="failed"

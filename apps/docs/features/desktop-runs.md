@@ -71,7 +71,7 @@ which it keeps no more. A page with a frame it cannot read whole shows again fro
 stops when the trace folder, a folder above it or its `resources` folder becomes a link or no longer a folder: Inspect
 says why each time.
 
-**Open in the trace view**, under Inspect, opens it [in the trace view](./local-traces#a-running-test).
+**Open in the trace view**, in Inspect, opens it [in the trace view](./local-traces#a-running-test).
 
 ## Code to copy
 

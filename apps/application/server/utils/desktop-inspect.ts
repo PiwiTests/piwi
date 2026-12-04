@@ -610,6 +610,11 @@ export class DesktopTraceReader {
     this.schedule(0);
   }
 
+  /** The step a page of the call `call` is kept under: its runner step, which a call id read so far names. */
+  stepOf(call: string): string {
+    return this.calls.get(call)?.step ?? call;
+  }
+
   /** Nothing more is read nor kept: what the frames' chains counted is given back to the budget. */
   close(): void {
     this.closed = true;
@@ -1333,7 +1338,7 @@ export class DesktopInspects {
     const open = this.storeOf(viewer, ref, lane);
     if (!open) return { status: 409, message: 'This window has no Inspect open on that lane: open it first.' };
     if (!open.store) return { status: 404, message: DESKTOP_INSPECT_WORDS.missing };
-    return open.store.render(open.key, call, phase);
+    return open.store.render(open.key, this.stepOf(ref, lane, call), phase);
   }
 
   /** The viewport of the page at a call's moment of a lane the window has Inspect open on; a refusal otherwise. */
@@ -1347,7 +1352,12 @@ export class DesktopInspects {
     const open = this.storeOf(viewer, ref, lane);
     if (!open) return { status: 409, message: 'This window has no Inspect open on that lane: open it first.' };
     if (!open.store) return { status: 404, message: DESKTOP_INSPECT_WORDS.missing };
-    return open.store.viewport(open.key, call, phase);
+    return open.store.viewport(open.key, this.stepOf(ref, lane, call), phase);
+  }
+
+  /** A page is kept by its call's step: a call named by the trace's id of it (the trace view's) reads its step's. */
+  private stepOf(ref: string, lane: number, call: string): string {
+    return this.lanes.get(laneKey(ref, lane))?.reader?.stepOf(call) ?? call;
   }
 
   /** The server stops: every lane's reading stops, and what it kept goes. */

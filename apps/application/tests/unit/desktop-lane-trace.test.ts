@@ -16,16 +16,15 @@ import {
 
 /**
  * The desktop app's trace view of a lane's running test (`server/utils/desktop-lane-trace.ts`), on the files a 1.65
- * run wrote (`trace-evidence-1.65.zip`), laid out as the runner's trace folder holds an attempt's: its own trace and
- * each context's (`-recording<N>`), beside their network files.
+ * run wrote (`trace-evidence-1.65.zip`), laid out as the runner's trace folder holds an attempt's: the library's trace of
+ * each context (the first as the attempt's, the next as `-recording<N>`), beside their network files.
  */
 
 let root = '';
 const BASE = 'abc123-retry0';
 /** The fixture's root files, named as the runner names an attempt's in its trace folder. */
 const LAYOUT: Record<string, string> = {
-  'test.trace': `${BASE}.trace`,
-  '0-trace.trace': `${BASE}-recording0.trace`,
+  '0-trace.trace': `${BASE}.trace`,
   '1-trace.trace': `${BASE}-recording1.trace`,
   '1-trace.network': `${BASE}-recording1.network`,
   '2-trace.trace': `${BASE}-recording2.trace`,
@@ -60,7 +59,18 @@ describe('readLaneTrace', () => {
     const failing = read.model.actions.find((a) => a.error)!;
     const details = await laneTraceAction(read, failing.id);
     expect(details.status).toBe('ok');
-    expect(laneTraceNetwork(read).status).toBe('ok');
+    const network = laneTraceNetwork(read);
+    expect(network.status).toBe('ok');
+    // No body is read for a running test: no request offers one.
+    expect(network.requests!.length).toBeGreaterThan(0);
+    expect(network.requests!.every((r) => !r.bodyPreviewable && !r.bodySha1)).toBe(true);
+  });
+
+  it('shares one read between the routes that ask at once', async () => {
+    const traces = path.join(root, 'full');
+    fs.appendFileSync(path.join(traces, `${BASE}.trace`), '\n');
+    const [a, b] = await Promise.all([readLaneTrace({ traces, base: BASE }), readLaneTrace({ traces, base: BASE })]);
+    expect(a).toBe(b);
   });
 
   it('answers a trace that did not grow as it read it, and reads one that grew again', async () => {
@@ -137,5 +147,27 @@ describe('desktopLaneTrace', () => {
     };
     const read = await desktopLaneTrace(named, at);
     expect('model' in read && read.model.actions.length).toBeGreaterThan(0);
+  });
+
+  it("lets the lane's read go once it runs another test, or none", async () => {
+    const lane = { viewer: 'v1', ref: 'run-2', lane: 1 };
+    let answer: { ok: true; traces: string; base: string } | { ok: false; message: string } = {
+      ok: true,
+      traces: path.join(root, 'full'),
+      base: BASE,
+    };
+    const runs = {
+      inspects: { storeOf: () => ({}) },
+      sessions: {
+        laneTrace: async () => ({ ...answer, root, file: '', worker: 0, test: { id: 'abc123', retry: 0 } }) as never,
+      },
+    };
+    const first = await desktopLaneTrace(runs, lane);
+    expect(await desktopLaneTrace(runs, lane)).toBe(first);
+    answer = { ok: false, message: 'The worker runs no test.' };
+    expect(await desktopLaneTrace(runs, lane)).toMatchObject({ status: 410 });
+    answer = { ok: true, traces: path.join(root, 'full'), base: BASE };
+    // The trace is read afresh, though it did not grow.
+    expect(await desktopLaneTrace(runs, lane)).not.toBe(first);
   });
 });
