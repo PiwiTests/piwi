@@ -162,6 +162,24 @@ const SCENARIOS = [
     outputs: ['trace', 'video'],
   },
   {
+    // The expired-card test where the card network sandbox declines the card.
+    name: 'expired-card',
+    viewport: { width: 640, height: 480 },
+    routes: {
+      '/checkout': () => checkoutFormPage({ declinesExpiredCard: true }),
+      '/api/payments/authorize': () => json({ error: 'card_expired' }, 402),
+    },
+    async run(page, baseUrl) {
+      await page.goto(`${baseUrl}/checkout`);
+      await page.getByLabel('Email address').fill('buyer@example.com');
+      await page.getByLabel('Card number').fill('4000 0000 0000 0069');
+      await page.getByLabel('Expiry date').fill('01/20');
+      await page.getByRole('button', { name: 'Pay' }).click();
+      await expect(page.getByText('Your card has expired')).toBeVisible();
+    },
+    outputs: ['video'],
+  },
+  {
     name: 'email-label-renamed',
     viewport: { width: 640, height: 480 },
     routes: { '/checkout': () => checkoutFormPage({ contactRestructured: true }) },

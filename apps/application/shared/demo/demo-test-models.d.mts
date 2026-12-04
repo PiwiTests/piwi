@@ -24,6 +24,9 @@ export declare function testModelDurationFactor(projectId: number, title: string
 export declare const PROJECT_AVERAGE_TEST_MS: Record<number, number>;
 export declare function testModelUsualMs(projectId: number, title: string): number;
 export declare const CHECKOUT_FLAKY_ERROR: string;
+export declare const EXPIRED_CARD_TEST: string;
+export declare const STAGING_CARD_SANDBOX_RUNS: number;
+export declare function hasCardSandbox(environment: string, newest: number): boolean;
 export declare function testModelStepIndex(projectId: number, title: string, location: string | undefined): number;
 export declare function testModelPages(projectId: number, title: string, stop?: number): string[] | null;
 export declare function testModelPageVisits(

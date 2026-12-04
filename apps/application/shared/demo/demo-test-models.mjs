@@ -526,6 +526,21 @@ export function testModelUsualMs(projectId, title) {
   return Math.round(PROJECT_AVERAGE_TEST_MS[projectId] * testModelDurationFactor(projectId, title));
 }
 
+/** The checkout test that skips itself where its CI has no card network sandbox (`CARD_SANDBOX_URL`). */
+export const EXPIRED_CARD_TEST = 'should show error for expired card';
+
+/** How many of the checkout project's newest runs had the card network sandbox on staging: it reached staging then. */
+export const STAGING_CARD_SANDBOX_RUNS = 8;
+
+/**
+ * Whether a checkout run in `environment` had the card network sandbox, `newest` its place among the project's runs
+ * (0 the newest). Production and integration have it, development never, staging for its newest runs.
+ */
+export function hasCardSandbox(environment, newest) {
+  if (environment === 'development' || environment === 'local') return false;
+  return environment !== 'staging' || newest < STAGING_CARD_SANDBOX_RUNS;
+}
+
 /**
  * The error of the checkout discount test's failed first attempt, in its flaky runs: the cart recalculated after the
  * coupon answered, once the assertion had given up.
@@ -622,5 +637,6 @@ export const TEST_CLIPS = {
     'should add item to cart': 'cart-add-item-blocked.webm',
     'should fill and save shipping address': 'address-save.webm',
     'should validate required address fields': 'address-validation.webm',
+    'should show error for expired card': 'expired-card.webm',
   },
 };

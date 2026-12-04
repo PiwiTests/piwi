@@ -37,6 +37,8 @@ import {
 } from '#shared/demo/failure-stories.mjs';
 import {
   CHECKOUT_FLAKY_ERROR,
+  EXPIRED_CARD_TEST,
+  projectOrigin,
   testModelPages,
   testModelRequests,
   testModelStepIndex,
@@ -154,6 +156,8 @@ interface SimTest {
   networkRequests: Array<Record<string, unknown>>;
   webVitals: Record<string, unknown> | null;
   pageState?: Record<string, unknown> | null;
+  /** The host the test ran against: its environment's. */
+  origin: string;
   /** The index of the model step the test failed at: its locator calls stop there. */
   modelStop?: number;
   browser?: Record<string, unknown> | null;
@@ -237,7 +241,8 @@ export interface DemoScenario {
   pausable?: boolean;
   /** The run's metadata; the simulation adds the Playwright projects its tests run (`htmlReport`). */
   metadata: () => Record<string, unknown>;
-  tests: () => SimTest[];
+  /** The run's tests, in `environment`: the scenario's own, whose host they run against (`scenarioOrigin`). */
+  tests: (environment: string) => SimTest[];
 }
 
 // ── Builders ───────────────────────────────────────────────────────────────
@@ -252,6 +257,11 @@ const CHECKOUT_PROJECT = DEMO_PROJECTS.find((p) => p.id === DEMO_PROJECT_ID)!;
 
 /** The origin the checkout project's main runs test. */
 const CHECKOUT_ORIGIN = CHECKOUT_PROJECT.baseUrl!;
+
+/** The host a scenario's environment serves the checkout on, which its tests run against. */
+export function scenarioOrigin(scenario: Pick<DemoScenario, 'environment'>): string {
+  return projectOrigin(DEMO_PROJECT_ID, scenario.environment) ?? CHECKOUT_ORIGIN;
+}
 
 /** Tests of the seeded e2e-checkout project — file/title/declaration line from the single source of truth. */
 const CHECKOUT_TESTS: Array<{ file: string; title: string; duration: number; declLine: number; declColumn: number }> =
@@ -317,7 +327,7 @@ function frameOf(location: string): { file: string; line: number; column: number
   return { file: file!, line: Number(line), column: Number(column) };
 }
 
-const EXPIRED_CARD_TITLE = 'should show error for expired card';
+const EXPIRED_CARD_TITLE = EXPIRED_CARD_TEST;
 const EXPIRED_CARD_MESSAGE = "getByText('Your card has expired')";
 
 /**
@@ -383,8 +393,13 @@ const STRICT_MODE_ARIA_SNAPSHOT =
  * have): each takes its weight's share of `duration`, an action three times its share with `slowActions`. With `stop`,
  * the index of the step the test failed at, only the steps up to it.
  */
-function buildSteps(title: string, duration: number, { slowActions = false, stop = -1 } = {}): SimStep[] {
-  const model = testModelSteps(DEMO_PROJECT_ID, title, CHECKOUT_ORIGIN)!;
+function buildSteps(
+  title: string,
+  duration: number,
+  origin: string,
+  { slowActions = false, stop = -1 } = {},
+): SimStep[] {
+  const model = testModelSteps(DEMO_PROJECT_ID, title, origin)!;
   const weightOf = (step: { weight: number; category: string }) =>
     step.weight * (slowActions && step.category === 'action' ? 3 : 1);
   const total = model.reduce((sum, step) => sum + weightOf(step), 0);
@@ -404,13 +419,13 @@ function buildSteps(title: string, duration: number, { slowActions = false, stop
  * The page each of a test's locator calls ran on, as the capture fixtures send it (`locatorPages`), from its model.
  * With `stop`, the index of the step the test failed at, only the calls up to it.
  */
-function buildLocatorPages(title: string, stop = -1): Array<Record<string, unknown>> {
-  return testModelSteps(DEMO_PROJECT_ID, title, CHECKOUT_ORIGIN)!
+function buildLocatorPages(title: string, origin: string, stop = -1): Array<Record<string, unknown>> {
+  return testModelSteps(DEMO_PROJECT_ID, title, origin)!
     .filter((step, i) => (stop < 0 || i <= stop) && step.location && step.page && step.params?.locator)
     .map((step) => ({
       location: step.location,
       locator: step.params!.locator,
-      origin: CHECKOUT_ORIGIN,
+      origin,
       page: step.page,
       arrival: !!step.arrival,
     }));
@@ -426,9 +441,13 @@ const SERVER_LOGS_OK = [
  * The requests a checkout test makes, from its model, each a little faster or slower than usual, an API call six
  * times slower with `slow`. With `stop`, the index of the step the test failed at, only those it reached.
  */
-function buildNetworkRequests(title: string, { slow = false, stop = -1 } = {}): Array<Record<string, unknown>> {
+function buildNetworkRequests(
+  title: string,
+  origin: string,
+  { slow = false, stop = -1 } = {},
+): Array<Record<string, unknown>> {
   return withStartTimes(
-    testModelRequests(DEMO_PROJECT_ID, title, CHECKOUT_ORIGIN, stop)!.map(({ step: _step, ...request }) => ({
+    testModelRequests(DEMO_PROJECT_ID, title, origin, stop)!.map(({ step: _step, ...request }) => ({
       ...request,
       duration: vary(request.duration * (slow && request.resourceType === 'fetch' ? 6 : 1)),
       ...(request.url.endsWith('/api/cart') ? { serverLogs: SERVER_LOGS_OK } : {}),
@@ -489,11 +508,11 @@ function stampAttemptTimes(test: SimTest, a: SimAttempt, startedAt: number) {
 }
 
 /** The web vitals of a checkout test's first page, from its model; 2.4 times slower with `slow`. */
-function buildWebVitals(title: string, slow = false): Record<string, unknown> {
+function buildWebVitals(title: string, origin: string, slow = false): Record<string, unknown> {
   const factor = slow ? 2.4 : 1;
   return {
     navigation: {
-      url: `${CHECKOUT_ORIGIN}${testModelPages(DEMO_PROJECT_ID, title)![0]}`,
+      url: `${origin}${testModelPages(DEMO_PROJECT_ID, title)![0]}`,
       ttfb: vary(110 * factor),
       domInteractive: vary(820 * factor),
       domContentLoaded: vary(1150 * factor),
@@ -515,10 +534,11 @@ function buildWebVitals(title: string, slow = false): Record<string, unknown> {
  * The state of the last page a checkout test opens, from its model. With `stop`, the index of the step the test failed
  * at, the last page it reached.
  */
-function buildPageState(title: string, stop = -1): Record<string, unknown> {
+function buildPageState(title: string, origin: string, stop = -1): Record<string, unknown> {
   const page = testModelPages(DEMO_PROJECT_ID, title, stop)!.at(-1)!;
+  const domain = `.${new URL(origin).hostname}`;
   return {
-    url: `${CHECKOUT_ORIGIN}${page}`,
+    url: `${origin}${page}`,
     hash: null,
     historyState: page.startsWith('/checkout') ? '{"step":"payment"}' : null,
     localStorage: [
@@ -529,13 +549,13 @@ function buildPageState(title: string, stop = -1): Record<string, unknown> {
     cookies: [
       {
         name: 'sid',
-        domain: `.${new URL(CHECKOUT_ORIGIN).hostname}`,
+        domain,
         path: '/',
         httpOnly: true,
         secure: true,
         sameSite: 'Lax',
       },
-      { name: 'ab_variant', domain: `.${new URL(CHECKOUT_ORIGIN).hostname}`, path: '/', httpOnly: false, secure: true },
+      { name: 'ab_variant', domain, path: '/', httpOnly: false, secure: true },
     ],
   };
 }
@@ -562,6 +582,8 @@ function themedConsoleLogs(
 }
 
 interface BaseTestOptions {
+  /** The environment the tests run in, whose host they run against. */
+  environment: string;
   durationFactor?: number;
   slowNetwork?: boolean;
   slowSteps?: boolean;
@@ -789,10 +811,11 @@ function buildStoryStepEvents(
   ];
 }
 
-function baseTests(opts: BaseTestOptions = {}): SimTest[] {
+function baseTests(opts: BaseTestOptions): SimTest[] {
+  const origin = scenarioOrigin(opts);
   return CHECKOUT_TESTS.map((t, i) => {
     const duration = vary(Math.round(t.duration * (opts.durationFactor ?? 1)), 0.12);
-    const steps = buildSteps(t.title, duration, { slowActions: opts.slowSteps });
+    const steps = buildSteps(t.title, duration, origin, { slowActions: opts.slowSteps });
     const slowest = steps.reduce((a, b) => (a.duration > b.duration ? a : b));
     const suite = SUITE_MAP[t.file];
     const stepEvents = opts.waitHeavy
@@ -820,9 +843,10 @@ function baseTests(opts: BaseTestOptions = {}): SimTest[] {
             ],
           }
         : {}),
-      networkRequests: buildNetworkRequests(t.title, { slow: opts.slowNetwork }),
-      webVitals: buildWebVitals(t.title, opts.slowNetwork),
-      pageState: buildPageState(t.title),
+      networkRequests: buildNetworkRequests(t.title, origin, { slow: opts.slowNetwork }),
+      webVitals: buildWebVitals(t.title, origin, opts.slowNetwork),
+      pageState: buildPageState(t.title, origin),
+      origin,
       // Same deterministic tags/ownership the seed generator assigns, so
       // owner/priority/tag filters see simulated runs like seeded ones.
       tags: demoTags(t.file, i),
@@ -843,7 +867,7 @@ function baseTests(opts: BaseTestOptions = {}): SimTest[] {
  * the failing step taking the timeout its error waited, or its usual share of the test without one.
  */
 function failAtStep(test: SimTest, subtitle: string, error: string, attempt: Partial<SimAttempt> = {}): void {
-  const stop = testModelSteps(DEMO_PROJECT_ID, test.title, CHECKOUT_ORIGIN)!.findIndex((s) => s.subtitle === subtitle);
+  const stop = testModelSteps(DEMO_PROJECT_ID, test.title, test.origin)!.findIndex((s) => s.subtitle === subtitle);
   const steps = stepsToFailure(test, stop, error);
   const duration = steps.reduce((sum, step) => sum + step.duration, 0);
   const slowest = steps.reduce((a, b) => (a.duration > b.duration ? a : b));
@@ -851,8 +875,8 @@ function failAtStep(test: SimTest, subtitle: string, error: string, attempt: Par
   test.stepEvents = buildStepEvents(duration);
   test.slowestStep = slowest.title;
   test.slowestStepDuration = slowest.duration;
-  test.networkRequests = buildNetworkRequests(test.title, { stop });
-  test.pageState = buildPageState(test.title, stop);
+  test.networkRequests = buildNetworkRequests(test.title, test.origin, { stop });
+  test.pageState = buildPageState(test.title, test.origin, stop);
   test.modelStop = stop;
   test.attempts = [{ status: 'failed', duration, error, ...attempt }];
 }
@@ -862,7 +886,7 @@ function failAtStep(test: SimTest, subtitle: string, error: string, attempt: Par
  * or its usual share of the test without one.
  */
 function stepsToFailure(test: SimTest, stop: number, error: string): SimStep[] {
-  const steps = buildSteps(test.title, test.duration, { stop });
+  const steps = buildSteps(test.title, test.duration, test.origin, { stop });
   const failing = steps.at(-1)!;
   const timeoutMs = Number(/Timeout:?\s+(\d+)ms/.exec(error)?.[1] ?? 0);
   if (timeoutMs) failing.duration = vary(timeoutMs, 0.02);
@@ -988,7 +1012,10 @@ function asPayTimeout(tests: SimTest[], i: number, hangMs = 0): void {
   });
   tests[i]!.wastedTimeMs = null;
   const stop = testModelStepIndex(DEMO_PROJECT_ID, failingCase.title, payClick.location);
-  tests[i]!.pageState = { ...buildPageState(failingCase.title, stop), ...CLUSTER1_STORY.evidence.pageInteraction };
+  tests[i]!.pageState = {
+    ...buildPageState(failingCase.title, tests[i]!.origin, stop),
+    ...CLUSTER1_STORY.evidence.pageInteraction,
+  };
   tests[i]!.modelStop = stop;
   tests[i]!.attempts = [
     {
@@ -1017,7 +1044,7 @@ function asPayTimeout(tests: SimTest[], i: number, hangMs = 0): void {
   // the Pay click would send never goes out.
   const own = CLUSTER1_STORY.evidence.failingNetwork ?? [];
   const skipped = [...own, ...(CLUSTER1_STORY.evidence.unreachedNetwork ?? [])];
-  const base = buildNetworkRequests(failingCase.title, { stop }).filter(
+  const base = buildNetworkRequests(failingCase.title, tests[i]!.origin, { stop }).filter(
     (r) => !skipped.some((o) => o.method === r.method && o.url === r.url),
   );
   tests[i]!.networkRequests = [
@@ -1030,8 +1057,8 @@ function asPayTimeout(tests: SimTest[], i: number, hangMs = 0): void {
  * The checkout suite while staging refuses every connection: each test fails on its first navigation, with the error
  * and the refused document request the seeded incident run holds, and nothing the page would have given past it.
  */
-function stagingDownTests(): SimTest[] {
-  return baseTests().map((test, i) => {
+function stagingDownTests(environment: string): SimTest[] {
+  return baseTests({ environment }).map((test, i) => {
     const duration = vary(160, 0.3);
     return {
       ...test,
@@ -1089,7 +1116,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       buildMetadata({
         customData: { deployId: 'deploy-2026-06-11.3', region: 'eu-west-1' },
       }),
-    tests: () => baseTests(),
+    tests: (environment) => baseTests({ environment }),
   },
   {
     id: 'failures',
@@ -1103,13 +1130,13 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     },
     speed: 3,
     workers: 4,
-    environment: 'production',
+    environment: 'staging',
     metadata: () =>
       buildMetadata({
         relatedIssue: `${CHECKOUT_REPO.repositoryUrl}/issues/421`,
       }),
-    tests: () => {
-      const tests = withPayTimeouts(baseTests());
+    tests: (environment) => {
+      const tests = withPayTimeouts(baseTests({ environment }));
       // One test fails with a new error signature — a brand-new cluster
       failAtStep(tests[2]!, APPLE_PAY_BUTTON, NEW_STRICT_MODE_ERROR, { ariaSnapshot: STRICT_MODE_ARIA_SNAPSHOT });
       return tests;
@@ -1129,8 +1156,8 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     workers: 4,
     environment: 'staging',
     metadata: () => buildMetadata(),
-    tests: () => {
-      const tests = baseTests();
+    tests: (environment) => {
+      const tests = baseTests({ environment });
       // The discount test fails its first attempt as its seeded flaky runs do; the cart total test reads the total
       // before the recalculation settles.
       for (const [title, error] of [
@@ -1166,7 +1193,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     workers: 4,
     environment: 'staging',
     metadata: () => buildMetadata(),
-    tests: () => baseTests({ durationFactor: 2.3, slowNetwork: true, slowSteps: true }),
+    tests: (environment) => baseTests({ environment, durationFactor: 2.3, slowNetwork: true, slowSteps: true }),
   },
   {
     id: 'interrupted',
@@ -1182,7 +1209,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'integration',
     stopAfter: 7,
     metadata: () => buildMetadata(),
-    tests: () => baseTests(),
+    tests: (environment) => baseTests({ environment }),
   },
   {
     id: 'max-failures',
@@ -1198,7 +1225,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     maxFailures: 2,
     environment: 'staging',
     metadata: () => buildMetadata(),
-    tests: () => withPayTimeouts(baseTests()),
+    tests: (environment) => withPayTimeouts(baseTests({ environment })),
   },
   {
     id: 'cross-browser',
@@ -1210,9 +1237,9 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     workers: 3,
     environment: 'staging',
     metadata: () => buildMetadata(),
-    tests: () => {
+    tests: (environment) => {
       const browserKeys = ['chromium', 'firefox', 'webkit'];
-      return baseTests().map((t, i) => ({
+      return baseTests({ environment }).map((t, i) => ({
         ...t,
         browser: BROWSER_CONFIGS[browserKeys[i % browserKeys.length]!],
       }));
@@ -1237,7 +1264,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       buildMetadata({
         ciInfo: { provider: 'Jenkins', job: 'checkout' },
       }),
-    tests: () => baseTests({ durationFactor: 0.8 }),
+    tests: (environment) => baseTests({ environment, durationFactor: 0.8 }),
   },
   {
     id: 'sharded-cross-browser',
@@ -1261,9 +1288,9 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     // Playwright hands each shard a contiguous slice of the run's tests, project by project, so two projects of the
     // same size give each shard one browser. Interleaved, the round-robin split does the same: shard 1 runs every
     // Chromium test and shard 2 every Firefox one.
-    tests: () => {
-      const firefox = baseTests({ durationFactor: 0.8 });
-      return baseTests({ durationFactor: 0.8 }).flatMap((t, i) => [
+    tests: (environment) => {
+      const firefox = baseTests({ environment, durationFactor: 0.8 });
+      return baseTests({ environment, durationFactor: 0.8 }).flatMap((t, i) => [
         t,
         { ...firefox[i]!, browser: BROWSER_CONFIGS.firefox },
       ]);
@@ -1282,7 +1309,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     workers: 4,
     environment: 'staging',
     metadata: () => buildMetadata(),
-    tests: () => baseTests({ waitHeavy: true }),
+    tests: (environment) => baseTests({ environment, waitHeavy: true }),
   },
   {
     id: 'stuck',
@@ -1300,8 +1327,8 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     metadata: () => buildMetadata(),
     // The PayPal checkout test waits `STUCK_HANG_MS` on its Pay click, the button disabled for good, then fails with
     // its seeded story's error: a failure, so it never becomes one of the passes a later stuck check reads.
-    tests: () => {
-      const tests = baseTests();
+    tests: (environment) => {
+      const tests = baseTests({ environment });
       asPayTimeout(
         tests,
         CHECKOUT_TESTS.findIndex((t) => t.title === STUCK_TEST_TITLE),
@@ -1333,7 +1360,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
         piwiInteractive: { client: 'VS Code', ref },
       };
     },
-    tests: () => baseTests({ breakpoint: true }),
+    tests: (environment) => baseTests({ environment, breakpoint: true }),
   },
   {
     id: 'held-failure',
@@ -1352,8 +1379,8 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       buildMetadata({
         commit: '0f1e2d3',
       }),
-    tests: () => {
-      const tests = baseTests();
+    tests: (environment) => {
+      const tests = baseTests({ environment });
       const i = tests.findIndex((t) => t.title === CLUSTER2_STORY.failingCases[0]!.title);
       const failingCase = CLUSTER2_STORY.failingCases[0]!;
       tests[i]!.attempts = [
@@ -1388,7 +1415,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       buildMetadata({
         commit: '0f1e2d3',
       }),
-    tests: () => baseTests(),
+    tests: (environment) => baseTests({ environment }),
   },
   {
     id: 'healing',
@@ -1407,8 +1434,8 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       buildMetadata({
         commit: '0f1e2d3',
       }),
-    tests: () => {
-      const tests = baseTests();
+    tests: (environment) => {
+      const tests = baseTests({ environment });
       // "should complete checkout with Apple Pay" — the seeded renamed-label
       // cluster's member case. Reusing its exact error (same embedded call
       // site as the seeded locator snapshot) means the healing lookup finds
@@ -1443,7 +1470,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'staging',
     resources: 'leaky',
     metadata: () => buildMetadata(),
-    tests: () => baseTests(),
+    tests: (environment) => baseTests({ environment }),
   },
   {
     id: 'env-drift',
@@ -1460,8 +1487,8 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'production',
     playwrightVersion: DEMO_NEXT_PLAYWRIGHT_VERSION,
     metadata: () => buildMetadata(),
-    tests: () => {
-      const tests = baseTests();
+    tests: (environment) => {
+      const tests = baseTests({ environment });
       // Same browser identity (projectName) as the seeded light-mode passes,
       // so environment-diff baseline pinning (by browser_name) compares this
       // failure against them and surfaces exactly the colorScheme + Playwright
@@ -1490,7 +1517,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'staging',
     baseURL: `https://${INCIDENT_HOST}`,
     metadata: () => buildMetadata(),
-    tests: () => stagingDownTests(),
+    tests: (environment) => stagingDownTests(environment),
   },
 ];
 
@@ -1532,7 +1559,7 @@ async function runShardedSimulation(
   ctl: SimulationController = { stopped: false },
 ): Promise<{ runId: number; status: string }> {
   const shardCount = scenario.shardCount ?? 2;
-  const allTests = scenario.tests();
+  const allTests = scenario.tests(scenario.environment);
   const runLabel = `sim-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   // Split tests round-robin across shards
@@ -1623,7 +1650,7 @@ async function runSingleSimulation(
     runTests?: SimTest[];
   },
 ): Promise<{ runId: number; status: string }> {
-  const tests = scenario.tests();
+  const tests = scenario.tests(scenario.environment);
   const startTime = new Date();
   const runLabel = shardOverride?.runLabel;
   const instanceId = runLabel ? `${simulatorInstanceId()}|${runLabel}` : simulatorInstanceId();
@@ -2152,7 +2179,7 @@ async function runSingleSimulation(
             networkRequests: stamped.networkRequests,
             webVitals: test.webVitals,
             pageState: test.pageState ?? null,
-            locatorPages: test.steps?.length ? buildLocatorPages(test.title, test.modelStop) : null,
+            locatorPages: test.steps?.length ? buildLocatorPages(test.title, test.origin, test.modelStop) : null,
             // AI steps run as steps: a test that ran none used none.
             aiUsage: test.steps.length ? ((await buildAiUsage({ file: test.file, title: test.title })) ?? null) : null,
             tags: test.tags,

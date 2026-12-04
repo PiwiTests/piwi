@@ -12,7 +12,7 @@ import {
   incidentNavigationError,
   incidentUrl,
 } from '#shared/demo/failure-stories.mjs';
-import { testModelSteps, testModelUsualMs } from '#shared/demo/demo-test-models.mjs';
+import { EXPIRED_CARD_TEST, projectOrigin, testModelSteps, testModelUsualMs } from '#shared/demo/demo-test-models.mjs';
 import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl } from '#shared/demo/demo-ci.mjs';
 import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '#shared/demo/demo-versions.mjs';
 import { streamSimulation, type StreamedRun } from './demo-simulator-harness';
@@ -84,7 +84,7 @@ describe("the simulator's menu", () => {
 describe('every scenario', () => {
   test("names each test's browser, so it compares with the seeded history kept per browser", () => {
     for (const scenario of simulator.DEMO_SCENARIOS) {
-      for (const test of scenario.tests()) {
+      for (const test of scenario.tests(scenario.environment)) {
         expect(test.browser?.projectName, `${scenario.id}: ${test.title}`).toEqual(expect.any(String));
       }
     }
@@ -153,6 +153,22 @@ describe('the seed’s model', () => {
   });
 });
 
+describe('every scenario’s tests', () => {
+  test('run against the host of its environment', () => {
+    for (const scenario of simulator.DEMO_SCENARIOS) {
+      if (scenario.id === 'staging-down') continue;
+      const origin = simulator.scenarioOrigin(scenario);
+      expect(origin, scenario.id).toBe(projectOrigin(1, scenario.environment));
+      for (const test of scenario.tests(scenario.environment)) {
+        const urls = (test.networkRequests as Array<{ url: string }>).map((r) => new URL(r.url).origin);
+        expect(new Set(urls), `${scenario.id}: ${test.title}`).toEqual(new Set([origin]));
+        const pageState = test.pageState as { url: string } | null | undefined;
+        if (pageState) expect(new URL(pageState.url).origin, `${scenario.id}: ${test.title}`).toBe(origin);
+      }
+    }
+  });
+});
+
 describe('a failing test', () => {
   test('reports the pages and locator calls up to its failure, and none after', async () => {
     const run = await streamSimulation(simulator, 'failures');
@@ -172,7 +188,8 @@ describe('a failing test', () => {
   });
 
   test('fails a flaky attempt after the steps before its error and the timeout it waited', () => {
-    const flaky = simulator.DEMO_SCENARIOS.find((s) => s.id === 'flaky')!.tests();
+    const scenario = simulator.DEMO_SCENARIOS.find((s) => s.id === 'flaky')!;
+    const flaky = scenario.tests(scenario.environment);
     for (const test of flaky.filter((t) => t.attempts.length > 1)) {
       const [failed] = test.attempts;
       const timeoutMs = Number(/Timeout:\s+(\d+)ms/.exec(failed!.error!)![1]);
@@ -181,8 +198,9 @@ describe('a failing test', () => {
   });
 });
 
-describe('a simulated passing run against the seeded runs', () => {
+describe('a simulated run against the seeded runs', () => {
   let seededMedianMs = 0;
+  let expiredCardPasses = 0;
 
   beforeAll(async () => {
     const dir = mkdtempSync(join(tmpdir(), 'piwi-demo-sim-seed-'));
@@ -198,12 +216,22 @@ describe('a simulated passing run against the seeded runs', () => {
       const { rows } = await client.execute(
         "select duration from test_runs where project_id = 1 and status = 'passed' and origin = 'ci' order by duration",
       );
-      client.close();
       seededMedianMs = Number(rows[Math.floor(rows.length / 2)]!.duration);
+      const passes = await client.execute({
+        sql: `select count(*) as n from test_runs_cases trc join test_cases tc on tc.id = trc.test_case_id
+              where tc.project_id = 1 and tc.title = ? and trc.status = 'passed'`,
+        args: [EXPIRED_CARD_TEST],
+      });
+      expiredCardPasses = Number(passes.rows[0]!.n);
+      client.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  test('the env-drift failure has seeded passes of its test to compare its environment with', () => {
+    expect(expiredCardPasses).toBeGreaterThan(0);
+  });
 
   test('lasts between half and twice the median of the project’s seeded passing runs', async () => {
     const run = await streamSimulation(simulator, 'passing');
@@ -250,7 +278,7 @@ describe('every simulated run', () => {
 describe('every attempt', () => {
   test('carries a fixme annotation only when skipped, as Playwright adds it only to a test it skips', () => {
     for (const scenario of simulator.DEMO_SCENARIOS) {
-      for (const test of scenario.tests()) {
+      for (const test of scenario.tests(scenario.environment)) {
         for (const attempt of test.attempts) {
           if ((attempt.status as string) === 'skipped') continue;
           const types = (attempt.testAnnotations ?? []).map((a) => a.type);
@@ -322,7 +350,8 @@ describe('a sharded simulation', () => {
     await streamSimulation(simulator, 'sharded', {
       hooks: { onProgress: (completed, _failed, total) => progress.push([completed, total]) },
     });
-    const total = simulator.DEMO_SCENARIOS.find((s) => s.id === 'sharded')!.tests().length;
+    const sharded = simulator.DEMO_SCENARIOS.find((s) => s.id === 'sharded')!;
+    const total = sharded.tests(sharded.environment).length;
 
     expect(progress.every(([, t]) => t === total)).toBe(true);
     expect(progress.map(([c]) => c)).toEqual([...progress.map(([c]) => c)].sort((a, b) => a - b));
