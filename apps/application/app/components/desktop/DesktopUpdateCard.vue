@@ -6,7 +6,9 @@
  * dead button. Progress arrives as `piwi:update-progress` events while the
  * shell downloads and installs; the restart happens only when the user asks.
  * An update the shell's startup check already found shows without a click, and
- * a checkbox turns that check's native notification on or off.
+ * a checkbox turns that check's native notification on or off. Check again
+ * stays on offer beside Install update, so an offer found days ago gives way
+ * to the newest release.
  *
  * Once an update is on offer, the shell reads the release notes of every
  * version in between from GitHub (`desktop_get_release_notes`, once per offered
@@ -89,7 +91,7 @@ onScopeDispose(() => {
 
 async function check() {
   const core = tauriCore();
-  if (!core || checking.value) return;
+  if (!core || checking.value || installing.value) return;
   checking.value = true;
   try {
     status.value = await core.invoke<UpdateStatus>('desktop_check_update');
@@ -103,7 +105,7 @@ async function check() {
 async function install() {
   const core = tauriCore();
   const events = tauriEvent();
-  if (!core || installing.value) return;
+  if (!core || installing.value || checking.value) return;
   installing.value = true;
   progress.value = { downloaded: 0, total: null };
   try {
@@ -284,16 +286,22 @@ const progressPercent = computed(() => {
               </UButton>
             </template>
           </div>
-          <UButton
-            v-if="!installed"
-            size="xs"
-            icon="i-lucide-download"
-            :loading="installing"
-            class="shrink-0"
-            @click="install"
-          >
-            {{ installing ? 'Installing…' : 'Install update' }}
-          </UButton>
+          <div v-if="!installed" class="flex shrink-0 items-center gap-2">
+            <UButton
+              v-if="!installing"
+              size="xs"
+              color="neutral"
+              variant="soft"
+              icon="i-lucide-refresh-cw"
+              :loading="checking"
+              @click="check"
+            >
+              Check again
+            </UButton>
+            <UButton size="xs" icon="i-lucide-download" :loading="installing" :disabled="checking" @click="install">
+              {{ installing ? 'Installing…' : 'Install update' }}
+            </UButton>
+          </div>
           <UButton v-else size="xs" color="success" icon="i-lucide-rotate-cw" class="shrink-0" @click="restart">
             Restart now
           </UButton>

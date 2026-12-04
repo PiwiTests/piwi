@@ -9,8 +9,9 @@ import { waitForHydration } from './utils';
  * streams progress, the restart is only ever user-initiated, an update the
  * startup check found shows without a click, the startup notification
  * checkbox round-trips to the shell, an available update lists the release
- * notes of the versions in between, and Changelog opens the changelog the
- * installed version ships with.
+ * notes of the versions in between, Check again replaces an offer with the
+ * newest release, and Changelog opens the changelog the installed version
+ * ships with.
  */
 
 declare global {
@@ -30,6 +31,8 @@ interface FakeBridgeOptions {
    * or the notes of another version than the one offered.
    */
   notes?: 'ok' | 'error' | 'error-once' | 'other-version';
+  /** The version a check finds; the startup check found 99.0.0. */
+  checkFinds?: string;
 }
 
 /** The releases between v96.0.0 and v99.0.0: a raw one with a breaking change, a polished one, one without notes. */
@@ -98,6 +101,7 @@ async function installFakeBridge(
     const invocations: string[] = [];
     const notifySettings: boolean[] = [];
     const found = { state: 'available', version: '99.0.0', date: null };
+    let offered = found;
     Object.assign(window, {
       __piwiUpdateInvocations: invocations,
       __piwiNotifySettings: notifySettings,
@@ -121,14 +125,16 @@ async function installFakeBridge(
                 notifySettings.push(args?.enabled as boolean);
                 return null;
               case 'desktop_check_update':
-                return state === 'available' ? found : { state, version: null, date: null };
+                if (state !== 'available') return { state, version: null, date: null };
+                offered = { ...found, version: opts.checkFinds ?? found.version };
+                return offered;
               case 'desktop_get_release_notes':
                 if (opts.notes === 'error') throw 'GitHub limits anonymous requests; try again later';
                 if (opts.notes === 'error-once' && invocations.filter((c) => c === cmd).length === 1) {
                   throw 'error sending request';
                 }
                 if (opts.notes === 'other-version') return { ...releaseNotes, offered: '100.0.0' };
-                return releaseNotes;
+                return { ...releaseNotes, offered: offered.version };
               case 'desktop_install_update':
                 // Resolves after a beat so the progress event lands mid-install.
                 return new Promise((resolve) => setTimeout(resolve, 150));
@@ -219,6 +225,25 @@ test.describe('Desktop update card', () => {
     await expect(page.getByRole('button', { name: 'Install update' })).toBeVisible();
     const invocations = await page.evaluate(() => window.__piwiUpdateInvocations);
     expect(invocations).not.toContain('desktop_check_update');
+  });
+
+  test('checks again while an update is offered, and offers the newest release', async ({ page }) => {
+    await installFakeBridge(page, 'available', { pending: true, checkFinds: '100.0.0' });
+    await page.goto('/settings/about');
+    await waitForHydration(page);
+
+    await expect(page.getByText('Version 99.0.0 is available')).toBeVisible();
+    await expect(page.getByTestId('release-notes-summary')).toBeVisible();
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByText('Version 100.0.0 is available')).toBeVisible();
+    await expect(page.getByTestId('release-notes-summary')).toBeVisible();
+
+    await page.getByRole('button', { name: 'Install update' }).click();
+    await expect(page.getByRole('button', { name: 'Restart now' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Check again' })).toHaveCount(0);
+    const invocations = await page.evaluate(() => window.__piwiUpdateInvocations);
+    expect(invocations.filter((cmd) => cmd === 'desktop_check_update')).toHaveLength(1);
+    expect(invocations.filter((cmd) => cmd === 'desktop_get_release_notes')).toHaveLength(2);
   });
 
   test('sums up the release notes of an available update', async ({ page }) => {
