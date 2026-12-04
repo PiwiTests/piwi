@@ -107,3 +107,15 @@ export function childFrameTag(frame: ChildFrame): string {
   const url = frame.url === null ? '' : ` ${FRAME_URL_ATTR}="${encodeFrameAttr(frame.url)}"`;
   return `<iframe${frame.attrs}${url} ${FRAME_HTML_ATTR}="${encodeFrameAttr(frame.html)}">`;
 }
+
+/**
+ * `html` for a reader of its text, such as a language model: each child frame's document written inside the iframe
+ * that shows it, its own frames the same way, and its address as the iframe's `src`, so the page reads as one. Not a
+ * document a browser shows. Pure.
+ */
+export function childFramesAsText(html: string): string {
+  return replaceChildFrames(html, (frame) => {
+    const src = frame.url === null ? '' : ` src="${encodeFrameAttr(frame.url)}"`;
+    return `<iframe${frame.attrs}${src}>${childFramesAsText(frame.html)}`;
+  });
+}

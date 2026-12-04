@@ -2,7 +2,7 @@
 /**
  * The trace view's page pane: the selected action's page as the trace captured it, as a **Screenshot**, its **DOM**
  * (rendered read-only, nothing of the page run) or its **Accessibility tree**, **Before** it, at its input (**Action**)
- * or **After** it. At its input, the screenshot marks the element the action acted on and the point it clicked. **Pick
+ * or **After** it; or the execution's **Video**, seeked to the action's start or end. At its input, the screenshot marks the element the action acted on and the point it clicked. **Pick
  * a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the screenshot alone; **Copy
  * tree** copies the tree. While another action is previewed (its row under the pointer), the pane shows that action's
  * page and names it. Above the page: its address at the moment shown and, in a trace of several pages, the pages open
@@ -12,7 +12,7 @@
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModel, TraceModelAction } from '~~/types/api';
-import type { SnapshotDocument, TracePageView, TraceSource } from '~/utils/trace-source';
+import type { SnapshotDocument, TracePageView, TraceSource, TraceVideo } from '~/utils/trace-source';
 import type { DomSnapshotMoment } from '~/composables/useDomSnapshot';
 import type { LightboxImage } from '~/utils/lightbox';
 import { snapshotTabDocument } from '~/utils/snapshot-tab';
@@ -33,6 +33,8 @@ const props = defineProps<{
   views: readonly TracePageView[];
   /** The view chosen; the DOM, else the first view the trace holds, when none is or the trace holds none of it. */
   view?: TracePageView | null;
+  /** The video the execution recorded, which the `video` view plays. */
+  video?: TraceVideo | null;
   /** The page's viewport as the trace recorded it; the frame fills the stage when unknown. */
   viewport: { width: number; height: number } | null;
   /** The trace's pages, contexts, actions and events: the page's address and the pages open beside it read from them. */
@@ -52,8 +54,20 @@ const emit = defineEmits<{
   locatable: [locatable: Locatable];
 }>();
 
-const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
-const NOUNS: Record<TracePageView, string> = { screenshot: 'screenshot', dom: 'page', aria: 'accessibility tree' };
+const VIEW_LABELS: Record<TracePageView, string> = {
+  screenshot: 'Screenshot',
+  dom: 'DOM',
+  aria: 'Accessibility tree',
+  video: 'Video',
+};
+const NOUNS: Record<TracePageView, string> = {
+  screenshot: 'screenshot',
+  dom: 'page',
+  aria: 'accessibility tree',
+  video: 'video',
+};
+/** The video shows the page as the action starts (`before`) and as it ends (`after`): it has no input moment of its own. */
+const VIDEO_PHASES: SnapshotPhase[] = ['before', 'after'];
 /** How the picker names the moment, before the action's title. */
 const PICKER_WORDS: Record<SnapshotPhase, string> = { before: 'before', action: 'at the input of', after: 'after' };
 const MOMENT_WORDS: Record<SnapshotPhase, string> = {
@@ -78,6 +92,7 @@ const view = computed<TracePageView>(() => {
 const available = computed<SnapshotPhase[]>(() => {
   const has = props.action?.has;
   if (!has) return [];
+  if (view.value === 'video') return props.video ? VIDEO_PHASES : [];
   if (view.value === 'screenshot') return has.screen;
   if (view.value === 'aria') return has.aria;
   return has.dom;
@@ -109,7 +124,7 @@ watch(
     tree.value = null;
     failed.value = false;
     loading.value = false;
-    if (!id || !available.value.includes(phase)) return;
+    if (!id || !available.value.includes(phase) || kind === 'video') return;
     loading.value = true;
     try {
       if (kind === 'dom') {
@@ -168,6 +183,46 @@ const targetMarks = computed(() => {
       : null,
     point: point ? { left: percent(point.x, vp.width), top: percent(point.y, vp.height) } : null,
   };
+});
+
+// ── The execution's video, seeked to the moment shown ────────────────────────
+const videoEl = ref<HTMLVideoElement | null>(null);
+/** Where the moment shown is in the video, in seconds, before its start when negative; null without a video or an action. */
+const videoAt = computed<number | null>(() => {
+  if (view.value !== 'video' || !props.video || !props.action) return null;
+  return (momentOf(props.action, shown.value) - props.video.startMs) / 1000;
+});
+/** The video's length, once it loaded: a moment past it shows its last frame, and says so. */
+const videoLength = ref<number | null>(null);
+watch(
+  () => props.video?.src,
+  () => (videoLength.value = null),
+);
+function seekVideo(): void {
+  const el = videoEl.value;
+  // Before its metadata the video has no time to seek to: `loadedmetadata` seeks it then.
+  if (!el || videoAt.value === null || el.readyState < 1) return;
+  const length = Number.isFinite(el.duration) ? el.duration : null;
+  videoLength.value = length;
+  el.pause();
+  const at = Math.max(0, videoAt.value);
+  el.currentTime = length === null ? at : Math.min(at, length);
+}
+watch(videoAt, seekVideo, { flush: 'post' });
+/** `0:04.2`: a moment in the video, as its controls show it, to a tenth of a second. */
+function videoTime(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}:${(seconds - minutes * 60).toFixed(1).padStart(4, '0')}`;
+}
+const videoNote = computed(() => {
+  const at = videoAt.value;
+  if (at === null) return null;
+  const moment = shown.value === 'after' ? 'this action ended' : 'this action started';
+  if (at < 0) return `The video starts after ${moment}: it shows its first frame.`;
+  if (videoLength.value !== null && at > videoLength.value) {
+    return `The video ends before ${moment}: it shows its last frame, at ${videoTime(videoLength.value)}.`;
+  }
+  return `At ${videoTime(at)} in the video, as ${moment}.`;
 });
 
 // ── The page's address and the pages open beside it ─────────────────────────
@@ -430,6 +485,24 @@ const { copy, copied } = useCopy();
       >
         <MarkdownPreview :text="'```yaml\n' + tree + '\n```'" />
       </div>
+      <template v-else-if="view === 'video' && video && action">
+        <div
+          class="flex items-center justify-center overflow-hidden rounded-md border border-default bg-black sm:min-h-0 sm:flex-1 sm:[container-type:size]"
+        >
+          <video
+            ref="videoEl"
+            :src="video.src"
+            controls
+            muted
+            preload="auto"
+            :aria-label="shownTitle"
+            class="block w-full max-sm:max-h-[28rem] sm:max-h-[calc(100cqh-2px)] sm:w-auto sm:max-w-full"
+            data-testid="trace-video"
+            @loadedmetadata="seekVideo"
+          />
+        </div>
+        <p v-if="videoNote" class="text-xs text-muted" data-testid="trace-video-moment">{{ videoNote }}</p>
+      </template>
       <LoadingState v-else-if="loading" :text="`Loading the ${NOUNS[view]}…`" />
       <EmptyState v-else :text="empty" />
     </div>

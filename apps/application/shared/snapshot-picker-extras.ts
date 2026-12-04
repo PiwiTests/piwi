@@ -242,6 +242,90 @@ export function installSnapshotPickerExtras() {
   } catch (err) {
     /* height stays at the recorded viewport */
   }
+
+  // ── A child frame's pointer (`relayFramePointer`): the picker sees it on the iframe, which a click picks, and a note
+  // says so. ────
+  var frameNote = null;
+  function hideFrameNote() {
+    if (frameNote && frameNote.parentNode) frameNote.parentNode.removeChild(frameNote);
+    frameNote = null;
+  }
+  function showFrameNote(frame) {
+    var r = frame.getBoundingClientRect();
+    if (!frameNote) {
+      frameNote = doc.createElement('div');
+      frameNote.__piwiHint = true;
+      frameNote.setAttribute('role', 'status');
+      frameNote.setAttribute('data-piwi-frame-note', '');
+      frameNote.textContent = 'Inside a frame: a click picks the frame itself.';
+      frameNote.style.cssText =
+        'all:initial;position:fixed;pointer-events:none;z-index:' +
+        (Z + 2) +
+        ';font:12px/1.4 system-ui,sans-serif;color:#fff;background:#3b0764;padding:2px 6px;border-radius:4px;';
+      doc.body.appendChild(frameNote);
+    }
+    frameNote.style.left = Math.max(0, r.left) + 'px';
+    frameNote.style.top = Math.max(0, r.top - 22) + 'px';
+  }
+  g.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || data.type !== 'piwiFramePointer' || (data.event !== 'mousemove' && data.event !== 'click')) return;
+    var frames = doc.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      if (frames[i].contentWindow !== event.source) continue;
+      var r = frames[i].getBoundingClientRect();
+      var x = r.left + (Number(data.x) || 0);
+      var y = r.top + (Number(data.y) || 0);
+      showFrameNote(frames[i]);
+      frames[i].dispatchEvent(
+        new MouseEvent(data.event, { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y }),
+      );
+      return;
+    }
+  });
+  doc.addEventListener(
+    'mousemove',
+    function (event) {
+      if (!event.target || event.target.tagName !== 'IFRAME') hideFrameNote();
+    },
+    true,
+  );
+}
+
+/**
+ * A child frame's pointer, told to its parent as `piwiFramePointer` (a move or a click, where in the frame), and its own
+ * child frames' told on in its parent's terms: the picker of the page sees each on the iframe that holds it. Serialized
+ * with `String(...)`, never run in this module.
+ */
+export function relayFramePointer() {
+  var tell = function (type, x, y) {
+    parent.postMessage({ type: 'piwiFramePointer', event: type, x: x, y: y }, '*');
+  };
+  document.addEventListener(
+    'mousemove',
+    function (event) {
+      tell('mousemove', event.clientX, event.clientY);
+    },
+    true,
+  );
+  document.addEventListener(
+    'click',
+    function (event) {
+      tell('click', event.clientX, event.clientY);
+    },
+    true,
+  );
+  addEventListener('message', function (event) {
+    var data = event.data;
+    if (!data || data.type !== 'piwiFramePointer') return;
+    var frames = document.querySelectorAll('iframe');
+    for (var i = 0; i < frames.length; i++) {
+      if (frames[i].contentWindow !== event.source) continue;
+      var r = frames[i].getBoundingClientRect();
+      tell(data.event, r.left + (Number(data.x) || 0), r.top + (Number(data.y) || 0));
+      return;
+    }
+  });
 }
 
 /**

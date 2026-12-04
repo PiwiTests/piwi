@@ -1077,6 +1077,8 @@ export interface TraceAssertion {
 export interface TraceActionAttachment {
   name: string;
   contentType: string;
+  /** The body the trace keeps, by its name in the trace (`attachments/<sha1>`); absent when it keeps none. */
+  sha1?: string;
 }
 
 /** One request from the trace's HAR-like network stream (headers masked server-side). */

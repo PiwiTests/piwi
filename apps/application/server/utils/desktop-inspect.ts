@@ -780,7 +780,8 @@ export class DesktopTraceReader {
 
   /**
    * A snapshot of any frame: numbered in its frame and kept for its chain, what its secret fields hold learned
-   * (`learnSecrets`) before anything of it is let go; of a page's main frame, queued to be kept.
+   * (`learnSecrets`) before anything of it is let go, then queued to be kept: a page's main frame's as a page its
+   * watches hear of, a child frame's for the iframe that shows it. A child frame's chain stops unheard.
    */
   private takeSnapshot(line: string): void {
     let snapshot: Record<string, unknown>;
@@ -806,12 +807,9 @@ export class DesktopTraceReader {
     const readable = this.learnSecrets(frameId, index, snapshot.html);
     const full = isFullSnapshot(snapshot.html);
     const chained = this.keepInChain(frame, index, full, snapshot, line.length);
-    if (!main) {
-      if (!readable) this.stopPage(pageId);
-      return;
-    }
+    if (!main && !readable) return this.stopPage(pageId);
     if (full) {
-      // The page navigated: its main frame's snapshots before it are not kept, and its chain starts again.
+      // The frame navigated: its snapshots before it are not kept, and its chain starts again.
       this.queue.dropFrame(frameId);
       frame.stopped = false;
     }
@@ -829,7 +827,7 @@ export class DesktopTraceReader {
     const step = this.calls.get(callId)?.step ?? callId;
     chained.holders++;
     queue.push({
-      fields: { call: step, phase, page: pageId, frame: frameId, main: true, full, index, at },
+      fields: { call: step, phase, page: pageId, frame: frameId, main, full, index, at },
       callId,
       read: chained,
       bytes: line.length,

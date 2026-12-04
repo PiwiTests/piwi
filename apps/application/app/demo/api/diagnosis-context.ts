@@ -42,6 +42,7 @@ import { healingNotApplicableMarkdown } from '#shared/locator-resolution';
 import { getEnvironmentDiff } from '~~/server/utils/environment-diff';
 import { renderEnvironmentDiffMarkdown } from '#shared/environment-diff';
 import { apiGetDemoDomSnapshot } from './dom-snapshot';
+import { domSnapshotSectionMarkdown } from '~~/server/utils/dom-snapshot-render';
 import { apiGetDemoTraceStacks, apiGetDemoTraceNetwork, apiGetDemoTraceNetworkBody } from './trace-insights';
 import {
   formatTraceCallStackSection,
@@ -737,17 +738,18 @@ async function assemble(
     }
 
     // DOM snapshot from trace — parsed in-browser from the committed demo trace
-    const domSnap = (await apiGetDemoDomSnapshot(rep.id, undefined, false)) as {
+    const domSnap = (await apiGetDemoDomSnapshot(rep.id, undefined, false, true)) as {
       status: string;
       html?: string;
       snapshotName?: string;
+      truncated?: boolean;
     };
     if (domSnap.status === 'ok' && domSnap.html) {
       push(
         section(
           'domSnapshot',
           'DOM Snapshot (from Trace)',
-          `## DOM Snapshot (failure time, from trace)\nSanitized HTML of the page as Playwright recorded it around the failing action (trace snapshot \`${domSnap.snapshotName}\`) — field values as typed, password fields masked, handlers and script bodies removed; \`data-piwi-target\` marks the element the action targeted:\n\`\`\`html\n${domSnap.html}\n\`\`\``,
+          domSnapshotSectionMarkdown(domSnap.html, domSnap.snapshotName, domSnap.truncated),
         ),
       );
       coverage = {

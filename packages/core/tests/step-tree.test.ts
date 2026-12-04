@@ -187,6 +187,35 @@ describe('failingStepIndex', () => {
     );
   });
 
+  test('is the error that ended the test after a failed soft assertion, and the soft one when the body went on', () => {
+    const soft = {
+      title: 'Expect "soft toHaveText"',
+      category: 'expect',
+      depth: 0,
+      startTime: 100,
+      duration: 50,
+      failed: true,
+      error: { message: 'Error: soft one' },
+    };
+    const click = { title: 'Click', category: 'pw:api', depth: 0, startTime: 160, duration: 10 };
+    const hard = {
+      title: 'Expect "toBeEnabled"',
+      category: 'expect',
+      depth: 0,
+      startTime: 180,
+      duration: 500,
+      failed: true,
+      error: { message: 'Error: hard one' },
+    };
+    const teardown = { title: 'After Hooks', category: 'hook', depth: 0, startTime: 700, duration: 20 };
+    const text = 'Error: soft one\n---\nError: hard one';
+    expect(failingStepIndex([soft, click, hard, teardown], undefined, text)).toBe(2);
+    expect(failingStepIndex([soft, click, hard, teardown])).toBe(2);
+    // A step of the body after the last failure: no error ended the test there.
+    const later = { title: 'Click', category: 'pw:api', depth: 0, startTime: 690, duration: 5 };
+    expect(failingStepIndex([soft, click, hard, later, teardown], undefined, text)).toBe(0);
+  });
+
   test.each(storedShapes(teardownAfterBodyFailure))(
     'stays on the test body when the teardown fails after it (%s)',
     (_, steps) => {

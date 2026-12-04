@@ -20,8 +20,15 @@ const TRACED = { title: 'evidence — the order cannot be paid', location: 'test
 const UNTRACED = { title: 'evidence — the cart opens', location: 'tests/evidence.spec.mjs:80:1', retries: 0 };
 const PASSED = { title: 'evidence — the framed form fills', location: 'tests/frames.spec.mjs:5:1', retries: 0 };
 const SCREENS = { title: 'evidence — the payment is refused', location: 'tests/pay.spec.mjs:5:1', retries: 0 };
+const VIDEOED = { title: 'evidence — the order is filmed', location: 'tests/evidence.spec.mjs:140:1', retries: 0 };
+/** A recorded video, which the trace view plays as one more view of the page. */
+const VIDEO = readFileSync(fileURLToPath(new URL('../public/demo/videos/address-save.webm', import.meta.url)));
+/** When `TRACE`'s test started (its runner's `wallTime`): the video starts with it. */
+const TRACE_STARTED_AT = 1_796_241_128_889;
 const SOFT = 'the mocked price';
 const HARD = `Expect "toBeEnabled" getByRole('button', { name: 'Pay now' })`;
+/** What `TRACE`'s step attached as `form-state`, which the trace alone keeps. */
+const FORM_STATE = 'filled';
 
 test.describe('Trace view', () => {
   test.describe.configure({ mode: 'serial' });
@@ -30,6 +37,7 @@ test.describe('Trace view', () => {
   let untracedId: number;
   let passedId: number;
   let screensId: number;
+  let videoedId: number;
 
   test.beforeAll(async ({ request }) => {
     const passedAt = Date.now() - 5000;
@@ -85,6 +93,14 @@ test.describe('Trace view', () => {
           { type: 'complete', ...SCREENS, status: 'failed', duration: 900, error: 'Error: the payment is refused' },
           {
             type: 'complete',
+            ...VIDEOED,
+            status: 'failed',
+            duration: 2000,
+            startedAt: TRACE_STARTED_AT,
+            error: "Error: expect(locator).toBeEnabled() failed\n\nLocator: getByRole('button', { name: 'Pay now' })",
+          },
+          {
+            type: 'complete',
             ...PASSED,
             status: 'passed',
             duration: 700,
@@ -99,12 +115,19 @@ test.describe('Trace view', () => {
         ],
       },
     });
-    const uploadTrace = async (testCase: typeof TRACED, trace: Buffer): Promise<number> => {
+    const uploadTrace = async (testCase: typeof TRACED, trace: Buffer, video?: Buffer): Promise<number> => {
       const form = new FormData();
       form.set('streamToken', streamToken);
       form.set('testCase', JSON.stringify(testCase));
       form.set('trace_hash', createHash('sha256').update(trace).digest('hex'));
       form.append('trace', new Blob([new Uint8Array(trace)], { type: 'application/zip' }), 'trace.zip');
+      if (video) {
+        form.set(
+          'attach_meta',
+          JSON.stringify([{ name: 'video', contentType: 'video/webm', originalName: 'video.webm' }]),
+        );
+        form.append('attach_file', new Blob([new Uint8Array(video)], { type: 'video/webm' }), 'video.webm');
+      }
       const upload = await request.post(`/api/test-runs/${runId}/case-files`, { multipart: form });
       expect(upload.ok()).toBeTruthy();
       return (await upload.json()).executionId;
@@ -112,6 +135,7 @@ test.describe('Trace view', () => {
     tracedId = await uploadTrace(TRACED, TRACE);
     passedId = await uploadTrace(PASSED, PASSED_TRACE);
     screensId = await uploadTrace(SCREENS, SCREENS_TRACE);
+    videoedId = await uploadTrace(VIDEOED, TRACE, VIDEO);
     const run = (await (await request.get(`/api/test-runs/${runId}`)).json()) as {
       testCases: Array<{ executionId: number; title: string }>;
     };
@@ -121,7 +145,7 @@ test.describe('Trace view', () => {
       data: {
         streamToken,
         status: 'failed',
-        totalTests: 4,
+        totalTests: 5,
         resourceReport: {
           v: 1,
           findings: [],
@@ -150,27 +174,21 @@ test.describe('Trace view', () => {
     await expect(viewer).toHaveAttribute('href', /\/trace-viewer\/\?trace=/);
     await page.keyboard.press('Escape');
     await page.locator('[data-tour="open-trace"]').getByRole('link', { name: 'Open trace' }).click();
-    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace$`));
-    await expect(page.getByRole('treeitem', { selected: true })).toContainText(SOFT);
+    await expect(page).toHaveURL(new RegExp(`/test-run-cases/${tracedId}/trace(\\?|$)`));
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(HARD);
   });
 
-  test('opens on the first failed action, the error Playwright reports, and steps between the failed actions', async ({
+  test('opens on the error that ended the test after a failed soft assertion, and steps between the failed actions', async ({
     page,
   }) => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
     const selected = page.getByRole('treeitem', { selected: true });
-    await expect(selected).toContainText(SOFT);
-    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
-    await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
-    // The axis marks the failure and reads every time from it.
-    await expect(page.locator('[data-shot="trace-view-axis"]').getByTestId('timeline-failure-line')).toHaveCount(1);
-    // The soft assertion captured no page: the view says so rather than showing another moment's.
-    await expect(page.getByText('The trace captured no page after this action.')).toBeVisible();
-
-    await page.getByRole('button', { name: 'Next failed action' }).click();
     await expect(selected).toContainText(HARD);
     await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 2 of 2');
+    await expect(page.getByTestId('trace-call-title')).toHaveText(HARD);
+    // The axis marks the failure and reads every time from it.
+    await expect(page.locator('[data-shot="trace-view-axis"]').getByTestId('timeline-failure-line')).toHaveCount(1);
     const frame = page.locator('[data-shot="trace-action-page"] iframe');
     await expect(frame).toHaveAttribute('src', /callId=iqbw%40198&phase=after&exact=1/);
     await page.getByRole('button', { name: 'Before' }).click();
@@ -178,8 +196,11 @@ test.describe('Trace view', () => {
     await page.getByRole('tab', { name: /^Log/ }).click();
     await expect(page.getByTestId('trace-call-log')).toContainText('toBeEnabled');
 
+    // The next failure wraps round to the soft assertion, which captured no page: the view says so.
     await page.getByRole('button', { name: 'Next failed action' }).click();
     await expect(selected).toContainText(SOFT);
+    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
+    await expect(page.getByText(/^The trace captured no page (before|after) this action\.$/)).toBeVisible();
   });
 
   test('the page shows as a screenshot, a DOM or a tree, before, at the input of or after the action', async ({
@@ -378,6 +399,16 @@ test.describe('Trace view', () => {
     await tab('Attachments').click();
     await expect(details.getByText('form-state', { exact: true })).toBeVisible();
     await expect(details.getByText('Kept in the trace only')).toBeVisible();
+    // Its body opens from the trace, served as plain text.
+    const href = await details.getByRole('link', { name: 'Open' }).getAttribute('href');
+    expect(href).toMatch(/\/trace-attachment\?sha1=c3b0c04f6922bcd08e18859670facf5fd71a6b6b$/);
+    const body = await page.request.get(href!);
+    expect(body.headers()).toMatchObject({
+      'content-type': 'text/plain; charset=utf-8',
+      'content-disposition': 'inline',
+      'x-content-type-options': 'nosniff',
+    });
+    expect(await body.text()).toBe(FORM_STATE);
 
     // What recorded the trace.
     await tab('Metadata').click();
@@ -531,8 +562,10 @@ test.describe('Trace view', () => {
     await waitForHydration(page);
     const list = page.getByRole('tree', { name: 'Actions' });
     const selected = page.getByRole('treeitem', { selected: true });
-    await expect(selected).toContainText(SOFT);
+    await expect(selected).toContainText(HARD);
     await list.focus();
+    await page.keyboard.press('ArrowUp');
+    await expect(selected).toContainText(SOFT);
     await page.keyboard.press('ArrowDown');
     await expect(selected).toContainText(HARD);
     // The hooks start folded, each saying how long it ran outside what it holds; Right unfolds one, Left folds it.
@@ -578,7 +611,7 @@ test.describe('Trace view', () => {
     await expect(page.getByText('This execution kept no trace.', { exact: false })).toHaveCount(0);
     refuse = false;
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect(page.getByRole('treeitem', { selected: true })).toContainText(SOFT);
+    await expect(page.getByRole('treeitem', { selected: true })).toContainText(HARD);
   });
 
   test('a passing execution opens its trace view too: times read from its start, and no failure is marked', async ({
@@ -615,6 +648,7 @@ test.describe('Trace view', () => {
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
     const selected = page.getByRole('treeitem', { selected: true });
+    await page.getByRole('button', { name: 'Previous failed action' }).click();
     await expect(selected).toContainText(SOFT);
     await expect(page).toHaveURL(/action=/);
     const address = page.url();
@@ -759,6 +793,30 @@ test.describe('Trace view', () => {
     await expect(pane.getByText('The box marks the element the action acted on.')).toBeVisible();
   });
 
+  test("the execution's video is one more view, seeked to the moment the action started or ended", async ({ page }) => {
+    await page.goto(`/test-run-cases/${videoedId}/trace?view=video`);
+    const video = page.getByTestId('trace-video');
+    await expect(video).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Video', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    // The video has no moment at the action's input: Before and After alone.
+    await expect(page.getByRole('button', { name: 'Action', exact: true })).toBeDisabled();
+    await page.getByRole('treeitem', { name: /Before Hooks/ }).click();
+    await page.getByRole('button', { name: 'Before', exact: true }).click();
+    const moment = page.getByTestId('trace-video-moment');
+    await expect(moment).toHaveText('At 0:00.0 in the video, as this action started.');
+    await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeLessThan(0.1);
+    await page.getByRole('button', { name: 'After', exact: true }).click();
+    await expect(moment).toHaveText(
+      /^(At \d:\d\d\.\d in the video, as this action ended|The video ends before this action ended: .*)\.$/,
+    );
+    const shown = (await moment.textContent())!;
+    const at = /^At (\d):(\d\d\.\d)/.exec(shown);
+    if (at) {
+      const seconds = Number(at[1]) * 60 + Number(at[2]);
+      await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeCloseTo(seconds, 0);
+    }
+  });
+
   test('an execution with no trace says so', async ({ page }) => {
     await page.goto(`/test-run-cases/${untracedId}/trace`);
     await waitForHydration(page);
@@ -769,9 +827,8 @@ test.describe('Trace view', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/test-run-cases/${tracedId}/trace`);
     await waitForHydration(page);
-    await expect(page.getByTestId('trace-call-title')).toHaveText(SOFT);
     // The failure that ended the test has a page: its frame is the widest thing the view holds.
-    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await expect(page.getByTestId('trace-call-title')).toHaveText(HARD);
     await expect(page.locator('[data-shot="trace-action-page"] iframe')).toBeVisible();
     await expect(page.getByRole('link', { name: "Playwright's trace viewer" })).toBeVisible();
     const overflow = await page.evaluate(() => {

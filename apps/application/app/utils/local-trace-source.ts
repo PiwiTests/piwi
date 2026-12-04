@@ -113,6 +113,7 @@ export function archiveTraceSource(archive: TraceArchive): ArchiveTraceSource {
       return frames;
     },
     image: (name) => urls.get(name) ?? '',
+    attachment: () => null,
     async network(): Promise<TraceNetworkResponse> {
       const socketMessages = await readSocketMessages(archive.network, archive.readResource);
       return buildTraceNetwork(parsed, archive.network, { socketMessages });

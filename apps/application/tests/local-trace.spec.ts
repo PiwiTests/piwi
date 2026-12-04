@@ -30,9 +30,8 @@ test.describe('A local trace file', () => {
     await expect(page.getByTestId('local-trace-failure')).toContainText('could not be read as a Playwright trace');
 
     await page.getByTestId('local-trace-input').setInputFiles(TRACE);
-    // It opens on the first failed action, as a stored trace does.
-    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
-    await page.getByRole('button', { name: 'Next failed action' }).click();
+    // It opens on the error that ended the test, as a stored trace does.
+    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 2 of 2');
     await expect(page.getByTestId('trace-call-title')).toHaveText(HARD);
 
     // The page, rendered inline from the file.
@@ -54,10 +53,10 @@ test.describe('A local trace file', () => {
     );
     expect(sent.filter((r) => !r.includes('/__nuxt') && !r.includes('/_nuxt'))).toEqual([]);
 
-    // Another file opens on its own first failure, not on the action chosen in the one before.
+    // Another file opens on its own failure, not on the action chosen in the one before.
     await expect(page).toHaveURL(/[?&]action=/);
     await page.getByTestId('local-trace-input').setInputFiles(TRACE);
-    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 1 of 2');
+    await expect(page.getByTestId('trace-failure-place')).toHaveText('Failure 2 of 2');
 
     await page.getByTestId('local-trace-import').click();
     await page.getByRole('menuitem', { name: PROJECT.LOCAL_TRACE }).click();

@@ -237,6 +237,7 @@ import {
   apiGetDemoTraceSnapshots,
   apiGetDemoTraceSnapshot,
   apiGetDemoTraceFrames,
+  apiGetDemoTraceAttachment,
   apiGetDemoTraceFrame,
 } from './trace-insights';
 import {
@@ -3130,6 +3131,14 @@ const routes: RouteEntry[] = [
     handler: async (m, _b, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'execution', +m[1]!);
       return apiGetDemoTraceFrames(+m[1]!);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-run-cases\/(\d+)\/trace-attachment$/,
+    handler: async (m, _body, query, ctx) => {
+      await assertDemoEntityScope(ctx, 'execution', +m[1]!);
+      return apiGetDemoTraceAttachment(+m[1]!, query);
     },
   },
   {

@@ -8,14 +8,15 @@ The trace view is a **new tool beside the Timeline, not a replacement for it**. 
 The Timeline tab stays the summary of an execution, and the two share their components and their list of actions
 (section 6.3).
 
-**Status.** Proposed 2026-12-01, revised 2026-12-02 and 2026-12-03. Built: the three defects and the format watch of Phase 0, all but
-three pieces of B2. B1 reads a 1.63+ trace's `src/` entries into the full call stack, B2 renders each iframe's own
+**Status.** Proposed 2026-12-01, revised 2026-12-02, 2026-12-03 and 2026-12-04. Built: the three defects and the
+format watch of Phase 0. B1 reads a 1.63+ trace's `src/` entries into the full call stack, B2 renders each iframe's own
 snapshot inside its page (the read-only and picker frames, and the demo), B3 names an action by its recorded title, and
 F1 lists every part of a trace as read or ignored (`TRACE_FORMAT`), checked against a trace recorded with the
 workspace's Playwright. That trace showed that from Playwright 1.65 a library call shares the id of the runner action it
-ran for: the parser links the two, and every lookup of the action that captured the page takes the library call. Not yet
-built of B2: the picker's message for a pick inside an iframe, and child frames in live Inspect and the AI context.
-Built of Phase 1: T1, the trace model (section 6.1) with its two routes, `trace-model` and `trace-action`, and the
+ran for: the parser links the two, and every lookup of the action that captured the page takes the library call. B2
+also renders child frames in live **Inspect** (the instance's and the desktop app's, each frame's snapshot of the same
+moment or its last before it) and writes them inside their `<iframe>` in the AI context's DOM section; in the snapshot
+picker, the pointer inside a frame outlines the frame, a note says a click picks it, and a click does. Built of Phase 1: T1, the trace model (section 6.1) with its two routes, `trace-model` and `trace-action`, and the
 demo's handlers; G1 was already built before this plan (the reporter's and the parser's `pageerror` entries, shown as a
 page error, cited by a clue). G2: the facts of an action's call log (`callLogFacts`: for a call that failed, the
 element's last state and the value an assertion received; the element it resolved to, the retries, what took its pointer
@@ -49,7 +50,8 @@ trace viewer. T4: the page pane shows the selected action's page as its screensh
 before it, at its input or after it; the trace's captures at an input are kept apart from the page after the action
 (`has.aria`, `has.screen`, `trace-snapshot?phase=action`). **Pick a locator** opens the snapshot picker on the DOM
 shown, **Open in a new tab** opens the page or the screenshot alone, and the moment control is live **Inspect**'s
-(`SnapshotMomentControl`). Left from T4: the execution's video as one more view. G3: the DOM routes render an action's
+(`SnapshotMomentControl`). The execution's video is one more view, seeked to where the action started or ended on the
+Video tab's clock (`videoTimingMap`), and says when the moment falls outside it. G3: the DOM routes render an action's
 page at its input (`phase=action`, the trace's `action@` or, before 1.63, `input@` snapshot), so every view of the pane
 has all three moments. T5: the details under the page follow the selection in tabs: **Call**, **Log** (the call log
 under its facts), **Console** (messages, page errors and the test's output, from the trace model), **Network**,
@@ -63,8 +65,10 @@ Console). Clues, citations and share links naming an action are X16's. T7: an ex
 view and its axis too, every time counted from the test's start, with no failure marked. G5: the trace model lists
 the attachments each action made; the list marks them, and **Attachments** shows an action's with those of the steps
 under it, an image or a short text in place and a screenshot assertion's images compared (diff, side by side, slider),
-read from the execution's files; one the trace alone keeps says so, its body not yet served (question 5 stays open
-for the Timeline without a trace). G10: at an action's input, the screenshot boxes the element it acted on and dots
+read from the execution's files, else from the trace: `trace-attachment` serves a body the trace keeps
+(`attachments/<sha1>`, which the model lists as `sha1`), a raster image as itself, a text as `text/plain`, anything else
+as a download, 32 MB at most; one the trace alone keeps says so. Per step, attachments are read from the trace only
+(decision of 2026-12-04). G10: at an action's input, the screenshot boxes the element it acted on and dots
 the point it clicked, from the trace's `input` event (Playwright 1.63 and later); the Timeline's screencast frames, which
 open without the trace model, carry neither; in the DOM, a box marks the element an action acted on. The page pane
 previews the page of the action under the pointer, in the list or on the axis, without changing the selection, and the
@@ -112,12 +116,19 @@ live view (`trace-lines`, cleaned as Inspect's pages are, 16 MB a test), and the
 memory with the desktop app's builders (`running-trace.ts`, `live-trace-lines.ts`). T10: a ZIP export
 carries each trace's trace view beside its archive, one HTML file that opens with no network and runs no script of
 its own (`trace-page.ts`): the actions, each call, and the page at each moment in a sandboxed frame; the screencast
-and the requests stay in the archive. Everything else is to build. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
+and the requests stay in the archive. Phase 5 is built. Built on 2026-12-04: the action list folds an action's children
+(the before and after hooks folded at first, unless one failed), a folded action showing its own time beside its
+duration; the panes resize by their handles (the list's width, the page's height), and from `lg` up the view fills the
+panel, each pane scrolling inside it; and the views open on the error that ended the test, not on a soft assertion that
+failed before it (`failingStepIndex` in core, `failingActionId` in the trace model), the soft one a step away. Phase 6
+is R1 alone: the bundled trace viewer stays as a fallback (section 9). To build: the items of section 8 not built yet,
+X14 as a clue rule among them; X2 is dropped. Supersedes the plan of 2026-11-24 (_Trace evidence: closing the gaps_): its items keep their identifiers (B1,
 B2, G1 to G13) and new ones are added. The revision of 2026-12-02 states what happens to the Timeline (section 6.3),
 measures parity on the trace view page (sections 5 and 9), gives the Timeline and the trace view one action list (T12),
 adds the items built on the rest of Piwi's data (X10 to X16) and records four decisions (section 14); that of
 2026-12-03 adds Phase 2b, what the trace records with a time and no view shows yet on the axis (G15 to G17, T13, T14),
-and X17. The defects'
+and X17; that of 2026-12-04 records the six decisions left open (section 14) and brings section 5 to the trace view
+page as it is. The defects'
 issues: B1 [#1727](https://github.com/PiwiTests/piwi/issues/1727), B2
 [#1728](https://github.com/PiwiTests/piwi/issues/1728), B3 [#1729](https://github.com/PiwiTests/piwi/issues/1729).
 
@@ -237,62 +248,59 @@ between them (T3); whether the anchor should be the error that ended the test is
 
 ## 5. Parity with the trace viewer
 
-Every feature of the 1.64.1 trace viewer, and where Piwi stands. **Yes**: available. **Part**: partly. **No**: missing.
-
-The **Piwi today** column says where Piwi had a feature on 2026-12-02, anywhere, most often on the Timeline tab or the
-failing step's evidence; the Status paragraph says what has been built since. That is not parity: the retirement gate
-(section 9) counts a row only once the **trace view page** has the feature, for any action. A row marked **Yes** here
-still needs its item (T3, T4, T5) to count.
+Every feature of the 1.64.1 trace viewer, and where the **trace view page** stands on 2026-12-04, for any action: a
+feature only the Timeline tab or the failing step's evidence has does not count. **Yes**: available. **Part**: partly. The **Item** column names
+what built it.
 
 ### Opening a trace
 
-| Trace viewer                                    | Piwi today                                                 | Item |
+| Trace viewer                                    | Trace view page                                            | Item |
 | ----------------------------------------------- | ---------------------------------------------------------- | ---- |
-| A stored trace                                  | Yes, through the bundled trace viewer                      | T3   |
+| A stored trace                                  | Yes: **Open trace**                                        | T3   |
 | A local file, by drag and drop or a file picker | Yes, read in the browser; **Import** keeps it in a project | T8   |
 | A running test's trace (live)                   | Yes: the desktop app's lanes and the run page's workers    | T9   |
 | Several trace files of one test merged          | Yes (multi-file traces are parsed together)                |      |
 
 ### Actions and time
 
-| Trace viewer                                              | Piwi today                                          | Item   |
-| --------------------------------------------------------- | --------------------------------------------------- | ------ |
-| Tree of every action with duration and error marks        | Yes, from the reporter's steps (**Timeline** table) | T1, T3 |
-| Attachment mark on the action that attached               | No                                                  | G5     |
-| **Filter actions** by text                                | No (filter by item type and by time window)         | T3     |
-| Previous and next action, arrow keys                      | No                                                  | T3     |
-| Screencast strip on a time axis, with hover               | Yes (**Screen** lane)                               |        |
-| Select a time range to filter every tab                   | Yes on the Timeline tab; not shared with other tabs | T5     |
-| **Metadata** tab: time, browser, config, viewport, counts | Part: from the capture fixtures only                | G12    |
+| Trace viewer                                              | Trace view page                                                       | Item   |
+| --------------------------------------------------------- | --------------------------------------------------------------------- | ------ |
+| Tree of every action with duration and error marks        | Yes, foldable, a folded action's own time shown                       | T1, T3 |
+| Attachment mark on the action that attached               | Yes                                                                   | G5     |
+| **Filter actions** by text                                | Yes                                                                   | T3     |
+| Previous and next action, arrow keys                      | Yes, and the previous and next failed action                          | T3     |
+| Screencast strip on a time axis, with hover               | Yes (the axis's **Screen** lane; any mark previews its page)          | T13    |
+| Select a time range to filter every tab                   | Yes for **Console** and **Network** (the range the axis is zoomed on) | T5     |
+| **Metadata** tab: time, browser, config, viewport, counts | Yes                                                                   | G12    |
 
 ### The page
 
-| Trace viewer                                            | Piwi today                                                             | Item |
-| ------------------------------------------------------- | ---------------------------------------------------------------------- | ---- |
-| DOM snapshot of any action: **Action / Before / After** | Part: failing step only (before, after); all three in live **Inspect** | G3   |
-| Click point and target highlight in the snapshot        | Yes in the DOM view; not over images                                   | G10  |
-| Iframe content                                          | No                                                                     | B2   |
-| Canvas content (**Display canvas content**)             | No                                                                     | G13  |
-| **Open snapshot in a new tab**                          | No                                                                     | T4   |
-| **Display Aria**: action screenshot and ARIA snapshot   | Yes for the failing step (Screenshot, DOM, Accessibility tree)         | T4   |
-| **Pick locator**                                        | Yes (failing step, live Inspect)                                       | T4   |
+| Trace viewer                                            | Trace view page                                                 | Item |
+| ------------------------------------------------------- | --------------------------------------------------------------- | ---- |
+| DOM snapshot of any action: **Action / Before / After** | Yes                                                             | G3   |
+| Click point and target highlight in the snapshot        | Yes: a box in the DOM; a box and a dot over the screenshot      | G10  |
+| Iframe content                                          | Yes, in every view of a page, live **Inspect** included         | B2   |
+| Canvas content (**Display canvas content**)             | Yes, from the screencast frame nearest the snapshot             | G13  |
+| **Open snapshot in a new tab**                          | Yes                                                             | T4   |
+| **Display Aria**: action screenshot and ARIA snapshot   | Yes (Screenshot, Accessibility tree), and the execution's video | T4   |
+| **Pick locator**                                        | Yes; inside a frame, the frame is picked                        | T4   |
 
 ### Details of the selected action
 
-| Trace viewer                                                                                        | Piwi today                                                                           | Item       |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------- |
-| **Locator** tab: edit a locator, see its matches; ARIA snapshot to copy                             | No (the picker builds locators, text search only)                                    | G11        |
-| **Call** tab: time, parameters, return value                                                        | Part: parameters, offset, duration                                                   | G6         |
-| **Log** tab: the call log                                                                           | Part: only in the failing step's error text                                          | G2         |
-| **Errors** tab: every error, with **Copy prompt**                                                   | Yes (errors, AI diagnosis, diagnosis context)                                        |            |
-| **Console**: messages, page errors, test output, repeats folded                                     | Part: no page errors, output on its own tab                                          | G1, G8, T5 |
-| **Network**: text filter; types All, Fetch, HTML, JS, CSS, Font, Image, WS                          | Part: all, failed, during the failure                                                | G4         |
-| Network columns, sortable: Name, Method, Status, Content Type, Duration, Size, Start, Route, Source | Part: no sorting, no Route                                                           | G4         |
-| Request details: Headers, Payload, Response (pretty print), **Messages**                            | Part: no WebSocket messages                                                          | G14        |
-| **Copy as cURL / Fetch / Playwright**                                                               | No                                                                                   | G4         |
-| **Source** tab: code at the call site, stack frames, open in VS Code                                | Part: failing action only, sources broken on 1.63+ (B1); opens VS Code and JetBrains | B1, G9     |
-| **Attachments** tab: previews, image comparison (side by side, slider)                              | Yes (files, visual diff); not per action                                             | G5         |
-| **Annotations** tab                                                                                 | Yes (execution page)                                                                 |            |
+| Trace viewer                                                                                        | Trace view page                                                                                         | Item       |
+| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------- |
+| **Locator** tab: edit a locator, see its matches; ARIA snapshot to copy                             | Yes                                                                                                     | G11        |
+| **Call** tab: time, parameters, return value                                                        | Yes, with an assertion's expected and received values                                                   | G6         |
+| **Log** tab: the call log                                                                           | Yes, each line timed, under its facts                                                                   | G2, G16    |
+| **Errors** tab: every error, with **Copy prompt**                                                   | Part: each action's error in **Call**; every error, the diagnosis and its context on the execution page |            |
+| **Console**: messages, page errors, test output, repeats folded                                     | Part: repeats not folded                                                                                | G1, G8, T5 |
+| **Network**: text filter; types All, Fetch, HTML, JS, CSS, Font, Image, WS                          | Yes                                                                                                     | G4         |
+| Network columns, sortable: Name, Method, Status, Content Type, Duration, Size, Start, Route, Source | Yes                                                                                                     | G4         |
+| Request details: Headers, Payload, Response (pretty print), **Messages**                            | Yes                                                                                                     | G14        |
+| **Copy as cURL / Fetch / Playwright**                                                               | Yes                                                                                                     | G4         |
+| **Source** tab: code at the call site, stack frames, open in VS Code                                | Yes; opens VS Code and JetBrains                                                                        | B1, G9     |
+| **Attachments** tab: previews, image comparison (side by side, slider)                              | Yes, per action, from the execution's files or the trace                                                | G5         |
+| **Annotations** tab                                                                                 | On the execution page                                                                                   |            |
 
 ### Outside the scope
 
@@ -584,9 +592,9 @@ one time axis the Timeline and the trace view share, and every mark leads to the
 - **T8**: `trace-zip.client.ts` moves from `app/demo/` to a place the app uses too; it reads entries on demand, so
   the archive never sits whole in memory. Snapshots render inline with `snapshotFrameInlineHtml`.
 
-### Phase 6. Retire the bundled trace viewer
+### Phase 6. The bundled trace viewer
 
-See section 9.
+R1 is built; the viewer stays as a fallback (section 9).
 
 ## 8. Beyond the trace viewer
 
@@ -595,7 +603,7 @@ What Piwi can do because it keeps history and the rest of the evidence. Each ite
 | Item | What                                                                                                             | Effort |
 | ---- | ---------------------------------------------------------------------------------------------------------------- | ------ |
 | X1   | **Compare two traces action by action**: the failing attempt and a passing one, aligned, first difference marked | L      |
-| X2   | **A passing trace to compare with**: keep one trace of a passing execution per test, from time to time           | M      |
+| X2   | **A passing trace to compare with**: dropped on 2026-12-04, X15 compares with a green run without one            | —      |
 | X3   | **A locator over time**: evaluate a locator on every snapshot of the test, show when it matched 0, 1 or more     | M      |
 | X4   | **Search the whole trace**: actions, call logs, console, request URLs and bodies, text of every snapshot         | M      |
 | X5   | **Diff two moments**: what one action changed on the page, as an ARIA diff and a DOM diff                        | M      |
@@ -605,9 +613,8 @@ What Piwi can do because it keeps history and the rest of the evidence. Each ite
 - **X1** aligns actions by title and call site, then compares duration, error, call log facts, the ARIA tree at the
   same action, and the requests made under it. The Attempts tab already compares attempts from reporter data; this
   adds the page and the call log. It answers "where did the two executions start to differ".
-- **X2**: `retain-on-failure`, the default `wrapConfig` sets, keeps no passing trace. As green page sampling does for
-  ARIA snapshots, the reporter would upload a passing execution's trace about once a day per test when traces are
-  recorded for every test. Opt-in: recording a trace for every test costs CPU (issues `#1112`, `#1266`).
+- **X2**, dropped: `retain-on-failure`, the default `wrapConfig` sets, keeps no passing trace, and recording a trace for
+  every test costs CPU (issues `#1112`, `#1266`). X15 compares with a green run from what it already keeps.
 - **X3** needs G11. It shows a race at a glance: "the button matched until action 7, then nothing matched".
 - **X5** uses `diffAriaSnapshots`, which exists, on the trace's ARIA snapshots when it has them (Playwright 1.63+ with
   `snapshots.aria`). For a trace without them, the ARIA tree has to be computed from the rendered DOM snapshot, in the
@@ -655,13 +662,15 @@ feature graph, coverage, source control). Each item below puts one of those next
 - **X14** draws the project's markers (`markers`: deploy, config, incident) that fall inside the execution's time
   window on the time axis, and puts the environment differences from the last green (`environment-diff.get.ts`) and
   the reproduction recipe with its bisect (`reproduce.get.ts`) on the Metadata tab. A deploy forty seconds before the
-  failing action is a clue on its own: a clue rule cites it.
+  failing action is a clue on its own: a clue rule cites a deploy marker inside the execution's time window (decided
+  2026-12-04).
 - **X15** delivers most of X1 without X2's recording cost. The last passing execution of the test has no trace under
   `retain-on-failure`, but it has its reporter steps, its captured requests, its console, often a sampled ARIA
   snapshot of its pages, and its coverage. X15 aligns the failing trace's actions with that execution's steps (T12's
   join) and marks per action: a duration far from the green one, requests made only on one side, console errors
   only on one side, the page-structure diff where a green ARIA sample exists (`PageDiffCard.vue`), and the coverage
-  divergence (`coverage-divergence.get.ts`). X1 then adds the page and the call log when X2 provides a passing trace.
+  divergence (`coverage-divergence.get.ts`). X1 then adds the page and the call log where a passing trace exists (a
+  project that records traces with `trace: 'on'`).
   The Attempts tab compares attempts of one run; X15 compares with another run, at the action level.
 - **X16** builds on T6's URL. A clue's citation, an AI diagnosis citation and a cluster's example name an action and
   a snapshot phase, not only an evidence tab. The in-app assistant gains _Ask about this action_, with the action's
@@ -678,19 +687,13 @@ feature graph, coverage, source control). Each item below puts one of those next
 ## 9. Retiring the bundled trace viewer
 
 1. **R1, with T3**: **Open trace** opens the trace view. A menu entry **Open in Playwright's trace viewer** stays.
-2. **Gate for R2**: every row of section 5 is available **in the trace view page**, for any action (a feature only the
-   Timeline tab or the failing step's evidence has does not count), the fidelity check (F2) passes, and two releases
-   shipped with both.
-3. **R2, removal**: the `/trace-viewer/` public asset (`nuxt.config.ts:366`), `getTraceViewerUrl`
-   (`app/utils/index.ts`), the viewer's cases in `demo-sw.ts`, `demo-fetch.client.ts` and
-   `server/api/files/[...path].get.ts`, `tests/trace-viewer.spec.ts`, the guide anchor in
-   `shared/guide-anchors/executions.mjs`, and the docs that name it (`features/evidence.md`, `guide/privacy.md`,
-   `features/offline-export.md`, `features/locator-healing.md`, `recipes/broken-locator.md`). The URL disappears: a
-   `BREAKING CHANGE:` footer, done before 1.0 so it is not a contract to freeze.
-4. **Kept**: **Download**, which serves the full archive (`reconstructTraceZip` stays for it), so Playwright's own
+2. **R2, decided 2026-12-04: kept as a fallback.** The `/trace-viewer/` public asset stays, behind **Open in
+   Playwright's trace viewer**, for a trace the trace view reads badly or a feature it lacks; nothing is removed, and
+   the URL stays. Section 5 measures the trace view page against it; F2 holds the two to the same pixels.
+3. **Kept**: **Download**, which serves the full archive (`reconstructTraceZip` stays for it), so Playwright's own
    tools keep working on any trace.
-5. **R3, separate decision**: the editor service's **Open the trace so far** runs the project's own `show-trace` on
-   the developer's machine. It can stay as it is; the desktop app can move to T9.
+4. **R3, decided 2026-12-04: kept as it is.** The editor service's **Open the trace so far** runs the project's own
+   `show-trace` on the developer's machine; the desktop app opens the running test in the trace view (T9).
 
 ## 10. Tests and the format watch
 
@@ -704,9 +707,9 @@ feature graph, coverage, source control). Each item below puts one of those next
   of a request's parts against `TRACE_FORMAT` (`server/utils/trace-format.ts`), each entry marked _read_ or _ignored,
   with the reason_. It also checks that every stack of a `.stacks` file names an action the parser reads. A Playwright
   upgrade records the fixture again; anything new fails the test by name. B1 and B3 would have failed it.
-- **F2, fidelity**: while the trace viewer is still bundled, an E2E test opens the same action's snapshot in the
-  trace viewer and in Piwi's DOM view and compares the two images within a tolerance, over the fixture's actions. It
-  measures how close the renderer is, and guards B2 and G13. After R2 the trace viewer stays a test-only dependency.
+- **F2, fidelity**: an E2E test opens the same action's snapshot in the bundled trace viewer and in Piwi's DOM view
+  and compares the two images within a tolerance, over the fixture's actions. It measures how close the renderer is,
+  and guards B2 and G13.
 - **Per item**: unit tests for pure functions (model, facts, matching, masking), E2E for each view, the demo's
   runtime check (`app:check:demo:runtime`).
 
@@ -728,18 +731,18 @@ feature graph, coverage, source control). Each item below puts one of those next
 
 ## 12. Order and size
 
-| Phase | Content                                       | Rough size | Result                                                       |
-| ----- | --------------------------------------------- | ---------- | ------------------------------------------------------------ |
-| 0     | B1, B2, B3, F1                                | 1.5 weeks  | Today's views are right on current Playwright                |
-| 1     | T1, G1, G2, G6, G9, G7, G8, G12               | 3 weeks    | Piwi reads everything a trace holds; clues and AI gain facts |
-| 2     | T11, T12, T2, T3, T4, G3, T5, T6, T7, G5, G10 | 6 weeks    | The trace view exists; **Open trace** opens it               |
-| 2b    | G15, G16, G17, T13, T14                       | 1 week     | Every moment the trace records, on one clock in both views   |
-| 3     | G4, G14, X6, X8                               | 1.5 weeks  | Network parity                                               |
-| 4     | G11, G13, F2                                  | 2.5 weeks  | Locator tools; parity reached                                |
-| 5     | T8, T9, T10                                   | 2 weeks    | Local files, running tests, offline export                   |
-| 6     | R1 to R3                                      | 2 days     | The bundled trace viewer is removed                          |
-| Any   | X1, X2, X3, X4, X5, X7, X9                    | 5 weeks    | What a trace viewer cannot do, inside the trace              |
-| Any   | X10 to X17                                    | 6 weeks    | What a trace viewer cannot do, with the rest of Piwi's data  |
+| Phase | Content                                       | Rough size | Result                                                        |
+| ----- | --------------------------------------------- | ---------- | ------------------------------------------------------------- |
+| 0     | B1, B2, B3, F1                                | 1.5 weeks  | Today's views are right on current Playwright                 |
+| 1     | T1, G1, G2, G6, G9, G7, G8, G12               | 3 weeks    | Piwi reads everything a trace holds; clues and AI gain facts  |
+| 2     | T11, T12, T2, T3, T4, G3, T5, T6, T7, G5, G10 | 6 weeks    | The trace view exists; **Open trace** opens it                |
+| 2b    | G15, G16, G17, T13, T14                       | 1 week     | Every moment the trace records, on one clock in both views    |
+| 3     | G4, G14, X6, X8                               | 1.5 weeks  | Network parity                                                |
+| 4     | G11, G13, F2                                  | 2.5 weeks  | Locator tools; parity reached                                 |
+| 5     | T8, T9, T10                                   | 2 weeks    | Local files, running tests, offline export                    |
+| 6     | R1                                            | Built      | **Open trace** opens the trace view; the viewer is a fallback |
+| Any   | X1, X3, X4, X5, X7, X9                        | 5 weeks    | What a trace viewer cannot do, inside the trace               |
+| Any   | X10 to X17                                    | 6 weeks    | What a trace viewer cannot do, with the rest of Piwi's data   |
 
 Phases 0 and 1 are worth shipping even if the trace view is never built: every item improves the Timeline, the
 clues, the AI diagnosis and `explain_failure`. X4, X5, X9, X10, X14 and X15 can ship as soon as Phase 2 is in; X12
@@ -777,16 +780,14 @@ Decided on 2026-12-02:
   [#1728](https://github.com/PiwiTests/piwi/issues/1728) (B2), [#1729](https://github.com/PiwiTests/piwi/issues/1729)
   (B3).
 
-Still open:
+Decided on 2026-12-04:
 
-1. **A passing trace to compare with (X2)**: is the recording cost acceptable as an opt-in, now that X15 compares with
-   a green run without one?
-2. **Removal (R2)**: remove `/trace-viewer/` before 1.0 (recommended), or keep it as a fallback?
-3. **The editor service's `show-trace` (R3)**: keep as it is?
-4. **Attachments per step (G5)**: a migration now, or the step read from the trace only?
-5. **Soft assertion then hard failure**: should the views anchor on the error that ended the test?
-6. **X14's deploy clue**: should a deploy marker inside the execution's time window become a clue rule, or stay a
-   mark on the time axis?
+- **X2 is dropped**: X15 compares with a green run without a passing trace, so no trace is recorded for it.
+- **R2: the bundled trace viewer stays as a fallback**, behind **Open in Playwright's trace viewer** (section 9).
+- **R3: the editor service's `show-trace` stays as it is.**
+- **G5: attachments per step are read from the trace only**: no migration; a body the trace keeps is served from it.
+- **A soft assertion, then a hard failure: the views open on the error that ended the test**, the soft one a step away.
+- **X14: a deploy marker inside the execution's time window becomes a clue rule**, besides its mark on the axis.
 
 ## 15. Issues
 

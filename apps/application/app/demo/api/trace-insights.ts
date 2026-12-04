@@ -31,6 +31,7 @@ import type { TraceArchive } from '~~/server/utils/trace-archive';
 import { demoTraceArchive } from '../trace-archives';
 import { getDemoDb } from '../db.client';
 import { binaryResponse } from './files';
+import { MAX_TRACE_ATTACHMENT_BYTES, servedTraceAttachmentType } from '~~/server/utils/trace-attachment-type';
 import { demoHttpError } from './http-error';
 
 const SHA1_NAME_RE = /^[a-f0-9]{40}(\.[a-z0-9]{1,10})?$/;
@@ -161,6 +162,18 @@ export async function apiGetDemoTraceSnapshots(testRunsCaseId: number): Promise<
   if (!bundle) return { status: 'no-trace', steps: [], failingCallId: null, hasAria: false, hasScreen: false };
   const texts = await readDemoAriaTexts(bundle);
   return buildTraceSnapshots(bundle.parsed, (file) => texts.get(file) ?? null);
+}
+
+/** GET /api/test-run-cases/:id/trace-attachment?sha1= — mirrors trace-attachment.get.ts. */
+export async function apiGetDemoTraceAttachment(testRunsCaseId: number, query?: URLSearchParams): Promise<unknown> {
+  const sha1 = query?.get('sha1') ?? '';
+  if (!/^[0-9a-f]{40}$/.test(sha1)) return undefined;
+  const { path } = await resolveCaseTrace(testRunsCaseId);
+  const bundle = path ? await demoTraceArchive(path) : null;
+  const listed = bundle?.parsed?.actions.flatMap((action) => action.attachments ?? []).find((a) => a.sha1 === sha1);
+  const bytes = bundle && listed ? await bundle.readEntry(`attachments/${sha1}`) : null;
+  if (!bytes || !listed || bytes.length > MAX_TRACE_ATTACHMENT_BYTES) return undefined;
+  return binaryResponse(bytes, 'attachment', servedTraceAttachmentType(listed.contentType).contentType);
 }
 
 /** GET /api/test-run-cases/:id/trace-snapshot?callId=&kind=&phase= — mirrors trace-snapshot.get.ts. */

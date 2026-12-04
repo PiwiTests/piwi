@@ -12,7 +12,7 @@ import { inlineSnapshotAssets } from '../../server/utils/snapshot-assets';
 import { parseTraceTexts, type TraceFrameSnapshot, type TraceResource } from '../../server/utils/trace-events';
 import { snapshotFrameHtml, snapshotFrameInlineHtml } from '../../server/utils/snapshot-frame-html';
 import { buildReadonlyDocument, expandSnapshotFrames } from '#shared/snapshot-picker-document';
-import { childFrames, FRAME_HTML_ATTR } from '#shared/snapshot-frames';
+import { childFrames, childFramesAsText, FRAME_HTML_ATTR } from '#shared/snapshot-frames';
 import { parseZipSync } from '../utils/zip';
 
 /** A trace of a page holding an iframe whose document has a style, a script and a filled field. */
@@ -38,6 +38,14 @@ describe('renderSnapshotHtml — child frames', () => {
     expect(frame!.html).toContain('<p>inner</p>');
     expect(frame!.html).toContain('<script></script>');
     expect(frame!.html).not.toContain('alert');
+  });
+
+  test('writes each child frame inside its iframe for a reader of the text', () => {
+    const html = renderSnapshotHtml([parent('after@c1'), child('after@c1')], 'after@c1', { childFrames: true })!;
+    const text = childFramesAsText(html);
+    expect(text).not.toContain(FRAME_HTML_ATTR);
+    expect(text).toMatch(/<iframe id="f" src="https:\/\/app\.test\/frame@child">.*<p>inner<\/p>.*<\/iframe>/s);
+    expect(text).not.toContain('alert');
   });
 
   test('keeps the address Playwright gave the iframe when child frames are off', () => {

@@ -20,6 +20,7 @@ import {
   type DomSnapshotSource,
   type SnapshotMoment,
 } from '~~/server/utils/dom-snapshot-render';
+import { childFramesAsText } from '#shared/snapshot-frames';
 import { archivePage } from '~~/server/utils/trace-archive';
 import { demoTraceArchive } from '../trace-archives';
 import { getDemoDb } from '../db.client';
@@ -49,12 +50,13 @@ function getTraceDomSnapshot(
   at?: SnapshotMoment,
   live = false,
   childFrames = false,
+  framesAsText = false,
 ): Promise<DomSnapshotResult | null> {
   const moment = at ? `#${at.phase}@${at.callId}${at.exact ? '!' : ''}` : '';
-  const key = `${path}${moment}${live ? '#live' : ''}${childFrames ? '#frames' : ''}`;
+  const key = `${path}${moment}${live ? '#live' : ''}${childFrames ? '#frames' : ''}${framesAsText ? '#text' : ''}`;
   const cached = traceSnapshotCache.get(key);
   if (cached) return cached;
-  const promise = loadTraceDomSnapshot(path, at, live, childFrames)
+  const promise = loadTraceDomSnapshot(path, at, live, childFrames, framesAsText)
     .catch(() => null)
     .then((result) => {
       if (!result) traceSnapshotCache.delete(key);
@@ -86,15 +88,20 @@ async function loadTraceDomSnapshot(
   at?: SnapshotMoment,
   live = false,
   childFrames = false,
+  framesAsText = false,
 ): Promise<DomSnapshotResult | null> {
   const archive = await demoTraceArchive(path);
   if (!archive?.parsed) return null;
   const data = live ? withLiveSecretsHidden(archive.parsed) : archive.parsed;
-  // A rendered page view inlines the page's resources and draws its canvases, as the server's does.
-  const result = childFrames
-    ? await archivePage(archive, at, { data })
-    : extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, {}, at);
-  return result.status === 'ok' && result.html ? result : null;
+  // A rendered page view inlines the page's resources and draws its canvases, as the server's does; a reader of the
+  // text gets each child frame's document inside its iframe.
+  if (childFrames) {
+    const page = await archivePage(archive, at, { data });
+    return page.status === 'ok' && page.html ? page : null;
+  }
+  const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames: framesAsText }, at);
+  if (result.status !== 'ok' || !result.html) return null;
+  return framesAsText ? { ...result, html: childFramesAsText(result.html) } : result;
 }
 
 /**
@@ -108,12 +115,13 @@ async function loadTraceDomSnapshot(
  * browser, then the seeded `ariaSnapshot` rendered with the same browser-safe
  * renderer the real app uses. The demo's frames build their documents from this
  * HTML, so it carries the page's child frames; the AI context, as the server's,
- * asks without them (`childFrames`).
+ * asks for them as text instead (`childFrames` off, `framesAsText` on).
  */
 export async function apiGetDemoDomSnapshot(
   testRunsCaseId: number,
   query?: URLSearchParams,
   childFrames = true,
+  framesAsText = false,
 ): Promise<unknown> {
   const db = await getDemoDb();
   const [traceRows, caseRows] = await Promise.all([
@@ -166,7 +174,7 @@ export async function apiGetDemoDomSnapshot(
 
   // A moment asked for exactly is the trace's page of that moment or none, as the server answers.
   if (at?.exact) {
-    const result = tracePath ? await getTraceDomSnapshot(tracePath, at, false, childFrames) : null;
+    const result = tracePath ? await getTraceDomSnapshot(tracePath, at, false, childFrames, framesAsText) : null;
     return result?.status === 'ok' && result.html
       ? withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, caseRow?.pageState)
       : { status: 'no-snapshot', availableSources: sources() };
@@ -185,7 +193,7 @@ export async function apiGetDemoDomSnapshot(
   }
 
   if (tracePath) {
-    const result = await getTraceDomSnapshot(tracePath, at, false, childFrames);
+    const result = await getTraceDomSnapshot(tracePath, at, false, childFrames, framesAsText);
     if (result)
       return withPageInteraction({ ...result, source: 'dom', availableSources: sources() }, caseRow?.pageState);
     // The trace produced no usable DOM — drop it as an option and fall back.

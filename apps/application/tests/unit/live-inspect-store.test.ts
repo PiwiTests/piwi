@@ -233,16 +233,57 @@ describe('Inspect’s store of a run', () => {
     expect(page.html).toBe('<html><body><button data-piwi-target="">Pay</button><a></a></body></html>');
   });
 
-  test('keeps a page’s main frame alone, and the same moment once', () => {
+  test('keeps the same moment once, and tells its watches of a page’s main frame alone', () => {
     const store = new RunInspect();
     const html = ['HTML', {}];
     expect(store.addSnapshot('w', snapshot('call@1', 'before', html, { main: false, frame: 'frame@2' }))).toBe(
-      'ignored',
+      'kept-frame',
     );
     expect(store.addSnapshot('w', snapshot('call@1', 'before', html))).toBe('kept');
     expect(store.addSnapshot('w', snapshot('call@1', 'before', html))).toBe('held');
     expect(store.heard('w')).toHaveLength(1);
     expect(store.heard('w')[0]).toMatchObject({ call: 'call@1', title: 'Click call@1', phase: 'before', test: 'pays' });
+  });
+
+  test('renders each child frame inside the iframe that shows it, as it was at the page’s moment', async () => {
+    const store = new RunInspect();
+    const child = (call: string, text: string, options: Partial<LiveSnapshot> = {}) =>
+      snapshot(call, 'before', ['HTML', {}, ['BODY', {}, text]], { main: false, frame: 'frame@2', ...options });
+    const page = ['HTML', {}, ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@2' }]]];
+    // The card form before the page's first snapshot, then once more after its second.
+    expect(store.addSnapshot('w', child('call@0', 'Card number', { at: AT - 10 }))).toBe('kept-frame');
+    expect(store.addSnapshot('w', snapshot('call@1', 'before', page))).toBe('kept');
+    expect(store.addSnapshot('w', snapshot('call@2', 'before', page, { index: 1, at: AT + 10 }))).toBe('kept');
+    const first = await store.render('w', 'call@1', 'before');
+    expect(first).toEqual({
+      html: '<html><body><iframe data-piwi-frame-html="&lt;html&gt;&lt;body&gt;Card number&lt;/body&gt;&lt;/html&gt;"></iframe></body></html>',
+      viewport: { width: 1280, height: 800 },
+    });
+
+    // A child's later snapshot changes the page whose moment it is, and none before it.
+    expect(store.addSnapshot('w', child('call@2', 'Paid', { index: 1, at: AT + 10 }))).toBe('kept-frame');
+    expect(await store.render('w', 'call@1', 'before')).toMatchObject({ html: expect.stringContaining('Card number') });
+    expect(await store.render('w', 'call@2', 'before')).toMatchObject({
+      html: expect.stringContaining('&gt;Paid&lt;'),
+    });
+    expect(store.heard('w').map((s) => s.call)).toEqual(['call@1', 'call@2']);
+  });
+
+  test('renders a page whose child frame it no longer holds whole, its iframe empty', async () => {
+    const store = new RunInspect();
+    const page = ['HTML', {}, ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@2' }]]];
+    // The child's chain names a snapshot the worker never sent.
+    const child = snapshot('call@1', 'before', ['HTML', {}, [[1, 0]]], {
+      main: false,
+      frame: 'frame@2',
+      full: false,
+      index: 1,
+    });
+    expect(store.addSnapshot('w', child)).toBe('kept-frame');
+    expect(store.addSnapshot('w', snapshot('call@1', 'before', page))).toBe('kept');
+    const shown = await store.render('w', 'call@1', 'before');
+    expect(shown).toMatchObject({ html: expect.stringContaining('<iframe') });
+    expect(shown).not.toMatchObject({ html: expect.stringContaining('data-piwi-frame-html') });
   });
 
   test('a full snapshot it did not hold starts its frame’s chain again, past a chain whose start was let go', async () => {

@@ -56,6 +56,7 @@ import {
   type TraceNetworkBodyExcerpt,
 } from './trace-insights';
 import { getTraceDomSnapshot } from './dom-snapshot';
+import { domSnapshotSectionMarkdown } from './dom-snapshot-render';
 import { renderAppStateMarkdown, type PageStateLike } from '#shared/page-state';
 import { getLastPassPageState, getFailureClues } from '#shared/handlers/test-cases';
 import { getLocatorHealing } from './locator-healing';
@@ -994,11 +995,10 @@ async function domSnapshotSection(
   const blobPath = await resolveTraceBlobPath(db, rep.id);
   if (!blobPath) return { section: null, coverage: null };
 
-  const result = await getTraceDomSnapshot(blobPath, limits.domSnapshotChars);
+  const result = await getTraceDomSnapshot(blobPath, limits.domSnapshotChars, { framesAsText: true });
   if (result.status !== 'ok' || !result.html) return { section: null, coverage: null };
 
-  const origin = result.snapshotName ? ` (trace snapshot \`${result.snapshotName}\`)` : '';
-  const markdown = `## DOM Snapshot (failure time, from trace)\nSanitized HTML of the page as Playwright recorded it around the failing action${origin} — field values as typed, password fields masked, handlers and script bodies removed; \`data-piwi-target\` marks the element the action targeted:\n\`\`\`html\n${result.html}${result.truncated ? '\n[truncated]' : ''}\n\`\`\``;
+  const markdown = domSnapshotSectionMarkdown(result.html, result.snapshotName, result.truncated);
   return {
     section: markdown,
     coverage: { chars: result.html.length, ...(result.snapshotName ? { snapshotName: result.snapshotName } : {}) },

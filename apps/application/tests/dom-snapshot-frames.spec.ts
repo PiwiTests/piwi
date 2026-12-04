@@ -69,6 +69,24 @@ test.describe('DOM snapshot child frames', () => {
     await expect(page.frameLocator('iframe#child').locator('#inside')).toHaveText('inside the frame');
   });
 
+  test('the picker outlines the iframe the pointer is in, says a click picks it, and picks it', async ({ page }) => {
+    await page.goto(`/api/test-run-cases/${executionId}/dom-snapshot-frame?mode=pick`);
+    const picked = page.evaluate(
+      () =>
+        new Promise<{ tagName?: string; attributes?: { id?: string } }>((resolve) =>
+          addEventListener('message', (event) => {
+            if (event.data?.type === 'elementPicked') resolve(event.data.attrs);
+          }),
+        ),
+    );
+    const inside = page.frameLocator('iframe#child').locator('#inside');
+    await inside.hover();
+    await expect(page.locator('[data-piwi-frame-note]')).toHaveText('Inside a frame: a click picks the frame itself.');
+    await expect(page.locator('#__piwi_picker_highlight')).toBeVisible();
+    await inside.click();
+    expect(await picked).toMatchObject({ tagName: 'iframe', attributes: { id: 'child' } });
+  });
+
   for (const mode of ['readonly', 'pick']) {
     test(`a link clicked in the iframe leaves its page in place (${mode})`, async ({ page }) => {
       await page.goto(`/api/test-run-cases/${executionId}/dom-snapshot-frame?mode=${mode}`);

@@ -26,7 +26,7 @@ import {
   type TraceSpan,
 } from '~/utils/trace-details';
 import { SELECTED_TAB_CLASS } from '~/utils';
-import { actionAttachments, attachmentEntries } from '~/utils/trace-attachments';
+import { actionAttachments, attachmentEntries, type AttachmentUrls } from '~/utils/trace-attachments';
 import type { TraceDetailsTab } from '~/utils/trace-view-url';
 import { pageChoices } from '~/utils/trace-pages';
 import { formatTimelineTime } from '~/utils/timeline';
@@ -190,7 +190,12 @@ const networkShown = computed<TraceNetworkResponse | null>(() => {
 
 // ── Attachments: the action's own and those of the actions under it ─────────
 const attached = computed(() => (props.action ? actionAttachments(props.model.actions, props.action.id) : []));
-const made = computed(() => attachmentEntries(attached.value, props.attachments));
+const config = useRuntimeConfig();
+const attachmentUrls: AttachmentUrls = {
+  file: (file) => fileApiUrl(file.path, file.contentType, config.app?.baseURL),
+  trace: (sha1) => props.source.attachment(sha1),
+};
+const made = computed(() => attachmentEntries(attached.value, props.attachments, attachmentUrls));
 
 // ── Metadata ─────────────────────────────────────────────────────────────────
 const metadataRows = computed(() => traceMetadataRows(props.model));

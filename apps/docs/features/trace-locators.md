@@ -42,7 +42,7 @@ its role, name and states, its text, and what it holds. **Copy** takes it, ready
 ## Pick a locator
 
 **Pick a locator**, above the page, opens the snapshot picker on the DOM shown: click an element to get the locators
-that target it, ranked.
+that target it, ranked. Inside an embedded frame the picker outlines the frame, and a click picks the frame itself.
 
 ## Links
 

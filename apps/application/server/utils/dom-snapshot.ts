@@ -26,6 +26,7 @@ import {
 // browser demo can reuse it (the trace path above pulls in node-only zlib).
 import { renderAriaSnapshotHtml } from './dom-snapshot-aria';
 import { inlineSnapshotAssets, type SnapshotAssets } from './snapshot-assets';
+import { childFramesAsText } from '#shared/snapshot-frames';
 
 /**
  * A stored trace's captured resources: the bodies under the project's
@@ -53,6 +54,8 @@ export interface TraceDomSnapshotOptions {
   inlineStyles?: boolean;
   /** One action's snapshot to render first, see `extractDomSnapshot`. */
   at?: SnapshotMoment;
+  /** For a reader of the text (the AI context): each child frame's document written inside its iframe (`childFramesAsText`). */
+  framesAsText?: boolean;
 }
 
 /** `extractDomSnapshot` over a stored (slim) trace blob, optionally inlining its stylesheets and images. */
@@ -64,13 +67,17 @@ export async function getTraceDomSnapshot(
   const events = await loadStoredTraceEvents(blobPath);
   if (!events) return { status: 'no-trace' };
 
-  // The rendered page views keep the page's inline images and render its child frames; text consumers get neither.
+  // The rendered page views keep the page's inline images and render its child frames; a text consumer gets no image,
+  // and the frames only when it reads them as text.
   const view = {
     keepInlineImages: options.inlineStyles,
-    childFrames: options.inlineStyles,
+    childFrames: options.inlineStyles || options.framesAsText,
     canvases: options.inlineStyles,
   };
   const result = extractDomSnapshot(events.parsed, capChars, view, options.at);
+  if (options.framesAsText && !options.inlineStyles && result.html) {
+    return { ...result, html: childFramesAsText(result.html) };
+  }
   if (!options.inlineStyles) return result;
   const assets = storedTraceAssets(blobPath, events.resourcesByUrl);
   let inlined = result;

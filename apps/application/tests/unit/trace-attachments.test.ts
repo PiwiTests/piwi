@@ -15,6 +15,10 @@ const action = (id: string, parentId?: string, names: string[] = []): TraceModel
 /** Attachments each the first of its name in the trace. */
 const first = (made: Array<{ name: string; contentType: string }>) => made.map((a) => ({ ...a, nth: 0 }));
 
+/** Where a stored file and a body the trace keeps open. */
+const URLS = { file: (f: AttachmentInfo) => `/files/${f.id}`, trace: (sha1: string) => `/trace/${sha1}` };
+const SHA1 = 'c3b0c04f6922bcd08e18859670facf5fd71a6b6b';
+
 let nextId = 1;
 const file = (name: string, contentType: string, size: number | null = 100): AttachmentInfo => ({
   id: nextId++,
@@ -50,11 +54,11 @@ describe('the attachments shown under an action', () => {
     ];
     const files = [file('state', 'image/png'), file('other', 'image/png'), file('state', 'image/png')];
     const shownFile = (id: string) =>
-      attachmentEntries(actionAttachments(actions, id), files).map((e) =>
-        e.kind === 'file' ? (e.attachment.file?.id ?? null) : null,
+      attachmentEntries(actionAttachments(actions, id), files, URLS).map((e) =>
+        e.kind === 'file' ? (e.attachment.body?.key ?? null) : null,
       );
-    expect(shownFile('first')).toEqual([files[0]!.id]);
-    expect(shownFile('second')).toEqual([files[2]!.id, null]);
+    expect(shownFile('first')).toEqual([`f:${files[0]!.id}`]);
+    expect(shownFile('second')).toEqual([`f:${files[2]!.id}`, null]);
     expect(shownFile('third')).toEqual([null]);
   });
 
@@ -74,7 +78,7 @@ describe('the attachments shown under an action', () => {
       file('drawing', 'image/svg+xml'),
       file('archive', 'application/zip'),
     ];
-    const entries = attachmentEntries(first(made), files);
+    const entries = attachmentEntries(first(made), files, URLS);
     expect(entries.map((e) => (e.kind === 'file' ? [e.attachment.name, e.attachment.preview] : null))).toEqual([
       ['shot', 'image'],
       ['notes', 'text'],
@@ -83,7 +87,23 @@ describe('the attachments shown under an action', () => {
       ['archive', null],
       ['kept in the trace', null],
     ]);
-    expect(entries[5]).toMatchObject({ kind: 'file', attachment: { file: null } });
+    expect(entries[5]).toMatchObject({ kind: 'file', attachment: { body: null } });
+  });
+
+  it('opens one the execution did not keep from the trace, a raster image in place, where the source serves it', () => {
+    const made = [
+      { name: 'shot', contentType: 'image/png', sha1: SHA1 },
+      { name: 'page', contentType: 'text/html', sha1: SHA1 },
+      { name: 'stored', contentType: 'text/plain', sha1: SHA1 },
+    ];
+    const entries = attachmentEntries(first(made), [file('stored', 'text/plain')], URLS);
+    expect(entries.map((e) => (e.kind === 'file' ? [e.attachment.preview, e.attachment.body] : null))).toEqual([
+      ['image', { url: `/trace/${SHA1}`, key: `t:${SHA1}`, size: null, stored: false }],
+      [null, { url: `/trace/${SHA1}`, key: `t:${SHA1}`, size: null, stored: false }],
+      ['text', expect.objectContaining({ stored: true })],
+    ]);
+    const none = attachmentEntries(first(made), [], { ...URLS, trace: () => null });
+    expect(none.map((e) => (e.kind === 'file' ? e.attachment.body : undefined))).toEqual([null, null, null]);
   });
 
   it('shows the images of a screenshot assertion as one comparison, where the first of them was', () => {
@@ -95,7 +115,7 @@ describe('the attachments shown under an action', () => {
       { name: 'header-expected.png', contentType: 'image/png' },
     ];
     const files = made.map((m) => file(m.name, m.contentType));
-    const entries = attachmentEntries(first(made), files);
+    const entries = attachmentEntries(first(made), files, URLS);
     expect(entries.map((e) => e.kind)).toEqual(['file', 'comparison', 'file']);
     const compared = entries[1]!.kind === 'comparison' ? entries[1]!.comparison : null;
     expect(compared?.name).toBe('cart');
@@ -113,7 +133,7 @@ describe('the attachments shown under an action', () => {
       { name: 'cart-expected.png', contentType: 'image/png' },
       { name: 'cart-actual.png', contentType: 'image/png' },
     ];
-    const entries = attachmentEntries(first(made), [file('cart-actual.png', 'image/png')]);
+    const entries = attachmentEntries(first(made), [file('cart-actual.png', 'image/png')], URLS);
     expect(entries.map((e) => e.kind)).toEqual(['file', 'file']);
   });
 });
