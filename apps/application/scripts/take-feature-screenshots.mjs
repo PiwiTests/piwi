@@ -2302,6 +2302,55 @@ function traceViewScene(width, suffix) {
 }
 
 /**
+ * A trace file opened from this machine at `/trace`: the drop zone, then the evidence trace read in the browser, its
+ * second failure selected, with **Open another** and **Import into a project** in the header.
+ */
+const localTraceScene = {
+  name: 'local-trace',
+  description: 'A trace file read in the browser at /trace: the drop zone, then the file in the trace view',
+  tags: ['desktop'],
+  route: '/trace',
+  viewport: { width: 1280, height: 1240 },
+  async run({ page, settle, shoot }) {
+    await page.getByTestId('local-trace-drop').waitFor({ timeout: 60_000 });
+    await settle();
+    await shoot('open');
+    await page
+      .getByTestId('local-trace-input')
+      .setInputFiles(join(__dirname, '..', 'tests', 'fixtures', 'trace-evidence-1.65.zip'));
+    await page.getByTestId('trace-failure-place').waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+    await settle();
+    await shoot('opened');
+  },
+};
+
+/** The local traces page's image: the evidence trace read from this machine, its failing call selected, in light. */
+const localTraceFileScene = {
+  name: 'local-trace-file',
+  description: 'A trace file from this machine read in the trace view at /trace, its failing call selected',
+  tags: ['docs'],
+  out: 'docs',
+  colorScheme: 'light',
+  route: '/trace',
+  viewport: { width: 1280, height: 1240 },
+  async run({ page, settle, shoot }) {
+    await page.getByTestId('local-trace-drop').waitFor({ timeout: 60_000 });
+    await page
+      .getByTestId('local-trace-input')
+      .setInputFiles(join(__dirname, '..', 'tests', 'fixtures', 'trace-evidence-1.65.zip'));
+    await page.getByTestId('trace-failure-place').waitFor({ timeout: 60_000 });
+    await page.getByRole('button', { name: 'Next failed action' }).click();
+    await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+    await settle();
+    // Selecting the action scrolls the panel to it: the image opens on the page's header.
+    await page.locator('#dashboard-panel-local-trace > [data-slot="body"]').evaluate((el) => el.scrollTo(0, 0));
+    await shoot();
+  },
+};
+
+/**
  * The trace view's Network tab on the checkout Pay timeout: the request list with its text and type filters, its sort
  * and its HAR download, then the quote request's drawer, its Copy as menu open.
  */
@@ -2322,6 +2371,27 @@ const traceNetworkScene = {
     await page.getByRole('menuitem', { name: 'cURL (bash)' }).waitFor();
     await settle();
     await shoot('drawer');
+  },
+};
+
+/**
+ * The trace view's Locator tab on the checkout Pay timeout: `getByRole('textbox')` typed in, its matches outlined on the
+ * page after the failing click and listed, the first one chosen with its accessibility snapshot.
+ */
+const traceLocatorsScene = {
+  name: 'trace-locators',
+  description:
+    "The trace view's Locator tab: a locator's matches outlined on the action's page and listed, with the chosen one's accessibility snapshot",
+  tags: ['docs'],
+  out: 'docs',
+  colorScheme: 'light',
+  route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}/trace?tab=locator&locator=${encodeURIComponent("getByRole('textbox')")}`,
+  viewport: { width: 1280, height: 1640 },
+  async run({ page, settle, shoot }) {
+    await page.getByTestId('trace-locator-matches').waitFor({ timeout: 60_000 });
+    await page.getByTestId('trace-locator-aria').locator('pre').waitFor({ timeout: 30_000 });
+    await settle();
+    await shoot(undefined, { of: ['[data-shot="trace-action-page"]', '[data-shot="trace-action-details"]'], pad: 16 });
   },
 };
 
@@ -9472,7 +9542,11 @@ const SCENES = [
     localRunId: 41,
     route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
     viewport: { width: 1280, height: 1800 },
-    outputs: ['run-live-desktop-inspect.png', 'run-live-desktop-inspect-narrow.png'],
+    outputs: [
+      'run-live-desktop-inspect.png',
+      'run-live-desktop-inspect-narrow.png',
+      'run-live-desktop-inspect-trace.png',
+    ],
     async run({ page, base, goto, settle, shoot }) {
       const image = await shopPageJpeg(page.context());
       await playDesktopRunHub(page, () => ({}));
@@ -9560,6 +9634,29 @@ const SCENES = [
         await inspect.scrollIntoViewIfNeeded();
         await settle();
         await shoot('narrow', { of: '[data-shot="desktop-run-inspect"]', pad: 0 });
+        // Open in the trace view: the test so far, its model and details read as a stored trace's are (a stored
+        // trace's routes stand in for the server's reading of the running test's own).
+        const executionId = await ingestTraceSnapshotCase(page.request, base);
+        const stored = `${base.replace(/\/$/, '')}/api/test-run-cases/${executionId}`;
+        const proxy = (part) => async (route) => {
+          // The stored route names the action by `action`, the lane's by `id`.
+          const id = new URL(route.request().url()).searchParams.get('id');
+          try {
+            const answer = await fetch(`${stored}/${part}${id ? `?action=${encodeURIComponent(id)}` : ''}`);
+            await route.fulfill({ json: await answer.json() });
+          } catch {
+            // The scene ended while the view still read the trace.
+          }
+        };
+        await page.route('**/api/desktop/runs/trace/model?**', proxy('trace-model'));
+        await page.route('**/api/desktop/runs/trace/action?**', proxy('trace-action'));
+        await page.route('**/api/desktop/runs/trace/network?**', proxy('trace-network'));
+        await page.setViewportSize({ width: 1280, height: 1240 });
+        await worker.getByTestId('desktop-lane-trace-open').click();
+        await page.getByTestId('trace-call-title').waitFor({ timeout: 60_000 });
+        await page.locator('[data-shot="trace-action-page"] iframe').waitFor({ timeout: 30_000 });
+        await settle();
+        await shoot('trace');
       } finally {
         await finish();
       }
@@ -11420,6 +11517,9 @@ const SCENES = [
   traceViewScene(1280, ''),
   traceViewScene(390, '-mobile'),
   traceNetworkScene,
+  localTraceScene,
+  localTraceFileScene,
+  traceLocatorsScene,
   openTraceMenuScene,
   {
     name: 'flaky-list-suspects',

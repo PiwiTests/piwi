@@ -39,6 +39,8 @@ A linked directory has a guide: read it before editing there.
   share (run request UI, Tauri bridge)
 - [`packages/run-model/`](packages/run-model/AGENTS.md): `@piwitests/run-model`, the run model Piwi Picker's Runs
   window and the desktop app's tray share
+- [`packages/locator-engine/`](packages/locator-engine/AGENTS.md): `@piwitests/locator-engine`, Playwright's locator
+  matching run in a page: Piwi Picker's engine, and the trace view's snapshot frame
 - `packages/server/`: `@piwitests/server`, the published npm run option (`npx @piwitests/server`)
 - [`packages/turbo/`](packages/turbo/AGENTS.md): `@piwitests/turbo`, faster Playwright suites without a fork, and the
   benchmark that measures it

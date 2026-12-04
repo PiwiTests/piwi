@@ -230,6 +230,8 @@ test.describe('Trace view', () => {
     await expect(pane.frameLocator('iframe').locator('body')).toContainText('confirmed');
     const popup = context.waitForEvent('page');
     await pane.getByRole('button', { name: 'Open in a new tab' }).click();
+    // The pane's frame runs the locator tool; the page opened alone is read-only.
+    await expect(frame).toHaveAttribute('src', /dom-snapshot-frame\?mode=locate&/);
     expect((await popup).url()).toMatch(/dom-snapshot-frame\?mode=readonly&callId=[^&]+&phase=after&exact=1$/);
 
     await pane.getByRole('button', { name: 'Pick a locator' }).click();
@@ -240,6 +242,57 @@ test.describe('Trace view', () => {
     ).toBeVisible();
     // The picker at a moment offers that moment's page alone: never the failure-time tree in its place.
     await expect(picker.getByRole('button', { name: 'Tree', exact: true })).toHaveCount(0);
+  });
+
+  test("the Locator tab finds a locator in the page shown, outlines its matches and gives one's snapshot", async ({
+    page,
+  }) => {
+    await page.goto(`/test-run-cases/${tracedId}/trace`);
+    await waitForHydration(page);
+    await page.getByRole('textbox', { name: 'Filter actions' }).fill('Confirm');
+    await page.getByRole('option', { name: /getByRole\('button', \{ name: 'Confirm' \}\)/ }).click();
+    const pane = page.locator('[data-shot="trace-action-page"]');
+    await pane.getByRole('button', { name: 'DOM' }).click();
+    await pane.getByRole('button', { name: 'Before', exact: true }).click();
+    await page.getByRole('tab', { name: 'Locator' }).click();
+
+    // It starts from the action's own locator, found once on the page, with its accessibility snapshot.
+    const tab = page.getByTestId('trace-locator');
+    const field = tab.getByRole('textbox', { name: 'Locator' });
+    await expect(field).toHaveValue("getByRole('button', { name: 'Confirm' })");
+    await expect(tab.getByTestId('trace-locator-status')).toHaveText('1 element matches.');
+    await expect(tab.getByTestId('trace-locator-aria')).toContainText('- button "Confirm"');
+    await expect(pane.frameLocator('iframe').locator('#piwi-locator-outlines')).toHaveCount(1);
+    await expect(page).toHaveURL(/[?&]tab=locator(&|$)/);
+    await expect(page).toHaveURL(/[?&]locator=getByRole/);
+
+    // Another locator: every button of the page, the second chosen.
+    await field.fill("getByRole('button')");
+    await expect(tab.getByTestId('trace-locator-status')).toHaveText(/^[2-9] elements match\.$/);
+    // The keyboard moves through them: the button keeps its focus while the page answers.
+    const next = tab.getByRole('button', { name: 'Next match' });
+    await next.focus();
+    await page.keyboard.press('Enter');
+    await expect(tab.getByText(/^2 of \d$/)).toBeVisible();
+    await expect(next).toBeFocused();
+    await expect(tab.getByTestId('trace-locator-matches').locator('[aria-current="true"]')).toContainText('2');
+    await page.keyboard.press('Enter');
+    await expect(tab.getByText(/^3 of \d$/)).toBeVisible();
+    // The outlines sit in the top layer, over anything the page showed there.
+    await expect(pane.frameLocator('iframe').locator('#piwi-locator-outlines:popover-open')).toHaveCount(1);
+    await tab.getByRole('button', { name: "Use the action's locator" }).click();
+    await expect(field).toHaveValue("getByRole('button', { name: 'Confirm' })");
+
+    // What is no locator says so, and clears the outlines.
+    await field.fill("getByRole('button', { name: ");
+    await expect(tab.getByTestId('trace-locator-status')).toContainText('Not a locator expression');
+    await expect(pane.frameLocator('iframe').locator('#piwi-locator-outlines')).toHaveCount(0);
+
+    // A screenshot holds no DOM to look in, until the DOM is shown again.
+    await pane.getByRole('button', { name: 'Screenshot' }).click();
+    await expect(tab.getByText('The page pane shows no DOM to look in.')).toBeVisible();
+    await tab.getByRole('button', { name: 'Show the DOM' }).click();
+    await expect(pane.locator('iframe')).toBeVisible();
   });
 
   test('the moment chosen stays: an action without it shows the nearest it has', async ({ page }) => {

@@ -6,6 +6,7 @@ import {
   snapshotPickerScriptTag,
 } from '#shared/snapshot-picker-document';
 import { CAPTURED_ATTRIBUTES } from '#shared/locator-generation';
+import { SNAPSHOT_LOCATOR_SCRIPT } from '#shared/snapshot-locator-script';
 
 /**
  * A rendered snapshot frame's document and the headers that sandbox it, with no Node module: the server serves them
@@ -13,12 +14,20 @@ import { CAPTURED_ATTRIBUTES } from '#shared/locator-generation';
  * (`app/demo/api/live-view.ts`).
  */
 
-/** How a snapshot frame shows the page: the interactive locator picker, or the read-only render. */
-export type SnapshotFrameMode = 'pick' | 'readonly';
+/**
+ * How a snapshot frame shows the page: the interactive locator picker, the read-only render, or the read-only render
+ * that finds and outlines the locator its host sends (`#shared/snapshot-locator-frame`).
+ */
+export type SnapshotFrameMode = 'pick' | 'readonly' | 'locate';
 
-/** The mode a request names (`mode=readonly`), the picker otherwise. */
+/** The mode a request names (`mode=readonly`, `mode=locate`), the picker otherwise. */
 export function snapshotFrameMode(query: Record<string, unknown>): SnapshotFrameMode {
-  return query.mode === 'readonly' ? 'readonly' : 'pick';
+  return query.mode === 'readonly' || query.mode === 'locate' ? query.mode : 'pick';
+}
+
+/** The locator tool's script, marked with `nonce`. */
+function locatorScriptTag(nonce: string): string {
+  return `<script nonce="${nonce}">${SNAPSHOT_LOCATOR_SCRIPT.replace(/<\/(script)/gi, '<\\/$1')}</script>`;
 }
 
 /**
@@ -61,7 +70,8 @@ export function snapshotFrameHeaders(nonce: string): Record<string, string> {
 }
 
 /**
- * A snapshot frame's document: the page with the picker's script or the read-only one, marked with `nonce`. `html`
+ * A snapshot frame's document: the page with the picker's script or the read-only one (and the locator tool's for
+ * `locate`), marked with `nonce`. `html`
  * null is an empty document; `offline` says its network references were stripped already (`stripNetworkReferences`, as
  * a live page kept rendered is).
  */
@@ -75,13 +85,14 @@ export function snapshotFrameHtml(
   const config = { probedAttrs: CAPTURED_ATTRIBUTES };
   // A child frame takes its document inline, where no header reaches: it carries the policy itself.
   const wrap = (doc: string) => snapshotFrameInlineHtml(doc, nonce);
+  const locator = mode === 'locate' ? locatorScriptTag(nonce) : '';
   if (offline) {
-    const script = mode === 'readonly' ? readonlyScriptTag(nonce) : snapshotPickerScriptTag(config, nonce);
-    return expandSnapshotFrames(html, nonce, wrap) + script;
+    const script = mode === 'pick' ? snapshotPickerScriptTag(config, nonce) : readonlyScriptTag(nonce);
+    return expandSnapshotFrames(html, nonce, wrap) + script + locator;
   }
-  return mode === 'readonly'
-    ? buildReadonlyDocument(html, nonce, wrap)
-    : buildPickerDocument(html, config, nonce, wrap);
+  return mode === 'pick'
+    ? buildPickerDocument(html, config, nonce, wrap)
+    : buildReadonlyDocument(html, nonce, wrap) + locator;
 }
 
 // A style element, its text whole: CSS, raw, which may hold anything but its closing tag.

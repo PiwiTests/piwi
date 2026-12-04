@@ -1,6 +1,6 @@
 {
   "name": "@piwitests/dashboard",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "private": true,
   "type": "module",
   "imports": {
@@ -11,6 +11,7 @@
     "app:generate:demo": "cross-env PIWI_DEMO_MODE=true nuxt generate",
     "app:generate:deploy": "node scripts/generate-deploy-manifests.mjs",
     "app:generate:brand": "node scripts/generate-brand-assets.mjs",
+    "app:generate:locator-script": "node scripts/generate-locator-script.mjs",
     "app:seed:demo": "node scripts/generate-demo-seed.mjs",
     "app:seed:dev": "node scripts/seed-dev-from-demo.mjs",
     "app:build": "nuxt build",
@@ -67,6 +68,7 @@
     "@opentelemetry/sdk-trace-node": "^2.12.0",
     "@piwitests/core": "*",
     "@piwitests/editor": "*",
+    "@piwitests/locator-engine": "*",
     "@piwitests/picker-dom": "*",
     "@piwitests/run-model": "*",
     "@piwitests/run-ui": "*",
@@ -104,6 +106,7 @@
     "@types/yazl": "^3.3.1",
     "cross-env": "^10.1.0",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "^0.28.2",
     "form-data": "^4.0.0",
     "monocart-reporter": "^2.15.1",
     "playwright": "^1.65.1",

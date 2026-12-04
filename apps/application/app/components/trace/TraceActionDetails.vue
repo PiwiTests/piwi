@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * The trace view's details of the selected action, in tabs: its **Call**, its call **Log**, the trace's **Console** and
+ * The trace view's details of the selected action, in tabs: its **Call**, its call **Log**, a **Locator** looked for in
+ * the page the pane shows (starting from the action's own), the trace's **Console** and
  * **Network** (all of it, what happened during the action or in the range the time axis shows, or the requests the
  * action started; in a trace of several pages, on every page or on one), its **Source** (the call stack), the
  * **Attachments** it made (with those of the actions under it, shown in place) and the trace's **Metadata**.
@@ -32,10 +33,12 @@ import { formatTimelineTime } from '~/utils/timeline';
 import { formatFromFailure } from '~/utils/timeline-axis';
 import { traceActionRows } from '~/utils/trace-action-list';
 import { requestActions, requestsStartedBy } from '~/utils/trace-network';
+import { actionLocatorOf, type Locatable, type LocateAnswer } from '~/utils/snapshot-locator';
 
 const props = defineProps<{
   source: TraceSource;
-  testRunsCaseId: number;
+  /** The execution whose trace it is; none for a trace read in the browser. */
+  testRunsCaseId: number | null;
   model: TraceModel;
   /** The selected action. */
   action: TraceModelAction | null;
@@ -51,9 +54,21 @@ const props = defineProps<{
   projectName?: string | null;
   /** The tab shown. */
   tab: TraceDetailsTab;
+  /** What the page pane found for the **Locator** tab's locator; null while it has not answered. */
+  located: LocateAnswer | null;
+  /** Whether the page pane shows a DOM to look for a locator in. */
+  locatable: Locatable;
 }>();
 
-const emit = defineEmits<{ 'update:tab': [tab: TraceDetailsTab]; select: [actionId: string] }>();
+const emit = defineEmits<{
+  'update:tab': [tab: TraceDetailsTab];
+  select: [actionId: string];
+  /** The **Locator** tab asks the page pane to show the DOM. */
+  'show-dom': [];
+}>();
+/** The **Locator** tab's locator, and the match chosen. */
+const locator = defineModel<string>('locator', { required: true });
+const locatorIndex = defineModel<number>('locatorIndex', { required: true });
 const tab = computed({
   get: () => props.tab,
   set: (value: TraceDetailsTab) => emit('update:tab', value),
@@ -99,6 +114,7 @@ function lineOffset(at: number): string {
   return `+${formatTimelineTime(Math.max(0, Math.round(at - (props.action?.start ?? at))))}`;
 }
 const factRows = computed(() => callLogFactRows(details.value?.facts));
+const actionLocator = computed(() => actionLocatorOf(details.value?.params));
 const frames = computed(() => details.value?.stack?.frames ?? []);
 
 // ── Console and Network: the whole trace, or a span of it ────────────────────
@@ -194,6 +210,7 @@ const tabs = computed(() => {
   return [
     { value: 'call' as const, label: 'Call', count: null, quiet: false },
     { value: 'log' as const, label: 'Log', count: log.value.length || null, quiet: !a?.has.log },
+    { value: 'locator' as const, label: 'Locator', count: null, quiet: false },
     {
       value: 'console' as const,
       label: 'Console',
@@ -306,6 +323,16 @@ function onTabKey(event: KeyboardEvent): void {
         />
       </template>
 
+      <TraceLocatorTab
+        v-else-if="tab === 'locator'"
+        v-model="locator"
+        v-model:index="locatorIndex"
+        :answer="located"
+        :locatable="locatable"
+        :action-locator="actionLocator"
+        @show-dom="emit('show-dom')"
+      />
+
       <template v-else-if="tab === 'console'">
         <EmptyState v-if="!allConsoleEntries.length" text="The trace recorded no console message and no test output." />
         <div v-else class="space-y-2">
@@ -355,6 +382,7 @@ function onTabKey(event: KeyboardEvent): void {
             :kept="network?.requests?.length"
             :run-id="runId"
             :test-runs-case-id="testRunsCaseId"
+            :read-body="source.body"
             :windows="windows"
             :actions="startedUnder"
             :started-by="startedBy"

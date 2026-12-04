@@ -8,7 +8,7 @@ import {
   renderSnapshotHtml,
   type DomSnapshotResult,
 } from '../../server/utils/dom-snapshot-render';
-import { inlineSnapshotAssets } from '../../server/utils/dom-snapshot';
+import { inlineSnapshotAssets } from '../../server/utils/snapshot-assets';
 import { parseTraceTexts, type TraceFrameSnapshot, type TraceResource } from '../../server/utils/trace-events';
 import { snapshotFrameHtml, snapshotFrameInlineHtml } from '../../server/utils/snapshot-frame-html';
 import { buildReadonlyDocument, expandSnapshotFrames } from '#shared/snapshot-picker-document';
@@ -128,7 +128,7 @@ describe('renderSnapshotHtml — what a page cannot make a child frame', () => {
     const html = renderSnapshotHtml([forged], 'after@c1', { childFrames: true })!;
     expect(childFrames(html)).toEqual([]);
     const doc = buildReadonlyDocument(html);
-    expect(doc).not.toContain('srcdoc');
+    expect(doc).not.toMatch(/<iframe\b[^>]*\ssrcdoc\b/i);
     expect(doc).not.toContain('FORGED<');
     expect(childFrames(`<iframe sandbox="allow-same-origin" allow="camera" ${FRAME_HTML_ATTR}="x">`)).toEqual([
       { attrs: '', html: 'x', url: null },
@@ -376,7 +376,9 @@ describe('expandSnapshotFrames', () => {
 
   test('a srcdoc the page wrote itself is still dropped, and a frame inside a style is text', () => {
     const forged = '<iframe srcdoc="&lt;script&gt;alert(1)&lt;/script&gt;"></iframe>';
-    expect(buildReadonlyDocument(forged)).not.toContain('srcdoc');
+    const doc = buildReadonlyDocument(forged);
+    expect(doc).not.toMatch(/<iframe\b[^>]*\ssrcdoc\b/i);
+    expect(doc).not.toContain('alert(1)');
     const inStyle = `<style>/* <iframe ${FRAME_HTML_ATTR}="x"> */</style>`;
     expect(expandSnapshotFrames(inStyle)).toBe(inStyle);
   });

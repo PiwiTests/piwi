@@ -3,8 +3,8 @@
 // Run via `npm run extension:dev`.
 //
 // Rebuilds everything rather than only the changed entry: a full build takes
-// a second or two, and the standalone bundles share source files
-// (src/shared/**, @piwitests/core, @piwitests/picker-dom, @piwitests/run-model), so mapping a changed
+// a second or two, and the standalone bundles share source files (src/shared/**,
+// @piwitests/core, @piwitests/locator-engine, @piwitests/picker-dom, @piwitests/run-model), so mapping a changed
 // file back to just the bundles that import it would be both slower to get
 // right and easy to get subtly wrong.
 //
@@ -46,6 +46,8 @@ const WATCHED = [
   'scripts',
   '../../packages/core/src',
   '../../packages/core/package.json',
+  '../../packages/locator-engine/src',
+  '../../packages/locator-engine/package.json',
   '../../packages/picker-dom/src',
   '../../packages/picker-dom/package.json',
   '../../packages/run-model/src',

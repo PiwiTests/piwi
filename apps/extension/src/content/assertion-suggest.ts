@@ -1,5 +1,5 @@
 import { renderAssertion, type CopyAssertion } from '../shared/copy-modes.js';
-import { DomModel } from './engine-aria.js';
+import { DomModel } from '@piwitests/locator-engine/aria';
 import { createPageEngine, deriveTopLocator } from './verified-locators.js';
 import { isSensitiveField } from './sensitive-fields.js';
 

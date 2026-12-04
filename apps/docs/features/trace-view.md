@@ -55,9 +55,7 @@ another page selects its last action by then.
 With the pointer on another action, in the list or on the axis, **Page** previews that action's page and names it; the
 selection and details stay, and its page returns when the pointer leaves.
 
-- **Pick a locator** opens the snapshot picker on the DOM shown: click an element to get the locators that target
-  it.
-- **Open in a new tab** opens the page or the screenshot alone.
+**Open in a new tab** opens the page or the screenshot alone.
 
 ## The details
 
@@ -69,6 +67,7 @@ Under the page, the details of the selected action follow the selection:
 - **Log**: its call log, each line with its time since the action started, under what the log says: the element the
   locator resolved to, the states the call waited for, its retries, what took its pointer events, the value an
   assertion last received.
+- **Locator**: what a locator you type matches on the page shown ([Locators in a trace](./trace-locators)).
 - **Console**: the pages' messages and uncaught errors, and what the test wrote to stdout and stderr.
 - **Network**: every request with its headers, timings and body, a WebSocket's messages and its
   [backend logs](/guide/backend-logs). Filter by text or type, sort any column, **Copy as** cURL, `fetch` or
@@ -137,4 +136,5 @@ open (`npx playwright show-trace trace.zip`).
 ## Related
 
 - [Failure evidence](./evidence): the execution's evidence card, which opens the trace view
+- [Local traces](./local-traces): files, running tests
 - [Capture fixtures](/guide/capture-fixtures): the console, network and page state the evidence card adds to a trace

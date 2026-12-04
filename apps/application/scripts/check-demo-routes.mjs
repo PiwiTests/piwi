@@ -73,6 +73,9 @@ const INTENTIONALLY_EXCLUDED = new Set([
   'GET /api/desktop/test-runs/:id/environment', // desktop build only; the tray compares a run's label with the environment the shell started it for
   'GET /api/desktop/runs/inspect/calls', // desktop build only; the calls Inspect read of a lane's test trace
   'GET /api/desktop/runs/inspect/page', // desktop build only; a page of that trace rendered, for the window's Inspect
+  'GET /api/desktop/runs/trace/model', // desktop build only; the trace view's model of a lane's running test
+  'GET /api/desktop/runs/trace/action', // desktop build only; one action of that trace in detail
+  'GET /api/desktop/runs/trace/network', // desktop build only; the requests of that trace
   'GET /api/desktop/run-target', // desktop build only; the app's connection to a team instance it takes run requests from
   'POST /api/desktop/run-target/connect', // desktop build only; starts the device flow on a team instance
   'POST /api/desktop/run-target/key', // desktop build only; the shell keeps the key the device flow gave in the keychain

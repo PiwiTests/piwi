@@ -21,7 +21,7 @@ import type { LocatorIndex, LocatorIndexTestStatus, LocatorIndexUse } from '@piw
 import { isInteractionAction } from '@piwitests/core/step-locators';
 import { assessLocatorChain, type LocatorStability } from '@piwitests/core/locator-stability';
 import type { CoverageScan } from './coverage-scan.js';
-import type { LocatorEngine } from './locator-engine.js';
+import type { LocatorEngine } from '@piwitests/locator-engine';
 
 const stabilityCache = new WeakMap<LocatorIndex, Array<LocatorStability | null>>();
 

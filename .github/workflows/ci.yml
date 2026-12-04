@@ -101,6 +101,7 @@ jobs:
               - 'packages/core/**'
               - 'packages/editor/**'
               - 'packages/picker-dom/**'
+              - 'packages/locator-engine/**'
               - 'packages/reporter/**'
               - 'packages/run-ui/**'
               - 'packages/run-model/**'
@@ -136,6 +137,7 @@ jobs:
               - 'apps/extension/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
+              - 'packages/locator-engine/**'
               - 'packages/run-model/**'
               - 'shared/i18n-catalogs.ts'
             # Both editor clients ship the recorder's IDE bundle, which the editor service builds from the extension.
@@ -144,6 +146,7 @@ jobs:
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
+              - 'packages/locator-engine/**'
               - 'packages/run-model/**'
               - 'apps/extension/src/**'
               - 'apps/extension/public/_locales/**'
@@ -153,6 +156,7 @@ jobs:
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
+              - 'packages/locator-engine/**'
               - 'apps/extension/src/**'
               - 'apps/extension/public/_locales/**'
               - 'apps/extension/scripts/build.mjs'
@@ -351,6 +355,7 @@ jobs:
           npm run editor:format:check -w packages/editor
           npm run run-ui:format:check -w packages/run-ui
           npm run run-model:format:check -w packages/run-model
+          npm run locator-engine:format:check -w packages/locator-engine
           npm run turbo:format:check -w packages/turbo
           npm run runner:format:check -w apps/runner
           npm run reporter:format:check -w packages/reporter
@@ -365,6 +370,7 @@ jobs:
           npm run editor:lint -w packages/editor
           npm run run-ui:lint -w packages/run-ui
           npm run run-model:lint -w packages/run-model
+          npm run locator-engine:lint -w packages/locator-engine
           npm run turbo:lint -w packages/turbo
           npm run runner:lint -w apps/runner
           npm run vscode:lint -w apps/vscode
@@ -397,6 +403,7 @@ jobs:
           npm run editor:typecheck -w packages/editor
           npm run run-ui:typecheck -w packages/run-ui
           npm run run-model:typecheck -w packages/run-model
+          npm run locator-engine:typecheck -w packages/locator-engine
           npm run turbo:typecheck -w packages/turbo
           npm run runner:typecheck -w apps/runner
           npm run vscode:typecheck -w apps/vscode

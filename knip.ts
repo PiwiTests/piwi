@@ -48,6 +48,8 @@ const config: KnipConfig = {
         'server/database/schema.*.ts',
         // What `#components` resolves to under Vitest (vitest.config.ts): Nuxt resolves it everywhere else.
         'tests/unit/stubs/nuxt-components.ts',
+        // The snapshot frame's locator tool, which `scripts/generate-locator-script.mjs` bundles.
+        'shared/snapshot-locator-frame.ts',
       ],
       // `nitropack` comes with Nuxt; Nuxt Icon loads the installed `@iconify-json/*` collections. `@emnapi/*` keeps
       // the runtime of the WASM fallback bindings (oxc, Tailwind's oxide) in the lockfile, which `npm ci` needs on
@@ -101,6 +103,7 @@ const config: KnipConfig = {
       entry: ['app/**/*.{ts,vue}'],
     },
     'packages/run-model': {},
+    'packages/locator-engine': {},
     'packages/turbo': {
       // The reference workload's browser scripts, its benchmark config and its sign-in setup project, and the project
       // the `piwi-turbo` tests run through the command.

@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { readLiveViewerMessage, type LiveViewerMessage } from '@piwitests/core/live-view';
 import { isLayerCallId } from '@piwitests/core/live-layers';
 import { SIMULATOR_CALL_LOGS, storyByClusterId } from '#shared/demo/failure-stories.mjs';
-import { readZipEntries } from '../../app/demo/trace-zip.client';
+import { readZipEntries } from '../../app/utils/trace-zip';
 import { withLiveSecretsHidden } from '../../app/demo/api/dom-snapshot';
 import { parseTraceTexts, traceFileRank } from '../../server/utils/trace-events';
 import { DOM_SNAPSHOT_CAP_CHARS, extractDomSnapshot } from '../../server/utils/dom-snapshot-render';

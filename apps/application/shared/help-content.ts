@@ -875,11 +875,31 @@ export const HELP_TOPICS = {
       '',
       '- **Actions** lists them as they ran, each under the step it ran in, with its duration; a red dot marks one that failed, a paperclip one that attached files. Filter them by text; the arrow keys move through the list, and the arrows beside the count go to the previous or next failed action.',
       "- **Page** shows the page as the trace captured it before the action, at its input or after it: its **Screenshot** (at the action's input, the element it acted on boxed and where it clicked), its **DOM** rendered read-only with nothing of the page run (the element acted on boxed), or its **Accessibility tree**. **Pick a locator** opens the snapshot picker on the DOM shown. Above it, the page's address then and, in a trace of several pages, the pages open by browser context, the action's own marked. With the pointer on another action, in the list or on the axis, it previews that action's page; the selection stays.",
-      "- **The details** follow the action: its **Call** (parameters, or an assertion's matcher, expected and received values, what it returned, its error), its call **Log** with each line's time and what the log says, the **Console** and **Network** of the trace, its **Source**, the **Attachments** it made (images and short texts shown in place, a screenshot assertion's expected and actual images compared) and the trace's **Metadata**. **Console** and **Network** can keep what happened during the action, in the range the axis is zoomed on, or on one page of several. Typed text and secrets are hidden.",
+      "- **The details** follow the action: its **Call** (parameters, or an assertion's matcher, expected and received values, what it returned, its error), its call **Log** with each line's time and what the log says, the **Locator** it used or one you type, found on the DOM shown with its matches outlined and the accessibility snapshot of one, the **Console** and **Network** of the trace, its **Source**, the **Attachments** it made (images and short texts shown in place, a screenshot assertion's expected and actual images compared) and the trace's **Metadata**. **Console** and **Network** can keep what happened during the action, in the range the axis is zoomed on, or on one page of several. Typed text and secrets are hidden.",
       "- **The axis** is the execution's Timeline over the whole test, with what the trace adds: each page's navigations, pages opened and closed and downloads (**Pages**), what the test wrote (**Output**), and a tick inside a step's bar at each retry of its call. A step's mark selects its action, any other mark the action whose page shows then, opening the tab that lists it; with the pointer on a mark, the page previews. Drag across it to zoom in. **Resources** adds the worker's CPU, memory and open pages when the run sampled them. Times count from the failure, or from the start of a test that passed.",
-      '- **The address** holds the action, the moment, the view and the tab, so a copied link opens the view as it is.',
+      '- **The address** holds the action, the moment, the view and the tab, and on **Locator** the locator looked for, so a copied link opens the view as it is.',
     ].join('\n'),
     doc: 'features/trace-view',
+  },
+  'trace.localFile': {
+    title: 'A trace file read here',
+    text: [
+      'The trace view of a Playwright `trace.zip` from this machine. The file is read in this browser: nothing is uploaded, and the trace is gone when the page closes.',
+      '',
+      "- **The view** is the one an execution's stored trace opens in, its time axis built from the trace alone, as importing it would place it.",
+      "- **Import into a project** hands the file to that project's import page, which keeps it as a run of the project with its history.",
+    ].join('\n'),
+    doc: 'features/local-traces#a-trace-file',
+  },
+  'trace.runningTest': {
+    title: 'The trace of a running test',
+    text: [
+      'The trace view of the test a worker runs now, read from its own growing trace on this machine and read again as it grows.',
+      '',
+      "- **The page** at each call is Inspect's, so Inspect stays open on the worker while this view shows.",
+      '- **Not yet in it**: the screenshots, trees, screencast and response bodies the trace holds, which the stored trace shows once the test ends.',
+    ].join('\n'),
+    doc: 'features/local-traces#a-running-test',
   },
   // ── Setup & capabilities ──────────────────────────────────────────────
   'setup.presets': {

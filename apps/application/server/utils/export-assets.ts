@@ -13,6 +13,9 @@ import {
 import type { ExportAsset, ExportAssetReader, ExportBudget } from '#shared/export/types';
 import { readFileResolvingTrace } from './trace-reconstruct';
 import { escapesStorageRoot } from './sanitize-filename';
+import { openTraceArchive, type TraceZip } from './trace-archive';
+import { renderTracePage, type TracePageOptions } from './trace-page';
+import { decompressEntry, parseZipDirectory } from './trace-zip';
 
 function envNumber(name: string, fallback: number, min: number, max: number): number {
   const raw = process.env[name];
@@ -59,3 +62,32 @@ export const serverAssetReader: ExportAssetReader = {
     return new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
   },
 };
+
+/** A ZIP held in memory, read by this server's reader: each entry inflated as it is asked for. */
+function bufferTraceZip(bytes: Uint8Array): TraceZip {
+  const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const metas = new Map(parseZipDirectory(data).map((meta) => [meta.name, meta]));
+  return {
+    entryNames: [...metas.keys()],
+    async readEntry(name) {
+      const meta = metas.get(name);
+      if (!meta) return null;
+      try {
+        return new Uint8Array(await decompressEntry(data, meta));
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+/** The trace view of a trace archive an export carries, read on this server (`renderTracePage`). */
+export async function serverTracePage(bytes: Uint8Array, options: TracePageOptions): Promise<string | null> {
+  let zip: TraceZip;
+  try {
+    zip = bufferTraceZip(bytes);
+  } catch {
+    return null;
+  }
+  return renderTracePage(await openTraceArchive(zip), options);
+}

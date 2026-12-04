@@ -7,8 +7,12 @@
  * where the page was scrolled, so the stage opens on what the page showed. The
  * stage takes the width it is given and never sizes its container (a table
  * cell would otherwise grow to the recorded viewport). Load it with
- * `useDomSnapshot`, which says where the frame comes from.
+ * `useDomSnapshot`, which says where the frame comes from. A frame of
+ * `mode=locate` finds and outlines the locator `locate` names, and says what it
+ * found (`located`).
  */
+import { readLocateAnswer, type LocateAnswer, type LocateRequest } from '~/utils/snapshot-locator';
+
 const props = withDefaults(
   defineProps<{
     /** The served frame (`dom-snapshot-frame`); the demo passes `srcDoc` instead. */
@@ -20,9 +24,16 @@ const props = withDefaults(
     title: string;
     /** The stage's height class. */
     stageClass?: string;
+    /** The locator to find and outline, in a frame of `mode=locate`; none takes the outlines off. */
+    locate?: LocateRequest | null;
   }>(),
-  { frameSrc: undefined, srcDoc: undefined, stageClass: 'h-96' },
+  { frameSrc: undefined, srcDoc: undefined, stageClass: 'h-96', locate: null },
 );
+
+const emit = defineEmits<{
+  /** What the frame found for `locate`; null while it has not answered, or with nothing asked. */
+  located: [answer: LocateAnswer | null];
+}>();
 
 const iframeRef = ref<HTMLIFrameElement | null>(null);
 const contentHeight = ref(0);
@@ -53,8 +64,69 @@ const iframeStyle = computed(() => {
   };
 });
 
+// ── The locator tool, in a frame of `mode=locate` ────────────────────────────
+/** Whether the frame's locator tool is listening; it says so once its script ran. */
+const locatorReady = ref(false);
+/** The frame loaded and its locator tool never said it listens: the moment has no page to look in. */
+const locatorMissing = ref(false);
+/** How long after its load the frame has to say its locator tool listens. */
+const LOCATOR_READY_GRACE_MS = 1000;
+let readyCheck: ReturnType<typeof setTimeout> | undefined;
+function frameLoaded(): void {
+  clearTimeout(readyCheck);
+  readyCheck = setTimeout(() => {
+    if (!locatorReady.value) locatorMissing.value = true;
+  }, LOCATOR_READY_GRACE_MS);
+}
+/** The id of the latest question: an answer to an older one is dropped. */
+let asked = 0;
+/** The locator the latest question looked for: choosing another of its matches keeps the answer shown meanwhile. */
+let askedFor = '';
+function askFrame(): void {
+  const request = props.locate;
+  const expression = request?.expression.trim() ?? '';
+  if (locatorMissing.value) {
+    if (request && expression) emit('located', { ok: false, error: 'There is no page at this moment to look in.' });
+    return;
+  }
+  const win = iframeRef.value?.contentWindow;
+  if (!locatorReady.value || !win) return;
+  asked += 1;
+  if (!request || !expression) {
+    askedFor = '';
+    win.postMessage({ type: 'piwiLocateClear' }, '*');
+    emit('located', null);
+    return;
+  }
+  const looksFor = `${request.testIdAttribute ?? ''}\n${expression}`;
+  if (looksFor !== askedFor) emit('located', null);
+  askedFor = looksFor;
+  win.postMessage({ type: 'piwiLocate', id: asked, ...request, expression }, '*');
+}
+watch(
+  () => [
+    props.locate?.expression,
+    props.locate?.index,
+    props.locate?.testIdAttribute,
+    locatorReady.value,
+    locatorMissing.value,
+  ],
+  askFrame,
+);
+onBeforeUnmount(() => emit('located', null));
+
 function handleMessage(event: MessageEvent) {
   if (!iframeRef.value || event.source !== iframeRef.value.contentWindow) return;
+  if (event.data?.type === 'piwiLocatorReady') {
+    locatorReady.value = true;
+    locatorMissing.value = false;
+    return;
+  }
+  const result = readLocateAnswer(event.data);
+  if (result) {
+    if (result.id === asked) emit('located', result.answer);
+    return;
+  }
   if (event.data?.type === 'piwiContentHeight' && typeof event.data.height === 'number') {
     contentHeight.value = Math.max(event.data.height, props.viewport?.height ?? 0);
   }
@@ -77,6 +149,7 @@ watch(stageRef, (el) => {
 });
 onMounted(() => window.addEventListener('message', handleMessage));
 onBeforeUnmount(() => {
+  clearTimeout(readyCheck);
   window.removeEventListener('message', handleMessage);
   stageObserver?.disconnect();
 });
@@ -97,6 +170,7 @@ onBeforeUnmount(() => {
         class="bg-white"
         sandbox="allow-scripts"
         :title="title"
+        @load="frameLoaded"
       />
     </div>
   </div>

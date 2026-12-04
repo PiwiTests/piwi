@@ -1214,7 +1214,18 @@ export function buildTraceBodyPreview(bytes: Uint8Array, mimeType: string | unde
   return { status: 'unsupported', mimeType, size };
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+/**
+ * A screencast frame's image as a `data:` URI, or null for bytes that are no JPEG, PNG or WebP image, or whose URI would
+ * be longer than `maxChars`.
+ */
+export function screencastImageDataUri(bytes: Uint8Array | null, maxChars = Infinity): string | null {
+  if (bytes && Math.ceil(bytes.length / 3) * 4 > maxChars) return null;
+  const type = bytes ? traceImageContentType(bytes) : null;
+  return bytes && type ? `data:${type};base64,${bytesToBase64(bytes)}` : null;
+}
+
+/** Bytes as base64, in chunks a call's arguments can hold. */
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {

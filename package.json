@@ -1,7 +1,7 @@
 {
   "name": "platform",
   "private": true,
-  "version": "0.80.0",
+  "version": "0.81.0",
   "type": "module",
   "workspaces": [
     "packages/core",
@@ -11,6 +11,7 @@
     "packages/editor",
     "packages/run-ui",
     "packages/run-model",
+    "packages/locator-engine",
     "packages/turbo",
     "apps/application",
     "apps/runner",

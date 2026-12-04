@@ -6,7 +6,9 @@
  * a locator** opens the picker on the DOM shown; **Open in a new tab** opens the page or the screenshot alone; **Copy
  * tree** copies the tree. While another action is previewed (its row under the pointer), the pane shows that action's
  * page and names it. Above the page: its address at the moment shown and, in a trace of several pages, the pages open
- * then by browser context, the action's own marked; another page selects its last action by then (`select`).
+ * then by browser context, the action's own marked; another page selects its last action by then (`select`). The DOM
+ * finds and outlines the locator `locate` names (`located`), and the pane says whether it shows one to look in
+ * (`locatable`).
  */
 import type { SnapshotPhase } from '@piwitests/core/live-inspect';
 import type { TraceModel, TraceModelAction } from '~~/types/api';
@@ -14,12 +16,13 @@ import type { SnapshotDocument, TracePageView, TraceSource } from '~/utils/trace
 import type { DomSnapshotMoment } from '~/composables/useDomSnapshot';
 import type { LightboxImage } from '~/utils/lightbox';
 import { snapshotTabDocument } from '~/utils/snapshot-tab';
+import type { Locatable, LocateAnswer, LocateRequest } from '~/utils/snapshot-locator';
 import { actionUrl, momentOf, openPagesAt, shortUrl, type OpenPage } from '~/utils/trace-pages';
 
 const props = defineProps<{
   source: TraceSource;
-  /** The execution whose trace it is: the picker reads its page from there. */
-  testRunsCaseId: number;
+  /** The execution whose trace it is, which the picker reads its page from; none for a trace read in the browser. */
+  testRunsCaseId: number | null;
   /** The action whose page is shown: the selected one, or the one previewed. */
   action: TraceModelAction | null;
   /** Whether `action` is previewed rather than selected. */
@@ -34,6 +37,8 @@ const props = defineProps<{
   viewport: { width: number; height: number } | null;
   /** The trace's pages, contexts, actions and events: the page's address and the pages open beside it read from them. */
   model?: Pick<TraceModel, 'pages' | 'contexts' | 'actions' | 'events'> | null;
+  /** The locator to find and outline in the DOM shown; none takes the outlines off. */
+  locate?: LocateRequest | null;
 }>();
 
 const emit = defineEmits<{
@@ -41,6 +46,10 @@ const emit = defineEmits<{
   'update:view': [view: TracePageView];
   /** Another open page was chosen: the action to select to show it. */
   select: [actionId: string];
+  /** What the DOM shown found for `locate`; null while it has not answered, or with nothing asked. */
+  located: [answer: LocateAnswer | null];
+  /** Whether the pane shows a DOM to find a locator in, and why not. */
+  locatable: [locatable: Locatable];
 }>();
 
 const VIEW_LABELS: Record<TracePageView, string> = { screenshot: 'Screenshot', dom: 'DOM', aria: 'Accessibility tree' };
@@ -89,7 +98,7 @@ const failed = ref(false);
 // The latest request wins: a slower answer for an action, a moment or a view left since is dropped.
 let asked = 0;
 watch(
-  () => [props.source, props.action?.id, shown.value, view.value] as const,
+  () => [props.source, props.action?.id, shown.value, view.value, available.value.includes(shown.value)] as const,
   async ([source, id, phase, kind]) => {
     const ask = ++asked;
     document.value = null;
@@ -185,6 +194,13 @@ const empty = computed(() => {
   return `The trace captured no ${NOUNS[view.value]} ${MOMENT_WORDS[shown.value]}.`;
 });
 
+const locatable = computed<Locatable>(() => {
+  if (view.value === 'dom') return document.value ? 'dom' : loading.value ? 'loading' : 'none';
+  return props.views.includes('dom') && !!props.action?.has.dom.length ? 'other-view' : 'none';
+});
+watch(locatable, (state) => emit('locatable', state), { immediate: true });
+onBeforeUnmount(() => emit('locatable', 'none'));
+
 const lightbox = ref<number | null>(null);
 const lightboxImages = computed<LightboxImage[]>(() =>
   screenshot.value ? [{ src: screenshot.value, name: shownTitle.value, step: props.action?.title ?? null }] : [],
@@ -193,7 +209,9 @@ const lightboxImages = computed<LightboxImage[]>(() =>
 // ── Actions ──────────────────────────────────────────────────────────────────
 const picking = ref(false);
 const pickAt = computed<DomSnapshotMoment | null>(() =>
-  props.action && document.value ? { callId: props.action.id, phase: shown.value, exact: true } : null,
+  props.testRunsCaseId != null && props.action && document.value
+    ? { callId: props.action.id, phase: shown.value, exact: true }
+    : null,
 );
 
 /** An inline document opens from a URL of its own, let go when the next one is made or the pane goes. */
@@ -205,6 +223,10 @@ function letInlineGo(): void {
 onBeforeUnmount(letInlineGo);
 
 const { openWindow } = useDesktopWindow();
+/** The page served alone in a tab: read-only, without the locator tool its pane runs. */
+function readonlyUrl(url: string): string {
+  return url.replace(/([?&]mode=)locate(?=&|$)/, '$1readonly');
+}
 const openable = computed(() =>
   view.value === 'dom' ? !!document.value : view.value === 'screenshot' && !!screenshot.value,
 );
@@ -217,7 +239,7 @@ function openInNewTab(): void {
     window.open(inlineUrl, '_blank', 'noopener');
     return;
   }
-  const url = doc ? doc.url : view.value === 'screenshot' ? screenshot.value : null;
+  const url = doc ? readonlyUrl(doc.url) : view.value === 'screenshot' ? screenshot.value : null;
   if (url) void openWindow(url);
 }
 
@@ -351,7 +373,9 @@ const { copy, copied } = useCopy();
         :src-doc="'html' in document ? document.html : undefined"
         :viewport="viewport"
         :title="shownTitle"
+        :locate="locate"
         stage-class="h-[28rem] lg:h-[32rem]"
+        @located="emit('located', $event)"
       />
       <template v-else-if="view === 'screenshot' && screenshot">
         <div
@@ -407,7 +431,7 @@ const { copy, copied } = useCopy();
       <EmptyState v-else :text="empty" />
     </div>
     <SnapshotLocatorPicker
-      v-if="pickAt"
+      v-if="pickAt && testRunsCaseId != null"
       v-model:open="picking"
       :test-runs-case-id="testRunsCaseId"
       :at="pickAt"

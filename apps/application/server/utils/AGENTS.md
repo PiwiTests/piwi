@@ -272,11 +272,11 @@ runs (`@piwitests/editor/run-host`), plus these:
   bisect, a lab job, a run with `--ui`, and one with `--repeat-each` above 1 unless it stops at its first failure.
 - **Inspect reads a lane's trace from the file its worker named to the hub alone, checked (`RunSessions.laneTrace`),
   and no path reaches a window.** `desktop-inspect.ts` reads that folder's attempt files and `resources/`, never through
-  a link (each folder's real path checked again as each file opens, which opens without waiting on a pipe), into
-  `RunInspect` with the reporter's secret removal (what every frame's secret fields held, learned from each snapshot as
-  it is read, before any is let go) and resource allow list, served by `snapshotFrameDocument`; nothing is kept past
-  the test or the last window's Inspect (`tests/unit/desktop-inspect.test.ts`). Its event and command are the app's
-  (`shared/desktop-runs.ts`); Piwi Runner's host has no Inspect.
+  a link (each folder's real path checked again as each file opens, without waiting on a pipe), into `RunInspect` with
+  the reporter's secret removal (what every frame's secret fields held, learned before any snapshot is let go) and
+  resource allow list; nothing is kept past the test or the last window's Inspect (`tests/unit/desktop-inspect.test.ts`).
+  A lane's trace view (`desktop-lane-trace.ts`) reads the same files, only for a window with Inspect open on the lane.
+  Its event and command are `shared/desktop-runs.ts`'s; Piwi Runner's host has no Inspect.
 - **An agent's run starts only in the main window, as a person's run of a spec of a linked folder.** `ShellRuns`
   checks the spec and builds what the run is (`ShellRunStart`), `desktop-agent-runs.ts` hands it to the windows on the
   desktop event stream (`agent-run`) and waits for the ref the window answers, refusing at once with no window open;

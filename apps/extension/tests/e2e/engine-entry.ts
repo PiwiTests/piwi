@@ -1,6 +1,7 @@
 import { parseLocatorChain } from '@piwitests/core/locator-chain';
-import { createLocatorEngine } from '../../src/content/locator-engine.js';
-import { DomModel } from '../../src/content/engine-aria.js';
+import { createLocatorEngine } from '@piwitests/locator-engine';
+import { DomModel } from '@piwitests/locator-engine/aria';
+import { ariaSnapshotOf } from '@piwitests/locator-engine/aria-snapshot';
 import { buildOutline } from '../../src/content/bug-outline.js';
 import { checkLocators, createPageEngine, rankElement } from '../../src/content/verified-locators.js';
 
@@ -71,3 +72,7 @@ interface EngineResult {
     ({ locator, verdict, narrowedBy }) => ({ locator, verdict, ...(narrowedBy ? { narrowedBy } : {}) }),
   );
 };
+
+/** Test-only: the accessibility snapshot of the element matching `selector`, as the dashboard's snapshot frame writes it. */
+(globalThis as unknown as Record<string, unknown>).__piwiAriaSnapshot = (selector: string): string =>
+  ariaSnapshotOf(new DomModel(), document.querySelector(selector)!);

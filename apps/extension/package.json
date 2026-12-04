@@ -1,6 +1,6 @@
 {
   "name": "@piwitests/extension",
-  "version": "0.80.0",
+  "version": "0.81.0",
   "description": "Piwi Picker — a browser extension for ranked, stable Playwright locators, picked from the live page",
   "private": true,
   "type": "module",
@@ -22,6 +22,7 @@
   },
   "dependencies": {
     "@piwitests/core": "*",
+    "@piwitests/locator-engine": "*",
     "@piwitests/picker-dom": "*",
     "@piwitests/run-model": "*"
   },

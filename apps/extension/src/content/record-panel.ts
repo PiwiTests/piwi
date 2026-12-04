@@ -17,7 +17,7 @@ import { classifyInputKind, isActionKind, lastActionOf, ownNavigation } from './
 import { loadHudCorner } from './hud-corner.js';
 import { isSensitiveField, rememberChangedFields } from './sensitive-fields.js';
 import { rankElement, verifiedLocators } from './verified-locators.js';
-import { parentElementOrShadowHost } from './engine-aria.js';
+import { parentElementOrShadowHost } from '@piwitests/locator-engine/aria';
 import { HoverTracker, cssHoverSubjects, outermostFirst } from './hover-reveal.js';
 import { documentStyleRules } from './hover-rules.js';
 import {
