@@ -109,7 +109,7 @@ interface SimStep {
 }
 
 interface SimAttempt {
-  /** A skipped test has one attempt, which runs nothing: Playwright reports it without a worker. */
+  /** A skipped test has one attempt, which runs nothing: its result is posted without a worker, as the seed stores it. */
   status: 'passed' | 'failed' | 'skipped';
   /** Overrides the test duration for this attempt (e.g. a timeout) */
   duration?: number;
@@ -1138,7 +1138,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
   {
     id: 'passing',
     label: 'Passing run',
-    description: 'All 12 checkout tests pass across 4 parallel workers',
+    description: 'The checkout tests pass across 4 parallel workers, the switched-off CVV test skipped',
     icon: 'i-lucide-circle-check-big',
     group: 'results',
     speed: 1.5,
@@ -1976,7 +1976,7 @@ async function runSingleSimulation(
   const maxFailures = scenario.maxFailures ?? Infinity;
   const cutShort = () => ctl.stopped || completed >= stopAfter || failedCount >= maxFailures;
 
-  /** A skipped test's result, which Playwright reports without running it in a worker. */
+  /** A skipped test's result, with no worker, no lane and no step, as the seed stores a skipped execution. */
   async function postSkipped(test: SimTest, startedAt: number): Promise<void> {
     await postEvents([
       {

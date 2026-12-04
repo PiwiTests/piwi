@@ -353,6 +353,7 @@ export declare function renderSnippet(
   opts: { declLine?: number | null; failingLine?: number | null; context: number },
 ): string;
 export declare function lineOf(lines: string[], needle: string, nth?: number): number;
+export declare function declarationLine(sourceLines: string[], title: string): number;
 export declare function buildTestTimeoutError(p: {
   timeoutMs: number;
   action: string;

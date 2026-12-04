@@ -316,7 +316,7 @@ const CHECKOUT_SPEC = [
   "    await expect(page.getByText('Your card has expired')).toBeVisible();",
   '  });',
   '',
-  "  test('should show error for invalid CVV', async ({ page }) => {",
+  "  test.fixme('should show error for invalid CVV', async ({ page }) => {",
   "    await page.getByLabel('Card number').fill('4242 4242 4242 4242');",
   "    await page.getByLabel('CVV').fill('12');",
   "    await page.getByRole('button', { name: 'Pay' }).click();",
@@ -3191,7 +3191,7 @@ export const INCIDENT_HOST = 'staging.checkout.example.com';
 export function firstNavigation(test) {
   const lines = SOURCE_FILES[test.file] ?? [];
   const isTest = (line) => /^\s*test(\.(only|skip|fixme|fail))?\('/.test(line);
-  const decl = lines.findIndex((line) => line.includes(`test('${test.title.replace(/'/g, "\\'")}'`));
+  const decl = declarationLine(lines, test.title) - 1;
   const end = lines.findIndex((line, i) => i > decl && isTest(line));
   const body = lines.slice(decl, end < 0 ? lines.length : end).map((line, i) => [decl + i, line]);
   const hookStart = lines.findIndex((line) => /^\s*test\.beforeEach\(/.test(line));
@@ -3254,9 +3254,17 @@ export function storyForCase(projectId, filePath, title) {
 // profiles, and per-project evidence themes. The seed generator, the simulator
 // and the consistency test all read the same lists.
 
-/** Declaration line of `test('<title>', …)` in an authored source file. */
-function decl(sourceLines, title) {
-  return lineOf(sourceLines, `test('${title.replace(/'/g, "\\'")}'`);
+/**
+ * Declaration line (1-based) of `test('<title>', …)` in an authored source file, `test.fixme('<title>', …)` and the
+ * other modifiers included.
+ */
+export function declarationLine(sourceLines, title) {
+  const quoted = `('${title.replace(/'/g, "\\'")}'`;
+  const at = sourceLines.findIndex(
+    (line) => /^\s*test(\.(only|skip|fixme|fail))?\(/.test(line) && line.includes(quoted),
+  );
+  if (at < 0) throw new Error(`declarationLine: no test ${title}`);
+  return at + 1;
 }
 
 const DESKTOP = { deviceScaleFactor: 1, isMobile: false, hasTouch: false };
@@ -3270,73 +3278,73 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should complete checkout with credit card',
-        declLine: decl(CHECKOUT_SPEC, 'should complete checkout with credit card'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should complete checkout with credit card'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should complete checkout with PayPal',
-        declLine: decl(CHECKOUT_SPEC, 'should complete checkout with PayPal'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should complete checkout with PayPal'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should complete checkout with Apple Pay',
-        declLine: decl(CHECKOUT_SPEC, 'should complete checkout with Apple Pay'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should complete checkout with Apple Pay'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should show error for expired card',
-        declLine: decl(CHECKOUT_SPEC, 'should show error for expired card'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should show error for expired card'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/checkout.spec.ts',
         title: 'should show error for invalid CVV',
-        declLine: decl(CHECKOUT_SPEC, 'should show error for invalid CVV'),
+        declLine: declarationLine(CHECKOUT_SPEC, 'should show error for invalid CVV'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should add item to cart',
-        declLine: decl(CART_SPEC, 'should add item to cart'),
+        declLine: declarationLine(CART_SPEC, 'should add item to cart'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should remove item from cart',
-        declLine: decl(CART_SPEC, 'should remove item from cart'),
+        declLine: declarationLine(CART_SPEC, 'should remove item from cart'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should update item quantity',
-        declLine: decl(CART_SPEC, 'should update item quantity'),
+        declLine: declarationLine(CART_SPEC, 'should update item quantity'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should apply discount code',
-        declLine: decl(CART_SPEC, 'should apply discount code'),
+        declLine: declarationLine(CART_SPEC, 'should apply discount code'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/cart.spec.ts',
         title: 'should display cart total correctly',
-        declLine: decl(CART_SPEC, 'should display cart total correctly'),
+        declLine: declarationLine(CART_SPEC, 'should display cart total correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should fill and save shipping address',
-        declLine: decl(ADDRESS_SPEC, 'should fill and save shipping address'),
+        declLine: declarationLine(ADDRESS_SPEC, 'should fill and save shipping address'),
         declColumn: 3,
       },
       {
         file: 'tests/checkout/address.spec.ts',
         title: 'should validate required address fields',
-        declLine: decl(ADDRESS_SPEC, 'should validate required address fields'),
+        declLine: declarationLine(ADDRESS_SPEC, 'should validate required address fields'),
         declColumn: 3,
       },
     ],
@@ -3417,19 +3425,19 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/api/auth.spec.ts',
         title: 'POST /auth/login returns 200 with valid credentials',
-        declLine: decl(AUTH_SPEC, 'POST /auth/login returns 200 with valid credentials'),
+        declLine: declarationLine(AUTH_SPEC, 'POST /auth/login returns 200 with valid credentials'),
         declColumn: 3,
       },
       {
         file: 'tests/api/auth.spec.ts',
         title: 'POST /auth/login returns 401 with invalid credentials',
-        declLine: decl(AUTH_SPEC, 'POST /auth/login returns 401 with invalid credentials'),
+        declLine: declarationLine(AUTH_SPEC, 'POST /auth/login returns 401 with invalid credentials'),
         declColumn: 3,
       },
       {
         file: 'tests/api/auth.spec.ts',
         title: 'GET /auth/me returns current user',
-        declLine: decl(AUTH_SPEC, 'GET /auth/me returns current user'),
+        declLine: declarationLine(AUTH_SPEC, 'GET /auth/me returns current user'),
         declColumn: 3,
       },
       {
@@ -3459,19 +3467,19 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/api/orders.spec.ts',
         title: 'POST /orders creates order',
-        declLine: decl(ORDERS_SPEC, 'POST /orders creates order'),
+        declLine: declarationLine(ORDERS_SPEC, 'POST /orders creates order'),
         declColumn: 3,
       },
       {
         file: 'tests/api/orders.spec.ts',
         title: 'GET /orders/:id returns order details',
-        declLine: decl(ORDERS_SPEC, 'GET /orders/:id returns order details'),
+        declLine: declarationLine(ORDERS_SPEC, 'GET /orders/:id returns order details'),
         declColumn: 3,
       },
       {
         file: 'tests/api/orders.spec.ts',
         title: 'PUT /orders/:id/status updates order status',
-        declLine: decl(ORDERS_SPEC, 'PUT /orders/:id/status updates order status'),
+        declLine: declarationLine(ORDERS_SPEC, 'PUT /orders/:id/status updates order status'),
         declColumn: 3,
       },
       { file: 'tests/api/search.spec.ts', title: 'GET /search returns results', declLine: 4, declColumn: 3 },
@@ -3503,31 +3511,31 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/ui/button.spec.ts',
         title: 'Button primary variant renders correctly',
-        declLine: decl(BUTTON_SPEC, 'Button primary variant renders correctly'),
+        declLine: declarationLine(BUTTON_SPEC, 'Button primary variant renders correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/button.spec.ts',
         title: 'Button disabled state renders correctly',
-        declLine: decl(BUTTON_SPEC, 'Button disabled state renders correctly'),
+        declLine: declarationLine(BUTTON_SPEC, 'Button disabled state renders correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/button.spec.ts',
         title: 'Button loading state renders correctly',
-        declLine: decl(BUTTON_SPEC, 'Button loading state renders correctly'),
+        declLine: declarationLine(BUTTON_SPEC, 'Button loading state renders correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/modal.spec.ts',
         title: 'Modal opens and closes correctly',
-        declLine: decl(MODAL_SPEC, 'Modal opens and closes correctly'),
+        declLine: declarationLine(MODAL_SPEC, 'Modal opens and closes correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/ui/modal.spec.ts',
         title: 'Modal with large content scrolls correctly',
-        declLine: decl(MODAL_SPEC, 'Modal with large content scrolls correctly'),
+        declLine: declarationLine(MODAL_SPEC, 'Modal with large content scrolls correctly'),
         declColumn: 3,
       },
       { file: 'tests/ui/form.spec.ts', title: 'Form validation shows errors correctly', declLine: 4, declColumn: 3 },
@@ -3583,13 +3591,13 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/mobile/navigation.spec.ts',
         title: 'Tab bar navigation works correctly',
-        declLine: decl(MOBILE_NAV_SPEC, 'Tab bar navigation works correctly'),
+        declLine: declarationLine(MOBILE_NAV_SPEC, 'Tab bar navigation works correctly'),
         declColumn: 3,
       },
       {
         file: 'tests/mobile/navigation.spec.ts',
         title: 'Back gesture navigates correctly',
-        declLine: decl(MOBILE_NAV_SPEC, 'Back gesture navigates correctly'),
+        declLine: declarationLine(MOBILE_NAV_SPEC, 'Back gesture navigates correctly'),
         declColumn: 3,
       },
       { file: 'tests/mobile/gestures.spec.ts', title: 'Swipe to dismiss works', declLine: 4, declColumn: 3 },
@@ -3597,13 +3605,13 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/mobile/forms.spec.ts',
         title: 'Text input shows keyboard on focus',
-        declLine: decl(MOBILE_FORMS_SPEC, 'Text input shows keyboard on focus'),
+        declLine: declarationLine(MOBILE_FORMS_SPEC, 'Text input shows keyboard on focus'),
         declColumn: 3,
       },
       {
         file: 'tests/mobile/forms.spec.ts',
         title: 'Date picker works correctly',
-        declLine: decl(MOBILE_FORMS_SPEC, 'Date picker works correctly'),
+        declLine: declarationLine(MOBILE_FORMS_SPEC, 'Date picker works correctly'),
         declColumn: 3,
       },
       { file: 'tests/mobile/media.spec.ts', title: 'Images load with correct dimensions', declLine: 4, declColumn: 3 },
@@ -3658,61 +3666,61 @@ export const DEMO_PROJECTS = [
       {
         file: 'tests/admin/login.spec.ts',
         title: 'signs in with SSO redirect',
-        declLine: decl(LOGIN_SPEC, 'signs in with SSO redirect'),
+        declLine: declarationLine(LOGIN_SPEC, 'signs in with SSO redirect'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/login.spec.ts',
         title: 'shows an error for a revoked account',
-        declLine: decl(LOGIN_SPEC, 'shows an error for a revoked account'),
+        declLine: declarationLine(LOGIN_SPEC, 'shows an error for a revoked account'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/users.spec.ts',
         title: 'Users table paginates 25 rows per page',
-        declLine: decl(USERS_SPEC, 'Users table paginates 25 rows per page'),
+        declLine: declarationLine(USERS_SPEC, 'Users table paginates 25 rows per page'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/users.spec.ts',
         title: 'invites a user by email',
-        declLine: decl(USERS_SPEC, 'invites a user by email'),
+        declLine: declarationLine(USERS_SPEC, 'invites a user by email'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/users.spec.ts',
         title: 'filters users by role',
-        declLine: decl(USERS_SPEC, 'filters users by role'),
+        declLine: declarationLine(USERS_SPEC, 'filters users by role'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/reports.spec.ts',
         title: 'renders the revenue chart',
-        declLine: decl(REPORTS_SPEC, 'renders the revenue chart'),
+        declLine: declarationLine(REPORTS_SPEC, 'renders the revenue chart'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/reports.spec.ts',
         title: 'exports the monthly report as CSV',
-        declLine: decl(REPORTS_SPEC, 'exports the monthly report as CSV'),
+        declLine: declarationLine(REPORTS_SPEC, 'exports the monthly report as CSV'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/settings.spec.ts',
         title: 'updates the organization name',
-        declLine: decl(SETTINGS_SPEC, 'updates the organization name'),
+        declLine: declarationLine(SETTINGS_SPEC, 'updates the organization name'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/settings.spec.ts',
         title: 'rotates the API token',
-        declLine: decl(SETTINGS_SPEC, 'rotates the API token'),
+        declLine: declarationLine(SETTINGS_SPEC, 'rotates the API token'),
         declColumn: 3,
       },
       {
         file: 'tests/admin/settings.spec.ts',
         title: 'toggles dark mode',
-        declLine: decl(SETTINGS_SPEC, 'toggles dark mode'),
+        declLine: declarationLine(SETTINGS_SPEC, 'toggles dark mode'),
         declColumn: 3,
       },
     ],

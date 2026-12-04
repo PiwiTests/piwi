@@ -6,7 +6,7 @@
  * plain-JS module, read by the seed generator, the demo's run simulator and their tests.
  */
 
-import { DEMO_PROJECTS, SOURCE_FILES, lineOf } from './failure-stories.mjs';
+import { DEMO_PROJECTS, SOURCE_FILES, declarationLine } from './failure-stories.mjs';
 
 /**
  * Each project's origin in each environment its runs report: Production at the project's own domain, every other
@@ -421,7 +421,7 @@ function flatSteps(projectId, title) {
   const steps = TESTS[projectId]?.[title];
   if (!steps) return null;
   const file = specFileOf(projectId, title);
-  const decl = lineOf(SOURCE_FILES[file], `test('${title.replace(/'/g, "\\'")}'`);
+  const decl = declarationLine(SOURCE_FILES[file], title);
   return steps.flatMap((step) =>
     step.kind === 'helper'
       ? HELPERS[step.name].steps.map((s) => ({ ...s, file: HELPERS[step.name].file, from: 1 }))

@@ -2435,10 +2435,12 @@ describe('one model per test', () => {
       for (const c of project.cases) {
         const source = SOURCE_FILES[c.file];
         if (!source) continue;
-        const declaration = `test('${c.title.replace(/'/g, "\\'")}'`;
-        const line = source.findIndex((l) => l.includes(declaration)) + 1;
+        // `test(…)`, or `test.fixme(…)` and the other modifiers.
+        const quoted = `('${c.title.replace(/'/g, "\\'")}'`;
+        const line = source.findIndex((l) => /^\s*test(\.\w+)?\(/.test(l) && l.includes(quoted)) + 1;
+        expect(line, `${c.file}: ${c.title}`).toBeGreaterThan(0);
         expect(c.declLine, `${c.file}: ${c.title}`).toBe(line);
-        expect(c.declColumn, `${c.file}: ${c.title}`).toBe(source[line - 1]!.indexOf(declaration) + 1);
+        expect(c.declColumn, `${c.file}: ${c.title}`).toBe(source[line - 1]!.indexOf('test') + 1);
       }
     }
   });

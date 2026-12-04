@@ -5774,10 +5774,10 @@ const LOCATOR_SNAPSHOTS = [
       rolePosition: { role: 'textbox', count: 4, index: 0 },
       ancestors: [
         {
-          tag: 'div',
+          tag: 'fieldset',
           depth: 1,
           testId: 'email-field',
-          role: null,
+          role: 'group',
           ariaLabel: null,
           scopedRoleCount: 1,
           testIdCount: 1,
@@ -5787,7 +5787,7 @@ const LOCATOR_SNAPSHOTS = [
           depth: 2,
           testId: 'checkout-form',
           role: null,
-          ariaLabel: null,
+          ariaLabel: 'Checkout',
           scopedRoleCount: 4,
           testIdCount: 1,
         },
