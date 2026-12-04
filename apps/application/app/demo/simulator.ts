@@ -1410,7 +1410,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'staging',
     metadata: () =>
       buildMetadata({
-        commit: '0f1e2d3',
+        commit: 'f4c12a3',
       }),
     tests: (environment) => {
       const tests = baseTests({ environment });
@@ -1446,7 +1446,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     pausable: true,
     metadata: () =>
       buildMetadata({
-        commit: '0f1e2d3',
+        commit: 'f4c12a3',
       }),
     tests: (environment) => baseTests({ environment }),
   },
@@ -1465,7 +1465,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     environment: 'staging',
     metadata: () =>
       buildMetadata({
-        commit: '0f1e2d3',
+        commit: 'f4c12a3',
       }),
     tests: (environment) => {
       const tests = baseTests({ environment });

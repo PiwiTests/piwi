@@ -65,10 +65,10 @@ describe('E2E Checkout', () => {
     expect(forecast.total.reusable).toBeGreaterThan(0);
     // The discount test flakes on code that ran unchanged since a pass: its data or its environment caused it.
     expect(forecast.tests.find((t) => t.title === 'should apply discount code')?.flaky).toBeGreaterThan(0);
-    // The Pay button timeouts fail on code a pass ran unchanged: the slow quote API, not a change, caused them.
-    expect(forecast.tests.find((t) => t.title === 'should complete checkout with credit card')?.failed).toBeGreaterThan(
-      0,
-    );
+    // The Pay button timeouts since #412 fail on the Pay button it changed: no pass ran that version, so none is reused.
+    expect(forecast.tests.find((t) => t.title === 'should complete checkout with credit card')).toBeUndefined();
+    // The cart test's new failure is on code a pass ran unchanged: reusing that pass would have missed it.
+    expect(forecast.tests.find((t) => t.title === 'should add item to cart')?.failed).toBeGreaterThan(0);
   });
 
   test('records each file at the version its run’s commit holds', async () => {

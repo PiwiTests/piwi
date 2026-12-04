@@ -5524,21 +5524,77 @@ const ALT_CHECKOUT_PAY = [
   { locator: "locator('#checkout-pay')", method: 'locator', args: { selector: '#checkout-pay' }, score: 65 },
 ];
 
-const ALT_CHECKOUT_EMAIL = [
-  { locator: "getByTestId('email-input')", method: 'getByTestId', args: { testId: 'email-input' }, score: 100 },
-  { locator: "getByLabel('Email address')", method: 'getByLabel', args: { label: 'Email address' }, score: 85 },
+// Alternatives for the email field as the contact-method selector renders it: an input named by its aria-label, in the
+// `email-field` wrapper.
+const ALT_CHECKOUT_CONTACT_EMAIL = [
   {
-    locator: "getByPlaceholder('your@email.com')",
-    method: 'getByPlaceholder',
-    args: { placeholder: 'your@email.com' },
-    score: 80,
+    locator: "getByRole('textbox', { name: 'Contact email' })",
+    method: 'getByRole',
+    args: { role: 'textbox', name: 'Contact email' },
+    score: 90,
+  },
+  { locator: "getByLabel('Contact email')", method: 'getByLabel', args: { label: 'Contact email' }, score: 85 },
+  {
+    locator: "getByTestId('email-field').getByRole('textbox')",
+    method: 'getByRole',
+    args: { role: 'textbox', anchorTestId: 'email-field' },
+    score: 72,
   },
   { locator: "locator('#checkout-email')", method: 'locator', args: { selector: '#checkout-email' }, score: 65 },
 ];
 
+/**
+ * The email fill of the card and PayPal tests, as the reporter captures it in the newest runs: the locator's regex
+ * name reaches the server as `{}`, so its fingerprint holds the role alone; the field is the contact-method selector's
+ * input.
+ */
+const contactEmailCapture = (testCaseId, title) => ({
+  id: lsId++,
+  test_case_id: testCaseId,
+  location: modelStepSite(1, title, "getByRole('textbox', { name: /email/i })"),
+  used_method: 'getByRole',
+  used_args: ['textbox', { name: {} }],
+  used_args_fp: locatorSig('getByRole', ['textbox']),
+  element_tag: 'input',
+  element_attrs: {
+    type: 'email',
+    id: 'checkout-email',
+    'aria-label': 'Contact email',
+    accessibleName: 'Contact email',
+    center: { x: 640, y: 540 },
+    rolePosition: { role: 'textbox', count: 4, index: 0 },
+    ancestors: [
+      {
+        tag: 'fieldset',
+        depth: 1,
+        testId: 'email-field',
+        role: 'group',
+        ariaLabel: null,
+        scopedRoleCount: 1,
+        testIdCount: 1,
+      },
+      {
+        tag: 'form',
+        depth: 2,
+        testId: 'checkout-form',
+        id: 'checkout',
+        role: null,
+        ariaLabel: 'Checkout',
+        scopedRoleCount: 4,
+        testIdCount: 1,
+        idCount: 1,
+        roleCount: 1,
+      },
+    ],
+  },
+  element_text: '',
+  alternatives: ALT_CHECKOUT_CONTACT_EMAIL,
+  ...seenOnRun(1, 'tests/checkout/checkout.spec.ts', title),
+});
+
 // Alternatives for the email field that later fails on a label rename (cluster
-// #2's showcase). Unlike ALT_CHECKOUT_EMAIL this field has NO data-testid of its
-// own — so capture generates an ancestor-scoped alternative (72) from the
+// #2's showcase), as it rendered before the rename. The field has NO data-testid of
+// its own, so capture generates an ancestor-scoped alternative (72) from the
 // per-field `email-field` wrapper. When the label changes, the two name-based
 // alternatives (90/85) go stale and healing recommends the anchored one.
 const ALT_CHECKOUT_EMAIL_RENAMED = [
@@ -5746,44 +5802,7 @@ const LOCATOR_SNAPSHOTS = [
   // Shows that the reporter captures every locator action in a run, not just
   // the one that later fails — these populate the test-case detail page. The
   // email fill sits in the spec; the card fields live in the shared helper.
-  {
-    id: lsId++,
-    test_case_id: 1,
-    location: modelStepSite(1, 'should complete checkout with credit card', "getByLabel('Email address')"),
-    used_method: 'getByLabel',
-    used_args: ['Email address'],
-    used_args_fp: locatorSig('getByLabel', ['Email address']),
-    element_tag: 'input',
-    element_attrs: {
-      type: 'email',
-      id: 'checkout-email',
-      'data-testid': 'email-input',
-      placeholder: 'your@email.com',
-      autocomplete: 'email',
-      accessibleName: 'Email address',
-      center: { x: 640, y: 540 },
-      // Structural context captured by newer reporters — powers the
-      // renamed-element positional match at heal time.
-      rolePosition: { role: 'textbox', count: 5, index: 0 },
-      ancestors: [
-        {
-          tag: 'form',
-          depth: 2,
-          testId: 'checkout-form',
-          id: 'checkout',
-          role: null,
-          ariaLabel: null,
-          scopedRoleCount: 5,
-          testIdCount: 1,
-          idCount: 1,
-          roleCount: 1,
-        },
-      ],
-    },
-    element_text: '',
-    alternatives: ALT_CHECKOUT_EMAIL,
-    ...seenOnRun(1, 'tests/checkout/checkout.spec.ts', 'should complete checkout with credit card'),
-  },
+  contactEmailCapture(1, 'should complete checkout with credit card'),
   {
     id: lsId++,
     test_case_id: 1,
@@ -5826,26 +5845,7 @@ const LOCATOR_SNAPSHOTS = [
   },
 
   // ── Additional captures from the PayPal checkout flow (test_case_id 2) ─────
-  {
-    id: lsId++,
-    test_case_id: 2,
-    location: modelStepSite(1, 'should complete checkout with PayPal', "getByLabel('Email address')"),
-    used_method: 'getByLabel',
-    used_args: ['Email address'],
-    used_args_fp: locatorSig('getByLabel', ['Email address']),
-    element_tag: 'input',
-    element_attrs: {
-      type: 'email',
-      id: 'checkout-email',
-      'data-testid': 'email-input',
-      placeholder: 'your@email.com',
-      autocomplete: 'email',
-      center: { x: 640, y: 540 },
-    },
-    element_text: '',
-    alternatives: ALT_CHECKOUT_EMAIL,
-    ...seenOnRun(1, 'tests/checkout/checkout.spec.ts', 'should complete checkout with PayPal'),
-  },
+  contactEmailCapture(2, 'should complete checkout with PayPal'),
   {
     id: lsId++,
     test_case_id: 2,

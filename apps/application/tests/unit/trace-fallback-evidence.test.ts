@@ -33,14 +33,14 @@ describe('traceNetworkRequestsFromSnapshots', () => {
     expect(doc!.method).toBe('GET');
     expect(doc!.status).toBe(200);
     expect(doc!.resourceType).toBe('document');
-    expect(doc!.duration).toBe(8); // rounded from 7.835ms
+    expect(doc!.duration).toBe(7); // rounded from 7.328ms
     expect(typeof doc!.startTime).toBe('number');
 
     // The aborted API request the fixtures never capture is recovered from the trace.
     const quote = byUrl.get('/api/quote');
     expect(quote).toBeTruthy();
     expect(quote!.status).toBe(-1);
-    expect(quote!.resourceType).toBe('other');
+    expect(quote!.resourceType).toBe('fetch');
     // A negative HAR time is stored as no duration rather than a bogus -1.
     expect(quote!.duration).toBeNull();
   });
@@ -53,7 +53,7 @@ describe('traceNetworkRequestsFromSnapshots', () => {
     for (const item of items) {
       expect(item.method).toBe('GET');
       expect(item.url).toMatch(/\/(checkout|api\/quote)$/);
-      expect(['document', 'other']).toContain(item.resourceType);
+      expect(['document', 'fetch']).toContain(item.resourceType);
       expect(item.normalizedUrl).toBeTruthy();
     }
   });

@@ -104,6 +104,8 @@ const helper = (name) => ({ kind: 'helper', name });
 
 const PAY = "getByRole('button', { name: 'Pay' })";
 const EMAIL = "getByLabel('Email address')";
+/** The email field by its role and a name both its labels hold: "Email address", and "Contact email" after ee12ab3. */
+const ANY_EMAIL = "getByRole('textbox', { name: /email/i })";
 const CONFIRMED = "getByText('Order confirmed')";
 
 /** The helpers specs call, each in its own file. */
@@ -128,13 +130,13 @@ const TESTS = {
   1: {
     'should complete checkout with credit card': [
       before('/checkout'),
-      fill(EMAIL, 'buyer@example.com'),
+      fill(ANY_EMAIL, 'buyer@example.com'),
       helper('fillPaymentDetails'),
       expectTo(CONFIRMED, 'toBeVisible'),
     ],
     'should complete checkout with PayPal': [
       before('/checkout'),
-      fill(EMAIL, 'buyer@example.com'),
+      fill(ANY_EMAIL, 'buyer@example.com'),
       click("getByRole('button', { name: 'Continue with PayPal' })", {
         calls: [api('POST', '/api/payments/paypal/session', 201)],
       }),
@@ -152,7 +154,7 @@ const TESTS = {
     ],
     'should show error for expired card': [
       before('/checkout'),
-      fill(EMAIL, 'buyer@example.com'),
+      fill(ANY_EMAIL, 'buyer@example.com'),
       fill("getByLabel('Card number')", '4000 0000 0000 0069'),
       fill("getByLabel('Expiry date')", '01/20'),
       click(PAY, { calls: [api('POST', '/api/payments/authorize', 402)] }),

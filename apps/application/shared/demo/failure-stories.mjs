@@ -289,13 +289,13 @@ const CHECKOUT_SPEC = [
   '  });',
   '',
   "  test('should complete checkout with credit card', async ({ page }) => {",
-  "    await page.getByLabel('Email address').fill('buyer@example.com');",
+  "    await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
   '    await fillPaymentDetails(page);',
   "    await expect(page.getByText('Order confirmed')).toBeVisible();",
   '  });',
   '',
   "  test('should complete checkout with PayPal', async ({ page }) => {",
-  "    await page.getByLabel('Email address').fill('buyer@example.com');",
+  "    await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
   "    await page.getByRole('button', { name: 'Continue with PayPal' }).click();",
   '    await fillPaymentDetails(page);',
   "    await expect(page.getByText('Order confirmed')).toBeVisible();",
@@ -309,7 +309,7 @@ const CHECKOUT_SPEC = [
   '',
   "  test('should show error for expired card', async ({ page }) => {",
   "    test.skip(!process.env.CARD_SANDBOX_URL, 'Needs the card network sandbox (CARD_SANDBOX_URL)');",
-  "    await page.getByLabel('Email address').fill('buyer@example.com');",
+  "    await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
   "    await page.getByLabel('Card number').fill('4000 0000 0000 0069');",
   "    await page.getByLabel('Expiry date').fill('01/20');",
   "    await page.getByRole('button', { name: 'Pay' }).click();",
@@ -1913,7 +1913,8 @@ const CHECKOUT_PAY_DOM = `<!DOCTYPE html><html lang="en"><head><meta charset="ut
   .layout { display: grid; grid-template-columns: 1fr 320px; gap: 24px; max-width: 980px; margin: 32px auto; }
   form { background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 24px; }
   label { display: block; font-weight: 600; margin: 14px 0 4px; }
-  input { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; }
+  input, select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; background: #fff; }
+  .field { padding: 2px 0; border: 0; margin: 0; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   button { margin-top: 20px; width: 100%; padding: 11px; border: 0; border-radius: 6px; background: #4353ff; color: #fff; font: inherit; font-weight: 600; }
   button[disabled] { background: #b6bcf5; }
@@ -1926,8 +1927,14 @@ const CHECKOUT_PAY_DOM = `<!DOCTYPE html><html lang="en"><head><meta charset="ut
 <header>Shop — Secure checkout</header>
 <div class="layout">
   <form id="checkout" data-testid="checkout-form" aria-label="Checkout">
-    <label for="checkout-email">Email address</label>
-    <input id="checkout-email" data-testid="email-input" type="email" name="email" placeholder="your@email.com" autocomplete="email" />
+    <fieldset class="field" data-testid="email-field">
+      <label for="contact-method">Contact method</label>
+      <select id="contact-method" data-testid="contact-method" name="contactMethod">
+        <option value="email">Email</option>
+        <option value="sms">Text message</option>
+      </select>
+      <input id="checkout-email" type="email" name="email" aria-label="Contact email" />
+    </fieldset>
     <label for="card-number">Card number</label>
     <input id="card-number" data-testid="card-number" name="cardNumber" placeholder="4242 4242 4242 4242" inputmode="numeric" />
     <div class="row">
@@ -1960,20 +1967,20 @@ const CHECKOUT_CONTACT_DOM = `<!DOCTYPE html><html lang="en"><head><meta charset
   form { background: #fff; border: 1px solid #e4e7ec; border-radius: 10px; padding: 24px; max-width: 620px; margin: 32px auto; }
   label { display: block; font-weight: 600; margin: 14px 0 4px; }
   input, select { width: 100%; box-sizing: border-box; padding: 9px 10px; border: 1px solid #cfd4dc; border-radius: 6px; font: inherit; background: #fff; }
-  .field { padding: 2px 0; }
+  .field { padding: 2px 0; border: 0; margin: 0; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   button { margin-top: 20px; width: 100%; padding: 11px; border: 0; border-radius: 6px; background: #4353ff; color: #fff; font: inherit; font-weight: 600; }
 </style></head><body>
 <header>Shop — Secure checkout</header>
 <form id="checkout" data-testid="checkout-form" aria-label="Checkout">
-  <div class="field" data-testid="email-field">
+  <fieldset class="field" data-testid="email-field">
     <label for="contact-method">Contact method</label>
-    <select id="contact-method" name="contactMethod">
-      <option>Email</option>
-      <option>Phone</option>
-      <option>SMS</option>
+    <select id="contact-method" data-testid="contact-method" name="contactMethod">
+      <option value="email">Email</option>
+      <option value="sms">Text message</option>
     </select>
-  </div>
+    <input id="checkout-email" type="email" name="email" aria-label="Contact email" />
+  </fieldset>
   <label for="card-number">Card number</label>
   <input id="card-number" data-testid="card-number" name="cardNumber" placeholder="4242 4242 4242 4242" inputmode="numeric" />
   <div class="row">
@@ -2171,14 +2178,16 @@ function checkoutStepsBefore(nth, extra = []) {
       duration: 900,
       hook: 'beforeEach',
     },
-    field(
-      'Email address',
-      'buyer@example.com',
-      "await page.getByLabel('Email address').fill('buyer@example.com');",
-      spec,
-      420,
-      nth,
-    ),
+    {
+      ...fillCall("getByRole('textbox', { name: /email/i })", 'buyer@example.com'),
+      location: callSite(
+        spec,
+        "await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');",
+        'fill',
+        nth,
+      ),
+      duration: 420,
+    },
     ...extra,
     field('Card number', '4242 4242 4242 4242', "await page.getByLabel('Card number').fill(TEST_CARD);", helper, 380),
     field('Expiry date', '12/30', "await page.getByLabel('Expiry date').fill('12/30');", helper, 260),
@@ -2229,13 +2238,17 @@ export const FAILURE_STORIES = [
       ),
     ],
     aria:
-      '- document:\n  - form "Checkout":\n    - textbox "Email address"\n    - textbox "Card number"\n' +
+      '- document:\n  - form "Checkout":\n' +
+      '    - group:\n      - combobox "Contact method":\n        - option "Email" [selected]\n' +
+      '        - option "Text message"\n      - textbox "Contact email"\n    - textbox "Card number"\n' +
       '    - textbox "Expiry date"\n    - textbox "CVV"\n    - button "Pay now" [disabled]',
     // The page as it last passed: the pay button was named "Pay" and enabled.
     // Diffed against the failure it reads as a renamed, now-disabled button —
     // exactly why the `name: 'Pay'` locator stopped matching.
     baselineAria:
-      '- document:\n  - form "Checkout":\n    - textbox "Email address"\n    - textbox "Card number"\n' +
+      '- document:\n  - form "Checkout":\n' +
+      '    - group:\n      - combobox "Contact method":\n        - option "Email" [selected]\n' +
+      '        - option "Text message"\n      - textbox "Contact email"\n    - textbox "Card number"\n' +
       '    - textbox "Expiry date"\n    - textbox "CVV"\n    - button "Pay"',
     domSnapshot: { viewport: DOM_SNAPSHOT_VIEWPORT, html: CHECKOUT_PAY_DOM },
     evidence: {
@@ -2328,12 +2341,12 @@ export const FAILURE_STORIES = [
     projectId: 1,
     specFile: 'tests/checkout/checkout.spec.ts',
     locator: "getByLabel('Email address')",
-    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2)}:44`,
+    captureLocation: `tests/checkout/checkout.spec.ts:${lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');")}:44`,
     failingCases: [
       failingCase(
         'should complete checkout with Apple Pay',
         'tests/checkout/checkout.spec.ts',
-        lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2),
+        lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');"),
         44,
         (frames) =>
           buildActionTimeoutError({
@@ -2357,7 +2370,9 @@ export const FAILURE_STORIES = [
       ),
     ],
     aria:
-      '- document:\n  - form "Checkout":\n    - combobox "Contact method"\n    - textbox "Card number"\n' +
+      '- document:\n  - form "Checkout":\n' +
+      '    - group:\n      - combobox "Contact method":\n        - option "Email" [selected]\n' +
+      '        - option "Text message"\n      - textbox "Contact email"\n    - textbox "Card number"\n' +
       '    - textbox "Expiry date"\n    - textbox "CVV"\n    - button "Pay now"',
     domSnapshot: { viewport: DOM_SNAPSHOT_VIEWPORT, html: CHECKOUT_CONTACT_DOM },
     evidence: {},
@@ -2371,7 +2386,7 @@ export const FAILURE_STORIES = [
         description: 'Anchor the field to its stable per-field wrapper instead of the renamed label.',
         file: 'tests/checkout/checkout.spec.ts',
         patch: derivePatch('tests/checkout/checkout.spec.ts', CHECKOUT_SPEC, {
-          at: lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');", 2),
+          at: lineOf(CHECKOUT_SPEC, "await page.getByLabel('Email address').fill('buyer@example.com');"),
           remove: 1,
           add: ["    await page.getByTestId('email-field').getByRole('textbox').fill('buyer@example.com');"],
         }),
@@ -3948,10 +3963,23 @@ function changedFile(filename, startLine, lines) {
   };
 }
 
+/** The change of #412: Pay stays disabled until the card form is valid. */
+const PAY_BUTTON_STATE = changedFile('src/components/PayButton.vue', 1, [
+  ' <script setup lang="ts">',
+  '-defineProps<{ ready: boolean }>();',
+  '+defineProps<{ ready: boolean; cardValid: boolean }>();',
+  ' </script>',
+  ' ',
+  ' <template>',
+  '-  <button type="submit" :disabled="!ready">Pay</button>',
+  '+  <button type="submit" :disabled="!ready || !cardValid">Pay</button>',
+  ' </template>',
+]);
+
 /**
  * The checkout repository's pull requests that ran its CI: their commits are on their own branch, outside the history
  * of `main` that the runs walk. #412 keeps Pay disabled until the card form is valid, which brings back the disabled
- * Pay button of cluster 1; it was merged. #418 lets a shopper add a note to an order and is still open.
+ * Pay button of cluster 1; it was merged into `main` by its merge commit. #418 lets a shopper add a note to an order and is still open.
  */
 const CHECKOUT_PULL_REQUESTS = [
   {
@@ -3968,19 +3996,7 @@ const CHECKOUT_PULL_REQUESTS = [
         author: 'Alice Chen',
         date: '2025-04-24T08:52:00Z',
         branch: 'fix/pay-button-state',
-        files: [
-          changedFile('src/components/PayButton.vue', 1, [
-            ' <script setup lang="ts">',
-            '-defineProps<{ ready: boolean }>();',
-            '+defineProps<{ ready: boolean; cardValid: boolean }>();',
-            ' </script>',
-            ' ',
-            ' <template>',
-            '-  <button type="submit" :disabled="!ready">Pay</button>',
-            '+  <button type="submit" :disabled="!ready || !cardValid">Pay</button>',
-            ' </template>',
-          ]),
-        ],
+        files: [PAY_BUTTON_STATE],
       },
     ],
   },
@@ -4048,12 +4064,22 @@ export const SCM_REPOS = {
     branches: ['main', 'develop', 'feature/new-ui'],
     commits: [
       {
+        // #412 merged after its run: the newest runs on main build its change, and cluster 1 fails again there.
+        sha: 'f4c12a3b5d6e7f80912a3b4c5d6e7f8091a2b3c4',
+        message: 'Merge pull request #412 from example/fix/pay-button-state',
+        author: 'Alice Chen',
+        date: '2025-04-24T17:05:00Z',
+        branch: 'main',
+        newestRuns: 3,
+        files: [PAY_BUTTON_STATE],
+      },
+      {
         sha: '0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c',
         message: 'test: add a helper that waits for the payment frame',
         author: 'Riley Park',
         date: '2025-04-24T16:40:00Z',
         branch: 'main',
-        newestRuns: 5,
+        newestRuns: 2,
         files: [
           {
             filename: 'tests/helpers/payment.ts',
