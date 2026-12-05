@@ -37,6 +37,8 @@ const config: KnipConfig = {
         'scripts/perf/*.mjs',
         'tests/globalSetup.ts',
         'tests/globalTeardown.ts',
+        // The `auth-setup` project's test, outside the top-level `testMatch` (`playwright.config.ts`).
+        'tests/auth.setup.ts',
         // The fake Claude Code CLI the server runs in `assistant-claude-code.spec.ts`.
         'tests/fixtures/fake-claude.mjs',
         // The fetch hook `integrations-zephyr-binding.spec.ts` loads into the spawned server with `node --import`.
