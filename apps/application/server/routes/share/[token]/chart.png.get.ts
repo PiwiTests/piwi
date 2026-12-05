@@ -1,5 +1,5 @@
 import { emailTrendBlock } from '#shared/reports/render-email';
-import { chartPng } from '../../../utils/reports/chart-png';
+import { chartPng, snapshotChartPng } from '../../../utils/reports/chart-png';
 import { openShareLink, shareLinkReport } from '../../../utils/share-view';
 
 /**
@@ -14,7 +14,8 @@ export default eventHandler(async (event) => {
   const report = await shareLinkReport(opened.db, opened.link);
   const trend = report ? emailTrendBlock(report.bundle) : null;
   if (!trend) throw apiError({ statusCode: 404, message: 'Not found' });
-  const png = await chartPng(trend);
+  // A report link's image never changes; a live dashboard's is drawn at each view.
+  const png = report?.live === false ? await snapshotChartPng(opened.link.entityId, trend) : await chartPng(trend);
   setResponseHeader(event, 'Content-Type', 'image/png');
   setResponseHeader(event, 'Content-Length', png.length);
   setResponseHeader(event, 'X-Content-Type-Options', 'nosniff');

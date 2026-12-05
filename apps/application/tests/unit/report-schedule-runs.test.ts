@@ -254,6 +254,25 @@ describe('report schedules', () => {
     expect(await db.select().from(schema.notificationDeliveries)).toHaveLength(2);
   });
 
+  test('schedules due at the same minute wait on their narratives side by side', async () => {
+    const runAt = new Date(Date.parse('2026-09-21T08:00:00Z'));
+    for (const name of ['One', 'Two', 'Three']) {
+      const view = await createWeekly({ name, includeNarrative: true });
+      await db.update(schema.reportSchedules).set({ nextRunAt: runAt }).where(eq(schema.reportSchedules.id, view.id));
+    }
+    let waiting = 0;
+    let most = 0;
+    const narrative = async () => {
+      most = Math.max(most, ++waiting);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      waiting--;
+      return null;
+    };
+    const ctx = { timeZone: 'UTC', deliver: false, now: NOW, narrative, accessFor: async () => 'all' as const };
+    expect(await reports.sweepReportSchedules(db as any, ctx)).toEqual({ fired: 3, failed: 0 });
+    expect(most).toBeGreaterThan(1);
+  });
+
   test('a period without runs still sends', async () => {
     const view = await createWeekly();
     const [row] = await db.select().from(schema.reportSchedules).where(eq(schema.reportSchedules.id, view.id));

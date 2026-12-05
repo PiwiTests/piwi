@@ -8,6 +8,7 @@
  */
 import { chartMarksSvg } from '#shared/reports/chart';
 import type { ReportBlock } from '#shared/reports/types';
+import { TtlCache } from '../ttl-cache';
 
 type SeriesBlock = Extract<ReportBlock, { kind: 'series' }>;
 
@@ -24,4 +25,23 @@ export async function chartPng(
   const svg = chartMarksSvg(block, width, height);
   const { default: sharp } = await import('sharp');
   return sharp(Buffer.from(svg), { density: 144 }).png({ compressionLevel: 9 }).toBuffer();
+}
+
+/** The images of stored reports, which never change: one per snapshot and size, kept for an hour. */
+const snapshotImages = new TtlCache<Promise<Buffer>>(60 * 60_000, 100);
+
+/** A stored report's trend as a PNG, rasterized once for every message and view of the snapshot. */
+export function snapshotChartPng(
+  snapshotId: number,
+  block: SeriesBlock,
+  width = SHARE_CHART_WIDTH,
+  height = SHARE_CHART_HEIGHT,
+): Promise<Buffer> {
+  const key = `${snapshotId}:${width}x${height}`;
+  const hit = snapshotImages.get(key);
+  if (hit) return hit;
+  const png = chartPng(block, width, height);
+  snapshotImages.set(key, png);
+  png.catch(() => snapshotImages.delete(key));
+  return png;
 }

@@ -12,7 +12,7 @@ import { REPORT_READY_EVENT, type ReportReadyPayload } from '#shared/notificatio
 import type { DrizzleDB } from '#shared/handlers/db';
 import { EMAIL_CHART, emailTrendBlock } from '#shared/reports/render-email';
 import { isEmailConfigured, renderQualityReportEmail, sendEmail, type EmailAttachment } from '../email';
-import { chartPng } from './chart-png';
+import { snapshotChartPng } from './chart-png';
 import { runEventBus } from '../run-events';
 import { slackEscape } from '../notifications/slack';
 
@@ -47,7 +47,7 @@ export async function sendReportEmail(
   if (trend) {
     attachments.push({
       filename: 'trend.png',
-      content: await chartPng(trend, EMAIL_CHART.width, EMAIL_CHART.height),
+      content: await snapshotChartPng(payload.snapshotId, trend, EMAIL_CHART.width, EMAIL_CHART.height),
       contentType: 'image/png',
       cid: 'trend',
     });

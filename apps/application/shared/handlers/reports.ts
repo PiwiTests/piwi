@@ -988,6 +988,9 @@ export async function previewReportSchedule(
   return { bundle, period, siteUrl: ctx.baseUrl ? ctx.baseUrl.replace(/\/$/, '') : null };
 }
 
+/** How many due schedules one sweep fires at once. */
+const SWEEP_CONCURRENCY = 3;
+
 /**
  * The `reports:schedule` sweep: every active schedule whose next firing is
  * due fires once, for its intended period (the latest one when the server
@@ -1012,7 +1015,7 @@ export async function sweepReportSchedules(
     );
   let fired = 0;
   let failed = 0;
-  for (const schedule of due) {
+  const fire = async (schedule: ScheduleRow) => {
     const timing = {
       cadence: schedule.cadence as ReportCadence,
       anchor: schedule.anchor,
@@ -1033,7 +1036,13 @@ export async function sweepReportSchedules(
       failed++;
       console.error(`[reports] Schedule ${schedule.id} failed:`, error instanceof Error ? error.message : error);
     }
-  }
+  };
+  // Schedules due at the same minute overlap a few at a time, so one waiting on its AI narrative holds back no other.
+  const queue = [...due];
+  const worker = async () => {
+    for (let schedule = queue.shift(); schedule; schedule = queue.shift()) await fire(schedule);
+  };
+  await Promise.all(Array.from({ length: Math.min(SWEEP_CONCURRENCY, queue.length) }, worker));
   return { fired, failed };
 }
 
@@ -1056,9 +1065,13 @@ export async function rescheduleReportSchedules(db: DrizzleDB, timeZone: string,
 export async function createReportSnapshot(
   db: DrizzleDB,
   request: { dashboard: BuiltinDashboardKey | ReportDashboard; scope: AnalyticsScope; language?: ReportLanguage },
-  ctx: Omit<GenerateContext, 'deliver'> & { createdBy: number | null },
+  ctx: Omit<GenerateContext, 'deliver'> & {
+    createdBy: number | null;
+    /** Collects the bundle; the server's reuses the one a preview just computed. */
+    collect?: typeof collectReportBundle;
+  },
 ): Promise<{ id: number }> {
-  const bundle = await collectReportBundle(db, {
+  const bundle = await (ctx.collect ?? collectReportBundle)(db, {
     dashboard: request.dashboard,
     scope: request.scope,
     access: ctx.access,

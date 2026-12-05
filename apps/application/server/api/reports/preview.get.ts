@@ -3,7 +3,7 @@ import { getProjectScope } from '../../utils/project-access';
 import { getDatabase } from '../../database';
 import { sanitizeFilename } from '../../utils/sanitize-filename';
 import { exportPiwiVersion, exportSourceUrl } from '../../utils/export-request';
-import { collectReportBundle } from '#shared/reports/collect';
+import { cachedReportBundle } from '../../utils/reports/bundle-cache';
 import { buildReport } from '#shared/reports/build';
 import { parseReportRequest, ReportRequestError } from '#shared/reports/request';
 import { reportDashboardFor } from '#shared/handlers/dashboards';
@@ -68,7 +68,7 @@ export default eventHandler(async (event) => {
   const dashboard = await dashboardRoute(async () =>
     reportDashboardFor(db as any, request.dashboard, await dashboardActor(event, user as any)),
   );
-  const bundle = await collectReportBundle(db, {
+  const bundle = await cachedReportBundle(db, {
     dashboard,
     scope: request.scope,
     access,
