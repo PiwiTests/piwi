@@ -157,16 +157,33 @@ export async function minterAccess(
 }
 
 const liveBundles = new TtlCache<ReportBundle>(LIVE_DASHBOARD_REFRESH_SECONDS * 1000, 200);
+/** The collections under way, so every viewer of a link waits on one. */
+const liveCollecting = new Map<string, Promise<ReportBundle | null>>();
 
 /** Drop the cached bundle of a live dashboard link (on revocation). */
 export function forgetLiveDashboard(linkId: number): void {
   liveBundles.delete(String(linkId));
 }
 
-/** A saved dashboard collected now, for the minter's project access; null when that access or the dashboard is gone. */
-async function liveDashboardBundle(db: DbClient, link: ShareLink): Promise<ReportBundle | null> {
-  const cached = liveBundles.get(String(link.id));
+/**
+ * A live dashboard link's bundle: the cached one while it is younger than the
+ * page's refresh interval, else one collection shared by every request that
+ * arrives while it runs.
+ */
+export async function liveDashboardBundle(db: DbClient, link: ShareLink): Promise<ReportBundle | null> {
+  const key = String(link.id);
+  const cached = liveBundles.get(key);
   if (cached) return cached;
+  let collecting = liveCollecting.get(key);
+  if (!collecting) {
+    collecting = collectLiveDashboard(db, link).finally(() => liveCollecting.delete(key));
+    liveCollecting.set(key, collecting);
+  }
+  return collecting;
+}
+
+/** A saved dashboard collected now, for the minter's project access; null when that access or the dashboard is gone. */
+async function collectLiveDashboard(db: DbClient, link: ShareLink): Promise<ReportBundle | null> {
   const minter = await minterAccess(db, link);
   if (!minter) return null;
   let dashboard: Awaited<ReturnType<typeof loadDashboardDefinition>>;
