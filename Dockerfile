@@ -2,7 +2,7 @@
 # tag's version (apps/desktop/scripts/node-version.mjs reads the first FROM). Dependabot moves the tag and the digest
 # together.
 # Stage 1: Build stage
-FROM node:24.22.2-alpine3.24@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS builder
+FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS builder
 
 WORKDIR /app
 
@@ -87,7 +87,7 @@ RUN set -eux; \
     rm -rf apps/application/.output/public/demo
 
 # Stage 2: Production stage
-FROM node:24.22.2-alpine3.24@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS production
+FROM node:24.23.0-alpine3.24@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS production
 
 WORKDIR /app
 
