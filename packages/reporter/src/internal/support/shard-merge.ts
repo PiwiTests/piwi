@@ -336,7 +336,28 @@ function seconds(ms: number): string {
   return `${Math.round(ms / 1000)} s`;
 }
 
-/** A Markdown table of each shard's split, its predicted and actual duration, and the check's findings. Pure. */
+function tookMs(record: MergedRecord): number {
+  return Date.parse(record.endedAt) - Date.parse(record.startedAt);
+}
+
+/** How far apart the slowest and the quickest shard of a run (`shards`) ended, or null with fewer than two timed. */
+function shardSpread(shards: readonly MergedRecord[]): string | null {
+  const timed = shards.filter((shard) => !Number.isNaN(tookMs(shard)));
+  if (timed.length < 2) return null;
+  const sorted = [...timed].sort((a, b) => tookMs(a) - tookMs(b));
+  const quickest = sorted[0]!;
+  const slowest = sorted[sorted.length - 1]!;
+  return (
+    `Shard ${slowest.shardIndex}/${slowest.shardTotal} took ${seconds(tookMs(slowest))} and shard ` +
+    `${quickest.shardIndex}/${quickest.shardTotal} ${seconds(tookMs(quickest))}: ` +
+    `${seconds(tookMs(slowest) - tookMs(quickest))} apart.`
+  );
+}
+
+/**
+ * A Markdown table of each shard's split, its predicted and actual duration, then for each run how far apart its
+ * slowest and quickest shard ended, and the check's findings. Pure.
+ */
 export function summaryTable(latest: readonly MergedRecord[], checks: readonly ShardCheck[]): string {
   const lines = ['| Shard | Attempt | Split | Tests | Predicted | Took | Status |', '|---|---|---|---|---|---|---|'];
   for (const record of latest) {
@@ -347,12 +368,16 @@ export function summaryTable(latest: readonly MergedRecord[], checks: readonly S
         ? `balanced (${split.source})`
         : `${split.kind}: ${split.reason.replace(/\|/g, '\\|')}`;
     const predicted = split?.kind === 'balanced' && split.predictedMs != null ? seconds(split.predictedMs) : '';
-    const took = Date.parse(record.endedAt) - Date.parse(record.startedAt);
+    const took = tookMs(record);
     lines.push(
       `| ${record.shardIndex}/${record.shardTotal} | ${record.attempt} | ${kind} | ${record.tests.length} | ${predicted} | ${Number.isNaN(took) ? '' : seconds(took)} | ${record.status} |`,
     );
   }
   for (const check of checks) {
+    const spread = shardSpread(
+      latest.filter((record) => record.pipeline === check.pipeline && record.shardTotal === check.shardTotal),
+    );
+    if (spread) lines.push('', spread);
     if (check.missing.length > 0)
       lines.push('', `No record from shard ${check.missing.join(', ')} of ${check.shardTotal}.`);
     for (const problem of check.problems) lines.push('', `**${problem}**`);
