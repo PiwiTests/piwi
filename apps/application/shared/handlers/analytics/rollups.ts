@@ -12,7 +12,7 @@
  * `shared/`.
  */
 
-import { and, eq, gte, inArray, lt, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { analyticsDailyRollups, projects, testRuns, testRunsCases } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import { notLabRun } from '../probes';
@@ -264,12 +264,31 @@ async function aggregateRuns(db: DrizzleDB, runs: RawRun[]) {
  * taken for stale: a cell another recompute writes meanwhile, for a run that
  * turned terminal after the read below, is never deleted.
  */
+/** The conditions on `test_runs` that keep the runs of one cell, as `cellKeyOfRun` keys them. */
+function cellRunConditions(cell: RollupCellKey): SQL[] {
+  const orEmpty = (column: typeof testRuns.environment | typeof testRuns.branch, value: string) =>
+    value === '' ? or(isNull(column), eq(column, ''))! : eq(column, value);
+  return [
+    orEmpty(testRuns.environment, cell.environment),
+    orEmpty(testRuns.branch, cell.branch),
+    cell.fullRun === 1 ? eq(testRuns.isFullRun, 1) : or(isNull(testRuns.isFullRun), ne(testRuns.isFullRun, 1))!,
+  ];
+}
+
+/**
+ * Recompute the retained rows of a project over `[fromDay, toDay)`, or of
+ * `cell` alone. A row is written only over one computed no later than this
+ * read began, so a recompute that read the runs earlier never overwrites a
+ * newer one.
+ */
 async function recomputeRetainedRange(
   db: DrizzleDB,
   projectId: number,
   fromDay: string,
   toDay: string,
+  cell?: RollupCellKey,
 ): Promise<number> {
+  const startedAt = new Date();
   const listed: Array<{ id: number; key: RollupCellKey; computedAt: Date }> = (
     await db
       .select({
@@ -288,6 +307,13 @@ async function recomputeRetainedRange(
           eq(analyticsDailyRollups.part, 'retained'),
           gte(analyticsDailyRollups.day, fromDay),
           lt(analyticsDailyRollups.day, toDay),
+          ...(cell
+            ? [
+                eq(analyticsDailyRollups.environment, cell.environment),
+                eq(analyticsDailyRollups.branch, cell.branch),
+                eq(analyticsDailyRollups.fullRun, cell.fullRun),
+              ]
+            : []),
         ),
       )
   ).map((row: any) => ({
@@ -305,14 +331,14 @@ async function recomputeRetainedRange(
         gte(testRuns.startTime, dayStart(fromDay)),
         lt(testRuns.startTime, dayStart(toDay)),
         ...countedRunConditions(),
+        ...(cell ? cellRunConditions(cell) : []),
       ),
     );
   const cells = await aggregateRuns(db, runs);
-  const now = new Date();
   for (const { key, totals } of cells.values()) {
     await db
       .insert(analyticsDailyRollups)
-      .values({ ...key, part: 'retained', ...totals, computedAt: now })
+      .values({ ...key, part: 'retained', ...totals, computedAt: startedAt })
       .onConflictDoUpdate({
         target: [
           analyticsDailyRollups.projectId,
@@ -322,7 +348,8 @@ async function recomputeRetainedRange(
           analyticsDailyRollups.fullRun,
           analyticsDailyRollups.part,
         ],
-        set: { ...totals, computedAt: now },
+        set: { ...totals, computedAt: startedAt },
+        setWhere: sql`${analyticsDailyRollups.computedAt} <= excluded.computed_at`,
       });
   }
 
@@ -361,17 +388,25 @@ export async function recomputeRollupCells(
 }
 
 /**
- * The ingest hook: recompute the retained row of the cell a run belongs to.
- * A no-op for a run that does not exist; a lab or unfinished run leaves its
- * cell exactly as the other runs make it.
+ * The ingest hook: recompute the retained row of the cell a run belongs to
+ * (its project, day, environment, branch and run kind), from that cell's runs
+ * alone. A no-op for a run that does not exist; a lab or unfinished run leaves
+ * its cell exactly as the other runs make it.
  */
 export async function upsertDailyRollup(db: DrizzleDB, runId: number): Promise<void> {
   const [run] = await db
-    .select({ projectId: testRuns.projectId, startTime: testRuns.startTime })
+    .select({
+      projectId: testRuns.projectId,
+      startTime: testRuns.startTime,
+      environment: testRuns.environment,
+      branch: testRuns.branch,
+      isFullRun: testRuns.isFullRun,
+    })
     .from(testRuns)
     .where(eq(testRuns.id, runId));
   if (!run) return;
-  await recomputeRollupCells(db, [{ projectId: run.projectId, day: dayKey(run.startTime) }]);
+  const cell = cellKeyOfRun(run);
+  await recomputeRetainedRange(db, run.projectId, cell.day, nextDay(cell.day), cell);
 }
 
 /**

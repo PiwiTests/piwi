@@ -66,18 +66,20 @@ function withoutIncidentFlag(metadata: unknown): unknown {
  * sends no incident event either: the use reads a flagged run as if it carried
  * no flag.
  *
- * The returned promise settles once the run's rollup cell is recomputed, so a
- * caller that awaits it answers only when the analytics already count the run
- * and the gate already reads its incident flag; everything else runs in the
- * background. The cell is recomputed a second time once the regression signals
- * it counts are written. Each write is followed by a `rollup-updated` event:
+ * The returned promise settles once the gate reads the run's incident flag;
+ * everything else runs in the background. The run's rollup cell is recomputed
+ * once, after the regression signals it counts are written (at once for an
+ * incident run, which has none), and followed by one `rollup-updated` event:
  * the widget cache and the live dashboards wait for it, since `run-finished`
- * and `run-submitted` go out before the rollup counts the run.
+ * and `run-submitted` go out before the rollup counts the run. With
+ * `awaitRollup` the promise also waits for that event, so a one-shot import
+ * answers only when the analytics count the run.
  */
 export async function runFinalizeSideEffects(
   db: DbClient,
   id: number,
   run: { projectId: number; metadata?: unknown; isFullRun?: number | boolean | null; status?: string | null },
+  { awaitRollup = false }: { awaitRollup?: boolean } = {},
 ): Promise<void> {
   // The dispatch a run answers ends with it, a lab run's too, and its origin is settled before any verdict reads it.
   await matchRunToCiDispatch(db, id, 'finish').catch((e) =>
@@ -96,18 +98,16 @@ export async function runFinalizeSideEffects(
   const current = { ...run, metadata: health?.metadata ?? run.metadata };
   const incident = isIncidentRun(current.metadata);
 
-  const recompute = () =>
-    upsertDailyRollup(db, id).then(() =>
-      runEventBus.publishGlobal({ type: 'rollup-updated', runId: id, projectId: run.projectId }),
-    );
-  const rollup = recompute().catch((e) => console.error('[analytics] upsertDailyRollup failed', e));
-  if (!incident) {
-    computeRegressionSignals(db, id)
-      .catch((e) => console.error('[regression-signals] computeRegressionSignals failed', e))
-      .then(() => rollup)
-      .then(recompute)
-      .catch((e) => console.error('[analytics] upsertDailyRollup failed', e));
-  }
+  const signals = incident
+    ? Promise.resolve()
+    : computeRegressionSignals(db, id).catch((e) =>
+        console.error('[regression-signals] computeRegressionSignals failed', e),
+      );
+  const rollup = signals
+    .then(() => upsertDailyRollup(db, id))
+    .then(() => runEventBus.publishGlobal({ type: 'rollup-updated', runId: id, projectId: run.projectId }))
+    .catch((e) => console.error('[analytics] upsertDailyRollup failed', e));
+  const settle = () => (awaitRollup ? rollup : undefined);
   syncAutoMarkersForRun(db, id)
     .catch((e) => console.error('[markers] syncAutoMarkersForRun failed', e))
     .then(() => syncEnvironmentMarkersForRun(db, id))
@@ -136,7 +136,7 @@ export async function runFinalizeSideEffects(
     closePendingStatus(id, run.status ?? 'ended').catch((e) =>
       console.error('[pr-feedback] closePendingStatus failed', e),
     );
-    return rollup;
+    return settle();
   }
   const notifies = isEligibleRun(current, 'notifications');
   // The clusters the run announces are read before its verdicts: fix verification reopens a cluster a person
@@ -178,7 +178,7 @@ export async function runFinalizeSideEffects(
     closePendingStatus(id, run.status ?? 'ended').catch((e) =>
       console.error('[pr-feedback] closePendingStatus failed', e),
     );
-    return rollup;
+    return settle();
   }
   void filing.then(() =>
     emitRunNotifications(db, id, { announce }).catch((e) =>
@@ -187,5 +187,5 @@ export async function runFinalizeSideEffects(
   );
   // Healing's diff-rename step reads the locator breaks change coverage stores.
   void postRunPrFeedbackInBackground(db, id, analysis).then(() => maybeEnqueueHealActionInBackground(db, id));
-  return rollup;
+  return settle();
 }

@@ -619,12 +619,17 @@ async function handleUpload(
       });
       // For new (non-streaming) runs, fire the finalize side effects after cases are
       // persisted — probe-aware, so a probe-stamped upload stays silent.
-      await runFinalizeSideEffects(db, testRun.id, {
-        projectId: project.id,
-        metadata: testRunData?.metadata,
-        isFullRun: testRun.isFullRun,
-        status: testRun.status,
-      });
+      await runFinalizeSideEffects(
+        db,
+        testRun.id,
+        {
+          projectId: project.id,
+          metadata: testRunData?.metadata,
+          isFullRun: testRun.isFullRun,
+          status: testRun.status,
+        },
+        { awaitRollup: true },
+      );
     }
 
     return {

@@ -188,13 +188,16 @@ describe('the ingest hook', () => {
   });
 
   test('splits cells by environment, branch and run kind, and leaves probe and unfinished runs out', async () => {
-    await seedRun({ daysAgo: 1, environment: 'staging', branch: 'main' });
-    await seedRun({ daysAgo: 1, environment: 'staging', branch: 'main' });
-    await seedRun({ daysAgo: 1, branch: 'feature/x' });
-    await seedRun({ daysAgo: 1, isFullRun: 0 });
-    await seedRun({ daysAgo: 1, status: 'running' });
-    const probe = await seedRun({ daysAgo: 1, status: 'failed', metadata: { [PROBE_RUN_METADATA_KEY]: true } });
-    await rollups.upsertDailyRollup(db as any, probe);
+    const runs = [
+      await seedRun({ daysAgo: 1, environment: 'staging', branch: 'main' }),
+      await seedRun({ daysAgo: 1, environment: 'staging', branch: 'main' }),
+      await seedRun({ daysAgo: 1, branch: 'feature/x' }),
+      await seedRun({ daysAgo: 1, isFullRun: 0 }),
+      await seedRun({ daysAgo: 1, status: 'running' }),
+      await seedRun({ daysAgo: 1, status: 'failed', metadata: { [PROBE_RUN_METADATA_KEY]: true } }),
+    ];
+    // Ingest recomputes each run's own cell.
+    for (const id of runs) await rollups.upsertDailyRollup(db as any, id);
 
     const rows = await rollupRows();
     const byCell = rows.map((r) => `${r.environment}|${r.branch}|${r.fullRun}:${r.runs}`).sort();
@@ -353,6 +356,47 @@ describe('overlapping recomputes', () => {
 
     const retained = (await rollupRows()).filter((r) => r.part === 'retained');
     expect(retained.map((r) => r.environment).sort()).toEqual(['prod', 'staging']);
+  });
+});
+
+describe('the cell of one run', () => {
+  test('a run recomputes its own cell and leaves the others of its day as they are', async () => {
+    const staging = await seedRun({ daysAgo: 1, environment: 'staging' });
+    const prod = await seedRun({ daysAgo: 1, environment: 'prod' });
+    await rollups.upsertDailyRollup(db as any, staging);
+    await rollups.upsertDailyRollup(db as any, prod);
+    // A run of the staging cell changes; only that cell is read again.
+    await db.update(schema.testRuns).set({ passedTests: 4, failedTests: 6 }).where(eq(schema.testRuns.id, prod));
+    await rollups.upsertDailyRollup(db as any, staging);
+    const passed = Object.fromEntries((await rollupRows()).map((r) => [r.environment, r.passedTests]));
+    expect(passed).toEqual({ staging: 10, prod: 10 });
+    await rollups.upsertDailyRollup(db as any, prod);
+    expect((await rollupRows()).find((r) => r.environment === 'prod')?.passedTests).toBe(4);
+  });
+
+  test('a recompute that read the runs earlier never overwrites a newer one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(Date.now()));
+      const run = await seedRun({ daysAgo: 1, environment: 'staging' });
+      const day = dayKey(Date.now() - DAY_MS);
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      const { paused, read } = pauseAfterRunsRead(db, gate);
+      const older = rollups.recomputeRollupCells(paused as any, [{ projectId: 1, day }]);
+      await read;
+
+      // The run changes, and a recompute that starts later writes the new numbers first.
+      vi.setSystemTime(new Date(Date.now() + 5_000));
+      await db.update(schema.testRuns).set({ passedTests: 3, failedTests: 7 }).where(eq(schema.testRuns.id, run));
+      await rollups.upsertDailyRollup(db as any, run);
+      open();
+      await older;
+
+      expect((await rollupRows()).find((r) => r.environment === 'staging')?.passedTests).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

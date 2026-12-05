@@ -393,25 +393,32 @@ describe('runFinalizeSideEffects', () => {
     await everyEffectOnce();
   });
 
-  test('rollup-updated follows each write of the rollup, never comes before it', async () => {
+  test('one rollup write per run, after the regression signals, announced once it is written', async () => {
     let release!: () => void;
     upsertDailyRollup.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
     const events: Array<{ type: string; projectId: number }> = [];
     const unsubscribe = runEventBus.subscribeGlobal((e) => events.push({ type: e.type, projectId: e.projectId }));
     try {
-      const counted = runFinalizeSideEffects(db, 42, { projectId: 7 });
+      const counted = runFinalizeSideEffects(db, 42, { projectId: 7 }, { awaitRollup: true });
       await vi.waitFor(() => expect(upsertDailyRollup).toHaveBeenCalled());
+      expect(computeRegressionSignals).toHaveBeenCalled();
       // The widget cache would re-cache the old numbers if the event went out before the write.
       expect(events).toEqual([]);
       release();
       await counted;
       expect(events).toEqual([{ type: 'rollup-updated', projectId: 7 }]);
-      // The second write, once the regression signals are in, is announced too.
-      await vi.waitFor(() => expect(events).toHaveLength(2));
-      expect(upsertDailyRollup).toHaveBeenCalledTimes(2);
+      expect(upsertDailyRollup).toHaveBeenCalledTimes(1);
     } finally {
       unsubscribe();
     }
+  });
+
+  test('without awaitRollup, the caller is not held by the rollup', async () => {
+    let release!: () => void;
+    upsertDailyRollup.mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)));
+    await runFinalizeSideEffects(db, 42, { projectId: 7 });
+    await vi.waitFor(() => expect(upsertDailyRollup).toHaveBeenCalled());
+    release();
   });
 
   test('a probe-stamped run writes no rollup and announces none', async () => {
