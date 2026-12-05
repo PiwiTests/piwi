@@ -326,6 +326,22 @@ describe('report schedules', () => {
     expect(rows.every((r) => !('shareToken' in (r.payload as object)))).toBe(true);
   });
 
+  test('a monthly report compares with the month before, whatever its length', async () => {
+    const view = await createWeekly({ cadence: 'monthly', anchor: 1 });
+    const [row] = await db.select().from(schema.reportSchedules).where(eq(schema.reportSchedules.id, view.id));
+    const result = await reports.runReportSchedule(db as any, row!, {
+      access: 'all',
+      timeZone: 'UTC',
+      deliver: false,
+      now: Date.parse('2026-10-01T09:00:00Z'),
+      runAt: Date.parse('2026-10-01T08:00:00Z'),
+    });
+    expect(result.period).toEqual({ from: '2026-09-01', to: '2026-09-30', firstRun: false });
+    const [snapshot] = await db.select().from(schema.reportSnapshots);
+    const bundle = snapshot!.bundle as { comparison: { from: string; to: string } };
+    expect(bundle.comparison).toMatchObject({ from: '2026-08-01T00:00:00.000Z', to: '2026-09-01T00:00:00.000Z' });
+  });
+
   test('a schedule with the AI narrative adds it, or falls back to the verdict', async () => {
     const view = await createWeekly({ includeNarrative: true });
     expect(view.includeNarrative).toBe(true);

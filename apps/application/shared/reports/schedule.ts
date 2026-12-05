@@ -260,3 +260,16 @@ export function scheduleShareLinkAllowed(
   if (projectIds && projectIds.length > 0) return projectIds.every((id) => shareAccess.has(id));
   return reportAccess !== 'all' && [...reportAccess].every((id) => shareAccess.has(id));
 }
+
+/**
+ * The period a report compares with under the `previous` comparison: the
+ * cadence before it (the previous month for a monthly schedule, whatever its
+ * length), or null for a first period, which compares with as many days.
+ */
+export function previousSchedulePeriod(
+  timing: ScheduleTiming,
+  period: SchedulePeriod,
+): { from: string; to: string } | null {
+  if (period.firstRun) return null;
+  return { from: previousDay(timing, period.from), to: addDays(period.from, -1) };
+}

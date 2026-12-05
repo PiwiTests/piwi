@@ -54,6 +54,7 @@ import {
   nextRunAt,
   normalizeScheduleTime,
   periodFor,
+  previousSchedulePeriod,
   REPORT_CADENCES,
   reportDedupeKey,
   SCHEDULE_COMPARISONS,
@@ -61,6 +62,7 @@ import {
   type ReportCadence,
   type ScheduleComparison,
   type SchedulePeriod,
+  type ScheduleTiming,
 } from '../reports/schedule';
 import { REPORT_READY_EVENT, type ReportReadyPayload } from '../notification-events';
 import { getAnalyticsContext, type ProjectAccess } from './analytics/common';
@@ -728,6 +730,17 @@ const COMPARISONS: Record<ScheduleComparison, ComparisonSpec> = {
   none: { kind: 'none' },
 };
 
+/** What a schedule's report compares with: `previous` is the cadence before, a month for a monthly schedule. */
+function scheduleComparison(
+  comparison: ScheduleComparison,
+  timing: ScheduleTiming,
+  period: SchedulePeriod,
+): ComparisonSpec {
+  const previous = comparison === 'previous' ? previousSchedulePeriod(timing, period) : null;
+  if (previous) return { kind: 'range', ...previous };
+  return COMPARISONS[comparison] ?? { kind: 'previous' };
+}
+
 /** The ids of the projects a bundle covers: the scope resolved against the access it was collected with. */
 async function coveredProjects(db: DrizzleDB, scope: AnalyticsScope, access: ProjectAccess): Promise<number[]> {
   const ctx = await getAnalyticsContext(db, scope, access);
@@ -783,6 +796,7 @@ async function collectScheduleBundle(
     filters: Partial<AnalyticsScope> | null;
     comparison: ScheduleComparison;
     language: ReportLanguage | null;
+    timing: ScheduleTiming;
   },
   period: SchedulePeriod,
   ctx: Pick<GenerateContext, 'access' | 'timeZone' | 'baseUrl' | 'piwiVersion'> & { now: number },
@@ -795,7 +809,7 @@ async function collectScheduleBundle(
     ...dashboardScope(definition),
     ...(values.filters ?? {}),
     period: { kind: 'range', from: period.from, to: period.to },
-    comparison: COMPARISONS[values.comparison] ?? { kind: 'previous' },
+    comparison: scheduleComparison(values.comparison, values.timing, period),
     granularity: 'auto',
     timeZone: ctx.timeZone,
   };
@@ -845,6 +859,7 @@ export async function runReportSchedule(
       filters: schedule.scope as Partial<AnalyticsScope> | null,
       comparison: schedule.comparison as ScheduleComparison,
       language: (schedule.language as ReportLanguage | null) ?? null,
+      timing,
     },
     period,
     { ...ctx, now },
@@ -965,6 +980,7 @@ export async function previewReportSchedule(
       filters,
       comparison: input.comparison,
       language: input.language ?? null,
+      timing,
     },
     period,
     { ...ctx, now },

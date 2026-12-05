@@ -80,8 +80,27 @@ export interface ResolvedPeriod {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Resolve a period definition to two instants. Never throws. */
+/**
+ * Resolve a period definition to two instants. Never throws. A calendar
+ * period, a date range and a sprint start and end on the UTC midnight nearest
+ * their midnight in the time zone, so they cover the whole UTC days the daily
+ * rollups are kept in, and two consecutive periods never share one.
+ */
 export function resolvePeriod(spec: PeriodSpec, ctx: ResolveContext): ResolvedPeriod {
+  const resolved = resolveZonedPeriod(spec, ctx);
+  if (spec.kind !== 'calendar' && spec.kind !== 'range' && spec.kind !== 'sprint') return resolved;
+  if (resolved.fallback) return resolved;
+  const from = nearestUtcMidnight(resolved.from);
+  const to = resolved.to.getTime() >= ctx.now ? resolved.to : nearestUtcMidnight(resolved.to);
+  return { ...resolved, from, to: to.getTime() > from.getTime() ? to : new Date(from.getTime() + DAY_MS) };
+}
+
+/** The UTC midnight nearest an instant: a zone's midnight moves to the start of the UTC day it mostly covers. */
+function nearestUtcMidnight(instant: Date): Date {
+  return new Date(Math.round(instant.getTime() / DAY_MS) * DAY_MS);
+}
+
+function resolveZonedPeriod(spec: PeriodSpec, ctx: ResolveContext): ResolvedPeriod {
   const now = new Date(ctx.now);
   switch (spec.kind) {
     case 'rolling': {
