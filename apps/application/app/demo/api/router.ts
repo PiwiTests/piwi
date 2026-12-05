@@ -211,6 +211,7 @@ import {
   apiDuplicateDashboard,
   apiGetDashboard,
   apiGetDashboardWidget,
+  apiGetDashboardWidgets,
   apiListDashboards,
   apiPreviewWidget,
   apiSaveDashboard,
@@ -1060,6 +1061,11 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/dashboards\/([\w-]+)\/duplicate$/,
     handler: async (m, body, _q, ctx) =>
       apiDuplicateDashboard(m[1]!, body, ctx?.actingUserId ?? null, ctx?.scope ?? 'all'),
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/dashboards\/([\w-]+)\/widgets$/,
+    handler: async (m, _b, q, ctx) => apiGetDashboardWidgets(m[1]!, q, ctx?.actingUserId ?? null, ctx?.scope ?? 'all'),
   },
   {
     method: 'GET',

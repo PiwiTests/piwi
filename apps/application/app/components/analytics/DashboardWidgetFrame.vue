@@ -3,7 +3,8 @@
  * One widget of a dashboard: it tells the widget where to read its data (the
  * generic widget route for a built-in dashboard, the saved dashboard's own
  * widget route, or the editor's preview of the unsaved definition) and when
- * to refresh, and renders the notice of a widget a later release removed.
+ * to refresh, and renders the notice of a widget a later release removed. A
+ * refresh asked while the widget is off screen waits until it scrolls into view.
  */
 import { getAnalyticsWidget } from '#shared/analytics/registry';
 import { analyticsScopeToQuery, type AnalyticsScope } from '#shared/analytics/scope';
@@ -23,7 +24,12 @@ const props = defineProps<{
   testFilterActive: boolean;
 }>();
 
-const refreshRef = toRef(props, 'refresh');
+const root = useTemplateRef<HTMLElement>('root');
+const visible = useElementVisibility(root);
+const refreshRef = ref(props.refresh);
+watch([() => props.refresh, visible], () => {
+  if (visible.value) refreshRef.value = props.refresh;
+});
 provide(
   ANALYTICS_WIDGET_SOURCE,
   props.mode === 'dashboard'
@@ -84,7 +90,7 @@ const ignoresTestFilter = computed(
 </script>
 
 <template>
-  <div :data-widget-key="widget.key">
+  <div ref="root" :data-widget-key="widget.key">
     <template v-if="widget.available">
       <p v-if="ignoresTestFilter" class="text-xs text-muted mb-1">
         {{ widget.title }} is not narrowed by the test filter.
