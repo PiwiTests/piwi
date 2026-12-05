@@ -42,14 +42,15 @@ Every flag and the output formats are in the [CLI reference](/reference/cli#sele
 
 A suite sharded with Playwright's own `--shard` can be split by duration too: turn on the reporter's
 [`balanceShards`](/reference/reporter-options#balanceshards) option. With Playwright 1.62 or later, each shard lists the
-suite before Playwright splits it and asks the dashboard for shards of even recorded duration (a test with none weighs
-the median), keeping in one shard the tests that share a lock, a serial describe, and a file that is not fully
-parallel. The first shard to ask stores the split for 24 hours, keyed by commit, shard count and the tests listed, and
-the others read it, so every shard agrees. The option stands aside for `--last-failed`, `--only-changed`, `--test-list`
-and `--test-list-invert`, whose selection differs per machine. When the dashboard does not answer within 10 seconds, or
-its answer does not cover the listed tests, the reporter logs one line and Playwright splits the run as usual. A
-shard that falls back lines up with the others only if they fell back too; otherwise some tests run twice and others
-not at all.
+suite and asks the dashboard for shards of even recorded duration, keeping in one shard the tests that share a lock, a
+serial describe, and a file that is not fully parallel. The first shard to ask stores the split for 24 hours for the
+others. The option stands aside for `--last-failed`, `--only-changed`, `--test-list` and
+`--test-list-invert`, whose selection differs per machine. When the dashboard gives no split covering the listed tests
+within 10 seconds, Playwright splits the run as usual.
+
+Each shard reports its split. Once the last one ends, shards that split the run differently, or balanced shards that
+kept more or fewer tests than they listed, add a run error: some tests then ran twice and others not at all. With
+`balanceShards: 'strict'` (`PIWI_BALANCE_SHARDS=strict`), a shard the dashboard gives no balanced split fails before any test runs.
 
 ## Built-in selections
 

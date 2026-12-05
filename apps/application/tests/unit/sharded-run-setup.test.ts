@@ -487,6 +487,70 @@ describe("a sharded run's status", () => {
   });
 });
 
+describe("a sharded run's split check", () => {
+  const balanced = (kept: number, listingHash = 'listing-a') => ({
+    kind: 'balanced',
+    source: 'dashboard',
+    listingHash,
+    splitHash: 'answer',
+    listed: 2,
+    kept,
+  });
+
+  test('adds a run error when the shards split the run differently, and keeps the split in each shard span', async () => {
+    const { runId, tokens } = await beginAllShards();
+    await streamCase(runId, tokens[0]!, 'pays', 1);
+    await streamCase(runId, tokens[1]!, 'adds', 2);
+
+    await finishShard(runId, tokens[0]!, [10], { duration: 1000, shardIndex: 1, split: balanced(1) });
+    await finishShard(runId, tokens[1]!, [30], {
+      duration: 1000,
+      shardIndex: 2,
+      split: { kind: 'playwright', reason: 'the dashboard did not split it: timeout' },
+    });
+
+    const run = await readRun(runId);
+    expect(run.runErrors).toEqual([
+      expect.objectContaining({
+        message: expect.stringContaining(
+          "shard 1 used the balanced split answer of listing listing-a; shard 2 used Playwright's split",
+        ),
+      }),
+    ]);
+    const shards = (run.metadata as { shards: Array<{ split?: unknown }> }).shards;
+    expect(shards.map((span) => span.split)).toEqual([balanced(1), expect.objectContaining({ kind: 'playwright' })]);
+  });
+
+  test('adds nothing when the shards kept the listing between them', async () => {
+    const { runId, tokens } = await beginAllShards();
+    await finishShard(runId, tokens[0]!, [10], { duration: 1000, split: balanced(1) });
+    await finishShard(runId, tokens[1]!, [30], { duration: 1000, split: balanced(1) });
+
+    expect((await readRun(runId)).runErrors ?? []).toEqual([]);
+  });
+
+  test('checks the shards of a batch-delivered run too', async () => {
+    const shard = (shardIndex: number, split: unknown) => ({
+      projectName: PROJECT,
+      ...SHARDS,
+      shardIndex,
+      status: 'passed',
+      split,
+      startTime: '2026-10-31T23:00:00.000Z',
+      totalTests: 1,
+      passedTests: 1,
+      testCases: [{ title: `test ${shardIndex}`, location: 'tests/a.spec.ts:1:1', status: 'passed', duration: 10 }],
+    });
+
+    const { runId } = await submit({ body: shard(1, balanced(1, 'one')) });
+    await submit({ body: shard(2, balanced(1, 'two')) });
+
+    expect((await readRun(runId)).runErrors).toEqual([
+      expect.objectContaining({ message: expect.stringContaining('split differently') }),
+    ]);
+  });
+});
+
 describe("a sharded run's duration", () => {
   const spans = async (runId: number) => (await readRun(runId)).metadata as Record<string, unknown>;
 

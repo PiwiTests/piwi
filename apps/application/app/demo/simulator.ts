@@ -2434,7 +2434,13 @@ async function runSingleSimulation(
       metadata,
       playwrightVersion: scenario.playwrightVersion ?? DEMO_PLAYWRIGHT_VERSION,
       reporterVersion: DEMO_PIWI_VERSION,
-      ...(shardOverride ? { shardIndex: shardOverride.shardIndex, shardTotal: shardOverride.shardTotal } : {}),
+      ...(shardOverride
+        ? {
+            shardIndex: shardOverride.shardIndex,
+            shardTotal: shardOverride.shardTotal,
+            split: { kind: 'playwright', reason: 'balanceShards is off' },
+          }
+        : {}),
       ...(scenario.resources ? { resourceReport: resourceReport() } : {}),
       // Every snapshot rides on `/finish`: the runner again, then each project's browser.
       environments: [

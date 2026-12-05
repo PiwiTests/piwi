@@ -23,6 +23,7 @@ import type {
   WireResourceTimeline,
   WireRunError,
   WireRunProfile,
+  WireShardSplit,
   WorkerHealth,
   WireEnvironmentSnapshot,
   WireRunnerEnvironment,
@@ -197,6 +198,8 @@ export interface TestRunSubmitPayload {
   testCases?: TestCasePayload[];
   shardIndex?: number;
   shardTotal?: number;
+  /** How this shard of a sharded run was split; checked against the other shards' when the run settles. */
+  split?: WireShardSplit | null;
   isFullRun?: boolean;
   filterDetails?: FilterDetails | null;
   /** The run's resource findings and what it cost its machine, measured by the reporter. */
@@ -347,6 +350,8 @@ export interface TestRunFinishPayload {
   reporterVersion?: string;
   shardIndex?: number;
   shardTotal?: number;
+  /** How this shard of a sharded run was split; checked against the other shards' when the run settles. */
+  split?: WireShardSplit | null;
   isFullRun?: boolean;
   filterDetails?: FilterDetails | null;
   /** The run's resource findings and what it cost its machine, measured by the reporter (per shard). */

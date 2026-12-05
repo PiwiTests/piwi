@@ -139,6 +139,7 @@ import {
   recordShardEnd,
   shardedRunStatus,
   shardSpan,
+  addSplitCheckError,
   withShardDurations,
 } from '~~/server/utils/shard-spans';
 import { updateRunMetadata } from '~~/server/utils/run-metadata';
@@ -1239,6 +1240,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
       const totalTests = Math.max(updatedRun.totalTests ?? 0, counts.totalTests);
 
       const stats = durationStats(readShardDurations(updatedRun.metadata));
+      await addSplitCheckError(db, id);
 
       await db
         .update(testRuns)

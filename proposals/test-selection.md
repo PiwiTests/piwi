@@ -16,7 +16,9 @@ Playwright's own `--shard` the same way, from its `preprocess`: each shard lists
 split of that listing in `shard_splits` for 24 hours, keyed by project, commit, shard count and the listing's hash, so
 every shard reads the same one; a lock, a serial describe and a file that is not fully parallel stay in one shard. It
 stands aside for `--last-failed`, `--only-changed`, `--test-list` and `--test-list-invert`, and Playwright splits the
-run when the dashboard does not answer within 10 seconds or answers a split that does not cover the listed tests. Not
+run when the dashboard does not answer within 10 seconds or answers a split that does not cover the listed tests, or
+fails the shard before any test runs with `balanceShards: 'strict'`. Each shard reports how it was split (`split` on
+`/finish`, `/submit` and `/upload`), and the settled run gets a run error when its shards split it differently. Not
 shipped: applying tag suggestions back to the spec files as a pull request, suggestion digests through notifications, the per-project route mapping for a backend without that instrumentation, and **Save as
 selection** from the test catalog, the flaky leaderboard and the cluster page (it exists on Analytics and on the
 Selections tab). The user guide is [Test selections](../apps/docs/features/test-selection.md) on the docs site; the design

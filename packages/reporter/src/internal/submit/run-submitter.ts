@@ -18,7 +18,7 @@ import { requestedRunTarget } from '../config/env.js';
 import { emitRunOutputs, ciBuildUrlFromMetadata, type RunOutput } from '../support/ci-output.js';
 import type { FailureLinks } from '../support/failure-links.js';
 import type { CollectedTestCase, SetupStep, FilterDetails, WireResourceReport, WireRunError } from '../../types.js';
-import type { WireEnvironmentSnapshot } from '../../types/wire.js';
+import type { WireEnvironmentSnapshot, WireShardSplit } from '../../types/wire.js';
 
 /** Longest delay `setTimeout` supports; a larger one fires at once. */
 const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
@@ -83,6 +83,8 @@ export interface CollectedRun {
   htmlReport?: string | null;
   /** The errors Playwright reported outside any test (`onError`), as the run keeps them. */
   runErrors?: WireRunError[];
+  /** How this shard of a sharded run was split; null when the run is not sharded. */
+  split?: WireShardSplit | null;
   /** The run's environment snapshots: the runner's, each project's browser and each server under test. */
   environments?: WireEnvironmentSnapshot[];
 }
@@ -385,6 +387,7 @@ export class RunSubmitter {
       resourceReport: run.resourceReport ?? null,
       setupSteps: run.setupSteps,
       runErrors: run.runErrors,
+      split: run.split ?? null,
       environments: run.environments,
       deliveryKey: this.deliveryKey,
       replacesRun: this.replacedRun(run),
@@ -452,6 +455,7 @@ export class RunSubmitter {
       if (run.shardInfo) {
         finishBody.shardIndex = run.shardInfo.current;
         finishBody.shardTotal = run.shardInfo.total;
+        if (run.split) finishBody.split = run.split;
       }
 
       await this.postFinish(sm.runId!, finishBody, auth);

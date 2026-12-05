@@ -59,6 +59,20 @@ defineRouteMeta({
               flakyTests: { type: 'integer' },
               shardIndex: { type: 'integer' },
               shardTotal: { type: 'integer' },
+              split: {
+                type: 'object',
+                description:
+                  "How this shard was split: `balanced` (the dashboard's split of the listing `listingHash`, `listed` tests, `kept` of them here) or `playwright` (Playwright's own, and why), or `whole` (the whole suite, and why). When the last shard ends, shards that split the run differently, or balanced shards that kept more or fewer tests than they listed, add a run error.",
+                properties: {
+                  kind: { type: 'string', enum: ['balanced', 'playwright', 'whole'] },
+                  source: { type: 'string', enum: ['dashboard'] },
+                  listingHash: { type: 'string' },
+                  listed: { type: 'integer' },
+                  kept: { type: 'integer' },
+                  predictedMs: { type: 'integer' },
+                  reason: { type: 'string' },
+                },
+              },
               runErrors: {
                 type: 'array',
                 description:

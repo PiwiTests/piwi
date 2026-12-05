@@ -80,6 +80,7 @@
     "./hash": "./src/hash.ts",
     "./page-interaction": "./src/page-interaction.ts",
     "./run-errors": "./src/run-errors.ts",
+    "./shard-split-report": "./src/shard-split-report.ts",
     "./test-output": "./src/test-output.ts",
     "./run-request": "./src/run-request.ts",
     "./run-variables": "./src/run-variables.ts",
