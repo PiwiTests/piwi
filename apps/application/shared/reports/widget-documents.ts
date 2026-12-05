@@ -561,7 +561,7 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
         plainTile(ctx.s.metricLabel('open-failure-causes', 'Open failure clusters'), ctx.f.number(data.totalOpen)),
         plainTile(
           ctx.s.metricLabel('failure-causes-fixed', 'Failure clusters fixed'),
-          ctx.f.number(data.resolvedInPeriod),
+          ctx.f.number(data.fixedInPeriod),
         ),
       ],
     },
@@ -593,7 +593,7 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
       columns: [
         { key: 'test', label: ctx.s.labels.testFilter },
         { key: 'project', label: ctx.s.labels.projects },
-        { key: 'flips', label: ctx.s.title('Status flips'), align: 'right' },
+        { key: 'flaked', label: ctx.s.title('Runs flaked'), align: 'right' },
         { key: 'wasted', label: ctx.s.metricLabel('wasted-ci-minutes', 'Wasted CI minutes'), align: 'right' },
       ],
       rows: data.slice(0, TOP_ROWS).map((t) =>
@@ -601,7 +601,7 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
           {
             test: t.title,
             project: name(t),
-            flips: `${ctx.f.number(t.alternations)} / ${ctx.f.number(t.totalRuns)}`,
+            flaked: `${ctx.f.number(t.retryPassRuns)} / ${ctx.f.number(t.totalRuns)}`,
             wasted: num(ctx, t.wastedCiMinutes, 'minutes'),
           },
           link(ctx, `/test-cases/${t.testCaseId}`),
@@ -1008,8 +1008,8 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
         columns: [
           { key: 'feature', label: ctx.s.labels.feature },
           { key: 'project', label: ctx.s.labels.projects },
-          { key: 'worst', label: ctx.s.labels.gapClass },
-          { key: 'count', label: ctx.s.labels.count, align: 'right' },
+          { key: 'worst', label: ctx.s.title('Worst class') },
+          { key: 'count', label: ctx.s.title('Open gaps'), align: 'right' },
         ],
         rows: data.byFeature.map((f) =>
           row(

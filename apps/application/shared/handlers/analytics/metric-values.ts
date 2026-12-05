@@ -10,14 +10,15 @@
 import { and, countDistinct, eq, gte, inArray, isNull, lt, or, type SQL } from 'drizzle-orm';
 import { failureClusters, quarantinedTests, testRuns, testRunsCases } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
-import { flakyResultSql } from '../test-case-aggregates';
 import { getMetric, METRICS, type MetricDef, type MetricId } from '../../analytics/metrics';
 import { costOfMinutes, type CiCost } from '../../ci-cost';
 import type { AnalyticsMetricValue, AnalyticsSeriesPoint } from '../../analytics/types';
 import {
+  analyticsFlakySql,
   contextRunConditions,
   DAY_MS,
   fetchContextRuns,
+  flakyRunConditions,
   fetchFilteredExecutions,
   makeTimeBuckets,
   minutes,
@@ -105,8 +106,10 @@ export function hasMetricSeries(id: MetricId): boolean {
 }
 
 export interface ClusterRow {
+  id: number;
   projectId: number;
   errorType: string | null;
+  occurrences: number | null;
   assignee: string | null;
   status: string;
   createdAt: Date;
@@ -138,8 +141,10 @@ export async function loadClusters(db: DrizzleDB, ctx: AnalyticsContext, fromMs:
   if (ctx.allowed !== 'all') conditions.push(inArray(failureClusters.projectId, ctx.allowed));
   return db
     .select({
+      id: failureClusters.id,
       projectId: failureClusters.projectId,
       errorType: failureClusters.errorType,
+      occurrences: failureClusters.occurrences,
       assignee: failureClusters.assignee,
       status: failureClusters.status,
       createdAt: failureClusters.createdAt,
@@ -158,7 +163,7 @@ export async function loadClusters(db: DrizzleDB, ctx: AnalyticsContext, fromMs:
  * is its status; for a past instant, a cluster created before it whose fix had
  * not landed yet and that was not resolved or ignored by then.
  */
-function openAt(cluster: ClusterRow, atMs: number, now: number): boolean {
+export function openAt(cluster: ClusterRow, atMs: number, now: number): boolean {
   const created = ms(cluster.createdAt)!;
   if (created >= atMs) return false;
   if (atMs >= now) {
@@ -205,11 +210,11 @@ export function clusterValue(id: MetricId, clusters: ClusterRow[], fromMs: numbe
   }
 }
 
-/** Distinct tests that passed after an earlier attempt failed in the period, honoring the test filter. */
+/** Distinct tests flaky in the period by `analyticsFlakySql`, honoring the test filter. */
 async function countFlakyTests(db: DrizzleDB, ctx: AnalyticsContext, fromMs: number, toMs: number) {
   if (ctx.allowed !== 'all' && ctx.allowed.length === 0) return 0;
   if (ctx.testFilter) {
-    const runs = await fetchContextRuns(db, ctx, fromMs, toMs);
+    const runs = await fetchContextRuns(db, ctx, fromMs, toMs, flakyRunConditions(ctx, fromMs, toMs));
     const executions = await fetchFilteredExecutions(db, ctx, runs);
     const projectOf = new Map(runs.map((r) => [r.id, r.projectId]));
     const flaky = new Set<string>();
@@ -222,7 +227,7 @@ async function countFlakyTests(db: DrizzleDB, ctx: AnalyticsContext, fromMs: num
     .select({ n: countDistinct(testRunsCases.testCaseId) })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
-    .where(and(...contextRunConditions(ctx, fromMs, toMs), flakyResultSql()));
+    .where(and(...contextRunConditions(ctx, fromMs, toMs), analyticsFlakySql()));
   return Number(row?.n ?? 0);
 }
 

@@ -259,10 +259,10 @@ describe('French widget documents', () => {
       detail: '1 occurrence · TimeoutError · attribué à Avery',
     });
     expect(
-      fr.listItem(item({ source: 'flaky-tests', score: 42, alternations: 3, totalRuns: 20 }, 'pays by card'), f),
+      fr.listItem(item({ source: 'flaky-tests', flakeRate: 15, retryPassRuns: 3, totalRuns: 20 }, 'pays by card'), f),
     ).toEqual({
       title: 'pays by card',
-      detail: 'score d’instabilité 42 · 3 changements de statut sur 20 exécutions',
+      detail: `taux d’instabilité 15${NNBSP}% · réussi après une relance dans 3 sur 20 exécutions`,
     });
     const gap = item(
       { source: 'scenario-gaps', detector: 'matrix', gapClass: 'blind-spot' },

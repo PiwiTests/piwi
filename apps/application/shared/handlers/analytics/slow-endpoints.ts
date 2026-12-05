@@ -4,6 +4,7 @@ import type { DrizzleDB } from '../db';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsSlowEndpoints, AnalyticsSlowEndpointRow } from '../../analytics/types';
 import { percentile } from '../../utils/stats';
+import { isErrorRequestStatus, storedRequestRoute } from '../../utils/route';
 import { contextRunConditions, getAnalyticsContext, type ProjectAccess } from './common';
 
 const TOP_ENDPOINTS = 20;
@@ -31,7 +32,8 @@ export async function getAnalyticsSlowEndpoints(
   const fields = {
     projectId: testRuns.projectId,
     method: networkRequests.method,
-    route: networkRequests.normalizedUrl,
+    url: networkRequests.url,
+    normalizedUrl: networkRequests.normalizedUrl,
     status: networkRequests.status,
     duration: networkRequests.duration,
   };
@@ -64,15 +66,14 @@ export async function getAnalyticsSlowEndpoints(
   }
   const groups = new Map<string, Group>();
   for (const row of rows) {
-    const route = (row.route as string | null) || row.url || 'unknown';
-    const key = `${row.method} ${route}`;
+    const key = `${row.method} ${storedRequestRoute(row)}`;
     let group = groups.get(key);
     if (!group) {
       group = { durations: [], errors: 0, projects: new Set() };
       groups.set(key, group);
     }
     group.durations.push(row.duration as number);
-    if ((row.status as number) >= 400) group.errors++;
+    if (isErrorRequestStatus(row.status)) group.errors++;
     group.projects.add(row.projectId);
   }
 

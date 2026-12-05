@@ -108,6 +108,17 @@ describe('collectReportBundle', () => {
     expect(notes).toContain('«\u202fRisques\u202f» ne tient pas compte du filtre de tests.');
   });
 
+  test('a team report says which failure cluster numbers its test filter does not narrow', async () => {
+    const bundle = await collectReportBundle(db as any, {
+      dashboard: 'team',
+      scope: parseAnalyticsScope({ owner: '@checkout-team' }),
+    });
+    const notes = bundle.bands.flatMap((b) => b.widgets.flatMap((w) => w.notes));
+    expect(
+      notes.some((n) => /^The test filter does not narrow .*open failure clusters.*: they count every test\.$/.test(n)),
+    ).toBe(true);
+  });
+
   test('names the environments it reads: picked ones, the default environments, or every one', async () => {
     const text = async (query: Record<string, string>, language?: 'fr') =>
       (await collectReportBundle(db as any, { dashboard: 'executive', scope: parseAnalyticsScope(query), language }))

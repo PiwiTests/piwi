@@ -28,15 +28,17 @@ it folds to a one-line summary.
 - **Tests**: optional; a selection, test tags or browsers (below).
 
 Probe runs (the fault-injected replays `piwi probe` produces) are never counted, whatever the filters.
-Two widgets read past the period: **Flakiest tests** ranks each project's last 50 runs whatever the
-period or *Full runs only*, and applies an environment or branch only when exactly one is picked; **Failure
-clusters** lists every open cluster, using the period only for its resolved count.
+Every widget reads the period and the filters. **Failure clusters** counts the clusters open at the period's end and
+those whose fix landed in it. A flaky test is one that passed on a retry in the period, the same rule for the
+**Flaky tests** metric, **Flakiest tests**, **Flaky debt** and **Ownership**; incident runs and runs no team uses are
+left out. A project's own Flaky view also counts status flips across its recent runs.
 
 ### Periods
 
 - **Rolling**: the last 7 days to 12 months, in whole UTC days, today included.
-- **Calendar**: this or last week, month, quarter or year. Boundaries follow your time zone (the one set
-  under Settings → Localization, else your browser's); a week starts on your locale's first day.
+- **Calendar**: this or last week, month, quarter or year, in your time zone (the one set under Settings →
+  Localization, else your browser's); a week starts on your locale's first day. The data is kept per UTC day, so
+  each boundary falls on the UTC day it mostly covers, and two consecutive periods never share a day.
 - **Custom range**: two dates, both included.
 - **Since a marker**: from a [timeline marker](./timeline-markers) to now.
 - **Release cycle**: between two consecutive `release` markers, the current one or the previous one.

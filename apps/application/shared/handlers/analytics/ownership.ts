@@ -1,11 +1,17 @@
 import { and, eq, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import { failureClusters, testCases, testRuns, testRunsCases } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
-import { flakyResultSql } from '../test-case-aggregates';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsOwnership, AnalyticsOwnershipRow } from '../../analytics/types';
 import { ownershipOptionsSchema } from '../../analytics/registry';
-import { contextRunConditions, DAY_MS, getAnalyticsContext, minutes, type ProjectAccess } from './common';
+import {
+  analyticsFlakySql,
+  contextRunConditions,
+  DAY_MS,
+  getAnalyticsContext,
+  minutes,
+  type ProjectAccess,
+} from './common';
 import { median } from '../../utils/stats';
 
 /** The owner key of the *Unowned* row. */
@@ -68,7 +74,7 @@ export async function getAnalyticsOwnership(
         owner: testCases.owner,
         wastedMs: sql<number>`coalesce(sum(${testRunsCases.wastedTimeMs}), 0)`,
         failedMs: sql<number>`coalesce(sum(case when ${testRunsCases.status} in ('failed', 'timedout', 'timedOut') then ${testRunsCases.duration} else 0 end), 0)`,
-        flaky: sql<number>`max(case when ${flakyResultSql()} then 1 else 0 end)`,
+        flaky: sql<number>`max(case when ${analyticsFlakySql()} then 1 else 0 end)`,
       })
       .from(testRunsCases)
       .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))

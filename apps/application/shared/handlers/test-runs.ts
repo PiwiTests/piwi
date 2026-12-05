@@ -17,7 +17,7 @@ import {
   users,
 } from '../../server/database/schema';
 import { fetchAndFormatSuites, splitSuitePath } from '../utils/suites';
-import { normalizeRoute } from '../utils/route';
+import { isErrorRequestStatus, storedRequestRoute } from '../utils/route';
 import { percentile } from '../utils/stats';
 import { withAttemptHistory } from '../utils/test-counts';
 import { computeWastedMs, DEFAULT_WASTED_WAIT_PATTERNS } from '../utils/wasted-waits';
@@ -370,7 +370,7 @@ export async function getTestRun(
   //
   // `selectDistinct` collapses duplicate (method, url) tuples in the database,
   // so the rows transferred scale with the number of distinct endpoints, not
-  // with raw request volume. The `normalizeRoute` fallback (for rows the
+  // with raw request volume. The `storedRequestRoute` fallback (for rows the
   // reporter left without a `normalizedUrl`) still runs in JS, but only over
   // that already-deduplicated set.
   const endpointRows = await db
@@ -381,9 +381,7 @@ export async function getTestRun(
     })
     .from(networkRequests)
     .where(eq(networkRequests.testRunId, id));
-  const endpointCount = new Set(
-    endpointRows.map((r) => `${r.method}|${r.normalizedUrl ?? (r.url ? normalizeRoute(r.url) : r.method)}`),
-  ).size;
+  const endpointCount = new Set(endpointRows.map((r) => `${r.method}|${storedRequestRoute(r)}`)).size;
 
   return {
     ...testRunPublic,
@@ -627,7 +625,7 @@ export async function getNetworkRequests(db: DrizzleDB, runId: number) {
   return buildEndpointSummaries(
     rows.map((r) => ({
       method: r.method,
-      route: r.normalizedUrl ?? (r.url ? normalizeRoute(r.url) : r.method),
+      route: storedRequestRoute(r),
       duration: r.duration ?? 0,
       status: r.status,
       startTime: r.startTime ?? null,
@@ -687,7 +685,7 @@ function buildEndpointSummaries(
   for (const group of grouped.values()) {
     const sorted = [...group.durations].sort((a, b) => a - b);
     const sum = group.durations.reduce((a, b) => a + b, 0);
-    const errorCount = group.statuses.filter((s) => s >= 400 || s === 0).length;
+    const errorCount = group.statuses.filter(isErrorRequestStatus).length;
 
     summaries.push({
       method: group.method,

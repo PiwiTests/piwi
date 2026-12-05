@@ -143,12 +143,15 @@ export interface AnalyticsFlakyRow {
   latestRunsCaseId: number;
   title: string;
   filePath: string;
+  /** Runs of the period where the test passed or failed. */
   totalRuns: number;
+  /** Runs of the period where it passed only on a retry. */
   retryPassRuns: number;
-  alternations: number;
-  score: number;
+  /** `retryPassRuns` over `totalRuns`, in percent. */
+  flakeRate: number;
   rootCause: string | null;
   impact: number;
+  /** Wait steps and failed attempts, as the wasted CI minutes metric counts them. */
   wastedCiMinutes: number;
   lastFlakeAt: string | Date | null;
 }
@@ -172,11 +175,12 @@ export interface AnalyticsClusterRow {
 }
 
 export interface AnalyticsClusterLandscape {
+  /** Clusters open at the period's end, snoozed ones aside (the `open-failure-causes` metric). */
   totalOpen: number;
-  /** Clusters resolved inside the period (by `updatedAt`). */
-  resolvedInPeriod: number;
+  /** Clusters whose fix landed inside the period (the `failure-causes-fixed` metric). */
+  fixedInPeriod: number;
   byErrorType: Array<{ errorType: string; count: number }>;
-  /** Top open clusters by occurrences. */
+  /** The open clusters with the most occurrences. */
   clusters: AnalyticsClusterRow[];
 }
 
@@ -623,7 +627,7 @@ export type AnalyticsListFacts =
       errorType: string | null;
       assignee: string | null;
     }
-  | { source: 'flaky-tests'; score: number; alternations: number; totalRuns: number }
+  | { source: 'flaky-tests'; flakeRate: number; retryPassRuns: number; totalRuns: number }
   | { source: 'scenario-gaps'; detector: string; gapClass: string };
 
 export interface AnalyticsList {

@@ -179,7 +179,9 @@ const TITLES: Record<string, string> = {
   'Failed attempts': 'Tentatives en échec',
   Endpoint: 'Endpoint',
   Errors: 'Erreurs',
-  'Status flips': 'Changements de statut',
+  'Runs flaked': 'Exécutions instables',
+  'Worst class': 'Classe la plus grave',
+  'Open gaps': 'Lacunes ouvertes',
   Age: 'Âge',
   'Failure cluster': 'Groupe d’échecs',
   'Scenario gaps': 'Lacunes de scénario',
@@ -795,7 +797,7 @@ function listItem(item: AnalyticsListItem, f: ValueFormatter): { title: string; 
     case 'flaky-tests':
       return {
         title: item.title,
-        detail: `score d’instabilité ${f.number(x.score)} · ${count(x.alternations, 'changement de statut', 'changements de statut', f)} sur ${count(x.totalRuns, 'exécution', 'exécutions', f)}`,
+        detail: `taux d’instabilité ${f.value(x.flakeRate, 'percent', 0)} · réussi après une relance dans ${f.number(x.retryPassRuns)} sur ${count(x.totalRuns, 'exécution', 'exécutions', f)}`,
       };
     case 'scenario-gaps':
       return { title: gapTitle(x.detector, item.title), detail: gapClassLabel(x.gapClass) };
@@ -879,6 +881,8 @@ export const FR_SENTENCES: ReportSentences = {
   reportTitle: (scope, _name, range) => `${scope}, ${range}`,
   projectCount: (n) => `${n} ${plural(n, 'projet', 'projets')}`,
   testFilterNote: (title) => `${quoted(title)} ne tient pas compte du filtre de tests.`,
+  testFilterMetricsNote: (labels) =>
+    `Le filtre de tests ne restreint pas ${labels.map(quoted).join(', ')}${NBSP}: ces nombres comptent tous les tests.`,
   testFilterLimit: (start) =>
     start
       ? `Le filtre de tests compte les exécutions conservées, qui commencent le ${start}.`

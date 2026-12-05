@@ -143,7 +143,7 @@ describe('targets', () => {
         cost: null,
         timeoutReclaimable: null,
       },
-      clusters: { totalOpen: 0, resolvedInPeriod: 0, byErrorType: [], clusters: [] },
+      clusters: { totalOpen: 0, fixedInPeriod: 0, byErrorType: [], clusters: [] },
       flakyTests: [],
       regressionVelocity: {
         points: [],

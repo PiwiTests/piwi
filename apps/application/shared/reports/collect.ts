@@ -9,7 +9,7 @@ import { projects } from '../../server/database/schema';
 import type { DrizzleDB } from '../handlers/db';
 import { analyticsScopeToQuery, hasTestFilter, type AnalyticsScope } from '../analytics/scope';
 import { NO_ENVIRONMENT_FILTER } from '../environments';
-import { getMetric, type MetricId } from '../analytics/metrics';
+import { getMetric, type MetricGrain, type MetricId } from '../analytics/metrics';
 import {
   applyWidgetScope,
   getBuiltinDashboard,
@@ -59,6 +59,8 @@ export interface CollectReportOptions {
 }
 
 const MAX_NAMED_PROJECTS = 5;
+/** Metric grains a test filter does not narrow: failure clusters and scenario gaps are not counted per test. */
+const UNFILTERED_GRAINS = new Set<MetricGrain>(['cluster', 'gap']);
 
 /** A period's first and last days, as the report's language writes them. */
 function periodRange(
@@ -169,8 +171,16 @@ export async function collectReportBundle(db: DrizzleDB, opts: CollectReportOpti
       for (const id of widgetMetrics(widget.type, widget.options)) definitions.add(id);
       if (IDENTITY_WIDGETS.has(widget.type)) identity = true;
       const notes: string[] = [];
-      if (hasTestFilter(widgetScope) && !getAnalyticsWidget(widget.type).testFilters) {
-        notes.push(s.testFilterNote(title));
+      if (hasTestFilter(widgetScope)) {
+        if (!getAnalyticsWidget(widget.type).testFilters) notes.push(s.testFilterNote(title));
+        else {
+          const unfiltered = widgetMetrics(widget.type, widget.options).filter((id) =>
+            UNFILTERED_GRAINS.has(getMetric(id).grain),
+          );
+          if (unfiltered.length > 0) {
+            notes.push(s.testFilterMetricsNote(unfiltered.map((id) => s.metricLabel(id, getMetric(id).label))));
+          }
+        }
       }
       const blocks = WIDGET_DOCUMENTS[widget.type](data, docCtx, widget.options);
       // A widget with nothing to show for the scope (the Test Map declined everywhere) is left out.

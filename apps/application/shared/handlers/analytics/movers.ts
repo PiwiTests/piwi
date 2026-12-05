@@ -1,11 +1,16 @@
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { projects, testCases, testRuns, testRunsCases } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
-import { flakyResultSql } from '../test-case-aggregates';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsMover, AnalyticsMoverKind, AnalyticsMovers } from '../../analytics/types';
 import { MOVERS_MAX_ROWS, moversOptionsSchema } from '../../analytics/registry';
-import { contextRunConditions, getAnalyticsContext, type AnalyticsContext, type ProjectAccess } from './common';
+import {
+  analyticsFlakySql,
+  contextRunConditions,
+  getAnalyticsContext,
+  type AnalyticsContext,
+  type ProjectAccess,
+} from './common';
 
 /** A duration moves when it changes by more than this share. */
 export const MOVER_DURATION_CHANGE = 0.25;
@@ -53,7 +58,7 @@ async function loadStability(
       projectId: testRuns.projectId,
       testCaseId: testRunsCases.testCaseId,
       executions: sql<number>`count(*)`,
-      flaky: sql<number>`sum(case when ${flakyResultSql()} then 1 else 0 end)`,
+      flaky: sql<number>`sum(case when ${analyticsFlakySql()} then 1 else 0 end)`,
       avgPassedMs: sql<
         number | null
       >`avg(case when ${testRunsCases.status} = 'passed' then ${testRunsCases.duration} end)`,

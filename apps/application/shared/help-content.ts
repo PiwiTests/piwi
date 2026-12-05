@@ -158,7 +158,7 @@ export const HELP_TOPICS = {
   },
   'analytics.flaky-leaderboard': {
     title: 'Flakiest tests',
-    text: 'The worst flaky tests across all projects, using the same scoring as the Flaky view of each project’s Failures tab, sorted by wasted-CI impact.',
+    text: 'The tests that passed on a retry in the period, across all projects, sorted by impact: the CI minutes they wasted and the runs they flaked in. The flake rate is the share of their runs that needed a retry.',
     doc: 'features/flaky-tests#flaky-test-detection',
   },
   'analytics.cluster-landscape': {

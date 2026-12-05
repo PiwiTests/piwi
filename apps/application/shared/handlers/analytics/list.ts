@@ -136,14 +136,14 @@ export async function getAnalyticsList(
       items: rows.map((r) => ({
         id: r.testCaseId,
         title: r.title,
-        detail: `flaky score ${Math.round(r.score)} · ${r.alternations} status flips in ${r.totalRuns} runs`,
+        detail: `flake rate ${r.flakeRate}% · passed on a retry in ${r.retryPassRuns} of ${r.totalRuns} runs`,
         projectName: r.projectLabel || r.projectName,
         at: iso(r.lastFlakeAt),
         href: `/test-cases/${r.testCaseId}`,
         facts: {
           source: 'flaky-tests' as const,
-          score: Math.round(r.score),
-          alternations: r.alternations,
+          flakeRate: r.flakeRate,
+          retryPassRuns: r.retryPassRuns,
           totalRuns: r.totalRuns,
         },
       })),

@@ -1,5 +1,6 @@
-import { and, eq, gte, inArray, isNotNull, lt, ne, type SQL } from 'drizzle-orm';
-import { notPrivateRun } from '../../run-eligibility';
+import { and, eq, gte, inArray, isNotNull, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { eligibleRunSql, notPrivateRun } from '../../run-eligibility';
+import { flakyResultSql } from '../test-case-aggregates';
 import { markers, projects, testRuns, testRunsCases, projectTags, tags } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import { notLabRun } from '../probes';
@@ -359,6 +360,21 @@ function runConditions(
   return conditions;
 }
 
+/**
+ * The one rule analytics counts a flaky test by: an execution that passed
+ * after an earlier attempt failed, in a run that may feed flakiness (no
+ * environment incident). The flaky-tests metric, the flakiest tests, the
+ * flaky debt and ownership all read it, joined to `test_runs`.
+ */
+export function analyticsFlakySql(): SQL {
+  return sql`(${flakyResultSql()} AND ${eligibleRunSql('flakiness')})`;
+}
+
+/** The runs a flaky count reads: the scope's runs that may feed flakiness. */
+export function flakyRunConditions(ctx: AnalyticsContext, fromMs: number, toMs: number): SQL[] {
+  return [...contextRunConditions(ctx, fromMs, toMs), eligibleRunSql('flakiness')];
+}
+
 // ── Projects and tags ────────────────────────────────────────────────────────
 
 export interface ScopedProject {
@@ -435,12 +451,14 @@ export async function fetchContextRuns(
   ctx: AnalyticsContext,
   fromMs: number,
   toMs: number,
+  /** Conditions past the scope's, such as `flakyRunConditions`' eligibility. */
+  conditions: SQL[] = contextRunConditions(ctx, fromMs, toMs),
 ): Promise<ScopedRun[]> {
   if (ctx.allowed !== 'all' && ctx.allowed.length === 0) return [];
   const rows: any[] = await db
     .select(SCOPED_RUN_FIELDS)
     .from(testRuns)
-    .where(and(...contextRunConditions(ctx, fromMs, toMs)))
+    .where(and(...conditions))
     .orderBy(testRuns.startTime);
   return rows;
 }

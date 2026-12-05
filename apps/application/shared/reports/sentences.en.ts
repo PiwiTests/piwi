@@ -281,6 +281,8 @@ export const EN_SENTENCES: ReportSentences = {
   reportTitle: (scope, name, range) => `${scope}, ${name ?? range}`,
   projectCount: (n) => `${n} ${plural(n, 'project', 'projects')}`,
   testFilterNote: (title) => `${title} is not narrowed by the test filter.`,
+  testFilterMetricsNote: (labels) =>
+    `The test filter does not narrow ${labels.map(lowerFirst).join(', ')}: they count every test.`,
   testFilterLimit: (start) =>
     start
       ? `The test filter counts stored executions, which start on ${start}.`
