@@ -15,6 +15,16 @@ function projectOutsideRepo(): string {
   return dir;
 }
 
+/** A project outside the repository with a `@piwitests/shards` whose main file is `source`. */
+function projectWithShards(source: string): string {
+  const dir = projectOutsideRepo();
+  const pkg = path.join(dir, 'node_modules', '@piwitests', 'shards');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"@piwitests/shards","main":"index.js"}');
+  fs.writeFileSync(path.join(pkg, 'index.js'), source);
+  return dir;
+}
+
 afterEach(() => {
   for (const dir of folders.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -26,16 +36,21 @@ describe('loadShardsPackage', () => {
     );
   });
 
-  it('refuses a @piwitests/shards of another API version', () => {
-    const dir = projectOutsideRepo();
-    const pkg = path.join(dir, 'node_modules', '@piwitests', 'shards');
-    fs.mkdirSync(pkg, { recursive: true });
-    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"@piwitests/shards","main":"index.js"}');
-    fs.writeFileSync(
-      path.join(pkg, 'index.js'),
-      'module.exports = { SHARDS_API: 2, readTimingsFile() {}, splitListing() {} };',
+  it('refuses a @piwitests/shards of another API version, or one that lacks its functions', () => {
+    expect(() =>
+      loadShardsPackage(
+        projectWithShards('module.exports = { SHARDS_API: 2, readTimingsFile() {}, splitListing() {} };'),
+      ),
+    ).toThrow('the installed @piwitests/shards speaks API 2, not 1');
+    expect(() => loadShardsPackage(projectWithShards('module.exports = { SHARDS_API: 1 };'))).toThrow(
+      'lacks readTimingsFile or splitListing',
     );
-    expect(() => loadShardsPackage(dir)).toThrow('the installed @piwitests/shards speaks API 2, not 1');
+  });
+
+  it('passes on the error of an installed package that fails to load', () => {
+    expect(() => loadShardsPackage(projectWithShards("require('./gone.js');"))).toThrow(
+      /Cannot find module '\.\/gone\.js'/,
+    );
   });
 
   it('loads the workspace’s package from a project inside the repository', () => {

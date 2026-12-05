@@ -61,19 +61,22 @@ export function loadShardsPackage(configDir: string): ShardsPackage {
   try {
     loaded = createRequire(path.join(configDir, 'package.json'))(SHARDS_PACKAGE) as Record<string, unknown>;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') {
+    // Only the package itself missing: a file the installed package fails to load is its own error.
+    if (
+      (error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND' &&
+      (error as Error).message.includes(`'${SHARDS_PACKAGE}'`)
+    ) {
       throw new Error(`${SHARDS_PACKAGE} is not installed: npm install --save-dev ${SHARDS_PACKAGE}`);
     }
     throw error;
   }
-  if (
-    loaded.SHARDS_API !== SHARDS_API ||
-    typeof loaded.readTimingsFile !== 'function' ||
-    typeof loaded.splitListing !== 'function'
-  ) {
+  if (loaded.SHARDS_API !== SHARDS_API) {
     throw new Error(
       `the installed ${SHARDS_PACKAGE} speaks API ${String(loaded.SHARDS_API)}, not ${SHARDS_API}: install the version of ${SHARDS_PACKAGE} that matches @piwitests/reporter`,
     );
+  }
+  if (typeof loaded.readTimingsFile !== 'function' || typeof loaded.splitListing !== 'function') {
+    throw new Error(`the installed ${SHARDS_PACKAGE} lacks readTimingsFile or splitListing: install it again`);
   }
   return loaded as unknown as ShardsPackage;
 }

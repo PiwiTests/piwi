@@ -4,9 +4,9 @@
  * without asking a dashboard (`splitListing`).
  *
  * A test is matched by its project, file, describe path and title; its repetitions share its timings. It weighs the
- * median of its last `RECENT_EXECUTIONS` durations plus its expected retry cost, that median times the share of them
- * that needed a retry. A test the file lacks in its project weighs the average of its weights in the others, and one
- * the file lacks entirely the median of the listing's (`splitWeightedListing`).
+ * median of its last `RECENT_EXECUTIONS` durations plus its expected retry cost, that median times the share of its
+ * recorded executions that needed a retry. A test the file lacks in its project weighs the average of its weights in
+ * the others, and one the file lacks entirely the median of the listing's (`splitWeightedListing`).
  */
 import { splitWeightedListing, type ListingSplit, type ListingTest } from './listing';
 

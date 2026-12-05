@@ -27,7 +27,7 @@ export interface ListingTest {
 export interface ListingSplit {
   /** The shard (from 1) of each listed test, in the listing's order. */
   shards: number[];
-  /** The summed weight of each shard's tests, in ms. */
+  /** The summed weight of each shard's tests, in ms, a test with no weight counting none. */
   durationsMs: number[];
 }
 

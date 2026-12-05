@@ -9,7 +9,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { TestCase } from '@playwright/test/reporter';
 import type { WireShardSplit } from '../../types/wire.js';
-import { writePrivateFile } from './private-file.js';
 
 /** The record format version this reporter writes. */
 export const SHARD_RECORD_VERSION = 1;
@@ -45,7 +44,8 @@ export interface ShardRecord {
   version: typeof SHARD_RECORD_VERSION;
   shardIndex: number;
   shardTotal: number;
-  /** How the shard was split; null when it is not known (a shard that ran nothing). */
+  /** How the shard was split; null when it is not known (a shard that failed before any test ran, or one whose
+   * preprocess failed once Playwright's sharding was taken). */
   split: WireShardSplit | null;
   ci: ShardRecordCi | null;
   startedAt: string;
@@ -96,10 +96,10 @@ export function recordedOutcome(test: TestCase): Pick<ShardRecordTest, 'status' 
   return { status: last.status, durationMs: Math.max(0, Math.round(last.duration)), retries: test.results.length - 1 };
 }
 
-/** Write `record` for its shard, creating the folder; the file is replaced whole. */
+/** Write `record` for its shard, readable by every user, creating the folder; the file is replaced whole. */
 export function writeShardRecord(configDir: string, record: ShardRecord): string {
   const file = shardRecordPath(configDir, record.shardIndex, record.shardTotal);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  writePrivateFile(file, `${JSON.stringify(record, null, 2)}\n`);
+  fs.writeFileSync(file, `${JSON.stringify(record, null, 2)}\n`);
   return file;
 }

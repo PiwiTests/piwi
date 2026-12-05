@@ -5,7 +5,7 @@
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
-    // tsup's dts build injects `baseUrl: "."`, which TypeScript 6 flags as a deprecated option unless this is set.
+    // Accepts the `baseUrl` tsup's dts build sets.
     "ignoreDeprecations": "6.0"
   },
   "include": ["src/**/*.ts"],

@@ -828,7 +828,9 @@ export class PiwiDashboardReporter {
       this.shardRecord = {
         configDir: configDirFromConfig(config),
         shard: config.shard,
-        tests: changeableProjects(config, suite).flatMap((project) => project.allTests()),
+        tests: changeableProjects(config, suite)
+          .flatMap((project) => project.allTests())
+          .filter((test) => !this.reusedTestIds.has(test.id)),
         startedAt: new Date(),
       };
     }
