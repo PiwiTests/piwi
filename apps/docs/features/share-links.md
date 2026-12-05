@@ -67,7 +67,10 @@ A [report schedule](./quality-reports#report-schedules) can mint one per report:
 schedule form. Each report then gets its own link, which the email, the Slack and Microsoft Teams messages and the webhook's
 body carry beside the link to the snapshot, so a stakeholder without an account reads the report in one click. The link expires a week after the
 schedule's next report, within `PIWI_SHARE_LINK_MAX_TTL_DAYS`. The token travels encrypted with `PIWI_SECRET_KEY`
-from the schedule to the delivery, and is shown to nobody.
+from the schedule to the delivery, and is shown to nobody, so the switch is offered only once `PIWI_SECRET_KEY` is
+set. It also needs the right to create share links (Maintainer and above) on every project the schedule covers: the
+projects it lists, or, with none listed, every project where you may write reports. A firing whose owner lost that
+right sends the report without a link.
 
 ## Live dashboard links
 

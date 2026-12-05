@@ -242,3 +242,21 @@ export function describeCadence(timing: Pick<ScheduleTiming, 'cadence' | 'anchor
   if (timing.cadence === 'biweekly') return `Every other ${weekday} at ${at}`;
   return `Monthly on the ${ordinal(Math.min(MONTHLY_ANCHOR_MAX, Math.max(1, timing.anchor ?? 1)))} at ${at}`;
 }
+
+/**
+ * Whether a schedule's owner may have each of its reports carry a public share
+ * link: `share:create` on every project the schedule covers. `reportAccess`
+ * is where the owner holds `report:write` (what a firing covers without a
+ * project filter), `shareAccess` where they hold `share:create`, and
+ * `projectIds` the schedule's project filter. A schedule filtered by project
+ * tags covers some of `reportAccess`, so it needs the same as no filter.
+ */
+export function scheduleShareLinkAllowed(
+  reportAccess: 'all' | ReadonlySet<number>,
+  shareAccess: 'all' | ReadonlySet<number>,
+  projectIds: readonly number[] | null | undefined,
+): boolean {
+  if (shareAccess === 'all') return true;
+  if (projectIds && projectIds.length > 0) return projectIds.every((id) => shareAccess.has(id));
+  return reportAccess !== 'all' && [...reportAccess].every((id) => shareAccess.has(id));
+}

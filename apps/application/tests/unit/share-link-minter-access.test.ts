@@ -15,8 +15,15 @@ import { InstanceRole } from '#shared/permissions';
 // so clear it before the modules under test load.
 delete process.env.PIWI_DATABASE_URL;
 
-const state = vi.hoisted(() => ({ db: null as unknown }));
+const state = vi.hoisted(() => ({ db: null as unknown, collected: 0 }));
 vi.mock('../../server/database', () => ({ getDatabase: async () => state.db }));
+vi.mock('../../shared/reports/collect', () => ({
+  collectReportBundle: async () => {
+    state.collected++;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return { language: 'en' };
+  },
+}));
 vi.mock('../../server/utils/rate-limit', () => ({
   checkRateLimit: () => true,
   rateLimitClientIp: () => 'test',
@@ -34,11 +41,12 @@ vi.stubGlobal('setResponseStatus', (event: FakeEvent, status: number) => {
 });
 vi.stubGlobal('apiError', apiError);
 // Authentication is on through PIWI_AUTH_ENABLED, which wins over the runtime config.
-vi.stubGlobal('useRuntimeConfig', () => ({ authEnabled: false }));
+vi.stubGlobal('useRuntimeConfig', () => ({ authEnabled: false, public: {} }));
 
 const { mintShareLink } = await import('../../server/utils/share-links');
-const { openShareLink, shareLinkReport } = await import('../../server/utils/share-view');
+const { forgetLiveDashboard, openShareLink, shareLinkReport } = await import('../../server/utils/share-view');
 const { deleteUserRecord } = await import('../../shared/handlers/users');
+const { scheduledShareLinkMinter, scheduleOwnerAccess } = await import('../../server/utils/reports/context');
 
 let db: TempDb;
 let close: () => Promise<void>;
@@ -171,5 +179,65 @@ describe('a share link and the access of its minter', () => {
     await unbind(WEB);
     vi.stubEnv('PIWI_AUTH_ENABLED', 'false');
     expect(await open(token)).toBe('opens');
+  });
+});
+
+describe('the share link of a scheduled report', () => {
+  const expiresAt = new Date(Date.now() + 86_400_000);
+
+  beforeEach(() => {
+    vi.stubEnv('PIWI_SECRET_KEY', 'a-real-key-for-the-test');
+  });
+
+  test('a firing covers the projects where its owner may write reports', async () => {
+    await unbind(API);
+    await db.insert(schema.roleBindings).values({ userId: ROBIN, projectId: API, role: 'viewer' });
+    expect(await scheduleOwnerAccess(db, ROBIN)).toEqual(new Set([WEB]));
+  });
+
+  test('is minted while its owner may share every project the report covers', async () => {
+    const mint = scheduledShareLinkMinter(db)!;
+    expect(await mint(1, expiresAt, ROBIN, [WEB, API])).toMatch(/^v1:/);
+  });
+
+  test('is not minted for a project its owner may not share', async () => {
+    await unbind(API);
+    await db.insert(schema.roleBindings).values({ userId: ROBIN, projectId: API, role: 'contributor' });
+    const mint = scheduledShareLinkMinter(db)!;
+    expect(await mint(1, expiresAt, ROBIN, [WEB, API])).toBeNull();
+    expect(await mint(1, expiresAt, ROBIN, [WEB])).toMatch(/^v1:/);
+    expect(await db.select().from(schema.shareLinks)).toHaveLength(1);
+  });
+
+  test('is not minted while secrets cannot be sealed', async () => {
+    vi.stubEnv('PIWI_SECRET_KEY', '');
+    const mint = scheduledShareLinkMinter(db)!;
+    expect(await mint(1, expiresAt, ROBIN, [WEB])).toBeNull();
+    expect(await db.select().from(schema.shareLinks)).toHaveLength(0);
+  });
+});
+
+describe('a live dashboard link', () => {
+  test('collects once for the viewers that open it at the same time, then serves its bundle', async () => {
+    vi.stubEnv('PIWI_AUTH_ENABLED', 'false');
+    const [dashboard] = await db
+      .insert(schema.analyticsDashboards)
+      .values({ name: 'Team', visibility: 'shared', definition: { v: 1, scope: {}, bands: [] } })
+      .returning();
+    const minted = await mintShareLink(db, {
+      projectId: null,
+      entityKind: 'dashboard',
+      entityId: dashboard!.id,
+      createdBy: null,
+    });
+    state.collected = 0;
+    const opened = await openShareLink({ params: { token: minted.token } } as never, { gonePage: true });
+    if ('gone' in opened) throw new Error('the link should open');
+    const views = await Promise.all([1, 2, 3].map(() => shareLinkReport(opened.db, opened.link)));
+    expect(views.map((v) => v?.live)).toEqual([true, true, true]);
+    expect(state.collected).toBe(1);
+    await shareLinkReport(opened.db, opened.link);
+    expect(state.collected).toBe(1);
+    forgetLiveDashboard(opened.link.id);
   });
 });

@@ -3,6 +3,8 @@ export interface ShareLinkSettings {
   enabled: boolean;
   /** The longest link lifetime in days; `0` allows links with no expiry. */
   maxTtlDays: number;
+  /** Whether a report schedule can send a share link: its token travels sealed with `PIWI_SECRET_KEY`. */
+  scheduledLinks: boolean;
 }
 
 /**

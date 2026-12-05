@@ -121,12 +121,18 @@ export async function apiListReportSchedules(channels: ReportChannel[], access: 
 }
 
 /** POST /api/reports/schedules */
-export async function apiCreateReportSchedule(body: unknown, channels: ReportChannel[], access: ProjectAccess) {
+export async function apiCreateReportSchedule(
+  body: unknown,
+  channels: ReportChannel[],
+  access: ProjectAccess,
+  shareAccess: ProjectAccess,
+) {
   return demoReport(async () =>
     createReportSchedule(await getDemoDb(), parseScheduleBody(reportScheduleInputSchema, body), {
       actor: DEMO_ACTOR,
       channels,
       access,
+      shareAccess,
       timeZone: await demoTimeZone(),
     }),
   );
@@ -143,12 +149,14 @@ export async function apiUpdateReportSchedule(
   body: unknown,
   channels: ReportChannel[],
   access: ProjectAccess,
+  shareAccess: ProjectAccess,
 ) {
   return demoReport(async () =>
     updateReportSchedule(await getDemoDb(), id, parseScheduleBody(reportSchedulePatchSchema, body), {
       actor: DEMO_ACTOR,
       channels,
       access,
+      shareAccess,
       timeZone: await demoTimeZone(),
     }),
   );

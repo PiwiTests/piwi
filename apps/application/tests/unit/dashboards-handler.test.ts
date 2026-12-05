@@ -439,7 +439,13 @@ describe('saved dashboards', () => {
 describe('report schedules on a saved dashboard', () => {
   const reports = import('../../shared/handlers/reports');
   const reportAdmin = { id: 10, isAdmin: true, authEnabled: true };
-  const writeCtx = { actor: reportAdmin, channels: [], access: 'all' as const, timeZone: 'UTC' };
+  const writeCtx = {
+    actor: reportAdmin,
+    channels: [],
+    access: 'all' as const,
+    shareAccess: 'all' as const,
+    timeZone: 'UTC',
+  };
 
   test('render the dashboard, and go inactive with the reason when it is deleted, until pointed at another', async () => {
     const r = await reports;

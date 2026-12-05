@@ -46,7 +46,7 @@ export async function seedDemoReports(db: DrizzleDB): Promise<void> {
       at: '08:00',
       channelIds: [DEMO_CHANNEL.id, QA_TEAM_CHANNEL_ID],
     }),
-    { actor, channels, access: 'all', timeZone, now: now - 30 * 86_400_000 },
+    { actor, channels, access: 'all', shareAccess: 'all', timeZone, now: now - 30 * 86_400_000 },
   );
   const [row] = await db.select().from(reportSchedules).where(eq(reportSchedules.id, schedule.id));
   const timing = { cadence: 'weekly' as const, anchor: row!.anchor, at: row!.at, createdAt: row!.createdAt };
