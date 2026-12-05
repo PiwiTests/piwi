@@ -9,9 +9,21 @@
  * every shard of the run, listing the same tests, reads the same answer.
  */
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import type { Suite, TestCase } from '@playwright/test/reporter';
 import { detectCliNarrowingFlags } from './cli-filters.js';
 import type { DashboardAsk } from './test-run-edits.js';
+
+/**
+ * Why a shard with `balanceShards: 'strict'` cannot run: it could not get the balanced split. `preprocess` lets it
+ * through, so Playwright fails the shard before any test runs.
+ */
+export class StrictShardsError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StrictShardsError';
+  }
+}
 
 /** The part of Playwright's `TestRun` balanced shards use. */
 export interface ShardingTestRun {
@@ -100,6 +112,16 @@ export function listShardTests(
     };
   });
   return { listed, order: rows.map((row) => row.test) };
+}
+
+/** The hash of a listing, the same in every shard that lists the same tests: what its split report names. */
+export function listingHash(listed: readonly ListedShardTest[]): string {
+  return createHash('sha256').update(JSON.stringify(listed)).digest('hex');
+}
+
+/** The hash of a split's answer, each listed test's shard: what its split report names, to tell two answers apart. */
+export function splitAnswerHash(shards: readonly number[]): string {
+  return createHash('sha256').update(JSON.stringify(shards)).digest('hex');
 }
 
 /** The commit the checkout in `dir` is at; null outside a git checkout. */

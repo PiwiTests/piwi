@@ -82,6 +82,9 @@ import {
   listShardTests,
   roughDuration,
   type ShardingTestRun,
+  listingHash,
+  splitAnswerHash,
+  StrictShardsError,
 } from '../internal/support/shard-split.js';
 import {
   peekSetupFailure,
@@ -175,7 +178,7 @@ import type {
   WireResourceReport,
   WireRunError,
 } from '../types.js';
-import type { WireEnvironmentSnapshot } from '../types/wire.js';
+import type { WireEnvironmentSnapshot, WireShardSplit } from '../types/wire.js';
 import { readStopNotes, type StopNote, type StopNotesReader } from '../internal/support/stop-notes.js';
 
 /**
@@ -326,6 +329,17 @@ export class PiwiDashboardReporter {
   /** Derived in `onBegin`, once the shard is known. */
   private instanceId = '';
   private shardInfo: ShardInfo | null = null;
+  /**
+   * How this shard of a sharded run was split, reported when it ends; null when Playwright does not shard the run, or
+   * when what the shard runs is not known.
+   */
+  private shardSplit: WireShardSplit | null = null;
+  /** Whether Playwright called `preprocess`, which 1.59 to 1.61 never do. */
+  private preprocessed = false;
+  /** Whether `preprocess` took sharding from Playwright (`skipSharding`). */
+  private shardingTaken = false;
+  /** How `preprocess` balances this shard: `balanceShards` as it applies to the run, null when it does not. */
+  private balancing: 'on' | 'strict' | null = null;
   private metadata: Record<string, any> = {};
   /** Each planned test's external ID and the IDs two tests share, settled in `onBegin`. */
   private externalIds: ExternalIdPlan | null = null;
@@ -484,14 +498,35 @@ export class PiwiDashboardReporter {
    * built it, unsharded, before `onBegin`, with the `TestRun` that reads and changes what runs, which answers only until
    * this returns. Reads the mode of every suite (`readSuiteModes`), then, for a run that asks and only then, changes the
    * run with the dashboard's answers (`editRun`): the tests a pass reuse plan reuses are skipped, and a sharded run with
-   * `balanceShards` is split by recorded duration. Never throws, since Playwright fails the run on an error thrown here.
+   * `balanceShards` is split by recorded duration. Throws only for `balanceShards: 'strict'` when the shard cannot get
+   * the balanced split (`StrictShardsError`), which fails the shard before any test runs: Playwright fails the run on an
+   * error thrown here, so nothing else is let through.
    */
   async preprocess(params: { config: FullConfig; suite: Suite; testRun: PreprocessTestRun }): Promise<void> {
+    this.preprocessed = true;
     this.metadataCollector.readSuiteModes(params.suite, params.testRun);
     this.heedSetupReadOnly();
     try {
       await this.editRun(params.config, params.suite, params.testRun);
     } catch (error) {
+      const strictError =
+        error instanceof StrictShardsError
+          ? error
+          : this.balancing === 'strict'
+            ? new StrictShardsError(
+                `Could not balance the shards (${errorMessage(error)}), and balanceShards is 'strict'.`,
+              )
+            : null;
+      if (strictError) {
+        // The shard runs nothing: its run error says why.
+        this.shardSplit = null;
+        this.logger.error(strictError.message);
+        throw strictError;
+      }
+      if (this.shardingTaken) this.shardSplit = null;
+      else if (this.balancing) {
+        this.shardSplit = { kind: 'playwright', reason: `could not prepare the run: ${errorMessage(error)}` };
+      }
       this.logger.warn(`Could not prepare the run with the dashboard: ${errorMessage(error)}`);
     }
   }
@@ -504,32 +539,48 @@ export class PiwiDashboardReporter {
   private async editRun(config: FullConfig, suite: Suite, testRun: PreprocessTestRun): Promise<void> {
     const planId = typeof testRun.skip === 'function' ? planToSkip(process.env) : null;
     const shard = config.shard && config.shard.total > 1 ? config.shard : null;
-    const wantsBalance = this.options.balanceShards === true && shard !== null;
-    if (planId === null && !wantsBalance) return;
     const argv = runnerArgv(config);
     if (isListMode(argv)) return;
+    const strict = this.options.balanceShards === 'strict';
+    const wantsBalance = (this.options.balanceShards === true || strict) && shard !== null;
+    if (shard) this.shardSplit = { kind: 'playwright', reason: 'balanceShards is off' };
+    if (planId === null && !wantsBalance) return;
+    // A selection that differs per machine is never balanced, strict or not.
     const refusal = wantsBalance ? balancedShardsRefusal(testRun, argv) : null;
-    if (refusal) this.logger.info(refusal);
+    if (refusal) {
+      this.logger.info(refusal);
+      this.shardSplit = { kind: 'playwright', reason: refusal };
+    }
     const balance = wantsBalance && refusal === null;
     if (planId === null && !balance) return;
 
+    // Without a dashboard to ask (the reporter off, or a run a team instance requested), strict or not, Playwright splits.
     if (!this.enabled || this.requestedRun.instance !== null) {
+      if (balance) this.shardSplit = { kind: 'playwright', reason: 'no dashboard to ask' };
       if (planId !== null) this.runWithoutPlan(planId, 'no dashboard to ask', testRun, shard);
       else this.logger.info('balanceShards needs a dashboard to ask: Playwright splits this run.');
       return;
     }
+    if (balance) this.balancing = strict ? 'strict' : 'on';
     const time = deadline();
     try {
       let ask: DashboardAsk;
       try {
         ask = await openDashboardAsk(this.httpClient, this.options, time.signal);
       } catch (error) {
+        if (balance) this.sayShardsNotBalanced(error, strict, planId === null);
         if (planId !== null) this.runWithoutPlan(planId, errorMessage(error), testRun, shard);
-        else this.sayShardsNotBalanced(error);
         return;
       }
-      if (planId !== null && !(await this.skipReusedTests(ask, planId, config, suite, testRun, shard))) return;
-      if (balance && shard) await this.balanceShards(ask, config, suite, testRun as Required<ShardingTestRun>, shard);
+      if (
+        planId !== null &&
+        !(await this.skipReusedTests(ask, planId, config, suite, testRun, shard, strict && balance))
+      ) {
+        return;
+      }
+      if (balance && shard) {
+        await this.balanceShards(ask, config, suite, testRun as Required<ShardingTestRun>, shard, strict);
+      }
     } finally {
       time.clear();
     }
@@ -546,12 +597,19 @@ export class PiwiDashboardReporter {
     suite: Suite,
     testRun: PreprocessTestRun,
     shard: ShardInfo | null,
+    strict: boolean,
   ): Promise<boolean> {
     let reasons: Map<string, string>;
     try {
       reasons = await fetchPlanSkipReasons(ask, planId);
     } catch (error) {
-      this.runWithoutPlan(planId, errorMessage(error), testRun, shard);
+      const why = errorMessage(error);
+      if (strict) {
+        throw new StrictShardsError(
+          `Could not read pass reuse plan ${planId} (${why}), so the shards cannot be balanced, and balanceShards is 'strict'.`,
+        );
+      }
+      this.runWithoutPlan(planId, why, testRun, shard);
       return false;
     }
     const tests = changeableTests(config, suite).map((test) => ({
@@ -582,8 +640,11 @@ export class PiwiDashboardReporter {
     if (shard && typeof testRun.skipSharding === 'function') {
       try {
         testRun.skipSharding();
+        this.shardingTaken = true;
         whole = true;
+        this.shardSplit = { kind: 'whole', reason: `pass reuse plan ${planId} unread: ${why}` };
       } catch (error) {
+        this.shardSplit = null;
         this.logger.debug(`Sharding left to another reporter: ${errorMessage(error)}`);
       }
     }
@@ -603,6 +664,7 @@ export class PiwiDashboardReporter {
     suite: Suite,
     testRun: Required<ShardingTestRun>,
     shard: ShardInfo,
+    strict: boolean,
   ): Promise<void> {
     const base = configDirFromConfig(config);
     const projects = changeableProjects(config, suite);
@@ -616,18 +678,31 @@ export class PiwiDashboardReporter {
         group: this.metadataCollector.shardGroup(test),
       }),
     );
-    if (listed.length === 0) return;
+    if (listed.length === 0) {
+      this.shardSplit = { kind: 'playwright', reason: 'no test the run can change' };
+      return;
+    }
     let split: Awaited<ReturnType<typeof fetchShardSplit>>;
     try {
       split = await fetchShardSplit(ask, { commit: checkoutCommit(base), shardTotal: shard.total, tests: listed });
       testRun.skipSharding();
+      this.shardingTaken = true;
     } catch (error) {
-      this.sayShardsNotBalanced(error);
+      this.sayShardsNotBalanced(error, strict);
       return;
     }
     const keep = new Set(order.filter((_, index) => split.shards[index] === shard.current));
     keepShardTests(testRun, projects, keep);
     const duration = split.durationsMs?.[shard.current - 1];
+    this.shardSplit = {
+      kind: 'balanced',
+      source: 'dashboard',
+      listingHash: listingHash(listed),
+      splitHash: splitAnswerHash(split.shards),
+      listed: listed.length,
+      kept: keep.size,
+      ...(duration != null && { predictedMs: Math.round(duration) }),
+    };
     this.logger.info(
       `Shard ${shard.current}/${shard.total} runs ${keep.size} of ${listed.length} tests, as the dashboard balanced them by recorded duration${duration ? ` (about ${roughDuration(duration)})` : ''}.`,
     );
@@ -635,11 +710,14 @@ export class PiwiDashboardReporter {
 
   /**
    * Say that Playwright splits the run, the dashboard not having answered how (`error`); nothing once the dashboard is
-   * read-only, which was said already.
+   * read-only, which was said already, or without `warn`. With `strict`, fail the shard instead.
    */
-  private sayShardsNotBalanced(error: unknown): void {
-    if (refusedAsReadOnly(error)) return;
-    this.logger.warn(`Could not balance the shards (${errorMessage(error)}): Playwright splits this run.`);
+  private sayShardsNotBalanced(error: unknown, strict: boolean, warn = true): void {
+    const why = refusedAsReadOnly(error) ? 'the dashboard is read-only' : errorMessage(error);
+    if (strict) throw new StrictShardsError(`Could not balance the shards (${why}), and balanceShards is 'strict'.`);
+    this.shardSplit = { kind: 'playwright', reason: `the dashboard did not split it: ${why}` };
+    if (refusedAsReadOnly(error) || !warn) return;
+    this.logger.warn(`Could not balance the shards (${why}): Playwright splits this run.`);
   }
 
   /** Playwright reporter hook: called once at the start of the test run */
@@ -811,6 +889,12 @@ export class PiwiDashboardReporter {
     this.shardInfo = resolveShardInfo(config);
     if (this.shardInfo) {
       this.logger.debug(`Shard ${this.shardInfo.current}/${this.shardInfo.total} detected`);
+    }
+    if (!this.preprocessed && config.shard && config.shard.total > 1) {
+      this.shardSplit = {
+        kind: 'playwright',
+        reason: this.options.balanceShards ? 'balanceShards needs Playwright 1.62 or later' : 'balanceShards is off',
+      };
     }
     this.instanceId = computeInstanceId(
       this.options.projectName!,
@@ -1776,6 +1860,7 @@ export class PiwiDashboardReporter {
           resourceReport: this.resourceReport,
           htmlReport: this.htmlReport,
           runErrors: this.runErrors,
+          split: this.shardSplit,
           environments: await this.readEnvironments(),
         },
         result,

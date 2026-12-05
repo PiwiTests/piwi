@@ -4,16 +4,19 @@
  * first shard's start to the last shard's end, whether the shards ran side by
  * side or one after another), its test durations, kept in
  * `metadata.shardDurations` for the run's duration statistics, its suite
- * setup steps, added to the run's `setupSteps`, and its errors outside any
- * test, added to the run's `runErrors`. The server and the demo record a
+ * setup steps, added to the run's `setupSteps`, its errors outside any
+ * test, added to the run's `runErrors`, and how it was split, which the run
+ * checks against its other shards' when it settles (`withSplitCheck`). The server and the demo record a
  * shard's end through `recordShardEnd`.
  */
 import { eq } from 'drizzle-orm';
 import { MAX_RUN_ERRORS } from '@piwitests/core/run-errors';
-import type { WireRunError } from '@piwitests/core/wire';
+import { sanitizeShardSplit, shardSplitDivergence } from '@piwitests/core/shard-split-report';
+import type { WireRunError, WireShardSplit } from '@piwitests/core/wire';
 import { testRuns } from '../database/schema';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { createKeyedLock } from './keyed-lock';
+import { storableRunErrors } from './storable-values';
 import { updateRunMetadata, type MetadataObject, type RunUpdate } from './run-metadata';
 
 /** One shard of a sharded run, as the run's `metadata.shards` keeps it. */
@@ -30,6 +33,8 @@ export interface ShardSpan {
   workers?: number;
   /** The status the shard reported for its run (`passed`, `failed`, `timedout`, `interrupted`), when it sent one. */
   status?: string;
+  /** How the shard was split, when its reporter said. */
+  split?: WireShardSplit;
 }
 
 /** What a shard reports of itself when it ends: `/finish`'s body, or a batch shard's run body. */
@@ -42,6 +47,8 @@ export interface ShardReport {
   metadata?: unknown;
   /** The status the shard's reporter gave its run. */
   status?: unknown;
+  /** How the shard was split (`WireShardSplit`). */
+  split?: unknown;
 }
 
 /** How far from its arrival a shard's reported start may place its end before its clock counts as wrong. */
@@ -92,6 +99,7 @@ export function shardSpan(report: ShardReport, receivedAt: number): ShardSpan {
       ? sentStart
       : receivedAt - duration;
   const workers = shardWorkers(report.metadata);
+  const split = sanitizeShardSplit(report.split);
   return {
     shardIndex: finiteNumber(report.shardIndex),
     startTime: new Date(start).toISOString(),
@@ -99,6 +107,7 @@ export function shardSpan(report: ShardReport, receivedAt: number): ShardSpan {
     duration,
     ...(workers != null && { workers }),
     ...(typeof report.status === 'string' && { status: report.status }),
+    ...(split && { split }),
   };
 }
 
@@ -150,6 +159,41 @@ export function shardedRunStatus(spans: ShardSpan[], failedTests: number): strin
     if (SHARD_STATUS_SEVERITY.indexOf(span.status ?? '') > SHARD_STATUS_SEVERITY.indexOf(status)) status = span.status!;
   }
   return status;
+}
+
+/**
+ * A settled sharded run's errors outside any test with, when its shards split the run differently
+ * (`shardSplitDivergence`), the error that says so added as `storableRunErrors` keeps it, up to `MAX_RUN_ERRORS`; null
+ * when there is nothing to add.
+ */
+export function withSplitCheck(runErrors: unknown, metadata: unknown, shardTotal: number): WireRunError[] | null {
+  const shards = readShardSpans(metadata).flatMap((span) => {
+    const split = sanitizeShardSplit(span.split);
+    return split ? [{ shardIndex: span.shardIndex, split }] : [];
+  });
+  const message = shardSplitDivergence(shards, shardTotal);
+  const added = message === null ? null : storableRunErrors([{ message }])?.[0];
+  const errors = Array.isArray(runErrors) ? (runErrors as WireRunError[]) : [];
+  if (!added || errors.length >= MAX_RUN_ERRORS || errors.some((error) => error?.message === added.message)) {
+    return null;
+  }
+  return [...errors, added];
+}
+
+/**
+ * Add the split check's error to sharded run `runId` once every shard reported (`withSplitCheck`), while no shard
+ * records its end (`whileNoShardEnds`). The server and the demo call it before they settle the run.
+ */
+export function addSplitCheckError(db: DrizzleDB, runId: number): Promise<void> {
+  return whileNoShardEnds(runId, async () => {
+    const [run] = await db
+      .select({ runErrors: testRuns.runErrors, metadata: testRuns.metadata, shardTotal: testRuns.shardTotal })
+      .from(testRuns)
+      .where(eq(testRuns.id, runId));
+    if (!run || run.shardTotal == null) return;
+    const runErrors = withSplitCheck(run.runErrors, run.metadata, run.shardTotal);
+    if (runErrors) await db.update(testRuns).set({ runErrors }).where(eq(testRuns.id, runId));
+  });
 }
 
 /** The test durations a sharded run's shards reported so far. */

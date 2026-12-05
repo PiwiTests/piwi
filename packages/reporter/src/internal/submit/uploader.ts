@@ -11,7 +11,7 @@ import { requestedRunTarget } from '../config/env.js';
 import { serializeRun, toWireTestCase } from './serializer.js';
 import { StorageQuota, quotaRefusesFiles, type FilesNotKept } from './storage-quota.js';
 import type { CollectedTestCase, TraceHashInfo, FilterDetails, WireResourceReport, SetupStep } from '../../types.js';
-import type { WireEnvironmentSnapshot, WireRunError } from '../../types/wire.js';
+import type { WireEnvironmentSnapshot, WireRunError, WireShardSplit } from '../../types/wire.js';
 
 /** Payload for a batch test-run submission */
 export interface RunPayload {
@@ -62,6 +62,8 @@ export interface RunPayload {
   setupSteps?: SetupStep[];
   /** The errors Playwright reported outside any test (`onError`), as `/finish` takes them */
   runErrors?: WireRunError[];
+  /** How this shard of a sharded run was split; null when the run is not sharded. */
+  split?: WireShardSplit | null;
   /** The run's environment snapshots (runner, browsers, servers under test). */
   environments?: WireEnvironmentSnapshot[];
   /**

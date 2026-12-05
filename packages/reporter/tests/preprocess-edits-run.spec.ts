@@ -176,7 +176,7 @@ export default defineConfig({
       apiKey: 'pd_test',
       projectName: 'shop',
       streaming: false,
-      balanceShards: process.env.BALANCE === '1',
+      balanceShards: process.env.BALANCE === 'strict' ? 'strict' : process.env.BALANCE === '1',
       uploadTraces: false,
       uploadReport: false,
       captureResources: false,
@@ -231,6 +231,16 @@ export default defineConfig({
     expect(ran(second.tests)).toEqual(CHROMIUM.filter((title) => shardOf(title) === 2).sort());
     expect(first.output).toContain('[Piwi Dashboard] Shard 1/2 runs');
     expect(first.output).toContain('as the dashboard balanced them by recorded duration (about 1 min)');
+
+    // Each shard reports the balanced split it ran, the same listing in both.
+    const reported = requestsTo('/api/test-runs/submit', from).map((req) => JSON.parse(req.body).split);
+    const kept = CHROMIUM.filter((title) => shardOf(title) === 1).length;
+    expect(reported).toEqual([
+      expect.objectContaining({ kind: 'balanced', source: 'dashboard', listed: CHROMIUM.length, kept }),
+      expect.objectContaining({ kind: 'balanced', listed: CHROMIUM.length, kept: CHROMIUM.length - kept }),
+    ]);
+    expect(reported[0].listingHash).toBe(reported[1].listingHash);
+    expect(reported[0].splitHash).toBe(reported[1].splitHash);
   }, 120_000);
 
   it('lets Playwright split the run when the answer does not cover the listed tests', async () => {
@@ -244,6 +254,24 @@ export default defineConfig({
     splitAnswer = 'group';
   }, 120_000);
 
+  it('fails a strict shard that cannot get the balanced split, before any test runs', async () => {
+    splitAnswer = 'short';
+    splits.clear();
+    const from = server.requests.length;
+    const { tests, output } = await run(['--shard=1/2'], { BALANCE: 'strict' });
+    expect(output).toMatch(/Could not balance the shards \(.+\), and balanceShards is 'strict'\./);
+    expect(tests).toEqual([]);
+    const [sent] = requestsTo('/api/test-runs/submit', from);
+    const body = JSON.parse(sent!.body);
+    expect(body).toMatchObject({
+      status: 'failed',
+      runErrors: [{ message: expect.stringContaining("balanceShards is 'strict'") }],
+    });
+    // A shard that ran nothing reports no split: its run error says why.
+    expect(body.split).toBeUndefined();
+    splitAnswer = 'group';
+  }, 120_000);
+
   it('stands aside for --last-failed, and asks nothing without the option', async () => {
     const from = server.requests.length;
     const aside = await run(['--shard=1/2', '--last-failed'], { BALANCE: '1' });
@@ -251,6 +279,12 @@ export default defineConfig({
     await run(['--shard=1/2']);
     expect(requestsTo('/api/projects/7/shard-split', from)).toEqual([]);
     expect(requestsTo('/api/projects/menu', from)).toEqual([]);
+    // Each shard reports Playwright's split and why.
+    const reasons = requestsTo('/api/test-runs/submit', from).map((req) => JSON.parse(req.body).split);
+    expect(reasons).toEqual([
+      { kind: 'playwright', reason: expect.stringContaining('--last-failed') },
+      { kind: 'playwright', reason: 'balanceShards is off' },
+    ]);
   }, 120_000);
 
   it('skips the tests a pass reuse plan reuses, which the dashboard gets none of, and claims the plan', async () => {

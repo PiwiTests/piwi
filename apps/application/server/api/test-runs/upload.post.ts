@@ -70,7 +70,7 @@ defineRouteMeta({
               testRun: {
                 type: 'string',
                 description:
-                  'JSON-encoded test run data. Its `deliveryKey`, as on the submit endpoint, makes a repeated delivery answer with the run its first delivery stored, with `duplicate: true` and its files unread; while that run waits `finalizing` for its files (its results went to `/api/test-runs/upload/results`), the answer carries a new `streamToken` for them, which takes the place of the one held before, as a repeat to that route does. Its `replacesRun`, as on the submit endpoint, cancels the run the reporter streamed before it fell back to this upload.',
+                  'JSON-encoded test run data. Its `deliveryKey`, as on the submit endpoint, makes a repeated delivery answer with the run its first delivery stored, with `duplicate: true` and its files unread; while that run waits `finalizing` for its files (its results went to `/api/test-runs/upload/results`), the answer carries a new `streamToken` for them, which takes the place of the one held before, as a repeat to that route does. Its `replacesRun`, as on the submit endpoint, cancels the run the reporter streamed before it fell back to this upload. Its `split`, as on the submit endpoint, says how a shard of a sharded run was split.',
               },
               testCases: { type: 'string', description: 'JSON-encoded test cases array' },
             },

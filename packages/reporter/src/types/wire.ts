@@ -27,6 +27,7 @@ import type {
   WireResourceReport,
   WireRunError,
   WireEnvironmentSnapshot,
+  WireShardSplit,
 } from '@piwitests/core/wire';
 
 export type {
@@ -44,6 +45,7 @@ export type {
   WireResourceReport,
   WireRunError,
   WireEnvironmentSnapshot,
+  WireShardSplit,
 };
 
 // ── Per-case wire shape ──────────────────────────────────────────────────────

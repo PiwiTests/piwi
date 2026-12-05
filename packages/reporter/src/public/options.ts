@@ -398,9 +398,13 @@ export interface PiwiDashboardOptions {
    * Playwright shards the run, and every shard of the run reads the same stored answer. Needs Playwright 1.62 or later
    * and a dashboard; stands aside for `--last-failed`, `--only-changed`, `--test-list` and `--test-list-invert`, whose
    * selection differs per machine. When the dashboard does not answer within 10 seconds, or answers wrongly, Playwright
-   * splits the run as usual. Defaults to `false`. Can also be set with `PIWI_BALANCE_SHARDS`.
+   * splits the run as usual; with `'strict'`, the shard fails instead, before any test runs, as it does when its pass
+   * reuse plan cannot be read. Without a dashboard to ask (the reporter off, or a run a team instance requested), or
+   * below Playwright 1.62, Playwright splits the run, `'strict'` or not. Each shard reports how it
+   * was split, and the dashboard adds a run error when the shards of a run split it differently. Defaults to `false`.
+   * Can also be set with `PIWI_BALANCE_SHARDS` (`true`, `false` or `strict`).
    */
-  balanceShards?: boolean;
+  balanceShards?: boolean | 'strict';
 
   // ── Authentication ─────────────────────────────────────────────────────────
   /** Username or email address for dashboard login (use `apiKey` instead when possible) */

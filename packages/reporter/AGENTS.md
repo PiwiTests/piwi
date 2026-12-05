@@ -202,9 +202,10 @@ responsibilities.
   the reporter supports: an API added after it is feature-checked, and a spec that needs it skips itself below that
   version (`playwrightAtLeast`, `tests/_helpers.ts`). CI's `reporter-floor` job runs the suite on the floor
   (`scripts/playwright-floor.mjs`), and `docs-drift.test.ts` holds the docs' stated minimum to it.
-- **`preprocess` never throws, and reads `testRun` before it returns**: Playwright awaits it unguarded, so an error
-  thrown there fails the run, and its `TestRun` answers only during the call (`readSuiteModes` in
-  `internal/collect/metadata-collector.ts` keeps what it read; `tests/suite-modes-run.spec.ts`).
+- **`preprocess` throws only a `StrictShardsError`, and reads `testRun` before it returns**: Playwright awaits it
+  unguarded, so an error thrown there fails the run (what `balanceShards: 'strict'` asks), and its `TestRun` answers
+  only during the call (`readSuiteModes` in `internal/collect/metadata-collector.ts` keeps what it read;
+  `tests/suite-modes-run.spec.ts`).
 - **A shard that cannot read its pass reuse plan runs the whole suite** (`skipSharding` in `runWithoutPlan`,
   `public/reporter.ts`): Playwright splits a suite holding skipped tests apart from one without, so a shard that skipped
   none of the plan's tests would not line up with the others (`tests/preprocess-edits-run.spec.ts`).

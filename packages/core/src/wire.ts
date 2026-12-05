@@ -78,6 +78,28 @@ export interface BrowserConfig {
 }
 
 /**
+ * How a shard of a sharded run was split, as it reports it when it ends (`/finish`, or a batch shard's run body).
+ * `balanced`: the balanced split of `balanceShards`, from its `source`, for the listing whose hash is `listingHash`,
+ * the answer's hash `splitHash`;
+ * `listed` tests in the listing, `kept` of them in this shard, and the shard's predicted duration when known.
+ * `playwright`: Playwright's own split, and why. `whole`: the shard ran the whole suite, and why.
+ */
+export type WireShardSplit =
+  | {
+      kind: 'balanced';
+      /** Where the split came from: the dashboard (`/shard-split`). */
+      source: 'dashboard';
+      listingHash: string;
+      /** The hash of the split's answer (each listed test's shard), the same in every shard that read it. */
+      splitHash: string;
+      listed: number;
+      kept: number;
+      predictedMs?: number;
+    }
+  | { kind: 'playwright'; reason: string }
+  | { kind: 'whole'; reason: string };
+
+/**
  * An error Playwright reported outside any test, through a reporter's `onError`: a global setup that threw, a spec
  * file that failed to load (`No tests found` and a web server that did not start come the same way), a worker
  * fixture whose teardown threw, the run stopped by `maxFailures`. A run carries at most `MAX_RUN_ERRORS` of them

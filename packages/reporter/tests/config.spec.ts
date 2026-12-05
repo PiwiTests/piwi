@@ -30,6 +30,7 @@ const PIWI_KEYS = [
   'PIWI_LABEL',
   'PIWI_RUN_LABEL',
   'PIWI_KEEP',
+  'PIWI_BALANCE_SHARDS',
   'PIWI_STREAMING',
   'PIWI_STREAMING_BATCH_SIZE',
   'PIWI_STREAMING_BATCH_DELAY',
@@ -161,6 +162,18 @@ describe('resolveOptions', () => {
     expect(opts.streaming).toBe(false);
     expect(opts.streamingBatchSize).toBe(7);
     expect(opts.streamingBatchDelay).toBe(9000);
+  });
+
+  it('reads PIWI_BALANCE_SHARDS as a boolean or strict, and leaves strict as it is for the workers', () => {
+    process.env.PIWI_BALANCE_SHARDS = 'Strict';
+    expect(resolveOptions({}).balanceShards).toBe('strict');
+    process.env.PIWI_BALANCE_SHARDS = 'yes';
+    expect(resolveOptions({}).balanceShards).toBe(true);
+    process.env.PIWI_BALANCE_SHARDS = '0';
+    expect(resolveOptions({}).balanceShards).toBe(false);
+    const env: NodeJS.ProcessEnv = { PIWI_BALANCE_SHARDS: 'strict' };
+    normalizeBoolEnv(env);
+    expect(env).toEqual({ PIWI_BALANCE_SHARDS: 'strict' });
   });
 
   it('user streaming=false is not overridden by a missing env var', () => {

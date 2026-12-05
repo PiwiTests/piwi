@@ -301,7 +301,7 @@ export function normalizeBoolEnv(env: NodeJS.ProcessEnv = process.env): void {
 }
 
 /** How an env var's string value coerces into its option value. */
-type EnvKind = 'string' | 'number' | 'bool';
+type EnvKind = 'string' | 'number' | 'bool' | 'boolOrStrict';
 
 /** A number variable's value: a finite number, 0 or more, as the option takes it; `undefined` for anything else. */
 function readNumber(val: string): number | undefined {
@@ -322,6 +322,7 @@ function readNumber(val: string): number | undefined {
  *    `ignoredEnvValues`, so the option keeps its default.
  *  - `bool`: any *defined* env value fills it (via `readBool`), so
  *    `PIWI_STREAMING=false` actually disables streaming.
+ *  - `boolOrStrict`: as `bool`, and `strict` reads as `'strict'`.
  *
  * `verbose` is intentionally absent — it *overrides* rather than falls back, and
  * is applied after the `DEFAULTS` merge in `resolveOptions`.
@@ -347,7 +348,7 @@ const ENV_FALLBACK_SPECS: ReadonlyArray<{
   { option: 'submitTimeout', env: PIWI_ENV_KEYS.submitTimeout, kind: 'number' },
   { option: 'liveFileUploads', env: PIWI_ENV_KEYS.liveFileUploads, kind: 'bool' },
   { option: 'failOnFlakyTests', env: PIWI_ENV_KEYS.failOnFlakyTests, kind: 'bool' },
-  { option: 'balanceShards', env: PIWI_ENV_KEYS.balanceShards, kind: 'bool' },
+  { option: 'balanceShards', env: PIWI_ENV_KEYS.balanceShards, kind: 'boolOrStrict' },
   { option: 'uploadTraces', env: PIWI_ENV_KEYS.uploadTraces, kind: 'bool' },
   { option: 'uploadReport', env: PIWI_ENV_KEYS.uploadReport, kind: 'bool' },
   { option: 'collectEnvironmentInfo', env: PIWI_ENV_KEYS.collectEnvironmentInfo, kind: 'bool' },
@@ -493,6 +494,9 @@ export function resolveOptions(raw: Record<string, any>, configDir?: string): Pi
     const value = env[spec.env];
     if (spec.kind === 'bool') {
       if (value !== undefined) mergedRaw[spec.option] = readBool(value);
+    } else if (spec.kind === 'boolOrStrict') {
+      if (value !== undefined)
+        mergedRaw[spec.option] = value.trim().toLowerCase() === 'strict' ? 'strict' : readBool(value);
     } else if (value && spec.kind === 'number') {
       const number = readNumber(value);
       if (number === undefined) ignoredEnv.push({ name: spec.env, value, fallback: DEFAULTS[spec.option] });

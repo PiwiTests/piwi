@@ -14,6 +14,7 @@ import {
   shardedRunStatus,
   shardSpan,
   withShardDurations,
+  addSplitCheckError,
   type ShardReport,
 } from './shard-spans';
 import { cancelInstanceRuns } from './cancel-instance-runs';
@@ -125,6 +126,7 @@ export function batchShardTally(
       duration: body.duration,
       metadata: body.metadata,
       status: body.status,
+      split: body.split,
     },
     durations: testCases.map((tc) => tc.duration),
     setupSteps: body.setupSteps,
@@ -255,6 +257,7 @@ export async function finalizeShardedRun(
   const stats = durationStats(readShardDurations(run.metadata));
   // The planned total (summed across shards), or the distinct rows when a shard planned none.
   const totalTests = Math.max(run.totalTests ?? 0, counts.totalTests);
+  await addSplitCheckError(db, runId);
 
   const [settled] = await db
     .update(testRuns)
