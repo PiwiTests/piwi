@@ -23,6 +23,10 @@ const DESKTOP_SHELL_ORIGINS = new Set(['desktop', 'reproduce', 'bisect']);
 
 /** An already-installed Chromium to use instead of the revision Playwright pins. */
 const chromiumExecutable = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE?.trim() || '';
+const chromiumLaunch = chromiumExecutable ? { launchOptions: { executablePath: chromiumExecutable } } : {};
+
+/** The auth-enabled server on port 3099 runs in CI, outside desktop mode. */
+const authServer = !!process.env.CI && !e2eTarget.desktop;
 
 // Stored third-party secrets (AI keys, webhook secrets) refuse to persist under
 // the built-in default encryption key. Give every test server a real one — it is
@@ -136,8 +140,14 @@ const baseConfig = defineConfig({
 
   /* Configure projects for major browsers */
   projects: [
+    // The first-admin form of the CI-only auth server (port 3099), in every shard before any spec: the specs on that
+    // server sign in as the admin it creates, and the form needs the server's users table empty.
+    ...(authServer
+      ? [{ name: 'auth-setup', testMatch: /auth\.setup\.ts/, use: { ...devices['Desktop Chrome'], ...chromiumLaunch } }]
+      : []),
     {
       name: 'chromium',
+      dependencies: authServer ? ['auth-setup'] : [],
       use: {
         ...devices['Desktop Chrome'],
         // Sandboxes and dev containers often ship a Chromium that does not match
@@ -146,7 +156,7 @@ const baseConfig = defineConfig({
         // PLAYWRIGHT_CHROMIUM_EXECUTABLE at the browser that *is* installed runs
         // the suite instead of skipping it. Unset everywhere else, so CI and
         // local machines keep using the pinned download.
-        ...(chromiumExecutable ? { launchOptions: { executablePath: chromiumExecutable } } : {}),
+        ...chromiumLaunch,
       },
     },
     /*
@@ -171,9 +181,9 @@ const baseConfig = defineConfig({
           reuseExistingServer: !process.env.CI,
           timeout: 60 * 1000,
         },
-        // Auth-enabled server used by reporter-with-auth.spec.ts.
+        // Auth-enabled server used by tests/auth.setup.ts and reporter-with-auth.spec.ts.
         // Only started in CI; the corresponding tests are skipped when CI is not set.
-        ...(process.env.CI
+        ...(authServer
           ? [
               {
                 command: serverCommand,
