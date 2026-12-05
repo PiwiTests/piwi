@@ -3,6 +3,7 @@ import { apiError } from './api-error';
 import { matchesStreamToken } from './shard-tokens';
 import { eq } from 'drizzle-orm';
 import type { DbClient as DB } from '../database';
+import { recomputeRunDayRollup } from './run-day-rollup';
 
 /**
  * Validates the stream token for a test run. A run the stale-run cleanup marked
@@ -10,7 +11,8 @@ import type { DbClient as DB } from '../database';
  * carrying that token, or one of the run's shard tokens, revives it to `running`.
  *
  * Throws a proper HTTP error on invalid state or token mismatch.
- * Mutates `testRun` in place on revival so callers see the updated state.
+ * Mutates `testRun` in place on revival so callers see the updated state, and
+ * recomputes the daily rollup of the run's day, which counted it as failed.
  *
  * @param isShardToken Optional callback for shard-aware token validation.
  */
@@ -46,7 +48,12 @@ export async function validateAndReviveRun(
   }
 
   if (isInterrupted) {
-    await db.update(testRuns).set({ status: 'running', updatedAt: new Date() }).where(eq(testRuns.id, runId));
+    const [revived] = await db
+      .update(testRuns)
+      .set({ status: 'running', updatedAt: new Date() })
+      .where(eq(testRuns.id, runId))
+      .returning({ projectId: testRuns.projectId, startTime: testRuns.startTime });
     testRun.status = 'running';
+    if (revived) await recomputeRunDayRollup(db, runId, revived.projectId, revived.startTime);
   }
 }

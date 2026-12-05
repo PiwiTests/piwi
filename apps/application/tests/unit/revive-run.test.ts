@@ -9,6 +9,7 @@ import { migrateToLatest } from './temp-db';
 // PIWI_DATABASE_URL is set, so clear it before importing the helper.
 delete process.env.PIWI_DATABASE_URL;
 const { validateAndReviveRun } = await import('../../server/utils/revive-run');
+const { backfillDailyRollups } = await import('../../shared/handlers/analytics/rollups');
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
 
@@ -55,6 +56,18 @@ describe('validateAndReviveRun', () => {
     await validateAndReviveRun(db as never, 1, testRun, 'run-token');
     expect(testRun.status).toBe('running');
     expect(await statusOf(1)).toMatchObject({ status: 'running', streamToken: 'run-token' });
+  });
+
+  test('reviving a run takes it out of the failed runs of its day', async () => {
+    await backfillDailyRollups(db as never);
+    const failedRuns = async () =>
+      (await db.select({ failed: schema.analyticsDailyRollups.failedRuns }).from(schema.analyticsDailyRollups)).reduce(
+        (sum, row) => sum + row.failed,
+        0,
+      );
+    expect(await failedRuns()).toBe(2);
+    await validateAndReviveRun(db as never, 1, await run(1), 'run-token');
+    expect(await failedRuns()).toBe(1);
   });
 
   test('revives an interrupted run with one of its shard tokens without replacing the run token', async () => {
