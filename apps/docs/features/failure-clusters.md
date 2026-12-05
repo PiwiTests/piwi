@@ -146,6 +146,12 @@ note line. *Stopped failing* changes nothing; an *ignored* cluster is never touc
 `cluster.regressed` [notifications](./notifications) follow the verdict, and the [pull-request](./pr-feedback)
 comment gains **Fixed by this change**, even with *only comment on failures*.
 
+## Failures by run
+
+The **By run** view of the **Failures** tab puts the tests that failed or were flaky in the last 30 runs in a grid,
+one column per run, oldest on the left. Scattered squares read as flakiness; a full column, as a run that broke for
+every test.
+
 ## Snoozing
 
 **Snoozing** hides a cluster from every [inbox queue](./failure-inbox#queues), status untouched. **1 day** and

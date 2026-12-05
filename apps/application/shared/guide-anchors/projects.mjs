@@ -211,6 +211,17 @@ export const PROJECTS_ANCHORS = [
     sample: { route: '/projects/1?tab=flaky-tests', expect: PROJECT_1 },
   },
   {
+    id: 'failure-grid',
+    kind: 'tab',
+    pages: ['/projects/[id]'],
+    reveal: [{ query: { tab: 'failure-grid' } }],
+    describes:
+      'The By run segment of the Failures tab: the tests that failed or were flaky in the most of the last runs, one square per test and run.',
+    help: 'project.failure-grid',
+    doc: 'features/failure-clusters#failures-by-run',
+    sample: { route: '/projects/1?tab=failure-grid', expect: PROJECT_1 },
+  },
+  {
     id: 'flaky-test-row',
     kind: 'row',
     pages: ['/projects/[id]'],

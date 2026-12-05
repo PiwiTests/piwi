@@ -380,6 +380,11 @@ export const HELP_TOPICS = {
     doc: 'features/flaky-tests#flaky-test-detection',
     recipe: { question: 'Cut costly flakiness', doc: 'recipes/flaky-cleanup' },
   },
+  'project.failure-grid': {
+    title: 'Failures by run',
+    text: 'The tests that failed or were flaky in the most of the last runs, one square per test and run. Failures scattered across the grid read as flakiness; a full column, as a run that broke for every test (an environment, a deploy).',
+    doc: 'features/failure-clusters#failures-by-run',
+  },
   'project.flake-lab': {
     title: 'Flake Lab tests',
     text: 'Every test on the flaky ranking of the last runs, and every test the lab has run, with where it stands: not tested, not reproduced, reproduced and waiting for a fix, or fixed. The command is the one it needs next: `piwi flake` reproduces a flake, `piwi flake verify` proves a fix under the condition that reproduced it.',

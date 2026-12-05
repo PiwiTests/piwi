@@ -6686,6 +6686,23 @@ const SCENES = [
     prepare: classifyFlakyTests,
   },
   {
+    name: 'failure-grid',
+    description:
+      'Failures tab, By run: the failing tests by the last 30 runs, a bar over each run counting its failures',
+    route: '/projects/1?tab=failure-grid',
+    viewport: { width: 1280, height: 900 },
+    of: '[data-shot="failure-grid"]',
+    pad: 12,
+  },
+  {
+    name: 'failure-grid-phone',
+    description: 'Failures tab, By run, on a phone: the test names stay while the runs scroll',
+    route: '/projects/1?tab=failure-grid',
+    viewport: { width: 390, height: 900 },
+    of: '[data-shot="failure-grid"]',
+    pad: 0,
+  },
+  {
     name: 'run-changes',
     description:
       'Run Changes tab: one baseline, the new failure, slower/faster, commits since and the deployed application',

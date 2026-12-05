@@ -15,6 +15,7 @@
 
 import { isFlakyResult } from '@piwitests/core/status-classify';
 import { isEndedAtStop, isFixmeSkip } from './skip-kind';
+import type { HistoryOutcome } from '../notification-events';
 
 /**
  * Per-status tally keys that should be counted as "failed".
@@ -407,4 +408,14 @@ export function sumFailedAndTimedOut(
     (typeof failedTests === 'number' && failedTests > 0 ? failedTests : 0) +
     (typeof timedOutTests === 'number' && timedOutTests > 0 ? timedOutTests : 0)
   );
+}
+
+/** A test's outcome in a run, from its deciding attempt there (`testOutcomes`); null when the run did not report it. */
+export function historyOutcome(row: { status: string; passedAfterFailure: boolean } | undefined): HistoryOutcome {
+  if (!row) return null;
+  if (isFailedStatus(row.status)) return 'failed';
+  if (row.status === 'passed') return row.passedAfterFailure ? 'flaky' : 'passed';
+  if (row.status === 'skipped' || row.status === 'didnotrun') return row.status;
+  if (row.status === 'interrupted') return 'interrupted';
+  return null;
 }

@@ -532,6 +532,7 @@ const TAB_ALIASES: Record<string, TabValue> = {
   'spec-health': 'tests',
   'failure-clusters': 'failures',
   'flaky-tests': 'failures',
+  'failure-grid': 'failures',
   quarantine: 'failures',
   gaps: 'coverage',
   'ai-steps': 'performance',
@@ -543,18 +544,22 @@ const ALIAS_SEGMENT: Record<string, FailureSegment> = {
   'failure-clusters': 'clusters',
   'flaky-tests': 'flaky',
   quarantine: 'quarantine',
+  'failure-grid': 'by-run',
 };
 
 const failureSegment = useViewState<FailureSegment>('failures:segment', () => 'clusters');
+// The tests the By run grid shows, once it has been opened; no count before.
+const failureGridCount = ref<number | null>(null);
 
 // The Quarantine segment follows the `quarantine` capability: a project that
 // declined it loses the segment button, and a stale `?tab=quarantine` link falls
 // back to Clusters.
 const failureSegments = computed(() => {
-  const counts: Record<FailureSegment, number> = {
+  const counts: Record<FailureSegment, number | null> = {
     clusters: clustersCount.value.total,
     flaky: flakyCount.value ?? 0,
     quarantine: quarantineCount.value ?? 0,
+    'by-run': failureGridCount.value,
   };
   return PROJECT_FAILURE_VIEWS.filter((view) => view.value !== 'quarantine' || !projCapHidden('quarantine')).map(
     (view) => ({ key: view.value, label: view.label, count: counts[view.value] }),
@@ -1569,6 +1574,14 @@ const moreMenuItems = computed(() => {
             :project-name="project?.name"
             @count="flakyCount = $event"
             @quarantined="refreshQuarantineCount"
+          />
+
+          <FailureGrid
+            v-else-if="failureSegment === 'by-run'"
+            data-tour="failure-grid"
+            :project-id="String(projectId)"
+            :scope="runScope"
+            @count="failureGridCount = $event"
           />
 
           <QuarantineTable
