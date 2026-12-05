@@ -65,6 +65,7 @@ function entry(title: string, durationsMs: number[], extra: Partial<TimingsEntry
     title,
     durationsMs,
     retried: 0,
+    outcomes: 'p'.repeat(durationsMs.length),
     lastSeen: '2026-12-01',
     ...extra,
   };
@@ -82,14 +83,9 @@ const balanced = (kept: number, splitHash = 's', timingsHash = 't') => ({
 });
 
 describe('mergeTimings', () => {
-  it('adds each passed duration, newest last, keeping the last 20, and counts the retries and failures', () => {
-    const previous = [
-      entry(
-        'a',
-        Array.from({ length: MERGE_WINDOW }, (_, i) => i),
-        { retried: 4 },
-      ),
-    ];
+  it('adds each execution, newest last, keeping the last 20, and counts the retries and failures among them', () => {
+    const durations = Array.from({ length: MERGE_WINDOW }, (_, i) => i);
+    const previous = [entry('a', durations, { retried: 4, outcomes: 'rrrr' + 'p'.repeat(MERGE_WINDOW - 4) })];
     const merged = mergeTimings(
       previous,
       [
@@ -103,13 +99,31 @@ describe('mergeTimings', () => {
       TODAY,
     );
     expect(merged.kind).toBe('timings');
-    const [a, b, c] = merged.tests;
+    const [a, b, c, d] = merged.tests;
     expect(a!.durationsMs).toEqual([...Array.from({ length: MERGE_WINDOW - 1 }, (_, i) => i + 1), 500]);
-    expect(a!.retried).toBe(4);
-    expect(a!.lastSeen).toBe('2026-12-05');
-    expect(b).toMatchObject({ title: 'b', durationsMs: [70], retried: 1 });
-    expect(c).toMatchObject({ title: 'c', durationsMs: [], retried: 1 });
-    expect(merged.tests.map((test) => test.title)).toEqual(['a', 'b', 'c']);
+    // The oldest retry left the window with its execution.
+    expect(a).toMatchObject({ retried: 3, outcomes: 'rrr' + 'p'.repeat(MERGE_WINDOW - 3), lastSeen: '2026-12-05' });
+    expect(b).toMatchObject({ title: 'b', durationsMs: [70], retried: 1, outcomes: 'r' });
+    expect(c).toMatchObject({ title: 'c', durationsMs: [], retried: 1, outcomes: 'f' });
+    expect(d).toMatchObject({ title: 'd', durationsMs: [100], retried: 0, outcomes: 'p' });
+  });
+
+  it('forgets a retry once 20 later executions pushed it out, and counts it over the durations it keeps', () => {
+    let timings = mergeTimings([], [record(1, [{ title: 'a', retries: 1 }])], TODAY).tests;
+    for (let run = 0; run < MERGE_WINDOW - 1; run++)
+      timings = mergeTimings(timings, [record(1, [{ title: 'a' }])], TODAY).tests;
+    expect(timings[0]).toMatchObject({ retried: 1, outcomes: 'r' + 'p'.repeat(MERGE_WINDOW - 1) });
+    timings = mergeTimings(timings, [record(1, [{ title: 'a' }])], TODAY).tests;
+    expect(timings[0]).toMatchObject({ retried: 0, outcomes: 'p'.repeat(MERGE_WINDOW) });
+    // Half of 4 executions failed, and 2 durations are kept: 1 of 2 retried, as @piwitests/shards reads it.
+    const mixed = mergeTimings([], [record(1, [{ title: 'b', status: 'failed' }])], TODAY).tests;
+    const more = mergeTimings(mixed, [record(1, [{ title: 'b' }])], TODAY).tests;
+    const most = mergeTimings(more, [record(1, [{ title: 'b', status: 'failed' }])], TODAY).tests;
+    expect(mergeTimings(most, [record(1, [{ title: 'b' }])], TODAY).tests[0]).toMatchObject({
+      durationsMs: [100, 100],
+      retried: 1,
+      outcomes: 'fpfp',
+    });
   });
 
   it('drops a test no record named for 30 days, and starts from nothing without a previous file', () => {

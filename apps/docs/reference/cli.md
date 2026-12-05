@@ -307,9 +307,9 @@ variable, and running everything would hide it.
 
 `shards merge` builds the next timings file of [balanced shards](/features/test-selection#balanced-playwright-shards)
 from the records the shards of a run wrote (`shardTimings`), with no dashboard. It reads every shard record under the
-folder, subfolders included (one per downloaded artifact), counts each shard by its latest attempt, adds each test's
-final duration to the previous file (its last 20 kept, a passed attempt after a retry or a failure counted as a retry)
-and drops a test no record named for 30 days. Records written outside CI count only with `--include-local`.
+folder, subfolders included (one per downloaded artifact), counts each shard by its latest attempt and adds each test's
+final outcome to the previous file. A test keeps its last 20 executions: whether each passed at once, after a retry, or
+failed, and the durations of those that passed or were skipped. A test no record named for 30 days is dropped. Records written outside CI count only with `--include-local`.
 
 ```bash
 npx @piwitests/reporter shards merge piwi-shards --previous piwi-shards.json --out piwi-shards.json --check

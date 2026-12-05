@@ -222,8 +222,8 @@ jobs:
       # breaks only on their paths or native binaries, a Linux leg runs Node 26 (the Node of Playwright's own images),
       # two Linux legs install the oldest Playwright the reporter supports and the latest release, and a Linux leg runs
       # the suite on Bun: a pull request runs them when it changes the packages or their dependencies, main always.
-      # Each backend's shards split the suite by the newest timings file main saved for it (`timingsKey`, frozen here
-      # for the whole pipeline and its re-runs); with none, Playwright splits it.
+      # Each backend's shards split the suite by the newest timings file main saved for it before this pipeline was
+      # created (`timingsKey`), so every attempt of the pipeline reads the same one; with none, Playwright splits it.
       - name: Pick the E2E backends and the package smoke systems
         id: matrices
         env:
@@ -234,11 +234,14 @@ jobs:
           backends='[{"storage":"local","database":"sqlite","node":"22"},{"storage":"s3","database":"postgres","node":""}]'
           crossed='[{"storage":"local","database":"postgres","node":""},{"storage":"s3","database":"sqlite","node":""}]'
           if [ "$ON_MAIN" = true ]; then backends=$(jq -c --argjson more "$crossed" '. + $more' <<< "$backends"); fi
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at 2>/dev/null || true)
           keys='{}'
           for cell in $(jq -r '.[] | "\(.storage)-\(.database)"' <<< "$backends"); do
             key=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/caches" -f key="piwi-shards-$cell-" \
-              -f ref=refs/heads/main -f sort=created_at -f direction=desc -f per_page=1 \
-              --jq '.actions_caches[0].key // ""' || true)
+              -f ref=refs/heads/main -f sort=created_at -f direction=desc -f per_page=100 \
+              --jq "[.actions_caches[] | select(.created_at < \"$created\")][0].key // \"\"" 2>/dev/null || true)
+            # Anything but a key of this cell (an error's body, no answer) reads as none.
+            [[ "$key" =~ ^piwi-shards-$cell-[0-9]+-[0-9]+$ ]] || key=''
             echo "Shard timings of $cell: ${key:-none}"
             keys=$(jq -c --arg cell "$cell" --arg key "$key" '. + {($cell): $key}' <<< "$keys")
           done
@@ -914,22 +917,21 @@ jobs:
           path: apps/application/blob-report
           retention-days: 3
 
-      # Kept 3 days, which a re-run of the failed jobs, and its shard timings job, reads.
       - name: Upload the shard record
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: piwi-shards-${{ matrix.storage }}-${{ matrix.database }}-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: apps/application/piwi-shards/
-          retention-days: 3
+          retention-days: 1
 
-  # Each backend's next timings file, from the records its shards wrote: the shards are checked against each other (a
-  # test two shards ran, or none, fails the job), and a push to main saves the file its next pipelines split from.
+  # Each backend's next timings file, from the records its shards wrote: `--check` fails the job when the shards split
+  # the run differently or kept the same test, and a push to main saves the file its next pipelines split from.
   shard-timings:
     name: Shard timings (storage=${{ matrix.storage }}, db=${{ matrix.database }})
     runs-on: ubuntu-latest
-    needs: [changes, e2e]
-    if: ${{ !cancelled() && needs.changes.outputs.app == 'true' }}
+    needs: [changes, build, e2e]
+    if: ${{ !cancelled() && needs.changes.outputs.app == 'true' && needs.build.result == 'success' }}
     timeout-minutes: 10
 
     strategy:
@@ -968,13 +970,14 @@ jobs:
         run: |
           mkdir -p shard-records
           node packages/reporter/dist/cli/index.js shards merge shard-records \
-            --previous apps/application/piwi-shards.json --out piwi-shards.json --check
+            --previous apps/application/piwi-shards.json --out apps/application/piwi-shards.json --check
 
       - name: Save the shard timings
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: piwi-shards.json
+          # The path the shards restore it to: a cache is found only under the path it was saved from.
+          path: apps/application/piwi-shards.json
           key: piwi-shards-${{ matrix.storage }}-${{ matrix.database }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   # The execution and failure-cluster pages against their legibility budgets (apps/application/app/AGENTS.md,

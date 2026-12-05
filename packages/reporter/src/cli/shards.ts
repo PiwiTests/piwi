@@ -26,14 +26,16 @@ Usage:
   npx @piwitests/reporter shards merge <records folder> --out <file> [options]
 
 Reads every shard record (piwi-shards/shard-<i>-of-<n>.json) under the folder,
-each shard by its latest attempt, adds each test's final duration to the
-previous timings file and writes the result. Prints each shard's split and its
+each shard by its latest attempt, adds each test's final outcome and duration
+to the previous timings file and writes the result. Prints each shard's split and its
 predicted and actual duration, also to $GITHUB_STEP_SUMMARY when it is set.
 
 Options:
   --out <file>        The timings file to write (required)
   --previous <file>   The timings file the run read; missing, the new file starts empty
-  --check             Exit 1 when the shards split the run differently, or kept a test twice
+  --check             Exit 1 when the check finds a problem: shards that split the run
+                      differently, read different timings files, kept a test twice or
+                      kept fewer tests than they listed
   --include-local     Also read records written outside CI
   -h, --help          Show this help
 
@@ -123,6 +125,7 @@ export function runShardsMerge(
     out.log(`Skipped ${records.length - counted.length} record(s) written outside CI (--include-local reads them).`);
   }
   const latest = latestAttempts(counted);
+  if (latest.length === 0) out.log('No shard record to merge: the timings file keeps the previous tests.');
   const timings = mergeTimings(readPrevious(args.previous, out.log), latest, today);
   fs.mkdirSync(path.dirname(path.resolve(args.out)), { recursive: true });
   fs.writeFileSync(args.out, `${JSON.stringify(timings, null, 2)}\n`);

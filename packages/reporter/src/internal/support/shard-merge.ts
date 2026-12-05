@@ -1,7 +1,9 @@
 /**
  * `piwi shards merge`: the next timings file from the previous one and a pipeline's shard records, and the offline
- * check of those records. Each shard counts once, by its latest attempt. A test's final attempt that passed adds its
- * duration, newest last, its last `MERGE_WINDOW` kept; one that needed a retry, or failed, adds to `retried`. A test
+ * check of those records. Each shard counts once, by its latest attempt. Each test keeps its last `MERGE_WINDOW`
+ * executions, newest last: their outcomes (`outcomes`: `p` passed or skipped at once, `r` passed after a retry, `f`
+ * failed) and the durations of those that passed or were skipped (`durationsMs`). `retried` is the share of them that
+ * retried or failed, as a count over `durationsMs`, which is how `@piwitests/shards` reads it. A test
  * no record has named for `DROP_AFTER_DAYS` days leaves the file. The file lists its tests in a stable order, so a
  * committed one diffs well. Pure, but for `readShardRecords`.
  */
@@ -15,6 +17,8 @@ import { SHARD_RECORD_VERSION } from './shard-record.js';
 export const MERGE_WINDOW = 20;
 /** How many days a test stays in the file after the last record that named it. */
 export const DROP_AFTER_DAYS = 30;
+/** The most shards a record may name. */
+const MAX_SHARD_TOTAL = 1000;
 /** The timings file version this command writes. */
 export const TIMINGS_FILE_VERSION = 1;
 
@@ -52,6 +56,8 @@ export interface TimingsEntry {
   title: string;
   durationsMs: number[];
   retried: number;
+  /** The outcome of each of its last executions, newest last: `p`, `r` or `f`. */
+  outcomes: string;
   lastSeen: string;
 }
 
@@ -97,6 +103,7 @@ export function readShardRecord(value: unknown, source: string): MergedRecord | 
   if (!isRecord(value) || value.kind !== 'shard-record' || value.version !== SHARD_RECORD_VERSION) return null;
   const { shardIndex, shardTotal, ci, startedAt, endedAt, status, tests } = value;
   if (!isCount(shardIndex) || !isCount(shardTotal) || shardIndex < 1 || shardIndex > shardTotal) return null;
+  if (shardTotal > MAX_SHARD_TOTAL) return null;
   if (!Array.isArray(tests) || typeof endedAt !== 'string' || typeof startedAt !== 'string') return null;
   const read = tests.map(readRecordTest);
   if (read.some((test) => test === null)) return null;
@@ -173,19 +180,26 @@ function testKey(test: { project: string | null; file: string; suitePath: string
 
 function readTimingsEntry(value: unknown): TimingsEntry | null {
   if (!isRecord(value)) return null;
-  const { project, file, suitePath, title, durationsMs, retried, lastSeen } = value;
+  const { project, file, suitePath, title, durationsMs, retried, outcomes, lastSeen } = value;
   const path = stringList(suitePath);
   if (typeof file !== 'string' || typeof title !== 'string' || path === null) return null;
   if (project !== null && typeof project !== 'string') return null;
+  const durations = Array.isArray(durationsMs)
+    ? durationsMs.filter((d): d is number => typeof d === 'number' && Number.isFinite(d) && d >= 0)
+    : [];
+  const retries = Math.min(isCount(retried) ? retried : 0, durations.length);
   return {
     project,
     file,
     suitePath: path,
     title,
-    durationsMs: Array.isArray(durationsMs)
-      ? durationsMs.filter((d): d is number => typeof d === 'number' && Number.isFinite(d) && d >= 0)
-      : [],
-    retried: isCount(retried) ? retried : 0,
+    durationsMs: durations,
+    retried: retries,
+    // A file without outcomes counts its retries as its oldest executions.
+    outcomes:
+      typeof outcomes === 'string' && /^[prf]*$/.test(outcomes)
+        ? outcomes
+        : 'r'.repeat(retries) + 'p'.repeat(durations.length - retries),
     lastSeen: typeof lastSeen === 'string' ? lastSeen : '',
   };
 }
@@ -203,12 +217,16 @@ function dayOf(iso: string): string {
   return Number.isNaN(time) ? '' : new Date(time).toISOString().slice(0, 10);
 }
 
-/** Keep the last `MERGE_WINDOW` durations, `retried` scaled down with them and never above `MERGE_WINDOW`. */
+/** Keep the last `MERGE_WINDOW` executions, and `retried` as the share of them that retried or failed. */
 function windowed(entry: TimingsEntry): TimingsEntry {
-  const total = entry.durationsMs.length;
-  if (total <= MERGE_WINDOW) return { ...entry, retried: Math.min(entry.retried, MERGE_WINDOW) };
+  const outcomes = entry.outcomes.slice(-MERGE_WINDOW);
   const durationsMs = entry.durationsMs.slice(-MERGE_WINDOW);
-  return { ...entry, durationsMs, retried: Math.round((entry.retried * MERGE_WINDOW) / total) };
+  const troubled = [...outcomes].filter((outcome) => outcome !== 'p').length;
+  const retried =
+    outcomes.length === 0 || durationsMs.length === 0
+      ? troubled
+      : Math.round((troubled * durationsMs.length) / outcomes.length);
+  return { ...entry, durationsMs, retried, outcomes };
 }
 
 /**
@@ -226,9 +244,9 @@ export function mergeTimings(
   for (const record of ordered) {
     const day = dayOf(record.endedAt);
     for (const test of record.tests) {
-      const passed = test.status === 'passed';
+      const ran = test.status === 'passed' || test.status === 'skipped';
       const failed = test.status === 'failed' || test.status === 'timedOut';
-      if (!passed && !failed) continue;
+      if (!ran && !failed) continue;
       const key = testKey(test);
       const entry = entries.get(key) ?? {
         project: test.project,
@@ -237,10 +255,11 @@ export function mergeTimings(
         title: test.title,
         durationsMs: [],
         retried: 0,
+        outcomes: '',
         lastSeen: '',
       };
-      if (passed) entry.durationsMs.push(Math.round(test.durationMs));
-      if (failed || test.retries > 0) entry.retried += 1;
+      if (ran) entry.durationsMs.push(Math.round(test.durationMs));
+      entry.outcomes += failed ? 'f' : test.retries > 0 ? 'r' : 'p';
       if (day > entry.lastSeen) entry.lastSeen = day;
       entries.set(key, entry);
     }
