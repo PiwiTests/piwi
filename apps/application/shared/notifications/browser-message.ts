@@ -1,4 +1,10 @@
-import { notificationTargetPath, type TestStuckPayload } from '#shared/notification-events';
+import {
+  notificationTargetPath,
+  targetCrossedPath,
+  targetCrossedText,
+  type TargetCrossedPayload,
+  type TestStuckPayload,
+} from '#shared/notification-events';
 import { durationShort } from '#shared/relative-time';
 
 /**
@@ -36,6 +42,12 @@ export interface NotificationEventData {
   testTitle?: string;
   elapsedMs?: number;
   usualMs?: number;
+  metric?: string;
+  direction?: string;
+  goal?: number;
+  actual?: number;
+  met?: boolean;
+  target?: string;
 }
 
 /** The text of the notification an event shows: one line per fact, empty for an event that shows none. */
@@ -95,6 +107,15 @@ export function notificationMessageBody(data: NotificationEventData): string {
         lines.push(`Running for ${durationShort(data.elapsedMs)}, ${durationShort(data.usualMs)} at most usually`);
       }
       break;
+    case 'target.crossed': {
+      const name = data.projectName ?? `Project #${data.projectId}`;
+      lines.push(`${name}: target ${data.met ? 'met again' : 'missed'}`);
+      if (data.metric && data.goal != null && data.actual != null) {
+        const { label, value, goal } = targetCrossedText(data as unknown as TargetCrossedPayload);
+        lines.push(`${label} ${value}, target ${goal}, last 7 days`);
+      }
+      break;
+    }
     case 'diagnosis.completed':
       lines.push(data.summary || data.rootCause || '');
       if (data.category) lines.push(`Category: ${data.category}`);
@@ -109,6 +130,7 @@ export function notificationMessagePath(data: NotificationEventData): string | n
   if (data.type === 'test.stuck' && data.runId && data.testTitle) {
     return notificationTargetPath('test.stuck', data as unknown as TestStuckPayload);
   }
+  if (data.type === 'target.crossed' && data.projectId) return targetCrossedPath(data.projectId);
   if (data.type === 'diagnosis.completed' && data.executionId) return `/test-run-cases/${data.executionId}`;
   if (data.clusterId) return `/failure-clusters/${data.clusterId}`;
   if (data.runId && data.projectId) return `/test-runs/${data.runId}`;
@@ -123,6 +145,8 @@ export function notificationMessageTag(data: NotificationEventData): string {
   const key =
     data.type === 'test.stuck'
       ? `${data.runId}-${data.testTitle}`
-      : (data.executionId ?? data.clusterId ?? data.runId ?? data.signature ?? data.type);
+      : data.type === 'target.crossed'
+        ? `${data.projectId}-${data.target}`
+        : (data.executionId ?? data.clusterId ?? data.runId ?? data.signature ?? data.type);
   return `piwi-${data.type}-${key}`;
 }

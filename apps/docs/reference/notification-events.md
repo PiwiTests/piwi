@@ -31,10 +31,26 @@ probe run, a partial run from a developer's machine, and the others
 | `environment.incident` | A completed run is flagged as an [environment incident](/features/environment-incidents); it replaces the run's `run.failed`, `run.failed.default_branch`, `flakiness.spike`, `perf.regression`, `cluster.new` and `bug.looks_fixed` (`run.finished` still fires). The payload carries `rule`, `reason`, `host`, `otherProjects` and `incidentKey`, which is the same for every run of one outage across projects, so a channel receives one message. A subscription filtered on owners does not receive it |
 | `test.stuck` | A running test of a live run has run longer than both two minutes and three times its longest duration among its last ten passing executions ([Stuck tests](/features/stuck-tests)), once per attempt; a run started on a developer's machine (origin `local`, `desktop`, `editor`, `preflight` or `bug`) sends none, complete or not, and neither does a run that sends no run event |
 | `bug.looks_fixed` | A `test.fail()` test passed in a completed run, in every browser project that ran it, and did not already pass on the previous completed run of the same branch that sends notifications itself; the payload lists the `tests`, each with the bug report (`bugId`, from `piwi:bug`) and ticket (`link`) it names |
+| `target.crossed` | One of a project's [targets](/features/analytics#targets), read over the last 7 days on its default branch and environment (its CI runs when it has any), is missed after it was met, or met again after it was missed: checked when a run's rollups are recomputed and in the nightly sweep. Sent once per crossing, at most once a day for each target and verdict; a new or changed target crosses nothing until its first verdict is stored. A subscription filtered on owners does not receive it, and the branch and environment filters do not apply |
 
 **`report.ready`** needs no subscription: a [report schedule](/features/quality-reports#report-schedules) sends it to
 the channels it names, through the same outbox. Its webhook body adds the whole report:
 `{ "event", "payload": { "snapshotId", "scheduleId", "periodEnd", "url" }, "bundle", "timestamp" }`.
+
+## Subscriptions through the API
+
+The subscriptions REST API (see the [API docs](https://piwitests.dev/demo/settings/api)) sets, beyond the bell's
+[branches and environments](/features/notifications#branches-and-environments):
+
+- **Scope**: all projects (`projectId: null`, for a user who can access every project), or a single project.
+- **Filters**: `branches` and `environments`; for run events, status; **owner**, which applies to the
+  `run.*` events, `flakiness.spike`, `perf.regression`, `cluster.new` and `test.stuck` and delivers them only when a
+  test behind the event belongs to that team (see [Tags & ownership](/guide/concepts#tags-ownership)); `flakinessThreshold`
+  (a 0–1 rate) and `perfRegressionPct`. Lists hold up to 100 values of at most 256 characters; branch and environment
+  patterns, up to 200 characters and 10 `*` each, 2,000 together.
+- **Mode**: `realtime`, sent as events happen, or `digest` with `digestAt` (`HH:MM`, UTC, from `00:00` to `23:59`),
+  held until then and sent as **one combined message** per email, Slack or Teams channel.
+- **Mute**: `mutedUntil`, any time, without deleting the subscription.
 
 ## Webhook body
 
@@ -166,6 +182,9 @@ carries its `environmentName`, `environmentKey` and `environmentAliases`. A subs
   worker it runs in (`parallelIndex`, its lane from 0, which the message shows from 1 as `worker 2`, absent from an
   older reporter; `workerIndex`, Playwright's worker process), the attempt's `startedAt` (epoch ms), `elapsedMs` (how
   long it had run) and `usualMs` (its longest passing duration), and the test's `owners`.
+- **`target.crossed`**: the project, the `target` key (`testPassRate`), its `metric` and `direction` (`min` or
+  `max`), the `goal` over the 7 days (a weekly target scaled to them), the `actual` value, `met` (false when the
+  target was just missed, true when it is met again) and the UTC `day` of the verdict.
 
 A `cluster.*` event also carries `knownIssue` (`{ key, url }`) when the cluster is linked to a tracker issue.
 

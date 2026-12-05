@@ -69,6 +69,7 @@ export const projects = pgTable(
     capabilities: jsonb('capabilities'), // Partial<Record<CapabilityId, 'declined' | 'enabled'>> — per-project capability decisions
     generatedSpecs: jsonb('generated_specs'), // GeneratedSpecSettings — test import and bugs folder for specs rendered from steps
     targets: jsonb('targets'), // ProjectTargets — per-project goals on catalog metrics (shared/analytics/targets.ts)
+    targetStates: jsonb('target_states'), // TargetStates — each target's last verdict, for target.crossed
     coverageScope: jsonb('coverage_scope'), // CoverageScope — include and exclude patterns of the files coverage totals count; null = the default excludes
     coverageScopeVersion: integer('coverage_scope_version').notNull().default(0), // Bumped on every change of coverage_scope, so totals computed under another scope read as stale
     coverageAreas: jsonb('coverage_areas'), // CoverageArea[] — named areas of the code (`front`, `back`) by include patterns, each counted apart; null = none

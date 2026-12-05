@@ -38,8 +38,8 @@ their own, and administrators can add global ones.
 ## Events
 
 Run events fire when a run finishes or fails, cluster events when a failure cluster appears, is fixed or regresses,
-and others on a flakiness spike, a performance regression, a [stuck test](./stuck-tests), a finished AI diagnosis and
-an auto-heal pull request.
+and others on a flakiness spike, a performance regression, a [stuck test](./stuck-tests), a finished AI diagnosis,
+an auto-heal pull request and a project [target](./analytics#targets) missed or met again.
 When each event fires, and its payload, are in
 [Notification events & webhooks](/reference/notification-events). A
 [report schedule](./quality-reports#report-schedules) sends its report to the channels it names, with no subscription.
@@ -129,17 +129,8 @@ environment) matches none, and an empty list matches every run. The filters appl
 
 ### Through the API
 
-The subscriptions REST API (see the [API docs](https://piwitests.dev/demo/settings/api)) adds:
-
-- **Scope**: all projects (`projectId: null`, for a user who can access every project), or a single project.
-- **Filters**: `branches` and `environments` as above; for run events, status; **owner**, which applies to the
-  `run.*` events, `flakiness.spike`, `perf.regression`, `cluster.new` and `test.stuck` and delivers them only when a
-  test behind the event belongs to that team (see [Tags & ownership](/guide/concepts#tags-ownership)); `flakinessThreshold`
-  (a 0–1 rate) and `perfRegressionPct`. Lists hold up to 100 values of at most 256 characters; branch and environment
-  patterns, up to 200 characters and 10 `*` each, 2,000 together.
-- **Mode**: `realtime`, sent as events happen, or `digest` with `digestAt` (`HH:MM`, UTC, from `00:00` to `23:59`),
-  held until then and sent as **one combined message** per email, Slack or Teams channel.
-- **Mute**: `mutedUntil`, any time, without deleting the subscription.
+The subscriptions REST API also sets a scope, the owner, flakiness and slowdown filters, a daily digest and a mute:
+[Subscriptions through the API](/reference/notification-events#subscriptions-through-the-api).
 
 ## SMTP configuration
 

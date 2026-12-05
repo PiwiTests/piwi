@@ -87,6 +87,8 @@ function eventEmoji(event: NotificationEvent, tone: Tone): string {
       return ':construction:';
     case 'test.stuck':
       return ':hourglass_flowing_sand:';
+    case 'target.crossed':
+      return tone === 'passed' ? ':dart:' : ':chart_with_downwards_trend:';
     case 'diagnosis.completed':
       return ':mag:';
     case 'auto_heal.pr_opened':
@@ -250,6 +252,7 @@ function detailBlocks(event: NotificationEvent, payload: NotificationPayload, li
     case 'environment.incident':
     case 'auto_heal.pr_opened':
     case 'test.stuck':
+    case 'target.crossed':
       return [];
   }
 }

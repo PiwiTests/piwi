@@ -1478,6 +1478,13 @@
       "when": 1796498016588,
       "tag": "0210_analytics_rollup_details",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1796499134740,
+      "tag": "0211_project_target_states",
+      "breakpoints": true
     }
   ]
 }

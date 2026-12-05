@@ -20,6 +20,7 @@ import { runEventBus } from './run-events';
 import { matchRunToCiDispatch } from './ci-dispatches';
 import { inferRunOutcomes } from './outcome-inference';
 import { pinProjectRepository } from './scm/project-repository';
+import { emitTargetCrossings } from './notifications/target-crossings';
 
 /** A run's metadata without its incident flag, for the rules that read the run apart from the flag. */
 function withoutIncidentFlag(metadata: unknown): unknown {
@@ -107,6 +108,12 @@ export async function runFinalizeSideEffects(
     .then(() => upsertDailyRollup(db, id))
     .then(() => runEventBus.publishGlobal({ type: 'rollup-updated', runId: id, projectId: run.projectId }))
     .catch((e) => console.error('[analytics] upsertDailyRollup failed', e));
+  // A project's targets are read again over the rollups the run changed: a verdict that crossed is sent once.
+  void rollup.then(() =>
+    emitTargetCrossings(db, [run.projectId]).catch((e) =>
+      console.error('[notifications] emitTargetCrossings failed', e),
+    ),
+  );
   const settle = () => (awaitRollup ? rollup : undefined);
   syncAutoMarkersForRun(db, id)
     .catch((e) => console.error('[markers] syncAutoMarkersForRun failed', e))

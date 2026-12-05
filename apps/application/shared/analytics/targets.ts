@@ -5,7 +5,7 @@
  * the metric widget and the quality report read the verdicts from here.
  */
 import { z } from 'zod';
-import type { MetricId } from './metrics';
+import { getMetric, type MetricId } from './metrics';
 
 export interface ProjectTargets {
   /** Test pass rate at least this percentage. */
@@ -147,4 +147,56 @@ export interface ProjectTargetVerdict {
   actual: number | null;
   /** Null when the period has nothing to judge the target on. */
   met: boolean | null;
+}
+
+/** A target's value in its metric's unit: `96.2%`, `3 days`, `40 min`, `12`. */
+export function targetValueText(metric: MetricId, value: number): string {
+  const def = getMetric(metric);
+  if (def.unit === 'percent') return `${value}%`;
+  if (def.unit === 'days') return `${value} days`;
+  if (def.unit === 'minutes') return `${value} min`;
+  return String(value);
+}
+
+/** `at least 98%`, `at most 5`: a target as a sentence reads it. */
+export function targetGoalText(verdict: Pick<ProjectTargetVerdict, 'metric' | 'direction' | 'target'>): string {
+  return `${verdict.direction === 'min' ? 'at least' : 'at most'} ${targetValueText(verdict.metric, verdict.target)}`;
+}
+
+/** The period a target is watched over for `target.crossed`: the last 7 days, the default scope of each project. */
+export const TARGET_WATCH_PERIOD = 'last-7d';
+
+/** A target's last verdict over {@link TARGET_WATCH_PERIOD}: the target as stored, and whether the value met it. */
+export interface TargetState {
+  stored: number;
+  met: boolean;
+}
+
+/** Each target's last verdict, stored as the `target_states` JSON column of `projects`. */
+export type TargetStates = Partial<Record<TargetKey, TargetState>>;
+
+/**
+ * The verdicts that crossed their target since the stored states, and the states to store. A crossing is a verdict
+ * that differs from the last one on the same target: a new or changed target, and a verdict with nothing to judge,
+ * cross nothing. A target the project no longer sets leaves the states.
+ */
+export function targetCrossings(
+  stored: unknown,
+  verdicts: ProjectTargetVerdict[],
+): { crossings: ProjectTargetVerdict[]; states: TargetStates } {
+  const previous = (stored && typeof stored === 'object' ? stored : {}) as Record<string, Partial<TargetState>>;
+  const states: TargetStates = {};
+  const crossings: ProjectTargetVerdict[] = [];
+  for (const verdict of verdicts) {
+    const last = previous[verdict.key];
+    const known =
+      last && last.stored === verdict.stored && typeof last.met === 'boolean' ? (last as TargetState) : null;
+    if (verdict.met === null) {
+      if (known) states[verdict.key] = known;
+      continue;
+    }
+    states[verdict.key] = { stored: verdict.stored, met: verdict.met };
+    if (known && known.met !== verdict.met) crossings.push(verdict);
+  }
+  return { crossings, states };
 }

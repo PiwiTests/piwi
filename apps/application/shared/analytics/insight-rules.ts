@@ -28,7 +28,7 @@ import type {
 import type { AnalyticsScope } from './scope';
 import type { CalendarUnit } from './period';
 import { getMetric, type MetricId } from './metrics';
-import type { ProjectTargetVerdict } from './targets';
+import { targetValueText as targetValue, type ProjectTargetVerdict } from './targets';
 
 export interface InsightContext {
   scope: AnalyticsScope;
@@ -194,14 +194,6 @@ function targetGap(facts: InsightFactsByRule['target-missed']): string {
   const rounded = targetGapValue(facts);
   const unit = def.unit === 'percent' ? 'pts' : def.unit === 'days' ? 'days' : def.unit === 'minutes' ? 'min' : '';
   return unit ? `${rounded} ${unit}` : `${rounded}`;
-}
-
-function targetValue(metric: MetricId, value: number): string {
-  const def = getMetric(metric);
-  if (def.unit === 'percent') return `${value}%`;
-  if (def.unit === 'days') return `${value} days`;
-  if (def.unit === 'minutes') return `${value} min`;
-  return String(value);
 }
 
 /** The sentences of the analytics page. */

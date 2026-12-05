@@ -37,6 +37,7 @@ export const projects = sqliteTable(
     capabilities: text('capabilities', { mode: 'json' }), // Partial<Record<CapabilityId, 'declined' | 'enabled'>> — per-project capability decisions
     generatedSpecs: text('generated_specs', { mode: 'json' }), // GeneratedSpecSettings — test import and bugs folder for specs rendered from steps
     targets: text('targets', { mode: 'json' }), // ProjectTargets — per-project goals on catalog metrics (shared/analytics/targets.ts)
+    targetStates: text('target_states', { mode: 'json' }), // TargetStates — each target's last verdict, for target.crossed
     coverageScope: text('coverage_scope', { mode: 'json' }), // CoverageScope — include and exclude patterns of the files coverage totals count; null = the default excludes
     coverageScopeVersion: integer('coverage_scope_version').notNull().default(0), // Bumped on every change of coverage_scope, so totals computed under another scope read as stale
     coverageAreas: text('coverage_areas', { mode: 'json' }), // CoverageArea[] — named areas of the code (`front`, `back`) by include patterns, each counted apart; null = none

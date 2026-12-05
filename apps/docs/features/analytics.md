@@ -24,8 +24,8 @@ it folds to a one-line summary.
 - **Runs**: the projects (intersected with the ones you can see), environments and branches (optional
   multi-select, see [Environment](/guide/concepts#environment)), the environment and branch policies (below)
   and *Full runs only*, which excludes partial runs. All but the projects are the
-  **Filters** block a project page opens with, so a drill-down lands on the same runs. The run origin: a project
-  that reports CI runs counts only those, any other every run; *CI runs only* and *CI and local runs* override it.
+  **Filters** block a project page opens with, so a drill-down lands on the same runs. By default a project
+  with CI runs counts only those; *CI runs only* and *CI and local runs* set the run origin.
 - **Tests**: optional; a selection, test tags or browsers (below).
 
 Probe runs (the fault-injected replays `piwi probe` produces) are never counted, whatever the filters.
@@ -99,8 +99,8 @@ view, save an [analytics dashboard](./dashboards).
 
 ### Where the numbers come from
 
-The [pass rates](/guide/concepts#pass-rate), run counts, durations, CI time, [wasted time](./slow-tests#wasted-time) and regression counts are read from
-**daily rollups**, one precomputed row per project, UTC day, environment, branch, run kind and origin, kept at
+The [pass rates](/guide/concepts#pass-rate), run counts, durations, retries, [wasted time](./slow-tests#wasted-time) and regressions come from
+**daily rollups**, one row per project, UTC day, environment, branch, run kind and origin, kept at
 ingest and checked nightly against the stored runs. When [retention](/operate/storage#data-retention)
 deletes old runs, their numbers stay in the rollups, so a one-year pass-rate line survives a 30-day
 retention window. Lists of tests and clusters,
@@ -153,7 +153,8 @@ Each one is optional. Over the period an analytics dashboard shows, a target is 
 - the headline tiles mark each number that has a target, met or missed, with one project in scope;
 - the portfolio's **Targets** column counts the targets each project meets;
 - the insights feed says which target a project missed, and by how much;
-- a quality report lists every target, met or missed.
+- a quality report lists every target, met or missed;
+- a [`target.crossed`](/reference/notification-events#events) notification says when one is missed or met again.
 
 A weekly target (wasted CI minutes) is scaled to the length of the period, so a 30-day period is checked
 against about four weeks of it.
