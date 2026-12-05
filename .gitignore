@@ -56,6 +56,8 @@ playwright-report/
 monocart-report/
 blob-report/
 coverage/
+piwi-shards/
+piwi-shards.json
 
 .test-temp/
 .test-temp-zstd/

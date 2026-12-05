@@ -515,6 +515,7 @@ describe('hand-written reference pages match the code', () => {
     select: '{#select-run}',
     plan: '`plan`',
     rerun: '`rerun`',
+    shards: '`shards`',
     probe: '`probe`',
     flake: '`flake`',
     ai: '`ai`',

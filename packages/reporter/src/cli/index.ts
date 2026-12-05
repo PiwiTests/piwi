@@ -23,6 +23,7 @@ import { runPreflight } from './preflight.js';
 import { runProbe } from './probe.js';
 import { runQualityReport } from './quality-report.js';
 import { runRerun } from './rerun.js';
+import { runShards } from './shards.js';
 import { findTemplatesDir, runSkills } from './skills.js';
 
 const USAGE = `
@@ -41,6 +42,7 @@ Commands:
   run       Run a saved test selection with playwright test
   plan      Plan a run that reuses the passes whose code has not changed (experimental)
   rerun     Run the tests a CI re-run from the dashboard asked for (PIWI_RERUN_ARGS)
+  shards    Build the next timings file of balanced shards from their records (shards merge)
   probe     Run the dashboard's probe plan and record what the suite noticed
   flake     Make a flaky test fail on demand under its suspects' conditions, then verify the fix
   ai        Manage committed natural-language AI-step artifacts
@@ -76,6 +78,8 @@ async function main(): Promise<number> {
       return runPlanCommand(rest);
     case 'rerun':
       return runRerun(rest);
+    case 'shards':
+      return runShards(rest);
     case 'probe':
       return runProbe(rest);
     case 'flake':
