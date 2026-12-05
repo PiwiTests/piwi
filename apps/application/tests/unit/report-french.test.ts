@@ -309,7 +309,7 @@ describe('French widget documents', () => {
       points: [],
       previousPoints: null,
       comparisonLabel: null,
-      breakdown: { dimension, label, groups },
+      breakdown: { dimension, label, groups, recentDays: null },
       target: null,
     };
     const [table] = WIDGET_DOCUMENTS.metric(widget, ctx, {});

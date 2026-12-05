@@ -101,7 +101,8 @@ With a breakdown, *Bars* and *Table* show one row per group for the period, *Lin
 (the first eight), *Heatmap* one row of buckets per group. Groups are sorted worst first; the top 5 to 25
 are shown, the rest grouped as *Other*. Breakdowns by project, environment, branch or run kind
 read the daily rollups, so they reach as far back as the rollups do; breakdowns by test or browser read
-the stored executions, as far back as retention keeps them.
+the stored executions, as far back as retention keeps them, and over a period longer than 31 days they
+group its last 31 days, as a note under the widget says.
 
 ### Periods and filters per widget
 
@@ -140,6 +141,19 @@ instead.
 is offered first), and *Schedule…* creates a [report schedule](./quality-reports#report-schedules) on
 it. Deleting a dashboard that schedules render names them first; they stop, shown as inactive with the
 reason on the Quality reports page, until their owner picks another dashboard.
+
+### Exporting a chart
+
+Every chart carries a menu in its header. **Copy as PNG** puts the chart, with its title, on the clipboard
+as an image, ready to paste into a slide; a browser that cannot copy images downloads the PNG instead.
+**Download Excel** saves the numbers behind the chart as an .xlsx workbook, one row per bucket or group:
+numbers and dates are real cells, and a test title is never run as a formula. To send the whole
+dashboard, render it as a quality report instead.
+
+<figure>
+  <img src="/screenshots/chart-export-menu.png" alt="A chart's export menu open on the Analytics page: copy the chart as an image, or download its data as Excel">
+  <figcaption>A chart's export menu.</figcaption>
+</figure>
 
 ## From an agent
 

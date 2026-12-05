@@ -142,19 +142,6 @@ project's runs, flaky tests and open failure clusters open that project's lists;
 the project's runs of that day. With one project in scope, the headline tiles and every bucket of a chart
 do the same. The project page says the list came from Analytics and offers **Show every run**.
 
-## Exporting a chart
-
-Every chart carries a menu in its header. **Copy as PNG** puts the chart, with its title, on the clipboard
-as an image, ready to paste into a slide; a browser that cannot copy images downloads the PNG instead.
-**Download Excel** saves the numbers behind the chart as an .xlsx workbook, one row per bucket or group:
-numbers and dates are real cells, and a test title is never run as a formula. To send a whole
-analytics dashboard, export it as a [quality report](./quality-reports) instead.
-
-<figure>
-  <img src="/screenshots/chart-export-menu.png" alt="A chart's export menu open on the Analytics page: copy the chart as an image, or download its data as Excel">
-  <figcaption>A chart's export menu.</figcaption>
-</figure>
-
 ## Targets
 
 A project can carry **targets**, set in the **Targets** section of its **Settings** tab: a test pass rate to reach, and

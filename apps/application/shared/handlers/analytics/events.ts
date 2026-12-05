@@ -17,7 +17,7 @@ export async function getAnalyticsEvents(
   rawOptions: unknown = {},
 ): Promise<AnalyticsEvents> {
   const { categories } = markersOptionsSchema.parse(rawOptions ?? {});
-  const { markers } = await getAnalyticsScopeSummary(db, scope, access);
+  const { markers } = await getAnalyticsScopeSummary(db, scope, access, { markersOnly: true });
   const wanted = new Set(categories);
   return { markers: (wanted.size > 0 ? markers.filter((m) => wanted.has(m.category)) : markers).slice().reverse() };
 }

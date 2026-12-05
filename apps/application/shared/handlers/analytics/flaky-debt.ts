@@ -130,3 +130,18 @@ export async function getAnalyticsFlakyDebt(
     previousQuarantined: comparison ? quarantinedAt(quarantine, comparison.to.getTime()) : null,
   };
 }
+
+/** The tests in quarantine at the period's end and at the comparison's end: what the quarantine insight reads. */
+export async function getQuarantineCounts(
+  db: DrizzleDB,
+  ctx: AnalyticsContext,
+): Promise<Pick<AnalyticsFlakyDebt, 'quarantined' | 'previousQuarantined'>> {
+  const from = ctx.period.from.getTime();
+  const end = Math.min(ctx.period.to.getTime(), ctx.now + 1);
+  const comparison = ctx.comparison;
+  const quarantine = await loadQuarantine(db, ctx, Math.min(from, comparison?.from.getTime() ?? from), end);
+  return {
+    quarantined: quarantinedAt(quarantine, end),
+    previousQuarantined: comparison ? quarantinedAt(quarantine, comparison.to.getTime()) : null,
+  };
+}

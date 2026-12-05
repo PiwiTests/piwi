@@ -415,6 +415,8 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
           }),
         ),
       });
+      if (data.breakdown.recentDays)
+        blocks.push({ kind: 'text', text: ctx.s.breakdownRecentDays(data.breakdown.recentDays) });
       return blocks;
     }
     if (data.display === 'table') {

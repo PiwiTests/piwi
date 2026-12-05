@@ -219,6 +219,9 @@ const hasSeriesData = computed(() => props.widget.points.some((p) => p.value !==
           </div>
         </div>
       </TableScroller>
+      <p v-if="widget.breakdown.recentDays && groups.length > 0" class="mt-2 text-xs text-muted">
+        The groups count the last {{ widget.breakdown.recentDays }} days of the period.
+      </p>
     </template>
 
     <!-- Over time -->

@@ -883,6 +883,7 @@ export const FR_SENTENCES: ReportSentences = {
   testFilterNote: (title) => `${quoted(title)} ne tient pas compte du filtre de tests.`,
   testFilterMetricsNote: (labels) =>
     `Le filtre de tests ne restreint pas ${labels.map(quoted).join(', ')}${NBSP}: ces nombres comptent tous les tests.`,
+  breakdownRecentDays: (days) => `Les groupes comptent les ${days}${NBSP}derniers jours de la période.`,
   testFilterLimit: (start) =>
     start
       ? `Le filtre de tests compte les exécutions conservées, qui commencent le ${start}.`

@@ -283,6 +283,7 @@ export const EN_SENTENCES: ReportSentences = {
   testFilterNote: (title) => `${title} is not narrowed by the test filter.`,
   testFilterMetricsNote: (labels) =>
     `The test filter does not narrow ${labels.map(lowerFirst).join(', ')}: they count every test.`,
+  breakdownRecentDays: (days) => `The groups count the last ${days} days of the period.`,
   testFilterLimit: (start) =>
     start
       ? `The test filter counts stored executions, which start on ${start}.`

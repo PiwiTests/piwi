@@ -19,6 +19,16 @@ import { resolveCiCost } from '../ci-cost';
 
 const SPARKLINE_RUNS = 20;
 
+/** The failing runs at the newest end of a project's runs, oldest first. */
+export function failingStreakOf(runs: Array<{ status: string }>): number {
+  let streak = 0;
+  for (let i = runs.length - 1; i >= 0; i--) {
+    if (!FAILING_RUN_STATUSES.includes(runs[i]!.status)) break;
+    streak++;
+  }
+  return streak;
+}
+
 /**
  * Per-project health over the period: pass rate (+ delta vs the comparison
  * period), flaky volume, open clusters, failing streak, and the recent-run
@@ -84,12 +94,7 @@ export async function getAnalyticsPortfolio(
     const passRateDelta =
       passRate !== null && prevPassRate !== null ? Math.round((passRate - prevPassRate) * 10) / 10 : null;
 
-    let failingStreak = 0;
-    for (let i = projectRuns.length - 1; i >= 0; i--) {
-      if (!FAILING_RUN_STATUSES.includes(projectRuns[i]!.status)) break;
-      failingStreak++;
-    }
-
+    const failingStreak = failingStreakOf(projectRuns);
     const latest = projectRuns.length > 0 ? projectRuns[projectRuns.length - 1]! : null;
     const runCount = totals?.runs ?? 0;
 

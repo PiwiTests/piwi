@@ -44,8 +44,13 @@ export interface InsightContext {
   targets?: ProjectTargetVerdict[];
   timeToFix?: AnalyticsTimeToFix;
   suiteGrowth?: AnalyticsSuiteGrowth;
-  flakyDebt?: AnalyticsFlakyDebt;
-  ownership?: AnalyticsOwnership;
+  /** The quarantine at the period's end and at the comparison's end. */
+  flakyDebt?: Pick<AnalyticsFlakyDebt, 'quarantined' | 'previousQuarantined'>;
+  /** Open failure clusters per assignee. */
+  ownership?: {
+    rows: Array<Pick<AnalyticsOwnership['rows'][number], 'owner' | 'openClusters'>>;
+    totalOpenClusters: number;
+  };
 }
 
 export interface InsightRule {
@@ -609,7 +614,7 @@ const ownerLoad: InsightRule = {
     if (!ownership || ownership.totalOpenClusters < 4) return [];
     const top = ownership.rows
       .filter((r) => r.owner !== null)
-      .reduce<AnalyticsOwnership['rows'][number] | null>(
+      .reduce<NonNullable<InsightContext['ownership']>['rows'][number] | null>(
         (best, r) => (best === null || r.openClusters > best.openClusters ? r : best),
         null,
       );

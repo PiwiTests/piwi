@@ -5,9 +5,9 @@ import type { AnalyticsScope } from '../../analytics/scope';
 import type { MetricId } from '../../analytics/metrics';
 import type { AnalyticsRiskMetric, AnalyticsRisks } from '../../analytics/types';
 import { resolveCiCost } from '../ci-cost';
-import { DAY_MS, getAnalyticsContext, type ProjectAccess } from './common';
+import { DAY_MS, fetchContextProjects, fetchContextRuns, getAnalyticsContext, type ProjectAccess } from './common';
 import { computeMetricValues, metricValue } from './metric-values';
-import { getAnalyticsPortfolio } from './portfolio';
+import { failingStreakOf } from './portfolio';
 import { evaluateTargets } from './targets';
 import { clusterNames } from './cluster-names';
 
@@ -57,12 +57,13 @@ export async function getAnalyticsRisks(
   const now = new Date(ctx.now);
   const projectFilter = (column: any) => (ctx.allowed === 'all' ? undefined : inArray(column, ctx.allowed));
 
-  const [current, previous, portfolio, openRows, quarantineRows, targets] = await Promise.all([
+  const [current, previous, runs, scopedProjects, openRows, quarantineRows, targets] = await Promise.all([
     computeMetricValues(db, ctx, ids, ctx.period.from.getTime(), ctx.period.to.getTime(), { cost }),
     ctx.comparison
       ? computeMetricValues(db, ctx, ids, ctx.comparison.from.getTime(), ctx.comparison.to.getTime(), { cost })
       : Promise.resolve(null),
-    getAnalyticsPortfolio(db, scope, access),
+    fetchContextRuns(db, ctx, ctx.period.from.getTime(), ctx.period.to.getTime()),
+    fetchContextProjects(db, ctx),
     db
       .select({
         id: failureClusters.id,
@@ -122,9 +123,13 @@ export async function getAnalyticsRisks(
   const names = await clusterNames(db, shown);
   return {
     worsening,
-    failingProjects: portfolio
-      .filter((row) => row.failingStreak >= RISKY_STREAK)
-      .map((row) => ({ projectId: row.projectId, name: row.label || row.name, streak: row.failingStreak }))
+    failingProjects: scopedProjects
+      .map((project) => ({
+        projectId: project.id,
+        name: project.label || project.name,
+        streak: failingStreakOf(runs.filter((run) => run.projectId === project.id)),
+      }))
+      .filter((row) => row.streak >= RISKY_STREAK)
       .sort((a, b) => b.streak - a.streak),
     oldestOpen: shown.map((r) => ({
       id: r.id,

@@ -422,7 +422,13 @@ export interface AnalyticsMetricWidget {
   previousPoints: AnalyticsSeriesPoint[] | null;
   comparisonLabel: string | null;
   /** The metric cut by a dimension, top groups first; null without a breakdown. */
-  breakdown: { dimension: string; label: string; groups: AnalyticsBreakdownGroup[] } | null;
+  breakdown: {
+    dimension: string;
+    label: string;
+    groups: AnalyticsBreakdownGroup[];
+    /** The groups read the period's last days only (a test dimension over a long period); null for the whole period. */
+    recentDays: number | null;
+  } | null;
   /**
    * The target line, with the target switch on and one project in scope that
    * sets a target on the metric; a weekly target is scaled to one bucket.

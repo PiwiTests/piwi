@@ -10,6 +10,7 @@ import {
   DAY_MS,
   getAnalyticsContext,
   minutes,
+  type AnalyticsContext,
   type ProjectAccess,
 } from './common';
 import { median } from '../../utils/stats';
@@ -149,4 +150,31 @@ export async function getAnalyticsOwnership(
   const unowned = out.find((r) => r.owner === null);
   const owned = out.filter((r) => r.owner !== null).slice(0, limit);
   return { rows: unowned ? [...owned, unowned] : owned, totalOpenClusters: openRows.length };
+}
+
+/** Open failure clusters per assignee, snoozed ones aside: what the owner-load insight reads. */
+export interface OpenClustersByOwner {
+  rows: Array<Pick<AnalyticsOwnershipRow, 'owner' | 'openClusters'>>;
+  totalOpenClusters: number;
+}
+
+export async function getOpenClustersByOwner(db: DrizzleDB, ctx: AnalyticsContext): Promise<OpenClustersByOwner> {
+  if (ctx.allowed !== 'all' && ctx.allowed.length === 0) return { rows: [], totalOpenClusters: 0 };
+  const grouped: Array<{ assignee: string | null; open: number }> = await db
+    .select({ assignee: failureClusters.assignee, open: sql<number>`COUNT(*)`.mapWith(Number) })
+    .from(failureClusters)
+    .where(
+      and(
+        eq(failureClusters.status, 'open'),
+        or(isNull(failureClusters.snoozedUntil), lte(failureClusters.snoozedUntil, new Date(ctx.now))),
+        ctx.allowed === 'all' ? undefined : inArray(failureClusters.projectId, ctx.allowed),
+      ),
+    )
+    .groupBy(failureClusters.assignee);
+  const byOwner = new Map<string, number>();
+  for (const row of grouped) byOwner.set(ownerKey(row.assignee), (byOwner.get(ownerKey(row.assignee)) ?? 0) + row.open);
+  return {
+    rows: [...byOwner].map(([key, openClusters]) => ({ owner: key === UNOWNED ? null : key, openClusters })),
+    totalOpenClusters: grouped.reduce((sum, row) => sum + row.open, 0),
+  };
 }

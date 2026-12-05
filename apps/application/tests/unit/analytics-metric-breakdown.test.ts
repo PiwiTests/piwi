@@ -110,6 +110,38 @@ describe('the metric widget breakdowns', () => {
     expect(data.breakdown.groups.map((g: any) => g.label).sort()).toEqual(['No owner', 'payments']);
   });
 
+  test('by a test dimension over a long period, the groups count its last 31 days and say so', async () => {
+    const [old] = await db
+      .insert(schema.testRuns)
+      .values({
+        projectId: 1,
+        status: 'failed',
+        startTime: new Date(Date.now() - 60 * DAY_MS),
+        duration: 60_000,
+        totalTests: 1,
+        passedTests: 0,
+        failedTests: 1,
+        environment: 'staging',
+        isFullRun: 1,
+      })
+      .returning();
+    await db.insert(schema.testRunsCases).values({ testRunId: old!.id, testCaseId: 1, status: 'failed', duration: 1 });
+    const long = await metric(
+      { metric: 'test-pass-rate', display: 'table', breakdown: 'owner' },
+      { period: 'last-90d' },
+    );
+    expect(long.breakdown.recentDays).toBe(31);
+    const short = await metric({ metric: 'test-pass-rate', display: 'table', breakdown: 'owner' });
+    expect(short.breakdown.recentDays).toBeNull();
+    const payments = (data: any) => data.breakdown.groups.find((g: any) => g.label === 'payments').value.value;
+    expect(payments(long)).toBe(payments(short));
+    const byProject = await metric(
+      { metric: 'test-pass-rate', display: 'table', breakdown: 'project' },
+      { period: 'last-90d' },
+    );
+    expect(byProject.breakdown.recentDays).toBeNull();
+  });
+
   test('a line per group carries each group’s series', async () => {
     const data = await metric({ metric: 'test-pass-rate', display: 'line', breakdown: 'project' });
     expect(data.display).toBe('line');

@@ -482,7 +482,7 @@ export const ANALYTICS_ANCHORS = [
       'The export menu of a trend chart: Copy as PNG for a slide or a document, and Download Excel for the numbers behind the chart.',
     shownWhen: 'On every trend chart’s card, while a card that folds is open.',
     help: 'chart.export',
-    doc: 'features/analytics#exporting-a-chart',
+    doc: 'features/dashboards#exporting-a-chart',
     sample: { route: '/analytics' },
   },
 

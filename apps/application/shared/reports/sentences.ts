@@ -160,6 +160,8 @@ export interface ReportSentences {
   testFilterNote(title: string): string;
   /** The note of a widget whose failure cluster or scenario gap numbers the test filter does not narrow. */
   testFilterMetricsNote(labels: string[]): string;
+  /** The note of a breakdown that groups the period's last days only. */
+  breakdownRecentDays(days: number): string;
   /** The limit line of a test filter: where executions start. */
   testFilterLimit(dataStartsAt: string | null): string;
   /** The limit line of the test-identity lists. */

@@ -1,7 +1,11 @@
+import { and, inArray, sql } from 'drizzle-orm';
+import { testRuns } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsTimeoutHygiene, AnalyticsTimeoutRow } from '../../analytics/types';
-import { getProjectTimeoutOpportunities } from '../projects';
+import { eligibleRunSql } from '../../run-eligibility';
+import type { TimeoutOpportunity } from '../../analytics/timeout-hygiene';
+import { getProjectTimeoutOpportunities, TERMINAL_STATUSES } from '../projects';
 import { fetchContextProjects, getAnalyticsContext, type ProjectAccess } from './common';
 
 const RUNS_PER_PROJECT = 50;
@@ -9,10 +13,52 @@ const TOP_ROWS = 20;
 const MAX_PROJECTS = 50;
 
 /**
+ * Each project's opportunities, per database, with the newest run they read:
+ * they hold until the project finishes another run the detection reads.
+ */
+const opportunityCache = new WeakMap<
+  DrizzleDB,
+  Map<number, { newestRunId: number; opportunities: TimeoutOpportunity[] }>
+>();
+
+/** The newest finished run of each project that the detection reads (`flakiness` eligibility). */
+async function newestRunIds(db: DrizzleDB, projectIds: number[]): Promise<Map<number, number>> {
+  if (projectIds.length === 0) return new Map();
+  const rows: Array<{ projectId: number; newest: number }> = await db
+    .select({ projectId: testRuns.projectId, newest: sql<number>`MAX(${testRuns.id})`.mapWith(Number) })
+    .from(testRuns)
+    .where(
+      and(
+        inArray(testRuns.projectId, projectIds),
+        inArray(testRuns.status, TERMINAL_STATUSES),
+        eligibleRunSql('flakiness'),
+      ),
+    )
+    .groupBy(testRuns.projectId);
+  return new Map(rows.map((row) => [row.projectId, row.newest]));
+}
+
+async function projectOpportunities(db: DrizzleDB, projectId: number, newestRunId: number) {
+  let cache = opportunityCache.get(db);
+  if (!cache) {
+    cache = new Map();
+    opportunityCache.set(db, cache);
+  }
+  const hit = cache.get(projectId);
+  if (hit && hit.newestRunId === newestRunId) return hit.opportunities;
+  const opportunities = await getProjectTimeoutOpportunities(db, projectId, RUNS_PER_PROJECT);
+  cache.set(projectId, { newestRunId, opportunities });
+  return opportunities;
+}
+
+/**
  * Timeout-reduction opportunities across every project the caller can see —
  * reuses the per-project detection so the cross-project feed matches the
  * project pages exactly. Uses default thresholds (the per-project endpoint
  * applies operator-tuned thresholds where the exact recommended value matters).
+ * Reads each project's last 50 finished runs whatever the period, for the 50
+ * projects that ran most recently, and computes a project again only once it
+ * has finished another run.
  */
 export async function getAnalyticsTimeoutHygiene(
   db: DrizzleDB,
@@ -20,13 +66,21 @@ export async function getAnalyticsTimeoutHygiene(
   access: ProjectAccess = 'all',
 ): Promise<AnalyticsTimeoutHygiene> {
   const ctx = await getAnalyticsContext(db, scope, access);
-  const scopedProjects = (await fetchContextProjects(db, ctx)).slice(0, MAX_PROJECTS);
+  const allProjects = await fetchContextProjects(db, ctx);
+  const newest = await newestRunIds(
+    db,
+    allProjects.map((p) => p.id),
+  );
+  const scopedProjects = allProjects
+    .filter((p) => newest.has(p.id))
+    .sort((a, b) => newest.get(b.id)! - newest.get(a.id)!)
+    .slice(0, MAX_PROJECTS);
   const inFilter = (projectId: number, testCaseId: number) =>
     !ctx.testFilter?.testCaseIds || !!ctx.testFilter.testCaseIds.get(projectId)?.has(testCaseId);
 
   const perProject = await Promise.all(
     scopedProjects.map(async (project) => {
-      const opps = await getProjectTimeoutOpportunities(db, project.id, RUNS_PER_PROJECT);
+      const opps = await projectOpportunities(db, project.id, newest.get(project.id)!);
       return opps
         .filter((o) => inFilter(project.id, o.testCaseId))
         .map((o): AnalyticsTimeoutRow => ({

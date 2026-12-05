@@ -213,7 +213,7 @@ export const HELP_TOPICS = {
   'chart.export': {
     title: 'Chart export',
     text: 'Copy as PNG puts the chart, with its title, on the clipboard as an image to paste into a slide or a document; a browser that cannot copy images downloads the PNG instead. Download Excel saves the numbers behind the chart as a workbook, one row per bucket or group, with numbers and dates in their own cell types and text that never runs as a formula.',
-    doc: 'features/analytics#exporting-a-chart',
+    doc: 'features/dashboards#exporting-a-chart',
   },
   'analytics.stats': {
     title: 'Headline numbers',

@@ -19,22 +19,26 @@ import { environmentPolicyMarkerCondition } from './environment-policy';
 const CROSS_PROJECT_MARKER_CATEGORIES = ['release', 'infra', 'incident'];
 
 const ANCHOR_LIMIT = 100;
-const BROWSER_LOOKBACK_RUNS = 200;
+const BROWSER_LOOKBACK_RUNS = 20;
 
 /**
  * How a scope resolved, for the scope bar and the trend charts: the period and
  * comparison as dates, notes, the markers to draw inside the period, the
  * markers a period can anchor on, the selection keys and browsers the *Tests*
- * filter offers, and where the stored data starts.
+ * filter offers, and where the stored data starts. With `markersOnly`, the
+ * markers of the period alone: the anchors, selections, browsers and data
+ * start are left empty.
  */
 export async function getAnalyticsScopeSummary(
   db: DrizzleDB,
   scope: AnalyticsScope,
   access: ProjectAccess = 'all',
+  { markersOnly = false }: { markersOnly?: boolean } = {},
 ): Promise<AnalyticsScopeSummary> {
   const ctx = await getAnalyticsContext(db, scope, access);
   const allowed = ctx.allowed;
   const none = allowed !== 'all' && allowed.length === 0;
+  const skip = none || markersOnly;
   const projectFilter = (column: any) => (allowed === 'all' ? undefined : inArray(column, allowed));
 
   const projectRows: { id: number; name: string; label: string | null }[] = none
@@ -82,7 +86,7 @@ export async function getAnalyticsScopeSummary(
           .leftJoin(environments, eq(environments.id, markers.environmentId))
           .where(and(...inPeriodConditions))
           .orderBy(markers.occurredAt),
-    none
+    skip
       ? []
       : db
           .select(markerFields)
@@ -91,14 +95,14 @@ export async function getAnalyticsScopeSummary(
           .where(projectFilter(markers.projectId))
           .orderBy(desc(markers.occurredAt))
           .limit(ANCHOR_LIMIT),
-    none
+    skip
       ? []
       : db
           .select({ key: testSelections.key, name: testSelections.name })
           .from(testSelections)
           .where(projectFilter(testSelections.projectId)),
-    none ? [] : recentBrowsers(db, ctx),
-    none
+    skip ? [] : recentBrowsers(db, ctx),
+    skip
       ? null
       : firstRollupDay(db, {
           projectIds: allowed,
