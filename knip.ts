@@ -103,6 +103,7 @@ const config: KnipConfig = {
       entry: ['app/**/*.{ts,vue}'],
     },
     'packages/run-model': {},
+    'packages/shards': {},
     'packages/locator-engine': {},
     'packages/turbo': {
       // The reference workload's browser scripts, its benchmark config and its sign-in setup project, and the project

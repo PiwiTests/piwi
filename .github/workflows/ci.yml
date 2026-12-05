@@ -106,6 +106,7 @@ jobs:
               - 'packages/run-ui/**'
               - 'packages/run-model/**'
               - 'packages/server/**'
+              - 'packages/shards/**'
               - 'integrations/nitro/**'
               - 'scripts/package-smoke.mjs'
               - 'scripts/playwright-floor.mjs'
@@ -352,6 +353,7 @@ jobs:
           npm run vscode:format:check -w apps/vscode
           npm run core:format:check -w packages/core
           npm run picker-dom:format:check -w packages/picker-dom
+          npm run shards:format:check -w packages/shards
           npm run editor:format:check -w packages/editor
           npm run run-ui:format:check -w packages/run-ui
           npm run run-model:format:check -w packages/run-model
@@ -367,6 +369,7 @@ jobs:
           npm run reporter:lint -w packages/reporter
           npm run core:lint -w packages/core
           npm run picker-dom:lint -w packages/picker-dom
+          npm run shards:lint -w packages/shards
           npm run editor:lint -w packages/editor
           npm run run-ui:lint -w packages/run-ui
           npm run run-model:lint -w packages/run-model
@@ -400,6 +403,7 @@ jobs:
           npm run reporter:typecheck -w packages/reporter
           npm run core:typecheck -w packages/core
           npm run picker-dom:typecheck -w packages/picker-dom
+          npm run shards:typecheck -w packages/shards
           npm run editor:typecheck -w packages/editor
           npm run run-ui:typecheck -w packages/run-ui
           npm run run-model:typecheck -w packages/run-model
@@ -638,6 +642,10 @@ jobs:
       - name: Test core
         working-directory: packages/core
         run: npm run core:test
+
+      - name: Test shards
+        working-directory: packages/shards
+        run: npm run shards:test
 
       - name: Test run-model
         working-directory: packages/run-model

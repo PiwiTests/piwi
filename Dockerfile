@@ -13,6 +13,7 @@ COPY packages/picker-dom/package.json ./packages/picker-dom/
 COPY packages/editor/package.json ./packages/editor/
 COPY packages/run-ui/package.json ./packages/run-ui/
 COPY packages/run-model/package.json ./packages/run-model/
+COPY packages/shards/package.json ./packages/shards/
 COPY apps/application/package.json ./apps/application/
 COPY packages/reporter/package.json ./packages/reporter/
 COPY integrations/nitro/package.json ./integrations/nitro/
@@ -46,6 +47,8 @@ COPY packages/run-ui/ ./packages/run-ui/
 # The run model the Local runs tray shares with Piwi Picker's Runs window (@piwitests/run-model), TypeScript source
 # Vite transpiles.
 COPY packages/run-model/ ./packages/run-model/
+# The balanced split of a sharded run (@piwitests/shards), TypeScript source the server build inlines.
+COPY packages/shards/ ./packages/shards/
 
 # Copy application source
 COPY apps/application/ ./apps/application/

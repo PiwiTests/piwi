@@ -14,6 +14,7 @@ on:
       - 'packages/locator-engine/**'
       - 'packages/run-ui/**'
       - 'packages/run-model/**'
+      - 'packages/shards/**'
       - 'packages/reporter/src/public/options.ts'
       - 'packages/reporter/src/internal/config/env.ts'
       - 'CHANGELOG.md'

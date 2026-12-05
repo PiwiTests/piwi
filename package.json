@@ -6,6 +6,7 @@
   "workspaces": [
     "packages/core",
     "packages/picker-dom",
+    "packages/shards",
     "packages/server",
     "packages/reporter",
     "packages/editor",
