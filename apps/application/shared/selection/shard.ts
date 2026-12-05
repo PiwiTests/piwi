@@ -1,1 +1,1 @@
-export { locksSpanningTests, partitionTestsIntoShards, type ShardableTest } from '@piwitests/shards';
+export { locksSpanningTests, partitionTestsIntoShards } from '@piwitests/shards';

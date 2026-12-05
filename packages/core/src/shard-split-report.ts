@@ -28,21 +28,23 @@ export function sanitizeShardSplit(value: unknown): WireShardSplit | null {
     const reason = text(split.reason);
     return reason === null ? null : { kind: split.kind, reason };
   }
-  if (split.kind !== 'balanced' || split.source !== 'dashboard') return null;
+  if (split.kind !== 'balanced' || (split.source !== 'dashboard' && split.source !== 'timings')) return null;
   const listingHash = text(split.listingHash);
   const splitHash = text(split.splitHash);
   const listed = count(split.listed);
   const kept = count(split.kept);
   if (listingHash === null || splitHash === null || listed === null || kept === null || kept > listed) return null;
   const predictedMs = count(split.predictedMs);
+  const timingsHash = split.source === 'timings' ? text(split.timingsHash) : null;
   return {
     kind: 'balanced',
-    source: 'dashboard',
+    source: split.source,
     listingHash,
     splitHash,
     listed,
     kept,
     ...(predictedMs !== null && { predictedMs }),
+    ...(timingsHash !== null && { timingsHash }),
   };
 }
 
@@ -72,7 +74,8 @@ function describeGroup(shards: ReportedShardSplit[]): string {
     const reasons = [...new Set(shards.map((shard) => (shard.split as { reason: string }).reason))];
     return `${shardList(shards)} used Playwright's split (${reasons.join('; ')})`;
   }
-  return `${shardList(shards)} used the balanced split ${split.splitHash.slice(0, 12)} of listing ${split.listingHash.slice(0, 12)}`;
+  const from = split.source === 'timings' ? 'a timings file' : 'the dashboard';
+  return `${shardList(shards)} used the balanced split ${split.splitHash.slice(0, 12)} of listing ${split.listingHash.slice(0, 12)}, from ${from}`;
 }
 
 /**

@@ -4,7 +4,9 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "strict": true,
-    "noEmit": true
+    "noEmit": true,
+    // tsup's dts build injects `baseUrl: "."`, which TypeScript 6 flags as a deprecated option unless this is set.
+    "ignoreDeprecations": "6.0"
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules"]

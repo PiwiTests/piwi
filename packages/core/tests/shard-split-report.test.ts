@@ -22,6 +22,13 @@ const SPLIT = { kind: 'balanced', source: 'dashboard', listingHash: 'h', splitHa
 describe('sanitizeShardSplit', () => {
   test('keeps a balanced split, Playwright’s split and a whole suite', () => {
     expect(sanitizeShardSplit({ ...SPLIT, predictedMs: 90 })).toEqual({ ...SPLIT, predictedMs: 90 });
+    expect(sanitizeShardSplit({ ...SPLIT, source: 'timings', timingsHash: 't' })).toEqual({
+      ...SPLIT,
+      source: 'timings',
+      timingsHash: 't',
+    });
+    // A timings hash belongs to a timings split alone.
+    expect(sanitizeShardSplit({ ...SPLIT, timingsHash: 't' })).toEqual(SPLIT);
     expect(sanitizeShardSplit({ kind: 'playwright', reason: 'off' })).toEqual({ kind: 'playwright', reason: 'off' });
     expect(sanitizeShardSplit({ kind: 'whole', reason: 'plan unread' })).toEqual({
       kind: 'whole',
@@ -65,14 +72,14 @@ describe('shardSplitDivergence', () => {
   test('names the shards that split the run differently', () => {
     expect(shardSplitDivergence([balanced(1, 6), playwright(2, 'the dashboard did not split it: timeout')], 2)).toBe(
       'The shards of this run were split differently, so some tests may have run in two shards and others in none: ' +
-        "shard 1 used the balanced split answer of listing abc; shard 2 used Playwright's split (the dashboard did not split it: timeout).",
+        "shard 1 used the balanced split answer of listing abc, from the dashboard; shard 2 used Playwright's split (the dashboard did not split it: timeout).",
     );
     expect(shardSplitDivergence([balanced(1, 5, 'one'), balanced(2, 5, 'two'), balanced(3, 0, 'one')], 3)).toContain(
-      'shards 1, 3 used the balanced split answer of listing one; shard 2 used the balanced split answer of listing two',
+      'shards 1, 3 used the balanced split answer of listing one, from the dashboard; shard 2 used the balanced split answer of listing two',
     );
     // The same listing split two ways, each shard keeping half of it.
     expect(shardSplitDivergence([balanced(1, 5, 'abc', 10, 'a'), balanced(2, 5, 'abc', 10, 'b')], 2)).toContain(
-      'shard 1 used the balanced split a of listing abc; shard 2 used the balanced split b of listing abc',
+      'shard 1 used the balanced split a of listing abc, from the dashboard; shard 2 used the balanced split b of listing abc',
     );
   });
 

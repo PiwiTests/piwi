@@ -392,19 +392,30 @@ export interface PiwiDashboardOptions {
 
   // ── Sharding ───────────────────────────────────────────────────────────────
   /**
-   * Split a sharded run (`--shard=i/n`) between its shards by the durations the dashboard recorded, rather than by
-   * test count, keeping every test that shares a lock, and every group Playwright runs in one worker (a serial
-   * describe, a file that is not fully parallel), in one shard. Each shard asks the dashboard for the split before
-   * Playwright shards the run, and every shard of the run reads the same stored answer. Needs Playwright 1.62 or later
-   * and a dashboard; stands aside for `--last-failed`, `--only-changed`, `--test-list` and `--test-list-invert`, whose
-   * selection differs per machine. When the dashboard does not answer within 10 seconds, or answers wrongly, Playwright
+   * Split a sharded run (`--shard=i/n`) between its shards by recorded durations rather than by test count, keeping
+   * every test that shares a lock, and every group Playwright runs in one worker (a serial describe, a file that is not
+   * fully parallel), in one shard. Each shard lists the suite before Playwright shards it, then gets the split from the
+   * timings file `shardTimings` names, else from the dashboard, which stores its answer so that every shard of the run
+   * reads the same one. Needs Playwright 1.62 or later; stands aside for `--last-failed`, `--only-changed`,
+   * `--test-list` and `--test-list-invert`, whose selection differs per machine. When the shard cannot get the split
+   * (the dashboard does not answer within 10 seconds or answers wrongly, the timings file cannot be read), Playwright
    * splits the run as usual; with `'strict'`, the shard fails instead, before any test runs, as it does when its pass
-   * reuse plan cannot be read. Without a dashboard to ask (the reporter off, or a run a team instance requested), or
-   * below Playwright 1.62, Playwright splits the run, `'strict'` or not. Each shard reports how it
-   * was split, and the dashboard adds a run error when the shards of a run split it differently. Defaults to `false`.
-   * Can also be set with `PIWI_BALANCE_SHARDS` (`true`, `false` or `strict`).
+   * reuse plan cannot be read. With neither a timings file nor a dashboard to ask (the reporter off, or a run a team
+   * instance requested), with no timings file yet, or below Playwright 1.62, Playwright splits the run, `'strict'` or
+   * not. Each shard reports how it was split, and the dashboard adds a run error when the shards of a run split it
+   * differently. Defaults to `false`. Can also be set with `PIWI_BALANCE_SHARDS` (`true`, `false` or `strict`).
    */
   balanceShards?: boolean | 'strict';
+  /**
+   * The timings file a run sharded with `balanceShards` splits from, relative to the folder of the Playwright config:
+   * each shard lists the suite, weighs each test by the file's durations and computes the same split with
+   * `@piwitests/shards`, which the project installs (the reporter loads it from there, never bundles it). The
+   * dashboard is then never asked for the split, though the run is still sent to it. A file that does not exist yet
+   * leaves the split to Playwright with a warning, `'strict'` or not. Every shard of a run with this set writes its
+   * record, `piwi-shards/shard-<i>-of-<n>.json` beside the config, from which the next timings file is built. Defaults
+   * to `null`. Can also be set with `PIWI_SHARD_TIMINGS`.
+   */
+  shardTimings?: string | null;
 
   // ── Authentication ─────────────────────────────────────────────────────────
   /** Username or email address for dashboard login (use `apiKey` instead when possible) */
