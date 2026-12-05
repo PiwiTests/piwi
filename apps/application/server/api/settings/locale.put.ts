@@ -5,8 +5,7 @@ import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { resolveLocaleSettings } from '../../utils/locale-settings';
-import { rescheduleReportSchedules } from '#shared/handlers/reports';
-import { scheduleTimeZone } from '#shared/reports/schedule';
+import { syncReportScheduleTimeZone } from '../../utils/reports/context';
 import { LOCALE_SETTING_KEY, TIME_ZONE_SETTING_KEY, coerceLocale, coerceTimeZone } from '#shared/i18n/locale-format';
 
 defineRouteMeta({
@@ -56,8 +55,6 @@ export default eventHandler(async (event) => {
   const changed = settingsChangedEvent('localization', current, resolved);
   if (changed) await recordAuditEvent(db, requestAuditActor(event, user), changed);
   // Report schedules fire in the instance time zone: move their next firings onto the new one.
-  if (body.timeZone !== undefined && resolved.timeZone !== current.timeZone) {
-    await rescheduleReportSchedules(db as any, scheduleTimeZone(resolved.timeZone));
-  }
+  if (body.timeZone !== undefined) await syncReportScheduleTimeZone(db);
   return resolved;
 });

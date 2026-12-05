@@ -2429,7 +2429,6 @@ export const analyticsDailyRollups = sqliteTable(
     flakyTests: integer('flaky_tests').notNull().default(0),
     maxTotalTests: integer('max_total_tests').notNull().default(0),
     durationMs: integer('duration_ms').notNull().default(0),
-    avgTestDurationSumMs: integer('avg_test_duration_sum_ms').notNull().default(0),
     p90TestDurationSumMs: integer('p90_test_duration_sum_ms').notNull().default(0),
     durationRuns: integer('duration_runs').notNull().default(0), // runs with a duration: divides duration_ms
     testDurationRuns: integer('test_duration_runs').notNull().default(0), // runs with test durations: divides the two sums
@@ -2713,6 +2712,7 @@ export const reportSnapshots = sqliteTable(
     comparisonFrom: integer('comparison_from', { mode: 'timestamp_ms' }),
     comparisonTo: integer('comparison_to', { mode: 'timestamp_ms' }),
     bundle: text('bundle', { mode: 'json' }).notNull(), // ReportBundle
+    summary: text('summary', { mode: 'json' }), // ReportSnapshotHead: what the list shows, without reading the bundle
     sizeBytes: integer('size_bytes').notNull().default(0),
     generatedAt: integer('generated_at', { mode: 'timestamp_ms' })
       .notNull()

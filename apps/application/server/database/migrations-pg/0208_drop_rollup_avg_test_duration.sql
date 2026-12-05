@@ -1,0 +1,1 @@
+ALTER TABLE "analytics_daily_rollups" DROP COLUMN "avg_test_duration_sum_ms";

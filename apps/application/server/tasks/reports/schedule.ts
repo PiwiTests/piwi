@@ -5,7 +5,7 @@ import { sweepOutbox } from '../../utils/notifications/dispatch';
 import {
   reportBaseUrl,
   reportPiwiVersion,
-  reportScheduleTimeZone,
+  syncReportScheduleTimeZone,
   scheduledShareLinkMinter,
   scheduleOwnerAccess,
 } from '../../utils/reports/context';
@@ -21,7 +21,7 @@ export default defineTask<unknown>({
     const db = await getDatabase();
     if (await readOnlyNow(db)) return { result: { skipped: 'read-only' } };
     const { fired, failed } = await sweepReportSchedules(db as any, {
-      timeZone: await reportScheduleTimeZone(db),
+      timeZone: await syncReportScheduleTimeZone(db),
       baseUrl: reportBaseUrl(),
       piwiVersion: reportPiwiVersion(),
       deliver: true,

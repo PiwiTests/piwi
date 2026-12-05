@@ -22,7 +22,7 @@ import {
   getReportSchedule,
   getReportSnapshot,
   listReportSchedules,
-  listReportSnapshots,
+  listReportSnapshotPage,
   listScheduleOwners,
   parseScheduleBody,
   previewReportSchedule,
@@ -82,6 +82,7 @@ export async function apiReportPreview(
     headers: {
       'Content-Type': built.contentType,
       'Content-Disposition': `attachment; filename="${built.fileName}"`,
+      'X-Piwi-Verdict': bundle.verdict.tone,
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     },
@@ -196,9 +197,11 @@ export async function apiRunReportSchedule(id: number) {
 
 /** GET /api/reports/snapshots */
 export async function apiListReportSnapshots(query: URLSearchParams | undefined, access: ProjectAccess) {
-  const limit = Number(query?.get('limit')) || undefined;
-  const scheduleId = Number(query?.get('scheduleId')) || undefined;
-  return { items: await listReportSnapshots(await getDemoDb(), access, { limit, scheduleId }) };
+  return listReportSnapshotPage(await getDemoDb(), access, {
+    limit: query?.get('limit'),
+    scheduleId: query?.get('scheduleId'),
+    before: query?.get('before'),
+  });
 }
 
 /** POST /api/reports/snapshots */

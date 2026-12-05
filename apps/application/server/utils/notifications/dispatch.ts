@@ -36,10 +36,9 @@ import { channelCredentialId, postSlackWithCredential } from './slack-credential
 import type { DbClient } from '../../database';
 import { emailDestinationVerified } from './email-verified';
 import { getProjectScope, scopeAllows, type DrizzleDB, type ProjectScope } from '../project-access';
+import { siteBaseUrl } from '../site-url';
 
 const MAX_ATTEMPTS = OUTBOX_MAX_ATTEMPTS;
-
-const siteBase = () => process.env.PIWI_SITE_URL?.replace(/\/$/, '') || 'http://localhost:3000';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = LibSQLDatabase<any>;
@@ -126,12 +125,16 @@ async function postToTeams(config: Record<string, unknown>, body: Record<string,
 }
 
 async function sendToSlack(db: Db, c: ChannelRow, d: DeliveryRow) {
-  const message = slackEventMessage(d.event as NotificationEvent, (d.payload ?? {}) as NotificationPayload, siteBase());
+  const message = slackEventMessage(
+    d.event as NotificationEvent,
+    (d.payload ?? {}) as NotificationPayload,
+    siteBaseUrl(),
+  );
   await postToSlack(db, c, message, deliveryProjectId(d));
 }
 
 async function sendSlackDigest(db: Db, c: ChannelRow, items: DigestItem[]) {
-  await postToSlack(db, c, slackDigestMessage(items, siteBase()));
+  await postToSlack(db, c, slackDigestMessage(items, siteBaseUrl()));
 }
 
 async function sendToWebhook(config: Record<string, unknown>, event: NotificationEvent, payload: NotificationPayload) {
@@ -190,7 +193,7 @@ async function sendSingle(db: Db, d: DeliveryRow, c: ChannelRow) {
   if (c.type === 'personal_email' || c.type === 'email') {
     await sendToEmail(await resolveEmailAddress(db, c), event, payload);
   } else if (c.type === 'slack') await sendToSlack(db, c, d);
-  else if (c.type === 'teams') await postToTeams(config, teamsEventMessage(event, payload, siteBase()));
+  else if (c.type === 'teams') await postToTeams(config, teamsEventMessage(event, payload, siteBaseUrl()));
   else if (c.type === 'webhook') await sendToWebhook(config, event, payload);
   else if (c.type === 'browser') {
     /* Delivered via SSE — the notification/stream endpoint handles this channel type */
@@ -205,8 +208,8 @@ function digestItems(rows: DeliveryRow[]): DigestItem[] {
 function renderDigest(c: ChannelRow, rows: DeliveryRow[]) {
   const items = digestItems(rows);
   if (c.type === 'personal_email' || c.type === 'email') return renderDigestEmail(items);
-  if (c.type === 'slack') return slackDigestMessage(items, siteBase());
-  if (c.type === 'teams') return teamsDigestMessage(items, siteBase());
+  if (c.type === 'slack') return slackDigestMessage(items, siteBaseUrl());
+  if (c.type === 'teams') return teamsDigestMessage(items, siteBaseUrl());
   throw new Error(`Digest not supported for channel type: ${c.type}`);
 }
 
@@ -220,7 +223,10 @@ async function sendDigest(db: Db, c: ChannelRow, rows: DeliveryRow[]) {
   } else if (c.type === 'slack') {
     await sendSlackDigest(db, c, digestItems(rows));
   } else if (c.type === 'teams') {
-    await postToTeams((c.config ?? {}) as Record<string, unknown>, teamsDigestMessage(digestItems(rows), siteBase()));
+    await postToTeams(
+      (c.config ?? {}) as Record<string, unknown>,
+      teamsDigestMessage(digestItems(rows), siteBaseUrl()),
+    );
   } else {
     throw new Error(`Digest not supported for channel type: ${c.type}`);
   }

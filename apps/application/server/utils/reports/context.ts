@@ -12,7 +12,13 @@ import { getRequestAccess, isAuthEnabled } from '../auth';
 import { resolveLocaleSettings } from '../locale-settings';
 import { scheduleTimeZone } from '#shared/reports/schedule';
 import type { ProjectAccess } from '#shared/handlers/analytics/common';
-import { canReadSnapshot, ReportScheduleError, type ReportActor } from '#shared/handlers/reports';
+import {
+  canReadSnapshot,
+  rescheduleReportSchedules,
+  ReportScheduleError,
+  type ReportActor,
+} from '#shared/handlers/reports';
+import { getAppSetting, setAppSetting } from '../app-settings';
 import { ReportRequestError } from '#shared/reports/request';
 import { apiError } from '../api-error';
 import { isAdministrator } from '#shared/permissions';
@@ -20,10 +26,30 @@ import type { GenerateContext } from '#shared/handlers/reports';
 import { canEncryptSecrets, decryptSecret, encryptSecret, getEncryptionKey, secretKeyNotConfigured } from '../crypto';
 import { mintShareLink, shareLinksEnabled } from '../share-links';
 import { dashboardVersion } from '../app-version';
+import { siteBaseUrl } from '../site-url';
 
 /** The instance time zone, or UTC when the instance leaves it to each browser. */
 export async function reportScheduleTimeZone(db: DbClient): Promise<string> {
   return scheduleTimeZone((await resolveLocaleSettings(db)).timeZone);
+}
+
+/** The time zone the schedules' next firings were last computed in. */
+const SCHEDULES_TIME_ZONE_SETTING = 'report_schedules_time_zone';
+
+/**
+ * The schedules' time zone, after moving their next firings onto it when it
+ * changed since they were computed: through Settings, or through the
+ * environment while the server was stopped. A write: callers check read-only
+ * mode first.
+ */
+export async function syncReportScheduleTimeZone(db: DbClient): Promise<string> {
+  const timeZone = await reportScheduleTimeZone(db);
+  const stored = await getAppSetting<{ value?: string }>(db as any, SCHEDULES_TIME_ZONE_SETTING);
+  if (stored?.value !== timeZone) {
+    if (stored?.value) await rescheduleReportSchedules(db as any, timeZone);
+    await setAppSetting(db as any, SCHEDULES_TIME_ZONE_SETTING, { value: timeZone });
+  }
+  return timeZone;
 }
 
 /**
@@ -54,8 +80,7 @@ export function requireSealableShareLink(body: unknown): void {
 
 /** The public address of the dashboard, for the links in a delivered report. */
 export function reportBaseUrl(): string {
-  const config = useRuntimeConfig().public as { siteUrl?: string };
-  return (config.siteUrl || process.env.PIWI_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');
+  return siteBaseUrl();
 }
 
 export function reportPiwiVersion(): string | null {

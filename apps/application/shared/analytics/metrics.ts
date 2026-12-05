@@ -26,8 +26,6 @@ export const DIMENSIONS = [
   { id: 'error-type', label: 'Error type', grain: 'cluster' },
   { id: 'cluster-status', label: 'Failure cluster status', grain: 'cluster' },
   { id: 'assignee', label: 'Assignee', grain: 'cluster' },
-  { id: 'gap-class', label: 'Gap class', grain: 'gap' },
-  { id: 'gap-feature', label: 'Feature', grain: 'gap' },
 ] as const;
 
 export type DimensionId = (typeof DIMENSIONS)[number]['id'];
@@ -73,7 +71,8 @@ const TEST_DIMENSIONS = [
   'spec-directory',
 ] as const;
 const CLUSTER_DIMENSIONS = ['project', 'project-tag', 'error-type', 'cluster-status', 'assignee'] as const;
-const GAP_DIMENSIONS = ['project', 'project-tag', 'gap-class', 'gap-feature'] as const;
+/** The Test Map's counts are defined for the reports' glossary; no widget charts them, so they have no breakdown. */
+const GAP_DIMENSIONS = [] as const;
 
 export const METRICS = [
   {

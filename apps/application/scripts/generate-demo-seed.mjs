@@ -10172,7 +10172,6 @@ const ANALYTICS_DAILY_ROLLUPS = [];
     // The stored full runs' numbers, which the archived days' runs had too.
     const fullRuns = ciRuns.filter((run) => run.is_full_run === 1);
     const runMs = mean(fullRuns.map((run) => run.duration));
-    const avgMs = mean(fullRuns.map((run) => run.avg_test_duration));
     const p90Ms = mean(fullRuns.map((run) => run.p90_test_duration));
     const jitter = (value, spread) => Math.round(value * (1 + (clock() - 0.5) * spread));
     for (let day = HISTORY_DAYS; day <= PROJECT_FIRST_DAY[project.id]; day++) {
@@ -10192,7 +10191,6 @@ const ANALYTICS_DAILY_ROLLUPS = [];
         row.passed_tests += tests - failed;
         row.flaky_tests += flaky;
         row.duration_ms += jitter(runMs, 0.2);
-        row.avg_test_duration_sum_ms += jitter(avgMs, 0.15);
         row.p90_test_duration_sum_ms += jitter(p90Ms, 0.15);
         row.wait_ms += jitter(waitPerRun, 0.4);
         row.failed_exec_ms += failed * jitter(failedMs, 0.3);
@@ -10232,7 +10230,6 @@ function emptyArchivedRollup() {
     max_total_tests: 0,
     duration_ms: 0,
     duration_runs: 0,
-    avg_test_duration_sum_ms: 0,
     p90_test_duration_sum_ms: 0,
     test_duration_runs: 0,
     wait_ms: 0,

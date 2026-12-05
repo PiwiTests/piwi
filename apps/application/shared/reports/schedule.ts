@@ -124,9 +124,12 @@ function* scheduledDays(timing: ScheduleTiming, fromDay: string, timeZone: strin
   const step = timing.cadence === 'biweekly' ? 14 : 7;
   let day = addDays(fromDay, (anchor - weekday(fromDay) + 7) % 7);
   if (timing.cadence === 'biweekly') {
-    // Fortnights count from the first anchor weekday on or after creation.
-    const created = zonedDay(new Date(timing.createdAt).getTime(), timeZone);
-    const first = addDays(created, (anchor - weekday(created) + 7) % 7);
+    // Fortnights count from the first firing after creation: the anchor weekday on or after the day it was
+    // created, a week later when it was created on that weekday after its hour.
+    const createdAt = new Date(timing.createdAt).getTime();
+    const created = zonedDay(createdAt, timeZone);
+    let first = addDays(created, (anchor - weekday(created) + 7) % 7);
+    if (zonedInstant(first, timing.at, timeZone).getTime() <= createdAt) first = addDays(first, 7);
     const weeks = Math.round((Date.parse(day) - Date.parse(first)) / (7 * 86_400_000));
     if (weeks % 2 !== 0) day = addDays(day, 7);
   }
@@ -141,7 +144,8 @@ export function nextRunAt(timing: ScheduleTiming, after: number, timeZone: strin
     const instant = zonedInstant(day, timing.at, timeZone);
     if (instant.getTime() > after) return instant;
   }
-  return new Date(after + 86_400_000);
+  // Every cadence has a day within its first steps.
+  throw new Error(`No ${timing.cadence} firing found after ${new Date(after).toISOString()}`);
 }
 
 /** The scheduled local day one cadence before `day`. */

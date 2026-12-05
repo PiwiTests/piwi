@@ -322,7 +322,7 @@ A new table in both `schema.sqlite.ts` and `schema.pg.ts`, migrations generated 
 | `total_tests`, `passed_tests`, `failed_tests`, `skipped_tests`, `did_not_run_tests`, `flaky_tests` | sums over the cell's runs |
 | `max_total_tests` | suite size proxy |
 | `duration_ms`, `duration_runs` | the duration sum and the number of runs that have a duration; an average divides one by the other, so a run without one (interrupted, imported) does not pull it down |
-| `avg_test_duration_sum_ms`, `p90_test_duration_sum_ms`, `test_duration_runs` | the test duration sums and the number of runs with measured test durations, their divisor |
+| `p90_test_duration_sum_ms`, `test_duration_runs` | the sum of the runs' p90 test durations and the number of runs with measured test durations, its divisor |
 | `wait_ms`, `failed_exec_ms` | from `test_runs_cases` (`wastedTimeMs`, failed-attempt durations) |
 | `new_regressions`, `new_flaky` | from `test_runs_cases` |
 | `computed_at` | timestamp |

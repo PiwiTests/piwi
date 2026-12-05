@@ -187,6 +187,12 @@ export async function collectReportBundle(db: DrizzleDB, opts: CollectReportOpti
         continue;
       }
       if (widget.type === 'verdict') verdict = data as AnalyticsVerdict;
+      // An empty table or list reads the same in every format and in the app: one sentence.
+      blocks = blocks.map((b) =>
+        (b.kind === 'table' && b.rows.length === 0) || (b.kind === 'list' && b.items.length === 0)
+          ? { kind: 'text' as const, text: s.labels.noData }
+          : b,
+      );
       for (const id of widgetMetrics(widget.type, widget.options)) definitions.add(id);
       if (IDENTITY_WIDGETS.has(widget.type)) identity = true;
       const notes: string[] = [];

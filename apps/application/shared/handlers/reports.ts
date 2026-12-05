@@ -785,6 +785,7 @@ async function storeSnapshot(
       comparisonFrom: bundle.comparison ? new Date(bundle.comparison.from) : null,
       comparisonTo: bundle.comparison ? new Date(bundle.comparison.to) : null,
       bundle,
+      summary: headOf(bundle),
       sizeBytes: new TextEncoder().encode(json).length,
       generatedAt: new Date(bundle.generatedAt),
     })
@@ -1173,11 +1174,19 @@ export function canReadSnapshot(projectIds: unknown, access: ProjectAccess): boo
 /** Snapshots read per page while looking for the ones a reader may open. */
 const SNAPSHOT_SCAN = 200;
 
+/**
+ * A report's delivery rows are queued in the firing that stores its snapshot,
+ * within minutes of the time the report was generated: the rows of these
+ * snapshots lie between the oldest's time and an hour after the newest's.
+ */
+const DELIVERY_QUEUE_WINDOW_MS = 60 * 60 * 1000;
+
 async function deliveriesFor(
   db: DrizzleDB,
-  snapshotIds: number[],
-  since: Date,
+  snapshots: Array<{ id: number; generatedAt: Date }>,
 ): Promise<Map<number, ReportDeliveryView[]>> {
+  const snapshotIds = snapshots.map((s) => s.id);
+  const times = snapshots.map((s) => new Date(s.generatedAt).getTime());
   const out = new Map<number, ReportDeliveryView[]>();
   if (snapshotIds.length === 0) return out;
   const wanted = new Set(snapshotIds);
@@ -1185,7 +1194,13 @@ async function deliveriesFor(
     .select({ d: notificationDeliveries, name: notificationChannels.name, type: notificationChannels.type })
     .from(notificationDeliveries)
     .innerJoin(notificationChannels, eq(notificationDeliveries.channelId, notificationChannels.id))
-    .where(and(eq(notificationDeliveries.event, REPORT_READY_EVENT), gte(notificationDeliveries.createdAt, since)));
+    .where(
+      and(
+        eq(notificationDeliveries.event, REPORT_READY_EVENT),
+        gte(notificationDeliveries.createdAt, new Date(Math.min(...times) - 60_000)),
+        lte(notificationDeliveries.createdAt, new Date(Math.max(...times) + DELIVERY_QUEUE_WINDOW_MS)),
+      ),
+    );
   for (const { d, name, type } of rows) {
     const snapshotId = (d.payload as ReportReadyPayload | null)?.snapshotId;
     if (!snapshotId || !wanted.has(snapshotId)) continue;
@@ -1203,40 +1218,75 @@ async function deliveriesFor(
   return out;
 }
 
+/** What the snapshot list shows of a report, stored beside its bundle so the list never reads one. */
+type ReportSnapshotHead = Pick<ReportSnapshotSummary, 'title' | 'scopeText' | 'period' | 'verdict'>;
+
+function headOf(bundle: ReportBundle): ReportSnapshotHead {
+  return { title: bundle.title, scopeText: bundle.scopeText, period: bundle.period, verdict: bundle.verdict };
+}
+
+/** A snapshot row's columns, without its bundle. */
+const SNAPSHOT_COLUMNS = {
+  id: reportSnapshots.id,
+  scheduleId: reportSnapshots.scheduleId,
+  dashboardRef: reportSnapshots.dashboardRef,
+  dashboardName: reportSnapshots.dashboardName,
+  summary: reportSnapshots.summary,
+  generatedAt: reportSnapshots.generatedAt,
+  sizeBytes: reportSnapshots.sizeBytes,
+};
+
 function summaryOf(
-  row: typeof reportSnapshots.$inferSelect,
+  row: {
+    id: number;
+    scheduleId: number | null;
+    dashboardRef: string;
+    dashboardName: string;
+    generatedAt: Date;
+    sizeBytes: number;
+  },
+  head: ReportSnapshotHead,
   scheduleName: string | null,
   deliveries: ReportDeliveryView[],
-): ReportSnapshotView {
-  const bundle = row.bundle as ReportBundle;
+): ReportSnapshotSummary {
   return {
     id: row.id,
-    title: bundle.title,
+    ...head,
     scheduleId: row.scheduleId ?? null,
     scheduleName,
     dashboardRef: row.dashboardRef,
     dashboardName: row.dashboardName,
-    scopeText: bundle.scopeText,
-    period: bundle.period,
-    verdict: bundle.verdict,
     generatedAt: iso(row.generatedAt)!,
     sizeBytes: row.sizeBytes,
     deliveries,
-    bundle,
   };
 }
 
-/** The snapshots a reader can open, newest first, with how each was delivered. */
+/** Snapshots on one page of the list, at most. */
+export const SNAPSHOT_PAGE_MAX = 100;
+
+/**
+ * The snapshots a reader can open, newest first, with how each was delivered;
+ * `before` (a snapshot id) starts after that snapshot, for the next page.
+ */
 export async function listReportSnapshots(
   db: DrizzleDB,
   access: ProjectAccess,
-  opts: { limit?: number; scheduleId?: number } = {},
+  opts: { limit?: number; scheduleId?: number; before?: number } = {},
 ): Promise<ReportSnapshotSummary[]> {
-  const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
+  const limit = Math.min(SNAPSHOT_PAGE_MAX, Math.max(1, opts.limit ?? 50));
   // Page through the snapshots, newest first, until `limit` of them are readable: the latest ones may all
   // cover projects this reader cannot open (a global schedule's), and their own snapshots come after.
   const ids: number[] = [];
   let cursor: { generatedAt: Date; id: number } | null = null;
+  if (opts.before) {
+    const [start] = await db
+      .select({ id: reportSnapshots.id, generatedAt: reportSnapshots.generatedAt })
+      .from(reportSnapshots)
+      .where(eq(reportSnapshots.id, opts.before));
+    if (!start) return [];
+    cursor = start;
+  }
   while (ids.length < limit) {
     const page: Array<{ id: number; generatedAt: Date; projectIds: unknown }> = await db
       .select({
@@ -1266,22 +1316,55 @@ export async function listReportSnapshots(
   if (ids.length === 0) return [];
   const wanted = ids.slice(0, limit);
   const readable = await db
-    .select({ s: reportSnapshots, scheduleName: reportSchedules.name })
+    .select({ s: SNAPSHOT_COLUMNS, scheduleName: reportSchedules.name })
     .from(reportSnapshots)
     .leftJoin(reportSchedules, eq(reportSnapshots.scheduleId, reportSchedules.id))
     .where(inArray(reportSnapshots.id, wanted))
     .orderBy(desc(reportSnapshots.generatedAt), desc(reportSnapshots.id));
   if (readable.length === 0) return [];
-  const oldest = readable[readable.length - 1]!.s.generatedAt;
+  // A snapshot stored without its head reads it from its bundle.
+  const headless = readable.filter((r) => !r.s.summary).map((r) => r.s.id);
+  const heads = new Map<number, ReportSnapshotHead>();
+  if (headless.length > 0) {
+    const bundles = await db
+      .select({ id: reportSnapshots.id, bundle: reportSnapshots.bundle })
+      .from(reportSnapshots)
+      .where(inArray(reportSnapshots.id, headless));
+    for (const b of bundles) heads.set(b.id, headOf(b.bundle as ReportBundle));
+  }
   const deliveries = await deliveriesFor(
     db,
-    readable.map((r) => r.s.id),
-    new Date(new Date(oldest).getTime() - 60_000),
+    readable.map((r) => r.s),
   );
-  return readable.map((r) => {
-    const { bundle: _bundle, ...summary } = summaryOf(r.s, r.scheduleName ?? null, deliveries.get(r.s.id) ?? []);
-    return summary;
+  return readable.map((r) =>
+    summaryOf(
+      r.s,
+      (r.s.summary as ReportSnapshotHead | null) ?? heads.get(r.s.id)!,
+      r.scheduleName ?? null,
+      deliveries.get(r.s.id) ?? [],
+    ),
+  );
+}
+
+export interface ReportSnapshotPage {
+  items: ReportSnapshotSummary[];
+  /** The `before` that reads the next page, or null on the last one. */
+  nextBefore: number | null;
+}
+
+/** One page of `listReportSnapshots`, as the API serves it. */
+export async function listReportSnapshotPage(
+  db: DrizzleDB,
+  access: ProjectAccess,
+  query: { limit?: unknown; scheduleId?: unknown; before?: unknown },
+): Promise<ReportSnapshotPage> {
+  const limit = Math.min(SNAPSHOT_PAGE_MAX, Math.max(1, Number(query.limit) || 50));
+  const items = await listReportSnapshots(db, access, {
+    limit,
+    scheduleId: Number(query.scheduleId) || undefined,
+    before: Number(query.before) || undefined,
   });
+  return { items, nextBefore: items.length === limit ? items[items.length - 1]!.id : null };
 }
 
 /** One snapshot with its bundle; 404 when missing, 403 when it covers a project the reader cannot open. */
@@ -1295,8 +1378,9 @@ export async function getReportSnapshot(db: DrizzleDB, id: number, access: Proje
   if (!canReadSnapshot(row.s.projectIds, access)) {
     throw new ReportScheduleError(403, 'This quality report covers a project you cannot open');
   }
-  const deliveries = await deliveriesFor(db, [id], new Date(new Date(row.s.generatedAt).getTime() - 60_000));
-  return summaryOf(row.s, row.scheduleName ?? null, deliveries.get(id) ?? []);
+  const deliveries = await deliveriesFor(db, [row.s]);
+  const bundle = row.s.bundle as ReportBundle;
+  return { ...summaryOf(row.s, headOf(bundle), row.scheduleName ?? null, deliveries.get(id) ?? []), bundle };
 }
 
 /** A snapshot's bundle and projects for a delivery, with no access check (the schedule's access applied at generation). */

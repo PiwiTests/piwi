@@ -33,3 +33,13 @@ test('a widget that throws leaves a note in its place, and the rest of the repor
   expect(widgets.find((w) => w.type === 'stats')!.blocks[0]!.kind).toBe('stats');
   expect(logged).toHaveBeenCalledWith('[reports] Widget changes (insights) failed:', 'boom');
 });
+
+test('an empty table or list becomes the same sentence in every format', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const bundle = await collectReportBundle(db as any, { dashboard: 'engineering', scope: parseAnalyticsScope({}) });
+  const blocks = reportWidgets(bundle).flatMap((w) => w.blocks);
+  expect(
+    blocks.filter((b) => (b.kind === 'table' && b.rows.length === 0) || (b.kind === 'list' && b.items.length === 0)),
+  ).toEqual([]);
+  expect(blocks).toContainEqual({ kind: 'text', text: 'Nothing to show for this period.' });
+});

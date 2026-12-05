@@ -96,6 +96,9 @@ const language = ref<'auto' | ReportLanguage>('auto');
 const channelIds = ref<number[]>([]);
 const includeShareLink = ref(false);
 const includeNarrative = ref(false);
+// With no AI model configured the switch is left out, unless the schedule has it on, so it can be turned off.
+const { aiStatus } = useAiStatus();
+const offersNarrative = computed(() => demoMode || aiStatus.value?.configured !== false || includeNarrative.value);
 const global = ref(false);
 const owner = ref<string | undefined>(undefined);
 const filters = ref<Record<string, string>>({});
@@ -537,7 +540,7 @@ async function save() {
             </div>
           </UFormField>
 
-          <UFormField data-tour="schedule-narrative">
+          <UFormField v-if="offersNarrative" data-tour="schedule-narrative">
             <template #label>
               <span class="inline-flex items-center gap-1">AI narrative <HelpHint topic="reports.narrative" /></span>
             </template>

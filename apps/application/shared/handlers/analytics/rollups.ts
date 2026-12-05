@@ -36,9 +36,8 @@ export interface RollupTotals {
   durationMs: number;
   /** Runs with a duration: the divisor of `durationMs`, since a run without one (interrupted, imported) adds 0. */
   durationRuns: number;
-  avgTestDurationSumMs: number;
   p90TestDurationSumMs: number;
-  /** Runs with measured test durations: the divisor of the two test duration sums. */
+  /** Runs with measured test durations: the divisor of the test duration sum. */
   testDurationRuns: number;
   waitMs: number;
   failedExecMs: number;
@@ -58,7 +57,6 @@ const SUMMED_FIELDS = [
   'flakyTests',
   'durationMs',
   'durationRuns',
-  'avgTestDurationSumMs',
   'p90TestDurationSumMs',
   'testDurationRuns',
   'waitMs',
@@ -81,7 +79,6 @@ export function emptyRollupTotals(): RollupTotals {
     maxTotalTests: 0,
     durationMs: 0,
     durationRuns: 0,
-    avgTestDurationSumMs: 0,
     p90TestDurationSumMs: 0,
     testDurationRuns: 0,
     waitMs: 0,
@@ -135,7 +132,6 @@ interface RawRun {
   skippedTests: number | null;
   didNotRunTests: number | null;
   flakyTests: number | null;
-  avgTestDuration: number | null;
   p90TestDuration: number | null;
 }
 
@@ -154,7 +150,6 @@ const RAW_RUN_FIELDS = {
   skippedTests: testRuns.skippedTests,
   didNotRunTests: testRuns.didNotRunTests,
   flakyTests: testRuns.flakyTests,
-  avgTestDuration: testRuns.avgTestDuration,
   p90TestDuration: testRuns.p90TestDuration,
 };
 
@@ -240,7 +235,6 @@ async function aggregateRuns(db: DrizzleDB, runs: RawRun[]) {
       t.durationRuns += 1;
     }
     if (run.p90TestDuration != null && run.p90TestDuration > 0) {
-      t.avgTestDurationSumMs += run.avgTestDuration ?? 0;
       t.p90TestDurationSumMs += run.p90TestDuration;
       t.testDurationRuns += 1;
     }

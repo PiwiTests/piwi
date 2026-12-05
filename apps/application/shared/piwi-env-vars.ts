@@ -397,7 +397,7 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_RETENTION_NOTIFICATION_DAYS: {
     description:
-      "Days to keep sent/failed notification outbox rows before the nightly sweep prunes them (default 30; 0 keeps them forever). Settled auto-heal and integration actions, the agents' write log and run requests that ended or expired follow the same horizon.",
+      "Days to keep sent/failed notification outbox rows before the nightly sweep prunes them (default 30; 0 keeps them forever). Settled auto-heal and integration actions, the agents' write log and run requests that ended or expired follow the same horizon; a quality report's delivery rows follow `PIWI_RETENTION_REPORT_DAYS`.",
     category: 'database',
     type: 'number',
     default: '30',
@@ -405,7 +405,7 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_RETENTION_REPORT_DAYS: {
     description:
-      'Days to keep report snapshots (the stored quality reports on the Quality reports page) before the nightly sweep prunes them (default 365; 0 keeps them forever).',
+      'Days to keep report snapshots (the stored quality reports on the Quality reports page) before the nightly sweep prunes them, with the record of how each was delivered (default 365; 0 keeps them forever).',
     category: 'database',
     type: 'number',
     default: '365',

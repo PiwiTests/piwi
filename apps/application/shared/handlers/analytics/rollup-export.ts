@@ -37,7 +37,6 @@ export const ROLLUP_EXPORT_COLUMNS = [
   'maxTotalTests',
   'durationMs',
   'durationRuns',
-  'avgTestDurationSumMs',
   'p90TestDurationSumMs',
   'testDurationRuns',
   'waitMs',

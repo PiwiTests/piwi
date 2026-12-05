@@ -81,6 +81,17 @@ describe('nextRunAt', () => {
     expect(nextRunAt(timing, Date.parse('2026-06-15T12:00:00Z'), 'UTC').toISOString()).toBe('2026-06-22T08:00:00.000Z');
   });
 
+  it('fires a biweekly schedule created on its weekday after its hour the next week, as a weekly one would', () => {
+    const createdAt = Date.parse('2026-06-08T10:00:00Z'); // a Monday, after 08:00
+    const timing: ScheduleTiming = { cadence: 'biweekly', anchor: 1, at: '08:00', createdAt };
+    const first = nextRunAt(timing, createdAt, 'UTC');
+    expect(first.toISOString()).toBe('2026-06-15T08:00:00.000Z');
+    expect(nextRunAt(timing, first.getTime(), 'UTC').toISOString()).toBe('2026-06-29T08:00:00.000Z');
+    // Created before its hour, it fires the same day.
+    const early = { ...timing, createdAt: Date.parse('2026-06-08T07:00:00Z') };
+    expect(nextRunAt(early, early.createdAt, 'UTC').toISOString()).toBe('2026-06-08T08:00:00.000Z');
+  });
+
   it('fires monthly on the anchor day, the next month once it has passed', () => {
     const timing: ScheduleTiming = { cadence: 'monthly', anchor: 1, at: '07:00', createdAt: created };
     expect(nextRunAt(timing, Date.parse('2026-01-15T00:00:00Z'), 'UTC').toISOString()).toBe('2026-02-01T07:00:00.000Z');

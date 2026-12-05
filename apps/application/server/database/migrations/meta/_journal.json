@@ -1429,6 +1429,20 @@
       "when": 1796493571246,
       "tag": "0203_report_schedule_failures",
       "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "6",
+      "when": 1796494387752,
+      "tag": "0204_report_snapshot_summary",
+      "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "6",
+      "when": 1796494950625,
+      "tag": "0205_drop_rollup_avg_test_duration",
+      "breakpoints": true
     }
   ]
 }

@@ -13,6 +13,10 @@ const {
   server: false,
   lazy: true,
 });
+// The snapshot loads in the browser, so a missing or forbidden one shows the error page once its answer comes.
+watch(error, (e) => {
+  if (e) showPageLoadError(e, 'quality report');
+});
 // The server renders before the client-only fetch starts (`idle`), so idle reads as loading too.
 const loading = computed(() => status.value === 'idle' || status.value === 'pending');
 
@@ -90,7 +94,6 @@ const deliveryLine = computed(() => {
 
     <template #body>
       <LoadingState v-if="loading && !snapshot" />
-      <ErrorState v-else-if="error" :text="`Couldn't open this quality report: ${errorMessage(error)}`" />
       <div v-else-if="snapshot" class="max-w-4xl space-y-4" data-shot="report-snapshot">
         <dl class="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1">
           <dt class="text-xs font-medium text-muted">Generated</dt>

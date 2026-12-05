@@ -223,11 +223,7 @@ const TITLES: Record<string, string> = {
   Date: 'Date',
   Test: 'Test',
   Change: 'Évolution',
-  Average: 'Moyenne',
   Timeout: 'Délai d’expiration',
-  Suggested: 'Suggéré',
-  Selection: 'Sélection',
-  Warnings: 'Avertissements',
   Flaky: 'Instables',
   // The dimensions a metric is broken down by
   Project: 'Projet',
@@ -242,7 +238,6 @@ const TITLES: Record<string, string> = {
   'Error type': 'Type d’erreur',
   'Failure cluster status': 'Statut du groupe d’échecs',
   Assignee: 'Attribuée à',
-  'Gap class': 'Classe de lacune',
   // The groups of a breakdown that Piwi names (the others are names from the data)
   Other: 'Autres',
   None: 'Aucun',

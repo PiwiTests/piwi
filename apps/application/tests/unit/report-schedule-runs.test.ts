@@ -758,6 +758,18 @@ describe('who may do what', () => {
     const listed = await reports.listReportSnapshots(db as any, new Set([1]), { limit: 10 });
     expect(listed.map((s) => s.id)).toEqual([own!.id]);
     expect(await reports.listReportSnapshots(db as any, 'all', { limit: 10 })).toHaveLength(10);
+
+    // Pages follow each other with no gap or repeat; a snapshot stored without a head reads it from its bundle.
+    await db.update(schema.reportSnapshots).set({ summary: null }).where(eq(schema.reportSnapshots.id, own!.id));
+    const first = await reports.listReportSnapshotPage(db as any, 'all', { limit: '100' });
+    const second = await reports.listReportSnapshotPage(db as any, 'all', { limit: '100', before: first.nextBefore });
+    const third = await reports.listReportSnapshotPage(db as any, 'all', { limit: '100', before: second.nextBefore });
+    const ids = [...first.items, ...second.items, ...third.items].map((s) => s.id);
+    expect(ids).toHaveLength(252);
+    expect(new Set(ids).size).toBe(252);
+    expect(third.nextBefore).toBeNull();
+    expect(third.items.at(-1)!.id).toBe(own!.id);
+    expect(third.items.at(-1)!.title).toBe(first.items[0]!.title);
     // A snapshot with no project list covers every project.
     expect(reports.canReadSnapshot(null, new Set([1]))).toBe(false);
     expect(reports.canReadSnapshot(null, 'all')).toBe(true);

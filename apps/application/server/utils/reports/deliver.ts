@@ -15,15 +15,14 @@ import { firstTrendBlock, reportDigest } from '#shared/reports/digest';
 import { isEmailConfigured, renderQualityReportEmail, sendEmail, type EmailAttachment } from '../email';
 import { snapshotChartPng } from './chart-png';
 import { slackEscape } from '../notifications/slack';
-
-const siteBase = () => process.env.PIWI_SITE_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+import { siteBaseUrl } from '../site-url';
 
 /** Slack caps a section's fields at ten and its text at 3000 characters. */
 const SLACK_FIELDS = 10;
 const SLACK_TEXT_MAX = 2900;
 
 export function snapshotUrl(snapshotId: number): string {
-  return `${siteBase()}/reports/${snapshotId}`;
+  return `${siteBaseUrl()}/reports/${snapshotId}`;
 }
 
 export async function loadReportForDelivery(
@@ -60,6 +59,9 @@ export async function sendReportEmail(
   await sendEmail({ to, subject, html, text, attachments });
 }
 
+/** An address on this machine, which Slack cannot fetch an image from. */
+const LOCAL_ADDRESS = /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]*\.localhost)(:\d+)?(\/|$)/i;
+
 const clip = (text: string) => (text.length > SLACK_TEXT_MAX ? `${text.slice(0, SLACK_TEXT_MAX)}…` : text);
 
 /**
@@ -68,7 +70,8 @@ const clip = (text: string) => (text.length > SLACK_TEXT_MAX ? `${text.slice(0, 
  * the snapshot. With a share link the trend is an image block over
  * the link's `chart.png` (an incoming webhook cannot upload a file, and the
  * image needs a public address) and a second button opens the report without
- * an account; without one the trend is a text sparkline.
+ * an account; without one, or when the link names this machine (no
+ * `PIWI_SITE_URL`), the trend is a text sparkline.
  */
 export function reportSlackMessage(
   bundle: ReportBundle,
@@ -97,16 +100,16 @@ export function reportSlackMessage(
   }
   const trend = digest.trend;
   const line = trend?.series[0];
-  if (trend && line && shareUrl) {
+  if (trend && line && shareUrl && !LOCAL_ADDRESS.test(shareUrl)) {
     const summary = trend.summary ?? line.label;
-    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: slackEscape(summary) } });
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: clip(slackEscape(summary)) } });
     blocks.push({ type: 'image', image_url: `${shareUrl}/chart.png`, alt_text: clip(summary).slice(0, 2000) });
   } else if (trend && line) {
     const spark = sparkline(line.points);
     if (spark) {
       blocks.push({
         type: 'section',
-        text: { type: 'mrkdwn', text: `${slackEscape(trend.summary ?? line.label)}\n\`${spark}\`` },
+        text: { type: 'mrkdwn', text: clip(`${slackEscape(trend.summary ?? line.label)}\n\`${spark}\``) },
       });
     }
   }

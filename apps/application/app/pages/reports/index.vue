@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ReportScheduleView, ReportSnapshotSummary } from '#shared/handlers/reports';
+import type { ReportScheduleView, ReportSnapshotPage, ReportSnapshotSummary } from '#shared/handlers/reports';
 
 useHead({ title: 'Quality reports - Piwi' });
 
@@ -15,11 +15,36 @@ const {
   status: snapshotsStatus,
   error: snapshotsError,
   refresh: refreshSnapshots,
-} = await useFetch<{ items: ReportSnapshotSummary[] }>('/api/reports/snapshots', {
+} = await useFetch<ReportSnapshotPage>('/api/reports/snapshots', {
   server: false,
   lazy: true,
-  default: () => ({ items: [] }),
+  default: () => ({ items: [], nextBefore: null }),
 });
+
+// Older pages, read on demand; a refresh of the first page starts the list over.
+const olderSnapshots = ref<ReportSnapshotSummary[]>([]);
+const olderBefore = ref<number | null>(null);
+const loadingOlder = ref(false);
+watch(snapshots, () => {
+  olderSnapshots.value = [];
+  olderBefore.value = null;
+});
+const allSnapshots = computed(() => [...snapshots.value.items, ...olderSnapshots.value]);
+const nextBefore = computed(() => (olderSnapshots.value.length > 0 ? olderBefore.value : snapshots.value.nextBefore));
+
+async function showOlderSnapshots() {
+  if (!nextBefore.value) return;
+  loadingOlder.value = true;
+  try {
+    const page = await $fetch<ReportSnapshotPage>('/api/reports/snapshots', { query: { before: nextBefore.value } });
+    olderSnapshots.value = [...olderSnapshots.value, ...page.items];
+    olderBefore.value = page.nextBefore;
+  } catch (err) {
+    useToast().add({ title: `Couldn't load older snapshots: ${errorMessage(err)}`, color: 'error' });
+  } finally {
+    loadingOlder.value = false;
+  }
+}
 
 const {
   data: schedules,
@@ -100,7 +125,7 @@ useViewScroll(() => dashboardPanelBody('reports'));
         <SectionCard
           icon="i-lucide-files"
           title="Report snapshots"
-          :count="snapshots.items.length || undefined"
+          :count="allSnapshots.length || undefined"
           subtitle="Every quality report generated, kept with its numbers as they were."
           help="reports.snapshots"
           data-tour="report-snapshots"
@@ -115,7 +140,22 @@ useViewScroll(() => dashboardPanelBody('reports'));
             icon="i-lucide-file-chart-column"
             text="No quality report kept yet. A schedule keeps one each time it fires; Run now keeps one straight away."
           />
-          <SnapshotList v-else :snapshots="snapshots.items" />
+          <template v-else>
+            <SnapshotList :snapshots="allSnapshots" />
+            <div v-if="nextBefore" class="flex justify-center pt-3">
+              <UButton
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-chevrons-down"
+                :loading="loadingOlder"
+                data-testid="snapshots-show-older"
+                @click="showOlderSnapshots"
+              >
+                Show older
+              </UButton>
+            </div>
+          </template>
         </SectionCard>
 
         <SectionCard

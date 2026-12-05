@@ -2403,7 +2403,6 @@ export const analyticsDailyRollups = pgTable(
     flakyTests: integer('flaky_tests').notNull().default(0),
     maxTotalTests: integer('max_total_tests').notNull().default(0),
     durationMs: bigint('duration_ms', { mode: 'number' }).notNull().default(0),
-    avgTestDurationSumMs: bigint('avg_test_duration_sum_ms', { mode: 'number' }).notNull().default(0),
     p90TestDurationSumMs: bigint('p90_test_duration_sum_ms', { mode: 'number' }).notNull().default(0),
     durationRuns: integer('duration_runs').notNull().default(0), // runs with a duration: divides duration_ms
     testDurationRuns: integer('test_duration_runs').notNull().default(0), // runs with test durations: divides the two sums
@@ -2687,6 +2686,7 @@ export const reportSnapshots = pgTable(
     comparisonFrom: timestamp('comparison_from', { mode: 'date' }),
     comparisonTo: timestamp('comparison_to', { mode: 'date' }),
     bundle: jsonb('bundle').notNull(), // ReportBundle
+    summary: jsonb('summary'), // ReportSnapshotHead: what the list shows, without reading the bundle
     sizeBytes: integer('size_bytes').notNull().default(0),
     generatedAt: timestamp('generated_at', { mode: 'date' })
       .notNull()

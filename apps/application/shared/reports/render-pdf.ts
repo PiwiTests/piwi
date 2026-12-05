@@ -8,7 +8,7 @@
  * Standard PDF fonts encode Windows-1252 only; every string goes through the
  * export's `winAnsiSafe` so a character a test title carries cannot throw.
  */
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { roundedPath, tint, winAnsiSafe } from '#shared/export/render-pdf';
 import { drawPiwiCredit, PDF_CREDIT_HEIGHT } from '#shared/brand';
 import { STATUS_COLORS, PASS_RATE_COLORS, hexToRgb } from '#shared/status-colors';
@@ -52,11 +52,12 @@ const PAGE_W = 595.28;
 const PAGE_H = 841.89;
 const MARGIN = 48;
 const WIDTH = PAGE_W - MARGIN * 2;
+/** Lines a table cell wraps to before its text is clipped. */
+const TABLE_CELL_LINES = 3;
 
 class Layout {
   page!: PDFPage;
   y = 0;
-  pages = 0;
 
   constructor(
     readonly doc: PDFDocument,
@@ -69,7 +70,6 @@ class Layout {
   newPage() {
     this.page = this.doc.addPage([PAGE_W, PAGE_H]);
     this.y = PAGE_H - MARGIN;
-    this.pages++;
   }
 
   /** Start a new page when fewer than `height` points remain. */
@@ -91,6 +91,28 @@ class Layout {
     }
     if (line) lines.push(line);
     return lines;
+  }
+
+  /** Make a rectangle of the page, `top` down `h` points, open a web address on a click. */
+  link(x: number, top: number, w: number, h: number, url: string | null | undefined) {
+    if (!url || !/^https?:\/\//.test(url)) return;
+    const annot = this.doc.context.register(
+      this.doc.context.obj({
+        Type: 'Annot',
+        Subtype: 'Link',
+        Rect: [x, top - h, x + w, top],
+        Border: [0, 0, 0],
+        A: { Type: 'Action', S: 'URI', URI: PDFString.of(url) },
+      }),
+    );
+    this.page.node.addAnnot(annot);
+  }
+
+  /** Wrapped text, at most `max` lines, the last one clipped with an ellipsis when more remained. */
+  lines(text: string, size: number, width: number, max: number, font = this.font): string[] {
+    const all = this.wrap(text, size, width, font).map((line) => this.fit(line, size, width, font));
+    if (all.length <= max) return all;
+    return [...all.slice(0, max - 1), this.fit(all.slice(max - 1).join(' '), size, width, font)];
   }
 
   /** Clip a string to a width, ending with an ellipsis. */
@@ -304,42 +326,54 @@ function drawTable(l: Layout, block: Extract<ReportBlock, { kind: 'table' }>) {
   const first = cols === 1 ? WIDTH : Math.max(WIDTH * 0.35, WIDTH - (cols - 1) * 95);
   const rest = cols === 1 ? 0 : (WIDTH - first) / (cols - 1);
   const widths = block.columns.map((_, i) => (i === 0 ? first : rest));
-  const rowH = 16;
-  const drawRow = (cells: string[], font: PDFFont, color: Color, size: number, header: boolean) => {
-    l.ensure(rowH);
-    if (header) l.page.drawRectangle({ x: MARGIN, y: l.y - rowH, width: WIDTH, height: rowH, color: CARD });
+  const header = block.columns.map((c) => c.label.toUpperCase());
+  // A row's height follows its tallest cell, wrapped to at most three lines.
+  const drawRow = (
+    cells: string[],
+    font: PDFFont,
+    color: Color,
+    size: number,
+    isHeader: boolean,
+    link?: string | null,
+  ) => {
+    const lines = cells.map((cell, i) => l.lines(cell, size, widths[i]! - 10, TABLE_CELL_LINES, font));
+    const lineH = size + 3;
+    const rowH = Math.max(16, Math.max(1, ...lines.map((c) => c.length)) * lineH + 6);
+    if (l.y - rowH < MARGIN + 16) {
+      l.newPage();
+      // The header comes again at the top of each page the table continues on.
+      if (!isHeader) drawRow(header, l.bold, FAINT, 6.5, true);
+    }
+    if (isHeader) l.page.drawRectangle({ x: MARGIN, y: l.y - rowH, width: WIDTH, height: rowH, color: CARD });
     let x = MARGIN;
-    cells.forEach((cell, i) => {
-      const w = widths[i]! - 10;
-      const text = l.fit(header ? cell.toUpperCase() : cell, size, w, font);
+    lines.forEach((cellLines, i) => {
       const right = block.columns[i]!.align === 'right';
-      const tx = right ? x + widths[i]! - 5 - font.widthOfTextAtSize(text, size) : x + 5;
-      l.page.drawText(text, { x: tx, y: l.y - 11, size, font, color });
+      cellLines.forEach((text, j) => {
+        const tx = right ? x + widths[i]! - 5 - font.widthOfTextAtSize(text, size) : x + 5;
+        l.page.drawText(text, { x: tx, y: l.y - 11 - j * lineH, size, font, color });
+      });
       x += widths[i]!;
     });
+    l.link(MARGIN, l.y, WIDTH, rowH, link);
     l.page.drawLine({
       start: { x: MARGIN, y: l.y - rowH },
       end: { x: MARGIN + WIDTH, y: l.y - rowH },
-      thickness: header ? 0.6 : 0.4,
+      thickness: isHeader ? 0.6 : 0.4,
       color: LINE,
     });
     l.y -= rowH;
   };
-  drawRow(
-    block.columns.map((c) => c.label),
-    l.bold,
-    FAINT,
-    6.5,
-    true,
-  );
-  for (const row of block.rows)
+  drawRow(header, l.bold, FAINT, 6.5, true);
+  for (const row of block.rows) {
     drawRow(
       block.columns.map((c) => row.cells[c.key] ?? ''),
       l.font,
       INK,
       8,
       false,
+      row.link,
     );
+  }
   l.y -= 8;
 }
 
@@ -365,6 +399,7 @@ function drawList(l: Layout, block: Extract<ReportBlock, { kind: 'list' }>) {
     } else {
       l.page.drawCircle({ x: MARGIN + 5, y: top - 5.5, size: 1.8, color: MUTED });
     }
+    l.link(MARGIN, top, WIDTH, height, item.link);
     l.y -= toned ? 3.5 : 1;
     l.paragraph(item.text, { size: 9.5, indent: 12, right: 8, gap: 0 });
     if (item.detail) l.paragraph(item.detail, { size: 8, indent: 12, right: 8, color: MUTED, gap: 0 });
@@ -511,10 +546,12 @@ export async function renderReportPdf(bundle: ReportBundle): Promise<Uint8Array>
     for (const limit of bundle.limits) l.paragraph(limit, { size: 8.5, color: MUTED });
   }
   l.y -= 6;
+  const footerTop = l.y;
   l.paragraph(
     `${f.date(bundle.generatedAt, bundle.timeZone)}${bundle.piwiVersion ? ` · ${bundle.piwiVersion}` : ''}${bundle.sourceUrl ? ` · ${bundle.sourceUrl}` : ''}`,
     { size: 8, color: MUTED },
   );
+  if (l.y < footerTop) l.link(MARGIN, footerTop, WIDTH, footerTop - l.y, bundle.sourceUrl);
   l.y -= 14;
   l.ensure(PDF_CREDIT_HEIGHT);
   drawPiwiCredit(doc, l.page, { x: MARGIN, top: l.y, width: WIDTH, label: L.generatedBy, font });

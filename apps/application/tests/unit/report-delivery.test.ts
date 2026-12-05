@@ -134,6 +134,13 @@ describe('a scheduled report with a share link', () => {
     expect(JSON.stringify(message)).not.toMatch(/[▁▂▃▄▅▆▇█]/);
   });
 
+  it('Slack: a link to this machine, which Slack cannot fetch, sends the sparkline instead of an image', () => {
+    for (const local of ['http://localhost:3000', 'http://127.0.0.1:7494', 'http://piwi.localhost']) {
+      const message = reportSlackMessage(fixtureBundle(), `${local}/reports/7`, `${local}/share/psl_x`) as any;
+      expect(message.blocks.some((b: any) => b.type === 'image')).toBe(false);
+    }
+  });
+
   it('webhook: carries the share link, never the sealed token', () => {
     const body = JSON.parse(
       reportWebhookBody(
