@@ -33,8 +33,8 @@ A linked directory has a guide: read it before editing there.
 - [`apps/showcase/`](apps/showcase/AGENTS.md): one story on every tool together, checked nightly and filmed
 - `packages/core/`: `@piwitests/core`, private, zero-dependency logic shared by the app and the reporter
 - `packages/picker-dom/`: `@piwitests/picker-dom`, the DOM picker overlay (reporter, dashboard, extension)
-- `packages/shards/`: `@piwitests/shards`, FSL, the balanced split of a sharded run's tests (the dashboard, and the
-  reporter at run time without bundling it)
+- `packages/shards/`: `@piwitests/shards`, FSL, the balanced split of a sharded run's tests; never bundled into an
+  MIT package
 - [`packages/reporter/`](packages/reporter/AGENTS.md): `@piwitests/reporter`, the Playwright reporter (tsup bundle)
 - [`packages/editor/`](packages/editor/AGENTS.md): `@piwitests/editor`, the language server both editor clients bundle
 - [`packages/run-ui/`](packages/run-ui/AGENTS.md): `@piwitests/run-ui`, the Nuxt layer the dashboard and Piwi Runner
