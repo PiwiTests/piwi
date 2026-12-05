@@ -89,7 +89,8 @@ reports** page starts an empty one. A Contributor or above on the project, or an
   **AI narrative** adds paragraphs the AI model writes after the verdict, none while the schedule is muted.
 - **Who receives it**: **Send to** lists each channel with its recipient (an address, the Slack or Teams
   channel its webhook posts to, a webhook's host, dashboard tabs) and whose it is: yours, global, or
-  another person's. The schedules on the **Quality reports** page show the same, with each schedule's owner.
+  another person's. The schedules on the **Quality reports** page show the same, with each schedule's owner,
+  and say when nobody opened its last three reports in Piwi or through a share link.
 
 **Run now** sends the last complete period straight away; **Preview**, in the form, shows that report
 before you save, as its email and as the full report, and sends nothing. **Mute** keeps the snapshots
@@ -129,13 +130,6 @@ Reports come in English and French: by default the project's
 [ticket language](./issue-tracking#language) over one project, else the instance locale. Test titles
 and error messages stay as recorded.
 
-## Cost of a CI minute
-
-An administrator can give a CI minute a price in **Settings → Performance**: an amount and an ISO 4217
-currency, such as 0.008 USD. `PIWI_CI_MINUTE_COST` (`"0.008 USD"`) pins it and makes the setting
-read-only. Once set, every wasted-time number is followed by its cost, on the analytics page and in the
-quality report; unset, only minutes show. The cost is one instance-wide value.
-
 ## From CI, an agent or a script
 
 - The [`piwi report`](/reference/cli#report) command prints a report with an API key, so a scheduled CI
@@ -164,3 +158,4 @@ snapshot counts as use, so the capability stays on while one exists: delete them
 - [Dashboards](./dashboards): a page of widgets kept for a team or a screen
 - [Notifications](./notifications): the channels a scheduled report is sent through
 - [Piwi CLI](/reference/cli#report): a report from CI or a script
+- [Slow tests](./slow-tests#cost-of-a-ci-minute): the price of a CI minute, shown beside wasted time

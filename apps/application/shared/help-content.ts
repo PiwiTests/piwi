@@ -1386,7 +1386,7 @@ export const HELP_TOPICS = {
   'settings.ci-cost': {
     title: 'Cost of a CI minute',
     text: 'What one CI minute costs you. When set, wasted CI time is also shown as money in the analytics widgets and quality reports; leave it empty to show minutes only.',
-    doc: 'features/quality-reports#cost-of-a-ci-minute',
+    doc: 'features/slow-tests#cost-of-a-ci-minute',
     envVars: ['PIWI_CI_MINUTE_COST'],
   },
   'settings.timeout-hygiene': {

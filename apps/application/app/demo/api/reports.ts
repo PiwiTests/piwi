@@ -231,15 +231,15 @@ export async function apiCreateReportSnapshot(
 }
 
 /** GET /api/reports/snapshots/:id */
-export async function apiGetReportSnapshot(id: number, access: ProjectAccess) {
-  return demoReport(async () => getReportSnapshot(await getDemoDb(), id, access));
+export async function apiGetReportSnapshot(id: number, access: ProjectAccess, touch = false) {
+  return demoReport(async () => getReportSnapshot(await getDemoDb(), id, access, { touch }));
 }
 
 /** GET /api/reports/snapshots/:id/export */
 export async function apiExportReportSnapshot(id: number, query: URLSearchParams | undefined, access: ProjectAccess) {
   const format = (query?.get('format') ?? 'pdf').toLowerCase();
   if (!isReportFormat(format)) throw demoHttpError(400, `Unsupported format '${format}'`);
-  const snapshot = await apiGetReportSnapshot(id, access);
+  const snapshot = await apiGetReportSnapshot(id, access, true);
   const built = await buildReport(snapshot.bundle, format);
   return new Response(built.bytes as BufferSource, {
     status: 200,

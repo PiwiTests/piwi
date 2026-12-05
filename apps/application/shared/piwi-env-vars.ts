@@ -1596,7 +1596,7 @@ export const PIWI_ENV_VARS = {
     category: 'wasted-time',
     example: '0.008 USD',
     since: '0.39.0',
-    docs: 'features/quality-reports#cost-of-a-ci-minute',
+    docs: 'features/slow-tests#cost-of-a-ci-minute',
   },
 
   // ── Demo / build mode ────────────────────────────────────────────────────

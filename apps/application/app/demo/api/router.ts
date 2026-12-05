@@ -5575,7 +5575,7 @@ routes.push(
   {
     method: 'GET',
     pattern: /^\/api\/reports\/snapshots\/(\d+)$/,
-    handler: (m, _b, _q, ctx) => apiGetReportSnapshot(+m[1]!, ctx?.scope ?? 'all'),
+    handler: (m, _b, _q, ctx) => apiGetReportSnapshot(+m[1]!, ctx?.scope ?? 'all', true),
   },
   {
     method: 'GET',

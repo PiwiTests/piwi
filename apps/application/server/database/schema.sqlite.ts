@@ -2713,6 +2713,7 @@ export const reportSnapshots = sqliteTable(
     comparisonTo: integer('comparison_to', { mode: 'timestamp_ms' }),
     bundle: text('bundle', { mode: 'json' }).notNull(), // ReportBundle
     summary: text('summary', { mode: 'json' }), // ReportSnapshotHead: what the list shows, without reading the bundle
+    viewCount: integer('view_count').notNull().default(0), // opened or downloaded in the dashboard; a share link counts its own
     sizeBytes: integer('size_bytes').notNull().default(0),
     generatedAt: integer('generated_at', { mode: 'timestamp_ms' })
       .notNull()

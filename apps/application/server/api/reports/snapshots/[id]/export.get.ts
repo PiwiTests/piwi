@@ -4,6 +4,7 @@ import { getProjectScope, requireRouteId } from '../../../../utils/project-acces
 import { sanitizeFilename } from '../../../../utils/sanitize-filename';
 import { reportRoute } from '../../../../utils/reports/context';
 import { getReportSnapshot } from '#shared/handlers/reports';
+import { isReadOnly } from '../../../../utils/operator-limits';
 import { buildReport } from '#shared/reports/build';
 import { isReportFormat } from '#shared/reports/types';
 
@@ -33,7 +34,7 @@ export default eventHandler(async (event) => {
   if (!isReportFormat(format)) throw apiError({ statusCode: 400, message: `Unsupported format '${format}'` });
   const db = await getDatabase();
   const snapshot = await reportRoute(async () =>
-    getReportSnapshot(db as any, id, await getProjectScope(db, user as any)),
+    getReportSnapshot(db as any, id, await getProjectScope(db, user as any), { touch: !isReadOnly() }),
   );
   const built = await buildReport(snapshot.bundle, format);
   setResponseHeader(event, 'Content-Type', built.contentType);

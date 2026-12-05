@@ -2687,6 +2687,7 @@ export const reportSnapshots = pgTable(
     comparisonTo: timestamp('comparison_to', { mode: 'date' }),
     bundle: jsonb('bundle').notNull(), // ReportBundle
     summary: jsonb('summary'), // ReportSnapshotHead: what the list shows, without reading the bundle
+    viewCount: integer('view_count').notNull().default(0), // opened or downloaded in the dashboard; a share link counts its own
     sizeBytes: integer('size_bytes').notNull().default(0),
     generatedAt: timestamp('generated_at', { mode: 'date' })
       .notNull()

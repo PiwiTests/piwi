@@ -1464,6 +1464,13 @@
       "when": 1796494953060,
       "tag": "0208_drop_rollup_avg_test_duration",
       "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1796495271015,
+      "tag": "0209_report_snapshot_views",
+      "breakpoints": true
     }
   ]
 }

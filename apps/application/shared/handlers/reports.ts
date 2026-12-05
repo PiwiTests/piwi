@@ -10,7 +10,7 @@
  * targets global channels only; a snapshot is readable by whoever can open
  * every project it covers.
  */
-import { and, desc, eq, gte, inArray, isNotNull, lt, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   analyticsDashboards,
@@ -19,6 +19,7 @@ import {
   projects,
   reportSchedules,
   reportSnapshots,
+  shareLinks,
   testCases,
   users,
 } from '../../server/database/schema';
@@ -55,6 +56,7 @@ import {
   normalizeScheduleTime,
   periodFor,
   previousSchedulePeriod,
+  RECENT_REPORTS,
   REPORT_CADENCES,
   reportDedupeKey,
   SCHEDULE_COMPARISONS,
@@ -244,6 +246,12 @@ export interface ReportScheduleView {
   nextRunAt: string | null;
   /** The latest firing's failure, until one succeeds; `retrying` while its one retry waits, at `nextRunAt`. */
   failure: { message: string; at: string; retrying: boolean } | null;
+  /**
+   * Of its latest reports (at most `RECENT_REPORTS`), how many were opened in
+   * the dashboard or through a share link. A report read in its email or chat
+   * message alone is not seen.
+   */
+  recentReports: { count: number; opened: number };
   createdAt: string;
   updatedAt: string;
   /** Whether the reader may edit, run or delete it. */
@@ -284,10 +292,47 @@ function scheduleChannel(id: number, channel: ReportChannel | undefined, actor: 
   };
 }
 
-/** The names a schedule view shows: its saved dashboard's and its owner's. */
+/** The names a schedule view shows: its saved dashboard's and its owner's; and how its latest reports were read. */
 interface ViewNames {
   dashboards: Map<number, string>;
   users: Map<number, string>;
+  readership: Map<number, { count: number; opened: number }>;
+}
+
+/** How the latest reports of each schedule were read: opened in the dashboard, downloaded, or through a share link. */
+async function scheduleReadership(
+  db: DrizzleDB,
+  rows: ScheduleRow[],
+): Promise<Map<number, { count: number; opened: number }>> {
+  const out = new Map<number, { count: number; opened: number }>();
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return out;
+  const snapshots = await db
+    .select({ id: reportSnapshots.id, scheduleId: reportSnapshots.scheduleId, views: reportSnapshots.viewCount })
+    .from(reportSnapshots)
+    .where(inArray(reportSnapshots.scheduleId, ids))
+    .orderBy(desc(reportSnapshots.generatedAt), desc(reportSnapshots.id));
+  const recent = new Map<number, Array<{ id: number; views: number }>>();
+  for (const s of snapshots) {
+    const list = recent.get(s.scheduleId!) ?? [];
+    if (list.length < RECENT_REPORTS) list.push({ id: s.id, views: s.views });
+    recent.set(s.scheduleId!, list);
+  }
+  const recentIds = [...recent.values()].flat().map((s) => s.id);
+  const shared = new Set<number>();
+  if (recentIds.length > 0) {
+    const links = await db
+      .select({ id: shareLinks.entityId })
+      .from(shareLinks)
+      .where(
+        and(eq(shareLinks.entityKind, 'report'), inArray(shareLinks.entityId, recentIds), gte(shareLinks.viewCount, 1)),
+      );
+    for (const l of links) shared.add(l.id);
+  }
+  for (const [scheduleId, list] of recent) {
+    out.set(scheduleId, { count: list.length, opened: list.filter((s) => s.views > 0 || shared.has(s.id)).length });
+  }
+  return out;
 }
 
 function toView(row: ScheduleRow, channels: ReportChannel[], actor: ReportActor, names: ViewNames): ReportScheduleView {
@@ -332,6 +377,7 @@ function toView(row: ScheduleRow, channels: ReportChannel[], actor: ReportActor,
       row.lastError && row.lastErrorAt
         ? { message: row.lastError, at: iso(row.lastErrorAt)!, retrying: row.pendingRunAt !== null }
         : null,
+    recentReports: names.readership.get(row.id) ?? { count: 0, opened: 0 },
     createdAt: iso(row.createdAt)!,
     updatedAt: iso(row.updatedAt)!,
     canEdit: canEdit(row, actor),
@@ -359,8 +405,12 @@ async function ownerNames(db: DrizzleDB, rows: ScheduleRow[]): Promise<Map<numbe
 }
 
 async function viewNames(db: DrizzleDB, rows: ScheduleRow[]): Promise<ViewNames> {
-  const [dashboards, owners] = await Promise.all([savedDashboardNames(db, rows), ownerNames(db, rows)]);
-  return { dashboards, users: owners };
+  const [dashboards, owners, readership] = await Promise.all([
+    savedDashboardNames(db, rows),
+    ownerNames(db, rows),
+    scheduleReadership(db, rows),
+  ]);
+  return { dashboards, users: owners, readership };
 }
 
 async function viewOf(db: DrizzleDB, row: ScheduleRow, channels: ReportChannel[], actor: ReportActor) {
@@ -1367,8 +1417,17 @@ export async function listReportSnapshotPage(
   return { items, nextBefore: items.length === limit ? items[items.length - 1]!.id : null };
 }
 
-/** One snapshot with its bundle; 404 when missing, 403 when it covers a project the reader cannot open. */
-export async function getReportSnapshot(db: DrizzleDB, id: number, access: ProjectAccess): Promise<ReportSnapshotView> {
+/**
+ * One snapshot with its bundle; 404 when missing, 403 when it covers a project
+ * the reader cannot open. `touch` counts it as opened, for a reader who reads
+ * or downloads it (never a check made on the way to something else).
+ */
+export async function getReportSnapshot(
+  db: DrizzleDB,
+  id: number,
+  access: ProjectAccess,
+  opts: { touch?: boolean } = {},
+): Promise<ReportSnapshotView> {
   const [row] = await db
     .select({ s: reportSnapshots, scheduleName: reportSchedules.name })
     .from(reportSnapshots)
@@ -1377,6 +1436,12 @@ export async function getReportSnapshot(db: DrizzleDB, id: number, access: Proje
   if (!row) throw new ReportScheduleError(404, 'Report snapshot not found');
   if (!canReadSnapshot(row.s.projectIds, access)) {
     throw new ReportScheduleError(403, 'This quality report covers a project you cannot open');
+  }
+  if (opts.touch) {
+    await db
+      .update(reportSnapshots)
+      .set({ viewCount: sql`${reportSnapshots.viewCount} + 1` })
+      .where(eq(reportSnapshots.id, id));
   }
   const deliveries = await deliveriesFor(db, [row.s]);
   const bundle = row.s.bundle as ReportBundle;

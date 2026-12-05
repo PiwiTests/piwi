@@ -736,6 +736,39 @@ describe('who may do what', () => {
     expect((await reports.listReportSnapshots(db as any, new Set([1, 2]))).map((s) => s.id)).toEqual([snapshotId]);
   });
 
+  test('a schedule counts how many of its latest reports were opened, in Piwi or through a share link', async () => {
+    const view = await createWeekly();
+    const fire = async (days: number) =>
+      (
+        await reports.runReportScheduleNow(db as any, view.id, admin, {
+          access: 'all',
+          timeZone: 'UTC',
+          deliver: false,
+          now: NOW + days * DAY_MS,
+        })
+      ).snapshotId;
+    const ids = [await fire(0), await fire(7), await fire(14), await fire(21)];
+    const readership = async () =>
+      (await reports.getReportSchedule(db as any, view.id, admin, await channels())).recentReports;
+    expect(await readership()).toEqual({ count: 3, opened: 0 });
+
+    // Reading the oldest changes nothing: it is not one of the latest three.
+    await reports.getReportSnapshot(db as any, ids[0]!, 'all', { touch: true });
+    // A check on the way to something else is not a read.
+    await reports.getReportSnapshot(db as any, ids[3]!, 'all');
+    expect(await readership()).toEqual({ count: 3, opened: 0 });
+
+    await reports.getReportSnapshot(db as any, ids[3]!, 'all', { touch: true });
+    await db.insert(schema.shareLinks).values({
+      tokenHash: 'readership',
+      tokenPrefix: 'psl_read',
+      entityKind: 'report',
+      entityId: ids[2]!,
+      viewCount: 2,
+    });
+    expect(await readership()).toEqual({ count: 3, opened: 2 });
+  });
+
   test('the list finds the snapshots of a reader behind more than a page of ones they cannot open', async () => {
     const view = await createWeekly();
     const { snapshotId } = await reports.runReportScheduleNow(db as any, view.id, admin, {

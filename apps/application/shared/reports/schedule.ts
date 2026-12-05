@@ -31,6 +31,9 @@ export interface ScheduleTiming {
 }
 
 const AT_PATTERN = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+/** The latest reports of a schedule whose readership it shows. */
+export const RECENT_REPORTS = 3;
+
 const MAX_STEPS = 1000;
 
 /** Normalize `8:05` to `08:05`. */
