@@ -112,9 +112,14 @@ export function rowsFromExecutions(
   return [...rows.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
-/** Sum rows into one totals object per key. */
+/**
+ * Sum rows into one totals object per key. The suite size of a key is each
+ * project's largest run summed over its projects: two projects of 30 and 20
+ * tests make a suite of 50.
+ */
 export function groupRows<K>(rows: RollupDayRow[], keyOf: (row: RollupDayRow) => K | null) {
   const groups = new Map<K, ReturnType<typeof emptyRollupTotals>>();
+  const largestRuns = new Map<K, Map<number, number>>();
   for (const row of rows) {
     const key = keyOf(row);
     if (key === null) continue;
@@ -122,11 +127,16 @@ export function groupRows<K>(rows: RollupDayRow[], keyOf: (row: RollupDayRow) =>
     if (!totals) {
       totals = emptyRollupTotals();
       groups.set(key, totals);
+      largestRuns.set(key, new Map());
     }
     for (const field of Object.keys(totals) as (keyof typeof totals)[]) {
-      if (field === 'maxTotalTests') totals[field] = Math.max(totals[field], row[field]);
-      else totals[field] += row[field];
+      if (field !== 'maxTotalTests') totals[field] += row[field];
     }
+    const perProject = largestRuns.get(key)!;
+    perProject.set(row.projectId, Math.max(perProject.get(row.projectId) ?? 0, row.maxTotalTests));
+  }
+  for (const [key, totals] of groups) {
+    totals.maxTotalTests = [...largestRuns.get(key)!.values()].reduce((sum, n) => sum + n, 0);
   }
   return groups;
 }

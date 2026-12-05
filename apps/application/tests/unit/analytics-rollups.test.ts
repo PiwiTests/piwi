@@ -241,7 +241,10 @@ describe('the rollups agree with the stored runs', () => {
     expect(sum.flakyTests).toBe(counted.reduce((a, r) => a + r.flakyTests, 0));
     expect(sum.durationMs).toBe(counted.reduce((a, r) => a + (r.duration ?? 0), 0));
     expect(sum.passedRuns).toBe(counted.filter((r) => r.status === 'passed').length);
-    expect(sum.maxTotalTests).toBe(Math.max(...counted.map((r) => r.totalTests)));
+    // The suite size sums each project's largest run.
+    const largest = (projectId: number) =>
+      Math.max(0, ...counted.filter((r) => r.projectId === projectId).map((r) => r.totalTests));
+    expect(sum.maxTotalTests).toBe(largest(1) + largest(2));
 
     for (const run of counted.slice(0, 10)) {
       const day = dayKey(run.startTime);
@@ -310,6 +313,23 @@ function pauseAfterRunsRead(target: typeof db, gate: Promise<void>) {
   });
   return { paused, read };
 }
+
+describe('the suite size', () => {
+  test('sums the largest run of each project, whatever the days its runs fall on', () => {
+    const row = (projectId: number, day: string, maxTotalTests: number) => ({
+      ...rollups.emptyRollupTotals(),
+      runs: 1,
+      projectId,
+      day,
+      maxTotalTests,
+    });
+    const grouped = groupRows(
+      [row(1, '2026-11-01', 30), row(1, '2026-11-02', 28), row(2, '2026-11-01', 12), row(2, '2026-11-03', 20)],
+      () => 'all',
+    );
+    expect(grouped.get('all')!.maxTotalTests).toBe(50);
+  });
+});
 
 describe('overlapping recomputes', () => {
   test('a recompute never deletes a cell another one wrote after it read the runs', async () => {
