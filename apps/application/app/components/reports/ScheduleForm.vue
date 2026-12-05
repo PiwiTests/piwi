@@ -8,7 +8,13 @@
  * Quality reports page.
  */
 import { offeredDashboards, type BuiltinDashboardKey } from '#shared/analytics/dashboards';
-import { WEEKDAY_NAMES, type ReportCadence, type ScheduleComparison } from '#shared/reports/schedule';
+import {
+  scheduleShareLinkAllowed,
+  WEEKDAY_NAMES,
+  type ReportCadence,
+  type ScheduleComparison,
+} from '#shared/reports/schedule';
+import { projectScopeFor } from '#shared/permissions';
 import type { ReportScheduleView } from '#shared/handlers/reports';
 import { REPORT_LANGUAGES, type ReportLanguage } from '#shared/reports/languages';
 import { sentencesFor } from '#shared/reports/sentences';
@@ -34,7 +40,7 @@ const open = defineModel<boolean>('open', { default: false });
 const config = useRuntimeConfig();
 const demoMode = !!config.public.demoMode;
 const isDesktop = useIsDesktop();
-const { canSeeAdmin } = useAuth();
+const { canSeeAdmin, access } = useAuth();
 const authEnabled = !!config.public.authEnabled;
 const { isHidden } = await useInstanceCapabilities();
 const toast = useToast();
@@ -75,7 +81,7 @@ const { data: projectMenu, execute: loadProjects } = useFetch('/api/projects/men
   default: () => [] as ProjectMenuItem[],
   transform: (r: { items: ProjectMenuItem[] }) => r.items,
 });
-const { offered: offersShareLinks, load: loadShareLinks } = useShareLinksOfferedOnOpen();
+const { scheduled: offersShareLinks, load: loadShareLinks } = useShareLinksOfferedOnOpen();
 let loaded = false;
 
 const name = ref('');
@@ -143,6 +149,18 @@ const scopeProjects = computed(() =>
     .map(Number)
     .filter((id) => id > 0),
 );
+
+/** Whether the schedule's reports may carry a share link: the right to share on every project they cover. */
+const canShareReports = computed(() => {
+  if (!authEnabled || global.value) return true;
+  const summary = access.value;
+  if (!summary) return false;
+  return scheduleShareLinkAllowed(
+    projectScopeFor(summary, 'report:write'),
+    projectScopeFor(summary, 'share:create'),
+    scopeProjects.value,
+  );
+});
 
 /** The owners of the tests in the schedule's projects, for the team dashboard. */
 const owners = computed(() => {
@@ -336,7 +354,7 @@ async function save() {
   const body = {
     ...scheduleValues(),
     channelIds: channelIds.value,
-    includeShareLink: includeShareLink.value,
+    includeShareLink: includeShareLink.value && offersShareLinks.value && canShareReports.value,
     includeNarrative: includeNarrative.value,
   };
   try {
@@ -372,7 +390,7 @@ async function save() {
           :request="previewRequest"
           :channels="selectedChannels"
           :comparison="comparisonText"
-          :include-share-link="includeShareLink && offersShareLinks"
+          :include-share-link="includeShareLink && offersShareLinks && canShareReports"
           :include-narrative="includeNarrative"
         />
         <form
@@ -506,7 +524,7 @@ async function save() {
             </p>
           </UFormField>
 
-          <UFormField v-if="offersShareLinks">
+          <UFormField v-if="offersShareLinks && canShareReports">
             <template #label>
               <span class="inline-flex items-center gap-1">Share link <HelpHint topic="reports.share-link" /></span>
             </template>

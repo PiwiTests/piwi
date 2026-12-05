@@ -5,7 +5,10 @@ import { join } from 'node:path';
 import * as schema from '../../server/database/schema.sqlite';
 import { openTempDb, type TempDb } from './temp-db';
 
-/** Deleting a project deletes every file it stored, its bug reports' screenshots included. */
+/**
+ * Deleting a project deletes every file it stored, its bug reports' screenshots
+ * included, and the share links of the stored quality reports that cover it.
+ */
 
 const state = vi.hoisted(() => ({ db: null as unknown }));
 vi.mock('../../server/database', () => ({ getDatabase: async () => state.db }));
@@ -68,5 +71,31 @@ describe('deleteProject', () => {
 
     expect(runEventBus.getLanes(7)).toEqual([]);
     expect(runEventBus.getRunningCases(7)).toEqual([]);
+  });
+
+  test('revokes the share links of the quality reports that cover it, and deletes the ones about it alone', async () => {
+    const snapshot = (id: number, projectIds: number[]) => ({
+      id,
+      dashboardRef: 'executive',
+      dashboardName: 'Executive',
+      projectIds,
+      periodFrom: new Date(0),
+      periodTo: new Date(1000),
+      bundle: {},
+    });
+    await db.insert(schema.reportSnapshots).values([snapshot(1, [1, 2]), snapshot(2, [2]), snapshot(3, [1])]);
+    const link = (entityId: number, tokenHash: string) => ({
+      projectId: null,
+      entityKind: 'report',
+      entityId,
+      tokenHash,
+      tokenPrefix: tokenHash,
+    });
+    await db.insert(schema.shareLinks).values([link(1, 'a'), link(2, 'b'), link(3, 'c')] as never);
+
+    await deleteProject(1);
+
+    expect((await db.select().from(schema.reportSnapshots)).map((r) => r.id)).toEqual([1, 2]);
+    expect((await db.select().from(schema.shareLinks)).map((r) => r.entityId)).toEqual([2]);
   });
 });

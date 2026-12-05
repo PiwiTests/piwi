@@ -165,7 +165,7 @@ describe('every place that offers share links follows the rule', () => {
     expect(owners.length).toBeGreaterThanOrEqual(3);
     for (const { path, source } of owners) {
       expect(source, path).toMatch(/useShareLinksOffered(OnOpen)?\(\)/);
-      expect(source, path).toMatch(/v-if="offersShareLinks"/);
+      expect(source, path).toMatch(/v-if="offersShareLinks\b[^"]*"/);
     }
   });
 });

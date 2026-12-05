@@ -96,7 +96,14 @@ async function createWeekly(extra: Partial<Parameters<typeof reports.createRepor
       channelIds: [1, 2],
       ...extra,
     }),
-    { actor: admin, channels: await channels(), access: 'all', timeZone: 'UTC', now: NOW - 30 * DAY_MS },
+    {
+      actor: admin,
+      channels: await channels(),
+      access: 'all',
+      shareAccess: 'all',
+      timeZone: 'UTC',
+      now: NOW - 30 * DAY_MS,
+    },
   );
 }
 
@@ -112,7 +119,13 @@ describe('report schedules', () => {
   test("each channel names who receives it and whose it is; another person's address shows to administrators", async () => {
     const reporter = { id: 11, isAdmin: false, authEnabled: true };
     const administrator = { id: 10, isAdmin: true, authEnabled: true };
-    const ctx = { channels: await channels(), access: 'all' as const, timeZone: 'UTC', now: NOW };
+    const ctx = {
+      channels: await channels(),
+      access: 'all' as const,
+      shareAccess: 'all' as const,
+      timeZone: 'UTC',
+      now: NOW,
+    };
     const created = await reports.createReportSchedule(
       db as any,
       reports.parseScheduleBody(reports.reportScheduleInputSchema, {
@@ -160,7 +173,14 @@ describe('report schedules', () => {
       message: 'Invalid schedule: scope.files must hold at most 100 globs',
     });
     const view = await createWeekly({ scope: { files: 'tests/a.spec.ts' } });
-    const ctx = { actor: admin, channels: await channels(), access: 'all' as const, timeZone: 'UTC', now: NOW };
+    const ctx = {
+      actor: admin,
+      channels: await channels(),
+      access: 'all' as const,
+      shareAccess: 'all' as const,
+      timeZone: 'UTC',
+      now: NOW,
+    };
     const patch = reports.parseScheduleBody(reports.reportSchedulePatchSchema, {
       scope: { files: `tests/${'*'.repeat(495)}` },
     });
@@ -175,7 +195,14 @@ describe('report schedules', () => {
     expect(reports.reportSchedulePatchSchema.parse({ active: false })).toEqual({ active: false });
 
     const view = await createWeekly({ scope: { projects: '1', environments: 'ci' }, comparison: 'year-ago' });
-    const ctx = { actor: admin, channels: await channels(), access: 'all' as const, timeZone: 'UTC', now: NOW };
+    const ctx = {
+      actor: admin,
+      channels: await channels(),
+      access: 'all' as const,
+      shareAccess: 'all' as const,
+      timeZone: 'UTC',
+      now: NOW,
+    };
     const paused = await reports.updateReportSchedule(
       db as any,
       view.id,
@@ -278,6 +305,27 @@ describe('report schedules', () => {
     expect(rows.map((r) => (r.payload as { shareToken?: string }).shareToken)).toEqual(['sealed', 'sealed']);
   });
 
+  test('a share link the minter refuses leaves the deliveries without one; it is asked about the covered projects', async () => {
+    const view = await createWeekly({ includeShareLink: true });
+    const [row] = await db.select().from(schema.reportSchedules).where(eq(schema.reportSchedules.id, view.id));
+    const asked: number[][] = [];
+    await reports.runReportSchedule(db as any, row!, {
+      access: new Set([1]),
+      timeZone: 'UTC',
+      deliver: true,
+      now: NOW,
+      runAt: Date.parse('2026-09-21T08:00:00Z'),
+      mintShareLink: async (_snapshotId, _expiresAt, _createdBy, projectIds) => {
+        asked.push(projectIds);
+        return null;
+      },
+    });
+    expect(asked).toEqual([[1]]);
+    const rows = await db.select().from(schema.notificationDeliveries);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => !('shareToken' in (r.payload as object)))).toBe(true);
+  });
+
   test('a schedule with the AI narrative adds it, or falls back to the verdict', async () => {
     const view = await createWeekly({ includeNarrative: true });
     expect(view.includeNarrative).toBe(true);
@@ -332,6 +380,7 @@ describe('report schedules', () => {
         actor: admin,
         channels: await channels(),
         access: 'all',
+        shareAccess: 'all',
         timeZone: 'UTC',
         now: Date.parse('2026-09-16T15:00:00Z'),
       },
@@ -445,7 +494,13 @@ describe('who may do what', () => {
       channelIds: [1],
       global: true,
     });
-    const ctx = { actor: reporter, channels: await channels(), access: new Set([1]), timeZone: 'UTC' };
+    const ctx = {
+      actor: reporter,
+      channels: await channels(),
+      access: new Set([1]),
+      shareAccess: new Set([1]),
+      timeZone: 'UTC',
+    };
     await expect(reports.createReportSchedule(db as any, input, ctx)).rejects.toMatchObject({ statusCode: 403 });
     const adminCtx = { ...ctx, actor: { id: 10, isAdmin: true, authEnabled: true } };
     await expect(
@@ -462,11 +517,77 @@ describe('who may do what', () => {
       channelIds: [3],
       scope: { projects: '2' },
     });
-    const ctx = { actor: reporter, channels: await channels(), access: new Set([1]), timeZone: 'UTC' };
+    const ctx = {
+      actor: reporter,
+      channels: await channels(),
+      access: new Set([1]),
+      shareAccess: new Set([1]),
+      timeZone: 'UTC',
+    };
     await expect(reports.createReportSchedule(db as any, input, ctx)).rejects.toMatchObject({ statusCode: 403 });
     const ok = await reports.createReportSchedule(db as any, { ...input, scope: { projects: '1' } }, ctx);
     expect(ok.global).toBe(false);
     expect(ok.ownerId).toBe(11);
+  });
+
+  test('a schedule whose reports carry a share link needs the right to share every project it covers', async () => {
+    const input = reports.parseScheduleBody(reports.reportScheduleInputSchema, {
+      name: 'x',
+      dashboard: 'executive',
+      cadence: 'daily',
+      at: '08:00',
+      channelIds: [3],
+      includeShareLink: true,
+    });
+    const ctx = { actor: reporter, channels: await channels(), access: new Set([1, 2]), timeZone: 'UTC' };
+    const refused = { statusCode: 403, message: expect.stringContaining('share link') };
+    // Every project it reports on, with no project filter.
+    await expect(
+      reports.createReportSchedule(db as any, input, { ...ctx, shareAccess: new Set([1]) }),
+    ).rejects.toMatchObject(refused);
+    // The projects it lists.
+    const listed = { ...input, scope: { projects: '2' } };
+    await expect(
+      reports.createReportSchedule(db as any, listed, { ...ctx, shareAccess: new Set([1]) }),
+    ).rejects.toMatchObject(refused);
+    const ok = await reports.createReportSchedule(
+      db as any,
+      { ...listed, scope: { projects: '1' } },
+      {
+        ...ctx,
+        shareAccess: new Set([1]),
+      },
+    );
+    expect(ok.includeShareLink).toBe(true);
+    // Without the right, pausing it still works; changing what it covers is refused; turning the link off is allowed.
+    const paused = await reports.updateReportSchedule(
+      db as any,
+      ok.id,
+      { active: false },
+      { ...ctx, shareAccess: new Set() },
+    );
+    expect(paused.active).toBe(false);
+    await expect(
+      reports.updateReportSchedule(db as any, ok.id, { scope: { projects: '1' } }, { ...ctx, shareAccess: new Set() }),
+    ).rejects.toMatchObject(refused);
+    const off = await reports.updateReportSchedule(
+      db as any,
+      ok.id,
+      { includeShareLink: false },
+      {
+        ...ctx,
+        shareAccess: new Set(),
+      },
+    );
+    expect(off.includeShareLink).toBe(false);
+    // Without a share link, no right to share is needed.
+    await expect(
+      reports.createReportSchedule(
+        db as any,
+        { ...input, includeShareLink: false },
+        { ...ctx, shareAccess: new Set() },
+      ),
+    ).resolves.toMatchObject({ includeShareLink: false });
   });
 
   test('the team dashboard needs an owner', async () => {
@@ -477,7 +598,13 @@ describe('who may do what', () => {
       at: '08:00',
       channelIds: [1],
     });
-    const ctx = { actor: admin, channels: await channels(), access: 'all' as const, timeZone: 'UTC' };
+    const ctx = {
+      actor: admin,
+      channels: await channels(),
+      access: 'all' as const,
+      shareAccess: 'all' as const,
+      timeZone: 'UTC',
+    };
     await expect(reports.createReportSchedule(db as any, input, ctx)).rejects.toMatchObject({ statusCode: 400 });
     const ok = await reports.createReportSchedule(db as any, { ...input, scope: { owner: '@payments' } }, ctx);
     expect(ok.scope.owner).toBe('@payments');
@@ -553,5 +680,17 @@ describe('the Test Map widgets', () => {
     });
     expect(reportWidgets(bundle).some((w) => w.type === 'scenario-gaps')).toBe(false);
     expect(bundle.bands.some((b) => b.title === 'Scenario gaps')).toBe(false);
+  });
+});
+
+describe('scheduleShareLinkAllowed', () => {
+  test('needs share:create on the listed projects, or on every project the owner reports on', async () => {
+    const { scheduleShareLinkAllowed } = await import('../../shared/reports/schedule');
+    expect(scheduleShareLinkAllowed(new Set([1, 2]), 'all', [])).toBe(true);
+    expect(scheduleShareLinkAllowed(new Set([1, 2]), new Set([1]), [1])).toBe(true);
+    expect(scheduleShareLinkAllowed(new Set([1, 2]), new Set([1]), [2])).toBe(false);
+    expect(scheduleShareLinkAllowed(new Set([1, 2]), new Set([1]), null)).toBe(false);
+    expect(scheduleShareLinkAllowed(new Set([1]), new Set([1, 2]), null)).toBe(true);
+    expect(scheduleShareLinkAllowed('all', new Set([1, 2]), null)).toBe(false);
   });
 });

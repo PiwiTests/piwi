@@ -91,7 +91,7 @@ reports** page starts an empty one. A Contributor or above on the project, or an
 
 **Run now** sends the last complete period straight away; **Preview**, in the form, shows that report
 before you save, as its email and as the full report, and sends nothing. **Mute** keeps the snapshots
-and sends nothing; **Pause** stops the schedule. Each firing uses its owner's current roles, and a report to someone's
+and sends nothing; **Pause** stops the schedule. Each firing covers the projects where its owner can write reports now (Contributor and above), and a report to someone's
 own channel is dropped once they can no longer open every project it covers. A **global**
 schedule covers every project, goes to global channels and needs an administrator.
 
@@ -112,7 +112,8 @@ March reads the same in June, whatever [retention](/operate/storage#data-retenti
 **Quality reports** page lists them with how each was delivered, to read, download or
 [share](./share-links#report-share-links). You see a snapshot
 when you can open every project it covers. Snapshots go after `PIWI_RETENTION_REPORT_DAYS` days (365; 0
-keeps them).
+keeps them). Deleting a project deletes the snapshots about it alone and revokes the share links of every
+snapshot that covers it.
 
 <figure>
   <img src="/screenshots/report-snapshot.png" alt="A stored report snapshot: when it was generated and delivered, then the report: the verdict, the headline numbers, the pass rate over time, what changed, what is being done and the risks">

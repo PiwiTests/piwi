@@ -5510,7 +5510,12 @@ routes.push(
     pattern: /^\/api\/reports\/schedules$/,
     permission: 'report:write',
     handler: async (_m, body, _q, ctx) =>
-      apiCreateReportSchedule(body, await demoReportChannels(await getDemoDb()), demoScope(ctx, 'report:write')),
+      apiCreateReportSchedule(
+        body,
+        await demoReportChannels(await getDemoDb()),
+        demoScope(ctx, 'report:write'),
+        demoScope(ctx, 'share:create'),
+      ),
   },
   {
     method: 'POST',
@@ -5534,6 +5539,7 @@ routes.push(
         body,
         await demoReportChannels(await getDemoDb()),
         demoScope(ctx, 'report:write'),
+        demoScope(ctx, 'share:create'),
       ),
   },
   {

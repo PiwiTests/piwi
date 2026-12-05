@@ -27,21 +27,24 @@ function deriveKey(secret: string): Buffer {
  * endpoint that stores a secret passes on unchanged.
  */
 export function encryptSecret(plaintext: string, secret: string): string {
-  if (!secret || secret === DEFAULT_INSECURE_SECRET) {
-    throw apiError({
-      statusCode: 409,
-      errorCode: 'SECRET_KEY_NOT_CONFIGURED',
-      message:
-        'Refusing to encrypt a secret without a configured PIWI_SECRET_KEY. Set PIWI_SECRET_KEY to a strong ' +
-        "random value (node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\") before saving credentials.",
-    });
-  }
+  if (!secret || secret === DEFAULT_INSECURE_SECRET) throw secretKeyNotConfigured();
   const key = deriveKey(secret);
   const iv = randomBytes(IV_BYTES);
   const cipher = createCipheriv(ALGORITHM, key, iv);
   const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${PREFIX}${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+/** The 409 `SECRET_KEY_NOT_CONFIGURED` API error a save that needs `PIWI_SECRET_KEY` answers without it. */
+export function secretKeyNotConfigured() {
+  return apiError({
+    statusCode: 409,
+    errorCode: 'SECRET_KEY_NOT_CONFIGURED',
+    message:
+      'Refusing to encrypt a secret without a configured PIWI_SECRET_KEY. Set PIWI_SECRET_KEY to a strong ' +
+      "random value (node -e \"console.log(require('node:crypto').randomBytes(32).toString('hex'))\") before saving credentials.",
+  });
 }
 
 /**

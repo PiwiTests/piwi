@@ -328,9 +328,9 @@ export const HELP_TOPICS = {
   },
   'reports.share-link': {
     title: 'Share link per report',
-    text: 'Each report this schedule generates gets its own read-only share link, which the email, the Slack and Microsoft Teams messages and the webhook’s body carry, so a reader without an account opens the report in one click. The link expires a week after the next report arrives. Slack and Teams also show the trend as an image through it. Needs share links enabled on the instance.',
+    text: 'Each report this schedule generates gets its own read-only share link, which the email, the Slack and Microsoft Teams messages and the webhook’s body carry, so a reader without an account opens the report in one click. The link expires a week after the next report arrives. Slack and Teams also show the trend as an image through it. Needs share links enabled on the instance, `PIWI_SECRET_KEY` set (the link travels encrypted to each channel), and the right to create share links on every project the schedule covers.',
     doc: 'features/share-links#report-share-links',
-    envVars: ['PIWI_SHARE_LINKS_ENABLED', 'PIWI_SHARE_LINK_MAX_TTL_DAYS'],
+    envVars: ['PIWI_SHARE_LINKS_ENABLED', 'PIWI_SHARE_LINK_MAX_TTL_DAYS', 'PIWI_SECRET_KEY'],
   },
   'share-links.badge': {
     title: 'Status badge',

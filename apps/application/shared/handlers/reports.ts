@@ -57,6 +57,7 @@ import {
   REPORT_CADENCES,
   reportDedupeKey,
   SCHEDULE_COMPARISONS,
+  scheduleShareLinkAllowed,
   type ReportCadence,
   type ScheduleComparison,
   type SchedulePeriod,
@@ -444,6 +445,8 @@ export interface ScheduleWriteContext {
   channels: ReportChannel[];
   /** The actor's project access, checked against the schedule's project filter. */
   access: ProjectAccess;
+  /** Where the actor holds `share:create`: a schedule whose reports carry a share link needs it on every project it covers. */
+  shareAccess: ProjectAccess;
   /** The zone schedules run in (`scheduleTimeZone`). */
   timeZone: string;
   now?: number;
@@ -515,12 +518,21 @@ function checkSchedule(
     filters: Partial<AnalyticsScope>;
     channelIds: number[];
     global: boolean;
+    /** Whether to check the right to share: the link is on and the save turns it on or changes what it covers. */
+    includeShareLink: boolean;
   },
   ctx: ScheduleWriteContext,
 ): void {
   checkScheduleScope(values, ctx.access);
   if (values.global && ctx.actor.authEnabled && !ctx.actor.isAdmin) {
     throw new ReportScheduleError(403, 'Only administrators can create global schedules');
+  }
+  if (
+    values.includeShareLink &&
+    !values.global &&
+    !scheduleShareLinkAllowed(ctx.access, ctx.shareAccess, values.filters.projectIds)
+  ) {
+    throw new ReportScheduleError(403, 'A share link needs the right to share on every project of this schedule');
   }
   const byId = new Map(ctx.channels.map((c) => [c.id, c]));
   for (const id of values.channelIds) {
@@ -547,7 +559,10 @@ export async function createReportSchedule(
   const global = input.global === true || !ctx.actor.authEnabled;
   const filters = scheduleFilters(input.scope);
   const dashboard = await scheduleDashboard(db, input.dashboard, ctx.actor, global);
-  checkSchedule({ dashboard, filters, channelIds: input.channelIds, global }, ctx);
+  checkSchedule(
+    { dashboard, filters, channelIds: input.channelIds, global, includeShareLink: input.includeShareLink ?? false },
+    ctx,
+  );
   const anchor = anchorFor(input.cadence, input.anchor);
   const at = normalizeScheduleTime(input.at);
   const createdAt = new Date(now);
@@ -599,7 +614,14 @@ export async function updateReportSchedule(
   const dashboard = await scheduleDashboard(db, ref, ctx.actor, global);
   const filters = patch.scope ? scheduleFilters(patch.scope) : ((row.scope as Partial<AnalyticsScope> | null) ?? {});
   const channelIds = patch.channelIds ? [...new Set(patch.channelIds)] : ((row.channelIds as number[] | null) ?? []);
-  checkSchedule({ dashboard, filters, channelIds, global }, ctx);
+  const includeShareLink = patch.includeShareLink ?? row.includeShareLink;
+  // Pausing or muting a schedule whose owner lost the right to share it stays possible: its firings send no link.
+  const sharingChanged =
+    (patch.includeShareLink === true && !row.includeShareLink) ||
+    patch.scope !== undefined ||
+    patch.global !== undefined ||
+    patch.dashboard !== undefined;
+  checkSchedule({ dashboard, filters, channelIds, global, includeShareLink: includeShareLink && sharingChanged }, ctx);
 
   const cadence = patch.cadence ?? (row.cadence as ReportCadence);
   const anchor = anchorFor(cadence, patch.anchor !== undefined ? patch.anchor : row.anchor);
@@ -626,7 +648,7 @@ export async function updateReportSchedule(
       at,
       comparison: patch.comparison ?? row.comparison,
       language: patch.language !== undefined ? patch.language : row.language,
-      includeShareLink: patch.includeShareLink ?? row.includeShareLink,
+      includeShareLink,
       includeNarrative: patch.includeNarrative ?? row.includeNarrative,
       channelIds,
       active: repointed ? true : (patch.active ?? row.active),
@@ -657,12 +679,19 @@ export interface GenerateContext {
   /** Queue one outbox row per channel. */
   deliver: boolean;
   /**
-   * Mint a share link to a snapshot that expires at the given instant, and
-   * return its token sealed for the outbox payload. Absent where share links
-   * are off (and in the demo); a schedule with `includeShareLink` then sends
-   * its messages without one.
+   * Mint a share link to a snapshot that expires at the given instant, in the
+   * name of `createdBy`, and return its token sealed for the outbox payload;
+   * null when `createdBy` may not share every project of `projectIds` or the
+   * token cannot be sealed. Absent where share links are off (and in the
+   * demo). A schedule with `includeShareLink` sends its messages without a
+   * link whenever none is minted.
    */
-  mintShareLink?: (snapshotId: number, expiresAt: Date, createdBy: number | null) => Promise<string>;
+  mintShareLink?: (
+    snapshotId: number,
+    expiresAt: Date,
+    createdBy: number | null,
+    projectIds: number[],
+  ) => Promise<string | null>;
   /**
    * Write the AI narrative of a bundle, or answer null (no provider, a
    * failure, an ungrounded answer). Absent in the demo, which has no model.
@@ -825,10 +854,11 @@ export async function runReportSchedule(
     const f = makeFormatter(bundle.language, bundle.locale);
     bundle.limits.unshift(sentencesFor(bundle.language).firstRunLimit(f.date(period.from)));
   }
+  const projectIds = await coveredProjects(db, scope, ctx.access);
   const snapshotId = await storeSnapshot(db, {
     bundle,
     scope,
-    projectIds: await coveredProjects(db, scope, ctx.access),
+    projectIds,
     scheduleId: schedule.id,
     createdBy: ctx.createdBy ?? null,
   });
@@ -853,7 +883,8 @@ export async function runReportSchedule(
       // The link outlives the next report by a grace, so a reader can still open this one when the next arrives.
       const next = nextRunAt(timing, ctx.runAt ?? now, ctx.timeZone);
       const expiresAt = new Date(next.getTime() + SHARE_LINK_GRACE_MS);
-      payload.shareToken = await ctx.mintShareLink(snapshotId, expiresAt, schedule.userId);
+      const sealed = await ctx.mintShareLink(snapshotId, expiresAt, schedule.userId, projectIds);
+      if (sealed) payload.shareToken = sealed;
     }
     for (const { id: channelId } of existing) {
       const inserted = await db

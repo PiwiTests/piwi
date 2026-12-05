@@ -28,6 +28,8 @@ import {
   handbackOutcomes,
   handbackOutcomeRollups,
   mcpToolCalls,
+  reportSnapshots,
+  shareLinks,
 } from '../../server/database/schema';
 import {
   asc,
@@ -1218,12 +1220,41 @@ export async function deleteProjectData(
   await db.delete(handbackOutcomes).where(eq(handbackOutcomes.projectId, projectId));
   await db.delete(handbackOutcomeRollups).where(eq(handbackOutcomeRollups.projectId, projectId));
   await db.delete(mcpToolCalls).where(eq(mcpToolCalls.projectId, projectId));
+  await deleteProjectReportSnapshots(db, projectId);
   // Deleted explicitly rather than through the foreign key's cascade, which the demo's database does not enforce.
   await deleteProjectStarsOn(db, projectId);
 
   // Deleting the project row cascades to: projectTags, failureClusters,
   // failureDiagnoses, traceBlobs, traceResources
   await db.delete(projects).where(eq(projects.id, projectId));
+}
+
+/**
+ * Revoke the share links of the stored quality reports that cover a project
+ * (a report link has no foreign key to its snapshot), so its numbers are no
+ * longer public, and delete the reports that covered it alone. A report over
+ * other projects too stays, readable only by who reads every project it
+ * covered: nobody but an administrator, once one of them is gone.
+ */
+async function deleteProjectReportSnapshots(db: DrizzleDB, projectId: number): Promise<void> {
+  const rows: { id: number; projectIds: unknown }[] = await db
+    .select({ id: reportSnapshots.id, projectIds: reportSnapshots.projectIds })
+    .from(reportSnapshots);
+  const covering = rows.filter(
+    (row) => !Array.isArray(row.projectIds) || (row.projectIds as number[]).includes(projectId),
+  );
+  const alone = new Set(
+    covering
+      .filter((row) => Array.isArray(row.projectIds) && (row.projectIds as number[]).every((id) => id === projectId))
+      .map((row) => row.id),
+  );
+  const ids = covering.map((row) => row.id);
+  for (let i = 0; i < ids.length; i += DELETE_RUN_BATCH) {
+    const batch = ids.slice(i, i + DELETE_RUN_BATCH);
+    await db.delete(shareLinks).where(and(eq(shareLinks.entityKind, 'report'), inArray(shareLinks.entityId, batch)));
+    const gone = batch.filter((id) => alone.has(id));
+    if (gone.length > 0) await db.delete(reportSnapshots).where(inArray(reportSnapshots.id, gone));
+  }
 }
 
 // ─── getProjectMenu ──────────────────────────────────────────────

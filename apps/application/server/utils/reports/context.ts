@@ -12,12 +12,12 @@ import { getRequestAccess, isAuthEnabled } from '../auth';
 import { resolveLocaleSettings } from '../locale-settings';
 import { scheduleTimeZone } from '#shared/reports/schedule';
 import type { ProjectAccess } from '#shared/handlers/analytics/common';
-import { ReportScheduleError, type ReportActor } from '#shared/handlers/reports';
+import { canReadSnapshot, ReportScheduleError, type ReportActor } from '#shared/handlers/reports';
 import { ReportRequestError } from '#shared/reports/request';
 import { apiError } from '../api-error';
 import { isAdministrator } from '#shared/permissions';
 import type { GenerateContext } from '#shared/handlers/reports';
-import { decryptSecret, encryptSecret, getEncryptionKey } from '../crypto';
+import { canEncryptSecrets, decryptSecret, encryptSecret, getEncryptionKey, secretKeyNotConfigured } from '../crypto';
 import { mintShareLink, shareLinksEnabled } from '../share-links';
 import { dashboardVersion } from '../app-version';
 
@@ -26,12 +26,30 @@ export async function reportScheduleTimeZone(db: DbClient): Promise<string> {
   return scheduleTimeZone((await resolveLocaleSettings(db)).timeZone);
 }
 
-/** A schedule owner's project access now; a global schedule (no owner) sees every project. */
-export async function scheduleOwnerAccess(db: DbClient, userId: number | null): Promise<ProjectAccess> {
+/**
+ * Where a schedule's owner holds `permission` now: `report:write` for the
+ * projects a firing covers, as the preview does, `share:create` for its share
+ * link. A global schedule (no owner) covers every project.
+ */
+export async function scheduleOwnerAccess(
+  db: DbClient,
+  userId: number | null,
+  permission: 'report:write' | 'share:create' = 'report:write',
+): Promise<ProjectAccess> {
   if (userId === null) return 'all';
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user) return new Set<number>();
-  return getProjectScope(db, user);
+  return getProjectScope(db, user, permission);
+}
+
+/**
+ * Refuse a schedule that turns its share link on while secrets cannot be
+ * sealed: the link's token travels encrypted in the outbox payload.
+ */
+export function requireSealableShareLink(body: unknown): void {
+  const wanted =
+    !!body && typeof body === 'object' && (body as { includeShareLink?: unknown }).includeShareLink === true;
+  if (wanted && !canEncryptSecrets()) throw secretKeyNotConfigured();
 }
 
 /** The public address of the dashboard, for the links in a delivered report. */
@@ -67,11 +85,14 @@ export async function reportRoute<T>(fn: () => Promise<T>): Promise<T> {
 /**
  * How a firing mints its snapshot's share link: the token, shown to nobody,
  * travels encrypted in the outbox payload to the email and Slack senders.
- * Undefined while share links are off.
+ * None while the owner lacks `share:create` on a covered project or secrets
+ * cannot be sealed; undefined while share links are off.
  */
 export function scheduledShareLinkMinter(db: DbClient): GenerateContext['mintShareLink'] {
   if (!shareLinksEnabled()) return undefined;
-  return async (snapshotId, expiresAt, createdBy) => {
+  return async (snapshotId, expiresAt, createdBy, projectIds) => {
+    if (!canEncryptSecrets()) return null;
+    if (!canReadSnapshot(projectIds, await scheduleOwnerAccess(db, createdBy, 'share:create'))) return null;
     const minted = await mintShareLink(db, {
       projectId: null,
       entityKind: 'report',

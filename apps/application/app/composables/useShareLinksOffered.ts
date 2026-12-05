@@ -28,7 +28,12 @@ export async function useShareLinksOffered(): Promise<ComputedRef<boolean>> {
  * the first time it is called (never in the desktop app or the demo), and
  * `offered` stays false until they arrive.
  */
-export function useShareLinksOfferedOnOpen(): { offered: ComputedRef<boolean>; load: () => Promise<void> } {
+export function useShareLinksOfferedOnOpen(): {
+  offered: ComputedRef<boolean>;
+  /** Whether a report schedule can send one too (`PIWI_SECRET_KEY` is set). */
+  scheduled: ComputedRef<boolean>;
+  load: () => Promise<void>;
+} {
   const desktop = useIsDesktop();
   const demo = Boolean(useRuntimeConfig().public.demoMode);
   const settings = ref<ShareLinkSettings | null>(null);
@@ -47,5 +52,6 @@ export function useShareLinksOfferedOnOpen(): { offered: ComputedRef<boolean>; l
   }
 
   const offered = computed(() => shareLinksOffered({ enabled: settings.value?.enabled === true, desktop, demo }));
-  return { offered, load };
+  const scheduled = computed(() => offered.value && settings.value?.scheduledLinks === true);
+  return { offered, scheduled, load };
 }
