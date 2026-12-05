@@ -9,5 +9,5 @@ export default defineConfig({
   clean: true,
   outDir: 'dist',
   target: 'node22',
-  platform: 'neutral',
+  platform: 'node',
 });

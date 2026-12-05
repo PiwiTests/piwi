@@ -11,8 +11,11 @@ dashboard to ask.
 npm install --save-dev @piwitests/shards
 ```
 
-How the timings file is built and kept in CI:
-[Balanced Playwright shards](https://piwitests.dev/features/test-selection#balanced-playwright-shards).
+A timings file holds, for each test and Playwright project, its recent durations and how many of them needed a retry
+(`{ kind: 'timings', version: 1, tests: [{ project, file, suitePath, title, durationsMs, retried, lastSeen }] }`).
+Every shard of a run with `shardTimings` set writes its record to `piwi-shards/`, the tests it ran with their
+durations, from which the next file is built. The option:
+[`shardTimings`](https://piwitests.dev/reference/reporter-options#shardtimings).
 
 License: [FSL-1.1-MIT](LICENSE). The reporter, which is MIT, never bundles this package: it loads it from your project
 when a shard computes its split.

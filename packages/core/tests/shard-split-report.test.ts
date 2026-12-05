@@ -67,6 +67,15 @@ describe('shardSplitDivergence', () => {
     expect(shardSplitDivergence([whole(1), whole(2)], 2)).toBeNull();
     // A shard that ran the whole suite left no test out.
     expect(shardSplitDivergence([whole(1), balanced(2, 4), playwright(3)], 3)).toBeNull();
+    // One split of one listing, from the dashboard in a shard and from a timings file in the other.
+    const fromTimings: ReportedShardSplit = {
+      shardIndex: 2,
+      split: { kind: 'balanced', source: 'timings', listingHash: 'abc', splitHash: 'answer', listed: 10, kept: 4 },
+    };
+    expect(shardSplitDivergence([balanced(1, 6), fromTimings], 2)).toBeNull();
+    expect(shardSplitDivergence([balanced(1, 6), fromTimings, playwright(3)], 3)).toContain(
+      'shards 1, 2 used the balanced split answer of listing abc, from the dashboard and a timings file;',
+    );
   });
 
   test('names the shards that split the run differently', () => {
