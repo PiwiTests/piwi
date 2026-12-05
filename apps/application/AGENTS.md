@@ -127,6 +127,9 @@ the offline export are written once in `shared/` and differ only in the port eac
 - **E2E test**: `tests/*.spec.ts` (Playwright), with any project name registered in `shared/test-project-names.ts` and
   used as `PROJECT.<KEY>`. The cleanup deletes every registered name on the server the suite targets, so
   `tests/unit/test-project-names.test.ts` fails on an entry no test uses and on the reporter's default project name.
+  CI's shards split the suite by duration, so any two spec files may share a shard and its servers: a state one spec
+  needs before any other touches a server (the auth server's first admin) is made by a setup project
+  (`tests/auth.setup.ts`, which `chromium` depends on), never by whichever spec runs first.
 - **A test that needs an AI model** runs against a mock OpenAI-compatible server, as `tests/ai-diagnosis.spec.ts` does,
   so the main suite spends no tokens. Only `tests/live/` talks to a real service: `playwright.config.ts` ignores it, and
   each of its suites has its own config and script (`app:test:ai:live` and `app:test:assistant:live` need

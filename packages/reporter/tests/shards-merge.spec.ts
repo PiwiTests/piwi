@@ -208,6 +208,18 @@ describe('summaryTable', () => {
       ].join('\n'),
     );
   });
+
+  it('says how far apart the slowest and the quickest shard of each run ended', () => {
+    const latest = [
+      record(1, [{ title: 'a' }], { endedAt: '2026-12-05T10:05:11.000Z', shardTotal: 3 }),
+      record(2, [{ title: 'b' }], { endedAt: '2026-12-05T10:03:06.000Z', shardTotal: 3 }),
+      record(3, [{ title: 'c' }], { endedAt: '2026-12-05T10:04:00.000Z', shardTotal: 3 }),
+    ];
+    expect(summaryTable(latest, checkShards(latest)).split('\n').slice(5)).toEqual([
+      '',
+      'Shard 1/3 took 311 s and shard 2/3 186 s: 125 s apart.',
+    ]);
+  });
 });
 
 describe('piwi shards merge', () => {

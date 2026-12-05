@@ -315,8 +315,8 @@ failed, and the durations of those that passed or were skipped. A test no record
 npx @piwitests/reporter shards merge piwi-shards --previous piwi-shards.json --out piwi-shards.json --check
 ```
 
-It prints each shard's split, predicted and actual duration, also to the job summary on GitHub Actions
-(`$GITHUB_STEP_SUMMARY`), and checks the shards against each other: shards that split the run differently, read
+It prints each shard's split, predicted and actual duration, and how far apart the slowest and the quickest shard
+ended, also to the job summary on GitHub Actions (`$GITHUB_STEP_SUMMARY`), and checks the shards against each other: shards that split the run differently, read
 different timings files, kept the same test, or kept fewer tests than they listed. A shard with no record is named, not
 failed: its job failed already.
 
