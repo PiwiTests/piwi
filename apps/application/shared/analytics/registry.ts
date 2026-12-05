@@ -97,8 +97,9 @@ const QUARANTINE_BREAKDOWNS: DimensionId[] = ['project', 'project-tag', 'owner',
 /**
  * The breakdowns the metric widget can compute for a metric: the ones its
  * catalog entry lists that its source can cut (run and test dimensions for the
- * scalar metrics and flaky tests, cluster dimensions for the failure-cause
- * metrics, test owners and tags for the quarantine).
+ * scalar metrics and flaky tests, and the error type for failed tests, cluster
+ * dimensions for the failure-cause metrics, test owners and tags for the
+ * quarantine).
  */
 export function metricBreakdowns(id: MetricId): DimensionId[] {
   const def = getMetric(id);
@@ -108,9 +109,11 @@ export function metricBreakdowns(id: MetricId): DimensionId[] {
       ? CLUSTER_BREAKDOWNS
       : id === 'quarantine-debt'
         ? QUARANTINE_BREAKDOWNS
-        : def.source === 'rollup' || id === 'flaky-tests'
-          ? EXECUTION_BREAKDOWNS
-          : [];
+        : id === 'failed-tests'
+          ? [...EXECUTION_BREAKDOWNS, 'error-type']
+          : def.source === 'rollup' || id === 'flaky-tests'
+            ? EXECUTION_BREAKDOWNS
+            : [];
   return def.dimensions.filter((d) => supported.includes(d));
 }
 
@@ -177,7 +180,7 @@ export const environmentComparisonOptionsSchema = z.object({
 export const MOVERS_MAX_ROWS = 25;
 
 export const moversOptionsSchema = z.object({
-  /** How many tests each direction lists (became flaky, stopped being flaky, slower, faster). */
+  /** How many tests each direction lists (became flaky, stopped being flaky, slower, p95 slower, faster). */
   limit: z.number().int().min(5).max(MOVERS_MAX_ROWS).default(10),
 });
 
@@ -379,7 +382,8 @@ export const ANALYTICS_WIDGETS = [
   {
     id: 'movers',
     title: 'Movers',
-    description: 'Tests that became flaky, stopped being flaky, or got slower or faster by more than 25 %.',
+    description:
+      'Tests that became flaky, stopped being flaky, or got slower or faster by more than 25 %, on average or at their p95.',
     icon: 'i-lucide-arrow-up-down',
     size: 'full',
     band: 'detail',

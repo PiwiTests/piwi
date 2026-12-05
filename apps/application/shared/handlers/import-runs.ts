@@ -398,7 +398,7 @@ export async function importBlobReportRun(
     if (stats) {
       await db
         .update(testRuns)
-        .set({ avgTestDuration: stats.avg, p90TestDuration: stats.p90 })
+        .set({ avgTestDuration: stats.avg, p90TestDuration: stats.p90, p95TestDuration: stats.p95 })
         .where(eq(testRuns.id, run.id));
     }
   } catch (error) {
@@ -761,6 +761,7 @@ async function rollUpTraceRun(db: DrizzleDB, testRunId: number, startTime: Date)
       flakyTests: counts.flakyTests,
       avgTestDuration: stats?.avg ?? null,
       p90TestDuration: stats?.p90 ?? null,
+      p95TestDuration: stats?.p95 ?? null,
       updatedAt: new Date(),
     })
     .where(eq(testRuns.id, testRunId));

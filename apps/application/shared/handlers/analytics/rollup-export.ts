@@ -1,7 +1,7 @@
 /**
  * The daily rollup rows of a scope, for a BI tool (Power BI, Metabase, a
  * spreadsheet): one row per cell (project, UTC day, environment, branch, run
- * kind), the retained and archived parts summed, over the scope's period and
+ * kind, origin), the retained and archived parts summed, over the scope's period and
  * run filters and the caller's project access. Read in chunks of days, so the
  * server can stream a long window without holding it in memory. Shared by
  * the server route and the demo.
@@ -25,6 +25,7 @@ export const ROLLUP_EXPORT_COLUMNS = [
   'environment',
   'branch',
   'fullRun',
+  'origin',
   'runs',
   'passedRuns',
   'failedRuns',
@@ -43,6 +44,15 @@ export const ROLLUP_EXPORT_COLUMNS = [
   'failedExecMs',
   'newRegressions',
   'newFlaky',
+  'p95TestDurationSumMs',
+  'p95Runs',
+  'fixmeTests',
+  'expectedFailTests',
+  'timedOutTests',
+  'retryMs',
+  'incidentRuns',
+  'runErrorRuns',
+  'detailRuns',
 ] as const;
 
 export type RollupExportRow = RollupCellRow & { project: string };
@@ -75,6 +85,7 @@ export async function* rollupExportChunks(
       toDay: dayKey(end),
       environmentPolicy: ctx.environmentPolicy,
       branchPolicy: ctx.branchPolicy,
+      originPolicy: ctx.originPolicy ?? undefined,
       fullRunsOnly: ctx.scope.fullRunsOnly,
     });
     if (rows.length > 0) yield rows.map((row) => ({ ...row, project: names.get(row.projectId) ?? '' }));

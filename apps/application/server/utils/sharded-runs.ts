@@ -272,6 +272,7 @@ export async function finalizeShardedRun(
       flakyTests: counts.flakyTests,
       avgTestDuration: stats?.avg ?? null,
       p90TestDuration: stats?.p90 ?? null,
+      p95TestDuration: stats?.p95 ?? null,
       updatedAt: new Date(),
     })
     .where(

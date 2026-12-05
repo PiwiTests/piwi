@@ -1471,6 +1471,13 @@
       "when": 1796495271015,
       "tag": "0209_report_snapshot_views",
       "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1796498016588,
+      "tag": "0210_analytics_rollup_details",
+      "breakpoints": true
     }
   ]
 }

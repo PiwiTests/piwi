@@ -72,7 +72,22 @@ interface RunSeed {
   branch?: string | null;
   isFullRun?: number;
   metadata?: Record<string, unknown>;
-  cases?: Array<{ status: string; duration: number; wastedTimeMs?: number; isNewRegression?: number }>;
+  /** Null for a run with no measured test durations. */
+  p95TestDuration?: number | null;
+  runErrors?: unknown;
+  cases?: Array<{
+    status: string;
+    duration: number;
+    wastedTimeMs?: number;
+    isNewRegression?: number;
+    /** The repetition the result belongs to; each case is its own by default. */
+    repeatEachIndex?: number;
+    retries?: number;
+    finalAttempt?: boolean;
+    expectedStatus?: string;
+    testAnnotations?: Array<{ type: string; description?: string }>;
+    failureClusterId?: number;
+  }>;
 }
 
 /** Insert a run at `hour`:00 UTC, `daysAgo` days ago, and its executions. */
@@ -97,6 +112,8 @@ async function seedRun(seed: RunSeed): Promise<number> {
       origin: runOrigin(seed.metadata),
       avgTestDuration: seed.p90TestDuration === null ? null : 1_000,
       p90TestDuration: seed.p90TestDuration === undefined ? 2_000 : seed.p90TestDuration,
+      p95TestDuration: seed.p95TestDuration ?? null,
+      runErrors: seed.runErrors ?? null,
     })
     .returning({ id: schema.testRuns.id });
   if (seed.cases?.length) {
@@ -104,11 +121,16 @@ async function seedRun(seed: RunSeed): Promise<number> {
       seed.cases.map((c, i) => ({
         testRunId: row!.id,
         testCaseId: 1,
-        repeatEachIndex: i,
+        repeatEachIndex: c.repeatEachIndex ?? i,
         status: c.status,
         duration: c.duration,
         wastedTimeMs: c.wastedTimeMs ?? 0,
         isNewRegression: c.isNewRegression ?? 0,
+        retries: c.retries ?? 0,
+        finalAttempt: c.finalAttempt ?? true,
+        expectedStatus: c.expectedStatus ?? null,
+        testAnnotations: c.testAnnotations ?? null,
+        failureClusterId: c.failureClusterId ?? null,
       })),
     );
   }
@@ -492,5 +514,132 @@ describe('the rollup export', () => {
     expect(lines).toHaveLength(3);
     // A branch name is run-derived: a spreadsheet must never run it as a formula.
     expect(lines[1]).toContain(`"'=HYPERLINK(""x"")"`);
+  });
+});
+
+describe('the details and the origin of a cell', () => {
+  async function seedCluster(id: number, errorType: string) {
+    await db.insert(schema.failureClusters).values({
+      id,
+      projectId: 1,
+      fingerprint: `f${id}`,
+      signature: `s${id}`,
+      errorType,
+      firstSeenRunId: 1,
+      lastSeenRunId: 1,
+    } as any);
+  }
+
+  test('counts fixme, expected-fail, timed-out and retried results, incident and run-error runs, by origin', async () => {
+    await seedCluster(1, 'assertion');
+    await seedCluster(2, 'timeout');
+    const ci = await seedRun({
+      daysAgo: 1,
+      status: 'failed',
+      metadata: { ci: { provider: 'github' }, incident: { rule: 'host-down', reason: 'down' } },
+      runErrors: [{ message: 'global setup failed' }],
+      p95TestDuration: 4_000,
+      cases: [
+        { status: 'skipped', duration: 0, testAnnotations: [{ type: 'fixme' }] },
+        { status: 'passed', duration: 1_000, expectedStatus: 'failed' },
+        { status: 'timedout', duration: 5_000, failureClusterId: 2 },
+        // A failed first attempt, then a failed retry: one failed result, one retry.
+        { status: 'failed', duration: 2_000, repeatEachIndex: 9, finalAttempt: false, failureClusterId: 1 },
+        { status: 'failed', duration: 3_000, repeatEachIndex: 9, retries: 1, failureClusterId: 1 },
+      ],
+    });
+    const local = await seedRun({ daysAgo: 1 });
+    await rollups.upsertDailyRollup(db as any, ci);
+    await rollups.upsertDailyRollup(db as any, local);
+
+    const rows = await rollupRows();
+    expect(rows.map((r) => r.origin).sort()).toEqual(['ci', 'local']);
+    expect(rows.find((r) => r.origin === 'ci')).toMatchObject({
+      runs: 1,
+      fixmeTests: 1,
+      expectedFailTests: 1,
+      timedOutTests: 1,
+      retryMs: 3_000,
+      incidentRuns: 1,
+      runErrorRuns: 1,
+      detailRuns: 1,
+      p95TestDurationSumMs: 4_000,
+      p95Runs: 1,
+    });
+    expect(rows.find((r) => r.origin === 'local')).toMatchObject({ detailRuns: 1, incidentRuns: 0, p95Runs: 0 });
+
+    const types = await db.select().from(schema.analyticsDailyErrorTypes);
+    expect(types.map((t) => [t.origin, t.errorType, t.failures]).sort()).toEqual([
+      ['ci', 'assertion', 1],
+      ['ci', 'timeout', 1],
+    ]);
+
+    // Deleting the run moves its failures to the archived part, and the retained rows go.
+    await deleteRunsByIds(dbc, [ci], { archiveRollups: true });
+    const after = await db.select().from(schema.analyticsDailyErrorTypes);
+    expect(after.map((t) => [t.part, t.errorType, t.failures]).sort()).toEqual([
+      ['archived', 'assertion', 1],
+      ['archived', 'timeout', 1],
+    ]);
+  });
+
+  test('a CI-only read keeps the CI runs, and the archived rows from before the origin was kept', async () => {
+    await seedRun({ daysAgo: 1, metadata: { ci: { provider: 'github' } } });
+    await seedRun({ daysAgo: 1, status: 'failed', passedTests: 0, failedTests: 10 });
+    await rollups.backfillDailyRollups(db as any);
+    await db.insert(schema.analyticsDailyRollups).values({
+      projectId: 1,
+      day: dayKey(Date.now() - 1 * DAY_MS),
+      environment: '',
+      branch: '',
+      fullRun: 1,
+      origin: '',
+      part: 'archived',
+      runs: 2,
+      passedRuns: 2,
+    });
+
+    const all = sumRows(await rollups.readRollupSeries(db as any, wholeRange()));
+    expect(all.runs).toBe(4);
+    const ci = sumRows(await rollups.readRollupSeries(db as any, { ...wholeRange(), originPolicy: { ciOnly: 'all' } }));
+    expect(ci).toMatchObject({ runs: 3, passedRuns: 3 });
+    // A project not listed reads every run.
+    const other = sumRows(
+      await rollups.readRollupSeries(db as any, { ...wholeRange(), originPolicy: { ciOnly: [2] } }),
+    );
+    expect(other.runs).toBe(4);
+  });
+
+  test('the scope reads each project’s CI runs when it has any, else all of its runs', async () => {
+    await seedRun({ daysAgo: 1, metadata: { ci: { provider: 'github' } } });
+    await seedRun({ daysAgo: 1, status: 'failed', passedTests: 0, failedTests: 10 });
+    await seedRun({ daysAgo: 1, projectId: 2, status: 'failed', passedTests: 0, failedTests: 10 });
+    await rollups.backfillDailyRollups(db as any);
+    const { getAnalyticsContext, fetchContextRuns } = await import('../../shared/handlers/analytics/common');
+    const { loadScalarRows } = await import('../../shared/handlers/analytics/scalar-rows');
+
+    const runsOf = async (query: Record<string, string>) => {
+      const ctx = await getAnalyticsContext(
+        db as any,
+        parseAnalyticsScope({ period: 'last-7d', allBranches: 'true', ...query }),
+      );
+      const from = ctx.period.from.getTime();
+      const to = ctx.period.to.getTime();
+      const rows = await loadScalarRows(db as any, ctx, from, to);
+      const live = await fetchContextRuns(db as any, ctx, from, to);
+      return { rollup: sumRows(rows).runs, live: live.length, policy: ctx.originPolicy };
+    };
+    expect(await runsOf({})).toEqual({ rollup: 2, live: 2, policy: { ciOnly: [1] } });
+    expect(await runsOf({ origins: 'all' })).toEqual({ rollup: 3, live: 3, policy: null });
+    expect(await runsOf({ origins: 'ci' })).toEqual({ rollup: 1, live: 1, policy: { ciOnly: 'all' } });
+  });
+
+  test('a count kept only since the details were is null over rows without them, and first-attempt counts retries', () => {
+    const old = { ...rollups.emptyRollupTotals(), runs: 5, passedTests: 40, failedTests: 10, flakyTests: 10 };
+    expect(rollupMetricValue('fixme-tests', old, null)).toBeNull();
+    expect(rollupMetricValue('skipped-tests', old, null)).toBe(0);
+    expect(rollupMetricValue('first-attempt-pass-rate', old, null)).toBe(60);
+    expect(rollupMetricValue('test-pass-rate', old, null)).toBe(80);
+    expect(rollupMetricValue('fixme-tests', { ...old, detailRuns: 1, fixmeTests: 3 }, null)).toBe(3);
   });
 });

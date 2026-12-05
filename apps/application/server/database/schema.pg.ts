@@ -154,6 +154,7 @@ export const testRuns = pgTable(
     flakyTests: integer('flaky_tests').notNull().default(0),
     avgTestDuration: integer('avg_test_duration'), // average test case duration in ms
     p90TestDuration: integer('p90_test_duration'), // 90th percentile test duration in ms
+    p95TestDuration: integer('p95_test_duration'), // 95th percentile test duration in ms
     shardTotal: integer('shard_total'), // Total number of shards for sharded runs; null = not sharded
     shardIndex: integer('shard_index'), // Reporting shard index (1-based) of the shard that created this run; null = not sharded
     shardsFinished: integer('shards_finished').notNull().default(0), // How many shards have finished
@@ -2391,6 +2392,7 @@ export const analyticsDailyRollups = pgTable(
     environment: text('environment').notNull().default(''), // '' when the run had none
     branch: text('branch').notNull().default(''), // '' when unknown
     fullRun: integer('full_run').notNull(), // 1 = full suite, 0 = partial
+    origin: text('origin').notNull().default(''), // 'ci' (CI_RUN_ORIGINS), 'local' (any other counted run), '' for archived rows written before the split
     part: text('part').notNull(), // 'retained' | 'archived'
     runs: integer('runs').notNull().default(0),
     passedRuns: integer('passed_runs').notNull().default(0),
@@ -2405,11 +2407,20 @@ export const analyticsDailyRollups = pgTable(
     durationMs: bigint('duration_ms', { mode: 'number' }).notNull().default(0),
     p90TestDurationSumMs: bigint('p90_test_duration_sum_ms', { mode: 'number' }).notNull().default(0),
     durationRuns: integer('duration_runs').notNull().default(0), // runs with a duration: divides duration_ms
-    testDurationRuns: integer('test_duration_runs').notNull().default(0), // runs with test durations: divides the two sums
+    testDurationRuns: integer('test_duration_runs').notNull().default(0), // runs with a p90 test duration: divides p90_test_duration_sum_ms
     waitMs: bigint('wait_ms', { mode: 'number' }).notNull().default(0),
     failedExecMs: bigint('failed_exec_ms', { mode: 'number' }).notNull().default(0),
     newRegressions: integer('new_regressions').notNull().default(0),
     newFlaky: integer('new_flaky').notNull().default(0),
+    p95TestDurationSumMs: bigint('p95_test_duration_sum_ms', { mode: 'number' }).notNull().default(0),
+    p95Runs: integer('p95_runs').notNull().default(0), // runs with a p95 test duration: divides p95_test_duration_sum_ms
+    fixmeTests: integer('fixme_tests').notNull().default(0), // skipped by test.fixme(), a subset of skipped_tests
+    expectedFailTests: integer('expected_fail_tests').notNull().default(0), // marked test.fail()
+    timedOutTests: integer('timed_out_tests').notNull().default(0), // a subset of failed_tests
+    retryMs: bigint('retry_ms', { mode: 'number' }).notNull().default(0), // time spent in retry attempts
+    incidentRuns: integer('incident_runs').notNull().default(0), // runs flagged as an environment incident
+    runErrorRuns: integer('run_error_runs').notNull().default(0), // runs with an error outside any test
+    detailRuns: integer('detail_runs').notNull().default(0), // runs counted in the six columns above: their divisor of presence
     computedAt: timestamp('computed_at', { mode: 'date' })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -2421,9 +2432,47 @@ export const analyticsDailyRollups = pgTable(
       table.environment,
       table.branch,
       table.fullRun,
+      table.origin,
       table.part,
     ),
     projectDayIdx: index('idx_analytics_daily_rollups_project_day').on(table.projectId, table.day),
+  }),
+);
+
+// Failed results by error type, per rollup cell: the failure mix over any
+// window. Kept like the daily rollups: a retained row recomputed from the runs
+// still stored, an archived row added to as runs are deleted.
+export const analyticsDailyErrorTypes = pgTable(
+  'analytics_daily_error_types',
+  {
+    id: serial('id').primaryKey(),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(), // 'YYYY-MM-DD', UTC
+    environment: text('environment').notNull().default(''),
+    branch: text('branch').notNull().default(''),
+    fullRun: integer('full_run').notNull(),
+    origin: text('origin').notNull().default(''), // as analytics_daily_rollups.origin
+    errorType: text('error_type').notNull().default(''), // failure_clusters.error_type; '' when the result has no cluster
+    part: text('part').notNull(), // 'retained' | 'archived'
+    failures: integer('failures').notNull().default(0), // failed results, final attempts
+    computedAt: timestamp('computed_at', { mode: 'date' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => ({
+    cellIdx: uniqueIndex('idx_analytics_daily_error_types_cell').on(
+      table.projectId,
+      table.day,
+      table.environment,
+      table.branch,
+      table.fullRun,
+      table.origin,
+      table.errorType,
+      table.part,
+    ),
+    projectDayIdx: index('idx_analytics_daily_error_types_project_day').on(table.projectId, table.day),
   }),
 );
 

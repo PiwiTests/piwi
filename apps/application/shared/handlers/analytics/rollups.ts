@@ -1,6 +1,8 @@
 /**
  * Daily rollups: one precomputed aggregate row per cell, where a cell is a
- * project, a UTC day, an environment, a branch and a run kind (full or partial).
+ * project, a UTC day, an environment, a branch, a run kind (full or partial)
+ * and an origin (CI or not). Beside each cell, the failed results of its runs
+ * by error type (`analytics_daily_error_types`), kept the same way.
  *
  * A cell has two parts. The **retained row** is recomputed from the runs still
  * stored, never incremented, so every write is idempotent. The **archived row**
@@ -12,11 +14,35 @@
  * `shared/`.
  */
 
-import { and, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
-import { analyticsDailyRollups, projects, testRuns, testRunsCases } from '../../../server/database/schema';
+import {
+  and,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from 'drizzle-orm';
+import {
+  analyticsDailyErrorTypes,
+  analyticsDailyRollups,
+  failureClusters,
+  projects,
+  testRuns,
+  testRunsCases,
+} from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import { notLabRun } from '../probes';
-import { dayKey, DAY_MS, FAILING_RUN_STATUSES, TERMINAL_RUN_STATUSES } from './common';
+import { CI_RUN_ORIGINS, incidentRunSql } from '../../run-eligibility';
+import { fixmeSkipPredicate } from '../../utils/skip-kind';
+import { finalAttemptSql } from '../test-case-aggregates';
+import { dayKey, DAY_MS, FAILING_RUN_STATUSES, TERMINAL_RUN_STATUSES, type OriginPolicy } from './common';
 import { branchPolicyCondition, type BranchPolicy } from './branch-policy';
 import { environmentPolicyLabelCondition, type EnvironmentPolicy } from './environment-policy';
 
@@ -43,6 +69,26 @@ export interface RollupTotals {
   failedExecMs: number;
   newRegressions: number;
   newFlaky: number;
+  p95TestDurationSumMs: number;
+  /** Runs with a p95 test duration: the divisor of `p95TestDurationSumMs`. */
+  p95Runs: number;
+  /** Final results skipped by `test.fixme()`: a subset of `skippedTests`. */
+  fixmeTests: number;
+  /** Final results of tests marked `test.fail()`. */
+  expectedFailTests: number;
+  /** Final results that timed out: a subset of `failedTests`. */
+  timedOutTests: number;
+  /** Time spent in retry attempts. */
+  retryMs: number;
+  /** Runs flagged as an environment incident. */
+  incidentRuns: number;
+  /** Runs with an error outside any test (global setup, a spec that did not load). */
+  runErrorRuns: number;
+  /**
+   * Runs counted in the six fields above. An archived row written before they
+   * existed holds none, so a metric over them reads null rather than 0.
+   */
+  detailRuns: number;
 }
 
 const SUMMED_FIELDS = [
@@ -63,6 +109,15 @@ const SUMMED_FIELDS = [
   'failedExecMs',
   'newRegressions',
   'newFlaky',
+  'p95TestDurationSumMs',
+  'p95Runs',
+  'fixmeTests',
+  'expectedFailTests',
+  'timedOutTests',
+  'retryMs',
+  'incidentRuns',
+  'runErrorRuns',
+  'detailRuns',
 ] as const satisfies readonly (keyof RollupTotals)[];
 
 export function emptyRollupTotals(): RollupTotals {
@@ -85,7 +140,26 @@ export function emptyRollupTotals(): RollupTotals {
     failedExecMs: 0,
     newRegressions: 0,
     newFlaky: 0,
+    p95TestDurationSumMs: 0,
+    p95Runs: 0,
+    fixmeTests: 0,
+    expectedFailTests: 0,
+    timedOutTests: 0,
+    retryMs: 0,
+    incidentRuns: 0,
+    runErrorRuns: 0,
+    detailRuns: 0,
   };
+}
+
+/**
+ * Whether a run counts as CI in the rollups (`CI_RUN_ORIGINS`); '' is an
+ * archived row written before the rollups kept the origin, read as either.
+ */
+export type RollupOrigin = 'ci' | 'local' | '';
+
+export function rollupOriginOf(origin: string | null | undefined): RollupOrigin {
+  return (CI_RUN_ORIGINS as readonly string[]).includes(origin ?? '') ? 'ci' : 'local';
 }
 
 /** The dimensions that identify a cell. */
@@ -95,10 +169,11 @@ export interface RollupCellKey {
   environment: string;
   branch: string;
   fullRun: 0 | 1;
+  origin: RollupOrigin;
 }
 
 function cellId(key: RollupCellKey): string {
-  return JSON.stringify([key.projectId, key.day, key.environment, key.branch, key.fullRun]);
+  return JSON.stringify([key.projectId, key.day, key.environment, key.branch, key.fullRun, key.origin]);
 }
 
 const ID_BATCH = 500;
@@ -133,6 +208,10 @@ interface RawRun {
   didNotRunTests: number | null;
   flakyTests: number | null;
   p90TestDuration: number | null;
+  p95TestDuration: number | null;
+  origin: string;
+  incident: unknown;
+  runErrors: unknown;
 }
 
 const RAW_RUN_FIELDS = {
@@ -151,6 +230,10 @@ const RAW_RUN_FIELDS = {
   didNotRunTests: testRuns.didNotRunTests,
   flakyTests: testRuns.flakyTests,
   p90TestDuration: testRuns.p90TestDuration,
+  p95TestDuration: testRuns.p95TestDuration,
+  origin: testRuns.origin,
+  incident: sql<unknown>`CASE WHEN ${incidentRunSql(testRuns.metadata)} THEN 1 ELSE 0 END`,
+  runErrors: sql<unknown>`CASE WHEN ${testRuns.runErrors} IS NULL THEN 0 ELSE 1 END`,
 };
 
 /** The runs a rollup counts: finished, never a lab run (probe or flake experiment). */
@@ -163,9 +246,19 @@ interface ExecutionStats {
   failedExecMs: number;
   newRegressions: number;
   newFlaky: number;
+  fixmeTests: number;
+  expectedFailTests: number;
+  timedOutTests: number;
+  retryMs: number;
 }
 
-/** Per-run sums over the executions: wait time, failed-attempt time, regression signals. */
+const TIMED_OUT = sql.raw(`('timedout', 'timedOut')`);
+
+/**
+ * Per-run sums over the executions: wait time, failed-attempt time, regression
+ * signals, retry time, and the final results that were fixme, expected to fail
+ * or timed out.
+ */
 async function executionStatsByRun(db: DrizzleDB, runIds: number[]): Promise<Map<number, ExecutionStats>> {
   const byRun = new Map<number, ExecutionStats>();
   for (const batch of batches(runIds)) {
@@ -176,6 +269,10 @@ async function executionStatsByRun(db: DrizzleDB, runIds: number[]): Promise<Map
         failedExecMs: sql<number>`COALESCE(SUM(CASE WHEN ${testRunsCases.status} IN ('failed', 'timedout', 'timedOut') THEN COALESCE(${testRunsCases.duration}, 0) ELSE 0 END), 0)`,
         newRegressions: sql<number>`COALESCE(SUM(CASE WHEN ${testRunsCases.isNewRegression} = 1 THEN 1 ELSE 0 END), 0)`,
         newFlaky: sql<number>`COALESCE(SUM(CASE WHEN ${testRunsCases.isNewFlaky} = 1 THEN 1 ELSE 0 END), 0)`,
+        fixmeTests: sql<number>`COALESCE(SUM(CASE WHEN ${finalAttemptSql()} AND ${fixmeSkipPredicate(testRunsCases.status, testRunsCases.testAnnotations)} THEN 1 ELSE 0 END), 0)`,
+        expectedFailTests: sql<number>`COALESCE(SUM(CASE WHEN ${finalAttemptSql()} AND ${testRunsCases.expectedStatus} = 'failed' THEN 1 ELSE 0 END), 0)`,
+        timedOutTests: sql<number>`COALESCE(SUM(CASE WHEN ${finalAttemptSql()} AND ${testRunsCases.status} IN ${TIMED_OUT} THEN 1 ELSE 0 END), 0)`,
+        retryMs: sql<number>`COALESCE(SUM(CASE WHEN ${testRunsCases.retries} > 0 THEN COALESCE(${testRunsCases.duration}, 0) ELSE 0 END), 0)`,
       })
       .from(testRunsCases)
       .where(inArray(testRunsCases.testRunId, batch))
@@ -186,36 +283,83 @@ async function executionStatsByRun(db: DrizzleDB, runIds: number[]): Promise<Map
         failedExecMs: Number(row.failedExecMs) || 0,
         newRegressions: Number(row.newRegressions) || 0,
         newFlaky: Number(row.newFlaky) || 0,
+        fixmeTests: Number(row.fixmeTests) || 0,
+        expectedFailTests: Number(row.expectedFailTests) || 0,
+        timedOutTests: Number(row.timedOutTests) || 0,
+        retryMs: Number(row.retryMs) || 0,
       });
     }
   }
   return byRun;
 }
 
-function cellKeyOfRun(run: Pick<RawRun, 'projectId' | 'startTime' | 'environment' | 'branch' | 'isFullRun'>) {
+/** Per run, its failed final results by their failure cluster's error type ('' without a cluster). */
+async function errorTypesByRun(db: DrizzleDB, runIds: number[]): Promise<Map<number, Map<string, number>>> {
+  const byRun = new Map<number, Map<string, number>>();
+  for (const batch of batches(runIds)) {
+    const rows: any[] = await db
+      .select({
+        runId: testRunsCases.testRunId,
+        errorType: failureClusters.errorType,
+        failures: sql<number>`COUNT(*)`,
+      })
+      .from(testRunsCases)
+      .leftJoin(failureClusters, eq(failureClusters.id, testRunsCases.failureClusterId))
+      .where(
+        and(
+          inArray(testRunsCases.testRunId, batch),
+          finalAttemptSql(),
+          sql`${testRunsCases.status} IN ('failed', 'timedout', 'timedOut')`,
+        ),
+      )
+      .groupBy(testRunsCases.testRunId, failureClusters.errorType);
+    for (const row of rows) {
+      const runId = Number(row.runId);
+      const types = byRun.get(runId) ?? new Map<string, number>();
+      const type = row.errorType || '';
+      types.set(type, (types.get(type) ?? 0) + (Number(row.failures) || 0));
+      byRun.set(runId, types);
+    }
+  }
+  return byRun;
+}
+
+function cellKeyOfRun(
+  run: Pick<RawRun, 'projectId' | 'startTime' | 'environment' | 'branch' | 'isFullRun' | 'origin'>,
+): RollupCellKey {
   return {
     projectId: run.projectId,
     day: dayKey(run.startTime),
     environment: run.environment ?? '',
     branch: run.branch ?? '',
     fullRun: run.isFullRun === 1 ? 1 : 0,
-  } satisfies RollupCellKey;
+    origin: rollupOriginOf(run.origin),
+  };
+}
+
+interface AggregatedCell {
+  key: RollupCellKey;
+  totals: RollupTotals;
+  /** Failed final results by error type. */
+  errorTypes: Map<string, number>;
 }
 
 /** Aggregate raw runs into one totals object per cell. */
 async function aggregateRuns(db: DrizzleDB, runs: RawRun[]) {
-  const stats = await executionStatsByRun(
-    db,
-    runs.map((r) => r.id),
-  );
-  const cells = new Map<string, { key: RollupCellKey; totals: RollupTotals }>();
+  const ids = runs.map((r) => r.id);
+  const stats = await executionStatsByRun(db, ids);
+  const errorTypes = await errorTypesByRun(db, ids);
+  const cells = new Map<string, AggregatedCell>();
   for (const run of runs) {
     const key = cellKeyOfRun(run);
     const id = cellId(key);
     let cell = cells.get(id);
     if (!cell) {
-      cell = { key, totals: emptyRollupTotals() };
+      cell = { key, totals: emptyRollupTotals(), errorTypes: new Map() };
       cells.set(id, cell);
+    }
+    for (const [type, failures] of errorTypes.get(run.id) ?? []) {
+      cell.errorTypes.set(type, (cell.errorTypes.get(type) ?? 0) + failures);
     }
     const t = cell.totals;
     const s = stats.get(run.id);
@@ -242,6 +386,17 @@ async function aggregateRuns(db: DrizzleDB, runs: RawRun[]) {
     t.failedExecMs += s?.failedExecMs ?? 0;
     t.newRegressions += s?.newRegressions ?? 0;
     t.newFlaky += s?.newFlaky ?? 0;
+    if (run.p95TestDuration != null && run.p95TestDuration > 0) {
+      t.p95TestDurationSumMs += run.p95TestDuration;
+      t.p95Runs += 1;
+    }
+    t.fixmeTests += s?.fixmeTests ?? 0;
+    t.expectedFailTests += s?.expectedFailTests ?? 0;
+    t.timedOutTests += s?.timedOutTests ?? 0;
+    t.retryMs += s?.retryMs ?? 0;
+    if (Number(run.incident) === 1) t.incidentRuns += 1;
+    if (Number(run.runErrors) === 1) t.runErrorRuns += 1;
+    t.detailRuns += 1;
   }
   return cells;
 }
@@ -266,6 +421,9 @@ function cellRunConditions(cell: RollupCellKey): SQL[] {
     orEmpty(testRuns.environment, cell.environment),
     orEmpty(testRuns.branch, cell.branch),
     cell.fullRun === 1 ? eq(testRuns.isFullRun, 1) : or(isNull(testRuns.isFullRun), ne(testRuns.isFullRun, 1))!,
+    cell.origin === 'ci'
+      ? inArray(testRuns.origin, [...CI_RUN_ORIGINS])
+      : notInArray(testRuns.origin, [...CI_RUN_ORIGINS]),
   ];
 }
 
@@ -292,6 +450,7 @@ async function recomputeRetainedRange(
         environment: analyticsDailyRollups.environment,
         branch: analyticsDailyRollups.branch,
         fullRun: analyticsDailyRollups.fullRun,
+        origin: analyticsDailyRollups.origin,
         computedAt: analyticsDailyRollups.computedAt,
       })
       .from(analyticsDailyRollups)
@@ -306,6 +465,7 @@ async function recomputeRetainedRange(
                 eq(analyticsDailyRollups.environment, cell.environment),
                 eq(analyticsDailyRollups.branch, cell.branch),
                 eq(analyticsDailyRollups.fullRun, cell.fullRun),
+                eq(analyticsDailyRollups.origin, cell.origin),
               ]
             : []),
         ),
@@ -340,12 +500,14 @@ async function recomputeRetainedRange(
           analyticsDailyRollups.environment,
           analyticsDailyRollups.branch,
           analyticsDailyRollups.fullRun,
+          analyticsDailyRollups.origin,
           analyticsDailyRollups.part,
         ],
         set: { ...totals, computedAt: startedAt },
         setWhere: sql`${analyticsDailyRollups.computedAt} <= excluded.computed_at`,
       });
   }
+  await writeRetainedErrorTypes(db, projectId, fromDay, toDay, cell, cells, startedAt);
 
   // A listed row this read has no runs for is stale, unless another recompute rewrote it since the list.
   const stale = listed.filter((row) => !cells.has(cellId(row.key)));
@@ -362,6 +524,80 @@ async function recomputeRetainedRange(
       );
   }
   return cells.size;
+}
+
+/**
+ * The retained error-type rows of the same range (or cell), written as the
+ * rollup rows are: upserted unless a later recompute wrote them, and a listed
+ * row this read has no failures for deleted unless rewritten since the list.
+ */
+async function writeRetainedErrorTypes(
+  db: DrizzleDB,
+  projectId: number,
+  fromDay: string,
+  toDay: string,
+  cell: RollupCellKey | undefined,
+  cells: Map<string, AggregatedCell>,
+  startedAt: Date,
+): Promise<void> {
+  const e = analyticsDailyErrorTypes;
+  const listed: Array<{ id: number; computedAt: Date; rowId: string }> = (
+    await db
+      .select({
+        id: e.id,
+        projectId: e.projectId,
+        day: e.day,
+        environment: e.environment,
+        branch: e.branch,
+        fullRun: e.fullRun,
+        origin: e.origin,
+        errorType: e.errorType,
+        computedAt: e.computedAt,
+      })
+      .from(e)
+      .where(
+        and(
+          eq(e.projectId, projectId),
+          eq(e.part, 'retained'),
+          gte(e.day, fromDay),
+          lt(e.day, toDay),
+          ...(cell
+            ? [
+                eq(e.environment, cell.environment),
+                eq(e.branch, cell.branch),
+                eq(e.fullRun, cell.fullRun),
+                eq(e.origin, cell.origin),
+              ]
+            : []),
+        ),
+      )
+  ).map((row: any) => ({
+    id: row.id,
+    computedAt: row.computedAt,
+    rowId: errorTypeRowId({ ...row, fullRun: row.fullRun === 1 ? 1 : 0 }, row.errorType),
+  }));
+  const written = new Set<string>();
+  for (const { key, errorTypes } of cells.values()) {
+    for (const [errorType, failures] of errorTypes) {
+      written.add(errorTypeRowId(key, errorType));
+      await db
+        .insert(e)
+        .values({ ...key, errorType, part: 'retained', failures, computedAt: startedAt })
+        .onConflictDoUpdate({
+          target: [e.projectId, e.day, e.environment, e.branch, e.fullRun, e.origin, e.errorType, e.part],
+          set: { failures, computedAt: startedAt },
+          setWhere: sql`${e.computedAt} <= excluded.computed_at`,
+        });
+    }
+  }
+  const stale = listed.filter((row) => !written.has(row.rowId));
+  for (const batch of batches(stale, ID_BATCH / 2)) {
+    await db.delete(e).where(or(...batch.map((row) => and(eq(e.id, row.id), eq(e.computedAt, row.computedAt)))));
+  }
+}
+
+function errorTypeRowId(key: RollupCellKey, errorType: string): string {
+  return JSON.stringify([cellId(key), errorType]);
 }
 
 /**
@@ -395,6 +631,7 @@ export async function upsertDailyRollup(db: DrizzleDB, runId: number): Promise<v
       environment: testRuns.environment,
       branch: testRuns.branch,
       isFullRun: testRuns.isFullRun,
+      origin: testRuns.origin,
     })
     .from(testRuns)
     .where(eq(testRuns.id, runId));
@@ -418,8 +655,12 @@ export async function reconcileRecentRollups(db: DrizzleDB, days: number, now = 
   return cells;
 }
 
-/** App setting that records a completed backfill, so it runs once per instance. */
-export const ROLLUPS_BACKFILLED_SETTING = 'analytics_rollups_backfilled_at';
+/**
+ * App setting that records a completed backfill, so it runs once per instance.
+ * A rollup field or cell key added to the retained rows renames it, so the
+ * backfill computes them again for the runs still stored.
+ */
+export const ROLLUPS_BACKFILLED_SETTING = 'analytics_rollups_v2_backfilled_at';
 
 const BACKFILL_WINDOW_DAYS = 31;
 
@@ -487,8 +728,18 @@ export async function archiveRunsIntoRollups(
   }
   const cells = await aggregateRuns(db, runs);
   const t = analyticsDailyRollups;
+  const e = analyticsDailyErrorTypes;
   const now = new Date();
-  for (const { key, totals } of cells.values()) {
+  for (const { key, totals, errorTypes } of cells.values()) {
+    for (const [errorType, failures] of errorTypes) {
+      await db
+        .insert(e)
+        .values({ ...key, errorType, part: 'archived', failures, computedAt: now })
+        .onConflictDoUpdate({
+          target: [e.projectId, e.day, e.environment, e.branch, e.fullRun, e.origin, e.errorType, e.part],
+          set: { failures: sql`${e.failures} + ${failures}`, computedAt: now },
+        });
+    }
     const set: Record<string, unknown> = { computedAt: now };
     for (const field of SUMMED_FIELDS) set[field] = sql`${t[field]} + ${totals[field]}`;
     set.maxTotalTests = sql`CASE WHEN ${t.maxTotalTests} > ${totals.maxTotalTests} THEN ${t.maxTotalTests} ELSE ${totals.maxTotalTests} END`;
@@ -496,7 +747,7 @@ export async function archiveRunsIntoRollups(
       .insert(t)
       .values({ ...key, part: 'archived', ...totals, computedAt: now })
       .onConflictDoUpdate({
-        target: [t.projectId, t.day, t.environment, t.branch, t.fullRun, t.part],
+        target: [t.projectId, t.day, t.environment, t.branch, t.fullRun, t.origin, t.part],
         set,
       });
   }
@@ -514,6 +765,24 @@ export interface RollupFilter {
   environmentPolicy?: EnvironmentPolicy;
   branchPolicy?: BranchPolicy;
   fullRunsOnly: boolean;
+  originPolicy?: OriginPolicy;
+}
+
+function originCondition(
+  policy: OriginPolicy | undefined,
+  columns: { origin: SQLWrapper; projectId: SQLWrapper },
+): SQL | null {
+  if (!policy) return null;
+  const ci = sql`${columns.origin} IN ('ci', '')`;
+  if (policy.ciOnly === 'all') return ci;
+  if (policy.ciOnly.length === 0) return null;
+  return or(
+    sql`${columns.projectId} NOT IN (${sql.join(
+      policy.ciOnly.map((id) => sql`${id}`),
+      sql`, `,
+    )})`,
+    ci,
+  )!;
 }
 
 export interface RollupDayRow extends RollupTotals {
@@ -521,8 +790,10 @@ export interface RollupDayRow extends RollupTotals {
   day: string;
 }
 
-function rollupConditions(filter: RollupFilter): SQL[] | null {
-  const t = analyticsDailyRollups;
+function rollupConditions(
+  filter: RollupFilter,
+  t: typeof analyticsDailyRollups | typeof analyticsDailyErrorTypes = analyticsDailyRollups,
+): SQL[] | null {
   if (filter.projectIds !== 'all' && filter.projectIds.length === 0) return null;
   const conditions: SQL[] = [gte(t.day, filter.fromDay), lte(t.day, filter.toDay)];
   if (filter.projectIds !== 'all') conditions.push(inArray(t.projectId, filter.projectIds));
@@ -536,6 +807,8 @@ function rollupConditions(filter: RollupFilter): SQL[] | null {
     ? branchPolicyCondition(filter.branchPolicy, { branch: t.branch, projectId: t.projectId }, 'empty')
     : null;
   if (branch) conditions.push(branch);
+  const origin = originCondition(filter.originPolicy, t);
+  if (origin) conditions.push(origin);
   return conditions;
 }
 
@@ -569,12 +842,13 @@ export interface RollupCellRow extends RollupDayRow {
   environment: string;
   branch: string;
   fullRun: boolean;
+  origin: RollupOrigin;
 }
 
 /**
  * The rollup rows matching a filter, summed per cell (project, day,
- * environment, branch and run kind) over the retained and archived parts:
- * what a breakdown by environment, branch or run kind groups.
+ * environment, branch, run kind and origin) over the retained and archived
+ * parts: what a breakdown by environment, branch or run kind groups.
  */
 export async function readRollupCells(db: DrizzleDB, filter: RollupFilter): Promise<RollupCellRow[]> {
   const conditions = rollupConditions(filter);
@@ -589,12 +863,13 @@ export async function readRollupCells(db: DrizzleDB, filter: RollupFilter): Prom
       environment: t.environment,
       branch: t.branch,
       fullRun: t.fullRun,
+      origin: t.origin,
       ...sums,
       maxTotalTests: sql`COALESCE(MAX(${t.maxTotalTests}), 0)`,
     })
     .from(t)
     .where(and(...conditions))
-    .groupBy(t.projectId, t.day, t.environment, t.branch, t.fullRun)
+    .groupBy(t.projectId, t.day, t.environment, t.branch, t.fullRun, t.origin)
     .orderBy(t.day);
   return rows.map((row) => {
     const out = {
@@ -603,6 +878,7 @@ export async function readRollupCells(db: DrizzleDB, filter: RollupFilter): Prom
       environment: String(row.environment ?? ''),
       branch: String(row.branch ?? ''),
       fullRun: Number(row.fullRun) === 1,
+      origin: (row.origin ?? '') as RollupOrigin,
     } as RollupCellRow;
     for (const field of SUMMED_FIELDS) out[field] = Number(row[field]) || 0;
     out.maxTotalTests = Number(row.maxTotalTests) || 0;
@@ -619,4 +895,44 @@ export async function firstRollupDay(db: DrizzleDB, filter: RollupFilter): Promi
     .from(analyticsDailyRollups)
     .where(and(...conditions));
   return row?.day ?? null;
+}
+
+export interface ErrorTypeRow {
+  projectId: number;
+  day: string;
+  environment: string;
+  branch: string;
+  fullRun: boolean;
+  errorType: string;
+  failures: number;
+}
+
+/** The failed results matching a filter by error type, summed per cell over the origins and parts. */
+export async function readErrorTypeRows(db: DrizzleDB, filter: RollupFilter): Promise<ErrorTypeRow[]> {
+  const e = analyticsDailyErrorTypes;
+  const conditions = rollupConditions(filter, e);
+  if (!conditions) return [];
+  const rows: any[] = await db
+    .select({
+      projectId: e.projectId,
+      day: e.day,
+      environment: e.environment,
+      branch: e.branch,
+      fullRun: e.fullRun,
+      errorType: e.errorType,
+      failures: sql`COALESCE(SUM(${e.failures}), 0)`,
+    })
+    .from(e)
+    .where(and(...conditions))
+    .groupBy(e.projectId, e.day, e.environment, e.branch, e.fullRun, e.errorType)
+    .orderBy(e.day);
+  return rows.map((row) => ({
+    projectId: Number(row.projectId),
+    day: String(row.day),
+    environment: String(row.environment ?? ''),
+    branch: String(row.branch ?? ''),
+    fullRun: Number(row.fullRun) === 1,
+    errorType: String(row.errorType ?? ''),
+    failures: Number(row.failures) || 0,
+  }));
 }

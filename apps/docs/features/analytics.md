@@ -24,7 +24,8 @@ it folds to a one-line summary.
 - **Runs**: the projects (intersected with the ones you can see), environments and branches (optional
   multi-select, see [Environment](/guide/concepts#environment)), the environment and branch policies (below)
   and *Full runs only*, which excludes partial runs. All but the projects are the
-  **Filters** block a project page opens with, so a drill-down lands on the same runs.
+  **Filters** block a project page opens with, so a drill-down lands on the same runs. The run origin: a project
+  that reports CI runs counts only those, any other every run; *CI runs only* and *CI and local runs* override it.
 - **Tests**: optional; a selection, test tags or browsers (below).
 
 Probe runs (the fault-injected replays `piwi probe` produces) are never counted, whatever the filters.
@@ -99,10 +100,11 @@ view, save an [analytics dashboard](./dashboards).
 ### Where the numbers come from
 
 The [pass rates](/guide/concepts#pass-rate), run counts, durations, CI time, [wasted time](./slow-tests#wasted-time) and regression counts are read from
-**daily rollups**, one precomputed row per project, UTC day, environment, branch and run kind, kept at
+**daily rollups**, one precomputed row per project, UTC day, environment, branch, run kind and origin, kept at
 ingest and checked nightly against the stored runs. When [retention](/operate/storage#data-retention)
 deletes old runs, their numbers stay in the rollups, so a one-year pass-rate line survives a 30-day
-retention window. Lists of tests and clusters, and anything under a test filter, read the stored runs.
+retention window. Lists of tests and clusters,
+and anything under a test filter, read the stored runs.
 The rollups also [export](/operate/metrics) to a BI tool or a Prometheus scraper. The coverage trend reads the
 [combined coverage](./combined-coverage) kept per project and day, which outlives the reports it came from.
 

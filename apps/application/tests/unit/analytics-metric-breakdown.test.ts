@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { drizzle } from 'drizzle-orm/libsql';
+import { eq } from 'drizzle-orm';
 import { createClient } from '@libsql/client';
 import * as schema from '../../server/database/schema.sqlite';
 import { migrateToLatest } from './temp-db';
@@ -154,6 +155,38 @@ describe('the metric widget breakdowns', () => {
     const stat = await metric({ display: 'stat', breakdown: 'project' });
     expect(stat).toMatchObject({ display: 'stat', breakdown: null });
     expect(scope().period).toEqual({ kind: 'rolling', days: 30 });
+  });
+
+  test('failed tests by error type, from the error-type rollup or, under a test filter, the executions', async () => {
+    expect(metricBreakdowns('failed-tests')).toContain('error-type');
+    expect(metricBreakdowns('test-pass-rate')).not.toContain('error-type');
+    const [cluster] = await db
+      .insert(schema.failureClusters)
+      .values({
+        projectId: 1,
+        fingerprint: 'f-timeout',
+        signature: 'Timeout',
+        errorType: 'timeout',
+        firstSeenRunId: 1,
+        lastSeenRunId: 1,
+      } as any)
+      .returning();
+    await db
+      .update(schema.testRunsCases)
+      .set({ failureClusterId: cluster!.id })
+      .where(eq(schema.testRunsCases.browserName, 'chromium'));
+    await backfillDailyRollups(db as any);
+
+    const groups = async (query: Record<string, string>) =>
+      (await metric({ metric: 'failed-tests', display: 'bar', breakdown: 'error-type' }, query)).breakdown.groups.map(
+        (g: any) => [g.label, g.value.value],
+      );
+    // Each run failed on chromium (typed) and firefox (no cluster).
+    expect(await groups({ period: 'last-30d' })).toEqual([
+      ['timeout', 3],
+      ['Unknown error type', 3],
+    ]);
+    expect(await groups({ period: 'last-30d', browsers: 'chromium' })).toEqual([['timeout', 3]]);
   });
 
   test('a metric with no series falls back to stat, or to bars per group', async () => {

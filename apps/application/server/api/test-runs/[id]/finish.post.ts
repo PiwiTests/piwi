@@ -151,12 +151,14 @@ export default eventHandler(async (event) => {
   // Compute performance metrics
   let avgTestDuration: number | null = null;
   let p90TestDuration: number | null = null;
+  let p95TestDuration: number | null = null;
 
   if (body.durations && Array.isArray(body.durations)) {
     const stats = durationStats(body.durations);
     if (stats) {
       avgTestDuration = stats.avg;
       p90TestDuration = stats.p90;
+      p95TestDuration = stats.p95;
     }
   }
 
@@ -235,6 +237,7 @@ export default eventHandler(async (event) => {
       flakyTests,
       ...(avgTestDuration !== null && { avgTestDuration }),
       ...(p90TestDuration !== null && { p90TestDuration }),
+      ...(p95TestDuration !== null && { p95TestDuration }),
       metadata: pendingMetadata,
       origin: runOrigin(pendingMetadata),
       commit: runCommit(pendingMetadata),
@@ -280,6 +283,7 @@ export default eventHandler(async (event) => {
       flakyTests,
       ...(avgTestDuration !== null && { avgTestDuration }),
       ...(p90TestDuration !== null && { p90TestDuration }),
+      ...(p95TestDuration !== null && { p95TestDuration }),
       ...(body.metadata && {
         metadata: reportedMetadata,
         origin: runOrigin(reportedMetadata),

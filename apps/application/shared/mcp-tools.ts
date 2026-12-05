@@ -178,6 +178,12 @@ const ANALYTICS_SCOPE_PROPERTIES = {
     description:
       'Count every branch instead of the default branches; false reads the default branches even over a dashboard that counts every one',
   },
+  origins: {
+    type: 'string',
+    enum: ['ci', 'all'],
+    description:
+      'Run origin: ci counts CI runs only, all counts CI and local runs (default: CI runs for a project that reports any, every run for the others)',
+  },
   selection: { type: 'string', description: 'Test filter: a selection key (e.g. smoke), resolved in each project' },
   tags: { type: 'array', items: { type: 'string' }, description: 'Test filter: tests carrying all of these tags' },
   owners: {
@@ -2140,7 +2146,7 @@ export const MCP_TOOL_DEFS = [
     description: md(
       'Get one metric over a scope: its value, its change against the comparison period, its definition and its series.',
       'The series is bucketed over the period (`by`), with the comparison period aligned bucket for bucket. A rate is null, with its `sample`, until enough items count; a metric whose capability is declined is refused.',
-      'Metrics: test-pass-rate, run-success-rate, runs, suite-size, flaky-occurrences, flaky-tests, wasted-ci-minutes, wasted-ci-cost, ci-time, new-regressions, newly-flaky, average-run-duration, average-p90-test-duration, open-failure-causes, failure-causes-opened, failure-causes-fixed, median-time-to-fix, oldest-open-failure-cause, fixes-that-held, quarantine-debt, and the hand-back metrics heal-adoption, heal-pr-merge-rate, diagnosis-helpful-rate, diagnosis-verified-rate, gate-blocked-merges, gate-overrides, flakes-verified-fixed.',
+      'Metrics: test-pass-rate, run-success-rate, runs, suite-size, flaky-occurrences, flaky-tests, wasted-ci-minutes, wasted-ci-cost, ci-time, new-regressions, newly-flaky, average-run-duration, average-p90-test-duration, p95-test-duration, first-attempt-pass-rate, retry-minutes, failed-tests, timed-out-tests, skipped-tests, fixme-tests, expected-fail-tests, did-not-run-tests, incident-runs, runs-with-run-errors, open-failure-causes, failure-causes-opened, failure-causes-fixed, median-time-to-fix, oldest-open-failure-cause, fixes-that-held, quarantine-debt, and the hand-back metrics heal-adoption, heal-pr-merge-rate, diagnosis-helpful-rate, diagnosis-verified-rate, gate-blocked-merges, gate-overrides, flakes-verified-fixed.',
     ),
     inputSchema: {
       type: 'object',

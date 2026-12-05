@@ -209,8 +209,8 @@ Playwright HTML report a run carries (`RunReports.vue`), so the new document is 
   hand. Snapshots have a page, can be downloaded again and can be shared.
 - **Metric**: a named, defined number (pass rate, wasted CI minutes, median time to fix). The **metric catalog** is
   the list of metric definitions the widgets, reports, MCP tools and exports all read.
-- **Daily rollup**: the precomputed aggregates of one **cell**: a project, a UTC day, an environment, a branch and a
-  run kind (full or partial). A cell has a **retained row**, recomputed from the runs still stored, and, once
+- **Daily rollup**: the precomputed aggregates of one **cell**: a project, a UTC day, an environment, a branch, a
+  run kind (full or partial) and an origin (CI or local). Beside each cell, its failed results by error type. A cell has a **retained row**, recomputed from the runs still stored, and, once
   retention has deleted some of its runs, an **archived row** holding their numbers; reads sum the two (D35). Rollups
   are what long windows read, and what survives retention.
 - **Target**: a per-project goal on a metric ("test pass rate on the default branch at least 98 %"). A report says

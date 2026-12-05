@@ -584,7 +584,7 @@ async function handleUpload(
       }
     }
 
-    // Compute and store performance summary (avgTestDuration, p90TestDuration) + flaky count
+    // Compute and store performance summary (avgTestDuration, p90TestDuration, p95TestDuration) + flaky count
     // Only applicable for new (non-streaming) runs that include test case data
     if (!attachingToExistingRun && !isBatchShard && testCasesData && testCasesData.length > 0) {
       const durations = testCasesData.map((tc) => tc.duration);
@@ -596,7 +596,12 @@ async function handleUpload(
       if (stats) {
         await db
           .update(testRuns)
-          .set({ avgTestDuration: stats.avg, p90TestDuration: stats.p90, flakyTests: flakyTestCount })
+          .set({
+            avgTestDuration: stats.avg,
+            p90TestDuration: stats.p90,
+            p95TestDuration: stats.p95,
+            flakyTests: flakyTestCount,
+          })
           .where(eq(testRuns.id, testRun.id));
       } else if (flakyTestCount > 0) {
         // No duration data, but still persist flaky count

@@ -52,6 +52,11 @@ export interface AnalyticsScope {
   defaultBranchOnly: boolean;
   /** Only count full-suite runs (default) — partial/--grep runs skew every rate. */
   fullRunsOnly: boolean;
+  /**
+   * Which runs count by where they ran: `ci` CI runs alone, `all` every run.
+   * Unset: each project's CI runs when it has any, else all of its runs.
+   */
+  origins?: RunOriginScope;
   /** Test filter: a selection key, resolved in each project of the scope. */
   selection?: string;
   /** Test filter: an inline predicate group in the selection syntax. */
@@ -72,6 +77,9 @@ export const DEFAULT_ANALYTICS_SCOPE: AnalyticsScope = {
   fullRunsOnly: true,
 };
 
+export const RUN_ORIGIN_SCOPES = ['ci', 'all'] as const;
+export type RunOriginScope = (typeof RUN_ORIGIN_SCOPES)[number];
+
 type QueryLike = URLSearchParams | Record<string, unknown> | undefined | null;
 
 function pick(query: QueryLike, key: string): string | null {
@@ -87,7 +95,7 @@ const PRIORITIES = new Set<string>(['critical', 'high', 'medium', 'low']);
 /**
  * The query keys the scope reads: `period`, `days`, `projects`,
  * `environments`, `allEnvironments`, `branches`, `allBranches`,
- * `fullRunsOnly`, and the singular `environment` and `branch`. `period` wins
+ * `fullRunsOnly`, `origins`, and the singular `environment` and `branch`. `period` wins
  * over `days` when both are set.
  */
 export function parseAnalyticsScope(query: QueryLike): AnalyticsScope {
@@ -122,6 +130,9 @@ export function parseAnalyticsScope(query: QueryLike): AnalyticsScope {
     branches,
     defaultBranchOnly: !branches && allBranches !== 'true' && allBranches !== '1',
     fullRunsOnly: pick(query, 'fullRunsOnly') !== 'false',
+    origins: (RUN_ORIGIN_SCOPES as readonly string[]).includes(pick(query, 'origins') ?? '')
+      ? (pick(query, 'origins') as RunOriginScope)
+      : undefined,
     selection: selection && SELECTION_KEY_PATTERN.test(selection) ? selection : undefined,
     tests,
     browsers: parseList(pick(query, 'browsers') ?? pick(query, 'browser')),
@@ -217,6 +228,7 @@ export function analyticsScopeToQuery(scope: AnalyticsScope): Record<string, str
   if (scope.branches && scope.branches.length > 0) query.branches = scope.branches.join(',');
   else if (!scope.defaultBranchOnly) query.allBranches = 'true';
   if (!scope.fullRunsOnly) query.fullRunsOnly = 'false';
+  if (scope.origins) query.origins = scope.origins;
   if (scope.selection) query.sel = scope.selection;
   const t = scope.tests;
   if (t?.tags?.length) query.tags = t.tags.join(',');
@@ -248,6 +260,7 @@ export const ANALYTICS_SCOPE_QUERY_KEYS = [
   'branch',
   'allBranches',
   'fullRunsOnly',
+  'origins',
   'sel',
   'tags',
   'anyTags',

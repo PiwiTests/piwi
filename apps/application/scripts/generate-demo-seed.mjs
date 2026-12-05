@@ -8100,6 +8100,7 @@ const REBASE_SQL = [
   `UPDATE coverage_reports SET created_at = created_at + ${D}, updated_at = updated_at + ${D};`,
   `UPDATE coverage_daily SET day = ${DAY_SHIFT_SQL}, commit_seen_at = commit_seen_at + ${D}, computed_at = computed_at + ${D};`,
   `UPDATE analytics_daily_rollups SET day = ${DAY_SHIFT_SQL}, computed_at = computed_at + ${D};`,
+  `UPDATE analytics_daily_error_types SET day = ${DAY_SHIFT_SQL}, computed_at = computed_at + ${D};`,
   // fix_landed_at and announced_at are nullable; NULL + delta stays NULL, so no guard is needed.
   `UPDATE failure_clusters SET created_at = created_at + ${D}, updated_at = updated_at + ${D}, fix_landed_at = fix_landed_at + ${D}, announced_at = announced_at + ${D};`,
   `UPDATE test_run_resource_reports SET updated_at = updated_at + ${D};`,
@@ -10142,6 +10143,7 @@ for (const smoke of TEST_RUNS.filter((run) => RUN_EVENTS.get(run.id)?.kind === '
     const stats = durationStats(durationsByRun.get(run.id) ?? []);
     run.avg_test_duration = stats?.avg ?? null;
     run.p90_test_duration = stats?.p90 ?? null;
+    run.p95_test_duration = stats?.p95 ?? null;
   }
 }
 
@@ -10149,10 +10151,12 @@ for (const smoke of TEST_RUNS.filter((run) => RUN_EVENTS.get(run.id)?.kind === '
 // The seed stores 14 days of runs, as an instance whose retention keeps 14 days does. The runs of the days before,
 // back to the project's first run (`PROJECT_FIRST_DAY`), were deleted by that retention, which added their numbers to
 // the archived rows of `analytics_daily_rollups` (`archiveRunsIntoRollups`), so the trends and the period comparisons
-// read up to 90 days. One full-run cell per project
+// read up to 90 days. One full-run CI cell per project
 // and day, on the project's environment and default branch, at the project's cadence: its nightly run, and on a
-// working day its push runs. The failures thin out further back, before the stories that fail now began.
+// working day its push runs. The failures thin out further back, before the stories that fail now began; each is
+// typed in `analytics_daily_error_types` as the stories' clusters are, mostly assertions, then timeouts.
 const ANALYTICS_DAILY_ROLLUPS = [];
+const ANALYTICS_DAILY_ERROR_TYPES = [];
 {
   const newestDay = NEWEST_DAY_MS;
   const mean = (values) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
@@ -10173,6 +10177,7 @@ const ANALYTICS_DAILY_ROLLUPS = [];
     const fullRuns = ciRuns.filter((run) => run.is_full_run === 1);
     const runMs = mean(fullRuns.map((run) => run.duration));
     const p90Ms = mean(fullRuns.map((run) => run.p90_test_duration));
+    const p95Ms = mean(fullRuns.map((run) => run.p95_test_duration));
     const jitter = (value, spread) => Math.round(value * (1 + (clock() - 0.5) * spread));
     for (let day = HISTORY_DAYS; day <= PROJECT_FIRST_DAY[project.id]; day++) {
       const dayStartMs = newestDay - day * 86_400_000;
@@ -10182,6 +10187,7 @@ const ANALYTICS_DAILY_ROLLUPS = [];
       // A run failed one test in five runs a month ago, one in ten before.
       const failChance = day < 45 ? 0.2 : 0.1;
       const row = { ...emptyArchivedRollup(), runs, total_tests: runs * tests, max_total_tests: tests };
+      const errorTypes = new Map();
       for (let r = 0; r < runs; r++) {
         const failed = clock() < failChance ? 1 + (clock() < 0.3 ? 1 : 0) : 0;
         const flaky = clock() < cfg.flakyRate ? 1 : 0;
@@ -10196,21 +10202,46 @@ const ANALYTICS_DAILY_ROLLUPS = [];
         row.failed_exec_ms += failed * jitter(failedMs, 0.3);
         row.new_regressions += failed && clock() < 0.25 ? 1 : 0;
         row.new_flaky += flaky && clock() < 0.2 ? 1 : 0;
+        row.p95_test_duration_sum_ms += jitter(p95Ms, 0.15);
+        // A failed or flaky test ran its retries.
+        row.retry_ms += (failed + flaky) * jitter(failedMs, 0.3);
+        for (let f = 0; f < failed; f++) {
+          const type = clock() < 0.7 ? 'assertion' : 'timeout';
+          errorTypes.set(type, (errorTypes.get(type) ?? 0) + 1);
+          if (type === 'timeout') row.timed_out_tests += 1;
+        }
       }
       row.duration_runs = runs;
       row.test_duration_runs = runs;
-      ANALYTICS_DAILY_ROLLUPS.push({
-        id: ANALYTICS_DAILY_ROLLUPS.length + 1,
+      row.p95_runs = runs;
+      row.detail_runs = runs;
+      // Archived by the nightly sweep the day the runs left the 14 days.
+      const computedAt = Math.floor((dayStartMs + HISTORY_DAYS * 86_400_000 + 2 * 3_600_000) / 1000);
+      const cell = {
         project_id: project.id,
         day: new Date(dayStartMs).toISOString().slice(0, 10),
         environment: cfg.environment,
         branch: 'main',
         full_run: 1,
+        origin: 'ci',
+      };
+      ANALYTICS_DAILY_ROLLUPS.push({
+        id: ANALYTICS_DAILY_ROLLUPS.length + 1,
+        ...cell,
         part: 'archived',
         ...row,
-        // Archived by the nightly sweep the day the runs left the 14 days.
-        computed_at: Math.floor((dayStartMs + HISTORY_DAYS * 86_400_000 + 2 * 3_600_000) / 1000),
+        computed_at: computedAt,
       });
+      for (const [errorType, failures] of [...errorTypes].sort(([a], [b]) => a.localeCompare(b))) {
+        ANALYTICS_DAILY_ERROR_TYPES.push({
+          id: ANALYTICS_DAILY_ERROR_TYPES.length + 1,
+          ...cell,
+          error_type: errorType,
+          part: 'archived',
+          failures,
+          computed_at: computedAt,
+        });
+      }
     }
   }
 }
@@ -10236,6 +10267,15 @@ function emptyArchivedRollup() {
     failed_exec_ms: 0,
     new_regressions: 0,
     new_flaky: 0,
+    p95_test_duration_sum_ms: 0,
+    p95_runs: 0,
+    fixme_tests: 0,
+    expected_fail_tests: 0,
+    timed_out_tests: 0,
+    retry_ms: 0,
+    incident_runs: 0,
+    run_error_runs: 0,
+    detail_runs: 0,
   };
 }
 
@@ -10507,6 +10547,7 @@ const lines = [
   insert('coverage_reports', COVERAGE_REPORTS),
   insert('coverage_daily', COVERAGE_DAILY),
   insert('analytics_daily_rollups', ANALYTICS_DAILY_ROLLUPS),
+  insert('analytics_daily_error_types', ANALYTICS_DAILY_ERROR_TYPES),
   insert('coverage_report_files', COVERAGE_REPORT_FILES),
   '',
   '-- Probe ledger (Test Map, checked axis)',

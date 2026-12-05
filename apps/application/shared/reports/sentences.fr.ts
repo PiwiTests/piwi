@@ -65,6 +65,47 @@ const METRIC_LABELS: Record<MetricId, [label: string, definition: string]> = {
     'Durée p90 moyenne des tests',
     'Somme du 90e centile des durées de test de chaque exécution, divisée par le nombre d’exécutions.',
   ],
+  'p95-test-duration': [
+    'Durée p95 moyenne des tests',
+    'Somme du 95e centile des durées de test de chaque exécution, divisée par le nombre d’exécutions qui en ont un.',
+  ],
+  'first-attempt-pass-rate': [
+    'Taux de réussite au premier essai',
+    'Tests réussis à leur première tentative divisés par tests réussis ou en échec : une réussite après une nouvelle tentative compte comme un échec, comme sans nouvelles tentatives.',
+  ],
+  'retry-minutes': [
+    'Minutes de nouvelles tentatives',
+    'Minutes passées à exécuter des nouvelles tentatives, quel que soit leur résultat.',
+  ],
+  'failed-tests': [
+    'Tests en échec',
+    'Tests dont la dernière tentative a échoué ou dépassé son délai, sommés sur les exécutions de la période.',
+  ],
+  'timed-out-tests': [
+    'Tests en dépassement de délai',
+    'Tests dont la dernière tentative a dépassé son délai, sommés sur les exécutions de la période : une partie des tests en échec.',
+  ],
+  'skipped-tests': ['Tests ignorés', 'Tests ignorés, `test.fixme()` compris, sommés sur les exécutions de la période.'],
+  'fixme-tests': [
+    'Tests fixme',
+    'Tests ignorés par `test.fixme()`, sommés sur les exécutions de la période : une partie des tests ignorés.',
+  ],
+  'expected-fail-tests': [
+    'Tests censés échouer',
+    'Tests marqués `test.fail()`, sommés sur les exécutions de la période.',
+  ],
+  'did-not-run-tests': [
+    'Tests non exécutés',
+    'Tests jamais démarrés (l’exécution s’est arrêtée à son maximum d’échecs ou à son délai global, a été interrompue, ou un test dont ils dépendent a échoué), sommés sur les exécutions de la période.',
+  ],
+  'incident-runs': [
+    'Exécutions en incident',
+    'Exécutions signalées comme incident d’environnement : leurs échecs venaient de l’environnement testé hors service, pas des tests ni du code.',
+  ],
+  'runs-with-run-errors': [
+    'Exécutions avec erreurs d’exécution',
+    'Exécutions où Playwright a signalé une erreur hors de tout test : dans la configuration globale, un fichier de spec qui ne s’est pas chargé ou l’arrêt d’un worker.',
+  ],
   'open-failure-causes': [
     'Groupes d’échecs ouverts',
     'Groupes d’échecs ouverts et non mis en veille à la fin de la période.',
@@ -145,8 +186,11 @@ const TITLES: Record<string, string> = {
   'Movement over the period.': 'L’évolution sur la période.',
   'Fixes, triage, quarantine and auto-heal.': 'Correctifs, tri, quarantaine et réparation automatique.',
   'What is costing the most time and attention.': 'Ce qui coûte le plus de temps et d’attention.',
-  'Regressions, CI time, combined coverage and the tests that moved over the period.':
-    'Régressions, temps de CI, couverture combinée et tests qui ont évolué sur la période.',
+  'Regressions, CI time, the failure mix, the slowest tests, combined coverage and the tests that moved over the period.':
+    'Régressions, temps de CI, répartition des échecs, tests les plus lents, couverture combinée et tests qui ont évolué sur la période.',
+  'Retries, timeouts and parked tests': 'Relances, délais dépassés et tests mis de côté',
+  'Failures by error type': 'Échecs par type d’erreur',
+  'p95 test duration': 'Durée p95 des tests',
   'Environments, projects day by day, browsers and shared endpoints.':
     'Environnements, projets jour par jour, navigateurs et endpoints partagés.',
   'The state of every project right now.': 'L’état de chaque projet en ce moment.',
@@ -202,6 +246,7 @@ const TITLES: Record<string, string> = {
   'Became flaky': 'Devenus instables',
   'Stopped being flaky': 'Redevenus stables',
   'Got slower': 'Plus lents',
+  'p95 got slower': 'p95 plus lent',
   'Got faster': 'Plus rapides',
   Owner: 'Responsable',
   Unowned: 'Sans responsable',

@@ -48,14 +48,20 @@ scrape_configs:
 ## Rollup export for BI tools
 
 The rollups endpoint (in the example below) streams the daily rollup rows of the projects you can open: one row per project,
-UTC day, environment, branch and run kind, with the history retention deleted still counted. It needs no flag.
+UTC day, environment, branch, run kind and origin (`ci` or `local`; empty on days archived before it was kept, read
+as CI), with
+the history retention deleted still counted. It needs no flag.
 
 - `?format=csv` downloads a CSV for a spreadsheet, Power BI or Metabase; the default `json` answers
   `{ "items": [...] }`.
 - The scope keys of the analytics page narrow it: `period` (30 days by default; `all` for everything kept),
-  `projects`, `projectTags`, `environments`, `branches`, `allBranches`, `fullRunsOnly`.
-- For an average, divide `durationMs` by `durationRuns` (the runs with a duration) and
-  `p90TestDurationSumMs` by `testDurationRuns`. `maxTotalTests` is the largest suite one run reported.
+  `projects`, `projectTags`, `environments`, `branches`, `allBranches`, `fullRunsOnly`, `origins` (`ci` or `all`;
+  by default each project's CI runs when it has any).
+- For an average, divide `durationMs` by `durationRuns` (the runs with a duration),
+  `p90TestDurationSumMs` by `testDurationRuns` and `p95TestDurationSumMs` by `p95Runs`. `maxTotalTests` is the largest
+  suite one run reported.
+- `fixmeTests`, `expectedFailTests`, `timedOutTests`, `retryMs`, `incidentRuns` and `runErrorRuns` count only the
+  `detailRuns`: a row archived before they were kept holds 0 there and 0 `detailRuns`.
 - A cell that could run as a spreadsheet formula (a branch named `=…`) is prefixed with `'`.
 
 ```bash

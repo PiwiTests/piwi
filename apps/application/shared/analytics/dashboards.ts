@@ -192,6 +192,24 @@ export const ENGINEERING_DASHBOARD: DashboardDefinition = {
       title: 'Where the pain is',
       description: 'What is costing the most time and attention.',
       widgets: [
+        {
+          key: 'test-health',
+          type: 'stats',
+          size: 'full',
+          title: 'Retries, timeouts and parked tests',
+          options: {
+            metrics: [
+              'first-attempt-pass-rate',
+              'retry-minutes',
+              'timed-out-tests',
+              'did-not-run-tests',
+              'skipped-tests',
+              'fixme-tests',
+              'incident-runs',
+              'runs-with-run-errors',
+            ],
+          },
+        },
         { key: 'flaky', type: 'flaky-leaderboard', size: 'full' },
         { key: 'clusters', type: 'cluster-landscape', size: 'full' },
         { key: 'wasted', type: 'wasted-time', size: 'full' },
@@ -201,7 +219,8 @@ export const ENGINEERING_DASHBOARD: DashboardDefinition = {
     },
     {
       title: 'Trends',
-      description: 'Regressions, CI time, combined coverage and the tests that moved over the period.',
+      description:
+        'Regressions, CI time, the failure mix, the slowest tests, combined coverage and the tests that moved over the period.',
       widgets: [
         { key: 'regressions', type: 'regression-velocity', size: 'half' },
         {
@@ -210,6 +229,20 @@ export const ENGINEERING_DASHBOARD: DashboardDefinition = {
           size: 'half',
           title: 'CI time',
           options: { metric: 'ci-time', display: 'line' },
+        },
+        {
+          key: 'failure-mix',
+          type: 'metric',
+          size: 'half',
+          title: 'Failures by error type',
+          options: { metric: 'failed-tests', display: 'line', breakdown: 'error-type', comparison: false },
+        },
+        {
+          key: 'p95',
+          type: 'metric',
+          size: 'half',
+          title: 'p95 test duration',
+          options: { metric: 'p95-test-duration', display: 'line' },
         },
         { key: 'coverage-trend', type: 'coverage-trend', size: 'full' },
         { key: 'movers', type: 'movers', size: 'full' },
@@ -422,6 +455,7 @@ export function applyWidgetScope(base: AnalyticsScope, override: Partial<Analyti
     defaultBranchOnly: base.defaultBranchOnly || override.defaultBranchOnly === true,
     fullRunsOnly: base.fullRunsOnly || override.fullRunsOnly === true,
   };
+  if (override.origins === 'ci') scope.origins = 'ci';
   if (override.projectIds) scope.projectIds = narrowList(base.projectIds, override.projectIds, NO_PROJECT);
   const lists = ['projectTags', 'browsers'] as const;
   for (const key of lists) {
@@ -466,6 +500,7 @@ const STORED_SCOPE_KEYS = [
   'branches',
   'defaultBranchOnly',
   'fullRunsOnly',
+  'origins',
   'selection',
   'tests',
   'browsers',

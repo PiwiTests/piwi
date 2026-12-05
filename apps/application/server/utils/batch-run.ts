@@ -121,13 +121,13 @@ export async function createBatchRun(
     await db.update(testRuns).set({ flakyTests: flakyTestCount }).where(eq(testRuns.id, testRun.id));
   }
 
-  // Compute and store performance summary (avgTestDuration, p90TestDuration)
+  // Compute and store performance summary (avgTestDuration, p90TestDuration, p95TestDuration)
   if (testCases.length > 0) {
     const stats = durationStats(testCases.map((tc) => tc.duration));
     if (stats) {
       await db
         .update(testRuns)
-        .set({ avgTestDuration: stats.avg, p90TestDuration: stats.p90 })
+        .set({ avgTestDuration: stats.avg, p90TestDuration: stats.p90, p95TestDuration: stats.p95 })
         .where(eq(testRuns.id, testRun.id));
     }
   }

@@ -146,7 +146,7 @@ export async function writeDataset(writer, batches) {
       else await writer.insert(item.table, item.rows);
     }
     // A startup backfill recorded on the empty database would never see these runs.
-    await writer.run(`DELETE FROM app_settings WHERE key = 'analytics_rollups_backfilled_at'`);
+    await writer.run(`DELETE FROM app_settings WHERE key LIKE 'analytics_rollups%backfilled_at'`);
     await writer.finish();
   } catch (error) {
     await writer.abort();

@@ -60,6 +60,17 @@ function projectLabel(id: number) {
   return projectItems.value.find((item) => item.value === id)?.label ?? `#${id}`;
 }
 
+const ORIGIN_ITEMS = [
+  { label: 'CI runs where there are any', value: 'auto' },
+  { label: 'CI runs only', value: 'ci' },
+  { label: 'CI and local runs', value: 'all' },
+];
+
+const origins = computed({
+  get: () => props.modelValue.origins,
+  set: (val: AnalyticsScopeState['origins']) => patch({ origins: val }),
+});
+
 /** The one project in scope, for *Save as selection*. */
 const singleProjectId = computed(() => {
   if (props.modelValue.projectIds.length === 1) return props.modelValue.projectIds[0]!;
@@ -138,6 +149,8 @@ const activeSummary = computed(() => {
   else if (state.branches.length > 1) parts.push(`${state.branches.length} branches`);
   else parts.push(state.allBranches ? 'all branches' : 'default branch');
   if (!state.fullRunsOnly) parts.push('partial runs included');
+  if (state.origins === 'ci') parts.push('CI runs only');
+  else if (state.origins === 'all') parts.push('local runs included');
   if (hasTestFilter(scopeFromState(state))) parts.push('test filter');
   return parts.join(' · ');
 });
@@ -218,6 +231,15 @@ const activeSummary = computed(() => {
                 </div>
               </template>
             </USelectMenu>
+            <USelect
+              v-model="origins"
+              :items="ORIGIN_ITEMS"
+              size="sm"
+              class="min-w-[170px]"
+              aria-label="Run origin"
+              title="CI runs only, CI and local runs, or each project's CI runs when it has any"
+              data-testid="analytics-origins"
+            />
           </template>
         </FilterBar>
       </dd>

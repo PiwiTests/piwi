@@ -21,12 +21,13 @@ const groups = computed(() => movers.value?.groups ?? []);
 const KIND_CLASS: Record<AnalyticsMoverKind, string> = {
   'became-flaky': STATUS_PALETTE.failed.text,
   slower: STATUS_PALETTE.failed.text,
+  'p95-slower': STATUS_PALETTE.failed.text,
   'stopped-flaky': STATUS_PALETTE.passed.text,
   faster: STATUS_PALETTE.passed.text,
 };
 
 function change(kind: AnalyticsMoverKind, m: AnalyticsMover): string {
-  if (kind === 'slower' || kind === 'faster') {
+  if (kind === 'slower' || kind === 'faster' || kind === 'p95-slower') {
     return `${f.value.value(m.before, 'ms', 0)} → ${f.value.value(m.after, 'ms', 0)} (${m.changePct! > 0 ? '+' : ''}${m.changePct}%)`;
   }
   return `flaky in ${Math.round(m.before * 100)}% → ${Math.round(m.after * 100)}% of executions`;

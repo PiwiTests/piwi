@@ -869,7 +869,7 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
         { key: 'after', label: ctx.s.title('Now'), align: 'right' as const },
       ],
       rows: group.items.map((m) => {
-        const duration = group.kind === 'slower' || group.kind === 'faster';
+        const duration = group.kind === 'slower' || group.kind === 'faster' || group.kind === 'p95-slower';
         const show = (v: number) => (duration ? num(ctx, v, 'ms', 0) : num(ctx, v * 100, 'percent', 0));
         return row(
           { test: m.title, project: m.projectName, before: show(m.before), after: show(m.after) },

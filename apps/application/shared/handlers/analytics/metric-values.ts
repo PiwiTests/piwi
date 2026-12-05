@@ -53,7 +53,25 @@ const ROLLUP_VALUE: Partial<Record<MetricId, (t: RollupTotals, cost: CiCost | nu
   'average-run-duration': (t) => (t.durationRuns > 0 ? Math.round(t.durationMs / t.durationRuns) : null),
   'average-p90-test-duration': (t) =>
     t.testDurationRuns > 0 ? Math.round(t.p90TestDurationSumMs / t.testDurationRuns) : null,
+  'p95-test-duration': (t) => (t.p95Runs > 0 ? Math.round(t.p95TestDurationSumMs / t.p95Runs) : null),
+  // A pass on a retry is a failure of the first attempt.
+  'first-attempt-pass-rate': (t) =>
+    passRatePercent({ passed: t.passedTests - t.flakyTests, failed: t.failedTests + t.flakyTests }, 1),
+  'retry-minutes': (t) => detail(t, minutes(t.retryMs)),
+  'failed-tests': (t) => t.failedTests,
+  'timed-out-tests': (t) => detail(t, t.timedOutTests),
+  'skipped-tests': (t) => t.skippedTests,
+  'fixme-tests': (t) => detail(t, t.fixmeTests),
+  'expected-fail-tests': (t) => detail(t, t.expectedFailTests),
+  'did-not-run-tests': (t) => t.didNotRunTests,
+  'incident-runs': (t) => detail(t, t.incidentRuns),
+  'runs-with-run-errors': (t) => detail(t, t.runErrorRuns),
 };
+
+/** A count the rollups keep only for the runs counted since they had it (`detailRuns`): null over none. */
+function detail(t: RollupTotals, value: number): number | null {
+  return t.detailRuns > 0 ? value : null;
+}
 
 const CLUSTER_METRICS = new Set<MetricId>([
   'open-failure-causes',

@@ -783,7 +783,7 @@ export interface AnalyticsEnvironmentComparison {
   bucketDays: number;
 }
 
-export type AnalyticsMoverKind = 'became-flaky' | 'stopped-flaky' | 'slower' | 'faster';
+export type AnalyticsMoverKind = 'became-flaky' | 'stopped-flaky' | 'slower' | 'p95-slower' | 'faster';
 
 export interface AnalyticsMover {
   testCaseId: number;
@@ -791,7 +791,7 @@ export interface AnalyticsMover {
   projectName: string;
   title: string;
   filePath: string;
-  /** Flaky executions over executions, or the average passed duration in ms, in each period. */
+  /** Flaky executions over executions, or the average (`p95-slower`: 95th-percentile) passed duration in ms, in each period. */
   before: number;
   after: number;
   /** Relative change in percent (durations), or null (flakiness). */

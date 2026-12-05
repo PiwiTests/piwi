@@ -199,7 +199,7 @@ export const HELP_TOPICS = {
   },
   'analytics.movers': {
     title: 'Movers',
-    text: 'The tests that changed against the comparison period: those that became flaky or stopped being flaky, and those whose average passing duration grew or shrank by more than 25 %. Read from the stored runs, so both periods reach back only as far as retention keeps them; each direction lists its top tests, at most 25.',
+    text: 'The tests that changed against the comparison period: those that became flaky or stopped being flaky, and those whose average passing duration grew or shrank by more than 25 %, or whose 95th-percentile passing duration grew by more than 25 % while the average held. Read from the stored runs, so both periods reach back only as far as retention keeps them; each direction lists its top tests, at most 25.',
     doc: 'reference/analytics-widgets#detail',
   },
   'analytics.browser-matrix': {

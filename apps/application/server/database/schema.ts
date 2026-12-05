@@ -90,6 +90,7 @@ export const {
   scenarioGaps,
   probes,
   analyticsDailyRollups,
+  analyticsDailyErrorTypes,
   handbackOutcomes,
   handbackOutcomeRollups,
   mcpToolCalls,

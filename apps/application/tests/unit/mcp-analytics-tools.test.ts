@@ -63,6 +63,8 @@ describe('get_dashboard lays the scope arguments over the dashboard’s', () => 
     const defaults = await scopeOf({ allEnvironments: false, allBranches: false });
     expect(defaults.allEnvironments).toBeUndefined();
     expect(defaults.allBranches).toBeUndefined();
+    expect((await scopeOf({ origins: 'all' })).origins).toBe('all');
+    expect((await scopeOf({})).origins).toBeUndefined();
     vi.unstubAllGlobals();
   });
 });
