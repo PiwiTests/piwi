@@ -68,6 +68,10 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **An X server runs with `-noreset`** (`xvfb-run -a -s "-screen 0 <size> -noreset"`, or `Xvfb … -noreset`): without
   it the server resets as its last client leaves, and a browser connecting then exits ("Missing X server or $DISPLAY").
   `apps/application/tests/unit/ci-x-server.test.ts` checks the workflows and composite actions.
+- **The E2E shards split the suite from a timings file, named by `E2E_SHARD_TIMINGS`, never a `PIWI_*` variable**,
+  which the suite's own reporter runs would inherit (`apps/application/playwright.config.ts`). `changes` freezes the
+  newest file main saved per backend (`timingsKey`), and `shard-timings` merges the records with `--check` and saves
+  the next file on pushes to main only.
 - **Bounded.** `timeout-minutes` on every job, about three times its usual duration.
 - **Actions pinned by commit.** Every `uses:` of an action outside this repository names the full commit SHA of a
   release, with its tag in a trailing comment: `uses: actions/checkout@<sha> # v7.0.1`. Dependabot moves the two

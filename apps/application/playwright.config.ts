@@ -58,8 +58,17 @@ function authServerEnv(secret: string) {
 // CI shards the suite across jobs, where a per-shard HTML report is not useful.
 // Each shard emits a blob instead, which `npx playwright merge-reports` turns
 // into a single report from the artifacts a failed run uploads.
+// With E2E_SHARD_TIMINGS, Piwi's reporter balances the shards from that timings file, strict, and writes each shard's
+// record to piwi-shards/; it reports to no dashboard.
+const shardTimings = process.env.E2E_SHARD_TIMINGS;
 const reporters: ReporterDescription[] = process.env.CI
-  ? [['list'], ['blob', { outputDir: 'blob-report' }]]
+  ? [
+      ['list'],
+      ['blob', { outputDir: 'blob-report' }],
+      ...(shardTimings
+        ? [['@piwitests/reporter', { enabled: false, balanceShards: 'strict', shardTimings }] as ReporterDescription]
+        : []),
+    ]
   : [
       ['list'],
       ['html', { outputFolder: 'playwright-report' }],

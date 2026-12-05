@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { runShardsMerge } from '../src/cli/shards.js';
 import { PLAYWRIGHT_VERSION, playwrightAtLeast, withoutCi } from './_helpers.js';
 
 /**
@@ -204,6 +205,24 @@ export default defineConfig({
         retries: 0,
       });
     }
+
+    // `piwi shards merge` builds a timings file from those records that @piwitests/shards reads, every test in it.
+    const merged = path.join(project, 'merged.json');
+    const quiet = { log: () => {}, error: () => {} };
+    const args = {
+      folder: path.join(project, 'piwi-shards'),
+      out: merged,
+      previous: null,
+      check: true,
+      includeLocal: true,
+    };
+    expect(runShardsMerge(args, {}, new Date(), quiet)).toBe(0);
+    const shards = createRequire(import.meta.url)('@piwitests/shards') as {
+      readTimingsFile(value: unknown): { tests: Array<{ title: string; durationsMs: number[] }> } | null;
+    };
+    const timings = shards.readTimingsFile(JSON.parse(fs.readFileSync(merged, 'utf8')));
+    expect(timings?.tests.map((test) => test.title).sort()).toEqual([...CHROMIUM].sort());
+    expect(timings?.tests.every((test) => test.durationsMs.length === 1)).toBe(true);
   }, 240_000);
 
   it('splits every shard the same way from the timings file, with no dashboard', async () => {

@@ -40,18 +40,19 @@ Every flag and the output formats are in the [CLI reference](/reference/cli#sele
 
 ### Balanced Playwright shards
 
-A suite sharded with Playwright's own `--shard` can be split by duration too: turn on the reporter's
+A suite sharded with Playwright's `--shard` can be split by duration too: turn on the reporter's
 [`balanceShards`](/reference/reporter-options#balanceshards) option. With Playwright 1.62 or later, each shard lists the
 suite and asks the dashboard for shards of even recorded duration, keeping in one shard the tests that share a lock, a
-serial describe, and a file that is not fully parallel. The option stands aside for `--last-failed`, `--only-changed`,
+serial describe, or a file that is not fully parallel. The option stands aside for `--last-failed`, `--only-changed`,
 `--test-list` and `--test-list-invert`, whose selection differs per machine. When the dashboard gives no split covering
-the listed tests within 10 seconds, Playwright splits the run as usual. With a timings file named by
-[`shardTimings`](/reference/reporter-options#shardtimings), each shard computes the split from it instead, with no
-dashboard, through `@piwitests/shards` (a dev dependency to install), and records its tests in `piwi-shards/`.
+the listed tests within 10 seconds, Playwright splits the run. With a timings file named by
+[`shardTimings`](/reference/reporter-options#shardtimings), each shard computes the split from it, with no dashboard,
+through `@piwitests/shards` (a dev dependency), and records its tests in `piwi-shards/`, which [`piwi shards
+merge`](/reference/cli#shards) turns into the next file.
 
-Once the last shard ends, shards that split the run differently, or that kept more or fewer tests than they listed, add
-a run error. With `balanceShards: 'strict'`, a shard that cannot be balanced fails before any test runs, unless no
-timings file exists yet.
+Once the last shard ends, shards that split the run differently, or kept more or fewer tests than they listed, add a run
+error. With `balanceShards: 'strict'`, a shard that cannot be balanced fails before any test runs, unless its timings
+file is missing.
 
 ## Built-in selections
 

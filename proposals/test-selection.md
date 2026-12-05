@@ -19,10 +19,10 @@ stands aside for `--last-failed`, `--only-changed`, `--test-list` and `--test-li
 run when the dashboard does not answer within 10 seconds or answers a split that does not cover the listed tests, or
 fails the shard before any test runs with `balanceShards: 'strict'`. With `shardTimings` naming a timings file, each
 shard computes the split from it through `@piwitests/shards`, published on npm and loaded from the project at run time,
-with no dashboard, and every shard writes its record to `piwi-shards/`. Each shard reports how it was split (`split` on
+with no dashboard, and every shard writes its record to `piwi-shards/`, which `piwi shards merge` turns into the next
+timings file, checking the shards against each other; Piwi's own E2E suite balances its shards this way. Each shard reports how it was split (`split` on
 `/finish`, `/submit` and `/upload`), and the settled run gets a run error when its shards split it differently. Not
-yet built: `piwi shards merge`, which builds the next timings file from a pipeline's records and checks them, plan
-files, and the dashboard's timings export. Not
+yet built: plan files, the dashboard's timings export, and the CI recipes in the docs. Not
 shipped: applying tag suggestions back to the spec files as a pull request, suggestion digests through notifications, the per-project route mapping for a backend without that instrumentation, and **Save as
 selection** from the test catalog, the flaky leaderboard and the cluster page (it exists on Analytics and on the
 Selections tab). The user guide is [Test selections](../apps/docs/features/test-selection.md) on the docs site; the design

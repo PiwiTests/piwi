@@ -1,6 +1,6 @@
 ---
 title: Piwi CLI
-description: "Every command and flag of the piwi CLI that ships with @piwitests/reporter: init, skills, gate, report, coverage, select, run, plan, rerun, probe, flake, ai, codegen, preflight, bug and mcp."
+description: "Every command and flag of the piwi CLI that ships with @piwitests/reporter: init, skills, gate, report, coverage, select, run, plan, rerun, shards, probe, flake, ai, codegen, preflight, bug and mcp."
 lang: en-US
 ---
 
@@ -29,6 +29,7 @@ npx @piwitests/reporter <command> [options]
 | [`run`](#select-run) | Run a saved test selection with `playwright test` |
 | [`plan`](#plan) | Plan a run that reuses the passes whose code has not changed (experimental) |
 | [`rerun`](#rerun) | Run the tests a [CI re-run](/features/ci-rerun) from the dashboard asked for |
+| [`shards`](#shards) | Build the next timings file of balanced shards from their records |
 | [`probe`](#probe) | Run the dashboard's probe plan and record what the suite noticed |
 | [`flake`](#flake) | Make a flaky test fail on demand under its suspects' conditions, then verify the fix |
 | [`ai`](#ai) | Manage committed natural-language AI-step artifacts |
@@ -301,6 +302,34 @@ variable, and running everything would hide it.
 
 **Exit codes:** Playwright's own · `128` plus the signal's number when the runner stops Playwright (`143` for
 `SIGTERM`) · `2` `PIWI_RERUN_ARGS` is unset or holds a quote left open, or Playwright could not start.
+
+## `shards`
+
+`shards merge` builds the next timings file of [balanced shards](/features/test-selection#balanced-playwright-shards)
+from the records the shards of a run wrote (`shardTimings`), with no dashboard. It reads every shard record under the
+folder, subfolders included (one per downloaded artifact), counts each shard by its latest attempt and adds each test's
+final outcome to the previous file. A test keeps its last 20 executions: whether each passed at once, after a retry, or
+failed, and the durations of those that passed or were skipped. A test no record named for 30 days is dropped. Records written outside CI count only with `--include-local`.
+
+```bash
+npx @piwitests/reporter shards merge piwi-shards --previous piwi-shards.json --out piwi-shards.json --check
+```
+
+It prints each shard's split, predicted and actual duration, also to the job summary on GitHub Actions
+(`$GITHUB_STEP_SUMMARY`), and checks the shards against each other: shards that split the run differently, read
+different timings files, kept the same test, or kept fewer tests than they listed. A shard with no record is named, not
+failed: its job failed already.
+
+| Flag | Description |
+|---|---|
+| `--out <file>` | The timings file to write (required); it may be the `--previous` file |
+| `--previous <file>` | The timings file the run read; missing or of another version, the new file starts empty |
+| `--check` | Exit `1` when the check finds a problem; the file is written all the same |
+| `--include-local` | Also read the records of runs outside CI |
+| `-h`, `--help` | Show help |
+
+**Exit codes:** `0` written · `1` written, and `--check` found a problem · `2` the records folder or a file could not be
+read or written.
 
 ## `probe`
 
