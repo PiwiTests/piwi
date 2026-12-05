@@ -148,10 +148,6 @@ export const HELP_TOPICS = {
     title: 'Pass rate heatmap',
     text: 'Each cell is the pass rate of one project over one time bucket (its tests that passed over those that passed or failed): green at 90% or more, amber from 50%, red below 50%, gray when no test passed or failed. A cell is one UTC day, or a wider bucket on long periods.',
   },
-  'analytics.ci-time': {
-    title: 'CI time',
-    text: 'Total minutes your test runs consumed, over time, with the change against the comparison period. Steady growth here is a capacity conversation.',
-  },
   'analytics.wasted-time': {
     title: 'Wasted CI time',
     text: 'Minutes that produced no signal: time inside wait steps plus time executing attempts that ended failed or timed out. The strongest argument for fixing slow waits and flaky tests.',
@@ -227,14 +223,9 @@ export const HELP_TOPICS = {
     title: 'Verdict',
     text: 'One or two sentences built by fixed rules from the pass rate, its change, the failure clusters fixed and still open, and the wasted CI time. Never written by a model, so it only repeats numbers shown elsewhere on the page.',
   },
-  'analytics.narrative': {
-    title: 'Narrative',
-    text: 'In a scheduled quality report with the AI narrative on, the configured diagnosis model writes three paragraphs here from the report’s numbers only, labeled as generated; an answer citing a number the report lacks is refused. Everywhere else, and whenever the model fails or none is configured, this shows the rule-based verdict.',
-    doc: 'reference/analytics-widgets#where-things-stand',
-  },
   'reports.narrative': {
     title: 'AI narrative',
-    text: 'Adds three paragraphs written by the configured diagnosis model at the top of each report, from the report’s numbers only and labeled as generated. The rule-based verdict and tiles stay; without a model, or when its answer cites a number the report lacks, the verdict stands in. Spends tokens once per report.',
+    text: 'Adds three paragraphs written by the configured diagnosis model after the verdict of each report, from the report’s numbers only and labeled as generated. The rule-based verdict and the numbers stay; without a model, or when its answer cites a number the report lacks, the verdict stands alone. Spends tokens once per report, and none while the schedule is muted.',
     doc: 'reference/analytics-widgets#where-things-stand',
   },
   'analytics.progress': {
@@ -245,10 +236,6 @@ export const HELP_TOPICS = {
     title: 'Hand-back outcomes',
     text: 'What became of what Piwi handed back in the period: locator heals now used in the code, auto-heal pull requests merged or closed, AI diagnoses rated and confirmed by the fix, merges the gate blocked or that were merged anyway, and flaky tests Flake Lab proved fixed. Counted per project and day, so branch and environment filters do not narrow it, and a rate needs ten ratings, pull requests or fixes before it is given. A kind whose capability a project declined leaves that project out.',
     doc: 'features/analytics#hand-back-outcomes',
-  },
-  'analytics.risks': {
-    title: 'Risks',
-    text: 'Metrics that moved the wrong way against the comparison period, projects failing run after run, the oldest open failure clusters, and the tests waiting in quarantine.',
   },
   'analytics.scenario-gaps': {
     title: 'Scenario gaps',
@@ -269,31 +256,6 @@ export const HELP_TOPICS = {
     title: 'Timeline markers',
     text: 'The timeline markers of the period, the ones the trends draw: every marker when one project is in scope, across projects only releases, infrastructure changes and incidents.',
     doc: 'features/timeline-markers',
-  },
-  'analytics.spec-health': {
-    title: 'Spec health',
-    text: 'Pass and flaky rates per spec directory of one project, over the period (at most the last 90 days), worst first. Pick a single project under Filters.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.slow-tests': {
-    title: 'Slowest tests',
-    text: 'The tests with the longest average duration over one project’s last 20 runs. Pick a single project under Filters.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.performance-trend': {
-    title: 'Performance trend',
-    text: 'Total run duration, average and p90 test duration of one project’s runs over the period. Pick a single project under Filters.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.timeout-opportunities': {
-    title: 'Timeout opportunities',
-    text: 'Tests of one project whose timeout is far above what they really take, so a hang wastes minutes, or that keep a test.slow() mark they no longer need.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.selection-health': {
-    title: 'Selection health',
-    text: 'How each selection of one project resolves today, its warnings and drift since its last run, and how many tests no selection picks.',
-    doc: 'features/test-selection',
   },
   'dashboards.widget-scope': {
     title: 'Widget scope',

@@ -2088,7 +2088,7 @@ export const MCP_TOOL_DEFS = [
       'Get a quality report as its bundle: a built-in dashboard rendered over a scope, every string already formatted.',
       'Use it to answer how a suite did this week, or to post a summary. No number comes from a model: the verdict is built by rules. `dashboard` is:',
       [
-        '`executive`: a rule-based verdict, headline numbers, the pass-rate trend, what changed, what is being done and the risks',
+        '`executive`: a rule-based verdict, headline numbers, the pass-rate trend, what changed and what is being done',
         '`engineering`: the executive report plus flaky tests, clusters, CI time, detail and scenario gaps',
         '`team`: the engineering report for one owner, given in `owners`',
         '`gaps-digest`: the Test Map’s weekly digest',

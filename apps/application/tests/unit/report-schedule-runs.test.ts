@@ -374,8 +374,8 @@ describe('report schedules', () => {
     });
     const withText = await reports.getReportSnapshot(db as any, written.snapshotId, 'all');
     const narrative = withText.bundle.bands[0]!.widgets[0]!;
-    expect(narrative.type).toBe('narrative');
-    expect(narrative.blocks.map((b) => (b.kind === 'text' ? b.text : ''))).toEqual(['One.', 'Two.', 'Three.']);
+    expect(narrative.type).toBe('verdict');
+    expect(narrative.blocks.slice(1).map((b) => (b.kind === 'text' ? b.text : ''))).toEqual(['One.', 'Two.', 'Three.']);
 
     const fallback = await reports.runReportSchedule(db as any, row!, {
       access: 'all',
@@ -387,6 +387,24 @@ describe('report schedules', () => {
     const withVerdict = await reports.getReportSnapshot(db as any, fallback.snapshotId, 'all');
     const verdictBlock = withVerdict.bundle.bands[0]!.widgets[0]!.blocks[0]!;
     expect(verdictBlock).toMatchObject({ kind: 'text', tone: withVerdict.bundle.verdict.tone });
+
+    await db
+      .update(schema.reportSchedules)
+      .set({ mutedUntil: new Date(NOW + DAY_MS) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const [muted] = await db.select().from(schema.reportSchedules).where(eq(schema.reportSchedules.id, view.id));
+    let asked = 0;
+    await reports.runReportSchedule(db as any, muted!, {
+      access: 'all',
+      timeZone: 'UTC',
+      deliver: false,
+      now: NOW,
+      narrative: async () => {
+        asked++;
+        return null;
+      },
+    });
+    expect(asked).toBe(0);
   });
 
   test('run now delivers each click once, keyed by its snapshot', async () => {

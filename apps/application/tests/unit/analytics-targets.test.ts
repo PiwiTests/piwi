@@ -11,7 +11,6 @@ const { getAnalyticsContext } = await import('../../shared/handlers/analytics/co
 const { evaluateTargets } = await import('../../shared/handlers/analytics/targets');
 const { getAnalyticsStats, tileTarget } = await import('../../shared/handlers/analytics/stats');
 const { getAnalyticsPortfolio } = await import('../../shared/handlers/analytics/portfolio');
-const { getAnalyticsRisks } = await import('../../shared/handlers/analytics/risks');
 const { getAnalyticsMetric } = await import('../../shared/handlers/analytics/metric');
 const { evaluateInsightRules } = await import('../../shared/analytics/insight-rules');
 const { collectReportBundle } = await import('../../shared/reports/collect');
@@ -82,7 +81,7 @@ describe('targets', () => {
     expect(verdicts[2]!.actual).toBe(90);
   });
 
-  test('tiles, portfolio, risks and the metric widget read the verdicts', async () => {
+  test('tiles, portfolio and the metric widget read the verdicts', async () => {
     const scope = parseAnalyticsScope({ days: '7', projects: '1,2,3' });
     const stats = await getAnalyticsStats(db as any, scope, 'all', { metrics: ['test-pass-rate', 'runs'] });
     expect(stats.tiles[0]!.target).toEqual({ target: null, direction: 'min', met: 1, missed: 1 });
@@ -91,9 +90,6 @@ describe('targets', () => {
     const portfolio = await getAnalyticsPortfolio(db as any, scope, 'all');
     expect(portfolio.find((r) => r.projectId === 2)!.targets.map((t) => t.met)).toEqual([false]);
     expect(portfolio.find((r) => r.projectId === 3)!.targets).toEqual([]);
-
-    const risks = await getAnalyticsRisks(db as any, scope, 'all');
-    expect(risks.missedTargets.map((t) => t.projectId)).toEqual([2]);
 
     const one = parseAnalyticsScope({ days: '7', projects: '2' });
     const metric = await getAnalyticsMetric(db as any, one, 'all', { metric: 'test-pass-rate' });
@@ -193,7 +189,8 @@ describe('targets', () => {
     });
     expect(bundle.targets.map((t) => t.met)).toEqual([true, true, false]);
     expect(bundle.targets[2]!.text).toBe('misses · Test pass rate: 90% for a target of at least 99%, missed.');
-    const risks = bundle.bands.flatMap((b) => b.widgets).find((w) => w.type === 'risks')!;
-    expect(JSON.stringify(risks.blocks)).toContain('misses · Test pass rate');
+    // The targets section lists them; the changes do not say them again.
+    const changes = bundle.bands.flatMap((b) => b.widgets).find((w) => w.type === 'insights')!;
+    expect(JSON.stringify(changes.blocks)).not.toContain('under its target');
   });
 });

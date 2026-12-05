@@ -355,6 +355,20 @@ describe('the trend insight rules', () => {
     expect(insight!.message).toBe('Median time to fix grew to 4 days vs the previous 14 days');
   });
 
+  test('metric-worsening fires past five points of run success or a fifth more flaky tests', () => {
+    const watched = (metric: string, previous: number, value: number) => ({ watched: [{ metric, value, previous }] });
+    expect(ids(watched('run-success-rate', 90, 84))).toEqual(['metric-worsening']);
+    expect(ids(watched('run-success-rate', 90, 86))).toEqual([]);
+    expect(ids(watched('run-success-rate', 84, 90))).toEqual([]);
+    expect(ids(watched('flaky-tests', 10, 12))).toEqual(['metric-worsening']);
+    expect(ids(watched('flaky-tests', 10, 11))).toEqual([]);
+    const [insight] = evaluateInsightRules({ ...base, ...watched('run-success-rate', 90, 84) } as any);
+    expect(insight!.message).toBe('Run success rate moved the wrong way vs the previous 14 days');
+    expect(insight!.detail).toBe('From 90% to 84%.');
+    const fr = sentencesFor('fr').insight(insight!.facts!, makeFormatter('fr'));
+    expect(fr.message).toContain('évolue dans le mauvais sens');
+  });
+
   test('suite-shrank fires past five tests and five percent', () => {
     const growth = (suiteSize: number, previousSuiteSize: number) => ({
       points: [],
@@ -445,5 +459,55 @@ describe('the occurrence trend of a failure cluster', () => {
       .set({ failureClusterId: null })
       .where(eq(schema.testRunsCases.id, execution.id));
     await expect(getClusterOccurrenceTrend(db as any, 999)).rejects.toThrow('Failure cluster not found');
+  });
+});
+
+describe('the markers a report trend draws', () => {
+  const marker = (id: number, day: string, source: string) => ({
+    id,
+    projectId: 1,
+    projectName: null,
+    occurredAt: `${day}T12:00:00.000Z`,
+    label: `marker ${id}`,
+    description: null,
+    category: 'deploy',
+    environment: null,
+    environmentId: null,
+    environmentName: null,
+    commit: null,
+    source,
+    runId: null,
+    createdAt: day,
+    updatedAt: day,
+  });
+  const points = ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06'].map(
+    (date, i) => ({
+      date,
+      flakyPerRun: i < 4 ? 1 : 5,
+      flakyTests: 1,
+      quarantined: 0,
+    }),
+  );
+
+  test('every marker a person created, and the three automatic ones nearest the largest change', () => {
+    const markers = [
+      marker(1, '2026-09-01', 'manual'),
+      marker(2, '2026-09-01', 'auto'),
+      marker(3, '2026-09-02', 'auto'),
+      marker(4, '2026-09-04', 'auto'),
+      marker(5, '2026-09-05', 'auto'),
+      marker(6, '2026-09-06', 'auto'),
+    ];
+    const data = { points, flakyPerRun: 5, previousFlakyPerRun: 1, flakyTests: 1, quarantined: 0 } as any;
+    const [block] = WIDGET_DOCUMENTS['flaky-debt'](data, { ...docCtx, markers }, {}) as any[];
+    expect(block.markers.map((m: any) => m.label)).toEqual(['marker 1', 'marker 4', 'marker 5', 'marker 6']);
+  });
+
+  test('a flat trend draws no automatic marker', () => {
+    const flat = points.map((p) => ({ ...p, flakyPerRun: 1 }));
+    const markers = [marker(1, '2026-09-01', 'manual'), marker(2, '2026-09-03', 'auto')];
+    const data = { points: flat, flakyPerRun: 1, previousFlakyPerRun: 1, flakyTests: 1, quarantined: 0 } as any;
+    const [block] = WIDGET_DOCUMENTS['flaky-debt'](data, { ...docCtx, markers }, {}) as any[];
+    expect(block.markers.map((m: any) => m.label)).toEqual(['marker 1']);
   });
 });

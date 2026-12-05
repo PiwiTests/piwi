@@ -47,6 +47,13 @@ const FACTS: { [K in InsightRuleId]: Extract<InsightFacts, { rule: K }> } = {
     runs: 1,
     vs: { kind: 'previous-days', days: 30 },
   },
+  'metric-worsening': {
+    rule: 'metric-worsening',
+    metric: 'run-success-rate',
+    value: 82,
+    previous: 91,
+    vs: { kind: 'previous-days', days: 30 },
+  },
   'failing-streak': { rule: 'failing-streak', project: 'checkout', streak: 4, latestRun: { id: 62, status: 'failed' } },
   'stale-cluster': {
     rule: 'stale-cluster',

@@ -8,7 +8,6 @@ import type { AnalyticsWidgetId } from '#shared/analytics/registry';
 import type {
   AnalyticsBreakdownGroup,
   AnalyticsBrowserMatrix,
-  AnalyticsCiTimeTrend,
   AnalyticsClusterLandscape,
   AnalyticsFlakyRow,
   AnalyticsHeatmap,
@@ -21,7 +20,6 @@ import type {
   AnalyticsProgress,
   AnalyticsHandbacks,
   AnalyticsRegressionVelocity,
-  AnalyticsRisks,
   AnalyticsScenarioGaps,
   AnalyticsSlowEndpoints,
   AnalyticsStats,
@@ -39,11 +37,7 @@ import type {
   AnalyticsEvents,
   AnalyticsList,
   AnalyticsNote,
-  AnalyticsProjectAnalysis,
 } from '#shared/analytics/types';
-import type { TimeoutOpportunity } from '#shared/analytics/timeout-hygiene';
-import type { SelectionAnalytics } from '#shared/handlers/selection-analytics';
-import type { PerformanceTrendData, SlowTestsData, SpecHealthData } from '#shared/handlers/analytics/project-analyses';
 import type { MetricId, MetricUnit } from '#shared/analytics/metrics';
 import { NONE_KEY } from '#shared/handlers/analytics/metric-breakdown';
 import type { ValueFormatter } from './format';
@@ -183,12 +177,49 @@ function markerLabel(m: AnalyticsMarker, ctx: DocumentContext): string {
     : m.label;
 }
 
-function markersOf(ctx: DocumentContext): Array<{ date: string; label: string }> {
+/** How many automatic markers a trend keeps, those nearest its largest change. */
+const AUTO_MARKERS_PER_TREND = 3;
+
+/** When the first solid line moves most from one point to the next, or null for a flat line. */
+function largestChangeAt(series: ReportSeries[]): number | null {
+  const line = series.find((s) => !s.faint);
+  let at: number | null = null;
+  let largest = 0;
+  let previous: number | null = null;
+  for (const point of line?.points ?? []) {
+    if (point.value === null) continue;
+    if (previous !== null && Math.abs(point.value - previous) > largest) {
+      largest = Math.abs(point.value - previous);
+      at = Date.parse(point.date);
+    }
+    previous = point.value;
+  }
+  return at;
+}
+
+/**
+ * The markers a trend draws: every marker a person created, and the automatic
+ * ones (a runner image, a browser version) nearest the trend's largest change.
+ */
+function markersOf(ctx: DocumentContext, series: ReportSeries[]): Array<{ date: string; label: string }> {
   if (!ctx.drawMarkers) return [];
-  return ctx.markers.map((m) => ({
-    date: new Date(m.occurredAt).toISOString().slice(0, 10),
-    label: markerLabel(m, ctx),
-  }));
+  const changeAt = largestChangeAt(series);
+  const automatic =
+    changeAt === null
+      ? []
+      : ctx.markers
+          .filter((m) => m.source === 'auto')
+          .map((m) => ({ m, distance: Math.abs(new Date(m.occurredAt).getTime() - changeAt) }))
+          .sort((a, b) => a.distance - b.distance)
+          .slice(0, AUTO_MARKERS_PER_TREND)
+          .map(({ m }) => m);
+  const kept = new Set([...ctx.markers.filter((m) => m.source !== 'auto'), ...automatic]);
+  return ctx.markers
+    .filter((m) => kept.has(m))
+    .map((m) => ({
+      date: new Date(m.occurredAt).toISOString().slice(0, 10),
+      label: markerLabel(m, ctx),
+    }));
 }
 
 /** Each suite's or area's line in the coverage trend, after the accent of every suite together. */
@@ -207,7 +238,7 @@ function seriesBlock(
     unit,
     max,
     series: series.map((s) => ({ ...s, formatted: s.points.map((p) => format(p.value)) })),
-    markers: markersOf(ctx),
+    markers: markersOf(ctx, series),
     summary,
   };
 }
@@ -225,11 +256,6 @@ function groupLabel(g: AnalyticsBreakdownGroup, dimension: string, ctx: Document
   return g.key === NONE_KEY || dimension === 'run-kind' || dimension === 'cluster-status'
     ? ctx.s.title(g.label)
     : g.label;
-}
-
-/** A single-project analysis answers nothing outside one project, and the report leaves it out. */
-function analysed<T>(data: AnalyticsProjectAnalysis<T>, map: (value: T) => ReportBlock[]): ReportBlock[] {
-  return data.project ? map(data.data) : [];
 }
 
 export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
@@ -266,120 +292,11 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
 
   text: (data: AnalyticsNote) => (data.markdown.trim() ? [{ kind: 'text', text: data.markdown }] : []),
 
-  'spec-health': (data: AnalyticsProjectAnalysis<SpecHealthData>, ctx) =>
-    analysed(data, (health) => [
-      {
-        kind: 'table',
-        columns: [
-          { key: 'spec', label: ctx.s.title('Spec directory') },
-          { key: 'pass', label: ctx.s.metricLabel('test-pass-rate', 'Test pass rate'), align: 'right' },
-          { key: 'flaky', label: ctx.s.title('Flaky'), align: 'right' },
-          { key: 'tests', label: '#', align: 'right' },
-        ],
-        rows: health.specs.map((spec) =>
-          row({
-            spec: spec.prefix,
-            pass: num(ctx, spec.passRate === null ? null : spec.passRate * 100, 'percent', 0),
-            flaky: num(ctx, spec.flakyRate === null ? null : spec.flakyRate * 100, 'percent', 0),
-            tests: num(ctx, spec.testCount, 'count'),
-          }),
-        ),
-      },
-    ]),
-
-  'slow-tests': (data: AnalyticsProjectAnalysis<SlowTestsData>, ctx) =>
-    analysed(data, (tests) => [
-      {
-        kind: 'table',
-        columns: [
-          { key: 'title', label: ctx.s.title('Test') },
-          { key: 'avg', label: ctx.s.title('Average'), align: 'right' },
-        ],
-        rows: tests.map((t) =>
-          row({ title: t.title, avg: num(ctx, t.avgDuration, 'ms', 0) }, link(ctx, `/test-cases/${t.id}`)),
-        ),
-      },
-    ]),
-
-  'performance-trend': (data: AnalyticsProjectAnalysis<PerformanceTrendData>, ctx) =>
-    analysed(data, (runs) =>
-      runs.length === 0
-        ? []
-        : [
-            seriesBlock(
-              'ms',
-              null,
-              [
-                {
-                  label: ctx.s.metricLabel('average-run-duration', 'Run duration'),
-                  points: runs.map((r) => ({
-                    date: new Date(r.startTime).toISOString().slice(0, 10),
-                    value: r.duration ?? null,
-                  })),
-                  color: 'accent',
-                },
-              ],
-              (value) => ctx.f.value(value, 'ms', 0),
-              ctx,
-              null,
-            ),
-          ],
-    ),
-
-  'timeout-opportunities': (data: AnalyticsProjectAnalysis<TimeoutOpportunity[]>, ctx) =>
-    analysed(data, (rows) =>
-      rows.length === 0
-        ? []
-        : [
-            {
-              kind: 'table',
-              columns: [
-                { key: 'title', label: ctx.s.title('Test') },
-                { key: 'timeout', label: ctx.s.title('Timeout'), align: 'right' },
-                { key: 'p95', label: 'p95', align: 'right' },
-                { key: 'recommended', label: ctx.s.title('Suggested'), align: 'right' },
-              ],
-              rows: rows.map((r) =>
-                row({
-                  title: r.title,
-                  timeout: num(ctx, r.timeout, 'ms', 0),
-                  p95: num(ctx, r.p95, 'ms', 0),
-                  recommended: num(ctx, r.recommendedTimeout, 'ms', 0),
-                }),
-              ),
-            },
-          ],
-    ),
-
-  'selection-health': (data: AnalyticsProjectAnalysis<SelectionAnalytics>, ctx) =>
-    analysed(data, (health) => [
-      {
-        kind: 'table',
-        columns: [
-          { key: 'name', label: ctx.s.title('Selection') },
-          { key: 'tests', label: '#', align: 'right' },
-          { key: 'warnings', label: ctx.s.title('Warnings'), align: 'right' },
-        ],
-        rows: health.selections.map((sel) =>
-          row({
-            name: `${sel.name} (${sel.key})`,
-            tests: num(ctx, sel.resolvedCount, 'count'),
-            warnings: num(ctx, sel.warnings.length, 'count'),
-          }),
-        ),
-      },
-    ]),
-
   stats: (data: AnalyticsStats, ctx) => [
     { kind: 'stats', tiles: data.tiles.map((t) => tile(t, ctx, t.companion, t.target)) },
   ],
 
   verdict: (data: AnalyticsVerdict, ctx) => [{ kind: 'text', text: ctx.s.verdict(data.facts, ctx.f), tone: data.tone }],
-  // The rule-based verdict; a schedule that turns the narrative on replaces it (`applyNarrative`).
-  narrative: (data: AnalyticsVerdict, ctx) => [
-    { kind: 'text', text: ctx.s.verdict(data.facts, ctx.f), tone: data.tone },
-  ],
-
   metric: (data: AnalyticsMetricWidget, ctx, options) => {
     const v = data.value;
     if (data.display === 'stat') return [{ kind: 'stats', tiles: [tile(v, ctx)] }];
@@ -480,13 +397,9 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
     return [{ kind: 'list', items: lines.map((line) => ({ text: `${line.label}${ctx.s.colon}${line.text}` })) }];
   },
 
-  risks: (data: AnalyticsRisks, ctx) => {
-    const lines = ctx.s.risks(data, ctx.f);
-    if (lines.length === 0) return [{ kind: 'text', text: ctx.s.labels.noData }];
-    return [{ kind: 'list', items: lines.map((text) => ({ text, tone: 'bad' as const })) }];
-  },
-
-  insights: (data: AnalyticsInsight[], ctx) => {
+  insights: (all: AnalyticsInsight[], ctx) => {
+    // The report's targets section lists every missed target, so the changes do not say them again.
+    const data = all.filter((i) => i.ruleId !== 'target-missed');
     if (data.length === 0) return [{ kind: 'text', text: ctx.s.labels.noData }];
     return [
       {
@@ -673,23 +586,6 @@ export const WIDGET_DOCUMENTS: Record<AnalyticsWidgetId, Mapper> = {
       (value) => (value === null ? '—' : ctx.f.number(value)),
       ctx,
       `${ctx.s.metricLabel('new-regressions', 'New regressions')}${ctx.s.colon}${ctx.f.number(data.totalRegressions)}, ${ctx.s.metricLabel('newly-flaky', 'Newly flaky')}${ctx.s.colon}${ctx.f.number(data.totalNewFlaky)}`,
-    ),
-  ],
-
-  'ci-time-trend': (data: AnalyticsCiTimeTrend, ctx) => [
-    seriesBlock(
-      'minutes',
-      null,
-      [
-        {
-          label: ctx.s.metricLabel('ci-time', 'CI time'),
-          points: data.points.map((p) => ({ date: p.date, value: p.totalMinutes })),
-          color: 'running',
-        },
-      ],
-      (value) => (value === null ? '—' : ctx.f.minutes(value)),
-      ctx,
-      `${ctx.s.metricLabel('ci-time', 'CI time')}${ctx.s.colon}${ctx.f.minutes(data.totalMinutes)}, ${ctx.f.number(data.runCount)} ${ctx.s.metricLabel('runs', 'Runs').toLowerCase()}`,
     ),
   ],
 
@@ -1078,10 +974,8 @@ export function widgetMetrics(type: AnalyticsWidgetId, options: Record<string, u
     return [...metrics, ...companions];
   }
   if (type === 'metric') return [(options.metric as MetricId | undefined) ?? 'test-pass-rate'];
-  if (type === 'verdict' || type === 'narrative')
-    return ['test-pass-rate', 'failure-causes-fixed', 'open-failure-causes', 'wasted-ci-minutes'];
+  if (type === 'verdict') return ['test-pass-rate', 'failure-causes-fixed', 'open-failure-causes', 'wasted-ci-minutes'];
   if (type === 'wasted-time') return ['wasted-ci-minutes'];
-  if (type === 'ci-time-trend') return ['ci-time'];
   if (type === 'suite-growth') return ['suite-size'];
   if (type === 'time-to-fix') {
     return [

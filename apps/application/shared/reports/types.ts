@@ -157,7 +157,7 @@ export function hasVerdictWidget(bundle: Pick<ReportBundle, 'bands'>): boolean {
   return reportWidgets(bundle).some(
     (w) =>
       w.type === 'verdict' ||
-      // A narrative that fell back to the rule-based verdict carries it, toned.
+      // A stored report's narrative widget that fell back to the rule-based verdict carries it, toned.
       (w.type === 'narrative' && w.blocks.some((b) => b.kind === 'text' && b.tone)),
   );
 }

@@ -23,7 +23,7 @@ The scope and what the numbers mean are on [Analytics](./analytics); sending one
 
 The header's switcher lists every dashboard you can open, with a search:
 
-- **Built-in**: Overview (four bands and sixteen widgets, where `/analytics` opens unless a
+- **Built-in**: Overview (four bands, where `/analytics` opens unless a
   [default](#your-default-dashboard) is set), and the report dashboards
   Executive, Engineering and Gaps digest (only where the [Test Map](./scenario-gaps) is not declined), whose
   contents [Quality reports](./quality-reports#what-a-report-contains) describes. The Team dashboard is a quality
@@ -68,9 +68,10 @@ version or save yours as a copy; nothing is overwritten.
 
 ### Widgets
 
-*Add widget* lists every widget, grouped by the band it usually belongs to, with a search: the fifteen of
-Overview, the report widgets (verdict, what is being done, risks, scenario gaps), the engineering
-widgets (ownership, environment comparison, movers; see [Analytics widgets](/reference/analytics-widgets)), and:
+*Add widget* lists every widget, grouped by the band it usually belongs to, with a search: those of
+Overview, the report widgets (verdict, what is being done, scenario gaps), the engineering
+widgets (ownership, hand-back outcomes, environment comparison, pass rate heatmap, slow endpoints; see
+[Analytics widgets](/reference/analytics-widgets)), and:
 
 - **Metric**: one number of the metric catalog, drawn as a number, a line, bars, a table or a heatmap
   (below).
@@ -78,9 +79,6 @@ widgets (ownership, environment comparison, movers; see [Analytics widgets](/ref
   flakiest tests, or the highest-scored open scenario gaps, top 5 to 25, each linking to its page.
 - **Timeline markers**: the [timeline markers](./timeline-markers) of the period, optionally of some categories.
 - **Note**: text in Markdown. Raw HTML is shown as text, so a shared dashboard cannot carry a script.
-- **One project**: spec health, slowest tests, performance trend, timeout opportunities and selection
-  health, the analyses of the project page. They need a scope with exactly one project and say so
-  otherwise.
 
 A widget a later release removed shows "This widget is no longer available" instead of breaking the
 dashboard.

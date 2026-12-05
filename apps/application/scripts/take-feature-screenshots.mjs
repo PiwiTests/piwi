@@ -3794,9 +3794,9 @@ const SCENES = [
     { name: 'analytics-handbacks-mobile', width: 390, height: 7000, docs: false },
   ].map(({ name, width, height, docs }) => ({
     name,
-    description: `Analytics, the Overview dashboard: the Hand-back outcomes section (locator heals, AI diagnoses, the CI gate, a verified flaky test), at ${width} px`,
+    description: `Analytics, the Engineering dashboard: the Hand-back outcomes section (locator heals, AI diagnoses, the CI gate, a verified flaky test), at ${width} px`,
     ...(docs ? { tags: ['docs'], out: 'docs' } : {}),
-    route: '/analytics?period=last-30d',
+    route: '/analytics/d/engineering?period=last-30d',
     viewport: { width, height },
     async run({ page, shoot, settle }) {
       await page.locator('[data-shot="analytics-handbacks"] dl').waitFor({ timeout: 60000 });

@@ -323,11 +323,6 @@ export function periodFromDays(days: number): PeriodSpec {
   return clamped >= ALL_TIME_DAYS ? { kind: 'all' } : { kind: 'rolling', days: clamped };
 }
 
-/** The length in whole days a resolved period spans, at least one. */
-export function periodDays(resolved: ResolvedPeriod): number {
-  return Math.max(1, Math.ceil((resolved.to.getTime() - resolved.from.getTime()) / DAY_MS));
-}
-
 function clampDays(days: number): number {
   if (!Number.isFinite(days) || days <= 0) return 30;
   return Math.min(ALL_TIME_DAYS, Math.round(days));

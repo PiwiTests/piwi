@@ -23,11 +23,13 @@ exported and scheduled; four built-in ones are written for reports:
 - **Executive**, for stakeholders, in plain words with no locators and no stack traces: a verdict,
   six headline numbers, the [pass rate](/guide/concepts#pass-rate) over time with the comparison period and your
   [timeline markers](./timeline-markers), what changed, what is being done (failure clusters fixed, assigned or
-  ticketed, tests released from [quarantine](./flaky-tests#quarantine-with-a-way-out)) and the risks (metrics moving the wrong way, projects
-  failing run after run, the oldest open failure clusters).
+  ticketed, tests released from [quarantine](./flaky-tests#quarantine-with-a-way-out)). What changed names the metrics moving the wrong way, the
+  projects failing run after run and the oldest open failure clusters, and leaves out what only engineers act on
+  (timeouts, shared endpoints).
 - **Engineering**, for the team that owns the suite: the executive report, then the flakiest tests,
-  the failure clusters, wasted CI time, regressions, CI time, the [combined coverage](./combined-coverage) trend
-  (left out when no project in scope has coverage), the browser matrix and slow endpoints.
+  the failure clusters, wasted CI time, ownership, hand-back outcomes, regressions, CI time, the
+  [combined coverage](./combined-coverage) trend (left out when no project in scope has coverage), the movers, the
+  environments, the pass rate heatmap, the browser matrix and slow endpoints.
 - **Team**, the engineering report for the tests one owner holds (`piwi:owner` or CODEOWNERS), offered
   when a test in scope has an owner.
 - **Gaps digest**, the [Test Map](./scenario-gaps)'s weekly digest: the top five new gaps of each
@@ -45,7 +47,9 @@ comparison, each metric's definition, and its limits: lists of tests reach back 
 The opening sentence ("The pass rate on main fell 2.1 points to 95.8%, and 3 failure clusters were
 fixed.") comes from fixed rules over the numbers, never from a model. Its tone is **good** at a pass rate
 of 90% or more that did not drop by more than a point, **bad** under 50% or after a drop of 5 points or
-more, **mixed** otherwise.
+more, **mixed** otherwise. When the [run success rate](/reference/metrics) is 20 points or more away from the pass
+rate, a sentence says why. A trend draws every [timeline marker](./timeline-markers) a person created, and the three
+automatic ones nearest its largest change.
 
 ## Exporting a report
 
@@ -84,7 +88,7 @@ reports** page starts an empty one. A Contributor or above on the project, or an
   trend as an image; Slack and Microsoft Teams the same as a message; a webhook the whole bundle as signed JSON; a browser
   channel a notification. With **Share link** on, each report carries a
   [share link](./share-links#report-share-links) that opens it without an account.
-  **AI narrative** adds the [narrative](/reference/analytics-widgets#where-things-stand) the AI model writes.
+  **AI narrative** adds paragraphs the AI model writes after the verdict, none while the schedule is muted.
 - **Who receives it**: **Send to** lists each channel with its recipient (an address, the Slack or Teams
   channel its webhook posts to, a webhook's host, dashboard tabs) and whose it is: yours, global, or
   another person's. The schedules on the **Quality reports** page show the same, with each schedule's owner.
@@ -116,7 +120,7 @@ keeps them). Deleting a project deletes the snapshots about it alone and revokes
 snapshot that covers it.
 
 <figure>
-  <img src="/screenshots/report-snapshot.png" alt="A stored report snapshot: when it was generated and delivered, then the report: the verdict, the headline numbers, the pass rate over time, what changed, what is being done and the risks">
+  <img src="/screenshots/report-snapshot.png" alt="A stored report snapshot: when it was generated and delivered, then the report: the verdict, the headline numbers, the pass rate over time, what changed and what is being done">
   <figcaption>A report snapshot: the report as it was generated.</figcaption>
 </figure>
 

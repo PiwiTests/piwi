@@ -14,7 +14,6 @@ import type {
   AnalyticsHandbacks,
   AnalyticsListItem,
   AnalyticsProgress,
-  AnalyticsRisks,
   AnalyticsTileTarget,
   VerdictFacts,
   VerdictTone,
@@ -70,8 +69,6 @@ export interface ReportLabels {
   liveDashboard: string;
   /** Beside the link to the report a share link opens without an account. */
   readWithoutAccount: string;
-  /** The title of the AI-written narrative widget. */
-  narrative: string;
   /** The email footer, before the instance's address. */
   automatedMessage: string;
   /** The email footer's credit, beside the Piwi mark. */
@@ -130,8 +127,6 @@ export interface ReportSentences {
    * is named as too small, never given.
    */
   handbacks(data: AnalyticsHandbacks, f: ValueFormatter): HandbackLine[];
-  /** The risks, one line each; empty when there are none. */
-  risks(risks: AnalyticsRisks, f: ValueFormatter): string[];
   /** One target over the period, met, missed or with nothing to judge it on. */
   target(verdict: ProjectTargetVerdict, f: ValueFormatter): string;
   /** A tile's target mark; `target` is the formatted target for one project, null across projects. */

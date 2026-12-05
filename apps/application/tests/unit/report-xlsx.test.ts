@@ -88,7 +88,7 @@ describe('quality report Excel workbook', () => {
     expect(sheets[0]!.sheet).toBe('Flakiest tests');
     expect(
       await renderWidgetXlsx(
-        widgets.find((w) => w.key === 'risks')!,
+        widgets.find((w) => w.key === 'watch')!,
         bundle,
       ),
     ).toBeNull();

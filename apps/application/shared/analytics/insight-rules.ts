@@ -46,6 +46,8 @@ export interface InsightContext {
   suiteGrowth?: AnalyticsSuiteGrowth;
   /** The quarantine at the period's end and at the comparison's end. */
   flakyDebt?: Pick<AnalyticsFlakyDebt, 'quarantined' | 'previousQuarantined'>;
+  /** Metrics watched for moving the wrong way, in the period and the comparison period. */
+  watched?: Array<{ metric: MetricId; value: number | null; previous: number | null }>;
   /** Open failure clusters per assignee. */
   ownership?: {
     rows: Array<Pick<AnalyticsOwnership['rows'][number], 'owner' | 'openClusters'>>;
@@ -110,6 +112,7 @@ export interface InsightFactsByRule {
   'suite-shrank': { lost: number; previous: number; now: number; vs: InsightComparison };
   'quarantine-debt-growth': { added: number; now: number; previous: number; vs: InsightComparison };
   'owner-load': { owner: string; open: number; total: number; share: number };
+  'metric-worsening': { metric: MetricId; value: number; previous: number; vs: InsightComparison };
 }
 
 export type InsightRuleId = keyof InsightFactsByRule;
@@ -264,6 +267,10 @@ export const EN_INSIGHTS: InsightPhrasebook = {
   'quarantine-debt-growth': (f) => ({
     message: `${f.added} more tests in quarantine vs ${englishComparison(f.vs)}`,
     detail: `${f.now} tests are in quarantine now, up from ${f.previous}.`,
+  }),
+  'metric-worsening': (f) => ({
+    message: `${getMetric(f.metric).label} moved the wrong way vs ${englishComparison(f.vs)}`,
+    detail: `From ${targetValue(f.metric, f.previous)} to ${targetValue(f.metric, f.value)}.`,
   }),
   'owner-load': (f) => ({
     message: `${f.owner} holds ${f.open} of the ${f.total} open failure clusters`,
@@ -634,6 +641,37 @@ const ownerLoad: InsightRule = {
   },
 };
 
+/**
+ * How far a watched metric may move the wrong way before it is an insight: in
+ * points for a percentage, as a relative change for a count.
+ */
+const WORSENING: Partial<Record<MetricId, { points?: number; pct?: number }>> = {
+  'run-success-rate': { points: 5 },
+  'flaky-tests': { pct: 20 },
+};
+
+const metricWorsening: InsightRule = {
+  id: 'metric-worsening',
+  evaluate: ({ watched, scope }) =>
+    (watched ?? []).flatMap(({ metric, value, previous }) => {
+      const rule = WORSENING[metric];
+      if (!rule || value === null || previous === null) return [];
+      const def = getMetric(metric);
+      const worse = def.betterWhen === 'higher' ? previous - value : value - previous;
+      if (worse <= 0) return [];
+      const beyond =
+        rule.points !== undefined ? worse >= rule.points : previous > 0 && (worse / previous) * 100 >= (rule.pct ?? 0);
+      if (!beyond) return [];
+      return [
+        insight(
+          'metric-worsening',
+          { metric, value, previous, vs: insightComparison(scope) },
+          { id: `metric-worsening:${metric}`, severity: 'warning' },
+        ),
+      ];
+    }),
+};
+
 export const INSIGHT_RULES: InsightRule[] = [
   targetMissed,
   ownerLoad,
@@ -642,6 +680,7 @@ export const INSIGHT_RULES: InsightRule[] = [
   quarantineDebtGrowth,
   failingStreak,
   passRateDrop,
+  metricWorsening,
   staleCluster,
   topFlakyImpact,
   regressionSurge,

@@ -28,6 +28,20 @@ export function verdictTone(facts: VerdictFacts): VerdictTone {
   return 'mixed';
 }
 
+/** A gap of this many points between the test pass rate and the run success rate is explained in a sentence. */
+export const RATE_GAP_POINTS = 20;
+
+/**
+ * How the run success rate stands against the test pass rate: `lower` or
+ * `higher` by at least `RATE_GAP_POINTS`, else null.
+ */
+export function runSuccessGap(facts: VerdictFacts): 'lower' | 'higher' | null {
+  if (facts.passRate === null || facts.runSuccessRate === null || facts.runSuccessRate === undefined) return null;
+  const gap = facts.runSuccessRate - facts.passRate;
+  if (Math.abs(gap) < RATE_GAP_POINTS) return null;
+  return gap < 0 ? 'lower' : 'higher';
+}
+
 /** Which way the pass rate moved: `up`, `down` or `steady` (also when there is nothing to compare with). */
 export function passRateDirection(facts: VerdictFacts): 'up' | 'down' | 'steady' {
   const delta = facts.passRateDelta;

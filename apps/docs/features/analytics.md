@@ -49,7 +49,7 @@ left out. A project's own Flaky view also counts status flips across its recent 
 
 Every change on the page is measured against the **comparison**: the previous period of the same length
 (the default), the previous calendar unit, release cycle or sprint, the same period a year earlier, or
-nothing.
+nothing. A comparison period with no run, before the first one, shows no change.
 
 **Buckets** decide how the trends and the heatmap cut the period: automatic (about 31 buckets), daily,
 weekly or monthly. Buckets start at UTC midnight, so a heatmap cell is one UTC day.
@@ -115,8 +115,8 @@ number they show, with its unit and which direction is better.
 
 ## Hand-back outcomes
 
-The **Hand-back outcomes** section, in the *Where the pain is* band, says what became of what Piwi handed back over
-the period, one line per kind:
+The **Hand-back outcomes** section, on the built-in **Engineering** dashboard, says what became of what Piwi handed
+back over the period, one line per kind:
 
 - **Locator heals**: call sites whose code now uses the recommended locator, whoever changed it, and the
   [auto-heal](./auto-heal) pull requests merged or closed.
@@ -151,7 +151,7 @@ Each one is optional. Over the period an analytics dashboard shows, a target is 
 - the headline tiles mark each number that has a target, met or missed, with one project in scope;
 - the portfolio's **Targets** column counts the targets each project meets;
 - the insights feed says which target a project missed, and by how much;
-- a quality report lists every target, met or missed, and its risks name the missed ones.
+- a quality report lists every target, met or missed.
 
 A weekly target (wasted CI minutes) is scaled to the length of the period, so a 30-day period is checked
 against about four weeks of it.

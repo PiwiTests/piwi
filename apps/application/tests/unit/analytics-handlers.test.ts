@@ -27,7 +27,7 @@ const { backfillDailyRollups } = await import('../../shared/handlers/analytics/r
 const { getAnalyticsStats } = await import('../../shared/handlers/analytics/stats');
 const { getAnalyticsMetric } = await import('../../shared/handlers/analytics/metric');
 const { getAnalyticsVerdict } = await import('../../shared/handlers/analytics/verdict');
-const { getAnalyticsRisks } = await import('../../shared/handlers/analytics/risks');
+const { getAnalyticsInsights } = await import('../../shared/handlers/analytics/insights');
 const { getAnalyticsProgress } = await import('../../shared/handlers/analytics/progress');
 const { WidgetOptionsError, WIDGET_METRIC_IDS } = await import('../../shared/analytics/registry');
 const { EVALUATED_METRIC_IDS } = await import('../../shared/handlers/analytics/metric-values');
@@ -793,6 +793,13 @@ describe('metric widgets', () => {
     expect(stats.comparisonLabel).toBe('The previous period');
   });
 
+  test('stats: a comparison period before the first run gives no change', async () => {
+    const stats = await getAnalyticsStats(db, parseAnalyticsScope({ days: '30', compare: 'year' }), 'all', {
+      metrics: ['open-failure-causes'],
+    });
+    expect(stats.tiles[0]).toMatchObject({ value: 2, previous: null, delta: null, trend: null });
+  });
+
   test('metric: a line with the comparison aligned bucket for bucket, or a single value', async () => {
     const line = await getAnalyticsMetric(db, DEFAULT_SCOPE, 'all', { metric: 'test-pass-rate', display: 'line' });
     expect(line.display).toBe('line');
@@ -821,26 +828,25 @@ describe('metric widgets', () => {
     expect(fr).toContain('a perdu 16 points');
   });
 
-  test('risks: the pass-rate drop, the failing streak and the oldest open cause', async () => {
-    const risks = await getAnalyticsRisks(db, DEFAULT_SCOPE, 'all');
-    expect(risks.worsening.map((w) => w.metric)).toContain('test-pass-rate');
-    expect(risks.failingProjects).toEqual([{ projectId: 1, name: 'checkout', streak: 3 }]);
-    expect(risks.oldestOpen[0]).toMatchObject({ projectName: 'checkout', ageDays: 40 });
-    expect(risks.oldestOpen[0]!.title).toBe('Timeout in checkout.spec.ts');
-    expect(risks.openCount).toBe(2);
+  test('verdict: a run success rate far from the pass rate is explained', async () => {
+    const verdict = await getAnalyticsVerdict(db, DEFAULT_SCOPE, 'all');
+    const facts = { ...verdict.facts, passRate: 90, runSuccessRate: 40 };
+    expect(sentencesFor('en').verdict(facts, makeFormatter('en'))).toContain(
+      'Only 40% of runs passed in full: a run fails as soon as one of its tests does',
+    );
+    expect(sentencesFor('fr').verdict(facts, makeFormatter('fr'))).toContain('des exécutions ont entièrement réussi');
+    const close = sentencesFor('en').verdict({ ...facts, runSuccessRate: 80 }, makeFormatter('en'));
+    expect(close).not.toContain('of runs passed in full');
   });
 
-  test('risks: a quarantine dated after now reads as today, never a negative age', async () => {
-    const [row] = await db
-      .insert(schema.quarantinedTests)
-      .values({ projectId: 1, testCaseId: 1, createdAt: daysAgo(-7) })
-      .returning({ id: schema.quarantinedTests.id });
-    try {
-      const risks = await getAnalyticsRisks(db, DEFAULT_SCOPE, 'all');
-      expect(risks.quarantine).toEqual({ count: 1, oldestDays: 0 });
-    } finally {
-      await db.delete(schema.quarantinedTests).where(eq(schema.quarantinedTests.id, row!.id));
-    }
+  test('insights: the failing streak and the oldest open cause, named by its cluster', async () => {
+    const insights = await getAnalyticsInsights(db, DEFAULT_SCOPE, 'all');
+    expect(insights.find((i) => i.ruleId === 'failing-streak')?.facts).toMatchObject({
+      project: 'checkout',
+      streak: 3,
+    });
+    const stale = insights.find((i) => i.ruleId === 'stale-cluster');
+    if (stale) expect(stale.message).not.toContain('Error:');
   });
 
   test('progress: nothing fixed in the period says so', async () => {

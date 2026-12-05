@@ -77,7 +77,7 @@ test.describe('Quality report API', () => {
     expect(stats.tiles[0].value).toBeLessThan(100);
     expect(bundle.verdict.sentence).toContain(`${stats.tiles[0].value}%`);
     const types = bundle.bands.flatMap((b) => b.widgets.map((w) => w.type));
-    expect(types).toEqual(['verdict', 'stats', 'metric', 'insights', 'progress', 'risks']);
+    expect(types).toEqual(['verdict', 'stats', 'metric', 'insights', 'progress']);
     expect(bundle.definitions.map((d) => d.id)).toContain('test-pass-rate');
   });
 

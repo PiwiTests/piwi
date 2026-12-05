@@ -436,7 +436,7 @@ export interface AnalyticsMetricWidget {
   target: { value: number; direction: 'min' | 'max'; met: boolean | null } | null;
 }
 
-// ── Verdict, progress, risks ────────────────────────────────────────────────
+// ── Verdict, progress ────────────────────────────────────────────────
 
 export type VerdictTone = 'good' | 'mixed' | 'bad';
 
@@ -447,6 +447,8 @@ export interface VerdictFacts {
   previousPassRate: number | null;
   /** Change in percentage points against the comparison period. */
   passRateDelta: number | null;
+  /** Runs whose every test passed, over the runs that ran to their end. */
+  runSuccessRate: number | null;
   fixed: number;
   opened: number;
   open: number;
@@ -488,29 +490,6 @@ export interface AnalyticsProgress {
   healPullRequests: number;
   /** The fixes of the period, newest first. */
   recentFixes: Array<AnalyticsClusterItem & { fixedAt: string; held: boolean }>;
-}
-
-export interface AnalyticsRiskMetric {
-  metric: MetricId;
-  label: string;
-  unit: MetricUnit;
-  value: number | null;
-  previous: number | null;
-  delta: number | null;
-  deltaPct: number | null;
-}
-
-export interface AnalyticsRisks {
-  /** Metrics that moved the wrong way by more than their threshold. */
-  worsening: AnalyticsRiskMetric[];
-  /** Projects whose latest runs failed in a row, longest streak first. */
-  failingProjects: Array<{ projectId: number; name: string; streak: number }>;
-  /** The oldest open failure clusters. */
-  oldestOpen: AnalyticsClusterItem[];
-  openCount: number;
-  quarantine: { count: number; oldestDays: number | null };
-  /** Targets the projects in scope missed over the period. */
-  missedTargets: ProjectTargetVerdict[];
 }
 
 /** One hand-back metric in the Hand-back outcomes widget. */
@@ -652,11 +631,6 @@ export interface AnalyticsNote {
   html: string;
   markdown: string;
 }
-
-/** The single-project analyses answer only when the scope resolves to one project. */
-export type AnalyticsProjectAnalysis<T> =
-  | { project: { id: number; name: string }; data: T }
-  | { project: null; reason: string };
 
 // ── Suite growth ─────────────────────────────────────────────────────────────
 

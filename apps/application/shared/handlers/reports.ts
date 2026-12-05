@@ -864,7 +864,11 @@ export async function runReportSchedule(
     period,
     { ...ctx, now },
   );
-  if (schedule.includeNarrative) applyNarrative(bundle, ctx.narrative ? await ctx.narrative(bundle) : null);
+  const muted = !!schedule.mutedUntil && new Date(schedule.mutedUntil).getTime() > now;
+  // A muted firing is read by nobody, so it asks no model for a narrative.
+  if (schedule.includeNarrative && !muted) {
+    applyNarrative(bundle, ctx.narrative ? await ctx.narrative(bundle) : null);
+  }
   if (period.firstRun) {
     const f = makeFormatter(bundle.language, bundle.locale);
     bundle.limits.unshift(sentencesFor(bundle.language).firstRunLimit(f.date(period.from)));
@@ -882,7 +886,6 @@ export async function runReportSchedule(
     await db.update(reportSnapshots).set({ bundle }).where(eq(reportSnapshots.id, snapshotId));
   }
 
-  const muted = !!schedule.mutedUntil && new Date(schedule.mutedUntil).getTime() > now;
   let queued = 0;
   if (ctx.deliver && !muted) {
     const wanted = (schedule.channelIds as number[] | null) ?? [];

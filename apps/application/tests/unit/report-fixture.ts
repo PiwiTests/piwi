@@ -129,9 +129,9 @@ export function fixtureBundle(): ReportBundle {
             ],
           },
           {
-            key: 'risks',
-            type: 'risks',
-            title: 'Risks',
+            key: 'watch',
+            type: 'insights',
+            title: 'What to watch',
             notes: [],
             blocks: [
               {

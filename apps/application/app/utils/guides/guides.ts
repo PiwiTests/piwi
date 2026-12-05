@@ -434,7 +434,7 @@ export const AUTHORED_GUIDES: readonly AuthoredGuide[] = [
         id: 'analytics',
         anchor: 'analytics-slow-endpoints',
         title: 'And across projects',
-        body: 'The same table on Analytics gathers the backend calls of every project, by route, with their p50 and p90 latency and error rate, so a route slow everywhere stands out.',
+        body: 'The same table on the Engineering analytics dashboard gathers the backend calls of every project, by route, with their p50 and p90 latency and error rate, so a route slow everywhere stands out.',
         side: 'top',
         align: 'start',
       },

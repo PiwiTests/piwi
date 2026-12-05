@@ -1,12 +1,6 @@
 import { getMetric, type MetricId } from '#shared/analytics/metrics';
 import type { ProjectTargetVerdict } from '#shared/analytics/targets';
-import type {
-  AnalyticsHandbacks,
-  AnalyticsListItem,
-  AnalyticsProgress,
-  AnalyticsRisks,
-  VerdictFacts,
-} from '#shared/analytics/types';
+import type { AnalyticsHandbacks, AnalyticsListItem, AnalyticsProgress, VerdictFacts } from '#shared/analytics/types';
 import {
   targetGapValue,
   writeInsight,
@@ -14,7 +8,7 @@ import {
   type InsightPhrasebook,
 } from '#shared/analytics/insight-rules';
 import type { GapClass } from '#shared/handlers/scenario-gaps';
-import { passRateDirection } from './verdict';
+import { passRateDirection, runSuccessGap } from './verdict';
 import type { ValueFormatter } from './format';
 import type { HandbackLine, ReportSentences, ReportTypography } from './sentences';
 
@@ -149,11 +143,12 @@ const TITLES: Record<string, string> = {
   'The state of the projects in scope, against the comparison period.':
     'L’état des projets couverts, par rapport à la période de comparaison.',
   'Movement over the period.': 'L’évolution sur la période.',
-  'Fixes, triage and the risks still open.': 'Correctifs, tri et risques encore ouverts.',
+  'Fixes, triage, quarantine and auto-heal.': 'Correctifs, tri, quarantaine et réparation automatique.',
   'What is costing the most time and attention.': 'Ce qui coûte le plus de temps et d’attention.',
   'Regressions, CI time, combined coverage and the tests that moved over the period.':
     'Régressions, temps de CI, couverture combinée et tests qui ont évolué sur la période.',
-  'Environments, browsers and shared endpoints.': 'Environnements, navigateurs et endpoints partagés.',
+  'Environments, projects day by day, browsers and shared endpoints.':
+    'Environnements, projets jour par jour, navigateurs et endpoints partagés.',
   'The state of every project right now.': 'L’état de chaque projet en ce moment.',
   'What is costing you the most time and attention.': 'Ce qui vous coûte le plus de temps et d’attention.',
   'Movement over the selected period.': 'L’évolution sur la période choisie.',
@@ -165,7 +160,6 @@ const TITLES: Record<string, string> = {
   'Fixes and triage': 'Correctifs et tri',
   'Hand-back outcomes': 'Devenir des propositions',
   Insights: 'Constats',
-  Risks: 'Risques',
   'Portfolio health': 'Santé du portefeuille',
   'Pass rate heatmap': 'Carte de chaleur du taux de réussite',
   'Failure clusters': 'Groupes d’échecs',
@@ -223,13 +217,7 @@ const TITLES: Record<string, string> = {
   // Widget titles of the registry, for the dashboards people build
   List: 'Liste',
   Metric: 'Indicateur',
-  Narrative: 'Récit',
   Note: 'Note',
-  'Performance trend': 'Tendance des performances',
-  'Selection health': 'Santé des sélections',
-  'Slowest tests': 'Tests les plus lents',
-  'Spec health': 'Santé des fichiers de test',
-  'Timeout opportunities': 'Délais d’expiration à réduire',
   // Table columns
   Name: 'Nom',
   Date: 'Date',
@@ -322,6 +310,17 @@ function verdict(facts: VerdictFacts, f: ValueFormatter): string {
     first = `Le taux de réussite ${where} est de ${rate}${fixed}.`;
   }
   const rest: string[] = [];
+  const gap = runSuccessGap(facts);
+  const runRate = facts.runSuccessRate === null ? '' : f.value(facts.runSuccessRate, 'percent', 1);
+  if (gap === 'lower') {
+    rest.push(
+      `Seules ${runRate} des exécutions ont entièrement réussi${NBSP}: une exécution échoue dès qu’un de ses tests échoue, et quelques tests en échec se répartissent sur de nombreuses exécutions.`,
+    );
+  } else if (gap === 'higher') {
+    rest.push(
+      `${runRate} des exécutions ont entièrement réussi${NBSP}: les tests en échec se concentrent sur quelques exécutions.`,
+    );
+  }
   if (facts.open > 0) {
     rest.push(
       `${facts.open} ${plural(facts.open, 'groupe d’échecs reste ouvert', 'groupes d’échecs restent ouverts')}.`,
@@ -460,31 +459,6 @@ function target(v: ProjectTargetVerdict, f: ValueFormatter): string {
   return `${v.projectName} · ${label} : ${actual} pour un objectif ${goal}, ${outcome}.`;
 }
 
-function risks(r: AnalyticsRisks, f: ValueFormatter): string[] {
-  const lines: string[] = [];
-  for (const t of r.missedTargets) lines.push(target(t, f));
-  for (const m of r.worsening) {
-    const change = f.delta({ unit: m.unit, delta: m.delta, deltaPct: m.deltaPct, precision: 1 });
-    const label = METRIC_LABELS[m.metric]?.[0] ?? m.label;
-    lines.push(`${label} évolue dans le mauvais sens : ${f.value(m.value, m.unit, 1)} (${change}).`);
-  }
-  for (const p of r.failingProjects) {
-    lines.push(`${p.name} a échoué à ses ${p.streak} dernières exécutions d’affilée.`);
-  }
-  for (const c of r.oldestOpen) {
-    const owner = c.assignee ? `, attribué à ${c.assignee}` : ', non attribué';
-    lines.push(`« ${c.title} » (${c.projectName}) est ouvert depuis ${f.value(c.ageDays, 'days', 0)}${owner}.`);
-  }
-  if (r.quarantine.count > 0) {
-    const oldest =
-      r.quarantine.oldestDays !== null ? `, le plus ancien depuis ${f.value(r.quarantine.oldestDays, 'days', 0)}` : '';
-    lines.push(
-      `${r.quarantine.count} ${plural(r.quarantine.count, 'test est', 'tests sont')} en quarantaine${oldest}.`,
-    );
-  }
-  return lines;
-}
-
 /** "par rapport à" and the period an insight measures its change against, contracted as French needs. */
 function comparedTo(vs: InsightComparison, f: ValueFormatter): string {
   switch (vs.kind) {
@@ -604,6 +578,13 @@ const FR_INSIGHTS: InsightPhrasebook<[f: ValueFormatter]> = {
     message: `${count(x.added, 'test de plus', 'tests de plus', f)} en quarantaine ${comparedTo(x.vs, f)}`,
     detail: `${count(x.now, 'test est', 'tests sont', f)} en quarantaine, contre ${f.number(x.previous)} auparavant.`,
   }),
+  'metric-worsening': (x, f) => {
+    const def = getMetric(x.metric);
+    return {
+      message: `${METRIC_LABELS[x.metric]?.[0] ?? def.label} évolue dans le mauvais sens ${comparedTo(x.vs, f)}`,
+      detail: `De ${f.value(x.previous, def.unit, def.precision)} à ${f.value(x.value, def.unit, def.precision)}.`,
+    };
+  },
   'owner-load': (x, f) => ({
     message: `${x.owner} détient ${x.open} des ${x.total} groupes d’échecs ouverts`,
     detail: `${f.value(x.share, 'percent', 0)} des groupes d’échecs ouverts attendent un seul responsable.`,
@@ -850,14 +831,12 @@ export const FR_SENTENCES: ReportSentences = {
     count: 'Nombre',
     targets: 'Objectifs',
     markers: 'Repères',
-    narrative: 'Récit',
     automatedMessage: 'Message automatique envoyé par',
     sentBy: 'Envoyé par Piwi',
   },
   verdict,
   progress,
   handbacks,
-  risks,
   target,
   tileTarget: (mark, value) => {
     const judged = mark.met + mark.missed;

@@ -197,13 +197,13 @@ export const ANALYTICS_ANCHORS = [
   {
     id: 'analytics-heatmap',
     kind: 'block',
-    pages: DASHBOARD_PAGES,
+    pages: OTHER_DASHBOARD_PAGES,
     describes:
       'The Pass rate heatmap: the pass rate of each project per day or wider bucket, green from 90%, amber from 50%, red below, gray when no test passed or failed.',
-    shownWhen: 'When the dashboard holds it, as Overview does.',
+    shownWhen: 'When the dashboard holds it, as the built-in Engineering dashboard does.',
     help: 'analytics.heatmap',
     doc: 'reference/analytics-widgets#where-things-stand',
-    sample: { route: '/analytics' },
+    sample: { route: '/analytics/d/engineering' },
   },
   {
     id: 'analytics-cluster-landscape',
@@ -252,13 +252,13 @@ export const ANALYTICS_ANCHORS = [
   {
     id: 'analytics-handbacks',
     kind: 'block',
-    pages: DASHBOARD_PAGES,
+    pages: OTHER_DASHBOARD_PAGES,
     describes:
       'The Hand-back outcomes widget: what became of the locator heals, auto-heal pull requests, AI diagnoses, merge gates and Flake Lab fixes.',
-    shownWhen: 'When the dashboard holds it, as Overview does.',
+    shownWhen: 'When the dashboard holds it, as the built-in Engineering dashboard does.',
     help: 'analytics.handbacks',
     doc: 'features/analytics#hand-back-outcomes',
-    sample: { route: '/analytics' },
+    sample: { route: '/analytics/d/engineering' },
   },
   {
     id: 'analytics-metric',
@@ -280,17 +280,6 @@ export const ANALYTICS_ANCHORS = [
     shownWhen: 'When the dashboard holds it, as Overview does.',
     help: 'analytics.regression-velocity',
     doc: 'features/flaky-tests#regression-signals',
-    sample: { route: '/analytics' },
-  },
-  {
-    id: 'analytics-ci-time',
-    kind: 'block',
-    pages: DASHBOARD_PAGES,
-    describes:
-      'The CI time chart: the minutes the test runs consumed over time, with the change against the comparison period.',
-    shownWhen: 'When the dashboard holds it, as Overview does.',
-    help: 'analytics.ci-time',
-    doc: 'reference/analytics-widgets#which-way-it-is-going',
     sample: { route: '/analytics' },
   },
   {
@@ -329,14 +318,14 @@ export const ANALYTICS_ANCHORS = [
   {
     id: 'analytics-slow-endpoints',
     kind: 'block',
-    pages: DASHBOARD_PAGES,
+    pages: OTHER_DASHBOARD_PAGES,
     describes:
       'The Slow endpoints table: the backend calls captured during tests across projects, by route, with their p50 and p90 latency and error rate.',
-    shownWhen: 'When the dashboard holds it, as Overview does.',
+    shownWhen: 'When the dashboard holds it, as the built-in Engineering dashboard does.',
     requires: { capability: 'fixtures' },
     help: 'analytics.slow-endpoints',
     doc: 'guide/capture-fixtures',
-    sample: { route: '/analytics' },
+    sample: { route: '/analytics/d/engineering' },
   },
 
   // ── The widgets of the built-in report dashboards ───────────────────────
@@ -359,17 +348,6 @@ export const ANALYTICS_ANCHORS = [
       'The Fixes and triage widget: the failure clusters fixed and whether the fixes held, the open ones assigned or linked to a ticket, the tests quarantined.',
     shownWhen: 'When the dashboard holds it, as the built-in Executive and Engineering dashboards do.',
     help: 'analytics.progress',
-    doc: 'reference/analytics-widgets#where-the-pain-is',
-    sample: { route: '/analytics/d/executive' },
-  },
-  {
-    id: 'analytics-risks',
-    kind: 'block',
-    pages: OTHER_DASHBOARD_PAGES,
-    describes:
-      'The Risks widget: the metrics that moved the wrong way, the projects failing run after run, the oldest open failure clusters and the quarantined tests.',
-    shownWhen: 'When the dashboard holds it, as the built-in Executive and Engineering dashboards do.',
-    help: 'analytics.risks',
     doc: 'reference/analytics-widgets#where-the-pain-is',
     sample: { route: '/analytics/d/executive' },
   },
@@ -399,13 +377,13 @@ export const ANALYTICS_ANCHORS = [
   {
     id: 'analytics-movers',
     kind: 'block',
-    pages: OTHER_DASHBOARD_PAGES,
+    pages: DASHBOARD_PAGES,
     describes:
       'The Movers widget: the tests that turned flaky or stopped being flaky, and those whose passing duration grew or shrank by more than 25%.',
-    shownWhen: 'When the dashboard holds it, as the built-in Engineering dashboard does.',
+    shownWhen: 'When the dashboard holds it, as Overview and the built-in Engineering dashboard do.',
     help: 'analytics.movers',
     doc: 'reference/analytics-widgets#detail',
-    sample: { route: '/analytics/d/engineering' },
+    sample: { route: '/analytics' },
   },
   {
     id: 'analytics-environment-comparison',
@@ -674,36 +652,6 @@ export const ANALYTICS_ANCHORS = [
 
 /** @type {readonly import('./index.d.mts').GuideAnchorExemption[]} */
 export const ANALYTICS_EXEMPTIONS = [
-  {
-    rule: 'help',
-    key: 'analytics.narrative',
-    reason: 'No built-in or seeded dashboard holds the Narrative widget, so no seeded route renders it.',
-  },
-  {
-    rule: 'help',
-    key: 'analytics.spec-health',
-    reason: 'No built-in or seeded dashboard holds the Spec health widget, so no seeded route renders it.',
-  },
-  {
-    rule: 'help',
-    key: 'analytics.slow-tests',
-    reason: 'No built-in or seeded dashboard holds the Slowest tests widget, so no seeded route renders it.',
-  },
-  {
-    rule: 'help',
-    key: 'analytics.performance-trend',
-    reason: 'No built-in or seeded dashboard holds the Performance trend widget, so no seeded route renders it.',
-  },
-  {
-    rule: 'help',
-    key: 'analytics.timeout-opportunities',
-    reason: 'No built-in or seeded dashboard holds the Timeout opportunities widget, so no seeded route renders it.',
-  },
-  {
-    rule: 'help',
-    key: 'analytics.selection-health',
-    reason: 'No built-in or seeded dashboard holds the Selection health widget, so no seeded route renders it.',
-  },
   {
     rule: 'help',
     key: 'reports.share-link',

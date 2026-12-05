@@ -20,7 +20,7 @@ import { resolveCiCost } from '../ci-cost';
 const SPARKLINE_RUNS = 20;
 
 /** The failing runs at the newest end of a project's runs, oldest first. */
-export function failingStreakOf(runs: Array<{ status: string }>): number {
+function failingStreakOf(runs: Array<{ status: string }>): number {
   let streak = 0;
   for (let i = runs.length - 1; i >= 0; i--) {
     if (!FAILING_RUN_STATUSES.includes(runs[i]!.status)) break;
