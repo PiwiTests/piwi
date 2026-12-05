@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull } from 'drizzle-orm';
 import { projects } from '../../database/schema';
 import { emitNotification } from './emit';
 import { parseAnalyticsScope } from '#shared/analytics/scope';
-import { TARGET_WATCH_PERIOD, targetCrossings, type TargetStates } from '#shared/analytics/targets';
+import { TARGET_WATCH_PERIOD, targetCrossings, type TargetState, type TargetStates } from '#shared/analytics/targets';
 import { dayKey, getAnalyticsContext } from '#shared/handlers/analytics/common';
 import { evaluateTargets } from '#shared/handlers/analytics/targets';
 import { resolveCiCost } from '#shared/handlers/ci-cost';
@@ -32,7 +32,7 @@ export async function emitTargetCrossings(
     const ctx = await getAnalyticsContext(db, scope, 'all', now);
     const verdicts = await evaluateTargets(db, ctx, cost);
     const { crossings, states } = targetCrossings(row.targetStates, verdicts);
-    if (JSON.stringify(states) !== JSON.stringify(row.targetStates ?? {})) {
+    if (!sameStates(states, row.targetStates)) {
       await db
         .update(projects)
         .set({ targetStates: states as TargetStates })
@@ -55,4 +55,12 @@ export async function emitTargetCrossings(
     }
   }
   return sent;
+}
+
+/** Whether two stored verdict sets agree, whatever the order of their keys (PostgreSQL's `jsonb` reorders them). */
+function sameStates(next: TargetStates, stored: unknown): boolean {
+  const previous = (stored && typeof stored === 'object' ? stored : {}) as Record<string, Partial<TargetState>>;
+  const keys = Object.keys(next) as (keyof TargetStates)[];
+  if (keys.length !== Object.keys(previous).length) return false;
+  return keys.every((key) => previous[key]?.stored === next[key]!.stored && previous[key]?.met === next[key]!.met);
 }
