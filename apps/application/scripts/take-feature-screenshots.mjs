@@ -6689,6 +6689,8 @@ const SCENES = [
     name: 'failure-grid',
     description:
       'Failures tab, By run: the failing tests by the last 30 runs, a bar over each run counting its failures',
+    tags: ['docs'],
+    out: 'docs',
     route: '/projects/1?tab=failure-grid',
     viewport: { width: 1280, height: 900 },
     of: '[data-shot="failure-grid"]',

@@ -152,6 +152,11 @@ The **By run** view of the **Failures** tab puts the tests that failed or were f
 one column per run, oldest on the left. Scattered squares read as flakiness; a full column, as a run that broke for
 every test.
 
+<figure>
+  <img src="/screenshots/failure-grid.png" alt="The By run view: eight failing tests by thirty runs, one column of failures across every test, and a test flaky in nine runs">
+  <figcaption>The By run view: one full column, one flaky row.</figcaption>
+</figure>
+
 ## Snoozing
 
 **Snoozing** hides a cluster from every [inbox queue](./failure-inbox#queues), status untouched. **1 day** and
