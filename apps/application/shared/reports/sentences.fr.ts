@@ -824,6 +824,8 @@ export const FR_SENTENCES: ReportSentences = {
     change: 'Évolution',
     date: 'Date',
     unavailable: 'Ce widget n’est plus disponible.',
+    widgetFailed: 'Cette section n’a pas pu être calculée pour ce rapport.',
+    summary: 'Synthèse',
     daysAreUtc: 'Les jours sont en UTC.',
     feature: 'Fonctionnalité',
     gapClass: 'Classe',

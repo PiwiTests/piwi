@@ -279,7 +279,7 @@ export const HELP_TOPICS = {
   },
   'reports.schedule': {
     title: 'Report schedule',
-    text: 'A quality report sent on a schedule, daily, weekly, every other week or monthly, to email, Slack, Microsoft Teams, webhook or browser channels. Each firing covers the whole days since the previous one, compared with the period before or a year earlier, and is kept as a snapshot. A period with no run still sends, so a stopped pipeline shows. Team sends the engineering report for one owner’s tests; Gaps digest is the Test Map’s weekly digest.',
+    text: 'A quality report sent on a schedule, daily, weekly, every other week or monthly, to email, Slack, Microsoft Teams or webhook channels. Each firing covers the whole days since the previous one, compared with the period before or a year earlier, and is kept as a snapshot. A period with no run still sends, so a stopped pipeline shows. Team sends the engineering report for one owner’s tests; Gaps digest is the Test Map’s weekly digest.',
     doc: 'features/quality-reports#report-schedules',
     envVars: ['PIWI_TIME_ZONE'],
   },

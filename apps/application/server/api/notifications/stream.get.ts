@@ -7,7 +7,6 @@ import { createSSEEndpoint } from '../../utils/sse';
 import { getDatabase } from '../../database';
 import { notificationChannels, subscriptions } from '../../database/schema';
 import {
-  REPORT_READY_EVENT,
   passesSubscriptionFilters,
   type NotificationEvent,
   type NotificationPayload,
@@ -146,11 +145,7 @@ export default eventHandler(async (event) => {
       const targetUserId = notificationEvent.targetUserId as number | undefined;
       const targetedAtMe = typeof targetUserId === 'number' && targetUserId === user.id;
 
-      // A quality report goes to its personal channel's owner alone, or, from a
-      // global channel, to every caller who can open the projects it covers.
-      if (type === REPORT_READY_EVENT) {
-        if (typeof targetUserId === 'number' && !targetedAtMe) return;
-      } else if (!targetedAtMe && type && !matchesSubscription(type, projectId!, notificationEvent)) return;
+      if (!targetedAtMe && type && !matchesSubscription(type, projectId!, notificationEvent)) return;
 
       try {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(notificationEvent)}\n\n`));

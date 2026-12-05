@@ -10,7 +10,7 @@ import { inArray } from 'drizzle-orm';
 import { projects } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import type { AnalyticsScope } from '../../analytics/scope';
-import { renderRowsCsv } from '../../reports/render-csv';
+import { renderRowsCsv } from '../../utils/csv';
 import { dayKey, getAnalyticsContext, type ProjectAccess } from './common';
 import { readRollupCells, type RollupCellRow } from './rollups';
 

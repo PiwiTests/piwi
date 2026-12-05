@@ -8,6 +8,7 @@
  * Quality reports page.
  */
 import { offeredDashboards, type BuiltinDashboardKey } from '#shared/analytics/dashboards';
+import { isReportChannelType } from '#shared/reports/types';
 import {
   scheduleShareLinkAllowed,
   WEEKDAY_NAMES,
@@ -223,15 +224,17 @@ interface ChannelOption {
  * editing someone's schedule sees that person's channels as the server names them.
  */
 const channelOptions = computed<ChannelOption[]>(() => {
-  const listed = (channelData.value?.items ?? []).map((c) => {
-    const owner: ChannelOwner = c.userId === null ? { kind: 'global' } : { kind: 'viewer' };
-    const text = (value: unknown) => (typeof value === 'string' ? value : null);
-    const recipient = channelRecipient(
-      { type: c.type, address: text(c.config?.address), url: text(c.config?.url) },
-      owner,
-    );
-    return { id: c.id, name: c.name, type: c.type, owner, recipient };
-  });
+  const listed = (channelData.value?.items ?? [])
+    .filter((c) => isReportChannelType(c.type))
+    .map((c) => {
+      const owner: ChannelOwner = c.userId === null ? { kind: 'global' } : { kind: 'viewer' };
+      const text = (value: unknown) => (typeof value === 'string' ? value : null);
+      const recipient = channelRecipient(
+        { type: c.type, address: text(c.config?.address), url: text(c.config?.url) },
+        owner,
+      );
+      return { id: c.id, name: c.name, type: c.type, owner, recipient };
+    });
   const known = new Set(listed.map((c) => c.id));
   const others = (props.schedule?.channels ?? []).flatMap((c) =>
     !known.has(c.id) && c.owner ? [{ ...c, owner: c.owner }] : [],

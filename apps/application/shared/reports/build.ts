@@ -2,7 +2,6 @@
  * Turns a report bundle into the bytes of a download: the format switch, the
  * file name and the content type, shared by the server route and the demo.
  */
-import { renderReportCsv } from './render-csv';
 import { renderReportHtml } from './render-html';
 import { renderReportMarkdown } from './render-markdown';
 import { renderReportPdf } from './render-pdf';
@@ -20,7 +19,6 @@ const CONTENT_TYPES: Record<ReportFormat, string> = {
   html: 'text/html; charset=utf-8',
   pdf: 'application/pdf',
   md: 'text/markdown; charset=utf-8',
-  csv: 'text/csv; charset=utf-8',
   xlsx: XLSX_CONTENT_TYPE,
 };
 
@@ -57,10 +55,6 @@ export async function buildReport(bundle: ReportBundle, format: ReportFormat): P
       break;
     case 'md':
       bytes = encoder.encode(renderReportMarkdown(bundle));
-      break;
-    case 'csv':
-      // A byte-order mark so spreadsheets read the file as UTF-8.
-      bytes = encoder.encode(`﻿${renderReportCsv(bundle)}`);
       break;
     case 'xlsx':
       bytes = await renderReportXlsx(bundle);

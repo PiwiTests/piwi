@@ -57,9 +57,9 @@ import { durationShort } from '#shared/relative-time';
 import { safeHttpUrl } from '#shared/utils/safe-url';
 import { sparkline } from '#shared/reports/chart';
 import { sentencesFor } from '#shared/reports/sentences';
-import { reportWidgets, type ReportBundle } from '#shared/reports/types';
+import type { ReportBundle } from '#shared/reports/types';
 import type { DigestItem } from '../email';
-import { emailTrendBlock } from '#shared/reports/render-email';
+import { reportDigest } from '#shared/reports/digest';
 
 const TEXT_MAX = 600;
 
@@ -455,29 +455,32 @@ export function teamsDigestMessage(items: DigestItem[], base: string): Element {
 }
 
 /**
- * A quality report as a card: the verdict, the tiles as facts, the trend
- * (an image through the share link when there is one, else a text
- * sparkline), what changed, and buttons to the snapshot and the share link.
+ * A quality report as a card: its digest (`reportDigest`: the verdict and its
+ * AI paragraphs, the tiles as facts, the trend as an image through the share
+ * link when there is one, else a text sparkline, up to two lists), and
+ * buttons to the snapshot and the share link.
  */
 export function teamsReportMessage(bundle: ReportBundle, url: string, shareUrl: string | null = null): Element {
   const s = sentencesFor(bundle.language);
-  const widgets = reportWidgets(bundle);
+  const digest = reportDigest(bundle);
   const body: Element[] = [
     textBlock(teamsEscape(bundle.title), { weight: 'Bolder', size: 'Large' }),
     textBlock(teamsEscape(bundle.period.label), { isSubtle: true, spacing: 'None' }),
-    textBlock(teamsEscape(bundle.verdict.sentence)),
   ];
-  const tiles = widgets.flatMap((w) => w.blocks).find((b) => b.kind === 'stats');
-  if (tiles && tiles.kind === 'stats' && tiles.tiles.length > 0) {
+  for (const text of [digest.verdict, ...digest.narrative.paragraphs]) {
+    if (text) body.push(textBlock(teamsEscape(text)));
+  }
+  if (digest.narrative.note) body.push(textBlock(teamsEscape(digest.narrative.note), { isSubtle: true }));
+  if (digest.tiles.length > 0) {
     body.push({
       type: 'FactSet',
-      facts: tiles.tiles.slice(0, 10).map((t) => ({
+      facts: digest.tiles.slice(0, 10).map((t) => ({
         title: teamsEscape(t.label),
         value: teamsEscape(`${t.value}${t.change ? ` (${t.change})` : ''}`),
       })),
     });
   }
-  const trend = emailTrendBlock(bundle);
+  const trend = digest.trend;
   const line = trend?.series[0];
   if (trend && line) {
     body.push(textBlock(teamsEscape(trend.summary ?? line.label), { isSubtle: true }));
@@ -488,14 +491,12 @@ export function teamsReportMessage(bundle: ReportBundle, url: string, shareUrl: 
       if (spark) body.push(textBlock(spark, { fontType: 'Monospace', spacing: 'None' }));
     }
   }
-  const changes = widgets.find((w) => w.type === 'insights')?.blocks.find((b) => b.kind === 'list');
-  if (changes && changes.kind === 'list' && changes.items.length > 0) {
+  for (const section of digest.sections) {
+    body.push(textBlock(teamsEscape(section.title), { weight: 'Bolder' }));
     body.push(
       textBlock(
-        changes.items
-          .slice(0, 6)
-          .map((i) => `- ${teamsEscape(i.text)}`)
-          .join('\n'),
+        section.items.map((i) => `- ${teamsEscape(i.text)}${i.detail ? ` (${teamsEscape(i.detail)})` : ''}`).join('\n'),
+        { spacing: 'Small' },
       ),
     );
   }

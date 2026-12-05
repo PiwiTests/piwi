@@ -263,7 +263,7 @@ views are exempt only where a rule says so.
 - **Spreadsheet exports people click are Excel (.xlsx), never CSV**: build them with `renderXlsx` / `plainXlsxTable`
   from `#shared/reports/render-xlsx` (imported lazily, `await import(...)`), and save them with
   `useDesktopDownload().saveBlob`, since a download link does nothing in the desktop shell. CSV stays for machine
-  consumers (the API's `format=csv`, `/api/rollups`, the CLI).
+  consumers (`/api/rollups`, the CLI).
 - **Every search ignores case and accents** (`resume` finds `Résumé`): `foldText` on both sides and
   `foldTextWithOffsets` for highlights (`#shared/utils/fold-text`), `foldedContains` / `foldedEquals` in SQL
   (`#shared/utils/fold-text-sql`). Never `.toLowerCase().includes(...)` or `lower(col) LIKE ...`. A `UCommandPalette` /

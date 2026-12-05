@@ -30,7 +30,7 @@ import { makeFormatter, type ValueFormatter } from './format';
 import { resolveReportLanguage } from './language';
 import type { ReportLanguage } from './languages';
 import { sentencesFor, type ReportSentences } from './sentences';
-import type { ReportBand, ReportBundle } from './types';
+import type { ReportBand, ReportBlock, ReportBundle } from './types';
 import { IDENTITY_WIDGETS, WIDGET_DOCUMENTS, widgetMetrics } from './widget-documents';
 
 /** A saved dashboard as a report renders it: its reference, its name and its definition. */
@@ -166,7 +166,26 @@ export async function collectReportBundle(db: DrizzleDB, opts: CollectReportOpti
         continue;
       }
       const widgetScope = applyWidgetScope(scope, widget.scope);
-      const data = await runAnalyticsWidget(db, widget.type, widgetScope, access, widget.options);
+      let data: Awaited<ReturnType<typeof runAnalyticsWidget>>;
+      let blocks: ReportBlock[];
+      try {
+        data = await runAnalyticsWidget(db, widget.type, widgetScope, access, widget.options);
+        blocks = WIDGET_DOCUMENTS[widget.type](data, docCtx, widget.options);
+      } catch (error) {
+        // One widget that fails leaves a note in its place; the rest of the report stands.
+        console.error(
+          `[reports] Widget ${widget.key} (${widget.type}) failed:`,
+          error instanceof Error ? error.message : error,
+        );
+        widgets.push({
+          key: widget.key,
+          type: widget.type,
+          title,
+          blocks: [{ kind: 'text' as const, text: s.labels.widgetFailed }],
+          notes: [],
+        });
+        continue;
+      }
       if (widget.type === 'verdict') verdict = data as AnalyticsVerdict;
       for (const id of widgetMetrics(widget.type, widget.options)) definitions.add(id);
       if (IDENTITY_WIDGETS.has(widget.type)) identity = true;
@@ -182,7 +201,6 @@ export async function collectReportBundle(db: DrizzleDB, opts: CollectReportOpti
           }
         }
       }
-      const blocks = WIDGET_DOCUMENTS[widget.type](data, docCtx, widget.options);
       // A widget with nothing to show for the scope (the Test Map declined everywhere) is left out.
       if (blocks.length === 0) continue;
       widgets.push({ key: widget.key, type: widget.type, title, blocks, notes });

@@ -85,7 +85,7 @@ describe('quality report parity', () => {
   });
 
   test('build names the file and sets the content type of every format', async () => {
-    for (const format of ['html', 'pdf', 'md', 'csv', 'json'] as const) {
+    for (const format of ['html', 'pdf', 'md', 'xlsx', 'json'] as const) {
       const built = await buildReport(bundle, format);
       expect(built.fileName).toBe(`piwi-quality-report-executive-2026-09-25.${format}`);
       expect(built.bytes.length).toBeGreaterThan(0);

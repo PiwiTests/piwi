@@ -18,7 +18,7 @@ const EXIT_OK = 0;
 const EXIT_VERDICT = 1;
 const EXIT_ERROR = 2;
 
-const FORMATS = ['md', 'json', 'html', 'pdf', 'csv'] as const;
+const FORMATS = ['md', 'json', 'html', 'pdf', 'xlsx'] as const;
 const DASHBOARDS = ['executive', 'engineering', 'overview'] as const;
 type Tone = 'good' | 'mixed' | 'bad';
 
@@ -43,8 +43,8 @@ What to report:
   --lang <code>          Report language, such as en or fr (default: the dashboard's default)
 
 Output:
-  --format <fmt>         md (default), json, html, pdf, csv
-  --output <file>        Write to a file instead of stdout (required for pdf)
+  --format <fmt>         md (default), json, html, pdf, xlsx
+  --output <file>        Write to a file instead of stdout (required for pdf and xlsx)
   --fail-on <tone>       Exit 1 when the verdict is bad, or mixed or bad (--fail-on mixed)
   -h, --help             Show this help
 
@@ -113,7 +113,7 @@ export function parseReportArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: st
     throw new Error(`--fail-on must be bad or mixed, got "${failOn}"`);
   }
   const output = readOption(argv, '--output') ?? null;
-  if (format === 'pdf' && !output) throw new Error('A PDF needs --output <file>');
+  if ((format === 'pdf' || format === 'xlsx') && !output) throw new Error(`A ${format} file needs --output <file>`);
 
   return {
     serverUrl: connection.serverUrl,

@@ -44,6 +44,13 @@ export function fixtureBundle(): ReportBundle {
         description: 'The state of the projects in scope.',
         widgets: [
           {
+            key: 'verdict',
+            type: 'verdict',
+            title: 'Verdict',
+            notes: [],
+            blocks: [{ kind: 'text', text: 'The pass rate on main is 89.5%.', tone: 'mixed' }],
+          },
+          {
             key: 'headline',
             type: 'stats',
             title: 'Headline numbers',
@@ -59,6 +66,10 @@ export function fixtureBundle(): ReportBundle {
                     tone: 'bad',
                     note: null,
                     definition: 'Passed over run.',
+                    values: {
+                      value: { number: 89.5, unit: 'percent', precision: 1 },
+                      previous: { number: 90.7, unit: 'percent', precision: 1 },
+                    },
                   },
                   {
                     label: 'Wasted CI minutes',

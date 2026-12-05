@@ -1443,6 +1443,13 @@
       "when": 1795879936398,
       "tag": "0205_user_two_factor",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1796493573559,
+      "tag": "0206_report_schedule_failures",
+      "breakpoints": true
     }
   ]
 }

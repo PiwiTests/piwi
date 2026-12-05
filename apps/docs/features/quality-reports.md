@@ -61,10 +61,8 @@ days). The dialog previews the report; pick another dashboard or the language, t
 | PDF | Vector text and charts, one band per page so pages drop into a slide deck; each page names the report and is numbered |
 | HTML | One self-contained file: inline charts, no script, no remote resource |
 | Markdown | Tables, and a text sparkline (`▁▂▃▅▇`) under each series; pastes into Confluence, Jira or a pull request |
-| Excel | An .xlsx workbook, a sheet per table named after its widget; numbers and dates are real cells, text never runs as a formula. Each section's **Excel** button downloads just that section |
+| Excel | An .xlsx workbook: a Summary sheet (the verdict, the headline numbers and their previous values), then a sheet per table named after its widget; numbers and dates are real cells, text never runs as a formula. Each section's **Excel** button downloads just that section |
 | JSON | The report bundle itself, for scripts and BI tools |
-
-Scripts can ask the API for `format=csv`, formula-guarded with a leading `'`.
 
 A report grants no access: it covers only the projects its reader can open.
 
@@ -84,9 +82,9 @@ reports** page starts an empty one. A Contributor or above on the project, or an
 - **Which period**: the whole days since the previous report, so a weekly Monday schedule reports on
   Monday to Sunday; the first one covers the days since you created it. A period with no run is still
   sent, because a stopped pipeline is news.
-- **Where**: [notification channels](./notifications). Email carries the verdict, the numbers and the
-  trend as an image; Slack and Microsoft Teams the same as a message; a webhook the whole bundle as signed JSON; a browser
-  channel a notification. With **Share link** on, each report carries a
+- **Where**: email, Slack, Microsoft Teams or webhook [channels](./notifications). The first three carry a
+  digest: the verdict and AI paragraphs, the first numbers and trend (an image in email), two lists, or a
+  list-less dashboard's tables; a webhook gets the whole bundle as signed JSON. With **Share link** on, each report carries a
   [share link](./share-links#report-share-links) that opens it without an account.
   **AI narrative** adds paragraphs the AI model writes after the verdict, none while the schedule is muted.
 - **Who receives it**: **Send to** lists each channel with its recipient (an address, the Slack or Teams
@@ -95,7 +93,8 @@ reports** page starts an empty one. A Contributor or above on the project, or an
 
 **Run now** sends the last complete period straight away; **Preview**, in the form, shows that report
 before you save, as its email and as the full report, and sends nothing. **Mute** keeps the snapshots
-and sends nothing; **Pause** stops the schedule. Each firing covers the projects where its owner can write reports now (Contributor and above), and a report to someone's
+and sends nothing; **Pause** stops the schedule. A failed firing retries once, 15 minutes later; the schedule shows
+the failure until one succeeds. A section that could not be computed says so, and the rest is sent. Each firing covers the projects where its owner can write reports now (Contributor and above), and a report to someone's
 own channel is dropped once they can no longer open every project it covers. A **global**
 schedule covers every project, goes to global channels and needs an administrator.
 
@@ -145,8 +144,7 @@ quality report; unset, only minutes show. The cost is one instance-wide value.
   `--fail-on bad` makes it exit 1 on a bad verdict.
 - The [MCP server](./mcp) offers `get_quality_report` (the bundle), `get_metric_trend` (one metric over
   time) and `compare_periods` (the headline numbers over two periods).
-- The REST API renders a report for a dashboard, format, language and analytics scope, keeps one as a snapshot,
-  manages schedules and reads snapshots. See the [API docs](https://piwitests.dev/demo/settings/api), or `/settings/api` on your
+- The REST API renders, keeps and schedules reports. See the [API docs](https://piwitests.dev/demo/settings/api), or `/settings/api` on your
   instance.
 
 ## Turning reports off

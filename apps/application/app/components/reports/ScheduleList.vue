@@ -130,8 +130,12 @@ const sorted = computed(() => [...props.schedules].sort((a, b) => a.name.localeC
         />
         <p v-else class="text-xs text-muted">To no channel</p>
         <p v-if="s.active && s.nextRunAt" class="text-xs text-muted">
-          Next: <ClientDate :date="s.nextRunAt" />
+          {{ s.failure?.retrying ? 'Retry' : 'Next' }}: <ClientDate :date="s.nextRunAt" />
           <ClientOnly v-if="s.lastRunAt"> · last {{ formatRelativeTime(s.lastRunAt) }}</ClientOnly>
+        </p>
+        <p v-if="s.failure" class="text-xs text-error break-words" :data-testid="`schedule-failure-${s.id}`">
+          Failed <ClientOnly>{{ formatRelativeTime(s.failure.at) }}</ClientOnly
+          >: {{ s.failure.message }}
         </p>
       </div>
       <div v-if="s.canEdit" class="flex items-center gap-1 shrink-0">

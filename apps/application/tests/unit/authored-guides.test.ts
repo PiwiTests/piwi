@@ -265,6 +265,7 @@ describe('guide resolvers', () => {
       '/api/dashboards': {
         items: [
           { id: 'overview', kind: 'builtin', canEdit: false },
+          { id: 'engineering', kind: 'builtin', canEdit: false },
           { id: 2, kind: 'saved', canEdit: false },
           { id: 1, kind: 'saved', canEdit: true },
         ],
@@ -281,6 +282,7 @@ describe('guide resolvers', () => {
       'flaky-test': 9,
       'flaky-project': 1,
       dashboard: 1,
+      'engineering-dashboard': 'engineering',
     });
   });
 

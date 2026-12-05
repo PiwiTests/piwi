@@ -45,7 +45,7 @@ import { makeFormatter } from '../reports/format';
 import { assertDashboardScope, ReportRequestError } from '../reports/request';
 import { REPORT_LANGUAGES, type ReportLanguage } from '../reports/languages';
 import { sentencesFor } from '../reports/sentences';
-import type { ReportBundle } from '../reports/types';
+import { isReportChannelType, REPORT_CHANNEL_TYPES, type ReportBundle } from '../reports/types';
 import { applyNarrative, type GeneratedNarrative } from '../reports/narrative';
 import {
   lastCompletePeriod,
@@ -242,6 +242,8 @@ export interface ReportScheduleView {
   mutedUntil: string | null;
   lastRunAt: string | null;
   nextRunAt: string | null;
+  /** The latest firing's failure, until one succeeds; `retrying` while its one retry waits, at `nextRunAt`. */
+  failure: { message: string; at: string; retrying: boolean } | null;
   createdAt: string;
   updatedAt: string;
   /** Whether the reader may edit, run or delete it. */
@@ -326,6 +328,10 @@ function toView(row: ScheduleRow, channels: ReportChannel[], actor: ReportActor,
     mutedUntil: iso(row.mutedUntil),
     lastRunAt: iso(row.lastRunAt),
     nextRunAt: iso(row.nextRunAt),
+    failure:
+      row.lastError && row.lastErrorAt
+        ? { message: row.lastError, at: iso(row.lastErrorAt)!, retrying: row.pendingRunAt !== null }
+        : null,
     createdAt: iso(row.createdAt)!,
     updatedAt: iso(row.updatedAt)!,
     canEdit: canEdit(row, actor),
@@ -540,6 +546,9 @@ function checkSchedule(
   for (const id of values.channelIds) {
     const channel = byId.get(id);
     if (!channel) throw new ReportScheduleError(404, `Channel #${id} not found`);
+    if (!isReportChannelType(channel.type)) {
+      throw new ReportScheduleError(400, `A quality report is not sent through a ${channel.type} channel`);
+    }
     // A global schedule delivers without a per-user access check, so a personal
     // channel would carry every project's numbers to its owner.
     if (values.global && channel.userId !== null) {
@@ -657,6 +666,7 @@ export async function updateReportSchedule(
       mutedUntil:
         patch.mutedUntil !== undefined ? (patch.mutedUntil ? new Date(patch.mutedUntil) : null) : row.mutedUntil,
       nextRunAt: next,
+      ...(next !== row.nextRunAt ? { pendingRunAt: null } : {}),
       updatedAt: new Date(now),
     })
     .where(eq(reportSchedules.id, id))
@@ -894,7 +904,12 @@ export async function runReportSchedule(
         ? await db
             .select({ id: notificationChannels.id })
             .from(notificationChannels)
-            .where(inArray(notificationChannels.id, wanted))
+            .where(
+              and(
+                inArray(notificationChannels.id, wanted),
+                inArray(notificationChannels.type, [...REPORT_CHANNEL_TYPES]),
+              ),
+            )
         : [];
     const payload: ReportReadyPayload = { snapshotId, scheduleId: schedule.id, periodEnd: period.to };
     if (schedule.includeShareLink && ctx.mintShareLink && existing.length > 0) {
@@ -993,6 +1008,10 @@ export async function previewReportSchedule(
 
 /** How many due schedules one sweep fires at once. */
 const SWEEP_CONCURRENCY = 3;
+/** How long a claimed firing waits before it runs again: after a failure, or a crash while it ran. */
+export const SCHEDULE_RETRY_MS = 15 * 60 * 1000;
+/** The longest failure message a schedule keeps. */
+const LAST_ERROR_MAX = 500;
 
 /**
  * The `reports:schedule` sweep: every active schedule whose next firing is
@@ -1025,19 +1044,39 @@ export async function sweepReportSchedules(
       at: schedule.at,
       createdAt: schedule.createdAt,
     };
-    const runAt = latestDueRun(timing, new Date(schedule.nextRunAt!).getTime(), now, ctx.timeZone);
-    // Advance first, so a failing schedule is retried at its next firing rather than every sweep.
-    await db
+    const retry = schedule.pendingRunAt !== null;
+    const runAt = retry
+      ? new Date(schedule.pendingRunAt!)
+      : latestDueRun(timing, new Date(schedule.nextRunAt!).getTime(), now, ctx.timeZone);
+    // Claim the firing: another instance, or a sweep after a crash, sees it due again only after the retry delay.
+    const claimed = await db
       .update(reportSchedules)
-      .set({ nextRunAt: nextRunAt(timing, runAt.getTime(), ctx.timeZone) })
-      .where(eq(reportSchedules.id, schedule.id));
+      .set({ nextRunAt: new Date(now + SCHEDULE_RETRY_MS), pendingRunAt: runAt })
+      .where(and(eq(reportSchedules.id, schedule.id), eq(reportSchedules.nextRunAt, schedule.nextRunAt!)))
+      .returning({ id: reportSchedules.id });
+    if (claimed.length === 0) return;
+    const following = nextRunAt(timing, runAt.getTime(), ctx.timeZone);
     try {
       const access = await ctx.accessFor(schedule.userId);
       await runReportSchedule(db, schedule, { ...ctx, access, runAt: runAt.getTime(), now });
+      await db
+        .update(reportSchedules)
+        .set({ nextRunAt: following, pendingRunAt: null, lastError: null, lastErrorAt: null })
+        .where(eq(reportSchedules.id, schedule.id));
       fired++;
     } catch (error) {
       failed++;
-      console.error(`[reports] Schedule ${schedule.id} failed:`, error instanceof Error ? error.message : error);
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[reports] Schedule ${schedule.id} failed${retry ? ' again' : ''}:`, message);
+      // A first failure keeps the claim, so the same firing runs once more after the retry delay.
+      await db
+        .update(reportSchedules)
+        .set({
+          lastError: message.slice(0, LAST_ERROR_MAX),
+          lastErrorAt: new Date(now),
+          ...(retry ? { nextRunAt: following, pendingRunAt: null } : {}),
+        })
+        .where(eq(reportSchedules.id, schedule.id));
     }
   };
   // Schedules due at the same minute overlap a few at a time, so one waiting on its AI narrative holds back no other.
@@ -1058,7 +1097,7 @@ export async function rescheduleReportSchedules(db: DrizzleDB, timeZone: string,
       now,
       timeZone,
     );
-    await db.update(reportSchedules).set({ nextRunAt: next }).where(eq(reportSchedules.id, row.id));
+    await db.update(reportSchedules).set({ nextRunAt: next, pendingRunAt: null }).where(eq(reportSchedules.id, row.id));
   }
 }
 

@@ -2652,6 +2652,9 @@ export const reportSchedules = pgTable(
     mutedUntil: timestamp('muted_until', { mode: 'date' }),
     lastRunAt: timestamp('last_run_at', { mode: 'date' }),
     nextRunAt: timestamp('next_run_at', { mode: 'date' }),
+    pendingRunAt: timestamp('pending_run_at', { mode: 'date' }), // the firing being generated, or waiting for its one retry
+    lastError: text('last_error'), // why the latest firing failed; cleared when one succeeds
+    lastErrorAt: timestamp('last_error_at', { mode: 'date' }),
     createdAt: timestamp('created_at', { mode: 'date' })
       .notNull()
       .$defaultFn(() => new Date()),

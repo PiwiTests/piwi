@@ -167,7 +167,16 @@ function tile(
     tone: toneOf(v.trend),
     note,
     definition: ctx.s.metricDefinition(v.metric, v.definition),
+    values: { value: tileNumber(v, v.value), previous: tileNumber(v, v.previous) },
   };
+}
+
+function tileNumber(
+  v: AnalyticsMetricValue,
+  value: number | null,
+): Extract<ReportCellValue, { number: number }> | null {
+  if (value === null) return null;
+  return { number: value, unit: v.unit, precision: v.precision, ...(v.currency ? { currency: v.currency } : {}) };
 }
 
 /** A marker's label; across several projects it leads with the project, joined as the report's language joins them. */

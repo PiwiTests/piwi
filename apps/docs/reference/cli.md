@@ -157,8 +157,8 @@ npx @piwitests/reporter report --project checkout --period 7d --format md
 | `--branch <names>` / `--environment <names>` | Narrow the runs (default: each project's default branch) |
 | `--selection <key>` | Only the tests of this [selection](/features/test-selection) |
 | `--lang <en\|fr>` | Report language |
-| `--format <fmt>` | `md` (default), `json`, `html`, `pdf`, `csv` |
-| `--output <file>` | Write to a file instead of stdout (required for `pdf`) |
+| `--format <fmt>` | `md` (default), `json`, `html`, `pdf`, `xlsx` |
+| `--output <file>` | Write to a file instead of stdout (required for `pdf` and `xlsx`) |
 | `--fail-on <tone>` | `bad`: exit 1 on a bad verdict; `mixed`: on a mixed or bad one |
 | `-h`, `--help` | Show help |
 

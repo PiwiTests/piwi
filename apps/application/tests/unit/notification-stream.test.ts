@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as schema from '../../server/database/schema.sqlite';
 import { apiError } from '../../server/utils/api-error';
-import { REPORT_READY_EVENT } from '#shared/notification-events';
 import { openTempDb, type TempDb } from './temp-db';
 
 /**
@@ -107,15 +106,6 @@ describe('notification stream', () => {
 });
 
 describe('an event addressed to the caller', () => {
-  const report = (projectIds: number[], targetUserId?: number) => ({
-    type: REPORT_READY_EVENT,
-    snapshotId: 1,
-    scheduleId: 1,
-    title: 'Weekly quality',
-    projectIds,
-    ...(targetUserId === undefined ? {} : { targetUserId }),
-  });
-
   test('reaches them only on a project they can open', async () => {
     const s = await open();
     runEventBus.publishNotification(targeted(6));
@@ -126,22 +116,6 @@ describe('an event addressed to the caller', () => {
     runEventBus.publishNotification(targeted(5));
     await vi.advanceTimersByTimeAsync(0);
     expect(s.received).toEqual([targeted(5)]);
-  });
-
-  test('a quality report reaches its channel owner only when they can open every project it covers', async () => {
-    const s = await open();
-    runEventBus.publishNotification(report([5, 6], 7));
-    runEventBus.publishNotification(report([5], 8));
-    runEventBus.publishNotification(report([6]));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(s.received).toEqual([]);
-
-    // A report about no project holds no project's data, like its snapshot.
-    runEventBus.publishNotification(report([5], 7));
-    runEventBus.publishNotification(report([], 7));
-    runEventBus.publishNotification(report([5]));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(s.received).toEqual([report([5], 7), report([], 7), report([5])]);
   });
 });
 

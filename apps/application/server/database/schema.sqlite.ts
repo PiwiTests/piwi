@@ -2678,6 +2678,9 @@ export const reportSchedules = sqliteTable(
     mutedUntil: integer('muted_until', { mode: 'timestamp_ms' }),
     lastRunAt: integer('last_run_at', { mode: 'timestamp_ms' }),
     nextRunAt: integer('next_run_at', { mode: 'timestamp_ms' }),
+    pendingRunAt: integer('pending_run_at', { mode: 'timestamp_ms' }), // the firing being generated, or waiting for its one retry
+    lastError: text('last_error'), // why the latest firing failed; cleared when one succeeds
+    lastErrorAt: integer('last_error_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .notNull()
       .$defaultFn(() => new Date()),

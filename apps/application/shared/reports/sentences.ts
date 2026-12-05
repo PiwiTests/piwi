@@ -57,6 +57,10 @@ export interface ReportLabels {
   change: string;
   date: string;
   unavailable: string;
+  /** A widget whose numbers could not be computed for this report. */
+  widgetFailed: string;
+  /** The first sheet of a report's workbook: the verdict and the headline numbers. */
+  summary: string;
   daysAreUtc: string;
   feature: string;
   gapClass: string;

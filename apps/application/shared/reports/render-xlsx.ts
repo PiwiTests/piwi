@@ -13,6 +13,7 @@
 import writeXlsxFile from 'write-excel-file/universal';
 import type { MetricUnit } from '#shared/analytics/metrics';
 import { sentencesFor } from './sentences';
+import { reportDigest } from './digest';
 import type { ReportLanguage } from './languages';
 import type { ReportBlock, ReportBundle, ReportCellValue, ReportWidget } from './types';
 
@@ -226,13 +227,33 @@ export async function renderWidgetXlsx(
   return tables.length > 0 ? renderXlsx(tables) : null;
 }
 
-/** Every table and series of the report, a sheet each, in document order. */
+/**
+ * The first sheet: the verdict, then the headline numbers as values, each
+ * with its comparison value, from the report's digest.
+ */
+function summaryTable(bundle: ReportBundle): XlsxTable | null {
+  const s = sentencesFor(bundle.language);
+  const digest = reportDigest(bundle);
+  const cell = (value: Extract<ReportCellValue, { number: number }> | null | undefined, text: string | null) =>
+    value ? reportValueCell(value, bundle.language, bundle.locale) : text;
+  const rows: XlsxCell[][] = [];
+  if (digest.verdict) rows.push([s.title('Verdict'), digest.verdict, null]);
+  for (const tile of digest.tiles) {
+    rows.push([tile.label, cell(tile.values?.value, tile.value), cell(tile.values?.previous, null)]);
+  }
+  if (rows.length === 0) return null;
+  return { name: s.labels.summary, header: [s.labels.metric, s.labels.value, s.labels.previous], rows };
+}
+
+/** The summary sheet, then every table and series of the report, a sheet each, in document order. */
 export function renderReportXlsx(bundle: ReportBundle): Promise<Uint8Array> {
-  return renderXlsx(
-    bundle.bands.flatMap((band) =>
+  const summary = summaryTable(bundle);
+  return renderXlsx([
+    ...(summary ? [summary] : []),
+    ...bundle.bands.flatMap((band) =>
       band.widgets.flatMap((widget) => widgetXlsxTables(widget, bundle.language, bundle.locale)),
     ),
-  );
+  ]);
 }
 
 /**

@@ -31,7 +31,6 @@ export interface NotificationEventData {
   confidence?: string | null;
   topFailures?: { title: string }[];
   affectedCases?: number;
-  snapshotId?: number;
   tests?: { title: string }[];
   reason?: string;
   testTitle?: string;
@@ -96,9 +95,6 @@ export function notificationMessageBody(data: NotificationEventData): string {
         lines.push(`Running for ${durationShort(data.elapsedMs)}, ${durationShort(data.usualMs)} at most usually`);
       }
       break;
-    case 'report.ready':
-      lines.push(`Your quality report is ready: ${data.title ?? 'open it in Piwi'}`);
-      break;
     case 'diagnosis.completed':
       lines.push(data.summary || data.rootCause || '');
       if (data.category) lines.push(`Category: ${data.category}`);
@@ -110,7 +106,6 @@ export function notificationMessageBody(data: NotificationEventData): string {
 
 /** The dashboard page a click on the notification opens, `null` when it is about no page. */
 export function notificationMessagePath(data: NotificationEventData): string | null {
-  if (data.snapshotId) return `/reports/${data.snapshotId}`;
   if (data.type === 'test.stuck' && data.runId && data.testTitle) {
     return notificationTargetPath('test.stuck', data as unknown as TestStuckPayload);
   }
@@ -121,13 +116,13 @@ export function notificationMessagePath(data: NotificationEventData): string | n
 }
 
 /**
- * The tag that makes a notification replace an earlier one about the same thing: a run, a cluster, a report. A stuck
+ * The tag that makes a notification replace an earlier one about the same thing: a run, a cluster, an execution. A stuck
  * test is one of several a run may have, so each keeps its own.
  */
 export function notificationMessageTag(data: NotificationEventData): string {
   const key =
     data.type === 'test.stuck'
       ? `${data.runId}-${data.testTitle}`
-      : (data.snapshotId ?? data.executionId ?? data.clusterId ?? data.runId ?? data.signature ?? data.type);
+      : (data.executionId ?? data.clusterId ?? data.runId ?? data.signature ?? data.type);
   return `piwi-${data.type}-${key}`;
 }

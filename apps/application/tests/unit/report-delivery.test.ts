@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import sharp from 'sharp';
 import { chartMarksSvg } from '../../shared/reports/chart';
 import { chartPng } from '../../server/utils/reports/chart-png';
-import { EMAIL_CHART, emailTrendBlock, renderReportEmail } from '../../shared/reports/render-email';
+import { EMAIL_CHART, renderReportEmail } from '../../shared/reports/render-email';
+import { firstTrendBlock, reportDigest } from '../../shared/reports/digest';
+import { applyNarrative } from '../../shared/reports/narrative';
+import type { ReportBundle } from '../../shared/reports/types';
 import { renderQualityReportEmail } from '../../server/utils/email';
 import { reportSlackMessage, reportWebhookBody } from '../../server/utils/reports/deliver';
 import { fixtureBundle, HOSTILE } from './report-fixture';
 
 describe('the email chart', () => {
   it('draws marks only: the production image has no fonts, so the SVG holds no text', () => {
-    const trend = emailTrendBlock(fixtureBundle());
+    const trend = firstTrendBlock(fixtureBundle());
     expect(trend).not.toBeNull();
     const svg = chartMarksSvg(trend!, EMAIL_CHART.width, EMAIL_CHART.height);
     expect(svg).not.toMatch(/<text[\s>]/);
@@ -17,13 +20,13 @@ describe('the email chart', () => {
   });
 
   it('rasterizes to a small PNG at twice the CSS size', async () => {
-    const png = await chartPng(emailTrendBlock(fixtureBundle())!);
+    const png = await chartPng(firstTrendBlock(fixtureBundle())!);
     const meta = await sharp(png).metadata();
     expect(meta.format).toBe('png');
     expect(meta.width).toBe(992);
     expect(png.length).toBeLessThan(100_000);
     const email = await sharp(
-      await chartPng(emailTrendBlock(fixtureBundle())!, EMAIL_CHART.width, EMAIL_CHART.height),
+      await chartPng(firstTrendBlock(fixtureBundle())!, EMAIL_CHART.width, EMAIL_CHART.height),
     ).metadata();
     expect(email.width).toBe(EMAIL_CHART.width * 2);
   });
@@ -141,5 +144,90 @@ describe('a scheduled report with a share link', () => {
     );
     expect(body.payload.shareUrl).toBe(share);
     expect(JSON.stringify(body)).not.toContain('sealed-secret');
+  });
+});
+
+describe('the digest the channels share', () => {
+  const gapsDigest = (): ReportBundle => ({
+    ...fixtureBundle(),
+    bands: [
+      {
+        title: 'Where the gaps stand',
+        description: null,
+        widgets: [
+          {
+            key: 'gaps',
+            type: 'scenario-gaps',
+            title: 'Where the gaps stand',
+            notes: [],
+            blocks: [
+              {
+                kind: 'stats',
+                tiles: [
+                  { label: 'Open gaps', value: '12', change: null, tone: 'neutral', note: null, definition: null },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        title: 'Top new gaps by project',
+        description: null,
+        widgets: [
+          {
+            key: 'new-gaps',
+            type: 'new-gaps',
+            title: 'Top new gaps by project',
+            notes: [],
+            blocks: [
+              {
+                kind: 'table',
+                columns: [
+                  { key: 'gap', label: 'Scenario gaps' },
+                  { key: 'project', label: 'Project' },
+                ],
+                rows: [{ cells: { gap: 'Checkout with an expired card', project: 'checkout' } }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+
+  it('a gaps digest carries its gaps and no pass-rate verdict', () => {
+    const digest = reportDigest(gapsDigest());
+    expect(digest.verdict).toBeNull();
+    expect(digest.tiles.map((t) => t.label)).toEqual(['Open gaps']);
+    expect(digest.sections).toEqual([
+      { title: 'Top new gaps by project', items: [{ text: 'Checkout with an expired card', detail: 'checkout' }] },
+    ]);
+    const email = renderReportEmail(gapsDigest(), {
+      url: 'https://piwi.example/reports/7',
+      chartSrc: null,
+      siteUrl: '',
+    });
+    expect(email.text).toContain('Checkout with an expired card');
+    expect(email.text).not.toContain('The pass rate on main');
+    const slack = JSON.stringify(reportSlackMessage(gapsDigest(), 'https://piwi.example/reports/7'));
+    expect(slack).toContain('Checkout with an expired card');
+    expect(slack).not.toContain('The pass rate on main');
+  });
+
+  it('the AI paragraphs follow the verdict, with the note that a model wrote them', () => {
+    const bundle = applyNarrative(fixtureBundle(), { paragraphs: ['First.', 'Second.', 'Third.'], model: 'm' });
+    const digest = reportDigest(bundle);
+    expect(digest.verdict).toBe('The pass rate on main is 89.5%.');
+    expect(digest.narrative.paragraphs).toEqual(['First.', 'Second.', 'Third.']);
+    expect(digest.narrative.note).toContain('(m)');
+    const email = renderReportEmail(bundle, { url: 'https://piwi.example/reports/7', chartSrc: null, siteUrl: '' });
+    expect(email.text.indexOf('First.')).toBeGreaterThan(email.text.indexOf('The pass rate on main'));
+    expect(JSON.stringify(reportSlackMessage(bundle, 'https://piwi.example/reports/7'))).toContain('Third.');
+  });
+
+  it('a narrative that could not be written leaves the verdict alone, with no note', () => {
+    const digest = reportDigest(applyNarrative(fixtureBundle(), null));
+    expect(digest.narrative).toEqual({ paragraphs: [], note: null });
   });
 });

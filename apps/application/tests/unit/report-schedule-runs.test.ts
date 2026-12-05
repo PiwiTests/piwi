@@ -254,6 +254,64 @@ describe('report schedules', () => {
     expect(await db.select().from(schema.notificationDeliveries)).toHaveLength(2);
   });
 
+  test('a failed firing is recorded and runs once more, for the same period, after the retry delay', async () => {
+    const view = await createWeekly();
+    const runAt = Date.parse('2026-09-21T08:00:00Z');
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(runAt) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const failing = {
+      timeZone: 'UTC',
+      deliver: true,
+      now: NOW,
+      accessFor: async () => Promise.reject(new Error('boom')),
+    };
+    expect(await reports.sweepReportSchedules(db as any, failing)).toEqual({ fired: 0, failed: 1 });
+    const failed = await reports.getReportSchedule(db as any, view.id, admin, await channels());
+    expect(failed.failure).toMatchObject({ message: 'boom', retrying: true });
+    expect(failed.nextRunAt).toBe(new Date(NOW + reports.SCHEDULE_RETRY_MS).toISOString());
+
+    const later = NOW + reports.SCHEDULE_RETRY_MS;
+    const ok = { timeZone: 'UTC', deliver: true, now: later, accessFor: async () => 'all' as const };
+    expect(await reports.sweepReportSchedules(db as any, { ...ok, now: later - 1 })).toEqual({ fired: 0, failed: 0 });
+    expect(await reports.sweepReportSchedules(db as any, ok)).toEqual({ fired: 1, failed: 0 });
+    const [snapshot] = await db.select().from(schema.reportSnapshots);
+    expect(new Date(snapshot!.periodTo).toISOString()).toBe('2026-09-21T00:00:00.000Z');
+    const recovered = await reports.getReportSchedule(db as any, view.id, admin, await channels());
+    expect(recovered.failure).toBeNull();
+    expect(recovered.nextRunAt).toBe('2026-09-28T08:00:00.000Z');
+  });
+
+  test('a firing that fails twice moves on to the next one and keeps its failure', async () => {
+    const view = await createWeekly();
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(Date.parse('2026-09-21T08:00:00Z')) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const failing = { timeZone: 'UTC', deliver: true, accessFor: async () => Promise.reject(new Error('boom')) };
+    await reports.sweepReportSchedules(db as any, { ...failing, now: NOW });
+    await reports.sweepReportSchedules(db as any, { ...failing, now: NOW + reports.SCHEDULE_RETRY_MS });
+    const after = await reports.getReportSchedule(db as any, view.id, admin, await channels());
+    expect(after.failure).toMatchObject({ message: 'boom', retrying: false });
+    expect(after.nextRunAt).toBe('2026-09-28T08:00:00.000Z');
+  });
+
+  test('two sweeps at once fire a schedule once', async () => {
+    const view = await createWeekly();
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(Date.parse('2026-09-21T08:00:00Z')) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const ctx = { timeZone: 'UTC', deliver: false, now: NOW, accessFor: async () => 'all' as const };
+    const results = await Promise.all([
+      reports.sweepReportSchedules(db as any, ctx),
+      reports.sweepReportSchedules(db as any, ctx),
+    ]);
+    expect(results.reduce((sum, r) => sum + r.fired, 0)).toBe(1);
+    expect(await db.select().from(schema.reportSnapshots)).toHaveLength(1);
+  });
+
   test('schedules due at the same minute wait on their narratives side by side', async () => {
     const runAt = new Date(Date.parse('2026-09-21T08:00:00Z'));
     for (const name of ['One', 'Two', 'Three']) {

@@ -86,7 +86,6 @@ test.describe('Quality report API', () => {
       html: /^text\/html/,
       pdf: /^application\/pdf/,
       md: /^text\/markdown/,
-      csv: /^text\/csv/,
       xlsx: /^application\/vnd\.openxmlformats-officedocument\.spreadsheetml\.sheet/,
     };
     for (const [format, type] of Object.entries(expected)) {
@@ -99,13 +98,6 @@ test.describe('Quality report API', () => {
     }
     const pdf = await request.get(`/api/reports/preview?${scope()}&format=pdf`);
     expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-');
-  });
-
-  test('a test titled =1+1 is inert in the CSV', async ({ request }) => {
-    const res = await request.get(`/api/reports/preview?${scope()}&dashboard=engineering&format=csv`);
-    const csv = await res.text();
-    expect(csv).toContain("'=1+1");
-    expect(csv).not.toMatch(/(^|,)=1\+1/m);
   });
 
   test('a test titled =1+1 is a text cell in the Excel workbook, never a formula', async ({ request }) => {

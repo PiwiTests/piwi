@@ -22,7 +22,6 @@ import {
 import { REPORT_READY_EVENT, type ReportReadyPayload } from '#shared/notification-events';
 import {
   loadReportForDelivery,
-  publishReportNotification,
   reportSlackMessage,
   reportWebhookBody,
   sendReportEmail,
@@ -167,7 +166,7 @@ async function postSignedWebhook(config: Record<string, unknown>, body: string) 
 async function sendQualityReport(db: Db, d: DeliveryRow, c: ChannelRow) {
   const config = (c.config ?? {}) as Record<string, unknown>;
   const payload = (d.payload ?? {}) as ReportReadyPayload;
-  const { bundle, projectIds } = await loadReportForDelivery(db as any, payload);
+  const { bundle } = await loadReportForDelivery(db as any, payload);
   const shareUrl = deliveredShareUrl(payload.shareToken);
   if (c.type === 'personal_email' || c.type === 'email') {
     await sendReportEmail(await resolveEmailAddress(db, c), bundle, payload, shareUrl);
@@ -177,9 +176,7 @@ async function sendQualityReport(db: Db, d: DeliveryRow, c: ChannelRow) {
     await postToTeams(config, teamsReportMessage(bundle, snapshotUrl(payload.snapshotId), shareUrl));
   } else if (c.type === 'webhook') {
     await postSignedWebhook(config, reportWebhookBody(bundle, payload, shareUrl));
-  } else if (c.type === 'browser') {
-    publishReportNotification(bundle, payload, c.userId, projectIds);
-  } else throw new Error(`Unknown channel type: ${c.type}`);
+  } else throw new Error(`A quality report is not sent through a ${c.type} channel`);
 }
 
 /** Deliver a single outbox row through its channel. */

@@ -1,7 +1,8 @@
 /**
- * A quality report as an email: the verdict, the headline numbers, the trend
- * as an image with its axis values and dates as HTML text beside it, what
- * changed, and a link to the report. Tables and inline styles only, so the
+ * A quality report as an email: its digest (`reportDigest`: the verdict and
+ * its AI paragraphs, the headline numbers, the trend as an image with its
+ * axis values and dates as HTML text beside it, up to two lists), and a link
+ * to the report. Tables and inline styles only, so the
  * body stays well under the clipping size of common mail clients. The server
  * sends it with the chart attached by content id; the schedule form previews
  * it with the same marks as an SVG data address.
@@ -11,9 +12,8 @@ import { emailLayout, escapeHtml } from '#shared/email-layout';
 import { CHART_MARKS_PAD, chartTickLabel, seriesColor, seriesGeometry } from './chart';
 import { makeFormatter, type ValueFormatter } from './format';
 import { sentencesFor } from './sentences';
-import { reportWidgets, type ReportBlock, type ReportBundle, type ReportTone } from './types';
-
-type SeriesBlock = Extract<ReportBlock, { kind: 'series' }>;
+import type { ReportBundle, ReportTone } from './types';
+import { reportDigest, type SeriesBlock } from './digest';
 
 /** The chart image in CSS pixels, and the column of axis values on its left: together the card's 496 px. */
 export const EMAIL_CHART = { width: 456, height: 140, axis: 40 } as const;
@@ -26,14 +26,6 @@ const TONE_COLORS: Record<ReportTone, string> = {
   bad: STATUS_COLORS.failed.text,
   neutral: '#71717a',
 };
-
-/** The trend a quality report email draws: the first series of the report, the pass rate over time on the built-ins. */
-export function emailTrendBlock(bundle: ReportBundle): SeriesBlock | null {
-  for (const widget of reportWidgets(bundle)) {
-    for (const block of widget.blocks) if (block.kind === 'series') return block;
-  }
-  return null;
-}
 
 export interface ReportEmailOptions {
   /** *Open in Piwi*: the report's snapshot. */
@@ -100,10 +92,8 @@ export function renderReportEmail(
   const s = sentencesFor(bundle.language);
   const f = makeFormatter(bundle.language, bundle.locale);
   const subject = `${s.labels.qualityReport}${s.colon}${bundle.title}`;
-  const widgets = reportWidgets(bundle);
-  const tiles = widgets.flatMap((w) => w.blocks).find((b) => b.kind === 'stats');
-  const trend = emailTrendBlock(bundle);
-  const changes = widgets.find((w) => w.type === 'insights')?.blocks.find((b) => b.kind === 'list');
+  const digest = reportDigest(bundle);
+  const { tiles, trend } = digest;
   const p = (text: string, style = '') =>
     `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#18181b;${style}">${text}</p>`;
   const meta = (text: string) => `<span style="font-size:12px;color:#71717a;">${text}</span>`;
@@ -111,12 +101,20 @@ export function renderReportEmail(
   const parts: string[] = [
     `<h2 style="margin:0 0 4px;font-size:20px;color:#18181b;">${escapeHtml(bundle.title)}</h2>`,
     p(meta(escapeHtml(bundle.period.label))),
-    p(escapeHtml(bundle.verdict.sentence)),
   ];
-  const textParts: string[] = [bundle.title, bundle.period.label, '', bundle.verdict.sentence, ''];
+  const textParts: string[] = [bundle.title, bundle.period.label, ''];
+  for (const text of [digest.verdict, ...digest.narrative.paragraphs]) {
+    if (!text) continue;
+    parts.push(p(escapeHtml(text)));
+    textParts.push(text, '');
+  }
+  if (digest.narrative.note) {
+    parts.push(p(meta(escapeHtml(digest.narrative.note))));
+    textParts.push(digest.narrative.note, '');
+  }
 
-  if (tiles && tiles.kind === 'stats') {
-    const cells = tiles.tiles.map((t) => {
+  if (tiles.length > 0) {
+    const cells = tiles.map((t) => {
       const change = t.change
         ? ` <span style="font-size:12px;color:${TONE_COLORS[t.tone]};">${escapeHtml(t.change)}</span>`
         : '';
@@ -126,7 +124,7 @@ export function renderReportEmail(
     const rows: string[] = [];
     for (let i = 0; i < cells.length; i += 2) rows.push(`<tr>${cells[i]}${cells[i + 1] ?? '<td></td>'}</tr>`);
     parts.push(`<table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px;">${rows.join('')}</table>`);
-    for (const t of tiles.tiles) textParts.push(`${t.label}${s.colon}${t.value}${t.change ? ` (${t.change})` : ''}`);
+    for (const t of tiles) textParts.push(`${t.label}${s.colon}${t.value}${t.change ? ` (${t.change})` : ''}`);
     textParts.push('');
   }
 
@@ -154,18 +152,18 @@ export function renderReportEmail(
     if (trend.summary) textParts.push(trend.summary, '');
   }
 
-  if (changes && changes.kind === 'list' && changes.items.length > 0) {
-    const items = changes.items
-      .slice(0, 6)
+  for (const section of digest.sections) {
+    const items = section.items
       .map(
         (item) =>
-          `<li style="margin:0 0 6px;font-size:14px;line-height:1.5;color:#18181b;">${escapeHtml(item.text)}</li>`,
+          `<li style="margin:0 0 6px;font-size:14px;line-height:1.5;color:#18181b;">${escapeHtml(item.text)}${item.detail ? `<br>${meta(escapeHtml(item.detail))}` : ''}</li>`,
       )
       .join('');
     parts.push(
-      `<h3 style="margin:16px 0 8px;font-size:15px;color:#18181b;">${escapeHtml(s.title('What changed'))}</h3><ul style="margin:0 0 16px;padding-left:18px;">${items}</ul>`,
+      `<h3 style="margin:16px 0 8px;font-size:15px;color:#18181b;">${escapeHtml(section.title)}</h3><ul style="margin:0 0 16px;padding-left:18px;">${items}</ul>`,
     );
-    for (const item of changes.items.slice(0, 6)) textParts.push(`- ${item.text}`);
+    textParts.push(section.title);
+    for (const item of section.items) textParts.push(`- ${item.text}${item.detail ? ` (${item.detail})` : ''}`);
     textParts.push('');
   }
 
