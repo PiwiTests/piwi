@@ -11,7 +11,8 @@
  * read as the selection catalog reads them (the final attempts of the runs the
  * `selection-catalog` use keeps, that ran it), else of its results in every
  * project, else the median of the others; a skipped test weighs nothing. Tests
- * that share a lock or a group land in one shard.
+ * that share a lock or a group land in one shard (`splitWeightedListing`, the
+ * split a shard computes from a timings file too).
  *
  * A split is keyed by project, commit, shard count and a hash of the listing,
  * and kept for a day: the first shard to ask computes and stores it, every other
@@ -22,7 +23,7 @@ import { projects, shardSplits, testCases, testRunsCases } from '../database/sch
 import type { DrizzleDB } from '#shared/handlers/db';
 import { eligibleExecutionAmong, ineligibleRunsInProject } from '#shared/run-eligibility';
 import { finalAttemptSql, testCaseAggregates } from '#shared/handlers/test-case-aggregates';
-import { partitionTestsIntoShards, type ShardableTest } from '#shared/selection';
+import { splitWeightedListing } from '@piwitests/shards';
 import { joinSuitePath } from '#shared/utils/suites';
 import { sha256Hex } from '#shared/utils/hash';
 import { apiError } from './api-error';
@@ -194,24 +195,7 @@ export async function computeShardSplit(
   request: ShardSplitRequest,
 ): Promise<StoredShardSplit> {
   const durations = await listedDurations(db, projectId, request.tests);
-  const rows: ShardableTest[] = request.tests.map((test, index) => ({
-    id: index,
-    filePath: test.file,
-    suitePath: joinSuitePath(test.suitePath),
-    title: test.title,
-    avgDurationMs: durations[index] ?? null,
-    locks: test.locks,
-    ...(test.group !== null ? { group: test.group } : {}),
-  }));
-  const shards = new Array<number>(rows.length).fill(0);
-  const durationsMs = new Array<number>(request.shardTotal).fill(0);
-  partitionTestsIntoShards(rows, request.shardTotal).forEach((bucket, shardIndex) => {
-    for (const row of bucket) {
-      shards[row.id] = shardIndex + 1;
-      durationsMs[shardIndex] = (durationsMs[shardIndex] ?? 0) + (row.avgDurationMs ?? 0);
-    }
-  });
-  return { shards, durationsMs };
+  return splitWeightedListing(request.tests, durations, request.shardTotal);
 }
 
 /**

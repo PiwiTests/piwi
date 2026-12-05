@@ -80,21 +80,23 @@ export interface BrowserConfig {
 /**
  * How a shard of a sharded run was split, as it reports it when it ends (`/finish`, or a batch shard's run body).
  * `balanced`: the balanced split of `balanceShards`, from its `source`, for the listing whose hash is `listingHash`,
- * the answer's hash `splitHash`;
- * `listed` tests in the listing, `kept` of them in this shard, and the shard's predicted duration when known.
+ * the answer's hash `splitHash`; `listed` tests in the listing, `kept` of them in this shard, the shard's predicted
+ * duration when known, and for a split computed from a timings file, the file's hash.
  * `playwright`: Playwright's own split, and why. `whole`: the shard ran the whole suite, and why.
  */
 export type WireShardSplit =
   | {
       kind: 'balanced';
-      /** Where the split came from: the dashboard (`/shard-split`). */
-      source: 'dashboard';
+      /** Where the split came from: the dashboard (`/shard-split`), or a timings file (`shardTimings`). */
+      source: 'dashboard' | 'timings';
       listingHash: string;
       /** The hash of the split's answer (each listed test's shard), the same in every shard that read it. */
       splitHash: string;
       listed: number;
       kept: number;
       predictedMs?: number;
+      /** The SHA-256 of the timings file the shard read, for a `timings` split. */
+      timingsHash?: string;
     }
   | { kind: 'playwright'; reason: string }
   | { kind: 'whole'; reason: string };

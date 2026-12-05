@@ -28,21 +28,23 @@ export function sanitizeShardSplit(value: unknown): WireShardSplit | null {
     const reason = text(split.reason);
     return reason === null ? null : { kind: split.kind, reason };
   }
-  if (split.kind !== 'balanced' || split.source !== 'dashboard') return null;
+  if (split.kind !== 'balanced' || (split.source !== 'dashboard' && split.source !== 'timings')) return null;
   const listingHash = text(split.listingHash);
   const splitHash = text(split.splitHash);
   const listed = count(split.listed);
   const kept = count(split.kept);
   if (listingHash === null || splitHash === null || listed === null || kept === null || kept > listed) return null;
   const predictedMs = count(split.predictedMs);
+  const timingsHash = split.source === 'timings' ? text(split.timingsHash) : null;
   return {
     kind: 'balanced',
-    source: 'dashboard',
+    source: split.source,
     listingHash,
     splitHash,
     listed,
     kept,
     ...(predictedMs !== null && { predictedMs }),
+    ...(timingsHash !== null && { timingsHash }),
   };
 }
 
@@ -59,11 +61,9 @@ function shardList(shards: ReportedShardSplit[]): string {
   return `shard${indexes.length === 1 ? '' : 's'} ${indexes.join(', ')}`;
 }
 
-/** The key under which shards that split alike are grouped. */
+/** The key under which shards that split alike are grouped: one split of one listing, wherever it came from. */
 function splitKey(split: WireShardSplit): string {
-  return split.kind === 'balanced'
-    ? `balanced\u0000${split.source}\u0000${split.listingHash}\u0000${split.splitHash}`
-    : split.kind;
+  return split.kind === 'balanced' ? `balanced\u0000${split.listingHash}\u0000${split.splitHash}` : split.kind;
 }
 
 function describeGroup(shards: ReportedShardSplit[]): string {
@@ -72,7 +72,12 @@ function describeGroup(shards: ReportedShardSplit[]): string {
     const reasons = [...new Set(shards.map((shard) => (shard.split as { reason: string }).reason))];
     return `${shardList(shards)} used Playwright's split (${reasons.join('; ')})`;
   }
-  return `${shardList(shards)} used the balanced split ${split.splitHash.slice(0, 12)} of listing ${split.listingHash.slice(0, 12)}`;
+  const sources = new Set(shards.map((shard) => (shard.split.kind === 'balanced' ? shard.split.source : null)));
+  const from = [
+    ...(sources.has('dashboard') ? ['the dashboard'] : []),
+    ...(sources.has('timings') ? ['a timings file'] : []),
+  ].join(' and ');
+  return `${shardList(shards)} used the balanced split ${split.splitHash.slice(0, 12)} of listing ${split.listingHash.slice(0, 12)}, from ${from}`;
 }
 
 /**

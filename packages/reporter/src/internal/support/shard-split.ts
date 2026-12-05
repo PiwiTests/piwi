@@ -140,16 +140,21 @@ export function checkoutCommit(dir: string): string | null {
 }
 
 /**
- * The shard of each listed test, from the dashboard's answer: throws unless it names one shard, from 1 to `total`,
- * for each of the `count` listed tests.
+ * The shard of each listed test, from an answer (`what` names it): throws unless it names one shard, from 1 to
+ * `total`, for each of the `count` listed tests.
  */
-export function readShardSplit(answer: unknown, count: number, total: number): number[] {
+export function readShardSplit(
+  answer: unknown,
+  count: number,
+  total: number,
+  what = "the dashboard's split",
+): number[] {
   const shards = (answer as { shards?: unknown } | null)?.shards;
   if (!Array.isArray(shards) || shards.length !== count) {
-    throw new Error(`the dashboard's split does not cover the ${count} listed tests`);
+    throw new Error(`${what} does not cover the ${count} listed tests`);
   }
   if (!shards.every((shard) => Number.isInteger(shard) && shard >= 1 && shard <= total)) {
-    throw new Error(`the dashboard's split names a shard outside 1 to ${total}`);
+    throw new Error(`${what} names a shard outside 1 to ${total}`);
   }
   return shards as number[];
 }

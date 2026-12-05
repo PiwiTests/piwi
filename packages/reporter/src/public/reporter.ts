@@ -80,12 +80,22 @@ import {
   fetchShardSplit,
   keepShardTests,
   listShardTests,
+  readShardSplit,
   roughDuration,
+  type ListedShardTest,
   type ShardingTestRun,
   listingHash,
   splitAnswerHash,
   StrictShardsError,
 } from '../internal/support/shard-split.js';
+import { loadShardsPackage, readTimingsJson, SHARDS_PACKAGE } from '../internal/support/shard-timings.js';
+import {
+  recordedOutcome,
+  shardRecordCi,
+  writeShardRecord,
+  SHARD_RECORD_VERSION,
+  type ShardRecordTest,
+} from '../internal/support/shard-record.js';
 import {
   peekSetupFailure,
   peekSetupInfo,
@@ -340,6 +350,8 @@ export class PiwiDashboardReporter {
   private shardingTaken = false;
   /** How `preprocess` balances this shard: `balanceShards` as it applies to the run, null when it does not. */
   private balancing: 'on' | 'strict' | null = null;
+  /** What this shard's record (`shardTimings`) is written from when the run ends; null when it writes none. */
+  private shardRecord: { configDir: string; shard: ShardInfo; tests: TestCase[]; startedAt: Date } | null = null;
   private metadata: Record<string, any> = {};
   /** Each planned test's external ID and the IDs two tests share, settled in `onBegin`. */
   private externalIds: ExternalIdPlan | null = null;
@@ -533,8 +545,9 @@ export class PiwiDashboardReporter {
 
   /**
    * Skip the tests of the pass reuse plan `PIWI_PLAN` names when `PIWI_PLAN_SKIP` asks (`skipReusedTests`), then
-   * balance a sharded run's shards when `balanceShards` is on (`balanceShards`), asking the dashboard within one
-   * deadline (`PREPROCESS_DEADLINE_MS`). A run that asks neither makes no request, nor does a `--list` run.
+   * balance a sharded run's shards when `balanceShards` is on (`balanceShards`), from the timings file `shardTimings`
+   * names, else asking the dashboard, within one deadline (`PREPROCESS_DEADLINE_MS`). A run that asks neither makes no
+   * request, nor does a `--list` run.
    */
   private async editRun(config: FullConfig, suite: Suite, testRun: PreprocessTestRun): Promise<void> {
     const planId = typeof testRun.skip === 'function' ? planToSkip(process.env) : null;
@@ -553,10 +566,27 @@ export class PiwiDashboardReporter {
     }
     const balance = wantsBalance && refusal === null;
     if (planId === null && !balance) return;
+    // With `shardTimings`, the file alone splits the run: the dashboard is never asked for the split.
+    const timingsFile =
+      balance && this.options.shardTimings
+        ? path.resolve(configDirFromConfig(config), this.options.shardTimings)
+        : null;
+    if (balance && timingsFile !== null && planId === null) {
+      this.balancing = strict ? 'strict' : 'on';
+      await this.balanceShards(
+        { source: 'timings', file: timingsFile },
+        config,
+        suite,
+        testRun as Required<ShardingTestRun>,
+        shard!,
+        strict,
+      );
+      return;
+    }
 
     // Without a dashboard to ask (the reporter off, or a run a team instance requested), strict or not, Playwright splits.
     if (!this.enabled || this.requestedRun.instance !== null) {
-      if (balance) this.shardSplit = { kind: 'playwright', reason: 'no dashboard to ask' };
+      if (balance && timingsFile === null) this.shardSplit = { kind: 'playwright', reason: 'no dashboard to ask' };
       if (planId !== null) this.runWithoutPlan(planId, 'no dashboard to ask', testRun, shard);
       else this.logger.info('balanceShards needs a dashboard to ask: Playwright splits this run.');
       return;
@@ -568,7 +598,12 @@ export class PiwiDashboardReporter {
       try {
         ask = await openDashboardAsk(this.httpClient, this.options, time.signal);
       } catch (error) {
-        if (balance) this.sayShardsNotBalanced(error, strict, planId === null);
+        if (balance && timingsFile === null) this.sayShardsNotBalanced(error, strict, planId === null);
+        else if (balance && strict) {
+          throw new StrictShardsError(
+            `Could not read pass reuse plan ${planId} (${errorMessage(error)}), so the shards cannot be balanced, and balanceShards is 'strict'.`,
+          );
+        }
         if (planId !== null) this.runWithoutPlan(planId, errorMessage(error), testRun, shard);
         return;
       }
@@ -579,7 +614,11 @@ export class PiwiDashboardReporter {
         return;
       }
       if (balance && shard) {
-        await this.balanceShards(ask, config, suite, testRun as Required<ShardingTestRun>, shard, strict);
+        const from =
+          timingsFile !== null
+            ? { source: 'timings' as const, file: timingsFile }
+            : { source: 'dashboard' as const, ask };
+        await this.balanceShards(from, config, suite, testRun as Required<ShardingTestRun>, shard, strict);
       }
     } finally {
       time.clear();
@@ -654,12 +693,12 @@ export class PiwiDashboardReporter {
   }
 
   /**
-   * Split a sharded run by the dashboard's answer: list the tests the run can change, ask the dashboard for each one's
-   * shard, take sharding from Playwright and exclude the other shards' tests. Without an answer that covers the listed
-   * tests, Playwright splits the run.
+   * Split a sharded run between its shards: list the tests the run can change, get each one's shard (`from`: the
+   * dashboard's answer, or the split `@piwitests/shards` computes from a timings file), take sharding from Playwright
+   * and exclude the other shards' tests. Without a split that covers the listed tests, Playwright splits the run.
    */
   private async balanceShards(
-    ask: DashboardAsk,
+    from: { source: 'dashboard'; ask: DashboardAsk } | { source: 'timings'; file: string },
     config: FullConfig,
     suite: Suite,
     testRun: Required<ShardingTestRun>,
@@ -668,7 +707,55 @@ export class PiwiDashboardReporter {
   ): Promise<void> {
     const base = configDirFromConfig(config);
     const projects = changeableProjects(config, suite);
-    const { listed, order } = listShardTests(
+    const { listed, order } = this.listShards(projects, base);
+    if (listed.length === 0) {
+      this.shardSplit = { kind: 'playwright', reason: 'no test the run can change' };
+      return;
+    }
+    let split: { shards: number[]; durationsMs: number[] | null; timingsHash?: string };
+    try {
+      if (from.source === 'dashboard') {
+        split = await fetchShardSplit(from.ask, {
+          commit: checkoutCommit(base),
+          shardTotal: shard.total,
+          tests: listed,
+        });
+      } else {
+        const computed = this.splitFromTimings(from.file, base, listed, shard.total);
+        if (!computed) return;
+        split = computed;
+      }
+      testRun.skipSharding();
+      this.shardingTaken = true;
+    } catch (error) {
+      this.sayShardsNotBalanced(error, strict, true, from.source);
+      return;
+    }
+    const keep = new Set(order.filter((_, index) => split.shards[index] === shard.current));
+    keepShardTests(testRun, projects, keep);
+    const duration = split.durationsMs?.[shard.current - 1];
+    this.shardSplit = {
+      kind: 'balanced',
+      source: from.source,
+      listingHash: listingHash(listed),
+      splitHash: splitAnswerHash(split.shards),
+      listed: listed.length,
+      kept: keep.size,
+      ...(duration != null && { predictedMs: Math.round(duration) }),
+      ...(split.timingsHash && { timingsHash: split.timingsHash }),
+    };
+    const how =
+      from.source === 'dashboard'
+        ? 'the dashboard balanced them by recorded duration'
+        : 'the timings file balanced them';
+    this.logger.info(
+      `Shard ${shard.current}/${shard.total} runs ${keep.size} of ${listed.length} tests, as ${how}${duration ? ` (about ${roughDuration(duration)})` : ''}.`,
+    );
+  }
+
+  /** The listing of the tests of `projects`, in a stable order, and the tests in that order (`listShardTests`). */
+  private listShards(projects: readonly Suite[], base: string): ReturnType<typeof listShardTests> {
+    return listShardTests(
       projects.flatMap((project) => project.allTests()),
       (test) => ({
         project: this.metadataCollector.getBrowserConfig(test)?.projectName ?? null,
@@ -678,44 +765,50 @@ export class PiwiDashboardReporter {
         group: this.metadataCollector.shardGroup(test),
       }),
     );
-    if (listed.length === 0) {
-      this.shardSplit = { kind: 'playwright', reason: 'no test the run can change' };
-      return;
-    }
-    let split: Awaited<ReturnType<typeof fetchShardSplit>>;
-    try {
-      split = await fetchShardSplit(ask, { commit: checkoutCommit(base), shardTotal: shard.total, tests: listed });
-      testRun.skipSharding();
-      this.shardingTaken = true;
-    } catch (error) {
-      this.sayShardsNotBalanced(error, strict);
-      return;
-    }
-    const keep = new Set(order.filter((_, index) => split.shards[index] === shard.current));
-    keepShardTests(testRun, projects, keep);
-    const duration = split.durationsMs?.[shard.current - 1];
-    this.shardSplit = {
-      kind: 'balanced',
-      source: 'dashboard',
-      listingHash: listingHash(listed),
-      splitHash: splitAnswerHash(split.shards),
-      listed: listed.length,
-      kept: keep.size,
-      ...(duration != null && { predictedMs: Math.round(duration) }),
-    };
-    this.logger.info(
-      `Shard ${shard.current}/${shard.total} runs ${keep.size} of ${listed.length} tests, as the dashboard balanced them by recorded duration${duration ? ` (about ${roughDuration(duration)})` : ''}.`,
-    );
   }
 
   /**
-   * Say that Playwright splits the run, the dashboard not having answered how (`error`); nothing once the dashboard is
+   * The split of `listed` between `total` shards from the timings file `file`, computed by `@piwitests/shards`
+   * loaded from the project at `base`; null when there is no file yet, which leaves the split to Playwright with a
+   * warning, strict or not. Throws why it cannot compute one otherwise.
+   */
+  private splitFromTimings(
+    file: string,
+    base: string,
+    listed: ListedShardTest[],
+    total: number,
+  ): { shards: number[]; durationsMs: number[]; timingsHash: string } | null {
+    const read = readTimingsJson(file);
+    if (read.kind === 'missing') {
+      this.shardSplit = { kind: 'playwright', reason: 'no timings file yet' };
+      this.logger.warn(
+        `No timings file at ${file} yet: Playwright splits this run, and this shard's record helps build the first one.`,
+      );
+      return null;
+    }
+    if (read.kind === 'unreadable') throw new Error(`could not read the timings file ${file}: ${read.reason}`);
+    const shards = loadShardsPackage(base);
+    const timings = shards.readTimingsFile(read.json);
+    if (!timings) throw new Error(`${file} is not a timings file this version of ${SHARDS_PACKAGE} reads`);
+    const split = shards.splitListing(listed, timings, total);
+    readShardSplit(split, listed.length, total, `${SHARDS_PACKAGE}'s split`);
+    return { shards: split.shards, durationsMs: split.durationsMs, timingsHash: read.hash };
+  }
+
+  /**
+   * Say that Playwright splits the run, its `source` not having split it (`error`); nothing once the dashboard is
    * read-only, which was said already, or without `warn`. With `strict`, fail the shard instead.
    */
-  private sayShardsNotBalanced(error: unknown, strict: boolean, warn = true): void {
+  private sayShardsNotBalanced(
+    error: unknown,
+    strict: boolean,
+    warn = true,
+    source: 'dashboard' | 'timings' = 'dashboard',
+  ): void {
     const why = refusedAsReadOnly(error) ? 'the dashboard is read-only' : errorMessage(error);
     if (strict) throw new StrictShardsError(`Could not balance the shards (${why}), and balanceShards is 'strict'.`);
-    this.shardSplit = { kind: 'playwright', reason: `the dashboard did not split it: ${why}` };
+    const who = source === 'dashboard' ? 'the dashboard' : 'the timings file';
+    this.shardSplit = { kind: 'playwright', reason: `${who} did not split it: ${why}` };
     if (refusedAsReadOnly(error) || !warn) return;
     this.logger.warn(`Could not balance the shards (${why}): Playwright splits this run.`);
   }
@@ -731,6 +824,16 @@ export class PiwiDashboardReporter {
     }
     // The tests a pass reuse plan skipped are the dashboard's reused results, not this run's: none is counted or sent.
     const tests = suite.allTests().filter((test) => !this.reusedTestIds.has(test.id));
+    if (this.options.shardTimings && config.shard && config.shard.total > 1) {
+      this.shardRecord = {
+        configDir: configDirFromConfig(config),
+        shard: config.shard,
+        tests: changeableProjects(config, suite)
+          .flatMap((project) => project.allTests())
+          .filter((test) => !this.reusedTestIds.has(test.id)),
+        startedAt: new Date(),
+      };
+    }
     // The workers, which start after this hook, read the boolean variables as the reporter does.
     normalizeBoolEnv(process.env);
     // A requested run's workers reach neither the config's server nor its credentials.
@@ -1771,6 +1874,7 @@ export class PiwiDashboardReporter {
     this.stopNotes = null;
     await this.hubLink?.end(result?.status ?? 'other');
     this.noteOtherUncaptured();
+    this.writeShardRecord(result);
     const duplicates = this.externalIds?.duplicates.length ?? 0;
     const failsOnDuplicates =
       duplicates > 0 && resolveOnDuplicate(this.options.externalId?.onDuplicate).onDuplicate === 'fail';
@@ -1783,6 +1887,44 @@ export class PiwiDashboardReporter {
         `Failing the run: ${duplicates} external ID${duplicates === 1 ? ' is' : 's are'} declared by more than one test.`,
       );
       return { status: 'failed' };
+    }
+  }
+
+  /**
+   * Write this shard's record (`shardTimings`), with or without a dashboard: its split, the CI attempt, its times and
+   * each test it kept with its final attempt. A record that cannot be written is said, and fails nothing.
+   */
+  private writeShardRecord(result: FullResult): void {
+    const record = this.shardRecord;
+    if (!record) return;
+    const base = record.configDir;
+    const tests = record.tests.map((test): ShardRecordTest => {
+      const suitePath = this.metadataCollector.getSuiteInfo(test).suitePath;
+      return {
+        project: this.metadataCollector.getBrowserConfig(test)?.projectName ?? null,
+        file: testFile(test, base),
+        ...(suitePath.length > 0 ? { suitePath } : {}),
+        title: test.title,
+        ...(test.repeatEachIndex > 0 ? { repeatEachIndex: test.repeatEachIndex } : {}),
+        ...recordedOutcome(test),
+      };
+    });
+    try {
+      const file = writeShardRecord(base, {
+        kind: 'shard-record',
+        version: SHARD_RECORD_VERSION,
+        shardIndex: record.shard.current,
+        shardTotal: record.shard.total,
+        split: this.shardSplit,
+        ci: shardRecordCi(process.env),
+        startedAt: record.startedAt.toISOString(),
+        endedAt: new Date().toISOString(),
+        status: result?.status ?? 'unknown',
+        tests,
+      });
+      this.logger.debug(`Shard record written to ${file}`);
+    } catch (error) {
+      this.logger.warn(`Could not write this shard's record: ${errorMessage(error)}`);
     }
   }
 

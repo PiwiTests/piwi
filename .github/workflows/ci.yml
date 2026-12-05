@@ -486,7 +486,11 @@ jobs:
         with:
           playwright: shell
 
-      # The flake-run and build-output specs load the built package.
+      # The flake-run and build-output specs load the built package, the shard timings specs the built shards.
+      - name: Build shards
+        working-directory: packages/shards
+        run: npm run shards:build
+
       - name: Build reporter
         working-directory: packages/reporter
         run: npm run reporter:build
@@ -536,7 +540,11 @@ jobs:
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
 
-      # The flake-run and build-output specs load the built package.
+      # The flake-run and build-output specs load the built package, the shard timings specs the built shards.
+      - name: Build shards
+        working-directory: packages/shards
+        run: npm run shards:build
+
       - name: Build reporter
         working-directory: packages/reporter
         run: npm run reporter:build
@@ -587,7 +595,12 @@ jobs:
         if: steps.release.outputs.newer == 'true'
         uses: ./.github/actions/setup-workspace
 
-      # The flake-run and build-output specs load the built package.
+      # The flake-run and build-output specs load the built package, the shard timings specs the built shards.
+      - name: Build shards
+        if: steps.release.outputs.newer == 'true'
+        working-directory: packages/shards
+        run: npm run shards:build
+
       - name: Build reporter
         if: steps.release.outputs.newer == 'true'
         working-directory: packages/reporter

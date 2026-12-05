@@ -513,7 +513,7 @@ describe("a sharded run's split check", () => {
     expect(run.runErrors).toEqual([
       expect.objectContaining({
         message: expect.stringContaining(
-          "shard 1 used the balanced split answer of listing listing-a; shard 2 used Playwright's split",
+          "shard 1 used the balanced split answer of listing listing-a, from the dashboard; shard 2 used Playwright's split",
         ),
       }),
     ]);

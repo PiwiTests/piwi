@@ -4,7 +4,9 @@
     "module": "esnext",
     "moduleResolution": "bundler",
     "strict": true,
-    "noEmit": true
+    "noEmit": true,
+    // Accepts the `baseUrl` tsup's dts build sets.
+    "ignoreDeprecations": "6.0"
   },
   "include": ["src/**/*.ts"],
   "exclude": ["node_modules"]

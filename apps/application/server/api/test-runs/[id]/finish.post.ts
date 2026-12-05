@@ -62,11 +62,13 @@ defineRouteMeta({
               split: {
                 type: 'object',
                 description:
-                  "How this shard was split: `balanced` (the dashboard's split of the listing `listingHash`, `listed` tests, `kept` of them here) or `playwright` (Playwright's own, and why), or `whole` (the whole suite, and why). When the last shard ends, shards that split the run differently, or balanced shards that kept more or fewer tests than they listed, add a run error.",
+                  "How this shard was split: `balanced` (the split `splitHash` of the listing `listingHash`, `listed` tests, `kept` of them here, from the dashboard or from the timings file `timingsHash`, by `source`) or `playwright` (Playwright's own, and why), or `whole` (the whole suite, and why). When the last shard ends, shards that split the run differently, or balanced shards that kept more or fewer tests than they listed, add a run error.",
                 properties: {
                   kind: { type: 'string', enum: ['balanced', 'playwright', 'whole'] },
-                  source: { type: 'string', enum: ['dashboard'] },
+                  source: { type: 'string', enum: ['dashboard', 'timings'] },
                   listingHash: { type: 'string' },
+                  splitHash: { type: 'string' },
+                  timingsHash: { type: 'string' },
                   listed: { type: 'integer' },
                   kept: { type: 'integer' },
                   predictedMs: { type: 'integer' },

@@ -31,6 +31,7 @@ const PIWI_KEYS = [
   'PIWI_RUN_LABEL',
   'PIWI_KEEP',
   'PIWI_BALANCE_SHARDS',
+  'PIWI_SHARD_TIMINGS',
   'PIWI_STREAMING',
   'PIWI_STREAMING_BATCH_SIZE',
   'PIWI_STREAMING_BATCH_DELAY',
@@ -174,6 +175,13 @@ describe('resolveOptions', () => {
     const env: NodeJS.ProcessEnv = { PIWI_BALANCE_SHARDS: 'strict' };
     normalizeBoolEnv(env);
     expect(env).toEqual({ PIWI_BALANCE_SHARDS: 'strict' });
+  });
+
+  it('reads PIWI_SHARD_TIMINGS as the timings file of a config that names none', () => {
+    expect(resolveOptions({}).shardTimings).toBeNull();
+    process.env.PIWI_SHARD_TIMINGS = 'ci/timings.json';
+    expect(resolveOptions({}).shardTimings).toBe('ci/timings.json');
+    expect(resolveOptions({ shardTimings: 'timings.json' }).shardTimings).toBe('timings.json');
   });
 
   it('user streaming=false is not overridden by a missing env var', () => {
