@@ -4,13 +4,9 @@
  * other test runs, so it excludes every test, not only the other holders of its name.
  */
 
-/** Playwright's built-in lock whose holder runs alone. */
-export const EXCLUSIVE_LOCK = '-exclusive-';
+import { EXCLUSIVE_LOCK, isExclusiveLock } from '@piwitests/shards';
 
-/** Whether a lock name is Playwright's built-in `-exclusive-` lock. */
-export function isExclusiveLock(lock: string): boolean {
-  return lock === EXCLUSIVE_LOCK;
-}
+export { EXCLUSIVE_LOCK, isExclusiveLock };
 
 /** A lock as a page names it: `Runs alone` for the exclusive lock, its own name for any other. */
 export function lockLabel(lock: string): string {

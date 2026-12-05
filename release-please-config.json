@@ -11,6 +11,7 @@
       "extra-files": [
         { "type": "json", "path": "packages/core/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/picker-dom/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "packages/shards/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/server/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "apps/application/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/reporter/package.json", "jsonpath": "$.version" },
@@ -68,6 +69,7 @@
         },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/core'].version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/picker-dom'].version" },
+        { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/shards'].version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/server'].version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/reporter'].version" },
         { "type": "json", "path": "package-lock.json", "jsonpath": "$.packages['packages/editor'].version" },

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { partitionTestsIntoShards, locksSpanningTests, type ShardableTest } from '#shared/selection';
+import { partitionTestsIntoShards, locksSpanningTests, stableTestCompare, type ShardableTest } from '../src/index';
 
 /** Build a shardable test; file path defaults to a per-id spec so ordering is stable. */
 function t(id: number, avgDurationMs: number | null, locks: string[] = [], filePath?: string): ShardableTest {
@@ -106,6 +106,12 @@ describe('partitionTestsIntoShards', () => {
     expect([2, 3, 4].map((id) => shardOf(shards, id))).toEqual([home, home, home]);
     expect(shardOf(shards, 5)).not.toBe(home);
     expect(shardOf(shards, 6)).not.toBe(home);
+  });
+
+  test("orders by code unit, whatever the machine's locale", () => {
+    const rows = [t(1, 10, [], 'tests/a.spec.ts'), t(2, 10, [], 'tests/B.spec.ts')];
+    expect(partitionTestsIntoShards(rows, 1)[0]!.map((r) => r.id)).toEqual([2, 1]);
+    expect(stableTestCompare(rows[1]!, rows[0]!)).toBeLessThan(0);
   });
 
   test('total below one yields an empty partition', () => {

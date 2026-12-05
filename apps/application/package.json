@@ -72,6 +72,7 @@
     "@piwitests/picker-dom": "*",
     "@piwitests/run-model": "*",
     "@piwitests/run-ui": "*",
+    "@piwitests/shards": "*",
     "@tanstack/vue-table": "^8.21.3",
     "@vite-pwa/nuxt": "^1.1.1",
     "@vueuse/core": "^15.0.0",
