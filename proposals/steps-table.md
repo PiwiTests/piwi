@@ -5,7 +5,10 @@ other column of an execution stops reading the steps with it. It covers the new 
 and writers that move to it, the background pass that moves the steps already stored, and how a SQLite database gets
 the freed space back.
 
-**Status.** Proposed 2026-12-07. Nothing here is built. It builds on two pieces of
+**Status.** Proposed 2026-12-07. The steps table, its reads and its writes are built (step 2 of the [plan](#plan)):
+new executions store their steps there, and every reader falls back to the inline column. The move of the stored steps
+on SQLite and the space it frees (step 3) remain; PostgreSQL, measured, keeps its stored steps inline. Whether the
+inline column is dropped is D73 of [1.0-stabilization.md](1.0-stabilization.md). It builds on two pieces of
 [#1801](https://github.com/PiwiTests/piwi/pull/1801), merged the same day: `reclaimSpace` frees pages in steps of
 100 MB with a checkpoint between them, and the run page loads step events only when its Timeline tab opens. That pull
 request also reads the run browsers and the usual durations from the unique index, without the row, which removes two
@@ -23,9 +26,9 @@ the steps take most of the file: 2.5 GB of a 5.5 GB database in [#1795](https://
 
 The steps move to a table of their own, **`test_runs_case_steps`**: one row per execution, keyed by its id, holding
 the steps compressed with gzip. Every reader goes through one helper, which reads that table first and the inline
-column second, so rows not moved yet stay readable. New executions are written there only. A background pass started
-after startup moves the stored steps in batches of 200, and a SQLite database created with incremental auto-vacuum then
-gets the freed pages back in steps. The steps shrink about 14 times: 2.5 GB becomes about 175 MB.
+column second, so rows not moved yet stay readable. New executions are written there only. On SQLite, a background
+pass started after startup moves the stored steps in batches of 200, and a database created with incremental
+auto-vacuum then gets the freed pages back in steps. The steps shrink about 14 times: 2.5 GB becomes about 175 MB.
 
 ## The problem
 
@@ -86,8 +89,9 @@ test_runs_case_steps
 - **Both dialects get it**, through `schema.sqlite.ts` and `schema.pg.ts` and generated migrations. The migrations
   create the table only: they copy nothing.
 - **Deleting an execution deletes its steps** through the foreign key. The demo's sql.js database does not enforce
-  foreign keys, so the paths that delete executions by hand (`app/demo/api/test-runs.ts`, `shared/handlers/projects.ts`,
-  `shared/handlers/import-runs.ts`, `server/utils/retention.ts`) delete the steps rows of the same executions first.
+  foreign keys, so the paths the demo shares that delete executions by hand (`app/demo/api/test-runs.ts`,
+  `shared/handlers/projects.ts`, `shared/handlers/import-runs.ts`) delete the steps rows of the same runs first
+  (`deleteStepsOfRuns`); the retention sweep runs on the server alone and relies on the cascade.
 
 ### One encoding
 
@@ -95,9 +99,10 @@ test_runs_case_steps
   1.1 to 1.3 ms per MB. It is the one codec Node and every browser read natively, which the demo needs.
 - **No encoding column.** gzip data starts with the bytes `1f 8b`; a later codec is told apart by its own magic number,
   as the trace resource pool does (`decodeResource`).
-- **One module, `server/utils/execution-steps.ts`, encodes and decodes**, and takes the compression functions from its
-  caller: Node's async `zlib.gzip` and `zlib.gunzip` on the server, the browser's `CompressionStream('gzip')` and
-  `DecompressionStream` in the demo. Nothing else compresses or parses stored steps.
+- **One module, `server/utils/execution-steps.ts`, encodes and decodes**, through the web streams API
+  (`CompressionStream('gzip')`, `DecompressionStream`), which Node and the demo's service worker both have: the server
+  and the demo write the same bytes, and Node runs the compression on its thread pool. On the real steps it ran about
+  1.7 times slower than calling `zlib` directly, for the same output. Nothing else compresses or parses stored steps.
 
 ### Reading
 
@@ -111,7 +116,8 @@ test_runs_case_steps
   WHERE trc.id IN (...)
   ```
 
-  A row in the steps table always wins over the inline value: that is the rule the move relies on.
+  A row in the steps table always wins over the inline value: that is the rule the move relies on. `readStepsOf` reads
+  one execution's, and `hasStepsSql` is the condition "has steps in either place" for a query that filters on it.
 
 - **Every reader moves to it** (the inventory at the time of writing):
   - server: `branch-failures.ts`, `locator-usages.ts` (three reads), `ai-context.ts` (two),
@@ -120,26 +126,29 @@ test_runs_case_steps
   - shared handlers: `failure-clusters.ts`, `test-cases.ts` (four reads);
   - demo: `app/demo/api/diagnosis-context.ts` (two reads).
 - **No whole-row select of `test_runs_cases`.** The ones in `server/utils/mcp/tools.ts` (three) and
-  `shared/handlers/test-cases.ts` (four) name their columns, and the ones that return steps read them through the
-  helper. A whole-row select would return `null` steps for every moved execution, silently.
-- **A test keeps it that way**: `tests/unit/execution-steps-access.test.ts` scans `server`, `shared` and `app/demo` and
-  fails on `testRunsCases.steps` or `test_runs_case_steps` outside `execution-steps.ts` and the schemas, and on a
-  `.select().from(testRunsCases)` with no column list.
+  `shared/handlers/test-cases.ts` (five) read `executionColumns` (every column but the inline steps), or
+  `readExecution`, which adds the steps read through the helper. A whole-row select would return `null` steps for
+  every moved execution, silently.
+- **A test keeps it that way**: `tests/unit/execution-steps-access.test.ts` scans `server`, `shared` and `app` and
+  fails on `testRunsCases.steps` or the steps table outside `execution-steps.ts` and the schemas, and on a select of
+  every column of `test_runs_cases`.
 
 ### Writing
 
 - **New steps go to the steps table only**; the inline column is never written again (`steps: null`).
-  - `persistRunCases` (`server/utils/persist-run-cases.ts`) compresses each case's capped steps before it writes
-    anything, then writes the steps rows with the case rows, following the case row's own conflict rule, so a batch
-    sent again writes the same thing.
+  - `persistRunCases` (`server/utils/persist-run-cases.ts`) compresses each case's capped steps (`packSteps`) before
+    it writes anything, and stores those of the executions its insert created (`saveInsertedSteps`) right after the
+    insert. It follows the execution's own conflict rule: a batch sent again inserts no execution, so it writes no
+    steps either, as for the network requests.
   - The demo's ingest (`app/demo/api/reporter.ts`) does the same through the shared module.
-  - `hideSecretShapesInStoredErrors` (`server/utils/error-secrets-backfill.ts`), which rewrites the errors inside
-    stored steps, reads them through the helper and writes them back to the steps table.
+- **`hideSecretShapesInStoredErrors`** (`server/utils/error-secrets-backfill.ts`) keeps reading and rewriting the
+  inline column alone: it hides secrets in the errors stored before ingest hid them, and the steps table holds only
+  steps ingest has hidden. The access test names it as the one exception.
 - **`map-wire-case.ts` keeps the steps as an array**: compression happens where the row is written, never on the wire.
 
 ### Moving the stored steps
 
-A startup pass, `moveInlineSteps`, beside `backfillAnalyticsRollups`:
+A startup pass, `moveInlineSteps`, beside `backfillAnalyticsRollups`, on SQLite and in the demo:
 
 - **Skipped once done**: the app setting `executionSteps.moved` holds the date it finished. Until then, each start
   resumes from the data itself: a row whose inline `steps` is not null has not moved.
@@ -156,7 +165,7 @@ A startup pass, `moveInlineSteps`, beside `backfillAnalyticsRollups`:
 - **On a failure, the pass logs and stops**; the next start resumes it.
 
 The move was measured with zstd level 9: 1.19 GB in 13 s, 85 % of it compressing. gzip-6 compresses about twice as
-fast, so the same move should take less; the build pull request measures it again with the codec it ships.
+fast, so the same move should take less; step 3 measures it again with the codec it ships.
 
 ### Getting the space back
 
@@ -184,11 +193,21 @@ fast, so the same move should take less; the build pull request measures it agai
 ### PostgreSQL
 
 - **The same table and the same code paths**, so a reader never asks which dialect it runs on. New executions store
-  gzip `bytea` instead of `jsonb`; gzip compresses JSON about 14 times, pglz about 2 to 4 times, so new rows take less
-  room.
-- **Measure before moving the stored rows.** `npm run app:perf` on PostgreSQL, before and after the first build pull
-  request, says whether reading `bytea` through the helper costs more than reading `jsonb` inline. The move pass then
-  runs on PostgreSQL only if that measure and the space saved justify it (see [Open questions](#open-questions)).
+  gzip `bytea` instead of `jsonb`: on the same steps gzip compressed 14.4 times and pglz 8.5 times, so new rows take
+  less room.
+- **The stored rows stay inline.** Measured on PostgreSQL 16 with 4,000 executions built from the real steps (129 MB
+  of JSON), half inline and half in the steps table, read through the helper (warm, median):
+
+  | Read                     | `jsonb` inline (pglz) | gzip `bytea` |
+  | ------------------------ | --------------------- | ------------ |
+  | One execution's steps    | 0.61 ms               | 0.94 ms      |
+  | 500 executions' steps    | 73 ms                 | 119 ms       |
+  | Stored size of the 2,000 | 7.6 MB                | 4.5 MB       |
+
+  The steps table saves 40 % of the steps' space there and reads them about 1.5 times slower (decompressing in
+  JavaScript, and `bytea` travels as hex text). No read of another column gains, since TOAST keeps `jsonb` out of the
+  row already. So the move does not run on PostgreSQL: its stored steps stay inline and are read through the fallback,
+  and new executions use the steps table, so both dialects share one write path.
 
 ## Decisions
 
@@ -205,8 +224,12 @@ fast, so the same move should take less; the build pull request measures it agai
   transaction held the write lock for 7.6 s, grew the WAL to 1.31 GB and the file by 2.53 GB at its peak on 1.19 GB of
   steps (about 5.3 GB of extra disk for the reporter of #1795), before any `VACUUM`. In batches, startup is not delayed,
   the WAL stays at one batch and the disk never grows.
-- **D5. The inline column stays.** Once the move has run, it is null in every row, which costs one byte of record
-  header. Dropping it is a table rewrite in SQLite; see the open questions.
+- **D5. The inline column stays until 1.0 decides.** Once the move has run, it is null in every row, which costs one
+  byte of record header. Dropping it is a table rewrite in SQLite, and safe only once the move has finished on every
+  database: D73 of [1.0-stabilization.md](1.0-stabilization.md).
+- **D6. A SQLite database without auto-vacuum is converted, and shows what it would free.** The full `VACUUM` an
+  administrator runs turns incremental auto-vacuum on, and the storage settings page shows the free pages a `VACUUM`
+  would return, so the space comes back once and by itself afterwards.
 
 ## Alternatives considered
 
@@ -222,24 +245,22 @@ fast, so the same move should take less; the build pull request measures it agai
 
 ## Plan
 
-1. **This proposal.**
-2. **Steps table, reads and writes.** Schema and generated migrations in both dialects; `execution-steps.ts` (codec,
-   `readExecutionSteps`, the write helper); every reader and writer listed above; the whole-row selects; the access
-   test; the demo's ingest and its deletes; the database guide's rule; `npm run app:perf` on SQLite and PostgreSQL.
-   Readers fall back to the inline column, so stored data is untouched.
-3. **The move and the space.** `moveInlineSteps` on the server and in the demo, `reclaimSpace` at its end, the
-   `executionSteps.moved` setting, the full `VACUUM` turning incremental auto-vacuum on, the docs page on space
-   reclamation, and the move measured again with gzip on a large database. It moves this record to `adr/`.
+1. **This proposal.** Built with step 2, in one pull request.
+2. **Steps table, reads and writes.** Built. Schema and generated migrations in both dialects; `execution-steps.ts`
+   (codec, `readExecutionSteps`, `readExecution`, the write helpers); every reader and writer listed above; the
+   whole-row selects; the access test; the demo's ingest and its deletes; the database guide's rule. Readers fall back
+   to the inline column, so stored data is untouched. PostgreSQL measured: its stored steps stay inline.
+3. **The move and the space.** `moveInlineSteps` on SQLite and in the demo, `reclaimSpace` at its end, the
+   `executionSteps.moved` setting, the full `VACUUM` turning incremental auto-vacuum on, the free pages on the storage
+   settings page, the docs page on space reclamation, and the move measured again with gzip on a large database. It
+   moves this record to `adr/`.
 
 ## Open questions
 
-- **Drop the inline column, and when?** A migration cannot know whether the move has finished on a given database, and
-  dropping a column that still holds steps loses them. Options: keep it (it costs nothing once null), or drop it in a
-  release that first checks the setting and refuses to start without it.
-- **Move PostgreSQL's stored rows?** Only if the measure of the second pull request shows the `bytea` reads cost no
-  more than `jsonb`; otherwise PostgreSQL keeps its stored steps inline and reads them through the fallback.
-- **Show the space a `VACUUM` would return** on a SQLite database without auto-vacuum (the free page count), on the
-  storage settings page, so an administrator knows when to run it.
+- **Drop the inline column, and when?** D73 of [1.0-stabilization.md](1.0-stabilization.md).
+- **Store new PostgreSQL steps inline again?** The steps table costs PostgreSQL about 1.5 times the read time for 40 %
+  less space. If a measure of a real PostgreSQL instance shows the reads matter more, ingest could keep `jsonb` there,
+  at the cost of a write path per dialect.
 
 ## Measurements
 

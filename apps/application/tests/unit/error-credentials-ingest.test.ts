@@ -47,6 +47,7 @@ const submit = (await import('../../server/api/test-runs/submit.post')).default 
 const start = (await import('../../server/api/test-runs/start.post')).default as unknown as Route;
 const events = (await import('../../server/api/test-runs/[id]/events.post')).default as unknown as Route;
 const { runEventBus } = await import('../../server/utils/run-events');
+const { readExecutionSteps, readStepsOf } = await import('../../server/utils/execution-steps');
 const { testCaseCache } = await import('../../server/utils/test-case-cache');
 const { testSuiteCache } = await import('../../server/utils/test-suite-cache');
 
@@ -89,11 +90,15 @@ function failedCase(title: string) {
   };
 }
 
-/** Every text stored of the run's executions and of the project's failure clusters. */
+/** Every text stored of the run's executions (their steps decoded) and of the project's failure clusters. */
 async function storedTexts(runId: number): Promise<string> {
   const executions = await db.select().from(schema.testRunsCases).where(eq(schema.testRunsCases.testRunId, runId));
+  const steps = await readExecutionSteps(
+    db as never,
+    executions.map((e) => e.id),
+  );
   const clusters = await db.select().from(schema.failureClusters);
-  return JSON.stringify([executions, clusters]);
+  return JSON.stringify([executions, [...steps.values()], clusters]);
 }
 
 async function expectHidden(runId: number) {
@@ -102,7 +107,8 @@ async function expectHidden(runId: number) {
   expect(stored).not.toContain(JWT);
   const [execution] = await db.select().from(schema.testRunsCases).where(eq(schema.testRunsCases.testRunId, runId));
   expect(execution!.error).toContain(`Error: 401 for ${HIDDEN_VALUE}`);
-  expect((execution!.steps as Array<{ error: { message: string } }>)[0]!.error.message).toBe(execution!.error);
+  const steps = await readStepsOf(db as never, execution!.id);
+  expect((steps as Array<{ error: { message: string } }>)[0]!.error.message).toBe(execution!.error);
   expect((execution!.stepEvents as Array<{ error: string }>)[0]!.error).toBe(`Error: ${HIDDEN_VALUE}`);
   const [cluster] = await db.select().from(schema.failureClusters);
   expect(cluster!.sampleError).toBe(execution!.error);

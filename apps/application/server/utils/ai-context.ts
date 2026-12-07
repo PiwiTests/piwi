@@ -28,6 +28,7 @@ import { environmentContextSection } from '#shared/handlers/environment-context'
 import { clusterSuspectLinesForChanges } from './suspect-lines';
 import { normalizeGitUrl } from './scm/git-url';
 import { inlineCasePayloads } from './case-payloads';
+import { readStepsOf } from './execution-steps';
 import { createScmProvider, detectScmProvider, hasScmCredential } from './scm';
 import { readProjectRepositoryUrl } from './scm/project-repository';
 import { LocalGitProvider } from './scm/local-git';
@@ -448,7 +449,6 @@ async function loadExecutionRow(db: DbClient, where: SQL) {
       duration: testRunsCases.duration,
       line: testRunsCases.line,
       column: testRunsCases.column,
-      steps: testRunsCases.steps,
       stepEvents: testRunsCases.stepEvents,
       consoleLogs: testRunsCases.consoleLogs,
       ariaSnapshot: testRunsCases.ariaSnapshot,
@@ -484,7 +484,7 @@ async function loadExecutionRow(db: DbClient, where: SQL) {
   if (!repRow) return null;
 
   // ARIA snapshot / test source are content-addressed on new rows.
-  const rep = await inlineCasePayloads(db, repRow);
+  const rep = { ...(await inlineCasePayloads(db, repRow)), steps: await readStepsOf(db, repRow.id) };
 
   const [runRow, nrRows] = await Promise.all([
     db
@@ -695,7 +695,7 @@ export async function baselineComparisonSection(
       duration: testRunsCases.duration,
       webVitals: testRunsCases.webVitals,
       consoleLogs: testRunsCases.consoleLogs,
-      steps: testRunsCases.steps,
+      id: testRunsCases.id,
       runId: testRunsCases.testRunId,
       startTime: testRuns.startTime,
       branch: testRuns.branch,
@@ -756,7 +756,8 @@ export async function baselineComparisonSection(
   }
 
   const failSteps = Array.isArray(rep.steps) ? rep.steps.length : null;
-  const passSteps = Array.isArray(last.steps) ? last.steps.length : null;
+  const lastSteps = await readStepsOf(db, last.id);
+  const passSteps = Array.isArray(lastSteps) ? lastSteps.length : null;
   if (failSteps != null && passSteps != null && failSteps < passSteps) {
     lines.push(`- Steps executed: ${failSteps} (stopped early) vs ${passSteps} when passing`);
   }

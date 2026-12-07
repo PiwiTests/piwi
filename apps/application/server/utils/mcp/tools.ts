@@ -183,6 +183,7 @@ const MAX_PREDICTED_BREAKS = 50;
 import { getPageDiff } from '../page-diff';
 import { describePageDiff, formatPageDiffSummary } from '#shared/page-diff';
 import { caseOutput, inlineCasePayloads } from '../case-payloads';
+import { readExecution, readStepsOf } from '../execution-steps';
 import { selectCaseScreenshots } from '../case-screenshots';
 import {
   fitImageForAgent,
@@ -1407,7 +1408,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
     // assemble. Fall back to the raw stored evidence so the tool still returns
     // something actionable instead of an empty coverage stub.
     if (built.sections.length === 0) {
-      const [row] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id)).limit(1);
+      const row = await readExecution(db, id);
       if (row) {
         const evidence = await inlineCasePayloads(db, row);
         return {
@@ -1590,7 +1591,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
   // ── get_test_run_case ──────────────────────────────────────────────────────
   async get_test_run_case(db, params, ctx) {
     const id = numericParam(params.executionId, 'executionId');
-    const [row] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
+    const row = await readExecution(db, id, { steps: false });
     if (!row) return null;
     if ((await checkEntityScope(db, ctx, id, resolveTestRunCaseProjectId)) === 'not-found') return null;
 
@@ -1635,7 +1636,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       ...executionWorker(row),
       browser: compactBrowser(row.browser),
       ...(wantAria ? ariaPart(evidence.ariaSnapshot, params, ctx) : {}),
-      steps: want('steps') ? row.steps : null,
+      steps: want('steps') ? await readStepsOf(db, row.id) : null,
       stepEvents: want('steps') ? row.stepEvents : null,
       slowestStep: row.slowestStep || null,
       slowestStepDuration: row.slowestStepDuration || null,
@@ -2717,7 +2718,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
     if (projectId == null) return null;
     assertProject(ctx, projectId);
 
-    const [row] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
+    const row = await readExecution(db, id);
     if (!row) return null;
     const evidence = await inlineCasePayloads(db, row);
     const [tc] = await db

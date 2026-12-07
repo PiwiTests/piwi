@@ -17,6 +17,7 @@ export const {
   testSuites,
   testCases,
   testRunsCases,
+  testRunsCaseSteps,
   failureClusters,
   failureClusterAliases,
   failureClusterTestRoutes,

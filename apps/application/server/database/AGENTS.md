@@ -84,11 +84,16 @@ merge keeps the branch's history as stable as it can:
   `tests/unit/selection-resolve.test.ts` reads the catalog both ways.
 - **Dates are Unix timestamps in SQLite**, in seconds (`mode: 'timestamp'`) or in milliseconds
   (`mode: 'timestamp_ms'`) depending on the column: check its mode before comparing it in raw SQL.
-- **Large per-case text goes through `case_payloads`** (content-addressed, deduplicated per project), never a new
-  inline text column of `test_runs_cases`: `upsertCasePayloads` on write, `inlineCasePayloads` or
-  `resolveCasePayloadContents` on read (`server/utils/case-payloads.ts`). The older inline columns stay readable
+- **Large per-case text goes through `case_payloads`** (content-addressed, deduplicated per project), or a table of its
+  own when no two executions share it (as the steps), never a new inline text column of `test_runs_cases`:
+  `upsertCasePayloads` on write, `inlineCasePayloads` or `resolveCasePayloadContents` on read
+  (`server/utils/case-payloads.ts`). The older inline columns stay readable
   (readers take the payload, else the inline value), and the demo's ingest still writes the ARIA snapshot and the test
   source inline, which keeps that fallback exercised. Unreferenced payloads are deleted by `server/utils/retention.ts`.
+- **An execution's steps are read and written through `server/utils/execution-steps.ts` alone**: gzip-compressed in
+  `test_runs_case_steps`, or inline in `test_runs_cases.steps` for an execution stored before that table, which ingest
+  no longer writes. A select of `test_runs_cases` names its columns (`executionColumns`, or `readExecution` for a whole
+  execution with its steps); `tests/unit/execution-steps-access.test.ts` fails on any other read.
 
 ## `test_runs_cases`: one row per attempt, project and repetition
 

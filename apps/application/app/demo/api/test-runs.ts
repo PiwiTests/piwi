@@ -7,6 +7,7 @@
 
 import { eq, sql } from 'drizzle-orm';
 import { getDemoDb } from '../db.client';
+import { deleteStepsOfRuns } from '~~/server/utils/execution-steps';
 import { testRuns, testRunsCases, files } from '~~/server/database/schema.sqlite';
 import { recomputeClusterOccurrences } from '#shared/handlers/failure-cluster-ops';
 import { demoHttpError } from './http-error';
@@ -46,6 +47,7 @@ export async function apiDeleteTestRun(id: number) {
   }
 
   await db.delete(files).where(eq(files.testRunId, id));
+  await deleteStepsOfRuns(db, [id]);
   await db.delete(testRunsCases).where(eq(testRunsCases.testRunId, id));
   await db.delete(testRuns).where(eq(testRuns.id, id));
   // Deleting a run by hand is a correction: its numbers leave the day.

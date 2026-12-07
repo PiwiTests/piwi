@@ -36,6 +36,7 @@ import {
   projects,
 } from '../../../server/database/schema';
 import type { DrizzleDB } from '#shared/handlers/db';
+import { readStepsOf } from '~~/server/utils/execution-steps';
 import { DIAGNOSIS_SECTIONS } from '#shared/diagnosis-sections';
 import { getLocatorHealing } from '~~/server/utils/locator-healing';
 import { healingNotApplicableMarkdown } from '#shared/locator-resolution';
@@ -148,6 +149,12 @@ interface RepRow {
   startTime: number | null;
 }
 
+/** The representative row with its steps, read through the steps table. */
+async function withRepSteps(db: DrizzleDB, row: Omit<RepRow, 'steps'> | undefined): Promise<RepRow | null> {
+  if (!row) return null;
+  return { ...row, steps: await readStepsOf(db, row.id) } as RepRow;
+}
+
 /** Load the most-recent failing execution in a cluster (the representative). */
 async function loadClusterRep(db: DrizzleDB, clusterId: number): Promise<RepRow | null> {
   const rows = await db
@@ -159,7 +166,6 @@ async function loadClusterRep(db: DrizzleDB, clusterId: number): Promise<RepRow 
       status: testRunsCases.status,
       duration: testRunsCases.duration,
       error: testRunsCases.error,
-      steps: testRunsCases.steps,
       consoleLogs: testRunsCases.consoleLogs,
       webVitals: testRunsCases.webVitals,
       pageState: testRunsCases.pageState,
@@ -183,7 +189,7 @@ async function loadClusterRep(db: DrizzleDB, clusterId: number): Promise<RepRow 
     .where(eq(testRunsCases.failureClusterId, clusterId))
     .orderBy(desc(testRunsCases.testRunId))
     .limit(1);
-  return (rows[0] as RepRow | undefined) ?? null;
+  return withRepSteps(db, rows[0] as Omit<RepRow, 'steps'> | undefined);
 }
 
 async function loadExecutionRep(db: DrizzleDB, testRunsCaseId: number): Promise<RepRow | null> {
@@ -196,7 +202,6 @@ async function loadExecutionRep(db: DrizzleDB, testRunsCaseId: number): Promise<
       status: testRunsCases.status,
       duration: testRunsCases.duration,
       error: testRunsCases.error,
-      steps: testRunsCases.steps,
       consoleLogs: testRunsCases.consoleLogs,
       webVitals: testRunsCases.webVitals,
       pageState: testRunsCases.pageState,
@@ -219,7 +224,7 @@ async function loadExecutionRep(db: DrizzleDB, testRunsCaseId: number): Promise<
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(eq(testRunsCases.id, testRunsCaseId))
     .limit(1);
-  return (rows[0] as RepRow | undefined) ?? null;
+  return withRepSteps(db, rows[0] as Omit<RepRow, 'steps'> | undefined);
 }
 
 // ── Structured evidence (also consumed by the streaming diagnosis) ───────────
