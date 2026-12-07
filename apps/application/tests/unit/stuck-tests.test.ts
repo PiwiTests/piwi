@@ -303,6 +303,38 @@ describe('the usual durations of a run’s project', () => {
     expect(usualDurationMs(history.passingDurations)).toBe(4900);
   });
 
+  test('rank the passes in the order they were stored, as the stuck check does, when runs overlap', async () => {
+    // Ten runs that started an hour ago pass in 1 s; a run that started two hours ago passes last, in 9 s.
+    for (let i = 0; i < 10; i++) {
+      await db.insert(schema.testRuns).values({
+        id: 20 + i,
+        projectId: 1,
+        status: 'passed',
+        isFullRun: 1,
+        startTime: new Date(now - 3_600_000 + i * 60_000),
+      });
+      await db
+        .insert(schema.testRunsCases)
+        .values({ testRunId: 20 + i, testCaseId: 1, status: 'passed', duration: 1000, browserName: 'chromium' });
+    }
+    await db
+      .insert(schema.testRuns)
+      .values({ id: 19, projectId: 1, status: 'passed', isFullRun: 1, startTime: new Date(now - 7_200_000) });
+    await db.insert(schema.testRunsCases).values({
+      testRunId: 19,
+      testCaseId: 1,
+      status: 'passed',
+      duration: 9000,
+      browserName: 'chromium',
+      createdAt: new Date(Date.now() + 60_000),
+    });
+
+    const history = await runningTestHistory(db as never, { projectId: 1, ...PAYPAL, browserName: 'chromium' });
+    expect(usualDurationMs(history.passingDurations)).toBe(9000);
+    const { tests } = await runUsualDurations(db as never, LIVE_RUN);
+    expect(tests).toEqual([{ ...PAYPAL, browser: 'chromium', usualMs: 9000 }]);
+  });
+
   test('take the test an external ID names when two share a name, and none of an unknown run', async () => {
     await db
       .insert(schema.testCases)

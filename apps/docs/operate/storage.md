@@ -148,10 +148,8 @@ A Project admin can **release** a run (**Release keep** in the same menus), whic
 
 ### Space reclamation
 
-Deleting runs removes rows and stored files, but giving the freed pages back to the filesystem depends on the backend:
-
-- **SQLite** — databases created by recent versions have `auto_vacuum=INCREMENTAL` enabled, so the cleanup endpoint reclaims space automatically. Databases created before that (where `PRAGMA auto_vacuum` reports `0`) need a one-off full rebuild: call the cleanup API with `{ "olderThanDays": ..., "vacuum": true }` to run a blocking `VACUUM` after the delete. Expect it to take a while on large databases.
-- **PostgreSQL** — freed space is reused by PostgreSQL's autovacuum; no manual action is needed.
+Deleting runs frees pages in the database; how they go back to the filesystem depends on the backend:
+[Space reclamation](./database#space-reclamation).
 
 ## Storage architecture
 

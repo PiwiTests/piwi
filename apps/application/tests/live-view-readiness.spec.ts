@@ -163,10 +163,13 @@ test('keeps the run it shows and opens its stream once the run reads again', asy
     if (streams++ === 0) await route.fulfill({ status: 502, body: 'Bad gateway' });
     else await route.continue();
   });
-  await page.route(`**/api/test-runs/${run.runId}`, async (route) => {
-    if (reads++ === 0) await route.fulfill({ status: 502, body: 'Bad gateway' });
-    else await route.continue();
-  });
+  await page.route(
+    (url) => url.pathname === `/api/test-runs/${run.runId}`,
+    async (route) => {
+      if (reads++ === 0) await route.fulfill({ status: 502, body: 'Bad gateway' });
+      else await route.continue();
+    },
+  );
   try {
     await page.goto(`/test-runs/${run.runId}`);
     const readiness = page.getByTestId('live-view-readiness');
@@ -204,14 +207,17 @@ test('stops following a run it can no longer read, and says why', async ({ page,
       await page.route(`**/api/test-runs/${run.runId}/stream`, (route) =>
         route.fulfill({ status, body: JSON.stringify({ statusCode: status }) }),
       );
-      await page.route(`**/api/test-runs/${run.runId}`, (route) => {
-        reads++;
-        return route.fulfill({
-          status,
-          contentType: 'application/json',
-          body: JSON.stringify({ statusCode: status, message: 'Refused' }),
-        });
-      });
+      await page.route(
+        (url) => url.pathname === `/api/test-runs/${run.runId}`,
+        (route) => {
+          reads++;
+          return route.fulfill({
+            status,
+            contentType: 'application/json',
+            body: JSON.stringify({ statusCode: status, message: 'Refused' }),
+          });
+        },
+      );
       await page.goto(`/test-runs/${run.runId}`);
       const notice = page.getByTestId('run-read-ended');
       await expect(notice).toHaveAttribute('data-state', state, { timeout: 20_000 });
@@ -245,10 +251,13 @@ test('keeps trying a run a proxy in front of Piwi answers 404 for', async ({ pag
   await page.route(`**/api/test-runs/${run.runId}/stream`, (route) =>
     route.fulfill({ status: 404, contentType: 'text/html', body: '<h1>404 Not Found</h1>' }),
   );
-  await page.route(`**/api/test-runs/${run.runId}`, (route) => {
-    reads++;
-    return route.fulfill({ status: 404, contentType: 'text/html', body: '<h1>404 Not Found</h1>' });
-  });
+  await page.route(
+    (url) => url.pathname === `/api/test-runs/${run.runId}`,
+    (route) => {
+      reads++;
+      return route.fulfill({ status: 404, contentType: 'text/html', body: '<h1>404 Not Found</h1>' });
+    },
+  );
   try {
     await page.goto(`/test-runs/${run.runId}`);
     await expect.poll(() => reads, { timeout: 30_000 }).toBeGreaterThanOrEqual(2);

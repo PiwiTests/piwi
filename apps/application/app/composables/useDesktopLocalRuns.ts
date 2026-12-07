@@ -2128,7 +2128,7 @@ export function useDesktopLocalRuns() {
     const runId = (step && run.piwiRunIds?.[step.ref]) ?? run.piwiRunId;
     const runPage = `/test-runs/${runId}`;
     try {
-      const details = await $fetch<TestRunDetails>(`/api/test-runs/${runId}`);
+      const details = await $fetch<TestRunDetails>(`/api/test-runs/${runId}?stepEvents=false`);
       const execution = desktopFailedExecution(details.testCases ?? [], step?.failure ?? null);
       return execution == null ? runPage : `/test-run-cases/${execution}`;
     } catch {

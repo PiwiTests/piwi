@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt } from 'drizzle-orm';
 import {
   environments,
   markers,
@@ -14,6 +14,7 @@ import { BUILTIN_SELECTIONS } from '../../selection/builtins';
 import { contextRunConditions, dayRange, getAnalyticsContext, type ProjectAccess } from './common';
 import { firstRollupDay } from './rollups';
 import { environmentPolicyMarkerCondition } from './environment-policy';
+import { executionBrowserKey } from '../execution-browser';
 
 /** Categories drawn on a cross-project trend; with one project in scope every marker is drawn. */
 const CROSS_PROJECT_MARKER_CATEGORIES = ['release', 'infra', 'incident'];
@@ -147,20 +148,17 @@ async function recentBrowsers(db: DrizzleDB, ctx: Awaited<ReturnType<typeof getA
     .orderBy(desc(testRuns.startTime))
     .limit(BROWSER_LOOKBACK_RUNS);
   if (runs.length === 0) return [];
-  const rows: { browserName: string | null }[] = await db
-    .selectDistinct({ browserName: testRunsCases.browserName })
+  const rows: { browserName: string }[] = await db
+    .selectDistinct({ browserName: executionBrowserKey })
     .from(testRunsCases)
     .where(
-      and(
-        inArray(
-          testRunsCases.testRunId,
-          runs.map((r) => r.id),
-        ),
-        sql`${testRunsCases.browserName} IS NOT NULL`,
+      inArray(
+        testRunsCases.testRunId,
+        runs.map((r) => r.id),
       ),
     );
   return rows
-    .map((r) => r.browserName!)
+    .map((r) => r.browserName)
     .filter(Boolean)
     .sort();
 }

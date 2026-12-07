@@ -87,6 +87,7 @@ import { getHoldingVerifiedFixes } from './flake-verified';
 import { fixmeSkipPredicate } from '../utils/skip-kind';
 import { latestRunDurationSql, latestRunStatusSql } from './latest-run-status';
 import { clusterIssueChips } from './known-issues';
+import { executionBrowserKey } from './execution-browser';
 import { projectHealth } from '../project-health';
 import { deleteProjectStarsOn } from './project-stars';
 import { TEST_PRIORITIES } from '@piwitests/core/test-meta';
@@ -425,14 +426,14 @@ async function toRunSummaries(db: DrizzleDB, runs: any[]) {
     reportsByRunId.set(r.testRunId!, list);
   }
 
-  // Aggregate distinct browsers per run from the scalar column — the wide
-  // `browser` JSON is only needed for full configs, not the name list.
+  // Each run's distinct Playwright projects, read from SQLite's unique index alone (`executionBrowserKey`); an
+  // execution without one reads as ''.
   const browserRows: any[] =
     runIds.length > 0
       ? await db
-          .selectDistinct({ testRunId: testRunsCases.testRunId, browserName: testRunsCases.browserName })
+          .selectDistinct({ testRunId: testRunsCases.testRunId, browserName: executionBrowserKey })
           .from(testRunsCases)
-          .where(and(inArray(testRunsCases.testRunId, runIds), isNotNull(testRunsCases.browserName)))
+          .where(inArray(testRunsCases.testRunId, runIds))
       : [];
 
   const fixmeByRunId = await fixmeTestsByRunId(db, runs);

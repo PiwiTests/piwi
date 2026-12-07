@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -53,5 +53,36 @@ describe('reclaimSpace on SQLite', () => {
     await db.insert(schema.projects).values({ name: 'after-reclaim' });
     const seen = await other.execute("SELECT count(*) AS n FROM projects WHERE name = 'after-reclaim'");
     expect(Number(seen.rows[0]!.n)).toBe(1);
+  });
+
+  test('frees the pages in steps, with a checkpoint after each', async () => {
+    await db.run(sql`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+      INSERT INTO reclaim_probe (v) SELECT hex(randomblob(1000)) FROM n`);
+    await db.run(sql`DELETE FROM reclaim_probe`);
+    const pageSize = (await db.get<{ page_size: number }>(sql`PRAGMA page_size`))!.page_size;
+    const free = await freePages();
+    expect(free).toBeGreaterThan(20);
+
+    // The size of the WAL as each step begins: the checkpoint after a step lets the next one write it over.
+    const walSizes: number[] = [];
+    const run = db.$client.executeMultiple.bind(db.$client);
+    const vacuum = vi.spyOn(db.$client, 'executeMultiple').mockImplementation(async (statement) => {
+      walSizes.push(statSync(`${dbPath}-wal`).size);
+      return run(statement);
+    });
+    try {
+      await reclaimSpace(db, { stepBytes: 10 * pageSize });
+      expect(vacuum.mock.calls.map(([statement]) => statement)).toEqual(
+        Array.from({ length: Math.ceil(free / 10) }, () => 'PRAGMA incremental_vacuum(10)'),
+      );
+    } finally {
+      vacuum.mockRestore();
+    }
+    // A WAL frame is a page and its 24-byte header, after the 32-byte WAL header: a few frames at most, never all.
+    expect(walSizes.length).toBeGreaterThan(2);
+    expect(Math.max(...walSizes)).toBeLessThanOrEqual(32 + 8 * (pageSize + 24));
+    expect(await freePages()).toBe(0);
+    const [wal] = (await db.all<{ log: number }>(sql`PRAGMA wal_checkpoint`)) ?? [];
+    expect(wal?.log).toBe(0);
   });
 });

@@ -1,4 +1,7 @@
-import { gzipSync, gunzipSync } from 'zlib';
+import { gzip, gunzipSync } from 'zlib';
+import { promisify } from 'util';
+
+const gzipAsync = promisify(gzip);
 
 /**
  * At-rest compression for the shared trace-resource pool
@@ -66,14 +69,14 @@ function isLikelyIncompressible(data: Buffer): boolean {
 }
 
 /**
- * Compress a resource for storage. Returns the bytes to write and whether they
- * were compressed. Falls back to the original bytes when the resource looks
- * already-compressed, is too small to bother with, or does not actually shrink —
- * so a resource is never stored larger than it arrived.
+ * Compress a resource for storage, on zlib's thread pool. Returns the bytes to
+ * write and whether they were compressed. Falls back to the original bytes when
+ * the resource looks already-compressed, is too small to bother with, or does
+ * not actually shrink — so a resource is never stored larger than it arrived.
  */
-export function compressResource(data: Buffer): { data: Buffer; compressed: boolean } {
+export async function compressResource(data: Buffer): Promise<{ data: Buffer; compressed: boolean }> {
   if (data.length === 0 || isLikelyIncompressible(data)) return { data, compressed: false };
-  const container = Buffer.concat([RES_GZIP_MAGIC, gzipSync(data, { level: GZIP_LEVEL })]);
+  const container = Buffer.concat([RES_GZIP_MAGIC, await gzipAsync(data, { level: GZIP_LEVEL })]);
   if (container.length < data.length) return { data: container, compressed: true };
   return { data, compressed: false };
 }

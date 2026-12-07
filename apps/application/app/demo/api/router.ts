@@ -482,6 +482,7 @@ import type { ResolvedProjectIntegration } from '#shared/integrations/binding';
 import { toIssueLocale } from '#shared/integrations/messages';
 import {
   getTestRun,
+  getRunStepEvents,
   getRecentTestRuns,
   countRunsLast24h,
   patchTestRun,
@@ -1861,7 +1862,7 @@ const routes: RouteEntry[] = [
   {
     method: 'GET',
     pattern: /^\/api\/test-runs\/(\d+)$/,
-    handler: async (m, _b, _q, ctx) => {
+    handler: async (m, _b, q, ctx) => {
       await assertDemoEntityScope(ctx, 'run', +m[1]!);
       const db = await getDemoDb();
       // Resolve the stored wasted-wait patterns like the server route does: a
@@ -1869,7 +1870,19 @@ const routes: RouteEntry[] = [
       // the stored values alone.
       const stored = await getAppSetting<{ value: string[] }>(db, WASTED_WAIT_PATTERNS_KEY);
       const resolved = resolveStoredWastedPatterns(stored);
-      return getTestRun(db, +m[1]!, resolved.isDefault ? null : resolved.patterns);
+      return getTestRun(db, +m[1]!, resolved.isDefault ? null : resolved.patterns, {
+        stepEvents: q?.get('stepEvents') !== 'false',
+      });
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/test-runs\/(\d+)\/step-events$/,
+    handler: async (m, _b, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'run', +m[1]!);
+      const result = await getRunStepEvents(await getDemoDb(), +m[1]!);
+      if (!result) throw demoHttpError(404, 'Test run not found');
+      return result;
     },
   },
   {

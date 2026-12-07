@@ -7688,8 +7688,9 @@ const SCENES = [
         await page.unrouteAll();
         const body = JSON.stringify({ statusCode: status, message: 'Refused' });
         await page.route(`**/api/test-runs/${run.runId}/stream`, (route) => route.fulfill({ status, body }));
-        await page.route(`**/api/test-runs/${run.runId}`, (route) =>
-          route.fulfill({ status, contentType: 'application/json', body }),
+        await page.route(
+          (url) => url.pathname === `/api/test-runs/${run.runId}`,
+          (route) => route.fulfill({ status, contentType: 'application/json', body }),
         );
       };
       const capture = async (state, name = '') => {

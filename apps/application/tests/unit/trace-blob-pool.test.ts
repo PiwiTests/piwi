@@ -62,7 +62,8 @@ const { withTracePoolIngest, reclaimTracePoolUnlessIngesting } = await import('.
 const { getStorageAnalysis } = await import('../../shared/handlers/admin-storage');
 const { parseTraceManifest, pooledEntryPoolName, pooledTraceEntryName } =
   await import('../../server/utils/trace-manifest');
-const { buildZip, parseZip, parseZipDirectory, ZipLimitError } = await import('../../server/utils/trace-zip');
+const { buildCompressedZip, buildZip, parseZip, parseZipDirectory, ZipLimitError } =
+  await import('../../server/utils/trace-zip');
 const { LocalStorageAdapter } = await import('../../server/storage/local');
 
 const png = (seed: number) => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed, seed + 1, seed + 2]);
@@ -76,7 +77,7 @@ const cssName = `${createHash('sha1').update(css).digest('hex')}.css`;
  * where the "after" of the first is the "before" of the second, two identical
  * screencast frames, one aria snapshot and one network resource.
  */
-function buildTrace(screens: { c1Before: Buffer; c1After: Buffer; c2Before: Buffer }): Buffer {
+function buildTrace(screens: { c1Before: Buffer; c1After: Buffer; c2Before: Buffer }): Promise<Buffer> {
   const events = [
     { type: 'before', callId: 'c1', startTime: 100, class: 'Frame', method: 'goto', pageId: 'p1' },
     { type: 'aria-snapshot', callId: 'c1', phase: 'before', file: 'aria/c1-before.json' },
@@ -104,20 +105,17 @@ function buildTrace(screens: { c1Before: Buffer; c1After: Buffer; c2Before: Buff
       timestamp: 1150,
     },
   ];
-  return buildZip(
-    [
-      { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n'), 'utf8') },
-      { name: 'trace.network', data: Buffer.from('', 'utf8') },
-      { name: 'aria/c1-before.json', data: Buffer.from(JSON.stringify([{ role: 'document' }]), 'utf8') },
-      { name: `resources/${cssName}`, data: css },
-      { name: 'screenshots/c1-before.png', data: screens.c1Before },
-      { name: 'screenshots/c1-after.png', data: screens.c1After },
-      { name: 'screenshots/c2-before.png', data: screens.c2Before },
-      { name: 'screencast/page@p1-1000.jpeg', data: jpeg(7) },
-      { name: 'screencast/page@p1-1150.jpeg', data: jpeg(7) },
-    ],
-    { compress: true },
-  );
+  return buildCompressedZip([
+    { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n'), 'utf8') },
+    { name: 'trace.network', data: Buffer.from('', 'utf8') },
+    { name: 'aria/c1-before.json', data: Buffer.from(JSON.stringify([{ role: 'document' }]), 'utf8') },
+    { name: `resources/${cssName}`, data: css },
+    { name: 'screenshots/c1-before.png', data: screens.c1Before },
+    { name: 'screenshots/c1-after.png', data: screens.c1After },
+    { name: 'screenshots/c2-before.png', data: screens.c2Before },
+    { name: 'screencast/page@p1-1000.jpeg', data: jpeg(7) },
+    { name: 'screencast/page@p1-1150.jpeg', data: jpeg(7) },
+  ]);
 }
 
 /** Store a trace under the SHA-256 of its bytes, as every caller does. */
@@ -158,7 +156,7 @@ describe('upsertTraceFileAt stores a trace from its file', () => {
   const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
   test('stores the slim ZIP, the manifest and the pool a buffer stores, under the hash of its bytes', async () => {
-    const trace = buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
     const blob = await upsertTraceFileAt(1, onDisk(trace));
     expect(blob.path).toBe(`project-1/blobs/${sha256(trace)}.zip`);
     const fromFile = new Map(storageFiles);
@@ -175,7 +173,7 @@ describe('upsertTraceFileAt stores a trace from its file', () => {
   });
 
   test('refuses a hash that is not its bytes, before anything is written', async () => {
-    const trace = buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
     const path = onDisk(trace);
     await expect(upsertTraceFileAt(1, path, 'f'.repeat(64))).rejects.toMatchObject({ statusCode: 400 });
     expect(writes).toHaveLength(0);
@@ -192,7 +190,7 @@ describe('upsertTraceFileAt stores a trace from its file', () => {
     expect(row).toMatchObject({ size: notZip.length, storedSize: notZip.length });
 
     writes.length = 0;
-    const trace = buildTrace({ c1Before: png(4), c1After: png(5), c2Before: png(6) });
+    const trace = await buildTrace({ c1Before: png(4), c1After: png(5), c2Before: png(6) });
     const eocd = trace.length - 22;
     const entries = trace.readUInt16LE(eocd + 10);
     let pos = trace.readUInt32LE(eocd + 16);
@@ -207,7 +205,7 @@ describe('upsertTraceFileAt stores a trace from its file', () => {
 
 describe('upsertTraceBlob pools screenshots and screencast frames', () => {
   test('stores each distinct image once and keeps them out of the slim ZIP', async () => {
-    const trace = buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
     const blob = await ingestTrace(trace);
 
     // The slim ZIP keeps the event streams and the aria snapshot only.
@@ -247,10 +245,10 @@ describe('upsertTraceBlob pools screenshots and screencast frames', () => {
   });
 
   test('a later trace writes only the images the pool does not hold yet', async () => {
-    await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     writes.length = 0;
 
-    await ingestTrace(buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
+    await ingestTrace(await buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
 
     // Only png(3) is new: png(2), the frame and the CSS are already pooled.
     expect(poolWrites()).toHaveLength(1);
@@ -268,7 +266,7 @@ describe('upsertTraceBlob pools screenshots and screencast frames', () => {
   });
 
   test('reconstruction restores every original entry, byte for byte', async () => {
-    const trace = buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
     const blob = await ingestTrace(trace);
 
     // The storage mock implements every method reconstruction uses.
@@ -285,7 +283,7 @@ describe('upsertTraceBlob pools screenshots and screencast frames', () => {
   });
 
   test('the screenshot view serves a pooled screenshot', async () => {
-    const blob = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
 
     const shot = await getTraceSnapshotResourceFromBlob(blob.path, 'c2', 'screen', 'before');
     expect(shot?.contentType).toBe('image/png');
@@ -294,7 +292,7 @@ describe('upsertTraceBlob pools screenshots and screencast frames', () => {
   });
 
   test('the frame view lists the screencast and serves a pooled frame', async () => {
-    const blob = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
 
     const list = await getTraceFramesFromBlob(blob.path);
     expect(list.pages[0]!.frames.map((f) => [f.name, f.epochMs])).toEqual([
@@ -309,7 +307,7 @@ describe('upsertTraceBlob pools screenshots and screencast frames', () => {
 
   test('the frame view serves a 1.63 frame a blob holds itself, stored before frames were pooled', async () => {
     // A full ZIP stored as is, with no manifest: its frames never went to the pool.
-    const trace = buildTrace({ c1Before: png(11), c1After: png(12), c2Before: png(13) });
+    const trace = await buildTrace({ c1Before: png(11), c1After: png(12), c2Before: png(13) });
     const path = `project-1/blobs/${createHash('sha256').update(trace).digest('hex')}.zip`;
     storageFiles.set(path, trace);
 
@@ -355,7 +353,7 @@ describe('pooled names cannot be planted', () => {
     expect(parseZipDirectory(storageFiles.get(first.path)!).map((e) => e.name)).toContain(planted);
     expect(poolWrites()).toHaveLength(0);
 
-    const second = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const second = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     const shot = await getTraceSnapshotResourceFromBlob(second.path, 'c2', 'screen', 'before');
     expect(shot!.bytes.equals(png(2))).toBe(true);
   });
@@ -375,18 +373,18 @@ describe('pooled names cannot be planted', () => {
     expect(slim).toContain('resources/src@4abfab78d432fdcee7aa7afcefcd17bffdb020ed.txt');
     expect(poolWrites()).toHaveLength(0);
 
-    await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     expect(storageFiles.has(`project-1/trace-resources/${cssName}`)).toBe(true);
   });
 
   test('a trace whose bytes are not its hash is refused', async () => {
-    const trace = buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
     await expect(upsertTraceBlob(1, 'f'.repeat(64), trace)).rejects.toMatchObject({ statusCode: 400 });
     expect(writes).toHaveLength(0);
   });
 
   test('an archive over the ZIP limits is refused, never stored as is', async () => {
-    const trace = buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
     // Point every central-directory entry at the first local header: entries that share their bytes.
     const eocd = trace.length - 22;
     const count = trace.readUInt16LE(eocd + 10);
@@ -419,7 +417,7 @@ describe('reconstruction and storage errors', () => {
   }
 
   test('a pooled file that is gone is left out of the rebuilt trace', async () => {
-    const blob = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     const manifest = parseTraceManifest(storageFiles.get(blob.path.replace(/\.zip$/, '.manifest.json'))!);
     storageFiles.delete(`project-1/trace-resources/${manifest.pooledEntries['screenshots/c1-before.png']}`);
 
@@ -429,7 +427,7 @@ describe('reconstruction and storage errors', () => {
   });
 
   test('a pooled file that exists but cannot be read fails the rebuild instead of dropping the entry', async () => {
-    const blob = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     const manifest = parseTraceManifest(storageFiles.get(blob.path.replace(/\.zip$/, '.manifest.json'))!);
     failingReads.add(`project-1/trace-resources/${manifest.pooledEntries['screenshots/c1-before.png']}`);
 
@@ -437,7 +435,7 @@ describe('reconstruction and storage errors', () => {
   });
 
   test('a manifest that exists but cannot be read fails the rebuild instead of serving the slim trace', async () => {
-    const blob = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     failingReads.add(blob.path.replace(/\.zip$/, '.manifest.json'));
 
     await expect(rebuild(blob.path)).rejects.toThrow('503 Slow Down');
@@ -496,8 +494,8 @@ describe('the pool guard', () => {
   });
 
   test('a delete during an ingestion keeps the pool, and the nightly sweep frees it afterwards', async () => {
-    const first = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
-    await ingestTrace(buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
+    const first = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    await ingestTrace(await buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
     const firstManifest = parseTraceManifest(storageFiles.get(first.path.replace(/\.zip$/, '.manifest.json'))!);
     const onlyInFirst = `project-1/trace-resources/${firstManifest.pooledEntries['screenshots/c1-before.png']}`;
 
@@ -519,8 +517,8 @@ describe('the nightly sweep deletes traces no execution links', () => {
   }
 
   test('a blob unlinked past the grace period goes, with the pool files only it used', async () => {
-    const orphan = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
-    const linked = await ingestTrace(buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
+    const orphan = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const linked = await ingestTrace(await buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
     const runId = await linkedRun();
     await db.insert(schema.files).values({ testRunId: runId, type: 'trace', path: linked.path, blobId: linked.id });
     const manifest = parseTraceManifest(storageFiles.get(orphan.path.replace(/\.zip$/, '.manifest.json'))!);
@@ -541,7 +539,7 @@ describe('the nightly sweep deletes traces no execution links', () => {
   });
 
   test('a project with a trace being ingested is left for the next sweep', async () => {
-    await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     const later = Date.now() + ORPHAN_TRACE_BLOB_GRACE_MS + 60_000;
 
     let release!: () => void;
@@ -555,8 +553,8 @@ describe('the nightly sweep deletes traces no execution links', () => {
 
 describe('pooled images are reference-counted', () => {
   test('deleting one trace frees only the images no other trace uses', async () => {
-    const first = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
-    await ingestTrace(buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
+    const first = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    await ingestTrace(await buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
     const firstManifest = parseTraceManifest(storageFiles.get(first.path.replace(/\.zip$/, '.manifest.json'))!);
     const onlyInFirst = firstManifest.pooledEntries['screenshots/c1-before.png']!;
     const shared = firstManifest.pooledEntries['screenshots/c1-after.png']!;
@@ -570,7 +568,7 @@ describe('pooled images are reference-counted', () => {
   });
 
   test('the link backfill reads pooled entries from the manifest', async () => {
-    const blob = await ingestTrace(buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     await db.delete(schema.traceBlobResources);
     await db.update(schema.traceBlobs).set({ resourcesIndexed: false });
 

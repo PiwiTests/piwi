@@ -42,6 +42,7 @@ import { findLabelEnvironment } from '#shared/handlers/environments';
 import { environmentDeployedVersion, runsDeployedVersions } from '#shared/handlers/deployed-version';
 import { runPlanId } from '#shared/run-plan';
 import { getQuarantinedCaseIds } from '#shared/handlers/quarantine';
+import { executionBrowserKey } from '#shared/handlers/execution-browser';
 import { getSelection, resolveSelectionDefinition } from '#shared/handlers/selections';
 import { splitSuitePath } from '#shared/utils/suites';
 import { finalAttempts, isFailedStatus } from '#shared/utils/test-counts';
@@ -761,10 +762,10 @@ export async function attachRunPlan(
     if (!ownRun) return await unrecorded();
 
     const executedRows = await db
-      .selectDistinct({ testCaseId: testRunsCases.testCaseId, browserName: testRunsCases.browserName })
+      .selectDistinct({ testCaseId: testRunsCases.testCaseId, browserName: executionBrowserKey })
       .from(testRunsCases)
       .where(eq(testRunsCases.testRunId, runId));
-    const executed = new Set(executedRows.map((r) => `${r.testCaseId}\x00${r.browserName ?? ''}`));
+    const executed = new Set(executedRows.map((r) => `${r.testCaseId}\x00${r.browserName}`));
     const ranAtAll = new Set(executedRows.map((r) => r.testCaseId));
     const planned = plan.reused.map((r) => r.testCaseId);
     const existing = new Set<number>();

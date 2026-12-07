@@ -105,6 +105,9 @@ with its own retries, as in Playwright, and a row without one reads `repeat_each
   the verdict stored with each result's final attempt instead (`passed_after_failure`, false on every earlier
   attempt): through `flakyResultSql` in SQL, which the partial index `idx_trc_passed_after_failure` repeats, and by
   selecting the column for `flakyFinalAttempts`.
+- **A query that reads only an execution's run, test, id and Playwright project reads the project as
+  `executionBrowserKey`** (`shared/handlers/execution-browser.ts`), the unique index's expression: SQLite then reads
+  the index alone, never the row, whose `browser_name` sits after the steps (`tests/unit/execution-browser.test.ts`).
 - **A test's attempts are the rows of one repetition.** Never take the highest retry across repetitions as its last
   attempt, nor a pass in one repetition as a retry pass of another. `lastAttempts` (`@piwitests/core/status-classify`)
   and the SQL of `latestRunStatusSql` (`shared/handlers/latest-run-status.ts`) follow the same rule.

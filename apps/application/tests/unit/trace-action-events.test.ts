@@ -29,22 +29,19 @@ vi.mock('../../server/utils/trace-zip', async (importOriginal) => {
 });
 
 const { loadStoredTraceActionEvents, loadStoredTraceEvents } = await import('../../server/utils/trace-evidence');
-const { buildZip } = await import('../../server/utils/trace-zip');
+const { buildCompressedZip } = await import('../../server/utils/trace-zip');
 
 const events = [
   { type: 'context-options', origin: 'library', wallTime: 1_000, monotonicTime: 0, browserName: 'chromium' },
   { type: 'before', callId: 'c1', startTime: 100, class: 'Frame', method: 'click', params: {}, pageId: 'p1' },
   { type: 'after', callId: 'c1', endTime: 200 },
 ];
-const zip = buildZip(
-  [
-    { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n')) },
-    { name: 'trace.network', data: Buffer.from('') },
-    { name: 'trace.stacks', data: Buffer.from('{}') },
-    { name: 'screenshots/a.png', data: Buffer.from([0x89, 0x50]) },
-  ],
-  { compress: true },
-);
+const zip = await buildCompressedZip([
+  { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n')) },
+  { name: 'trace.network', data: Buffer.from('') },
+  { name: 'trace.stacks', data: Buffer.from('{}') },
+  { name: 'screenshots/a.png', data: Buffer.from([0x89, 0x50]) },
+]);
 const hashed = `project-1/blobs/${'a'.repeat(64)}.zip`;
 
 beforeEach(() => {

@@ -111,7 +111,7 @@ export function useDesktopLocalRunRows(run: () => LocalRun) {
         const runs = await Promise.all(
           ids.map(async (id) => ({
             id,
-            cases: (await $fetch<TestRunDetails>(`/api/test-runs/${id}`)).testCases ?? [],
+            cases: (await $fetch<TestRunDetails>(`/api/test-runs/${id}?stepEvents=false`)).testCases ?? [],
           })),
         );
         const rows = rowsOfReported(runs);

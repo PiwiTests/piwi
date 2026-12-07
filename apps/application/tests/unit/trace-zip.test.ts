@@ -3,10 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { ArchiveError, openArchive, openArchiveFile } from '../../server/utils/archive-reader';
 import {
+  buildCompressedZip,
   buildZip,
+  tableCrc32,
   decompressEntry,
   decompressFileEntry,
   openZipFile,
@@ -50,43 +52,77 @@ describe('buildZip / parseZipSync round-trip', () => {
   });
 });
 
-describe('buildZip compression (opt-in)', () => {
+describe('the CRC-32 an archive declares', () => {
+  const entries = [
+    { name: 'trace.trace', data: Buffer.from('{"type":"before"}\n'.repeat(300)) },
+    { name: 'resources/shot.png', data: randomBytes(4096) },
+    { name: 'empty.txt', data: Buffer.alloc(0) },
+  ];
+
+  /** The CRC-32 each entry's local header and central directory record declare, by name. */
+  function declaredCrcs(zip: Buffer): { local: Map<string, number>; central: Map<string, number> } {
+    const local = new Map(
+      parseZipDirectory(zip).map((meta) => [
+        meta.name,
+        zip.readUInt32LE(meta.dataStart - 30 - Buffer.byteLength(meta.name) + 14),
+      ]),
+    );
+    const central = new Map<string, number>();
+    const end = zip.length - 22;
+    let pos = zip.readUInt32LE(end + 16);
+    for (let i = 0; i < zip.readUInt16LE(end + 10); i++) {
+      const nameLength = zip.readUInt16LE(pos + 28);
+      central.set(zip.toString('utf8', pos + 46, pos + 46 + nameLength), zip.readUInt32LE(pos + 16));
+      pos += 46 + nameLength;
+    }
+    return { local, central };
+  }
+
+  test("is each entry's data's, stored or deflated", async () => {
+    const expected = new Map(entries.map((entry) => [entry.name, crc32(entry.data)]));
+    expect(declaredCrcs(buildZip(entries))).toEqual({ local: expected, central: expected });
+    const compressed = await buildCompressedZip(entries);
+    expect(parseZipDirectory(compressed).find((meta) => meta.name === 'trace.trace')!.method).toBe(8);
+    expect(declaredCrcs(compressed)).toEqual({ local: expected, central: expected });
+  });
+
+  test("reads the same from the lookup table as from zlib's", () => {
+    for (const data of [Buffer.alloc(0), Buffer.from('a'), randomBytes(70_000)]) {
+      expect(tableCrc32(data)).toBe(crc32(data));
+    }
+  });
+});
+
+describe('buildCompressedZip', () => {
   const compressibleText = Buffer.from('{"type":"before","callId":"call@1","value":123}\n'.repeat(200), 'utf8');
 
-  test('deflates a compressible entry, shrinks the archive, and round-trips it', () => {
+  test('deflates a compressible entry, shrinks the archive, and round-trips it', async () => {
     const stored = buildZip([{ name: 'trace.trace', data: compressibleText }]);
-    const compressed = buildZip([{ name: 'trace.trace', data: compressibleText }], { compress: true });
+    const compressed = await buildCompressedZip([{ name: 'trace.trace', data: compressibleText }]);
 
     expect(compressed.length).toBeLessThan(stored.length);
     expect(parseZipDirectory(compressed)[0]!.method).toBe(8); // deflated
     expect(parseZipSync(compressed)[0]!.data.equals(compressibleText)).toBe(true);
   });
 
-  test('stores an incompressible entry rather than growing it', () => {
+  test('stores an incompressible entry rather than growing it', async () => {
     const highEntropy = randomBytes(8192);
-    const [meta] = parseZipDirectory(buildZip([{ name: 'shot.png', data: highEntropy }], { compress: true }));
-    expect(meta!.method).toBe(0); // stored — deflate would not have shrunk it
-    expect(
-      parseZipSync(buildZip([{ name: 'shot.png', data: highEntropy }], { compress: true }))[0]!.data.equals(
-        highEntropy,
-      ),
-    ).toBe(true);
+    const zip = await buildCompressedZip([{ name: 'shot.png', data: highEntropy }]);
+    expect(parseZipDirectory(zip)[0]!.method).toBe(0); // stored — deflate would not have shrunk it
+    expect(parseZipSync(zip)[0]!.data.equals(highEntropy)).toBe(true);
   });
 
-  test('leaves tiny entries stored even when compression is requested', () => {
-    const [meta] = parseZipDirectory(buildZip([{ name: 'small.txt', data: Buffer.from('short') }], { compress: true }));
+  test('leaves tiny entries stored', async () => {
+    const [meta] = parseZipDirectory(await buildCompressedZip([{ name: 'small.txt', data: Buffer.from('short') }]));
     expect(meta!.method).toBe(0);
   });
 
-  test('mixes deflated and stored entries in one archive and recovers all of them', () => {
+  test('mixes deflated and stored entries in one archive and recovers all of them', async () => {
     const png = randomBytes(4096);
-    const zip = buildZip(
-      [
-        { name: 'trace.trace', data: compressibleText },
-        { name: 'resources/shot.png', data: png },
-      ],
-      { compress: true },
-    );
+    const zip = await buildCompressedZip([
+      { name: 'trace.trace', data: compressibleText },
+      { name: 'resources/shot.png', data: png },
+    ]);
     const metas = parseZipDirectory(zip);
     expect(metas.find((m) => m.name === 'trace.trace')!.method).toBe(8);
     expect(metas.find((m) => m.name === 'resources/shot.png')!.method).toBe(0);
@@ -200,7 +236,7 @@ describe('ZIP limits', () => {
   });
 
   test('an entry never inflates past the size it declares', async () => {
-    const zip = buildZip([{ name: 'a.trace', data: Buffer.alloc(64 * 1024, 0x61) }], { compress: true });
+    const zip = await buildCompressedZip([{ name: 'a.trace', data: Buffer.alloc(64 * 1024, 0x61) }]);
     const [meta] = parseZipDirectory(zip);
     expect(meta!.method).toBe(8);
     await expect(decompressEntry(zip, meta!)).resolves.toHaveLength(64 * 1024);
@@ -230,7 +266,7 @@ describe('a ZIP read from a file, by position', () => {
       { name: 'empty.txt', data: Buffer.alloc(0) },
     ];
     for (const compress of [false, true]) {
-      const zip = buildZip(entries, { compress });
+      const zip = compress ? await buildCompressedZip(entries) : buildZip(entries);
       const file = await onDisk(zip);
       try {
         const metas = await readZipDirectory(file);
@@ -305,7 +341,7 @@ describe('the checks both readers make as they read', () => {
 
   test('never reads more deflated bytes than the size an entry declares allows', async () => {
     // One byte declared, 300 KiB of deflated data claimed for it.
-    const zip = buildZip([{ name: 'a.trace', data: randomBytes(300 * 1024) }], { compress: true });
+    const zip = await buildCompressedZip([{ name: 'a.trace', data: randomBytes(300 * 1024) }]);
     const [stored] = parseZipDirectory(zip);
     const meta = { ...stored!, method: 8, uncompressedSize: 1 };
     await expect(decompressEntry(zip, meta)).rejects.toThrow(/larger than its declared size allows/);
