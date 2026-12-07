@@ -12,9 +12,14 @@ import type { StorageAdapter } from '../../server/storage/types';
  * data lives and walks nothing.
  */
 
-const state = vi.hoisted(() => ({ storage: null as StorageAdapter | null }));
+const state = vi.hoisted(() => ({
+  storage: null as StorageAdapter | null,
+  dialect: 'postgres' as 'sqlite' | 'postgres',
+}));
 vi.mock('../../server/storage', () => ({ getStorage: () => state.storage }));
-vi.mock('../../server/database', () => ({ getDatabase: async () => null }));
+vi.mock('../../server/database', () => ({ getDatabase: async () => null, getDialect: () => state.dialect }));
+const SPACE = vi.hoisted(() => ({ fileBytes: 8192, freeBytes: 4096, autoVacuum: 'none' }));
+vi.mock('../../server/utils/database-space', () => ({ readDatabaseSpace: async () => SPACE }));
 vi.mock('../../server/utils/auth', () => ({ requireAuth: async () => ({}) }));
 vi.mock('#shared/handlers/admin-storage', () => ({ getStorageAnalysis: async () => ({ trackedTotal: 7 }) }));
 vi.mock('#shared/handlers/admin', () => ({ getAdminStats: async () => ({ projects: 2 }) }));
@@ -32,7 +37,12 @@ vi.mock('../../server/utils/filesize', async (importOriginal) => {
 vi.stubGlobal('defineRouteMeta', () => {});
 vi.stubGlobal('eventHandler', (handler: unknown) => handler);
 
-type Answer = { storageSizeOnDisk?: number | null; storageLocation: string; databaseLocation: string };
+type Answer = {
+  storageSizeOnDisk?: number | null;
+  storageLocation: string;
+  databaseLocation: string;
+  database?: unknown;
+};
 type Route = (e: unknown) => Promise<Answer>;
 const storageRoute = (await import('../../server/api/admin/storage.get')).default as unknown as Route;
 const statsRoute = (await import('../../server/api/admin/stats.get')).default as unknown as Route;
@@ -48,6 +58,7 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(folder, { recursive: true, force: true });
   process.env = { ...env };
+  state.dialect = 'postgres';
 });
 
 function useLocalStorage() {
@@ -81,6 +92,13 @@ describe('GET /api/admin/storage', () => {
     expect(answer.storageSizeOnDisk).toBeNull();
     expect(answer.storageLocation).toBe('S3 bucket: evidence');
     expect(walked).toEqual([]);
+  });
+
+  test('reports the SQLite file and its free pages, and nothing on PostgreSQL', async () => {
+    useLocalStorage();
+    expect((await storageRoute({})).database).toBeNull();
+    state.dialect = 'sqlite';
+    expect((await storageRoute({})).database).toEqual(SPACE);
   });
 });
 

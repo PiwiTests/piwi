@@ -296,6 +296,7 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
       { id: 'storage.limits', label: 'Limits', help: 'settings.limits', envOnly: true },
       { id: 'storage.stats', label: 'Storage analysis', help: 'settings.storage-stats' },
       { id: 'storage.cleanup', label: 'Cleanup old test runs', help: 'settings.cleanup' },
+      { id: 'storage.database-space', label: 'Database space', help: 'settings.database-space' },
     ],
   },
   {

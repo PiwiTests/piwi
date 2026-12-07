@@ -643,16 +643,18 @@ async function freePageCount(db: DbClient): Promise<number> {
 
 /**
  * The most an incremental vacuum frees between two checkpoints: with no reader holding the WAL, the WAL grows by about
- * this much.
+ * this much. The driver runs each step synchronously, so the server answers nothing while one runs: a step moves the
+ * pages at the end of the file into the free ones, which takes up to about 100 ms per megabyte when they are scattered.
  */
-const VACUUM_STEP_BYTES = 100 * 1024 * 1024;
+const VACUUM_STEP_BYTES = 4 * 1024 * 1024;
 
 /**
  * Give freed pages back to the filesystem after a bulk delete.
  *
  * SQLite: checkpoints the WAL and runs an incremental vacuum (effective only
  * when the database was created with auto_vacuum enabled — fresh databases
- * are; for older ones pass `full: true` to run a blocking full VACUUM), in
+ * are; for older ones pass `full: true` to run a blocking full VACUUM, which
+ * turns incremental auto-vacuum on), in
  * steps of `stepBytes` (`VACUUM_STEP_BYTES` by default) with a checkpoint
  * after each, so the WAL never holds every freed page at once and other
  * writes go on between the steps, then truncates the WAL.
@@ -666,7 +668,10 @@ export async function reclaimSpace(
     return { attempted: false, note: 'PostgreSQL reclaims space via autovacuum' };
   }
   if (options.full) {
-    await db.run(sql`VACUUM`);
+    // A VACUUM applies the auto-vacuum mode set just before it, so the database gives its free pages back by itself
+    // from then on. Neither statement returns rows: they run through `executeMultiple`, on the same connection.
+    await db.$client.executeMultiple('PRAGMA auto_vacuum = INCREMENTAL; VACUUM');
+    await db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
     return { attempted: true, note: 'full VACUUM completed' };
   }
   await db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
@@ -696,6 +701,6 @@ export async function reclaimSpace(
   }
   return {
     attempted: false,
-    note: 'auto_vacuum is disabled on this database; run cleanup with vacuum:true to reclaim space',
+    note: 'auto_vacuum is disabled on this database; compact it from Settings → Storage, or run cleanup with vacuum:true, to reclaim space',
   };
 }

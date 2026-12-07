@@ -1,18 +1,24 @@
 # Steps in their own table
 
+- Status: accepted
+- Date: 2026-12-07
+
 How Piwi stores each execution's recorded steps outside `test_runs_cases`, compressed, so that a query reading any
 other column of an execution stops reading the steps with it. It covers the new table, its one encoding, the readers
 and writers that move to it, the background pass that moves the steps already stored, and how a SQLite database gets
 the freed space back.
 
-**Status.** Proposed 2026-12-07. The steps table, its reads and its writes are built (step 2 of the [plan](#plan)):
-new executions store their steps there, and every reader falls back to the inline column. The move of the stored steps
-on SQLite and the space it frees (step 3) remain; PostgreSQL, measured, keeps its stored steps inline. Whether the
-inline column is dropped is D73 of [1.0-stabilization.md](1.0-stabilization.md). It builds on two pieces of
-[#1801](https://github.com/PiwiTests/piwi/pull/1801), merged the same day: `reclaimSpace` frees pages in steps of
-100 MB with a checkpoint between them, and the run page loads step events only when its Timeline tab opens. That pull
-request also reads the run browsers and the usual durations from the unique index, without the row, which removes two
-of the worst cases measured below; this record fixes the rest. It answers
+**Status.** Shipped, proposed and built on 2026-12-07. Step 2 of the [plan](#plan) built the steps table, its reads
+and its writes ([#1802](https://github.com/PiwiTests/piwi/pull/1802)); step 3 the move of the stored steps on SQLite
+and in the demo, the space it frees, and the storage settings page's **Database space** card with its **Compact the
+database** button. PostgreSQL, measured, keeps its stored steps inline. Whether the inline column is dropped is D73 of
+[1.0-stabilization.md](../proposals/1.0-stabilization.md). Measured with the codec it ships, the move ran faster than
+the estimate; the reclaim after it did not, which made `reclaimSpace` free pages in steps of 4 MB instead of 100 MB
+(see [Getting the space back](#getting-the-space-back)). It builds on two pieces of
+[#1801](https://github.com/PiwiTests/piwi/pull/1801), merged the same day: `reclaimSpace` freeing pages in steps with a
+checkpoint between them, and the run page loading step events only when its Timeline tab opens. That pull request also
+reads the run browsers and the usual durations from the unique index, without the row, which removes two of the worst
+cases measured below; this record fixes the rest. It answers
 [#1795](https://github.com/PiwiTests/piwi/issues/1795) and [#1798](https://github.com/PiwiTests/piwi/issues/1798),
 with a different design (see [Alternatives](#alternatives-considered)).
 
@@ -65,8 +71,9 @@ another disk. "After" is this design: steps moved, step events inline, measured 
 
 ## What this rests on
 
-- **`reclaimSpace`** (`server/utils/retention.ts`) runs `incremental_vacuum` in steps of 100 MB with a passive
-  checkpoint between them, so the WAL stays near 100 MB instead of growing to the size freed (1.14 GB in one step).
+- **`reclaimSpace`** (`server/utils/retention.ts`) runs `incremental_vacuum` in steps with a passive checkpoint
+  between them, so the WAL stays near one step instead of growing to the size freed (1.14 GB in one step). The steps
+  were 100 MB when this was written; step 3 made them 4 MB.
 - **The startup passes** of `server/database/index.ts` (`backfillAnalyticsRollups`, `backfillTraceResourceLinks`)
   start after the database opens, without blocking it, and mark their completion with an app setting. The demo runs its
   own when its database opens, the rollups backfill among them (`app/demo/db.client.ts`).
@@ -152,44 +159,74 @@ test_runs_case_steps
 
 A startup pass, `moveInlineSteps`, beside `backfillAnalyticsRollups`, on SQLite and in the demo:
 
-- **Skipped once done**: the app setting `executionSteps.moved` holds the date it finished. Until then, each start
-  resumes from the data itself: a row whose inline `steps` is not null has not moved.
+- **Skipped once done**: the app setting `execution_steps_moved_at` holds the date it finished
+  (`moveInlineStepsOnce`). Until then, each start resumes from the data itself: a row whose inline `steps` is not null
+  has not moved.
 - **Batches of 200 executions, newest first**, so the runs people open most read fast soonest. Each batch reads its
-  rows' ids and inline steps (`WHERE id < :cursor AND steps IS NOT NULL ORDER BY id DESC LIMIT 200`; the null check
-  reads the record header, not the overflow chain), compresses them outside any transaction, then in one short write
-  transaction inserts the steps rows with `ON CONFLICT DO NOTHING` and sets the inline column to null for those ids.
-  A steps row written meanwhile by an ingest is kept, as the reader would.
-- **A pause between batches** (`setImmediate`, then a few milliseconds), so requests and ingests take the write lock
-  in between. Measured per batch of 200: the write lock held 4.2 ms at the median and 39 ms at most, and the WAL at
-  most one batch (5.4 MB), with no reader holding an old snapshot.
-- **Started after the startup pass that rewrites steps** (`hideSecretShapesInStoredErrorsOnce`), so the two never run
-  on the same rows at once.
+  rows' ids and inline steps as text (`WHERE id < :cursor AND steps IS NOT NULL ORDER BY id DESC LIMIT 200`; the null
+  check reads the record header, not the overflow chain), compresses them outside any transaction, then in one short
+  write transaction sets the inline column to null for those of its ids still inline (`UPDATE … RETURNING id`) and
+  inserts a steps row for each id it cleared, with `ON CONFLICT DO NOTHING`. A steps row written meanwhile by an ingest
+  is kept, as the reader would, and an execution deleted meanwhile is skipped.
+- **A pause of 5 ms between batches**, so requests and ingests take the write lock in between.
+- **Started once the startup pass that hides credentials in the stored steps has finished**
+  (`hideSecretShapesInStoredErrorsOnce`): that pass reads the inline column alone, so the two never run on the same
+  rows at once, and a move after its failure would put steps out of its reach. When it fails, the move waits for the
+  next start.
+- **Stopped when the instance turns read-only**, checked before each batch's write from the limits stored in the
+  database (`readOnlyNow`); the next start resumes it, and the space is not reclaimed meanwhile.
 - **On a failure, the pass logs and stops**; the next start resumes it.
 
-The move was measured with zstd level 9: 1.19 GB in 13 s, 85 % of it compressing. gzip-6 compresses about twice as
-fast, so the same move should take less; step 3 measures it again with the codec it ships.
+Measured with the gzip it ships, on the database of [The problem](#the-problem): 20,000 executions and 1.19 GB of
+steps moved in 9.7 to 12 s (1,700 to 2,000 executions a second), into 66 MB of steps rows, 17.9 times smaller on this
+set (14.3 on the 511 real arrays alone). The write lock was held 13 to 14 ms per batch at the median and 50 to 86 ms at
+most (once 889 ms, on a run right after the file was copied), the WAL reached 5.2 MB, and the process grew by 110 to
+180 MB while it ran. The transaction costs more than the 4.2 ms measured with zstd, which wrote the steps rows alone:
+clearing the inline values frees each row's overflow chain in the same transaction.
 
 ### Getting the space back
 
-- **On a SQLite database with incremental auto-vacuum**, the pass calls `reclaimSpace` once it has moved everything:
-  1.11 GB freed in 8.7 s with the WAL at 105 MB at most. The nightly retention sweep calls it too, so an interrupted
-  reclaim finishes there.
+- **On a SQLite database with incremental auto-vacuum**, the pass calls `reclaimSpace` once it has moved everything.
+  The nightly retention sweep calls it too, so an interrupted reclaim finishes there. After the move, the freed pages
+  sit among the data, so `incremental_vacuum` moves most pages of the file's end into them, and the driver runs each
+  step synchronously: the server answers nothing while one runs. Measured on 1.09 GB freed by the move:
+
+  | Steps  | Total | Longest stall | WAL at most |
+  | ------ | ----- | ------------- | ----------- |
+  | 100 MB | 39 s  | 8.3 s         | 100 MB      |
+  | 16 MB  | 38 s  | 1.2 s         | 15 MB       |
+  | 4 MB   | 36 s  | 0.4 s         | 3.4 MB      |
+  | 1 MB   | 30 s  | 0.8 s         | 1 MB        |
+
+  After a retention delete of 600 MB, whose free pages are contiguous, 100 MB steps took 3.0 s with stalls of 0.5 s,
+  4 MB steps 3.5 s with stalls of 0.1 s, 1 MB steps 4.9 s. So `reclaimSpace` frees 4 MB per step.
+
 - **On a SQLite database without auto-vacuum** (created before Piwi set it), the freed pages are reused by later writes
-  but the file keeps its size until a full `VACUUM`: `DELETE /api/admin/cleanup` with `vacuum: true`. After the move,
-  that `VACUUM` rewrites only what is left (1.9 s, RAM and WAL about 115 MB in the measure, against 6 s and 1.4 GB of
-  RAM before the move): it builds the new file in memory, so it needs about as much RAM as the data that stays. The
-  docs (`apps/docs/operate/database.md`) say when to run it.
-- **That `VACUUM` also turns incremental auto-vacuum on** (`PRAGMA auto_vacuum=INCREMENTAL` just before it, which only a
-  `VACUUM` applies to an existing database), so the database reclaims space by itself from then on, as a new one does.
+  but the file keeps its size until a full `VACUUM`. The storage settings page's **Database space** card shows the
+  file's size, its free space and its auto-vacuum mode (`readDatabaseSpace`, from the pragmas, in the storage analysis),
+  and its **Compact the database** button runs that `VACUUM` after a confirmation (`POST /api/admin/database/compact`,
+  `storage:manage`); `DELETE /api/admin/cleanup` with `vacuum: true` runs the same one. The route refuses while the
+  move has not finished: before it, the `VACUUM` would hold every inline step in memory. After the move, that `VACUUM`
+  rewrites only what is left: 1.3 s for a 1.19 GB file holding 154 MB of data, the WAL at 155 MB and the process
+  175 MB larger, against 6 s and 1.4 GB of RAM before the move. It builds the new file in memory, so it needs about as
+  much RAM, and as much disk for the WAL, as the data that stays. The server answers nothing while it runs, health
+  checks included, so the docs (`apps/docs/operate/database.md`) say when to run it and warn about liveness probes and
+  proxy timeouts shorter than it.
+- **That `VACUUM` also turns incremental auto-vacuum on** (`PRAGMA auto_vacuum = INCREMENTAL` just before it, which
+  only a `VACUUM` applies to an existing database, WAL mode included), so the database reclaims space by itself from
+  then on, as a new one does.
 - **PostgreSQL** reuses the space through autovacuum; nothing to do.
 
 ### The demo and the seed
 
 - **The seed keeps writing steps inline.** Its load-time rebase shifts every step's `startTime` with SQL
-  (`shiftJsonMs`), which cannot reach inside compressed data. The demo then runs `moveInlineSteps` when its database
-  opens, as it runs the rollups backfill: the seeded steps are compressed in the browser (a few MB), and the move and
-  the inline fallback stay exercised by every demo visit.
-- **`app:seed:dev` loads the seed inline too**, so the next dev server start runs the move on it.
+  (`shiftJsonMs`), which cannot reach inside compressed data. The demo then runs `moveInlineStepsOnce` when its
+  database opens, before its other passes: the seeded steps (1,170 executions, 864 KB) are compressed in the browser,
+  and the move and the inline fallback stay exercised by every new demo database.
+- **The demo's storage page shows the Database space card too**: the in-browser database answers the same pragmas, and
+  its **Compact the database** runs `VACUUM` in sql.js.
+- **`app:seed:dev` loads the seed inline too**, and clears `execution_steps_moved_at`, so the next dev server start
+  runs the move on it.
 - **The demo's ingest writes to the steps table**, as the server's does.
 
 ### PostgreSQL
@@ -228,10 +265,10 @@ fast, so the same move should take less; step 3 measures it again with the codec
   the WAL stays at one batch and the disk never grows.
 - **D5. The inline column stays until 1.0 decides.** Once the move has run, it is null in every row, which costs one
   byte of record header. Dropping it is a table rewrite in SQLite, and safe only once the move has finished on every
-  database: D73 of [1.0-stabilization.md](1.0-stabilization.md).
+  database: D73 of [1.0-stabilization.md](../proposals/1.0-stabilization.md).
 - **D6. A SQLite database without auto-vacuum is converted, and shows what it would free.** The full `VACUUM` an
   administrator runs turns incremental auto-vacuum on, and the storage settings page shows the free pages a `VACUUM`
-  would return, so the space comes back once and by itself afterwards.
+  would return, with a button that runs it once confirmed, so the space comes back once and by itself afterwards.
 
 ## Alternatives considered
 
@@ -252,14 +289,14 @@ fast, so the same move should take less; step 3 measures it again with the codec
    (codec, `readExecutionSteps`, `readExecution`, the write helpers); every reader and writer listed above; the
    whole-row selects; the access test; the demo's ingest and its deletes; the database guide's rule. Readers fall back
    to the inline column, so stored data is untouched. PostgreSQL measured: its stored steps stay inline.
-3. **The move and the space.** `moveInlineSteps` on SQLite and in the demo, `reclaimSpace` at its end, the
-   `executionSteps.moved` setting, the full `VACUUM` turning incremental auto-vacuum on, the free pages on the storage
-   settings page, the docs page on space reclamation, and the move measured again with gzip on a large database. It
-   moves this record to `adr/`.
+3. **The move and the space.** Built. `moveInlineSteps` on SQLite and in the demo, `reclaimSpace` at its end in
+   steps of 4 MB, the `execution_steps_moved_at` setting, the full `VACUUM` turning incremental auto-vacuum on, the
+   Database space card and its compaction route on the storage settings page (and in the demo), the docs page on space
+   reclamation, and the move measured again with gzip on a large database. It moved this record to `adr/`.
 
 ## Open questions
 
-- **Drop the inline column, and when?** D73 of [1.0-stabilization.md](1.0-stabilization.md).
+- **Drop the inline column, and when?** D73 of [1.0-stabilization.md](../proposals/1.0-stabilization.md).
 - **Store new PostgreSQL steps inline again?** The steps table costs PostgreSQL about 1.5 times the read time for 40 %
   less space. If a measure of a real PostgreSQL instance shows the reads matter more, ingest could keep `jsonb` there,
   at the cost of a write path per dialect.
@@ -274,8 +311,12 @@ Benchmark of 7 December 2026, on a 4-core VM, SQLite 3.45.1 (libSQL), 20,000 exe
 | gzip-6 on the real steps                  | 14.3x; 4.7 to 6 ms per MB to compress, 1.1 to 1.3 to decompress |
 | Bytes read per execution, column after it | 62.5 KB without auto-vacuum, 4.1 KB after                       |
 | Move, batches of 200 (zstd-9)             | 13 s; write lock 4.2 ms median, 39 ms max; WAL at most 5.4 MB   |
+| Move, batches of 200 (gzip-6, as shipped) | 9.7 to 12 s; write lock 13 to 14 ms median; WAL at most 5.2 MB  |
 | Move with a reader holding a snapshot     | WAL 127 MB (everything written since the snapshot)              |
 | `incremental_vacuum` in one step          | 1.13 GB freed in 8.4 s; WAL 1.14 GB                             |
 | `incremental_vacuum` in steps of 100 MB   | 8.7 s; WAL 105 MB                                               |
+| The same after the shipped move           | 39 s; stalls up to 8.3 s; WAL 100 MB                            |
+| In steps of 4 MB after the shipped move   | 36 s; stalls up to 0.4 s; WAL 3.4 MB                            |
 | Full `VACUUM` after the move              | 1.9 s; RAM and WAL about 115 MB                                 |
+| The same after the shipped move           | 1.3 s; WAL 155 MB, process 175 MB larger; file 154 MB           |
 | One transaction, copy then `DROP COLUMN`  | 7.6 s write lock; WAL 1.31 GB; 2.53 GB of extra disk            |

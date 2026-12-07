@@ -1,6 +1,6 @@
 ---
 title: Database
-description: "SQLite by default or PostgreSQL for a shared instance, how to switch between them, what happens to a database another build ran, and where retention and backups are covered."
+description: "SQLite by default or PostgreSQL for a shared instance, how to switch between them, what happens to a database another build ran, how it gives space back, and where retention and backups are covered."
 lang: en-US
 ---
 
@@ -131,12 +131,33 @@ about, or accept starting fresh. Your file storage is unaffected either way.
 
 ## Space reclamation
 
-Deleting runs removes rows and stored files, but giving the freed pages back to the filesystem depends on the backend:
+Deleting runs removes rows and stored files, but giving the pages they used inside the database back to the
+filesystem depends on the backend:
 
-- **SQLite** — databases created by recent versions have `auto_vacuum=INCREMENTAL` enabled, so the cleanup endpoint and the retention sweep reclaim space automatically, 100 MB at a time with a checkpoint after each step: the write-ahead log (`piwi.db-wal`) grows by about 100 MB while no other connection holds it open for a read, and other writes go on between the steps. Databases created before that (where `PRAGMA auto_vacuum` reports `0`) need a one-off full rebuild: call the cleanup API with `{ "olderThanDays": ..., "vacuum": true }` to run a blocking `VACUUM` after the delete. Expect it to take a while on large databases.
+- **SQLite with incremental auto-vacuum**, which every database Piwi creates has — the cleanup endpoint and the
+  nightly retention sweep give the free pages back by themselves, 4 MB at a time with a checkpoint after each step:
+  the write-ahead log (`piwi.db-wal`) grows by about 4 MB while no other connection holds it open for a read, and
+  requests go on between the steps.
+- **SQLite without auto-vacuum** (created by an older version: `PRAGMA auto_vacuum` reports `0`) — later writes reuse
+  the free pages, but the file keeps its size. **Settings → Storage → Database space** shows the file's size and its
+  free space, and **Compact the database** runs a full `VACUUM` once the move of the stored steps below has finished:
+  it rewrites the file without the free pages and turns incremental auto-vacuum on, so the database reclaims space by
+  itself from then on. The server answers no request while it runs, health checks included, and it needs free memory
+  and disk about the size of the data that stays: 1.3 s and 155 MB for a 1.2 GB file holding 154 MB of data, about
+  10 s per gigabyte that stays. A liveness probe or a proxy timeout shorter than that restarts the server mid-way,
+  which rolls the compaction back, or reports a failure while it finishes. The cleanup API runs the same `VACUUM` after
+  its delete with `{ "olderThanDays": ..., "vacuum": true }`.
 - **PostgreSQL** — freed space is reused by PostgreSQL's autovacuum; no manual action is needed.
 
+The recorded steps of each test execution are stored gzip-compressed in a table of their own, about 14 times smaller
+than as JSON text. On SQLite, steps still stored as JSON text in the executions' table are moved there at startup, in
+the background and newest first, 200 executions at a time with requests going on in between: 20,000 executions
+holding 1.2 GB of steps took 12 s. With incremental auto-vacuum, the freed space then goes back to the filesystem
+(36 s for 1 GB); without it, compacting the database gives it back. On PostgreSQL, steps stored as JSON stay where
+they are.
+
 ## Related
+
 - [Configuration reference](/reference/configuration#database) — every `PIWI_DATABASE_*` and retention variable
 - [Storage & retention](./storage) — where reports, traces and attachments go
 - [Deployment](./deployment) — Compose and Kubernetes, and [one-click deploy](./one-click-deploy) templates

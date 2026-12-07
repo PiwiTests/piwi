@@ -224,3 +224,95 @@ describe('deleting steps', () => {
     expect(await stepRows()).toBe(0);
   });
 });
+
+describe('moving the inline steps', () => {
+  /** Each execution's inline value and whether the steps table has a row for it. */
+  async function placesOf(ids: readonly number[]) {
+    const rows = await db
+      .select({ id: schema.testRunsCases.id, inline: schema.testRunsCases.steps })
+      .from(schema.testRunsCases);
+    const packed = new Set(
+      (await db.select({ id: schema.testRunsCaseSteps.executionId }).from(schema.testRunsCaseSteps)).map((r) => r.id),
+    );
+    return ids.map((id) => ({ inline: rows.find((r) => r.id === id)?.inline ?? null, packed: packed.has(id) }));
+  }
+
+  test('moves each inline value to the steps table and clears the column', async () => {
+    const [inline, both, none] = await storeExecutions([{ inline: FILL }, { inline: FILL, packed: CLICK }, {}]);
+    expect(await steps.moveInlineSteps(db as never, { pauseMs: 0 })).toEqual({ moved: 2, finished: true });
+    expect(await placesOf([inline!, both!, none!])).toEqual([
+      { inline: null, packed: true },
+      { inline: null, packed: true },
+      { inline: null, packed: false },
+    ]);
+    // A row of the steps table wins over the inline value, so the move keeps it.
+    expect(Object.fromEntries(await steps.readExecutionSteps(db as never, [inline!, both!, none!]))).toEqual({
+      [inline!]: FILL,
+      [both!]: CLICK,
+      [none!]: null,
+    });
+  });
+
+  test('moves every batch, newest executions first', async () => {
+    const ids = await storeExecutions(
+      Array.from({ length: 205 }, (_, i) => ({ inline: [{ ...FILL[0], duration: i }] })),
+    );
+    const counts: number[] = [];
+    expect(await steps.moveInlineSteps(db as never, { pauseMs: 0, onBatch: (n) => counts.push(n) })).toEqual({
+      moved: 205,
+      finished: true,
+    });
+    expect(counts).toEqual([200, 205]);
+    const read = await steps.readExecutionSteps(db as never, ids);
+    expect(ids.map((id) => (read.get(id) as Array<{ duration: number }>)[0]!.duration)).toEqual(ids.map((_, i) => i));
+  });
+
+  test('a move cut short resumes where it stopped', async () => {
+    const ids = await storeExecutions(Array.from({ length: 205 }, () => ({ inline: FILL })));
+    // The newest 200 moved by an earlier start.
+    await db.run(sql`UPDATE test_runs_cases SET steps = NULL WHERE id > ${ids[4]}`);
+    expect(await steps.moveInlineSteps(db as never, { pauseMs: 0 })).toEqual({ moved: 5, finished: true });
+  });
+
+  test('stops before a batch when asked, and the next call moves the rest', async () => {
+    await storeExecutions(Array.from({ length: 205 }, () => ({ inline: FILL })));
+    let batches = 0;
+    const stopWhen = () => batches > 0;
+    const onBatch = () => batches++;
+    const ids = await db.select({ id: schema.testRunsCases.id }).from(schema.testRunsCases);
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, onBatch, stopWhen })).toEqual({
+      moved: 200,
+      finished: false,
+    });
+    // The newest executions moved first: the five left inline are the oldest.
+    const inline = await db
+      .select({ id: schema.testRunsCases.id })
+      .from(schema.testRunsCases)
+      .where(sql`${schema.testRunsCases.steps} IS NOT NULL`);
+    const oldest = ids
+      .map((r) => r.id)
+      .sort((a, b) => a - b)
+      .slice(0, 5);
+    expect(inline.map((r) => r.id).sort((a, b) => a - b)).toEqual(oldest);
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({ moved: 5, finished: true });
+  });
+
+  test('skips an execution deleted between its batch read and its write', async () => {
+    const [kept, deleted] = await storeExecutions([{ inline: FILL }, { inline: CLICK }]);
+    // `stopWhen` runs between the compression and the write.
+    const stopWhen = async () => {
+      await db.delete(schema.testRunsCases).where(eq(schema.testRunsCases.id, deleted!));
+      return false;
+    };
+    expect(await steps.moveInlineSteps(db as never, { pauseMs: 0, stopWhen })).toEqual({ moved: 1, finished: true });
+    expect(await stepRows()).toBe(1);
+    expect(await steps.readStepsOf(db as never, kept!)).toEqual(FILL);
+  });
+
+  test('runs once per database', async () => {
+    await storeExecutions([{ inline: FILL }]);
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({ moved: 1, finished: true });
+    await storeExecutions([{ inline: CLICK }]);
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toBeNull();
+  });
+});

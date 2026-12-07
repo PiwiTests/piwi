@@ -7221,6 +7221,34 @@ const SCENES = [
     },
   },
   {
+    name: 'database-space',
+    description:
+      'Settings › Storage database space card: the SQLite file, its free space, its auto-vacuum mode and the Compact the database button, then its confirmation',
+    route: '/settings/storage',
+    viewport: { width: 1280, height: 2000 },
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-shot="database-space"]').waitFor();
+      await settle();
+      await shoot(undefined, { of: '[data-shot="database-space"]', pad: 8 });
+      await page.getByRole('button', { name: 'Compact the database' }).click();
+      await page.getByRole('dialog', { name: 'Compact the database' }).waitFor();
+      await settle();
+      // A dialog sits in a portal of no size: it is captured alone, without padding.
+      await shoot('confirm', { of: '[role="dialog"]:has([data-shot="compact-confirm"])' });
+    },
+  },
+  {
+    name: 'database-space-narrow',
+    description: 'Settings › Storage database space card on a phone',
+    route: '/settings/storage',
+    viewport: { width: 390, height: 2400 },
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-shot="database-space"]').waitFor();
+      await settle();
+      await shoot(undefined, { of: '[data-shot="database-space"]', pad: 8 });
+    },
+  },
+  {
     name: 'kept-runs-storage',
     description: 'Settings › Storage cleanup card: how many runs are kept and what their files hold',
     route: '/settings/storage',

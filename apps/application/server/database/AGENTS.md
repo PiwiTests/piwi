@@ -92,8 +92,9 @@ merge keeps the branch's history as stable as it can:
   source inline, which keeps that fallback exercised. Unreferenced payloads are deleted by `server/utils/retention.ts`.
 - **An execution's steps are read and written through `server/utils/execution-steps.ts` alone**: gzip-compressed in
   `test_runs_case_steps`, or inline in `test_runs_cases.steps` for an execution stored before that table, which ingest
-  no longer writes. A select of `test_runs_cases` names its columns (`executionColumns`, or `readExecution` for a whole
-  execution with its steps); `tests/unit/execution-steps-access.test.ts` fails on any other read.
+  no longer writes and a startup pass moves on SQLite (`moveInlineSteps`). A select of `test_runs_cases` names its
+  columns (`executionColumns`, or `readExecution` for a whole execution with its steps);
+  `tests/unit/execution-steps-access.test.ts` fails on any other read.
 
 ## `test_runs_cases`: one row per attempt, project and repetition
 
