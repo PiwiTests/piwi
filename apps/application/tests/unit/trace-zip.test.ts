@@ -224,7 +224,7 @@ describe('a ZIP read from a file, by position', () => {
       { name: 'empty.txt', data: Buffer.alloc(0) },
     ];
     for (const compress of [false, true]) {
-      const zip = buildZip(entries, { compress });
+      const zip = compress ? await buildCompressedZip(entries) : buildZip(entries);
       const file = await onDisk(zip);
       try {
         const metas = await readZipDirectory(file);

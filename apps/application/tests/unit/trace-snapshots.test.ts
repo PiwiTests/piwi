@@ -28,7 +28,7 @@ import {
   getTraceNetworkBodyFromBlob,
   loadTraceEvidenceStreams,
 } from '~~/server/utils/trace-evidence';
-import { buildZip } from '~~/server/utils/trace-zip';
+import { buildCompressedZip, buildZip } from '~~/server/utils/trace-zip';
 import { sha1Hex } from '~~/server/utils/trace-insights';
 
 const ariaBefore = JSON.stringify([{ role: 'dialog', name: 'Pay', children: [{ role: 'button', name: 'Confirm' }] }]);
@@ -348,14 +348,12 @@ describe('getTraceCallStackFromBlob — sources a 1.63+ trace embeds', () => {
         ],
       ],
     };
-    return buildZip(
-      [
-        { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n'), 'utf8') },
-        { name: 'trace.stacks', data: Buffer.from(JSON.stringify(stacks), 'utf8') },
-        { name: `src/${await sha1Hex(spec)}.ts`, data: Buffer.from('line 1\nawait page.click()\nline 3\n', 'utf8') },
-      ],
-      { compress },
-    );
+    const entries = [
+      { name: 'trace.trace', data: Buffer.from(events.map((e) => JSON.stringify(e)).join('\n'), 'utf8') },
+      { name: 'trace.stacks', data: Buffer.from(JSON.stringify(stacks), 'utf8') },
+      { name: `src/${await sha1Hex(spec)}.ts`, data: Buffer.from('line 1\nawait page.click()\nline 3\n', 'utf8') },
+    ];
+    return compress ? buildCompressedZip(entries) : buildZip(entries);
   }
 
   for (const compress of [false, true]) {
