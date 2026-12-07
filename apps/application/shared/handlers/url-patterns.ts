@@ -15,6 +15,7 @@ import {
 } from '../../server/database/schema';
 import { projectRouteOrigins, runBaseUrls, urlOrigin } from '#shared/graph';
 import type { DrizzleDB } from './db';
+import { readExecutionSteps } from '../../server/utils/execution-steps';
 import { resolveRunEnvironment } from './environments';
 import { notPrivateRun } from '../run-eligibility';
 
@@ -396,13 +397,18 @@ export async function suggestUrlPatterns(db: DrizzleDB, projectId: number): Prom
   const navigated = await Promise.all(
     newestRunsPerEnvironment(withoutBaseUrl, NAVIGATION_RUNS, NAVIGATION_RUNS_PER_ENVIRONMENT).map(async (run) => {
       const cases = await db
-        .select({ steps: testRunsCases.steps })
+        .select({ id: testRunsCases.id })
         .from(testRunsCases)
         .where(eq(testRunsCases.testRunId, run.id))
         .orderBy(asc(testRunsCases.id))
         .limit(NAVIGATION_CASES_PER_RUN);
+      const stepsById = await readExecutionSteps(
+        db,
+        cases.map((c) => c.id),
+      );
       const origins = new Set<string | null>();
-      for (const c of cases) for (const step of stepList(c.steps)) origins.add(urlOrigin(stepNavigationUrl(step)));
+      for (const steps of stepsById.values())
+        for (const step of stepList(steps)) origins.add(urlOrigin(stepNavigationUrl(step)));
       return { environment: runEnvironment(run.environment), origins };
     }),
   );

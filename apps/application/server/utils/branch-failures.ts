@@ -14,6 +14,7 @@ import { flakyResultSql } from '#shared/handlers/test-case-aggregates';
 import { caseHeadline } from '#shared/failure-verdict';
 import { failurePageFirst, isScreenshotFileRow } from '#shared/file-classify';
 import { extractErrorLocation } from './locator-healing';
+import { readExecutionSteps } from './execution-steps';
 import { lastAttempts } from '#shared/status-classify';
 import {
   CI_RUN_ORIGINS,
@@ -305,7 +306,6 @@ interface ExecutionRow {
   clusterTitle: string | null;
   status: string;
   error: string | null;
-  steps: unknown;
   line: number | null;
   duration: number | null;
   isNewRegression: number | null;
@@ -621,7 +621,6 @@ async function failuresOfRuns(
         clusterTitle: failureClusters.title,
         status: testRunsCases.status,
         error: testRunsCases.error,
-        steps: testRunsCases.steps,
         line: testRunsCases.line,
         duration: testRunsCases.duration,
         isNewRegression: testRunsCases.isNewRegression,
@@ -765,6 +764,7 @@ async function failuresOfRuns(
   );
 
   const ids = shown.map((l) => l.executionId);
+  const shownSteps = await readExecutionSteps(db, ids);
   const evidence =
     ids.length > 0
       ? await db
@@ -804,7 +804,7 @@ async function failuresOfRuns(
         file: r.file,
         line: r.line ?? null,
         status: r.status,
-        headline: caseHeadline(r)?.headline ?? null,
+        headline: caseHeadline({ ...r, steps: shownSteps.get(r.executionId) ?? null })?.headline ?? null,
         location: r.error ? extractErrorLocation(r.error) : null,
         message: errorMessage(r.error),
         frames: errorFrames(r.error),

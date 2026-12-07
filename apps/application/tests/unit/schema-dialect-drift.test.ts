@@ -37,9 +37,15 @@ const CANONICAL_TYPES: Record<string, string> = {
   PgJsonb: 'json',
   PgReal: 'float',
   PgDoublePrecision: 'float',
-  // The only PG custom type is intBoolean (schema.pg.ts): a boolean stored in
-  // an integer column, matching SQLite's integer boolean mode.
-  PgCustomColumn: 'boolean',
+};
+
+/** Maps a custom column (`customType`) to a dialect-neutral type token by the SQL type it declares. */
+const CUSTOM_TYPES: Record<string, string> = {
+  // intBoolean (schema.pg.ts): a boolean stored in an integer column, matching SQLite's integer boolean mode.
+  integer: 'boolean',
+  // The steps table's compressed bytes.
+  blob: 'bytes',
+  bytea: 'bytes',
 };
 
 /**
@@ -68,8 +74,10 @@ const KNOWN_DIALECT_DIFFS: Record<string, [string, string]> = {
  * Columns whose default presence differs by dialect, with the reason, as `table.column`. Anything not listed must match.
  */
 const KNOWN_DEFAULT_DIFFS = new Set([
-  // A SQLite integer primary key is the rowid, which Drizzle counts as a default; the row always names its user.
+  // A SQLite integer primary key is the rowid, which Drizzle counts as a default; the row always names its user, and a
+  // steps row its execution.
   'user_two_factor.user_id',
+  'test_runs_case_steps.execution_id',
 ]);
 
 interface ColumnShape {
@@ -94,9 +102,14 @@ interface TableShape {
 
 type AnyTableConfig = ReturnType<typeof sqliteTableConfig> | ReturnType<typeof pgTableConfig>;
 
-function canonicalType(columnType: string): string {
-  const canonical = CANONICAL_TYPES[columnType];
-  if (!canonical) throw new Error(`Unmapped drizzle column type "${columnType}" — add it to CANONICAL_TYPES`);
+function canonicalType(column: { columnType: string; getSQLType(): string }): string {
+  if (column.columnType === 'SQLiteCustomColumn' || column.columnType === 'PgCustomColumn') {
+    const custom = CUSTOM_TYPES[column.getSQLType()];
+    if (!custom) throw new Error(`Unmapped custom column type "${column.getSQLType()}" — add it to CUSTOM_TYPES`);
+    return custom;
+  }
+  const canonical = CANONICAL_TYPES[column.columnType];
+  if (!canonical) throw new Error(`Unmapped drizzle column type "${column.columnType}" — add it to CANONICAL_TYPES`);
   return canonical;
 }
 
@@ -104,7 +117,7 @@ function normalizeTable(config: AnyTableConfig): TableShape {
   const columns: Record<string, ColumnShape> = {};
   for (const column of config.columns) {
     columns[column.name] = {
-      type: canonicalType(column.columnType),
+      type: canonicalType(column),
       notNull: column.notNull,
       primary: column.primary,
       hasDefault: column.hasDefault,

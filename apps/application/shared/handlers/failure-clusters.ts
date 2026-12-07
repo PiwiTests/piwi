@@ -58,6 +58,7 @@ import { clusterFirstFailingDeploy } from './deployed-changes';
 import { mayHaveFlakeSuspects } from './flake-profile';
 import { isCapabilityHidden, isPassiveCapabilityDeclined } from './capabilities';
 import { getLocatorHealing } from '../../server/utils/locator-healing';
+import { readStepsOf } from '../../server/utils/execution-steps';
 import type { LocatorHealingResult } from '#shared/locator-healing.types';
 import {
   patchApplies,
@@ -582,17 +583,18 @@ export async function getFailureCluster(
   // The latest occurrence's stored error and steps also give the page its headline.
   let latestExec: { error: string | null; steps: unknown } | null = null;
   if (latestOccurrence?.id) {
-    const [healing, [execRow]] = await Promise.all([
+    const [healing, [storedExec], latestSteps] = await Promise.all([
       getLocatorHealing(db, latestOccurrence.id).catch(() => null),
       db
         .select({
           error: testRunsCases.error,
-          steps: testRunsCases.steps,
           passedAfterFailure: testRunsCases.passedAfterFailure,
         })
         .from(testRunsCases)
         .where(eq(testRunsCases.id, latestOccurrence.id)),
+      readStepsOf(db, latestOccurrence.id),
     ]);
+    const execRow = storedExec ? { ...storedExec, steps: latestSteps } : undefined;
     latestExec = execRow ?? null;
     healingFacts = await getHealingStepFacts(db, cluster.projectId, healing);
     if (execRow?.error) {

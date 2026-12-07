@@ -73,6 +73,7 @@ import { sanitizeCoverage, type CoverageCapture } from '@piwitests/core/coverage
 import { hideTypedText } from '@piwitests/core/mask';
 import { sanitizeTestOutput } from '@piwitests/core/test-output';
 import { upsertCasePayloads } from '~~/server/utils/case-payloads';
+import { saveBatchSteps } from '~~/server/utils/execution-steps';
 import { int32, int64, storableRunCase, storableRunErrors } from '~~/server/utils/storable-values';
 import { workerLane } from '#shared/worker-lane';
 import { resolveRunBranch } from '~~/server/utils/run-branch';
@@ -710,6 +711,9 @@ export async function persistRunCases(
   const networkRequestBuilders: NetworkRequestBuilder[] = [];
   const rowFingerprints: Array<ErrorFingerprint | null> = [];
   const rowDrops: ExecutionDrops[] = [];
+  // Each row's capped steps, stored in the steps table once the row is stored; and those of the rows already stored.
+  const rowSteps: unknown[] = [];
+  const storedSteps: unknown[] = [];
   const pendingClusters = new Map<string, PendingCluster>();
   const perCaseLocators: Array<{
     caseId: number;
@@ -763,6 +767,7 @@ export async function persistRunCases(
           status: c.status,
           attempts: c.attempts,
         });
+        storedSteps.push(capSteps(c.steps, DEFAULT_INGEST_LIMITS));
         continue;
       }
     }
@@ -831,7 +836,6 @@ export async function persistRunCases(
       attempts: capArray(c.attempts, 30),
       line: int32(c.line),
       column: int32(c.column),
-      steps: cappedSteps,
       stepEvents: hiddenStepEventErrors(capArray(c.stepEvents, DEFAULT_INGEST_LIMITS.stepEvents)),
       slowestStep: typeof c.slowestStep === 'string' ? hideTypedText(c.slowestStep) : null,
       slowestStepDuration: int32(c.slowestStepDuration),
@@ -869,12 +873,16 @@ export async function persistRunCases(
       ...(options.datedFrom ? { createdAt: executionCreatedAt(c.startedAt, options.datedFrom) } : {}),
     });
     rowInputIndices.push(i);
+    rowSteps.push(cappedSteps);
 
     const nrItems = buildNetworkRequestItems(c.networkRequests as Array<Record<string, unknown>> | null | undefined);
     networkRequestBuilders.push({ items: nrItems });
   }
 
+  // A row stored by an earlier request that failed before its steps gets them now.
+  const storedWithSteps = storedRows.map((row, i) => ({ ...row, steps: storedSteps[i] }));
   if (runCasesRows.length === 0) {
+    await saveBatchSteps(db, testRunId, storedWithSteps);
     await settleFinalAttempts(db, testRunId, storedRows, await fillAttemptHistories(db, testRunId, storedRows));
     return [];
   }
@@ -932,6 +940,10 @@ export async function persistRunCases(
       browserName: testRunsCases.browserName,
     }),
   );
+  await saveBatchSteps(db, testRunId, [
+    ...runCasesRows.map((row, i) => ({ ...row, steps: rowSteps[i] })),
+    ...storedWithSteps,
+  ]);
   await uncountClustersOfSkippedRows(db, runCasesRows, insertedCases, countsOccurrences);
   await settleFinalAttempts(db, testRunId, batch, withoutHistory);
 

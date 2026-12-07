@@ -16,24 +16,11 @@
  *
  * Shared by the server ingest path and the demo mirror.
  */
-import {
-  and,
-  count,
-  countDistinct,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  max,
-  ne,
-  or,
-  sql,
-  type SQL,
-} from 'drizzle-orm';
+import { and, count, countDistinct, desc, eq, inArray, isNull, max, ne, or, sql, type SQL } from 'drizzle-orm';
 import { notPrivateRun } from '#shared/run-eligibility';
 import { locatorUsages, projects, testCases, testRuns, testRunsCases } from '../database/schema';
 import { resolveCasePayloadContents } from './case-payloads';
+import { hasStepsSql, readExecutionSteps, readStepsOf } from './execution-steps';
 import { parseStoredLocatorPages } from './locator-pages';
 import { collectOwnOrigins, projectRouteOrigins, runBaseUrls } from '#shared/graph';
 import {
@@ -457,7 +444,7 @@ export async function backfillLocatorUsages(
     .from(testRunsCases)
     .innerJoin(testCases, eq(testCases.id, testRunsCases.testCaseId))
     .innerJoin(testRuns, eq(testRuns.id, testRunsCases.testRunId))
-    .where(and(eq(testCases.projectId, projectId), isNotNull(testRunsCases.steps)))
+    .where(and(eq(testCases.projectId, projectId), hasStepsSql))
     .orderBy(desc(testRunsCases.id))
     .limit(opts.maxExecutions ?? 50_000);
   const refs: ExecutionRef[] = stored.map(({ runBranch, ...ref }) => ({
@@ -493,10 +480,10 @@ export async function backfillLocatorUsages(
   for (let i = 0; i < ids.length; i += 100) {
     const executions = await db
       .select({
+        id: testRunsCases.id,
         testCaseId: testRunsCases.testCaseId,
         browserName: testRunsCases.browserName,
         testRunId: testRunsCases.testRunId,
-        steps: testRunsCases.steps,
         filePath: testCases.filePath,
         locatorPagesPayloadId: testRunsCases.locatorPagesPayloadId,
       })
@@ -508,13 +495,17 @@ export async function backfillLocatorUsages(
       db,
       executions.map((e) => e.locatorPagesPayloadId),
     );
+    const steps = await readExecutionSteps(
+      db,
+      executions.map((e) => e.id),
+    );
     await upsertLocatorUsages(
       db,
       projectId,
       executions.map((e) => ({
         caseId: e.testCaseId,
         browserName: e.browserName,
-        steps: e.steps,
+        steps: steps.get(e.id) ?? null,
         filePath: e.filePath,
         runId: e.testRunId,
         complete: false,
@@ -642,9 +633,8 @@ async function countTestsBy(
  * does not exist.
  */
 export async function getExecutionLocators(db: DrizzleDB, runCaseId: number): Promise<ExecutionLocatorsResult | null> {
-  const [row] = await db
+  const [stored] = await db
     .select({
-      steps: testRunsCases.steps,
       filePath: testCases.filePath,
       projectId: testCases.projectId,
       runMetadata: testRuns.metadata,
@@ -655,7 +645,8 @@ export async function getExecutionLocators(db: DrizzleDB, runCaseId: number): Pr
     .innerJoin(testCases, eq(testCases.id, testRunsCases.testCaseId))
     .innerJoin(testRuns, eq(testRuns.id, testRunsCases.testRunId))
     .where(eq(testRunsCases.id, runCaseId));
-  if (!row) return null;
+  if (!stored) return null;
+  const row = { ...stored, steps: await readStepsOf(db, runCaseId) };
 
   const found = extractStepLocatorUses(row.steps);
   const metadata = row.runMetadata as Record<string, unknown> | null;

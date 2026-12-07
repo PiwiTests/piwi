@@ -93,6 +93,7 @@ import { deleteProjectStarsOn } from './project-stars';
 import { TEST_PRIORITIES } from '@piwitests/core/test-meta';
 
 import type { DrizzleDB } from './db';
+import { deleteStepsOfRuns } from '../../server/utils/execution-steps';
 import {
   detectTimeoutOpportunity,
   hasSlowMark,
@@ -1181,6 +1182,7 @@ export async function deleteProjectData(
       .where(inArray(testRunsCases.testRunId, batch));
     await db.delete(files).where(inArray(files.testRunsCaseId, batchCaseIds));
     await db.delete(files).where(inArray(files.testRunId, batch));
+    await deleteStepsOfRuns(db, batch);
     await db.delete(testRunsCases).where(inArray(testRunsCases.testRunId, batch));
     await db.delete(testRuns).where(inArray(testRuns.id, batch));
     onProgress?.({ phase: 'runs', totalRuns, runsDeleted: i + batch.length });

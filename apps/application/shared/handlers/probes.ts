@@ -21,6 +21,7 @@ import {
   testRunsCases,
 } from '../../server/database/schema';
 import type { DrizzleDB } from './db';
+import { readExecutionSteps } from '../../server/utils/execution-steps';
 import { routeKeyWithoutQuery } from '../graph';
 import { eligibleExecutionSql, eligibleRunSql } from '../run-eligibility';
 import { detectNotHandled, rankFinding, upsertScenarioGaps, type ResilienceSignal } from './scenario-gaps';
@@ -302,8 +303,8 @@ export async function loadTestBodyChangedAt(db: DrizzleDB, testCaseIds: number[]
     const ranked = db.$with('ranked').as(
       db
         .select({
+          id: testRunsCases.id,
           testCaseId: testRunsCases.testCaseId,
-          steps: testRunsCases.steps,
           createdAt: testRunsCases.createdAt,
           rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${testRunsCases.testCaseId} ORDER BY ${testRunsCases.createdAt} DESC, ${testRunsCases.id} DESC)`.as(
             'rn',
@@ -321,16 +322,21 @@ export async function loadTestBodyChangedAt(db: DrizzleDB, testCaseIds: number[]
     );
     const rows = await db
       .with(ranked)
-      .select({ testCaseId: ranked.testCaseId, steps: ranked.steps, createdAt: ranked.createdAt, rn: ranked.rn })
+      .select({ id: ranked.id, testCaseId: ranked.testCaseId, createdAt: ranked.createdAt, rn: ranked.rn })
       .from(ranked)
       .where(sql`${ranked.rn} <= ${BODY_HISTORY_EXECUTIONS}`);
+    const stepsById = await readExecutionSteps(
+      db,
+      rows.map((r) => r.id),
+    );
 
     // Newest first within each test.
     rows.sort((a, b) => Number(a.rn) - Number(b.rn));
     const byTest = new Map<number, Array<{ steps: unknown; createdAt: unknown }>>();
     for (const row of rows) {
       const list = byTest.get(row.testCaseId) ?? [];
-      list.push({ steps: typeof row.steps === 'string' ? safeJson(row.steps) : row.steps, createdAt: row.createdAt });
+      const steps = stepsById.get(row.id) ?? null;
+      list.push({ steps: typeof steps === 'string' ? safeJson(steps) : steps, createdAt: row.createdAt });
       byTest.set(row.testCaseId, list);
     }
     for (const [testCaseId, executions] of byTest) {

@@ -6,6 +6,7 @@
 import { eq, sql } from 'drizzle-orm';
 import { testRuns, testCases, testRunsCases, projects, files } from '../../server/database/schema';
 import type { DrizzleDB } from './db';
+import { readExecutionSteps } from '../../server/utils/execution-steps';
 import type {
   PerfettoExecution,
   PerfettoRunInput,
@@ -25,7 +26,6 @@ const EXECUTION_COLUMNS = {
   retries: testRunsCases.retries,
   line: testRunsCases.line,
   column: testRunsCases.column,
-  steps: testRunsCases.steps,
   stepEvents: testRunsCases.stepEvents,
   workerIndex: testRunsCases.workerIndex,
   parallelIndex: testRunsCases.parallelIndex,
@@ -37,6 +37,15 @@ const EXECUTION_COLUMNS = {
   title: testCases.title,
   filePath: testCases.filePath,
 };
+
+/** The rows with their steps, read through the steps table. */
+async function withSteps(db: DrizzleDB, rows: Array<Omit<ExecutionRow, 'steps'>>): Promise<ExecutionRow[]> {
+  const steps = await readExecutionSteps(
+    db,
+    rows.map((r) => r.id),
+  );
+  return rows.map((r) => ({ ...r, steps: steps.get(r.id) ?? null }));
+}
 
 type ExecutionRow = {
   id: number;
@@ -107,11 +116,14 @@ export async function collectRunPerfetto(db: DrizzleDB, runId: number): Promise<
   const run = await loadRun(db, runId);
   if (!run) return null;
 
-  const rows = (await db
-    .select(EXECUTION_COLUMNS)
-    .from(testRunsCases)
-    .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
-    .where(eq(testRunsCases.testRunId, runId))) as ExecutionRow[];
+  const rows = await withSteps(
+    db,
+    (await db
+      .select(EXECUTION_COLUMNS)
+      .from(testRunsCases)
+      .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
+      .where(eq(testRunsCases.testRunId, runId))) as Array<Omit<ExecutionRow, 'steps'>>,
+  );
 
   const { setupSteps, ...runMeta } = run;
   return {
@@ -123,11 +135,14 @@ export async function collectRunPerfetto(db: DrizzleDB, runId: number): Promise<
 
 /** One execution, with its attachments, as a single-execution run input. */
 export async function collectExecutionPerfetto(db: DrizzleDB, executionId: number): Promise<PerfettoRunInput | null> {
-  const [row] = (await db
-    .select(EXECUTION_COLUMNS)
-    .from(testRunsCases)
-    .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
-    .where(eq(testRunsCases.id, executionId))) as ExecutionRow[];
+  const [row] = await withSteps(
+    db,
+    (await db
+      .select(EXECUTION_COLUMNS)
+      .from(testRunsCases)
+      .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
+      .where(eq(testRunsCases.id, executionId))) as Array<Omit<ExecutionRow, 'steps'>>,
+  );
   if (!row) return null;
 
   const run = await loadRun(db, row.testRunId);

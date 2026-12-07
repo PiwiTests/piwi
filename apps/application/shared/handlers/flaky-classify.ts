@@ -18,6 +18,7 @@ import { getAttemptDiff } from './test-cases';
 import { notLabRun } from './probes';
 import { isOrderDependent } from './coverage-insights';
 import type { DrizzleDB } from './db';
+import { readExecutionSteps } from '../../server/utils/execution-steps';
 import { flakyResultSql } from './test-case-aggregates';
 
 /** How many recent flaky executions to diff for the attempt-diff network vote. */
@@ -72,7 +73,6 @@ async function classifyFromRecentAttempts(db: DrizzleDB, testCaseId: number, ord
         id: testRunsCases.id,
         status: testRunsCases.status,
         error: testRunsCases.error,
-        steps: testRunsCases.steps,
         browser: testRunsCases.browser,
         coveragePayloadId: testRunsCases.coveragePayloadId,
         runId: testRunsCases.testRunId,
@@ -99,9 +99,17 @@ async function classifyFromRecentAttempts(db: DrizzleDB, testCaseId: number, ord
   const stepNames: string[] = [];
   const browserDistribution: Record<string, BrowserOutcomes> = {};
 
+  const failureSteps = await readExecutionSteps(
+    db,
+    recentFailures.map((r) => r.id),
+  );
   for (const row of recentFailures) {
     if (row.error) errorMessages.push(row.error);
-    const steps = row.steps as Array<{ title: string; category: string; duration: number }> | null;
+    const steps = (failureSteps.get(row.id) ?? null) as Array<{
+      title: string;
+      category: string;
+      duration: number;
+    }> | null;
     if (steps) {
       for (const s of steps) {
         stepNames.push(s.title);

@@ -19,6 +19,7 @@ import { and, asc, eq, gt, isNull, ne } from 'drizzle-orm';
 import { resolveBrowserName } from '../browser-name';
 import { testRuns, testRunsCases, testCases, files, networkRequests } from '../../server/database/schema';
 import type { DrizzleDB } from './db';
+import { deleteStepsOfRuns } from '../../server/utils/execution-steps';
 import type { ImportedRunCase, ParsedBlobReport } from '../../server/utils/blob-report';
 import { saveEnvironmentSnapshots } from './environment-snapshots';
 import { resolveSpecPath, type ParsedTraceImport } from '../../server/utils/trace-import';
@@ -621,6 +622,7 @@ async function discardImportedRun(
     const linked = await db.select({ blobId: files.blobId }).from(files).where(eq(files.testRunId, runId));
     await db.delete(files).where(eq(files.testRunId, runId));
     await db.delete(networkRequests).where(eq(networkRequests.testRunId, runId));
+    await deleteStepsOfRuns(db, [runId]);
     await db.delete(testRunsCases).where(eq(testRunsCases.testRunId, runId));
     await db.delete(testRuns).where(eq(testRuns.id, runId));
     const blobIds = [...new Set([...input.stagedBlobIds, ...linked.map((row) => row.blobId)])].filter(
