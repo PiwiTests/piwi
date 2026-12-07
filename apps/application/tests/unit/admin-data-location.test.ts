@@ -14,7 +14,8 @@ import type { StorageAdapter } from '../../server/storage/types';
 
 const state = vi.hoisted(() => ({ storage: null as StorageAdapter | null }));
 vi.mock('../../server/storage', () => ({ getStorage: () => state.storage }));
-vi.mock('../../server/database', () => ({ getDatabase: async () => null }));
+// The database's file and free pages are read on SQLite alone (`tests/unit/database-space.test.ts`).
+vi.mock('../../server/database', () => ({ getDatabase: async () => null, getDialect: () => 'postgres' }));
 vi.mock('../../server/utils/auth', () => ({ requireAuth: async () => ({}) }));
 vi.mock('#shared/handlers/admin-storage', () => ({ getStorageAnalysis: async () => ({ trackedTotal: 7 }) }));
 vi.mock('#shared/handlers/admin', () => ({ getAdminStats: async () => ({ projects: 2 }) }));

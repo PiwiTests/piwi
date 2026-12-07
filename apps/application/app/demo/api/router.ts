@@ -555,7 +555,7 @@ import {
   apiListAssistantNudgeDismissals,
   apiUndoAssistantNudgeDismissal,
 } from './assistant-nudges';
-import { apiGetAdminActivity, apiGetAdminStats, apiGetStorageAnalysis } from './admin';
+import { apiCompactDatabase, apiGetAdminActivity, apiGetAdminStats, apiGetStorageAnalysis } from './admin';
 import { apiListProjectStars, apiStarProject, apiUnstarProject } from './project-stars';
 import { demoHttpError } from './http-error';
 import {
@@ -5094,6 +5094,12 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/admin\/storage$/,
     permission: 'storage:manage',
     handler: () => apiGetStorageAnalysis(),
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/admin\/database\/compact$/,
+    permission: 'storage:manage',
+    handler: () => apiCompactDatabase(),
   },
   {
     method: 'DELETE',

@@ -161,16 +161,58 @@ function backfillAttemptHistories(): void {
  * Hide each credential's shape in the test errors stored before ingest hid
  * them (`hideSecretShapesInStoredErrorsOnce`): the executions' errors, their
  * steps' and hooks' errors, the runs' errors. Once per instance, without
- * blocking startup; an interrupted pass resumes at the next start.
+ * blocking startup; an interrupted pass resumes at the next start. Resolves to whether it has finished.
  */
-function hideSecretsInStoredErrors(): void {
-  void (async () => {
+function hideSecretsInStoredErrors(): Promise<boolean> {
+  return (async () => {
     try {
       const { hideSecretShapesInStoredErrorsOnce } = await import('../utils/error-secrets-backfill');
       const hidden = await hideSecretShapesInStoredErrorsOnce(db as any);
       if (hidden) console.log(`[Database] Credentials hidden in ${hidden} stored error(s)`);
+      return true;
     } catch (err) {
       console.error('[Database] Hiding credentials in stored errors failed:', err);
+      return false;
+    }
+  })();
+}
+
+/**
+ * Move the steps stored inline in `test_runs_cases` to their own table, compressed (`moveInlineStepsOnce`), once the
+ * pass hiding credentials in them (`after`) has finished, then give the freed pages back (`reclaimSpace`): that pass
+ * reads the inline column alone. SQLite only: PostgreSQL keeps its stored steps inline. Once per instance, without
+ * blocking startup; a move that pass's failure holds back, the instance turning read-only stops or a restart
+ * interrupts resumes at the next start.
+ */
+function moveInlineSteps(after: Promise<boolean>): void {
+  if (getDialect() !== 'sqlite') return;
+  void (async () => {
+    if (!(await after)) return;
+    try {
+      const { moveInlineStepsOnce } = await import('../utils/execution-steps');
+      const { isReadOnly } = await import('../utils/operator-limits');
+      const started = Date.now();
+      let logged = started;
+      const move = await moveInlineStepsOnce(db as any, {
+        stopWhen: isReadOnly,
+        onBatch: (count) => {
+          if (Date.now() - logged < 30_000) return;
+          logged = Date.now();
+          console.log(`[Database] Moving the stored steps: ${count} execution(s) so far`);
+        },
+      });
+      if (!move?.moved) return;
+      const seconds = Math.round((Date.now() - started) / 1000);
+      console.log(
+        `[Database] Moved the stored steps of ${move.moved} execution(s) to their own table in ${seconds} s` +
+          (move.finished ? '' : '; the instance is read-only, the next start moves the rest'),
+      );
+      if (!move.finished) return;
+      const { reclaimSpace } = await import('../utils/retention');
+      const reclaimed = await reclaimSpace(db as any);
+      console.log(`[Database] Space reclaimed after the move: ${reclaimed.note}`);
+    } catch (err) {
+      console.error('[Database] Moving the stored steps failed:', err);
     }
   })();
 }
@@ -327,7 +369,7 @@ async function runStartupPasses(target: DB): Promise<void> {
   backfillAnalyticsRollups();
   backfillAttemptHistories();
   backfillRunEnvironmentIds();
-  hideSecretsInStoredErrors();
+  moveInlineSteps(hideSecretsInStoredErrors());
 }
 
 /** The startup passes a read-only start left for the first request once the instance is writable. */

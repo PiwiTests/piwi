@@ -11,9 +11,10 @@
  *
  * Shared by the server and the demo mirror.
  */
-import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, lt, sql } from 'drizzle-orm';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { testRunsCases, testRunsCaseSteps } from '../database/schema';
+import { getAppSetting, setAppSetting } from './app-settings';
 import { runCaseKey, type RunCaseKey } from './inserted-run-cases';
 
 /** What an execution's steps hold once decoded: the JSON the reporter sent, capped at ingest, or null. */
@@ -24,6 +25,11 @@ const WRITE_BATCH_SIZE = 200;
 /** Each open gzip stream holds about 256 KB of zlib state, so a batch is encoded this many at a time. */
 const ENCODE_CONCURRENCY = 8;
 const DECODE_CONCURRENCY = 16;
+/** Milliseconds between two batches of the move, so requests and ingests take the write lock in between. */
+const MOVE_PAUSE_MS = 5;
+
+/** The app setting holding the date the move of the inline steps finished. */
+export const INLINE_STEPS_MOVED_SETTING = 'execution_steps_moved_at';
 
 function* batches<T>(items: readonly T[], size: number): Generator<T[]> {
   for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size);
@@ -48,10 +54,15 @@ function isGzip(bytes: Uint8Array): boolean {
   return bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
 }
 
-/** An execution's steps as the steps table stores them: their JSON text, gzip-compressed. */
-export async function encodeSteps(steps: unknown): Promise<Uint8Array> {
-  const stream = new Blob([JSON.stringify(steps)]).stream().pipeThrough(new CompressionStream('gzip'));
+/** JSON text as the steps table stores it: gzip-compressed. */
+async function encodeText(json: string): Promise<Uint8Array> {
+  const stream = new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** An execution's steps as the steps table stores them: their JSON text, gzip-compressed. */
+export function encodeSteps(steps: unknown): Promise<Uint8Array> {
+  return encodeText(JSON.stringify(steps));
 }
 
 /** The steps a row of the steps table holds. */
@@ -198,4 +209,72 @@ export async function deleteStepsOfRuns(db: DrizzleDB, runIds: readonly number[]
         ),
       );
   }
+}
+
+/** How a move of the inline steps went: the executions it moved, and whether none is left inline. */
+export interface InlineStepsMove {
+  moved: number;
+  finished: boolean;
+}
+
+/**
+ * Moves the steps stored in the inline column to the steps table, newest executions first, one batch at a time. A
+ * batch is compressed outside any transaction; one short transaction then clears the inline values still there and
+ * stores a row for each execution it cleared, keeping a row the steps table already has, which wins over the inline
+ * value for every reader. An execution deleted meanwhile is skipped. The work left is in the data itself (an inline
+ * value that is not null has not moved), so a move cut short, or stopped by `stopWhen` before a batch, resumes where
+ * it stopped.
+ */
+export async function moveInlineSteps(
+  db: DrizzleDB,
+  options: { pauseMs?: number; onBatch?: (moved: number) => void; stopWhen?: () => boolean } = {},
+): Promise<InlineStepsMove> {
+  const pauseMs = options.pauseMs ?? MOVE_PAUSE_MS;
+  let cursor = Number.MAX_SAFE_INTEGER;
+  let moved = 0;
+  for (;;) {
+    if (options.stopWhen?.()) return { moved, finished: false };
+    // The null check reads the record's header, not the overflow pages holding the value.
+    const rows = await db
+      .select({ id: testRunsCases.id, json: sql<unknown>`${testRunsCases.steps}` })
+      .from(testRunsCases)
+      .where(and(lt(testRunsCases.id, cursor), sql`${testRunsCases.steps} IS NOT NULL`))
+      .orderBy(desc(testRunsCases.id))
+      .limit(WRITE_BATCH_SIZE);
+    if (rows.length === 0) return { moved, finished: true };
+    cursor = rows[rows.length - 1]!.id;
+    const packed = await mapLimited(rows, ENCODE_CONCURRENCY, (row) =>
+      encodeText(typeof row.json === 'string' ? row.json : JSON.stringify(row.json)),
+    );
+    const packedById = new Map(rows.map((row, i) => [row.id, packed[i]!]));
+    moved += await db.transaction(async (tx) => {
+      const cleared = await tx
+        .update(testRunsCases)
+        .set({ steps: null })
+        .where(and(inArray(testRunsCases.id, [...packedById.keys()]), sql`${testRunsCases.steps} IS NOT NULL`))
+        .returning({ id: testRunsCases.id });
+      if (cleared.length === 0) return 0;
+      await tx
+        .insert(testRunsCaseSteps)
+        .values(cleared.map(({ id }) => ({ executionId: id, steps: packedById.get(id)! })))
+        .onConflictDoNothing();
+      return cleared.length;
+    });
+    options.onBatch?.(moved);
+    await new Promise((resolve) => setTimeout(resolve, pauseMs));
+  }
+}
+
+/**
+ * {@link moveInlineSteps}, once per database: {@link INLINE_STEPS_MOVED_SETTING} records the date it finished, and a
+ * call after it moves nothing. Returns null when it had already finished.
+ */
+export async function moveInlineStepsOnce(
+  db: DrizzleDB,
+  options: Parameters<typeof moveInlineSteps>[1] = {},
+): Promise<InlineStepsMove | null> {
+  if (await getAppSetting(db, INLINE_STEPS_MOVED_SETTING)) return null;
+  const move = await moveInlineSteps(db, options);
+  if (move.finished) await setAppSetting(db, INLINE_STEPS_MOVED_SETTING, new Date().toISOString());
+  return move;
 }

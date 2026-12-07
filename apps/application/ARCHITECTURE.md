@@ -116,7 +116,8 @@ Each table's comment in `schema.sqlite.ts` says what a row is.
 - **`test_runs_case_steps`**: an execution's recorded steps, their JSON text gzip-compressed, one row per execution
   with steps (`execution_id`, deleted with it). They stay out of `test_runs_cases`, whose other columns SQLite would
   otherwise read past them. Executions stored before the table keep their steps in `test_runs_cases.steps`, which
-  ingest no longer writes; `server/utils/execution-steps.ts` reads either ([steps-table.md](../../proposals/steps-table.md)).
+  ingest no longer writes and a startup pass moves to the table on SQLite (`moveInlineStepsOnce`, then
+  `reclaimSpace`); `server/utils/execution-steps.ts` reads either ([steps-table.md](../../adr/steps-table.md)).
 - **`locator_snapshots`**: one row per locator call site (`test_case_id` + `location`), upserted on each run with the
   latest element attributes and the ranked alternatives computed in advance. Unique index on
   `(test_case_id, location)`; the `last_seen_run_id` foreign key is `ON DELETE set null`.

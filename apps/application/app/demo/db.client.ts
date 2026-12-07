@@ -21,6 +21,7 @@ import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import * as schema from '~~/server/database/schema.sqlite';
 import { backfillUnindexedProjects } from '~~/server/utils/locator-usages';
 import { getAppSetting, setAppSetting } from '~~/server/utils/app-settings';
+import { moveInlineStepsOnce } from '~~/server/utils/execution-steps';
 import { backfillDailyRollups, ROLLUPS_BACKFILLED_SETTING } from '#shared/handlers/analytics/rollups';
 import { seedDemoReports } from './report-seed';
 import { pruneSupersededReports, storeCommitTotals } from '~~/server/utils/coverage-totals';
@@ -297,6 +298,13 @@ async function initialize(): Promise<void> {
       }
     },
     { schema },
+  );
+
+  // The seed stores the steps inline, as an instance stored them before their
+  // table existed; the server moves them at startup, the demo when its
+  // database opens, before anything else reads them.
+  await moveInlineStepsOnce(drizzleDb as any).catch((e) =>
+    console.warn('[Demo DB] could not move the stored steps', e),
   );
 
   // The server builds each project's locator index from its stored runs at

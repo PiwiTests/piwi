@@ -1902,6 +1902,24 @@ export interface StorageAnalysis extends StorageAnalysisData {
   quota: StorageQuotaState | null;
   /** The limits that apply, each with where it comes from: its variable, the operator or the default. */
   limits: InstanceLimits;
+  /** The SQLite database's size and free pages; null on PostgreSQL and in the demo. */
+  database: DatabaseSpace | null;
+}
+
+/** A SQLite database's size and the part of it that holds no data. */
+export interface DatabaseSpace {
+  /** The bytes of the database's pages: the file's size once its write-ahead log is checkpointed. */
+  fileBytes: number;
+  /** The bytes of the pages that hold no data, which a full `VACUUM` gives back to the filesystem. */
+  freeBytes: number;
+  /** How the database gives free pages back by itself: never, at each commit, or in steps (`reclaimSpace`). */
+  autoVacuum: 'none' | 'full' | 'incremental';
+}
+
+/** Returned by POST /api/admin/database/compact: the database once compacted, and the bytes it gave back. */
+export interface DatabaseCompaction {
+  freedBytes: number;
+  database: DatabaseSpace;
 }
 
 // ============================================================================
