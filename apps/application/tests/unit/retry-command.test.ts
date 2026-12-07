@@ -8,13 +8,16 @@ import {
   buildRerunCommand,
   buildRetryCommand,
   buildRetryArgs,
-  buildTitleGrepFlag,
   commandSpec,
+  fullTitlePattern,
   isSpecFilter,
   isTitleFilter,
   quoteShellArg,
   retryOptionFlags,
   retryProjects,
+  sharedLineKeys,
+  specTitlePattern,
+  type RetryCase,
 } from '#shared/retry-command';
 import { splitRerunArgs } from '@piwitests/core/rerun-args';
 
@@ -107,25 +110,36 @@ test('no project name', () => {
   expect(cmd).not.toContain('--project=');
 });
 
-describe('buildTitleGrepFlag', () => {
+/** The ` -g` flag of a re-run of tests no file path names: their titles alone. */
+function titleFlag(titles: string[]): string {
+  return buildRerunCommand(titles.map((title) => ({ filePath: '', title, line: null }))).replace(
+    /^npx playwright test/,
+    '',
+  );
+}
+
+/** The string Playwright greps for a test: its project, its spec's path, each describe title and tags, then its title. */
+function grepped(file: string, describes: string[], title: string, project = 'chromium'): string {
+  return ['', project, file, ...describes, title].join(' ');
+}
+
+describe('the title flag', () => {
   test('no titles, no flag', () => {
-    expect(buildTitleGrepFlag([])).toBe('');
+    expect(titleFlag([])).toBe('');
   });
 
   test('joins plain titles with an alternation', () => {
-    expect(buildTitleGrepFlag(['should login', 'should logout'])).toBe(' -g "should login|should logout"');
+    expect(titleFlag(['should login', 'should logout'])).toBe(' -g "should login|should logout"');
   });
 
   test('escapes regex metacharacters in each title', () => {
-    expect(buildTitleGrepFlag(['click .button (plus?)', 'list [a] + *b'])).toBe(
+    expect(titleFlag(['click .button (plus?)', 'list [a] + *b'])).toBe(
       ' -g "click \\.button \\(plus\\?\\)|list \\[a\\] \\+ \\*b"',
     );
   });
 
   test('matches a character any shell would expand as `.`, so none reaches the shell', () => {
-    expect(buildTitleGrepFlag(['say "hi"', 'cost `5` $x', 'a\\b %PATH% !x'])).toBe(
-      ' -g "say .hi.|cost .5. .x|a.b .PATH. .x"',
-    );
+    expect(titleFlag(['say "hi"', 'cost `5` $x', 'a\\b %PATH% !x'])).toBe(' -g "say .hi.|cost .5. .x|a.b .PATH. .x"');
   });
 
   describe.skipIf(process.platform === 'win32')('through a POSIX shell', () => {
@@ -143,7 +157,7 @@ describe('buildTitleGrepFlag', () => {
     }
 
     test.each(titles)('the shell hands Playwright a regex that matches %s', (title) => {
-      const flag = buildTitleGrepFlag([title]);
+      const flag = titleFlag([title]);
       const [name, pattern] = shellArguments(flag);
       expect(name).toBe('-g');
       // The shell passes the pattern through unchanged: nothing in it expands.
@@ -154,7 +168,7 @@ describe('buildTitleGrepFlag', () => {
     test.each(titles.filter((t) => !/[$`"\\%!]/.test(t)))(
       'a title without shell characters matches only %s',
       (title) => {
-        const [, pattern] = shellArguments(buildTitleGrepFlag([title]));
+        const [, pattern] = shellArguments(titleFlag([title]));
         expect(new RegExp(pattern!).test(title.replace(/[^A-Za-z0-9 ]/, 'Z'))).toBe(false);
       },
     );
@@ -163,7 +177,7 @@ describe('buildTitleGrepFlag', () => {
       const dir = mkdtempSync(join(tmpdir(), 'piwi-retry-'));
       const marker = join(dir, 'pwned');
       const title = `checkout $(touch ${marker}) \`touch ${marker}\` works`;
-      shellArguments(buildTitleGrepFlag([title]));
+      shellArguments(titleFlag([title]));
       const cmd = buildRetryCommand(
         [
           { filePath: `tests/$(touch ${marker}).spec.ts`, title, line: 3, projectName: `p$(touch ${marker})` },
@@ -181,7 +195,7 @@ describe('buildTitleGrepFlag', () => {
     });
 
     test('a dot, a star and a bracket in a title match only themselves', () => {
-      const [, pattern] = shellArguments(buildTitleGrepFlag(['v1.2 [a]*']));
+      const [, pattern] = shellArguments(titleFlag(['v1.2 [a]*']));
       const regex = new RegExp(pattern!);
       expect(regex.test('v1.2 [a]*')).toBe(true);
       expect(regex.test('v1X2 [a]*')).toBe(false);
@@ -189,11 +203,82 @@ describe('buildTitleGrepFlag', () => {
     });
 
     test('several titles become one alternation that matches each of them', () => {
-      const [, pattern] = shellArguments(buildTitleGrepFlag(titles));
+      const [, pattern] = shellArguments(titleFlag(titles));
       const regex = new RegExp(pattern!);
       for (const title of titles) expect(regex.test(title)).toBe(true);
       expect(regex.test('an unrelated title')).toBe(false);
     });
+  });
+});
+
+describe('the copies of a test a loop declares in several describe blocks', () => {
+  const copies: RetryCase[] = [
+    { filePath: 'tests/presets.spec.ts', title: 'sorts the table', line: 12, suitePath: ['Report (A)'] },
+    { filePath: 'tests/presets.spec.ts', title: 'sorts the table', line: 12, suitePath: ['Report (B)'] },
+  ];
+
+  test('a full title is the describe titles, then the title, with the tags between them let through', () => {
+    expect(fullTitlePattern(copies[1]!)).toBe('Report \\(B\\) .*sorts the table');
+    expect(specTitlePattern(copies[1]!)).toBe('presets\\.spec\\.ts .*Report \\(B\\) .*sorts the table');
+    const regex = new RegExp(specTitlePattern(copies[1]!), 'i');
+    expect(regex.test(grepped('tests/presets.spec.ts', ['Report (B) @nightly'], 'sorts the table @slow'))).toBe(true);
+    expect(regex.test(grepped('tests\\presets.spec.ts', ['Report (B)'], 'sorts the table'))).toBe(true);
+    expect(regex.test(grepped('tests/presets.spec.ts', ['Report (A)'], 'sorts the table'))).toBe(false);
+    expect(regex.test(grepped('tests/other.spec.ts', ['Report (B)'], 'sorts the table'))).toBe(false);
+  });
+
+  test('a line two tests of a run share is found, in its Playwright project alone', () => {
+    const keys = sharedLineKeys([
+      ...copies,
+      { filePath: 'tests/presets.spec.ts', title: 'pays', line: 30, suitePath: null },
+      { ...copies[0]!, line: 40, projectName: 'chromium' },
+      { ...copies[1]!, line: 40, projectName: 'firefox' },
+      { ...copies[0]!, line: 50 },
+      { ...copies[0]!, line: 50, suitePath: ['Report (A)'] },
+    ]);
+    expect([...keys]).toEqual(['tests/presets.spec.ts:12\x00']);
+  });
+
+  test('a command naming them by their line adds their full titles once one shares it', () => {
+    expect(buildRetryCommand([{ ...copies[1]!, sharedLine: true }])).toBe(
+      'npx playwright test "/tests/presets.spec.ts:12" -g "presets\\.spec\\.ts .*Report \\(B\\) .*sorts the table"',
+    );
+    expect(buildRetryCommand([copies[1]!])).toBe('npx playwright test "/tests/presets.spec.ts:12"');
+    // A case whose title names no test would be left out by the flag: the lines run whole.
+    expect(
+      buildRetryCommand([
+        { ...copies[1]!, sharedLine: true },
+        { filePath: 'tests/b.spec.ts', title: '$', line: 3 },
+      ]),
+    ).toBe('npx playwright test "/tests/presets.spec.ts:12" "/tests/b.spec.ts:3"');
+  });
+
+  test('a command naming them by title, or re-running them where their lines moved, names each by its full title', () => {
+    expect(buildRetryCommand(copies, { mode: 'grep' })).toBe(
+      'npx playwright test --grep "(Report \\(A\\) .*sorts the table|Report \\(B\\) .*sorts the table)"',
+    );
+    expect(buildRerunCommand([copies[1]!])).toBe(
+      'npx playwright test "/tests/presets.spec.ts" -g "presets\\.spec\\.ts .*Report \\(B\\) .*sorts the table"',
+    );
+  });
+
+  test.skipIf(process.platform === 'win32')('the shell hands Playwright the full title unchanged', () => {
+    const command = buildRetryCommand([
+      {
+        filePath: 'tests/a.spec.ts',
+        title: 'pays $5',
+        line: 3,
+        suitePath: ['Cart `x`', 'Guest "1"'],
+        sharedLine: true,
+      },
+    ]);
+    const out = execFileSync('sh', ['-c', `printf '%s\\n' ${command.replace(/^npx playwright test /, '')}`], {
+      encoding: 'utf8',
+    });
+    const [, flag, pattern] = out.split('\n');
+    expect(flag).toBe('-g');
+    expect(new RegExp(pattern!, 'i').test(grepped('tests/a.spec.ts', ['Cart `x`', 'Guest "1"'], 'pays $5'))).toBe(true);
+    expect(new RegExp(pattern!, 'i').test(grepped('tests/a.spec.ts', ['Cart `x`'], 'pays $5'))).toBe(false);
   });
 });
 
@@ -376,7 +461,15 @@ describe('a test left out of a retry', () => {
     expect(buildRetryCommand([{ filePath: '', title: '  ', line: null, projectName: null }], { mode: 'grep' })).toBe(
       '',
     );
-    expect(buildTitleGrepFlag([' ', 'pays'])).toBe(' -g "pays"');
+    expect(
+      buildRetryCommand(
+        [
+          { filePath: 'a.spec.ts', title: ' ', line: 1 },
+          { filePath: 'a.spec.ts', title: 'pays', line: 2 },
+        ],
+        { mode: 'grep' },
+      ),
+    ).toBe('npx playwright test --grep "pays"');
   });
 });
 
@@ -388,7 +481,15 @@ describe('a filter that matches more than it names', () => {
     expect(
       buildRetryCommand([{ filePath: 'a.spec.ts', title: '$', line: 1, projectName: null }], { mode: 'grep' }),
     ).toBe('');
-    expect(buildTitleGrepFlag(['!!', 'pays'])).toBe(' -g "pays"');
+    expect(
+      buildRetryCommand(
+        [
+          { filePath: 'a.spec.ts', title: '!!', line: 1 },
+          { filePath: 'a.spec.ts', title: 'pays', line: 2 },
+        ],
+        { mode: 'grep' },
+      ),
+    ).toBe('npx playwright test --grep "pays"');
   });
 
   test('a path made only of `.` and `/` is left out, with or without a line', () => {
@@ -450,7 +551,9 @@ describe('a spec named from a folder’s start', () => {
     ];
     expect(buildRetryCommand(cases)).toBe('npx playwright test "/tests/a.spec.ts:3"');
     expect(buildRetryArgs(cases)).toBe('"/tests/a.spec.ts:3"');
-    expect(buildRerunCommand(cases)).toBe('npx playwright test "/tests/a.spec.ts" -g "x|y"');
+    expect(buildRerunCommand(cases)).toBe(
+      'npx playwright test "/tests/a.spec.ts" -g "a\\.spec\\.ts .*x|a\\.spec\\.ts .*y"',
+    );
   });
 
   test('is written once, and never before a path that starts at a root', () => {

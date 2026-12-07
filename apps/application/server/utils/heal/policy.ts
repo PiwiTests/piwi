@@ -25,6 +25,7 @@ import { refreshOpenHealActions } from './pr-state';
 import { listOutcomes } from '../outcomes';
 import { recordHealBranchRun } from './branch-runs';
 import { buildRerunPlan } from '#shared/retry-command';
+import { splitSuitePath } from '#shared/utils/suites';
 import { commandWithRunVariables, type RunVariable } from '#shared/run-variables';
 import { readProjectRunVariables } from '#shared/handlers/run-variables';
 import {
@@ -59,6 +60,8 @@ export interface HealCandidateRow {
   executionId: number;
   testCaseId: number;
   title: string;
+  /** The `describe` titles around the test, outermost first. */
+  suitePath?: string[] | null;
   filePath: string;
   clusterId: number | null;
   owner: string | null;
@@ -177,7 +180,7 @@ function buildVerify(
   const cases = edits
     .map((e) => byExecution.get(e.executionId))
     .filter((r): r is HealCandidateRow => !!r)
-    .map((r) => ({ filePath: r.filePath, title: r.title }));
+    .map((r) => ({ filePath: r.filePath, title: r.title, suitePath: r.suitePath }));
   if (cases.length === 0) return { verifyCommand: '' };
   const plan = buildRerunPlan(cases);
   const command = commandWithRunVariables(plan.command, runVariables, 'bash');
@@ -261,6 +264,7 @@ export async function maybeEnqueueHealAction(db: DbClient, runId: number): Promi
         testCaseId: testRunsCases.testCaseId,
         status: testRunsCases.status,
         title: testCases.title,
+        suitePath: testCases.suitePath,
         filePath: testCases.filePath,
         clusterId: testRunsCases.failureClusterId,
         owner: testCases.owner,
@@ -274,6 +278,7 @@ export async function maybeEnqueueHealAction(db: DbClient, runId: number): Promi
       executionId: r.executionId,
       testCaseId: r.testCaseId,
       title: r.title,
+      suitePath: splitSuitePath(r.suitePath),
       filePath: r.filePath,
       clusterId: r.clusterId,
       owner: r.owner,

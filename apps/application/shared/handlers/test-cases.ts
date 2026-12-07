@@ -37,6 +37,7 @@ import { finalAttemptSql, recentFlakySql, testCaseAggregates } from './test-case
 import { buildFailureTimeline, type FailureTimeline, type TimelineTrace } from '../failure-timeline';
 import { timelineResources, type TimelineResources } from '../timeline-resources';
 import { readResourceReport } from './resource-reports';
+import { sharedLineResults } from './shared-lines';
 import {
   attachUsualDurations,
   buildUsualDurations,
@@ -481,16 +482,29 @@ export async function getTestRunCase(
     }
   }
 
-  const [networkRequestRows, linksForCaseRun, linksForTestCase, linksForRun, quarantineRows] = await Promise.all([
-    db.select().from(networkRequests).where(eq(networkRequests.testRunsCaseId, trc.id)),
-    db.select().from(entityLinks).where(eq(entityLinks.testRunsCaseId, trc.id)),
-    testCase ? db.select().from(entityLinks).where(eq(entityLinks.testCaseId, testCase.id)) : Promise.resolve([]),
-    db.select().from(entityLinks).where(eq(entityLinks.testRunId, trc.testRunId)),
-    db
-      .select({ id: quarantinedTests.id })
-      .from(quarantinedTests)
-      .where(and(eq(quarantinedTests.testCaseId, trc.testCaseId), isNull(quarantinedTests.releasedAt))),
-  ]);
+  const [networkRequestRows, linksForCaseRun, linksForTestCase, linksForRun, quarantineRows, sharedLines] =
+    await Promise.all([
+      db.select().from(networkRequests).where(eq(networkRequests.testRunsCaseId, trc.id)),
+      db.select().from(entityLinks).where(eq(entityLinks.testRunsCaseId, trc.id)),
+      testCase ? db.select().from(entityLinks).where(eq(entityLinks.testCaseId, testCase.id)) : Promise.resolve([]),
+      db.select().from(entityLinks).where(eq(entityLinks.testRunId, trc.testRunId)),
+      db
+        .select({ id: quarantinedTests.id })
+        .from(quarantinedTests)
+        .where(and(eq(quarantinedTests.testCaseId, trc.testCaseId), isNull(quarantinedTests.releasedAt))),
+      testCase
+        ? sharedLineResults(db, [
+            {
+              testRunId: trc.testRunId,
+              testCaseId: trc.testCaseId,
+              projectId: testCase.projectId,
+              filePath: testCase.filePath,
+              line: trc.line,
+              projectName: trc.browserName,
+            },
+          ])
+        : Promise.resolve(new Set()),
+    ]);
 
   // Whether this execution's stable test case is currently quarantined — lets the
   // failure page offer "Quarantine" / "Release" and mark the row without a
@@ -796,6 +810,9 @@ export async function getTestRunCase(
     filePath: testCase?.filePath ?? null,
     suitePath: splitSuitePath(testCase?.suitePath),
     line: trc.line ?? null,
+    // Another test of the run, in the same Playwright project, is declared on the same line: a command that names this
+    // test by its line adds its full title.
+    sharedLine: sharedLines.size > 0,
     column: trc.column ?? null,
     location: trc.line && trc.column ? `${testCase?.filePath}:${trc.line}:${trc.column}` : testCase?.filePath,
     // The Playwright project and the `--repeat-each` repetition the attempt belongs to: with the test case, what tells

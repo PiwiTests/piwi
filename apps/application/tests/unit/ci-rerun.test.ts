@@ -34,7 +34,9 @@ describe('buildRerunCommand', () => {
         { filePath: 'a.spec.ts', title: 'pays', line: 1, projectName: 'chromium' },
         { filePath: 'b.spec.ts', title: 'refunds', line: 2, projectName: 'firefox' },
       ]),
-    ).toBe('npx playwright test "/a.spec.ts" "/b.spec.ts" -g "pays|refunds" --project="chromium" --project="firefox"');
+    ).toBe(
+      'npx playwright test "/a.spec.ts" "/b.spec.ts" -g "a\\.spec\\.ts .*pays|b\\.spec\\.ts .*refunds" --project="chromium" --project="firefox"',
+    );
   });
 
   test('runs every project when one name cannot be quoted for every shell', () => {
@@ -43,7 +45,7 @@ describe('buildRerunCommand', () => {
         { filePath: 'a.spec.ts', title: 'a', line: 1, projectName: 'chromium' },
         { filePath: 'b.spec.ts', title: 'b', line: 2, projectName: 'Edge 100%' },
       ]),
-    ).toBe('npx playwright test "/a.spec.ts" "/b.spec.ts" -g "a|b"');
+    ).toBe('npx playwright test "/a.spec.ts" "/b.spec.ts" -g "a\\.spec\\.ts .*a|b\\.spec\\.ts .*b"');
   });
 
   test('is empty when the cases name no file and no title, rather than run every test', () => {

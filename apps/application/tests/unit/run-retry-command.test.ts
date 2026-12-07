@@ -112,3 +112,31 @@ describe('the run options it carries', () => {
     expect(command.value).toBe('npx playwright test "/checkout.spec.ts:12" --project="chromium"');
   });
 });
+
+describe('the run page retry command for the copies a loop declares in several describe blocks', () => {
+  /** A copy of `checkout.spec.ts:12 › pays` in the describe block `suite`, not yet given a test case. */
+  const copy = (suite: string, status: string): Partial<TestCaseResult> => ({
+    testCaseId: 0,
+    title: 'pays',
+    suitePath: [suite],
+    filePath: 'checkout.spec.ts',
+    location: 'checkout.spec.ts:12',
+    browser: { projectName: 'chromium' },
+    repeatEachIndex: 0,
+    retries: 0,
+    status,
+  });
+
+  test('names the failed copy by its full title after its line', async () => {
+    const { failedCases, command } = await retryCommandOf([copy('Card', 'passed'), copy('Wallet', 'failed')]);
+    expect(failedCases.value).toEqual([expect.objectContaining({ suitePath: ['Wallet'], sharedLine: true })]);
+    expect(command.value).toBe(
+      'npx playwright test "/checkout.spec.ts:12" -g "checkout\\.spec\\.ts .*Wallet .*pays" --project="chromium"',
+    );
+  });
+
+  test('keeps the two copies apart, each counted once', async () => {
+    const { failedCases } = await retryCommandOf([copy('Card', 'failed'), copy('Wallet', 'failed')]);
+    expect(failedCases.value.map((c) => c.suitePath)).toEqual([['Card'], ['Wallet']]);
+  });
+});

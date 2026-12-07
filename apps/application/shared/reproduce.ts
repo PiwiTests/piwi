@@ -15,7 +15,7 @@
  * a plain reason instead of a script.
  */
 import { runVariableAssignments, withRunVariables } from '@piwitests/core/run-variables';
-import { buildRetryArgs, type RetryCase } from '#shared/retry-command';
+import { buildRetryArgs, sharedLineGrepFlag, type RetryCase } from '#shared/retry-command';
 import { commandWithRunVariables, type RunVariable } from '#shared/run-variables';
 import { isPlainRevision } from '#shared/scm-urls';
 
@@ -211,11 +211,13 @@ export function buildReproRecipe(input: ReproInput): ReproRecipe {
   steps.push({ step: 'Install the browser', bash: install, powershell: install });
 
   // 5. Run exactly the failing test(s) at the failing commit: their file:line
-  //    specs and projects, as one command a CI re-run would run, the same on
-  //    every shell.
+  //    specs and projects, as one command a CI re-run would run, and their full
+  //    titles when another test shares the line of one, the same on every shell.
   const testArgs = buildRetryArgs(input.cases);
   if (testArgs || input.cases.length === 0) {
-    const testCmd = testArgs ? `npx playwright test ${testArgs}` : 'npx playwright test';
+    const testCmd = testArgs
+      ? `npx playwright test ${testArgs}${sharedLineGrepFlag(input.cases)}`
+      : 'npx playwright test';
     const variables = input.runVariables ?? [];
     steps.push({
       step: 'Run the failing test',

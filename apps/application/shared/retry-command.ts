@@ -10,6 +10,13 @@ export interface RetryCase {
   title: string;
   line?: number | null;
   projectName?: string | null;
+  /** The `describe` titles around the test, outermost first. */
+  suitePath?: string[] | null;
+  /**
+   * Another test of its run is declared on the same line, as the copies of a test a loop declares are: the line alone
+   * selects them all, so a command naming it by its line adds its full title (`sharedLineKeys`).
+   */
+  sharedLine?: boolean;
 }
 
 /** How the browser runs: `headed` shows it, `debug` opens the inspector, `ui` opens UI mode. */
@@ -76,6 +83,54 @@ export function titleGrepPattern(title: string): string {
   let pattern = '';
   for (const ch of title) pattern += SHELL_EXPANDED.test(ch) ? '.' : escapeGrep(ch);
   return pattern;
+}
+
+/**
+ * A test's full title as a grep pattern: its `describe` titles, then its title, each written by `escape` (for a
+ * command a shell reads, {@link titleGrepPattern}, which a title must pass {@link isTitleFilter} for), with anything
+ * between two of them, since Playwright reads a `describe`'s tags after its title.
+ */
+export function fullTitlePattern(
+  c: Pick<RetryCase, 'title' | 'suitePath'>,
+  escape: (text: string) => string = titleGrepPattern,
+): string {
+  return [...(c.suitePath ?? []), c.title].map(escape).join(' .*');
+}
+
+/**
+ * A test's full title after its spec's file name, as a grep pattern (see {@link fullTitlePattern}): Playwright reads
+ * the spec's path before the `describe` titles, so a pattern of tests from several specs names each in its own.
+ */
+export function specTitlePattern(
+  c: Pick<RetryCase, 'filePath' | 'title' | 'suitePath'>,
+  escape: (text: string) => string = titleGrepPattern,
+): string {
+  const title = fullTitlePattern(c, escape);
+  const file = toPosixPath(c.filePath).split('/').pop() ?? '';
+  return file ? `${escape(file)} .*${title}` : title;
+}
+
+/**
+ * The `file:line` of each test of a run that shares its line with another test of the run, in its Playwright
+ * project: a test a loop declares in several `describe` blocks. A {@link RetryCase} of such a test sets `sharedLine`.
+ */
+export function sharedLineKeys(
+  tests: Array<Pick<RetryCase, 'filePath' | 'line' | 'title' | 'suitePath' | 'projectName'>>,
+): Set<string> {
+  const named = new Map<string, Set<string>>();
+  for (const t of tests) {
+    if (!t.line) continue;
+    const key = lineKey(t);
+    const names = named.get(key) ?? new Set<string>();
+    names.add(JSON.stringify([...(t.suitePath ?? []), t.title]));
+    named.set(key, names);
+  }
+  return new Set([...named].filter(([, names]) => names.size > 1).map(([key]) => key));
+}
+
+/** The key {@link sharedLineKeys} gives a test's line. */
+export function lineKey(t: Pick<RetryCase, 'filePath' | 'line' | 'projectName'>): string {
+  return `${toPosixPath(t.filePath)}:${t.line ?? ''}\x00${t.projectName ?? ''}`;
 }
 
 /** The quoted arguments of `values` that every shell leaves as they are; the others are left out. */
@@ -202,14 +257,24 @@ function projectFlags(projects: string[]): string {
 }
 
 /**
- * The ` -g "<title|title>"` flag that narrows a `playwright test` run to these
- * titles, or an empty string without titles. A title that would match every
- * test is left out (see {@link isTitleFilter}). See {@link titleGrepPattern}.
+ * The ` -g "<pattern|pattern>"` flag that narrows a `playwright test` run to these
+ * patterns, or an empty string without any.
  */
-export function buildTitleGrepFlag(titles: string[]): string {
-  const named = titles.filter(isTitleFilter);
-  if (named.length === 0) return '';
-  return ` -g "${named.map(titleGrepPattern).join('|')}"`;
+function grepFlag(patterns: string[]): string {
+  const named = [...new Set(patterns)];
+  return named.length === 0 ? '' : ` -g "${named.join('|')}"`;
+}
+
+/**
+ * The ` -g` flag that narrows the `file:line` filters of these cases to the cases themselves when one of them shares
+ * its line with another test of its run (`sharedLine`): each case's full title after its spec's file name
+ * ({@link specTitlePattern}). Empty when none does, and when a case's title names no test, since the flag would then
+ * leave that case out.
+ */
+export function sharedLineGrepFlag(cases: RetryCase[]): string {
+  const named = cases.filter((c) => isSpecFilter(specPattern(c.filePath)));
+  if (!named.some((c) => c.sharedLine) || !named.every((c) => isTitleFilter(c.title))) return '';
+  return grepFlag(named.map((c) => specTitlePattern(c)));
 }
 
 // Playwright's CLI file filter is matched as a regex against forward-slash paths,
@@ -307,9 +372,9 @@ export function buildRetryCommand(
         }),
       );
       if (args.length === 0) continue;
-      cmd = `${baseCmd} ${args.join(' ')}`;
+      cmd = `${baseCmd} ${args.join(' ')}${sharedLineGrepFlag(projectCases)}`;
     } else {
-      const patterns = projectCases.filter((c) => isTitleFilter(c.title)).map((c) => titleGrepPattern(c.title));
+      const patterns = [...new Set(projectCases.filter((c) => isTitleFilter(c.title)).map((c) => fullTitlePattern(c)))];
       if (patterns.length === 0) continue;
       const grepArg = patterns.length === 1 ? patterns[0]! : `(${patterns.join('|')})`;
       cmd = `${baseCmd} --grep "${grepArg}"`;
@@ -368,7 +433,9 @@ export function buildRetryArgs(allCases: RetryCase[]): string {
 
 /**
  * The one `npx playwright test` command that runs these cases wherever their
- * lines moved: their files, their titles (`-g`) and the projects they ran in.
+ * lines moved: their files, their full titles (`-g`: each test's `describe`
+ * titles and title, after its spec's file name when the command names the
+ * specs, see {@link specTitlePattern}) and the projects they ran in.
  * It is the same on every shell and a single command, so it can be copied,
  * handed to `git bisect run` across commits, or shown as the command that
  * verifies a fix. Past {@link MAX_CMD_LENGTH} it drops the titles and runs the
@@ -399,7 +466,9 @@ export function buildRerunPlan(cases: RetryCase[]): { command: string; leftOut: 
     allByFile || !allByTitle
       ? quoteSpecs([...new Set(byFile.map((c) => c.filePath))].map((filePath) => ({ filePath })))
       : [];
-  const grep = allByTitle ? buildTitleGrepFlag([...new Set(cases.map((c) => c.title))]) : '';
+  // Each test by its full title, after its spec's file name when the command names the specs.
+  const titleOf = (c: RetryCase) => (files.length > 0 ? specTitlePattern(c) : fullTitlePattern(c));
+  const grep = allByTitle ? grepFlag(cases.map(titleOf)) : '';
   if (files.length === 0 && !grep) return { command: '', leftOut: cases };
   const projects = projectFlags(caseProjects(named));
   const head = [base, ...files].join(' ');

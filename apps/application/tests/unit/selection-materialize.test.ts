@@ -52,6 +52,19 @@ describe('materializeSelection', () => {
     expect(m.args[1]).toBe('(logs in|logs out|adds item)');
   });
 
+  test('grep names each test by its describe titles and title', () => {
+    const copies: ResolvedTest[] = ['Card', 'Wallet'].map((suite, i) => ({
+      ...tests[0]!,
+      testCaseId: 10 + i,
+      suitePath: `Checkout\x1f${suite}`,
+      title: 'pays',
+    }));
+    expect(materializeSelection(copies, 'grep').args).toEqual([
+      '--grep',
+      '(Checkout .*Card .*pays|Checkout .*Wallet .*pays)',
+    ]);
+  });
+
   test('grep escapes regex metacharacters in titles', () => {
     const m = materializeSelection(
       [

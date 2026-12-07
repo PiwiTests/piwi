@@ -7,7 +7,8 @@
  * copy-pasteable command) rather than only a shell string, and it works from a
  * resolved selection rather than a set of failures.
  */
-import { commandSpec, isSpecFilter, quoteShellArg, specPattern, titleGrepPattern } from '../retry-command';
+import { commandSpec, fullTitlePattern, isSpecFilter, quoteShellArg, specPattern } from '../retry-command';
+import { splitSuitePath } from '../utils/suites';
 import type { MaterializedSelection, ResolvedTest, SelectionFormat } from './types';
 
 const MAX_CMD_LENGTH = 4096;
@@ -43,8 +44,11 @@ function fileArgs(tests: ResolvedTest[]): string[] {
   return args;
 }
 
+/** Each test by its full title: its `describe` titles and its title. */
 function grepArgs(tests: ResolvedTest[]): string[] {
-  const escaped = [...new Set(tests.map((t) => titleGrepPattern(t.title)))];
+  const escaped = [
+    ...new Set(tests.map((t) => fullTitlePattern({ title: t.title, suitePath: splitSuitePath(t.suitePath) }))),
+  ];
   const pattern = escaped.length === 1 ? escaped[0]! : `(${escaped.join('|')})`;
   return ['--grep', pattern];
 }

@@ -34,6 +34,8 @@ import { commitUrl } from '#shared/scm-urls';
 import { buildRerunCommand, type RetryCase } from '#shared/retry-command';
 import type { BrowserConfig } from '#shared/types';
 import type { DrizzleDB } from './db';
+import { sharedLineResults } from './shared-lines';
+import { splitSuitePath } from '#shared/utils/suites';
 
 export interface ReproduceContext {
   reproduce: ReproRecipe;
@@ -184,7 +186,10 @@ export async function buildExecutionReproduce(db: DrizzleDB, executionId: number
       line: testRunsCases.line,
       browser: testRunsCases.browser,
       failureClusterId: testRunsCases.failureClusterId,
+      browserName: testRunsCases.browserName,
       title: testCases.title,
+      suitePath: testCases.suitePath,
+      projectId: testCases.projectId,
       filePath: testCases.filePath,
     })
     .from(testRunsCases)
@@ -194,8 +199,17 @@ export async function buildExecutionReproduce(db: DrizzleDB, executionId: number
   if (!row) return null;
 
   const browser = row.browser as BrowserConfig | null;
+  const suitePath = splitSuitePath(row.suitePath);
+  const sharedLine = (await sharedLineResults(db, [{ ...row, projectName: row.browserName }])).size > 0;
   const cases: RetryCase[] = [
-    { filePath: row.filePath, title: row.title, line: row.line, projectName: browser?.projectName ?? null },
+    {
+      filePath: row.filePath,
+      title: row.title,
+      line: row.line,
+      projectName: browser?.projectName ?? null,
+      suitePath: suitePath.length > 0 ? suitePath : null,
+      ...(sharedLine ? { sharedLine } : {}),
+    },
   ];
   const verifyCommand = buildRerunCommand(cases);
 

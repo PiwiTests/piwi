@@ -38,6 +38,16 @@ test('recipe — a test with no file path a command can name gets no run step, r
   expect(buildReproRecipe({ ...baseInput, cases: [] }).steps.at(-1)!.bash).toBe('npx playwright test');
 });
 
+test('recipe — a test whose line another test shares is named by its full title too', () => {
+  const recipe = buildReproRecipe({
+    ...baseInput,
+    cases: [{ ...baseInput.cases[0]!, suitePath: ['Guest'], sharedLine: true }],
+  });
+  expect(recipe.steps.at(-1)!.bash).toBe(
+    'npx playwright test "/tests/login.spec.ts:10" --project="chromium" -g "login\\.spec\\.ts .*Guest .*should login"',
+  );
+});
+
 test('recipe — every step returns both shell forms', () => {
   const recipe = buildReproRecipe(baseInput);
   for (const step of recipe.steps) {

@@ -136,6 +136,21 @@ describe('buildLocalRunPlan', () => {
   });
 });
 
+describe('the copies of a test a loop declares in several describe blocks', () => {
+  test('by line, the line takes each copy’s full title once one shares it; by title, each its full title', () => {
+    const copy = { ...CASE, title: 'pays', suitePath: ['Wallet'], sharedLine: true };
+    const [byLine] = buildLocalRunPlan([copy], { mode: 'file-line' });
+    expect(byLine!.args.slice(0, 2)).toEqual([
+      `${CASE.filePath}:${CASE.line}`,
+      expect.stringMatching(/^--grep=.+ \.\*Wallet \.\*pays$/),
+    ]);
+    const [byTitle] = buildLocalRunPlan([copy], { mode: 'grep' });
+    expect(byTitle!.args[0]).toBe('--grep=Wallet .*pays');
+    const [alone] = buildLocalRunPlan([{ ...copy, sharedLine: false }], { mode: 'file-line' });
+    expect(alone!.args.join(' ')).not.toContain('--grep');
+  });
+});
+
 describe('buildReproduceArgs', () => {
   test('one file:line spec plus its project', () => {
     expect(buildReproduceArgs([CASE])).toEqual(['tests/checkout.spec.ts:42', '--project=chromium']);
@@ -190,7 +205,7 @@ describe('buildBisectArgs', () => {
       ]),
     ).toEqual([
       'tests/checkout.spec.ts',
-      '--grep=(pays \\(card\\)|refunds)',
+      '--grep=(checkout\\.spec\\.ts .*pays \\(card\\)|checkout\\.spec\\.ts .*refunds)',
       '--project=chromium',
       '--project=firefox',
     ]);

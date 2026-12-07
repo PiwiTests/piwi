@@ -3,7 +3,7 @@ import { runErrorLines, runOutputSummary, type RunOutputResult } from '@piwitest
 import type { LocalRun } from '~/composables/useDesktopLocalRuns';
 import type { TestCaseResult, TestRunDetails } from '~~/types/api';
 import { attemptKey, flakyFinalAttempts, isFailedStatus, testOutcomes } from '#shared/utils/test-counts';
-import { retryCaseOf, type RetryCase } from '~/utils/retry-command';
+import { retryCaseOf, runSharedLines, type RetryCase } from '~/utils/retry-command';
 import { localRunHoldRefusal } from '~/utils/local-run-args';
 
 /** How many runs' results the window keeps read, the latest ones: the tray mounts a run's list again at each opening. */
@@ -30,6 +30,8 @@ function rowsOfReported(runs: Array<{ id: number; cases: TestCaseResult[] }>): D
     })),
   );
   type Attempt = (typeof attempts)[number];
+  /** The lines several tests of each Piwi run share: a test declared in a loop, which a re-run names by its full title. */
+  const sharedLines = new Map(runs.map(({ id, cases }) => [id, runSharedLines(cases)]));
   const outcomes = testOutcomes(attempts);
   const flaky = flakyFinalAttempts(attempts);
   /** A flaky test's error: its final attempt passed, so it is an earlier attempt's of its repetition. */
@@ -45,7 +47,7 @@ function rowsOfReported(runs: Array<{ id: number; cases: TestCaseResult[] }>): D
     place: tc.location ?? tc.filePath ?? null,
     project: tc.browser?.projectName ?? null,
     error: runErrorLines((status === 'flaky' ? failedAttemptError(tc) : tc.error) ?? ''),
-    retry: retryCaseOf(tc),
+    retry: retryCaseOf(tc, sharedLines.get(tc.piwiRunId)),
     executionId: tc.executionId,
     piwiRunId: tc.piwiRunId,
   });

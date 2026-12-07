@@ -10,8 +10,10 @@
  */
 import {
   escapeGrep,
+  fullTitlePattern,
   isSpecFilter,
   specPattern,
+  specTitlePattern,
   type RetryCase,
   type RetryMode,
   type RetryRunMode,
@@ -76,15 +78,22 @@ export function localRunNamedCases(cases: RetryCase[], mode: RetryMode = 'file-l
   return cases.filter((c) => (mode === 'grep' ? c.title.trim() !== '' : isSpecFilter(specPattern(c.filePath))));
 }
 
-/** The test filters of a step, and the same filters as its short preview shows them (see `localRunNamedCases`). */
+/** One `--grep=` argument of these patterns, so a pattern that starts with `-` is never read as an option. */
+function grepArg(patterns: string[]): string {
+  return `--grep=${patterns.length === 1 ? patterns[0]! : `(${patterns.join('|')})`}`;
+}
+
+/**
+ * The test filters of a step, and the same filters as its short preview shows them (see `localRunNamedCases`): by
+ * title, each test's full title; by line, a line, with each test's full title after its spec's file name when one of
+ * them shares its line with another test of its run (`sharedLine`).
+ */
 function specArgs(allCases: RetryCase[], mode: RetryMode): { args: string[]; summary: string[] } {
   const cases = localRunNamedCases(allCases, mode);
   if (mode === 'grep') {
-    const escaped = cases.map((c) => escapeGrep(c.title));
+    const escaped = [...new Set(cases.map((c) => fullTitlePattern(c, escapeGrep)))];
     if (escaped.length === 0) return { args: [], summary: [] };
-    // One argument, so a title that starts with `-` is never read as an option.
-    const grep = (titles: string[]) => `--grep=${titles.length === 1 ? titles[0]! : `(${titles.join('|')})`}`;
-    return { args: [grep(escaped)], summary: [displayArg(grep(elided(escaped)))] };
+    return { args: [grepArg(escaped)], summary: [displayArg(grepArg(elided(escaped)))] };
   }
   const seen = new Set<string>();
   const specs: string[] = [];
@@ -94,6 +103,13 @@ function specArgs(allCases: RetryCase[], mode: RetryMode): { args: string[]; sum
     if (seen.has(spec)) continue;
     seen.add(spec);
     specs.push(spec);
+  }
+  if (mode === 'file-line' && cases.some((c) => c.sharedLine) && cases.every((c) => c.title.trim() !== '')) {
+    const titles = [...new Set(cases.map((c) => specTitlePattern(c, escapeGrep)))];
+    return {
+      args: [...specs, grepArg(titles)],
+      summary: [...elided(specs.map(displayArg)), displayArg(grepArg(elided(titles)))],
+    };
   }
   return { args: specs, summary: elided(specs.map(displayArg)) };
 }
@@ -131,10 +147,13 @@ export function buildReproduceArgs(allCases: RetryCase[]): string[] {
  */
 export function buildBisectArgs(cases: RetryCase[]): string[] {
   const files = [...new Set(cases.map((c) => specPattern(c.filePath)))].filter(isSpecFilter);
-  const titles = [...new Set(cases.map((c) => c.title).filter((title) => title.trim()))].map(escapeGrep);
+  // Each test by its full title, after its spec's file name when the args name the specs.
+  const titleOf = (c: RetryCase) =>
+    files.length > 0 ? specTitlePattern(c, escapeGrep) : fullTitlePattern(c, escapeGrep);
+  const titles = [...new Set(cases.filter((c) => c.title.trim()).map(titleOf))];
   if (files.length === 0 && titles.length === 0) return [];
   const args = [...files];
-  if (titles.length > 0) args.push(`--grep=${titles.length === 1 ? titles[0]! : `(${titles.join('|')})`}`);
+  if (titles.length > 0) args.push(grepArg(titles));
   for (const project of new Set(cases.map((c) => c.projectName || '').filter(Boolean))) {
     args.push(`--project=${project}`);
   }
