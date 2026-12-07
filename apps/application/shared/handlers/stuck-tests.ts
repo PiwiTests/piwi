@@ -2,6 +2,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { testCases, testRuns, testRunsCases } from '../../server/database/schema';
 import type { DrizzleDB } from './db';
 import { eligibleRunSql } from '../run-eligibility';
+import { executionBrowserKey } from './execution-browser';
 import { STUCK_HISTORY, usualDurationKey, usualDurationMs } from '../stuck-tests';
 import { joinSuitePath, splitSuitePath } from '../utils/suites';
 import { storedIdentity, storedTestIdentity } from '../../server/utils/storable-values';
@@ -89,41 +90,50 @@ export const USUAL_DURATION_RUNS = 200;
  * The usual duration of every test of a run's project on each Playwright project it ran in, from the passing
  * executions the Stuck? rule reads (`runningTestHistory`: the last `STUCK_HISTORY` of each, in runs eligible as a
  * baseline), within the project's newest `USUAL_DURATION_RUNS` such runs, in one query: the run page's Timeline draws
- * it behind a running attempt. A test with fewer passes than the rule needs is left out. Where two tests share a file,
+ * it behind a running attempt. The passes are ordered by their run's start, which the time stored with each follows,
+ * as `runningTestHistory` orders them. A test with fewer passes than the rule needs is left out. Where two tests share a file,
  * describe path and title, the one an external ID names stands for the name, as `runningTestHistory` picks it, with
  * too few passes too. Empty for an unknown run.
  */
 export async function runUsualDurations(db: DrizzleDB, runId: number): Promise<{ tests: UsualDuration[] }> {
   const [run] = await db.select({ projectId: testRuns.projectId }).from(testRuns).where(eq(testRuns.id, runId));
   if (!run) return { tests: [] };
-  const browserKey = sql<string>`COALESCE(${testRunsCases.browserName}, '')`;
   const recentRuns = db
     .select({ id: testRuns.id })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, run.projectId), eligibleRunSql('baseline')))
     .orderBy(desc(testRuns.id))
     .limit(USUAL_DURATION_RUNS);
+  // The executions of those runs, read from SQLite's unique index alone (`executionBrowserKey`).
+  const executions = db.$with('executions').as(
+    db
+      .select({
+        id: testRunsCases.id,
+        testRunId: testRunsCases.testRunId,
+        testCaseId: testRunsCases.testCaseId,
+        browser: executionBrowserKey.as('browser_key'),
+      })
+      .from(testRunsCases)
+      .where(inArray(testRunsCases.testRunId, recentRuns)),
+  );
+  // Their passes, newest run first, then newest stored first within a run.
   const ranked = db.$with('ranked').as(
     db
       .select({
-        testCaseId: testRunsCases.testCaseId,
-        browser: sql<string>`COALESCE(${testRunsCases.browserName}, '')`.as('browser_key'),
+        testCaseId: executions.testCaseId,
+        browser: executions.browser,
         duration: testRunsCases.duration,
-        rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${testRunsCases.testCaseId}, ${browserKey} ORDER BY ${testRunsCases.createdAt} DESC, ${testRunsCases.id} DESC)`.as(
+        rn: sql<number>`ROW_NUMBER() OVER (PARTITION BY ${executions.testCaseId}, ${executions.browser} ORDER BY ${testRuns.startTime} DESC, ${executions.id} DESC)`.as(
           'rn',
         ),
       })
-      .from(testRunsCases)
-      .where(
-        and(
-          inArray(testRunsCases.testRunId, recentRuns),
-          sql`${testRunsCases.status} = 'passed'`,
-          sql`${testRunsCases.duration} IS NOT NULL`,
-        ),
-      ),
+      .from(executions)
+      .innerJoin(testRunsCases, eq(testRunsCases.id, executions.id))
+      .innerJoin(testRuns, eq(testRuns.id, executions.testRunId))
+      .where(and(sql`${testRunsCases.status} = 'passed'`, sql`${testRunsCases.duration} IS NOT NULL`)),
   );
   const rows = await db
-    .with(ranked)
+    .with(executions, ranked)
     .select({
       testCaseId: ranked.testCaseId,
       browser: ranked.browser,
