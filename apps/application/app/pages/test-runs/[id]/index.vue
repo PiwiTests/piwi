@@ -1762,7 +1762,7 @@ const moreMenuItems = computed(() => {
               />
               <RunTimelineExtras
                 v-if="!isLive"
-                :test-cases="displayTestCases"
+                :test-cases="timelineCases"
                 :cluster-meta="clusterMeta"
                 :project-key="testRun?.projectId"
                 :project-name="testRun?.project?.name"

@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { nextTick, ref } from 'vue';
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
 import * as schema from '../../server/database/schema.sqlite';
@@ -6,6 +7,7 @@ import type { TestStepEvent } from '../../types/api';
 import { migrateToLatest } from './temp-db';
 
 const { getTestRun, getRunStepEvents } = await import('../../shared/handlers/test-runs');
+const { useRunStepEvents } = await import('../../app/composables/useRunStepEvents');
 
 const db = drizzle(createClient({ url: ':memory:' }), { schema });
 const now = Date.now();
@@ -33,7 +35,7 @@ beforeAll(async () => {
   const rows = await db
     .insert(schema.testRunsCases)
     .values([
-      // Wasted time stored at ingest, and one stored before it was.
+      // A row with its wasted time stored, one without, and one with no step events.
       {
         testRunId: 1,
         testCaseId: 1,
@@ -84,5 +86,62 @@ describe("a run's step events", () => {
     });
     expect((await getRunStepEvents(db as never, 1))?.executions).toHaveLength(2);
     expect(await getRunStepEvents(db as never, 999)).toBeNull();
+  });
+});
+
+describe('the run page’s step events', () => {
+  const hook = (title: string): TestStepEvent[] => [
+    { title, category: 'hook', startedAt: now, duration: 10, status: 'passed' },
+  ];
+  /** A case of the run as the page holds it. */
+  const testCase = (executionId: number, stepEvents?: TestStepEvent[]) =>
+    ({ executionId, title: `test ${executionId}`, status: 'passed', ...(stepEvents ? { stepEvents } : {}) }) as never;
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await nextTick();
+  };
+
+  test('are read when wanted, once per read of the run, and keep the events a case carried', async () => {
+    vi.stubGlobal('__IMPORT_META_CLIENT__', true);
+    const answers = [
+      { executions: [{ executionId: 1, stepEvents: hook('first read') }] },
+      { executions: [{ executionId: 2, stepEvents: hook('second read') }] },
+    ];
+    const reads: string[] = [];
+    vi.stubGlobal('$fetch', async (url: string) => {
+      reads.push(url);
+      return answers[reads.length - 1];
+    });
+    try {
+      const wanted = ref(false);
+      const run = ref<object>({ read: 1 });
+      const { withStepEvents } = useRunStepEvents(7, wanted, run);
+      await settle();
+      expect(reads).toEqual([]);
+
+      wanted.value = true;
+      await settle();
+      expect(reads).toEqual(['/api/test-runs/7/step-events']);
+      // A case's own events win, and are kept for its execution.
+      const live = withStepEvents([testCase(1), testCase(3, hook('live end'))]) as Array<Record<string, unknown>>;
+      expect(live.map((tc) => tc.stepEvents)).toEqual([hook('first read'), hook('live end')]);
+
+      // Closing and opening the tab again reads nothing new for the same read of the run.
+      wanted.value = false;
+      await settle();
+      wanted.value = true;
+      await settle();
+      expect(reads).toHaveLength(1);
+
+      // A new read of the run: its cases come without events; those a case carried stay while the next read answers.
+      run.value = { read: 2 };
+      await settle();
+      expect(reads).toHaveLength(2);
+      const read = withStepEvents([testCase(1), testCase(2), testCase(3), testCase(-1)]) as Array<
+        Record<string, unknown>
+      >;
+      expect(read.map((tc) => tc.stepEvents)).toEqual([undefined, hook('second read'), hook('live end'), undefined]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
