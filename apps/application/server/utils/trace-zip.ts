@@ -1,5 +1,5 @@
 import { open } from 'node:fs/promises';
-import { crc32 as nativeCrc32, deflateRaw, inflateRaw, inflateRawSync } from 'zlib';
+import zlib, { deflateRaw, inflateRaw, inflateRawSync } from 'zlib';
 import { promisify } from 'util';
 import {
   locateZipDirectory,
@@ -47,10 +47,11 @@ const MAX_ENTRY_BYTES = 512 * 1024 * 1024; // 512 MiB
 const MAX_ARCHIVE_INFLATED_BYTES = 1024 * 1024 * 1024; // 1 GiB
 
 /**
- * Upper bound on the total size of a ZIP produced by {@link buildZip}. The
- * output length is the sum of every entry's decompressed data, so a corrupt or
- * hostile archive whose entries expand to gigabytes would drive a single
- * unbounded allocation and OOM-kill the process. 1 GiB comfortably exceeds any
+ * Upper bound on the total size of a ZIP that {@link buildZip} or
+ * {@link buildCompressedZip} writes. Each entry is checked against it at its
+ * decompressed size, before any work on its bytes, so a corrupt or hostile
+ * archive whose entries expand to gigabytes never drives a single unbounded
+ * allocation that would OOM-kill the process. 1 GiB comfortably exceeds any
  * real trace (event streams plus a fully reconstructed resource pool) while
  * turning a bogus total into a thrown error the caller can recover from.
  */
@@ -80,12 +81,15 @@ export interface ZipEntryMeta {
  */
 export class ZipLimitError extends Error {}
 
-/** A buffer's CRC-32: zlib's, from Node 22.2, else {@link tableCrc32}'s. */
+/**
+ * A buffer's CRC-32: zlib's, from Node 22.2, else {@link tableCrc32}'s. It is read from the module object when the
+ * module loads: a named import of `crc32` fails to link on a Node without it.
+ */
 const crc32: (buf: Buffer) => number =
-  typeof nativeCrc32 === 'function' ? (buf) => nativeCrc32(buf) : (buf) => tableCrc32(buf);
+  typeof zlib.crc32 === 'function' ? (buf) => zlib.crc32(buf) : (buf) => tableCrc32(buf);
 
-// CRC-32 lookup table (standard polynomial 0xEDB88320)
-function tableCrc32(buf: Buffer): number {
+/** A buffer's CRC-32 from a lookup table (standard polynomial 0xEDB88320). */
+export function tableCrc32(buf: Buffer): number {
   // prettier-ignore
   const CRC32_TABLE = [
     0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f, 0xe963a535, 0x9e6495a3,

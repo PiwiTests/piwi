@@ -3,11 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { deflateRawSync } from 'node:zlib';
+import { crc32, deflateRawSync } from 'node:zlib';
 import { ArchiveError, openArchive, openArchiveFile } from '../../server/utils/archive-reader';
 import {
   buildCompressedZip,
   buildZip,
+  tableCrc32,
   decompressEntry,
   decompressFileEntry,
   openZipFile,
@@ -48,6 +49,47 @@ describe('buildZip / parseZipSync round-trip', () => {
 
   test('produces a valid empty archive', () => {
     expect(parseZipSync(buildZip([]))).toHaveLength(0);
+  });
+});
+
+describe('the CRC-32 an archive declares', () => {
+  const entries = [
+    { name: 'trace.trace', data: Buffer.from('{"type":"before"}\n'.repeat(300)) },
+    { name: 'resources/shot.png', data: randomBytes(4096) },
+    { name: 'empty.txt', data: Buffer.alloc(0) },
+  ];
+
+  /** The CRC-32 each entry's local header and central directory record declare, by name. */
+  function declaredCrcs(zip: Buffer): { local: Map<string, number>; central: Map<string, number> } {
+    const local = new Map(
+      parseZipDirectory(zip).map((meta) => [
+        meta.name,
+        zip.readUInt32LE(meta.dataStart - 30 - Buffer.byteLength(meta.name) + 14),
+      ]),
+    );
+    const central = new Map<string, number>();
+    const end = zip.length - 22;
+    let pos = zip.readUInt32LE(end + 16);
+    for (let i = 0; i < zip.readUInt16LE(end + 10); i++) {
+      const nameLength = zip.readUInt16LE(pos + 28);
+      central.set(zip.toString('utf8', pos + 46, pos + 46 + nameLength), zip.readUInt32LE(pos + 16));
+      pos += 46 + nameLength;
+    }
+    return { local, central };
+  }
+
+  test("is each entry's data's, stored or deflated", async () => {
+    const expected = new Map(entries.map((entry) => [entry.name, crc32(entry.data)]));
+    expect(declaredCrcs(buildZip(entries))).toEqual({ local: expected, central: expected });
+    const compressed = await buildCompressedZip(entries);
+    expect(parseZipDirectory(compressed).find((meta) => meta.name === 'trace.trace')!.method).toBe(8);
+    expect(declaredCrcs(compressed)).toEqual({ local: expected, central: expected });
+  });
+
+  test("reads the same from the lookup table as from zlib's", () => {
+    for (const data of [Buffer.alloc(0), Buffer.from('a'), randomBytes(70_000)]) {
+      expect(tableCrc32(data)).toBe(crc32(data));
+    }
   });
 });
 

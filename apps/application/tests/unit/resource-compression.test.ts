@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { randomBytes } from 'node:crypto';
 import { compressResource, decodeResource } from '../../server/utils/resource-compression';
 
-describe('resource-compression', async () => {
+describe('resource-compression', () => {
   test('compresses a text resource and restores it byte-for-byte', async () => {
     const css = Buffer.from('body { color: red; margin: 0 } '.repeat(500), 'utf8');
     const { data, compressed } = await compressResource(css);
