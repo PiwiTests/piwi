@@ -120,7 +120,7 @@ to a shared pool per project (`project-<id>/trace-resources/`).
   `compressResource` is its only writer. A reader without `decodeResource` serves compressed bytes as if they were raw.
   `trace_resources.size` counts the bytes on disk, after compression.
 - **Build with `buildCompressedZip` only an archive written once and kept**, as the slim events blob is: one rebuilt
-  on every open (reconstruction's) is built with `buildZip`, its entries stored, for speed.
+  on every open (reconstruction's) uses `buildZip`, which stores its entries, for speed.
 
 ### Pooled entries
 
