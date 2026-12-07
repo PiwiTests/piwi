@@ -119,6 +119,7 @@ describe('an agent’s run_start on a desktop shell’s hub', () => {
         projectId: 7,
         file: 'tests/cart.spec.ts',
         line: 3,
+        testTitle: null,
         headed: true,
         hold: true,
         title: 'Started by Claude Code',
@@ -133,6 +134,11 @@ describe('an agent’s run_start on a desktop shell’s hub', () => {
     expect(asked[1]).toMatchObject({ file: 'tests/cart.spec.ts', line: null, headed: false, hold: false });
     expect(asked[1]!.title).toBe('Started by An agent');
     expect(runs!.sessions.holdOf('desktop-13')).toEqual({ on: false, by: 'agent' });
+
+    // A title names one of the tests declared at the line, by its describe titles and title.
+    answer = { ref: 'desktop-14' };
+    await call('run_start', { file: 'tests/cart.spec.ts', line: 4, title: 'Guest › pays' });
+    expect(asked[2]).toMatchObject({ line: 3, testTitle: ['Guest', 'pays'] });
   });
 
   test('refuses a file outside every linked folder, one that is no spec, and one that is not there', async () => {

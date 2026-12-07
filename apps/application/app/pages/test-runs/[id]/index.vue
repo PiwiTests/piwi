@@ -674,6 +674,7 @@ function flushPendingEvents() {
       // A running test has run far longer than it usually does: its row says so until it completes.
       const d = data as unknown as {
         title: string;
+        suitePath?: string[] | null;
         location: string;
         browser?: { projectName?: string } | null;
         repeatEachIndex?: number;
@@ -691,6 +692,7 @@ function flushPendingEvents() {
       // A running test of a run outside CI stopped, or went on: its row says where it stands until then.
       const d = data as unknown as {
         title: string;
+        suitePath?: string[] | null;
         location: string;
         browser?: { projectName?: string } | null;
         repeatEachIndex?: number;

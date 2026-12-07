@@ -302,6 +302,25 @@ describe('the hub’s address', () => {
         fs.rmSync(outside, { force: true });
       }
       expect(started).toHaveLength(4);
+      // A title narrows the tests declared at the line to that one, after its spec's name.
+      const titled = await tool('run_start', { file: 'tests/checkout.spec.ts', line: 3, title: 'Guest › pays' });
+      expect(titled).toMatchObject({ ok: true });
+      const args = started[4]!.command.args;
+      const valueOf = (option: string) => new RegExp(args[args.indexOf(option) + 1]!.replace(/^'|'$/g, ''), 'i');
+      const [grep, invert] = [valueOf('--grep'), valueOf('--grep-invert')];
+      // What Playwright greps, of each test: the project, the spec, the describe titles, the title and the tags.
+      const runs = (grepped: string) => grep.test(grepped) && !invert.test(grepped);
+      expect(runs(' chromium tests/checkout.spec.ts Guest pays')).toBe(true);
+      expect(runs(' chromium tests/checkout.spec.ts Guest pays @smoke')).toBe(true);
+      expect(runs(' chromium tests/checkout.spec.ts Member pays')).toBe(false);
+      expect(runs(' chromium tests/checkout.spec.ts Guest pays twice')).toBe(false);
+      expect(runs(' chromium tests/checkout.spec.ts Guest paysage')).toBe(false);
+      // A title with a blank part names no test, and starts nothing.
+      expect(await tool('run_start', { file: 'tests/checkout.spec.ts', title: 'Guest › ' })).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('names no test'),
+      });
+      expect(started).toHaveLength(5);
     } finally {
       other.stop();
       fs.rmSync(path.join(dir, 'tests', 'checkout.spec.ts'), { force: true });

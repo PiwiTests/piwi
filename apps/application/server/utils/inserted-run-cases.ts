@@ -19,17 +19,55 @@ export function resolveRepeatEachIndex(value: unknown): number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= MAX_INT32 ? value : 0;
 }
 
-/**
- * Stable identity for a running test within a run, used to match a `begin` event to its later `complete`: its title,
- * location, browser and repetition, as the run page keys its row (`liveCaseKey`). A retry has the same key.
- */
-export function runningCaseKey(tc: {
+/** What names a running test in a run's events. */
+interface RunningCaseFields {
   title?: string;
+  suitePath?: unknown;
   location?: string | null;
   browser?: unknown;
   repeatEachIndex?: unknown;
-}): string {
-  return `${tc.title}\x1f${tc.location ?? ''}\x1f${JSON.stringify(tc.browser ?? null)}\x1f${resolveRepeatEachIndex(tc.repeatEachIndex)}`;
+}
+
+/** A test's `describe` titles as an event carries them, an empty list for none or a value of another shape. */
+function suiteTitles(suitePath: unknown): string[] {
+  return Array.isArray(suitePath) ? suitePath.filter((title): title is string => typeof title === 'string') : [];
+}
+
+/**
+ * Stable identity for a running test within a run, used to match a `begin` event to its later `complete`: its title,
+ * `describe` titles, location, browser and repetition, as the run page keys its row (`liveCaseKey`). The `describe`
+ * titles tell apart the copies of a test a loop declares on one line in several `describe` blocks. A retry has the
+ * same key.
+ */
+export function runningCaseKey(tc: RunningCaseFields): string {
+  return `${tc.title}\x1f${JSON.stringify(suiteTitles(tc.suitePath))}\x1f${tc.location ?? ''}\x1f${JSON.stringify(tc.browser ?? null)}\x1f${resolveRepeatEachIndex(tc.repeatEachIndex)}`;
+}
+
+/**
+ * The begin payload, among a run's running tests (`running`, as their `begin` recorded them), of the attempt a stop
+ * event (`test-stopped`, `test-resumed`) names: the one with its key, or, for an event without `describe` titles (a
+ * reporter before 0.82 sends none with a stop), the one of the same title, location, browser and repetition that runs
+ * on its worker.
+ */
+export function runningCaseOfStop(
+  running: Iterable<Record<string, unknown>>,
+  tc: RunningCaseFields & { workerIndex?: unknown; shardIndex?: unknown },
+): Record<string, unknown> | undefined {
+  const key = runningCaseKey(tc);
+  let onWorker: Record<string, unknown> | undefined;
+  for (const begin of running) {
+    if (runningCaseKey(begin) === key) return begin;
+    if (
+      tc.suitePath == null &&
+      !onWorker &&
+      runningCaseKey({ ...begin, suitePath: null }) === key &&
+      begin.workerIndex === (tc.workerIndex ?? null) &&
+      (begin.shardIndex ?? null) === (tc.shardIndex ?? null)
+    ) {
+      onWorker = begin;
+    }
+  }
+  return onWorker;
 }
 
 function keyOf(row: RunCaseKey): string {

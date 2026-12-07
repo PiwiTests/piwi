@@ -17,7 +17,14 @@ import { lockLabel } from '#shared/test-locks';
 import { isFixmeSkip } from '#shared/utils/skip-kind';
 import { stripAnsi } from '#shared/error-parse';
 import { parseLocation } from '#shared/parse-location';
-import { buildRetryCommand, NO_RETRY_COMMAND, retryCaseOf, retryProjects, type RetryCase } from '~/utils/retry-command';
+import {
+  buildRetryCommand,
+  NO_RETRY_COMMAND,
+  retryCaseOf,
+  retryProjects,
+  runSharedLines,
+  type RetryCase,
+} from '~/utils/retry-command';
 import {
   RUN_SEARCH_FIELDS,
   collectTestSearchValues,
@@ -643,12 +650,14 @@ watch([selectableRows, selectionEnabled], () => {
 });
 
 const selectedTestCaseIds = computed(() => [...new Set(selectedRows.value.map((tc) => tc.testCaseId))]);
+/** The lines several tests of the run share: tests declared in a loop, which a command names by their full titles. */
+const sharedLines = computed(() => runSharedLines(props.testCases));
 /** The selection as the cases a re-run names, one per test and project (tests made in a loop share a line). */
 const selectedRetryCases = computed(() => {
   const byKey = new Map<string, RetryCase>();
   for (const tc of selectedRows.value) {
-    const c = retryCaseOf(tc);
-    byKey.set(`${c.filePath}:${c.line ?? ''}|${c.projectName ?? ''}|${c.title}`, c);
+    const c = retryCaseOf(tc, sharedLines.value);
+    byKey.set(JSON.stringify([c.filePath, c.line ?? null, c.projectName ?? '', c.suitePath ?? [], c.title]), c);
   }
   return [...byKey.values()];
 });

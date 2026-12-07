@@ -33,9 +33,20 @@ function count(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
-/** A test's id in its lane: its title, its place, its browser and its repetition, the same for each attempt. */
+/**
+ * A test's id in its lane: its title, its `describe` titles, its place, its browser and its repetition, the same for
+ * each attempt. The `describe` titles tell apart the copies of a test a loop declares on one line in several
+ * `describe` blocks.
+ */
 export function laneTestId(data: Record<string, unknown>): string {
-  return JSON.stringify([data.title, data.location ?? null, data.browser ?? null, count(data.repeatEachIndex) ?? 0]);
+  const suite = Array.isArray(data.suitePath) ? data.suitePath.filter((t) => typeof t === 'string') : [];
+  return JSON.stringify([
+    data.title,
+    suite,
+    data.location ?? null,
+    data.browser ?? null,
+    count(data.repeatEachIndex) ?? 0,
+  ]);
 }
 
 /** The lane an event is about, from a reporter that says it; null otherwise, and for a hook's or a fixture's step. */

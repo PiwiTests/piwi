@@ -122,12 +122,17 @@ export interface AgentWords {
   instructions: string;
 }
 
-/** A run an agent asks to start (`run_start`): a spec, or the test at a line of it. */
+/** A run an agent asks to start (`run_start`): a spec, the tests declared at a line of it, or one test by its title. */
 export interface AgentRunStart {
   /** The spec, absolute or relative to the host's workspace. */
   file: string;
-  /** A line of a test in it, from 1; the whole spec when null. */
+  /** A line of a test in it, from 1: every test declared on it; the whole spec when null. */
   line: number | null;
+  /**
+   * The test's `describe` titles and title, outermost first, as `run_list` names a test split at ` › `: the run takes
+   * that test alone of the spec, or of the tests declared at `line`. Null for every test there.
+   */
+  title: string[] | null;
   headed: boolean;
   /** Hold a failed test at its line (**Hold failures**). */
   hold: boolean;
@@ -239,10 +244,16 @@ function fileOf(uri: string, root: string | null): string {
   return relative ?? file;
 }
 
+/** What joins a test's `describe` titles and title where an agent reads it. */
+const TITLE_SEPARATOR = ' › ';
+
+/** The most `describe` titles and title a `run_start` title names, as the desktop app's window takes them. */
+const MAX_TITLE_PARTS = 64;
+
 /** A test as an agent reads it. */
 function testOf(test: RunTest, root: string | null): Record<string, unknown> {
   return {
-    title: test.title.join(' › '),
+    title: test.title.join(TITLE_SEPARATOR),
     file: fileOf(test.uri, root),
     line: test.line + 1,
     project: test.project,
@@ -457,7 +468,7 @@ export const EDITOR_AGENT_WORDS: AgentWords = {
 export function runStartTool(words: AgentWords): ToolDefinition {
   return {
     name: 'run_start',
-    description: `Start a Playwright run as the developer starts one from ${words.runs}: a spec, or the test at a line of it, its command built and checked by Piwi, run where the developer sees it and labeled with your name. It answers once the run started, with its \`run\` for \`run_follow\` and \`run_control\`, which follow it from then on, before its workers connect too (\`starting\`). \`hold\` holds a failed test at its line for you to read (on by default, until ${FOLLOW_IDLE_S} seconds after your last call on the run; \`run_follow\`'s \`hold\` changes it later), and \`headed\` shows the browser. ${MAX_AGENT_RUNS} runs agents started run at once at most.`,
+    description: `Start a Playwright run as the developer starts one from ${words.runs}: a spec, the tests declared at a line of it, or one test by its title, its command built and checked by Piwi, run where the developer sees it and labeled with your name. It answers once the run started, with its \`run\` for \`run_follow\` and \`run_control\`, which follow it from then on, before its workers connect too (\`starting\`). \`hold\` holds a failed test at its line for you to read (on by default, until ${FOLLOW_IDLE_S} seconds after your last call on the run; \`run_follow\`'s \`hold\` changes it later), and \`headed\` shows the browser. ${MAX_AGENT_RUNS} runs agents started run at once at most.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -465,7 +476,14 @@ export function runStartTool(words: AgentWords): ToolDefinition {
         line: {
           type: 'integer',
           minimum: 1,
-          description: 'A line of a test in the spec, from 1: that test alone; the whole spec when left out.',
+          description:
+            'A line of a test in the spec, from 1: every test declared on it, as a loop declares a test once in each describe block it builds (`title` takes one of them); the whole spec when left out.',
+        },
+        title: {
+          type: 'string',
+          maxLength: 4096,
+          description:
+            'The test as `run_list` and `run_follow` name it: its describe titles and title, joined by ` › `. Runs that test alone, of the spec or of the tests declared at `line`.',
         },
         headed: { type: 'boolean', description: 'Show the browser: headless by default.' },
         hold: { type: 'boolean', description: 'Hold a failed test at its line: true by default.' },
@@ -946,7 +964,7 @@ export class RunAgent {
         case 'run_start':
           if (!this.options.startRun) return this.error('Piwi has no tool "run_start" here.');
           return await this.start(
-            new Args(values as Record<string, unknown>, ['file', 'line', 'headed', 'hold', 'agent']),
+            new Args(values as Record<string, unknown>, ['file', 'line', 'title', 'headed', 'hold', 'agent']),
           );
         case 'run_list':
           return this.list(new Args(values as Record<string, unknown>, []));
@@ -1037,6 +1055,13 @@ export class RunAgent {
   private async start(args: Args): Promise<ToolResult> {
     const file = args.text('file', true, 4096)!;
     const line = args.integer('line', 1, 1_000_000);
+    const titled = args.text('title', false, 4096);
+    const title = titled?.trim() ? titled.split(TITLE_SEPARATOR) : null;
+    if (title && (title.some((part) => !part.trim()) || title.length > MAX_TITLE_PARTS)) {
+      return this.error(
+        `${titled} names no test: give its describe titles and title as run_list names them, joined by "${TITLE_SEPARATOR}", none of them blank, ${MAX_TITLE_PARTS} at most.`,
+      );
+    }
     const headed = args.flag('headed');
     const hold = args.raw('hold') === undefined ? true : args.flag('hold');
     const agent = agentLabel(args.text('agent', false, 1000));
@@ -1051,7 +1076,7 @@ export class RunAgent {
     this.startsWaiting++;
     let started: AgentRunStarted;
     try {
-      started = await this.options.startRun!({ file, line, headed, hold, agent });
+      started = await this.options.startRun!({ file, line, title, headed, hold, agent });
     } finally {
       this.startsWaiting--;
     }

@@ -34,6 +34,7 @@
  * local storage (`keepFinished`), and a start that is no reload takes them back (`takeBackFinished`). A run that ends
  * while the tray is closed stays `unseen` until the tray opens, which the sidebar's Local runs entry marks.
  */
+import { joinSuitePath } from '#shared/utils/suites';
 import {
   buildBisectArgs,
   buildLocalRunPlan,
@@ -415,7 +416,7 @@ export function localRunCompareTo(run: Pick<LocalRun, 'piwiRunId' | 'sourceRunId
 /** One key per set of cases, whatever their order: a button finds the runs of its own tests by it. */
 function localRunCasesKey(cases: readonly RetryCase[]): string {
   return cases
-    .map((c) => [c.filePath, c.line ?? '', c.projectName ?? '', c.title].join('\u0000'))
+    .map((c) => [c.filePath, c.line ?? '', c.projectName ?? '', joinSuitePath(c.suitePath), c.title].join('\u0000'))
     .sort()
     .join('\n');
 }

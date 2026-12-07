@@ -2,6 +2,7 @@ import type { Page, Request } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForHydration, retryPost } from './utils';
 import { PROJECT } from '#shared/test-project-names';
+import { escapeGrep, specTitlePattern } from '#shared/retry-command';
 import { couponBugReport } from './utils/bug-report-sample';
 
 /**
@@ -306,7 +307,11 @@ test.describe('Desktop repro request', () => {
           bad: 'b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0',
           browser: 'chromium',
           // By file and title, so the test still matches at a commit where its line differs.
-          args: ['tests/cart.spec.ts', '--grep=applies the coupon', '--project=chromium'],
+          args: [
+            'tests/cart.spec.ts',
+            `--grep=${specTitlePattern({ filePath: 'tests/cart.spec.ts', title: 'applies the coupon' }, escapeGrep)}`,
+            '--project=chromium',
+          ],
           flakeTestCaseId: null,
           clusterId: null,
           originRef: `job:${REQUEST_ID}`,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { StreamEventPayload } from '#shared/types';
-import { testBeginData, testCompletedData } from '../../server/utils/live-case-events';
+import { testBeginData, testCompletedData, testStopRunEvent } from '../../server/utils/live-case-events';
+import { runningCaseKey, runningCaseOfStop } from '../../server/utils/inserted-run-cases';
 import { mapWireCaseToRunCase } from '../../server/utils/map-wire-case';
 import { ENDED_AT_STOP_REASON } from '@piwitests/core/run-channel';
 import { isEndedAtStop } from '#shared/utils/skip-kind';
@@ -121,5 +122,44 @@ describe('testCompletedData', () => {
     expect(isEndedAtStop(data as unknown as Parameters<typeof isEndedAtStop>[0])).toBe(true);
     const plain: StreamEventPayload = { ...ended, testAnnotations: undefined };
     expect(testCompletedData(plain, mapWireCaseToRunCase(plain), undefined).testAnnotations).toBeNull();
+  });
+});
+
+describe('the copies of a test a loop declares in several describe blocks', () => {
+  // for (const preset of ['A', 'B']) test.describe(`Report (${preset})`, () => test('sorts the table', …))
+  const copy = (preset: string, workerIndex: number): StreamEventPayload => ({
+    type: 'begin',
+    title: 'sorts the table',
+    suitePath: [`Report (${preset})`],
+    location: 'tests/presets.spec.ts:3:5',
+    workerIndex,
+    shardIndex: null,
+    retries: 0,
+    browser: { projectName: 'chromium' } as StreamEventPayload['browser'],
+  });
+  const running = [testBeginData(copy('A', 0), 1_000), testBeginData(copy('B', 1), 1_000)];
+  const stop = { reason: 'pause', title: 'Click', file: null, line: null, bar: false, since: 1_000, pausedMs: 0 };
+
+  test('run under keys of their own, each the same from its begin to its result', () => {
+    const a = runningCaseKey(copy('A', 0));
+    expect(runningCaseKey(copy('B', 1))).not.toBe(a);
+    expect(runningCaseKey(running[0]!)).toBe(a);
+    const completed = { ...copy('A', 0), type: 'complete', status: 'passed' };
+    expect(runningCaseKey(completed)).toBe(a);
+  });
+
+  test('a stop names the copy its describe titles name, and the run page hears them', () => {
+    const event = { ...copy('B', 1), type: 'test-stopped' as const, stop };
+    const begun = runningCaseOfStop(running, event);
+    expect(begun).toBe(running[1]);
+    expect(testStopRunEvent(event, begun)?.data).toMatchObject({ suitePath: ['Report (B)'] });
+  });
+
+  test('a stop without describe titles, from an older reporter, names the copy running on its worker', () => {
+    const { suitePath: _, ...older } = { ...copy('B', 1), type: 'test-stopped' as const, stop };
+    const begun = runningCaseOfStop(running, older);
+    expect(begun).toBe(running[1]);
+    expect(testStopRunEvent(older, begun)?.data).toMatchObject({ suitePath: ['Report (B)'] });
+    expect(runningCaseOfStop(running, { ...older, workerIndex: 5 })).toBeUndefined();
   });
 });

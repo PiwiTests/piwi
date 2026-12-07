@@ -200,6 +200,7 @@ export const PROJECT = {
   RUN_KEEP: 'run-keep-test',
   RUN_LABEL: 'run-label-test',
   RUN_LOCATE: 'run-locate-test',
+  RUN_LOOPED_COPIES: 'run-looped-copies-test',
   RUN_PAGE_FILTERS: 'run-page-filters-test',
   RUN_PAGE_TABS: 'run-page-tabs-test',
   RUN_SKIP_KINDS: 'run-skip-kinds-test',

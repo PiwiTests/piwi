@@ -2158,6 +2158,7 @@ async function runSingleSimulation(
             const holdMs = a.hangMs ?? a.stopMs ?? 0;
             const of = {
               title: test.title,
+              suitePath: test.suitePath ?? null,
               location: test.location,
               retries: attempt,
               workerIndex,

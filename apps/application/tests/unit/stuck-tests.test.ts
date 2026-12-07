@@ -145,6 +145,7 @@ describe('the stuck check of a live run', () => {
     expect(events).toEqual([
       {
         title: 'pays with PayPal',
+        suitePath: ['Checkout'],
         location: 'tests/checkout.spec.ts:12:3',
         browser: { projectName: 'chromium' },
         repeatEachIndex: 0,

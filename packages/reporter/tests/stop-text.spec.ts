@@ -29,10 +29,12 @@ const TOKEN = 'stop-text-channel-token-01234567';
 const requireHere = createRequire(import.meta.url);
 
 const SPEC = `const { test, expect } = require('../fixture.cjs');
-test('stops while watched', async ({ page }) => {
-  await page.setContent('<h1>Shop</h1>');
-  await expect(page.locator('h1')).toHaveText('Shop');
-  await page.locator('h1').click();
+test.describe('Checkout', () => {
+  test('stops while watched', async ({ page }) => {
+    await page.setContent('<h1>Shop</h1>');
+    await expect(page.locator('h1')).toHaveText('Shop');
+    await page.locator('h1').click();
+  });
 });
 test('stops while nobody watches', async ({ page }) => {
   await page.setContent('<h1>Shop</h1>');
@@ -45,6 +47,7 @@ interface Event {
   at: number;
   type: string;
   title: string;
+  suitePath?: string[];
   browser?: unknown;
   stop?: Record<string, unknown>;
   pausedMs?: number;
@@ -226,12 +229,15 @@ describe('a stop told as text', () => {
     const begun = events.find((e) => e.type === 'begin' && e.title === 'stops while watched');
     expect(begun?.browser).toMatchObject({ projectName: 'chromium' });
     expect(stopped!.browser).toEqual(begun!.browser);
+    expect(begun?.suitePath).toEqual(['Checkout']);
+    expect(stopped!.suitePath).toEqual(begun!.suitePath);
     const resumed = events.find((e) => e.type === 'test-resumed' && e.title === 'stops while watched');
     // It stood stopped at least while the instance heard it and the editor waited, and its end went while nobody
     // watched.
     expect(resumed?.pausedMs).toBeGreaterThanOrEqual(300);
     expect(resumed!.at).toBeGreaterThanOrEqual(unwatchedBeforeResumeAt);
     expect(resumed!.browser).toEqual(begun!.browser);
+    expect(resumed!.suitePath).toEqual(begun!.suitePath);
   });
 
   it('reaches it while nobody watches too, as it shows and as it ends', () => {
