@@ -244,7 +244,7 @@ function idsWithin(sizes: ReadonlyArray<{ id: number; bytes: number | null }>, b
  * keeping a row the steps table already has, which wins over the inline value for every reader. An execution deleted
  * meanwhile is skipped. The work left is in the data itself (an inline value that is not null has not moved), so a
  * move cut short, or stopped by `stopWhen` before a batch's write, resumes where it stopped. `beforeFirstWrite` runs
- * once, before the first batch's write.
+ * once, before the first batch's write. SQLite only (the server's and the demo's): `octet_length` takes no `jsonb`.
  */
 export async function moveInlineSteps(
   db: DrizzleDB,

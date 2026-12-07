@@ -280,12 +280,14 @@ describe('moving the inline steps', () => {
     let batches = 0;
     const stopWhen = () => batches > 0;
     const onBatch = () => batches++;
+    const whenFinished = vi.fn(async () => {});
     const ids = await db.select({ id: schema.testRunsCases.id }).from(schema.testRunsCases);
-    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, onBatch, stopWhen })).toEqual({
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, onBatch, stopWhen, whenFinished })).toEqual({
       moved: 200,
       finished: false,
       resumed: false,
     });
+    expect(whenFinished).not.toHaveBeenCalled();
     // The newest executions moved first: the five left inline are the oldest.
     const inline = await db
       .select({ id: schema.testRunsCases.id })
@@ -378,13 +380,15 @@ describe('moving the inline steps', () => {
 
   test('a database with nothing inline records the move finished without a start', async () => {
     const finished: unknown[] = [];
-    const whenFinished = async (move: unknown) => void finished.push(move);
+    const whenFinished = async (move: unknown) => {
+      finished.push({ move, setting: await getAppSetting(db as never, steps.INLINE_STEPS_MOVED_SETTING) });
+    };
     expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, whenFinished })).toEqual({
       moved: 0,
       finished: true,
       resumed: false,
     });
-    expect(finished).toEqual([{ moved: 0, finished: true, resumed: false }]);
+    expect(finished).toEqual([{ move: { moved: 0, finished: true, resumed: false }, setting: null }]);
     expect(await steps.inlineStepsMoved(db as never)).toBe(true);
   });
 
