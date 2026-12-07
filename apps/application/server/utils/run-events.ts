@@ -237,11 +237,6 @@ class RunEventBus {
     cases.set(key, data);
   }
 
-  /** The begin payload of the case `key` of a run while it runs, as `recordRunningCase` kept it. */
-  getRunningCase(runId: number, key: string): Record<string, unknown> | undefined {
-    return this.runningCases.get(runId)?.get(key);
-  }
-
   /** Drop every running case of a run that ended without completing them. */
   clearRunningCases(runId: number): void {
     this.runningCases.delete(runId);
