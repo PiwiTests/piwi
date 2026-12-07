@@ -2,6 +2,10 @@ import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import { waitForHydration, retryPost } from './utils';
 import { PROJECT } from '#shared/test-project-names';
+import { escapeGrep, fullTitlePattern } from '#shared/retry-command';
+
+/** A test as a local run greps it by its title, which no shell reads. */
+const byTitle = (title: string) => fullTitlePattern({ title }, escapeGrep);
 
 /** The run page's desktop re-run button, by what it says it runs. */
 const RERUN_FAILED = /^Re-run \d+ failed tests?/;
@@ -874,7 +878,7 @@ test.describe('Desktop local run', () => {
     const invocations = await runInvocations(page);
     expect(invocations).toHaveLength(1);
     expect(invocations[0]!.args!.args).toEqual([
-      '--grep=checkout completes',
+      `--grep=${byTitle('checkout completes')}`,
       '--trace=on',
       '--repeat-each=20',
       '--retries=0',
@@ -925,7 +929,7 @@ test.describe('Desktop local run', () => {
     await expect(tray(page).getByText('Passed', { exact: true })).toBeVisible();
     let invocations = await runInvocations(page);
     expect(invocations[0]!.args!.args).toEqual([
-      '--grep=checkout completes',
+      `--grep=${byTitle('checkout completes')}`,
       '--repeat-each=20',
       '--retries=0',
       '--max-failures=1',
@@ -938,7 +942,11 @@ test.describe('Desktop local run', () => {
     await page.getByRole('button', { name: 'Run this test · by title · ×20', exact: true }).click();
     await expect.poll(async () => (await runInvocations(page)).length).toBe(2);
     invocations = await runInvocations(page);
-    expect(invocations[1]!.args!.args).toEqual(['--grep=checkout completes', '--repeat-each=20', '--retries=0']);
+    expect(invocations[1]!.args!.args).toEqual([
+      `--grep=${byTitle('checkout completes')}`,
+      '--repeat-each=20',
+      '--retries=0',
+    ]);
   });
 
   test('raises an OS notification when a run finishes while the window is unfocused', async ({ page }) => {
