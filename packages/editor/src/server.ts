@@ -200,7 +200,7 @@ import {
 import { listWithReporter, readProjectOptions, type ProjectOptions } from './recorder/project-options.js';
 import { LIST_TESTS_ENV } from './recorder/use-reporter.js';
 import { onlyNamedIds, TestListings, type ListedTest, type ListRunner } from './test-listing.js';
-import { configTree, locationArg, nodeRuns, type MissingTest, type TreeSpec } from './test-tree.js';
+import { configTree, locationArg, nodeRuns, titleGrep, type MissingTest, type TreeSpec } from './test-tree.js';
 import { canonicalPath, resolvePlaywrightCli } from './recorder/playwright.js';
 import {
   RecordingSessions,
@@ -5012,8 +5012,9 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     return call ? call.line + 1 : line;
   };
   /**
-   * An agent's run (`run_start`): the spec it names, or the test at a line of it, built as a person's run of it is and
-   * run by the client where the developer sees it, labeled with the agent's name. A line inside a test runs that test.
+   * An agent's run (`run_start`): the spec it names, or the tests declared at a line of it, built as a person's run of it
+   * is and run by the client where the developer sees it, labeled with the agent's name. A line inside a test runs the
+   * tests declared on that test's line; a title narrows the run to that test (`--grep`).
    * Refused for a file no Playwright config of the workspace holds as a spec, and by a client that runs none for an
    * agent.
    */
@@ -5046,6 +5047,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         root: context.root,
         testIds: [],
         locations: [line === null ? relative : `${relative}:${line}`],
+        ...(start.title ? { grep: titleGrep(relative, start.title) } : {}),
         headed: start.headed,
         holdFailures: start.hold,
       },

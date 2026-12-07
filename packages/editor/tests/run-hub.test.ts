@@ -302,6 +302,14 @@ describe('the hub’s address', () => {
         fs.rmSync(outside, { force: true });
       }
       expect(started).toHaveLength(4);
+      // A title narrows the tests declared at the line to that one, after its spec's name.
+      const titled = await tool('run_start', { file: 'tests/checkout.spec.ts', line: 3, title: 'Guest › pays' });
+      expect(titled).toMatchObject({ ok: true });
+      const args = started[4]!.command.args;
+      expect(args).toContain('--grep');
+      const pattern = new RegExp(args[args.indexOf('--grep') + 1]!.replace(/^'|'$/g, ''), 'i');
+      expect(pattern.test(' chromium tests/checkout.spec.ts Guest pays')).toBe(true);
+      expect(pattern.test(' chromium tests/checkout.spec.ts Member pays')).toBe(false);
     } finally {
       other.stop();
       fs.rmSync(path.join(dir, 'tests', 'checkout.spec.ts'), { force: true });

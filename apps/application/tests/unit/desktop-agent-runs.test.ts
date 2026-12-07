@@ -18,6 +18,7 @@ const RUN = {
   projectId: 3,
   file: 'tests/checkout.spec.ts',
   line: 3,
+  testTitle: null,
   headed: false,
   hold: true,
   title: 'Started by Claude Code',
@@ -27,12 +28,17 @@ describe('an agent’s run, as the window hears it', () => {
   test('is read field by field, and refused otherwise', () => {
     expect(desktopAgentRunOf(RUN)).toEqual(RUN);
     expect(desktopAgentRunOf({ ...RUN, line: null })).toEqual({ ...RUN, line: null });
+    expect(desktopAgentRunOf({ ...RUN, testTitle: ['Cart', 'pays'] })).toEqual({ ...RUN, testTitle: ['Cart', 'pays'] });
     for (const bad of [
       { ...RUN, id: 'nope' },
       { ...RUN, projectId: 0 },
       { ...RUN, file: '' },
       { ...RUN, file: '--config=evil.ts' },
       { ...RUN, line: 0 },
+      { ...RUN, testTitle: [] },
+      { ...RUN, testTitle: ['Cart', 3] },
+      { ...RUN, testTitle: 'pays' },
+      { ...RUN, testTitle: undefined },
       { ...RUN, headed: 'yes' },
       { ...RUN, title: '' },
       null,
@@ -59,6 +65,19 @@ describe('an agent’s run, as the window hears it', () => {
     const whole = desktopAgentRunInput({ ...RUN, line: null, headed: true, hold: false });
     expect(buildLocalRunPlan(whole.cases, whole.options)[0]!.args).toEqual(['tests/checkout.spec.ts', '--headed']);
     expect(whole.options.holdFailures).toBe(false);
+  });
+
+  test('narrows the line, or the spec, to the test the agent named by its describe titles and title', () => {
+    const named = desktopAgentRunInput({ ...RUN, testTitle: ['Report (B)', 'sorts'] });
+    expect(buildLocalRunPlan(named.cases, named.options)[0]!.args).toEqual([
+      'tests/checkout.spec.ts:3',
+      '--grep=checkout\\.spec\\.ts .*Report \\(B\\) .*sorts',
+    ]);
+    const inSpec = desktopAgentRunInput({ ...RUN, line: null, testTitle: ['sorts'] });
+    expect(buildLocalRunPlan(inSpec.cases, inSpec.options)[0]!.args).toEqual([
+      'tests/checkout.spec.ts',
+      '--grep=checkout\\.spec\\.ts .*sorts',
+    ]);
   });
 
   test('is answered with the name the hub knows the run by, marked when nobody attends it', () => {

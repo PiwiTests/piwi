@@ -1694,6 +1694,7 @@ describe("the agents' tools for the desktop app's runs", () => {
           projectId: 3,
           file: 'tests/checkout.spec.ts',
           line: 3,
+          testTitle: null,
           headed: false,
           hold: true,
           title: 'Started by Claude Code',
@@ -1715,7 +1716,15 @@ describe("the agents' tools for the desktop app's runs", () => {
     }
     // The window that does not answer, and one that refuses, are said.
     const quiet = subscribeAgentRuns(() => {});
-    const start = { projectId: 3, file: 'tests/checkout.spec.ts', line: null, headed: false, hold: true, title: 'x' };
+    const start = {
+      projectId: 3,
+      file: 'tests/checkout.spec.ts',
+      line: null,
+      testTitle: null,
+      headed: false,
+      hold: true,
+      title: 'x',
+    };
     expect(await askWindowToStart(start, 20)).toEqual({
       refused: "The desktop app's window did not start the run: open its main window, then start the run again.",
     });

@@ -217,6 +217,19 @@ export function titlePattern(title: string): string {
 }
 
 /**
+ * A test's `--grep`: its spec's file name, each `describe` title and its own title (`titles`, outermost first), as
+ * Playwright joins them with spaces, the tags of the spec and of each describe block let through (`TAG_GAP`).
+ */
+export function titleGrep(file: string, titles: readonly string[]): string {
+  const base = file.slice(file.lastIndexOf('/') + 1);
+  return [
+    titlePattern(base) + TAG_GAP,
+    ...titles.slice(0, -1).map((title) => titlePattern(title) + TAG_GAP),
+    titlePattern(titles[titles.length - 1] ?? ''),
+  ].join(' ');
+}
+
+/**
  * An absolute path as a file filter anchored at its start, written as `specPattern` writes a path: Playwright tests a
  * filter, a regular expression, against a file's whole path, `/`-separated, and on Windows (up to 1.62) against its
  * `file:` URL instead, so on Windows the URL's spelling is an alternative.
@@ -333,12 +346,7 @@ export function nodeRuns(
     // their titles cannot be told apart, and the whole line runs.
     const file = fileOf(spec, root);
     const base = file.slice(file.lastIndexOf('/') + 1);
-    const titled = (t: TestTreeNode) =>
-      [
-        titlePattern(base) + TAG_GAP,
-        ...t.test!.suite.map((s) => titlePattern(s) + TAG_GAP),
-        titlePattern(t.test!.title),
-      ].join(' ');
+    const titled = (t: TestTreeNode) => titleGrep(file, [...t.test!.suite, t.test!.title]);
     // Whether `t`'s pattern matches the start of `o`'s spec name, describe blocks and title, as the grep reads them.
     const matches = (t: TestTreeNode, o: TestTreeNode) =>
       new RegExp(`^(?:${titled(t)})`, 'i').test([base, ...o.test!.suite, o.test!.title].join(' '));
