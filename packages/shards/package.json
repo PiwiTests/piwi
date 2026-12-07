@@ -1,6 +1,6 @@
 {
   "name": "@piwitests/shards",
-  "version": "0.81.0",
+  "version": "0.82.0",
   "private": true,
   "description": "Balanced Playwright shards: splits a run's tests between its shards by duration, keeping locks and serial groups together",
   "license": "FSL-1.1-MIT",
