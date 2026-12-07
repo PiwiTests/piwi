@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { desktopAgentRunAnswerOf, desktopAgentRunOf } from '#shared/desktop-agent-runs';
 import { buildLocalRunPlan } from '../../app/utils/local-run-args';
+import { escapeGrep, specTitlePattern } from '#shared/retry-command';
 import {
   desktopAgentRunInput,
   desktopAgentRunRef,
@@ -71,12 +72,12 @@ describe('an agent’s run, as the window hears it', () => {
     const named = desktopAgentRunInput({ ...RUN, testTitle: ['Report (B)', 'sorts'] });
     expect(buildLocalRunPlan(named.cases, named.options)[0]!.args).toEqual([
       'tests/checkout.spec.ts:3',
-      '--grep=checkout\\.spec\\.ts .*Report \\(B\\) .*sorts',
+      `--grep=${specTitlePattern({ filePath: 'checkout.spec.ts', title: 'sorts', suitePath: ['Report (B)'] }, escapeGrep)}`,
     ]);
     const inSpec = desktopAgentRunInput({ ...RUN, line: null, testTitle: ['sorts'] });
     expect(buildLocalRunPlan(inSpec.cases, inSpec.options)[0]!.args).toEqual([
       'tests/checkout.spec.ts',
-      '--grep=checkout\\.spec\\.ts .*sorts',
+      `--grep=${specTitlePattern({ filePath: 'checkout.spec.ts', title: 'sorts' }, escapeGrep)}`,
     ]);
   });
 

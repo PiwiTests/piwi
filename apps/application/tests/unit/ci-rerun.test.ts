@@ -1,6 +1,18 @@
 import { describe, test, expect } from 'vitest';
 import { resolveCiRerunSettings } from '#shared/ci-rerun';
-import { buildRerunCommand, buildRerunPlan, buildRetryArgs, withRetryCases } from '#shared/retry-command';
+import {
+  buildRerunCommand,
+  buildRerunPlan,
+  buildRetryArgs,
+  fullTitlePattern,
+  specTitlePattern,
+  withRetryCases,
+} from '#shared/retry-command';
+
+/** A test's title as a re-run greps it without its spec. */
+const byTitle = (title: string) => fullTitlePattern({ title });
+/** A test's title as a re-run greps it after its spec's file name. */
+const inSpec = (filePath: string, title: string) => specTitlePattern({ filePath, title });
 
 describe('resolveCiRerunSettings', () => {
   test('defaults to disabled with no targets', () => {
@@ -35,7 +47,7 @@ describe('buildRerunCommand', () => {
         { filePath: 'b.spec.ts', title: 'refunds', line: 2, projectName: 'firefox' },
       ]),
     ).toBe(
-      'npx playwright test "/a.spec.ts" "/b.spec.ts" -g "a\\.spec\\.ts .*pays|b\\.spec\\.ts .*refunds" --project="chromium" --project="firefox"',
+      `npx playwright test "/a.spec.ts" "/b.spec.ts" -g "${inSpec('a.spec.ts', 'pays')}|${inSpec('b.spec.ts', 'refunds')}" --project="chromium" --project="firefox"`,
     );
   });
 
@@ -45,14 +57,16 @@ describe('buildRerunCommand', () => {
         { filePath: 'a.spec.ts', title: 'a', line: 1, projectName: 'chromium' },
         { filePath: 'b.spec.ts', title: 'b', line: 2, projectName: 'Edge 100%' },
       ]),
-    ).toBe('npx playwright test "/a.spec.ts" "/b.spec.ts" -g "a\\.spec\\.ts .*a|b\\.spec\\.ts .*b"');
+    ).toBe(
+      `npx playwright test "/a.spec.ts" "/b.spec.ts" -g "${inSpec('a.spec.ts', 'a')}|${inSpec('b.spec.ts', 'b')}"`,
+    );
   });
 
   test('is empty when the cases name no file and no title, rather than run every test', () => {
     expect(buildRerunCommand([{ filePath: '', title: '', line: 3, projectName: 'chromium' }])).toBe('');
     expect(buildRerunCommand([{ filePath: '-u', title: '', line: null, projectName: null }])).toBe('');
     expect(buildRerunCommand([{ filePath: '', title: 'pays', line: null, projectName: null }])).toBe(
-      'npx playwright test -g "pays"',
+      `npx playwright test -g "${byTitle('pays')}"`,
     );
   });
 
@@ -61,7 +75,7 @@ describe('buildRerunCommand', () => {
     const b = { filePath: 'b.spec.ts', title: 'pays', line: 2, projectName: null };
     expect(buildRerunCommand([a, b])).toBe('npx playwright test "/a.spec.ts" "/b.spec.ts"');
     expect(buildRerunCommand([{ ...a, filePath: '.', title: 'refunds' }, b])).toBe(
-      'npx playwright test -g "refunds|pays"',
+      `npx playwright test -g "${byTitle('refunds')}|${byTitle('pays')}"`,
     );
     expect(buildRerunCommand([{ ...a, filePath: '.' }, b])).toBe('npx playwright test "/b.spec.ts"');
   });
@@ -102,7 +116,7 @@ describe('buildRerunCommand', () => {
 
   test('never passes a spec that would be read as an option', () => {
     expect(buildRerunCommand([{ filePath: '-u', title: 't', line: null, projectName: null }])).toBe(
-      'npx playwright test -g "t"',
+      `npx playwright test -g "${byTitle('t')}"`,
     );
   });
 

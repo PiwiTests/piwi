@@ -70,7 +70,7 @@ green run and the failing one, re-running the test at each step — a non-zero e
 
 ```bash
 git bisect start <failing-commit> <last-green-commit>
-git bisect run npx playwright test "/tests/admin/users.spec.ts" -g "users\.spec\.ts .*Users table paginates 25 rows per page" --project="Chromium"
+git bisect run npx playwright test "/tests/admin/users.spec.ts" -g "users\.spec\.ts( @[^ ]+)* Users table paginates 25 rows per page( @[^ ]+)*($)" --project="Chromium"
 git bisect reset
 ```
 

@@ -85,29 +85,46 @@ export function titleGrepPattern(title: string): string {
   return pattern;
 }
 
+/** The tags Playwright's grep reads after a spec's name, a `describe` title and a title: ` @tag` words. */
+const GREP_TAGS = '( @[^ ]+)*';
+
+/**
+ * The end of what Playwright greps, after the test's tags, written `($)`: a `$` before `)` is left as it is by bash,
+ * zsh, PowerShell and cmd, inside double quotes.
+ */
+const GREP_END = '($)';
+
+/** The `describe` titles and title of a test, each written by `escape`, as Playwright's grep reads them in a row. */
+function titlePathPattern(c: Pick<RetryCase, 'title' | 'suitePath'>, escape: (text: string) => string): string {
+  return [...(c.suitePath ?? []), c.title].map(escape).join(`${GREP_TAGS} `) + GREP_TAGS + GREP_END;
+}
+
 /**
  * A test's full title as a grep pattern: its `describe` titles, then its title, each written by `escape` (for a
- * command a shell reads, {@link titleGrepPattern}, which a title must pass {@link isTitleFilter} for), with anything
- * between two of them, since Playwright reads a `describe`'s tags after its title.
+ * command a shell reads, {@link titleGrepPattern}, which a title must pass {@link isTitleFilter} for). Playwright greps
+ * the project, the spec's path, each `describe` title and the title, each followed by its tags, joined by spaces, and
+ * ignores case: the pattern starts after a space and ends with the test's tags, so `pays` selects neither `pays twice`
+ * nor `repays`. Without the spec, a `describe` block whose title ends with another's (`Super Admin`, `Admin`) is
+ * selected too.
  */
 export function fullTitlePattern(
   c: Pick<RetryCase, 'title' | 'suitePath'>,
   escape: (text: string) => string = titleGrepPattern,
 ): string {
-  return [...(c.suitePath ?? []), c.title].map(escape).join(' .*');
+  return `(^| )${titlePathPattern(c, escape)}`;
 }
 
 /**
  * A test's full title after its spec's file name, as a grep pattern (see {@link fullTitlePattern}): Playwright reads
- * the spec's path before the `describe` titles, so a pattern of tests from several specs names each in its own.
+ * the spec's path before the `describe` titles, so a pattern of tests from several specs names each in its own, and
+ * the first `describe` title starts right after the spec.
  */
 export function specTitlePattern(
   c: Pick<RetryCase, 'filePath' | 'title' | 'suitePath'>,
   escape: (text: string) => string = titleGrepPattern,
 ): string {
-  const title = fullTitlePattern(c, escape);
   const file = toPosixPath(c.filePath).split('/').pop() ?? '';
-  return file ? `${escape(file)} .*${title}` : title;
+  return file ? `${escape(file)}${GREP_TAGS} ${titlePathPattern(c, escape)}` : fullTitlePattern(c, escape);
 }
 
 /**
@@ -339,10 +356,25 @@ function dedupeFiles(cases: RetryCase[]): string[] {
     .map((c) => c.filePath);
 }
 
-export function buildRetryCommand(
-  allCases: RetryCase[],
-  opts?: { mode?: RetryMode; pkgRunner?: string; options?: RetryRunOptions | null },
-): string {
+/** What {@link buildRetryCommand} runs and how. */
+interface RetryCommandOptions {
+  mode?: RetryMode;
+  pkgRunner?: string;
+  options?: RetryRunOptions | null;
+}
+
+/**
+ * The command that runs these cases again, one per project joined by `&&`. `file-line` names each test by its
+ * `file:line`, with the full titles of the cases whose line another test shares ({@link sharedLineGrepFlag}); `grep`
+ * by its full title; `file` runs each spec whole. Past {@link MAX_CMD_LENGTH}, `grep` falls back to `file-line`, and
+ * `file-line` leaves out the titles, then names the specs whole, as many as fit.
+ */
+export function buildRetryCommand(allCases: RetryCase[], opts?: RetryCommandOptions): string {
+  return retryCommand(allCases, opts, true);
+}
+
+/** {@link buildRetryCommand}, `file-line` with the titles of the cases on a shared line when `titled`. */
+function retryCommand(allCases: RetryCase[], opts: RetryCommandOptions | undefined, titled: boolean): string {
   const mode = opts?.mode ?? 'file-line';
   const pkgRunner = opts?.pkgRunner ?? 'npx';
   const baseCmd = `${pkgRunner} playwright test`;
@@ -372,7 +404,7 @@ export function buildRetryCommand(
         }),
       );
       if (args.length === 0) continue;
-      cmd = `${baseCmd} ${args.join(' ')}${sharedLineGrepFlag(projectCases)}`;
+      cmd = `${baseCmd} ${args.join(' ')}${titled ? sharedLineGrepFlag(projectCases) : ''}`;
     } else {
       const patterns = [...new Set(projectCases.filter((c) => isTitleFilter(c.title)).map((c) => fullTitlePattern(c)))];
       if (patterns.length === 0) continue;
@@ -391,10 +423,12 @@ export function buildRetryCommand(
 
   if (result.length > MAX_CMD_LENGTH) {
     if (mode === 'grep') {
-      return buildRetryCommand(cases, { ...opts, mode: 'file-line' });
+      return retryCommand(cases, { ...opts, mode: 'file-line' }, true);
     }
     if (mode === 'file-line') {
-      return buildRetryCommand(cases, { ...opts, mode: 'file' });
+      return titled && result.includes(' -g "')
+        ? retryCommand(cases, opts, false)
+        : retryCommand(cases, { ...opts, mode: 'file' }, true);
     }
     const args = quoteSpecs(dedupeFilePaths(cases).map((filePath) => ({ filePath })));
     if (args.length === 0) return '';

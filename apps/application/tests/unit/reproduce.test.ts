@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
 import { buildReproRecipe, buildBisectScript, reproScript, type ReproInput } from '#shared/reproduce';
+import { specTitlePattern } from '#shared/retry-command';
 
 const baseInput: ReproInput = {
   commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
@@ -44,7 +45,7 @@ test('recipe — a test whose line another test shares is named by its full titl
     cases: [{ ...baseInput.cases[0]!, suitePath: ['Guest'], sharedLine: true }],
   });
   expect(recipe.steps.at(-1)!.bash).toBe(
-    'npx playwright test "/tests/login.spec.ts:10" --project="chromium" -g "login\\.spec\\.ts .*Guest .*should login"',
+    `npx playwright test "/tests/login.spec.ts:10" --project="chromium" -g "${specTitlePattern({ filePath: 'tests/login.spec.ts', title: 'should login', suitePath: ['Guest'] })}"`,
   );
 });
 

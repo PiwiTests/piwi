@@ -4,6 +4,7 @@ import type { TestCaseResult } from '../../types/api';
 import { isFailedStatus } from '#shared/utils/test-counts';
 import { statusPaletteKey } from '@piwitests/run-ui/status-palette';
 import { commandWithRunVariables, type RunVariable } from '#shared/run-variables';
+import { fullTitlePattern, specTitlePattern } from '#shared/retry-command';
 
 /** The composable with its Nuxt auto-imports in place; a fresh import per case. */
 async function retryCommandOf(rows: Partial<TestCaseResult>[], cookie?: unknown, variables: RunVariable[] = []) {
@@ -95,7 +96,7 @@ describe('the run options it carries', () => {
   test('the remembered options follow the command', async () => {
     const { command } = await retryCommandOf([pays(0, 0, 'failed')], { headed: true, repeatEach: 3, mode: 'grep' });
     expect(command.value).toBe(
-      'npx playwright test --grep "pays" --project="chromium" --headed --repeat-each=3 --retries=0',
+      `npx playwright test --grep "${fullTitlePattern({ title: 'pays' })}" --project="chromium" --headed --repeat-each=3 --retries=0`,
     );
   });
 
@@ -131,7 +132,7 @@ describe('the run page retry command for the copies a loop declares in several d
     const { failedCases, command } = await retryCommandOf([copy('Card', 'passed'), copy('Wallet', 'failed')]);
     expect(failedCases.value).toEqual([expect.objectContaining({ suitePath: ['Wallet'], sharedLine: true })]);
     expect(command.value).toBe(
-      'npx playwright test "/checkout.spec.ts:12" -g "checkout\\.spec\\.ts .*Wallet .*pays" --project="chromium"',
+      `npx playwright test "/checkout.spec.ts:12" -g "${specTitlePattern({ filePath: 'checkout.spec.ts', title: 'pays', suitePath: ['Wallet'] })}" --project="chromium"`,
     );
   });
 

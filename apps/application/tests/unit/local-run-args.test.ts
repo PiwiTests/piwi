@@ -13,6 +13,16 @@ import { desktopArgsAttended } from '../../app/utils/desktop-run-view';
 import { buildRetryCommand } from '#shared/retry-command';
 import { splitRerunArgs } from '@piwitests/core/rerun-args';
 
+/** A test's full title as a local run greps it, each part written as a regular expression, its end anchored. */
+function full(...parts: string[]): string {
+  return `(^| )${parts.join('( @[^ ]+)* ')}( @[^ ]+)*($)`;
+}
+
+/** A test's full title as a local run greps it after its spec's file name. */
+function inSpec(file: string, ...parts: string[]): string {
+  return `${file}( @[^ ]+)* ${full(...parts).slice('(^| )'.length)}`;
+}
+
 const CASE = {
   filePath: 'tests/checkout.spec.ts',
   title: 'checkout completes',
@@ -59,7 +69,10 @@ describe('buildLocalRunPlan', () => {
       ],
       { mode: 'grep' },
     );
-    expect(plan[0]!.args).toEqual(['--grep=(pays \\(visa\\)|refund \\$10)', '--project=chromium']);
+    expect(plan[0]!.args).toEqual([
+      `--grep=(${full('pays \\(visa\\)')}|${full('refund \\$10')})`,
+      '--project=chromium',
+    ]);
   });
 
   test('file mode dedupes file paths', () => {
@@ -131,8 +144,8 @@ describe('buildLocalRunPlan', () => {
 
   test('display quotes arguments with spaces or regex metacharacters, args stay raw', () => {
     const plan = buildLocalRunPlan([{ ...CASE, title: 'pays (visa)' }], { mode: 'grep' });
-    expect(plan[0]!.args[0]).toBe('--grep=pays \\(visa\\)');
-    expect(plan[0]!.display).toBe('playwright test --grep="pays \\(visa\\)" --project=chromium');
+    expect(plan[0]!.args[0]).toBe(`--grep=${full('pays \\(visa\\)')}`);
+    expect(plan[0]!.display).toBe(`playwright test --grep="${full('pays \\(visa\\)')}" --project=chromium`);
   });
 });
 
@@ -142,10 +155,10 @@ describe('the copies of a test a loop declares in several describe blocks', () =
     const [byLine] = buildLocalRunPlan([copy], { mode: 'file-line' });
     expect(byLine!.args.slice(0, 2)).toEqual([
       `${CASE.filePath}:${CASE.line}`,
-      expect.stringMatching(/^--grep=.+ \.\*Wallet \.\*pays$/),
+      `--grep=${inSpec('checkout\\.spec\\.ts', 'Wallet', 'pays')}`,
     ]);
     const [byTitle] = buildLocalRunPlan([copy], { mode: 'grep' });
-    expect(byTitle!.args[0]).toBe('--grep=Wallet .*pays');
+    expect(byTitle!.args[0]).toBe(`--grep=${full('Wallet', 'pays')}`);
     const [alone] = buildLocalRunPlan([{ ...copy, sharedLine: false }], { mode: 'file-line' });
     expect(alone!.args.join(' ')).not.toContain('--grep');
   });
@@ -192,7 +205,7 @@ describe('a bisect with nothing to find its tests by', () => {
 
   test('runs a Flake Lab arm, or finds its tests by title alone', () => {
     expect(canBisect([nameless], 12)).toBe(true);
-    expect(buildBisectArgs([{ ...nameless, title: 'pays' }])).toEqual(['--grep=pays', '--project=chromium']);
+    expect(buildBisectArgs([{ ...nameless, title: 'pays' }])).toEqual([`--grep=${full('pays')}`, '--project=chromium']);
   });
 });
 
@@ -205,14 +218,16 @@ describe('buildBisectArgs', () => {
       ]),
     ).toEqual([
       'tests/checkout.spec.ts',
-      '--grep=(checkout\\.spec\\.ts .*pays \\(card\\)|checkout\\.spec\\.ts .*refunds)',
+      `--grep=(${inSpec('checkout\\.spec\\.ts', 'pays \\(card\\)')}|${inSpec('checkout\\.spec\\.ts', 'refunds')})`,
       '--project=chromium',
       '--project=firefox',
     ]);
   });
 
   test('never passes a path that would be read as an option', () => {
-    expect(buildBisectArgs([{ filePath: '-u', title: 'u', line: null, projectName: null }])).toEqual(['--grep=u']);
+    expect(buildBisectArgs([{ filePath: '-u', title: 'u', line: null, projectName: null }])).toEqual([
+      `--grep=${full('u')}`,
+    ]);
   });
 });
 
@@ -273,7 +288,7 @@ describe('a spec path that starts with a dash', () => {
 
   test('is still filtered by title in grep mode', () => {
     const [step] = buildLocalRunPlan([{ ...CASE, filePath: '--headed' }], { mode: 'grep' });
-    expect(step!.args).toEqual(['--grep=checkout completes', '--project=chromium']);
+    expect(step!.args).toEqual([`--grep=${full('checkout completes')}`, '--project=chromium']);
   });
 
   test('leaves a reproduction with nothing to run', () => {
@@ -327,8 +342,8 @@ describe('the cases a local run names', () => {
 describe('a title that starts with a dash', () => {
   test('is passed in the --grep argument itself, never as an argument of its own', () => {
     const [step] = buildLocalRunPlan([{ ...CASE, title: '-1 item is shown' }], { mode: 'grep' });
-    expect(step!.args).toEqual(['--grep=-1 item is shown', '--project=chromium']);
-    expect(step!.display).toBe('playwright test --grep="-1 item is shown" --project=chromium');
+    expect(step!.args).toEqual([`--grep=${full('-1 item is shown')}`, '--project=chromium']);
+    expect(step!.display).toBe(`playwright test --grep="${full('-1 item is shown')}" --project=chromium`);
   });
 });
 
@@ -355,7 +370,9 @@ describe('the summary of a local run step', () => {
 
   test('shows three titles of a grep pattern and counts the rest', () => {
     const [step] = buildLocalRunPlan(cases(10), { mode: 'grep' });
-    expect(step!.summary).toBe('playwright test --grep="(test 0|test 1|test 2|… 7 more)" --project=chromium');
+    expect(step!.summary).toBe(
+      `playwright test --grep="(${full('test 0')}|${full('test 1')}|${full('test 2')}|… 7 more)" --project=chromium`,
+    );
   });
 
   test('counts and quotes grep titles that hold a backslash or a quote', () => {
@@ -364,7 +381,7 @@ describe('the summary of a local run step', () => {
     list[1] = { ...list[1]!, title: 'ends with \\' };
     const [step] = buildLocalRunPlan(list, { mode: 'grep' });
     expect(step!.summary).toBe(
-      'playwright test --grep="(say \\"hi\\"|ends with \\\\|test 2|… 3 more)" --project=chromium',
+      `playwright test --grep="(${full('say \\"hi\\"')}|${full('ends with \\\\')}|${full('test 2')}|… 3 more)" --project=chromium`,
     );
   });
 });
