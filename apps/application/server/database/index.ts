@@ -179,10 +179,11 @@ function hideSecretsInStoredErrors(): Promise<boolean> {
 
 /**
  * Move the steps stored inline in `test_runs_cases` to their own table, compressed (`moveInlineStepsOnce`), once the
- * pass hiding credentials in them (`after`) has finished, then give the freed pages back (`reclaimSpace`): that pass
- * reads the inline column alone. SQLite only: PostgreSQL keeps its stored steps inline. Once per instance, without
- * blocking startup; a move that pass's failure holds back, the instance turning read-only stops or a restart
- * interrupts resumes at the next start.
+ * pass hiding credentials in them (`after`) has finished, then give the freed pages back (`reclaimSpace`) before the
+ * move is recorded as finished: that pass reads the inline column alone. SQLite only: PostgreSQL keeps its stored steps
+ * inline. Once per instance, without blocking startup; a move that pass's failure holds back, the instance turning
+ * read-only stops or a restart interrupts resumes at the next start, which gives back the space an earlier start freed
+ * even when nothing is left to move.
  */
 function moveInlineSteps(after: Promise<boolean>): void {
   if (getDialect() !== 'sqlite') return;
@@ -193,6 +194,13 @@ function moveInlineSteps(after: Promise<boolean>): void {
       const { readOnlyNow } = await import('../utils/operator-limits');
       const started = Date.now();
       let logged = started;
+      const report = (moved: number, finished: boolean) => {
+        const seconds = Math.round((Date.now() - started) / 1000);
+        console.log(
+          `[Database] Moved the stored steps of ${moved} execution(s) to their own table in ${seconds} s` +
+            (finished ? '' : '; the instance is read-only, the next start moves the rest'),
+        );
+      };
       const move = await moveInlineStepsOnce(db as any, {
         stopWhen: () => readOnlyNow(db as any),
         onBatch: (count) => {
@@ -200,18 +208,20 @@ function moveInlineSteps(after: Promise<boolean>): void {
           logged = Date.now();
           console.log(`[Database] Moving the stored steps: ${count} execution(s) so far`);
         },
+        whenFinished: async ({ moved, resumed }) => {
+          if (moved) report(moved, true);
+          // A reclaim this pass skips, or that fails, is done by the nightly retention sweep.
+          if ((!moved && !resumed) || (await readOnlyNow(db as any))) return;
+          try {
+            const { reclaimSpace } = await import('../utils/retention');
+            const reclaimed = await reclaimSpace(db as any);
+            console.log(`[Database] Space reclaimed after the move: ${reclaimed.note}`);
+          } catch (err) {
+            console.error('[Database] Reclaiming the space after the move failed:', err);
+          }
+        },
       });
-      if (!move?.moved) return;
-      const seconds = Math.round((Date.now() - started) / 1000);
-      console.log(
-        `[Database] Moved the stored steps of ${move.moved} execution(s) to their own table in ${seconds} s` +
-          (move.finished ? '' : '; the instance is read-only, the next start moves the rest'),
-      );
-      // A reclaim this pass skips or that a restart cuts short is finished by the nightly retention sweep.
-      if (!move.finished || (await readOnlyNow(db as any))) return;
-      const { reclaimSpace } = await import('../utils/retention');
-      const reclaimed = await reclaimSpace(db as any);
-      console.log(`[Database] Space reclaimed after the move: ${reclaimed.note}`);
+      if (move && !move.finished && move.moved) report(move.moved, false);
     } catch (err) {
       console.error('[Database] Moving the stored steps failed:', err);
     }

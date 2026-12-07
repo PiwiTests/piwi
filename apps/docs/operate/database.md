@@ -151,9 +151,10 @@ filesystem depends on the backend:
 
 The recorded steps of each test execution are stored gzip-compressed in a table of their own, about 14 times smaller
 than as JSON text. On SQLite, steps still stored as JSON text in the executions' table are moved there at startup, in
-the background and newest first, 200 executions at a time with requests going on in between: 20,000 executions
-holding 1.2 GB of steps took 12 s. With incremental auto-vacuum, the freed space then goes back to the filesystem
-(36 s for 1 GB); without it, compacting the database gives it back. On PostgreSQL, steps stored as JSON stay where
+the background and newest first, up to 200 executions and 8 MB of steps at a time with requests going on in between:
+20,000 executions holding 1.2 GB of steps took 12 s. With incremental auto-vacuum, the freed space then goes back to
+the filesystem (36 s for 1 GB), at the next start when a restart cuts the move or that step short; without it,
+compacting the database gives it back. On PostgreSQL, steps stored as JSON stay where
 they are.
 
 ## Related

@@ -15,6 +15,7 @@ vi.mock('../../server/utils/graph-ingest', async (importOriginal) => {
 });
 
 const steps = await import('../../server/utils/execution-steps');
+const { getAppSetting } = await import('../../server/utils/app-settings');
 const { persistRunCases } = await import('../../server/utils/persist-run-cases');
 const { getExecutionSteps } = await import('../../shared/handlers/test-cases');
 const { testCaseCache } = await import('../../server/utils/test-case-cache');
@@ -283,6 +284,7 @@ describe('moving the inline steps', () => {
     expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, onBatch, stopWhen })).toEqual({
       moved: 200,
       finished: false,
+      resumed: false,
     });
     // The newest executions moved first: the five left inline are the oldest.
     const inline = await db
@@ -294,7 +296,11 @@ describe('moving the inline steps', () => {
       .sort((a, b) => a - b)
       .slice(0, 5);
     expect(inline.map((r) => r.id).sort((a, b) => a - b)).toEqual(oldest);
-    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({ moved: 5, finished: true });
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({
+      moved: 5,
+      finished: true,
+      resumed: true,
+    });
   });
 
   test('skips an execution deleted between its batch read and its write', async () => {
@@ -311,8 +317,90 @@ describe('moving the inline steps', () => {
 
   test('runs once per database', async () => {
     await storeExecutions([{ inline: FILL }]);
-    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({ moved: 1, finished: true });
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({
+      moved: 1,
+      finished: true,
+      resumed: false,
+    });
+    expect(await steps.inlineStepsMoved(db as never)).toBe(true);
     await storeExecutions([{ inline: CLICK }]);
     expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toBeNull();
+  });
+
+  test('reads at most the batch budget of inline JSON at once, and a larger execution alone', async () => {
+    const bytes = JSON.stringify(FILL).length;
+    await storeExecutions([
+      { inline: FILL },
+      { inline: FILL },
+      { inline: FILL },
+      { inline: Array.from({ length: 4 }, () => FILL[0]) },
+      { inline: FILL },
+    ]);
+    const counts: number[] = [];
+    const move = await steps.moveInlineSteps(db as never, {
+      pauseMs: 0,
+      batchBytes: 2 * bytes,
+      onBatch: (n) => counts.push(n),
+    });
+    expect(move).toEqual({ moved: 5, finished: true });
+    // Newest first: the last execution and the larger one each fill a batch, then two fit together, then the first.
+    expect(counts).toEqual([1, 2, 4, 5]);
+  });
+
+  test('records that the move started, and a later call that finds nothing left reports it resumed', async () => {
+    await storeExecutions([{ inline: FILL }, { inline: CLICK }]);
+    let batches = 0;
+    expect(
+      await steps.moveInlineStepsOnce(db as never, {
+        pauseMs: 0,
+        batchBytes: 1,
+        onBatch: () => batches++,
+        stopWhen: () => batches > 0,
+      }),
+    ).toEqual({ moved: 1, finished: false, resumed: false });
+    expect(await steps.inlineStepsMoved(db as never)).toBe(false);
+    expect(await getAppSetting(db as never, steps.INLINE_STEPS_MOVED_SETTING)).toEqual({
+      startedAt: expect.any(String),
+    });
+    // The rest moves in a start that stops before recording the finish.
+    expect(await steps.moveInlineSteps(db as never, { pauseMs: 0 })).toEqual({ moved: 1, finished: true });
+
+    const finished: unknown[] = [];
+    const whenFinished = async (move: unknown) => void finished.push(move);
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, whenFinished })).toEqual({
+      moved: 0,
+      finished: true,
+      resumed: true,
+    });
+    expect(finished).toEqual([{ moved: 0, finished: true, resumed: true }]);
+    expect(await steps.inlineStepsMoved(db as never)).toBe(true);
+  });
+
+  test('a database with nothing inline records the move finished without a start', async () => {
+    const finished: unknown[] = [];
+    const whenFinished = async (move: unknown) => void finished.push(move);
+    expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, whenFinished })).toEqual({
+      moved: 0,
+      finished: true,
+      resumed: false,
+    });
+    expect(finished).toEqual([{ moved: 0, finished: true, resumed: false }]);
+    expect(await steps.inlineStepsMoved(db as never)).toBe(true);
+  });
+
+  test('a move whose finishing step fails is not recorded as finished, and the next call runs that step again', async () => {
+    await storeExecutions([{ inline: FILL }]);
+    const failing = async () => {
+      throw new Error('reclaim failed');
+    };
+    await expect(steps.moveInlineStepsOnce(db as never, { pauseMs: 0, whenFinished: failing })).rejects.toThrow(
+      'reclaim failed',
+    );
+    expect(await steps.inlineStepsMoved(db as never)).toBe(false);
+    const finished: unknown[] = [];
+    const whenFinished = async (move: unknown) => void finished.push(move);
+    await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, whenFinished });
+    expect(finished).toEqual([{ moved: 0, finished: true, resumed: true }]);
+    expect(await steps.inlineStepsMoved(db as never)).toBe(true);
   });
 });

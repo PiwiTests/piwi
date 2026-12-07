@@ -1,8 +1,7 @@
 import { getDatabase, getDialect } from '../../../database';
 import { requireAuth } from '../../../utils/auth';
-import { getAppSetting } from '../../../utils/app-settings';
 import { readDatabaseSpace } from '../../../utils/database-space';
-import { INLINE_STEPS_MOVED_SETTING } from '../../../utils/execution-steps';
+import { inlineStepsMoved } from '../../../utils/execution-steps';
 import { reclaimSpace } from '../../../utils/retention';
 import type { DatabaseCompaction } from '../../../../types/api';
 
@@ -23,7 +22,7 @@ export default eventHandler(async (event): Promise<DatabaseCompaction> => {
     throw apiError({ statusCode: 409, message: 'PostgreSQL reuses the space through its autovacuum' });
   }
   const db = await getDatabase();
-  if (!(await getAppSetting(db as never, INLINE_STEPS_MOVED_SETTING))) {
+  if (!(await inlineStepsMoved(db as never))) {
     throw apiError({
       statusCode: 409,
       message:

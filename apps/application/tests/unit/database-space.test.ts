@@ -18,6 +18,8 @@ vi.stubGlobal('apiError', (e: { statusCode: number; message: string }) =>
 );
 
 const { readDatabaseSpace } = await import('../../server/utils/database-space');
+const { setAppSetting } = await import('../../server/utils/app-settings');
+const { INLINE_STEPS_MOVED_SETTING } = await import('../../server/utils/execution-steps');
 const compactRoute = (await import('../../server/api/admin/database/compact.post')).default as unknown as (
   e: unknown,
 ) => Promise<{ freedBytes: number; database: Awaited<ReturnType<typeof readDatabaseSpace>> }>;
@@ -54,6 +56,8 @@ describe('the database space', () => {
   });
 
   test('compacting answers 409 while the stored steps are still moving', async () => {
+    await expect(compactRoute({})).rejects.toMatchObject({ statusCode: 409, message: /still moving/ });
+    await setAppSetting(db as never, INLINE_STEPS_MOVED_SETTING, { startedAt: new Date().toISOString() });
     await expect(compactRoute({})).rejects.toMatchObject({ statusCode: 409, message: /still moving/ });
     expect((await readDatabaseSpace(db as never)).autoVacuum).toBe('none');
   });
