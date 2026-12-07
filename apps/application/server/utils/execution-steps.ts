@@ -27,8 +27,13 @@ const ENCODE_CONCURRENCY = 8;
 const DECODE_CONCURRENCY = 16;
 /** Milliseconds between two batches of the move, so requests and ingests take the write lock in between. */
 const MOVE_PAUSE_MS = 5;
+/** The most inline JSON, in bytes, one batch of the move reads at once: a larger execution moves alone. */
+const MOVE_BATCH_BYTES = 8 * 1024 * 1024;
 
-/** The app setting holding the date the move of the inline steps finished. */
+/**
+ * The app setting of the move of the inline steps: `{ startedAt }`, the date of its first write, while it is under
+ * way, then the date it finished, a string.
+ */
 export const INLINE_STEPS_MOVED_SETTING = 'execution_steps_moved_at';
 
 function* batches<T>(items: readonly T[], size: number): Generator<T[]> {
@@ -220,68 +225,120 @@ export interface InlineStepsMove {
   finished: boolean;
 }
 
+/** The ids of `sizes`, in order, up to `budget` bytes in all: at least the first. */
+function idsWithin(sizes: ReadonlyArray<{ id: number; bytes: number | null }>, budget: number): number[] {
+  const ids: number[] = [];
+  let total = 0;
+  for (const { id, bytes } of sizes) {
+    total += bytes ?? 0;
+    if (ids.length > 0 && total > budget) break;
+    ids.push(id);
+  }
+  return ids;
+}
+
 /**
- * Moves the steps stored in the inline column to the steps table, newest executions first, one batch at a time. A
- * batch is compressed outside any transaction; one short transaction then clears the inline values still there and
- * stores a row for each execution it cleared, keeping a row the steps table already has, which wins over the inline
- * value for every reader. An execution deleted meanwhile is skipped. The work left is in the data itself (an inline
- * value that is not null has not moved), so a move cut short, or stopped by `stopWhen` before a batch's write, resumes
- * where it stopped.
+ * Moves the steps stored in the inline column to the steps table, newest executions first, one batch at a time: up
+ * to 200 executions and 8 MB of JSON, or one larger execution alone. A batch is compressed outside any transaction;
+ * one short transaction then clears the inline values still there and stores a row for each execution it cleared,
+ * keeping a row the steps table already has, which wins over the inline value for every reader. An execution deleted
+ * meanwhile is skipped. The work left is in the data itself (an inline value that is not null has not moved), so a
+ * move cut short, or stopped by `stopWhen` before a batch's write, resumes where it stopped. `beforeFirstWrite` runs
+ * once, before the first batch's write. SQLite only (the server's and the demo's): `octet_length` takes no `jsonb`.
  */
 export async function moveInlineSteps(
   db: DrizzleDB,
   options: {
     pauseMs?: number;
+    batchBytes?: number;
     onBatch?: (moved: number) => void;
     stopWhen?: () => boolean | Promise<boolean>;
+    beforeFirstWrite?: () => Promise<void>;
   } = {},
 ): Promise<InlineStepsMove> {
   const pauseMs = options.pauseMs ?? MOVE_PAUSE_MS;
+  const batchBytes = options.batchBytes ?? MOVE_BATCH_BYTES;
   let cursor = Number.MAX_SAFE_INTEGER;
   let moved = 0;
+  let wrote = false;
   for (;;) {
-    // The null check reads the record's header, not the overflow pages holding the value.
-    const rows = await db
-      .select({ id: testRunsCases.id, json: sql<unknown>`${testRunsCases.steps}` })
+    // `octet_length` and the null check read the record's header, not the overflow pages holding the value.
+    const sizes = await db
+      .select({ id: testRunsCases.id, bytes: sql<number | null>`octet_length(${testRunsCases.steps})` })
       .from(testRunsCases)
       .where(and(lt(testRunsCases.id, cursor), sql`${testRunsCases.steps} IS NOT NULL`))
       .orderBy(desc(testRunsCases.id))
       .limit(WRITE_BATCH_SIZE);
-    if (rows.length === 0) return { moved, finished: true };
-    cursor = rows[rows.length - 1]!.id;
+    if (sizes.length === 0) return { moved, finished: true };
+    const ids = idsWithin(sizes, batchBytes);
+    cursor = ids[ids.length - 1]!;
+    const rows = await db
+      .select({ id: testRunsCases.id, json: sql<unknown>`${testRunsCases.steps}` })
+      .from(testRunsCases)
+      .where(and(inArray(testRunsCases.id, ids), sql`${testRunsCases.steps} IS NOT NULL`));
     const packed = await mapLimited(rows, ENCODE_CONCURRENCY, (row) =>
       encodeText(typeof row.json === 'string' ? row.json : JSON.stringify(row.json)),
     );
     const packedById = new Map(rows.map((row, i) => [row.id, packed[i]!]));
     if (await options.stopWhen?.()) return { moved, finished: false };
-    moved += await db.transaction(async (tx) => {
-      const cleared = await tx
-        .update(testRunsCases)
-        .set({ steps: null })
-        .where(and(inArray(testRunsCases.id, [...packedById.keys()]), sql`${testRunsCases.steps} IS NOT NULL`))
-        .returning({ id: testRunsCases.id });
-      if (cleared.length === 0) return 0;
-      await tx
-        .insert(testRunsCaseSteps)
-        .values(cleared.map(({ id }) => ({ executionId: id, steps: packedById.get(id)! })))
-        .onConflictDoNothing();
-      return cleared.length;
-    });
+    if (packedById.size > 0) {
+      if (!wrote) await options.beforeFirstWrite?.();
+      wrote = true;
+      moved += await db.transaction(async (tx) => {
+        const cleared = await tx
+          .update(testRunsCases)
+          .set({ steps: null })
+          .where(and(inArray(testRunsCases.id, [...packedById.keys()]), sql`${testRunsCases.steps} IS NOT NULL`))
+          .returning({ id: testRunsCases.id });
+        if (cleared.length === 0) return 0;
+        await tx
+          .insert(testRunsCaseSteps)
+          .values(cleared.map(({ id }) => ({ executionId: id, steps: packedById.get(id)! })))
+          .onConflictDoNothing();
+        return cleared.length;
+      });
+    }
     options.onBatch?.(moved);
     await new Promise((resolve) => setTimeout(resolve, pauseMs));
   }
 }
 
+/** Whether the move of the inline steps has finished on this database. */
+export async function inlineStepsMoved(db: DrizzleDB): Promise<boolean> {
+  return typeof (await getAppSetting<unknown>(db, INLINE_STEPS_MOVED_SETTING)) === 'string';
+}
+
+/** How a call of {@link moveInlineStepsOnce} went. */
+export interface InlineStepsMoveOnce extends InlineStepsMove {
+  /** An earlier call had started the move: its batches freed space that may not have been given back. */
+  resumed: boolean;
+}
+
 /**
- * {@link moveInlineSteps}, once per database: {@link INLINE_STEPS_MOVED_SETTING} records the date it finished, and a
- * call after it moves nothing. Returns null when it had already finished.
+ * {@link moveInlineSteps}, once per database: {@link INLINE_STEPS_MOVED_SETTING} records that it started, then that
+ * it finished, and a call after it moves nothing. `whenFinished` runs once nothing is left inline, before the move is
+ * recorded as finished, so a restart in between has the next call run it again, as `resumed`. Returns null when the
+ * move had already finished.
  */
 export async function moveInlineStepsOnce(
   db: DrizzleDB,
-  options: Parameters<typeof moveInlineSteps>[1] = {},
-): Promise<InlineStepsMove | null> {
-  if (await getAppSetting(db, INLINE_STEPS_MOVED_SETTING)) return null;
-  const move = await moveInlineSteps(db, options);
-  if (move.finished) await setAppSetting(db, INLINE_STEPS_MOVED_SETTING, new Date().toISOString());
-  return move;
+  options: Omit<NonNullable<Parameters<typeof moveInlineSteps>[1]>, 'beforeFirstWrite'> & {
+    whenFinished?: (move: InlineStepsMoveOnce) => Promise<void>;
+  } = {},
+): Promise<InlineStepsMoveOnce | null> {
+  const state = await getAppSetting<unknown>(db, INLINE_STEPS_MOVED_SETTING);
+  if (typeof state === 'string') return null;
+  const resumed = state != null;
+  const { whenFinished, ...moveOptions } = options;
+  const move = await moveInlineSteps(db, {
+    ...moveOptions,
+    beforeFirstWrite: resumed
+      ? undefined
+      : () => setAppSetting(db, INLINE_STEPS_MOVED_SETTING, { startedAt: new Date().toISOString() }),
+  });
+  const result = { ...move, resumed };
+  if (!move.finished) return result;
+  await whenFinished?.(result);
+  await setAppSetting(db, INLINE_STEPS_MOVED_SETTING, new Date().toISOString());
+  return result;
 }

@@ -356,6 +356,41 @@ export async function getDemoDb(): Promise<DemoDB> {
   return drizzleDb!;
 }
 
+/** Milliseconds a compaction of the demo database waits, at most, for the transaction open in it to end. */
+const VACUUM_WAIT_MS = 5000;
+
+/**
+ * Turns incremental auto-vacuum on and rewrites `database` without its free pages, once no transaction is open in it,
+ * and returns the file's size in bytes just before. The driver runs a transaction one statement at a time, so another
+ * request's may be open between two of its statements: sql.js then refuses the `VACUUM`, and this waits for the
+ * transaction to end, up to `waitMs`. The statements run on sql.js directly, not through the driver.
+ */
+export async function vacuumOutsideTransaction(database: SqlJsDatabase, waitMs = VACUUM_WAIT_MS): Promise<number> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const [size] = database.exec('SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()');
+      database.run('PRAGMA auto_vacuum = INCREMENTAL');
+      database.run('VACUUM');
+      return Number(size!.values[0]![0]);
+    } catch (e) {
+      if (!String(e).includes('within a transaction') || Date.now() >= deadline) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/**
+ * Compacts the demo database: the server's full `VACUUM`, which turns incremental auto-vacuum on. Returns the file's
+ * size in bytes just before.
+ */
+export async function compactDemoDb(): Promise<number> {
+  await getDemoDb();
+  const before = await vacuumOutsideTransaction(sqliteDb!);
+  schedulePersist();
+  return before;
+}
+
 /**
  * Returns the seed version hash stored alongside the demo database in
  * IndexedDB.  Returns `null` if no version has been persisted yet (e.g.

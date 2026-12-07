@@ -1,8 +1,7 @@
 import { getDatabase, getDialect } from '../../../database';
 import { requireAuth } from '../../../utils/auth';
-import { getAppSetting } from '../../../utils/app-settings';
 import { readDatabaseSpace } from '../../../utils/database-space';
-import { INLINE_STEPS_MOVED_SETTING } from '../../../utils/execution-steps';
+import { inlineStepsMoved } from '../../../utils/execution-steps';
 import { reclaimSpace } from '../../../utils/retention';
 import type { DatabaseCompaction } from '../../../../types/api';
 
@@ -11,7 +10,7 @@ defineRouteMeta({
     tags: ['Admin'],
     summary: 'Compact the database',
     description:
-      'Runs a full `VACUUM` on the SQLite database: it rewrites the file without its free pages, giving them back to the filesystem, and turns incremental auto-vacuum on, so the database gives free pages back by itself from then on. The server answers no other request while it runs, health checks included (about 10 seconds per gigabyte of data that stays), and it needs free memory and disk about the size of that data. Returns `freedBytes` and `database`, the file once compacted: `{ fileBytes, freeBytes, autoVacuum }`. Answers 409 on PostgreSQL, whose autovacuum reuses the space, and while the steps stored inline are still moving to their own table at startup: that move frees most of the file, and the `VACUUM` would need memory for all of it. Requires `storage:manage` (administrators only).',
+      'Runs a full `VACUUM` on the SQLite database: it rewrites the file without its free pages, giving them back to the filesystem, and turns incremental auto-vacuum on, so the database gives free pages back by itself from then on. The server answers no other request while it runs, health checks included (about 10 seconds per gigabyte of data that stays), and it needs free memory and disk about the size of that data. Returns `freedBytes` and `database`, the file once compacted: `{ fileBytes, freeBytes, autoVacuum }`. Answers 409 on PostgreSQL, whose autovacuum reuses the space, and until the steps stored inline have moved to their own table at startup and the space that move freed has been given back: that move frees most of the file, and the `VACUUM` would need memory for all of it. Requires `storage:manage` (administrators only).',
     'x-required-permission': 'storage:manage',
   },
 });
@@ -23,7 +22,7 @@ export default eventHandler(async (event): Promise<DatabaseCompaction> => {
     throw apiError({ statusCode: 409, message: 'PostgreSQL reuses the space through its autovacuum' });
   }
   const db = await getDatabase();
-  if (!(await getAppSetting(db as never, INLINE_STEPS_MOVED_SETTING))) {
+  if (!(await inlineStepsMoved(db as never))) {
     throw apiError({
       statusCode: 409,
       message:

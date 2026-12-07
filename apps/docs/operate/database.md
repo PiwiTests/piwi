@@ -145,15 +145,16 @@ filesystem depends on the backend:
   itself from then on. The server answers no request while it runs, health checks included, and it needs free memory
   and disk about the size of the data that stays: 1.3 s and 155 MB for a 1.2 GB file holding 154 MB of data, about
   10 s per gigabyte that stays. A liveness probe or a proxy timeout shorter than that restarts the server mid-way,
-  which rolls the compaction back, or reports a failure while it finishes. The cleanup API runs the same `VACUUM` after
-  its delete with `{ "olderThanDays": ..., "vacuum": true }`.
+  which rolls the compaction back, or reports a failure while it finishes. The cleanup API runs the same `VACUUM`, on
+  the same condition, after its delete with `{ "olderThanDays": ..., "vacuum": true }`.
 - **PostgreSQL** — freed space is reused by PostgreSQL's autovacuum; no manual action is needed.
 
 The recorded steps of each test execution are stored gzip-compressed in a table of their own, about 14 times smaller
 than as JSON text. On SQLite, steps still stored as JSON text in the executions' table are moved there at startup, in
-the background and newest first, 200 executions at a time with requests going on in between: 20,000 executions
-holding 1.2 GB of steps took 12 s. With incremental auto-vacuum, the freed space then goes back to the filesystem
-(36 s for 1 GB); without it, compacting the database gives it back. On PostgreSQL, steps stored as JSON stay where
+the background and newest first, up to 200 executions and 8 MB of steps at a time with requests going on in between:
+20,000 executions holding 1.2 GB of steps took 12 s. With incremental auto-vacuum, the freed space then goes back to
+the filesystem (36 s for 1 GB), at the next start when a restart cuts the move or that step short; without it,
+compacting the database gives it back. On PostgreSQL, steps stored as JSON stay where
 they are.
 
 ## Related
