@@ -1902,7 +1902,7 @@ export interface StorageAnalysis extends StorageAnalysisData {
   quota: StorageQuotaState | null;
   /** The limits that apply, each with where it comes from: its variable, the operator or the default. */
   limits: InstanceLimits;
-  /** The SQLite database's size and free pages; null on PostgreSQL and in the demo. */
+  /** The SQLite database's size and free pages, the demo's in-browser one included; null on PostgreSQL. */
   database: DatabaseSpace | null;
 }
 
@@ -1916,7 +1916,7 @@ export interface DatabaseSpace {
   autoVacuum: 'none' | 'full' | 'incremental';
 }
 
-/** Returned by POST /api/admin/database/compact: the database once compacted, and the bytes it gave back. */
+/** Returned by POST /api/admin/database/compact: the database once compacted, and how many bytes smaller it is. */
 export interface DatabaseCompaction {
   freedBytes: number;
   database: DatabaseSpace;

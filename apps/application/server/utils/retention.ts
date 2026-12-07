@@ -701,6 +701,6 @@ export async function reclaimSpace(
   }
   return {
     attempted: false,
-    note: 'auto_vacuum is disabled on this database; run cleanup with vacuum:true to reclaim space',
+    note: 'auto_vacuum is disabled on this database; compact it from Settings → Storage, or run cleanup with vacuum:true, to reclaim space',
   };
 }

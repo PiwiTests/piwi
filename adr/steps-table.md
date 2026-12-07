@@ -173,15 +173,16 @@ A startup pass, `moveInlineSteps`, beside `backfillAnalyticsRollups`, on SQLite 
   (`hideSecretShapesInStoredErrorsOnce`): that pass reads the inline column alone, so the two never run on the same
   rows at once, and a move after its failure would put steps out of its reach. When it fails, the move waits for the
   next start.
-- **Stopped when the instance turns read-only**, checked before each batch (`isReadOnly`); the next start resumes it.
+- **Stopped when the instance turns read-only**, checked before each batch's write from the limits stored in the
+  database (`readOnlyNow`); the next start resumes it, and the space is not reclaimed meanwhile.
 - **On a failure, the pass logs and stops**; the next start resumes it.
 
 Measured with the gzip it ships, on the database of [The problem](#the-problem): 20,000 executions and 1.19 GB of
-steps moved in 9.7 to 12 s (1,700 to 2,000 executions a second), into 66 MB of steps rows, 17.9 times smaller. The
-write lock was held 13 to 14 ms per batch at the median and 50 to 86 ms at most (once 889 ms, on a run right after the
-file was copied), the WAL reached 5.2 MB, and the process grew by 110 to 180 MB while it ran. The transaction costs more
-than the 4.2 ms measured with zstd, which wrote the steps rows alone: clearing the inline values frees each row's
-overflow chain in the same transaction.
+steps moved in 9.7 to 12 s (1,700 to 2,000 executions a second), into 66 MB of steps rows, 17.9 times smaller on this
+set (14.3 on the 511 real arrays alone). The write lock was held 13 to 14 ms per batch at the median and 50 to 86 ms at
+most (once 889 ms, on a run right after the file was copied), the WAL reached 5.2 MB, and the process grew by 110 to
+180 MB while it ran. The transaction costs more than the 4.2 ms measured with zstd, which wrote the steps rows alone:
+clearing the inline values frees each row's overflow chain in the same transaction.
 
 ### Getting the space back
 
@@ -204,11 +205,13 @@ overflow chain in the same transaction.
   but the file keeps its size until a full `VACUUM`. The storage settings page's **Database space** card shows the
   file's size, its free space and its auto-vacuum mode (`readDatabaseSpace`, from the pragmas, in the storage analysis),
   and its **Compact the database** button runs that `VACUUM` after a confirmation (`POST /api/admin/database/compact`,
-  `storage:manage`); `DELETE /api/admin/cleanup` with `vacuum: true` runs the same one. After the move, that `VACUUM`
+  `storage:manage`); `DELETE /api/admin/cleanup` with `vacuum: true` runs the same one. The route refuses while the
+  move has not finished: before it, the `VACUUM` would hold every inline step in memory. After the move, that `VACUUM`
   rewrites only what is left: 1.3 s for a 1.19 GB file holding 154 MB of data, the WAL at 155 MB and the process
   175 MB larger, against 6 s and 1.4 GB of RAM before the move. It builds the new file in memory, so it needs about as
-  much RAM, and as much disk for the WAL, as the data that stays. The docs (`apps/docs/operate/database.md`) say when
-  to run it.
+  much RAM, and as much disk for the WAL, as the data that stays. The server answers nothing while it runs, health
+  checks included, so the docs (`apps/docs/operate/database.md`) say when to run it and warn about liveness probes and
+  proxy timeouts shorter than it.
 - **That `VACUUM` also turns incremental auto-vacuum on** (`PRAGMA auto_vacuum = INCREMENTAL` just before it, which
   only a `VACUUM` applies to an existing database, WAL mode included), so the database reclaims space by itself from
   then on, as a new one does.
@@ -222,7 +225,8 @@ overflow chain in the same transaction.
   and the move and the inline fallback stay exercised by every new demo database.
 - **The demo's storage page shows the Database space card too**: the in-browser database answers the same pragmas, and
   its **Compact the database** runs `VACUUM` in sql.js.
-- **`app:seed:dev` loads the seed inline too**, so the next dev server start runs the move on it.
+- **`app:seed:dev` loads the seed inline too**, and clears `execution_steps_moved_at`, so the next dev server start
+  runs the move on it.
 - **The demo's ingest writes to the steps table**, as the server's does.
 
 ### PostgreSQL

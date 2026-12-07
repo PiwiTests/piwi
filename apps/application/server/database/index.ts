@@ -190,11 +190,11 @@ function moveInlineSteps(after: Promise<boolean>): void {
     if (!(await after)) return;
     try {
       const { moveInlineStepsOnce } = await import('../utils/execution-steps');
-      const { isReadOnly } = await import('../utils/operator-limits');
+      const { readOnlyNow } = await import('../utils/operator-limits');
       const started = Date.now();
       let logged = started;
       const move = await moveInlineStepsOnce(db as any, {
-        stopWhen: isReadOnly,
+        stopWhen: () => readOnlyNow(db as any),
         onBatch: (count) => {
           if (Date.now() - logged < 30_000) return;
           logged = Date.now();
@@ -207,7 +207,8 @@ function moveInlineSteps(after: Promise<boolean>): void {
         `[Database] Moved the stored steps of ${move.moved} execution(s) to their own table in ${seconds} s` +
           (move.finished ? '' : '; the instance is read-only, the next start moves the rest'),
       );
-      if (!move.finished) return;
+      // A reclaim this pass skips or that a restart cuts short is finished by the nightly retention sweep.
+      if (!move.finished || (await readOnlyNow(db as any))) return;
       const { reclaimSpace } = await import('../utils/retention');
       const reclaimed = await reclaimSpace(db as any);
       console.log(`[Database] Space reclaimed after the move: ${reclaimed.note}`);

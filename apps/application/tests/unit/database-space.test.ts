@@ -4,8 +4,8 @@ import { openTempDb, type TempDb } from './temp-db';
 
 /**
  * The storage page's database space: the SQLite file's size, its free pages and its auto-vacuum mode
- * (`readDatabaseSpace`), and `POST /api/admin/database/compact`, whose full `VACUUM` gives the free pages back and
- * turns incremental auto-vacuum on.
+ * (`readDatabaseSpace`), and `POST /api/admin/database/compact` on PostgreSQL. The compaction of a SQLite database is
+ * tested on the server's own connections, in `sqlite-reclaim-space.test.ts`.
  */
 
 const state = vi.hoisted(() => ({ db: null as unknown, dialect: 'sqlite' as 'sqlite' | 'postgres' }));
@@ -48,20 +48,13 @@ describe('the database space', () => {
     expect(space.fileBytes).toBeGreaterThan(space.freeBytes);
   });
 
-  test('compacting gives the free pages back and turns incremental auto-vacuum on', async () => {
-    const before = await readDatabaseSpace(db as never);
-    const answer = await compactRoute({});
-    expect(answer.database).toEqual({
-      fileBytes: before.fileBytes - answer.freedBytes,
-      freeBytes: 0,
-      autoVacuum: 'incremental',
-    });
-    // Incremental auto-vacuum adds its pointer-map pages to the file.
-    expect(answer.freedBytes).toBeGreaterThan(before.freeBytes * 0.9);
-  });
-
   test('compacting answers 409 on PostgreSQL', async () => {
     state.dialect = 'postgres';
     await expect(compactRoute({})).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  test('compacting answers 409 while the stored steps are still moving', async () => {
+    await expect(compactRoute({})).rejects.toMatchObject({ statusCode: 409, message: /still moving/ });
+    expect((await readDatabaseSpace(db as never)).autoVacuum).toBe('none');
   });
 });

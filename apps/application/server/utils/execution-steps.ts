@@ -211,7 +211,10 @@ export async function deleteStepsOfRuns(db: DrizzleDB, runIds: readonly number[]
   }
 }
 
-/** How a move of the inline steps went: the executions it moved, and whether none is left inline. */
+/**
+ * How a move of the inline steps went: the executions whose inline steps it cleared (one that already had a row of the
+ * steps table keeps that row), and whether none is left inline.
+ */
 export interface InlineStepsMove {
   moved: number;
   finished: boolean;
@@ -222,18 +225,21 @@ export interface InlineStepsMove {
  * batch is compressed outside any transaction; one short transaction then clears the inline values still there and
  * stores a row for each execution it cleared, keeping a row the steps table already has, which wins over the inline
  * value for every reader. An execution deleted meanwhile is skipped. The work left is in the data itself (an inline
- * value that is not null has not moved), so a move cut short, or stopped by `stopWhen` before a batch, resumes where
- * it stopped.
+ * value that is not null has not moved), so a move cut short, or stopped by `stopWhen` before a batch's write, resumes
+ * where it stopped.
  */
 export async function moveInlineSteps(
   db: DrizzleDB,
-  options: { pauseMs?: number; onBatch?: (moved: number) => void; stopWhen?: () => boolean } = {},
+  options: {
+    pauseMs?: number;
+    onBatch?: (moved: number) => void;
+    stopWhen?: () => boolean | Promise<boolean>;
+  } = {},
 ): Promise<InlineStepsMove> {
   const pauseMs = options.pauseMs ?? MOVE_PAUSE_MS;
   let cursor = Number.MAX_SAFE_INTEGER;
   let moved = 0;
   for (;;) {
-    if (options.stopWhen?.()) return { moved, finished: false };
     // The null check reads the record's header, not the overflow pages holding the value.
     const rows = await db
       .select({ id: testRunsCases.id, json: sql<unknown>`${testRunsCases.steps}` })
@@ -247,6 +253,7 @@ export async function moveInlineSteps(
       encodeText(typeof row.json === 'string' ? row.json : JSON.stringify(row.json)),
     );
     const packedById = new Map(rows.map((row, i) => [row.id, packed[i]!]));
+    if (await options.stopWhen?.()) return { moved, finished: false };
     moved += await db.transaction(async (tx) => {
       const cleared = await tx
         .update(testRunsCases)

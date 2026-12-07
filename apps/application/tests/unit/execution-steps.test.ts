@@ -279,11 +279,34 @@ describe('moving the inline steps', () => {
     let batches = 0;
     const stopWhen = () => batches > 0;
     const onBatch = () => batches++;
+    const ids = await db.select({ id: schema.testRunsCases.id }).from(schema.testRunsCases);
     expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0, onBatch, stopWhen })).toEqual({
       moved: 200,
       finished: false,
     });
+    // The newest executions moved first: the five left inline are the oldest.
+    const inline = await db
+      .select({ id: schema.testRunsCases.id })
+      .from(schema.testRunsCases)
+      .where(sql`${schema.testRunsCases.steps} IS NOT NULL`);
+    const oldest = ids
+      .map((r) => r.id)
+      .sort((a, b) => a - b)
+      .slice(0, 5);
+    expect(inline.map((r) => r.id).sort((a, b) => a - b)).toEqual(oldest);
     expect(await steps.moveInlineStepsOnce(db as never, { pauseMs: 0 })).toEqual({ moved: 5, finished: true });
+  });
+
+  test('skips an execution deleted between its batch read and its write', async () => {
+    const [kept, deleted] = await storeExecutions([{ inline: FILL }, { inline: CLICK }]);
+    // `stopWhen` runs between the compression and the write.
+    const stopWhen = async () => {
+      await db.delete(schema.testRunsCases).where(eq(schema.testRunsCases.id, deleted!));
+      return false;
+    };
+    expect(await steps.moveInlineSteps(db as never, { pauseMs: 0, stopWhen })).toEqual({ moved: 1, finished: true });
+    expect(await stepRows()).toBe(1);
+    expect(await steps.readStepsOf(db as never, kept!)).toEqual(FILL);
   });
 
   test('runs once per database', async () => {

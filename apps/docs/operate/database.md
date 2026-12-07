@@ -136,17 +136,20 @@ filesystem depends on the backend:
 
 - **SQLite with incremental auto-vacuum**, which every database Piwi creates has — the cleanup endpoint and the
   nightly retention sweep give the free pages back by themselves, 4 MB at a time with a checkpoint after each step:
-  the write-ahead log (`piwi.db-wal`) grows by about 4 MB, and requests go on between the steps.
+  the write-ahead log (`piwi.db-wal`) grows by about 4 MB while no other connection holds it open for a read, and
+  requests go on between the steps.
 - **SQLite without auto-vacuum** (created by an older version: `PRAGMA auto_vacuum` reports `0`) — later writes reuse
   the free pages, but the file keeps its size. **Settings → Storage → Database space** shows the file's size and its
-  free space, and **Compact the database** runs a full `VACUUM`: it rewrites the file without the free pages and turns
-  incremental auto-vacuum on, so the database reclaims space by itself from then on. The server answers no request
-  while it runs, and it needs free memory and disk about the size of the data that stays: 1.3 s and 155 MB for a
-  1.2 GB file holding 154 MB of data. The cleanup API runs the same `VACUUM` after its delete with
-  `{ "olderThanDays": ..., "vacuum": true }`.
+  free space, and **Compact the database** runs a full `VACUUM` once the move of the stored steps below has finished:
+  it rewrites the file without the free pages and turns incremental auto-vacuum on, so the database reclaims space by
+  itself from then on. The server answers no request while it runs, health checks included, and it needs free memory
+  and disk about the size of the data that stays: 1.3 s and 155 MB for a 1.2 GB file holding 154 MB of data, about
+  10 s per gigabyte that stays. A liveness probe or a proxy timeout shorter than that restarts the server mid-way,
+  which rolls the compaction back, or reports a failure while it finishes. The cleanup API runs the same `VACUUM` after
+  its delete with `{ "olderThanDays": ..., "vacuum": true }`.
 - **PostgreSQL** — freed space is reused by PostgreSQL's autovacuum; no manual action is needed.
 
-The recorded steps of each test execution are stored gzip-compressed in a table of their own, about 18 times smaller
+The recorded steps of each test execution are stored gzip-compressed in a table of their own, about 14 times smaller
 than as JSON text. On SQLite, steps still stored as JSON text in the executions' table are moved there at startup, in
 the background and newest first, 200 executions at a time with requests going on in between: 20,000 executions
 holding 1.2 GB of steps took 12 s. With incremental auto-vacuum, the freed space then goes back to the filesystem

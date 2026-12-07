@@ -25,7 +25,7 @@ const AUTO_VACUUM_NOTES: Record<DatabaseSpace['autoVacuum'], string> = {
 
 /** The share of the file that holds no data, in whole percents. */
 const freeShare = computed(() =>
-  props.space.fileBytes > 0 ? `${Math.round((props.space.freeBytes / props.space.fileBytes) * 100)} %` : '0 %',
+  props.space.fileBytes > 0 ? `${Math.round((props.space.freeBytes / props.space.fileBytes) * 100)}%` : '0%',
 );
 const dataBytes = computed(() => Math.max(0, props.space.fileBytes - props.space.freeBytes));
 
@@ -42,7 +42,7 @@ async function compact() {
     );
     toast.add({
       title: 'Database compacted',
-      description: `Gave ${formatBytes(result.freedBytes)} back to the filesystem.`,
+      description: `The database is ${formatBytes(result.freedBytes)} smaller.`,
       color: 'success',
     });
     emit('compacted', result);
@@ -90,10 +90,8 @@ async function compact() {
               incremental auto-vacuum on, so cleanups give the space back by themselves from then on.
             </p>
             <p>
-              The server answers no request while it runs: from a few seconds to a few minutes on a large database. It
-              needs free memory and free disk space about the size of the data that stays ({{
-                formatBytes(dataBytes)
-              }}).
+              The server answers no request while it runs, health checks included: about 10 seconds per gigabyte of data
+              that stays ({{ formatBytes(dataBytes) }}). It needs free memory and free disk space about that size.
             </p>
           </div>
         </template>
