@@ -1011,6 +1011,7 @@ export async function apiPostRunEvents(
 
   // A test's stop, and its going on, publish as the server's events handler publishes them, on its running attempt.
   for (const tc of validEvents) {
+    if (tc.type !== 'test-stopped' && tc.type !== 'test-resumed') continue;
     const stopEvent = testStopRunEvent(tc, demoRunningCase(id, tc));
     if (stopEvent) publishDemoRunEvent(id, stopEvent);
   }

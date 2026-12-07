@@ -66,8 +66,9 @@ export function testStopRunEvent(
 ): { type: 'test-stopped' | 'test-resumed'; data: Record<string, unknown> } | null {
   const of = {
     title: tc.title,
+    // The run page keys a test's row by its `describe` titles and its browser too, which its begin named.
+    suitePath: running?.suitePath ?? tc.suitePath ?? null,
     location: tc.location,
-    // The run page keys a test's row by its browser too, which its begin named.
     browser: running?.browser ?? tc.browser ?? null,
     retries: count(tc.retries),
     repeatEachIndex: resolveRepeatEachIndex(tc.repeatEachIndex),

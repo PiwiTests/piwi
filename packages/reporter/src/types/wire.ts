@@ -274,6 +274,8 @@ export interface StepEndStreamEvent {
 /** Who a stop event is about: the attempt of a test running now, named as its `begin` named it. */
 interface StoppedTestOf {
   title: string;
+  /** The `describe` titles around the test, outermost first: part of the attempt's identity. */
+  suitePath?: string[];
   location: string;
   /** The attempt: 0 for the first, 1 for the first retry. */
   retries: number;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { liveCaseKey } from '../../app/utils/test-attempts';
+import { liveCaseKey, testAttemptKey } from '../../app/utils/test-attempts';
 
 /** A test as the live run page meets it: streamed, or loaded from the database. */
 const test1 = { title: 'adds to cart', location: 'cart.spec.ts:12:3', repeatEachIndex: 0 };
@@ -18,5 +18,22 @@ describe('liveCaseKey', () => {
     expect(liveCaseKey({ ...test1, repeatEachIndex: 1, browser: { projectName: 'chromium' } } as never)).not.toBe(
       chromium,
     );
+  });
+
+  test('tells apart the copies of a test a loop declares on one line in several describe blocks', () => {
+    // for (const preset of ['A', 'B']) test.describe(`Report (${preset})`, () => test('sorts the table', …))
+    const copy = { title: 'sorts the table', location: 'presets.spec.ts:3:5', browser: { projectName: 'chromium' } };
+    const a = liveCaseKey({ ...copy, suitePath: ['Report (A)'] } as never);
+    const b = liveCaseKey({ ...copy, suitePath: ['Report (B)'] } as never);
+    expect(a).not.toBe(b);
+    // Rows not stored yet group by the same identity.
+    expect(testAttemptKey({ ...copy, testCaseId: 0, suitePath: ['Report (A)'] } as never)).not.toBe(
+      testAttemptKey({ ...copy, testCaseId: 0, suitePath: ['Report (B)'] } as never),
+    );
+  });
+
+  test('reads a test outside any describe alike, whether its event carries no titles, null or an empty list', () => {
+    const keys = [undefined, null, []].map((suitePath) => liveCaseKey({ ...test1, suitePath } as never));
+    expect(new Set(keys).size).toBe(1);
   });
 });

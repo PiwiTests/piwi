@@ -4,7 +4,7 @@ import { runningTestHistory, type RunningTestHistory } from '#shared/handlers/st
 import { STUCK_FLOOR_MS, runningMs, stuckAttempt, testStuckEventData, type StuckAttempt } from '#shared/stuck-tests';
 import { isEligibleRun } from '#shared/run-eligibility';
 import { projects, testRuns } from '~~/server/database/schema';
-import { runningCaseKey } from '~~/server/utils/inserted-run-cases';
+import { runningCaseKey, runningCaseOfStop } from '~~/server/utils/inserted-run-cases';
 import { keepBatchSteps, type KeptLiveStep, type StepRunEvent } from '~~/server/utils/map-step-events';
 import type { StreamEventPayload } from '#shared/types';
 import type { getDemoDb } from '../db.client';
@@ -60,9 +60,15 @@ export function noteDemoBegin(runId: number, begin: Record<string, unknown>): vo
 /** The begin payload of the run's running attempt `tc` names, as `noteDemoBegin` kept it, for its stop to go on. */
 export function demoRunningCase(
   runId: number,
-  tc: Parameters<typeof runningCaseKey>[0],
+  tc: Parameters<typeof runningCaseOfStop>[1],
 ): Record<string, unknown> | null {
-  return runs.get(runId)?.attempts.get(runningCaseKey(tc))?.begin ?? null;
+  const attempts = runs.get(runId)?.attempts.values() ?? [];
+  return (
+    runningCaseOfStop(
+      [...attempts].map((attempt) => attempt.begin),
+      tc,
+    ) ?? null
+  );
 }
 
 /** A test of the run completed. */

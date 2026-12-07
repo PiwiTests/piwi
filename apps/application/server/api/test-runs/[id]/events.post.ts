@@ -5,7 +5,7 @@ import { runEventBus } from '../../../utils/run-events';
 import { liveAsks } from '../../../utils/live-asks';
 import { persistRunCases, type RunCaseInput } from '../../../utils/persist-run-cases';
 import { mapWireCaseToRunCase } from '../../../utils/map-wire-case';
-import { runningCaseKey } from '../../../utils/inserted-run-cases';
+import { runningCaseKey, runningCaseOfStop } from '../../../utils/inserted-run-cases';
 import { mapStepEventsToRunEvents } from '../../../utils/map-step-events';
 import { testBeginData, testStopRunEvent, testCompletedData } from '../../../utils/live-case-events';
 import { resolveIngestLimits } from '../../../utils/ingest-limits';
@@ -119,7 +119,8 @@ export default eventHandler(async (event) => {
 
   // --- Handle stop events (a test outside CI stopped, or went on), in batch order, after the begins ---
   for (const tc of validEvents as StreamEventPayload[]) {
-    const stopEvent = testStopRunEvent(tc, runEventBus.getRunningCase(id, runningCaseKey(tc)));
+    if (tc.type !== 'test-stopped' && tc.type !== 'test-resumed') continue;
+    const stopEvent = testStopRunEvent(tc, runningCaseOfStop(runEventBus.getRunningCases(id), tc));
     if (stopEvent) runEventBus.publish(id, stopEvent);
   }
 

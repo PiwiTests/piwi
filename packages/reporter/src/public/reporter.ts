@@ -1241,6 +1241,7 @@ export class PiwiDashboardReporter {
     const { test, result } = running;
     const of = {
       title: test.title,
+      suitePath: this.metadataCollector.getSuiteInfo(test).suitePath,
       location: testLocation(test, this.testPathBase),
       retries: note.retry,
       repeatEachIndex: test.repeatEachIndex,
