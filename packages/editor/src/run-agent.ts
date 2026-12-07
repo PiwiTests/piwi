@@ -247,6 +247,9 @@ function fileOf(uri: string, root: string | null): string {
 /** What joins a test's `describe` titles and title where an agent reads it. */
 const TITLE_SEPARATOR = ' › ';
 
+/** The most `describe` titles and title a `run_start` title names, as the desktop app's window takes them. */
+const MAX_TITLE_PARTS = 64;
+
 /** A test as an agent reads it. */
 function testOf(test: RunTest, root: string | null): Record<string, unknown> {
   return {
@@ -1054,6 +1057,11 @@ export class RunAgent {
     const line = args.integer('line', 1, 1_000_000);
     const titled = args.text('title', false, 4096);
     const title = titled?.trim() ? titled.split(TITLE_SEPARATOR) : null;
+    if (title && (title.some((part) => !part.trim()) || title.length > MAX_TITLE_PARTS)) {
+      return this.error(
+        `${titled} names no test: give its describe titles and title as run_list names them, joined by "${TITLE_SEPARATOR}", none of them blank, ${MAX_TITLE_PARTS} at most.`,
+      );
+    }
     const headed = args.flag('headed');
     const hold = args.raw('hold') === undefined ? true : args.flag('hold');
     const agent = agentLabel(args.text('agent', false, 1000));

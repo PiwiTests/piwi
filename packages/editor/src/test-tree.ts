@@ -230,6 +230,15 @@ export function titleGrep(file: string, titles: readonly string[]): string {
 }
 
 /**
+ * The `--grep-invert` that leaves out, of the tests {@link titleGrep} selects, those whose title goes on past the
+ * last of `titles`: after its tags, a word that is no tag, or right after it, any character but a space. `pays` then
+ * runs neither `pays twice` nor `paysage`.
+ */
+export function longerTitleGrep(file: string, titles: readonly string[]): string {
+  return `${titleGrep(file, titles)}(${TAG_GAP} [^@]|[^ @])`;
+}
+
+/**
  * An absolute path as a file filter anchored at its start, written as `specPattern` writes a path: Playwright tests a
  * filter, a regular expression, against a file's whole path, `/`-separated, and on Windows (up to 1.62) against its
  * `file:` URL instead, so on Windows the URL's spelling is an alternative.

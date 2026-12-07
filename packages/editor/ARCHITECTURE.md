@@ -1593,8 +1593,10 @@ registration of the server (VS Code's provider) or a configuration the developer
 arguments read one by one (`Args`, an unknown one refused) and a JSON schema that names them (`AGENT_TOOLS`,
 `runStartTool`, `additionalProperties: false`; the server lists `RunAgent.definitions()`).
 
-- **Starting a run.** `run_start { file, line?, headed?, hold?, agent? }` builds the run as `piwi/runArgs` builds a
-  person's (`runCommandFor`, from the spec and, for a line, the line of the test holding it as a location), holding
+- **Starting a run.** `run_start { file, line?, title?, headed?, hold?, agent? }` builds the run as `piwi/runArgs`
+  builds a person's (`runCommandFor`, from the spec and, for a line, the line of the test holding it as a location;
+  for a `title`, its describe titles and title as `run_list` names them, the `--grep` of `titleGrep` and the
+  `--grep-invert` of `longerTitleGrep`, a blank part refused), holding
   failures unless `hold` is false, and asks the client to run it (`piwi/startRun`, `RunCommand.label`:
   `Started by <agent>`, the name without its control and direction characters, `agentLabel`, which the run's session
   carries too, `RunSession.label`, for the clients to name it beside the run); a file no folder of the
@@ -1694,8 +1696,8 @@ for what it opened. The desktop app's server reads a lane's trace for its window
 (`DesktopRuns`); Piwi Runner's host extends nothing, and answers an `inspect` command as no command it knows. A
 host whose window starts runs for agents passes `startRun`: `run_start` then takes a spec of a linked folder, absolute
 or relative to one of them (the test at a line read as the editor reads it), refuses any other file in a sentence,
-and hands the host a `ShellRunStart` (the project, the spec relative to its folder, the line, headed, Hold failures and
-the title `Started by <agent>`); the host answers with the ref the shell gave the run, whose Hold failures the agent
+and hands the host a `ShellRunStart` (the project, the spec relative to its folder, the line, the test's describe
+titles and title when the agent named one, `testTitle`, headed, Hold failures and the title `Started by <agent>`); the host answers with the ref the shell gave the run, whose Hold failures the agent
 then holds, or why it did not start it (no window open). It refuses a spec the file system will not read (in a
 sentence, never the raw error), one whose path starts with `-`, and a line past the spec's end or, in a spec whose
 text shows tests, in none of them. A start waiting for the host counts among `MAX_AGENT_RUNS` until it is answered; a

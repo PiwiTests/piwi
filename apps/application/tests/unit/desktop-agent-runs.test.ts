@@ -38,6 +38,7 @@ describe('an agent’s run, as the window hears it', () => {
       { ...RUN, line: 0 },
       { ...RUN, testTitle: [] },
       { ...RUN, testTitle: ['Cart', 3] },
+      { ...RUN, testTitle: ['Cart', ' '] },
       { ...RUN, testTitle: 'pays' },
       { ...RUN, testTitle: undefined },
       { ...RUN, headed: 'yes' },

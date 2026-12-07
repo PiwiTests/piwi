@@ -41,13 +41,13 @@ function text(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT;
 }
 
-/** A test's `describe` titles and title: at least its title, each a string, none past {@link MAX_TEXT}. */
+/** A test's `describe` titles and title: at least its title, each a string that is not blank, none past {@link MAX_TEXT}. */
 function titles(value: unknown): value is string[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
     value.length <= MAX_TITLES &&
-    value.every((t) => typeof t === 'string' && t.length <= MAX_TEXT)
+    value.every((t) => typeof t === 'string' && t.trim() !== '' && t.length <= MAX_TEXT)
   );
 }
 
