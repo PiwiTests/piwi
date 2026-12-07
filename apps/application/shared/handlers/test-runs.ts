@@ -149,7 +149,10 @@ export async function getTestRun(
   // Custom wasted-wait patterns; null = the defaults are in effect, so the
   // stored per-case wasted_time_ms (computed at ingest) is authoritative.
   wastedPatterns: readonly string[] | null = null,
+  // `stepEvents: false` leaves each case's step events out (`getRunStepEvents` reads them alone).
+  options: { stepEvents?: boolean } = {},
 ) {
+  const withStepEvents = options.stepEvents ?? true;
   // The run's environment comes with it, for the facts the page shows of it (`runEnvironmentFacts`).
   const [found] = await db
     .select({ run: testRuns, environment: environments })
@@ -218,7 +221,13 @@ export async function getTestRun(
       slowestStep: testRunsCases.slowestStep,
       slowestStepDuration: testRunsCases.slowestStepDuration,
       wastedTimeMs: testRunsCases.wastedTimeMs,
-      stepEvents: testRunsCases.stepEvents,
+      // Without step events in the answer, only those its wasted time is computed from.
+      stepEvents:
+        withStepEvents || wastedPatterns
+          ? testRunsCases.stepEvents
+          : sql`CASE WHEN ${testRunsCases.wastedTimeMs} IS NULL THEN ${testRunsCases.stepEvents} END`.mapWith(
+              testRunsCases.stepEvents,
+            ),
       workerIndex: testRunsCases.workerIndex,
       parallelIndex: testRunsCases.parallelIndex,
       shardIndex: testRunsCases.shardIndex,
@@ -291,7 +300,7 @@ export async function getTestRun(
         (tc.stepEvents != null
           ? computeWastedMs(tc.stepEvents as TestStepEvent[], DEFAULT_WASTED_WAIT_PATTERNS)
           : null)),
-    stepEvents: (tc as { stepEvents?: unknown }).stepEvents ?? null,
+    ...(withStepEvents ? { stepEvents: (tc as { stepEvents?: unknown }).stepEvents ?? null } : {}),
     workerIndex: tc.workerIndex,
     parallelIndex: tc.parallelIndex ?? null,
     shardIndex: tc.shardIndex,
@@ -415,6 +424,35 @@ export async function getTestRun(
     suites,
     storageStats,
     wastedWaitPatterns: [...(wastedPatterns ?? DEFAULT_WASTED_WAIT_PATTERNS)],
+  };
+}
+
+/** One execution's step events, as `getRunStepEvents` lists them. */
+export interface ExecutionStepEvents {
+  executionId: number;
+  stepEvents: TestStepEvent[];
+}
+
+/**
+ * The step events of a run's executions that recorded any (hooks, fixtures, waits, stops), which the run page reads
+ * apart from the run (`getTestRun` with `stepEvents: false`) when its Timeline opens. Null for an unknown run.
+ */
+export async function getRunStepEvents(
+  db: DrizzleDB,
+  runId: number,
+): Promise<{ executions: ExecutionStepEvents[] } | null> {
+  const [run] = await db.select({ id: testRuns.id }).from(testRuns).where(eq(testRuns.id, runId));
+  if (!run) return null;
+  const rows = await db
+    .select({ executionId: testRunsCases.id, stepEvents: testRunsCases.stepEvents })
+    .from(testRunsCases)
+    .where(and(eq(testRunsCases.testRunId, runId), isNotNull(testRunsCases.stepEvents)));
+  return {
+    executions: rows.flatMap((row) =>
+      Array.isArray(row.stepEvents) && row.stepEvents.length > 0
+        ? [{ executionId: row.executionId, stepEvents: row.stepEvents as TestStepEvent[] }]
+        : [],
+    ),
   };
 }
 
