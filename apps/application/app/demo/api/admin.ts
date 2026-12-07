@@ -4,8 +4,7 @@
  * Thin wrapper that delegates to the shared handler.
  */
 
-import { sql } from 'drizzle-orm';
-import { getDemoDb } from '../db.client';
+import { compactDemoDb, getDemoDb } from '../db.client';
 import { readDatabaseSpace } from '~~/server/utils/database-space';
 import type { DatabaseCompaction } from '~~/types/api';
 import { getAdminStats } from '#shared/handlers/admin';
@@ -43,8 +42,7 @@ export async function apiGetStorageAnalysis() {
 export async function apiCompactDatabase(): Promise<DatabaseCompaction> {
   const db = await getDemoDb();
   const before = await readDatabaseSpace(db);
-  await db.run(sql`PRAGMA auto_vacuum = INCREMENTAL`);
-  await db.run(sql`VACUUM`);
+  await compactDemoDb();
   const database = await readDatabaseSpace(db);
   return { freedBytes: Math.max(0, before.fileBytes - database.fileBytes), database };
 }
