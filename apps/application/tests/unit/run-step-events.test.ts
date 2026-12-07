@@ -122,7 +122,7 @@ describe('the run page’s step events', () => {
       await settle();
       expect(reads).toEqual(['/api/test-runs/7/step-events']);
       // A case's own events win, and are kept for its execution.
-      const live = withStepEvents([testCase(1), testCase(3, hook('live end'))]) as Array<Record<string, unknown>>;
+      const live = withStepEvents([testCase(1), testCase(3, hook('live end'))]);
       expect(live.map((tc) => tc.stepEvents)).toEqual([hook('first read'), hook('live end')]);
 
       // Closing and opening the tab again reads nothing new for the same read of the run.
@@ -136,9 +136,7 @@ describe('the run page’s step events', () => {
       run.value = { read: 2 };
       await settle();
       expect(reads).toHaveLength(2);
-      const read = withStepEvents([testCase(1), testCase(2), testCase(3), testCase(-1)]) as Array<
-        Record<string, unknown>
-      >;
+      const read = withStepEvents([testCase(1), testCase(2), testCase(3), testCase(-1)]);
       expect(read.map((tc) => tc.stepEvents)).toEqual([undefined, hook('second read'), hook('live end'), undefined]);
     } finally {
       vi.unstubAllGlobals();
