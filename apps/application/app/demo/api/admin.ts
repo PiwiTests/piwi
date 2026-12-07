@@ -41,10 +41,9 @@ export async function apiGetStorageAnalysis() {
 /** POST /api/admin/database/compact: the server's full VACUUM, run on the in-browser database. */
 export async function apiCompactDatabase(): Promise<DatabaseCompaction> {
   const db = await getDemoDb();
-  const before = await readDatabaseSpace(db);
-  await compactDemoDb();
+  const before = await compactDemoDb();
   const database = await readDatabaseSpace(db);
-  return { freedBytes: Math.max(0, before.fileBytes - database.fileBytes), database };
+  return { freedBytes: Math.max(0, before - database.fileBytes), database };
 }
 
 /**

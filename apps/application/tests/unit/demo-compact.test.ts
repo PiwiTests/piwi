@@ -19,22 +19,40 @@ function pragma(database: Database, name: string): unknown {
 }
 
 describe('vacuumOutsideTransaction', () => {
-  test('gives the free pages back and turns incremental auto-vacuum on', async () => {
+  test('gives the free pages back, turns incremental auto-vacuum on and returns the size before', async () => {
     const database = databaseWithFreePages();
+    const fileBytes = () => (pragma(database, 'page_count') as number) * (pragma(database, 'page_size') as number);
+    const size = fileBytes();
     expect(pragma(database, 'freelist_count')).toBeGreaterThan(100);
-    await vacuumOutsideTransaction(database);
+    expect(await vacuumOutsideTransaction(database)).toBe(size);
     expect(pragma(database, 'freelist_count')).toBe(0);
     expect(pragma(database, 'auto_vacuum')).toBe(2);
+    expect(fileBytes()).toBeLessThan(size);
   });
 
-  test('waits for a transaction open in the database to end', async () => {
+  test('waits for a transaction open in the database to end, and returns the size once it has', async () => {
     const database = databaseWithFreePages();
+    const size = (pragma(database, 'page_count') as number) * (pragma(database, 'page_size') as number);
     database.run('BEGIN');
-    database.run("INSERT INTO filler (v) VALUES ('kept')");
-    setTimeout(() => database.run('COMMIT'), 60);
-    await vacuumOutsideTransaction(database, 2000);
+    // Pages the transaction adds and then rolls back are not in the size returned.
+    for (let i = 0; i < 60; i++) database.run('INSERT INTO filler (v) VALUES (?)', ['y'.repeat(20_000)]);
+    setTimeout(() => {
+      database.run('ROLLBACK');
+      database.run('BEGIN');
+      database.run("INSERT INTO filler (v) VALUES ('kept')");
+      setTimeout(() => database.run('COMMIT'), 30);
+    }, 60);
+    expect(await vacuumOutsideTransaction(database, 2000)).toBe(size);
     expect(pragma(database, 'freelist_count')).toBe(0);
     expect(database.exec('SELECT v FROM filler')[0]!.values).toEqual([['kept']]);
+  });
+
+  test('fails at once on any other error', async () => {
+    const database = databaseWithFreePages();
+    database.close();
+    const started = Date.now();
+    await expect(vacuumOutsideTransaction(database, 2000)).rejects.toThrow();
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   test('fails once the transaction outlasts the wait', async () => {
