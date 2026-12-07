@@ -133,7 +133,7 @@ about, or accept starting fresh. Your file storage is unaffected either way.
 
 Deleting runs removes rows and stored files, but giving the freed pages back to the filesystem depends on the backend:
 
-- **SQLite** — databases created by recent versions have `auto_vacuum=INCREMENTAL` enabled, so the cleanup endpoint and the retention sweep reclaim space automatically, 100 MB at a time with a checkpoint after each step: the write-ahead log (`piwi.db-wal`) grows by 100 MB at most, and other writes go on between the steps. Databases created before that (where `PRAGMA auto_vacuum` reports `0`) need a one-off full rebuild: call the cleanup API with `{ "olderThanDays": ..., "vacuum": true }` to run a blocking `VACUUM` after the delete. Expect it to take a while on large databases.
+- **SQLite** — databases created by recent versions have `auto_vacuum=INCREMENTAL` enabled, so the cleanup endpoint and the retention sweep reclaim space automatically, 100 MB at a time with a checkpoint after each step: the write-ahead log (`piwi.db-wal`) grows by about 100 MB while no other connection holds it open for a read, and other writes go on between the steps. Databases created before that (where `PRAGMA auto_vacuum` reports `0`) need a one-off full rebuild: call the cleanup API with `{ "olderThanDays": ..., "vacuum": true }` to run a blocking `VACUUM` after the delete. Expect it to take a while on large databases.
 - **PostgreSQL** — freed space is reused by PostgreSQL's autovacuum; no manual action is needed.
 
 ## Related

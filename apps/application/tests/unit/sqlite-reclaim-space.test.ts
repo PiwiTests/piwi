@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -63,7 +63,13 @@ describe('reclaimSpace on SQLite', () => {
     const free = await freePages();
     expect(free).toBeGreaterThan(20);
 
-    const vacuum = vi.spyOn(db.$client, 'executeMultiple');
+    // The size of the WAL as each step begins: the checkpoint after a step lets the next one write it over.
+    const walSizes: number[] = [];
+    const run = db.$client.executeMultiple.bind(db.$client);
+    const vacuum = vi.spyOn(db.$client, 'executeMultiple').mockImplementation(async (statement) => {
+      walSizes.push(statSync(`${dbPath}-wal`).size);
+      return run(statement);
+    });
     try {
       await reclaimSpace(db, { stepBytes: 10 * pageSize });
       expect(vacuum.mock.calls.map(([statement]) => statement)).toEqual(
@@ -72,6 +78,9 @@ describe('reclaimSpace on SQLite', () => {
     } finally {
       vacuum.mockRestore();
     }
+    // A WAL frame is a page and its 24-byte header, after the 32-byte WAL header: a few frames at most, never all.
+    expect(walSizes.length).toBeGreaterThan(2);
+    expect(Math.max(...walSizes)).toBeLessThanOrEqual(32 + 8 * (pageSize + 24));
     expect(await freePages()).toBe(0);
     const [wal] = (await db.all<{ log: number }>(sql`PRAGMA wal_checkpoint`)) ?? [];
     expect(wal?.log).toBe(0);

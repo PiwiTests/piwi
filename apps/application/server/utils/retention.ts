@@ -641,7 +641,10 @@ async function freePageCount(db: DbClient): Promise<number> {
   return Number((await db.get<{ freelist_count: number }>(sql`PRAGMA freelist_count`))?.freelist_count ?? 0);
 }
 
-/** The most an incremental vacuum frees between two checkpoints: the WAL grows by about this much at most. */
+/**
+ * The most an incremental vacuum frees between two checkpoints: with no reader holding the WAL, the WAL grows by about
+ * this much.
+ */
 const VACUUM_STEP_BYTES = 100 * 1024 * 1024;
 
 /**
@@ -652,7 +655,7 @@ const VACUUM_STEP_BYTES = 100 * 1024 * 1024;
  * are; for older ones pass `full: true` to run a blocking full VACUUM), in
  * steps of `stepBytes` (`VACUUM_STEP_BYTES` by default) with a checkpoint
  * after each, so the WAL never holds every freed page at once and other
- * writes go on between the steps.
+ * writes go on between the steps, then truncates the WAL.
  * PostgreSQL: a no-op — autovacuum owns space reuse there.
  */
 export async function reclaimSpace(
@@ -672,6 +675,7 @@ export async function reclaimSpace(
     const pageSize = (await db.get<{ page_size: number }>(sql`PRAGMA page_size`))?.page_size ?? 4096;
     const stepPages = Math.max(1, Math.floor((options.stepBytes ?? VACUUM_STEP_BYTES) / pageSize));
     let free = await freePageCount(db);
+    if (free === 0) return { attempted: true, note: 'incremental vacuum completed' };
     while (free > 0) {
       // The pragma frees one page per step and holds the write lock until its
       // statement ends, so it runs through `executeMultiple`, which steps it to
@@ -679,11 +683,15 @@ export async function reclaimSpace(
       // it would free one page and keep the lock until the statement is
       // garbage-collected.
       await db.$client.executeMultiple(`PRAGMA incremental_vacuum(${stepPages})`);
-      await db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
+      // A passive checkpoint waits for no reader: once it has copied every frame, the next write starts the log over.
+      await db.run(sql`PRAGMA wal_checkpoint(PASSIVE)`);
+      // The client runs each statement synchronously: the server's own requests run between the steps.
+      await new Promise((resolve) => setImmediate(resolve));
       const left = await freePageCount(db);
       if (left >= free) break;
       free = left;
     }
+    await db.run(sql`PRAGMA wal_checkpoint(TRUNCATE)`);
     return { attempted: true, note: 'incremental vacuum completed' };
   }
   return {
