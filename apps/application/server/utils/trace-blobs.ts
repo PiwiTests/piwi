@@ -10,7 +10,7 @@ import {
   parseZipDirectory,
   decompressEntry,
   decompressFileEntry,
-  buildZip,
+  buildCompressedZip,
   openZipFile,
   readZipDirectory,
   ZipLimitError,
@@ -92,7 +92,7 @@ async function storePoolResource(
   name: string,
   data: Buffer,
 ): Promise<void> {
-  const { data: stored } = compressResource(data);
+  const { data: stored } = await compressResource(data);
   const path = `project-${projectId}/trace-resources/${name}`;
   await storage.writeFile(path, stored);
   await db.insert(traceResources).values({ projectId, name, path, size: stored.length }).onConflictDoNothing();
@@ -388,7 +388,7 @@ async function storeTraceBlob(
         }
       }
 
-      const slimZip = buildZip(eventEntries, { compress: true });
+      const slimZip = await buildCompressedZip(eventEntries);
       // Release the decompressed event buffers now that they're fused into the
       // slim ZIP, so the manifest write and blob write below don't hold both.
       eventEntries = [];

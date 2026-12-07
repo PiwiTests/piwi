@@ -119,8 +119,8 @@ to a shared pool per project (`project-<id>/trace-resources/`).
   marked by a magic prefix (there is no encoding column, so a resource that is itself gzip is never decoded twice), and
   `compressResource` is its only writer. A reader without `decodeResource` serves compressed bytes as if they were raw.
   `trace_resources.size` counts the bytes on disk, after compression.
-- **Pass `{ compress: true }` to `buildZip` only for an archive written once and kept**, as the slim events blob is:
-  one rebuilt on every open (reconstruction's) stays stored, the default, for speed.
+- **Build with `buildCompressedZip` only an archive written once and kept**, as the slim events blob is: one rebuilt
+  on every open (reconstruction's) is built with `buildZip`, its entries stored, for speed.
 
 ### Pooled entries
 
