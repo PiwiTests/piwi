@@ -136,10 +136,12 @@ test_runs_case_steps
 ### Writing
 
 - **New steps go to the steps table only**; the inline column is never written again (`steps: null`).
-  - `persistRunCases` (`server/utils/persist-run-cases.ts`) compresses each case's capped steps (`packSteps`) before
-    it writes anything, and stores those of the executions its insert created (`saveInsertedSteps`) right after the
-    insert. It follows the execution's own conflict rule: a batch sent again inserts no execution, so it writes no
-    steps either, as for the network requests.
+  - `persistRunCases` (`server/utils/persist-run-cases.ts`), after its insert, stores through `saveBatchSteps` the
+    steps of every execution of the batch that has none yet, found by the unique `(run, case, repeat, retries,
+    browser)` key: those the insert created, and those an earlier request stored without reaching its steps, so a
+    batch sent again repairs them, as `settleFinalAttempts` repairs the final attempts. It compresses only those, 8 at
+    a time: each open gzip stream holds about 256 KB of zlib state. Between the insert and that write, a new
+    execution reads with no steps.
   - The demo's ingest (`app/demo/api/reporter.ts`) does the same through the shared module.
 - **`hideSecretShapesInStoredErrors`** (`server/utils/error-secrets-backfill.ts`) keeps reading and rewriting the
   inline column alone: it hides secrets in the errors stored before ingest hid them, and the steps table holds only

@@ -26,7 +26,7 @@ import {
 import { resolveIngestLimits } from './ingest-limits';
 import { normalizeTestCaseStatus } from '#shared/utils/test-counts';
 import { upsertCasePayloads } from './case-payloads';
-import { packSteps, saveInsertedSteps } from './execution-steps';
+import { saveBatchSteps } from './execution-steps';
 import { GREEN_SAMPLE_MAX_AGE_MS } from '#shared/handlers/aria-sampling';
 import { computeErrorFingerprint, type ErrorFingerprint } from '#shared/error-fingerprint';
 import { isExpectedFailurePassed, resolveExpectedStatus } from '#shared/status-classify';
@@ -465,7 +465,7 @@ export async function persistRunCases(
   const rowFingerprints: Array<ErrorFingerprint | null> = [];
   // What the caps left out of each row, recorded on the run for the rows stored.
   const rowDrops: ExecutionDrops[] = [];
-  // Each row's capped steps, stored in the steps table once the row has its id.
+  // Each row's capped steps, stored in the steps table once the row is stored.
   const rowSteps: unknown[] = [];
   const pendingClusters = new Map<string, PendingCluster>();
   // Locator snapshots to upsert, grouped by resolved test case id; the shared
@@ -613,7 +613,6 @@ export async function persistRunCases(
   }
 
   if (runCasesRows.length === 0) return [];
-  const packedSteps = await packSteps(rowSteps);
 
   // A lab run's (probe or flake experiment) failures are injected, not real: it never counts as a real
   // run, so it forms no clusters (exactly as imports are silent). The tests' stored state (locator
@@ -712,7 +711,11 @@ export async function persistRunCases(
     throw error;
   }
   const insertedCases = matchInsertedRunCases(runCasesRows, returnedRows);
-  await saveInsertedSteps(db, insertedCases, packedSteps);
+  await saveBatchSteps(
+    db,
+    testRunId,
+    runCasesRows.map((row, i) => ({ ...row, steps: rowSteps[i] })),
+  );
   await uncountClustersOfSkippedRows(db, runCasesRows, insertedCases, countsOccurrences);
   // Every row of the batch, inserted or stored by an earlier request that failed past its insert.
   await settleFinalAttempts(db, testRunId, runCasesRows, withoutHistory);

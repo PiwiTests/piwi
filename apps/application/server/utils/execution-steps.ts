@@ -11,18 +11,36 @@
  *
  * Shared by the server and the demo mirror.
  */
-import { eq, getTableColumns, inArray, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { testRunsCases, testRunsCaseSteps } from '../database/schema';
+import { runCaseKey, type RunCaseKey } from './inserted-run-cases';
 
 /** What an execution's steps hold once decoded: the JSON the reporter sent, capped at ingest, or null. */
 export type StoredSteps = (typeof testRunsCases.$inferSelect)['steps'];
 
 const ID_BATCH_SIZE = 500;
 const WRITE_BATCH_SIZE = 200;
+/** Each open gzip stream holds about 256 KB of zlib state, so a batch is encoded this many at a time. */
+const ENCODE_CONCURRENCY = 8;
+const DECODE_CONCURRENCY = 16;
 
 function* batches<T>(items: readonly T[], size: number): Generator<T[]> {
   for (let i = 0; i < items.length; i += size) yield items.slice(i, i + size);
+}
+
+/** `fn` over every item, at most `limit` at a time, results in the items' order. */
+async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 /** gzip data starts with these two bytes; a later codec is told apart by its own. */
@@ -66,7 +84,9 @@ export async function readExecutionSteps(
       .from(testRunsCases)
       .leftJoin(testRunsCaseSteps, eq(testRunsCaseSteps.executionId, testRunsCases.id))
       .where(inArray(testRunsCases.id, batch));
-    const decoded = await Promise.all(rows.map((row) => (row.packed ? decodeSteps(row.packed) : (row.inline ?? null))));
+    const decoded = await mapLimited(rows, DECODE_CONCURRENCY, async (row) =>
+      row.packed ? decodeSteps(row.packed) : (row.inline ?? null),
+    );
     rows.forEach((row, i) => out.set(row.id, decoded[i] ?? null));
   }
   return out;
@@ -88,23 +108,11 @@ const { steps: _inlineSteps, ...columnsWithoutSteps } = getTableColumns(testRuns
 /** Every column of `test_runs_cases` but the inline steps: what a select of a whole execution names. */
 export const executionColumns = columnsWithoutSteps;
 
-/**
- * A whole execution: its columns and its steps (`steps: false` leaves them out, as null), or undefined when no
- * execution has the id.
- */
-export async function readExecution(
-  db: DrizzleDB,
-  id: number,
-  options: { steps?: boolean } = {},
-): Promise<typeof testRunsCases.$inferSelect | undefined> {
+/** A whole execution: its columns and its steps, or undefined when no execution has the id. */
+export async function readExecution(db: DrizzleDB, id: number): Promise<typeof testRunsCases.$inferSelect | undefined> {
   const [row] = await db.select(executionColumns).from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!row) return undefined;
-  return { ...row, steps: options.steps === false ? null : await readStepsOf(db, id) };
-}
-
-/** Each entry's steps encoded for the steps table, in order; null for an entry with none. */
-export function packSteps(steps: readonly unknown[]): Promise<Array<Uint8Array | null>> {
-  return Promise.all(steps.map((s) => (s == null ? null : encodeSteps(s))));
+  return { ...row, steps: await readStepsOf(db, id) };
 }
 
 /**
@@ -124,20 +132,55 @@ export async function saveExecutionSteps(
 }
 
 /**
- * Stores the steps of executions just inserted: `packed[rowIndex]` is the encoded steps of the batch row each
- * inserted execution came from, as `packSteps` returned them.
+ * Stores the steps of a batch's executions of one run that have none yet: those its insert has just created, and those
+ * an earlier request stored without reaching its steps, so a batch sent again repairs them. Each row is found by the
+ * unique `(run, case, repeat, retries, browser)` key; a row with no steps, an execution stored with inline steps and
+ * one that already has a row of the steps table are left alone. Only the steps written are encoded.
  */
-export async function saveInsertedSteps(
+export async function saveBatchSteps(
   db: DrizzleDB,
-  inserted: ReadonlyArray<{ id: number; rowIndex: number }>,
-  packed: ReadonlyArray<Uint8Array | null>,
+  testRunId: number,
+  rows: ReadonlyArray<RunCaseKey & { steps: unknown }>,
 ): Promise<void> {
-  const rows: Array<{ executionId: number; steps: Uint8Array }> = [];
-  for (const r of inserted) {
-    const steps = packed[r.rowIndex];
-    if (steps) rows.push({ executionId: r.id, steps });
+  const withSteps = rows.filter((row) => row.steps != null);
+  if (withSteps.length === 0) return;
+  const missing = new Map<string, number>();
+  for (const tests of batches([...new Set(withSteps.map((row) => row.testCaseId))], ID_BATCH_SIZE)) {
+    const stored = await db
+      .select({
+        id: testRunsCases.id,
+        testCaseId: testRunsCases.testCaseId,
+        repeatEachIndex: testRunsCases.repeatEachIndex,
+        retries: testRunsCases.retries,
+        browserName: testRunsCases.browserName,
+      })
+      .from(testRunsCases)
+      .leftJoin(testRunsCaseSteps, eq(testRunsCaseSteps.executionId, testRunsCases.id))
+      .where(
+        and(
+          eq(testRunsCases.testRunId, testRunId),
+          inArray(testRunsCases.testCaseId, tests),
+          sql`${testRunsCaseSteps.executionId} IS NULL`,
+          sql`${testRunsCases.steps} IS NULL`,
+        ),
+      );
+    for (const row of stored) if (!missing.has(runCaseKey(row))) missing.set(runCaseKey(row), row.id);
   }
-  await saveExecutionSteps(db, rows);
+  const targets: Array<{ executionId: number; steps: unknown }> = [];
+  for (const row of withSteps) {
+    const key = runCaseKey(row);
+    const executionId = missing.get(key);
+    if (executionId === undefined) continue;
+    missing.delete(key);
+    targets.push({ executionId, steps: row.steps });
+  }
+  for (const batch of batches(targets, WRITE_BATCH_SIZE)) {
+    const packed = await mapLimited(batch, ENCODE_CONCURRENCY, (target) => encodeSteps(target.steps));
+    await db
+      .insert(testRunsCaseSteps)
+      .values(batch.map((target, k) => ({ executionId: target.executionId, steps: packed[k]! })))
+      .onConflictDoNothing();
+  }
 }
 
 /**

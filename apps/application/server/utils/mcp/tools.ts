@@ -183,7 +183,7 @@ const MAX_PREDICTED_BREAKS = 50;
 import { getPageDiff } from '../page-diff';
 import { describePageDiff, formatPageDiffSummary } from '#shared/page-diff';
 import { caseOutput, inlineCasePayloads } from '../case-payloads';
-import { readExecution, readStepsOf } from '../execution-steps';
+import { readExecution } from '../execution-steps';
 import { selectCaseScreenshots } from '../case-screenshots';
 import {
   fitImageForAgent,
@@ -1591,7 +1591,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
   // ── get_test_run_case ──────────────────────────────────────────────────────
   async get_test_run_case(db, params, ctx) {
     const id = numericParam(params.executionId, 'executionId');
-    const row = await readExecution(db, id, { steps: false });
+    const row = await readExecution(db, id);
     if (!row) return null;
     if ((await checkEntityScope(db, ctx, id, resolveTestRunCaseProjectId)) === 'not-found') return null;
 
@@ -1636,7 +1636,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       ...executionWorker(row),
       browser: compactBrowser(row.browser),
       ...(wantAria ? ariaPart(evidence.ariaSnapshot, params, ctx) : {}),
-      steps: want('steps') ? await readStepsOf(db, row.id) : null,
+      steps: want('steps') ? row.steps : null,
       stepEvents: want('steps') ? row.stepEvents : null,
       slowestStep: row.slowestStep || null,
       slowestStepDuration: row.slowestStepDuration || null,

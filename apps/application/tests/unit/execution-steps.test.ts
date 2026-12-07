@@ -115,10 +115,9 @@ describe('reading steps', () => {
     expect(await steps.readStepsOf(db as never, 999_999)).toBeNull();
   });
 
-  test('a whole execution carries its steps, or null when they are left out', async () => {
+  test('a whole execution carries its steps', async () => {
     const [id] = await storeExecutions([{ packed: CLICK }]);
     expect(await steps.readExecution(db as never, id!)).toMatchObject({ id, status: 'passed', steps: CLICK });
-    expect((await steps.readExecution(db as never, id!, { steps: false }))?.steps).toBeNull();
     expect(await steps.readExecution(db as never, 999_999)).toBeUndefined();
     expect(steps.executionColumns).not.toHaveProperty('steps');
   });
@@ -163,6 +162,42 @@ describe('writing steps', () => {
       rows.map((r) => r.id),
     );
     expect([...read.values()].sort((a, b) => (a as unknown[]).length - (b as unknown[]).length)).toEqual([[], CLICK]);
+  });
+
+  test('a batch sent again stores the steps a request that failed past its insert left out', async () => {
+    const batch = [passed('pays by card', CLICK), passed('pays later', FILL)];
+    await persistRunCases(db as never, projectId, runId, batch as never);
+    await db.run(sql`DELETE FROM test_runs_case_steps`);
+    await persistRunCases(db as never, projectId, runId, batch as never);
+
+    const rows = await db
+      .select({ id: schema.testRunsCases.id })
+      .from(schema.testRunsCases)
+      .where(eq(schema.testRunsCases.testRunId, runId));
+    expect(rows).toHaveLength(2);
+    const read = await steps.readExecutionSteps(
+      db as never,
+      rows.map((r) => r.id),
+    );
+    expect([...read.values()]).toEqual(expect.arrayContaining([CLICK, FILL]));
+  });
+
+  test('saveBatchSteps leaves an execution stored with inline steps, or with a row, as it is', async () => {
+    const [inline, packed] = await storeExecutions([{ inline: FILL }, { packed: CLICK }]);
+    const keys = await db
+      .select({ id: schema.testRunsCases.id, testCaseId: schema.testRunsCases.testCaseId })
+      .from(schema.testRunsCases)
+      .where(eq(schema.testRunsCases.testRunId, runId));
+    await steps.saveBatchSteps(
+      db as never,
+      runId,
+      keys.map((k) => ({ testCaseId: k.testCaseId, steps: [{ title: 'other', category: 'pw:api', duration: 1 }] })),
+    );
+    expect(Object.fromEntries(await steps.readExecutionSteps(db as never, [inline!, packed!]))).toEqual({
+      [inline!]: FILL,
+      [packed!]: CLICK,
+    });
+    expect(await stepRows()).toBe(1);
   });
 
   test('an execution without steps gets no row', async () => {

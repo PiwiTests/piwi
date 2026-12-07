@@ -4,7 +4,7 @@ import type { DrizzleDB } from '#shared/handlers/db';
 import { MAX_INT32 } from './storable-values';
 
 /** The columns of the `(run, case, repeat, retries, browser)` unique index that a batch row carries. */
-interface RunCaseKey {
+export interface RunCaseKey {
   testCaseId: number;
   repeatEachIndex?: number | null;
   retries?: number | null;
@@ -70,7 +70,8 @@ export function runningCaseOfStop(
   return onWorker;
 }
 
-function keyOf(row: RunCaseKey): string {
+/** A row's `(case, repeat, retries, browser)` key within its run, as the unique index reads it. */
+export function runCaseKey(row: RunCaseKey): string {
   return `${row.testCaseId}\x00${row.repeatEachIndex ?? 0}\x00${row.retries ?? 0}\x00${row.browserName ?? ''}`;
 }
 
@@ -88,14 +89,14 @@ export function matchInsertedRunCases<T extends RunCaseKey>(
 ): Array<T & { rowIndex: number }> {
   const indicesByKey = new Map<string, number[]>();
   rows.forEach((row, index) => {
-    const key = keyOf(row);
+    const key = runCaseKey(row);
     const indices = indicesByKey.get(key);
     if (indices) indices.push(index);
     else indicesByKey.set(key, [index]);
   });
 
   return inserted.flatMap((row) => {
-    const rowIndex = indicesByKey.get(keyOf(row))?.shift();
+    const rowIndex = indicesByKey.get(runCaseKey(row))?.shift();
     return rowIndex === undefined ? [] : [{ ...row, rowIndex }];
   });
 }
