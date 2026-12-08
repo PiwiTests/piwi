@@ -288,9 +288,9 @@ export async function getTestRunCase(
   // Custom wasted-wait patterns; null = the defaults are in effect, so the
   // stored wasted_time_ms (computed at ingest) is authoritative.
   wastedPatterns: readonly string[] | null = null,
-  // Server-only signals the next-step policy reads, and the owner of a spec file
-  // the repository's CODEOWNERS names; the demo omits them all, the MCP tools
-  // pass only the owner.
+  // The signals the next-step policy reads (`executionNextStepSignals`, which the
+  // REST route and the demo pass), and the owner of a spec file the repository's
+  // CODEOWNERS names; the MCP tools pass only the owner.
   opts: {
     aiConfigured?: boolean;
     ciRerunAvailable?: boolean;

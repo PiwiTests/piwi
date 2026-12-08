@@ -1,16 +1,8 @@
-import { eq } from 'drizzle-orm';
-import {
-  holdsProjectPermission,
-  requireResolvedProjectAccess,
-  requireRouteId,
-  resolveClusterProjectId,
-} from '../../utils/project-access';
+import { requireResolvedProjectAccess, requireRouteId, resolveClusterProjectId } from '../../utils/project-access';
 import { getFailureCluster } from '#shared/handlers/failure-clusters';
-import { failureClusters } from '../../database/schema';
+import { clusterNextStepSignals } from '#shared/handlers/next-step-signals';
 import { resolveOwners } from '../../utils/scm/ownership';
-import { resolveAiConfig } from '../../utils/ai-provider';
-import { requestCredentialActor } from '../../utils/credentials';
-import { ciDispatchAvailability } from '../../utils/ci-rerun';
+import { serverNextStepSignalSources } from '../../utils/next-step-signals';
 
 defineRouteMeta({
   openAPI: {
@@ -32,39 +24,10 @@ export default eventHandler(async (event) => {
     'Failure cluster',
   );
 
-  // The next-step policy needs to know whether AI diagnosis and a CI re-run are
-  // configured — signals only the server can resolve. A CI run is offered only to
-  // a viewer who may start one.
-  const mayDispatch = await holdsProjectPermission(event, projectId, ['run:control']);
-  // An API key never starts an action on a per-user credential: it is offered as unavailable to one.
-  const actor = requestCredentialActor(event, user);
-  const [clusterRow] = await db
-    .select({ lastSeenRunId: failureClusters.lastSeenRunId })
-    .from(failureClusters)
-    .where(eq(failureClusters.id, id));
-  const [aiConfig, ciRerun] = await Promise.all([
-    resolveAiConfig(db).catch(() => null),
-    clusterRow && mayDispatch
-      ? ciDispatchAvailability(db, projectId, { from: 'cluster', clusterId: id }, user.id, actor).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  // The next-step policy reads whether AI diagnosis, a CI re-run and a Flake Lab CI run are available.
+  const signals = await clusterNextStepSignals(db, id, await serverNextStepSignalSources(event, db, projectId, user));
 
-  const result = (await getFailureCluster(db, id, {
-    aiConfigured: aiConfig != null,
-    ciRerunAvailable: ciRerun?.available ?? false,
-    flakeLabCiAvailable: mayDispatch
-      ? async (testCaseId) =>
-          (
-            await ciDispatchAvailability(
-              db,
-              projectId,
-              { from: 'flake-lab', testCaseId, flakeLab: 'reproduce' },
-              user.id,
-              actor,
-            )
-          )?.available ?? false
-      : undefined,
-  })) as Awaited<ReturnType<typeof getFailureCluster>> & {
+  const result = (await getFailureCluster(db, id, signals)) as Awaited<ReturnType<typeof getFailureCluster>> & {
     owner: { name: string; source: 'annotation' | 'codeowners' } | null;
   };
   if (!result) throw apiError({ statusCode: 404, message: 'Failure cluster not found' });

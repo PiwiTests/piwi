@@ -1,17 +1,9 @@
-import { eq } from 'drizzle-orm';
 import { getTestRunCase } from '#shared/handlers/test-cases';
-import { testRunsCases } from '../../database/schema';
-import {
-  holdsProjectPermission,
-  requireResolvedProjectAccess,
-  requireRouteId,
-  resolveTestRunCaseProjectId,
-} from '../../utils/project-access';
+import { executionNextStepSignals } from '#shared/handlers/next-step-signals';
+import { requireResolvedProjectAccess, requireRouteId, resolveTestRunCaseProjectId } from '../../utils/project-access';
 import { resolveWastedSettings } from '../../utils/wasted-settings';
 import { codeownersOwnerResolver } from '../../utils/scm/ownership';
-import { resolveAiConfig } from '../../utils/ai-provider';
-import { requestCredentialActor } from '../../utils/credentials';
-import { ciDispatchAvailability } from '../../utils/ci-rerun';
+import { serverNextStepSignalSources } from '../../utils/next-step-signals';
 
 defineRouteMeta({
   openAPI: {
@@ -37,42 +29,11 @@ export default eventHandler(async (event) => {
   // wasted_time_ms is served as-is.
   const wasted = await resolveWastedSettings(db);
 
-  // The next-step policy needs whether AI diagnosis, a CI re-run and a Flake Lab
-  // CI target are configured — signals only the server can resolve. A CI run is
-  // offered only to a viewer who may start one.
-  const mayDispatch = await holdsProjectPermission(event, projectId, ['run:control']);
-  // An API key never starts an action on a per-user credential: it is offered as unavailable to one.
-  const actor = requestCredentialActor(event, user);
-  const [row] = await db
-    .select({ testRunId: testRunsCases.testRunId, testCaseId: testRunsCases.testCaseId })
-    .from(testRunsCases)
-    .where(eq(testRunsCases.id, id));
-  const [aiConfig, ciRerun, flakeLabCi] = await Promise.all([
-    resolveAiConfig(db).catch(() => null),
-    row && mayDispatch
-      ? ciDispatchAvailability(
-          db,
-          projectId,
-          { from: 'execution', executionId: id, scope: 'test' },
-          user.id,
-          actor,
-        ).catch(() => null)
-      : Promise.resolve(null),
-    row?.testCaseId != null && mayDispatch
-      ? ciDispatchAvailability(
-          db,
-          projectId,
-          { from: 'flake-lab', testCaseId: row.testCaseId, flakeLab: 'reproduce' },
-          user.id,
-          actor,
-        ).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  // The next-step policy reads whether AI diagnosis, a CI re-run and a Flake Lab CI run are available.
+  const signals = await executionNextStepSignals(db, id, await serverNextStepSignalSources(event, db, projectId, user));
 
   const result = (await getTestRunCase(db, id, wasted.isDefault ? null : wasted.patterns, {
-    aiConfigured: aiConfig != null,
-    ciRerunAvailable: ciRerun?.available ?? false,
-    flakeLabCiAvailable: flakeLabCi?.available ?? false,
+    ...signals,
     // A test with no `piwi:owner` annotation still has an owner when the
     // repository's CODEOWNERS names one for its spec file.
     resolveOwner: codeownersOwnerResolver(db, projectId),

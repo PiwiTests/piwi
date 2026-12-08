@@ -44,6 +44,7 @@ import {
   ciBranchOptions,
   ciDispatchInputValues,
   ciDispatchRequestProblem,
+  ciDispatchStartable,
   offeredCiAction,
   unknownCiActionMessage,
   type CiBranchOption,
@@ -362,8 +363,7 @@ export async function ciDispatchAvailability(
   const pick = pickFor(settings, found.place);
   const ready = await readiness(db, settings, found.place, pick, found.place.branch, actor);
   return {
-    // A person without a token can still start it: the run dialog asks for the token first.
-    available: ready.available || ready.code === 'user-token-required',
+    available: ciDispatchStartable(ready),
     reason: ready.reason,
     action: pick.action ? { id: pick.action.id, name: pick.action.name } : null,
   };

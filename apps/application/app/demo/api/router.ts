@@ -601,10 +601,16 @@ import {
   demoCiJobFields,
   demoCiJobs,
   demoCiBranches,
+  demoCiAvailable,
   demoCiOffered,
   demoDispatchCi,
   demoQueryRecord,
 } from './ci-rerun';
+import {
+  clusterNextStepSignals,
+  executionNextStepSignals,
+  type NextStepSignalSources,
+} from '#shared/handlers/next-step-signals';
 import {
   demoAllCredentialUses,
   demoCreateCredential,
@@ -862,6 +868,25 @@ async function demoEntityProjectId(entity: DemoEntity, id: number): Promise<numb
     projectId = (await demoRunRow('execution', id))?.projectId ?? null;
   }
   return projectId;
+}
+
+/**
+ * How the demo answers the Next step's signals for the acting user on an execution's or a cluster's project (mirrors
+ * `serverNextStepSignalSources`): its AI status, and the CI dispatches the acting user may start.
+ */
+async function demoNextStepSignalSources(
+  ctx: DemoCtx | undefined,
+  entity: 'execution' | 'cluster',
+  id: number,
+): Promise<NextStepSignalSources> {
+  const db = await getDemoDb();
+  const projectId = await demoEntityProjectId(entity, id);
+  return {
+    aiConfigured: async () => (await apiGetAiStatus()).configured,
+    mayDispatch: projectId != null && demoCan(ctx, 'run:control', projectId),
+    ciAvailable: async (source) =>
+      projectId != null && demoCiAvailable(db, projectId, source, ctx?.actingUserId ?? null),
+  };
 }
 
 /** Record an agent's diagnosis on a cluster or a failure (mirrors both `agent-diagnosis` routes). */
@@ -2215,7 +2240,9 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/failure-clusters\/(\d+)$/,
     handler: async (m, _b, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'cluster', +m[1]!);
-      return getFailureCluster(await getDemoDb(), +m[1]!);
+      const db = await getDemoDb();
+      const signals = await clusterNextStepSignals(db, +m[1]!, await demoNextStepSignalSources(ctx, 'cluster', +m[1]!));
+      return getFailureCluster(db, +m[1]!, signals);
     },
   },
   {
@@ -2851,7 +2878,9 @@ const routes: RouteEntry[] = [
     pattern: /^\/api\/test-run-cases\/(\d+)$/,
     handler: async (m, _b, _q, ctx) => {
       await assertDemoEntityScope(ctx, 'execution', +m[1]!);
-      return getTestRunCase(await getDemoDb(), +m[1]!);
+      const db = await getDemoDb();
+      const sources = await demoNextStepSignalSources(ctx, 'execution', +m[1]!);
+      return getTestRunCase(db, +m[1]!, null, await executionNextStepSignals(db, +m[1]!, sources));
     },
   },
   {
