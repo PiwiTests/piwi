@@ -20,7 +20,8 @@ step, cluster).
   <figcaption>The evidence card on its Timeline tab: the page, every step, request, console entry and dialog on one axis, the failure marked.</figcaption>
 </figure>
 
-Below the block, one **evidence card** holds tabs, a count on those that list items, empty ones dimmed. It opens on **Source** or
+Below the block, one **evidence card** holds tabs, a count on those that list items, the icon of empty ones dimmed; the
+arrow keys, **Home** and **End** move along them. It opens on **Source** or
 **Performance** when a strong or medium leading clue cites it, else on **Timeline** when it can place two or more steps,
 requests or console entries, else on the tab such a clue cites, else on **Screen** when a screenshot or video exists,
 else on **Source**; a weak clue never picks it, and it never opens on **State**. A test that passed on retry opens on

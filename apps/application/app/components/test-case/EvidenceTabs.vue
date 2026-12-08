@@ -454,6 +454,8 @@ const SECTION_SCREEN_VIEW: Record<string, string> = {
 
 const networkComp = ref<{ showTraceMode?: () => void } | null>(null);
 const tabStrip = ref<HTMLElement | null>(null);
+// The strip is one keyboard stop: the arrow keys, Home and End move to another tab and show it.
+const { tabId, panelId, onKeydown: onTabKey } = useTabStripKeys(() => tabs.value.map((t) => t.value), activeTab);
 
 // A citation of one entry of a list rings that entry's row in its tab for a
 // moment: a request (its backend logs cite the request too) or a console entry.
@@ -586,23 +588,34 @@ defineExpose({ canLocate, revealSection, selectTab: (t: TabValue) => (activeTab.
       </p>
       <!-- The strip wraps onto as many rows as it needs, so no tab is ever
            hidden off the edge of the card. -->
-      <div ref="tabStrip" class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Evidence sections">
+      <div
+        ref="tabStrip"
+        class="flex flex-wrap items-center gap-1"
+        role="tablist"
+        aria-label="Evidence sections"
+        @keydown="onTabKey"
+      >
         <button
           v-for="tab in tabs"
+          :id="tabId(tab.value)"
           :key="tab.value"
           type="button"
           role="tab"
           :aria-selected="activeTab === tab.value ? 'true' : 'false'"
+          :aria-controls="panelId"
+          :tabindex="activeTab === tab.value ? 0 : -1"
           :title="citedTabs.has(tab.value) ? 'The Most likely line cites this tab' : undefined"
           :data-cited="citedTabs.has(tab.value) ? '' : undefined"
           class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-primary transition-colors"
-          :class="[
-            activeTab === tab.value ? SELECTED_TAB_CLASS : 'text-muted hover:bg-elevated/60',
-            !tab.hasData && activeTab !== tab.value ? 'opacity-50' : '',
-          ]"
+          :class="activeTab === tab.value ? SELECTED_TAB_CLASS : 'text-muted hover:bg-elevated/60'"
           @click="activeTab = tab.value"
         >
-          <UIcon :name="tab.icon" class="size-4 shrink-0" />
+          <!-- A tab with nothing to show dims its icon; its label keeps the strip's contrast. -->
+          <UIcon
+            :name="tab.icon"
+            class="size-4 shrink-0"
+            :class="!tab.hasData && activeTab !== tab.value ? 'opacity-40' : ''"
+          />
           {{ tab.label }}
           <span v-if="tab.count" class="text-xs font-normal text-muted tabular-nums">{{ tab.count }}</span>
           <span v-if="citedTabs.has(tab.value)" class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
@@ -610,7 +623,7 @@ defineExpose({ canLocate, revealSection, selectTab: (t: TabValue) => (activeTab.
       </div>
     </div>
 
-    <div class="p-3 sm:p-4">
+    <div :id="panelId" class="p-3 sm:p-4" role="tabpanel" :aria-labelledby="tabId(activeTab)">
       <!-- ── Timeline ─────────────────────────────────────────────── -->
       <!-- One view: the axis (for a failed execution) over a single steps table,
            with network / console / backend items interleaved by time. A passing

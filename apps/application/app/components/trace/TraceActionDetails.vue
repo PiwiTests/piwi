@@ -213,61 +213,26 @@ const contexts = computed(() =>
 );
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
-const tabs = computed(() => {
-  const a = props.action;
-  const { requests } = props.model.counts;
-  return [
-    { value: 'call' as const, label: 'Call', count: null, quiet: false },
-    { value: 'log' as const, label: 'Log', count: log.value.length || null, quiet: !a?.has.log },
-    { value: 'locator' as const, label: 'Locator', count: null, quiet: false },
-    {
-      value: 'console' as const,
-      label: 'Console',
-      count: allConsoleEntries.value.length || null,
-      quiet: !allConsoleEntries.value.length,
-    },
-    { value: 'network' as const, label: 'Network', count: requests || null, quiet: !requests },
-    { value: 'source' as const, label: 'Source', count: null, quiet: !a?.has.stack },
-    {
-      value: 'attachments' as const,
-      label: 'Attachments',
-      count: attached.value.length || null,
-      quiet: !attached.value.length,
-    },
-    { value: 'metadata' as const, label: 'Metadata', count: null, quiet: false },
-  ];
-});
+// A tab with nothing to show reads as the others, without its count.
+const tabs = computed(() => [
+  { value: 'call' as const, label: 'Call', count: null },
+  { value: 'log' as const, label: 'Log', count: log.value.length || null },
+  { value: 'locator' as const, label: 'Locator', count: null },
+  { value: 'console' as const, label: 'Console', count: allConsoleEntries.value.length || null },
+  { value: 'network' as const, label: 'Network', count: props.model.counts.requests || null },
+  { value: 'source' as const, label: 'Source', count: null },
+  { value: 'attachments' as const, label: 'Attachments', count: attached.value.length || null },
+  { value: 'metadata' as const, label: 'Metadata', count: null },
+]);
 
 // The strip is one keyboard stop: the arrow keys, Home and End move to another tab and show it.
-const uid = useId();
-const tabId = (value: TraceDetailsTab) => `${uid}-tab-${value}`;
-const panelId = `${uid}-panel`;
-const tabStrip = ref<HTMLElement | null>(null);
-function onTabKey(event: KeyboardEvent): void {
-  const values = tabs.value.map((t) => t.value);
-  const at = values.indexOf(tab.value);
-  const to =
-    event.key === 'ArrowRight'
-      ? (at + 1) % values.length
-      : event.key === 'ArrowLeft'
-        ? (at - 1 + values.length) % values.length
-        : event.key === 'Home'
-          ? 0
-          : event.key === 'End'
-            ? values.length - 1
-            : -1;
-  if (to < 0) return;
-  event.preventDefault();
-  tab.value = values[to]!;
-  void nextTick(() => tabStrip.value?.querySelector<HTMLElement>(`#${CSS.escape(tabId(values[to]!))}`)?.focus());
-}
+const { tabId, panelId, onKeydown: onTabKey } = useTabStripKeys(() => tabs.value.map((t) => t.value), tab);
 </script>
 
 <template>
   <div class="flex flex-col" data-shot="trace-action-details">
     <div class="shrink-0 border-b border-default px-2 py-1.5">
       <div
-        ref="tabStrip"
         class="flex flex-wrap items-center gap-1"
         role="tablist"
         aria-label="Details of the action"
@@ -283,10 +248,7 @@ function onTabKey(event: KeyboardEvent): void {
           :aria-controls="panelId"
           :tabindex="tab === item.value ? 0 : -1"
           class="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-sm whitespace-nowrap outline-none transition-colors focus-visible:outline-2 focus-visible:outline-primary"
-          :class="[
-            tab === item.value ? SELECTED_TAB_CLASS : 'text-muted hover:bg-elevated/60',
-            item.quiet && tab !== item.value ? 'opacity-50' : '',
-          ]"
+          :class="tab === item.value ? SELECTED_TAB_CLASS : 'text-muted hover:bg-elevated/60'"
           @click="tab = item.value"
         >
           {{ item.label }}
