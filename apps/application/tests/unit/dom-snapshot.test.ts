@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   renderSnapshotHtml,
   sanitizeDomSnapshot,
+  cutRenderedMarkup,
   extractDomSnapshot,
   collectStylesheetLinks,
   inlineStylesheets,
@@ -851,6 +852,76 @@ describe('sanitizeDomSnapshot', () => {
     expect(truncated).toBe(true);
     expect(html.length).toBeLessThan(150);
     expect(html).toContain('<!-- [truncated] -->');
+  });
+
+  describe('the cut leaves what follows it read as markup', () => {
+    const cut = (input: string, cap: number) => cutRenderedMarkup(input, cap);
+
+    test('never inside a tag or an attribute value', () => {
+      const input = '<div>ab</div><a href="https://x.test/a" title="b">c</a>';
+      expect(cut(input, input.indexOf('x.test'))).toBe('<div>ab</div>');
+      expect(cut(input, input.indexOf('<a') + 1)).toBe('<div>ab</div>');
+      expect(cut(input, input.indexOf('<a'))).toBe('<div>ab</div>');
+    });
+
+    test('closes a style the cut lands in', () => {
+      const input = '<head><style>body { color: red } p { margin: 0 }</style></head><body>x</body>';
+      expect(cut(input, input.indexOf('p {'))).toBe('<head><style>body { color: red } </style>');
+      expect(cut(input, input.indexOf('</style>') + 3)).toBe(
+        '<head><style>body { color: red } p { margin: 0 }</style>',
+      );
+    });
+
+    test('closes a textarea, a title and a noscript, never splitting a character reference', () => {
+      const textarea = '<form><textarea>a &amp; b &lt; c</textarea></form>';
+      expect(cut(textarea, textarea.indexOf('amp;') + 2)).toBe('<form><textarea>a </textarea>');
+      const title = '<head><title>Orders &amp; returns</title></head>';
+      expect(cut(title, title.indexOf('returns'))).toBe('<head><title>Orders &amp; </title>');
+      const noscript = '<body><noscript>Enable JavaScript</noscript><p>x</p></body>';
+      expect(cut(noscript, noscript.indexOf('JavaScript'))).toBe('<body><noscript>Enable </noscript>');
+    });
+
+    test('closes the empty script the renderer leaves', () => {
+      const input = '<svg></svg><script></script><p>after</p>';
+      expect(cut(input, input.indexOf('</script>') + 2)).toBe('<svg></svg><script></script>');
+    });
+
+    test('closes an open svg, math or template, a style inside svg being markup', () => {
+      const svg = '<body><svg><g><style>.a { fill: red }</style><text>Total &amp; tax</text></g></svg></body>';
+      expect(cut(svg, svg.indexOf('fill'))).toBe('<body><svg><g><style>.a { </svg>');
+      expect(cut(svg, svg.indexOf('tax'))).toBe(
+        '<body><svg><g><style>.a { fill: red }</style><text>Total &amp; </svg>',
+      );
+      const shadow =
+        '<div><template shadowrootmode="open"><style>:host { x: 1 }</style><math><mi>x</mi></math></template></div>';
+      expect(cut(shadow, shadow.indexOf('x: 1'))).toBe(
+        '<div><template shadowrootmode="open"><style>:host { </style></template>',
+      );
+      expect(cut(shadow, shadow.indexOf('<mi>') + 5)).toBe(
+        '<div><template shadowrootmode="open"><style>:host { x: 1 }</style><math><mi>x</math></template>',
+      );
+    });
+
+    test('at every position of a page, no tag is left open and every enclosing element is closed', () => {
+      const page =
+        '<!DOCTYPE html>\n<html><head><title>A &amp; B</title><style>p::before { content: "<"; }</style></head>' +
+        '<body><!-- [unresolved snapshot reference] --><p class="x" data-v="a&quot;b">One &lt; two</p>' +
+        '<textarea>x &gt; y</textarea><template shadowrootmode="open"><style>b{}</style><svg><g>c</g></svg>' +
+        '<script></script></template><math><mi>z</mi></math><noscript>n</noscript></body></html>';
+      for (let cap = 0; cap < page.length; cap++) {
+        const out = cut(page, cap);
+        expect(out.lastIndexOf('<')).toBeLessThanOrEqual(out.lastIndexOf('>'));
+        for (const tag of ['style', 'title', 'textarea', 'noscript', 'script', 'template', 'svg', 'math']) {
+          const opened = out.split(new RegExp(`<${tag}[\\s>]`)).length;
+          expect(out.split(`</${tag}>`).length, `<${tag}> cut at ${cap}`).toBe(opened);
+        }
+      }
+    });
+
+    test('sanitizeDomSnapshot cuts on such a boundary', () => {
+      const { html } = sanitizeDomSnapshot(`<style>${'a{}'.repeat(100)}</style><p>x</p>`, 100);
+      expect(html).toMatch(/<\/style>\n<!-- \[truncated\] -->$/);
+    });
   });
 
   describe('keepInlineImages (the rendered page views)', () => {

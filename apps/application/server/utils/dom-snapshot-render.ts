@@ -689,10 +689,77 @@ export function sanitizeDomSnapshot(
   let out = maskSensitiveText(marked);
   let truncated = false;
   if (capChars > 0 && out.length > capChars) {
-    out = out.slice(0, capChars) + '\n<!-- [truncated] -->';
+    out = cutRenderedMarkup(out, capChars) + '\n<!-- [truncated] -->';
     truncated = true;
   }
   return { html: restore(out), truncated };
+}
+
+/**
+ * HTML elements whose content the parser reads as text up to their end tag: a `<style>`, the `TEXT_ELEMENTS` and the
+ * empty `<script>` the renderer leaves.
+ */
+const RAW_TEXT_ELEMENTS = new Set(['style', 'script', ...[...TEXT_ELEMENTS].map((name) => name.toLowerCase())]);
+
+/** Elements whose content markup written after them would join, where a script does not run: closed after a cut. */
+const ENCLOSING_ELEMENTS = new Set(['template', 'svg', 'math']);
+
+const TAG_NAME_RE = /^<(\/?)([a-zA-Z][^\s/>]*)/;
+
+/**
+ * The renderer's markup cut to at most `capChars`, where the parser reads what follows as markup: never inside a tag,
+ * a comment or a character reference, an open raw-text element closed, then every open `template`, `svg` and `math`.
+ * Markup appended after it (a frame document's scripts) is read as markup and runs. Reads markup as the renderer
+ * writes it: every non-void element closed, attribute values and text escaped. Linear in the markup's length.
+ */
+export function cutRenderedMarkup(html: string, capChars: number): string {
+  if (html.length <= capChars) return html;
+  const open: string[] = [];
+  const close = (markup: string): string =>
+    markup +
+    [...open]
+      .reverse()
+      .map((tag) => `</${tag}>`)
+      .join('');
+  let i = 0;
+  while (i < capChars) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0 || lt >= capChars) return close(html.slice(0, textCut(html, i, capChars)));
+    const comment = html.startsWith('<!--', lt);
+    const end = comment ? html.indexOf('-->', lt + 4) : html.indexOf('>', lt + 1);
+    const after = end < 0 ? -1 : end + (comment ? 3 : 1);
+    if (after < 0 || after > capChars) return close(html.slice(0, lt));
+    i = after;
+    const name = comment ? null : TAG_NAME_RE.exec(html.slice(lt, Math.min(after, lt + 64)));
+    if (!name) continue;
+    const tag = name[2]!.toLowerCase();
+    if (name[1]) {
+      const at = open.lastIndexOf(tag);
+      if (at >= 0) open.length = at;
+    } else if (ENCLOSING_ELEMENTS.has(tag)) {
+      open.push(tag);
+    } else if (RAW_TEXT_ELEMENTS.has(tag) && open.every((t) => t === 'template')) {
+      // Inside `svg` or `math` the renderer escapes every text, so no element there holds raw text.
+      const endTag = new RegExp(`</${tag}[\\s/>]`, 'gi');
+      endTag.lastIndex = i;
+      const found = endTag.exec(html);
+      const textEnd = found ? found.index : html.length;
+      if (textEnd + (found ? found[0].length : 0) > capChars) {
+        const cut = tag === 'style' ? capChars : textCut(html, i, capChars);
+        return close(`${html.slice(0, Math.min(cut, textEnd))}</${tag}>`);
+      }
+      i = textEnd;
+    }
+  }
+  return close(html.slice(0, capChars));
+}
+
+/** Where text from `start` is cut at `capChars`: before a character reference the cut would split. */
+function textCut(html: string, start: number, capChars: number): number {
+  const amp = html.lastIndexOf('&', capChars - 1);
+  if (amp < start || amp <= capChars - 12) return capChars;
+  const semi = html.indexOf(';', amp);
+  return semi < 0 || semi >= capChars ? amp : capChars;
 }
 
 // One media feature real stylesheets split on: `(min-width: 700px)`, `(max-height: 40em)`.
