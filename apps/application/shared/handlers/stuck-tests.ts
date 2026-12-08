@@ -103,7 +103,7 @@ export async function runUsualDurations(db: DrizzleDB, runId: number): Promise<{
     .select({ id: testRuns.id })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, run.projectId), eligibleRunSql('baseline')))
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(USUAL_DURATION_RUNS);
   // The executions of those runs, read from SQLite's unique index alone (`executionBrowserKey`).
   const executions = db.$with('executions').as(

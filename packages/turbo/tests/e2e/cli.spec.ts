@@ -30,15 +30,25 @@ function runEnv(cacheDir: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   };
 }
 
-/** Runs `piwi-turbo` in the CLI project. */
+/**
+ * Runs `piwi-turbo` in the CLI project. A run whose first worker was forked before the spare had loaded runs again, up
+ * to three times in all: the tests check what a loaded spare and its early browser do.
+ */
 function run(args: string[], cacheDir: string, env: NodeJS.ProcessEnv = {}) {
-  const result = spawnSync(process.execPath, [cli, ...args], {
-    cwd: project,
-    encoding: 'utf8',
-    timeout: 60_000,
-    env: runEnv(cacheDir, env),
-  });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
+  let output = '';
+  let status: number | null = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd: project,
+      encoding: 'utf8',
+      timeout: 60_000,
+      env: runEnv(cacheDir, env),
+    });
+    output = `${result.stdout}${result.stderr}`;
+    status = result.status;
+    if (!/spare worker \d+ not used: it was still loading/.test(output)) break;
+  }
+  return { status, output };
 }
 
 /** Whether a process with this id runs. */

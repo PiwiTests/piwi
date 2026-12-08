@@ -84,7 +84,7 @@ async function sourceRepository(
     .select({ metadata: testRuns.metadata })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, projectId), notPrivateRun(testRuns.origin)))
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(RECENT_RUNS);
   for (const run of recent) {
     const found = repositoryOf(run.metadata);

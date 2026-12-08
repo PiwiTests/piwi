@@ -477,7 +477,7 @@ async function loadExecutionRow(db: DbClient, where: SQL) {
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
     .leftJoin(testSuites, eq(testCases.suiteId, testSuites.id))
     .where(where)
-    .orderBy(desc(testRunsCases.id))
+    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(1);
 
   const repRow = repRows[0] ?? null;

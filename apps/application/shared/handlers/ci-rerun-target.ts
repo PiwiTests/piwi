@@ -108,7 +108,7 @@ async function latestTestRunId(db: DrizzleDB, testCaseId: number): Promise<numbe
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(and(eq(testRunsCases.testCaseId, testCaseId), notLabRun(testRuns.origin)))
-    .orderBy(desc(testRunsCases.id))
+    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(1);
   return row?.testRunId ?? null;
 }

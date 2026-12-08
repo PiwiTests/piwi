@@ -70,6 +70,7 @@ import {
   scopedExecutionInProject,
   scopedExecutionInProjectJoin,
 } from './project-run-scope';
+import { newestRunFirst } from './run-order';
 import { parseProjectRunScope, resolveProjectRunScope, type ProjectRunScope } from '../project-run-scope';
 import {
   defaultEnvironmentJoin,
@@ -2175,21 +2176,34 @@ export async function getProjectFailureClusters(
   let affectedById: Map<number, number>;
   if (scope) {
     const scopeConditions = await projectRunScopeConditions(db, projectId, scope);
-    const seen = db
+    // Each execution carries its cluster's newest run in the scope, by start time then id.
+    const newest = sql`over (partition by ${testRunsCases.failureClusterId} order by ${testRuns.startTime} desc, ${testRuns.id} desc)`;
+    const executions = db
       .select({
         clusterId: testRunsCases.failureClusterId,
-        occurrences: sql<number>`count(*)`.as('scoped_occurrences'),
-        affectedTests: sql<number>`count(distinct ${testRunsCases.testCaseId})`.as('scoped_affected_tests'),
-        lastSeenRunId: sql<number>`max(${testRunsCases.testRunId})`.as('scoped_last_seen_run_id'),
+        testCaseId: testRunsCases.testCaseId,
+        lastSeenRunId: sql<number>`first_value(${testRuns.id}) ${newest}`.as('scoped_newest_run_id'),
+        lastSeenAt: sql<Date>`first_value(${testRuns.startTime}) ${newest}`.as('scoped_newest_run_start'),
       })
       .from(testRunsCases)
+      .innerJoin(testRuns, eq(testRuns.id, testRunsCases.testRunId))
       .where(
         and(
           isNotNull(testRunsCases.failureClusterId),
           scopedExecutionInProject(projectId, testRunsCases.testRunId, scopeConditions),
         ),
       )
-      .groupBy(testRunsCases.failureClusterId)
+      .as('scoped_executions');
+    const seen = db
+      .select({
+        clusterId: executions.clusterId,
+        occurrences: sql<number>`count(*)`.as('scoped_occurrences'),
+        affectedTests: sql<number>`count(distinct ${executions.testCaseId})`.as('scoped_affected_tests'),
+        lastSeenRunId: sql<number>`max(${executions.lastSeenRunId})`.as('scoped_last_seen_run_id'),
+        lastSeenAt: sql<Date>`max(${executions.lastSeenAt})`.as('scoped_last_seen_at'),
+      })
+      .from(executions)
+      .groupBy(executions.clusterId)
       .as('seen');
     const rows: any[] = await db
       .select({
@@ -2201,7 +2215,7 @@ export async function getProjectFailureClusters(
       .from(failureClusters)
       .innerJoin(seen, eq(seen.clusterId, failureClusters.id))
       .where(and(...whereClauses))
-      .orderBy(desc(seen.lastSeenRunId))
+      .orderBy(desc(seen.lastSeenAt), desc(seen.lastSeenRunId))
       .limit(100);
     clusters = rows.map(({ scopedOccurrences, scopedAffectedTests, scopedLastSeenRunId, ...cluster }) => ({
       ...cluster,
@@ -2215,7 +2229,7 @@ export async function getProjectFailureClusters(
       .select(CLUSTER_LIST_COLUMNS)
       .from(failureClusters)
       .where(and(...whereClauses))
-      .orderBy(desc(failureClusters.lastSeenRunId))
+      .orderBy(...newestRunFirst(failureClusters.lastSeenRunId))
       .limit(100);
 
     if (clusters.length === 0) return [];

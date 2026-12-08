@@ -58,7 +58,7 @@ export async function buildFixPlan(db: DrizzleDB, clusterId: number): Promise<Fi
     .from(testRunsCases)
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
     .where(eq(testRunsCases.failureClusterId, clusterId))
-    .orderBy(desc(testRunsCases.id))
+    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(100);
 
   // One entry per test, newest execution first — an agent wants the current
