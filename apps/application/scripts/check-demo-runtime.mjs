@@ -1348,7 +1348,7 @@ async function checkDemoFlows(page) {
       .waitFor({ timeout: 60000 })
       .then(() => true)
       .catch(() => false),
-    'the trace view shows the page after that action, built from the trace',
+    'the trace view shows the page at that action, built from the trace',
   );
 
   // The Locator tab looks for the action's own locator in that inline page, with the engine its document carries.
