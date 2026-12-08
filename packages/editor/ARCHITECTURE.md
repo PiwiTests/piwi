@@ -595,9 +595,9 @@ name (`ONLY_NAMED`). The clients start the runs of one pick one after another, e
 web server. A run a client names without projects (Run this spec, the test at the cursor, a failure's run by its test
 id, a saved selection, an agent's `run_start`) takes the rule from the listing (`namedProjectsFor`, `namedProjectsAt`),
 on the locations its filters name: with a test there that runs only with `--project`, the command names its projects
-and the other tests' default ones, as one command names one set for all. A spec changed since the listing and not in it is
-listed first (`TestListings.settled`, `LIST_FIRST_WAIT_MS` at most); a config never listed, or with no listing yet,
-names none.
+and the other tests' default ones, as one command names one set for all. A listing that runs is waited for, and a spec changed
+or moved since the listing and not in it is listed first (`TestListings.settled`, `LIST_FIRST_WAIT_MS` at most in all);
+a config never listed, or with no listing, names none.
 
 A node holding one the client excludes runs by its children's filters; a node that is not `runnable` runs nothing.
 Every location is written by `locationArg`, from the config's folder as the file system spells it: its whole path,

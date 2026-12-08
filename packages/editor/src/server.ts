@@ -4706,16 +4706,27 @@ export function startServer(connection: Connection, options: ServerOptions = {})
 
   /**
    * The projects a run of `locations` names with `--project` (`namedProjectsAt`), none when no test there needs it. A
-   * config the Testing view listed lists a spec changed since its listing and not in it first (one just created),
-   * `LIST_FIRST_WAIT_MS` at most; a config never listed, or with no listing yet, names none.
+   * config the Testing view listed waits for a listing that runs, and lists first a spec changed or moved since its
+   * listing and not in it (one just created or renamed), `LIST_FIRST_WAIT_MS` at most in all; a config never listed, or
+   * with no listing, names none.
    */
   const namedProjectsFor = async (context: PiwiContext, locations: readonly string[]): Promise<string[]> => {
+    if (!locations.length) return [];
+    const until = Date.now() + LIST_FIRST_WAIT_MS;
+    const settled = () =>
+      Promise.race([
+        testListings.settled(context.root),
+        new Promise((resolve) => setTimeout(resolve, Math.max(0, until - Date.now())).unref()),
+      ]);
+    if (testListings.state(context.root)?.running) await settled();
     const listing = () => testListings.state(context.root)?.listing ?? null;
     const seen = listing();
-    if (!locations.length || !seen) return [];
+    if (!seen) return [];
+    // The change time moves with a rename too, which keeps the file's modification time.
     const changedSince = (spec: string) => {
       try {
-        return fs.statSync(path.join(context.root, spec)).mtimeMs >= seen.at;
+        const stat = fs.statSync(path.join(context.root, spec));
+        return Math.max(stat.mtimeMs, stat.ctimeMs) >= seen.at;
       } catch {
         return false;
       }
@@ -4727,10 +4738,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     );
     if (unseen.length) {
       testListings.listSpecs(context.root, unseen);
-      await Promise.race([
-        testListings.settled(context.root),
-        new Promise((resolve) => setTimeout(resolve, LIST_FIRST_WAIT_MS).unref()),
-      ]);
+      await settled();
     }
     return namedProjectsAt(listing(), locations) ?? [];
   };
@@ -5210,12 +5218,8 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         : null;
     const own = context && answer ? ownTestFilters(context, answer.tests) : null;
     const projects = context && own ? await namedProjectsFor(context, own.locations) : [];
-    const named = own && [...own.args, ...projects.flatMap((p) => (p === '' ? ['--project='] : ['--project', p]))];
-    // A project name no command can quote leaves the projects out.
     const selected = own
-      ? named && playwrightTestCommand(named)
-        ? named
-        : own.args
+      ? [...own.args, ...projects.flatMap((p) => (p === '' ? ['--project='] : ['--project', p]))]
       : selection
         ? playwrightArgsOf(selection.command)
         : null;
