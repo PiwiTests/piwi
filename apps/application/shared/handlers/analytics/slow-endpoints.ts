@@ -4,7 +4,7 @@ import type { DrizzleDB } from '../db';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsSlowEndpoints, AnalyticsSlowEndpointRow } from '../../analytics/types';
 import { percentile } from '../../utils/stats';
-import { isErrorRequestStatus, storedRequestRoute } from '../../utils/route';
+import { isErrorRequestStatus } from '../../utils/route';
 import { contextRunConditions, getAnalyticsContext, type ProjectAccess } from './common';
 
 const TOP_ENDPOINTS = 20;
@@ -59,7 +59,8 @@ export async function getAnalyticsSlowEndpoints(
   }
   const groups = new Map<string, Group>();
   for (const row of rows) {
-    const key = `${row.method} ${storedRequestRoute(row)}`;
+    // As in the database: a request stored without a normalized URL groups under its raw URL.
+    const key = `${row.method} ${row.normalizedUrl ?? row.url ?? row.method}`;
     let group = groups.get(key);
     if (!group) {
       group = { durations: [], errors: 0, projects: new Set() };

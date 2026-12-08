@@ -53,7 +53,7 @@ const OUTCOME_WORDS: Record<NonNullable<HistoryOutcome>, string> = {
 const BAR_HEIGHT = 24;
 
 function runLabel(run: FailureGridRun): string {
-  const when = new Date(run.startTime).toLocaleString();
+  const when = prettyDateFormat(run.startTime);
   const rows = grid.value?.tests.length ?? 0;
   return `Run #${run.id}, ${when}${run.branch ? `, ${run.branch}` : ''}: ${run.failedTests} of ${rows} failed`;
 }

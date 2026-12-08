@@ -13,19 +13,29 @@ const TOP_ROWS = 20;
 const MAX_PROJECTS = 50;
 
 /**
- * Each project's opportunities, per database, with the newest run they read:
- * they hold until the project finishes another run the detection reads.
+ * Each project's opportunities, per database, with the version of the runs they read: they hold until a run the
+ * detection reads finishes, goes or stops counting.
  */
 const opportunityCache = new WeakMap<
   DrizzleDB,
-  Map<number, { newestRunId: number; opportunities: TimeoutOpportunity[] }>
+  Map<number, { version: string; opportunities: TimeoutOpportunity[] }>
 >();
 
-/** The newest finished run of each project that the detection reads (`flakiness` eligibility). */
-async function newestRunIds(db: DrizzleDB, projectIds: number[]): Promise<Map<number, number>> {
+/**
+ * The version of each project's finished runs that the detection reads (`flakiness` eligibility): their count and
+ * newest id, so a run that finishes after a newer one changes it too.
+ */
+async function runVersions(
+  db: DrizzleDB,
+  projectIds: number[],
+): Promise<Map<number, { newest: number; version: string }>> {
   if (projectIds.length === 0) return new Map();
-  const rows: Array<{ projectId: number; newest: number }> = await db
-    .select({ projectId: testRuns.projectId, newest: sql<number>`MAX(${testRuns.id})`.mapWith(Number) })
+  const rows: Array<{ projectId: number; newest: number; count: number }> = await db
+    .select({
+      projectId: testRuns.projectId,
+      newest: sql<number>`MAX(${testRuns.id})`.mapWith(Number),
+      count: sql<number>`COUNT(*)`.mapWith(Number),
+    })
     .from(testRuns)
     .where(
       and(
@@ -35,19 +45,19 @@ async function newestRunIds(db: DrizzleDB, projectIds: number[]): Promise<Map<nu
       ),
     )
     .groupBy(testRuns.projectId);
-  return new Map(rows.map((row) => [row.projectId, row.newest]));
+  return new Map(rows.map((row) => [row.projectId, { newest: row.newest, version: `${row.count}:${row.newest}` }]));
 }
 
-async function projectOpportunities(db: DrizzleDB, projectId: number, newestRunId: number) {
+async function projectOpportunities(db: DrizzleDB, projectId: number, version: string) {
   let cache = opportunityCache.get(db);
   if (!cache) {
     cache = new Map();
     opportunityCache.set(db, cache);
   }
   const hit = cache.get(projectId);
-  if (hit && hit.newestRunId === newestRunId) return hit.opportunities;
+  if (hit && hit.version === version) return hit.opportunities;
   const opportunities = await getProjectTimeoutOpportunities(db, projectId, RUNS_PER_PROJECT);
-  cache.set(projectId, { newestRunId, opportunities });
+  cache.set(projectId, { version, opportunities });
   return opportunities;
 }
 
@@ -67,20 +77,20 @@ export async function getAnalyticsTimeoutHygiene(
 ): Promise<AnalyticsTimeoutHygiene> {
   const ctx = await getAnalyticsContext(db, scope, access);
   const allProjects = await fetchContextProjects(db, ctx);
-  const newest = await newestRunIds(
+  const newest = await runVersions(
     db,
     allProjects.map((p) => p.id),
   );
   const scopedProjects = allProjects
     .filter((p) => newest.has(p.id))
-    .sort((a, b) => newest.get(b.id)! - newest.get(a.id)!)
+    .sort((a, b) => newest.get(b.id)!.newest - newest.get(a.id)!.newest)
     .slice(0, MAX_PROJECTS);
   const inFilter = (projectId: number, testCaseId: number) =>
     !ctx.testFilter?.testCaseIds || !!ctx.testFilter.testCaseIds.get(projectId)?.has(testCaseId);
 
   const perProject = await Promise.all(
     scopedProjects.map(async (project) => {
-      const opps = await projectOpportunities(db, project.id, newest.get(project.id)!);
+      const opps = await projectOpportunities(db, project.id, newest.get(project.id)!.version);
       return opps
         .filter((o) => inFilter(project.id, o.testCaseId))
         .map((o): AnalyticsTimeoutRow => ({

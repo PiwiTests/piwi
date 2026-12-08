@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm';
 import { describe, test, expect, beforeAll, vi } from 'vitest';
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
@@ -54,6 +55,12 @@ describe('timeout hygiene across projects', () => {
     await getAnalyticsTimeoutHygiene(db as any, SCOPE);
     expect(detect.calls).toEqual([]);
     await seedRun(1, 'failed');
+    await getAnalyticsTimeoutHygiene(db as any, SCOPE);
+    expect(detect.calls).toEqual([1]);
+
+    // The run still going finishes after the newer one: the project is computed again.
+    detect.calls.length = 0;
+    await db.update(schema.testRuns).set({ status: 'passed' }).where(eq(schema.testRuns.status, 'running'));
     await getAnalyticsTimeoutHygiene(db as any, SCOPE);
     expect(detect.calls).toEqual([1]);
   });
