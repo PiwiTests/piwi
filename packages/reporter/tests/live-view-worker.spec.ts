@@ -127,6 +127,26 @@ async function until(check: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
+/**
+ * Cut the stream the worker holds, as an instance started again or a proxy does, and move a faked clock on until the
+ * worker opens it again: it waits a second before it does.
+ */
+async function cutAndReopen(stream: http.ServerResponse): Promise<void> {
+  const opened = streams.length;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    stream.destroy();
+    const start = performance.now();
+    while (streams.length === opened) {
+      if (performance.now() - start > 5000) throw new Error('timed out');
+      await vi.advanceTimersByTimeAsync(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+}
+
 /** How many times a worker opened its stream, answered or not. */
 const gets = (): number => server.requests.filter((request) => request.method === 'GET').length;
 
@@ -229,9 +249,8 @@ describe("the worker's live view connection", () => {
     await open();
     const goneOn = liveViewStopped({ reason: 'page-pause', call: SECRET_CALL, test: 'pays' });
     await waitFor(() => posts.length === 1);
-    // The instance restarts, or a proxy drops the stream: the worker opens it again a second later.
-    streams[0]!.destroy();
-    await waitFor(() => streams.length === 2 && posts.length === 2);
+    await cutAndReopen(streams[0]!);
+    await waitFor(() => posts.length === 2);
     expect(posts[1]).toEqual(posts[0]);
     goneOn();
     await waitFor(() => posts.length === 3);
@@ -251,8 +270,8 @@ describe("the worker's live view connection", () => {
       await waitFor(() => posts.length === 1);
       type(KNOWN);
       // The stream opens again: the stop goes again, as it is shown now.
-      streams[0]!.destroy();
-      await waitFor(() => streams.length === 2 && posts.length === 2);
+      await cutAndReopen(streams[0]!);
+      await waitFor(() => posts.length === 2);
       const stop = { reason: 'page-pause', test: 'pays' };
       const started = { ...KNOWN_CALL, title: `Click getByText('${HIDDEN_VALUE}-abcdefgh')` };
       expect(posts[0]).toEqual({ type: 'stop', shard: null, worker: 0, stop: { ...stop, call: started } });
