@@ -33,6 +33,16 @@ export function runEnvironmentKeySql(): SQL<string | null> {
   >`(SELECT ${environments.key} FROM ${environments} WHERE ${environments.id} = ${testRuns.environmentId})`;
 }
 
+/**
+ * The name of the environment a run's label resolves to, as a column of a select over `test_runs`: what a run list
+ * shows for the run, rendered alike by the server and the browser. Null for a run with none.
+ */
+export function runEnvironmentNameSql(): SQL<string | null> {
+  return sql<
+    string | null
+  >`(SELECT ${environments.name} FROM ${environments} WHERE ${environments.id} = ${testRuns.environmentId})`;
+}
+
 /** A label the stored runs of a project reported. */
 export interface ProjectLabel {
   projectId: number;

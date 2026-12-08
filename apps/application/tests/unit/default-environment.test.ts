@@ -112,7 +112,7 @@ describe('the project', () => {
     expect((await getProject(db as never, SHOP)).effectiveDefaultEnvironment).toBeNull();
   });
 
-  test('gives each run the key of its environment, which an alias’s run shares, for the filters to match', async () => {
+  test('gives each run the key and name of its environment, which an alias’s run shares, for the filters to match', async () => {
     const created = await createEnvironment(db as never, SHOP, { key: 'staging', name: 'Staging', aliases: ['stg'] });
     if (!created.ok) throw new Error(created.problems.join(' '));
     const staging = created.environment.id;
@@ -141,6 +141,12 @@ describe('the project', () => {
       ['stg', 'staging'],
     ]);
     expect(keys(project.unscopedRuns!)).toEqual(keys(project.testRuns));
+    // The runs list shows the environment's name, read with the run so the server renders it as the browser does.
+    expect(project.testRuns.map((run: { environmentName?: string | null }) => run.environmentName)).toEqual([
+      null,
+      'Staging',
+      'Staging',
+    ]);
   });
 });
 
