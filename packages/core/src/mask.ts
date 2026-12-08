@@ -228,8 +228,11 @@ const WHOLE_SHAPES: readonly RegExp[] = SECRET_SHAPES.map(
 /** `Basic` and the base64 of `user:password`, as an `Authorization` header sends them. */
 const BASIC = /\bBasic\s+([A-Za-z0-9+/]{4,}={0,2})(?![\w+/=])/g;
 
-/** A PEM block's first line, of a private key. */
-const PEM_BEGIN = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY)-----/g;
+/** A PEM block's first line, of a private key, an OpenPGP one's armor (`PGP PRIVATE KEY BLOCK`) included. */
+const PEM_BEGIN = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?)-----/g;
+
+/** The lines of a PEM block whose end is missing: its base64, and an OpenPGP armor's headers (`Version: …`). */
+const PEM_BODY = /^(?:\s*(?:[A-Za-z][A-Za-z0-9-]{0,63}: [^\r\n]*|[A-Za-z0-9+/=]+))*/;
 
 /** A cookie a `Set-Cookie:` line sets, and every value of a `Cookie:` line. */
 const SET_COOKIE = /(\bSet-Cookie:[ \t]*[^=;\s]{1,256}=)([^;\r\n]{1,4096})/gi;
@@ -237,6 +240,12 @@ const COOKIE_LINE = /((?<![\w-])Cookie:[ \t]*)([^\r\n]{1,16384})/gi;
 
 /** A JSON field in a text that is not read as JSON: its name, and its string value. */
 const JSON_FIELD = /("((?:[^"\\\r\n]|\\.){1,256})"\s*:\s*")((?:[^"\\\r\n]|\\.){1,4096})"/g;
+
+/** A JSON field's name followed by a value that is not a string: a number, an array or an object. */
+const JSON_FIELD_OTHER = /"((?:[^"\\\r\n]|\\.){1,256})"\s*:\s*(?=[-\d[{])/g;
+
+/** A number a JSON field holds; one of fewer than four digits (a status code, a count) is no credential. */
+const JSON_NUMBER = /^-?\d[\d.eE+-]{0,63}/;
 
 /** A run of characters a key or a token is written in, to test as a random one; `=` pads base64. */
 const TOKEN_RUN = /[A-Za-z0-9+/_-]{40,}={0,2}/g;
@@ -357,6 +366,11 @@ function decodeSafe(text: string): string {
   }
 }
 
+/** A query's or a form's field name as it reads: percent-decoded, a `+` a space (`user%5Bpassword%5D`, `user[password]`). */
+function decodeName(name: string): string {
+  return decodeSafe(name.replace(/\+/g, ' '));
+}
+
 /** A counter of what was hidden, and the marker that stands for one more. */
 function hider(count: { n: number }): () => string {
   return () => {
@@ -392,7 +406,7 @@ function hideParams(params: string, count: { n: number }): string {
       const value = part.slice(eq + 1);
       const decoded = decodeSafe(value);
       if (!value || decoded === HIDDEN_VALUE) return part;
-      return isSecretName(decodeSafe(name)) || isSecretValue(decoded) ? `${name}=${hide()}` : part;
+      return isSecretName(decodeName(name)) || isSecretValue(decoded) ? `${name}=${hide()}` : part;
     })
     .join('');
 }
@@ -462,14 +476,57 @@ function hidePem(text: string, hide: () => string): string {
     const footer = nextEnd >= 0 ? /^-----END [A-Z0-9 ]{0,40}-----/.exec(text.slice(nextEnd, nextEnd + 60)) : null;
     const until = footer
       ? nextEnd + footer[0].length
-      : begin.index +
-        begin[0].length +
-        (/^(?:\s*[A-Za-z0-9+/=]+)*/.exec(text.slice(begin.index + begin[0].length))?.[0].length ?? 0);
+      : begin.index + begin[0].length + (PEM_BODY.exec(text.slice(begin.index + begin[0].length))?.[0].length ?? 0);
     out += `${text.slice(last, begin.index)}${hide()}`;
     last = until;
     PEM_BEGIN.lastIndex = until;
   }
   return out + text.slice(last);
+}
+
+/**
+ * The value of each JSON field named like a credential that is not a string, written as a string that hides it: a
+ * number of four digits or more (`"otp":123456`), an array or an object, whole (`"credentials":{…}`), to the text's end
+ * when it is cut inside one.
+ */
+function hideJsonOtherValues(text: string, hide: () => string): string {
+  let out = '';
+  let last = 0;
+  JSON_FIELD_OTHER.lastIndex = 0;
+  for (let field = JSON_FIELD_OTHER.exec(text); field; field = JSON_FIELD_OTHER.exec(text)) {
+    if (!isSecretName(field[1]!)) continue;
+    const start = field.index + field[0].length;
+    const end = jsonValueEnd(text, start);
+    if (end === start) continue;
+    out += `${text.slice(last, start)}"${hide()}"`;
+    last = end;
+    JSON_FIELD_OTHER.lastIndex = end;
+  }
+  return out + text.slice(last);
+}
+
+/**
+ * Where the JSON value at `start` ends: after a number, `start` itself for one of fewer than four digits; after the
+ * bracket that closes an array or an object, its strings skipped; the text's end when the text stops inside one.
+ */
+function jsonValueEnd(text: string, start: number): number {
+  const open = text[start];
+  if (open !== '[' && open !== '{') {
+    const number = JSON_NUMBER.exec(text.slice(start, start + 64))?.[0] ?? '';
+    return number.replace(/\D/g, '').length >= 4 ? start + number.length : start;
+  }
+  let depth = 0;
+  for (let i = start; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"') {
+      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === '\\') i++;
+    } else if (char === '[' || char === '{') {
+      depth++;
+    } else if ((char === ']' || char === '}') && --depth === 0) {
+      return i + 1;
+    }
+  }
+  return text.length;
 }
 
 /** The credentials of a text outside its URLs: by name after `?`, `&`, `;` or `#`, by name in a JSON field, by shape. */
@@ -481,7 +538,7 @@ function hideInText(text: string, count: { n: number }): string {
   out = out.replace(QUERY_PAIR, (all, sep: string, name: string, value: string) => {
     const decoded = decodeSafe(value);
     if (!value || decoded === HIDDEN_VALUE) return all;
-    return isSecretName(name) || isSecretValue(decoded) ? `${sep}${name}=${hide()}` : all;
+    return isSecretName(decodeName(name)) || isSecretValue(decoded) ? `${sep}${name}=${hide()}` : all;
   });
   out = out.replace(URL_PASSWORD, (_all, before: string, _password: string, at: string) => `${before}${hide()}${at}`);
   out = out.replace(SET_COOKIE, (_all, before: string) => `${before}${hide()}`);
@@ -491,6 +548,7 @@ function hideInText(text: string, count: { n: number }): string {
     );
     return `${before}${values}`;
   });
+  out = hideJsonOtherValues(out, hide);
   out = out.replace(JSON_FIELD, (all, before: string, name: string, value: string) =>
     isSecretName(name) && value !== HIDDEN_VALUE ? `${before}${hide()}"` : all,
   );

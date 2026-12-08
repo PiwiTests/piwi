@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   renderSnapshotHtml,
   sanitizeDomSnapshot,
+  cutRenderedMarkup,
   extractDomSnapshot,
   collectStylesheetLinks,
   inlineStylesheets,
@@ -851,6 +852,140 @@ describe('sanitizeDomSnapshot', () => {
     expect(truncated).toBe(true);
     expect(html.length).toBeLessThan(150);
     expect(html).toContain('<!-- [truncated] -->');
+  });
+
+  describe('the cut leaves what follows it read as markup', () => {
+    const cut = (input: string, cap: number) => cutRenderedMarkup(input, cap);
+
+    test('never inside a tag or an attribute value', () => {
+      const input = '<div>ab</div><a href="https://x.test/a" title="b">c</a>';
+      expect(cut(input, input.indexOf('x.test'))).toBe('<div>ab</div>');
+      expect(cut(input, input.indexOf('<a') + 1)).toBe('<div>ab</div>');
+      expect(cut(input, input.indexOf('<a'))).toBe('<div>ab</div>');
+    });
+
+    test('closes a style the cut lands in', () => {
+      const input = '<head><style>body { color: red } p { margin: 0 }</style></head><body>x</body>';
+      expect(cut(input, input.indexOf('p {'))).toBe('<head><style>body { color: red } </style>');
+      expect(cut(input, input.indexOf('</style>') + 3)).toBe(
+        '<head><style>body { color: red } p { margin: 0 }</style>',
+      );
+    });
+
+    test('closes a textarea, a title and a noscript, never splitting a character reference', () => {
+      const textarea = '<form><textarea>a &amp; b &lt; c</textarea></form>';
+      expect(cut(textarea, textarea.indexOf('amp;') + 2)).toBe('<form><textarea>a </textarea>');
+      const title = '<head><title>Orders &amp; returns</title></head>';
+      expect(cut(title, title.indexOf('returns'))).toBe('<head><title>Orders &amp; </title>');
+      const noscript = '<body><noscript>Enable JavaScript</noscript><p>x</p></body>';
+      expect(cut(noscript, noscript.indexOf('JavaScript'))).toBe('<body><noscript>Enable </noscript>');
+    });
+
+    test('closes the empty script the renderer leaves', () => {
+      const input = '<svg></svg><script></script><p>after</p>';
+      expect(cut(input, input.indexOf('</script>') + 2)).toBe('<svg></svg><script></script>');
+    });
+
+    test('closes an open svg, math or template, a style inside svg being markup', () => {
+      const svg = '<body><svg><g><style>.a { fill: red }</style><text>Total &amp; tax</text></g></svg></body>';
+      expect(cut(svg, svg.indexOf('fill'))).toBe('<body><svg><g><style>.a { </svg>');
+      expect(cut(svg, svg.indexOf('tax'))).toBe(
+        '<body><svg><g><style>.a { fill: red }</style><text>Total &amp; </svg>',
+      );
+      const shadow =
+        '<div><template shadowrootmode="open"><style>:host { x: 1 }</style><math><mi>x</mi></math></template></div>';
+      expect(cut(shadow, shadow.indexOf('x: 1'))).toBe(
+        '<div><template shadowrootmode="open"><style>:host { </style></template>',
+      );
+      expect(cut(shadow, shadow.indexOf('<mi>') + 5)).toBe(
+        '<div><template shadowrootmode="open"><style>:host { x: 1 }</style><math><mi>x</mi></math></template>',
+      );
+    });
+
+    test('closes a raw-text element inside an SVG or MathML integration point, where the parser reads HTML', () => {
+      const foreignObject = '<body><svg><foreignobject><div><style>.a{color:red}</style></div></foreignobject></svg>';
+      expect(cut(foreignObject, foreignObject.indexOf('color'))).toBe(
+        '<body><svg><foreignobject><div><style>.a{</style></foreignobject></svg>',
+      );
+      const mi = '<body><math><mi><style>.a{color:red}</style>x</mi></math>';
+      expect(cut(mi, mi.indexOf('color'))).toBe('<body><math><mi><style>.a{</style></mi></math>');
+      const desc = '<body><svg><desc><noscript>abc def</noscript></desc></svg>';
+      expect(cut(desc, desc.indexOf('def'))).toBe('<body><svg><desc><noscript>abc </noscript></desc></svg>');
+      const annotation = '<math><annotation-xml encoding="text/html"><xmp>abc def</xmp></annotation-xml></math>';
+      expect(cut(annotation, annotation.indexOf('def'))).toBe(
+        '<math><annotation-xml encoding="text/html"><xmp>abc </xmp></annotation-xml></math>',
+      );
+    });
+
+    test('reads an svg right inside an annotation-xml as SVG, whatever its encoding', () => {
+      const page =
+        '<body><math><annotation-xml encoding="image/svg+xml"><svg><foreignobject><textarea>abc def ghi</textarea>' +
+        '</foreignobject></svg></annotation-xml></math></body>';
+      expect(cut(page, page.indexOf('def'))).toBe(
+        '<body><math><annotation-xml encoding="image/svg+xml"><svg><foreignobject><textarea>abc </textarea>' +
+          '</foreignobject></svg></annotation-xml></math>',
+      );
+    });
+
+    test('lets an end tag close nothing past an element that holds HTML, as the parser does', () => {
+      const page =
+        '<body><math><mi><span><math><div>x</div></math></span></mi><mrow>some text here</mrow></math></body>';
+      expect(cut(page, page.indexOf('text here'))).toBe(
+        '<body><math><mi><span><math><div>x</div></math></span></mi><mrow>some </math>',
+      );
+    });
+
+    test('reads a font tag as ending MathML content by its attributes, never by text in a value', () => {
+      const quoted = '<body><math><font title=" size=1"><mrow>some text</mrow></font></math></body>';
+      expect(cut(quoted, quoted.indexOf('text'))).toBe('<body><math><font title=" size=1"><mrow>some </math>');
+      const sized = '<body><math><font size="1"><style>.a{x:1}</style></font></math></body>';
+      expect(cut(sized, sized.indexOf('x:1'))).toBe('<body><math><font size="1"><style>.a{</style>');
+    });
+
+    test('reads deeply nested markup in time that grows with its length', () => {
+      const nested = '<template><svg>'.repeat(5000) + '<g>x</g>' + '</svg></template>'.repeat(5000);
+      const page = nested.repeat(30) + 'x'.repeat(100_000);
+      const started = performance.now();
+      expect(cut(page, page.length - 50_000)).toBe(page.slice(0, page.length - 50_000));
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+
+    test('reads an HTML tag that ends SVG content as HTML, and a cap of 0 or less as an empty cut', () => {
+      const breakout = '<body><svg><g><div>broke</div><style>.c{x:1}</style></g></svg>';
+      expect(cut(breakout, breakout.indexOf('x:1'))).toBe('<body><svg><g><div>broke</div><style>.c{</style>');
+      expect(cut('<p>x</p>', 0)).toBe('');
+      expect(cut('<p>x</p>', -5)).toBe('');
+    });
+
+    test('at every position of a page, no tag is left open and every enclosing element is closed', () => {
+      const pages = [
+        '<!DOCTYPE html>\n<html><head><title>A &amp; B</title><style>p::before { content: "<"; }</style></head>' +
+          '<body><!-- [unresolved snapshot reference] --><p class="x" data-v="a&quot;b">One &lt; two</p>' +
+          '<textarea>x &gt; y</textarea><template shadowrootmode="open"><style>b{}</style><svg><g>c</g></svg>' +
+          '<script></script></template><math><mi>z</mi></math><noscript>n</noscript></body></html>',
+        '<body><svg><foreignobject><div><style>.a{color:red}</style><p>t</p></div></foreignobject><g>q</g></svg></body>',
+        '<body><math><mi><style>.a{color:red}</style>x</mi><mo>+</mo></math><p>after</p></body>',
+        '<body><svg><foreignobject><textarea>abc</textarea><iframe>i f</iframe></foreignobject></svg></body>',
+        '<body><svg><desc><noscript>abc def</noscript></desc><title><title>in</title>x</title></svg></body>',
+        '<math><annotation-xml encoding="text/html"><xmp>a b</xmp></annotation-xml></math>',
+      ];
+      const tags = ['style', 'title', 'textarea', 'noscript', 'iframe', 'xmp', 'script', 'template', 'svg', 'math'];
+      for (const page of pages) {
+        for (let cap = 0; cap < page.length; cap++) {
+          const out = cut(page, cap);
+          expect(out.lastIndexOf('<')).toBeLessThanOrEqual(out.lastIndexOf('>'));
+          for (const tag of [...tags, 'foreignobject', 'desc', 'mi', 'annotation-xml']) {
+            const opened = out.split(new RegExp(`<${tag}[\\s>]`)).length;
+            expect(out.split(`</${tag}>`).length, `<${tag}> cut at ${cap} of ${page}`).toBe(opened);
+          }
+        }
+      }
+    });
+
+    test('sanitizeDomSnapshot cuts on such a boundary', () => {
+      const { html } = sanitizeDomSnapshot(`<style>${'a{}'.repeat(100)}</style><p>x</p>`, 100);
+      expect(html).toMatch(/<\/style>\n<!-- \[truncated\] -->$/);
+    });
   });
 
   describe('keepInlineImages (the rendered page views)', () => {

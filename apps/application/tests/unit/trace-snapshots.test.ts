@@ -16,6 +16,7 @@ vi.mock('../../server/storage', () => ({
       if (!bytes) throw new Error(`ENOENT: ${path}`);
       return bytes;
     },
+    fileSize: async (path: string) => storageFiles.get(path)?.length ?? null,
   }),
 }));
 
@@ -369,4 +370,53 @@ describe('getTraceCallStackFromBlob — sources a 1.63+ trace embeds', () => {
       expect(storageReads.filter((read) => read.includes('src@'))).toEqual([]);
     });
   }
+});
+
+describe('getTraceNetworkFromBlob — request bodies the pool keeps', () => {
+  const path = `project-1/blobs/${'cd'.repeat(32)}.zip`;
+  const post = (file: string, mimeType = 'application/json') => ({
+    type: 'resource-snapshot',
+    snapshot: {
+      request: {
+        method: 'POST',
+        url: `http://shop/api/${file}`,
+        postData: { mimeType, text: '', _file: `resources/${file}` },
+      },
+      response: { status: 200, content: { mimeType: 'application/json' } },
+    },
+  });
+
+  beforeEach(() => {
+    const network = [post('small.json'), post('big.json'), post('upload.bin', 'application/octet-stream')];
+    storageFiles.set(
+      path,
+      buildZip([
+        { name: 'trace.trace', data: Buffer.from(JSON.stringify({ type: 'before', callId: 'x', startTime: 1 })) },
+        { name: 'trace.network', data: Buffer.from(network.map((line) => JSON.stringify(line)).join('\n')) },
+      ]),
+    );
+    storageFiles.set(
+      path.replace(/\.zip$/, '.manifest.json'),
+      Buffer.from(JSON.stringify({ resources: ['small.json', 'big.json', 'upload.bin'] })),
+    );
+    storageFiles.set('project-1/trace-resources/small.json', Buffer.from('{"item":3}'));
+    storageFiles.set('project-1/trace-resources/big.json', Buffer.alloc(2 * 1024 * 1024, 'a'));
+    storageFiles.set('project-1/trace-resources/upload.bin', Buffer.from('not read'));
+  });
+
+  test('reads a small text body when asked, never one stored over the bound or one that is not text', async () => {
+    storageReads.length = 0;
+    const network = await getTraceNetworkFromBlob(path, { requestBodies: true });
+    expect(network.requests!.map((request) => request.requestPostData)).toEqual(['{"item":3}', null, null]);
+    expect(storageReads).toContain('project-1/trace-resources/small.json');
+    expect(storageReads).not.toContain('project-1/trace-resources/big.json');
+    expect(storageReads).not.toContain('project-1/trace-resources/upload.bin');
+  });
+
+  test('reads no body for a caller that does not ask for them, as the AI context', async () => {
+    storageReads.length = 0;
+    const network = await getTraceNetworkFromBlob(path);
+    expect(network.requests!.map((request) => request.requestPostData)).toEqual([null, null, null]);
+    expect(storageReads.filter((read) => read.includes('trace-resources'))).toEqual([]);
+  });
 });

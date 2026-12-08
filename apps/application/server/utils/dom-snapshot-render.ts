@@ -689,10 +689,168 @@ export function sanitizeDomSnapshot(
   let out = maskSensitiveText(marked);
   let truncated = false;
   if (capChars > 0 && out.length > capChars) {
-    out = out.slice(0, capChars) + '\n<!-- [truncated] -->';
+    out = cutRenderedMarkup(out, capChars) + '\n<!-- [truncated] -->';
     truncated = true;
   }
   return { html: restore(out), truncated };
+}
+
+/**
+ * HTML elements whose content the parser reads as text up to their end tag: a `<style>`, the `TEXT_ELEMENTS` and the
+ * empty `<script>` the renderer leaves.
+ */
+const RAW_TEXT_ELEMENTS = new Set(['style', 'script', ...[...TEXT_ELEMENTS].map((name) => name.toLowerCase())]);
+
+/** SVG elements whose content the parser reads as HTML (HTML integration points). */
+const SVG_HTML_POINTS = new Set(['foreignobject', 'desc', 'title']);
+/** MathML elements whose content the parser reads as HTML (text integration points; `annotation-xml` below). */
+const MATH_HTML_POINTS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
+/** The `encoding` values that make a MathML `annotation-xml` an HTML integration point. */
+const HTML_ENCODINGS = new Set(['text/html', 'application/xhtml+xml']);
+/** HTML start tags that end the SVG or MathML content they appear in (`font` only with `color`, `face` or `size`). */
+const FOREIGN_BREAKOUT_TAGS = new Set(
+  'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(
+    ' ',
+  ),
+);
+const FONT_BREAKOUT_ATTRIBUTES = ['color', 'face', 'size'];
+
+const TAG_NAME_RE = /^<(\/?)([a-zA-Z][^\s/>]*)/;
+/** One attribute of a start tag: its name, and its value, quoted or not. */
+const ATTRIBUTE_RE = /\s([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+/** A start tag's attributes by lower-case name, read past its name: a name inside a quoted value is no attribute. */
+function tagAttributes(tagText: string): Map<string, string> {
+  const attributes = new Map<string, string>();
+  const nameEnd = TAG_NAME_RE.exec(tagText)?.[0].length ?? 0;
+  for (const [, name, double, single, bare] of tagText.slice(nameEnd).matchAll(ATTRIBUTE_RE)) {
+    attributes.set(name!.toLowerCase(), double ?? single ?? bare ?? '');
+  }
+  return attributes;
+}
+
+/**
+ * An element the cut closes, and how the parser reads its content: as HTML (a `template`, an integration point) or as
+ * SVG or MathML, where a script written after the cut would not run as one.
+ */
+interface CutContext {
+  tag: string;
+  content: 'html' | 'svg' | 'math';
+}
+
+/** The context a start tag opens inside `top` (the document's HTML without one), or null when it opens none tracked. */
+function openedContext(tag: string, tagText: string, top: CutContext | undefined): CutContext | null {
+  const content = top?.content ?? 'html';
+  if (content === 'html') {
+    if (tag === 'template') return { tag, content: 'html' };
+    return tag === 'svg' || tag === 'math' ? { tag, content: tag } : null;
+  }
+  if (content === 'svg') {
+    if (SVG_HTML_POINTS.has(tag)) return { tag, content: 'html' };
+  } else if (MATH_HTML_POINTS.has(tag)) {
+    return { tag, content: 'html' };
+  } else if (tag === 'annotation-xml') {
+    const encoding = (tagAttributes(tagText).get('encoding') ?? '').trim().toLowerCase();
+    return { tag, content: HTML_ENCODINGS.has(encoding) ? 'html' : 'math' };
+  } else if (tag === 'svg' && top?.tag === 'annotation-xml') {
+    // An `svg` right inside an `annotation-xml` is SVG, its integration points too.
+    return { tag, content: 'svg' };
+  }
+  // A nested element of the same name keeps the end tags paired.
+  return tag === 'svg' || tag === 'math' ? { tag, content } : null;
+}
+
+/**
+ * The renderer's markup cut to at most `capChars`, where the parser reads what follows as markup: never inside a tag,
+ * a comment or a character reference, an open raw-text element closed (wherever the parser reads HTML, inside an SVG
+ * or MathML integration point too), then every open `template`, `svg`, `math`, `annotation-xml` and integration point.
+ * Markup appended after it (a frame document's scripts) is read as HTML and runs. Reads markup as the renderer writes
+ * it: every non-void element closed, attribute values and text escaped. Each tag is read once; an end tag looks back
+ * only past the SVG and MathML elements open above the nearest element that holds HTML, where the parser stops too. A
+ * cap of 0 or less cuts it all.
+ */
+export function cutRenderedMarkup(html: string, capChars: number): string {
+  if (capChars <= 0) return '';
+  if (html.length <= capChars) return html;
+  const open: CutContext[] = [];
+  const openCount = new Map<string, number>();
+  const push = (context: CutContext) => {
+    open.push(context);
+    openCount.set(context.tag, (openCount.get(context.tag) ?? 0) + 1);
+  };
+  const popTo = (length: number) => {
+    while (open.length > length) {
+      const { tag } = open.pop()!;
+      openCount.set(tag, openCount.get(tag)! - 1);
+    }
+  };
+  const close = (markup: string): string => {
+    let out = markup;
+    for (let at = open.length - 1; at >= 0; at--) out += `</${open[at]!.tag}>`;
+    return out;
+  };
+  let i = 0;
+  while (i < capChars) {
+    const lt = html.indexOf('<', i);
+    if (lt < 0 || lt >= capChars) return close(html.slice(0, textCut(html, i, capChars)));
+    const comment = html.startsWith('<!--', lt);
+    const end = comment ? html.indexOf('-->', lt + 4) : html.indexOf('>', lt + 1);
+    const after = end < 0 ? -1 : end + (comment ? 3 : 1);
+    if (after < 0 || after > capChars) return close(html.slice(0, lt));
+    i = after;
+    const name = comment ? null : TAG_NAME_RE.exec(html.slice(lt, Math.min(after, lt + 64)));
+    if (!name) continue;
+    const tag = name[2]!.toLowerCase();
+    if (name[1]) {
+      if (!openCount.get(tag)) continue;
+      // A template's end tag closes the last template whatever is open in it; any other stops at what holds HTML.
+      for (let at = open.length - 1; at >= 0; at--) {
+        if (open[at]!.tag === tag) {
+          popTo(at);
+          break;
+        }
+        if (tag !== 'template' && open[at]!.content === 'html') break;
+      }
+      continue;
+    }
+    const top = open.at(-1);
+    const content = top?.content ?? 'html';
+    const tagText = tag === 'font' || tag === 'annotation-xml' ? html.slice(lt, after) : '';
+    const breaksOut =
+      FOREIGN_BREAKOUT_TAGS.has(tag) ||
+      (tag === 'font' && FONT_BREAKOUT_ATTRIBUTES.some((attribute) => tagAttributes(tagText).has(attribute)));
+    if (content !== 'html' && breaksOut) {
+      // The parser closes the SVG or MathML elements up to the nearest that holds HTML, and reads this tag as HTML.
+      while (open.length > 0 && open.at(-1)!.content !== 'html') popTo(open.length - 1);
+      continue;
+    }
+    const opened = openedContext(tag, tagText, top);
+    if (opened) {
+      push(opened);
+      continue;
+    }
+    // Inside SVG or MathML no element holds raw text, and the renderer escapes every text there.
+    if (content !== 'html' || !RAW_TEXT_ELEMENTS.has(tag)) continue;
+    const endTag = new RegExp(`</${tag}[\\s/>]`, 'gi');
+    endTag.lastIndex = i;
+    const found = endTag.exec(html);
+    const textEnd = found ? found.index : html.length;
+    const endTagEnd = found ? html.indexOf('>', textEnd) + 1 : 0;
+    if (!found || endTagEnd <= 0 || endTagEnd > capChars) {
+      const cut = tag === 'style' ? capChars : textCut(html, i, capChars);
+      return close(`${html.slice(0, Math.min(cut, textEnd))}</${tag}>`);
+    }
+    i = endTagEnd;
+  }
+  return close(html.slice(0, capChars));
+}
+
+/** Where text from `start` is cut at `capChars`: before a character reference the cut would split. */
+function textCut(html: string, start: number, capChars: number): number {
+  const amp = html.lastIndexOf('&', capChars - 1);
+  if (amp < start || amp <= capChars - 12) return capChars;
+  const semi = html.indexOf(';', amp);
+  return semi < 0 || semi >= capChars ? amp : capChars;
 }
 
 // One media feature real stylesheets split on: `(min-width: 700px)`, `(max-height: 40em)`.

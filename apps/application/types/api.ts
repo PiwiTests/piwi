@@ -1110,7 +1110,7 @@ export interface TraceNetworkEntry {
   /** Content-addressed name of the stored response body, fetchable via the trace-network-body endpoint. */
   bodySha1?: string | null;
   bodyPreviewable?: boolean;
-  /** Masked, capped request post data. */
+  /** Masked, capped request post data: the trace's inline text, else the resource it keeps the body in. */
   requestPostData?: string | null;
   /** The page that made it (one of `TraceModel.pages`); absent for a request of the test's API client. */
   pageId?: string;
