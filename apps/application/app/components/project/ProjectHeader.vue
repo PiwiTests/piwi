@@ -104,7 +104,7 @@ const failureFigures = computed(() => {
           <template v-if="latestRun">
             <RunStatusBadge :status="latestRun.status" />
             <NuxtLink :to="`/test-runs/${latestRun.id}`" :class="LINK_CLASS">Latest run #{{ latestRun.id }}</NuxtLink>
-            <span class="text-muted">{{ formatRelativeTime(latestRun.startTime) }}</span>
+            <ClientDate relative :date="latestRun.startTime" class="text-muted" />
             <template v-if="passRate !== null">
               <span class="text-muted" aria-hidden="true">·</span>
               <span>
