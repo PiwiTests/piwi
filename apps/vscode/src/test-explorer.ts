@@ -173,6 +173,7 @@ export class TestExplorer implements vscode.Disposable {
   constructor(
     private readonly lc: LanguageClient,
     private readonly runTests: (args: RunTestsArgs) => Promise<RunCommand | null>,
+    private readonly untilRunEnds: (ref: string) => Promise<void>,
   ) {
     // Refresh lists each config again (`piwi/refresh`), then reads the tree, which the listings push as they end.
     this.controller.refreshHandler = () =>
@@ -734,7 +735,8 @@ export class TestExplorer implements vscode.Disposable {
   /**
    * Run the nodes a request names, each by the narrowest filter Playwright takes for it, as the service builds the runs
    * (`piwi/testRuns`), one command per config and set of projects, as every test run of the extension (the
-   * breakpoints included): its test run shows their tests queued, then the run Piwi follows for each command.
+   * breakpoints included): its test run shows their tests queued, then the run Piwi follows for each command. Each
+   * command starts once the one before it ended.
    */
   private async runProfile(
     request: vscode.TestRunRequest,
@@ -798,7 +800,9 @@ export class TestExplorer implements vscode.Disposable {
       this.endProfile(profile);
       return;
     }
-    for (const args of runs) {
+    // One command after another: commands in one folder share its output folder and its web server.
+    const cancelled = new Promise<void>((resolve) => token.onCancellationRequested(() => resolve()));
+    for (const [index, args] of runs.entries()) {
       if (token.isCancellationRequested) break;
       const part: ProfilePart = {
         root: args.root!,
@@ -819,6 +823,7 @@ export class TestExplorer implements vscode.Disposable {
           this.endedEarly.delete(command.ref);
           this.taskEnded(command.ref, exitCode);
         }
+        if (index < runs.length - 1) await Promise.race([this.untilRunEnds(command.ref), cancelled]);
         continue;
       }
       profile.parts.splice(profile.parts.indexOf(part), 1);

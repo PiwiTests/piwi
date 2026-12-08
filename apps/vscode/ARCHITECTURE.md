@@ -294,7 +294,7 @@ reference.
   quick pick and runs the one chosen.
 
 **Re-run the failing tests** (`piwi.rerunFailing`) runs `FailuresResult.rerun`, one run per Playwright config, or one
-config's alone from its node (`failingRuns`). **Run with Piwi** runs `failureRunArgs`. Both name the failure's config
+config's alone from its node (`failingRuns`), each started once the task before it ended (`untilRunEnds`). **Run with Piwi** runs `failureRunArgs`. Both name the failure's config
 (`root`). **Debug with Piwi** (`piwi.debugFailure`, on a failure whose `contextValue` says `debug`) runs the run the
 service built for it (`WorkspaceFailure.debug`) once every file is saved, quietly (the service says why it refuses a
 debug run); so does **Debug with Piwi** among a test's actions (`TestAction.kind` `debug`). **Verify ×3 with Piwi**
@@ -1008,7 +1008,8 @@ again for it.
 **The run profiles**, **Run with Piwi**, **Debug with Piwi** (the Debug kind: headed, holding the failures, Piwi's
 run control rather than a debug session), **Run with Piwi** of the Coverage kind and **Verify ×3 with Piwi**, send
 the ids of the picked items, and of those the request excludes, to `piwi/testRuns`, then run each `RunTestsArgs` it
-answers through `runTests`: the service gives each node the narrowest filter Playwright takes for it
+answers through `runTests`, each once the task before it ended (`untilRunEnds`; a cancel stops the rest), since runs
+in one folder share its output folder and web server: the service gives each node the narrowest filter Playwright takes for it
 ([Test runs](../../packages/editor/ARCHITECTURE.md#test-runs)). The test run shows the tests under the picked items
 queued, a project's node as its test. A run that names its own start
 keeps it (`withRunStart`). Before a Coverage run ends, `showCoverage` adds a `FileCoverage` for each file

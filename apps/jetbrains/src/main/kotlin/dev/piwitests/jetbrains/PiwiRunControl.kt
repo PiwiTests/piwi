@@ -190,6 +190,9 @@ class PiwiRunSessions(private val project: Project) : Disposable {
     /** The process of each run started here, by ref, which Stop ends. */
     private val processes = ConcurrentHashMap<String, ProcessHandler>()
 
+    /** The end of each run started here that has not ended yet, by ref: the runs of one pick wait for it ([untilEnded]). */
+    private val ends = ConcurrentHashMap<String, CompletableFuture<Unit>>()
+
     /** The IDE's Playwright run configurations Piwi made, by the ref their environment carries. */
     private val runnerRefs: MutableMap<RunProfile, String> = Collections.synchronizedMap(WeakHashMap())
 
@@ -626,6 +629,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
      * are the documents' now.
      */
     fun started(ref: String, breakpoints: List<Glue.RunBreakpoint>, takes: Boolean) {
+        ends[ref] = CompletableFuture()
         synchronized(lock) {
             Glue.remember(runs, ref, Glue.runStarted(edits.now(), breakpoints, takes))
             starting[ref] = System.currentTimeMillis()
@@ -639,11 +643,20 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             object : ProcessListener {
                 override fun processTerminated(event: ProcessEvent) {
                     processes.remove(ref, process)
+                    ended(ref)
                 }
             },
             this,
         )
     }
+
+    /** The run of `ref` ended, or never started: whoever waits for it goes on. */
+    fun ended(ref: String) {
+        ends.remove(ref)?.complete(Unit)
+    }
+
+    /** Done once the run of `ref` ended; done already for a run that is not running. */
+    fun untilEnded(ref: String): CompletableFuture<Unit> = ends[ref] ?: CompletableFuture.completedFuture(Unit)
 
     /** The editor service's process: when it ends, its runs' sessions end with it. */
     fun watch(service: ProcessHandler) {
@@ -2530,6 +2543,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         disposed = true
         listeners.clear()
         processes.clear()
+        ends.values.forEach { it.complete(Unit) }
+        ends.clear()
         val shown = drawn.values.toList()
         drawn.clear()
         val running = drawnRunning.values.toList() + drawnWaiting.values.toList()

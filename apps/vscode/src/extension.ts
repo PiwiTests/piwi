@@ -1094,6 +1094,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
   const pendingStarts = new Set<string>();
   /** The tasks VS Code is starting, by ref, which a Stop ends once they started. */
   const executing = new Map<string, Thenable<vscode.TaskExecution>>();
+  /** The end of each task started from Piwi that has not ended yet, by ref. */
+  const running = new Map<string, { ended: Promise<void>; end: () => void }>();
+  /** A test run's task ended, or never started: whoever waits for it goes on. */
+  const runEnded = (ref: string) => {
+    running.get(ref)?.end();
+    running.delete(ref);
+  };
+  /** Resolves once the task of the run `ref` ended; at once for a run whose task is not running. */
+  const untilRunEnds = (ref: string): Promise<void> => running.get(ref)?.ended ?? Promise.resolve();
   /** Run a test command as a task: whether VS Code started it. */
   const runAsTask = async (
     command: RunCommand & { ref: string },
@@ -1116,6 +1125,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
       clear: true,
     };
     pendingStarts.add(command.ref);
+    let end = () => {};
+    const ended = new Promise<void>((resolve) => (end = resolve));
+    running.set(command.ref, { ended, end });
     void lc.sendNotification(COMMAND_STARTED_NOTIFICATION, { ref: command.ref } satisfies CommandStartedParams);
     const execution = vscode.tasks.executeTask(task);
     executing.set(command.ref, execution);
@@ -1126,6 +1138,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
       pendingStarts.delete(command.ref);
       void vscode.window.showErrorMessage(`Piwi: could not run the tests: ${(err as Error).message}`);
       // No task ran, so none will end: the Testing view's run hears it now, and the service as its command's end.
+      runEnded(command.ref);
       explorer?.taskEnded(command.ref, null);
       void lc.sendNotification(COMMAND_ENDED_NOTIFICATION, {
         ref: command.ref,
@@ -1161,12 +1174,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
     vscode.tasks.onDidEndTask((e) => {
       const ref = taskRef(e.execution);
       if (!ref || !pendingStarts.delete(ref)) return;
+      runEnded(ref);
       explorer?.taskEnded(ref, null);
       void lc.sendNotification(COMMAND_ENDED_NOTIFICATION, { ref, exitCode: null } satisfies CommandEndedParams);
     }),
     vscode.tasks.onDidEndTaskProcess((e) => {
       const ref = taskRef(e.execution);
       if (!ref) return;
+      runEnded(ref);
       explorer?.taskEnded(ref, e.exitCode ?? null);
       void lc.sendNotification(COMMAND_ENDED_NOTIFICATION, {
         ref,
@@ -1545,7 +1560,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
     const wanted = vscode.workspace.getConfiguration('piwi').get<boolean>('testExplorer', true);
     if (wanted === !!explorer) return;
     explorer?.dispose();
-    explorer = wanted ? new TestExplorer(lc, runTests) : null;
+    explorer = wanted ? new TestExplorer(lc, runTests, untilRunEnds) : null;
     explorer?.runsChanged(runs, true);
     decorateVisible();
   };
@@ -1788,7 +1803,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
         void vscode.window.showInformationMessage('Piwi: no failing test to re-run.');
         return;
       }
-      for (const args of runs) await runTests(args);
+      // One run after another: runs in one folder share its output folder and its web server.
+      for (const args of runs) {
+        const command = await runTests(args);
+        if (command?.ref) await untilRunEnds(command.ref);
+      }
     }),
     vscode.commands.registerCommand('piwi.groupFailuresBy', () => failuresView.pickGrouping()),
     // From a Playwright config's node or a run's node of the failures view, that config's baseline.
