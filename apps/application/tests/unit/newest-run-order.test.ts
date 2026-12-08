@@ -1,13 +1,30 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { and, desc, eq } from 'drizzle-orm';
 import * as schema from '../../server/database/schema.sqlite';
 import { openTempDb, type TempDb } from './temp-db';
 
+vi.mock('../../server/storage', () => ({
+  getStorage: () => ({
+    async readFile() {
+      throw new Error('no file');
+    },
+  }),
+}));
+vi.mock('../../server/utils/scm', () => ({
+  detectScmProvider: () => null,
+  hasScmCredential: async () => false,
+  createScmProvider: async () => null,
+}));
+
 delete process.env.PIWI_DATABASE_URL;
 const { getProjectFailureClusters } = await import('../../shared/handlers/projects');
-const { mergeFailureClusters } = await import('../../shared/handlers/failure-cluster-ops');
+const { getOpenFailureClusters } = await import('../../shared/handlers/failure-clusters');
+const { mergeFailureClusters, splitFailureCluster } = await import('../../shared/handlers/failure-cluster-ops');
 const { addQuarantine } = await import('../../shared/handlers/quarantine');
 const { startedBeforeRun } = await import('../../shared/handlers/run-order');
+const { loadNewlyLooksFixedTests } = await import('../../server/utils/notifications/run-notifications');
+const { runUsualDurations, USUAL_DURATION_RUNS } = await import('../../shared/handlers/stuck-tests');
+const { buildDiagnosisContext } = await import('../../server/utils/ai-context');
 
 const scope = { environments: [], allEnvironments: false, branches: [], allBranches: true, fullRunsOnly: false };
 
@@ -33,6 +50,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await close();
 });
 
@@ -111,5 +129,110 @@ describe('an imported past run is never the newest', () => {
     expect(await before(3)).toEqual([1, 2]);
     expect(await before(1)).toEqual([2]);
     expect(await before(2)).toEqual([]);
+  });
+
+  test('a cluster whose last run is gone comes after those whose run is kept', async () => {
+    await insertCluster(1, 2, 2);
+    await insertCluster(2, 99, 99);
+    await insertCluster(3, 1, 1);
+    const ids = (clusters: Array<{ id: number }>) => clusters.map((c) => c.id);
+    expect(ids(await getProjectFailureClusters(db as never, 1))).toEqual([3, 1, 2]);
+    expect(ids(await getOpenFailureClusters(db as never, new Set([1])))).toEqual([3, 1, 2]);
+  });
+
+  test('a split keeps the earliest and the latest runs by start time, and the latest failure as its sample', async () => {
+    await insertCluster(1, 2, 1);
+    await db.insert(schema.testRunsCases).values([
+      { testRunId: 1, testCaseId: 1, status: 'failed', failureClusterId: 1, error: 'Error: the latest failure' },
+      { testRunId: 2, testCaseId: 1, status: 'failed', failureClusterId: 1, error: 'Error: an imported failure' },
+      { testRunId: 1, testCaseId: 2, status: 'failed', failureClusterId: 1, error: 'Error: the latest failure' },
+    ]);
+    // Every run is a lab arm, so the bounds stay as the split set them.
+    await db.update(schema.testRuns).set({ origin: 'probe' });
+    const split = await splitFailureCluster(db as never, 1, [1]);
+    const [created] = await db
+      .select({
+        firstSeenRunId: schema.failureClusters.firstSeenRunId,
+        lastSeenRunId: schema.failureClusters.lastSeenRunId,
+        sampleError: schema.failureClusters.sampleError,
+      })
+      .from(schema.failureClusters)
+      .where(eq(schema.failureClusters.id, split!.clusterId!));
+    expect(created).toEqual({ firstSeenRunId: 2, lastSeenRunId: 1, sampleError: 'Error: the latest failure' });
+  });
+
+  test('a run notifies of the bugs that newly look fixed since the run that started before it', async () => {
+    // Test 1 is a `test.fail()` that passed in run 1, failed in the imported run 2 and passed in run 3: a stored
+    // `failed` is its unexpected pass, a stored `passed` its expected failure.
+    await db.update(schema.testRuns).set({ origin: 'ci', isFullRun: 1 });
+    await db
+      .insert(schema.testRuns)
+      .values({ id: 3, projectId: 1, status: 'passed', branch: 'main', startTime: new Date(NOW), origin: 'ci' });
+    const outcome = (testRunId: number, status: string) => ({
+      testRunId,
+      testCaseId: 1,
+      status,
+      expectedStatus: 'failed',
+    });
+    await db.insert(schema.testRunsCases).values([outcome(1, 'failed'), outcome(2, 'passed'), outcome(3, 'failed')]);
+    expect(await loadNewlyLooksFixedTests(db as never, { id: 3, projectId: 1 }, 'main')).toEqual([]);
+    await db.update(schema.testRunsCases).set({ status: 'passed' }).where(eq(schema.testRunsCases.testRunId, 1));
+    expect(await loadNewlyLooksFixedTests(db as never, { id: 3, projectId: 1 }, 'main')).toHaveLength(1);
+  });
+
+  test("a run's usual durations read the project's runs that started last", async () => {
+    // Recent runs pass test 1 in 1 s; a run imported after them, which ran long before, passed it in 9 s.
+    const recent = Array.from({ length: USUAL_DURATION_RUNS }, (_, i) => 10 + i);
+    await db.insert(schema.testRuns).values(
+      recent.map((id, i) => ({
+        id,
+        projectId: 1,
+        status: 'passed',
+        isFullRun: 1,
+        origin: 'ci',
+        startTime: new Date(RECENT.getTime() - i * 60_000),
+      })),
+    );
+    await db
+      .insert(schema.testRuns)
+      .values({ id: 500, projectId: 1, status: 'passed', isFullRun: 1, origin: 'ci', startTime: PAST });
+    const pass = (testRunId: number, duration: number) => ({
+      testRunId,
+      testCaseId: 1,
+      status: 'passed',
+      duration,
+      browserName: 'chromium',
+    });
+    await db.insert(schema.testRunsCases).values(recent.map((id) => pass(id, 1000)));
+    await db.insert(schema.testRunsCases).values(pass(500, 9000));
+    const { tests } = await runUsualDurations(db as never, 1);
+    expect(tests.map((t: { usualMs: number }) => t.usualMs)).toEqual([1000]);
+  });
+
+  test("the AI context's representative is the cluster's latest failure, not the one imported last", async () => {
+    // The context limits read a stored setting through Nitro's auto-imported helper: none is stored.
+    vi.stubGlobal('getAppSetting', async () => null);
+    await insertCluster(1, 2, 1);
+    await db.insert(schema.testRunsCases).values([
+      {
+        testRunId: 1,
+        testCaseId: 1,
+        status: 'failed',
+        failureClusterId: 1,
+        error: 'Error: the latest failure',
+        createdAt: RECENT,
+      },
+      {
+        testRunId: 2,
+        testCaseId: 1,
+        status: 'failed',
+        failureClusterId: 1,
+        error: 'Error: an imported failure',
+        createdAt: PAST,
+      },
+    ]);
+    const context = await buildDiagnosisContext(db as never, { kind: 'cluster', clusterId: 1 });
+    expect(context.text).toContain('the latest failure');
+    expect(context.text).not.toContain('an imported failure');
   });
 });

@@ -102,7 +102,7 @@ export async function clusterSuspectTarget(db: DrizzleDB, clusterId: number): Pr
     .select({ runId: testRunsCases.testRunId })
     .from(testRunsCases)
     .where(clusterFailingWithCoverage(clusterId))
-    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.testRunId))
+    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(1);
   if (!newest) return { reason: 'no-coverage', runId: null };
   const run = await loadRun(db, newest.runId);

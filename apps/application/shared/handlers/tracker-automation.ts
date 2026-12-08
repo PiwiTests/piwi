@@ -128,9 +128,12 @@ export async function gatherAutoCreateFacts(
           .select({ id: testCases.id, tags: testCases.tags, owner: testCases.owner, filePath: testCases.filePath })
           .from(testCases)
           .where(inArray(testCases.id, testIds)),
-        // The latest pass after a failed attempt of each test, in a run flakiness reads.
+        // When each test last passed after a failed attempt, in a run flakiness reads.
         db
-          .select({ testCaseId: testRunsCases.testCaseId, runId: sql<number>`max(${testRunsCases.testRunId})` })
+          .select({
+            testCaseId: testRunsCases.testCaseId,
+            startTime: sql<Date>`max(${testRuns.startTime})`.mapWith(testRuns.startTime),
+          })
           .from(testRunsCases)
           .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
           .where(and(inArray(testRunsCases.testCaseId, testIds), flakyResultSql(), eligibleRunSql('flakiness')))
@@ -138,7 +141,16 @@ export async function gatherAutoCreateFacts(
       ])
     : [[], []];
   const testById = new Map(tests.map((test) => [test.id, test]));
-  const retryPassRun = new Map(retryPasses.map((row) => [row.testCaseId, Number(row.runId)]));
+  const retryPassAt = new Map(retryPasses.map((row) => [row.testCaseId, epochMs(row.startTime)]));
+  const firstSeenIds = [...new Set(clusters.map((cluster) => cluster.firstSeenRunId))];
+  const firstSeenAt = new Map(
+    (
+      await db
+        .select({ id: testRuns.id, startTime: testRuns.startTime })
+        .from(testRuns)
+        .where(inArray(testRuns.id, firstSeenIds))
+    ).map((run) => [run.id, epochMs(run.startTime)]),
+  );
 
   for (const cluster of clusters) {
     const failures: ClusterFailureRun[] = failureRows
@@ -174,10 +186,15 @@ export async function gatherAutoCreateFacts(
         : null) ||
       null;
     // Flakiness: every affected test passed at the commit the cluster failed at,
-    // or one of them passed on a retry since the cluster first failed.
+    // or one of them passed on a retry in a run that started once the cluster
+    // first failed (any retry pass, when its first run is gone).
+    const since = firstSeenAt.get(cluster.firstSeenRunId) ?? null;
     const flaky =
       cluster.flakeEvidenceRunId != null ||
-      clusterTests.some((row) => (retryPassRun.get(row.testCaseId) ?? 0) >= cluster.firstSeenRunId);
+      clusterTests.some((row) => {
+        const at = retryPassAt.get(row.testCaseId) ?? null;
+        return at != null && (since == null || at >= since);
+      });
     // Tracked as a new filing reads it: an issue that still tracks the cluster
     // (a Done one no longer does, unless a reopen is moving it out of Done), or
     // a filing the tracker has not answered yet.

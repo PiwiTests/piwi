@@ -257,8 +257,17 @@ export async function splitFailureCluster(
     .where(and(eq(testRunsCases.failureClusterId, sourceId), inArray(testRunsCases.testCaseId, testCaseIds)));
   if (moved.length === 0) return { clusterId: null, testCount: 0 };
 
-  const runIds = moved.map((r) => r.testRunId);
-  const latest = moved.reduce((a, b) => (b.testRunId > a.testRunId ? b : a));
+  // The moved executions' runs, oldest first by start time then id.
+  const runsInOrder = (
+    await db
+      .select({ id: testRuns.id })
+      .from(testRuns)
+      .where(inArray(testRuns.id, [...new Set(moved.map((r) => r.testRunId))]))
+      .orderBy(asc(testRuns.startTime), asc(testRuns.id))
+  ).map((run) => run.id);
+  const firstRunId = runsInOrder[0] ?? Math.min(...moved.map((r) => r.testRunId));
+  const lastRunId = runsInOrder.at(-1) ?? Math.max(...moved.map((r) => r.testRunId));
+  const latest = moved.filter((r) => r.testRunId === lastRunId).reduce((a, b) => (b.id > a.id ? b : a));
   const movedTests = [...new Set(moved.map((r) => r.testCaseId))];
   const aliases = await db
     .select({ fingerprint: failureClusterAliases.fingerprint })
@@ -278,8 +287,8 @@ export async function splitFailureCluster(
         errorType: source.errorType,
         selector: source.selector,
         sampleError: latest.error ?? source.sampleError,
-        firstSeenRunId: Math.min(...runIds),
-        lastSeenRunId: Math.max(...runIds),
+        firstSeenRunId: firstRunId,
+        lastSeenRunId: lastRunId,
         occurrences: moved.length,
         triageNote: triageNote || null,
         // Split from a cluster already announced, it is not new.

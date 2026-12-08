@@ -5,6 +5,7 @@ import {
   failureDiagnosisVersions,
   failureClusters,
   projects,
+  testRuns,
   testRunsCases,
 } from '../database/schema';
 import type { FailureDiagnosis, FailureCluster } from '../database/schema';
@@ -751,7 +752,22 @@ async function orderClustersByWeakestClue(
     }),
   );
 
-  ranked.sort((a, b) => a.priority - b.priority || b.cluster.firstSeenRunId - a.cluster.firstSeenRunId);
+  // The newest cluster is the one whose first run started last; a cluster whose first run is gone sorts last.
+  const firstSeenIds = [...new Set(candidates.map((cluster) => cluster.firstSeenRunId))];
+  const firstSeenRuns = firstSeenIds.length
+    ? await db
+        .select({ id: testRuns.id, startTime: testRuns.startTime })
+        .from(testRuns)
+        .where(inArray(testRuns.id, firstSeenIds))
+    : [];
+  const firstSeenAt = new Map(firstSeenRuns.map((run) => [run.id, run.startTime.getTime()]));
+  const startOf = (cluster: FailureCluster) => firstSeenAt.get(cluster.firstSeenRunId) ?? -Infinity;
+  ranked.sort(
+    (a, b) =>
+      a.priority - b.priority ||
+      startOf(b.cluster) - startOf(a.cluster) ||
+      b.cluster.firstSeenRunId - a.cluster.firstSeenRunId,
+  );
   const chosen = ranked.slice(0, autoDiagnoseBudget());
   console.debug(
     `[ai-diagnosis] auto-diagnose order for run ${runId}: ${

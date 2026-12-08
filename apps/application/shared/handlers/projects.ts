@@ -70,7 +70,7 @@ import {
   scopedExecutionInProject,
   scopedExecutionInProjectJoin,
 } from './project-run-scope';
-import { runStartSql } from './run-order';
+import { newestRunFirst } from './run-order';
 import { parseProjectRunScope, resolveProjectRunScope, type ProjectRunScope } from '../project-run-scope';
 import {
   defaultEnvironmentJoin,
@@ -2229,7 +2229,7 @@ export async function getProjectFailureClusters(
       .select(CLUSTER_LIST_COLUMNS)
       .from(failureClusters)
       .where(and(...whereClauses))
-      .orderBy(desc(runStartSql(failureClusters.lastSeenRunId)), desc(failureClusters.lastSeenRunId))
+      .orderBy(...newestRunFirst(failureClusters.lastSeenRunId))
       .limit(100);
 
     if (clusters.length === 0) return [];

@@ -1,4 +1,4 @@
-import { and, eq, gt, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { testRuns } from '../../server/database/schema';
 
 // Runs are ordered by start time, then by id for runs that started at the same moment: an import of past runs gives
@@ -7,6 +7,15 @@ import { testRuns } from '../../server/database/schema';
 /** The start time of run `runId`, as a SQL subquery. */
 export function runStartSql(runId: SQL | AnyColumn | number): SQL {
   return sql`(select ${testRuns.startTime} from ${testRuns} where ${testRuns.id} = ${runId})`;
+}
+
+/**
+ * The `orderBy` keys that put the run each row names newest first, by start time then id, and a run that no longer
+ * exists last: PostgreSQL sorts a null first in a descending order and SQLite last, so the null is a key of its own.
+ */
+export function newestRunFirst(runId: AnyColumn): SQL[] {
+  const start = runStartSql(runId);
+  return [sql`case when ${start} is null then 1 else 0 end`, desc(start), desc(runId)];
 }
 
 /** A condition on `test_runs`: the run started before run `runId`, or at the same moment with a lower id. */

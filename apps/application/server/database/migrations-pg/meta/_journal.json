@@ -1457,6 +1457,13 @@
       "when": 1796715565370,
       "tag": "0207_analytics_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1796764006631,
+      "tag": "0208_cluster_created_index",
+      "breakpoints": true
     }
   ]
 }

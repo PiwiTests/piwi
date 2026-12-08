@@ -680,7 +680,9 @@ export const testRunsCases = pgTable(
     // Composite: covers plain test_case_id lookups (prefix) and the
     // per-case recency sorts used by history/flakiness queries.
     testCaseCreatedIdx: index('idx_test_runs_cases_case_created').on(table.testCaseId, table.createdAt),
-    failureClusterIdIdx: index('idx_test_runs_cases_failure_cluster_id').on(table.failureClusterId),
+    // Composite: covers plain failure_cluster_id lookups (prefix) and the pick
+    // of a cluster's latest execution (created_at, then id).
+    failureClusterCreatedIdx: index('idx_test_runs_cases_cluster_created').on(table.failureClusterId, table.createdAt),
     // An execution without a project (`browser_name` NULL) is unique too: the index reads it as ''.
     runCaseBrowserUnique: uniqueIndex('idx_test_runs_cases_run_browser').on(
       table.testRunId,

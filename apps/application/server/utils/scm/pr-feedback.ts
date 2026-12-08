@@ -691,21 +691,25 @@ export async function refreshCommitPrFeedback(db: DbClient, projectId: number, c
     }
   }
   if (pending) return;
-  const [posted] = await db
-    .select({ runId: prFeedbackPosts.runId })
-    .from(prFeedbackPosts)
-    .where(
-      and(
-        eq(prFeedbackPosts.projectId, projectId),
-        inArray(
-          prFeedbackPosts.runId,
-          runs.map((r) => r.id),
-        ),
-      ),
-    )
-    .orderBy(desc(prFeedbackPosts.runId))
-    .limit(1);
-  if (posted) await refreshRunPrFeedback(db, posted.runId);
+  const posted = new Set(
+    (
+      await db
+        .select({ runId: prFeedbackPosts.runId })
+        .from(prFeedbackPosts)
+        .where(
+          and(
+            eq(prFeedbackPosts.projectId, projectId),
+            inArray(
+              prFeedbackPosts.runId,
+              runs.map((r) => r.id),
+            ),
+          ),
+        )
+    ).map((row) => row.runId),
+  );
+  // `runs` is newest first, by start time then id.
+  const newestPosted = runs.find((run) => posted.has(run.id));
+  if (newestPosted) await refreshRunPrFeedback(db, newestPosted.id);
 }
 
 /**
