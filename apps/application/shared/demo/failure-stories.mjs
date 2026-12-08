@@ -72,6 +72,20 @@ export function lineOf(lines, needle, nth = 0) {
   throw new Error(`lineOf: needle not found in source: ${needle}`);
 }
 
+/**
+ * 1-based column of the call of `method` on the first line containing `needle`, after the needle: the column of the
+ * method's name, as a stack frame of the call gives it.
+ *
+ * @param {string[]} lines @param {string} needle @param {string} method
+ * @returns {number}
+ */
+export function callColumn(lines, needle, method) {
+  const line = lines[lineOf(lines, needle) - 1];
+  const at = line.indexOf(`.${method}(`, line.indexOf(needle));
+  if (at < 0) throw new Error(`callColumn: ${method} is not called on ${needle}`);
+  return at + 2;
+}
+
 // ── Error-text builders (mirror reporter/src/internal/collect/error-text.ts output) ──
 
 const ESC = '\u001b';
@@ -1595,6 +1609,8 @@ const SETTINGS_SPEC = [
   "import { test, expect } from '@playwright/test';",
   '',
   "test.describe('Settings', () => {",
+  "  test.describe.configure({ mode: 'parallel' });",
+  '',
   "  test('updates the organization name', async ({ page }) => {",
   "    await page.goto('/settings/organization');",
   "    await page.getByLabel('Organization name').fill('Acme Corp');",
@@ -2805,13 +2821,17 @@ export const FAILURE_STORIES = [
      * reporter's assertion capture, keyed at the expect() call site (the
      * error's innermost frame).
      */
-    captureLocation: `tests/admin/reports.spec.ts:${lineOf(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();")}:18`,
+    captureLocation: `tests/admin/reports.spec.ts:${lineOf(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();")}:${callColumn(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();", 'toBeVisible')}`,
     failingCases: [
       failingCase(
         'exports the monthly report as CSV',
         'tests/admin/reports.spec.ts',
         lineOf(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();"),
-        18,
+        callColumn(
+          REPORTS_SPEC,
+          "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();",
+          'toBeVisible',
+        ),
         (frames) =>
           buildWebAssertionError({
             matcher: 'expect(locator).toBeVisible()',
@@ -2869,7 +2889,7 @@ export const FAILURE_STORIES = [
         'Users table paginates 25 rows per page',
         'tests/admin/users.spec.ts',
         lineOf(USERS_SPEC, "await expect(page.getByRole('row')).toHaveCount(26);"),
-        44,
+        callColumn(USERS_SPEC, "await expect(page.getByRole('row')).toHaveCount(26);", 'toHaveCount'),
         (frames) =>
           buildWebAssertionError({
             matcher: 'expect(locator).toHaveCount(expected)',
@@ -3724,7 +3744,7 @@ export const DEMO_PROJECTS = [
       'tests/admin/login.spec.ts': { suitePath: ['Login'], mode: 'default', annotations: [] },
       'tests/admin/users.spec.ts': { suitePath: ['Users'], mode: 'default', annotations: [] },
       'tests/admin/reports.spec.ts': { suitePath: ['Reports'], mode: 'default', annotations: [] },
-      'tests/admin/settings.spec.ts': { suitePath: ['Settings'], mode: 'serial', annotations: [] },
+      'tests/admin/settings.spec.ts': { suitePath: ['Settings'], mode: 'parallel', annotations: [] },
     },
     browsers: [
       {

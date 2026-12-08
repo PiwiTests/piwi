@@ -72,7 +72,13 @@ import {
 import { computeDemoFingerprint } from '../shared/demo/demo-fingerprint.mjs';
 import { demoExecutionResources, demoResourceReport } from '../shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '../shared/demo/demo-run-projects.mjs';
-import { demoBrowser, demoCiRunner, demoParisRunner, demoServer } from '../shared/demo/demo-environments.mjs';
+import {
+  demoBrowser,
+  demoCiRunner,
+  demoDeveloperMachine,
+  demoParisRunner,
+  demoServer,
+} from '../shared/demo/demo-environments.mjs';
 import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '../shared/demo/demo-versions.mjs';
 import {
   environmentChangeMarkers,
@@ -1330,11 +1336,13 @@ function seedBeforeHooks(durationMs) {
  * explicit `Wait for timeout` sleep that counts as wasted time under the
  * default wasted-wait patterns. `beforeHooks` sizes the before hooks (a case
  * running authored steps passes the beforeEach hook that holds them, 0 when
- * its spec has none). Segment offsets are emitted as absolute epoch ms
- * anchored to the case's start so the timeline can place each segment. Returns
- * the events plus the total wasted ms (sum of the explicit timeout sleeps).
+ * its spec has none). A test of a project with no browser (`browserless`)
+ * sets up its `request` fixture in place of the context and the page, and
+ * waits on no page. Segment offsets are emitted as absolute epoch ms anchored
+ * to the case's start so the timeline can place each segment. Returns the
+ * events plus the total wasted ms (sum of the explicit timeout sleeps).
  */
-function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, beforeHooks = null) {
+function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, beforeHooks = null, browserless = false) {
   const events = [];
   let offset = 0;
   const seg = (title, category, duration, status, loc = null, hooks = null) => {
@@ -1346,13 +1354,18 @@ function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, bef
   const frac = (f, min, max) => segmentMs(caseDuration, f, min, max);
 
   const { context, page, beforeEach } = beforeHooks ?? seedBeforeHooks(caseDuration);
+  const fixtures = browserless
+    ? [{ title: 'Fixture "request"', category: 'fixture', duration: context + page }]
+    : [
+        { title: 'Fixture "context"', category: 'fixture', duration: context },
+        { title: 'Fixture "page"', category: 'fixture', duration: page },
+      ];
   seg('Before Hooks', 'hook', context + page + beforeEach, 'passed', null, [
-    { title: 'Fixture "context"', category: 'fixture', duration: context },
-    { title: 'Fixture "page"', category: 'fixture', duration: page },
+    ...fixtures,
     ...(beforeEach > 0 ? [{ title: 'beforeEach hook', category: 'hook', duration: beforeEach }] : []),
   ]);
   // Framework-injected navigation wait — not wasted.
-  seg('Wait for load state', 'wait', frac(0.1, 80, 600), 'passed');
+  if (!browserless) seg('Wait for load state', 'wait', frac(0.1, 80, 600), 'passed');
 
   let wastedMs = 0;
   if (waitHeavy) {
@@ -1362,14 +1375,18 @@ function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, bef
     wastedMs += timeoutDur;
   }
   // Wait for selector — framework-injected, not wasted.
-  seg('Wait for selector', 'wait', frac(0.06, 40, 500), 'passed');
+  if (!browserless) seg('Wait for selector', 'wait', frac(0.06, 40, 500), 'passed');
   // Teardown closes the test, after its body.
   const afterHooks = frac(0.05, 50, 160);
   const afterEach = Math.round(afterHooks * 0.6);
   offset = Math.max(offset, caseDuration - afterHooks);
   seg('After Hooks', 'hook', afterHooks, 'passed', null, [
     { title: 'afterEach hook', category: 'hook', duration: afterEach },
-    { title: 'Fixture "page"', category: 'fixture', duration: afterHooks - afterEach },
+    {
+      title: browserless ? 'Fixture "request"' : 'Fixture "page"',
+      category: 'fixture',
+      duration: afterHooks - afterEach,
+    },
   ]);
 
   return { stepEvents: events, wastedMs };
@@ -2027,7 +2044,7 @@ for (const proj of DEMO_PROJECTS) {
         ? 0
         : Math.max(500, Math.round((avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration) * durationFactor));
 
-      const serial = proj.id !== WEB_DASHBOARD_PROJECT_ID && proj.suites?.[caseDef.file]?.mode === 'serial';
+      const serial = proj.suites?.[caseDef.file]?.mode === 'serial';
       const serialKey = `${browser.projectName}\x00${caseDef.file}`;
       if (serial && !serialWorkers.has(serialKey)) serialWorkers.set(serialKey, j % SEED_WORKER_COUNT);
       const workerIndex = serial ? serialWorkers.get(serialKey) : j % SEED_WORKER_COUNT;
@@ -2101,9 +2118,11 @@ for (const proj of DEMO_PROJECTS) {
 
       // Timeline step events: every executed case shows hooks/fixtures/waits;
       // ~1/3 of long-enough cases also carry an explicit wasted `Wait for timeout`,
-      // except a case running its authored steps, which never sleeps.
+      // except a case running its authored steps, which never sleeps, and a test
+      // with no page.
       // Did-not-run cases never executed, so they have no step events.
-      const waitHeavy = !isDidNotRunCase && !failure?.beforeHooks && caseDuration >= 1500 && caseIndex % 3 === 0;
+      const waitHeavy =
+        !isDidNotRunCase && !failure?.beforeHooks && caseDuration >= 1500 && caseIndex % 3 === 0 && !!browser.viewport;
       const { stepEvents, wastedMs } = isDidNotRunCase
         ? { stepEvents: null, wastedMs: 0 }
         : buildSeedStepEvents(
@@ -2112,6 +2131,7 @@ for (const proj of DEMO_PROJECTS) {
             `${caseDef.file}:${caseDef.declLine}:${caseDef.declColumn}`,
             waitHeavy,
             failure?.beforeHooks,
+            !browser.viewport,
           );
 
       // Themed browser console. Failing cases carry only what the story says a
@@ -2388,7 +2408,14 @@ function markDidNotRun(row, reason, blockedBy) {
         row.error = CASCADE_BLOCKER_ERROR;
         row.duration = duration;
         if (row.step_events) {
-          row.step_events = buildSeedStepEvents(row.started_at, duration, null, false).stepEvents;
+          row.step_events = buildSeedStepEvents(
+            row.started_at,
+            duration,
+            null,
+            false,
+            null,
+            !row.browser?.viewport,
+          ).stepEvents;
           row.wasted_time_ms = 0;
         }
         row.slowest_step = expectStep.title;
@@ -2540,7 +2567,9 @@ function splitFlakyExecution(
       duration: i === stop ? failingDuration : Math.round(step.duration / 2),
       ...(i === stop ? { failed: true, error: { message: error.split('\n')[0] } } : {}),
     })),
-    step_events: row.step_events ? buildSeedStepEvents(row.started_at, failedDuration, null, false).stepEvents : null,
+    step_events: row.step_events
+      ? buildSeedStepEvents(row.started_at, failedDuration, null, false, null, !row.browser?.viewport).stepEvents
+      : null,
     wasted_time_ms: 0,
     created_at: row.started_at,
   };
@@ -3217,13 +3246,13 @@ let pushRunSnapshot = null;
     list.push(run);
     byProject.set(run.project_id, list);
   }
-  /** Each run's projects, from its executions: name → engine. */
+  /** Each run's projects, from its executions: name → its config. */
   const projectsByRun = new Map();
   for (const row of TEST_RUNS_CASES) {
     const name = row.browser?.projectName;
     if (!name) continue;
     const projects = projectsByRun.get(row.test_run_id) ?? new Map();
-    if (!projects.has(name)) projects.set(name, row.browser?.browserName ?? null);
+    if (!projects.has(name)) projects.set(name, row.browser);
     projectsByRun.set(row.test_run_id, projects);
   }
   const push = (run, snapshot) => {
@@ -3244,7 +3273,17 @@ let pushRunSnapshot = null;
   pushRunSnapshot = push;
   const browsers = (run, options) => {
     const projects = [...(projectsByRun.get(run.id) ?? new Map()).entries()].sort((x, y) => x[0].localeCompare(y[0]));
-    for (const [project, browserName] of projects) push(run, demoBrowser({ ...options, project, browserName }));
+    for (const [project, browser] of projects) {
+      push(
+        run,
+        demoBrowser({
+          ...options,
+          project,
+          browserName: browser?.browserName ?? null,
+          colorScheme: browser?.colorScheme ?? 'light',
+        }),
+      );
+    }
   };
   for (const runs of byProject.values()) {
     runs.sort((a, b) => b.start_time - a.start_time || b.id - a.id);
@@ -3594,50 +3633,107 @@ function finalAttemptsOf(rows) {
 }
 
 // ── Interrupted tests (post-processing, rng-free) ───────────────────────────
-// When a run is interrupted, the test in flight is cut short: Playwright reports
-// it `interrupted`, an outcome of none (neither passed, failed, skipped nor did
-// not run), and the tests after it never run. In each interrupted run the first
-// of its unreached tests becomes that test, so the run page's count bar names
-// the gap it leaves ("1 interrupted") and the history strips draw it neutral.
-// It ran, as ingest stores it: on the lane that came free first, from then
-// until the run stopped, as its last other test ended, so it has a start, a lane
-// and a partial duration.
+// A run that reached its max failures stops as its last failing test ends:
+// Playwright schedules no test after it, and cuts short the tests in flight,
+// which it reports `interrupted`, an outcome of none (neither passed, failed,
+// skipped nor did not run). In each such run, a test that started after that
+// moment did not run, and one still running then is interrupted there, its
+// steps, requests and console cut at the stop, so the run page's count bar
+// names the gap ("1 interrupted") and the history strips draw it neutral. A
+// run with no test in flight then has the first of its unreached tests start
+// on the lane that came free first and run until the stop.
 {
-  const interruptedRuns = new Map(TEST_RUNS.filter((run) => run.status === 'interrupted').map((run) => [run.id, run]));
-  const firstUnreached = new Map();
+  const interruptedRuns = TEST_RUNS.filter((run) => run.status === 'interrupted' && run.origin === 'ci');
+  const byRun = new Map();
   for (const row of TEST_RUNS_CASES) {
-    if (!interruptedRuns.has(row.test_run_id) || row.status !== 'didnotrun') continue;
-    const known = firstUnreached.get(row.test_run_id);
-    if (!known || row.id < known.id) firstUnreached.set(row.test_run_id, row);
+    const rows = byRun.get(row.test_run_id);
+    if (rows) rows.push(row);
+    else byRun.set(row.test_run_id, [row]);
   }
-  for (const [runId, row] of firstUnreached) {
-    const run = interruptedRuns.get(runId);
-    const ran = TEST_RUNS_CASES.filter((r) => r.test_run_id === runId && r.started_at !== null);
-    const stopMs = Math.max(...ran.map((r) => r.started_at + r.duration));
-    const laneEnds = new Map();
-    for (const r of ran) {
-      if (r.worker_index == null) continue;
-      const key = `${r.shard_index ?? ''}|${r.worker_index}`;
-      const end = r.started_at + r.duration + SEED_WORKER_GAP_MS;
-      const lane = laneEnds.get(key);
-      if (!lane || end > lane.end) laneEnds.set(key, { end, shard: r.shard_index ?? null, worker: r.worker_index });
+  const requestsOf = (row) => NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
+  const dropRequests = (ids) => {
+    for (let k = NETWORK_REQUESTS.length - 1; k >= 0; k--) {
+      if (ids.has(NETWORK_REQUESTS[k].test_runs_case_id)) NETWORK_REQUESTS.splice(k, 1);
     }
-    const free = [...laneEnds.values()].sort((a, b) => a.end - b.end)[0];
-    const startedAt = free.end;
-    const duration = stopMs - startedAt;
-    if (duration < 1000) throw new Error(`Run ${runId}: no lane was free a second before its run stopped`);
-    row.status = 'interrupted';
-    row.did_not_run_reason = null;
-    row.blocked_by = null;
-    row.started_at = startedAt;
-    row.created_at = startedAt;
-    row.duration = duration;
-    row.worker_index = free.worker;
-    row.shard_index = free.shard;
-    row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration, startedAt }]);
-    run.did_not_run_tests -= 1;
-    const runEndMs = run.start_time * 1000 + run.duration;
-    if (startedAt + duration > runEndMs) throw new Error(`Run ${runId}: its interrupted test ends after the run`);
+  };
+  for (const run of interruptedRuns) {
+    const rows = byRun.get(run.id) ?? [];
+    const retried = new Set(rows.filter((r) => r.retries > 0).map(resultKeyOf));
+    // The failures that count toward the budget: final results, not a retried test's failed attempt.
+    const failures = rows.filter((r) => r.status === 'failed' && r.retries === 0 && !retried.has(resultKeyOf(r)));
+    if (failures.length === 0) continue;
+    const stopMs = Math.max(...failures.map((r) => r.started_at + r.duration));
+    const unreached = new Set();
+    let inFlight = 0;
+    for (const row of rows) {
+      if (row.started_at === null || row.status === 'failed' || retried.has(resultKeyOf(row))) continue;
+      if (row.started_at >= stopMs) {
+        if (row.status === 'passed') run.passed_tests -= 1;
+        if (row.status === 'skipped') run.skipped_tests -= 1;
+        markDidNotRun(row, 'max-failures', null);
+        run.did_not_run_tests += 1;
+        unreached.add(row.id);
+        continue;
+      }
+      if (row.started_at + row.duration <= stopMs) continue;
+      // In flight at the stop: cut there.
+      if (row.status === 'passed') run.passed_tests -= 1;
+      inFlight++;
+      row.status = 'interrupted';
+      row.duration = stopMs - row.started_at;
+      row.attempts = JSON.stringify([
+        { retry: 0, status: 'interrupted', duration: row.duration, startedAt: row.started_at },
+      ]);
+      row.steps = row.steps
+        .filter((step) => step.startTime < stopMs)
+        .map((step) => ({ ...step, duration: Math.min(step.duration, stopMs - step.startTime) }));
+      const slowest = row.steps.reduce((x, y) => (y.duration > x.duration ? y : x), row.steps[0]);
+      row.slowest_step = slowest?.title ?? null;
+      row.slowest_step_duration = slowest?.duration ?? null;
+      row.step_events = row.step_events
+        ? buildSeedStepEvents(row.started_at, row.duration, null, false, null, !row.browser?.viewport).stepEvents
+        : null;
+      row.wasted_time_ms = 0;
+      row.console_logs = row.console_logs?.filter((entry) => entry.timestamp < stopMs) ?? null;
+      for (const nr of requestsOf(row)) {
+        if (nr.start_time >= stopMs) unreached.add(`request:${nr.id}`);
+        else if (nr.start_time + (nr.duration ?? 0) > stopMs) setRequestDuration(nr, stopMs - nr.start_time);
+      }
+    }
+    dropRequests(unreached);
+    for (let k = NETWORK_REQUESTS.length - 1; k >= 0; k--) {
+      if (unreached.has(`request:${NETWORK_REQUESTS[k].id}`)) NETWORK_REQUESTS.splice(k, 1);
+    }
+    if (inFlight === 0) {
+      // No test was in flight: the first unreached test started on the lane that came free first, until the stop.
+      const row = rows.filter((r) => r.status === 'didnotrun').sort((x, y) => x.id - y.id)[0];
+      if (!row) throw new Error(`Run ${run.id}: it stopped with no test in flight and none unreached`);
+      const laneEnds = new Map();
+      for (const r of rows) {
+        if (r.started_at === null || r.worker_index == null) continue;
+        const key = `${r.shard_index ?? ''}|${r.worker_index}`;
+        const end = r.started_at + r.duration + SEED_WORKER_GAP_MS;
+        const lane = laneEnds.get(key);
+        if (!lane || end > lane.end) laneEnds.set(key, { end, shard: r.shard_index ?? null, worker: r.worker_index });
+      }
+      const free = [...laneEnds.values()].sort((x, y) => x.end - y.end)[0];
+      const duration = stopMs - free.end;
+      if (duration < 1000) throw new Error(`Run ${run.id}: no lane was free a second before its run stopped`);
+      row.status = 'interrupted';
+      row.did_not_run_reason = null;
+      row.blocked_by = null;
+      row.started_at = free.end;
+      row.created_at = free.end;
+      row.duration = duration;
+      row.worker_index = free.worker;
+      row.shard_index = free.shard;
+      row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration, startedAt: free.end }]);
+      run.did_not_run_tests -= 1;
+    }
+    settleRunDuration(
+      run,
+      rows.filter((r) => r.started_at !== null),
+    );
   }
 }
 
@@ -4267,9 +4363,10 @@ for (const story of FAILURE_STORIES) {
 // actions are exercisable, plus one rejected pair that demonstrates a
 // dismissed suggestion. Each pair shares a project; cluster_a_id <
 // cluster_b_id as the unique pair index requires.
-// The LLM pair is judged an hour after the later of its two clusters first failed.
-const mobilePairJudgedAt =
-  Math.floor(Math.max(clusterStats[7].firstStartMs, clusterStats[11].firstStartMs) / 1000) + 3600;
+// Each pair is suggested an hour after the later of its two clusters first failed; the rejected one was dismissed a
+// day later.
+const suggestedAt = (a, b) =>
+  Math.floor(Math.max(clusterStats[a].firstStartMs, clusterStats[b].firstStartMs) / 1000) + 3600;
 const MERGE_SUGGESTIONS = [
   {
     id: 1,
@@ -4282,8 +4379,8 @@ const MERGE_SUGGESTIONS = [
     llm_reason:
       'Both started failing at the commit that added the full-bleed hero image: the landing page load and the delivery form both wait on the same slow page.',
     status: 'pending',
-    created_at: mobilePairJudgedAt,
-    updated_at: mobilePairJudgedAt,
+    created_at: suggestedAt(7, 11),
+    updated_at: suggestedAt(7, 11),
   },
   {
     id: 2,
@@ -4295,8 +4392,8 @@ const MERGE_SUGGESTIONS = [
     llm_confidence: null,
     llm_reason: null,
     status: 'pending',
-    created_at: ts('2025-04-23T14:30:00'),
-    updated_at: ts('2025-04-23T14:30:00'),
+    created_at: suggestedAt(5, 6),
+    updated_at: suggestedAt(5, 6),
   },
   {
     id: 3,
@@ -4309,8 +4406,8 @@ const MERGE_SUGGESTIONS = [
     llm_reason:
       'One failure is a click timeout, the other a renamed field — different root-cause families despite sharing the checkout spec.',
     status: 'rejected',
-    created_at: ts('2025-04-22T09:00:00'),
-    updated_at: ts('2025-04-22T09:00:00'),
+    created_at: suggestedAt(1, 2),
+    updated_at: suggestedAt(1, 2) + 86_400,
   },
 ];
 
@@ -9689,7 +9786,15 @@ const CI_DISPATCHES = [];
         is_new_regression: 0,
         is_new_flaky: 0,
       };
-      shiftExecution(execution, clockMs - pass.started_at, []);
+      // Its requests, as the pass made them, at the re-run's time.
+      const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === pass.id).map((nr) => ({
+        ...nr,
+        id: nrId++,
+        test_runs_case_id: execution.id,
+        test_run_id: rerunId,
+      }));
+      NETWORK_REQUESTS.push(...requests);
+      shiftExecution(execution, clockMs - pass.started_at, requests);
       clockMs = execution.started_at + (execution.duration ?? 0) + SEED_WORKER_GAP_MS;
       return execution;
     });
@@ -10128,6 +10233,55 @@ const INTEGRATION_ACTIONS = SYNC_RUNS.map((run, index) => {
       created_at: synced.finished_at,
       updated_at: synced.finished_at,
     });
+  }
+}
+
+// ── Snapshots of the runs added since (rng-free) ────────────────────────────
+// Where each run added after the snapshot pass executed: an editor's run on the
+// developer's laptop, its browser headed; a CI re-run where the run it re-ran
+// did; any other CI run on a CI runner, with its project's newest browsers.
+{
+  const browsersOf = (rows, options) => {
+    const projects = new Map();
+    for (const row of rows) if (row.browser?.projectName) projects.set(row.browser.projectName, row.browser);
+    return [...projects.entries()]
+      .sort((x, y) => x[0].localeCompare(y[0]))
+      .map(([project, browser]) =>
+        demoBrowser({
+          ...options,
+          project,
+          browserName: browser.browserName ?? null,
+          colorScheme: browser.colorScheme ?? 'light',
+        }),
+      );
+  };
+  const executionRun = new Map(TEST_RUNS_CASES.map((row) => [row.id, row.test_run_id]));
+  for (const run of TEST_RUNS) {
+    if (SNAPSHOTS_BY_RUN.has(run.id)) continue;
+    const rows = TEST_RUNS_CASES.filter((row) => row.test_run_id === run.id);
+    if (run.origin === 'editor') {
+      pushRunSnapshot(run, demoDeveloperMachine());
+      for (const snapshot of browsersOf(rows, { timeZone: 'Europe/Paris', headless: false }))
+        pushRunSnapshot(run, snapshot);
+      continue;
+    }
+    const rerunOf = run.origin === 'ci-rerun' ? executionRun.get(run.metadata?.piwiOrigin?.ref) : undefined;
+    if (rerunOf !== undefined && SNAPSHOTS_BY_RUN.has(rerunOf)) {
+      for (const snapshot of SNAPSHOTS_BY_RUN.get(rerunOf)) pushRunSnapshot(run, snapshot);
+      continue;
+    }
+    const newest = TEST_RUNS.filter(
+      (r) =>
+        r.project_id === run.project_id &&
+        r.origin === 'ci' &&
+        r.start_time <= run.start_time &&
+        SNAPSHOTS_BY_RUN.has(r.id),
+    ).reduce((a, b) => (!a || b.start_time > a.start_time ? b : a), null);
+    pushRunSnapshot(run, demoCiRunner());
+    const projects = rows.length
+      ? browsersOf(rows)
+      : (SNAPSHOTS_BY_RUN.get(newest?.id) ?? []).filter((s) => s.kind === 'browser');
+    for (const snapshot of projects) pushRunSnapshot(run, snapshot);
   }
 }
 

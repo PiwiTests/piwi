@@ -1261,7 +1261,7 @@
     "class": "blind-spot",
     "key": "GET /api/reports/exports/:id",
     "title": "GET /api/reports/exports/:id: no error path under test",
-    "evidence": ["Observed 57 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
+    "evidence": ["Observed 56 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,
@@ -1276,7 +1276,7 @@
     "class": "blind-spot",
     "key": "GET /api/reports/revenue",
     "title": "GET /api/reports/revenue: no error path under test",
-    "evidence": ["Observed 114 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
+    "evidence": ["Observed 113 times over the last 30 runs, always 200 — observed reach, no error path exercised."],
     "factors": {
       "churn": 0.1,
       "age": 0.1,
@@ -1307,7 +1307,7 @@
     "key": "GET /api/session",
     "title": "GET /api/session: documented 401 never tested",
     "evidence": [
-      "Observed 495 times over the last 30 runs, always 200 — observed reach, no error path exercised.",
+      "Observed 494 times over the last 30 runs, always 200 — observed reach, no error path exercised.",
       "Documents 401 — never returned under test."
     ],
     "factors": {
@@ -1406,7 +1406,7 @@
     "key": "POST /api/reports/exports",
     "title": "POST /api/reports/exports: documented 429 never tested",
     "evidence": [
-      "Observed 57 times over the last 30 runs, always 202 — observed reach, no error path exercised.",
+      "Observed 56 times over the last 30 runs, always 202 — observed reach, no error path exercised.",
       "Documents 429 — never returned under test."
     ],
     "factors": {
