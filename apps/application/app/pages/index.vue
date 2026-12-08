@@ -313,12 +313,7 @@ useViewScroll(() => dashboardPanelBody('home'));
           data-shot="home-filters"
           @reset="resetFilters"
         >
-          <FilterBar
-            v-model="filters"
-            :available-environments="availableEnvironments"
-            :available-branches="[]"
-            :show-reset="false"
-          />
+          <FilterBar v-model="filters" :available-environments="availableEnvironments" :available-branches="[]" />
           <template v-if="hiddenPartialRunsCount > 0" #notes>
             <HiddenRunsNote :partial-runs="hiddenPartialRunsCount" @include-partial="showPartialRuns" />
           </template>

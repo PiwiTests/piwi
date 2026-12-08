@@ -5,7 +5,9 @@
  * default value (the default branch, the default environment) or every value,
  * and the button names it. Picking values replaces the policy, unticking the
  * last one returns to the default, and choosing a policy option clears the
- * values. Attributes land on the select.
+ * values. Attributes land on the select. The list is as wide as its longest
+ * label, bounded by the viewport, and a label cut short there or in the button
+ * reads in full on hover.
  */
 import type { HelpTopicKey } from '~/utils/help-content';
 
@@ -79,6 +81,7 @@ const shown = computed(() => {
       multiple
       size="sm"
       class="min-w-[160px] max-w-80"
+      :ui="{ content: 'min-w-(--reka-combobox-trigger-width) w-max max-w-[min(32rem,calc(100vw-2rem))]' }"
       :aria-label="`${name}: ${shown}`"
       v-bind="$attrs"
       @update:model-value="select($event as string[])"
@@ -90,8 +93,13 @@ const shown = computed(() => {
             class="size-3.5 shrink-0"
             :class="model.picked.length ? 'text-primary' : 'text-gray-400'"
           />
-          <span class="truncate" :class="{ 'text-gray-500': !model.picked.length && !policy }">{{ shown }}</span>
+          <span class="truncate" :class="{ 'text-gray-500': !model.picked.length && !policy }" :title="shown">{{
+            shown
+          }}</span>
         </div>
+      </template>
+      <template #item-label="{ item }">
+        <span :title="item.label">{{ item.label }}</span>
       </template>
     </USelectMenu>
     <HelpHint v-if="help" :topic="help" />

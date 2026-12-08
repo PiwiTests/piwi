@@ -135,7 +135,7 @@ describe('diffAttempts', () => {
     const diff = diffAttempts(failing, passing);
     const stepRow = diff.find((d) => d.kind === 'step');
     expect(stepRow?.summary).toBe(
-      "Step \"Click getByRole('button', { name: 'Pay' })\" errored on only the failing attempt",
+      "Step “Click getByRole('button', { name: 'Pay' })” errored on only the failing attempt",
     );
   });
 
@@ -162,7 +162,7 @@ describe('diffAttempts', () => {
     });
     const diff = diffAttempts(failing, passing);
     const stepRow = diff.find((d) => d.kind === 'step');
-    expect(stepRow?.summary).toBe('Step "Navigate /checkout" ran with different params');
+    expect(stepRow?.summary).toBe('Step “Navigate /checkout” ran with different params');
     expect(stepRow?.detail).toBe(
       'url: https://app.test/checkout?coupon=EXPIRED → https://app.test/checkout?coupon=SAVE10',
     );

@@ -420,6 +420,20 @@ describe('cluster ↔ case ↔ file coherence', () => {
     }
   });
 
+  test("every failed step, a flaky test's failed attempt's included, sits at a frame of its execution's error", () => {
+    const rows = q(
+      `select id, error, steps from test_runs_cases where error is not null and steps like '%"failed":true%'`,
+    ) as unknown as Array<{ id: number; error: string; steps: string }>;
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      const frames = [...r.error.matchAll(/at (?:\S+ \()?([^\s()]+:\d+):\d+\)?\s*$/gm)].map((m) => m[1]);
+      const failed = (JSON.parse(r.steps) as Array<{ failed?: boolean; location?: string }>).filter((s) => s.failed);
+      for (const step of failed) {
+        expect(frames, `trc ${r.id}: failed step at ${step.location}`).toContain(step.location?.replace(/:\d+$/, ''));
+      }
+    }
+  });
+
   test('a test-timeout error runs its execution to that timeout and stores it', () => {
     const rows = failingStoryRows().filter((r) => parsePlaywrightError(r.error).kind === 'test-timeout');
     expect(rows.length).toBeGreaterThan(0);

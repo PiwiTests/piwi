@@ -11,7 +11,8 @@ import { PROJECT } from '#shared/test-project-names';
  * failure cuts a request that runs on past it, and the axis marks the cut with
  * an arrow at the edge. The request the Most likely line cites is marked on the
  * timeline and its tab, and its citation opens that tab with the tab strip in
- * view and the request ringed.
+ * view and the request ringed. The tab strip is one Tab stop that the arrow
+ * keys, Home and End move along.
  */
 async function openNetwork(page: Page) {
   await page
@@ -163,6 +164,35 @@ test.describe('Timeline durations', () => {
 
     await page.getByRole('group', { name: 'Timeline window' }).getByRole('button', { name: 'Whole test' }).click();
     await expect(arrows).toHaveCount(0);
+  });
+
+  test('the evidence tabs are one Tab stop that the arrow keys, Home and End move along', async ({ page }) => {
+    await openTimeline(page);
+    const card = page.locator('[data-shot="evidence-card"]');
+    const tabs = card.getByRole('tablist', { name: 'Evidence sections' });
+    const all = tabs.getByRole('tab');
+    const first = all.first();
+    await expect(first).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.locator('[role="tab"][tabindex="0"]')).toHaveCount(1);
+
+    await first.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(all.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(all.nth(1)).toBeFocused();
+    await expect(all.nth(1)).toHaveAttribute('tabindex', '0');
+    await expect(first).toHaveAttribute('tabindex', '-1');
+    const panel = card.getByRole('tabpanel');
+    await expect(panel).toHaveAttribute('aria-labelledby', (await all.nth(1).getAttribute('id'))!);
+    await expect(all.nth(1)).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
+
+    await page.keyboard.press('End');
+    await expect(all.last()).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(first).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await expect(all.last()).toHaveAttribute('aria-selected', 'true');
+    await page.keyboard.press('Home');
+    await expect(first).toHaveAttribute('aria-selected', 'true');
   });
 
   test('the request the Most likely line cites is marked, and its citation opens it in view', async ({ page }) => {

@@ -78,7 +78,7 @@ import {
   namedProjectEnvironment,
   type DefaultEnvironment,
 } from './default-environment';
-import { environmentScopeSql, runEnvironmentKeySql } from './environment-scope';
+import { environmentScopeSql, runEnvironmentKeySql, runEnvironmentNameSql } from './environment-scope';
 import { eligibleRunSql, notPrivateRun } from '../run-eligibility';
 import { mineFlag, ownRunColumn, ownRunSql, type RunViewer } from '../own-runs';
 import { finalAttemptsOfRuns, isPassedOrFailedStatus, isFailedStatus, ranTest } from '../utils/test-counts';
@@ -382,6 +382,7 @@ const RUN_SUMMARY_COLUMNS = {
   shardsFinished: testRuns.shardsFinished,
   environment: testRuns.environment,
   environmentKey: runEnvironmentKeySql(),
+  environmentName: runEnvironmentNameSql(),
   branch: testRuns.branch,
   label: testRuns.label,
   instanceId: testRuns.instanceId,

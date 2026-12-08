@@ -54,7 +54,8 @@ interface CaseDetail {
   attachments: Array<{ path: string; contentType: string | null; name: string | null }>;
   status: string;
   retries: number;
-  browser: string | null;
+  /** The Playwright project the test ran in ("Chromium"). */
+  browserName: string | null;
   testRun: { startTime: string | null } | null;
 }
 
@@ -96,7 +97,7 @@ async function loadScreenshots() {
           caseTitle: tc.title,
           status: detail.status,
           retries: detail.retries,
-          browser: detail.browser,
+          browser: detail.browserName,
           startTime: detail.testRun?.startTime ?? null,
         });
         return true;

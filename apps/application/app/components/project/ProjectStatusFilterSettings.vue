@@ -101,7 +101,6 @@ async function submit() {
             :available-branches="availableBranches"
             branch-policy
             :default-branch="defaultBranch"
-            :show-reset="false"
           />
           <UButton
             color="neutral"
