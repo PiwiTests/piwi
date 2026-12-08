@@ -1598,7 +1598,8 @@ export async function getProjectTestCases(db: DrizzleDB, projectId: number, opti
   // A sort on the test cases' own columns picks the page first, so only the
   // executions of that page's tests are aggregated; a sort on an aggregate
   // needs every test's. Picking the page counts the matching tests too, so the
-  // filter is evaluated once; a page past the last test counts them on its own.
+  // filter is evaluated once; an empty page that may hide matching tests (past
+  // the last one, or of no size) counts them on its own.
   let pageIds: number[] | null = null;
   let total: number;
   if (sort === 'file' || sort === 'title') {
@@ -1610,7 +1611,7 @@ export async function getProjectTestCases(db: DrizzleDB, projectId: number, opti
       .limit(limit)
       .offset(offset);
     pageIds = page.map((r) => r.id);
-    total = page[0]?.total ?? (offset > 0 ? await countMatching() : 0);
+    total = page[0]?.total ?? (offset > 0 || limit < 1 ? await countMatching() : 0);
     if (pageIds.length === 0) return { items: [], total, limit, offset };
   } else {
     total = await countMatching();

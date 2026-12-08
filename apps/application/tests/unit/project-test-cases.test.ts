@@ -130,6 +130,8 @@ describe('getProjectTestCases', () => {
     }
     const past = await getProjectTestCases(db, 1, { sort: 'title', limit: 2, offset: 6 });
     expect(past).toEqual({ items: [], total: 6, limit: 2, offset: 6 });
+    const empty = await getProjectTestCases(db, 1, { sort: 'file', limit: 0 });
+    expect(empty).toEqual({ items: [], total: 6, limit: 0, offset: 0 });
     const filtered = await getProjectTestCases(db, 1, {
       sort: 'title',
       dir: 'asc',
