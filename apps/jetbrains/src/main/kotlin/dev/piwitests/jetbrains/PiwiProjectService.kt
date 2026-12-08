@@ -271,6 +271,9 @@ class PiwiProjectService(private val project: Project) : Disposable {
     /** The listeners' call: once on the event thread for the changes made meanwhile. */
     private val changeQueued = Glue.QueuedOnce(STALE_CHANGE_MILLIS)
 
+    /** How the listeners' call goes to the event thread, expiring with the service; a test replaces it. */
+    @Volatile internal var queueOnEventThread: (Runnable) -> Unit = { ApplicationManager.getApplication().invokeLater(it, gone) }
+
     /** The runs the open files were last drawn with (`Glue.redraw`); on the event thread. */
     private var drawn: RunStatusResult? = null
 
@@ -1086,23 +1089,26 @@ class PiwiProjectService(private val project: Project) : Disposable {
         if (changeQueued.take(now)) queueChange(now)
     }
 
-    /** Queue the listeners' call taken at `at`, and queue it again if it has not run `STALE_CHANGE_MILLIS` later. */
-    private fun queueChange(at: Long) {
-        ApplicationManager.getApplication().invokeLater({
-            if (!changeQueued.run(at)) return@invokeLater
+    /**
+     * Queue the listeners' call taken at `at`; when `again`, queue it once more if it has not run `STALE_CHANGE_MILLIS`
+     * later, so each change queues at most two calls, of which one runs.
+     */
+    private fun queueChange(at: Long, again: Boolean = true) {
+        queueOnEventThread(Runnable {
+            if (!changeQueued.run(at)) return@Runnable
             listeners.forEach { it() }
             draw()
-        }, gone)
-        requeueIfWaiting(changeQueued, at, ::queueChange)
+        })
+        if (again) requeueIfWaiting(changeQueued, at) { queueChange(it, again = false) }
     }
 
     /** Queue the dialog listeners' call taken at `at`, as [queueChange] does, in any modality. */
-    private fun queueDialogChange(at: Long) {
+    private fun queueDialogChange(at: Long, again: Boolean = true) {
         ApplicationManager.getApplication().invokeLater({
             if (!dialogChangeQueued.run(at)) return@invokeLater
             dialogListeners.forEach { it() }
         }, com.intellij.openapi.application.ModalityState.any(), gone)
-        requeueIfWaiting(dialogChangeQueued, at, ::queueDialogChange)
+        if (again) requeueIfWaiting(dialogChangeQueued, at) { queueDialogChange(it, again = false) }
     }
 
     /** `queued.staleMillis` from now, queue the call `queued` took at `at` again (`queue`) if it is still waiting. */
@@ -1290,7 +1296,10 @@ class PiwiProjectService(private val project: Project) : Disposable {
         /** How often, at most, the files are drawn again for the tests a run in progress begins and ends. */
         const val LIVE_TESTS_DRAW_MILLIS = 1_000L
 
-        /** How long a queued call to the listeners may wait before a change queues another. */
+        /**
+         * How long a queued call to the listeners may wait before it is queued once more, and before a change queues
+         * another.
+         */
         const val STALE_CHANGE_MILLIS = 1_000L
 
         private const val MAX_SUMMARIES = 64
