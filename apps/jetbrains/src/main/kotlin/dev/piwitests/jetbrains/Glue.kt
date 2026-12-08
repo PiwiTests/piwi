@@ -905,9 +905,11 @@ object Glue {
 
     /**
      * One call queued on the event thread for a burst of changes, run for every change made until it runs. A call still
-     * queued `staleMillis` after it was queued is queued again, so one the queue never runs holds no later change back.
+     * queued `staleMillis` after it was queued is queued again, by the next change or by the check its caller schedules
+     * for then ([requeue]), so one the queue never runs holds no change back. Each call carries the time it was queued
+     * and runs only while it is the latest ([run]).
      */
-    class QueuedOnce(private val staleMillis: Long) {
+    class QueuedOnce(val staleMillis: Long) {
         /** When the call waiting was queued (a clock in milliseconds), 0 with none waiting. */
         private val queuedAt = java.util.concurrent.atomic.AtomicLong()
 
@@ -920,8 +922,14 @@ object Glue {
             }
         }
 
-        /** The queued call runs: the next change queues another. */
-        fun ran() = queuedAt.set(0)
+        /**
+         * Whether to queue the call queued at `at` again, at `now`: it has not run, and no later call took its place.
+         * Its caller checks `staleMillis` after queuing it.
+         */
+        fun requeue(at: Long, now: Long): Boolean = queuedAt.compareAndSet(at, now)
+
+        /** Whether the call queued at `at` runs: it is the latest queued. The next change queues another. */
+        fun run(at: Long): Boolean = queuedAt.compareAndSet(at, 0)
     }
 
     /**

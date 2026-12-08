@@ -1082,18 +1082,39 @@ class PiwiProjectService(private val project: Project) : Disposable {
     private fun changed() {
         pushed.incrementAndGet()
         val now = System.currentTimeMillis()
-        if (dialogListeners.isNotEmpty() && dialogChangeQueued.take(now)) {
-            ApplicationManager.getApplication().invokeLater({
-                dialogChangeQueued.ran()
-                dialogListeners.forEach { it() }
-            }, com.intellij.openapi.application.ModalityState.any(), gone)
-        }
-        if (!changeQueued.take(now)) return
+        if (dialogListeners.isNotEmpty() && dialogChangeQueued.take(now)) queueDialogChange(now)
+        if (changeQueued.take(now)) queueChange(now)
+    }
+
+    /** Queue the listeners' call taken at `at`, and queue it again if it has not run `STALE_CHANGE_MILLIS` later. */
+    private fun queueChange(at: Long) {
         ApplicationManager.getApplication().invokeLater({
-            changeQueued.ran()
+            if (!changeQueued.run(at)) return@invokeLater
             listeners.forEach { it() }
             draw()
         }, gone)
+        requeueIfWaiting(changeQueued, at, ::queueChange)
+    }
+
+    /** Queue the dialog listeners' call taken at `at`, as [queueChange] does, in any modality. */
+    private fun queueDialogChange(at: Long) {
+        ApplicationManager.getApplication().invokeLater({
+            if (!dialogChangeQueued.run(at)) return@invokeLater
+            dialogListeners.forEach { it() }
+        }, com.intellij.openapi.application.ModalityState.any(), gone)
+        requeueIfWaiting(dialogChangeQueued, at, ::queueDialogChange)
+    }
+
+    /** `queued.staleMillis` from now, queue the call `queued` took at `at` again (`queue`) if it is still waiting. */
+    private fun requeueIfWaiting(queued: Glue.QueuedOnce, at: Long, queue: (Long) -> Unit) {
+        AppExecutorUtil.getAppScheduledExecutorService().schedule(
+            {
+                val now = System.currentTimeMillis()
+                if (!gone.value(null) && queued.requeue(at, now)) queue(now)
+            },
+            queued.staleMillis,
+            TimeUnit.MILLISECONDS,
+        )
     }
 
     /**
