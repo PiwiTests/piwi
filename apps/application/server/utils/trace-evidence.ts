@@ -35,6 +35,7 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readRequestBodies,
   readSocketMessages,
   resolveSnapshotFile,
   traceFrameSource,
@@ -105,6 +106,8 @@ interface TraceBundle {
   callLogs?: AttemptCallLogs;
   /** The WebSockets' first messages, once the request list has read them. */
   socketMessages?: Map<string, SocketMessages>;
+  /** The request bodies the trace keeps in a resource, once the request list has read them. */
+  requestBodies?: Map<string, string>;
 }
 
 /** One ZIP entry kept compressed, detached from its archive, until a view asks for it. */
@@ -489,7 +492,9 @@ export async function getTraceNetworkFromBlob(
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle) return { status: 'no-trace' };
   if (options.messages) bundle.socketMessages ??= await readSocketMessages(bundle.network, bundle.readResource);
+  bundle.requestBodies ??= await readRequestBodies(bundle.network, bundle.readResource);
   return buildTraceNetwork(bundle.parsed, bundle.network, {
+    requestBodies: bundle.requestBodies,
     ...(options.messages ? { socketMessages: bundle.socketMessages } : {}),
     captured: options.captured,
   });

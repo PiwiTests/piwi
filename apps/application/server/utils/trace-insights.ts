@@ -624,6 +624,52 @@ export interface BuildNetworkOptions {
   socketMessages?: ReadonlyMap<string, SocketMessages>;
   /** The requests the capture fixtures recorded, whose backend logs and spans join the trace's. */
   captured?: readonly CapturedRequestEvidence[];
+  /** The request bodies the trace keeps in a resource, by its name (`readRequestBodies`); without it, none is shown. */
+  requestBodies?: ReadonlyMap<string, string>;
+}
+
+/** The most request bodies a request list reads from the trace's resources, and the largest one it reads. */
+const MAX_REQUEST_BODIES_READ = 100;
+const MAX_REQUEST_BODY_FILE_BYTES = 1024 * 1024;
+
+/**
+ * The resource a request's body is kept in when the trace holds no text for it inline, as Playwright 1.65 records a
+ * request of the test's API client (`postData._file`); null for any other request.
+ */
+function requestBodyFile(snapshot: TraceResourceSnapshot): string | null {
+  const postData = snapshot.request?.postData;
+  return postData && !postData.text ? resourceBodyName(postData) : null;
+}
+
+/**
+ * The request bodies a request list shows that the trace keeps in a resource (`requestBodyFile`), by resource name:
+ * at most `MAX_REQUEST_BODIES_READ`, each read only up to `MAX_REQUEST_BODY_FILE_BYTES` (a larger one is left out) and
+ * only when it is UTF-8 text, kept as far as `maskBodyText` reads it. Node-free, so the server and the demo read them
+ * alike.
+ */
+export async function readRequestBodies(
+  snapshots: readonly TraceResourceSnapshot[],
+  readResource: TraceResourceReader,
+): Promise<Map<string, string>> {
+  const read = new Map<string, string>();
+  const tried = new Set<string>();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  for (const snapshot of snapshots) {
+    const name = requestBodyFile(snapshot);
+    if (!name || tried.has(name)) continue;
+    if (tried.size >= MAX_REQUEST_BODIES_READ) break;
+    tried.add(name);
+    const bytes = await readResource(name, MAX_REQUEST_BODY_FILE_BYTES);
+    if (!bytes || bytes.byteLength > MAX_REQUEST_BODY_FILE_BYTES) continue;
+    let text: string;
+    try {
+      text = decoder.decode(bytes);
+    } catch {
+      continue;
+    }
+    if (text) read.set(name, text.slice(0, MAX_POST_DATA_CHARS + BODY_SECRET_MARGIN + 1));
+  }
+  return read;
 }
 
 /** A WebSocket's first messages, each at its offset in ms from the socket's start, and how many it exchanged. */
@@ -829,7 +875,8 @@ export function buildTraceNetwork(
 
     const isSocket = snapshot._resourceType === 'websocket';
     const bodySha1 = isSocket ? undefined : resourceBodyName(content);
-    const postDataText = request.postData?.text;
+    const bodyFile = requestBodyFile(snapshot);
+    const postDataText = request.postData?.text || (bodyFile ? options.requestBodies?.get(bodyFile) : undefined);
     const startedEpoch = snapshot.startedDateTime ? Date.parse(snapshot.startedDateTime) : Number.NaN;
     const messagesFile = isSocket ? resourceBodyName(content) : undefined;
     const socket = messagesFile ? options.socketMessages?.get(messagesFile) : undefined;

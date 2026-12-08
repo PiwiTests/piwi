@@ -12,6 +12,7 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readRequestBodies,
   readSocketMessages,
   sha1Hex,
   socketMessageFiles,
@@ -436,8 +437,16 @@ describe("a Playwright 1.65 trace's routes, API client and WebSocket", () => {
   async function network() {
     const snapshots = parseNetworkTexts(textsOf('.network'));
     const socketMessages = await readSocketMessages(snapshots, reader);
-    return buildTraceNetwork(parseTraceTexts(textsOf('.trace')), snapshots, { socketMessages });
+    const requestBodies = await readRequestBodies(snapshots, reader);
+    return buildTraceNetwork(parseTraceTexts(textsOf('.trace')), snapshots, { socketMessages, requestBodies });
   }
+
+  test("shows the API client's request body the trace keeps in a resource", async () => {
+    const items = (await network()).requests!.find((r) => new URL(r.url).pathname === '/api/items')!;
+    expect(items.requestPostData).toBe('{"item":3}');
+    const withoutBodies = buildTraceNetwork(null, parseNetworkTexts(textsOf('.network')));
+    expect(withoutBodies.requests!.find((r) => new URL(r.url).pathname === '/api/items')!.requestPostData).toBeNull();
+  });
 
   test("tells what the test's routes did with each request, and marks the API client's", async () => {
     const { requests } = await network();
@@ -458,6 +467,45 @@ describe("a Playwright 1.65 trace's routes, API client and WebSocket", () => {
     expect(socket.messages).toEqual([{ at: expect.any(Number), direction: 'received', text: 'welcome' }]);
     expect(socket.messages![0]!.at).toBeGreaterThanOrEqual(socket.start);
     expect(timelineDuration).toBeGreaterThanOrEqual(socket.messages![0]!.at);
+  });
+});
+
+describe('request bodies kept in a resource', () => {
+  const post = (postData: NonNullable<TraceResourceSnapshot['request']>['postData']): TraceResourceSnapshot => ({
+    startedDateTime: '2026-07-11T15:51:00.000Z',
+    time: 1,
+    request: { method: 'POST', url: 'https://x.test/api/login', headers: [], postData },
+    response: { status: 200, headers: [], content: { size: 0, mimeType: 'application/json' } },
+  });
+  const files: Record<string, Uint8Array> = {
+    'login.json': new TextEncoder().encode('{"user":"ada","password":"hunter2"}'),
+    'upload.bin': new Uint8Array([0xff, 0xfe, 0x00, 0x81]),
+  };
+  const asked: Array<[string, number | undefined]> = [];
+  const reader: TraceResourceReader = async (name, maxBytes) => {
+    asked.push([name, maxBytes]);
+    return files[name] ?? null;
+  };
+
+  test('reads a body from its resource, its credentials hidden as an inline body’s are', async () => {
+    const snapshots = [post({ mimeType: 'application/json', text: '', _file: 'resources/login.json' })];
+    const requestBodies = await readRequestBodies(snapshots, reader);
+    const [entry] = buildTraceNetwork(null, snapshots, { requestBodies }).requests!;
+    expect(entry!.requestPostData).toContain('"user":"ada"');
+    expect(entry!.requestPostData).not.toContain('hunter2');
+    expect(asked.at(-1)).toEqual(['login.json', 1024 * 1024]);
+  });
+
+  test('keeps a body the trace holds inline, reading no resource for it, and leaves out one that is not text', async () => {
+    asked.length = 0;
+    const snapshots = [
+      post({ mimeType: 'application/json', text: '{"inline":true}', _file: 'resources/login.json' }),
+      post({ mimeType: 'application/octet-stream', text: '', _file: 'resources/upload.bin' }),
+    ];
+    const requestBodies = await readRequestBodies(snapshots, reader);
+    expect(asked.map(([name]) => name)).toEqual(['upload.bin']);
+    const requests = buildTraceNetwork(null, snapshots, { requestBodies }).requests!;
+    expect(requests.map((r) => r.requestPostData)).toEqual(['{"inline":true}', null]);
   });
 });
 
