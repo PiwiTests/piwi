@@ -4588,14 +4588,43 @@ mod tests {
 
     #[test]
     fn a_server_that_ends_the_connection_after_the_proof_gets_no_token() {
-        for (keep_open, headers) in [(false, ""), (true, "connection: close")] {
-            let (port, server) = serve_counting_connections("pd_x", keep_open, headers, "");
-            let error = connect_proving_token(port, "pd_x");
-            assert_eq!(error.unwrap_err(), "the local server is not answering");
+        use std::io::{Read, Write};
+        // A proof that says the connection closes after it is refused.
+        let (port, server) = serve_counting_connections("pd_x", true, "connection: close", "");
+        let error = connect_proving_token(port, "pd_x");
+        assert_eq!(error.unwrap_err(), "the local server is not answering");
+        let (accepted, seen) = server.join().unwrap();
+        assert_eq!(accepted, 1, "no other connection is opened for the token");
+        assert!(!seen.join("").to_ascii_lowercase().contains("x-piwi-token"), "{seen:?}");
+
+        // A server that closes the connection after the proof: the check sees the close once it has arrived,
+        // which may be after the check. Each connection is refused or handed over closed: a request sent on it
+        // gets no answer, and the token reaches no server. Of `TRIES` such servers, one at least is refused.
+        const TRIES: usize = 20;
+        let mut refused = false;
+        for _ in 0..TRIES {
+            let (port, server) = serve_counting_connections("pd_x", false, "", "");
+            match connect_proving_token(port, "pd_x") {
+                Err(error) => {
+                    assert_eq!(error, "the local server is not answering");
+                    refused = true;
+                }
+                Ok(mut stream) => {
+                    let _ = stream.write_all(b"GET /api/x HTTP/1.1\r\nx-piwi-token: pd_x\r\n\r\n");
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut answer = Vec::new();
+                    let _ = stream.read_to_end(&mut answer);
+                    assert!(answer.is_empty(), "{}", String::from_utf8_lossy(&answer));
+                }
+            }
             let (accepted, seen) = server.join().unwrap();
             assert_eq!(accepted, 1, "no other connection is opened for the token");
             assert!(!seen.join("").to_ascii_lowercase().contains("x-piwi-token"), "{seen:?}");
+            if refused {
+                break;
+            }
         }
+        assert!(refused, "none of {TRIES} servers that closed after the proof was refused");
     }
 
     #[test]

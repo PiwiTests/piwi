@@ -94,7 +94,12 @@ beforeEach(async () => {
   });
 });
 
+/** How many tests have ended: a wait of a test vitest gave up on stops as the next begins. */
+let testsEnded = 0;
+
 afterEach(async () => {
+  testsEnded++;
+  vi.useRealTimers();
   closeLiveView();
   for (const stream of streams) stream.end();
   await server.close();
@@ -124,6 +129,28 @@ async function until(check: () => boolean, ms = 5000): Promise<void> {
   while (!check()) {
     if (performance.now() - start > ms) throw new Error('timed out');
     await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+
+/**
+ * Cut the stream the worker holds, as an instance started again or a proxy does, and move a faked clock on until the
+ * worker opens it again: it waits a second before it does. It gives up after 2 s, well within the test's time, and
+ * once its test has ended it touches the clock of no other.
+ */
+async function cutAndReopen(stream: http.ServerResponse): Promise<void> {
+  const test = testsEnded;
+  const opened = streams.length;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    stream.destroy();
+    const start = performance.now();
+    while (testsEnded === test && streams.length === opened) {
+      if (performance.now() - start > 2000) throw new Error('timed out');
+      await vi.advanceTimersByTimeAsync(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  } finally {
+    if (testsEnded === test) vi.useRealTimers();
   }
 }
 
@@ -229,9 +256,8 @@ describe("the worker's live view connection", () => {
     await open();
     const goneOn = liveViewStopped({ reason: 'page-pause', call: SECRET_CALL, test: 'pays' });
     await waitFor(() => posts.length === 1);
-    // The instance restarts, or a proxy drops the stream: the worker opens it again a second later.
-    streams[0]!.destroy();
-    await waitFor(() => streams.length === 2 && posts.length === 2);
+    await cutAndReopen(streams[0]!);
+    await waitFor(() => posts.length === 2);
     expect(posts[1]).toEqual(posts[0]);
     goneOn();
     await waitFor(() => posts.length === 3);
@@ -251,8 +277,8 @@ describe("the worker's live view connection", () => {
       await waitFor(() => posts.length === 1);
       type(KNOWN);
       // The stream opens again: the stop goes again, as it is shown now.
-      streams[0]!.destroy();
-      await waitFor(() => streams.length === 2 && posts.length === 2);
+      await cutAndReopen(streams[0]!);
+      await waitFor(() => posts.length === 2);
       const stop = { reason: 'page-pause', test: 'pays' };
       const started = { ...KNOWN_CALL, title: `Click getByText('${HIDDEN_VALUE}-abcdefgh')` };
       expect(posts[0]).toEqual({ type: 'stop', shard: null, worker: 0, stop: { ...stop, call: started } });
