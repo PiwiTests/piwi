@@ -213,26 +213,49 @@ object PiwiCommands {
      * event thread, in a task that shows progress.
      */
     private fun runInTurn(project: Project, runs: List<RunTestsArgs>) {
-        val sessions = project.service<PiwiRunSessions>()
         for ((index, args) in runs.withIndex()) {
             ProgressManager.checkCanceled()
+            if (project.isDisposed) return
             val ref = startTests(project, args, quiet = false) ?: continue
             if (index == runs.lastIndex) break
             ProgressManager.getInstance().progressIndicator?.text = "Piwi: run ${index + 1} of ${runs.size} running"
-            val ended = sessions.untilEnded(ref)
-            while (!ended.isDone) {
-                ProgressManager.checkCanceled()
-                try {
-                    ended.get(WAIT_STEP_MILLIS, TimeUnit.MILLISECONDS)
-                } catch (_: TimeoutException) {
-                    // Still running: check for a cancel, then wait on.
-                }
+            if (!waitForEnd(project, ref)) return
+        }
+    }
+
+    /**
+     * Wait for the end of the run of `ref`, a rerun under its ref included: false once the project or its run sessions
+     * are gone, when no other run may start. A run whose process has not started within [START_LIMIT_MILLIS] (the IDE's
+     * runner refused it, or its settings dialog was canceled) is waited for no more.
+     */
+    private fun waitForEnd(project: Project, ref: String): Boolean {
+        val since = System.currentTimeMillis()
+        while (true) {
+            if (project.isDisposed) return false
+            val sessions = project.getServiceIfCreated(PiwiRunSessions::class.java) ?: return false
+            val end = sessions.untilEnded(ref)
+            if (end.isCancelled) return false
+            if (end.isDone) return true
+            if (!sessions.hasProcess(ref) && System.currentTimeMillis() - since > START_LIMIT_MILLIS) {
+                sessions.ended(ref)
+                return true
+            }
+            ProgressManager.checkCanceled()
+            try {
+                end.get(WAIT_STEP_MILLIS, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                // Still running: check for a cancel, then wait on.
+            } catch (_: java.util.concurrent.CancellationException) {
+                return false
             }
         }
     }
 
-    /** How long [runInTurn] waits for a run's end between two checks for a cancel. */
+    /** How long [waitForEnd] waits for a run's end between two checks for a cancel. */
     private const val WAIT_STEP_MILLIS = 250L
+
+    /** How long [waitForEnd] waits for the process of a run to start. */
+    private const val START_LIMIT_MILLIS = 60_000L
 
     /** [runTests]' body, on the calling thread: the ref of the run it started, or null when it started none. */
     private fun startTests(project: Project, args: RunTestsArgs, quiet: Boolean): String? {
@@ -543,6 +566,7 @@ object PiwiCommands {
                 } else {
                     val rerun: (() -> Unit)? = if (!rerunnable) null else {
                         {
+                            if (ref != null) project.getServiceIfCreated(PiwiRunSessions::class.java)?.restarting(ref)
                             ended.thenRun { if (!project.isDisposed) run(project, cwd, command, env, ref, label, name) }
                             handler.destroyProcess()
                         }

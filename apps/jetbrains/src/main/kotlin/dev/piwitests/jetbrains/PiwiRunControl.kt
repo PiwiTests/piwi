@@ -193,6 +193,9 @@ class PiwiRunSessions(private val project: Project) : Disposable {
     /** The end of each run started here that has not ended yet, by ref: the runs of one pick wait for it ([untilEnded]). */
     private val ends = ConcurrentHashMap<String, CompletableFuture<Unit>>()
 
+    /** The runs started again under their ref (the Run tool window's Rerun): their end waits for the rerun's. */
+    private val restarts = ConcurrentHashMap.newKeySet<String>()
+
     /** The IDE's Playwright run configurations Piwi made, by the ref their environment carries. */
     private val runnerRefs: MutableMap<RunProfile, String> = Collections.synchronizedMap(WeakHashMap())
 
@@ -494,8 +497,13 @@ class PiwiRunSessions(private val project: Project) : Disposable {
                     ApplicationManager.getApplication().executeOnPooledThread { remote.commandStarted(CommandStartedParams(ref)) }
                 }
 
+                override fun processNotStarted(executorId: String, env: ExecutionEnvironment) {
+                    runnerRef(env)?.let { ended(it) }
+                }
+
                 override fun processTerminated(executorId: String, env: ExecutionEnvironment, handler: ProcessHandler, exitCode: Int) {
                     val ref = runnerRef(env) ?: return
+                    ended(ref)
                     ApplicationManager.getApplication().executeOnPooledThread { remote.commandEnded(CommandEndedParams(ref, exitCode)) }
                 }
             },
@@ -648,15 +656,40 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             },
             this,
         )
+        if (process.isProcessTerminated) {
+            processes.remove(ref, process)
+            ended(ref)
+        }
     }
 
-    /** The run of `ref` ended, or never started: whoever waits for it goes on. */
+    /** Whether the process of the run of `ref` started and has not ended. */
+    fun hasProcess(ref: String): Boolean = processes.containsKey(ref)
+
+    /**
+     * The run of `ref` is about to end to start again under its ref (the Run tool window's Rerun): its end, when one is
+     * waited for, is the rerun's.
+     */
+    fun restarting(ref: String) {
+        if (ends.containsKey(ref)) restarts.add(ref)
+    }
+
+    /**
+     * The run of `ref` ended, or never started: whoever waits for it goes on. A run that starts again under its ref
+     * keeps a pending end, so whoever reads [untilEnded] again waits for the rerun.
+     */
     fun ended(ref: String) {
-        ends.remove(ref)?.complete(Unit)
+        val old = if (restarts.remove(ref)) ends.put(ref, CompletableFuture()) else ends.remove(ref)
+        old?.complete(Unit)
     }
 
-    /** Done once the run of `ref` ended; done already for a run that is not running. */
-    fun untilEnded(ref: String): CompletableFuture<Unit> = ends[ref] ?: CompletableFuture.completedFuture(Unit)
+    /**
+     * Done once the run of `ref` ended; done already for a run that is not running. Canceled once the service is
+     * disposed: no run of it is waited for any more.
+     */
+    fun untilEnded(ref: String): CompletableFuture<Unit> = when {
+        disposed -> CompletableFuture<Unit>().apply { cancel(false) }
+        else -> ends[ref] ?: CompletableFuture.completedFuture(Unit)
+    }
 
     /** The editor service's process: when it ends, its runs' sessions end with it. */
     fun watch(service: ProcessHandler) {
@@ -2543,8 +2576,9 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         disposed = true
         listeners.clear()
         processes.clear()
-        ends.values.forEach { it.complete(Unit) }
+        ends.values.forEach { it.cancel(false) }
         ends.clear()
+        restarts.clear()
         val shown = drawn.values.toList()
         drawn.clear()
         val running = drawnRunning.values.toList() + drawnWaiting.values.toList()
