@@ -647,6 +647,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
     /** The process of the run of `ref`, which Stop ends while it runs. */
     fun track(ref: String, process: ProcessHandler) {
         processes[ref] = process
+        // A rerun under the ref (the IDE's runner's Rerun) has its end too, which a pick's next run waits for.
+        ends.putIfAbsent(ref, CompletableFuture())
         process.addProcessListener(
             object : ProcessListener {
                 override fun processTerminated(event: ProcessEvent) {

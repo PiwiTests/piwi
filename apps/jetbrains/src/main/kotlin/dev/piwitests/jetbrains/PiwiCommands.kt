@@ -224,18 +224,35 @@ object PiwiCommands {
     }
 
     /**
-     * Wait for the end of the run of `ref`, a rerun under its ref included: false once the project or its run sessions
-     * are gone, when no other run may start. A run whose process has not started within [START_LIMIT_MILLIS] (the IDE's
-     * runner refused it, or its settings dialog was canceled) is waited for no more.
+     * Wait for the end of the run of `ref`, a rerun under its ref included (one that starts within
+     * [RESTART_GRACE_MILLIS] of the end): false once the project or its run sessions are gone, when no other run may
+     * start. A run whose process has not started within [START_LIMIT_MILLIS] of the wait for it (the IDE's runner
+     * refused it, or its settings dialog was canceled) is waited for no more.
      */
     private fun waitForEnd(project: Project, ref: String): Boolean {
-        val since = System.currentTimeMillis()
+        var waited: CompletableFuture<Unit>? = null
+        var since = System.currentTimeMillis()
+        var graceTaken = false
         while (true) {
             if (project.isDisposed) return false
             val sessions = project.getServiceIfCreated(PiwiRunSessions::class.java) ?: return false
             val end = sessions.untilEnded(ref)
             if (end.isCancelled) return false
-            if (end.isDone) return true
+            if (end.isDone) {
+                if (graceTaken) return true
+                val until = System.currentTimeMillis() + RESTART_GRACE_MILLIS
+                while (System.currentTimeMillis() < until) {
+                    ProgressManager.checkCanceled()
+                    Thread.sleep(WAIT_STEP_MILLIS)
+                }
+                graceTaken = true
+                continue
+            }
+            graceTaken = false
+            if (end !== waited) {
+                waited = end
+                since = System.currentTimeMillis()
+            }
             if (!sessions.hasProcess(ref) && System.currentTimeMillis() - since > START_LIMIT_MILLIS) {
                 sessions.ended(ref)
                 return true
@@ -256,6 +273,9 @@ object PiwiCommands {
 
     /** How long [waitForEnd] waits for the process of a run to start. */
     private const val START_LIMIT_MILLIS = 60_000L
+
+    /** How long [waitForEnd] waits after a run's end for a rerun under its ref (the IDE's runner's Rerun) to start. */
+    private const val RESTART_GRACE_MILLIS = 1_500L
 
     /** [runTests]' body, on the calling thread: the ref of the run it started, or null when it started none. */
     private fun startTests(project: Project, args: RunTestsArgs, quiet: Boolean): String? {

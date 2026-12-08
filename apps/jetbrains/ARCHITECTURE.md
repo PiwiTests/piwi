@@ -416,10 +416,11 @@ against it is asked through the service. What a run for an environment gets, and
 - **Running.** `Piwi.Tests.Run`, `Piwi.Tests.Debug` and `Piwi.Tests.Verify`, on the toolbar and the right-click, act
   on the selected nodes (`TESTS_SELECTION`): `PiwiCommands.runTestNodes` saves the files, asks `piwi/testRuns` for the
   runs of their ids (`Glue.testsRunIds`: the runnable ones; with the filter on, the tests each shows), and starts each
-  as `runTests` does, once the one before it ended (`runInTurn`, waiting on `PiwiRunSessions.untilEnded`). A Rerun
-  from the Run tool window keeps the wait until the rerun ends (`restarting`); a run whose process has not started
-  within a minute, or a run the IDE's runner did not start (`processNotStarted`), is waited for no more; canceling the
-  progress, or the sessions' disposal, starts no more. ([Test runs](../../packages/editor/ARCHITECTURE.md#test-runs) in the editor service's reference.)
+  as `runTests` does, once the one before it ended (`runInTurn`, waiting on `PiwiRunSessions.untilEnded`). A rerun
+  under the run's ref keeps the wait until it ends: the Run tool window's Rerun announces it (`restarting`), and one that
+  starts within a second and a half of the end (the IDE's runner's Rerun) is tracked with an end of its own. A run whose
+  process has not started within a minute of the wait for it, or a run the IDE's runner did not start
+  (`processNotStarted`), is waited for no more; canceling the progress, or the sessions' disposal, starts no more. ([Test runs](../../packages/editor/ARCHITECTURE.md#test-runs) in the editor service's reference.)
 
 ## Status bar
 

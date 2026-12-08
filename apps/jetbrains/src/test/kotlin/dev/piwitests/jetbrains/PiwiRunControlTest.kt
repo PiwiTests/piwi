@@ -1194,6 +1194,13 @@ class PiwiRunControlTest : BasePlatformTestCase() {
         waitFor("the quick process's end") { quick.takeIf { it.isProcessTerminated } }
         sessions.track("ed-quick", quick)
         assertTrue(sessions.untilEnded("ed-quick").isDone)
+        // A rerun under the ref, which no Rerun of the console announced (the IDE's runner's): its end is waited for.
+        val runnerRerun = NopProcessHandler().apply { startNotify() }
+        sessions.track("ed-turn", runnerRerun)
+        val third = sessions.untilEnded("ed-turn")
+        assertFalse(third.isDone)
+        runnerRerun.destroyProcess()
+        waitFor("the runner's rerun's end") { third.takeIf { it.isDone } }
         // A run of the IDE's runner that never starts ends there.
         assertTrue(PlaywrightRunnerGate.available())
         val settings = PlaywrightRunnerLauncher.configure(project, base.path, listOf("tests/a.spec.ts:3"), mapOf("PIWI_ORIGIN_REF" to "ed-unstarted"))!!

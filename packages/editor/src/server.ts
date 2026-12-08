@@ -4706,16 +4706,25 @@ export function startServer(connection: Connection, options: ServerOptions = {})
 
   /**
    * The projects a run of `locations` names with `--project` (`namedProjectsAt`), none when no test there needs it. A
-   * config the Testing view listed lists a spec it has not seen yet first (one just created), `LIST_FIRST_WAIT_MS` at
-   * most; a config never listed names none.
+   * config the Testing view listed lists a spec changed since its listing and not in it first (one just created),
+   * `LIST_FIRST_WAIT_MS` at most; a config never listed, or with no listing yet, names none.
    */
   const namedProjectsFor = async (context: PiwiContext, locations: readonly string[]): Promise<string[]> => {
-    if (!locations.length || !testListings.listed(context.root)) return [];
     const listing = () => testListings.state(context.root)?.listing ?? null;
     const seen = listing();
+    if (!locations.length || !seen) return [];
+    const changedSince = (spec: string) => {
+      try {
+        return fs.statSync(path.join(context.root, spec)).mtimeMs >= seen.at;
+      } catch {
+        return false;
+      }
+    };
     const unseen = [
       ...new Set(locations.filter((l) => !l.endsWith('/')).map((l) => locationSpec(l.replace(/\\/g, '/')))),
-    ].filter((spec) => !seen?.specs.has(spec) && !seen?.broken.has(spec) && !seen?.listedAt.has(spec));
+    ].filter(
+      (spec) => !seen.specs.has(spec) && !seen.broken.has(spec) && !seen.listedAt.has(spec) && changedSince(spec),
+    );
     if (unseen.length) {
       testListings.listSpecs(context.root, unseen);
       await Promise.race([
@@ -5201,8 +5210,12 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         : null;
     const own = context && answer ? ownTestFilters(context, answer.tests) : null;
     const projects = context && own ? await namedProjectsFor(context, own.locations) : [];
+    const named = own && [...own.args, ...projects.flatMap((p) => (p === '' ? ['--project='] : ['--project', p]))];
+    // A project name no command can quote leaves the projects out.
     const selected = own
-      ? [...own.args, ...projects.flatMap((p) => (p === '' ? ['--project='] : ['--project', p]))]
+      ? named && playwrightTestCommand(named)
+        ? named
+        : own.args
       : selection
         ? playwrightArgsOf(selection.command)
         : null;
