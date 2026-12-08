@@ -161,12 +161,73 @@ export function getDemoDbBaseUrl(): string {
   return demoDbBaseUrl;
 }
 
+/**
+ * Whether a transaction is open in `database`, asked of SQLite itself: it refuses a `BEGIN` inside one, and outside
+ * one the probe's empty transaction is committed at once.
+ */
+export function transactionOpen(database: SqlJsDatabase): boolean {
+  try {
+    database.run('BEGIN');
+  } catch (e) {
+    if (String(e).includes('within a transaction')) return true;
+    throw e;
+  }
+  database.run('COMMIT');
+  return false;
+}
+
+/**
+ * The image of `database` to persist, or null while a transaction is open in it: sql.js's `export` closes and reopens
+ * the connection, which ends an open transaction and loses its writes.
+ */
+export function exportOutsideTransaction(database: SqlJsDatabase): Uint8Array | null {
+  return transactionOpen(database) ? null : database.export();
+}
+
+/** Whether a statement may change the database: any statement but a plain `SELECT`. */
+function mayWrite(sql: string): boolean {
+  return !/^\s*select\b/i.test(sql);
+}
+
+/**
+ * Runs one statement the drizzle `sqlite-proxy` driver sends, and calls `onWrite` after every statement that may
+ * change the database, whatever the method: a write with `RETURNING` comes through `all`, `get` or `values`.
+ */
+export function runDemoStatement(
+  database: SqlJsDatabase,
+  sql: string,
+  params: unknown[],
+  method: 'run' | 'all' | 'values' | 'get',
+  onWrite: () => void,
+): { rows: unknown[] } {
+  if (method === 'run') {
+    database.run(sql, params as import('sql.js').BindParams);
+    onWrite();
+    return { rows: [] };
+  }
+  const stmt = database.prepare(sql);
+  const rows: unknown[][] = [];
+  try {
+    stmt.bind(params as import('sql.js').BindParams);
+    while (stmt.step()) rows.push(stmt.get() as unknown[]);
+  } finally {
+    stmt.free();
+  }
+  if (mayWrite(sql)) onWrite();
+  return { rows };
+}
+
 async function doPersist(): Promise<void> {
   if (!sqliteDb) {
     console.warn('[Demo DB] doPersist called but db not ready – skipping');
     return;
   }
-  const data = sqliteDb.export();
+  const data = exportOutsideTransaction(sqliteDb);
+  if (!data) {
+    // Persisted once the transaction has ended.
+    schedulePersist();
+    return;
+  }
   // The connection may have been closed by a versionchange from another
   // context; reopen on demand.
   idbInstance ??= await openIDB();
@@ -277,21 +338,7 @@ async function initialize(): Promise<void> {
   drizzleDb = drizzle(
     async (sql, params, method) => {
       try {
-        if (method === 'run') {
-          sqliteDb!.run(sql, params as import('sql.js').BindParams);
-          schedulePersist();
-          return { rows: [] };
-        }
-
-        // 'all' or 'get'
-        const stmt = sqliteDb!.prepare(sql);
-        stmt.bind(params as import('sql.js').BindParams);
-        const rows: unknown[][] = [];
-        while (stmt.step()) {
-          rows.push(stmt.get() as unknown[]);
-        }
-        stmt.free();
-        return { rows };
+        return runDemoStatement(sqliteDb!, sql, params, method, schedulePersist);
       } catch (e) {
         console.error('[Demo DB] query error', e, '\nSQL:', sql, '\nParams:', params);
         throw e;
