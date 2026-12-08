@@ -141,7 +141,7 @@ replaces the provider's and that administrators can remove. Only its owner sees 
 An email address belongs to one account, ignoring letter case: creating or editing an account with an address another
 account already uses is refused, and **Forgot password?** finds the account whatever the case typed. An upgrade that
 finds such duplicates stops until an administrator fixes them: see
-[What happens when a new version starts](./upgrading#what-happens-when-a-new-version-starts).
+[Upgrade notes](./upgrade-notes#email-addresses-unique-ignoring-case).
 
 A link Piwi emails, to verify an address, accept an invite or reset a password, works only while the account holds
 the address it was sent to; once the address changes, whoever changed it, resend to the new one.

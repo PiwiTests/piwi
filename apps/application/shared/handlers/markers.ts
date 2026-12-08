@@ -1,9 +1,15 @@
 import { environments, markers, testRuns } from '../../server/database/schema';
-import { eq, and, asc, desc, isNull, like, lt, ne, notLike, or, sql } from 'drizzle-orm';
+import { eq, and, asc, desc, gt, isNotNull, isNull, like, lt, ne, notLike, or, sql } from 'drizzle-orm';
 import { eligibleRunSql, isEligibleRun, notPrivateRun } from '../run-eligibility';
 import { loadRunsSnapshots } from './environment-snapshots';
 import { isPassiveCapabilityDeclined } from './capabilities';
-import { ENVIRONMENT_MARKER_PREFIX, environmentChangeMarkers } from '../environment-snapshots';
+import {
+  ENVIRONMENT_MARKER_PREFIX,
+  environmentChangeMarkers,
+  environmentMarkerDescription,
+  serverMarkerChanges,
+} from '../environment-snapshots';
+import { getAppSetting, setAppSetting } from '../../server/utils/app-settings';
 
 import { DEFAULT_MARKER_CATEGORY, MARKER_CATEGORY_IDS } from '../marker-categories';
 import type { DrizzleDB } from './db';
@@ -228,6 +234,28 @@ function toolingMarkerSql() {
   );
 }
 
+/** A run as the environment markers read it. */
+type EnvironmentRun = RunEnvironmentOf & { projectId: number; startTime: Date; branch: string | null };
+
+/** The run an environment marker compares a run with: the latest eligible run before it on its branch and lineage. */
+async function previousEnvironmentRun(db: DrizzleDB, run: EnvironmentRun): Promise<{ id: number } | undefined> {
+  const [prev] = await db
+    .select({ id: testRuns.id })
+    .from(testRuns)
+    .where(
+      and(
+        eq(testRuns.projectId, run.projectId),
+        lt(testRuns.startTime, run.startTime),
+        eligibleRunSql('baseline'),
+        environmentLineageSql(run),
+        branchLineageSql(run),
+      ),
+    )
+    .orderBy(desc(testRuns.startTime))
+    .limit(1);
+  return prev;
+}
+
 /**
  * Auto-create one timeline marker per kind of environment that changed between a finished run and the previous
  * eligible run on the same branch and environment lineage (`environmentLineageSql`): its runner or browser (category
@@ -241,19 +269,7 @@ export async function syncEnvironmentMarkersForRun(db: DrizzleDB, runId: number)
   if (!run || !isEligibleRun(run, 'baseline')) return;
   if (await isPassiveCapabilityDeclined(db, run.projectId, 'markers')) return;
 
-  const conds = [
-    eq(testRuns.projectId, run.projectId),
-    lt(testRuns.startTime, run.startTime),
-    eligibleRunSql('baseline'),
-    environmentLineageSql(run),
-    branchLineageSql(run),
-  ];
-  const [prev] = await db
-    .select({ id: testRuns.id })
-    .from(testRuns)
-    .where(and(...conds))
-    .orderBy(desc(testRuns.startTime))
-    .limit(1);
+  const prev = await previousEnvironmentRun(db, run);
   if (!prev) return;
 
   const snapshots = await loadRunsSnapshots(db, [prev.id, run.id]);
@@ -284,4 +300,108 @@ export async function syncEnvironmentMarkersForRun(db: DrizzleDB, runId: number)
       runId: run.id,
     });
   }
+}
+
+/** The app setting that records the instance removed the automatic markers the current rules do not create. */
+export const SUPERSEDED_AUTO_MARKERS_SETTING = 'superseded_auto_markers_removed_at';
+
+/**
+ * How much later than its creation a marker's last update must be to read as an edit: the two stamps of one insert can
+ * fall on two seconds.
+ */
+const EDITED_AFTER_MS = 1000;
+
+/** The auto markers read per query while looking for the superseded ones. */
+const SUPERSEDED_BATCH = 200;
+
+/** A stored auto marker as `isSupersededAutoMarker` reads it. */
+interface StoredAutoMarker {
+  label: string;
+  description: string | null;
+  runId: number;
+}
+
+/**
+ * Whether the current rules would not create a stored auto marker. A tooling marker (no description, labeled
+ * `Playwright …` or `Reporter …`) is superseded when its run, compared again with the runs stored before it, is not
+ * one the `tooling-markers` use reads or changes no version (`storedRunToolingChanges`). A server environment marker is
+ * superseded when every change its label lists is an app version whose build metadata alone changed
+ * (`serverMarkerChanges`); a label cut at its length limit also needs its run and the previous run of its lineage
+ * compared again with no server change left. Any other marker, and one whose run is gone, is kept.
+ */
+async function isSupersededAutoMarker(db: DrizzleDB, marker: StoredAutoMarker): Promise<boolean> {
+  const [run] = await db.select().from(testRuns).where(eq(testRuns.id, marker.runId));
+  if (!run) return false;
+  if (marker.description == null) {
+    if (!/^(Playwright|Reporter) /.test(marker.label)) return false;
+    return !isEligibleRun(run, 'tooling-markers') || (await storedRunToolingChanges(db, run)).length === 0;
+  }
+  if (marker.description !== environmentMarkerDescription('server')) return false;
+  const listed = serverMarkerChanges(marker.label);
+  if (listed !== 'cut') return listed === 'build-only';
+  const prev = await previousEnvironmentRun(db, run);
+  if (!prev) return false;
+  const snapshots = await loadRunsSnapshots(db, [prev.id, run.id], ['server']);
+  const before = snapshots.get(prev.id) ?? [];
+  const after = snapshots.get(run.id) ?? [];
+  if (before.length === 0 || after.length === 0) return false;
+  return !environmentChangeMarkers(before, after).some((change) => change.kind === 'server');
+}
+
+/**
+ * Delete the stored auto markers the current rules would not create (`isSupersededAutoMarker`): the tooling markers
+ * of a version a branch and environment lineage already ran, and the server environment markers of a new build of the
+ * same app version. A manual marker, an incident marker and an auto marker someone edited (`EDITED_AFTER_MS`) stay.
+ * Idempotent; returns how many markers it deleted.
+ */
+export async function removeSupersededAutoMarkers(db: DrizzleDB): Promise<number> {
+  let removed = 0;
+  let afterId = 0;
+  for (;;) {
+    const rows = await db
+      .select({
+        id: markers.id,
+        label: markers.label,
+        description: markers.description,
+        runId: markers.runId,
+        createdAt: markers.createdAt,
+        updatedAt: markers.updatedAt,
+      })
+      .from(markers)
+      .where(
+        and(
+          gt(markers.id, afterId),
+          eq(markers.source, 'auto'),
+          ne(markers.category, 'incident'),
+          isNotNull(markers.runId),
+          or(isNull(markers.description), eq(markers.description, environmentMarkerDescription('server'))),
+        ),
+      )
+      .orderBy(asc(markers.id))
+      .limit(SUPERSEDED_BATCH);
+    if (rows.length === 0) break;
+    afterId = rows[rows.length - 1]!.id;
+    for (const marker of rows) {
+      if (marker.updatedAt.getTime() - marker.createdAt.getTime() > EDITED_AFTER_MS) continue;
+      if (!(await isSupersededAutoMarker(db, { ...marker, runId: marker.runId! }))) continue;
+      // An edit made since the read keeps the marker.
+      const deleted = await db
+        .delete(markers)
+        .where(and(eq(markers.id, marker.id), eq(markers.updatedAt, marker.updatedAt)))
+        .returning({ id: markers.id });
+      removed += deleted.length;
+    }
+  }
+  return removed;
+}
+
+/**
+ * `removeSupersededAutoMarkers`, once per instance (`SUPERSEDED_AUTO_MARKERS_SETTING`): null when an earlier start
+ * finished it. An interrupted pass runs again whole at the next start.
+ */
+export async function removeSupersededAutoMarkersOnce(db: DrizzleDB): Promise<number | null> {
+  if (await getAppSetting(db, SUPERSEDED_AUTO_MARKERS_SETTING)) return null;
+  const removed = await removeSupersededAutoMarkers(db);
+  await setAppSetting(db, SUPERSEDED_AUTO_MARKERS_SETTING, new Date().toISOString());
+  return removed;
 }

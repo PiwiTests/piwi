@@ -387,8 +387,16 @@ export function computeSnapshotDiff(
 /** What an environment change marker's description starts with, which tells it from the other auto markers. */
 export const ENVIRONMENT_MARKER_PREFIX = 'Environment change';
 
+/** The longest label of an environment change marker: a longer one is cut, ending with `…`. */
+const ENVIRONMENT_MARKER_LABEL_MAX = 300;
+
 const MARKER_CATEGORY: Record<EnvironmentKind, string> = { runner: 'infra', browser: 'infra', server: 'config' };
 const KIND_TITLE: Record<EnvironmentKind, string> = { runner: 'Runner', browser: 'Browser', server: 'Server' };
+
+/** The description of the environment change marker of one kind, which tells the kinds apart. */
+export function environmentMarkerDescription(kind: EnvironmentKind): string {
+  return `${ENVIRONMENT_MARKER_PREFIX}: ${KIND_TITLE[kind].toLowerCase()}`;
+}
 
 /** The digests of a run's snapshots of one kind, as a set. */
 function digestsOf(snapshots: readonly WireEnvironmentSnapshot[], kind: EnvironmentKind): string {
@@ -421,10 +429,35 @@ export function environmentChangeMarkers(
     const label = `${KIND_TITLE[kind]}: ${changes.map((c) => `${c.label} ${c.before} → ${c.after}`).join(', ')}`;
     out.push({
       kind,
-      label: label.length > 300 ? `${label.slice(0, 299)}…` : label,
-      description: `${ENVIRONMENT_MARKER_PREFIX}: ${KIND_TITLE[kind].toLowerCase()}`,
+      label:
+        label.length > ENVIRONMENT_MARKER_LABEL_MAX ? `${label.slice(0, ENVIRONMENT_MARKER_LABEL_MAX - 1)}…` : label,
+      description: environmentMarkerDescription(kind),
       category: MARKER_CATEGORY[kind],
     });
   }
   return out;
+}
+
+/**
+ * What the label of a server environment marker (`environmentChangeMarkers`) lists, read against
+ * `withoutBuildMetadata`: `build-only` when every change it lists is an app version whose build metadata alone
+ * changed; `cut` when the changes it shows are, but the label was cut at its length limit, so the changes past the cut
+ * are unknown; `other` for any other change, and for a label in another form.
+ */
+export function serverMarkerChanges(label: string): 'build-only' | 'cut' | 'other' {
+  const prefix = `${KIND_TITLE.server}: `;
+  if (!label.startsWith(prefix)) return 'other';
+  const cut = label.length >= ENVIRONMENT_MARKER_LABEL_MAX && label.endsWith('…');
+  const entries = label.slice(prefix.length).split(', ');
+  const appVersion = `${SERVER_FIELDS.find((field) => field.key === 'appVersion')!.label} · `;
+  for (const entry of cut ? entries.slice(0, -1) : entries) {
+    if (!entry.startsWith(appVersion)) return 'other';
+    const sides = entry.slice(appVersion.length).split(' → ');
+    if (sides.length !== 2) return 'other';
+    const [originAndBefore, after] = sides as [string, string];
+    const space = originAndBefore.indexOf(' ');
+    const before = space < 0 ? '' : originAndBefore.slice(space + 1);
+    if (!before || !after || withoutBuildMetadata(before) !== withoutBuildMetadata(after)) return 'other';
+  }
+  return cut ? 'cut' : 'build-only';
 }

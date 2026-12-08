@@ -284,7 +284,10 @@ export const selfHostingSidebar: SidebarGroup[] = [
   },
   {
     text: 'Upgrade',
-    items: [{ text: 'Upgrading', link: '/operate/upgrading' }],
+    items: [
+      { text: 'Upgrading', link: '/operate/upgrading' },
+      { text: 'Upgrade notes', link: '/operate/upgrade-notes' },
+    ],
   },
 ];
 

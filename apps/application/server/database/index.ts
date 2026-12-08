@@ -141,6 +141,24 @@ function backfillRunEnvironmentIds(): void {
 }
 
 /**
+ * Delete the automatic markers the current rules do not create (`removeSupersededAutoMarkersOnce`): the tooling
+ * markers of a version a branch and environment already ran, and the server markers of a new build of the same app
+ * version. Once per instance, without blocking startup; an interrupted pass runs again at the next start.
+ */
+function removeSupersededAutoMarkers(): void {
+  void (async () => {
+    try {
+      const { removeSupersededAutoMarkersOnce } = await import('#shared/handlers/markers');
+      const removed = await removeSupersededAutoMarkersOnce(db as any);
+      if (removed)
+        console.log(`[Database] Removed ${removed} automatic marker(s) the current marker rules do not create`);
+    } catch (err) {
+      console.error('[Database] Removing superseded automatic markers failed:', err);
+    }
+  })();
+}
+
+/**
  * Give the retries stored without an attempt history one from their run's
  * stored attempts (`backfillAttemptHistoriesOnce`), once per instance, without
  * blocking startup; an interrupted backfill resumes at the next start.
@@ -380,6 +398,7 @@ async function runStartupPasses(target: DB): Promise<void> {
   backfillAnalyticsRollups();
   backfillAttemptHistories();
   backfillRunEnvironmentIds();
+  removeSupersededAutoMarkers();
   moveInlineSteps(hideSecretsInStoredErrors());
 }
 

@@ -8,8 +8,18 @@ import { migrateToLatest } from './temp-db';
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set;
 // clear it before importing the handler (which imports the barrel).
 delete process.env.PIWI_DATABASE_URL;
-const { createMarker, updateMarker, deleteMarker, listProjectMarkers, syncAutoMarkersForRun, toolingVersionChanges } =
-  await import('../../shared/handlers/markers');
+const {
+  createMarker,
+  updateMarker,
+  deleteMarker,
+  listProjectMarkers,
+  syncAutoMarkersForRun,
+  toolingVersionChanges,
+  removeSupersededAutoMarkers,
+  removeSupersededAutoMarkersOnce,
+} = await import('../../shared/handlers/markers');
+const { serverMarkerChanges } = await import('../../shared/environment-snapshots');
+const { saveEnvironmentSnapshots } = await import('../../shared/handlers/environment-snapshots');
 const { runOrigin } = await import('../../shared/run-eligibility');
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -269,6 +279,143 @@ describe('syncAutoMarkersForRun', () => {
     await syncAutoMarkersForRun(db, 2);
     const { markers } = await listProjectMarkers(db, 1);
     expect(markers).toHaveLength(0);
+  });
+});
+
+describe('removing the auto markers the current rules do not create', () => {
+  /** An auto marker as an earlier rule stored it, on `runId`, unedited unless `editedAfterMs`. */
+  async function storedMarker(
+    runId: number,
+    label: string,
+    opts: { description?: string; category?: string; source?: string; editedAfterMs?: number } = {},
+  ) {
+    const createdAt = new Date(Math.floor(Date.now() / 1000) * 1000 - 86_400_000);
+    await db.insert(schema.markers).values({
+      projectId: 1,
+      label,
+      occurredAt: at(1),
+      category: opts.category ?? 'config',
+      description: opts.description ?? null,
+      source: opts.source ?? 'auto',
+      runId,
+      createdAt,
+      updatedAt: new Date(createdAt.getTime() + (opts.editedAfterMs ?? 0)),
+    });
+  }
+
+  const labels = async () =>
+    (await listProjectMarkers(db, 1)).markers
+      .map((m) => [m.runId, m.label] as const)
+      .sort((a, b) => a[0]! - b[0]! || a[1].localeCompare(b[1]));
+
+  test('removes the tooling markers of a version the branch and environment already ran, and keeps the others', async () => {
+    const runs: Array<[string, string]> = [
+      ['main', '0.6.0'],
+      ['feature/a', '0.7.0'],
+      ['main', '0.6.0'],
+      ['feature/a', '0.7.0'],
+      ['main', '0.8.0'],
+    ];
+    for (const [i, [branch, version]] of runs.entries()) {
+      await seedRun(i + 1, { startTime: at(100 - i * 10), branch, reporterVersion: version });
+    }
+    await storedMarker(2, 'Reporter 0.6.0 → 0.7.0');
+    await storedMarker(3, 'Reporter 0.7.0 → 0.6.0');
+    await storedMarker(4, 'Reporter 0.6.0 → 0.7.0', { editedAfterMs: 3_600_000 });
+    await storedMarker(5, 'Reporter 0.6.0 → 0.8.0');
+    await storedMarker(3, 'Reporter 0.7.0 → 0.6.0', { source: 'manual' });
+    await storedMarker(3, 'Environment incident: app.example.test', { category: 'incident' });
+
+    expect(await removeSupersededAutoMarkers(db)).toBe(2);
+    expect(await labels()).toEqual([
+      [3, 'Environment incident: app.example.test'],
+      [3, 'Reporter 0.7.0 → 0.6.0'],
+      [4, 'Reporter 0.6.0 → 0.7.0'],
+      [5, 'Reporter 0.6.0 → 0.8.0'],
+    ]);
+    expect(await removeSupersededAutoMarkers(db)).toBe(0);
+  });
+
+  test('removes the server markers whose every change is a new build of the same app version', async () => {
+    const server = 'Environment change: server';
+    for (let id = 1; id <= 4; id++) await seedRun(id, { startTime: at(100 - id * 10), branch: 'main' });
+    await storedMarker(1, 'Server: App version · http://app 2.3.0+main+1a2b3c4d → 2.3.0+main+5e6f7a8b', {
+      description: server,
+    });
+    await storedMarker(
+      2,
+      'Server: App version · http://app 2.3.0+main+1a2b3c4d → 2.3.0+main+5e6f7a8b, App version · http://api 1.0.0+x → 1.0.0+y',
+      { description: server },
+    );
+    await storedMarker(3, 'Server: App version · http://app 2.3.0+main+1a2b3c4d → 2.4.0+main+9c0d1e2f', {
+      description: server,
+    });
+    await storedMarker(
+      4,
+      'Server: Runtime · http://app .NET 9.0.0 → .NET 10.0.0, App version · http://app 2.3.0+a → 2.3.0+b',
+      {
+        description: server,
+      },
+    );
+    await storedMarker(4, 'Runner: CI runner image ubuntu24 1 → ubuntu24 2', {
+      description: 'Environment change: runner',
+      category: 'infra',
+    });
+
+    expect(await removeSupersededAutoMarkers(db)).toBe(2);
+    expect((await labels()).map(([runId]) => runId)).toEqual([3, 4, 4]);
+  });
+
+  test('a label cut at its length limit is removed only when its runs, compared again, show no server change', async () => {
+    const server = { kind: 'server', v: 1 };
+    const entry = (origin: string) => `App version · ${origin} 2.3.0+main+1a2b3c4d → 2.3.0+main+5e6f7a8b`;
+    const cutLabel = (origins: string[]) => `${`Server: ${origins.map(entry).join(', ')}`.slice(0, 299)}…`;
+    const origins = ['one', 'two', 'three', 'four'].map((name) => `https://${name}.portal.example.test`);
+    for (let id = 1; id <= 4; id++) await seedRun(id, { startTime: at(100 - id * 10), branch: 'main' });
+    for (const [runId, appVersion] of [
+      [1, '2.3.0+main+1a2b3c4d'],
+      [2, '2.3.0+main+5e6f7a8b'],
+    ] as const) {
+      await saveEnvironmentSnapshots(
+        db as never,
+        runId,
+        origins.map((origin) => ({ ...server, origin, appVersion })),
+      );
+    }
+    await saveEnvironmentSnapshots(db as never, 3, [
+      ...origins.slice(0, 3).map((origin) => ({ ...server, origin, appVersion: '2.3.0+main+1a2b3c4d' })),
+      { ...server, origin: origins[3], appVersion: '2.3.0+main+1a2b3c4d', runtime: '.NET 9.0.0' },
+    ]);
+    await saveEnvironmentSnapshots(db as never, 4, [
+      ...origins.slice(0, 3).map((origin) => ({ ...server, origin, appVersion: '2.3.0+main+5e6f7a8b' })),
+      { ...server, origin: origins[3], appVersion: '2.3.0+main+5e6f7a8b', runtime: '.NET 10.0.0' },
+    ]);
+    expect(serverMarkerChanges(cutLabel(origins))).toBe('cut');
+    await storedMarker(2, cutLabel(origins), { description: 'Environment change: server' });
+    await storedMarker(4, cutLabel(origins), { description: 'Environment change: server' });
+
+    expect(await removeSupersededAutoMarkers(db)).toBe(1);
+    expect((await labels()).map(([runId]) => runId)).toEqual([4]);
+  });
+
+  test('reads a server marker label as build-only, cut or another change', () => {
+    expect(serverMarkerChanges('Server: App version · http://app 2.3.0+main+1a2b3c4d → 2.3.0+main+5e6f7a8b')).toBe(
+      'build-only',
+    );
+    expect(serverMarkerChanges('Server: App version · http://app 2.3.0 → 2.4.0')).toBe('other');
+    expect(serverMarkerChanges('Server: Time zone · http://app UTC → Europe/Paris')).toBe('other');
+    expect(serverMarkerChanges('Runner: App version · http://app 1.0+a → 1.0+b')).toBe('other');
+    expect(serverMarkerChanges('Server: App version · http://app → 1.0+b')).toBe('other');
+  });
+
+  test('runs once per instance', async () => {
+    await seedRun(1, { startTime: at(60), branch: 'main', reporterVersion: '0.6.0' });
+    await seedRun(2, { startTime: at(40), branch: 'main', reporterVersion: '0.6.0' });
+    await storedMarker(2, 'Reporter 0.7.0 → 0.6.0');
+    expect(await removeSupersededAutoMarkersOnce(db)).toBe(1);
+    await storedMarker(2, 'Reporter 0.7.0 → 0.6.0');
+    expect(await removeSupersededAutoMarkersOnce(db)).toBeNull();
+    expect(await labels()).toHaveLength(1);
   });
 });
 
