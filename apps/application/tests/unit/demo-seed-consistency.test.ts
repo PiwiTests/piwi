@@ -59,6 +59,11 @@ import {
   DEMO_TEST_MANAGEMENT_PROJECT_KEY,
   DEMO_UNKNOWN_TEST_CASE_KEY,
 } from '#shared/demo/demo-test-management.mjs';
+import { joinStepsToActions } from '#shared/step-action-join';
+import { parseTraceTexts, traceFileRank } from '~~/server/utils/trace-events';
+import { buildTimelineTraceActions, parseNetworkTexts, parseStacksTexts } from '~~/server/utils/trace-insights';
+import { buildTraceModel } from '~~/server/utils/trace-model';
+import { parseZipSync } from '../utils/zip';
 
 // Root of the Nuxt app (tests/unit/ -> ../..).
 const rootDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
@@ -957,6 +962,38 @@ describe('media wiring', () => {
     ]);
     expect(rows[0]!.test_run_id).toBe(rows[1]!.test_run_id);
     expect(rows[0]!.test_case_id).toBe(rows[1]!.test_case_id);
+  });
+
+  test("the Pay timeout story's steps each join an action of its trace, which ends on the same test timeout", () => {
+    const [row] = q(`
+      select trc.steps, trc.error from files f join test_runs_cases trc on trc.id = f.test_runs_case_id
+      where f.path = 'demo/traces/checkout-pay-timeout.zip'
+    `);
+    expect(row, 'the execution holding the trace').toBeTruthy();
+    const entries = parseZipSync(readFileSync(`${rootDir}/public/demo/traces/checkout-pay-timeout.zip`));
+    const texts = (suffix: string) =>
+      entries
+        .filter((e) => !e.name.includes('/') && e.name.endsWith(suffix))
+        .sort((a, b) => traceFileRank(a.name) - traceFileRank(b.name))
+        .map((e) => e.data.toString('utf8'));
+    const parsed = parseTraceTexts(texts('.trace'));
+    const stacks = parseStacksTexts(texts('.stacks'));
+    const model = buildTraceModel(parsed, {
+      network: parseNetworkTexts(texts('.network')),
+      stacks,
+      embedsSources: true,
+    });
+    const actions = buildTimelineTraceActions(parsed, stacks, model, {
+      knownTestFilePath: 'tests/checkout/checkout.spec.ts',
+    });
+    const steps = JSON.parse(row!.steps as string) as Array<{ title: string; subtitle?: string }>;
+    expect(steps.length).toBeGreaterThan(1);
+    const joined = joinStepsToActions(steps, actions);
+    steps.forEach((step, i) => {
+      expect(joined[i], `${step.title} ${step.subtitle ?? ''}`).not.toBeNull();
+    });
+    expect(String(row!.error).split('\n')[0]).toBe('Test timeout of 30000ms exceeded.');
+    expect(texts('.trace').join('\n')).toContain('Test timeout of 30000ms exceeded.');
   });
 
   test('the visual diff overlay references a baseline that is a real passing execution', () => {

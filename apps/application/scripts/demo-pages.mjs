@@ -132,8 +132,8 @@ export function addressFormPage() {
 // ── Checkout (project 1, story C1 "checkout-pay-timeout" / C2 "checkout-email-renamed") ──
 
 /**
- * The interactive checkout form. `pending` wires the Pay button to a
- * `/api/quote` fetch that the recording server holds open forever, so the
+ * The interactive checkout form. `pending` wires the disabled "Pay now" button
+ * to a `/api/quote` fetch that the recording server holds open forever, so the
  * button never becomes enabled — a real, reproducible `locator.click` timeout.
  * `contactRestructured` swaps the labeled email field for the combobox +
  * aria-labeled input shape from the "renamed label" story.
@@ -191,7 +191,7 @@ export function checkoutFormPage({
       <input id="expiry" value="12/30">
       <label for="cvv">CVV</label>
       <input id="cvv" value="123">
-      <button class="primary" id="pay" ${pending ? 'disabled' : ''} style="margin-top:18px;width:100%">${pending ? 'Confirming total…' : 'Pay'}</button>
+      <button class="primary" id="pay" ${pending ? 'disabled' : ''} style="margin-top:18px;width:100%">${pending ? 'Pay now' : 'Pay'}</button>
       ${pending ? '<p class="hint">Calculating your order total…</p>' : ''}
       ${declinesExpiredCard ? '<p id="card-error" role="alert" class="card-error" hidden>Your card has expired</p>' : ''}
     </div>

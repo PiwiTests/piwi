@@ -15,7 +15,7 @@ trace has one, passing ones included: Playwright keeps a trace with `trace: 'on'
 `'on-first-retry'` (see [the reporter's configuration](/guide/reporter#basic-configuration)).
 
 <figure>
-  <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page after the click with its disabled Confirming total button, and the details of the click, open on its call and its timeout">
+  <img src="/screenshots/trace-view.png" alt="The trace view of a failing checkout test: the time axis with the page's screencast, the action list with the failing click selected, the page at the click with its disabled Pay now button, and the details of the click, open on its call and its timeout">
   <figcaption>The trace view opens on the action that failed the test: the page after it, and the call that timed out.</figcaption>
 </figure>
 

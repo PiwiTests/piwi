@@ -1337,14 +1337,14 @@ async function checkDemoFlows(page) {
   const selectedAction = page.getByRole('treeitem', { selected: true });
   await selectedAction.waitFor({ timeout: 60000 }).catch(() => {});
   check(
-    (await selectedAction.textContent().catch(() => ''))?.includes('Confirming total') === true,
+    (await selectedAction.textContent().catch(() => ''))?.includes("name: 'Pay' }") === true,
     'the trace view opens on the action that failed the test',
   );
   check(
     await page
       .locator('[data-shot="trace-action-page"] iframe')
       .contentFrame()
-      .getByRole('button', { name: 'Confirming total' })
+      .getByRole('button', { name: 'Pay now' })
       .waitFor({ timeout: 60000 })
       .then(() => true)
       .catch(() => false),
