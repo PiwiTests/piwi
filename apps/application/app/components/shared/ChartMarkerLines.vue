@@ -82,7 +82,8 @@ function open(markers: MarkerInfo[]) {
       :data-marker-count="line.markers.length"
       data-testid="chart-marker"
       @click="open(line.markers)"
-      @keydown.enter="open(line.markers)"
+      @keydown.enter.prevent="open(line.markers)"
+      @keydown.space.prevent="open(line.markers)"
       @mouseenter="show($event, line.markers)"
       @mousemove="move($event)"
       @mouseleave="hide()"
@@ -118,16 +119,16 @@ function open(markers: MarkerInfo[]) {
           :cx="line.x"
           :cy="0"
           :r="isHovered(line.markers) ? 8 : 7"
-          :fill="line.color"
-          stroke="#fff"
-          stroke-width="1.5"
+          fill="#fff"
+          :stroke="line.color"
+          stroke-width="2"
         />
         <text
           :x="line.x"
           :y="0"
           text-anchor="middle"
           dominant-baseline="central"
-          fill="#fff"
+          fill="#1f2937"
           class="text-[9px] font-semibold tabular-nums pointer-events-none"
         >
           {{ line.markers.length > 9 ? '9+' : line.markers.length }}

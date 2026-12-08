@@ -17,6 +17,15 @@ const props = defineProps<{
 const LISTED = 6;
 
 const single = computed(() => (props.markers?.length === 1 ? props.markers[0]! : null));
+
+/** The tooltip's top: raised so all of it stays on screen, however many markers it lists. */
+const tooltip = ref<HTMLElement | null>(null);
+const { height } = useElementSize(tooltip, undefined, { box: 'border-box' });
+const top = computed(() =>
+  typeof window === 'undefined'
+    ? props.pos.y
+    : Math.max(8, Math.min(props.pos.y, window.innerHeight - height.value - 8)),
+);
 const listed = computed(() => props.markers?.slice(0, LISTED) ?? []);
 const more = computed(() => Math.max(0, (props.markers?.length ?? 0) - LISTED));
 </script>
@@ -24,10 +33,11 @@ const more = computed(() => Math.max(0, (props.markers?.length ?? 0) - LISTED));
 <template>
   <div
     v-if="markers?.length"
+    ref="tooltip"
     role="tooltip"
     data-testid="chart-marker-tooltip"
     class="fixed z-50 pointer-events-none w-max max-w-[280px] bg-default rounded-lg shadow-lg ring ring-default"
-    :style="{ left: `${pos.x}px`, top: `${pos.y}px` }"
+    :style="{ left: `${pos.x}px`, top: `${top}px` }"
   >
     <div v-if="single" class="p-3 space-y-1.5 text-sm">
       <MarkerBadge :marker="single" category-only size="sm" />

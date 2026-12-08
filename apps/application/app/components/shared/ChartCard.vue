@@ -46,6 +46,11 @@ const props = withDefaults(
 );
 
 const autoMarkerCount = provideAutoMarkerCounts();
+// Once shown, the switch stays while a chart reloads and redraws its markers.
+const offerAutoMarkers = ref(false);
+watchEffect(() => {
+  if (autoMarkerCount.value > 0) offerAutoMarkers.value = true;
+});
 const hideAutoMarkers = useHideAutoMarkers();
 const showAutoMarkers = computed({
   get: () => !hideAutoMarkers.value,
@@ -115,15 +120,15 @@ const exportItems = computed(() => [
     </template>
     <template #actions>
       <ChartLegend v-if="legend?.length && !embedded" :items="legend" />
+      <slot name="actions" />
       <USwitch
-        v-if="autoMarkerCount > 0"
+        v-if="offerAutoMarkers"
         v-model="showAutoMarkers"
         size="xs"
         label="Auto markers"
         title="Draw the automatic markers (Playwright, reporter and environment changes) on the charts; kept in this browser"
         data-testid="auto-markers-switch"
       />
-      <slot name="actions" />
       <UDropdownMenu v-if="exportItems[0]!.length > 0" :items="exportItems" :content="{ align: 'end' }">
         <UButton
           icon="i-lucide-ellipsis-vertical"

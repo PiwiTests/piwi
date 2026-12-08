@@ -23,12 +23,25 @@ describe('groupMarkersByPosition', () => {
     ]);
   });
 
-  test("measures the gap from a line's first marker, so a long run of markers splits", () => {
+  test('measures the gap from where the line before is drawn, so a long run of markers splits', () => {
     const groups = groupMarkersByPosition(at(0, 10, 20, 30));
-    expect(groups.map((group) => group.markers)).toEqual([
-      ['m0', 'm1'],
-      ['m2', 'm3'],
+    expect(groups).toEqual([
+      { markers: ['m0', 'm1', 'm2'], x: 10 },
+      { markers: ['m3'], x: 30 },
     ]);
+  });
+
+  test('draws two lines at least the gap apart, wherever the markers fall', () => {
+    expect(groupMarkersByPosition(at(0, 15, 16))).toEqual([{ markers: ['m0', 'm1', 'm2'], x: 31 / 3 }]);
+    let seed = 7;
+    const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+    for (let round = 0; round < 50; round++) {
+      const xs = Array.from({ length: 12 }, () => Math.round(random() * 300 * 10) / 10);
+      const lines = groupMarkersByPosition(at(...xs)).map((group) => group.x);
+      for (let i = 1; i < lines.length; i++)
+        expect(lines[i]! - lines[i - 1]!).toBeGreaterThanOrEqual(MARKER_GROUP_GAP_PX);
+      expect(lines.length).toBeGreaterThan(0);
+    }
   });
 
   test('keeps two markers exactly one gap apart on separate lines', () => {

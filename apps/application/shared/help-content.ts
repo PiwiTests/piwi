@@ -413,7 +413,7 @@ export const HELP_TOPICS = {
   },
   'project.timeline': {
     title: 'Timeline markers',
-    text: 'Dated events — deploys, config changes, infra migrations, incidents — overlaid as vertical lines on the trend charts, so you can tell whether a change moved your results or performance. Markers can be scoped to one of the project’s environments, and a deploy marker can name the commit it deployed; some are added automatically when the Playwright or reporter version, the runner, a browser or a server under test changes between runs of one branch and environment, and when a run is flagged as an environment incident. The charts’ Auto markers switch hides those in this browser; markers close together share one line.',
+    text: 'Dated events — deploys, config changes, infra migrations, incidents — drawn as vertical lines on the trend charts, so you can tell whether a change moved your results or performance.\n\n- **Environment** — a marker can be scoped to one of the project’s environments, and a deploy marker can name the commit it deployed\n- **Automatic markers** — added when the Playwright or reporter version, the runner, a browser or a server under test changes between runs of one branch and environment, and when a run is flagged as an environment incident; the charts’ **Auto markers** switch hides them in this browser\n- **Close together** — markers too close to tell apart share one line, which lists them on hover',
     doc: 'features/timeline-markers',
     envVars: ['PIWI_AUTO_MARKERS'],
   },

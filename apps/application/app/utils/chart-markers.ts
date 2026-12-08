@@ -13,25 +13,23 @@ export interface MarkerGroup<T> {
 }
 
 /**
- * The marker lines of a chart: the markers sorted by x, each line holding the markers less than `gap` px from its
- * first one, drawn at their mean x.
+ * The marker lines of a chart: the markers sorted by x, each joining the line before it when less than `gap` px from
+ * where that line is drawn, the mean x of its markers. Two drawn lines are always at least `gap` px apart.
  */
 export function groupMarkersByPosition<T>(
   positioned: ReadonlyArray<{ marker: T; x: number }>,
   gap = MARKER_GROUP_GAP_PX,
 ): MarkerGroup<T>[] {
-  const groups: Array<{ first: number; xs: number[]; markers: T[] }> = [];
+  const groups: Array<{ sum: number; markers: T[]; x: number }> = [];
   for (const { marker, x } of [...positioned].sort((a, b) => a.x - b.x)) {
     const last = groups[groups.length - 1];
-    if (last && x - last.first < gap) {
-      last.xs.push(x);
+    if (last && x - last.x < gap) {
+      last.sum += x;
       last.markers.push(marker);
+      last.x = last.sum / last.markers.length;
     } else {
-      groups.push({ first: x, xs: [x], markers: [marker] });
+      groups.push({ sum: x, markers: [marker], x });
     }
   }
-  return groups.map((group) => ({
-    markers: group.markers,
-    x: group.xs.reduce((sum, x) => sum + x, 0) / group.xs.length,
-  }));
+  return groups.map(({ markers, x }) => ({ markers, x }));
 }

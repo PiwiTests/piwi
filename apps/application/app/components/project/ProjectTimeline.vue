@@ -68,7 +68,9 @@ async function backToList() {
   if (first) document.getElementById(`marker-${first.id}`)?.scrollIntoView({ block: 'nearest' });
 }
 
+// A saved marker is always listed: saving shows every source.
 function onSaved(id: number) {
+  sourceFilter.value = 'all';
   highlightIds.value = [id];
   emit('changed');
   backToList();

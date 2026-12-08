@@ -5,6 +5,13 @@ import { waitForHydration } from './utils';
 
 const HOUR = 3_600_000;
 
+/** Delete the test project an earlier attempt left, so a retried group starts with no runs and no markers. */
+async function removeProject(request: APIRequestContext, name: string) {
+  const { items } = await (await request.get('/api/projects')).json();
+  const stale = items.find((project: { name: string }) => project.name === name);
+  if (stale) expect((await request.delete(`/api/projects/${stale.id}`)).ok()).toBeTruthy();
+}
+
 /** Submit a one-test run started `hoursAgo` hours ago; returns the project id. */
 async function submitRun(request: APIRequestContext, hoursAgo: number): Promise<number> {
   const response = await request.post('/api/test-runs/submit', {
@@ -29,6 +36,7 @@ test.describe.serial('Timeline markers', () => {
   let projectId: number;
 
   test.beforeAll(async ({ request }) => {
+    await removeProject(request, PROJECT.MARKERS_PANEL);
     await submitRun(request, 3);
     projectId = await submitRun(request, 0);
     const created = await request.post(`/api/projects/${projectId}/markers`, {
@@ -129,6 +137,7 @@ test.describe.serial('Timeline markers drawn close together, and the automatic o
   }
 
   test.beforeAll(async ({ request }) => {
+    await removeProject(request, PROJECT.MARKERS_GROUPED);
     await submitVersionedRun(request, 5, '1.50.0');
     projectId = await submitVersionedRun(request, 1, '1.51.0');
     for (const [label, minutesAgo] of [
