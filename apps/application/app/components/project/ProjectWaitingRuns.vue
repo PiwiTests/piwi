@@ -28,9 +28,9 @@ const shownRows = computed(() => (showAll.value ? props.rows : props.rows.slice(
           <span class="text-xs text-muted">
             <template v-if="row.facts"> · {{ row.facts }}</template>
             · {{ row.kind === 'dispatch' ? 'dispatched' : 'sent' }}
+            <!-- Relative to the browser's clock, so the server renders none of it. -->
             <ClientOnly>
               <span :title="prettyDateFormat(row.at)">{{ formatRelativeTime(row.at) }}</span>
-              <template #fallback>{{ formatRelativeTime(row.at) }}</template>
             </ClientOnly>
             <template v-if="row.by"> by {{ row.by }}</template>
             <template v-if="row.kind === 'request'"> · only you see it</template>

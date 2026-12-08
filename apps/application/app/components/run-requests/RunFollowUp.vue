@@ -27,9 +27,9 @@ const causesTitle = computed(() => props.followUp.causes.join(' '));
 <template>
   <span v-if="line" class="text-xs text-muted" data-testid="ci-rerun-last-dispatch">
     {{ line }}{{ followUp.tests ? ` of ${testCount(followUp.tests)}` : '' }}, dispatched to {{ followUp.target }}
+    <!-- Relative to the browser's clock, so the server renders none of it, here and below. -->
     <ClientOnly>
       <span :title="prettyDateFormat(followUp.at)">{{ formatRelativeTime(followUp.at) }}</span>
-      <template #fallback>{{ formatRelativeTime(followUp.at) }}</template>
     </ClientOnly>
     <template v-if="followUp.by"> by {{ followUp.by }}</template>
     <template v-if="ciLink">
@@ -60,7 +60,6 @@ const causesTitle = computed(() => props.followUp.causes.join(' '));
         · sent
         <ClientOnly>
           <span :title="prettyDateFormat(followUp.at)">{{ formatRelativeTime(followUp.at) }}</span>
-          <template #fallback>{{ formatRelativeTime(followUp.at) }}</template>
         </ClientOnly>
         <template v-if="followUp.by"> by {{ followUp.by }}</template>
       </template>
