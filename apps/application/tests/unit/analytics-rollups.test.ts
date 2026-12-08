@@ -610,6 +610,32 @@ describe('the details and the origin of a cell', () => {
     expect(other.runs).toBe(4);
   });
 
+  test('a finished run recomputes its whole day while the day keeps a row from before the origin was kept', async () => {
+    await seedRun({ daysAgo: 1, metadata: { ci: { provider: 'github' } } });
+    await seedRun({ daysAgo: 1, status: 'failed', passedTests: 0, failedTests: 10 });
+    const day = dayKey(Date.now() - 1 * DAY_MS);
+    await db.delete(schema.analyticsDailyRollups);
+    await db.insert(schema.analyticsDailyRollups).values({
+      projectId: 1,
+      day,
+      environment: '',
+      branch: '',
+      fullRun: 1,
+      origin: '',
+      part: 'retained',
+      runs: 2,
+      passedRuns: 1,
+    });
+
+    const ci = await seedRun({ daysAgo: 1, metadata: { ci: { provider: 'github' } } });
+    await rollups.upsertDailyRollup(db as any, ci);
+    const rows = await db.select().from(schema.analyticsDailyRollups);
+    expect(rows.map((r) => [r.origin, r.runs]).sort()).toEqual([
+      ['ci', 2],
+      ['local', 1],
+    ]);
+  });
+
   test('the scope reads each project’s CI runs when it has any, else all of its runs', async () => {
     await seedRun({ daysAgo: 1, metadata: { ci: { provider: 'github' } } });
     await seedRun({ daysAgo: 1, status: 'failed', passedTests: 0, failedTests: 10 });

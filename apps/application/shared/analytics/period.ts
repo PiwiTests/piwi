@@ -95,6 +95,15 @@ export function resolvePeriod(spec: PeriodSpec, ctx: ResolveContext): ResolvedPe
   return { ...resolved, from, to: to.getTime() > from.getTime() ? to : new Date(from.getTime() + DAY_MS) };
 }
 
+/**
+ * The instant a date range ending on `lastDay` stops reading runs: the UTC midnight nearest the zone's midnight
+ * after it, as `resolvePeriod` ends a range. Ahead of UTC it is later than the zone's midnight.
+ */
+export function rangeEndInstant(lastDay: string, timeZone: string): number | null {
+  const end = zonedMidnight(addDays(lastDay, 1), timeZone);
+  return end ? nearestUtcMidnight(end).getTime() : null;
+}
+
 /** The UTC midnight nearest an instant: a zone's midnight moves to the start of the UTC day it mostly covers. */
 function nearestUtcMidnight(instant: Date): Date {
   return new Date(Math.round(instant.getTime() / DAY_MS) * DAY_MS);

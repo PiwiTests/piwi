@@ -620,8 +620,9 @@ export async function recomputeRollupCells(
 /**
  * The ingest hook: recompute the retained row of the cell a run belongs to
  * (its project, day, environment, branch and run kind), from that cell's runs
- * alone. A no-op for a run that does not exist; a lab or unfinished run leaves
- * its cell exactly as the other runs make it.
+ * alone, or the whole day when it still holds a row without an origin. A no-op
+ * for a run that does not exist; a lab or unfinished run leaves its cell exactly
+ * as the other runs make it.
  */
 export async function upsertDailyRollup(db: DrizzleDB, runId: number): Promise<void> {
   const [run] = await db
@@ -637,7 +638,20 @@ export async function upsertDailyRollup(db: DrizzleDB, runId: number): Promise<v
     .where(eq(testRuns.id, runId));
   if (!run) return;
   const cell = cellKeyOfRun(run);
-  await recomputeRetainedRange(db, run.projectId, cell.day, nextDay(cell.day), cell);
+  // A row stored before the origin was part of the key holds every run of its day: the whole day is recomputed.
+  const [legacy] = await db
+    .select({ id: analyticsDailyRollups.id })
+    .from(analyticsDailyRollups)
+    .where(
+      and(
+        eq(analyticsDailyRollups.projectId, run.projectId),
+        eq(analyticsDailyRollups.day, cell.day),
+        eq(analyticsDailyRollups.part, 'retained'),
+        eq(analyticsDailyRollups.origin, ''),
+      ),
+    )
+    .limit(1);
+  await recomputeRetainedRange(db, run.projectId, cell.day, nextDay(cell.day), legacy ? undefined : cell);
 }
 
 /**

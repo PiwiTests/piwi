@@ -190,6 +190,34 @@ describe('report schedules', () => {
     });
   });
 
+  test('pausing a schedule drops a stored channel that takes no reports', async () => {
+    await db
+      .insert(schema.notificationChannels)
+      .values({ id: 5, name: 'This browser', type: 'browser', config: {}, userId: null });
+    const view = await createWeekly();
+    await db
+      .update(schema.reportSchedules)
+      .set({ channelIds: [1, 5, 99] })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const ctx = {
+      actor: admin,
+      channels: await channels(),
+      access: 'all' as const,
+      shareAccess: 'all' as const,
+      timeZone: 'UTC',
+      now: NOW,
+    };
+    const paused = await reports.updateReportSchedule(
+      db as any,
+      view.id,
+      reports.parseScheduleBody(reports.reportSchedulePatchSchema, { active: false }),
+      ctx,
+    );
+    expect(paused.active).toBe(false);
+    expect(paused.channels.map((c) => c.id)).toEqual([1]);
+    await db.delete(schema.notificationChannels).where(eq(schema.notificationChannels.id, 5));
+  });
+
   test('a partial update keeps the scope and the comparison it does not name', async () => {
     // `.partial()` keeps a field's `.default()`: the PATCH schema must not bring `scope` or `comparison` back.
     expect(reports.reportSchedulePatchSchema.parse({ active: false })).toEqual({ active: false });
@@ -252,6 +280,26 @@ describe('report schedules', () => {
     expect(new Date(after!.nextRunAt!).toISOString()).toBe('2026-09-28T08:00:00.000Z');
     await reports.runReportSchedule(db as any, after!, { ...ctx, access: 'all', runAt });
     expect(await db.select().from(schema.notificationDeliveries)).toHaveLength(2);
+  });
+
+  test('ahead of UTC, a firing waits until the last UTC day of its period has ended', async () => {
+    const view = await createWeekly();
+    // Monday 08:00 in Tokyo is Sunday 23:00 UTC: the week reported reads runs until Monday 00:00 UTC.
+    const runAt = Date.parse('2026-09-20T23:00:00Z');
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(runAt) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const ctx = { timeZone: 'Asia/Tokyo', deliver: false, accessFor: async () => 'all' as const };
+    const weekEnd = Date.parse('2026-09-21T00:00:00Z');
+    expect(await reports.sweepReportSchedules(db as any, { ...ctx, now: weekEnd - 1 })).toEqual({
+      fired: 0,
+      failed: 0,
+    });
+    expect(await db.select().from(schema.reportSnapshots)).toHaveLength(0);
+    expect(await reports.sweepReportSchedules(db as any, { ...ctx, now: weekEnd })).toEqual({ fired: 1, failed: 0 });
+    const [snapshot] = await db.select().from(schema.reportSnapshots);
+    expect(new Date(snapshot!.periodTo).toISOString()).toBe('2026-09-21T00:00:00.000Z');
   });
 
   test('a failed firing is recorded and runs once more, for the same period, after the retry delay', async () => {

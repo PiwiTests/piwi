@@ -40,7 +40,7 @@ import {
   type DashboardDefinition,
 } from '../analytics/dashboards';
 import { DashboardError, loadDashboardDefinition, type DashboardActor } from './dashboards';
-import type { ComparisonSpec } from '../analytics/period';
+import { rangeEndInstant, type ComparisonSpec } from '../analytics/period';
 import { collectReportBundle, type ReportDashboard } from '../reports/collect';
 import { makeFormatter } from '../reports/format';
 import { assertDashboardScope, ReportRequestError } from '../reports/request';
@@ -674,7 +674,13 @@ export async function updateReportSchedule(
     throw new ReportScheduleError(400, 'Pick a dashboard for this schedule: its saved dashboard was deleted');
   const dashboard = await scheduleDashboard(db, ref, ctx.actor, global);
   const filters = patch.scope ? scheduleFilters(patch.scope) : ((row.scope as Partial<AnalyticsScope> | null) ?? {});
-  const channelIds = patch.channelIds ? [...new Set(patch.channelIds)] : ((row.channelIds as number[] | null) ?? []);
+  // A stored channel that was deleted, or that no longer takes reports, leaves the schedule at its next edit.
+  const channelIds = patch.channelIds
+    ? [...new Set(patch.channelIds)]
+    : ((row.channelIds as number[] | null) ?? []).filter((id) => {
+        const channel = ctx.channels.find((c) => c.id === id);
+        return channel !== undefined && isReportChannelType(channel.type);
+      });
   const includeShareLink = patch.includeShareLink ?? row.includeShareLink;
   // Pausing or muting a schedule whose owner lost the right to share it stays possible: its firings send no link.
   const sharingChanged =
@@ -1099,6 +1105,9 @@ export async function sweepReportSchedules(
     const runAt = retry
       ? new Date(schedule.pendingRunAt!)
       : latestDueRun(timing, new Date(schedule.nextRunAt!).getTime(), now, ctx.timeZone);
+    // A firing waits until the last UTC day of its period has ended, so no run of the period comes after the report.
+    const periodEnd = rangeEndInstant(periodFor(timing, runAt.getTime(), ctx.timeZone).to, ctx.timeZone);
+    if (periodEnd !== null && periodEnd > now) return;
     // Claim the firing: another instance, or a sweep after a crash, sees it due again only after the retry delay.
     const claimed = await db
       .update(reportSchedules)

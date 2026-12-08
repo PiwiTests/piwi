@@ -78,7 +78,8 @@ reports** page starts an empty one. A Contributor or above on the project, or an
 </figure>
 
 - **When**: daily, weekly, every other week or monthly, at a time in the instance time zone (UTC when
-  that setting follows each browser).
+  that setting follows each browser). A report waits for the last UTC day of its period to end, so in
+  a zone ahead of UTC it can arrive a few hours after that time.
 - **Which period**: the whole days since the previous report, so a weekly Monday schedule reports on
   Monday to Sunday; the first one covers the days since you created it. A period with no run is still
   sent, because a stopped pipeline is news.
