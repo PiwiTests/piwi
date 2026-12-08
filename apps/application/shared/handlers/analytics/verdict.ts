@@ -10,6 +10,7 @@ import { computeMetricValues } from './metric-values';
 const VERDICT_METRICS = [
   'runs',
   'test-pass-rate',
+  'run-success-rate',
   'failure-causes-fixed',
   'failure-causes-opened',
   'open-failure-causes',
@@ -43,6 +44,7 @@ export async function getAnalyticsVerdict(
     previousPassRate,
     passRateDelta:
       passRate !== null && previousPassRate !== null ? Math.round((passRate - previousPassRate) * 10) / 10 : null,
+    runSuccessRate: current.get('run-success-rate') ?? null,
     fixed: current.get('failure-causes-fixed') ?? 0,
     opened: current.get('failure-causes-opened') ?? 0,
     open: current.get('open-failure-causes') ?? 0,

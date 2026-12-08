@@ -1,12 +1,6 @@
 import { getMetric, type MetricId } from '#shared/analytics/metrics';
 import type { ProjectTargetVerdict } from '#shared/analytics/targets';
-import type {
-  AnalyticsHandbacks,
-  AnalyticsListItem,
-  AnalyticsProgress,
-  AnalyticsRisks,
-  VerdictFacts,
-} from '#shared/analytics/types';
+import type { AnalyticsHandbacks, AnalyticsListItem, AnalyticsProgress, VerdictFacts } from '#shared/analytics/types';
 import {
   targetGapValue,
   writeInsight,
@@ -14,7 +8,7 @@ import {
   type InsightPhrasebook,
 } from '#shared/analytics/insight-rules';
 import type { GapClass } from '#shared/handlers/scenario-gaps';
-import { passRateDirection } from './verdict';
+import { passRateDirection, runSuccessGap } from './verdict';
 import type { ValueFormatter } from './format';
 import type { HandbackLine, ReportSentences, ReportTypography } from './sentences';
 
@@ -70,6 +64,47 @@ const METRIC_LABELS: Record<MetricId, [label: string, definition: string]> = {
   'average-p90-test-duration': [
     'Durée p90 moyenne des tests',
     'Somme du 90e centile des durées de test de chaque exécution, divisée par le nombre d’exécutions.',
+  ],
+  'p95-test-duration': [
+    'Durée p95 moyenne des tests',
+    'Somme du 95e centile des durées de test de chaque exécution, divisée par le nombre d’exécutions qui en ont un.',
+  ],
+  'first-attempt-pass-rate': [
+    'Taux de réussite au premier essai',
+    'Tests réussis à leur première tentative divisés par tests réussis ou en échec : une réussite après une nouvelle tentative compte comme un échec, comme sans nouvelles tentatives.',
+  ],
+  'retry-minutes': [
+    'Minutes de nouvelles tentatives',
+    'Minutes passées à exécuter des nouvelles tentatives, quel que soit leur résultat.',
+  ],
+  'failed-tests': [
+    'Tests en échec',
+    'Tests dont la dernière tentative a échoué ou dépassé son délai, sommés sur les exécutions de la période.',
+  ],
+  'timed-out-tests': [
+    'Tests en dépassement de délai',
+    'Tests dont la dernière tentative a dépassé son délai, sommés sur les exécutions de la période : une partie des tests en échec.',
+  ],
+  'skipped-tests': ['Tests ignorés', 'Tests ignorés, `test.fixme()` compris, sommés sur les exécutions de la période.'],
+  'fixme-tests': [
+    'Tests fixme',
+    'Tests ignorés par `test.fixme()`, sommés sur les exécutions de la période : une partie des tests ignorés.',
+  ],
+  'expected-fail-tests': [
+    'Tests censés échouer',
+    'Tests marqués `test.fail()`, sommés sur les exécutions de la période.',
+  ],
+  'did-not-run-tests': [
+    'Tests non exécutés',
+    'Tests jamais démarrés (l’exécution s’est arrêtée à son maximum d’échecs ou à son délai global, a été interrompue, ou un test dont ils dépendent a échoué), sommés sur les exécutions de la période.',
+  ],
+  'incident-runs': [
+    'Exécutions en incident',
+    'Exécutions signalées comme incident d’environnement : leurs échecs venaient de l’environnement testé hors service, pas des tests ni du code.',
+  ],
+  'runs-with-run-errors': [
+    'Exécutions avec erreurs d’exécution',
+    'Exécutions où Playwright a signalé une erreur hors de tout test : dans la configuration globale, un fichier de spec qui ne s’est pas chargé ou l’arrêt d’un worker.',
   ],
   'open-failure-causes': [
     'Groupes d’échecs ouverts',
@@ -149,11 +184,15 @@ const TITLES: Record<string, string> = {
   'The state of the projects in scope, against the comparison period.':
     'L’état des projets couverts, par rapport à la période de comparaison.',
   'Movement over the period.': 'L’évolution sur la période.',
-  'Fixes, triage and the risks still open.': 'Correctifs, tri et risques encore ouverts.',
+  'Fixes, triage, quarantine and auto-heal.': 'Correctifs, tri, quarantaine et réparation automatique.',
   'What is costing the most time and attention.': 'Ce qui coûte le plus de temps et d’attention.',
-  'Regressions, CI time, combined coverage and the tests that moved over the period.':
-    'Régressions, temps de CI, couverture combinée et tests qui ont évolué sur la période.',
-  'Environments, browsers and shared endpoints.': 'Environnements, navigateurs et endpoints partagés.',
+  'Regressions, CI time, the failure mix, the slowest tests, combined coverage and the tests that moved over the period.':
+    'Régressions, temps de CI, répartition des échecs, tests les plus lents, couverture combinée et tests qui ont évolué sur la période.',
+  'Retries, timeouts and parked tests': 'Relances, délais dépassés et tests mis de côté',
+  'Failures by error type': 'Échecs par type d’erreur',
+  'p95 test duration': 'Durée p95 des tests',
+  'Environments, projects day by day, browsers and shared endpoints.':
+    'Environnements, projets jour par jour, navigateurs et endpoints partagés.',
   'The state of every project right now.': 'L’état de chaque projet en ce moment.',
   'What is costing you the most time and attention.': 'Ce qui vous coûte le plus de temps et d’attention.',
   'Movement over the selected period.': 'L’évolution sur la période choisie.',
@@ -165,7 +204,6 @@ const TITLES: Record<string, string> = {
   'Fixes and triage': 'Correctifs et tri',
   'Hand-back outcomes': 'Devenir des propositions',
   Insights: 'Constats',
-  Risks: 'Risques',
   'Portfolio health': 'Santé du portefeuille',
   'Pass rate heatmap': 'Carte de chaleur du taux de réussite',
   'Failure clusters': 'Groupes d’échecs',
@@ -179,7 +217,9 @@ const TITLES: Record<string, string> = {
   'Failed attempts': 'Tentatives en échec',
   Endpoint: 'Endpoint',
   Errors: 'Erreurs',
-  'Status flips': 'Changements de statut',
+  'Runs flaked': 'Exécutions instables',
+  'Worst class': 'Classe la plus grave',
+  'Open gaps': 'Lacunes ouvertes',
   Age: 'Âge',
   'Failure cluster': 'Groupe d’échecs',
   'Scenario gaps': 'Lacunes de scénario',
@@ -206,6 +246,7 @@ const TITLES: Record<string, string> = {
   'Became flaky': 'Devenus instables',
   'Stopped being flaky': 'Redevenus stables',
   'Got slower': 'Plus lents',
+  'p95 got slower': 'p95 plus lent',
   'Got faster': 'Plus rapides',
   Owner: 'Responsable',
   Unowned: 'Sans responsable',
@@ -221,23 +262,13 @@ const TITLES: Record<string, string> = {
   // Widget titles of the registry, for the dashboards people build
   List: 'Liste',
   Metric: 'Indicateur',
-  Narrative: 'Récit',
   Note: 'Note',
-  'Performance trend': 'Tendance des performances',
-  'Selection health': 'Santé des sélections',
-  'Slowest tests': 'Tests les plus lents',
-  'Spec health': 'Santé des fichiers de test',
-  'Timeout opportunities': 'Délais d’expiration à réduire',
   // Table columns
   Name: 'Nom',
   Date: 'Date',
   Test: 'Test',
   Change: 'Évolution',
-  Average: 'Moyenne',
   Timeout: 'Délai d’expiration',
-  Suggested: 'Suggéré',
-  Selection: 'Sélection',
-  Warnings: 'Avertissements',
   Flaky: 'Instables',
   // The dimensions a metric is broken down by
   Project: 'Projet',
@@ -252,7 +283,6 @@ const TITLES: Record<string, string> = {
   'Error type': 'Type d’erreur',
   'Failure cluster status': 'Statut du groupe d’échecs',
   Assignee: 'Attribuée à',
-  'Gap class': 'Classe de lacune',
   // The groups of a breakdown that Piwi names (the others are names from the data)
   Other: 'Autres',
   None: 'Aucun',
@@ -320,6 +350,17 @@ function verdict(facts: VerdictFacts, f: ValueFormatter): string {
     first = `Le taux de réussite ${where} est de ${rate}${fixed}.`;
   }
   const rest: string[] = [];
+  const gap = runSuccessGap(facts);
+  const runRate = facts.runSuccessRate === null ? '' : f.value(facts.runSuccessRate, 'percent', 1);
+  if (gap === 'lower') {
+    rest.push(
+      `Seules ${runRate} des exécutions ont entièrement réussi${NBSP}: une exécution échoue dès qu’un de ses tests échoue, et quelques tests en échec se répartissent sur de nombreuses exécutions.`,
+    );
+  } else if (gap === 'higher') {
+    rest.push(
+      `${runRate} des exécutions ont entièrement réussi${NBSP}: les tests en échec se concentrent sur quelques exécutions.`,
+    );
+  }
   if (facts.open > 0) {
     rest.push(
       `${facts.open} ${plural(facts.open, 'groupe d’échecs reste ouvert', 'groupes d’échecs restent ouverts')}.`,
@@ -458,31 +499,6 @@ function target(v: ProjectTargetVerdict, f: ValueFormatter): string {
   return `${v.projectName} · ${label} : ${actual} pour un objectif ${goal}, ${outcome}.`;
 }
 
-function risks(r: AnalyticsRisks, f: ValueFormatter): string[] {
-  const lines: string[] = [];
-  for (const t of r.missedTargets) lines.push(target(t, f));
-  for (const m of r.worsening) {
-    const change = f.delta({ unit: m.unit, delta: m.delta, deltaPct: m.deltaPct, precision: 1 });
-    const label = METRIC_LABELS[m.metric]?.[0] ?? m.label;
-    lines.push(`${label} évolue dans le mauvais sens : ${f.value(m.value, m.unit, 1)} (${change}).`);
-  }
-  for (const p of r.failingProjects) {
-    lines.push(`${p.name} a échoué à ses ${p.streak} dernières exécutions d’affilée.`);
-  }
-  for (const c of r.oldestOpen) {
-    const owner = c.assignee ? `, attribué à ${c.assignee}` : ', non attribué';
-    lines.push(`« ${c.title} » (${c.projectName}) est ouvert depuis ${f.value(c.ageDays, 'days', 0)}${owner}.`);
-  }
-  if (r.quarantine.count > 0) {
-    const oldest =
-      r.quarantine.oldestDays !== null ? `, le plus ancien depuis ${f.value(r.quarantine.oldestDays, 'days', 0)}` : '';
-    lines.push(
-      `${r.quarantine.count} ${plural(r.quarantine.count, 'test est', 'tests sont')} en quarantaine${oldest}.`,
-    );
-  }
-  return lines;
-}
-
 /** "par rapport à" and the period an insight measures its change against, contracted as French needs. */
 function comparedTo(vs: InsightComparison, f: ValueFormatter): string {
   switch (vs.kind) {
@@ -602,6 +618,13 @@ const FR_INSIGHTS: InsightPhrasebook<[f: ValueFormatter]> = {
     message: `${count(x.added, 'test de plus', 'tests de plus', f)} en quarantaine ${comparedTo(x.vs, f)}`,
     detail: `${count(x.now, 'test est', 'tests sont', f)} en quarantaine, contre ${f.number(x.previous)} auparavant.`,
   }),
+  'metric-worsening': (x, f) => {
+    const def = getMetric(x.metric);
+    return {
+      message: `${METRIC_LABELS[x.metric]?.[0] ?? def.label} évolue dans le mauvais sens ${comparedTo(x.vs, f)}`,
+      detail: `De ${f.value(x.previous, def.unit, def.precision)} à ${f.value(x.value, def.unit, def.precision)}.`,
+    };
+  },
   'owner-load': (x, f) => ({
     message: `${x.owner} détient ${x.open} des ${x.total} groupes d’échecs ouverts`,
     detail: `${f.value(x.share, 'percent', 0)} des groupes d’échecs ouverts attendent un seul responsable.`,
@@ -795,7 +818,7 @@ function listItem(item: AnalyticsListItem, f: ValueFormatter): { title: string; 
     case 'flaky-tests':
       return {
         title: item.title,
-        detail: `score d’instabilité ${f.number(x.score)} · ${count(x.alternations, 'changement de statut', 'changements de statut', f)} sur ${count(x.totalRuns, 'exécution', 'exécutions', f)}`,
+        detail: `taux d’instabilité ${f.value(x.flakeRate, 'percent', 0)} · réussi après une relance dans ${f.number(x.retryPassRuns)} sur ${count(x.totalRuns, 'exécution', 'exécutions', f)}`,
       };
     case 'scenario-gaps':
       return { title: gapTitle(x.detector, item.title), detail: gapClassLabel(x.gapClass) };
@@ -841,6 +864,8 @@ export const FR_SENTENCES: ReportSentences = {
     change: 'Évolution',
     date: 'Date',
     unavailable: 'Ce widget n’est plus disponible.',
+    widgetFailed: 'Cette section n’a pas pu être calculée pour ce rapport.',
+    summary: 'Synthèse',
     daysAreUtc: 'Les jours sont en UTC.',
     feature: 'Fonctionnalité',
     gapClass: 'Classe',
@@ -848,14 +873,12 @@ export const FR_SENTENCES: ReportSentences = {
     count: 'Nombre',
     targets: 'Objectifs',
     markers: 'Repères',
-    narrative: 'Récit',
     automatedMessage: 'Message automatique envoyé par',
     sentBy: 'Envoyé par Piwi',
   },
   verdict,
   progress,
   handbacks,
-  risks,
   target,
   tileTarget: (mark, value) => {
     const judged = mark.met + mark.missed;
@@ -879,6 +902,9 @@ export const FR_SENTENCES: ReportSentences = {
   reportTitle: (scope, _name, range) => `${scope}, ${range}`,
   projectCount: (n) => `${n} ${plural(n, 'projet', 'projets')}`,
   testFilterNote: (title) => `${quoted(title)} ne tient pas compte du filtre de tests.`,
+  testFilterMetricsNote: (labels) =>
+    `Le filtre de tests ne restreint pas ${labels.map(quoted).join(', ')}${NBSP}: ces nombres comptent tous les tests.`,
+  breakdownRecentDays: (days) => `Les groupes comptent les ${days}${NBSP}derniers jours de la période.`,
   testFilterLimit: (start) =>
     start
       ? `Le filtre de tests compte les exécutions conservées, qui commencent le ${start}.`

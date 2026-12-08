@@ -42,8 +42,6 @@ export interface AnalyticsWidgetMeta {
    * browsers). One that cannot says so in its subtitle when a test filter is set.
    */
   testFilters: boolean;
-  /** A widget that only makes sense for one project; unset for the cross-project widgets. */
-  requires?: 'single-project';
   /**
    * The widget's options, checked and defaulted by this schema wherever a
    * dashboard places the widget. Unset: the widget takes no options.
@@ -99,8 +97,9 @@ const QUARANTINE_BREAKDOWNS: DimensionId[] = ['project', 'project-tag', 'owner',
 /**
  * The breakdowns the metric widget can compute for a metric: the ones its
  * catalog entry lists that its source can cut (run and test dimensions for the
- * scalar metrics and flaky tests, cluster dimensions for the failure-cause
- * metrics, test owners and tags for the quarantine).
+ * scalar metrics and flaky tests, and the error type for failed tests, cluster
+ * dimensions for the failure-cause metrics, test owners and tags for the
+ * quarantine).
  */
 export function metricBreakdowns(id: MetricId): DimensionId[] {
   const def = getMetric(id);
@@ -110,9 +109,11 @@ export function metricBreakdowns(id: MetricId): DimensionId[] {
       ? CLUSTER_BREAKDOWNS
       : id === 'quarantine-debt'
         ? QUARANTINE_BREAKDOWNS
-        : def.source === 'rollup' || id === 'flaky-tests'
-          ? EXECUTION_BREAKDOWNS
-          : [];
+        : id === 'failed-tests'
+          ? [...EXECUTION_BREAKDOWNS, 'error-type']
+          : def.source === 'rollup' || id === 'flaky-tests'
+            ? EXECUTION_BREAKDOWNS
+            : [];
   return def.dimensions.filter((d) => supported.includes(d));
 }
 
@@ -152,8 +153,12 @@ export const textOptionsSchema = z.object({
   markdown: z.string().max(TEXT_MAX_LENGTH).default(''),
 });
 
-export const singleProjectOptionsSchema = z.object({
-  limit: z.number().int().min(5).max(25).default(10),
+/** Engineering findings a stakeholder audience leaves out: they name tests, timeouts and backend routes. */
+export const ENGINEERING_INSIGHT_RULES = ['timeout-hygiene', 'slow-shared-endpoint'] as const;
+
+export const insightsOptionsSchema = z.object({
+  /** `stakeholder` leaves out the engineering findings (`ENGINEERING_INSIGHT_RULES`). */
+  audience: z.enum(['team', 'stakeholder']).default('team'),
 });
 
 export const ownershipOptionsSchema = z.object({
@@ -175,7 +180,7 @@ export const environmentComparisonOptionsSchema = z.object({
 export const MOVERS_MAX_ROWS = 25;
 
 export const moversOptionsSchema = z.object({
-  /** How many tests each direction lists (became flaky, stopped being flaky, slower, faster). */
+  /** How many tests each direction lists (became flaky, stopped being flaky, slower, p95 slower, faster). */
   limit: z.number().int().min(5).max(MOVERS_MAX_ROWS).default(10),
 });
 
@@ -199,16 +204,6 @@ export const ANALYTICS_WIDGETS = [
     title: 'Verdict',
     description: 'One sentence on how things stand, built by rules from the numbers.',
     icon: 'i-lucide-scale',
-    size: 'full',
-    band: 'health',
-    testFilters: true,
-  },
-  {
-    id: 'narrative',
-    title: 'Narrative',
-    description:
-      'Three paragraphs written by the configured AI model from the report’s numbers, in scheduled quality reports that turn it on; the rule-based verdict elsewhere.',
-    icon: 'i-lucide-sparkles',
     size: 'full',
     band: 'health',
     testFilters: true,
@@ -243,16 +238,6 @@ export const ANALYTICS_WIDGETS = [
     testFilters: false,
   },
   {
-    id: 'risks',
-    title: 'Risks',
-    description:
-      'Missed targets, metrics moving the wrong way, failing projects, old failure clusters, quarantine debt.',
-    icon: 'i-lucide-triangle-alert',
-    size: 'half',
-    band: 'pain',
-    testFilters: false,
-  },
-  {
     id: 'portfolio',
     title: 'Portfolio health',
     description: 'Every project: pass rate and its change, flaky volume, open failure clusters, latest run.',
@@ -264,11 +249,13 @@ export const ANALYTICS_WIDGETS = [
   {
     id: 'insights',
     title: 'Insights',
-    description: 'Findings over the period, ranked by severity.',
+    description:
+      'Findings over the period, ranked by severity: missed targets, metrics moving the wrong way, failing projects, old failure clusters.',
     icon: 'i-lucide-lightbulb',
-    size: 'half',
+    size: 'full',
     band: 'health',
     testFilters: true,
+    options: insightsOptionsSchema,
   },
   {
     id: 'pass-rate-heatmap',
@@ -311,15 +298,6 @@ export const ANALYTICS_WIDGETS = [
     title: 'Regression velocity',
     description: 'New regressions and newly flaky tests per bucket.',
     icon: 'i-lucide-git-pull-request-arrow',
-    size: 'half',
-    band: 'trends',
-    testFilters: true,
-  },
-  {
-    id: 'ci-time-trend',
-    title: 'CI time',
-    description: 'Minutes of CI the runs consumed, over time.',
-    icon: 'i-lucide-timer',
     size: 'half',
     band: 'trends',
     testFilters: true,
@@ -404,7 +382,8 @@ export const ANALYTICS_WIDGETS = [
   {
     id: 'movers',
     title: 'Movers',
-    description: 'Tests that became flaky, stopped being flaky, or got slower or faster by more than 25 %.',
+    description:
+      'Tests that became flaky, stopped being flaky, or got slower or faster by more than 25 %, on average or at their p95.',
     icon: 'i-lucide-arrow-up-down',
     size: 'full',
     band: 'detail',
@@ -460,59 +439,6 @@ export const ANALYTICS_WIDGETS = [
     band: 'health',
     testFilters: false,
     options: textOptionsSchema,
-  },
-  {
-    id: 'spec-health',
-    title: 'Spec health',
-    description: 'Pass and flaky rates per spec directory of one project.',
-    icon: 'i-lucide-heart-pulse',
-    size: 'full',
-    band: 'detail',
-    testFilters: false,
-    requires: 'single-project',
-    options: singleProjectOptionsSchema,
-  },
-  {
-    id: 'slow-tests',
-    title: 'Slowest tests',
-    description: 'The slowest tests of one project’s recent runs.',
-    icon: 'i-lucide-snail',
-    size: 'half',
-    band: 'detail',
-    testFilters: false,
-    requires: 'single-project',
-    options: singleProjectOptionsSchema,
-  },
-  {
-    id: 'performance-trend',
-    title: 'Performance trend',
-    description: 'Run and test durations of one project over the period.',
-    icon: 'i-lucide-trending-up',
-    size: 'full',
-    band: 'trends',
-    testFilters: false,
-    requires: 'single-project',
-  },
-  {
-    id: 'timeout-opportunities',
-    title: 'Timeout opportunities',
-    description: 'Tests whose timeout is far above their real duration, in one project.',
-    icon: 'i-lucide-alarm-clock',
-    size: 'full',
-    band: 'detail',
-    testFilters: false,
-    requires: 'single-project',
-    options: singleProjectOptionsSchema,
-  },
-  {
-    id: 'selection-health',
-    title: 'Selection health',
-    description: 'How one project’s selections resolve, and the tests none selects.',
-    icon: 'i-lucide-list-filter',
-    size: 'full',
-    band: 'detail',
-    testFilters: false,
-    requires: 'single-project',
   },
 ] as const satisfies readonly AnalyticsWidgetMeta[];
 

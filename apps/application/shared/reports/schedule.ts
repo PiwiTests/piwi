@@ -31,6 +31,9 @@ export interface ScheduleTiming {
 }
 
 const AT_PATTERN = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+/** The latest reports of a schedule whose readership it shows. */
+export const RECENT_REPORTS = 3;
+
 const MAX_STEPS = 1000;
 
 /** Normalize `8:05` to `08:05`. */
@@ -124,9 +127,12 @@ function* scheduledDays(timing: ScheduleTiming, fromDay: string, timeZone: strin
   const step = timing.cadence === 'biweekly' ? 14 : 7;
   let day = addDays(fromDay, (anchor - weekday(fromDay) + 7) % 7);
   if (timing.cadence === 'biweekly') {
-    // Fortnights count from the first anchor weekday on or after creation.
-    const created = zonedDay(new Date(timing.createdAt).getTime(), timeZone);
-    const first = addDays(created, (anchor - weekday(created) + 7) % 7);
+    // Fortnights count from the first firing after creation: the anchor weekday on or after the day it was
+    // created, a week later when it was created on that weekday after its hour.
+    const createdAt = new Date(timing.createdAt).getTime();
+    const created = zonedDay(createdAt, timeZone);
+    let first = addDays(created, (anchor - weekday(created) + 7) % 7);
+    if (zonedInstant(first, timing.at, timeZone).getTime() <= createdAt) first = addDays(first, 7);
     const weeks = Math.round((Date.parse(day) - Date.parse(first)) / (7 * 86_400_000));
     if (weeks % 2 !== 0) day = addDays(day, 7);
   }
@@ -141,7 +147,8 @@ export function nextRunAt(timing: ScheduleTiming, after: number, timeZone: strin
     const instant = zonedInstant(day, timing.at, timeZone);
     if (instant.getTime() > after) return instant;
   }
-  return new Date(after + 86_400_000);
+  // Every cadence has a day within its first steps.
+  throw new Error(`No ${timing.cadence} firing found after ${new Date(after).toISOString()}`);
 }
 
 /** The scheduled local day one cadence before `day`. */
@@ -259,4 +266,17 @@ export function scheduleShareLinkAllowed(
   if (shareAccess === 'all') return true;
   if (projectIds && projectIds.length > 0) return projectIds.every((id) => shareAccess.has(id));
   return reportAccess !== 'all' && [...reportAccess].every((id) => shareAccess.has(id));
+}
+
+/**
+ * The period a report compares with under the `previous` comparison: the
+ * cadence before it (the previous month for a monthly schedule, whatever its
+ * length), or null for a first period, which compares with as many days.
+ */
+export function previousSchedulePeriod(
+  timing: ScheduleTiming,
+  period: SchedulePeriod,
+): { from: string; to: string } | null {
+  if (period.firstRun) return null;
+  return { from: previousDay(timing, period.from), to: addDays(period.from, -1) };
 }

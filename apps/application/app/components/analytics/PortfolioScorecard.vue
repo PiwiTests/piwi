@@ -54,9 +54,8 @@ function deltaMeta(delta: number | null): { icon: string; class: string } | null
           <MiniRunBars :runs="row.recentRuns" :height="20" />
           <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
             <span
-              >{{ row.runCount }} runs · {{ row.flakyTests }} flaky · {{ row.openClusters }} open clusters<template
-                v-if="projectTargetsSummary(row.targets)"
-              >
+              >{{ row.runCount }} runs · {{ row.flakyTests }} flaky results · {{ row.openClusters }} open
+              clusters<template v-if="projectTargetsSummary(row.targets)">
                 ·
                 <span :class="targetClass(projectTargetsSummary(row.targets)!.met)"
                   >targets {{ projectTargetsSummary(row.targets)!.text }}</span
@@ -80,7 +79,7 @@ function deltaMeta(delta: number | null): { icon: string; class: string } | null
                 <th class="py-2 pr-4 font-medium">Trend</th>
                 <th class="py-2 pr-4 font-medium text-right">Pass rate</th>
                 <th class="py-2 pr-4 font-medium text-right">Runs</th>
-                <th class="py-2 pr-4 font-medium text-right">Flaky</th>
+                <th class="py-2 pr-4 font-medium text-right">Flaky results</th>
                 <th class="py-2 pr-4 font-medium text-right">Avg run</th>
                 <th class="py-2 pr-4 font-medium text-right">Open clusters</th>
                 <th class="py-2 pr-4 font-medium text-right">Targets</th>
@@ -132,7 +131,7 @@ function deltaMeta(delta: number | null): { icon: string; class: string } | null
                   <NuxtLink
                     :to="drillDownHref('flaky', row.projectId, query)"
                     class="hover:text-primary"
-                    title="The flaky tests behind this number"
+                    title="Results that passed on a retry, in the runs behind this number"
                     >{{ row.flakyTests }}</NuxtLink
                   >
                 </td>

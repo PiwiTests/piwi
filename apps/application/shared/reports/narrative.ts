@@ -46,7 +46,7 @@ export function narrativeInput(bundle: ReportBundle): Record<string, unknown> {
     bands: bundle.bands.map((band) => ({
       title: band.title,
       widgets: band.widgets
-        .filter((w) => w.type !== 'narrative')
+        .filter((w) => w.type !== 'verdict')
         .map((w) => ({
           title: w.title,
           notes: w.notes,
@@ -118,37 +118,36 @@ export function parseNarrative(answer: string, bundle: ReportBundle): string[] |
   return clean;
 }
 
-function narrativeWidget(bundle: ReportBundle): ReportWidget {
+function verdictWidget(bundle: ReportBundle): ReportWidget {
   return {
-    key: 'narrative',
-    type: 'narrative',
-    title: sentencesFor(bundle.language).labels.narrative,
-    blocks: [],
+    key: 'verdict',
+    type: 'verdict',
+    title: sentencesFor(bundle.language).title('Verdict'),
+    blocks: [{ kind: 'text', text: bundle.verdict.sentence, tone: bundle.verdict.tone }],
     notes: [],
   };
 }
 
 /**
- * Put the narrative into a bundle: the generated paragraphs, labeled as
- * generated, in every narrative widget (one is added at the top of the first
- * band when the dashboard has none); without paragraphs, the widgets keep the
- * rule-based verdict and say why.
+ * Put the narrative into a bundle: the generated paragraphs follow the
+ * rule-based verdict in every verdict widget (one is added at the top of the
+ * first band when the dashboard has none), labeled as generated; without
+ * paragraphs, the verdict stands alone and says why.
  */
 export function applyNarrative(bundle: ReportBundle, narrative: GeneratedNarrative | null): ReportBundle {
   const s = sentencesFor(bundle.language);
-  if (!reportWidgets(bundle).some((w) => w.type === 'narrative')) {
-    const widget = narrativeWidget(bundle);
-    widget.blocks = [{ kind: 'text', text: bundle.verdict.sentence, tone: bundle.verdict.tone }];
+  if (!reportWidgets(bundle).some((w) => w.type === 'verdict')) {
+    const widget = verdictWidget(bundle);
     if (bundle.bands.length === 0) bundle.bands.push({ title: widget.title, description: null, widgets: [] });
     bundle.bands[0]!.widgets.unshift(widget);
   }
   for (const widget of reportWidgets(bundle)) {
-    if (widget.type !== 'narrative') continue;
+    if (widget.type !== 'verdict') continue;
     if (narrative) {
-      widget.blocks = narrative.paragraphs.map((text) => ({ kind: 'text' as const, text }));
-      widget.notes = [s.narrativeGenerated(narrative.model)];
+      widget.blocks = [...widget.blocks, ...narrative.paragraphs.map((text) => ({ kind: 'text' as const, text }))];
+      widget.notes = [...widget.notes, s.narrativeGenerated(narrative.model)];
     } else {
-      widget.notes = [s.narrativeFallback];
+      widget.notes = [...widget.notes, s.narrativeFallback];
     }
   }
   return bundle;

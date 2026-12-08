@@ -44,6 +44,13 @@ import {
   type RoutePermission,
 } from '#shared/permissions';
 import { NOTIFICATION_EVENTS } from '#shared/notification-events';
+import {
+  FAILURE_GRID_MAX_RUNS,
+  FAILURE_GRID_MAX_TESTS,
+  FAILURE_GRID_RUNS,
+  FAILURE_GRID_TESTS,
+  getProjectFailureGrid,
+} from '#shared/handlers/failure-grid';
 import { digestAtSchema, subscriptionFiltersError, subscriptionFiltersSchema } from '#shared/subscription-filters';
 import { MARKER_CATEGORY_IDS } from '#shared/marker-categories';
 import { getUserAccess } from '#shared/handlers/role-bindings';
@@ -211,6 +218,7 @@ import {
   apiDuplicateDashboard,
   apiGetDashboard,
   apiGetDashboardWidget,
+  apiGetDashboardWidgets,
   apiListDashboards,
   apiPreviewWidget,
   apiSaveDashboard,
@@ -1064,6 +1072,11 @@ const routes: RouteEntry[] = [
   },
   {
     method: 'GET',
+    pattern: /^\/api\/dashboards\/([\w-]+)\/widgets$/,
+    handler: async (m, _b, q, ctx) => apiGetDashboardWidgets(m[1]!, q, ctx?.actingUserId ?? null, ctx?.scope ?? 'all'),
+  },
+  {
+    method: 'GET',
     pattern: /^\/api\/dashboards\/([\w-]+)\/widgets\/([\w-]+)$/,
     handler: async (m, _b, q, ctx) =>
       apiGetDashboardWidget(m[1]!, m[2]!, q, ctx?.actingUserId ?? null, ctx?.scope ?? 'all'),
@@ -1337,6 +1350,22 @@ const routes: RouteEntry[] = [
           parseProjectRunScope(q),
         ),
       };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/projects\/(\d+)\/failure-grid$/,
+    handler: async (m, _, q, ctx) => {
+      await assertDemoEntityScope(ctx, 'project', +m[1]!);
+      const limit = (key: string, fallback: number, max: number) => {
+        const raw = parseInt(q?.get(key) ?? '', 10);
+        return Number.isNaN(raw) ? fallback : Math.min(Math.max(raw, 1), max);
+      };
+      return getProjectFailureGrid(await getDemoDb(), +m[1]!, {
+        runs: limit('runs', FAILURE_GRID_RUNS, FAILURE_GRID_MAX_RUNS),
+        tests: limit('tests', FAILURE_GRID_TESTS, FAILURE_GRID_MAX_TESTS),
+        scope: parseProjectRunScope(q),
+      });
     },
   },
   {
@@ -5588,7 +5617,7 @@ routes.push(
   {
     method: 'GET',
     pattern: /^\/api\/reports\/snapshots\/(\d+)$/,
-    handler: (m, _b, _q, ctx) => apiGetReportSnapshot(+m[1]!, ctx?.scope ?? 'all'),
+    handler: (m, _b, _q, ctx) => apiGetReportSnapshot(+m[1]!, ctx?.scope ?? 'all', true),
   },
   {
     method: 'GET',

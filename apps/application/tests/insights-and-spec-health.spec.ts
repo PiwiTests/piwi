@@ -1,24 +1,14 @@
 /**
- * Behavioral tests for the run-insights, flaky-classify and spec-health
- * widget endpoints. Seeds a two-run history (a clean baseline followed by a run where
+ * Behavioral tests for the run-insights widget and the flaky-classify
+ * endpoint. Seeds a two-run history (a clean baseline followed by a run where
  * one test regresses with a timeout) and asserts the actual computed output —
  * not just status codes.
  */
 import { test, expect, type APIRequestContext } from './fixtures';
 import { PROJECT } from '#shared/test-project-names';
 
-interface SpecHealthRow {
-  prefix: string;
-  passRate: number;
-  flakyRate: number;
-  failureCount: number;
-  testCount: number;
-  avgDuration: number;
-}
-
 // Fixture run times are relative to now so the seeded runs always fall inside
-// spec-health's default 30-day look-back window; a hardcoded date silently ages
-// out of range and drops the specs from the aggregation.
+// the analytics period; a hardcoded date silently ages out of range.
 const BASELINE_START = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
 const REGRESSION_START = new Date(Date.now() - 1 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -30,7 +20,7 @@ async function submit(request: APIRequestContext, body: Record<string, unknown>)
   return res.json() as Promise<{ runId: number; projectId: number }>;
 }
 
-test.describe.serial('Insights, spec health & flaky classification', () => {
+test.describe.serial('Insights & flaky classification', () => {
   let projectId = 0;
   let regressionRunId = 0;
 
@@ -88,25 +78,6 @@ test.describe.serial('Insights, spec health & flaky classification', () => {
     expect(regressed).not.toContain('login works');
     // The passing test that was already passing is not a regression or recovery.
     expect(insights.passRate).toBeLessThan(insights.baselinePassRate);
-  });
-
-  test('spec-health groups by spec prefix with pass/failure stats', async ({ request }) => {
-    const res = await request.get(`/api/widgets/spec-health?projects=${projectId}&days=30`);
-    expect(res.ok()).toBeTruthy();
-    const { project, data } = (await res.json()) as { project: { id: number }; data: { specs: SpecHealthRow[] } };
-    expect(project.id).toBe(projectId);
-    const { specs } = data;
-
-    const auth = specs.find((s) => s.prefix === 'tests/auth');
-    const checkout = specs.find((s) => s.prefix === 'tests/checkout');
-    expect(auth, 'tests/auth prefix present').toBeTruthy();
-    expect(checkout, 'tests/checkout prefix present').toBeTruthy();
-
-    // auth passed in both runs; checkout passed once and failed once.
-    expect(auth!.passRate).toBe(1);
-    expect(auth!.failureCount).toBe(0);
-    expect(checkout!.failureCount).toBe(1);
-    expect(checkout!.passRate).toBeLessThan(1);
   });
 
   test('flaky-classify labels a timeout failure as "timing"', async ({ request }) => {

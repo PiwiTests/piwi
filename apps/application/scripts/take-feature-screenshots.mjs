@@ -3794,9 +3794,9 @@ const SCENES = [
     { name: 'analytics-handbacks-mobile', width: 390, height: 7000, docs: false },
   ].map(({ name, width, height, docs }) => ({
     name,
-    description: `Analytics, the Overview dashboard: the Hand-back outcomes section (locator heals, AI diagnoses, the CI gate, a verified flaky test), at ${width} px`,
+    description: `Analytics, the Engineering dashboard: the Hand-back outcomes section (locator heals, AI diagnoses, the CI gate, a verified flaky test), at ${width} px`,
     ...(docs ? { tags: ['docs'], out: 'docs' } : {}),
-    route: '/analytics?period=last-30d',
+    route: '/analytics/d/engineering?period=last-30d',
     viewport: { width, height },
     async run({ page, shoot, settle }) {
       await page.locator('[data-shot="analytics-handbacks"] dl').waitFor({ timeout: 60000 });
@@ -6684,6 +6684,25 @@ const SCENES = [
     of: '[data-shot="flaky-table"]',
     pad: 12,
     prepare: classifyFlakyTests,
+  },
+  {
+    name: 'failure-grid',
+    description:
+      'Failures tab, By run: the failing tests by the last 30 runs, a bar over each run counting its failures',
+    tags: ['docs'],
+    out: 'docs',
+    route: '/projects/1?tab=failure-grid',
+    viewport: { width: 1280, height: 900 },
+    of: '[data-shot="failure-grid"]',
+    pad: 12,
+  },
+  {
+    name: 'failure-grid-phone',
+    description: 'Failures tab, By run, on a phone: the test names stay while the runs scroll',
+    route: '/projects/1?tab=failure-grid',
+    viewport: { width: 390, height: 900 },
+    of: '[data-shot="failure-grid"]',
+    pad: 0,
   },
   {
     name: 'run-changes',

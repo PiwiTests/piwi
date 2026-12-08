@@ -1,10 +1,10 @@
 import { and, eq, inArray, isNull, lt, or, gte, type SQL } from 'drizzle-orm';
 import { quarantinedTests, testRuns, testRunsCases } from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
-import { flakyResultSql } from '../test-case-aggregates';
 import type { AnalyticsScope } from '../../analytics/scope';
 import type { AnalyticsFlakyDebt } from '../../analytics/types';
 import {
+  analyticsFlakySql,
   contextRunConditions,
   firstNonEmptyIndex,
   getAnalyticsContext,
@@ -23,7 +23,7 @@ async function loadFlakyExecutions(
   toMs: number,
 ): Promise<Array<{ projectId: number; testCaseId: number; startTime: Date }>> {
   if (ctx.allowed !== 'all' && ctx.allowed.length === 0) return [];
-  const conditions: SQL[] = [...contextRunConditions(ctx, fromMs, toMs), flakyResultSql()];
+  const conditions: SQL[] = [...contextRunConditions(ctx, fromMs, toMs), analyticsFlakySql()];
   if (ctx.testFilter?.browsers) conditions.push(inArray(testRunsCases.browserName, ctx.testFilter.browsers));
   const rows: Array<{ projectId: number; testCaseId: number; startTime: Date }> = await db
     .select({ projectId: testRuns.projectId, testCaseId: testRunsCases.testCaseId, startTime: testRuns.startTime })
@@ -126,6 +126,21 @@ export async function getAnalyticsFlakyDebt(
     flakyPerRun: perRun(rows),
     previousFlakyPerRun: comparison ? perRun(previousRows) : null,
     flakyTests: new Set(flaky.map((e) => `${e.projectId}:${e.testCaseId}`)).size,
+    quarantined: quarantinedAt(quarantine, end),
+    previousQuarantined: comparison ? quarantinedAt(quarantine, comparison.to.getTime()) : null,
+  };
+}
+
+/** The tests in quarantine at the period's end and at the comparison's end: what the quarantine insight reads. */
+export async function getQuarantineCounts(
+  db: DrizzleDB,
+  ctx: AnalyticsContext,
+): Promise<Pick<AnalyticsFlakyDebt, 'quarantined' | 'previousQuarantined'>> {
+  const from = ctx.period.from.getTime();
+  const end = Math.min(ctx.period.to.getTime(), ctx.now + 1);
+  const comparison = ctx.comparison;
+  const quarantine = await loadQuarantine(db, ctx, Math.min(from, comparison?.from.getTime() ?? from), end);
+  return {
     quarantined: quarantinedAt(quarantine, end),
     previousQuarantined: comparison ? quarantinedAt(quarantine, comparison.to.getTime()) : null,
   };

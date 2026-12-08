@@ -712,7 +712,7 @@ export const SETTINGS_ANCHORS = [
       'The Cost of a CI minute card: an amount and currency that turn wasted CI minutes into money in analytics and quality reports.',
     requires: { permission: 'settings:manage' },
     help: 'settings.ci-cost',
-    doc: 'features/quality-reports#cost-of-a-ci-minute',
+    doc: 'features/slow-tests#cost-of-a-ci-minute',
     sample: { route: '/settings/performance' },
   },
 

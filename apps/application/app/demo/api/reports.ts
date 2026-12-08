@@ -22,7 +22,7 @@ import {
   getReportSchedule,
   getReportSnapshot,
   listReportSchedules,
-  listReportSnapshots,
+  listReportSnapshotPage,
   listScheduleOwners,
   parseScheduleBody,
   previewReportSchedule,
@@ -82,6 +82,7 @@ export async function apiReportPreview(
     headers: {
       'Content-Type': built.contentType,
       'Content-Disposition': `attachment; filename="${built.fileName}"`,
+      'X-Piwi-Verdict': bundle.verdict.tone,
       'X-Content-Type-Options': 'nosniff',
       'Cache-Control': 'no-store',
     },
@@ -196,9 +197,11 @@ export async function apiRunReportSchedule(id: number) {
 
 /** GET /api/reports/snapshots */
 export async function apiListReportSnapshots(query: URLSearchParams | undefined, access: ProjectAccess) {
-  const limit = Number(query?.get('limit')) || undefined;
-  const scheduleId = Number(query?.get('scheduleId')) || undefined;
-  return { items: await listReportSnapshots(await getDemoDb(), access, { limit, scheduleId }) };
+  return listReportSnapshotPage(await getDemoDb(), access, {
+    limit: query?.get('limit'),
+    scheduleId: query?.get('scheduleId'),
+    before: query?.get('before'),
+  });
 }
 
 /** POST /api/reports/snapshots */
@@ -228,15 +231,15 @@ export async function apiCreateReportSnapshot(
 }
 
 /** GET /api/reports/snapshots/:id */
-export async function apiGetReportSnapshot(id: number, access: ProjectAccess) {
-  return demoReport(async () => getReportSnapshot(await getDemoDb(), id, access));
+export async function apiGetReportSnapshot(id: number, access: ProjectAccess, touch = false) {
+  return demoReport(async () => getReportSnapshot(await getDemoDb(), id, access, { touch }));
 }
 
 /** GET /api/reports/snapshots/:id/export */
 export async function apiExportReportSnapshot(id: number, query: URLSearchParams | undefined, access: ProjectAccess) {
   const format = (query?.get('format') ?? 'pdf').toLowerCase();
   if (!isReportFormat(format)) throw demoHttpError(400, `Unsupported format '${format}'`);
-  const snapshot = await apiGetReportSnapshot(id, access);
+  const snapshot = await apiGetReportSnapshot(id, access, true);
   const built = await buildReport(snapshot.bundle, format);
   return new Response(built.bytes as BufferSource, {
     status: 200,

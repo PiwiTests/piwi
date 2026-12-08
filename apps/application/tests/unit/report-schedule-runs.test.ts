@@ -190,6 +190,34 @@ describe('report schedules', () => {
     });
   });
 
+  test('pausing a schedule drops a stored channel that takes no reports', async () => {
+    await db
+      .insert(schema.notificationChannels)
+      .values({ id: 5, name: 'This browser', type: 'browser', config: {}, userId: null });
+    const view = await createWeekly();
+    await db
+      .update(schema.reportSchedules)
+      .set({ channelIds: [1, 5, 99] })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const ctx = {
+      actor: admin,
+      channels: await channels(),
+      access: 'all' as const,
+      shareAccess: 'all' as const,
+      timeZone: 'UTC',
+      now: NOW,
+    };
+    const paused = await reports.updateReportSchedule(
+      db as any,
+      view.id,
+      reports.parseScheduleBody(reports.reportSchedulePatchSchema, { active: false }),
+      ctx,
+    );
+    expect(paused.active).toBe(false);
+    expect(paused.channels.map((c) => c.id)).toEqual([1]);
+    await db.delete(schema.notificationChannels).where(eq(schema.notificationChannels.id, 5));
+  });
+
   test('a partial update keeps the scope and the comparison it does not name', async () => {
     // `.partial()` keeps a field's `.default()`: the PATCH schema must not bring `scope` or `comparison` back.
     expect(reports.reportSchedulePatchSchema.parse({ active: false })).toEqual({ active: false });
@@ -252,6 +280,103 @@ describe('report schedules', () => {
     expect(new Date(after!.nextRunAt!).toISOString()).toBe('2026-09-28T08:00:00.000Z');
     await reports.runReportSchedule(db as any, after!, { ...ctx, access: 'all', runAt });
     expect(await db.select().from(schema.notificationDeliveries)).toHaveLength(2);
+  });
+
+  test('ahead of UTC, a firing waits until the last UTC day of its period has ended', async () => {
+    const view = await createWeekly();
+    // Monday 08:00 in Tokyo is Sunday 23:00 UTC: the week reported reads runs until Monday 00:00 UTC.
+    const runAt = Date.parse('2026-09-20T23:00:00Z');
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(runAt) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const ctx = { timeZone: 'Asia/Tokyo', deliver: false, accessFor: async () => 'all' as const };
+    const weekEnd = Date.parse('2026-09-21T00:00:00Z');
+    expect(await reports.sweepReportSchedules(db as any, { ...ctx, now: weekEnd - 1 })).toEqual({
+      fired: 0,
+      failed: 0,
+    });
+    expect(await db.select().from(schema.reportSnapshots)).toHaveLength(0);
+    expect(await reports.sweepReportSchedules(db as any, { ...ctx, now: weekEnd })).toEqual({ fired: 1, failed: 0 });
+    const [snapshot] = await db.select().from(schema.reportSnapshots);
+    expect(new Date(snapshot!.periodTo).toISOString()).toBe('2026-09-21T00:00:00.000Z');
+  });
+
+  test('a failed firing is recorded and runs once more, for the same period, after the retry delay', async () => {
+    const view = await createWeekly();
+    const runAt = Date.parse('2026-09-21T08:00:00Z');
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(runAt) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const failing = {
+      timeZone: 'UTC',
+      deliver: true,
+      now: NOW,
+      accessFor: async () => Promise.reject(new Error('boom')),
+    };
+    expect(await reports.sweepReportSchedules(db as any, failing)).toEqual({ fired: 0, failed: 1 });
+    const failed = await reports.getReportSchedule(db as any, view.id, admin, await channels());
+    expect(failed.failure).toMatchObject({ message: 'boom', retrying: true });
+    expect(failed.nextRunAt).toBe(new Date(NOW + reports.SCHEDULE_RETRY_MS).toISOString());
+
+    const later = NOW + reports.SCHEDULE_RETRY_MS;
+    const ok = { timeZone: 'UTC', deliver: true, now: later, accessFor: async () => 'all' as const };
+    expect(await reports.sweepReportSchedules(db as any, { ...ok, now: later - 1 })).toEqual({ fired: 0, failed: 0 });
+    expect(await reports.sweepReportSchedules(db as any, ok)).toEqual({ fired: 1, failed: 0 });
+    const [snapshot] = await db.select().from(schema.reportSnapshots);
+    expect(new Date(snapshot!.periodTo).toISOString()).toBe('2026-09-21T00:00:00.000Z');
+    const recovered = await reports.getReportSchedule(db as any, view.id, admin, await channels());
+    expect(recovered.failure).toBeNull();
+    expect(recovered.nextRunAt).toBe('2026-09-28T08:00:00.000Z');
+  });
+
+  test('a firing that fails twice moves on to the next one and keeps its failure', async () => {
+    const view = await createWeekly();
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(Date.parse('2026-09-21T08:00:00Z')) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const failing = { timeZone: 'UTC', deliver: true, accessFor: async () => Promise.reject(new Error('boom')) };
+    await reports.sweepReportSchedules(db as any, { ...failing, now: NOW });
+    await reports.sweepReportSchedules(db as any, { ...failing, now: NOW + reports.SCHEDULE_RETRY_MS });
+    const after = await reports.getReportSchedule(db as any, view.id, admin, await channels());
+    expect(after.failure).toMatchObject({ message: 'boom', retrying: false });
+    expect(after.nextRunAt).toBe('2026-09-28T08:00:00.000Z');
+  });
+
+  test('two sweeps at once fire a schedule once', async () => {
+    const view = await createWeekly();
+    await db
+      .update(schema.reportSchedules)
+      .set({ nextRunAt: new Date(Date.parse('2026-09-21T08:00:00Z')) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const ctx = { timeZone: 'UTC', deliver: false, now: NOW, accessFor: async () => 'all' as const };
+    const results = await Promise.all([
+      reports.sweepReportSchedules(db as any, ctx),
+      reports.sweepReportSchedules(db as any, ctx),
+    ]);
+    expect(results.reduce((sum, r) => sum + r.fired, 0)).toBe(1);
+    expect(await db.select().from(schema.reportSnapshots)).toHaveLength(1);
+  });
+
+  test('schedules due at the same minute wait on their narratives side by side', async () => {
+    const runAt = new Date(Date.parse('2026-09-21T08:00:00Z'));
+    for (const name of ['One', 'Two', 'Three']) {
+      const view = await createWeekly({ name, includeNarrative: true });
+      await db.update(schema.reportSchedules).set({ nextRunAt: runAt }).where(eq(schema.reportSchedules.id, view.id));
+    }
+    let waiting = 0;
+    let most = 0;
+    const narrative = async () => {
+      most = Math.max(most, ++waiting);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      waiting--;
+      return null;
+    };
+    const ctx = { timeZone: 'UTC', deliver: false, now: NOW, narrative, accessFor: async () => 'all' as const };
+    expect(await reports.sweepReportSchedules(db as any, ctx)).toEqual({ fired: 3, failed: 0 });
+    expect(most).toBeGreaterThan(1);
   });
 
   test('a period without runs still sends', async () => {
@@ -326,6 +451,22 @@ describe('report schedules', () => {
     expect(rows.every((r) => !('shareToken' in (r.payload as object)))).toBe(true);
   });
 
+  test('a monthly report compares with the month before, whatever its length', async () => {
+    const view = await createWeekly({ cadence: 'monthly', anchor: 1 });
+    const [row] = await db.select().from(schema.reportSchedules).where(eq(schema.reportSchedules.id, view.id));
+    const result = await reports.runReportSchedule(db as any, row!, {
+      access: 'all',
+      timeZone: 'UTC',
+      deliver: false,
+      now: Date.parse('2026-10-01T09:00:00Z'),
+      runAt: Date.parse('2026-10-01T08:00:00Z'),
+    });
+    expect(result.period).toEqual({ from: '2026-09-01', to: '2026-09-30', firstRun: false });
+    const [snapshot] = await db.select().from(schema.reportSnapshots);
+    const bundle = snapshot!.bundle as { comparison: { from: string; to: string } };
+    expect(bundle.comparison).toMatchObject({ from: '2026-08-01T00:00:00.000Z', to: '2026-09-01T00:00:00.000Z' });
+  });
+
   test('a schedule with the AI narrative adds it, or falls back to the verdict', async () => {
     const view = await createWeekly({ includeNarrative: true });
     expect(view.includeNarrative).toBe(true);
@@ -339,8 +480,8 @@ describe('report schedules', () => {
     });
     const withText = await reports.getReportSnapshot(db as any, written.snapshotId, 'all');
     const narrative = withText.bundle.bands[0]!.widgets[0]!;
-    expect(narrative.type).toBe('narrative');
-    expect(narrative.blocks.map((b) => (b.kind === 'text' ? b.text : ''))).toEqual(['One.', 'Two.', 'Three.']);
+    expect(narrative.type).toBe('verdict');
+    expect(narrative.blocks.slice(1).map((b) => (b.kind === 'text' ? b.text : ''))).toEqual(['One.', 'Two.', 'Three.']);
 
     const fallback = await reports.runReportSchedule(db as any, row!, {
       access: 'all',
@@ -352,6 +493,24 @@ describe('report schedules', () => {
     const withVerdict = await reports.getReportSnapshot(db as any, fallback.snapshotId, 'all');
     const verdictBlock = withVerdict.bundle.bands[0]!.widgets[0]!.blocks[0]!;
     expect(verdictBlock).toMatchObject({ kind: 'text', tone: withVerdict.bundle.verdict.tone });
+
+    await db
+      .update(schema.reportSchedules)
+      .set({ mutedUntil: new Date(NOW + DAY_MS) })
+      .where(eq(schema.reportSchedules.id, view.id));
+    const [muted] = await db.select().from(schema.reportSchedules).where(eq(schema.reportSchedules.id, view.id));
+    let asked = 0;
+    await reports.runReportSchedule(db as any, muted!, {
+      access: 'all',
+      timeZone: 'UTC',
+      deliver: false,
+      now: NOW,
+      narrative: async () => {
+        asked++;
+        return null;
+      },
+    });
+    expect(asked).toBe(0);
   });
 
   test('run now delivers each click once, keyed by its snapshot', async () => {
@@ -625,6 +784,39 @@ describe('who may do what', () => {
     expect((await reports.listReportSnapshots(db as any, new Set([1, 2]))).map((s) => s.id)).toEqual([snapshotId]);
   });
 
+  test('a schedule counts how many of its latest reports were opened, in Piwi or through a share link', async () => {
+    const view = await createWeekly();
+    const fire = async (days: number) =>
+      (
+        await reports.runReportScheduleNow(db as any, view.id, admin, {
+          access: 'all',
+          timeZone: 'UTC',
+          deliver: false,
+          now: NOW + days * DAY_MS,
+        })
+      ).snapshotId;
+    const ids = [await fire(0), await fire(7), await fire(14), await fire(21)];
+    const readership = async () =>
+      (await reports.getReportSchedule(db as any, view.id, admin, await channels())).recentReports;
+    expect(await readership()).toEqual({ count: 3, opened: 0 });
+
+    // Reading the oldest changes nothing: it is not one of the latest three.
+    await reports.getReportSnapshot(db as any, ids[0]!, 'all', { touch: true });
+    // A check on the way to something else is not a read.
+    await reports.getReportSnapshot(db as any, ids[3]!, 'all');
+    expect(await readership()).toEqual({ count: 3, opened: 0 });
+
+    await reports.getReportSnapshot(db as any, ids[3]!, 'all', { touch: true });
+    await db.insert(schema.shareLinks).values({
+      tokenHash: 'readership',
+      tokenPrefix: 'psl_read',
+      entityKind: 'report',
+      entityId: ids[2]!,
+      viewCount: 2,
+    });
+    expect(await readership()).toEqual({ count: 3, opened: 2 });
+  });
+
   test('the list finds the snapshots of a reader behind more than a page of ones they cannot open', async () => {
     const view = await createWeekly();
     const { snapshotId } = await reports.runReportScheduleNow(db as any, view.id, admin, {
@@ -647,6 +839,18 @@ describe('who may do what', () => {
     const listed = await reports.listReportSnapshots(db as any, new Set([1]), { limit: 10 });
     expect(listed.map((s) => s.id)).toEqual([own!.id]);
     expect(await reports.listReportSnapshots(db as any, 'all', { limit: 10 })).toHaveLength(10);
+
+    // Pages follow each other with no gap or repeat; a snapshot stored without a head reads it from its bundle.
+    await db.update(schema.reportSnapshots).set({ summary: null }).where(eq(schema.reportSnapshots.id, own!.id));
+    const first = await reports.listReportSnapshotPage(db as any, 'all', { limit: '100' });
+    const second = await reports.listReportSnapshotPage(db as any, 'all', { limit: '100', before: first.nextBefore });
+    const third = await reports.listReportSnapshotPage(db as any, 'all', { limit: '100', before: second.nextBefore });
+    const ids = [...first.items, ...second.items, ...third.items].map((s) => s.id);
+    expect(ids).toHaveLength(252);
+    expect(new Set(ids).size).toBe(252);
+    expect(third.nextBefore).toBeNull();
+    expect(third.items.at(-1)!.id).toBe(own!.id);
+    expect(third.items.at(-1)!.title).toBe(first.items[0]!.title);
     // A snapshot with no project list covers every project.
     expect(reports.canReadSnapshot(null, new Set([1]))).toBe(false);
     expect(reports.canReadSnapshot(null, 'all')).toBe(true);

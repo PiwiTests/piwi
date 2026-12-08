@@ -570,6 +570,7 @@ export function* datasetBatches({ scale = 'large', now = new Date() } = {}) {
           ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
           : null,
         p90_test_duration: percentile(durations, 0.9),
+        p95_test_duration: percentile(durations, 0.95),
         shards_finished: 0,
         is_full_run: partial ? 0 : 1,
         filter_details: partial ? { grep: '@smoke' } : null,

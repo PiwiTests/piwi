@@ -34,7 +34,7 @@ function ageClass(ageDays: number): string {
       </template>
     </ErrorState>
     <EmptyState
-      v-else-if="!landscape || (landscape.totalOpen === 0 && landscape.resolvedInPeriod === 0)"
+      v-else-if="!landscape || (landscape.totalOpen === 0 && landscape.fixedInPeriod === 0)"
       icon="i-lucide-check-circle"
       text="No open failure clusters."
     />
@@ -45,7 +45,7 @@ function ageClass(ageDays: number): string {
           :value="landscape.totalOpen"
           :value-class="landscape.totalOpen > 0 ? 'text-red-600 dark:text-red-400' : ''"
         />
-        <StatTile label="Resolved this period" :value="landscape.resolvedInPeriod" />
+        <StatTile label="Fixed this period" :value="landscape.fixedInPeriod" />
         <StatTile
           label="Oldest open"
           :value="landscape.clusters.length > 0 ? `${Math.max(...landscape.clusters.map((c) => c.ageDays))} d` : '—'"

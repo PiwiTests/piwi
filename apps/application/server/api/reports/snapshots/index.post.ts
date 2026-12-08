@@ -5,6 +5,7 @@ import { reportBaseUrl, reportPiwiVersion, reportRoute, reportScheduleTimeZone }
 import { createReportSnapshot } from '#shared/handlers/reports';
 import { parseReportRequest } from '#shared/reports/request';
 import { reportDashboardFor } from '#shared/handlers/dashboards';
+import { cachedReportBundle } from '../../../utils/reports/bundle-cache';
 import { dashboardActor, dashboardRoute } from '../../../utils/dashboards';
 
 defineRouteMeta({
@@ -38,6 +39,7 @@ export default eventHandler(async (event) => {
         baseUrl: reportBaseUrl(),
         piwiVersion: reportPiwiVersion(),
         createdBy: isAuthEnabled(event) ? user.id : null,
+        collect: cachedReportBundle,
       },
     ),
   );

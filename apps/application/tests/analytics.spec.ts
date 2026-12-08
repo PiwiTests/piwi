@@ -68,12 +68,12 @@ test.describe.serial('Analytics API', () => {
     expect(row.recentRuns).toHaveLength(2);
   });
 
-  test('GET /api/widgets/ci-time-trend sums run minutes', async ({ request }) => {
-    const response = await request.get('/api/widgets/ci-time-trend?days=7&projects=' + projectId);
+  test('the CI time metric widget sums run minutes', async ({ request }) => {
+    const options = encodeURIComponent(JSON.stringify({ metric: 'ci-time', display: 'line' }));
+    const response = await request.get(`/api/widgets/metric?days=7&projects=${projectId}&options=${options}`);
     expect(response.ok()).toBeTruthy();
-    const trend = await response.json();
-    expect(trend.runCount).toBe(2);
-    expect(trend.totalMinutes).toBeCloseTo(1.3, 1); // 30s + 45s
+    const widget = await response.json();
+    expect(widget.value.value).toBeCloseTo(1.3, 1); // 30s + 45s
   });
 
   test('scope filters apply: an environment with no runs empties the result', async ({ request }) => {
@@ -140,14 +140,13 @@ test.describe('Analytics page', () => {
 
     await expect(page.getByRole('heading', { name: 'Insights' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Portfolio health' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Pass rate heatmap' })).toBeVisible();
     await expect(page.getByRole('heading', { name: /^CI time/ })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Wasted CI time' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Flakiest tests' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Failure clusters' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Regression velocity' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Browser matrix' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Slow endpoints' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Movers' })).toBeVisible();
     // The Overview dashboard adds the headline tiles and the pass rate over time.
     await expect(page.getByRole('heading', { name: 'Headline numbers' })).toBeVisible();
     // The tiles arrive from a client-side fetch, which a dev server under parallel workers can take a while to answer.

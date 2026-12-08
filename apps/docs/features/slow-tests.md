@@ -49,10 +49,17 @@ A run's test list and an execution's **Details** popover show each test's fixed-
 tab draws the sleeps as bars with **Show waits**. The **Wasted CI time** [Analytics](./analytics) widget adds waits and
 failed attempts over time and per project, beside **CI time**, the minutes the runs consumed, and states how much is
 **reclaimable** by tightening timeouts and dropping stale `test.slow()` marks. With a
-[cost per CI minute](/reference/configuration#wasted-time) set, each wasted-time number carries its cost.
+[cost per CI minute](#cost-of-a-ci-minute) set, each wasted-time number carries its cost.
 
 The flaky list's **wasted CI minutes** are a narrower number, a test's retries times its average failed attempt:
 see [Impact ranking](./flaky-tests#impact-ranking).
+
+## Cost of a CI minute
+
+An administrator can give a CI minute a price in **Settings → Performance**: an amount and an ISO 4217
+currency, such as 0.008 USD. `PIWI_CI_MINUTE_COST` (`"0.008 USD"`) pins it and makes the setting
+read-only. Once set, every wasted-time number is followed by its cost, on the analytics page and in the
+[quality reports](./quality-reports); unset, only minutes show. The cost is one instance-wide value.
 
 ## The run's Timeline
 

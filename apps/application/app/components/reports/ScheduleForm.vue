@@ -8,6 +8,7 @@
  * Quality reports page.
  */
 import { offeredDashboards, type BuiltinDashboardKey } from '#shared/analytics/dashboards';
+import { isReportChannelType } from '#shared/reports/types';
 import {
   scheduleShareLinkAllowed,
   WEEKDAY_NAMES,
@@ -95,6 +96,9 @@ const language = ref<'auto' | ReportLanguage>('auto');
 const channelIds = ref<number[]>([]);
 const includeShareLink = ref(false);
 const includeNarrative = ref(false);
+// With no AI model configured the switch is left out, unless the schedule has it on, so it can be turned off.
+const { aiStatus } = useAiStatus();
+const offersNarrative = computed(() => demoMode || aiStatus.value?.configured !== false || includeNarrative.value);
 const global = ref(false);
 const owner = ref<string | undefined>(undefined);
 const filters = ref<Record<string, string>>({});
@@ -223,15 +227,17 @@ interface ChannelOption {
  * editing someone's schedule sees that person's channels as the server names them.
  */
 const channelOptions = computed<ChannelOption[]>(() => {
-  const listed = (channelData.value?.items ?? []).map((c) => {
-    const owner: ChannelOwner = c.userId === null ? { kind: 'global' } : { kind: 'viewer' };
-    const text = (value: unknown) => (typeof value === 'string' ? value : null);
-    const recipient = channelRecipient(
-      { type: c.type, address: text(c.config?.address), url: text(c.config?.url) },
-      owner,
-    );
-    return { id: c.id, name: c.name, type: c.type, owner, recipient };
-  });
+  const listed = (channelData.value?.items ?? [])
+    .filter((c) => isReportChannelType(c.type))
+    .map((c) => {
+      const owner: ChannelOwner = c.userId === null ? { kind: 'global' } : { kind: 'viewer' };
+      const text = (value: unknown) => (typeof value === 'string' ? value : null);
+      const recipient = channelRecipient(
+        { type: c.type, address: text(c.config?.address), url: text(c.config?.url) },
+        owner,
+      );
+      return { id: c.id, name: c.name, type: c.type, owner, recipient };
+    });
   const known = new Set(listed.map((c) => c.id));
   const others = (props.schedule?.channels ?? []).flatMap((c) =>
     !known.has(c.id) && c.owner ? [{ ...c, owner: c.owner }] : [],
@@ -534,7 +540,7 @@ async function save() {
             </div>
           </UFormField>
 
-          <UFormField data-tour="schedule-narrative">
+          <UFormField v-if="offersNarrative" data-tour="schedule-narrative">
             <template #label>
               <span class="inline-flex items-center gap-1">AI narrative <HelpHint topic="reports.narrative" /></span>
             </template>

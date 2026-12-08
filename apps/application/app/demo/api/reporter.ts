@@ -1268,6 +1268,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
           flakyTests: counts.flakyTests,
           avgTestDuration: stats?.avg ?? null,
           p90TestDuration: stats?.p90 ?? null,
+          p95TestDuration: stats?.p95 ?? null,
           updatedAt: new Date(),
         })
         .where(eq(testRuns.id, id));
@@ -1315,12 +1316,14 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
 
   let avgTestDuration: number | null = null;
   let p90TestDuration: number | null = null;
+  let p95TestDuration: number | null = null;
 
   if (body.durations && Array.isArray(body.durations)) {
     const stats = durationStats(body.durations);
     if (stats) {
       avgTestDuration = stats.avg;
       p90TestDuration = stats.p90;
+      p95TestDuration = stats.p95;
     }
   }
 
@@ -1358,6 +1361,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
       flakyTests,
       ...(avgTestDuration !== null && { avgTestDuration }),
       ...(p90TestDuration !== null && { p90TestDuration }),
+      ...(p95TestDuration !== null && { p95TestDuration }),
       ...(body.metadata && {
         metadata: reportedMetadata,
         origin: runOrigin(reportedMetadata),

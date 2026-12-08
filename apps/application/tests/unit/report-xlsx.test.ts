@@ -25,9 +25,17 @@ function part(bytes: Uint8Array, name: string): string {
 describe('quality report Excel workbook', () => {
   test('a whole report is one workbook, a sheet per table or series, named after its widget', async () => {
     const sheets = await read(await renderReportXlsx(fixtureBundle()));
-    expect(sheets.map((s) => s.sheet)).toEqual(['Pass rate over time', 'Flakiest tests']);
+    expect(sheets.map((s) => s.sheet)).toEqual(['Summary', 'Pass rate over time', 'Flakiest tests']);
 
-    const trend = sheets[0]!.data;
+    // The summary: the verdict, then each headline number as a value, or its text when it carries none.
+    expect(sheets[0]!.data).toEqual([
+      ['Metric', 'Value', 'Previous'],
+      ['Verdict', 'The pass rate on main is 89.5%.', null],
+      ['Test pass rate', 0.895, 0.907],
+      ['Wasted CI minutes', '7.2 min', null],
+    ]);
+
+    const trend = sheets[1]!.data;
     expect(trend[0]).toEqual(['Date', 'Test pass rate']);
     expect(trend[1]![0]).toEqual(new Date('2026-09-23T00:00:00Z'));
     // A percentage is a fraction in a `%` format, so 100% reads 1.
@@ -35,7 +43,7 @@ describe('quality report Excel workbook', () => {
     expect(trend[2]![1]).toBeNull();
     expect(trend[3]![1]).toBeCloseTo(0.8);
 
-    const flaky = sheets[1]!.data;
+    const flaky = sheets[2]!.data;
     expect(flaky[0]).toEqual(['Tests', 'Wasted CI minutes']);
     expect(flaky[1]).toEqual([HOSTILE, 4]);
     // A row without values (a snapshot generated before rows carried them) keeps its text.
@@ -44,7 +52,7 @@ describe('quality report Excel workbook', () => {
 
   test('text is a string cell, never a formula, and the header row is bold and frozen', async () => {
     const bytes = await renderReportXlsx(fixtureBundle());
-    const sheet = part(bytes, 'xl/worksheets/sheet2.xml');
+    const sheet = part(bytes, 'xl/worksheets/sheet3.xml');
     expect(sheet).not.toContain('<f>');
     expect(sheet).toContain('state="frozen"');
     expect(sheet).toContain('ySplit="1"');
@@ -88,7 +96,7 @@ describe('quality report Excel workbook', () => {
     expect(sheets[0]!.sheet).toBe('Flakiest tests');
     expect(
       await renderWidgetXlsx(
-        widgets.find((w) => w.key === 'risks')!,
+        widgets.find((w) => w.key === 'watch')!,
         bundle,
       ),
     ).toBeNull();

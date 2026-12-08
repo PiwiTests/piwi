@@ -11,21 +11,30 @@
  * that belongs to none of them.
  */
 import { and, eq, gte, inArray, isNull, lt, or, type SQL } from 'drizzle-orm';
-import { projects, projectTags, quarantinedTests, tags, testCases } from '../../../server/database/schema';
+import {
+  failureClusters,
+  projects,
+  projectTags,
+  quarantinedTests,
+  tags,
+  testCases,
+} from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import { DIMENSIONS, getMetric, type DimensionId, type MetricId } from '../../analytics/metrics';
 import type { CiCost } from '../../ci-cost';
 import type { AnalyticsSeriesPoint } from '../../analytics/types';
 import {
+  dayKey,
   dayRange,
   fetchContextRuns,
   fetchFilteredExecutions,
+  finalAttempts,
   makeTimeBuckets,
   type AnalyticsContext,
   type FilteredExecution,
   type ScopedRun,
 } from './common';
-import { emptyRollupTotals, readRollupCells, type RollupDayRow } from './rollups';
+import { emptyRollupTotals, readErrorTypeRows, readRollupCells, type ErrorTypeRow, type RollupDayRow } from './rollups';
 import { groupRows, rowsFromExecutions } from './scalar-rows';
 import {
   clusterValue,
@@ -313,6 +322,7 @@ async function rollupPartition(
           toDay,
           environmentPolicy: ctx.environmentPolicy,
           branchPolicy: ctx.branchPolicy,
+          originPolicy: ctx.originPolicy ?? undefined,
           fullRunsOnly: ctx.scope.fullRunsOnly,
         });
   const bucket = bucketedRows(ctx, from, to, req.metric, req.cost);
@@ -362,6 +372,89 @@ async function clusterPartition(
   };
 }
 
+const FAILED_STATUSES = new Set(['failed', 'timedout', 'timedOut']);
+
+/**
+ * Failed tests by error type: the error-type rollup without a test filter;
+ * under one, the failed last attempts of the matching executions, typed by
+ * their failure cluster.
+ */
+async function errorTypePartition(
+  db: DrizzleDB,
+  ctx: AnalyticsContext,
+  req: BreakdownRequest,
+  from: number,
+  to: number,
+  lookups: Omit<Lookups, 'testsOf'>,
+): Promise<Partition<any>> {
+  const buckets = makeTimeBuckets(from, to, ctx.scope.granularity);
+  const { fromDay, toDay } = dayRange(from, to);
+  if (!ctx.testFilter) {
+    const items: ErrorTypeRow[] =
+      ctx.allowed !== 'all' && ctx.allowed.length === 0
+        ? []
+        : await readErrorTypeRows(db, {
+            projectIds: ctx.allowed,
+            fromDay,
+            toDay,
+            environmentPolicy: ctx.environmentPolicy,
+            branchPolicy: ctx.branchPolicy,
+            fullRunsOnly: ctx.scope.fullRunsOnly,
+            originPolicy: ctx.originPolicy ?? undefined,
+          });
+    const sum = (list: ErrorTypeRow[]) => list.reduce((total, row) => total + row.failures, 0);
+    return {
+      items,
+      keysOf: (row: ErrorTypeRow) => [row.errorType || NONE_KEY],
+      value: (list: ErrorTypeRow[]) => (list.length > 0 ? sum(list) : null),
+      series: (list: ErrorTypeRow[]) => {
+        const counts = new Map<string, number>();
+        for (const row of list) {
+          const key = buckets.keyFor(row.day);
+          if (key) counts.set(key, (counts.get(key) ?? 0) + row.failures);
+        }
+        return buckets.keys.map((date) => ({ date, value: counts.get(date) ?? 0 }));
+      },
+    };
+  }
+  const partition = await executionPartition(db, ctx, req, from, to, lookups);
+  // The last attempt of each result, run by run.
+  const byRun = new Map<number, FilteredExecution[]>();
+  for (const { execution } of partition.items) {
+    byRun.set(execution.testRunId, [...(byRun.get(execution.testRunId) ?? []), execution]);
+  }
+  const failedLast = new Set(
+    [...byRun.values()].flatMap((list) => finalAttempts(list).filter((e) => FAILED_STATUSES.has(e.status))),
+  );
+  const clusterIds = [...new Set([...failedLast].map((e) => e.failureClusterId).filter((id) => id != null))];
+  const typeOf = new Map<number, string>();
+  for (let i = 0; i < clusterIds.length; i += TEST_BATCH) {
+    const rows: { id: number; errorType: string | null }[] = await db
+      .select({ id: failureClusters.id, errorType: failureClusters.errorType })
+      .from(failureClusters)
+      .where(inArray(failureClusters.id, clusterIds.slice(i, i + TEST_BATCH) as number[]));
+    for (const row of rows) typeOf.set(row.id, row.errorType || NONE_KEY);
+  }
+  const failedOf = (list: ExecutionItem[]) => list.filter((item) => failedLast.has(item.execution));
+  return {
+    items: partition.items,
+    // Only a failed last attempt has a type; every other execution belongs to no group.
+    keysOf: (item: ExecutionItem) =>
+      failedLast.has(item.execution)
+        ? [(item.execution.failureClusterId != null && typeOf.get(item.execution.failureClusterId)) || NONE_KEY]
+        : [],
+    value: (list: ExecutionItem[]) => (list.length > 0 ? failedOf(list).length : null),
+    series: (list: ExecutionItem[]) => {
+      const counts = new Map<string, number>();
+      for (const item of failedOf(list)) {
+        const key = buckets.keyFor(dayKey(item.run.startTime));
+        if (key) counts.set(key, (counts.get(key) ?? 0) + 1);
+      }
+      return buckets.keys.map((date) => ({ date, value: counts.get(date) ?? 0 }));
+    },
+  };
+}
+
 async function quarantinePartition(
   db: DrizzleDB,
   ctx: AnalyticsContext,
@@ -408,6 +501,9 @@ async function partitionFor(
   if (isClusterMetric(req.metric)) return clusterPartition(db, ctx, req, from, to, lookups);
   if (req.metric === 'quarantine-debt') return quarantinePartition(db, ctx, req, to, lookups);
   if (req.metric === 'flaky-tests') return executionPartition(db, ctx, req, from, to, lookups);
+  if (req.dimension === 'error-type') {
+    return req.metric === 'failed-tests' ? errorTypePartition(db, ctx, req, from, to, lookups) : null;
+  }
   if (!isRollupMetric(req.metric)) return null;
   // One code path per filter kind: run dimensions read the rollups, test dimensions and test filters the executions.
   return TEST_DIMENSIONS.has(req.dimension) || ctx.testFilter
@@ -451,12 +547,44 @@ export function dimensionLabel(dimension: DimensionId): string {
   return DIMENSIONS.find((d) => d.id === dimension)?.label ?? dimension;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** The most days a breakdown by a test dimension reads: it groups each execution of the range. */
+export const TEST_BREAKDOWN_MAX_DAYS = 31;
+
+/**
+ * The days a breakdown reads when it reads fewer than the period: a test
+ * dimension groups the period's last `TEST_BREAKDOWN_MAX_DAYS` days, and the
+ * comparison period's last as many. Null when it reads the whole period.
+ */
+export function breakdownRecentDays(
+  ctx: AnalyticsContext,
+  req: Pick<BreakdownRequest, 'metric' | 'dimension' | 'from' | 'to'>,
+): number | null {
+  if (!TEST_DIMENSIONS.has(req.dimension) || isClusterMetric(req.metric) || req.metric === 'quarantine-debt')
+    return null;
+  const end = Math.min(req.to, ctx.now);
+  return end - req.from > TEST_BREAKDOWN_MAX_DAYS * DAY_MS ? TEST_BREAKDOWN_MAX_DAYS : null;
+}
+
+function recentRange(range: { from: number; to: number }, now: number, days: number): { from: number; to: number } {
+  return { from: Math.max(range.from, Math.min(range.to, now) - days * DAY_MS), to: range.to };
+}
+
 /** A metric cut by a dimension: the top groups worst first, then *Other* when groups were left out. */
 export async function computeMetricBreakdown(
   db: DrizzleDB,
   ctx: AnalyticsContext,
-  req: BreakdownRequest,
+  request: BreakdownRequest,
 ): Promise<BreakdownGroup[]> {
+  const recentDays = breakdownRecentDays(ctx, request);
+  const req = recentDays
+    ? {
+        ...request,
+        ...recentRange(request, ctx.now, recentDays),
+        compare: request.compare ? recentRange(request.compare, request.compare.to, recentDays) : null,
+      }
+    : request;
   const allowed =
     ctx.allowed === 'all'
       ? (await db.select({ id: projects.id }).from(projects)).map((r: { id: number }) => r.id)

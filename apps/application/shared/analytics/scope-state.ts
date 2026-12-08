@@ -22,7 +22,7 @@ import {
   periodFromDays,
   type Granularity,
 } from './period';
-import { ANALYTICS_SCOPE_QUERY_KEYS, type AnalyticsScope } from './scope';
+import { ANALYTICS_SCOPE_QUERY_KEYS, RUN_ORIGIN_SCOPES, type AnalyticsScope, type RunOriginScope } from './scope';
 
 export interface AnalyticsScopeState {
   /** Encoded period (`last-30d`, `this-month`, …). */
@@ -43,6 +43,8 @@ export interface AnalyticsScopeState {
   /** The branch policy: false = each project's default branch, true = every branch. */
   allBranches: boolean;
   fullRunsOnly: boolean;
+  /** Which runs count by where they ran: `auto` each project's CI runs when it has any, `ci`, `all`. */
+  origins: 'auto' | RunOriginScope;
   /** Selection key; empty = none. */
   selection: string;
   /** Inline test predicates in the selection syntax; `{}` = none. The scope bar edits `tags`. */
@@ -62,6 +64,7 @@ export const DEFAULT_ANALYTICS_SCOPE_STATE: AnalyticsScopeState = {
   branches: [],
   allBranches: false,
   fullRunsOnly: true,
+  origins: 'auto',
   selection: '',
   tests: {},
   browsers: [],
@@ -110,6 +113,9 @@ export function decodeScopeCookie(raw: unknown): AnalyticsScopeState {
     branches: stringList(value.branches),
     allBranches: value.allBranches === true,
     fullRunsOnly: value.fullRunsOnly !== false,
+    origins: (RUN_ORIGIN_SCOPES as readonly unknown[]).includes(value.origins)
+      ? (value.origins as RunOriginScope)
+      : 'auto',
     selection: typeof value.selection === 'string' ? value.selection : '',
     tests:
       value.tests && typeof value.tests === 'object' && !Array.isArray(value.tests)
@@ -133,6 +139,7 @@ export function scopeFromState(state: AnalyticsScopeState): AnalyticsScope {
     branches: state.branches.length > 0 ? state.branches : undefined,
     defaultBranchOnly: state.branches.length === 0 && !state.allBranches,
     fullRunsOnly: state.fullRunsOnly,
+    origins: state.origins === 'auto' ? undefined : state.origins,
     selection: state.selection || undefined,
     tests,
     browsers: state.browsers.length > 0 ? state.browsers : undefined,
@@ -154,6 +161,7 @@ export function stateFromScope(scope: AnalyticsScope): AnalyticsScopeState {
     branches: scope.branches ?? [],
     allBranches: !scope.branches?.length && !scope.defaultBranchOnly,
     fullRunsOnly: scope.fullRunsOnly,
+    origins: scope.origins ?? 'auto',
     selection: scope.selection ?? '',
     tests: scope.tests ?? {},
     browsers: scope.browsers ?? [],

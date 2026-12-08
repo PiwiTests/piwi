@@ -60,7 +60,7 @@ describe('the places registry', () => {
     const views = Object.fromEntries(
       PROJECT_TABS.map((tab) => [tab.value, 'views' in tab ? tab.views.map((view) => view.label) : null]),
     );
-    expect(views.failures).toEqual(['Clusters', 'Flaky', 'Quarantine']);
+    expect(views.failures).toEqual(['Clusters', 'Flaky', 'Quarantine', 'By run']);
     expect(views.coverage).toEqual(['Gaps', 'Map', 'Code']);
   });
 });

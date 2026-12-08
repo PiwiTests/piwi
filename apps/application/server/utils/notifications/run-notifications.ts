@@ -21,7 +21,7 @@ import { resolveOwners } from '../scm/ownership';
 import { resolveDefaultBranch } from '../scm/default-branch';
 import { resolveRunBranch } from '../run-branch';
 import { inlineCasePayloads } from '../case-payloads';
-import { FAILED_STATUS_KEYS, isFailedStatus, testKey, testOutcomes } from '#shared/utils/test-counts';
+import { FAILED_STATUS_KEYS, historyOutcome, isFailedStatus, testKey, testOutcomes } from '#shared/utils/test-counts';
 import { describeCluster } from '#shared/describe-cluster';
 import { looksFixedTests } from '#shared/status-classify';
 import { eligibleRunSql, isEligibleRun, runCommit } from '#shared/run-eligibility';
@@ -162,16 +162,6 @@ async function loadRunHistory(
     .slice(0, RUN_HISTORY_LIMIT - 1)
     .reverse();
   return [...earlier, run].map((r) => ({ runId: r.id, status: r.status, failedTests: r.failedTests }));
-}
-
-/** A test's outcome in a run, from its deciding attempt there (`testOutcomes`). */
-function historyOutcome(row: { status: string; passedAfterFailure: boolean } | undefined): HistoryOutcome {
-  if (!row) return null;
-  if (isFailedStatus(row.status)) return 'failed';
-  if (row.status === 'passed') return row.passedAfterFailure ? 'flaky' : 'passed';
-  if (row.status === 'skipped' || row.status === 'didnotrun') return row.status;
-  if (row.status === 'interrupted') return 'interrupted';
-  return null;
 }
 
 /** Each test's outcome in each run of the history: `test case id, browser` (`testKey`) to one entry per run. */

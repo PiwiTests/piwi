@@ -192,7 +192,7 @@ const rollupsTable = await db.execute(
   "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'analytics_daily_rollups'",
 );
 if (rollupsTable.rows.length > 0) {
-  await db.execute("DELETE FROM app_settings WHERE key = 'analytics_rollups_backfilled_at'");
+  await db.execute("DELETE FROM app_settings WHERE key LIKE 'analytics_rollups%backfilled_at'");
 }
 // The seed stores its steps inline, so the next server start moves them to their table (`moveInlineStepsOnce`).
 await db.execute("DELETE FROM app_settings WHERE key = 'execution_steps_moved_at'");

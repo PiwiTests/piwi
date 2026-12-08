@@ -76,8 +76,7 @@ export const OVERVIEW_DASHBOARD: DashboardDefinition = {
           },
         },
         { key: 'portfolio', type: 'portfolio', size: 'full' },
-        { key: 'insights', type: 'insights', size: 'half' },
-        { key: 'heatmap', type: 'pass-rate-heatmap', size: 'half' },
+        { key: 'insights', type: 'insights', size: 'full' },
       ],
     },
     {
@@ -88,7 +87,6 @@ export const OVERVIEW_DASHBOARD: DashboardDefinition = {
         { key: 'flaky', type: 'flaky-leaderboard', size: 'half' },
         { key: 'wasted', type: 'wasted-time', size: 'half' },
         { key: 'time-to-fix', type: 'time-to-fix', size: 'half' },
-        { key: 'handbacks', type: 'handbacks', size: 'full' },
       ],
     },
     {
@@ -103,7 +101,13 @@ export const OVERVIEW_DASHBOARD: DashboardDefinition = {
           options: { metric: 'test-pass-rate', display: 'line' },
         },
         { key: 'regressions', type: 'regression-velocity', size: 'half' },
-        { key: 'ci-time', type: 'ci-time-trend', size: 'half' },
+        {
+          key: 'ci-time',
+          type: 'metric',
+          size: 'half',
+          title: 'CI time',
+          options: { metric: 'ci-time', display: 'line' },
+        },
         { key: 'suite-growth', type: 'suite-growth', size: 'half' },
         { key: 'flaky-debt', type: 'flaky-debt', size: 'half' },
       ],
@@ -112,67 +116,70 @@ export const OVERVIEW_DASHBOARD: DashboardDefinition = {
       title: 'Detail',
       description: 'Breakdowns to reach for once you know what you are chasing.',
       widgets: [
-        { key: 'browsers', type: 'browser-matrix', size: 'half' },
-        { key: 'endpoints', type: 'slow-endpoints', size: 'full' },
+        { key: 'movers', type: 'movers', size: 'full' },
+        { key: 'browsers', type: 'browser-matrix', size: 'full' },
       ],
     },
   ],
 };
 
-/** The report's opening: the verdict, the six tiles, the trend, the changes, what is being done and the risks. */
-const REPORT_SUMMARY_BANDS: DashboardBand[] = [
-  {
-    title: 'Where things stand',
-    description: 'The state of the projects in scope, against the comparison period.',
-    widgets: [
-      { key: 'verdict', type: 'verdict', size: 'full' },
-      {
-        key: 'headline',
-        type: 'stats',
-        size: 'full',
-        options: {
-          metrics: [
-            'test-pass-rate',
-            'run-success-rate',
-            'flaky-tests',
-            'wasted-ci-minutes',
-            'open-failure-causes',
-            'suite-size',
-          ],
-          companions: { 'open-failure-causes': 'median-time-to-fix' },
+/**
+ * The report's opening: the verdict, the six tiles, the trend, what changed
+ * and what to watch, then what is being done. A stakeholder audience leaves
+ * the engineering findings out of the changes.
+ */
+function reportSummaryBands(audience: 'team' | 'stakeholder'): DashboardBand[] {
+  return [
+    {
+      title: 'Where things stand',
+      description: 'The state of the projects in scope, against the comparison period.',
+      widgets: [
+        { key: 'verdict', type: 'verdict', size: 'full' },
+        {
+          key: 'headline',
+          type: 'stats',
+          size: 'full',
+          options: {
+            metrics: [
+              'test-pass-rate',
+              'run-success-rate',
+              'flaky-tests',
+              'wasted-ci-minutes',
+              'open-failure-causes',
+              'suite-size',
+            ],
+            companions: { 'open-failure-causes': 'median-time-to-fix' },
+          },
         },
-      },
-    ],
-  },
-  {
-    title: 'Which way it is going',
-    description: 'Movement over the period.',
-    widgets: [
-      {
-        key: 'trend',
-        type: 'metric',
-        size: 'full',
-        title: 'Pass rate over time',
-        options: { metric: 'test-pass-rate', display: 'line' },
-      },
-      { key: 'changes', type: 'insights', size: 'full', title: 'What changed' },
-    ],
-  },
-  {
-    title: 'What is being done',
-    description: 'Fixes, triage and the risks still open.',
-    widgets: [
-      { key: 'progress', type: 'progress', size: 'half' },
-      { key: 'risks', type: 'risks', size: 'half' },
-    ],
-  },
-];
+      ],
+    },
+    {
+      title: 'Which way it is going',
+      description: 'Movement over the period.',
+      widgets: [
+        {
+          key: 'trend',
+          type: 'metric',
+          size: 'full',
+          title: 'Pass rate over time',
+          options: { metric: 'test-pass-rate', display: 'line' },
+        },
+        { key: 'changes', type: 'insights', size: 'full', title: 'What changed', options: { audience } },
+      ],
+    },
+    {
+      title: 'What is being done',
+      description: 'Fixes, triage, quarantine and auto-heal.',
+      widgets: [{ key: 'progress', type: 'progress', size: 'full' }],
+    },
+  ];
+}
 
 /** For stakeholders: plain words, no locators, no stack traces. */
 export const EXECUTIVE_DASHBOARD: DashboardDefinition = {
   v: 1,
   scope: { ...OVERVIEW_DASHBOARD.scope },
-  bands: REPORT_SUMMARY_BANDS,
+  bands: reportSummaryBands('stakeholder'),
 };
 
 /** For the team that owns the suite: the executive report, then the analytics page in reading order. */
@@ -180,11 +187,29 @@ export const ENGINEERING_DASHBOARD: DashboardDefinition = {
   v: 1,
   scope: { ...OVERVIEW_DASHBOARD.scope },
   bands: [
-    ...REPORT_SUMMARY_BANDS,
+    ...reportSummaryBands('team'),
     {
       title: 'Where the pain is',
       description: 'What is costing the most time and attention.',
       widgets: [
+        {
+          key: 'test-health',
+          type: 'stats',
+          size: 'full',
+          title: 'Retries, timeouts and parked tests',
+          options: {
+            metrics: [
+              'first-attempt-pass-rate',
+              'retry-minutes',
+              'timed-out-tests',
+              'did-not-run-tests',
+              'skipped-tests',
+              'fixme-tests',
+              'incident-runs',
+              'runs-with-run-errors',
+            ],
+          },
+        },
         { key: 'flaky', type: 'flaky-leaderboard', size: 'full' },
         { key: 'clusters', type: 'cluster-landscape', size: 'full' },
         { key: 'wasted', type: 'wasted-time', size: 'full' },
@@ -194,19 +219,41 @@ export const ENGINEERING_DASHBOARD: DashboardDefinition = {
     },
     {
       title: 'Trends',
-      description: 'Regressions, CI time, combined coverage and the tests that moved over the period.',
+      description:
+        'Regressions, CI time, the failure mix, the slowest tests, combined coverage and the tests that moved over the period.',
       widgets: [
         { key: 'regressions', type: 'regression-velocity', size: 'half' },
-        { key: 'ci-time', type: 'ci-time-trend', size: 'half' },
+        {
+          key: 'ci-time',
+          type: 'metric',
+          size: 'half',
+          title: 'CI time',
+          options: { metric: 'ci-time', display: 'line' },
+        },
+        {
+          key: 'failure-mix',
+          type: 'metric',
+          size: 'half',
+          title: 'Failures by error type',
+          options: { metric: 'failed-tests', display: 'line', breakdown: 'error-type', comparison: false },
+        },
+        {
+          key: 'p95',
+          type: 'metric',
+          size: 'half',
+          title: 'p95 test duration',
+          options: { metric: 'p95-test-duration', display: 'line' },
+        },
         { key: 'coverage-trend', type: 'coverage-trend', size: 'full' },
         { key: 'movers', type: 'movers', size: 'full' },
       ],
     },
     {
       title: 'Detail',
-      description: 'Environments, browsers and shared endpoints.',
+      description: 'Environments, projects day by day, browsers and shared endpoints.',
       widgets: [
         { key: 'environments', type: 'environment-comparison', size: 'full' },
+        { key: 'heatmap', type: 'pass-rate-heatmap', size: 'full' },
         { key: 'browsers', type: 'browser-matrix', size: 'full' },
         { key: 'endpoints', type: 'slow-endpoints', size: 'full' },
       ],
@@ -408,6 +455,7 @@ export function applyWidgetScope(base: AnalyticsScope, override: Partial<Analyti
     defaultBranchOnly: base.defaultBranchOnly || override.defaultBranchOnly === true,
     fullRunsOnly: base.fullRunsOnly || override.fullRunsOnly === true,
   };
+  if (override.origins === 'ci') scope.origins = 'ci';
   if (override.projectIds) scope.projectIds = narrowList(base.projectIds, override.projectIds, NO_PROJECT);
   const lists = ['projectTags', 'browsers'] as const;
   for (const key of lists) {
@@ -452,6 +500,7 @@ const STORED_SCOPE_KEYS = [
   'branches',
   'defaultBranchOnly',
   'fullRunsOnly',
+  'origins',
   'selection',
   'tests',
   'browsers',

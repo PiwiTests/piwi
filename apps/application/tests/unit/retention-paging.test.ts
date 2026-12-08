@@ -66,7 +66,9 @@ describe('deleteRunsByIds', () => {
       /^select .* from "test_runs_cases" where "test_runs_cases"\."test_run_id" in/.test(q.sql),
     );
     expect(executionReads.length).toBeGreaterThan(0);
-    expect(Math.max(...executionReads.map((q) => q.params.length))).toBe(2);
+    // The run ids each read binds: the placeholders of its `test_run_id in (…)` list.
+    const runIdsPerRead = executionReads.map((q) => /"test_run_id" in \(([^)]*)\)/.exec(q.sql)![1]!.split(',').length);
+    expect(Math.max(...runIdsPerRead)).toBe(2);
     expect(await db.select().from(schema.testRunsCases)).toEqual([]);
   });
 

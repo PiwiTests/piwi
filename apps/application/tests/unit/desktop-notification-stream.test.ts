@@ -32,14 +32,6 @@ describe('desktopNotification', () => {
     expect(incident).toMatchObject({ defaultOn: true, body: 'Project #3: environment incident\nDNS failures' });
   });
 
-  it('keeps a quality report, which is about no one project', () => {
-    expect(desktopNotification({ type: 'report.ready', snapshotId: 4, title: 'Weekly' })).toMatchObject({
-      projectId: null,
-      body: 'Your quality report is ready: Weekly',
-      path: '/reports/4',
-    });
-  });
-
   it('leaves out a run the app started, and an event with nothing to say', () => {
     expect(
       desktopNotification({ type: 'run.failed', projectId: 3, runId: 146, origin: 'desktop', failedTests: 1 }),

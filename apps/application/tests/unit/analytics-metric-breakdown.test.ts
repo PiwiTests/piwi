@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, test } from 'vitest';
 import { drizzle } from 'drizzle-orm/libsql';
+import { eq } from 'drizzle-orm';
 import { createClient } from '@libsql/client';
 import * as schema from '../../server/database/schema.sqlite';
 import { migrateToLatest } from './temp-db';
@@ -110,6 +111,38 @@ describe('the metric widget breakdowns', () => {
     expect(data.breakdown.groups.map((g: any) => g.label).sort()).toEqual(['No owner', 'payments']);
   });
 
+  test('by a test dimension over a long period, the groups count its last 31 days and say so', async () => {
+    const [old] = await db
+      .insert(schema.testRuns)
+      .values({
+        projectId: 1,
+        status: 'failed',
+        startTime: new Date(Date.now() - 60 * DAY_MS),
+        duration: 60_000,
+        totalTests: 1,
+        passedTests: 0,
+        failedTests: 1,
+        environment: 'staging',
+        isFullRun: 1,
+      })
+      .returning();
+    await db.insert(schema.testRunsCases).values({ testRunId: old!.id, testCaseId: 1, status: 'failed', duration: 1 });
+    const long = await metric(
+      { metric: 'test-pass-rate', display: 'table', breakdown: 'owner' },
+      { period: 'last-90d' },
+    );
+    expect(long.breakdown.recentDays).toBe(31);
+    const short = await metric({ metric: 'test-pass-rate', display: 'table', breakdown: 'owner' });
+    expect(short.breakdown.recentDays).toBeNull();
+    const payments = (data: any) => data.breakdown.groups.find((g: any) => g.label === 'payments').value.value;
+    expect(payments(long)).toBe(payments(short));
+    const byProject = await metric(
+      { metric: 'test-pass-rate', display: 'table', breakdown: 'project' },
+      { period: 'last-90d' },
+    );
+    expect(byProject.breakdown.recentDays).toBeNull();
+  });
+
   test('a line per group carries each group’s series', async () => {
     const data = await metric({ metric: 'test-pass-rate', display: 'line', breakdown: 'project' });
     expect(data.display).toBe('line');
@@ -122,6 +155,38 @@ describe('the metric widget breakdowns', () => {
     const stat = await metric({ display: 'stat', breakdown: 'project' });
     expect(stat).toMatchObject({ display: 'stat', breakdown: null });
     expect(scope().period).toEqual({ kind: 'rolling', days: 30 });
+  });
+
+  test('failed tests by error type, from the error-type rollup or, under a test filter, the executions', async () => {
+    expect(metricBreakdowns('failed-tests')).toContain('error-type');
+    expect(metricBreakdowns('test-pass-rate')).not.toContain('error-type');
+    const [cluster] = await db
+      .insert(schema.failureClusters)
+      .values({
+        projectId: 1,
+        fingerprint: 'f-timeout',
+        signature: 'Timeout',
+        errorType: 'timeout',
+        firstSeenRunId: 1,
+        lastSeenRunId: 1,
+      } as any)
+      .returning();
+    await db
+      .update(schema.testRunsCases)
+      .set({ failureClusterId: cluster!.id })
+      .where(eq(schema.testRunsCases.browserName, 'chromium'));
+    await backfillDailyRollups(db as any);
+
+    const groups = async (query: Record<string, string>) =>
+      (await metric({ metric: 'failed-tests', display: 'bar', breakdown: 'error-type' }, query)).breakdown.groups.map(
+        (g: any) => [g.label, g.value.value],
+      );
+    // Each run failed on chromium (typed) and firefox (no cluster).
+    expect(await groups({ period: 'last-30d' })).toEqual([
+      ['timeout', 3],
+      ['Unknown error type', 3],
+    ]);
+    expect(await groups({ period: 'last-30d', browsers: 'chromium' })).toEqual([['timeout', 3]]);
   });
 
   test('a metric with no series falls back to stat, or to bars per group', async () => {

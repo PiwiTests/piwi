@@ -5,6 +5,7 @@ import { emailButton, emailLayout as layoutEmail, escapeHtml } from '#shared/ema
 import { BRAND_MARK_CID, piwiMarkPng } from '#shared/brand';
 import { formatBytes } from '#shared/utils/format-bytes';
 import { storageWarningTitle, type StorageQuotaState, type StorageWarningLevel } from '#shared/storage-quota';
+import { DEFAULT_SITE_URL, siteBaseUrl } from './site-url';
 import type { NotificationEvent, NotificationPayload } from '#shared/notification-events';
 import {
   renderDigestEmailAt,
@@ -100,7 +101,7 @@ export async function sendEmail(opts: SendEmailOptions): Promise<void> {
   if (!process.env.PIWI_SITE_URL && !_warnedMissingSiteUrl) {
     _warnedMissingSiteUrl = true;
     console.warn(
-      '[email] PIWI_SITE_URL is not set — links in outgoing emails will point at http://localhost:3000. ' +
+      `[email] PIWI_SITE_URL is not set — links in outgoing emails will point at ${DEFAULT_SITE_URL}. ` +
         'Set PIWI_SITE_URL to the public URL of this dashboard.',
     );
   }
@@ -129,11 +130,8 @@ export async function sendEmail(opts: SendEmailOptions): Promise<void> {
 
 // ── Email templates ───────────────────────────────────────────────────────────
 
-/** The dashboard's public address, which every link in an email starts with. */
-const siteUrl = () => process.env.PIWI_SITE_URL?.replace(/\/$/, '') || 'http://localhost:3000';
-
 function emailLayout(title: string, body: string): { html: string; text: string } {
-  return { html: layoutEmail(escapeHtml(title), body, siteUrl()), text: title };
+  return { html: layoutEmail(escapeHtml(title), body, siteBaseUrl()), text: title };
 }
 
 /** The line naming the account an invite or a reset link is for: sign-in asks for the username, never the address. */
@@ -145,7 +143,7 @@ function usernameLine(username: string): { html: string; text: string } {
 }
 
 export function renderPasswordResetEmail(token: string, username: string): { html: string; text: string } {
-  const url = `${siteUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+  const url = `${siteBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
   const account = usernameLine(username);
   const body = `
     <h2 style="margin:0 0 16px;font-size:20px;color:#18181b;">Reset your password</h2>
@@ -160,7 +158,7 @@ export function renderPasswordResetEmail(token: string, username: string): { htm
 }
 
 export function renderInviteEmail(token: string, username: string, invitedBy?: string): { html: string; text: string } {
-  const url = `${siteUrl()}/reset-password?token=${encodeURIComponent(token)}&mode=invite`;
+  const url = `${siteBaseUrl()}/reset-password?token=${encodeURIComponent(token)}&mode=invite`;
   const account = usernameLine(username);
   const byLine = invitedBy
     ? `<p style="margin:0 0 16px;color:#52525b;">You were invited by <strong>${escapeHtml(invitedBy)}</strong>. Click the button below to set your password and activate your account. This link expires in 72 hours.</p>`
@@ -179,7 +177,7 @@ export function renderInviteEmail(token: string, username: string, invitedBy?: s
 
 /** Tells an administrator that whoever runs the instance invited another one, and where to remove the account. */
 export function renderOperatorInviteNoticeEmail(invited: string): { html: string; text: string } {
-  const url = `${siteUrl()}/settings/users`;
+  const url = `${siteBaseUrl()}/settings/users`;
   const body = `
     <h2 style="margin:0 0 16px;font-size:20px;color:#18181b;">An administrator was invited</h2>
     <p style="margin:0 0 16px;color:#52525b;">The operator of this instance invited <strong>${escapeHtml(invited)}</strong> to become an administrator. The invitation link went to that address only, and expires in 72 hours.</p>
@@ -199,7 +197,7 @@ export function renderStorageWarningEmail(
   state: StorageQuotaState,
   level: Exclude<StorageWarningLevel, 0>,
 ): { html: string; text: string } {
-  const url = `${siteUrl()}/settings/storage`;
+  const url = `${siteBaseUrl()}/settings/storage`;
   const { usedBytes, quotaBytes, over } = state;
   const percent = Math.floor((usedBytes / quotaBytes) * 100);
   const title = storageWarningTitle(level);
@@ -229,7 +227,7 @@ export function renderStorageWarningEmail(
 }
 
 export function renderVerifyEmail(token: string): { html: string; text: string } {
-  const url = `${siteUrl()}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
+  const url = `${siteBaseUrl()}/api/auth/verify-email?token=${encodeURIComponent(token)}`;
   const body = `
     <h2 style="margin:0 0 16px;font-size:20px;color:#18181b;">Verify your email</h2>
     <p style="margin:0 0 24px;color:#52525b;">Click the button below to verify your email address.</p>
@@ -252,12 +250,12 @@ export function renderTestEmail(to: string): { html: string; text: string } {
 
 /** The email for one notification event, its links on this instance. */
 export function renderNotificationEmail(event: NotificationEvent, payload: NotificationPayload): RenderedEmail {
-  return renderNotificationEmailAt(event, payload, siteUrl());
+  return renderNotificationEmailAt(event, payload, siteBaseUrl());
 }
 
 /** One email for every notification a digest-mode subscription batched since the previous send. */
 export function renderDigestEmail(items: DigestItem[]): RenderedEmail & { subject: string } {
-  return renderDigestEmailAt(items, siteUrl());
+  return renderDigestEmailAt(items, siteBaseUrl());
 }
 
 export type { DigestItem };
@@ -273,6 +271,6 @@ export function renderQualityReportEmail(
     url: opts.url,
     chartSrc: opts.chartCid ? `cid:${opts.chartCid}` : null,
     shareUrl: opts.shareUrl,
-    siteUrl: siteUrl(),
+    siteUrl: siteBaseUrl(),
   });
 }

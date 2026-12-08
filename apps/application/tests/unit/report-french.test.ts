@@ -47,6 +47,13 @@ const FACTS: { [K in InsightRuleId]: Extract<InsightFacts, { rule: K }> } = {
     runs: 1,
     vs: { kind: 'previous-days', days: 30 },
   },
+  'metric-worsening': {
+    rule: 'metric-worsening',
+    metric: 'run-success-rate',
+    value: 82,
+    previous: 91,
+    vs: { kind: 'previous-days', days: 30 },
+  },
   'failing-streak': { rule: 'failing-streak', project: 'checkout', streak: 4, latestRun: { id: 62, status: 'failed' } },
   'stale-cluster': {
     rule: 'stale-cluster',
@@ -259,10 +266,10 @@ describe('French widget documents', () => {
       detail: '1 occurrence · TimeoutError · attribué à Avery',
     });
     expect(
-      fr.listItem(item({ source: 'flaky-tests', score: 42, alternations: 3, totalRuns: 20 }, 'pays by card'), f),
+      fr.listItem(item({ source: 'flaky-tests', flakeRate: 15, retryPassRuns: 3, totalRuns: 20 }, 'pays by card'), f),
     ).toEqual({
       title: 'pays by card',
-      detail: 'score d’instabilité 42 · 3 changements de statut sur 20 exécutions',
+      detail: `taux d’instabilité 15${NNBSP}% · réussi après une relance dans 3 sur 20 exécutions`,
     });
     const gap = item(
       { source: 'scenario-gaps', detector: 'matrix', gapClass: 'blind-spot' },
@@ -309,7 +316,7 @@ describe('French widget documents', () => {
       points: [],
       previousPoints: null,
       comparisonLabel: null,
-      breakdown: { dimension, label, groups },
+      breakdown: { dimension, label, groups, recentDays: null },
       target: null,
     };
     const [table] = WIDGET_DOCUMENTS.metric(widget, ctx, {});

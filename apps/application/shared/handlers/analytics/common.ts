@@ -1,11 +1,21 @@
-import { and, eq, gte, inArray, isNotNull, lt, ne, type SQL } from 'drizzle-orm';
-import { notPrivateRun } from '../../run-eligibility';
-import { markers, projects, testRuns, testRunsCases, projectTags, tags } from '../../../server/database/schema';
+import { and, eq, gte, inArray, isNotNull, lt, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
+import { CI_RUN_ORIGINS, eligibleRunSql, incidentRunSql, notPrivateRun, runOriginIn } from '../../run-eligibility';
+import { fixmeSkipPredicate } from '../../utils/skip-kind';
+import { flakyResultSql } from '../test-case-aggregates';
+import {
+  analyticsDailyRollups,
+  markers,
+  projects,
+  testRuns,
+  testRunsCases,
+  projectTags,
+  tags,
+} from '../../../server/database/schema';
 import type { DrizzleDB } from '../db';
 import { notLabRun } from '../probes';
 import { catalogNeeds, getSelection, loadSelectionCatalog, resolveSelectionDefinition } from '../selections';
 import type { SelectionDefinition } from '../../selection/types';
-import { distinctRunCountsFromAttempts } from '../../utils/test-counts';
+import { distinctRunCountsFromAttempts, finalAttempts } from '../../utils/test-counts';
 import { hasTestFilter, testsWithinLimits, type AnalyticsScope } from '../../analytics/scope';
 import {
   resolveComparison,
@@ -67,9 +77,56 @@ export interface AnalyticsContext {
   buckets: TimeBuckets;
   branchPolicy: BranchPolicy;
   environmentPolicy: EnvironmentPolicy;
+  /** The projects that read their CI runs alone; null reads every run. */
+  originPolicy: OriginPolicy | null;
   testFilter: ResolvedTestFilter | null;
   /** Things the reader should know about how the scope resolved ("checkout has no selection smoke"). */
   notes: string[];
+}
+
+/**
+ * The projects whose numbers read their CI runs alone (`CI_RUN_ORIGINS`):
+ * every project, or the ones listed. An archived rollup row written before the
+ * rollups kept the origin reads as CI too.
+ */
+export interface OriginPolicy {
+  ciOnly: 'all' | number[];
+}
+
+/** The projects among `projectIds` with a CI run in their rollups. */
+export async function projectsWithCiRuns(db: DrizzleDB, projectIds: 'all' | number[]): Promise<number[]> {
+  if (projectIds !== 'all' && projectIds.length === 0) return [];
+  const t = analyticsDailyRollups;
+  const rows: { projectId: number }[] = await db
+    .selectDistinct({ projectId: t.projectId })
+    .from(t)
+    .where(and(eq(t.origin, 'ci'), projectIds === 'all' ? undefined : inArray(t.projectId, projectIds)));
+  return rows.map((r) => Number(r.projectId));
+}
+
+/**
+ * The origin policy of a scope: every run with `origins: 'all'`, CI runs alone
+ * with `'ci'`, and by default each project's CI runs when it has any, else all
+ * of its runs.
+ */
+async function resolveOriginPolicy(
+  db: DrizzleDB,
+  scope: AnalyticsScope,
+  allowed: 'all' | number[],
+): Promise<OriginPolicy | null> {
+  if (scope.origins === 'all') return null;
+  if (scope.origins === 'ci') return { ciOnly: 'all' };
+  const ci = await projectsWithCiRuns(db, allowed);
+  return ci.length > 0 ? { ciOnly: ci } : null;
+}
+
+/** SQL on `test_runs`: the run is one the origin policy reads. */
+export function originPolicyRunCondition(policy: OriginPolicy | null): SQL | null {
+  if (!policy) return null;
+  const ci = runOriginIn(testRuns.origin, CI_RUN_ORIGINS);
+  if (policy.ciOnly === 'all') return ci;
+  if (policy.ciOnly.length === 0) return null;
+  return or(notInArray(testRuns.projectId, policy.ciOnly), ci)!;
 }
 
 const contextCache = new WeakMap<AnalyticsScope, Map<string, Promise<AnalyticsContext>>>();
@@ -115,10 +172,11 @@ async function resolveAnalyticsContext(
     allowed = await filterByProjectTags(db, allowed, scope.projectTags);
 
   const timeZone = scope.timeZone || 'UTC';
-  const [periodMarkers, branchPolicy, environmentPolicy] = await Promise.all([
+  const [periodMarkers, branchPolicy, environmentPolicy, originPolicy] = await Promise.all([
     loadPeriodMarkers(db, scope, allowed),
     resolveBranchPolicy(db, scope, allowed),
     resolveEnvironmentPolicy(db, scope, allowed),
+    resolveOriginPolicy(db, scope, allowed),
   ]);
   const resolveCtx = { now, timeZone, locale: scope.locale, markers: periodMarkers };
   const period = resolvePeriod(scope.period, resolveCtx);
@@ -146,6 +204,7 @@ async function resolveAnalyticsContext(
     buckets: makeTimeBuckets(period.from.getTime(), period.to.getTime(), scope.granularity),
     branchPolicy,
     environmentPolicy,
+    originPolicy,
     testFilter,
     notes,
   };
@@ -336,7 +395,7 @@ export function contextRunConditions(ctx: AnalyticsContext, fromMs: number, toMs
 }
 
 function runConditions(
-  { scope, allowed, branchPolicy, environmentPolicy }: AnalyticsContext,
+  { scope, allowed, branchPolicy, environmentPolicy, originPolicy }: AnalyticsContext,
   fromMs: number,
   toMs: number | null,
 ): SQL[] {
@@ -356,7 +415,24 @@ function runConditions(
     'null',
   );
   if (branch) conditions.push(branch);
+  const origin = originPolicyRunCondition(originPolicy);
+  if (origin) conditions.push(origin);
   return conditions;
+}
+
+/**
+ * The one rule analytics counts a flaky test by: an execution that passed
+ * after an earlier attempt failed, in a run that may feed flakiness (no
+ * environment incident). The flaky-tests metric, the flakiest tests, the
+ * flaky debt and ownership all read it, joined to `test_runs`.
+ */
+export function analyticsFlakySql(): SQL {
+  return sql`(${flakyResultSql()} AND ${eligibleRunSql('flakiness')})`;
+}
+
+/** The runs a flaky count reads: the scope's runs that may feed flakiness. */
+export function flakyRunConditions(ctx: AnalyticsContext, fromMs: number, toMs: number): SQL[] {
+  return [...contextRunConditions(ctx, fromMs, toMs), eligibleRunSql('flakiness')];
 }
 
 // ── Projects and tags ────────────────────────────────────────────────────────
@@ -412,6 +488,10 @@ export interface ScopedRun {
   environment: string | null;
   branch: string | null;
   isFullRun: number | null;
+  /** 1 when the run is flagged as an environment incident. */
+  incident: number;
+  /** 1 when the run reported an error outside any test. */
+  runErrors: number;
 }
 
 const SCOPED_RUN_FIELDS = {
@@ -427,6 +507,8 @@ const SCOPED_RUN_FIELDS = {
   environment: testRuns.environment,
   branch: testRuns.branch,
   isFullRun: testRuns.isFullRun,
+  incident: sql<number>`CASE WHEN ${incidentRunSql(testRuns.metadata)} THEN 1 ELSE 0 END`,
+  runErrors: sql<number>`CASE WHEN ${testRuns.runErrors} IS NULL THEN 0 ELSE 1 END`,
 };
 
 /** Terminal runs of the context inside `[fromMs, toMs)`, oldest → newest. */
@@ -435,12 +517,14 @@ export async function fetchContextRuns(
   ctx: AnalyticsContext,
   fromMs: number,
   toMs: number,
+  /** Conditions past the scope's, such as `flakyRunConditions`' eligibility. */
+  conditions: SQL[] = contextRunConditions(ctx, fromMs, toMs),
 ): Promise<ScopedRun[]> {
   if (ctx.allowed !== 'all' && ctx.allowed.length === 0) return [];
   const rows: any[] = await db
     .select(SCOPED_RUN_FIELDS)
     .from(testRuns)
-    .where(and(...contextRunConditions(ctx, fromMs, toMs)))
+    .where(and(...conditions))
     .orderBy(testRuns.startTime);
   return rows;
 }
@@ -460,6 +544,10 @@ export interface FilteredExecution {
   isNewFlaky: number | null;
   /** Passed after an earlier attempt of its result failed or timed out (`passed_after_failure`). */
   passedAfterFailure: boolean;
+  expectedStatus: string | null;
+  /** 1 when skipped by `test.fixme()`. */
+  fixme: number;
+  failureClusterId: number | null;
 }
 
 const RUN_BATCH = 400;
@@ -509,6 +597,9 @@ export async function fetchFilteredExecutions(
         isNewRegression: testRunsCases.isNewRegression,
         isNewFlaky: testRunsCases.isNewFlaky,
         passedAfterFailure: testRunsCases.passedAfterFailure,
+        expectedStatus: testRunsCases.expectedStatus,
+        fixme: sql<number>`CASE WHEN ${fixmeSkipPredicate(testRunsCases.status, testRunsCases.testAnnotations)} THEN 1 ELSE 0 END`,
+        failureClusterId: testRunsCases.failureClusterId,
       })
       .from(testRunsCases)
       .where(and(...conditions));
@@ -521,7 +612,7 @@ export async function fetchFilteredExecutions(
   return out;
 }
 
-export { distinctRunCountsFromAttempts };
+export { distinctRunCountsFromAttempts, finalAttempts };
 
 // ── Time buckets ─────────────────────────────────────────────────────────────
 

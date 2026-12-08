@@ -80,8 +80,36 @@ export interface ResolvedPeriod {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** Resolve a period definition to two instants. Never throws. */
+/**
+ * Resolve a period definition to two instants. Never throws. A calendar
+ * period, a date range and a sprint start and end on the UTC midnight nearest
+ * their midnight in the time zone, so they cover the whole UTC days the daily
+ * rollups are kept in, and two consecutive periods never share one.
+ */
 export function resolvePeriod(spec: PeriodSpec, ctx: ResolveContext): ResolvedPeriod {
+  const resolved = resolveZonedPeriod(spec, ctx);
+  if (spec.kind !== 'calendar' && spec.kind !== 'range' && spec.kind !== 'sprint') return resolved;
+  if (resolved.fallback) return resolved;
+  const from = nearestUtcMidnight(resolved.from);
+  const to = resolved.to.getTime() >= ctx.now ? resolved.to : nearestUtcMidnight(resolved.to);
+  return { ...resolved, from, to: to.getTime() > from.getTime() ? to : new Date(from.getTime() + DAY_MS) };
+}
+
+/**
+ * The instant a date range ending on `lastDay` stops reading runs: the UTC midnight nearest the zone's midnight
+ * after it, as `resolvePeriod` ends a range. Ahead of UTC it is later than the zone's midnight.
+ */
+export function rangeEndInstant(lastDay: string, timeZone: string): number | null {
+  const end = zonedMidnight(addDays(lastDay, 1), timeZone);
+  return end ? nearestUtcMidnight(end).getTime() : null;
+}
+
+/** The UTC midnight nearest an instant: a zone's midnight moves to the start of the UTC day it mostly covers. */
+function nearestUtcMidnight(instant: Date): Date {
+  return new Date(Math.round(instant.getTime() / DAY_MS) * DAY_MS);
+}
+
+function resolveZonedPeriod(spec: PeriodSpec, ctx: ResolveContext): ResolvedPeriod {
   const now = new Date(ctx.now);
   switch (spec.kind) {
     case 'rolling': {
@@ -302,11 +330,6 @@ export function parseGranularity(raw: string | null | undefined): Granularity | 
 export function periodFromDays(days: number): PeriodSpec {
   const clamped = clampDays(days);
   return clamped >= ALL_TIME_DAYS ? { kind: 'all' } : { kind: 'rolling', days: clamped };
-}
-
-/** The length in whole days a resolved period spans, at least one. */
-export function periodDays(resolved: ResolvedPeriod): number {
-  return Math.max(1, Math.ceil((resolved.to.getTime() - resolved.from.getTime()) / DAY_MS));
 }
 
 function clampDays(days: number): number {

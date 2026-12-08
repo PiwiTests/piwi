@@ -18,8 +18,7 @@ const EXIT_OK = 0;
 const EXIT_VERDICT = 1;
 const EXIT_ERROR = 2;
 
-const FORMATS = ['md', 'json', 'html', 'pdf', 'csv'] as const;
-const DASHBOARDS = ['executive', 'engineering', 'overview'] as const;
+const FORMATS = ['md', 'json', 'html', 'pdf', 'xlsx'] as const;
 type Tone = 'good' | 'mixed' | 'bad';
 
 const USAGE = `
@@ -36,15 +35,16 @@ What to report:
   --project <names|ids>  Comma-separated projects (default: every project you can see)
   --period <period>      7d, 30d (default), last-month, this-quarter, 2026-08-01..2026-08-31, …
   --compare <mode>       previous (default), year, none
-  --dashboard <name>     executive (default), engineering, overview
+  --dashboard <name|id>  executive (default), engineering, overview, team, gaps-digest, or a saved dashboard's id
   --branch <names>       Comma-separated branches (default: each project's default branch)
   --environment <names>  Comma-separated environments
   --selection <key>      Only the tests of this selection
+  --owner <team>         Only the tests this team owns (the team dashboard needs it)
   --lang <code>          Report language, such as en or fr (default: the dashboard's default)
 
 Output:
-  --format <fmt>         md (default), json, html, pdf, csv
-  --output <file>        Write to a file instead of stdout (required for pdf)
+  --format <fmt>         md (default), json, html, pdf, xlsx
+  --output <file>        Write to a file instead of stdout (required for pdf and xlsx)
   --fail-on <tone>       Exit 1 when the verdict is bad, or mixed or bad (--fail-on mixed)
   -h, --help             Show this help
 
@@ -57,10 +57,12 @@ export interface ReportArgs {
   projects: string[];
   period: string;
   compare: string | null;
-  dashboard: (typeof DASHBOARDS)[number];
+  /** A built-in dashboard's name or a saved dashboard's id; the dashboard refuses one it does not know. */
+  dashboard: string;
   branches: string | null;
   environments: string | null;
   selection: string | null;
+  owner: string | null;
   /** A language code; the dashboard says which languages it writes. */
   lang: string | null;
   format: (typeof FORMATS)[number];
@@ -100,8 +102,10 @@ export function parseReportArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: st
     throw new Error(`--format must be one of ${FORMATS.join(', ')}, got "${format}"`);
   }
   const dashboard = readOption(argv, '--dashboard') ?? 'executive';
-  if (!(DASHBOARDS as readonly string[]).includes(dashboard)) {
-    throw new Error(`--dashboard must be one of ${DASHBOARDS.join(', ')}, got "${dashboard}"`);
+  if (!/^([a-z][a-z0-9-]*|\d+)$/.test(dashboard)) {
+    throw new Error(
+      `--dashboard must be a dashboard name such as executive, or a saved dashboard's id, got "${dashboard}"`,
+    );
   }
   const lang = readOption(argv, '--lang') ?? null;
   // The dashboard knows its languages and refuses the others; only the shape is checked here.
@@ -113,7 +117,7 @@ export function parseReportArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: st
     throw new Error(`--fail-on must be bad or mixed, got "${failOn}"`);
   }
   const output = readOption(argv, '--output') ?? null;
-  if (format === 'pdf' && !output) throw new Error('A PDF needs --output <file>');
+  if ((format === 'pdf' || format === 'xlsx') && !output) throw new Error(`A ${format} file needs --output <file>`);
 
   return {
     serverUrl: connection.serverUrl,
@@ -124,10 +128,11 @@ export function parseReportArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: st
       .filter(Boolean),
     period: normalizePeriod(readOption(argv, '--period') ?? '30d'),
     compare: readOption(argv, '--compare') ?? null,
-    dashboard: dashboard as ReportArgs['dashboard'],
+    dashboard,
     branches: readOption(argv, '--branch') ?? null,
     environments: readOption(argv, '--environment') ?? null,
     selection: readOption(argv, '--selection') ?? null,
+    owner: readOption(argv, '--owner') ?? null,
     lang,
     format: format as ReportArgs['format'],
     output,
@@ -143,6 +148,7 @@ export function reportQuery(args: ReportArgs, projectIds: number[], format: stri
   if (args.branches) q.set('branches', args.branches);
   if (args.environments) q.set('environments', args.environments);
   if (args.selection) q.set('sel', args.selection);
+  if (args.owner) q.set('owner', args.owner);
   if (args.lang) q.set('lang', args.lang);
   return q;
 }
@@ -151,6 +157,15 @@ export function reportQuery(args: ReportArgs, projectIds: number[], format: stri
 export function failsOn(tone: Tone, failOn: Tone | null): boolean {
   if (!failOn) return false;
   return failOn === 'mixed' ? tone !== 'good' : tone === 'bad';
+}
+
+/** The verdict's tone of a report: from the JSON bundle, else from the download's `X-Piwi-Verdict` header. */
+export function verdictTone(res: Response, bytes: Uint8Array, format: string): Tone | null {
+  const tone =
+    format === 'json'
+      ? (JSON.parse(new TextDecoder().decode(bytes)) as { verdict?: { tone?: string } }).verdict?.tone
+      : res.headers.get('X-Piwi-Verdict');
+  return tone === 'good' || tone === 'mixed' || tone === 'bad' ? tone : null;
 }
 
 async function fetchReport(args: ReportArgs, query: URLSearchParams): Promise<Response> {
@@ -182,14 +197,10 @@ export async function runQualityReport(argv: string[]): Promise<number> {
     else process.stdout.write(bytes);
 
     if (!args.failOn) return EXIT_OK;
-    const bundle =
-      args.format === 'json'
-        ? (JSON.parse(new TextDecoder().decode(bytes)) as { verdict: { tone: Tone } })
-        : ((await (await fetchReport(args, reportQuery(args, projectIds, 'json'))).json()) as {
-            verdict: { tone: Tone };
-          });
-    if (failsOn(bundle.verdict.tone, args.failOn)) {
-      console.error(`piwi report: the verdict is ${bundle.verdict.tone}`);
+    const tone = verdictTone(res, bytes, args.format);
+    if (!tone) throw new Error('the dashboard did not say the verdict; --fail-on needs a newer dashboard');
+    if (failsOn(tone, args.failOn)) {
+      console.error(`piwi report: the verdict is ${tone}`);
       return EXIT_VERDICT;
     }
     return EXIT_OK;

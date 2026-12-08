@@ -1,6 +1,6 @@
 /**
  * The entities an authored guide's stop can open a page of: a project, a run,
- * an execution, a failure cluster, a test or a saved dashboard. A guide cannot
+ * an execution, a failure cluster, a test or an analytics dashboard. A guide cannot
  * carry a seeded id, so each stop on an entity's page names one of these
  * resolvers, which finds the entity on this instance, with the user's access,
  * through API routes the demo serves too. A resolver that finds nothing
@@ -104,6 +104,14 @@ export const GUIDE_RESOLVERS = {
     find: async (get) =>
       (await get<{ items: { id: string | number; kind: string; canEdit: boolean }[] }>('/api/dashboards')).items.find(
         (dashboard) => dashboard.kind === 'saved' && dashboard.canEdit,
+      )?.id ?? null,
+  },
+  'engineering-dashboard': {
+    describes: 'The built-in Engineering dashboard, when the user can open it.',
+    pages: ['/analytics/d/[id]'],
+    find: async (get) =>
+      (await get<{ items: { id: string | number }[] }>('/api/dashboards')).items.find(
+        (dashboard) => dashboard.id === 'engineering',
       )?.id ?? null,
   },
 } satisfies Record<string, GuideResolver>;

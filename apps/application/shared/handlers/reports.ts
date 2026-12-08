@@ -10,7 +10,7 @@
  * targets global channels only; a snapshot is readable by whoever can open
  * every project it covers.
  */
-import { and, desc, eq, gte, inArray, isNotNull, lt, lte, or } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   analyticsDashboards,
@@ -19,6 +19,7 @@ import {
   projects,
   reportSchedules,
   reportSnapshots,
+  shareLinks,
   testCases,
   users,
 } from '../../server/database/schema';
@@ -39,13 +40,13 @@ import {
   type DashboardDefinition,
 } from '../analytics/dashboards';
 import { DashboardError, loadDashboardDefinition, type DashboardActor } from './dashboards';
-import type { ComparisonSpec } from '../analytics/period';
+import { rangeEndInstant, type ComparisonSpec } from '../analytics/period';
 import { collectReportBundle, type ReportDashboard } from '../reports/collect';
 import { makeFormatter } from '../reports/format';
 import { assertDashboardScope, ReportRequestError } from '../reports/request';
 import { REPORT_LANGUAGES, type ReportLanguage } from '../reports/languages';
 import { sentencesFor } from '../reports/sentences';
-import type { ReportBundle } from '../reports/types';
+import { isReportChannelType, REPORT_CHANNEL_TYPES, type ReportBundle } from '../reports/types';
 import { applyNarrative, type GeneratedNarrative } from '../reports/narrative';
 import {
   lastCompletePeriod,
@@ -54,6 +55,8 @@ import {
   nextRunAt,
   normalizeScheduleTime,
   periodFor,
+  previousSchedulePeriod,
+  RECENT_REPORTS,
   REPORT_CADENCES,
   reportDedupeKey,
   SCHEDULE_COMPARISONS,
@@ -61,6 +64,7 @@ import {
   type ReportCadence,
   type ScheduleComparison,
   type SchedulePeriod,
+  type ScheduleTiming,
 } from '../reports/schedule';
 import { REPORT_READY_EVENT, type ReportReadyPayload } from '../notification-events';
 import { getAnalyticsContext, type ProjectAccess } from './analytics/common';
@@ -240,6 +244,14 @@ export interface ReportScheduleView {
   mutedUntil: string | null;
   lastRunAt: string | null;
   nextRunAt: string | null;
+  /** The latest firing's failure, until one succeeds; `retrying` while its one retry waits, at `nextRunAt`. */
+  failure: { message: string; at: string; retrying: boolean } | null;
+  /**
+   * Of its latest reports (at most `RECENT_REPORTS`), how many were opened in
+   * the dashboard or through a share link. A report read in its email or chat
+   * message alone is not seen.
+   */
+  recentReports: { count: number; opened: number };
   createdAt: string;
   updatedAt: string;
   /** Whether the reader may edit, run or delete it. */
@@ -280,10 +292,47 @@ function scheduleChannel(id: number, channel: ReportChannel | undefined, actor: 
   };
 }
 
-/** The names a schedule view shows: its saved dashboard's and its owner's. */
+/** The names a schedule view shows: its saved dashboard's and its owner's; and how its latest reports were read. */
 interface ViewNames {
   dashboards: Map<number, string>;
   users: Map<number, string>;
+  readership: Map<number, { count: number; opened: number }>;
+}
+
+/** How the latest reports of each schedule were read: opened in the dashboard, downloaded, or through a share link. */
+async function scheduleReadership(
+  db: DrizzleDB,
+  rows: ScheduleRow[],
+): Promise<Map<number, { count: number; opened: number }>> {
+  const out = new Map<number, { count: number; opened: number }>();
+  const ids = rows.map((r) => r.id);
+  if (ids.length === 0) return out;
+  const snapshots = await db
+    .select({ id: reportSnapshots.id, scheduleId: reportSnapshots.scheduleId, views: reportSnapshots.viewCount })
+    .from(reportSnapshots)
+    .where(inArray(reportSnapshots.scheduleId, ids))
+    .orderBy(desc(reportSnapshots.generatedAt), desc(reportSnapshots.id));
+  const recent = new Map<number, Array<{ id: number; views: number }>>();
+  for (const s of snapshots) {
+    const list = recent.get(s.scheduleId!) ?? [];
+    if (list.length < RECENT_REPORTS) list.push({ id: s.id, views: s.views });
+    recent.set(s.scheduleId!, list);
+  }
+  const recentIds = [...recent.values()].flat().map((s) => s.id);
+  const shared = new Set<number>();
+  if (recentIds.length > 0) {
+    const links = await db
+      .select({ id: shareLinks.entityId })
+      .from(shareLinks)
+      .where(
+        and(eq(shareLinks.entityKind, 'report'), inArray(shareLinks.entityId, recentIds), gte(shareLinks.viewCount, 1)),
+      );
+    for (const l of links) shared.add(l.id);
+  }
+  for (const [scheduleId, list] of recent) {
+    out.set(scheduleId, { count: list.length, opened: list.filter((s) => s.views > 0 || shared.has(s.id)).length });
+  }
+  return out;
 }
 
 function toView(row: ScheduleRow, channels: ReportChannel[], actor: ReportActor, names: ViewNames): ReportScheduleView {
@@ -324,6 +373,11 @@ function toView(row: ScheduleRow, channels: ReportChannel[], actor: ReportActor,
     mutedUntil: iso(row.mutedUntil),
     lastRunAt: iso(row.lastRunAt),
     nextRunAt: iso(row.nextRunAt),
+    failure:
+      row.lastError && row.lastErrorAt
+        ? { message: row.lastError, at: iso(row.lastErrorAt)!, retrying: row.pendingRunAt !== null }
+        : null,
+    recentReports: names.readership.get(row.id) ?? { count: 0, opened: 0 },
     createdAt: iso(row.createdAt)!,
     updatedAt: iso(row.updatedAt)!,
     canEdit: canEdit(row, actor),
@@ -351,8 +405,12 @@ async function ownerNames(db: DrizzleDB, rows: ScheduleRow[]): Promise<Map<numbe
 }
 
 async function viewNames(db: DrizzleDB, rows: ScheduleRow[]): Promise<ViewNames> {
-  const [dashboards, owners] = await Promise.all([savedDashboardNames(db, rows), ownerNames(db, rows)]);
-  return { dashboards, users: owners };
+  const [dashboards, owners, readership] = await Promise.all([
+    savedDashboardNames(db, rows),
+    ownerNames(db, rows),
+    scheduleReadership(db, rows),
+  ]);
+  return { dashboards, users: owners, readership };
 }
 
 async function viewOf(db: DrizzleDB, row: ScheduleRow, channels: ReportChannel[], actor: ReportActor) {
@@ -538,6 +596,9 @@ function checkSchedule(
   for (const id of values.channelIds) {
     const channel = byId.get(id);
     if (!channel) throw new ReportScheduleError(404, `Channel #${id} not found`);
+    if (!isReportChannelType(channel.type)) {
+      throw new ReportScheduleError(400, `A quality report is not sent through a ${channel.type} channel`);
+    }
     // A global schedule delivers without a per-user access check, so a personal
     // channel would carry every project's numbers to its owner.
     if (values.global && channel.userId !== null) {
@@ -613,7 +674,13 @@ export async function updateReportSchedule(
     throw new ReportScheduleError(400, 'Pick a dashboard for this schedule: its saved dashboard was deleted');
   const dashboard = await scheduleDashboard(db, ref, ctx.actor, global);
   const filters = patch.scope ? scheduleFilters(patch.scope) : ((row.scope as Partial<AnalyticsScope> | null) ?? {});
-  const channelIds = patch.channelIds ? [...new Set(patch.channelIds)] : ((row.channelIds as number[] | null) ?? []);
+  // A stored channel that was deleted, or that no longer takes reports, leaves the schedule at its next edit.
+  const channelIds = patch.channelIds
+    ? [...new Set(patch.channelIds)]
+    : ((row.channelIds as number[] | null) ?? []).filter((id) => {
+        const channel = ctx.channels.find((c) => c.id === id);
+        return channel !== undefined && isReportChannelType(channel.type);
+      });
   const includeShareLink = patch.includeShareLink ?? row.includeShareLink;
   // Pausing or muting a schedule whose owner lost the right to share it stays possible: its firings send no link.
   const sharingChanged =
@@ -655,6 +722,7 @@ export async function updateReportSchedule(
       mutedUntil:
         patch.mutedUntil !== undefined ? (patch.mutedUntil ? new Date(patch.mutedUntil) : null) : row.mutedUntil,
       nextRunAt: next,
+      ...(next !== row.nextRunAt ? { pendingRunAt: null } : {}),
       updatedAt: new Date(now),
     })
     .where(eq(reportSchedules.id, id))
@@ -728,6 +796,17 @@ const COMPARISONS: Record<ScheduleComparison, ComparisonSpec> = {
   none: { kind: 'none' },
 };
 
+/** What a schedule's report compares with: `previous` is the cadence before, a month for a monthly schedule. */
+function scheduleComparison(
+  comparison: ScheduleComparison,
+  timing: ScheduleTiming,
+  period: SchedulePeriod,
+): ComparisonSpec {
+  const previous = comparison === 'previous' ? previousSchedulePeriod(timing, period) : null;
+  if (previous) return { kind: 'range', ...previous };
+  return COMPARISONS[comparison] ?? { kind: 'previous' };
+}
+
 /** The ids of the projects a bundle covers: the scope resolved against the access it was collected with. */
 async function coveredProjects(db: DrizzleDB, scope: AnalyticsScope, access: ProjectAccess): Promise<number[]> {
   const ctx = await getAnalyticsContext(db, scope, access);
@@ -762,6 +841,7 @@ async function storeSnapshot(
       comparisonFrom: bundle.comparison ? new Date(bundle.comparison.from) : null,
       comparisonTo: bundle.comparison ? new Date(bundle.comparison.to) : null,
       bundle,
+      summary: headOf(bundle),
       sizeBytes: new TextEncoder().encode(json).length,
       generatedAt: new Date(bundle.generatedAt),
     })
@@ -783,6 +863,7 @@ async function collectScheduleBundle(
     filters: Partial<AnalyticsScope> | null;
     comparison: ScheduleComparison;
     language: ReportLanguage | null;
+    timing: ScheduleTiming;
   },
   period: SchedulePeriod,
   ctx: Pick<GenerateContext, 'access' | 'timeZone' | 'baseUrl' | 'piwiVersion'> & { now: number },
@@ -795,7 +876,7 @@ async function collectScheduleBundle(
     ...dashboardScope(definition),
     ...(values.filters ?? {}),
     period: { kind: 'range', from: period.from, to: period.to },
-    comparison: COMPARISONS[values.comparison] ?? { kind: 'previous' },
+    comparison: scheduleComparison(values.comparison, values.timing, period),
     granularity: 'auto',
     timeZone: ctx.timeZone,
   };
@@ -845,11 +926,16 @@ export async function runReportSchedule(
       filters: schedule.scope as Partial<AnalyticsScope> | null,
       comparison: schedule.comparison as ScheduleComparison,
       language: (schedule.language as ReportLanguage | null) ?? null,
+      timing,
     },
     period,
     { ...ctx, now },
   );
-  if (schedule.includeNarrative) applyNarrative(bundle, ctx.narrative ? await ctx.narrative(bundle) : null);
+  const muted = !!schedule.mutedUntil && new Date(schedule.mutedUntil).getTime() > now;
+  // A muted firing is read by nobody, so it asks no model for a narrative.
+  if (schedule.includeNarrative && !muted) {
+    applyNarrative(bundle, ctx.narrative ? await ctx.narrative(bundle) : null);
+  }
   if (period.firstRun) {
     const f = makeFormatter(bundle.language, bundle.locale);
     bundle.limits.unshift(sentencesFor(bundle.language).firstRunLimit(f.date(period.from)));
@@ -867,7 +953,6 @@ export async function runReportSchedule(
     await db.update(reportSnapshots).set({ bundle }).where(eq(reportSnapshots.id, snapshotId));
   }
 
-  const muted = !!schedule.mutedUntil && new Date(schedule.mutedUntil).getTime() > now;
   let queued = 0;
   if (ctx.deliver && !muted) {
     const wanted = (schedule.channelIds as number[] | null) ?? [];
@@ -876,7 +961,12 @@ export async function runReportSchedule(
         ? await db
             .select({ id: notificationChannels.id })
             .from(notificationChannels)
-            .where(inArray(notificationChannels.id, wanted))
+            .where(
+              and(
+                inArray(notificationChannels.id, wanted),
+                inArray(notificationChannels.type, [...REPORT_CHANNEL_TYPES]),
+              ),
+            )
         : [];
     const payload: ReportReadyPayload = { snapshotId, scheduleId: schedule.id, periodEnd: period.to };
     if (schedule.includeShareLink && ctx.mintShareLink && existing.length > 0) {
@@ -965,12 +1055,20 @@ export async function previewReportSchedule(
       filters,
       comparison: input.comparison,
       language: input.language ?? null,
+      timing,
     },
     period,
     { ...ctx, now },
   );
   return { bundle, period, siteUrl: ctx.baseUrl ? ctx.baseUrl.replace(/\/$/, '') : null };
 }
+
+/** How many due schedules one sweep fires at once. */
+const SWEEP_CONCURRENCY = 3;
+/** How long a claimed firing waits before it runs again: after a failure, or a crash while it ran. */
+export const SCHEDULE_RETRY_MS = 15 * 60 * 1000;
+/** The longest failure message a schedule keeps. */
+const LAST_ERROR_MAX = 500;
 
 /**
  * The `reports:schedule` sweep: every active schedule whose next firing is
@@ -996,28 +1094,57 @@ export async function sweepReportSchedules(
     );
   let fired = 0;
   let failed = 0;
-  for (const schedule of due) {
+  const fire = async (schedule: ScheduleRow) => {
     const timing = {
       cadence: schedule.cadence as ReportCadence,
       anchor: schedule.anchor,
       at: schedule.at,
       createdAt: schedule.createdAt,
     };
-    const runAt = latestDueRun(timing, new Date(schedule.nextRunAt!).getTime(), now, ctx.timeZone);
-    // Advance first, so a failing schedule is retried at its next firing rather than every sweep.
-    await db
+    const retry = schedule.pendingRunAt !== null;
+    const runAt = retry
+      ? new Date(schedule.pendingRunAt!)
+      : latestDueRun(timing, new Date(schedule.nextRunAt!).getTime(), now, ctx.timeZone);
+    // A firing waits until the last UTC day of its period has ended, so no run of the period comes after the report.
+    const periodEnd = rangeEndInstant(periodFor(timing, runAt.getTime(), ctx.timeZone).to, ctx.timeZone);
+    if (periodEnd !== null && periodEnd > now) return;
+    // Claim the firing: another instance, or a sweep after a crash, sees it due again only after the retry delay.
+    const claimed = await db
       .update(reportSchedules)
-      .set({ nextRunAt: nextRunAt(timing, runAt.getTime(), ctx.timeZone) })
-      .where(eq(reportSchedules.id, schedule.id));
+      .set({ nextRunAt: new Date(now + SCHEDULE_RETRY_MS), pendingRunAt: runAt })
+      .where(and(eq(reportSchedules.id, schedule.id), eq(reportSchedules.nextRunAt, schedule.nextRunAt!)))
+      .returning({ id: reportSchedules.id });
+    if (claimed.length === 0) return;
+    const following = nextRunAt(timing, runAt.getTime(), ctx.timeZone);
     try {
       const access = await ctx.accessFor(schedule.userId);
       await runReportSchedule(db, schedule, { ...ctx, access, runAt: runAt.getTime(), now });
+      await db
+        .update(reportSchedules)
+        .set({ nextRunAt: following, pendingRunAt: null, lastError: null, lastErrorAt: null })
+        .where(eq(reportSchedules.id, schedule.id));
       fired++;
     } catch (error) {
       failed++;
-      console.error(`[reports] Schedule ${schedule.id} failed:`, error instanceof Error ? error.message : error);
+      const message = error instanceof Error ? error.message : String(error);
+      console.error(`[reports] Schedule ${schedule.id} failed${retry ? ' again' : ''}:`, message);
+      // A first failure keeps the claim, so the same firing runs once more after the retry delay.
+      await db
+        .update(reportSchedules)
+        .set({
+          lastError: message.slice(0, LAST_ERROR_MAX),
+          lastErrorAt: new Date(now),
+          ...(retry ? { nextRunAt: following, pendingRunAt: null } : {}),
+        })
+        .where(eq(reportSchedules.id, schedule.id));
     }
-  }
+  };
+  // Schedules due at the same minute overlap a few at a time, so one waiting on its AI narrative holds back no other.
+  const queue = [...due];
+  const worker = async () => {
+    for (let schedule = queue.shift(); schedule; schedule = queue.shift()) await fire(schedule);
+  };
+  await Promise.all(Array.from({ length: Math.min(SWEEP_CONCURRENCY, queue.length) }, worker));
   return { fired, failed };
 }
 
@@ -1030,7 +1157,7 @@ export async function rescheduleReportSchedules(db: DrizzleDB, timeZone: string,
       now,
       timeZone,
     );
-    await db.update(reportSchedules).set({ nextRunAt: next }).where(eq(reportSchedules.id, row.id));
+    await db.update(reportSchedules).set({ nextRunAt: next, pendingRunAt: null }).where(eq(reportSchedules.id, row.id));
   }
 }
 
@@ -1040,9 +1167,13 @@ export async function rescheduleReportSchedules(db: DrizzleDB, timeZone: string,
 export async function createReportSnapshot(
   db: DrizzleDB,
   request: { dashboard: BuiltinDashboardKey | ReportDashboard; scope: AnalyticsScope; language?: ReportLanguage },
-  ctx: Omit<GenerateContext, 'deliver'> & { createdBy: number | null },
+  ctx: Omit<GenerateContext, 'deliver'> & {
+    createdBy: number | null;
+    /** Collects the bundle; the server's reuses the one a preview just computed. */
+    collect?: typeof collectReportBundle;
+  },
 ): Promise<{ id: number }> {
-  const bundle = await collectReportBundle(db, {
+  const bundle = await (ctx.collect ?? collectReportBundle)(db, {
     dashboard: request.dashboard,
     scope: request.scope,
     access: ctx.access,
@@ -1102,11 +1233,19 @@ export function canReadSnapshot(projectIds: unknown, access: ProjectAccess): boo
 /** Snapshots read per page while looking for the ones a reader may open. */
 const SNAPSHOT_SCAN = 200;
 
+/**
+ * A report's delivery rows are queued in the firing that stores its snapshot,
+ * within minutes of the time the report was generated: the rows of these
+ * snapshots lie between the oldest's time and an hour after the newest's.
+ */
+const DELIVERY_QUEUE_WINDOW_MS = 60 * 60 * 1000;
+
 async function deliveriesFor(
   db: DrizzleDB,
-  snapshotIds: number[],
-  since: Date,
+  snapshots: Array<{ id: number; generatedAt: Date }>,
 ): Promise<Map<number, ReportDeliveryView[]>> {
+  const snapshotIds = snapshots.map((s) => s.id);
+  const times = snapshots.map((s) => new Date(s.generatedAt).getTime());
   const out = new Map<number, ReportDeliveryView[]>();
   if (snapshotIds.length === 0) return out;
   const wanted = new Set(snapshotIds);
@@ -1114,7 +1253,13 @@ async function deliveriesFor(
     .select({ d: notificationDeliveries, name: notificationChannels.name, type: notificationChannels.type })
     .from(notificationDeliveries)
     .innerJoin(notificationChannels, eq(notificationDeliveries.channelId, notificationChannels.id))
-    .where(and(eq(notificationDeliveries.event, REPORT_READY_EVENT), gte(notificationDeliveries.createdAt, since)));
+    .where(
+      and(
+        eq(notificationDeliveries.event, REPORT_READY_EVENT),
+        gte(notificationDeliveries.createdAt, new Date(Math.min(...times) - 60_000)),
+        lte(notificationDeliveries.createdAt, new Date(Math.max(...times) + DELIVERY_QUEUE_WINDOW_MS)),
+      ),
+    );
   for (const { d, name, type } of rows) {
     const snapshotId = (d.payload as ReportReadyPayload | null)?.snapshotId;
     if (!snapshotId || !wanted.has(snapshotId)) continue;
@@ -1132,40 +1277,75 @@ async function deliveriesFor(
   return out;
 }
 
+/** What the snapshot list shows of a report, stored beside its bundle so the list never reads one. */
+type ReportSnapshotHead = Pick<ReportSnapshotSummary, 'title' | 'scopeText' | 'period' | 'verdict'>;
+
+function headOf(bundle: ReportBundle): ReportSnapshotHead {
+  return { title: bundle.title, scopeText: bundle.scopeText, period: bundle.period, verdict: bundle.verdict };
+}
+
+/** A snapshot row's columns, without its bundle. */
+const SNAPSHOT_COLUMNS = {
+  id: reportSnapshots.id,
+  scheduleId: reportSnapshots.scheduleId,
+  dashboardRef: reportSnapshots.dashboardRef,
+  dashboardName: reportSnapshots.dashboardName,
+  summary: reportSnapshots.summary,
+  generatedAt: reportSnapshots.generatedAt,
+  sizeBytes: reportSnapshots.sizeBytes,
+};
+
 function summaryOf(
-  row: typeof reportSnapshots.$inferSelect,
+  row: {
+    id: number;
+    scheduleId: number | null;
+    dashboardRef: string;
+    dashboardName: string;
+    generatedAt: Date;
+    sizeBytes: number;
+  },
+  head: ReportSnapshotHead,
   scheduleName: string | null,
   deliveries: ReportDeliveryView[],
-): ReportSnapshotView {
-  const bundle = row.bundle as ReportBundle;
+): ReportSnapshotSummary {
   return {
     id: row.id,
-    title: bundle.title,
+    ...head,
     scheduleId: row.scheduleId ?? null,
     scheduleName,
     dashboardRef: row.dashboardRef,
     dashboardName: row.dashboardName,
-    scopeText: bundle.scopeText,
-    period: bundle.period,
-    verdict: bundle.verdict,
     generatedAt: iso(row.generatedAt)!,
     sizeBytes: row.sizeBytes,
     deliveries,
-    bundle,
   };
 }
 
-/** The snapshots a reader can open, newest first, with how each was delivered. */
+/** Snapshots on one page of the list, at most. */
+export const SNAPSHOT_PAGE_MAX = 100;
+
+/**
+ * The snapshots a reader can open, newest first, with how each was delivered;
+ * `before` (a snapshot id) starts after that snapshot, for the next page.
+ */
 export async function listReportSnapshots(
   db: DrizzleDB,
   access: ProjectAccess,
-  opts: { limit?: number; scheduleId?: number } = {},
+  opts: { limit?: number; scheduleId?: number; before?: number } = {},
 ): Promise<ReportSnapshotSummary[]> {
-  const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
+  const limit = Math.min(SNAPSHOT_PAGE_MAX, Math.max(1, opts.limit ?? 50));
   // Page through the snapshots, newest first, until `limit` of them are readable: the latest ones may all
   // cover projects this reader cannot open (a global schedule's), and their own snapshots come after.
   const ids: number[] = [];
   let cursor: { generatedAt: Date; id: number } | null = null;
+  if (opts.before) {
+    const [start] = await db
+      .select({ id: reportSnapshots.id, generatedAt: reportSnapshots.generatedAt })
+      .from(reportSnapshots)
+      .where(eq(reportSnapshots.id, opts.before));
+    if (!start) return [];
+    cursor = start;
+  }
   while (ids.length < limit) {
     const page: Array<{ id: number; generatedAt: Date; projectIds: unknown }> = await db
       .select({
@@ -1195,26 +1375,68 @@ export async function listReportSnapshots(
   if (ids.length === 0) return [];
   const wanted = ids.slice(0, limit);
   const readable = await db
-    .select({ s: reportSnapshots, scheduleName: reportSchedules.name })
+    .select({ s: SNAPSHOT_COLUMNS, scheduleName: reportSchedules.name })
     .from(reportSnapshots)
     .leftJoin(reportSchedules, eq(reportSnapshots.scheduleId, reportSchedules.id))
     .where(inArray(reportSnapshots.id, wanted))
     .orderBy(desc(reportSnapshots.generatedAt), desc(reportSnapshots.id));
   if (readable.length === 0) return [];
-  const oldest = readable[readable.length - 1]!.s.generatedAt;
+  // A snapshot stored without its head reads it from its bundle.
+  const headless = readable.filter((r) => !r.s.summary).map((r) => r.s.id);
+  const heads = new Map<number, ReportSnapshotHead>();
+  if (headless.length > 0) {
+    const bundles = await db
+      .select({ id: reportSnapshots.id, bundle: reportSnapshots.bundle })
+      .from(reportSnapshots)
+      .where(inArray(reportSnapshots.id, headless));
+    for (const b of bundles) heads.set(b.id, headOf(b.bundle as ReportBundle));
+  }
   const deliveries = await deliveriesFor(
     db,
-    readable.map((r) => r.s.id),
-    new Date(new Date(oldest).getTime() - 60_000),
+    readable.map((r) => r.s),
   );
-  return readable.map((r) => {
-    const { bundle: _bundle, ...summary } = summaryOf(r.s, r.scheduleName ?? null, deliveries.get(r.s.id) ?? []);
-    return summary;
-  });
+  return readable.map((r) =>
+    summaryOf(
+      r.s,
+      (r.s.summary as ReportSnapshotHead | null) ?? heads.get(r.s.id)!,
+      r.scheduleName ?? null,
+      deliveries.get(r.s.id) ?? [],
+    ),
+  );
 }
 
-/** One snapshot with its bundle; 404 when missing, 403 when it covers a project the reader cannot open. */
-export async function getReportSnapshot(db: DrizzleDB, id: number, access: ProjectAccess): Promise<ReportSnapshotView> {
+export interface ReportSnapshotPage {
+  items: ReportSnapshotSummary[];
+  /** The `before` that reads the next page, or null on the last one. */
+  nextBefore: number | null;
+}
+
+/** One page of `listReportSnapshots`, as the API serves it. */
+export async function listReportSnapshotPage(
+  db: DrizzleDB,
+  access: ProjectAccess,
+  query: { limit?: unknown; scheduleId?: unknown; before?: unknown },
+): Promise<ReportSnapshotPage> {
+  const limit = Math.min(SNAPSHOT_PAGE_MAX, Math.max(1, Number(query.limit) || 50));
+  const items = await listReportSnapshots(db, access, {
+    limit,
+    scheduleId: Number(query.scheduleId) || undefined,
+    before: Number(query.before) || undefined,
+  });
+  return { items, nextBefore: items.length === limit ? items[items.length - 1]!.id : null };
+}
+
+/**
+ * One snapshot with its bundle; 404 when missing, 403 when it covers a project
+ * the reader cannot open. `touch` counts it as opened, for a reader who reads
+ * or downloads it (never a check made on the way to something else).
+ */
+export async function getReportSnapshot(
+  db: DrizzleDB,
+  id: number,
+  access: ProjectAccess,
+  opts: { touch?: boolean } = {},
+): Promise<ReportSnapshotView> {
   const [row] = await db
     .select({ s: reportSnapshots, scheduleName: reportSchedules.name })
     .from(reportSnapshots)
@@ -1224,8 +1446,15 @@ export async function getReportSnapshot(db: DrizzleDB, id: number, access: Proje
   if (!canReadSnapshot(row.s.projectIds, access)) {
     throw new ReportScheduleError(403, 'This quality report covers a project you cannot open');
   }
-  const deliveries = await deliveriesFor(db, [id], new Date(new Date(row.s.generatedAt).getTime() - 60_000));
-  return summaryOf(row.s, row.scheduleName ?? null, deliveries.get(id) ?? []);
+  if (opts.touch) {
+    await db
+      .update(reportSnapshots)
+      .set({ viewCount: sql`${reportSnapshots.viewCount} + 1` })
+      .where(eq(reportSnapshots.id, id));
+  }
+  const deliveries = await deliveriesFor(db, [row.s]);
+  const bundle = row.s.bundle as ReportBundle;
+  return { ...summaryOf(row.s, headOf(bundle), row.scheduleName ?? null, deliveries.get(id) ?? []), bundle };
 }
 
 /** A snapshot's bundle and projects for a delivery, with no access check (the schedule's access applied at generation). */

@@ -14,6 +14,8 @@ import {
   clusterOutcome,
   failureTargetPath,
   notificationTargetPath,
+  targetCrossedPath,
+  targetCrossedText,
   type AutoHealPrOpenedPayload,
   type BugLooksFixedPayload,
   type ClusterFixedPayload,
@@ -27,6 +29,7 @@ import {
   type NotificationPayload,
   type RunFinishedPayload,
   type RunHistoryEntry,
+  type TargetCrossedPayload,
   type TestStuckPayload,
   type TopFailure,
 } from '#shared/notification-events';
@@ -107,6 +110,8 @@ export function eventTone(event: NotificationEvent, payload: NotificationPayload
     case 'environment.incident':
     case 'test.stuck':
       return 'warning';
+    case 'target.crossed':
+      return (payload as TargetCrossedPayload).met ? 'passed' : 'failed';
     case 'diagnosis.completed':
     case 'auto_heal.pr_opened':
       return 'brand';
@@ -288,6 +293,18 @@ export function eventHeadline(event: NotificationEvent, payload: NotificationPay
         return text(label, first.bugId ? `Bug #${first.bugId} looks fixed` : 'A bug looks fixed', runParts(p));
       }
       return { ...text(label, '', runParts(p)), figure: String(p.tests.length), rest: ' bugs look fixed' };
+    }
+    case 'target.crossed': {
+      const p = payload as TargetCrossedPayload;
+      const { label, value, goal } = targetCrossedText(p);
+      return {
+        ...text(`${p.met ? 'Target met again' : 'Target missed'} · ${p.projectName}`, `${label} `, [
+          `target ${goal}`,
+          'last 7 days',
+        ]),
+        figure: value,
+        rest: '',
+      };
     }
   }
 }
@@ -735,6 +752,7 @@ export function eventFacts(event: NotificationEvent, payload: NotificationPayloa
     }
     case 'diagnosis.completed':
     case 'bug.looks_fixed':
+    case 'target.crossed':
       return [];
   }
 }
@@ -809,6 +827,16 @@ export function eventSentences(event: NotificationEvent, payload: NotificationPa
       const one = p.tests.length === 1;
       return [
         `${one ? 'A test marked' : 'Tests marked'} \`test.fail()\` passed in run #${p.runId}: the ${one ? 'bug it reproduces' : 'bugs they reproduce'} no longer ${one ? 'shows' : 'show'}. Confirm the fix, then remove \`test.fail()\` so the test guards against a return.`,
+      ];
+    }
+    case 'target.crossed': {
+      const p = payload as TargetCrossedPayload;
+      const { label, value, goal } = targetCrossedText(p);
+      return [
+        p.met
+          ? `${label} is back at ${value} over the last 7 days, which meets the target of ${goal}.`
+          : `${label} is at ${value} over the last 7 days, which misses the target of ${goal}.`,
+        'Read on the project’s default branch and environment, from its CI runs when it has any. Piwi says so once when the target is missed, and once when it is met again.',
       ];
     }
     default:
@@ -888,6 +916,13 @@ function actionsOf(event: NotificationEvent, payload: NotificationPayload, links
         { label: 'Open the run', url: links.run(p.runId) },
       ];
     }
+    case 'target.crossed':
+      return [
+        {
+          label: 'Open the analytics',
+          url: links.path(targetCrossedPath((payload as TargetCrossedPayload).projectId)),
+        },
+      ];
   }
 }
 

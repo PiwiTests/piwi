@@ -9,7 +9,8 @@
 import { chartMarksSvg } from '#shared/reports/chart';
 import { makeFormatter } from '#shared/reports/format';
 import { BRAND_MARK_DATA_URL } from '#shared/brand';
-import { EMAIL_CHART, emailTrendBlock, renderReportEmail } from '#shared/reports/render-email';
+import { EMAIL_CHART, renderReportEmail } from '#shared/reports/render-email';
+import { firstTrendBlock } from '#shared/reports/digest';
 import type { ReportSchedulePreview } from '#shared/handlers/reports';
 
 const props = defineProps<{
@@ -70,7 +71,7 @@ const periodText = computed(() => {
 const email = computed(() => {
   const bundle = preview.value?.bundle;
   if (!bundle) return null;
-  const trend = emailTrendBlock(bundle);
+  const trend = firstTrendBlock(bundle);
   const chartSrc = trend
     ? `data:image/svg+xml;base64,${btoa(chartMarksSvg(trend, EMAIL_CHART.width, EMAIL_CHART.height))}`
     : null;

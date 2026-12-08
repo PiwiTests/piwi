@@ -41,6 +41,7 @@ export const PROJECT_FAILURE_VIEWS = [
   { value: 'clusters', label: 'Clusters' },
   { value: 'flaky', label: 'Flaky' },
   { value: 'quarantine', label: 'Quarantine' },
+  { value: 'by-run', label: 'By run' },
 ] as const satisfies readonly PlaceView[];
 
 /** The views of the project page's Coverage tab, in the order of its switch; the value is the address's `?view=`. */

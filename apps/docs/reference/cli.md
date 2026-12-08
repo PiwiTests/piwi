@@ -153,12 +153,13 @@ npx @piwitests/reporter report --project checkout --period 7d --format md
 | `--project <names>` | Comma-separated project names or ids (default: every project the key can see) |
 | `--period <period>` | `7d`, `30d` (default), `last-month`, `this-quarter`, `2026-08-01..2026-08-31`, … |
 | `--compare <mode>` | `previous` (default), `year` or `none` |
-| `--dashboard <name>` | `executive` (default), `engineering` or `overview` |
+| `--dashboard <name\|id>` | `executive` (default), `engineering`, `overview`, `team`, `gaps-digest`, or a saved dashboard's id |
 | `--branch <names>` / `--environment <names>` | Narrow the runs (default: each project's default branch) |
 | `--selection <key>` | Only the tests of this [selection](/features/test-selection) |
+| `--owner <team>` | Only the tests this team owns; the `team` dashboard needs it |
 | `--lang <en\|fr>` | Report language |
-| `--format <fmt>` | `md` (default), `json`, `html`, `pdf`, `csv` |
-| `--output <file>` | Write to a file instead of stdout (required for `pdf`) |
+| `--format <fmt>` | `md` (default), `json`, `html`, `pdf`, `xlsx` |
+| `--output <file>` | Write to a file instead of stdout (required for `pdf` and `xlsx`) |
 | `--fail-on <tone>` | `bad`: exit 1 on a bad verdict; `mixed`: on a mixed or bad one |
 | `-h`, `--help` | Show help |
 

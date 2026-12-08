@@ -24,6 +24,9 @@ import {
   duplicateDashboard,
   getDashboard,
   getDashboardWidgetData,
+  prepareDashboardWidgets,
+  batchWidgetKeys,
+  dashboardWidgetStream,
   listDashboards,
   loadDashboardDefinition,
   parseDashboardBody,
@@ -137,6 +140,23 @@ export async function apiGetDashboardWidget(
 ) {
   return demoDashboard(async () =>
     getDashboardWidgetData(await getDemoDb(), id, key, query, await demoActor(actingUserId), access),
+  );
+}
+
+/** GET /api/dashboards/[id]/widgets?keys=… */
+export async function apiGetDashboardWidgets(
+  id: string,
+  query: URLSearchParams | undefined,
+  actingUserId: number | null,
+  access: ProjectAccess,
+) {
+  const db = await getDemoDb();
+  const widgets = await demoDashboard(async () =>
+    prepareDashboardWidgets(db, id, batchWidgetKeys(query), query, await demoActor(actingUserId), access),
+  );
+  return new Response(
+    dashboardWidgetStream(widgets, (request) => request.run()),
+    { headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8' } },
   );
 }
 

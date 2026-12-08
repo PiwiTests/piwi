@@ -15,7 +15,8 @@ const AUTOMATIC_COMPANIONS: Partial<Record<MetricId, MetricId>> = { 'wasted-ci-m
 
 /**
  * A row of metric tiles: each metric's value over the period, its change
- * against the comparison period and, where set, a companion number.
+ * against the comparison period and, where set, a companion number. A
+ * comparison period without a run, before the first one, gives no change.
  */
 export async function getAnalyticsStats(
   db: DrizzleDB,
@@ -34,13 +35,23 @@ export async function getAnalyticsStats(
   }
 
   const samples = new Map<MetricId, number>();
-  const [current, previous, targets] = await Promise.all([
+  const [current, compared, targets] = await Promise.all([
     computeMetricValues(db, ctx, ids, ctx.period.from.getTime(), ctx.period.to.getTime(), { cost, samples }),
     ctx.comparison
-      ? computeMetricValues(db, ctx, ids, ctx.comparison.from.getTime(), ctx.comparison.to.getTime(), { cost })
+      ? computeMetricValues(
+          db,
+          ctx,
+          [...new Set([...ids, 'runs' as const])],
+          ctx.comparison.from.getTime(),
+          ctx.comparison.to.getTime(),
+          {
+            cost,
+          },
+        )
       : Promise.resolve(null),
     evaluateTargets(db, ctx, cost),
   ]);
+  const previous = compared && (compared.get('runs') ?? 0) > 0 ? compared : null;
 
   const valueOf = (id: MetricId) =>
     metricValue(id, current.get(id) ?? null, previous?.get(id) ?? null, cost, samples.get(id));

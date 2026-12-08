@@ -28,7 +28,7 @@ import type {
 import type { AnalyticsScope } from './scope';
 import type { CalendarUnit } from './period';
 import { getMetric, type MetricId } from './metrics';
-import type { ProjectTargetVerdict } from './targets';
+import { targetValueText as targetValue, type ProjectTargetVerdict } from './targets';
 
 export interface InsightContext {
   scope: AnalyticsScope;
@@ -44,8 +44,15 @@ export interface InsightContext {
   targets?: ProjectTargetVerdict[];
   timeToFix?: AnalyticsTimeToFix;
   suiteGrowth?: AnalyticsSuiteGrowth;
-  flakyDebt?: AnalyticsFlakyDebt;
-  ownership?: AnalyticsOwnership;
+  /** The quarantine at the period's end and at the comparison's end. */
+  flakyDebt?: Pick<AnalyticsFlakyDebt, 'quarantined' | 'previousQuarantined'>;
+  /** Metrics watched for moving the wrong way, in the period and the comparison period. */
+  watched?: Array<{ metric: MetricId; value: number | null; previous: number | null }>;
+  /** Open failure clusters per assignee. */
+  ownership?: {
+    rows: Array<Pick<AnalyticsOwnership['rows'][number], 'owner' | 'openClusters'>>;
+    totalOpenClusters: number;
+  };
 }
 
 export interface InsightRule {
@@ -105,6 +112,7 @@ export interface InsightFactsByRule {
   'suite-shrank': { lost: number; previous: number; now: number; vs: InsightComparison };
   'quarantine-debt-growth': { added: number; now: number; previous: number; vs: InsightComparison };
   'owner-load': { owner: string; open: number; total: number; share: number };
+  'metric-worsening': { metric: MetricId; value: number; previous: number; vs: InsightComparison };
 }
 
 export type InsightRuleId = keyof InsightFactsByRule;
@@ -188,14 +196,6 @@ function targetGap(facts: InsightFactsByRule['target-missed']): string {
   return unit ? `${rounded} ${unit}` : `${rounded}`;
 }
 
-function targetValue(metric: MetricId, value: number): string {
-  const def = getMetric(metric);
-  if (def.unit === 'percent') return `${value}%`;
-  if (def.unit === 'days') return `${value} days`;
-  if (def.unit === 'minutes') return `${value} min`;
-  return String(value);
-}
-
 /** The sentences of the analytics page. */
 export const EN_INSIGHTS: InsightPhrasebook = {
   'pass-rate-drop': (f) => ({
@@ -259,6 +259,10 @@ export const EN_INSIGHTS: InsightPhrasebook = {
   'quarantine-debt-growth': (f) => ({
     message: `${f.added} more tests in quarantine vs ${englishComparison(f.vs)}`,
     detail: `${f.now} tests are in quarantine now, up from ${f.previous}.`,
+  }),
+  'metric-worsening': (f) => ({
+    message: `${getMetric(f.metric).label} moved the wrong way vs ${englishComparison(f.vs)}`,
+    detail: `From ${targetValue(f.metric, f.previous)} to ${targetValue(f.metric, f.value)}.`,
   }),
   'owner-load': (f) => ({
     message: `${f.owner} holds ${f.open} of the ${f.total} open failure clusters`,
@@ -609,7 +613,7 @@ const ownerLoad: InsightRule = {
     if (!ownership || ownership.totalOpenClusters < 4) return [];
     const top = ownership.rows
       .filter((r) => r.owner !== null)
-      .reduce<AnalyticsOwnership['rows'][number] | null>(
+      .reduce<NonNullable<InsightContext['ownership']>['rows'][number] | null>(
         (best, r) => (best === null || r.openClusters > best.openClusters ? r : best),
         null,
       );
@@ -629,6 +633,37 @@ const ownerLoad: InsightRule = {
   },
 };
 
+/**
+ * How far a watched metric may move the wrong way before it is an insight: in
+ * points for a percentage, as a relative change for a count.
+ */
+const WORSENING: Partial<Record<MetricId, { points?: number; pct?: number }>> = {
+  'run-success-rate': { points: 5 },
+  'flaky-tests': { pct: 20 },
+};
+
+const metricWorsening: InsightRule = {
+  id: 'metric-worsening',
+  evaluate: ({ watched, scope }) =>
+    (watched ?? []).flatMap(({ metric, value, previous }) => {
+      const rule = WORSENING[metric];
+      if (!rule || value === null || previous === null) return [];
+      const def = getMetric(metric);
+      const worse = def.betterWhen === 'higher' ? previous - value : value - previous;
+      if (worse <= 0) return [];
+      const beyond =
+        rule.points !== undefined ? worse >= rule.points : previous > 0 && (worse / previous) * 100 >= (rule.pct ?? 0);
+      if (!beyond) return [];
+      return [
+        insight(
+          'metric-worsening',
+          { metric, value, previous, vs: insightComparison(scope) },
+          { id: `metric-worsening:${metric}`, severity: 'warning' },
+        ),
+      ];
+    }),
+};
+
 export const INSIGHT_RULES: InsightRule[] = [
   targetMissed,
   ownerLoad,
@@ -637,6 +672,7 @@ export const INSIGHT_RULES: InsightRule[] = [
   quarantineDebtGrowth,
   failingStreak,
   passRateDrop,
+  metricWorsening,
   staleCluster,
   topFlakyImpact,
   regressionSurge,

@@ -35,10 +35,12 @@ export function lowerPercentile(sortedAsc: number[], p: number): number {
  * Compute the average and p90 of a list of durations (ms). Null/undefined
  * entries are ignored. Returns null when there are no valid durations.
  */
-export function durationStats(durations: Array<number | null | undefined>): { avg: number; p90: number } | null {
+export function durationStats(
+  durations: Array<number | null | undefined>,
+): { avg: number; p90: number; p95: number } | null {
   const valid = durations.filter((d): d is number => d !== null && d !== undefined);
   if (valid.length === 0) return null;
   const sum = valid.reduce((a, b) => a + b, 0);
   const sorted = [...valid].sort((a, b) => a - b);
-  return { avg: Math.round(sum / valid.length), p90: percentile(sorted, 90) };
+  return { avg: Math.round(sum / valid.length), p90: percentile(sorted, 90), p95: percentile(sorted, 95) };
 }

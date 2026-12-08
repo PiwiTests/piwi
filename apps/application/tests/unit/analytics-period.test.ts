@@ -13,6 +13,7 @@ import {
 } from '../../shared/analytics/period';
 
 const iso = (d: Date) => d.toISOString();
+const DAY_MS = 24 * 60 * 60 * 1000;
 // Wednesday 2026-09-23, 15:00 UTC.
 const NOW = Date.parse('2026-09-23T15:00:00Z');
 const UTC = { now: NOW, timeZone: 'UTC' };
@@ -110,15 +111,51 @@ describe('resolvePeriod', () => {
     }
   });
 
-  test('calendar boundaries follow the time zone, across a DST change', () => {
+  test('calendar boundaries follow the time zone, on the whole UTC days they mostly cover', () => {
     const paris = resolvePeriod({ kind: 'calendar', unit: 'month', offset: 0 }, { now: NOW, timeZone: 'Europe/Paris' });
-    expect(iso(paris.from)).toBe('2026-08-31T22:00:00.000Z');
+    expect(iso(paris.from)).toBe('2026-09-01T00:00:00.000Z');
     // October 2026 starts in summer time and ends in winter time in Paris.
     const nov = Date.parse('2026-11-10T12:00:00Z');
     const oct = resolvePeriod({ kind: 'calendar', unit: 'month', offset: 1 }, { now: nov, timeZone: 'Europe/Paris' });
-    expect(iso(oct.from)).toBe('2026-09-30T22:00:00.000Z');
-    expect(iso(oct.to)).toBe('2026-10-31T23:00:00.000Z');
+    expect(iso(oct.from)).toBe('2026-10-01T00:00:00.000Z');
+    expect(iso(oct.to)).toBe('2026-11-01T00:00:00.000Z');
+    const la = resolvePeriod(
+      { kind: 'calendar', unit: 'month', offset: 1 },
+      { now: nov, timeZone: 'America/Los_Angeles' },
+    );
+    expect(iso(la.from)).toBe('2026-10-01T00:00:00.000Z');
+    expect(iso(la.to)).toBe('2026-11-01T00:00:00.000Z');
     expect(iso(zonedMidnight('2026-03-29', 'Europe/Paris')!)).toBe('2026-03-28T23:00:00.000Z');
+  });
+
+  test.each(['UTC', 'Europe/Paris', 'America/New_York', 'Asia/Tokyo'])(
+    'in %s, consecutive periods and their comparisons share no UTC day',
+    (timeZone) => {
+      const now = Date.parse('2026-11-10T12:00:00Z');
+      for (const unit of ['week', 'month'] as const) {
+        const ctx = { now, timeZone, locale: 'fr-FR' };
+        const last = resolvePeriod({ kind: 'calendar', unit, offset: 1 }, ctx);
+        const before = resolvePeriod({ kind: 'calendar', unit, offset: 2 }, ctx);
+        const current = resolvePeriod({ kind: 'calendar', unit, offset: 0 }, ctx);
+        expect(iso(before.to)).toBe(iso(last.from));
+        expect(iso(last.to)).toBe(iso(current.from));
+        for (const p of [last, before]) {
+          expect(p.from.getTime() % DAY_MS).toBe(0);
+          expect(p.to.getTime() % DAY_MS).toBe(0);
+        }
+        const previous = resolveComparison({ kind: 'previous' }, { kind: 'calendar', unit, offset: 1 }, last, ctx)!;
+        expect(iso(previous.to)).toBe(iso(last.from));
+      }
+    },
+  );
+
+  test('the week of the autumn time change compares with seven days', () => {
+    const ctx = { now: Date.parse('2026-10-28T12:00:00Z'), timeZone: 'Europe/Paris', locale: 'fr-FR' };
+    const spec = { kind: 'range', from: '2026-10-19', to: '2026-10-25' } as const;
+    const week = resolvePeriod(spec, ctx);
+    expect((week.to.getTime() - week.from.getTime()) / DAY_MS).toBe(7);
+    const previous = resolveComparison({ kind: 'previous' }, spec, week, ctx)!;
+    expect(iso(previous.from)).toBe('2026-10-12T00:00:00.000Z');
   });
 
   test('a custom range is inclusive of both dates', () => {

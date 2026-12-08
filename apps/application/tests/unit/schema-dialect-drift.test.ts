@@ -59,10 +59,11 @@ const KNOWN_DIALECT_DIFFS: Record<string, [string, string]> = {
   'network_requests.start_time': ['int', 'bigint'],
   // Millisecond sums over a day's runs exceed int32 on PostgreSQL.
   'analytics_daily_rollups.duration_ms': ['int', 'bigint'],
-  'analytics_daily_rollups.avg_test_duration_sum_ms': ['int', 'bigint'],
   'analytics_daily_rollups.p90_test_duration_sum_ms': ['int', 'bigint'],
   'analytics_daily_rollups.wait_ms': ['int', 'bigint'],
   'analytics_daily_rollups.failed_exec_ms': ['int', 'bigint'],
+  'analytics_daily_rollups.p95_test_duration_sum_ms': ['int', 'bigint'],
+  'analytics_daily_rollups.retry_ms': ['int', 'bigint'],
   // A cluster open past 24.8 days takes more milliseconds than int32 holds on PostgreSQL.
   'failure_clusters.time_to_resolution_ms': ['int', 'bigint'],
   // The bytes an instance stores, and the results of a long run, pass int32's 2 GiB on PostgreSQL.

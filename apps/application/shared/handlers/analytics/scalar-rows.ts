@@ -15,6 +15,7 @@ import {
   dayRange,
   distinctRunCountsFromAttempts,
   fetchContextRuns,
+  finalAttempts,
   fetchFilteredExecutions,
   type AnalyticsContext,
   type FilteredExecution,
@@ -39,6 +40,7 @@ export async function loadScalarRows(
       toDay,
       environmentPolicy: ctx.environmentPolicy,
       branchPolicy: ctx.branchPolicy,
+      originPolicy: ctx.originPolicy ?? undefined,
       fullRunsOnly: ctx.scope.fullRunsOnly,
     });
   }
@@ -64,7 +66,13 @@ async function countFromExecutions(
  * repetition: a run counts once, and passed when none of its executions failed.
  */
 export function rowsFromExecutions(
-  runs: Array<{ id: number; projectId: number; startTime: Date | string | number }>,
+  runs: Array<{
+    id: number;
+    projectId: number;
+    startTime: Date | string | number;
+    incident?: number;
+    runErrors?: number;
+  }>,
   executions: FilteredExecution[],
 ): RollupDayRow[] {
   const byRun = new Map<number, FilteredExecution[]>();
@@ -108,13 +116,29 @@ export function rowsFromExecutions(
     }
     row.durationMs += runDurationMs;
     if (runDurationMs > 0) row.durationRuns += 1;
+    for (const execution of finalAttempts(matching)) {
+      if (Number(execution.fixme) === 1) row.fixmeTests += 1;
+      if (execution.expectedStatus === 'failed') row.expectedFailTests += 1;
+      if (execution.status === 'timedout' || execution.status === 'timedOut') row.timedOutTests += 1;
+    }
+    for (const execution of matching) {
+      if ((execution.retries ?? 0) > 0) row.retryMs += execution.duration ?? 0;
+    }
+    if (Number(run.incident) === 1) row.incidentRuns += 1;
+    if (Number(run.runErrors) === 1) row.runErrorRuns += 1;
+    row.detailRuns += 1;
   }
   return [...rows.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
-/** Sum rows into one totals object per key. */
+/**
+ * Sum rows into one totals object per key. The suite size of a key is each
+ * project's largest run summed over its projects: two projects of 30 and 20
+ * tests make a suite of 50.
+ */
 export function groupRows<K>(rows: RollupDayRow[], keyOf: (row: RollupDayRow) => K | null) {
   const groups = new Map<K, ReturnType<typeof emptyRollupTotals>>();
+  const largestRuns = new Map<K, Map<number, number>>();
   for (const row of rows) {
     const key = keyOf(row);
     if (key === null) continue;
@@ -122,11 +146,16 @@ export function groupRows<K>(rows: RollupDayRow[], keyOf: (row: RollupDayRow) =>
     if (!totals) {
       totals = emptyRollupTotals();
       groups.set(key, totals);
+      largestRuns.set(key, new Map());
     }
     for (const field of Object.keys(totals) as (keyof typeof totals)[]) {
-      if (field === 'maxTotalTests') totals[field] = Math.max(totals[field], row[field]);
-      else totals[field] += row[field];
+      if (field !== 'maxTotalTests') totals[field] += row[field];
     }
+    const perProject = largestRuns.get(key)!;
+    perProject.set(row.projectId, Math.max(perProject.get(row.projectId) ?? 0, row.maxTotalTests));
+  }
+  for (const [key, totals] of groups) {
+    totals.maxTotalTests = [...largestRuns.get(key)!.values()].reduce((sum, n) => sum + n, 0);
   }
   return groups;
 }

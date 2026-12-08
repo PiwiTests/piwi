@@ -148,17 +148,13 @@ export const HELP_TOPICS = {
     title: 'Pass rate heatmap',
     text: 'Each cell is the pass rate of one project over one time bucket (its tests that passed over those that passed or failed): green at 90% or more, amber from 50%, red below 50%, gray when no test passed or failed. A cell is one UTC day, or a wider bucket on long periods.',
   },
-  'analytics.ci-time': {
-    title: 'CI time',
-    text: 'Total minutes your test runs consumed, over time, with the change against the comparison period. Steady growth here is a capacity conversation.',
-  },
   'analytics.wasted-time': {
     title: 'Wasted CI time',
     text: 'Minutes that produced no signal: time inside wait steps plus time executing attempts that ended failed or timed out. The strongest argument for fixing slow waits and flaky tests.',
   },
   'analytics.flaky-leaderboard': {
     title: 'Flakiest tests',
-    text: 'The worst flaky tests across all projects, using the same scoring as the Flaky view of each project’s Failures tab, sorted by wasted-CI impact.',
+    text: 'The tests that passed on a retry in the period, across all projects, sorted by impact: the CI minutes they wasted and the runs they flaked in. The flake rate is the share of their runs that needed a retry.',
     doc: 'features/flaky-tests#flaky-test-detection',
   },
   'analytics.cluster-landscape': {
@@ -203,7 +199,7 @@ export const HELP_TOPICS = {
   },
   'analytics.movers': {
     title: 'Movers',
-    text: 'The tests that changed against the comparison period: those that became flaky or stopped being flaky, and those whose average passing duration grew or shrank by more than 25 %. Read from the stored runs, so both periods reach back only as far as retention keeps them; each direction lists its top tests, at most 25.',
+    text: 'The tests that changed against the comparison period: those that became flaky or stopped being flaky, and those whose average passing duration grew or shrank by more than 25 %, or whose 95th-percentile passing duration grew by more than 25 % while the average held. Read from the stored runs, so both periods reach back only as far as retention keeps them; each direction lists its top tests, at most 25.',
     doc: 'reference/analytics-widgets#detail',
   },
   'analytics.browser-matrix': {
@@ -213,7 +209,7 @@ export const HELP_TOPICS = {
   'chart.export': {
     title: 'Chart export',
     text: 'Copy as PNG puts the chart, with its title, on the clipboard as an image to paste into a slide or a document; a browser that cannot copy images downloads the PNG instead. Download Excel saves the numbers behind the chart as a workbook, one row per bucket or group, with numbers and dates in their own cell types and text that never runs as a formula.',
-    doc: 'features/analytics#exporting-a-chart',
+    doc: 'features/dashboards#exporting-a-chart',
   },
   'analytics.stats': {
     title: 'Headline numbers',
@@ -227,14 +223,9 @@ export const HELP_TOPICS = {
     title: 'Verdict',
     text: 'One or two sentences built by fixed rules from the pass rate, its change, the failure clusters fixed and still open, and the wasted CI time. Never written by a model, so it only repeats numbers shown elsewhere on the page.',
   },
-  'analytics.narrative': {
-    title: 'Narrative',
-    text: 'In a scheduled quality report with the AI narrative on, the configured diagnosis model writes three paragraphs here from the report’s numbers only, labeled as generated; an answer citing a number the report lacks is refused. Everywhere else, and whenever the model fails or none is configured, this shows the rule-based verdict.',
-    doc: 'reference/analytics-widgets#where-things-stand',
-  },
   'reports.narrative': {
     title: 'AI narrative',
-    text: 'Adds three paragraphs written by the configured diagnosis model at the top of each report, from the report’s numbers only and labeled as generated. The rule-based verdict and tiles stay; without a model, or when its answer cites a number the report lacks, the verdict stands in. Spends tokens once per report.',
+    text: 'Adds three paragraphs written by the configured diagnosis model after the verdict of each report, from the report’s numbers only and labeled as generated. The rule-based verdict and the numbers stay; without a model, or when its answer cites a number the report lacks, the verdict stands alone. Spends tokens once per report, and none while the schedule is muted.',
     doc: 'reference/analytics-widgets#where-things-stand',
   },
   'analytics.progress': {
@@ -245,10 +236,6 @@ export const HELP_TOPICS = {
     title: 'Hand-back outcomes',
     text: 'What became of what Piwi handed back in the period: locator heals now used in the code, auto-heal pull requests merged or closed, AI diagnoses rated and confirmed by the fix, merges the gate blocked or that were merged anyway, and flaky tests Flake Lab proved fixed. Counted per project and day, so branch and environment filters do not narrow it, and a rate needs ten ratings, pull requests or fixes before it is given. A kind whose capability a project declined leaves that project out.',
     doc: 'features/analytics#hand-back-outcomes',
-  },
-  'analytics.risks': {
-    title: 'Risks',
-    text: 'Metrics that moved the wrong way against the comparison period, projects failing run after run, the oldest open failure clusters, and the tests waiting in quarantine.',
   },
   'analytics.scenario-gaps': {
     title: 'Scenario gaps',
@@ -269,31 +256,6 @@ export const HELP_TOPICS = {
     title: 'Timeline markers',
     text: 'The timeline markers of the period, the ones the trends draw: every marker when one project is in scope, across projects only releases, infrastructure changes and incidents.',
     doc: 'features/timeline-markers',
-  },
-  'analytics.spec-health': {
-    title: 'Spec health',
-    text: 'Pass and flaky rates per spec directory of one project, over the period (at most the last 90 days), worst first. Pick a single project under Filters.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.slow-tests': {
-    title: 'Slowest tests',
-    text: 'The tests with the longest average duration over one project’s last 20 runs. Pick a single project under Filters.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.performance-trend': {
-    title: 'Performance trend',
-    text: 'Total run duration, average and p90 test duration of one project’s runs over the period. Pick a single project under Filters.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.timeout-opportunities': {
-    title: 'Timeout opportunities',
-    text: 'Tests of one project whose timeout is far above what they really take, so a hang wastes minutes, or that keep a test.slow() mark they no longer need.',
-    doc: 'features/dashboards#widgets',
-  },
-  'analytics.selection-health': {
-    title: 'Selection health',
-    text: 'How each selection of one project resolves today, its warnings and drift since its last run, and how many tests no selection picks.',
-    doc: 'features/test-selection',
   },
   'dashboards.widget-scope': {
     title: 'Widget scope',
@@ -317,7 +279,7 @@ export const HELP_TOPICS = {
   },
   'reports.schedule': {
     title: 'Report schedule',
-    text: 'A quality report sent on a schedule, daily, weekly, every other week or monthly, to email, Slack, Microsoft Teams, webhook or browser channels. Each firing covers the whole days since the previous one, compared with the period before or a year earlier, and is kept as a snapshot. A period with no run still sends, so a stopped pipeline shows. Team sends the engineering report for one owner’s tests; Gaps digest is the Test Map’s weekly digest.',
+    text: 'A quality report sent on a schedule, daily, weekly, every other week or monthly, to email, Slack, Microsoft Teams or webhook channels. Each firing covers the whole days since the previous one, compared with the period before or a year earlier, and is kept as a snapshot. A period with no run still sends, so a stopped pipeline shows. Team sends the engineering report for one owner’s tests; Gaps digest is the Test Map’s weekly digest.',
     doc: 'features/quality-reports#report-schedules',
     envVars: ['PIWI_TIME_ZONE'],
   },
@@ -417,6 +379,11 @@ export const HELP_TOPICS = {
     text: 'Tests that fail intermittently across runs. Impact estimates wasted CI time; the score (0–100) rates severity and root cause explains why.',
     doc: 'features/flaky-tests#flaky-test-detection',
     recipe: { question: 'Cut costly flakiness', doc: 'recipes/flaky-cleanup' },
+  },
+  'project.failure-grid': {
+    title: 'Failures by run',
+    text: 'The tests that failed or were flaky in the most of the last runs, one square per test and run. Failures scattered across the grid read as flakiness; a full column, as a run that broke for every test (an environment, a deploy).',
+    doc: 'features/failure-clusters#failures-by-run',
   },
   'project.flake-lab': {
     title: 'Flake Lab tests',
@@ -1434,7 +1401,7 @@ export const HELP_TOPICS = {
   'settings.ci-cost': {
     title: 'Cost of a CI minute',
     text: 'What one CI minute costs you. When set, wasted CI time is also shown as money in the analytics widgets and quality reports; leave it empty to show minutes only.',
-    doc: 'features/quality-reports#cost-of-a-ci-minute',
+    doc: 'features/slow-tests#cost-of-a-ci-minute',
     envVars: ['PIWI_CI_MINUTE_COST'],
   },
   'settings.timeout-hygiene': {

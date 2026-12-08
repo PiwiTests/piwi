@@ -61,7 +61,7 @@ watch(open, (isOpen) => {
               >
                 <span class="block text-sm text-highlighted">{{ w.title }}</span>
                 <span class="block text-xs text-muted">
-                  {{ w.description }}<template v-if="'requires' in w"> One project only.</template>
+                  {{ w.description }}
                 </span>
               </button>
             </li>

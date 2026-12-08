@@ -143,12 +143,15 @@ export interface AnalyticsFlakyRow {
   latestRunsCaseId: number;
   title: string;
   filePath: string;
+  /** Runs of the period where the test passed or failed. */
   totalRuns: number;
+  /** Runs of the period where it passed only on a retry. */
   retryPassRuns: number;
-  alternations: number;
-  score: number;
+  /** `retryPassRuns` over `totalRuns`, in percent. */
+  flakeRate: number;
   rootCause: string | null;
   impact: number;
+  /** Wait steps and failed attempts, as the wasted CI minutes metric counts them. */
   wastedCiMinutes: number;
   lastFlakeAt: string | Date | null;
 }
@@ -172,11 +175,12 @@ export interface AnalyticsClusterRow {
 }
 
 export interface AnalyticsClusterLandscape {
+  /** Clusters open at the period's end, snoozed ones aside (the `open-failure-causes` metric). */
   totalOpen: number;
-  /** Clusters resolved inside the period (by `updatedAt`). */
-  resolvedInPeriod: number;
+  /** Clusters whose fix landed inside the period (the `failure-causes-fixed` metric). */
+  fixedInPeriod: number;
   byErrorType: Array<{ errorType: string; count: number }>;
-  /** Top open clusters by occurrences. */
+  /** The open clusters with the most occurrences. */
   clusters: AnalyticsClusterRow[];
 }
 
@@ -418,7 +422,13 @@ export interface AnalyticsMetricWidget {
   previousPoints: AnalyticsSeriesPoint[] | null;
   comparisonLabel: string | null;
   /** The metric cut by a dimension, top groups first; null without a breakdown. */
-  breakdown: { dimension: string; label: string; groups: AnalyticsBreakdownGroup[] } | null;
+  breakdown: {
+    dimension: string;
+    label: string;
+    groups: AnalyticsBreakdownGroup[];
+    /** The groups read the period's last days only (a test dimension over a long period); null for the whole period. */
+    recentDays: number | null;
+  } | null;
   /**
    * The target line, with the target switch on and one project in scope that
    * sets a target on the metric; a weekly target is scaled to one bucket.
@@ -426,7 +436,7 @@ export interface AnalyticsMetricWidget {
   target: { value: number; direction: 'min' | 'max'; met: boolean | null } | null;
 }
 
-// ── Verdict, progress, risks ────────────────────────────────────────────────
+// ── Verdict, progress ────────────────────────────────────────────────
 
 export type VerdictTone = 'good' | 'mixed' | 'bad';
 
@@ -437,6 +447,8 @@ export interface VerdictFacts {
   previousPassRate: number | null;
   /** Change in percentage points against the comparison period. */
   passRateDelta: number | null;
+  /** Runs whose every test passed, over the runs that ran to their end. */
+  runSuccessRate: number | null;
   fixed: number;
   opened: number;
   open: number;
@@ -478,29 +490,6 @@ export interface AnalyticsProgress {
   healPullRequests: number;
   /** The fixes of the period, newest first. */
   recentFixes: Array<AnalyticsClusterItem & { fixedAt: string; held: boolean }>;
-}
-
-export interface AnalyticsRiskMetric {
-  metric: MetricId;
-  label: string;
-  unit: MetricUnit;
-  value: number | null;
-  previous: number | null;
-  delta: number | null;
-  deltaPct: number | null;
-}
-
-export interface AnalyticsRisks {
-  /** Metrics that moved the wrong way by more than their threshold. */
-  worsening: AnalyticsRiskMetric[];
-  /** Projects whose latest runs failed in a row, longest streak first. */
-  failingProjects: Array<{ projectId: number; name: string; streak: number }>;
-  /** The oldest open failure clusters. */
-  oldestOpen: AnalyticsClusterItem[];
-  openCount: number;
-  quarantine: { count: number; oldestDays: number | null };
-  /** Targets the projects in scope missed over the period. */
-  missedTargets: ProjectTargetVerdict[];
 }
 
 /** One hand-back metric in the Hand-back outcomes widget. */
@@ -623,7 +612,7 @@ export type AnalyticsListFacts =
       errorType: string | null;
       assignee: string | null;
     }
-  | { source: 'flaky-tests'; score: number; alternations: number; totalRuns: number }
+  | { source: 'flaky-tests'; flakeRate: number; retryPassRuns: number; totalRuns: number }
   | { source: 'scenario-gaps'; detector: string; gapClass: string };
 
 export interface AnalyticsList {
@@ -642,11 +631,6 @@ export interface AnalyticsNote {
   html: string;
   markdown: string;
 }
-
-/** The single-project analyses answer only when the scope resolves to one project. */
-export type AnalyticsProjectAnalysis<T> =
-  | { project: { id: number; name: string }; data: T }
-  | { project: null; reason: string };
 
 // ── Suite growth ─────────────────────────────────────────────────────────────
 
@@ -799,7 +783,7 @@ export interface AnalyticsEnvironmentComparison {
   bucketDays: number;
 }
 
-export type AnalyticsMoverKind = 'became-flaky' | 'stopped-flaky' | 'slower' | 'faster';
+export type AnalyticsMoverKind = 'became-flaky' | 'stopped-flaky' | 'slower' | 'p95-slower' | 'faster';
 
 export interface AnalyticsMover {
   testCaseId: number;
@@ -807,7 +791,7 @@ export interface AnalyticsMover {
   projectName: string;
   title: string;
   filePath: string;
-  /** Flaky executions over executions, or the average passed duration in ms, in each period. */
+  /** Flaky executions over executions, or the average (`p95-slower`: 95th-percentile) passed duration in ms, in each period. */
   before: number;
   after: number;
   /** Relative change in percent (durations), or null (flakiness). */

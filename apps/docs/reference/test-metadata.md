@@ -457,9 +457,8 @@ The reporter sends every attempt, and the dashboard reads them by one set of rul
   project's, Home's, a test's, the [test pass rate metric](/reference/metrics) of Analytics and the
   quality reports, and a share link's README badge.
 - **Flaky rate**: a test's flaky runs over its runs that passed or failed, the results the pass rate divides by. With
-  no passed or failed run there is no flaky rate, and the dashboard shows a dash. A file's or a spec directory's flaky
-  rate divides its tests' runs the same way: the Trend tab of a test, the file headers of the project's Tests tab and
-  the Spec health widget follow this rule. Other numbers about flakiness divide differently and are not a flaky rate:
+  no passed or failed run there is no flaky rate, and the dashboard shows a dash. A file's flaky rate divides its tests'
+  runs the same way: the Trend tab of a test and the file headers of the project's Tests tab follow this rule. Other numbers about flakiness divide differently and are not a flaky rate:
   the [flakiness score](/features/flaky-tests#flaky-test-detection), a run's share of flaky tests (the
   `flakiness.spike` [notification](/reference/notification-events)), and Flake Lab's **flaky N%**, the share of the
   test's recent runs that passed or failed (those the flaky ranking reads) in which it failed or passed on a retry.

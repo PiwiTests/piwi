@@ -94,8 +94,8 @@ export function useAnalyticsScope(opts: AnalyticsScopeOptions = {}) {
 
 /**
  * Where a widget reads its data, provided by the dashboard around it: a saved
- * dashboard's widget (`GET /api/dashboards/[id]/widgets/[key]`,
- * the definition stays on the server) or the editor's unsaved widget
+ * dashboard's widget (`GET /api/dashboards/[id]/widgets?keys=…`, with the
+ * widgets asked for in the same tick; the definition stays on the server) or the editor's unsaved widget
  * (`POST /api/widgets/preview`). Without one, the widget reads
  * `GET /api/widgets/[widget]`, as on the built-in dashboards.
  */
@@ -127,12 +127,7 @@ export function useAnalyticsWidget<T>(
   // One shape whichever route answers: the widget's data, typed by the caller.
   const result = (
     source?.mode === 'dashboard'
-      ? useFetch<T>(`/api/dashboards/${source.dashboardId}/widgets/${source.widgetKey}`, {
-          key: `dashboard-widget-${source.dashboardId}-${source.widgetKey}`,
-          query: computed(query),
-          lazy: true,
-          server: false,
-        })
+      ? useDashboardWidget<T>(source.dashboardId, source.widgetKey, query)
       : source?.mode === 'preview'
         ? useAsyncData<T>(
             `preview-widget-${source.widgetKey}`,
@@ -173,6 +168,16 @@ function loadingUntilFetched<T>(result: {
     refresh: result.refresh,
     pending: computed(() => result.status.value === 'idle' || result.status.value === 'pending'),
   };
+}
+
+/** A saved dashboard's widget, fetched with the dashboard's other widgets asked for in the same tick. */
+function useDashboardWidget<T>(dashboardId: string, widgetKey: string, query: () => Record<string, string>) {
+  const baseURL = useRuntimeConfig().app.baseURL;
+  return useAsyncData<T>(
+    `dashboard-widget-${dashboardId}-${widgetKey}`,
+    () => fetchBatchedDashboardWidget<T>(baseURL, dashboardId, widgetKey, query()),
+    { watch: [computed(() => JSON.stringify(query()))], lazy: true, server: false },
+  );
 }
 
 function useTypeWidget<T>(

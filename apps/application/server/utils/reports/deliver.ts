@@ -1,29 +1,28 @@
 /**
  * The delivery of a `report.ready` outbox row: the snapshot's quality report
  * rendered for one channel. Email carries the trend as an inline PNG, Slack
- * gets blocks with a text sparkline, a webhook the signed bundle JSON, and a
- * browser a notification linking to the snapshot.
+ * and Microsoft Teams get blocks with the trend as an image or a text
+ * sparkline, and a webhook the signed bundle JSON.
  */
 import { loadSnapshotForDelivery } from '#shared/handlers/reports';
 import { sparkline } from '#shared/reports/chart';
 import { sentencesFor } from '#shared/reports/sentences';
-import { reportWidgets, type ReportBundle } from '#shared/reports/types';
+import type { ReportBundle } from '#shared/reports/types';
 import { REPORT_READY_EVENT, type ReportReadyPayload } from '#shared/notification-events';
 import type { DrizzleDB } from '#shared/handlers/db';
-import { EMAIL_CHART, emailTrendBlock } from '#shared/reports/render-email';
+import { EMAIL_CHART } from '#shared/reports/render-email';
+import { firstTrendBlock, reportDigest } from '#shared/reports/digest';
 import { isEmailConfigured, renderQualityReportEmail, sendEmail, type EmailAttachment } from '../email';
-import { chartPng } from './chart-png';
-import { runEventBus } from '../run-events';
+import { snapshotChartPng } from './chart-png';
 import { slackEscape } from '../notifications/slack';
-
-const siteBase = () => process.env.PIWI_SITE_URL?.replace(/\/$/, '') || 'http://localhost:3000';
+import { siteBaseUrl } from '../site-url';
 
 /** Slack caps a section's fields at ten and its text at 3000 characters. */
 const SLACK_FIELDS = 10;
 const SLACK_TEXT_MAX = 2900;
 
 export function snapshotUrl(snapshotId: number): string {
-  return `${siteBase()}/reports/${snapshotId}`;
+  return `${siteBaseUrl()}/reports/${snapshotId}`;
 }
 
 export async function loadReportForDelivery(
@@ -42,12 +41,12 @@ export async function sendReportEmail(
   shareUrl: string | null = null,
 ): Promise<void> {
   if (!isEmailConfigured()) throw new Error('SMTP not configured');
-  const trend = emailTrendBlock(bundle);
+  const trend = firstTrendBlock(bundle);
   const attachments: EmailAttachment[] = [];
   if (trend) {
     attachments.push({
       filename: 'trend.png',
-      content: await chartPng(trend, EMAIL_CHART.width, EMAIL_CHART.height),
+      content: await snapshotChartPng(payload.snapshotId, trend, EMAIL_CHART.width, EMAIL_CHART.height),
       contentType: 'image/png',
       cid: 'trend',
     });
@@ -60,14 +59,19 @@ export async function sendReportEmail(
   await sendEmail({ to, subject, html, text, attachments });
 }
 
+/** An address on this machine, which Slack cannot fetch an image from. */
+const LOCAL_ADDRESS = /^https?:\/\/(localhost|127\.\d+\.\d+\.\d+|\[::1\]|[^/]*\.localhost)(:\d+)?(\/|$)/i;
+
 const clip = (text: string) => (text.length > SLACK_TEXT_MAX ? `${text.slice(0, SLACK_TEXT_MAX)}…` : text);
 
 /**
- * Slack blocks: the verdict, the tiles as fields, the trend, the changes, a
- * button to the snapshot. With a share link the trend is an image block over
+ * Slack blocks: the report's digest (`reportDigest`: the verdict and its AI
+ * paragraphs, the tiles as fields, the trend, up to two lists), a button to
+ * the snapshot. With a share link the trend is an image block over
  * the link's `chart.png` (an incoming webhook cannot upload a file, and the
  * image needs a public address) and a second button opens the report without
- * an account; without one the trend is a text sparkline.
+ * an account; without one, or when the link names this machine (no
+ * `PIWI_SITE_URL`), the trend is a text sparkline.
  */
 export function reportSlackMessage(
   bundle: ReportBundle,
@@ -75,49 +79,45 @@ export function reportSlackMessage(
   shareUrl: string | null = null,
 ): Record<string, unknown> {
   const s = sentencesFor(bundle.language);
-  const widgets = reportWidgets(bundle);
+  const digest = reportDigest(bundle);
   const blocks: Record<string, unknown>[] = [
     { type: 'header', text: { type: 'plain_text', text: clip(bundle.title).slice(0, 150), emoji: false } },
-    { type: 'section', text: { type: 'mrkdwn', text: clip(slackEscape(bundle.verdict.sentence)) } },
   ];
-  const tiles = widgets.flatMap((w) => w.blocks).find((b) => b.kind === 'stats');
-  if (tiles && tiles.kind === 'stats' && tiles.tiles.length > 0) {
+  for (const text of [digest.verdict, ...digest.narrative.paragraphs]) {
+    if (text) blocks.push({ type: 'section', text: { type: 'mrkdwn', text: clip(slackEscape(text)) } });
+  }
+  if (digest.narrative.note) {
+    blocks.push({ type: 'context', elements: [{ type: 'mrkdwn', text: clip(slackEscape(digest.narrative.note)) }] });
+  }
+  if (digest.tiles.length > 0) {
     blocks.push({
       type: 'section',
-      fields: tiles.tiles.slice(0, SLACK_FIELDS).map((t) => ({
+      fields: digest.tiles.slice(0, SLACK_FIELDS).map((t) => ({
         type: 'mrkdwn',
         text: `*${slackEscape(t.label)}*\n${slackEscape(t.value)}${t.change ? ` (${slackEscape(t.change)})` : ''}`,
       })),
     });
   }
-  const trend = emailTrendBlock(bundle);
+  const trend = digest.trend;
   const line = trend?.series[0];
-  if (trend && line && shareUrl) {
+  if (trend && line && shareUrl && !LOCAL_ADDRESS.test(shareUrl)) {
     const summary = trend.summary ?? line.label;
-    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: slackEscape(summary) } });
+    blocks.push({ type: 'section', text: { type: 'mrkdwn', text: clip(slackEscape(summary)) } });
     blocks.push({ type: 'image', image_url: `${shareUrl}/chart.png`, alt_text: clip(summary).slice(0, 2000) });
   } else if (trend && line) {
     const spark = sparkline(line.points);
     if (spark) {
       blocks.push({
         type: 'section',
-        text: { type: 'mrkdwn', text: `${slackEscape(trend.summary ?? line.label)}\n\`${spark}\`` },
+        text: { type: 'mrkdwn', text: clip(`${slackEscape(trend.summary ?? line.label)}\n\`${spark}\``) },
       });
     }
   }
-  const changes = widgets.find((w) => w.type === 'insights')?.blocks.find((b) => b.kind === 'list');
-  if (changes && changes.kind === 'list' && changes.items.length > 0) {
+  for (const section of digest.sections) {
+    const items = section.items.map((i) => `• ${slackEscape(i.text)}${i.detail ? ` (${slackEscape(i.detail)})` : ''}`);
     blocks.push({
       type: 'section',
-      text: {
-        type: 'mrkdwn',
-        text: clip(
-          changes.items
-            .slice(0, 6)
-            .map((i) => `• ${slackEscape(i.text)}`)
-            .join('\n'),
-        ),
-      },
+      text: { type: 'mrkdwn', text: clip(`*${slackEscape(section.title)}*\n${items.join('\n')}`) },
     });
   }
   blocks.push(
@@ -147,27 +147,5 @@ export function reportWebhookBody(
     payload: { ...fields, url: snapshotUrl(payload.snapshotId), ...(shareUrl ? { shareUrl } : {}) },
     bundle,
     timestamp: new Date().toISOString(),
-  });
-}
-
-/**
- * A browser notification that the report is ready: to the channel's owner
- * for a personal channel, else to everyone, and in both cases only to someone
- * who can open every project the report covers (the stream checks
- * `projectIds`).
- */
-export function publishReportNotification(
-  bundle: ReportBundle,
-  payload: ReportReadyPayload,
-  channelUserId: number | null,
-  projectIds: number[],
-): void {
-  runEventBus.publishNotification({
-    type: REPORT_READY_EVENT,
-    snapshotId: payload.snapshotId,
-    scheduleId: payload.scheduleId,
-    title: bundle.title,
-    projectIds,
-    ...(channelUserId != null ? { targetUserId: channelUserId } : {}),
   });
 }

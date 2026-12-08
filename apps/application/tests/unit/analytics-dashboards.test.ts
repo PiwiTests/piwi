@@ -2,27 +2,14 @@ import { describe, expect, test } from 'vitest';
 import {
   applyWidgetScope,
   BUILTIN_DASHBOARDS,
+  ENGINEERING_DASHBOARD,
   OVERVIEW_DASHBOARD,
   resolveDashboard,
   UNAVAILABLE_WIDGET,
   type DashboardDefinition,
 } from '#shared/analytics/dashboards';
-import { ANALYTICS_BANDS, ANALYTICS_WIDGETS } from '#shared/analytics/registry';
+import { ANALYTICS_BANDS } from '#shared/analytics/registry';
 import { DEFAULT_ANALYTICS_SCOPE } from '#shared/analytics/scope';
-
-/** The ten widgets the analytics page showed before it became a dashboard, in band order. */
-const LEGACY_WIDGETS = [
-  'portfolio',
-  'insights',
-  'pass-rate-heatmap',
-  'cluster-landscape',
-  'flaky-leaderboard',
-  'wasted-time',
-  'regression-velocity',
-  'ci-time-trend',
-  'browser-matrix',
-  'slow-endpoints',
-];
 
 describe('the Overview dashboard', () => {
   test('keeps the four bands with their titles and descriptions', () => {
@@ -31,24 +18,23 @@ describe('the Overview dashboard', () => {
     );
   });
 
-  test('keeps the ten widgets in the same order, bands and widths, and adds the tiles, the trend, three trend widgets and the hand-back outcomes', () => {
-    const placed = OVERVIEW_DASHBOARD.bands.flatMap((band, i) =>
-      band.widgets.map((w) => ({ type: w.type, size: w.size, band: ANALYTICS_BANDS[i]!.id })),
-    );
-    const legacy = placed.filter((w) => LEGACY_WIDGETS.includes(w.type));
-    expect(legacy.map((w) => w.type)).toEqual(LEGACY_WIDGETS);
-    for (const w of legacy) {
-      const meta = ANALYTICS_WIDGETS.find((m) => m.id === w.type)!;
-      expect([w.size, w.band], w.type).toEqual([meta.size, meta.band]);
-    }
-    expect(placed.filter((w) => !LEGACY_WIDGETS.includes(w.type)).map((w) => w.type)).toEqual([
-      'stats',
-      'time-to-fix',
-      'handbacks',
-      'metric',
-      'suite-growth',
-      'flaky-debt',
+  test('places the widgets of each band in reading order, each band in the registry’s band', () => {
+    const placed = OVERVIEW_DASHBOARD.bands.map((band) => band.widgets.map((w) => w.type));
+    expect(placed).toEqual([
+      ['stats', 'portfolio', 'insights'],
+      ['cluster-landscape', 'flaky-leaderboard', 'wasted-time', 'time-to-fix'],
+      ['metric', 'regression-velocity', 'metric', 'suite-growth', 'flaky-debt'],
+      ['movers', 'browser-matrix'],
     ]);
+  });
+
+  test('leaves the heatmap, the hand-back outcomes and the slow endpoints to the Engineering dashboard', () => {
+    const overview = OVERVIEW_DASHBOARD.bands.flatMap((b) => b.widgets.map((w) => w.type));
+    const engineering = ENGINEERING_DASHBOARD.bands.flatMap((b) => b.widgets.map((w) => w.type));
+    for (const type of ['pass-rate-heatmap', 'handbacks', 'slow-endpoints'] as const) {
+      expect(overview).not.toContain(type);
+      expect(engineering).toContain(type);
+    }
   });
 
   test('uses the analytics default scope', () => {

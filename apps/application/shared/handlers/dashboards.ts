@@ -700,6 +700,97 @@ export async function prepareDashboardWidget(
   };
 }
 
+/** The most widgets one request of `prepareDashboardWidgets` reads. */
+export const MAX_BATCH_WIDGETS = 100;
+
+/** A widget of a batch: ready to run, or refused with the status a request of its own would get. */
+export type BatchedDashboardWidget =
+  | { key: string; request: DashboardWidgetRequest }
+  | { key: string; error: { statusCode: number; message: string } };
+
+/**
+ * Resolve several widgets of a dashboard for a viewer, as `prepareDashboardWidget`
+ * does one: the definition is read once, and every widget without a scope of
+ * its own shares one scope object, so they share one analytics context.
+ */
+export async function prepareDashboardWidgets(
+  db: DrizzleDB,
+  rawRef: unknown,
+  widgetKeys: string[],
+  query: QueryLike,
+  actor: DashboardActor,
+  access: ProjectAccess,
+): Promise<BatchedDashboardWidget[]> {
+  if (widgetKeys.length === 0) throw new DashboardError(400, 'Name at least one widget in keys');
+  if (widgetKeys.length > MAX_BATCH_WIDGETS) {
+    throw new DashboardError(400, `At most ${MAX_BATCH_WIDGETS} widgets per request`);
+  }
+  const loaded = await loadDashboardDefinition(db, rawRef, actor);
+  const widgets = new Map(
+    resolveDashboard(loaded.definition)
+      .flatMap((b) => b.widgets)
+      .map((w) => [w.key, w]),
+  );
+  const base = viewerScope(loaded.definition, query);
+  const version = `${loaded.ref}@${loaded.row ? new Date(loaded.row.updatedAt).getTime() : 'builtin'}`;
+  return [...new Set(widgetKeys)].map((key): BatchedDashboardWidget => {
+    const widget = widgets.get(key);
+    if (!widget) return { key, error: { statusCode: 404, message: 'Widget not found in this dashboard' } };
+    if (!widget.available) return { key, error: { statusCode: 404, message: widget.reason } };
+    const scope = applyWidgetScope(base, widget.scope);
+    return {
+      key,
+      request: {
+        version,
+        widgetKey: key,
+        scope,
+        run: () => runAnalyticsWidget(db, widget.type, scope, access, widget.options),
+      },
+    };
+  });
+}
+
+/**
+ * The answers of a batch as newline-delimited JSON, one line per widget as
+ * each completes: `{ key, data }`, or `{ key, error: { statusCode, message } }`
+ * for a widget that failed. Widgets run one after another, so a batch holds
+ * the database no longer than the same widgets asked one by one.
+ */
+export function dashboardWidgetStream(
+  widgets: BatchedDashboardWidget[],
+  run: (request: DashboardWidgetRequest) => Promise<unknown>,
+): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      for (const widget of widgets) {
+        let line: unknown;
+        if ('error' in widget) line = widget;
+        else {
+          try {
+            line = { key: widget.key, data: await run(widget.request) };
+          } catch (error) {
+            const statusCode = error instanceof DashboardError ? error.statusCode : 500;
+            const message = error instanceof Error ? error.message : 'The widget failed';
+            line = { key: widget.key, error: { statusCode, message } };
+          }
+        }
+        controller.enqueue(encoder.encode(`${JSON.stringify(line)}\n`));
+      }
+      controller.close();
+    },
+  });
+}
+
+/** The widget keys of a batch's query: `keys=a,b,c`. */
+export function batchWidgetKeys(query: QueryLike): string[] {
+  const raw = queryRecord(query).keys;
+  return (typeof raw === 'string' ? raw : '')
+    .split(',')
+    .map((key) => key.trim())
+    .filter(Boolean);
+}
+
 /** One widget's data from a dashboard. */
 export async function getDashboardWidgetData(
   db: DrizzleDB,

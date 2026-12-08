@@ -3791,6 +3791,7 @@ function toolScopeQuery(params: Record<string, unknown>, ctx: McpContext): Recor
   const branches = list(params.branches);
   if (branches) query.branches = branches;
   if (typeof params.allBranches === 'boolean') query.allBranches = String(params.allBranches);
+  if (params.origins === 'ci' || params.origins === 'all') query.origins = params.origins;
   if (params.selection) query.sel = String(params.selection);
   const tags = list(params.tags);
   if (tags) query.tags = tags;

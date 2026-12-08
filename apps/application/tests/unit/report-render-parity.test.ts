@@ -37,6 +37,19 @@ function markdownText(md: string): string {
 
 const norm = (s: string) => s.replace(/\s+/g, ' ');
 
+/** The text operators of every content stream of a PDF. */
+function pdfText(raw: string): string {
+  return [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
+    .map((m) => {
+      try {
+        return inflateSync(Buffer.from(m[1]!, 'latin1')).toString('latin1');
+      } catch {
+        return '';
+      }
+    })
+    .join('\n');
+}
+
 describe('quality report parity', () => {
   const bundle = fixtureBundle();
   const facts = reportFacts(bundle);
@@ -85,7 +98,7 @@ describe('quality report parity', () => {
   });
 
   test('build names the file and sets the content type of every format', async () => {
-    for (const format of ['html', 'pdf', 'md', 'csv', 'json'] as const) {
+    for (const format of ['html', 'pdf', 'md', 'xlsx', 'json'] as const) {
       const built = await buildReport(bundle, format);
       expect(built.fileName).toBe(`piwi-quality-report-executive-2026-09-25.${format}`);
       expect(built.bytes.length).toBeGreaterThan(0);
@@ -121,19 +134,36 @@ describe('quality report parity', () => {
       },
     ];
     const raw = Buffer.from(await renderReportPdf(long)).toString('latin1');
-    const content = [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
-      .map((m) => {
-        try {
-          return inflateSync(Buffer.from(m[1]!, 'latin1')).toString('latin1');
-        } catch {
-          return '';
-        }
-      })
-      .join('\n');
-    const drawn = [...content.matchAll(/<([0-9A-F]*)> Tj/g)].map((m) => Buffer.from(m[1]!, 'hex').toString('latin1'));
+    const drawn = [...pdfText(raw).matchAll(/<([0-9A-F]*)> Tj/g)].map((m) =>
+      Buffer.from(m[1]!, 'hex').toString('latin1'),
+    );
     expect(drawn).toEqual(expect.arrayContaining(['Taux de réussite des tests', 'sur la branche principale']));
     // WinAnsi writes the ellipsis as 0x85.
     expect(drawn.some((t) => t.endsWith('\x85'))).toBe(false);
+  });
+
+  test('a PDF table wraps a long cell, repeats its header on each page and links its rows', async () => {
+    const long = fixtureBundle();
+    const table = long.bands
+      .flatMap((b) => b.widgets)
+      .flatMap((w) => w.blocks)
+      .find((b) => b.kind === 'table');
+    if (table?.kind !== 'table') throw new Error('the fixture has a table');
+    const title = 'checkout keeps the coupon applied after the shipping address changes to another country';
+    table.rows = Array.from({ length: 80 }, (_, i) => ({
+      cells: { [table.columns[0]!.key]: `${title} ${i}`, [table.columns[1]!.key]: '1 min' },
+      link: `https://piwi.example.com/tests/${i}`,
+    }));
+    const raw = Buffer.from(await renderReportPdf(long)).toString('latin1');
+    const drawn = [...pdfText(raw).matchAll(/<([0-9A-F]*)> Tj/g)].map((m) =>
+      Buffer.from(m[1]!, 'hex').toString('latin1'),
+    );
+    const header = table.columns[0]!.label.toUpperCase();
+    expect(drawn.filter((t) => t === header).length).toBeGreaterThan(1);
+    // A title wider than its column continues on a second line instead of being clipped.
+    expect(drawn.some((t) => t.endsWith('\x85'))).toBe(false);
+    expect(drawn.some((t) => t.endsWith('another country 0'))).toBe(true);
+    expect(raw).toContain('/URI (https://piwi.example.com/tests/79)');
   });
 
   test('the fixture carries the hostile string into the facts', () => {

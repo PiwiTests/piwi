@@ -579,8 +579,9 @@ function scheduleRefresh(key: string) {
     );
 }
 
-/** Whether a finished run of `projectId` can change this widget. */
-function widgetReads(widget: { scope?: Partial<AnalyticsScope> }, projectId: number): boolean {
+/** Whether a finished run of `projectId` can change this widget: a note reads no run. */
+function widgetReads(widget: { type: string; scope?: Partial<AnalyticsScope> }, projectId: number): boolean {
+  if (widget.type === 'text') return false;
   const ids = applyWidgetScope(scope.value, widget.scope).projectIds;
   return !ids || ids.length === 0 || ids.includes(projectId);
 }

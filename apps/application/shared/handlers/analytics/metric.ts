@@ -7,7 +7,7 @@ import { getAnalyticsContext, type AnalyticsContext, type ProjectAccess } from '
 import type { CiCost } from '../../ci-cost';
 import type { MetricId } from '../../analytics/metrics';
 import { computeMetricSeries, computeMetricValues, hasMetricSeries, metricValue } from './metric-values';
-import { computeMetricBreakdown, dimensionLabel } from './metric-breakdown';
+import { breakdownRecentDays, computeMetricBreakdown, dimensionLabel } from './metric-breakdown';
 import { evaluateTargets } from './targets';
 import { targetDefForMetric, targetForPeriod } from '../../analytics/targets';
 
@@ -83,6 +83,7 @@ export async function getAnalyticsMetric(
         ? {
             dimension: breakdown,
             label: dimensionLabel(breakdown),
+            recentDays: breakdownRecentDays(ctx, { metric: id, dimension: breakdown, from, to }),
             groups: groups.map((g) => ({
               key: g.key,
               label: g.label,

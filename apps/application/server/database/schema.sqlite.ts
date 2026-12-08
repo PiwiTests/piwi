@@ -38,6 +38,7 @@ export const projects = sqliteTable(
     capabilities: text('capabilities', { mode: 'json' }), // Partial<Record<CapabilityId, 'declined' | 'enabled'>> — per-project capability decisions
     generatedSpecs: text('generated_specs', { mode: 'json' }), // GeneratedSpecSettings — test import and bugs folder for specs rendered from steps
     targets: text('targets', { mode: 'json' }), // ProjectTargets — per-project goals on catalog metrics (shared/analytics/targets.ts)
+    targetStates: text('target_states', { mode: 'json' }), // TargetStates — each target's last verdict, for target.crossed
     coverageScope: text('coverage_scope', { mode: 'json' }), // CoverageScope — include and exclude patterns of the files coverage totals count; null = the default excludes
     coverageScopeVersion: integer('coverage_scope_version').notNull().default(0), // Bumped on every change of coverage_scope, so totals computed under another scope read as stale
     coverageAreas: text('coverage_areas', { mode: 'json' }), // CoverageArea[] — named areas of the code (`front`, `back`) by include patterns, each counted apart; null = none
@@ -123,6 +124,7 @@ export const testRuns = sqliteTable(
     flakyTests: integer('flaky_tests').notNull().default(0),
     avgTestDuration: integer('avg_test_duration'), // average test case duration in ms
     p90TestDuration: integer('p90_test_duration'), // 90th percentile test duration in ms
+    p95TestDuration: integer('p95_test_duration'), // 95th percentile test duration in ms
     shardTotal: integer('shard_total'), // Total number of shards for sharded runs; null = not sharded
     shardIndex: integer('shard_index'), // Reporting shard index (1-based) of the shard that created this run; null = not sharded
     shardsFinished: integer('shards_finished').notNull().default(0), // How many shards have finished
@@ -2440,6 +2442,7 @@ export const analyticsDailyRollups = sqliteTable(
     environment: text('environment').notNull().default(''), // '' when the run had none
     branch: text('branch').notNull().default(''), // '' when unknown
     fullRun: integer('full_run').notNull(), // 1 = full suite, 0 = partial
+    origin: text('origin').notNull().default(''), // 'ci' (CI_RUN_ORIGINS), 'local' (any other counted run), '' for archived rows written before the split
     part: text('part').notNull(), // 'retained' | 'archived'
     runs: integer('runs').notNull().default(0),
     passedRuns: integer('passed_runs').notNull().default(0),
@@ -2452,14 +2455,22 @@ export const analyticsDailyRollups = sqliteTable(
     flakyTests: integer('flaky_tests').notNull().default(0),
     maxTotalTests: integer('max_total_tests').notNull().default(0),
     durationMs: integer('duration_ms').notNull().default(0),
-    avgTestDurationSumMs: integer('avg_test_duration_sum_ms').notNull().default(0),
     p90TestDurationSumMs: integer('p90_test_duration_sum_ms').notNull().default(0),
     durationRuns: integer('duration_runs').notNull().default(0), // runs with a duration: divides duration_ms
-    testDurationRuns: integer('test_duration_runs').notNull().default(0), // runs with test durations: divides the two sums
+    testDurationRuns: integer('test_duration_runs').notNull().default(0), // runs with a p90 test duration: divides p90_test_duration_sum_ms
     waitMs: integer('wait_ms').notNull().default(0),
     failedExecMs: integer('failed_exec_ms').notNull().default(0),
     newRegressions: integer('new_regressions').notNull().default(0),
     newFlaky: integer('new_flaky').notNull().default(0),
+    p95TestDurationSumMs: integer('p95_test_duration_sum_ms').notNull().default(0),
+    p95Runs: integer('p95_runs').notNull().default(0), // runs with a p95 test duration: divides p95_test_duration_sum_ms
+    fixmeTests: integer('fixme_tests').notNull().default(0), // skipped by test.fixme(), a subset of skipped_tests
+    expectedFailTests: integer('expected_fail_tests').notNull().default(0), // marked test.fail()
+    timedOutTests: integer('timed_out_tests').notNull().default(0), // a subset of failed_tests
+    retryMs: integer('retry_ms').notNull().default(0), // time spent in retry attempts
+    incidentRuns: integer('incident_runs').notNull().default(0), // runs flagged as an environment incident
+    runErrorRuns: integer('run_error_runs').notNull().default(0), // runs with an error outside any test
+    detailRuns: integer('detail_runs').notNull().default(0), // runs counted in the six columns above: their divisor of presence
     computedAt: integer('computed_at', { mode: 'timestamp' })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -2471,9 +2482,47 @@ export const analyticsDailyRollups = sqliteTable(
       table.environment,
       table.branch,
       table.fullRun,
+      table.origin,
       table.part,
     ),
     projectDayIdx: index('idx_analytics_daily_rollups_project_day').on(table.projectId, table.day),
+  }),
+);
+
+// Failed results by error type, per rollup cell: the failure mix over any
+// window. Kept like the daily rollups: a retained row recomputed from the runs
+// still stored, an archived row added to as runs are deleted.
+export const analyticsDailyErrorTypes = sqliteTable(
+  'analytics_daily_error_types',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    day: text('day').notNull(), // 'YYYY-MM-DD', UTC
+    environment: text('environment').notNull().default(''),
+    branch: text('branch').notNull().default(''),
+    fullRun: integer('full_run').notNull(),
+    origin: text('origin').notNull().default(''), // as analytics_daily_rollups.origin
+    errorType: text('error_type').notNull().default(''), // failure_clusters.error_type; '' when the result has no cluster
+    part: text('part').notNull(), // 'retained' | 'archived'
+    failures: integer('failures').notNull().default(0), // failed results, final attempts
+    computedAt: integer('computed_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => ({
+    cellIdx: uniqueIndex('idx_analytics_daily_error_types_cell').on(
+      table.projectId,
+      table.day,
+      table.environment,
+      table.branch,
+      table.fullRun,
+      table.origin,
+      table.errorType,
+      table.part,
+    ),
+    projectDayIdx: index('idx_analytics_daily_error_types_project_day').on(table.projectId, table.day),
   }),
 );
 
@@ -2701,6 +2750,9 @@ export const reportSchedules = sqliteTable(
     mutedUntil: integer('muted_until', { mode: 'timestamp_ms' }),
     lastRunAt: integer('last_run_at', { mode: 'timestamp_ms' }),
     nextRunAt: integer('next_run_at', { mode: 'timestamp_ms' }),
+    pendingRunAt: integer('pending_run_at', { mode: 'timestamp_ms' }), // the firing being generated, or waiting for its one retry
+    lastError: text('last_error'), // why the latest firing failed; cleared when one succeeds
+    lastErrorAt: integer('last_error_at', { mode: 'timestamp_ms' }),
     createdAt: integer('created_at', { mode: 'timestamp_ms' })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -2733,6 +2785,8 @@ export const reportSnapshots = sqliteTable(
     comparisonFrom: integer('comparison_from', { mode: 'timestamp_ms' }),
     comparisonTo: integer('comparison_to', { mode: 'timestamp_ms' }),
     bundle: text('bundle', { mode: 'json' }).notNull(), // ReportBundle
+    summary: text('summary', { mode: 'json' }), // ReportSnapshotHead: what the list shows, without reading the bundle
+    viewCount: integer('view_count').notNull().default(0), // opened or downloaded in the dashboard; a share link counts its own
     sizeBytes: integer('size_bytes').notNull().default(0),
     generatedAt: integer('generated_at', { mode: 'timestamp_ms' })
       .notNull()

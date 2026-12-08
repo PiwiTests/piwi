@@ -10,16 +10,10 @@ const {
   refresh,
 } = await useAnalyticsWidget<AnalyticsFlakyRow[]>('flaky-leaderboard', () => props.query);
 
-function scoreColor(score: number): string {
-  if (score >= 60) return 'text-red-600 dark:text-red-400';
-  if (score >= 30) return 'text-amber-600 dark:text-amber-400';
+function rateColor(rate: number): string {
+  if (rate >= 30) return 'text-red-600 dark:text-red-400';
+  if (rate >= 10) return 'text-amber-600 dark:text-amber-400';
   return 'text-gray-500';
-}
-
-/** Retry-pass flakes read as "flaked N/M runs"; alternation-only flakes as status flips. */
-function flakeSummary(row: AnalyticsFlakyRow): string {
-  if (row.retryPassRuns > 0) return `flaked ${row.retryPassRuns}/${row.totalRuns} runs`;
-  return `${row.alternations} status flips in ${row.totalRuns} runs`;
 }
 </script>
 
@@ -48,13 +42,17 @@ function flakeSummary(row: AnalyticsFlakyRow): string {
         :to="`/test-cases/${row.testCaseId}`"
         class="flex items-center gap-3 py-2.5 hover:bg-gray-50 dark:hover:bg-gray-800/60 rounded transition-colors"
       >
-        <span class="tabular-nums font-bold text-sm w-10 text-right shrink-0" :class="scoreColor(row.score)">
-          {{ row.score }}
+        <span
+          class="tabular-nums font-bold text-sm w-12 text-right shrink-0"
+          :class="rateColor(row.flakeRate)"
+          :title="`Flake rate: passed on a retry in ${row.flakeRate}% of its runs`"
+        >
+          {{ row.flakeRate }}%
         </span>
         <div class="flex-1 min-w-0">
           <p class="text-sm font-medium truncate">{{ row.title }}</p>
           <p class="text-xs text-gray-500 dark:text-gray-400 truncate">
-            {{ row.projectLabel || row.projectName }} · {{ flakeSummary(row) }}
+            {{ row.projectLabel || row.projectName }} · flaked {{ row.retryPassRuns }}/{{ row.totalRuns }} runs
             <template v-if="row.lastFlakeAt"> · last {{ formatRelativeTime(row.lastFlakeAt) }}</template>
           </p>
         </div>

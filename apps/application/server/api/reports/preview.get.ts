@@ -3,7 +3,7 @@ import { getProjectScope } from '../../utils/project-access';
 import { getDatabase } from '../../database';
 import { sanitizeFilename } from '../../utils/sanitize-filename';
 import { exportPiwiVersion, exportSourceUrl } from '../../utils/export-request';
-import { collectReportBundle } from '#shared/reports/collect';
+import { cachedReportBundle } from '../../utils/reports/bundle-cache';
 import { buildReport } from '#shared/reports/build';
 import { parseReportRequest, ReportRequestError } from '#shared/reports/request';
 import { reportDashboardFor } from '#shared/handlers/dashboards';
@@ -14,7 +14,7 @@ defineRouteMeta({
     tags: ['Reports'],
     summary: 'Preview or download a quality report',
     description:
-      'Renders a built-in dashboard (`overview`, `executive`, `engineering`, `team` with an `owner` test filter, or `gaps-digest`) over a scope as a quality report: the report bundle as JSON, or a download as `html` (one self-contained file), `pdf` (vector charts, no browser), `md` (tables and text sparklines) `csv` (every table and series, formula-guarded) or `xlsx` (an Excel workbook, a sheet per table). The scope takes the same query keys as `GET /api/widgets/[widget]` (`period`, `compare`, `projects`, `environments`, `allEnvironments`, `branches`, `allBranches`, `sel`, `tags`, `browsers`, …) and is intersected with the caller’s project access. `lang` picks English or French; by default the ticket language of a single project’s tracker binding, else the instance locale, else English. Probe runs are never counted.',
+      'Renders a built-in dashboard (`overview`, `executive`, `engineering`, `team` with an `owner` test filter, or `gaps-digest`) over a scope as a quality report: the report bundle as JSON, or a download as `html` (one self-contained file), `pdf` (vector charts, no browser), `md` (tables and text sparklines) or `xlsx` (an Excel workbook, a sheet per table). The scope takes the same query keys as `GET /api/widgets/[widget]` (`period`, `compare`, `projects`, `environments`, `allEnvironments`, `branches`, `allBranches`, `sel`, `tags`, `browsers`, …) and is intersected with the caller’s project access. `lang` picks English or French; by default the ticket language of a single project’s tracker binding, else the instance locale, else English. Probe runs are never counted. A download carries the verdict’s tone (`good`, `mixed`, `bad`) in the `X-Piwi-Verdict` header.',
     parameters: [
       {
         name: 'dashboard',
@@ -31,7 +31,7 @@ defineRouteMeta({
         name: 'format',
         in: 'query',
         required: false,
-        schema: { type: 'string', enum: ['json', 'html', 'pdf', 'md', 'csv', 'xlsx'], default: 'json' },
+        schema: { type: 'string', enum: ['json', 'html', 'pdf', 'md', 'xlsx'], default: 'json' },
       },
       { name: 'lang', in: 'query', required: false, schema: { type: 'string', enum: ['en', 'fr'] } },
       {
@@ -68,7 +68,7 @@ export default eventHandler(async (event) => {
   const dashboard = await dashboardRoute(async () =>
     reportDashboardFor(db as any, request.dashboard, await dashboardActor(event, user as any)),
   );
-  const bundle = await collectReportBundle(db, {
+  const bundle = await cachedReportBundle(db, {
     dashboard,
     scope: request.scope,
     access,
@@ -84,6 +84,8 @@ export default eventHandler(async (event) => {
   setResponseHeader(event, 'Content-Type', built.contentType);
   setResponseHeader(event, 'Content-Length', built.bytes.length);
   setResponseHeader(event, 'Content-Disposition', `attachment; filename="${sanitizeFilename(built.fileName)}"`);
+  // The verdict's tone, so a script that checks it (`piwi report --fail-on`) reads it without a second request.
+  setResponseHeader(event, 'X-Piwi-Verdict', bundle.verdict.tone);
   setResponseHeader(event, 'X-Content-Type-Options', 'nosniff');
   setResponseHeader(event, 'Cache-Control', 'no-store');
   return Buffer.from(built.bytes);

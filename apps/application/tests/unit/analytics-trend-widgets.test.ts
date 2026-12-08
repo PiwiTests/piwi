@@ -274,6 +274,8 @@ describe('movers', () => {
       executions,
       flaky,
       avgPassedMs: avg,
+      passed: executions - flaky,
+      maxPassedMs: avg,
     });
     const key = (s: { testCaseId: number }) => `1:${s.testCaseId}`;
     const pairs = [
@@ -320,7 +322,7 @@ describe('the trend insight rules', () => {
       cost: null,
       timeoutReclaimable: null,
     },
-    clusters: { totalOpen: 0, resolvedInPeriod: 0, byErrorType: [], clusters: [] },
+    clusters: { totalOpen: 0, fixedInPeriod: 0, byErrorType: [], clusters: [] },
     flakyTests: [],
     regressionVelocity: {
       points: [],
@@ -353,6 +355,20 @@ describe('the trend insight rules', () => {
     const [insight] = evaluateInsightRules({ ...base, timeToFix: ttf(4, 2) } as any);
     expect(insight!.severity).toBe('warning');
     expect(insight!.message).toBe('Median time to fix grew to 4 days vs the previous 14 days');
+  });
+
+  test('metric-worsening fires past five points of run success or a fifth more flaky tests', () => {
+    const watched = (metric: string, previous: number, value: number) => ({ watched: [{ metric, value, previous }] });
+    expect(ids(watched('run-success-rate', 90, 84))).toEqual(['metric-worsening']);
+    expect(ids(watched('run-success-rate', 90, 86))).toEqual([]);
+    expect(ids(watched('run-success-rate', 84, 90))).toEqual([]);
+    expect(ids(watched('flaky-tests', 10, 12))).toEqual(['metric-worsening']);
+    expect(ids(watched('flaky-tests', 10, 11))).toEqual([]);
+    const [insight] = evaluateInsightRules({ ...base, ...watched('run-success-rate', 90, 84) } as any);
+    expect(insight!.message).toBe('Run success rate moved the wrong way vs the previous 14 days');
+    expect(insight!.detail).toBe('From 90% to 84%.');
+    const fr = sentencesFor('fr').insight(insight!.facts!, makeFormatter('fr'));
+    expect(fr.message).toContain('évolue dans le mauvais sens');
   });
 
   test('suite-shrank fires past five tests and five percent', () => {
@@ -445,5 +461,97 @@ describe('the occurrence trend of a failure cluster', () => {
       .set({ failureClusterId: null })
       .where(eq(schema.testRunsCases.id, execution.id));
     await expect(getClusterOccurrenceTrend(db as any, 999)).rejects.toThrow('Failure cluster not found');
+  });
+});
+
+describe('the markers a report trend draws', () => {
+  const marker = (id: number, day: string, source: string) => ({
+    id,
+    projectId: 1,
+    projectName: null,
+    occurredAt: `${day}T12:00:00.000Z`,
+    label: `marker ${id}`,
+    description: null,
+    category: 'deploy',
+    environment: null,
+    environmentId: null,
+    environmentName: null,
+    commit: null,
+    source,
+    runId: null,
+    createdAt: day,
+    updatedAt: day,
+  });
+  const points = ['2026-09-01', '2026-09-02', '2026-09-03', '2026-09-04', '2026-09-05', '2026-09-06'].map(
+    (date, i) => ({
+      date,
+      flakyPerRun: i < 4 ? 1 : 5,
+      flakyTests: 1,
+      quarantined: 0,
+    }),
+  );
+
+  test('every marker a person created, and the three automatic ones nearest the largest change', () => {
+    const markers = [
+      marker(1, '2026-09-01', 'manual'),
+      marker(2, '2026-09-01', 'auto'),
+      marker(3, '2026-09-02', 'auto'),
+      marker(4, '2026-09-04', 'auto'),
+      marker(5, '2026-09-05', 'auto'),
+      marker(6, '2026-09-06', 'auto'),
+    ];
+    const data = { points, flakyPerRun: 5, previousFlakyPerRun: 1, flakyTests: 1, quarantined: 0 } as any;
+    const [block] = WIDGET_DOCUMENTS['flaky-debt'](data, { ...docCtx, markers }, {}) as any[];
+    expect(block.markers.map((m: any) => m.label)).toEqual(['marker 1', 'marker 4', 'marker 5', 'marker 6']);
+  });
+
+  test('a flat trend draws no automatic marker', () => {
+    const flat = points.map((p) => ({ ...p, flakyPerRun: 1 }));
+    const markers = [marker(1, '2026-09-01', 'manual'), marker(2, '2026-09-03', 'auto')];
+    const data = { points: flat, flakyPerRun: 1, previousFlakyPerRun: 1, flakyTests: 1, quarantined: 0 } as any;
+    const [block] = WIDGET_DOCUMENTS['flaky-debt'](data, { ...docCtx, markers }, {}) as any[];
+    expect(block.markers.map((m: any) => m.label)).toEqual(['marker 1']);
+  });
+});
+
+describe('movers at the 95th percentile', () => {
+  test('a test whose average held while its slowest passes grew is p95 got slower', async () => {
+    await db.insert(schema.projects).values({ id: 9, name: 'tail' });
+    await db.insert(schema.testCases).values([
+      { id: 90, projectId: 9, filePath: 'tail.spec.ts', title: 'has a slow tail' },
+      { id: 91, projectId: 9, filePath: 'steady.spec.ts', title: 'stays steady' },
+    ]);
+    // Twenty passes per period: the same median, and a tail that doubles in the current one.
+    const durations = (tail: number) => [...Array.from({ length: 18 }, () => 1_000), tail, tail];
+    for (const [days, tail] of [
+      [20, 2_000],
+      [5, 4_000],
+    ] as const) {
+      const run = await seedRun({ projectId: 9, daysAgo: days, totalTests: 40, passedTests: 40 });
+      await db.insert(schema.testRunsCases).values(
+        withStoredVerdicts([
+          ...durations(tail).map((duration, i) => ({
+            testRunId: run,
+            testCaseId: 90,
+            status: 'passed',
+            duration,
+            retries: 0,
+            repeatEachIndex: i,
+          })),
+          ...durations(1_000).map((duration, i) => ({
+            testRunId: run,
+            testCaseId: 91,
+            status: 'passed',
+            duration,
+            retries: 0,
+            repeatEachIndex: i,
+          })),
+        ]),
+      );
+    }
+    const data = (await runAnalyticsWidget(db as any, 'movers', scope({ projects: '9' }))) as any;
+    expect(data.groups.map((g: any) => [g.kind, g.items.map((i: any) => [i.title, i.before, i.after])])).toEqual([
+      ['p95-slower', [['has a slow tail', 2_000, 4_000]]],
+    ]);
   });
 });

@@ -3,15 +3,16 @@ import * as schema from '../../server/database/schema.sqlite';
 import { openTempDb, type TempDb } from './temp-db';
 
 delete process.env.PIWI_DATABASE_URL;
-const { normalizeProjectTargets, readProjectTargets, targetForPeriod, targetMet, TARGET_DEFS } =
+const { normalizeProjectTargets, readProjectTargets, targetCrossings, targetForPeriod, targetMet, TARGET_DEFS } =
   await import('../../shared/analytics/targets');
+const { renderEventSubject, buildNotificationDedupeKey, passesSubscriptionFilters } =
+  await import('../../shared/notification-events');
 const { parseAnalyticsScope } = await import('../../shared/analytics/scope');
 const { backfillDailyRollups } = await import('../../shared/handlers/analytics/rollups');
 const { getAnalyticsContext } = await import('../../shared/handlers/analytics/common');
 const { evaluateTargets } = await import('../../shared/handlers/analytics/targets');
 const { getAnalyticsStats, tileTarget } = await import('../../shared/handlers/analytics/stats');
 const { getAnalyticsPortfolio } = await import('../../shared/handlers/analytics/portfolio');
-const { getAnalyticsRisks } = await import('../../shared/handlers/analytics/risks');
 const { getAnalyticsMetric } = await import('../../shared/handlers/analytics/metric');
 const { evaluateInsightRules } = await import('../../shared/analytics/insight-rules');
 const { collectReportBundle } = await import('../../shared/reports/collect');
@@ -82,7 +83,7 @@ describe('targets', () => {
     expect(verdicts[2]!.actual).toBe(90);
   });
 
-  test('tiles, portfolio, risks and the metric widget read the verdicts', async () => {
+  test('tiles, portfolio and the metric widget read the verdicts', async () => {
     const scope = parseAnalyticsScope({ days: '7', projects: '1,2,3' });
     const stats = await getAnalyticsStats(db as any, scope, 'all', { metrics: ['test-pass-rate', 'runs'] });
     expect(stats.tiles[0]!.target).toEqual({ target: null, direction: 'min', met: 1, missed: 1 });
@@ -91,9 +92,6 @@ describe('targets', () => {
     const portfolio = await getAnalyticsPortfolio(db as any, scope, 'all');
     expect(portfolio.find((r) => r.projectId === 2)!.targets.map((t) => t.met)).toEqual([false]);
     expect(portfolio.find((r) => r.projectId === 3)!.targets).toEqual([]);
-
-    const risks = await getAnalyticsRisks(db as any, scope, 'all');
-    expect(risks.missedTargets.map((t) => t.projectId)).toEqual([2]);
 
     const one = parseAnalyticsScope({ days: '7', projects: '2' });
     const metric = await getAnalyticsMetric(db as any, one, 'all', { metric: 'test-pass-rate' });
@@ -143,7 +141,7 @@ describe('targets', () => {
         cost: null,
         timeoutReclaimable: null,
       },
-      clusters: { totalOpen: 0, resolvedInPeriod: 0, byErrorType: [], clusters: [] },
+      clusters: { totalOpen: 0, fixedInPeriod: 0, byErrorType: [], clusters: [] },
       flakyTests: [],
       regressionVelocity: {
         points: [],
@@ -193,7 +191,64 @@ describe('targets', () => {
     });
     expect(bundle.targets.map((t) => t.met)).toEqual([true, true, false]);
     expect(bundle.targets[2]!.text).toBe('misses · Test pass rate: 90% for a target of at least 99%, missed.');
-    const risks = bundle.bands.flatMap((b) => b.widgets).find((w) => w.type === 'risks')!;
-    expect(JSON.stringify(risks.blocks)).toContain('misses · Test pass rate');
+    // The targets section lists them; the changes do not say them again.
+    const changes = bundle.bands.flatMap((b) => b.widgets).find((w) => w.type === 'insights')!;
+    expect(JSON.stringify(changes.blocks)).not.toContain('under its target');
+  });
+});
+
+describe('a target crossing', () => {
+  const verdict = (met: boolean | null, stored = 98) => ({
+    projectId: 1,
+    projectName: 'checkout',
+    key: 'testPassRate' as const,
+    metric: 'test-pass-rate' as const,
+    direction: 'min' as const,
+    stored,
+    target: stored,
+    actual: met === null ? null : met ? 99 : 95.5,
+    met,
+  });
+
+  test('is a verdict that differs from the last one on the same target', () => {
+    const first = targetCrossings(null, [verdict(true)]);
+    expect(first).toEqual({ crossings: [], states: { testPassRate: { stored: 98, met: true } } });
+    const missed = targetCrossings(first.states, [verdict(false)]);
+    expect(missed.crossings.map((v) => v.met)).toEqual([false]);
+    expect(targetCrossings(missed.states, [verdict(false)]).crossings).toEqual([]);
+    expect(targetCrossings(missed.states, [verdict(true)]).crossings.map((v) => v.met)).toEqual([true]);
+  });
+
+  test('a changed target, and a period with nothing to judge, cross nothing', () => {
+    const stored = { testPassRate: { stored: 98, met: true } };
+    expect(targetCrossings(stored, [verdict(false, 99)])).toEqual({
+      crossings: [],
+      states: { testPassRate: { stored: 99, met: false } },
+    });
+    expect(targetCrossings(stored, [verdict(null)])).toEqual({ crossings: [], states: stored });
+    expect(targetCrossings(stored, []).states).toEqual({});
+  });
+
+  test('says which way it crossed, once a day per channel, never to an owner-scoped subscription', () => {
+    const payload = {
+      projectId: 1,
+      projectName: 'checkout',
+      target: 'testPassRate' as const,
+      metric: 'test-pass-rate' as const,
+      direction: 'min' as const,
+      goal: 98,
+      actual: 95.5,
+      met: false,
+      day: '2026-12-01',
+    };
+    expect(renderEventSubject('target.crossed', payload)).toBe('Target missed — checkout: test pass rate 95.5%');
+    expect(renderEventSubject('target.crossed', { ...payload, met: true, actual: 98.5 })).toBe(
+      'Target met again — checkout: test pass rate 98.5%',
+    );
+    expect(buildNotificationDedupeKey('target.crossed', payload, 3)).toBe(
+      'target.crossed:p1:testPassRate:missed:2026-12-01:3',
+    );
+    expect(passesSubscriptionFilters({ owners: ['team-a'] }, 'target.crossed', payload)).toBe(false);
+    expect(passesSubscriptionFilters({ branches: ['main'] }, 'target.crossed', payload)).toBe(true);
   });
 });

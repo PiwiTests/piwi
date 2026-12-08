@@ -1,7 +1,8 @@
-import { and, count, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import { heldOperatorLimits, retentionDaysSetting } from '#shared/operator-limits';
+import { REPORT_READY_EVENT } from '#shared/notification-events';
 import { getDialect } from '../database';
 import type { DbClient } from '../database';
 import {
@@ -491,6 +492,8 @@ export async function sweepOrphans(db: DbClient): Promise<OrphanSweepResult> {
  * Delete outbox rows that finished dispatching (sent/failed/skipped) before
  * the cutoff. Pending rows are never touched. The outbox is otherwise
  * append-only — without pruning it grows one row per event × channel forever.
+ * A quality report's rows say how its snapshot was delivered: they follow the
+ * snapshots' retention (`pruneReportSnapshots`).
  */
 export async function pruneNotificationDeliveries(db: DbClient, olderThanDays: number): Promise<number> {
   const cutoffDate = new Date(Date.now() - olderThanDays * MS_PER_DAY);
@@ -499,6 +502,7 @@ export async function pruneNotificationDeliveries(db: DbClient, olderThanDays: n
   const settled = and(
     inArray(notificationDeliveries.status, ['sent', 'failed', 'skipped']),
     lt(notificationDeliveries.createdAt, cutoffDate),
+    ne(notificationDeliveries.event, REPORT_READY_EVENT),
   )!;
   const pruned = await countWhere(db, notificationDeliveries, settled);
   if (pruned > 0) await db.delete(notificationDeliveries).where(settled);
@@ -527,6 +531,16 @@ export async function pruneReportSnapshots(db: DbClient, olderThanDays: number):
       );
     await db.delete(reportSnapshots).where(old);
   }
+  // A report's delivery rows are written when its snapshot is: they go at the same age.
+  await db
+    .delete(notificationDeliveries)
+    .where(
+      and(
+        eq(notificationDeliveries.event, REPORT_READY_EVENT),
+        inArray(notificationDeliveries.status, ['sent', 'failed', 'skipped']),
+        lt(notificationDeliveries.createdAt, new Date(Date.now() - olderThanDays * MS_PER_DAY)),
+      ),
+    );
   return pruned;
 }
 

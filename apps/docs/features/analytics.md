@@ -24,19 +24,22 @@ it folds to a one-line summary.
 - **Runs**: the projects (intersected with the ones you can see), environments and branches (optional
   multi-select, see [Environment](/guide/concepts#environment)), the environment and branch policies (below)
   and *Full runs only*, which excludes partial runs. All but the projects are the
-  **Filters** block a project page opens with, so a drill-down lands on the same runs.
+  **Filters** block a project page opens with, so a drill-down lands on the same runs. By default a project
+  with CI runs counts only those; *CI runs only* and *CI and local runs* set the run origin.
 - **Tests**: optional; a selection, test tags or browsers (below).
 
 Probe runs (the fault-injected replays `piwi probe` produces) are never counted, whatever the filters.
-Two widgets read past the period: **Flakiest tests** ranks each project's last 50 runs whatever the
-period or *Full runs only*, and applies an environment or branch only when exactly one is picked; **Failure
-clusters** lists every open cluster, using the period only for its resolved count.
+Every widget reads the period and the filters. **Failure clusters** counts the clusters open at the period's end and
+those whose fix landed in it. A flaky test is one that passed on a retry in the period, the same rule for the
+**Flaky tests** metric, **Flakiest tests**, **Flaky debt** and **Ownership**; incident runs and runs no team uses are
+left out. A project's own Flaky view also counts status flips across its recent runs.
 
 ### Periods
 
 - **Rolling**: the last 7 days to 12 months, in whole UTC days, today included.
-- **Calendar**: this or last week, month, quarter or year. Boundaries follow your time zone (the one set
-  under Settings → Localization, else your browser's); a week starts on your locale's first day.
+- **Calendar**: this or last week, month, quarter or year, in your time zone (the one set under Settings →
+  Localization, else your browser's); a week starts on your locale's first day. The data is kept per UTC day, so
+  each boundary falls on the UTC day it mostly covers, and two consecutive periods never share a day.
 - **Custom range**: two dates, both included.
 - **Since a marker**: from a [timeline marker](./timeline-markers) to now.
 - **Release cycle**: between two consecutive `release` markers, the current one or the previous one.
@@ -47,7 +50,7 @@ clusters** lists every open cluster, using the period only for its resolved coun
 
 Every change on the page is measured against the **comparison**: the previous period of the same length
 (the default), the previous calendar unit, release cycle or sprint, the same period a year earlier, or
-nothing.
+nothing. A comparison period with no run, before the first one, shows no change.
 
 **Buckets** decide how the trends and the heatmap cut the period: automatic (about 31 buckets), daily,
 weekly or monthly. Buckets start at UTC midnight, so a heatmap cell is one UTC day.
@@ -96,11 +99,12 @@ view, save an [analytics dashboard](./dashboards).
 
 ### Where the numbers come from
 
-The [pass rates](/guide/concepts#pass-rate), run counts, durations, CI time, [wasted time](./slow-tests#wasted-time) and regression counts are read from
-**daily rollups**, one precomputed row per project, UTC day, environment, branch and run kind, kept at
+The [pass rates](/guide/concepts#pass-rate), run counts, durations, retries, [wasted time](./slow-tests#wasted-time) and regressions come from
+**daily rollups**, one row per project, UTC day, environment, branch, run kind and origin, kept at
 ingest and checked nightly against the stored runs. When [retention](/operate/storage#data-retention)
 deletes old runs, their numbers stay in the rollups, so a one-year pass-rate line survives a 30-day
-retention window. Lists of tests and clusters, and anything under a test filter, read the stored runs.
+retention window. Lists of tests and clusters,
+and anything under a test filter, read the stored runs.
 The rollups also [export](/operate/metrics) to a BI tool or a Prometheus scraper. The coverage trend reads the
 [combined coverage](./combined-coverage) kept per project and day, which outlives the reports it came from.
 
@@ -113,8 +117,8 @@ number they show, with its unit and which direction is better.
 
 ## Hand-back outcomes
 
-The **Hand-back outcomes** section, in the *Where the pain is* band, says what became of what Piwi handed back over
-the period, one line per kind:
+The **Hand-back outcomes** section, on the built-in **Engineering** dashboard, says what became of what Piwi handed
+back over the period, one line per kind:
 
 - **Locator heals**: call sites whose code now uses the recommended locator, whoever changed it, and the
   [auto-heal](./auto-heal) pull requests merged or closed.
@@ -140,19 +144,6 @@ project's runs, flaky tests and open failure clusters open that project's lists;
 the project's runs of that day. With one project in scope, the headline tiles and every bucket of a chart
 do the same. The project page says the list came from Analytics and offers **Show every run**.
 
-## Exporting a chart
-
-Every chart carries a menu in its header. **Copy as PNG** puts the chart, with its title, on the clipboard
-as an image, ready to paste into a slide; a browser that cannot copy images downloads the PNG instead.
-**Download Excel** saves the numbers behind the chart as an .xlsx workbook, one row per bucket or group:
-numbers and dates are real cells, and a test title is never run as a formula. To send a whole
-analytics dashboard, export it as a [quality report](./quality-reports) instead.
-
-<figure>
-  <img src="/screenshots/chart-export-menu.png" alt="A chart's export menu open on the Analytics page: copy the chart as an image, or download its data as Excel">
-  <figcaption>A chart's export menu.</figcaption>
-</figure>
-
 ## Targets
 
 A project can carry **targets**, set in the **Targets** section of its **Settings** tab: a test pass rate to reach, and
@@ -162,7 +153,8 @@ Each one is optional. Over the period an analytics dashboard shows, a target is 
 - the headline tiles mark each number that has a target, met or missed, with one project in scope;
 - the portfolio's **Targets** column counts the targets each project meets;
 - the insights feed says which target a project missed, and by how much;
-- a quality report lists every target, met or missed, and its risks name the missed ones.
+- a quality report lists every target, met or missed;
+- a [`target.crossed`](/reference/notification-events#events) notification says when one is missed or met again.
 
 A weekly target (wasted CI minutes) is scaled to the length of the period, so a 30-day period is checked
 against about four weeks of it.

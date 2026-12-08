@@ -219,6 +219,17 @@ describe('notification email escaping', () => {
         elapsedMs: 300_000,
         usualMs: 8000,
       },
+      'target.crossed': {
+        projectId: 1,
+        projectName: hostile,
+        target: 'testPassRate',
+        metric: 'test-pass-rate',
+        direction: 'min',
+        goal: 98,
+        actual: 95.5,
+        met: false,
+        day: '2026-12-01',
+      },
     };
     for (const event of NOTIFICATION_EVENTS) {
       const { html, text } = renderNotificationEmail(event, payloads[event]);

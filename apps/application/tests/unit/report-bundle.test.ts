@@ -49,7 +49,7 @@ describe('collectReportBundle', () => {
     expect(bundle.title).toBe('All projects, Last 30 days');
     expect(bundle.verdict.sentence).toContain('90%');
     const types = reportWidgets(bundle).map((w) => w.type);
-    expect(types).toEqual(['verdict', 'stats', 'metric', 'insights', 'progress', 'risks']);
+    expect(types).toEqual(['verdict', 'stats', 'metric', 'insights', 'progress']);
     const tiles = reportWidgets(bundle)[1]!.blocks[0]!;
     expect(tiles.kind).toBe('stats');
     expect(bundle.definitions.map((d) => d.id)).toContain('test-pass-rate');
@@ -105,7 +105,18 @@ describe('collectReportBundle', () => {
       scope: parseAnalyticsScope({ owner: '@checkout-team' }),
     });
     const notes = bundle.bands.flatMap((b) => b.widgets.flatMap((w) => w.notes));
-    expect(notes).toContain('«\u202fRisques\u202f» ne tient pas compte du filtre de tests.');
+    expect(notes).toContain('«\u202fCorrectifs et tri\u202f» ne tient pas compte du filtre de tests.');
+  });
+
+  test('a team report says which failure cluster numbers its test filter does not narrow', async () => {
+    const bundle = await collectReportBundle(db as any, {
+      dashboard: 'team',
+      scope: parseAnalyticsScope({ owner: '@checkout-team' }),
+    });
+    const notes = bundle.bands.flatMap((b) => b.widgets.flatMap((w) => w.notes));
+    expect(
+      notes.some((n) => /^The test filter does not narrow .*open failure clusters.*: they count every test\.$/.test(n)),
+    ).toBe(true);
   });
 
   test('names the environments it reads: picked ones, the default environments, or every one', async () => {

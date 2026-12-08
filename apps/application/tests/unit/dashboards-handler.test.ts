@@ -312,6 +312,56 @@ describe('saved dashboards', () => {
     expect(data.value.value).toBe(100);
   });
 
+  test('a batch reads its widgets as one stream, one line per widget', async () => {
+    const d = await dashboards.createDashboard(
+      db as any,
+      {
+        name: 'Batched',
+        visibility: 'shared',
+        definition: definition(
+          [metricWidget('pass', { display: 'stat' }), metricWidget('narrow', { display: 'stat' })],
+          { projectIds: [1, 3] },
+        ),
+      },
+      admin,
+    );
+    const widgets = await dashboards.prepareDashboardWidgets(
+      db as any,
+      d.id,
+      dashboards.batchWidgetKeys({ keys: 'pass, missing,pass' }),
+      {},
+      admin,
+      'all',
+    );
+    expect(widgets.map((w) => w.key)).toEqual(['pass', 'missing']);
+    const text = await new Response(dashboards.dashboardWidgetStream(widgets, (r) => r.run())).text();
+    const lines = text
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(lines[0].key).toBe('pass');
+    expect(lines[0].data.value.value).toBe(70);
+    expect(lines[1]).toEqual({
+      key: 'missing',
+      error: { statusCode: 404, message: 'Widget not found in this dashboard' },
+    });
+
+    const failing = await new Response(
+      dashboards.dashboardWidgetStream(widgets.slice(0, 1), () => Promise.reject(new Error('boom'))),
+    ).text();
+    expect(JSON.parse(failing)).toEqual({ key: 'pass', error: { statusCode: 500, message: 'boom' } });
+  });
+
+  test('a batch names at least one widget and at most a hundred', async () => {
+    await expect(dashboards.prepareDashboardWidgets(db as any, 'overview', [], {}, admin, 'all')).rejects.toThrow(
+      'at least one',
+    );
+    const many = Array.from({ length: dashboards.MAX_BATCH_WIDGETS + 1 }, (_, i) => `w${i}`);
+    await expect(dashboards.prepareDashboardWidgets(db as any, 'overview', many, {}, admin, 'all')).rejects.toThrow(
+      'At most',
+    );
+  });
+
   test('the preview runs an unsaved widget', async () => {
     const data = (await dashboards.previewDashboardWidget(
       db as any,

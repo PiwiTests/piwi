@@ -6,6 +6,8 @@ import { formatTestSearchValue } from '#shared/test-search';
 import { liveWatchAddress } from '#shared/live-view';
 import { runEnvironmentMatches } from '#shared/environments';
 import { globMatcher } from '@piwitests/core/glob';
+import { getMetric, type MetricId } from '#shared/analytics/metrics';
+import { TARGET_WATCH_PERIOD, targetGoalText, targetValueText, type TargetKey } from '#shared/analytics/targets';
 
 /** All notification event keys supported by the subscription system. */
 export const NOTIFICATION_EVENTS = [
@@ -23,6 +25,7 @@ export const NOTIFICATION_EVENTS = [
   'bug.looks_fixed',
   'environment.incident',
   'test.stuck',
+  'target.crossed',
 ] as const;
 
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
@@ -47,6 +50,7 @@ const EVENT_LABELS: Partial<Record<NotificationEvent, string>> = {
   'bug.looks_fixed': 'Bug › looks fixed',
   'environment.incident': 'Environment incident',
   'test.stuck': 'Test › stuck?',
+  'target.crossed': 'Target › missed or met again',
 };
 
 /** How the subscription pickers name an event. */
@@ -529,6 +533,27 @@ export interface TestStuckPayload extends RunScope {
   owners?: string[];
 }
 
+/**
+ * A project's target crossed over the last 7 days ({@link TARGET_WATCH_PERIOD}), read with the default scope of the
+ * project (its default branch and environment, its CI runs when it has any): missed after it was met, or met again
+ * after it was missed. Sent once per crossing, when the rollups are recomputed.
+ */
+export interface TargetCrossedPayload {
+  projectId: number;
+  projectName: string;
+  /** The target's key on the project (`testPassRate`). */
+  target: TargetKey;
+  metric: MetricId;
+  direction: 'min' | 'max';
+  /** The target over the period (a weekly target scaled to it). */
+  goal: number;
+  actual: number;
+  /** Whether the value meets the target now: false when it was just missed, true when it is met again. */
+  met: boolean;
+  /** The UTC day of the verdict, `YYYY-MM-DD`: one message per crossing a day. */
+  day: string;
+}
+
 export type NotificationPayload =
   | RunFinishedPayload
   | ClusterNewPayload
@@ -538,7 +563,8 @@ export type NotificationPayload =
   | AutoHealPrOpenedPayload
   | BugLooksFixedPayload
   | EnvironmentIncidentPayload
-  | TestStuckPayload;
+  | TestStuckPayload
+  | TargetCrossedPayload;
 
 /** Per-subscription delivery filters, stored as JSON on the subscription row. */
 export interface SubscriptionFilters {
@@ -653,9 +679,9 @@ export function passesSubscriptionFilters(
     const owners = (payload as { owners?: string[] }).owners ?? [];
     if (!owners.some((owner) => filters.owners!.includes(owner))) return false;
   }
-  // An incident is about the environment, not anyone's tests: a subscription
-  // scoped to owners does not hear about it.
-  if (filters.owners?.length && event === 'environment.incident') return false;
+  // An incident is about the environment, and a target about the project, not anyone's tests: a subscription scoped
+  // to owners does not hear about them.
+  if (filters.owners?.length && (event === 'environment.incident' || event === 'target.crossed')) return false;
   if (filters.flakinessThreshold != null && event === 'flakiness.spike') {
     const rate = runPayload.flakinessRate ?? 0;
     if (rate < filters.flakinessThreshold) return false;
@@ -692,8 +718,9 @@ export function describeSubscriptionFilters(filters: SubscriptionFilters | null 
  * run for cluster.fixed / cluster.regressed (a cluster can be fixed and regress
  * more than once), the cluster plus completion time for
  * diagnosis.completed (the same cluster can be re-diagnosed), the incident
- * for environment.incident (one incident can flag runs in several projects), and
- * the attempt for test.stuck (its run, its start and its test).
+ * for environment.incident (one incident can flag runs in several projects),
+ * the attempt for test.stuck (its run, its start and its test), and the
+ * project's target, its verdict and its day for target.crossed.
  */
 export function buildNotificationDedupeKey(
   event: NotificationEvent,
@@ -720,6 +747,10 @@ export function buildNotificationDedupeKey(
   if (event === 'test.stuck') {
     const p = payload as TestStuckPayload;
     return `${event}:r${p.runId}:${p.startedAt}:${p.location ?? ''}:${p.browserName ?? ''}:${p.repeatEachIndex ?? 0}:${p.testTitle}:${channelId}`;
+  }
+  if (event === 'target.crossed') {
+    const p = payload as TargetCrossedPayload;
+    return `${event}:p${p.projectId}:${p.target}:${p.met ? 'met' : 'missed'}:${p.day}:${channelId}`;
   }
   const runId = (payload as RunFinishedPayload).runId;
   return `${event}:r${runId ?? 'x'}:${channelId}`;
@@ -755,6 +786,7 @@ export function notificationTargetPath(event: NotificationEvent, payload: Notifi
     if (typeof p.parallelIndex !== 'number') return search;
     return `${search}&watch=${liveWatchAddress({ shard: p.shardIndex ?? null, slot: p.parallelIndex })}`;
   }
+  if (event === 'target.crossed') return targetCrossedPath((payload as TargetCrossedPayload).projectId);
   if (event === 'diagnosis.completed' && (payload as DiagnosisCompletedPayload).executionId) {
     return `/test-run-cases/${(payload as DiagnosisCompletedPayload).executionId}`;
   }
@@ -769,6 +801,24 @@ export function notificationTargetPath(event: NotificationEvent, payload: Notifi
   }
   const runId = (payload as RunFinishedPayload).runId;
   return runId ? `/test-runs/${runId}` : null;
+}
+
+/** The analytics page over the project and the period a `target.crossed` verdict read. */
+export function targetCrossedPath(projectId: number): string {
+  return `/analytics?projects=${projectId}&period=${TARGET_WATCH_PERIOD}`;
+}
+
+/** A `target.crossed` verdict in words: the metric's label, its value and the target. */
+export function targetCrossedText(p: Pick<TargetCrossedPayload, 'metric' | 'direction' | 'goal' | 'actual'>): {
+  label: string;
+  value: string;
+  goal: string;
+} {
+  return {
+    label: getMetric(p.metric).label,
+    value: targetValueText(p.metric, p.actual),
+    goal: targetGoalText({ metric: p.metric, direction: p.direction, target: p.goal }),
+  };
 }
 
 /** What a `cluster.fixed` / `cluster.regressed` verdict says: its headline, and the triage change it made, if any. */
@@ -843,6 +893,11 @@ export function renderEventSubject(event: NotificationEvent, payload: Notificati
         return `${what} — ${p.projectName}`;
       }
       return `${p.tests.length} bugs look fixed — ${p.projectName}`;
+    }
+    case 'target.crossed': {
+      const p = payload as TargetCrossedPayload;
+      const { label, value } = targetCrossedText(p);
+      return `${p.met ? 'Target met again' : 'Target missed'} — ${p.projectName}: ${label.toLowerCase()} ${value}`;
     }
   }
 }

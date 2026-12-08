@@ -4,7 +4,7 @@
  * receives it through which channel, and its actions (run now, edit, mute,
  * pause, delete). A card list, so it reads the same at 375 px as on a wide screen.
  */
-import { describeCadence } from '#shared/reports/schedule';
+import { describeCadence, RECENT_REPORTS } from '#shared/reports/schedule';
 import type { ReportScheduleView } from '#shared/handlers/reports';
 
 const props = defineProps<{ schedules: ReportScheduleView[] }>();
@@ -130,8 +130,20 @@ const sorted = computed(() => [...props.schedules].sort((a, b) => a.name.localeC
         />
         <p v-else class="text-xs text-muted">To no channel</p>
         <p v-if="s.active && s.nextRunAt" class="text-xs text-muted">
-          Next: <ClientDate :date="s.nextRunAt" />
+          {{ s.failure?.retrying ? 'Retry' : 'Next' }}: <ClientDate :date="s.nextRunAt" />
           <ClientOnly v-if="s.lastRunAt"> · last {{ formatRelativeTime(s.lastRunAt) }}</ClientOnly>
+        </p>
+        <p
+          v-if="s.recentReports.count >= RECENT_REPORTS && s.recentReports.opened === 0"
+          class="text-xs text-warning"
+          :data-testid="`schedule-not-opened-${s.id}`"
+        >
+          Nobody opened its last {{ RECENT_REPORTS }} reports in Piwi or through a share link. Its messages may still be
+          read where they arrive.
+        </p>
+        <p v-if="s.failure" class="text-xs text-error break-words" :data-testid="`schedule-failure-${s.id}`">
+          Failed <ClientOnly>{{ formatRelativeTime(s.failure.at) }}</ClientOnly
+          >: {{ s.failure.message }}
         </p>
       </div>
       <div v-if="s.canEdit" class="flex items-center gap-1 shrink-0">

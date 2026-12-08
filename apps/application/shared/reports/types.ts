@@ -1,7 +1,7 @@
 /**
  * The report bundle: the data behind one quality report, the way
  * `ExportBundle` is the data behind an offline export. Every output format
- * (the in-app view, HTML, PDF, Markdown, JSON, CSV, Excel) renders the same bundle,
+ * (the in-app view, HTML, PDF, Markdown, JSON, Excel) renders the same bundle,
  * and renderers draw blocks, never widgets, so a new widget is reportable
  * without a renderer change.
  *
@@ -29,6 +29,11 @@ export interface ReportTile {
   note: string | null;
   /** The metric's definition, for a tooltip or a footnote. */
   definition: string | null;
+  /** The value and the comparison value as numbers, for a spreadsheet; absent on older snapshots. */
+  values?: {
+    value: Extract<ReportCellValue, { number: number }> | null;
+    previous: Extract<ReportCellValue, { number: number }> | null;
+  };
 }
 
 export interface ReportSeries {
@@ -145,11 +150,18 @@ export interface ReportBundle {
   limits: string[];
 }
 
-export const REPORT_FORMATS = ['json', 'html', 'pdf', 'md', 'csv', 'xlsx'] as const;
+export const REPORT_FORMATS = ['json', 'html', 'pdf', 'md', 'xlsx'] as const;
 export type ReportFormat = (typeof REPORT_FORMATS)[number];
 
 export function isReportFormat(value: unknown): value is ReportFormat {
   return typeof value === 'string' && (REPORT_FORMATS as readonly string[]).includes(value);
+}
+
+/** The notification channel types a quality report is sent through. */
+export const REPORT_CHANNEL_TYPES = ['email', 'personal_email', 'slack', 'teams', 'webhook'] as const;
+
+export function isReportChannelType(type: string): boolean {
+  return (REPORT_CHANNEL_TYPES as readonly string[]).includes(type);
 }
 
 /** Whether a widget shows the verdict; otherwise renderers put it under the title. */
@@ -157,7 +169,7 @@ export function hasVerdictWidget(bundle: Pick<ReportBundle, 'bands'>): boolean {
   return reportWidgets(bundle).some(
     (w) =>
       w.type === 'verdict' ||
-      // A narrative that fell back to the rule-based verdict carries it, toned.
+      // A stored report's narrative widget that fell back to the rule-based verdict carries it, toned.
       (w.type === 'narrative' && w.blocks.some((b) => b.kind === 'text' && b.tone)),
   );
 }
