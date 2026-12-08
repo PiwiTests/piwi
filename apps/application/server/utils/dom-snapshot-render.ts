@@ -705,17 +705,29 @@ const RAW_TEXT_ELEMENTS = new Set(['style', 'script', ...[...TEXT_ELEMENTS].map(
 const SVG_HTML_POINTS = new Set(['foreignobject', 'desc', 'title']);
 /** MathML elements whose content the parser reads as HTML (text integration points; `annotation-xml` below). */
 const MATH_HTML_POINTS = new Set(['mi', 'mo', 'mn', 'ms', 'mtext']);
-/** The `encoding` that makes a MathML `annotation-xml` an HTML integration point. */
-const HTML_ENCODING_RE = /\sencoding="(?:text\/html|application\/xhtml\+xml)"/i;
+/** The `encoding` values that make a MathML `annotation-xml` an HTML integration point. */
+const HTML_ENCODINGS = new Set(['text/html', 'application/xhtml+xml']);
 /** HTML start tags that end the SVG or MathML content they appear in (`font` only with `color`, `face` or `size`). */
 const FOREIGN_BREAKOUT_TAGS = new Set(
   'b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(
     ' ',
   ),
 );
-const FONT_BREAKOUT_RE = /\s(?:color|face|size)=/i;
+const FONT_BREAKOUT_ATTRIBUTES = ['color', 'face', 'size'];
 
 const TAG_NAME_RE = /^<(\/?)([a-zA-Z][^\s/>]*)/;
+/** One attribute of a start tag: its name, and its value, quoted or not. */
+const ATTRIBUTE_RE = /\s([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+/** A start tag's attributes by lower-case name, read past its name: a name inside a quoted value is no attribute. */
+function tagAttributes(tagText: string): Map<string, string> {
+  const attributes = new Map<string, string>();
+  const nameEnd = TAG_NAME_RE.exec(tagText)?.[0].length ?? 0;
+  for (const [, name, double, single, bare] of tagText.slice(nameEnd).matchAll(ATTRIBUTE_RE)) {
+    attributes.set(name!.toLowerCase(), double ?? single ?? bare ?? '');
+  }
+  return attributes;
+}
 
 /**
  * An element the cut closes, and how the parser reads its content: as HTML (a `template`, an integration point) or as
@@ -726,17 +738,24 @@ interface CutContext {
   content: 'html' | 'svg' | 'math';
 }
 
-/** The context a start tag opens where the parser reads `content`, or null when it opens none the cut tracks. */
-function openedContext(tag: string, tagText: string, content: CutContext['content']): CutContext | null {
+/** The context a start tag opens inside `top` (the document's HTML without one), or null when it opens none tracked. */
+function openedContext(tag: string, tagText: string, top: CutContext | undefined): CutContext | null {
+  const content = top?.content ?? 'html';
   if (content === 'html') {
     if (tag === 'template') return { tag, content: 'html' };
     return tag === 'svg' || tag === 'math' ? { tag, content: tag } : null;
   }
-  const htmlPoint =
-    content === 'svg'
-      ? SVG_HTML_POINTS.has(tag)
-      : MATH_HTML_POINTS.has(tag) || (tag === 'annotation-xml' && HTML_ENCODING_RE.test(tagText));
-  if (htmlPoint) return { tag, content: 'html' };
+  if (content === 'svg') {
+    if (SVG_HTML_POINTS.has(tag)) return { tag, content: 'html' };
+  } else if (MATH_HTML_POINTS.has(tag)) {
+    return { tag, content: 'html' };
+  } else if (tag === 'annotation-xml') {
+    const encoding = (tagAttributes(tagText).get('encoding') ?? '').trim().toLowerCase();
+    return { tag, content: HTML_ENCODINGS.has(encoding) ? 'html' : 'math' };
+  } else if (tag === 'svg' && top?.tag === 'annotation-xml') {
+    // An `svg` right inside an `annotation-xml` is SVG, its integration points too.
+    return { tag, content: 'svg' };
+  }
   // A nested element of the same name keeps the end tags paired.
   return tag === 'svg' || tag === 'math' ? { tag, content } : null;
 }
@@ -744,21 +763,32 @@ function openedContext(tag: string, tagText: string, content: CutContext['conten
 /**
  * The renderer's markup cut to at most `capChars`, where the parser reads what follows as markup: never inside a tag,
  * a comment or a character reference, an open raw-text element closed (wherever the parser reads HTML, inside an SVG
- * or MathML integration point too), then every open `template`, `svg`, `math` and integration point. Markup appended
- * after it (a frame document's scripts) is read as HTML and runs. Reads markup as the renderer writes it: every
- * non-void element closed, attribute values and text escaped. Linear in the markup's length; a cap of 0 or less cuts
- * it all.
+ * or MathML integration point too), then every open `template`, `svg`, `math`, `annotation-xml` and integration point.
+ * Markup appended after it (a frame document's scripts) is read as HTML and runs. Reads markup as the renderer writes
+ * it: every non-void element closed, attribute values and text escaped. Each tag is read once; an end tag looks back
+ * only past the SVG and MathML elements open above the nearest element that holds HTML, where the parser stops too. A
+ * cap of 0 or less cuts it all.
  */
 export function cutRenderedMarkup(html: string, capChars: number): string {
   if (capChars <= 0) return '';
   if (html.length <= capChars) return html;
   const open: CutContext[] = [];
-  const close = (markup: string): string =>
-    markup +
-    open
-      .map(({ tag }) => `</${tag}>`)
-      .reverse()
-      .join('');
+  const openCount = new Map<string, number>();
+  const push = (context: CutContext) => {
+    open.push(context);
+    openCount.set(context.tag, (openCount.get(context.tag) ?? 0) + 1);
+  };
+  const popTo = (length: number) => {
+    while (open.length > length) {
+      const { tag } = open.pop()!;
+      openCount.set(tag, openCount.get(tag)! - 1);
+    }
+  };
+  const close = (markup: string): string => {
+    let out = markup;
+    for (let at = open.length - 1; at >= 0; at--) out += `</${open[at]!.tag}>`;
+    return out;
+  };
   let i = 0;
   while (i < capChars) {
     const lt = html.indexOf('<', i);
@@ -772,20 +802,31 @@ export function cutRenderedMarkup(html: string, capChars: number): string {
     if (!name) continue;
     const tag = name[2]!.toLowerCase();
     if (name[1]) {
-      const at = open.map((context) => context.tag).lastIndexOf(tag);
-      if (at >= 0) open.length = at;
+      if (!openCount.get(tag)) continue;
+      // A template's end tag closes the last template whatever is open in it; any other stops at what holds HTML.
+      for (let at = open.length - 1; at >= 0; at--) {
+        if (open[at]!.tag === tag) {
+          popTo(at);
+          break;
+        }
+        if (tag !== 'template' && open[at]!.content === 'html') break;
+      }
       continue;
     }
-    const content = open.at(-1)?.content ?? 'html';
-    const tagText = html.slice(lt, after);
-    if (content !== 'html' && (FOREIGN_BREAKOUT_TAGS.has(tag) || (tag === 'font' && FONT_BREAKOUT_RE.test(tagText)))) {
+    const top = open.at(-1);
+    const content = top?.content ?? 'html';
+    const tagText = tag === 'font' || tag === 'annotation-xml' ? html.slice(lt, after) : '';
+    const breaksOut =
+      FOREIGN_BREAKOUT_TAGS.has(tag) ||
+      (tag === 'font' && FONT_BREAKOUT_ATTRIBUTES.some((attribute) => tagAttributes(tagText).has(attribute)));
+    if (content !== 'html' && breaksOut) {
       // The parser closes the SVG or MathML elements up to the nearest that holds HTML, and reads this tag as HTML.
-      while (open.length > 0 && open.at(-1)!.content !== 'html') open.pop();
+      while (open.length > 0 && open.at(-1)!.content !== 'html') popTo(open.length - 1);
       continue;
     }
-    const opened = openedContext(tag, tagText, content);
+    const opened = openedContext(tag, tagText, top);
     if (opened) {
-      open.push(opened);
+      push(opened);
       continue;
     }
     // Inside SVG or MathML no element holds raw text, and the renderer escapes every text there.

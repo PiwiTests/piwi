@@ -917,6 +917,39 @@ describe('sanitizeDomSnapshot', () => {
       );
     });
 
+    test('reads an svg right inside an annotation-xml as SVG, whatever its encoding', () => {
+      const page =
+        '<body><math><annotation-xml encoding="image/svg+xml"><svg><foreignobject><textarea>abc def ghi</textarea>' +
+        '</foreignobject></svg></annotation-xml></math></body>';
+      expect(cut(page, page.indexOf('def'))).toBe(
+        '<body><math><annotation-xml encoding="image/svg+xml"><svg><foreignobject><textarea>abc </textarea>' +
+          '</foreignobject></svg></annotation-xml></math>',
+      );
+    });
+
+    test('lets an end tag close nothing past an element that holds HTML, as the parser does', () => {
+      const page =
+        '<body><math><mi><span><math><div>x</div></math></span></mi><mrow>some text here</mrow></math></body>';
+      expect(cut(page, page.indexOf('text here'))).toBe(
+        '<body><math><mi><span><math><div>x</div></math></span></mi><mrow>some </math>',
+      );
+    });
+
+    test('reads a font tag as ending MathML content by its attributes, never by text in a value', () => {
+      const quoted = '<body><math><font title=" size=1"><mrow>some text</mrow></font></math></body>';
+      expect(cut(quoted, quoted.indexOf('text'))).toBe('<body><math><font title=" size=1"><mrow>some </math>');
+      const sized = '<body><math><font size="1"><style>.a{x:1}</style></font></math></body>';
+      expect(cut(sized, sized.indexOf('x:1'))).toBe('<body><math><font size="1"><style>.a{</style>');
+    });
+
+    test('reads deeply nested markup in time that grows with its length', () => {
+      const nested = '<template><svg>'.repeat(5000) + '<g>x</g>' + '</svg></template>'.repeat(5000);
+      const page = nested.repeat(30) + 'x'.repeat(100_000);
+      const started = performance.now();
+      expect(cut(page, page.length - 50_000)).toBe(page.slice(0, page.length - 50_000));
+      expect(performance.now() - started).toBeLessThan(2000);
+    });
+
     test('reads an HTML tag that ends SVG content as HTML, and a cap of 0 or less as an empty cut', () => {
       const breakout = '<body><svg><g><div>broke</div><style>.c{x:1}</style></g></svg>';
       expect(cut(breakout, breakout.indexOf('x:1'))).toBe('<body><svg><g><div>broke</div><style>.c{</style>');
