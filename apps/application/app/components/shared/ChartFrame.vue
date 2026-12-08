@@ -30,7 +30,7 @@ const yTop = computed(() => ticks.value[ticks.value.length - 1] || 1);
 const plotWidth = computed(() => Math.max(0, width.value - MARGIN.left - MARGIN.right));
 const plotHeight = computed(() => Math.max(0, props.height - MARGIN.top - MARGIN.bottom));
 
-const { data: hoveredMarker, pos: markerPos, clickable: markerClickable } = provideChartMarkerTooltip();
+const { data: hoveredMarkers, pos: markerPos, clickable: markerClickable } = provideChartMarkerTooltip();
 
 function yScale(value: number): number {
   return plotHeight.value - (value / yTop.value) * plotHeight.value;
@@ -63,6 +63,6 @@ function yScale(value: number): number {
         <slot :plot-width="plotWidth" :plot-height="plotHeight" :y-scale="yScale" />
       </g>
     </svg>
-    <ChartMarkerTooltip :marker="hoveredMarker" :pos="markerPos" :clickable="markerClickable" />
+    <ChartMarkerTooltip :markers="hoveredMarkers" :pos="markerPos" :clickable="markerClickable" />
   </div>
 </template>

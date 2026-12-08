@@ -114,8 +114,8 @@ function backfillAnalyticsRollups(): void {
  * (`backfillEnvironmentReferences`), each pass once per instance, without blocking startup; an interrupted pass runs
  * again at the next start. Once they have run, what named a deleted environment keeps its label and no environment.
  */
-function backfillRunEnvironmentIds(): void {
-  void (async () => {
+function backfillRunEnvironmentIds(): Promise<void> {
+  return (async () => {
     try {
       const { getAppSetting, setAppSetting } = await import('../utils/app-settings');
       const {
@@ -136,6 +136,32 @@ function backfillRunEnvironmentIds(): void {
       }
     } catch (err) {
       console.error('[Database] Environment backfill failed:', err);
+    }
+  })();
+}
+
+/**
+ * Bring the stored automatic markers in line with the marker rules (`removeSupersededAutoMarkersOnce`): delete the
+ * tooling markers of a version a branch and environment already ran and the server markers of a new build of the same
+ * app version, then mark again a version no marker names any more. Once per instance, without blocking startup, and
+ * only once the runs have their environments (`backfillRunEnvironmentIds`), which the markers' lineages read; an
+ * interrupted pass runs again at the next start.
+ */
+function removeSupersededAutoMarkers(): Promise<void> {
+  return (async () => {
+    try {
+      const { getAppSetting } = await import('../utils/app-settings');
+      const { RUN_ENVIRONMENTS_BACKFILLED_SETTING } = await import('#shared/handlers/environments');
+      if (!(await getAppSetting(db as any, RUN_ENVIRONMENTS_BACKFILLED_SETTING))) return;
+      const { removeSupersededAutoMarkersOnce } = await import('#shared/handlers/markers');
+      const result = await removeSupersededAutoMarkersOnce(db as any);
+      if (result && (result.removed > 0 || result.added > 0)) {
+        console.log(
+          `[Database] Automatic markers brought in line with the marker rules: ${result.removed} removed, ${result.added} added`,
+        );
+      }
+    } catch (err) {
+      console.error('[Database] Removing superseded automatic markers failed:', err);
     }
   })();
 }
@@ -379,7 +405,7 @@ async function runStartupPasses(target: DB): Promise<void> {
   backfillTraceResourceLinks();
   backfillAnalyticsRollups();
   backfillAttemptHistories();
-  backfillRunEnvironmentIds();
+  void backfillRunEnvironmentIds().then(removeSupersededAutoMarkers);
   moveInlineSteps(hideSecretsInStoredErrors());
 }
 
