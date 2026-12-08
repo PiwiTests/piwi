@@ -25,6 +25,7 @@ import {
   isSecretName,
 } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
+import { hideBodySecrets, hideEscapedJsonFields } from './body-secrets';
 import { stripAnsi } from '#shared/error-parse';
 import { diffAriaSnapshots } from '#shared/page-diff';
 import { wallClockOf } from '#shared/video-actions';
@@ -568,67 +569,14 @@ function maskRequestUrl(url: string): string {
 /** How far past a body's cap its text is read for credentials, so one the cap cuts is still hidden whole. */
 const BODY_SECRET_MARGIN = 2_000;
 
-/** A body that reads as a form's fields whatever its content type: `name=value` pairs joined by `&`, nothing else. */
-const FORM_FIELDS_RE = /^[^=&\s]{1,256}=[^&\s]*(?:&[^=&\s]{1,256}=[^&\s]*)*$/;
-
-/** A multipart part's name, on its `Content-Disposition` line. */
-const PART_NAME_RE = /^content-disposition:[^"\n]*\bname="([^"\n]{0,256})"/i;
-
-/**
- * A string argument of a GraphQL query, `name: "value"`: as written (`application/graphql`), and with its quotes escaped
- * inside a JSON body's `query` (`name: \"value\"`).
- */
-const GRAPHQL_ARGUMENT_RE = /\b([A-Za-z_]\w{0,255})(\s*:\s*")((?:[^"\\\n]|\\.)*)"/g;
-const ESCAPED_GRAPHQL_ARGUMENT_RE = /\b([A-Za-z_]\w{0,255})(\s*:\s*\\")((?:[^"\\]|\\\\|\\[^"\\])*)\\"/g;
-
-/** The value of each part of a multipart body whose field is named like a credential, hidden line by line. */
-function hideMultipartFields(text: string): string {
-  if (!/content-disposition:/i.test(text)) return text;
-  let inBody = false;
-  let secret = false;
-  return text
-    .split('\n')
-    .map((line) => {
-      const bare = line.endsWith('\r') ? line.slice(0, -1) : line;
-      if (bare.startsWith('--')) {
-        inBody = false;
-        secret = false;
-        return line;
-      }
-      if (!inBody) {
-        const name = PART_NAME_RE.exec(bare);
-        if (name) secret = isSecretName(name[1]!);
-        if (!bare) inBody = true;
-        return line;
-      }
-      return secret && bare ? `${HIDDEN_VALUE}${line.slice(bare.length)}` : line;
-    })
-    .join('\n');
-}
-
-/** Each string argument of a GraphQL query named like a credential, hidden. */
-function hideGraphqlArguments(text: string): string {
-  const hide = (close: string) => (all: string, name: string, before: string) =>
-    isSecretName(name) ? `${name}${before}${HIDDEN_VALUE}${close}` : all;
-  return text.replace(GRAPHQL_ARGUMENT_RE, hide('"')).replace(ESCAPED_GRAPHQL_ARGUMENT_RE, hide('\\"'));
-}
-
-/**
- * Mask token-shaped strings in a body preview, hide its credentials and cap its length. The credentials hidden are
- * those `hideSecretsInText` finds, a form's fields named like one (`mimeType` `application/x-www-form-urlencoded`, or a
- * body that reads as one whatever its type), a multipart part's and a GraphQL query's string argument.
- */
+/** Mask token-shaped strings in a body preview, hide its credentials (`hideBodySecrets`) and cap its length. */
 export function maskBodyText(
   text: string,
   capCharsAt: number,
   mimeType?: string,
 ): { content: string; truncated: boolean } {
   const read = capCharsAt > 0 ? text.slice(0, capCharsAt + BODY_SECRET_MARGIN) : text;
-  const masked = hideGraphqlArguments(hideMultipartFields(maskSensitiveText(read)));
-  const hidden =
-    /x-www-form-urlencoded/i.test(mimeType ?? '') || FORM_FIELDS_RE.test(masked.trim())
-      ? hideSecretsInText(`&${masked}`).slice(1)
-      : hideSecretsInText(masked);
+  const hidden = hideBodySecrets(maskSensitiveText(read), mimeType);
   if (capCharsAt > 0 && (hidden.length > capCharsAt || read.length < text.length)) {
     return { content: hidden.slice(0, capCharsAt), truncated: true };
   }
@@ -781,8 +729,6 @@ export async function readSocketMessages(
 
 /** A line `name:value` of a text frame: a STOMP frame's `passcode:…`, a block of headers. */
 const LABELED_LINE_RE = /^([A-Za-z][\w-]*):([^\r\n]*)$/gm;
-/** A JSON field inside a JSON string, its quotes escaped: `"identifier":"{\"token\":\"…\"}"`. */
-const ESCAPED_JSON_FIELD_RE = /\\"([\w-]+)\\"(\s*:\s*)\\"((?:[^"\\]|\\(?!"))*)\\"/g;
 
 /** Whether a label in a message names a credential, as a field, a query parameter or a header would. */
 function secretLabel(name: string): boolean {
@@ -800,11 +746,10 @@ function secretLabel(name: string): boolean {
  */
 function maskSocketText(data: string): string {
   const read = data.slice(0, MAX_SOCKET_TEXT_CHARS + BODY_SECRET_MARGIN);
-  const labeled = read
-    .replace(LABELED_LINE_RE, (line, name: string) => (secretLabel(name) ? `${name}:${HIDDEN_VALUE}` : line))
-    .replace(ESCAPED_JSON_FIELD_RE, (field, name: string, colon: string) =>
-      secretLabel(name) ? `\\"${name}\\"${colon}\\"${HIDDEN_VALUE}\\"` : field,
-    );
+  const labeled = hideEscapedJsonFields(
+    read.replace(LABELED_LINE_RE, (line, name: string) => (secretLabel(name) ? `${name}:${HIDDEN_VALUE}` : line)),
+    secretLabel,
+  );
   const shown = maskBodyText(labeled, MAX_SOCKET_TEXT_CHARS, 'application/x-www-form-urlencoded');
   return shown.truncated || read.length < data.length
     ? `${shown.content.slice(0, MAX_SOCKET_TEXT_CHARS)}…`
