@@ -170,11 +170,12 @@ type ToolingRun = RunToolingVersions &
   RunEnvironmentOf & { id: number; projectId: number; startTime: Date; branch: string | null };
 
 /**
- * The tooling changes of a stored run (`toolingVersionChanges`) against the latest `TOOLING_HISTORY_RUNS` runs of its
- * project started before it on the same branch and environment lineage, those the `tooling-markers` use reads.
+ * The latest `TOOLING_HISTORY_RUNS` runs of a stored run's project started before it on the same branch and
+ * environment lineage, those the `tooling-markers` use reads, newest first: what `toolingVersionChanges` compares it
+ * with.
  */
-async function storedRunToolingChanges(db: DrizzleDB, run: ToolingRun): Promise<string[]> {
-  const earlier = await db
+async function earlierToolingRuns(db: DrizzleDB, run: ToolingRun): Promise<RunToolingVersions[]> {
+  return db
     .select({ playwrightVersion: testRuns.playwrightVersion, reporterVersion: testRuns.reporterVersion })
     .from(testRuns)
     .where(
@@ -188,31 +189,30 @@ async function storedRunToolingChanges(db: DrizzleDB, run: ToolingRun): Promise<
     )
     .orderBy(desc(testRuns.startTime))
     .limit(TOOLING_HISTORY_RUNS);
-  return toolingVersionChanges(run, earlier);
 }
 
 /**
  * Auto-create a timeline marker (category `config`) when a finished run's Playwright or reporter version is new to its
- * branch and environment lineage (`storedRunToolingChanges`). Idempotent: skips a run that already has an auto marker
- * other than its incident and environment markers. Gated by `PIWI_AUTO_MARKERS`, disabled only when exactly `false`,
- * and by the project's `markers` capability.
+ * branch and environment lineage (`toolingVersionChanges` against `earlierToolingRuns`). Idempotent: skips a run that
+ * already has an auto marker other than its incident and environment markers. Gated by `PIWI_AUTO_MARKERS`, disabled
+ * only when exactly `false`, and by the project's `markers` capability. Returns whether it added a marker.
  */
-export async function syncAutoMarkersForRun(db: DrizzleDB, runId: number): Promise<void> {
-  if (autoMarkersDisabled()) return;
+export async function syncAutoMarkersForRun(db: DrizzleDB, runId: number): Promise<boolean> {
+  if (autoMarkersDisabled()) return false;
 
   const runRows = await db.select().from(testRuns).where(eq(testRuns.id, runId));
   const run = runRows[0];
-  if (!run || !isEligibleRun(run, 'tooling-markers')) return;
-  if (await isPassiveCapabilityDeclined(db, run.projectId, 'markers')) return;
+  if (!run || !isEligibleRun(run, 'tooling-markers')) return false;
+  if (await isPassiveCapabilityDeclined(db, run.projectId, 'markers')) return false;
 
   const alreadyMarked = await db
     .select({ id: markers.id })
     .from(markers)
     .where(and(eq(markers.runId, runId), eq(markers.source, 'auto'), toolingMarkerSql()));
-  if (alreadyMarked.length > 0) return;
+  if (alreadyMarked.length > 0) return false;
 
-  const changes = await storedRunToolingChanges(db, run);
-  if (changes.length === 0) return;
+  const changes = toolingVersionChanges(run, await earlierToolingRuns(db, run));
+  if (changes.length === 0) return false;
 
   await db.insert(markers).values({
     projectId: run.projectId,
@@ -224,6 +224,7 @@ export async function syncAutoMarkersForRun(db: DrizzleDB, runId: number): Promi
     source: 'auto',
     runId: run.id,
   });
+  return true;
 }
 
 /** Among a run's auto markers, those of tooling changes: neither its incident marker nor an environment change's. */
@@ -302,7 +303,7 @@ export async function syncEnvironmentMarkersForRun(db: DrizzleDB, runId: number)
   }
 }
 
-/** The app setting that records the instance removed the automatic markers the current rules do not create. */
+/** The app setting that records the instance brought its stored automatic markers in line with the marker rules. */
 export const SUPERSEDED_AUTO_MARKERS_SETTING = 'superseded_auto_markers_removed_at';
 
 /**
@@ -314,48 +315,136 @@ const EDITED_AFTER_MS = 1000;
 /** The auto markers read per query while looking for the superseded ones. */
 const SUPERSEDED_BATCH = 200;
 
-/** A stored auto marker as `isSupersededAutoMarker` reads it. */
+/** A stored auto marker as `supersededAutoMarkerRun` reads it. */
 interface StoredAutoMarker {
   label: string;
   description: string | null;
   runId: number;
 }
 
-/**
- * Whether the current rules would not create a stored auto marker. A tooling marker (no description, labeled
- * `Playwright …` or `Reporter …`) is superseded when its run, compared again with the runs stored before it, is not
- * one the `tooling-markers` use reads or changes no version (`storedRunToolingChanges`). A server environment marker is
- * superseded when every change its label lists is an app version whose build metadata alone changed
- * (`serverMarkerChanges`); a label cut at its length limit also needs its run and the previous run of its lineage
- * compared again with no server change left. Any other marker, and one whose run is gone, is kept.
- */
-async function isSupersededAutoMarker(db: DrizzleDB, marker: StoredAutoMarker): Promise<boolean> {
-  const [run] = await db.select().from(testRuns).where(eq(testRuns.id, marker.runId));
-  if (!run) return false;
-  if (marker.description == null) {
-    if (!/^(Playwright|Reporter) /.test(marker.label)) return false;
-    return !isEligibleRun(run, 'tooling-markers') || (await storedRunToolingChanges(db, run)).length === 0;
-  }
-  if (marker.description !== environmentMarkerDescription('server')) return false;
-  const listed = serverMarkerChanges(marker.label);
-  if (listed !== 'cut') return listed === 'build-only';
-  const prev = await previousEnvironmentRun(db, run);
-  if (!prev) return false;
-  const snapshots = await loadRunsSnapshots(db, [prev.id, run.id], ['server']);
-  const before = snapshots.get(prev.id) ?? [];
-  const after = snapshots.get(run.id) ?? [];
-  if (before.length === 0 || after.length === 0) return false;
-  return !environmentChangeMarkers(before, after).some((change) => change.kind === 'server');
+/** Whether an auto marker without a description is a tooling marker (`Playwright …`, `Reporter …`). */
+function isToolingMarkerLabel(label: string): boolean {
+  return /^(Playwright|Reporter) /.test(label);
 }
 
 /**
- * Delete the stored auto markers the current rules would not create (`isSupersededAutoMarker`): the tooling markers
- * of a version a branch and environment lineage already ran, and the server environment markers of a new build of the
- * same app version. A manual marker, an incident marker and an auto marker someone edited (`EDITED_AFTER_MS`) stay.
- * Idempotent; returns how many markers it deleted.
+ * The run of a stored auto marker the marker rules would not create, or null to keep the marker.
+ *
+ * - A tooling marker is superseded when its run is not one the `tooling-markers` use reads, or when the runs stored
+ *   before it on its branch and environment lineage (`earlierToolingRuns`) show no new version. It is kept when that
+ *   lineage has no earlier run to compare with, and when the instance or its project creates no automatic markers.
+ * - A server environment marker is superseded when every change its label lists is an app version whose build metadata
+ *   alone changed (`serverMarkerChanges`); a label cut at its length limit also needs its run and the previous run of
+ *   its lineage compared again with no server change left.
+ * - Any other marker, and one whose run is gone, is kept.
  */
-export async function removeSupersededAutoMarkers(db: DrizzleDB): Promise<number> {
+async function supersededAutoMarkerRun(db: DrizzleDB, marker: StoredAutoMarker): Promise<ToolingRun | null> {
+  const [run] = await db.select().from(testRuns).where(eq(testRuns.id, marker.runId));
+  if (!run) return null;
+  if (marker.description == null) {
+    if (!isToolingMarkerLabel(marker.label)) return null;
+    if (autoMarkersDisabled() || (await isPassiveCapabilityDeclined(db, run.projectId, 'markers'))) return null;
+    if (!isEligibleRun(run, 'tooling-markers')) return run;
+    const earlier = await earlierToolingRuns(db, run);
+    return earlier.length > 0 && toolingVersionChanges(run, earlier).length === 0 ? run : null;
+  }
+  if (marker.description !== environmentMarkerDescription('server')) return null;
+  const listed = serverMarkerChanges(marker.label);
+  if (listed !== 'cut') return listed === 'build-only' ? run : null;
+  const prev = await previousEnvironmentRun(db, run);
+  if (!prev) return null;
+  const snapshots = await loadRunsSnapshots(db, [prev.id, run.id], ['server']);
+  const before = snapshots.get(prev.id) ?? [];
+  const after = snapshots.get(run.id) ?? [];
+  if (before.length === 0 || after.length === 0) return null;
+  return environmentChangeMarkers(before, after).some((change) => change.kind === 'server') ? null : run;
+}
+
+/** Whether a tooling marker of `run`'s project and environment lineage names `version` as a tool's new version. */
+async function versionMarked(db: DrizzleDB, run: ToolingRun, tool: string, version: string): Promise<boolean> {
+  const rows = await db
+    .select({ label: markers.label })
+    .from(markers)
+    .where(
+      and(
+        eq(markers.projectId, run.projectId),
+        eq(markers.source, 'auto'),
+        isNull(markers.description),
+        run.environmentId != null
+          ? eq(markers.environmentId, run.environmentId)
+          : and(
+              isNull(markers.environmentId),
+              run.environment == null
+                ? isNull(markers.environment)
+                : sql`lower(${markers.environment}) = ${run.environment.toLowerCase()}`,
+            ),
+      ),
+    );
+  return rows.some((row) =>
+    row.label.split(', ').some((change) => change.startsWith(`${tool} `) && change.endsWith(` → ${version}`)),
+  );
+}
+
+/**
+ * Mark again the versions the deleted tooling markers named, where no tooling marker of the environment lineage names
+ * them any more: per tool version of each marker's run, the earliest run that brings that version to its branch, in
+ * the run's project and environment lineage (`syncAutoMarkersForRun` on the first run of each branch that reported it,
+ * oldest first, until one is marked). Returns how many markers it added.
+ */
+async function markVersionsAgain(db: DrizzleDB, runs: readonly ToolingRun[]): Promise<number> {
+  const seen = new Set<string>();
+  let added = 0;
+  for (const run of runs) {
+    for (const tool of TOOLS) {
+      const version = run[tool.key];
+      if (!version) continue;
+      const key = [run.projectId, run.environmentId ?? `label:${run.environment?.toLowerCase()}`, tool.key, version];
+      if (seen.has(key.join('|'))) continue;
+      seen.add(key.join('|'));
+      if (await versionMarked(db, run, tool.name, version)) continue;
+      const reported = await db
+        .select({ id: testRuns.id, branch: testRuns.branch })
+        .from(testRuns)
+        .where(
+          and(
+            eq(testRuns.projectId, run.projectId),
+            eq(testRuns[tool.key], version),
+            eligibleRunSql('tooling-markers'),
+            environmentLineageSql(run),
+          ),
+        )
+        .orderBy(asc(testRuns.startTime), asc(testRuns.id));
+      const branches = new Set<string | null>();
+      for (const candidate of reported) {
+        if (branches.has(candidate.branch)) continue;
+        branches.add(candidate.branch);
+        if (await syncAutoMarkersForRun(db, candidate.id)) {
+          added++;
+          break;
+        }
+      }
+    }
+  }
+  return added;
+}
+
+/** What `removeSupersededAutoMarkers` changed: the markers it deleted, and the tooling markers it added. */
+export interface SupersededAutoMarkersResult {
+  removed: number;
+  added: number;
+}
+
+/**
+ * Bring the stored auto markers in line with the marker rules. Deletes those the rules would not create
+ * (`supersededAutoMarkerRun`): the tooling markers of a version a branch and environment lineage already ran, and the
+ * server environment markers of a new build of the same app version. Then marks again a version a deleted tooling
+ * marker named and no marker of its environment names any more (`markVersionsAgain`), on the run that brought it to
+ * its branch. A manual marker, an incident marker and an auto marker someone edited (`EDITED_AFTER_MS`) stay.
+ * Idempotent.
+ */
+export async function removeSupersededAutoMarkers(db: DrizzleDB): Promise<SupersededAutoMarkersResult> {
   let removed = 0;
+  const toolingRuns: ToolingRun[] = [];
   let afterId = 0;
   for (;;) {
     const rows = await db
@@ -383,25 +472,27 @@ export async function removeSupersededAutoMarkers(db: DrizzleDB): Promise<number
     afterId = rows[rows.length - 1]!.id;
     for (const marker of rows) {
       if (marker.updatedAt.getTime() - marker.createdAt.getTime() > EDITED_AFTER_MS) continue;
-      if (!(await isSupersededAutoMarker(db, { ...marker, runId: marker.runId! }))) continue;
+      const run = await supersededAutoMarkerRun(db, { ...marker, runId: marker.runId! });
+      if (!run) continue;
       // An edit made since the read keeps the marker.
       const deleted = await db
         .delete(markers)
         .where(and(eq(markers.id, marker.id), eq(markers.updatedAt, marker.updatedAt)))
         .returning({ id: markers.id });
       removed += deleted.length;
+      if (deleted.length > 0 && marker.description == null) toolingRuns.push(run);
     }
   }
-  return removed;
+  return { removed, added: await markVersionsAgain(db, toolingRuns) };
 }
 
 /**
  * `removeSupersededAutoMarkers`, once per instance (`SUPERSEDED_AUTO_MARKERS_SETTING`): null when an earlier start
  * finished it. An interrupted pass runs again whole at the next start.
  */
-export async function removeSupersededAutoMarkersOnce(db: DrizzleDB): Promise<number | null> {
+export async function removeSupersededAutoMarkersOnce(db: DrizzleDB): Promise<SupersededAutoMarkersResult | null> {
   if (await getAppSetting(db, SUPERSEDED_AUTO_MARKERS_SETTING)) return null;
-  const removed = await removeSupersededAutoMarkers(db);
+  const result = await removeSupersededAutoMarkers(db);
   await setAppSetting(db, SUPERSEDED_AUTO_MARKERS_SETTING, new Date().toISOString());
-  return removed;
+  return result;
 }

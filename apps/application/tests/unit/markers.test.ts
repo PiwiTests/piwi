@@ -282,8 +282,8 @@ describe('syncAutoMarkersForRun', () => {
   });
 });
 
-describe('removing the auto markers the current rules do not create', () => {
-  /** An auto marker as an earlier rule stored it, on `runId`, unedited unless `editedAfterMs`. */
+describe('bringing the stored auto markers in line with the marker rules', () => {
+  /** A stored marker on `runId`, automatic unless `source` says otherwise, unedited unless `editedAfterMs`. */
   async function storedMarker(
     runId: number,
     label: string,
@@ -314,6 +314,7 @@ describe('removing the auto markers the current rules do not create', () => {
       ['feature/a', '0.7.0'],
       ['main', '0.6.0'],
       ['feature/a', '0.7.0'],
+      ['main', '0.6.0'],
       ['main', '0.8.0'],
     ];
     for (const [i, [branch, version]] of runs.entries()) {
@@ -321,19 +322,64 @@ describe('removing the auto markers the current rules do not create', () => {
     }
     await storedMarker(2, 'Reporter 0.6.0 → 0.7.0');
     await storedMarker(3, 'Reporter 0.7.0 → 0.6.0');
-    await storedMarker(4, 'Reporter 0.6.0 → 0.7.0', { editedAfterMs: 3_600_000 });
-    await storedMarker(5, 'Reporter 0.6.0 → 0.8.0');
+    await storedMarker(4, 'Reporter 0.6.0 → 0.7.0');
+    await storedMarker(5, 'Reporter 0.7.0 → 0.6.0', { editedAfterMs: 3_600_000 });
+    await storedMarker(6, 'Reporter 0.6.0 → 0.8.0');
     await storedMarker(3, 'Reporter 0.7.0 → 0.6.0', { source: 'manual' });
     await storedMarker(3, 'Environment incident: app.example.test', { category: 'incident' });
 
-    expect(await removeSupersededAutoMarkers(db)).toBe(2);
+    // Run 2 is its branch's first run: nothing stored before it on its lineage tells whether 0.7.0 was new.
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 2, added: 0 });
     expect(await labels()).toEqual([
+      [2, 'Reporter 0.6.0 → 0.7.0'],
       [3, 'Environment incident: app.example.test'],
       [3, 'Reporter 0.7.0 → 0.6.0'],
-      [4, 'Reporter 0.6.0 → 0.7.0'],
-      [5, 'Reporter 0.6.0 → 0.8.0'],
+      [5, 'Reporter 0.7.0 → 0.6.0'],
+      [6, 'Reporter 0.6.0 → 0.8.0'],
     ]);
-    expect(await removeSupersededAutoMarkers(db)).toBe(0);
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 0, added: 0 });
+  });
+
+  test('keeps a tooling marker whose branch and environment have no earlier run left to compare with', async () => {
+    await seedRun(2, { startTime: at(40), branch: 'main', playwrightVersion: '1.50.0' });
+    await storedMarker(2, 'Playwright 1.49.0 → 1.50.0');
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 0, added: 0 });
+    expect(await labels()).toEqual([[2, 'Playwright 1.49.0 → 1.50.0']]);
+  });
+
+  test('marks a version again on the run that brought it to its branch when no marker names it any more', async () => {
+    const runs: Array<[string, string, Record<string, unknown>?]> = [
+      ['feature/a', '1.50.0'],
+      ['main', '1.49.0'],
+      ['feature/a', '1.50.0'],
+      ['main', '1.50.0'],
+      ['main', '1.51.0', { piwiOrigin: { kind: 'request' } }],
+      ['main', '1.51.0'],
+    ];
+    for (const [i, [branch, version, metadata]] of runs.entries()) {
+      await seedRun(i + 1, { startTime: at(100 - i * 10), branch, playwrightVersion: version, metadata });
+    }
+    await storedMarker(3, 'Playwright 1.49.0 → 1.50.0');
+    await storedMarker(5, 'Playwright 1.50.0 → 1.51.0');
+
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 2, added: 2 });
+    expect(await labels()).toEqual([
+      [4, 'Playwright 1.49.0 → 1.50.0'],
+      [6, 'Playwright 1.50.0 → 1.51.0'],
+    ]);
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 0, added: 0 });
+  });
+
+  test('keeps the tooling markers of a project that declines markers, or when automatic markers are off', async () => {
+    await seedRun(1, { startTime: at(60), branch: 'main', reporterVersion: '0.6.0' });
+    await seedRun(2, { startTime: at(40), branch: 'main', reporterVersion: '0.6.0' });
+    await storedMarker(2, 'Reporter 0.7.0 → 0.6.0');
+    process.env.PIWI_AUTO_MARKERS = 'false';
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 0, added: 0 });
+    delete process.env.PIWI_AUTO_MARKERS;
+    await db.update(schema.projects).set({ capabilities: { markers: 'declined' } });
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 0, added: 0 });
+    expect(await labels()).toHaveLength(1);
   });
 
   test('removes the server markers whose every change is a new build of the same app version', async () => {
@@ -362,7 +408,7 @@ describe('removing the auto markers the current rules do not create', () => {
       category: 'infra',
     });
 
-    expect(await removeSupersededAutoMarkers(db)).toBe(2);
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 2, added: 0 });
     expect((await labels()).map(([runId]) => runId)).toEqual([3, 4, 4]);
   });
 
@@ -394,7 +440,7 @@ describe('removing the auto markers the current rules do not create', () => {
     await storedMarker(2, cutLabel(origins), { description: 'Environment change: server' });
     await storedMarker(4, cutLabel(origins), { description: 'Environment change: server' });
 
-    expect(await removeSupersededAutoMarkers(db)).toBe(1);
+    expect(await removeSupersededAutoMarkers(db)).toEqual({ removed: 1, added: 0 });
     expect((await labels()).map(([runId]) => runId)).toEqual([4]);
   });
 
@@ -412,7 +458,7 @@ describe('removing the auto markers the current rules do not create', () => {
     await seedRun(1, { startTime: at(60), branch: 'main', reporterVersion: '0.6.0' });
     await seedRun(2, { startTime: at(40), branch: 'main', reporterVersion: '0.6.0' });
     await storedMarker(2, 'Reporter 0.7.0 → 0.6.0');
-    expect(await removeSupersededAutoMarkersOnce(db)).toBe(1);
+    expect(await removeSupersededAutoMarkersOnce(db)).toEqual({ removed: 1, added: 0 });
     await storedMarker(2, 'Reporter 0.7.0 → 0.6.0');
     expect(await removeSupersededAutoMarkersOnce(db)).toBeNull();
     expect(await labels()).toHaveLength(1);

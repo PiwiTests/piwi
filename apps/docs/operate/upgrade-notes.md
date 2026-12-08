@@ -43,11 +43,19 @@ The same upgrade refuses invite, password reset and verification links emailed b
 ## Automatic markers
 
 On the upgrade that marks a tooling version once per branch and environment, and reads two builds of one app version
-as one version, the first start deletes the [automatic markers](/features/timeline-markers#automatic-markers) those
-rules do not create, once, in the background: a _Playwright_ or _Reporter_ marker whose run, compared again with the
-runs stored before it on its branch and environment, brings no new version, and a _Server_ marker whose every change is
-an app version that differs only after its first `+`. Manual markers, incident markers and an automatic marker someone
-edited stay. The log says how many it deleted: `Removed N automatic marker(s) the current marker rules do not create`.
+as one version, the first start brings the stored [automatic markers](/features/timeline-markers#automatic-markers) in
+line with those rules, once, in the background, after the runs have their environments:
+
+- It deletes a _Playwright_ or _Reporter_ marker whose run is a private, Flake Lab, probe, bisect or reproduction run,
+  or whose run, compared again with the runs stored before it on its branch and environment, brings no new version. A
+  marker whose branch and environment have no earlier run left to compare with stays.
+- It deletes a _Server_ marker whose every change is an app version that differs only after its first `+`.
+- When no marker of the environment names a version a deleted tooling marker named, it marks that version again on the
+  first run that brought it to its branch, if any did.
+
+Manual markers, incident markers and an automatic marker someone edited stay. With `PIWI_AUTO_MARKERS=false`, or in a
+project that declines the markers capability, the tooling markers stay too. The log gives the counts:
+`Automatic markers brought in line with the marker rules: N removed, M added`.
 
 ## Related
 

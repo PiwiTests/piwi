@@ -302,10 +302,7 @@ export const RUN_USES: Record<RunUse, RunUseRule> = {
     completeOnly: false,
     excludesHistoricalImports: false,
   },
-  /**
-   * The runs whose Playwright and reporter versions the automatic tooling markers compare. An environment incident
-   * leaves a run's tooling as it was.
-   */
+  /** The runs whose Playwright and reporter versions the automatic tooling markers compare, incident runs included. */
   'tooling-markers': {
     excludes: NO_TEAM_USE,
     excludesIncidents: false,

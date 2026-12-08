@@ -39,8 +39,10 @@ Instrumentation is off in production by default, so no server snapshot names pro
 records it with a [deploy marker](./timeline-markers#recording-deploys-from-ci) instead.
 
 Two app versions that differ only in their SemVer build metadata, what follows the first `+` (`2.3.0+main+1a2b3c4d`
-and `2.3.0+main+5e6f7a8b`), are one version wherever two runs are compared: a new build of the same version adds no
-automatic marker and no line to the Changes tab. The run page shows the version as the server reported it.
+and `2.3.0+main+5e6f7a8b`), are one version for the automatic markers, the Changes tab and the check that a sharded
+run's shards agree: a new build of the same version adds no marker and no line to the Changes tab. A failed test's
+comparison with its last pass still lists it, since the code under test changed. The run page shows the version as
+the server reported it.
 
 ## Where it shows
 
