@@ -343,7 +343,8 @@ a branch) and the stop's code actions in its popups. `PiwiPluginTest` checks tha
 that each of Piwi's resolves to a file, and lists the actions that share a glyph.
 
 **Re-run the failing tests** (`Piwi.RerunFailing`, under **Tools → Piwi** and in the toolbar) runs
-`FailuresResult.rerun`, one run per Playwright config (`PiwiCommands.rerunFailing`), or one config's alone from its node
+`FailuresResult.rerun`, one run per Playwright config, each once the one before it ended (`PiwiCommands.rerunFailing`,
+`runInTurn`), or one config's alone from its node
 (`Glue.failingRuns`). **Run with Piwi** runs `Glue.failureRunArgs`. Both name the failure's config
 (`WorkspaceFailure.root`). **Debug with Piwi** (`Piwi.Failure.Debug`, `DebugFailureAction`) runs the run the service
 built for it (`WorkspaceFailure.debug`) once the files are saved, quietly (the service says why it refuses a debug
@@ -415,7 +416,11 @@ against it is asked through the service. What a run for an environment gets, and
 - **Running.** `Piwi.Tests.Run`, `Piwi.Tests.Debug` and `Piwi.Tests.Verify`, on the toolbar and the right-click, act
   on the selected nodes (`TESTS_SELECTION`): `PiwiCommands.runTestNodes` saves the files, asks `piwi/testRuns` for the
   runs of their ids (`Glue.testsRunIds`: the runnable ones; with the filter on, the tests each shows), and starts each
-  as `runTests` does. ([Test runs](../../packages/editor/ARCHITECTURE.md#test-runs) in the editor service's reference.)
+  as `runTests` does, once the one before it ended (`runInTurn`, waiting on `PiwiRunSessions.untilEnded`). A rerun
+  under the run's ref keeps the wait until it ends: the Run tool window's Rerun announces it (`restarting`), and one that
+  starts within a second and a half of the end (the IDE's runner's Rerun) is tracked with an end of its own. A run whose
+  process has not started within a minute of the wait for it, or a run the IDE's runner did not start
+  (`processNotStarted`), is waited for no more; canceling the progress, or the sessions' disposal, starts no more. ([Test runs](../../packages/editor/ARCHITECTURE.md#test-runs) in the editor service's reference.)
 
 ## Status bar
 

@@ -9,6 +9,7 @@
  */
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { locationSpec } from './commands.js';
 import { configFingerprint, firstLine, ProjectOptionsError, type ListOutput } from './recorder/project-options.js';
 import { ERROR_LINE, TESTS_LINE, type ListErrorLine, type ListedTestLine } from './recorder/use-reporter.js';
 
@@ -232,12 +233,48 @@ export function onlyNamedIds(listing: ConfigListing | null): Set<string> {
   return ids;
 }
 
+/**
+ * The projects a run of `locations` (specs, folders ending in `/`, or `spec:line` of a test or a describe block,
+ * relative to the config's folder) names with `--project`, so that each listed test there runs. A test that runs only
+ * when `--project` names it (`ListedTest.onlyNamed` in each of its projects) runs in its projects; with one there,
+ * every other test runs in the projects it runs in by default, named too, as one command names one set of projects for
+ * all its tests. Null when no test there needs `--project`, or no listed test is there (a spec not listed yet): the run
+ * then goes without it.
+ */
+export function namedProjectsAt(listing: ConfigListing | null, locations: readonly string[]): string[] | null {
+  if (!listing || !locations.length) return null;
+  const named = new Set<string>();
+  const byDefault = new Set<string>();
+  for (const raw of locations) {
+    const location = raw.replace(/\\/g, '/');
+    const spec = locationSpec(location);
+    const line = spec.length < location.length ? Number(location.slice(spec.length + 1)) : null;
+    const listed = location.endsWith('/')
+      ? [...listing.specs].flatMap(([file, tests]) => (file.startsWith(location) ? tests : []))
+      : (listing.specs.get(spec) ?? []);
+    // Each test's entries, one per project it is listed in.
+    const byTest = new Map<string, ListedTest[]>();
+    for (const t of listed) {
+      if (line !== null && t.line !== line && !t.suites.some((s) => s.line === line)) continue;
+      const key = [t.file, t.line, t.column, ...t.suites.map((s) => s.title), t.title].join('\u0000');
+      byTest.set(key, [...(byTest.get(key) ?? []), t]);
+    }
+    for (const entries of byTest.values()) {
+      const onlyNamed = entries.every((t) => t.onlyNamed);
+      for (const t of entries) if (onlyNamed || !t.onlyNamed) (onlyNamed ? named : byDefault).add(t.project);
+    }
+  }
+  return named.size ? [...new Set([...named, ...byDefault])] : null;
+}
+
 interface Kept extends ListingState {
   configFile: string;
   /** The config's fingerprint when its last whole listing started. */
   fingerprint: string | null;
   /** What waits for the running listing: the whole config, or these specs. */
   pending: 'all' | Set<string> | null;
+  /** What waits for the listings to end ({@link TestListings.settled}). */
+  waiters: Array<() => void>;
 }
 
 /**
@@ -278,6 +315,13 @@ export class TestListings {
     this.ask(root, kept, files.length > MAX_SPECS ? 'all' : new Set(files));
   }
 
+  /** Done once no listing of the config runs or waits to run. */
+  settled(root: string): Promise<void> {
+    const kept = this.kept.get(root);
+    if (!kept?.running) return Promise.resolve();
+    return new Promise((resolve) => kept.waiters.push(resolve));
+  }
+
   /** List a listed config whole again when one of the files it reads changed (`configFingerprint`). */
   checkConfig(root: string): void {
     const kept = this.kept.get(root);
@@ -287,7 +331,7 @@ export class TestListings {
   private keep(root: string, configFile: string): Kept {
     let kept = this.kept.get(root);
     if (!kept || kept.configFile !== configFile) {
-      kept = { configFile, listing: null, error: null, running: false, fingerprint: null, pending: null };
+      kept = { configFile, listing: null, error: null, running: false, fingerprint: null, pending: null, waiters: [] };
       this.kept.set(root, kept);
     }
     return kept;
@@ -312,7 +356,10 @@ export class TestListings {
     const result = await listTests(this.run, kept.configFile, files);
     kept.running = false;
     // A config forgotten or replaced meanwhile keeps nothing.
-    if (this.kept.get(root) !== kept) return;
+    if (this.kept.get(root) !== kept) {
+      for (const done of kept.waiters.splice(0)) done();
+      return;
+    }
     if ('error' in result) kept.error = result.error;
     else {
       kept.error = null;
@@ -321,6 +368,7 @@ export class TestListings {
     const next = kept.pending;
     kept.pending = null;
     if (next) void this.start(root, kept, next);
+    else for (const done of kept.waiters.splice(0)) done();
     this.changed(root);
   }
 }

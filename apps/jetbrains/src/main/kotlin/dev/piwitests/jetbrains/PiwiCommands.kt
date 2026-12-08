@@ -33,6 +33,8 @@ import java.awt.datatransfer.StringSelection
 import java.nio.file.Path
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * The client commands the editor service names in summary lines and code
@@ -146,7 +148,7 @@ object PiwiCommands {
         background(project, "Piwi: resolving the failing tests") {
             val service = project.service<PiwiProjectService>()
             val runs = Glue.failingRuns(service.server()?.failures(FailuresParams(service.local().failuresGrouping))?.orNull(), root)
-            if (runs.isEmpty()) notify(project, "No failing test to re-run.") else runs.forEach { runTests(project, it) }
+            if (runs.isEmpty()) notify(project, "No failing test to re-run.") else runInTurn(project, runs)
         }
     }
 
@@ -202,31 +204,108 @@ object PiwiCommands {
      * no debug run.
      */
     fun runTests(project: Project, args: RunTestsArgs, quiet: Boolean = false) {
-        background(project, "Piwi: resolving the tests") {
-            val service = project.service<PiwiProjectService>()
-            val user = service.user()
-            // A plain Run pauses at the breakpoints with `always` alone; a Debug with Piwi run with `debug` too.
-            val takes = Glue.takesBreakpoints(Glue.breakpointsMode(user.breakpoints), args)
-            val breakpoints = if (takes) service.breakpoints() else emptyList()
-            val started = Glue.withRunStart(args, user.runHeaded, user.runHoldFailures)
-            val withBreakpoints = if (breakpoints.isEmpty()) started else started.copy(breakpoints = breakpoints.map { it.place })
-            val server = service.server()
-            val command = server?.runArgs(withBreakpoints)?.orNull()
-            val refusal = when {
-                server == null -> NOT_RUNNING
-                command == null -> Glue.SERVICE_NO_ANSWER
-                command.command.isNullOrBlank() || command.cwd == null ->
-                    "Piwi has no command for these tests: the instance knows none of them, or no instance is connected."
-                else -> null
-            }
-            if (refusal == null) startRun(project, command!!, breakpoints, takes) else if (!quiet) notify(project, refusal, NotificationType.WARNING)
+        background(project, "Piwi: resolving the tests") { startTests(project, args, quiet) }
+    }
+
+    /**
+     * Run each of `runs` as [runTests] does, one after another: runs in one folder share its output folder and its web
+     * server, so each starts once the one before it ended. Canceling the progress starts no more of them. Call it off the
+     * event thread, in a task that shows progress.
+     */
+    private fun runInTurn(project: Project, runs: List<RunTestsArgs>) {
+        for ((index, args) in runs.withIndex()) {
+            ProgressManager.checkCanceled()
+            if (project.isDisposed) return
+            val ref = startTests(project, args, quiet = false) ?: continue
+            if (index == runs.lastIndex) break
+            ProgressManager.getInstance().progressIndicator?.text = "Piwi: run ${index + 1} of ${runs.size} running"
+            if (!waitForEnd(project, ref)) return
         }
     }
 
     /**
+     * Wait for the end of the run of `ref`, a rerun under its ref included (one that starts within
+     * [RESTART_GRACE_MILLIS] of the end): false once the project or its run sessions are gone, when no other run may
+     * start. A run whose process has not started within [START_LIMIT_MILLIS] of the wait for it (the IDE's runner
+     * refused it, or its settings dialog was canceled) is waited for no more.
+     */
+    private fun waitForEnd(project: Project, ref: String): Boolean {
+        var waited: CompletableFuture<Unit>? = null
+        var since = System.currentTimeMillis()
+        var graceTaken = false
+        while (true) {
+            if (project.isDisposed) return false
+            val sessions = project.getServiceIfCreated(PiwiRunSessions::class.java) ?: return false
+            val end = sessions.untilEnded(ref)
+            if (end.isCancelled) return false
+            if (end.isDone) {
+                if (graceTaken) return true
+                val until = System.currentTimeMillis() + RESTART_GRACE_MILLIS
+                while (System.currentTimeMillis() < until) {
+                    ProgressManager.checkCanceled()
+                    Thread.sleep(WAIT_STEP_MILLIS)
+                }
+                graceTaken = true
+                continue
+            }
+            graceTaken = false
+            if (end !== waited) {
+                waited = end
+                since = System.currentTimeMillis()
+            }
+            if (!sessions.hasProcess(ref) && System.currentTimeMillis() - since > START_LIMIT_MILLIS) {
+                sessions.ended(ref)
+                return true
+            }
+            ProgressManager.checkCanceled()
+            try {
+                end.get(WAIT_STEP_MILLIS, TimeUnit.MILLISECONDS)
+            } catch (_: TimeoutException) {
+                // Still running: check for a cancel, then wait on.
+            } catch (_: java.util.concurrent.CancellationException) {
+                return false
+            }
+        }
+    }
+
+    /** How long [waitForEnd] waits for a run's end between two checks for a cancel. */
+    private const val WAIT_STEP_MILLIS = 250L
+
+    /** How long [waitForEnd] waits for the process of a run to start. */
+    private const val START_LIMIT_MILLIS = 60_000L
+
+    /** How long [waitForEnd] waits after a run's end for a rerun under its ref (the IDE's runner's Rerun) to start. */
+    private const val RESTART_GRACE_MILLIS = 1_500L
+
+    /** [runTests]' body, on the calling thread: the ref of the run it started, or null when it started none. */
+    private fun startTests(project: Project, args: RunTestsArgs, quiet: Boolean): String? {
+        val service = project.service<PiwiProjectService>()
+        val user = service.user()
+        // A plain Run pauses at the breakpoints with `always` alone; a Debug with Piwi run with `debug` too.
+        val takes = Glue.takesBreakpoints(Glue.breakpointsMode(user.breakpoints), args)
+        val breakpoints = if (takes) service.breakpoints() else emptyList()
+        val started = Glue.withRunStart(args, user.runHeaded, user.runHoldFailures)
+        val withBreakpoints = if (breakpoints.isEmpty()) started else started.copy(breakpoints = breakpoints.map { it.place })
+        val server = service.server()
+        val command = server?.runArgs(withBreakpoints)?.orNull()
+        val refusal = when {
+            server == null -> NOT_RUNNING
+            command == null -> Glue.SERVICE_NO_ANSWER
+            command.command.isNullOrBlank() || command.cwd == null ->
+                "Piwi has no command for these tests: the instance knows none of them, or no instance is connected."
+            else -> null
+        }
+        if (refusal == null) {
+            return if (startRun(project, command!!, breakpoints, takes)) command.ref else null
+        }
+        if (!quiet) notify(project, refusal, NotificationType.WARNING)
+        return null
+    }
+
+    /**
      * Run the nodes of the Tests tab, as the service builds their runs (`piwi/testRuns`): each node by the narrowest filter
-     * Playwright takes for it, one run per config and set of projects, each started as [runTests] starts a run. The
-     * files are saved first: a run reads the specs as saved.
+     * Playwright takes for it, one run per config and set of projects, each started as [runTests] starts a run, once the
+     * one before it ended ([runInTurn]). The files are saved first: a run reads the specs as saved.
      */
     fun runTestNodes(project: Project, nodes: List<String>, repeat: Int?, debug: Boolean) {
         FileDocumentManager.getInstance().saveAllDocuments()
@@ -238,7 +317,7 @@ object PiwiCommands {
                 server == null -> notify(project, NOT_RUNNING, NotificationType.WARNING)
                 runs == null -> notify(project, Glue.SERVICE_NO_ANSWER, NotificationType.WARNING)
                 runs.isEmpty() -> notify(project, "None of the selected tests can run from this checkout.", NotificationType.WARNING)
-                else -> runs.forEach { runTests(project, it) }
+                else -> runInTurn(project, runs)
             }
         }
     }
@@ -477,7 +556,10 @@ object PiwiCommands {
             } catch (e: ExecutionException) {
                 notify(project, "Could not run ${parts[0]}: ${e.message}", NotificationType.ERROR)
                 // No process ran, so none will end: the service hears the command's end now.
-                if (ref != null) commandEnded(project, CommandEndedParams(ref, null))
+                if (ref != null) {
+                    if (!project.isDisposed) project.getServiceIfCreated(PiwiRunSessions::class.java)?.ended(ref)
+                    commandEnded(project, CommandEndedParams(ref, null))
+                }
                 return@executeOnPooledThread
             }
             // Done once the process ended, and the service heard it: what Rerun waits for.
@@ -504,6 +586,7 @@ object PiwiCommands {
                 } else {
                     val rerun: (() -> Unit)? = if (!rerunnable) null else {
                         {
+                            if (ref != null) project.getServiceIfCreated(PiwiRunSessions::class.java)?.restarting(ref)
                             ended.thenRun { if (!project.isDisposed) run(project, cwd, command, env, ref, label, name) }
                             handler.destroyProcess()
                         }
