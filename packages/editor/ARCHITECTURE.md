@@ -592,9 +592,11 @@ without `--project` Playwright runs it whole beside a project that depends on it
 so it never runs in a second command. A project's node of a named-only project reads `(only with --project)` after its
 name (`ONLY_NAMED`). The clients start the runs of one pick one after another, each once the one before it ended
 (VS Code's `untilRunEnds`, JetBrains' `PiwiRunSessions.untilEnded`): runs in one folder share its output folder and its
-web server. A run of locations a client names without projects (Run this spec, the test at the cursor, an agent's
-`run_start`) takes the same rule from the listing (`namedProjectsAt`): when every listed test there runs only with
-`--project`, the command names their projects; a spec not listed yet runs without it.
+web server. A run a client names without projects (Run this spec, the test at the cursor, a failure's run by its test
+id, a saved selection, an agent's `run_start`) takes the rule from the listing (`namedProjectsFor`, `namedProjectsAt`),
+on the locations its filters name: with a test there that runs only with `--project`, the command names its projects
+and the other tests' default ones, as one command names one set for all. A spec the listing has not seen is listed
+first (`TestListings.settled`, `LIST_FIRST_WAIT_MS` at most); a config never listed names none.
 
 A node holding one the client excludes runs by its children's filters; a node that is not `runnable` runs nothing.
 Every location is written by `locationArg`, from the config's folder as the file system spells it: its whole path,

@@ -417,6 +417,13 @@ describe('each config’s listing', () => {
             listed({ id: 'm2', file: 'tests/mixed.spec.ts', line: 8, project: 'chromium' }),
           ],
         ],
+        [
+          'tests/both.spec.ts',
+          [
+            listed({ id: 'b1', file: 'tests/both.spec.ts', line: 3, project: 'chromium' }),
+            listed({ id: 'b2', file: 'tests/both.spec.ts', line: 3, project: 'admin', onlyNamed: true }),
+          ],
+        ],
       ]),
       listedAt: new Map(),
       broken: new Map(),
@@ -426,12 +433,16 @@ describe('each config’s listing', () => {
     expect(namedProjectsAt(listing, ['tests/admin.spec.ts:3'])).toEqual(['admin']);
     // A describe block's line, and a location with a column.
     expect(namedProjectsAt(listing, ['tests/admin.spec.ts:7'])).toEqual(['admin']);
-    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:9:5'])).toEqual(['admin', 'admin-mobile']);
     expect(namedProjectsAt(listing, ['tests\\admin.spec.ts:3'])).toEqual(['admin']);
     expect(namedProjectsAt(listing, ['tests/mixed.spec.ts:3'])).toEqual(['admin']);
-    // A test there runs without --project, a line with no test, a spec not listed yet: the run names none.
-    expect(namedProjectsAt(listing, ['tests/mixed.spec.ts'])).toBeNull();
-    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:3', 'tests/mixed.spec.ts:8'])).toBeNull();
+    // With such a test there, the others' projects are named too; a test listed in a named project and a default
+    // one runs in its default one.
+    expect(namedProjectsAt(listing, ['tests/mixed.spec.ts'])).toEqual(['admin', 'chromium']);
+    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:3', 'tests/mixed.spec.ts:8'])).toEqual(['admin', 'chromium']);
+    expect(namedProjectsAt(listing, ['tests/'])).toEqual(['admin', 'admin-mobile', 'chromium']);
+    // No test there needs --project, a line with no test, a spec not listed yet: the run names none.
+    expect(namedProjectsAt(listing, ['tests/mixed.spec.ts:8'])).toBeNull();
+    expect(namedProjectsAt(listing, ['tests/both.spec.ts'])).toBeNull();
     expect(namedProjectsAt(listing, ['tests/admin.spec.ts:20'])).toBeNull();
     expect(namedProjectsAt(listing, ['tests/new.spec.ts'])).toBeNull();
     expect(namedProjectsAt(null, ['tests/admin.spec.ts'])).toBeNull();

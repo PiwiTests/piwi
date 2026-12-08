@@ -474,6 +474,8 @@ import {
 const REFRESH_MS = 5 * 60_000;
 /** How long Playwright may take to list a config's tests. */
 const LIST_TIMEOUT_MS = 120_000;
+/** How long a run waits for the listing of a spec the config's listing has not seen yet. */
+const LIST_FIRST_WAIT_MS = 15_000;
 /** The most output kept from a listing. */
 const LIST_MAX_OUTPUT = 64 * 1024 * 1024;
 /** The wait after a listing ends before the tree it changed is pushed, so listings that end together push once. */
@@ -4653,19 +4655,27 @@ export function startServer(connection: Connection, options: ServerOptions = {})
 
   /**
    * The Playwright arguments that run the tests `params` names: by location, each as Playwright's file filter reads it
-   * (`locationArg`), else by id from the instance.
+   * (`locationArg`), else by id from the instance. `locations`: the locations the arguments filter by, relative to the
+   * config's folder; none when the instance's own filters run.
    */
-  const testArgs = async (context: PiwiContext, params: RunTestsArgs): Promise<string[] | null> => {
-    if (params.all === true) return [];
+  const testArgs = async (
+    context: PiwiContext,
+    params: RunTestsArgs,
+  ): Promise<{ args: string[]; locations: string[] } | null> => {
+    if (params.all === true) return { args: [], locations: [] };
     if (Array.isArray(params.locations) && params.locations.length) {
       if (!params.locations.every((l) => specLocation(context, l))) return null;
-      return params.locations.map((l) => locationArg(commandFolder(context), l));
+      return {
+        args: params.locations.map((l) => locationArg(commandFolder(context), l)),
+        locations: params.locations,
+      };
     }
     if (!context.client || !context.project || !params.testIds?.length) return null;
     const answer = await context.client.runArgs(context.project.id, params.testIds);
     const own = ownTestFilters(context, answer.tests);
     if (own) return own;
-    return Array.isArray(answer.args) && answer.args.length ? answer.args : playwrightArgsOf(answer.command);
+    const args = Array.isArray(answer.args) && answer.args.length ? answer.args : playwrightArgsOf(answer.command);
+    return args && { args, locations: [] };
   };
 
   /**
@@ -4674,18 +4684,46 @@ export function startServer(connection: Connection, options: ServerOptions = {})
    * would make too long a command, a spec the checkout does not hold left out. Null when none is left, or the specs
    * alone are too long: the run then takes the instance's own filters.
    */
-  const ownTestFilters = (context: PiwiContext, tests: RunArgsAnswer['tests']): string[] | null => {
+  const ownTestFilters = (
+    context: PiwiContext,
+    tests: RunArgsAnswer['tests'],
+  ): { args: string[]; locations: string[] } | null => {
     const held = tests.filter((t) => specLocation(context, t.filePath));
     if (!held.length) return null;
-    const written = (locations: string[]) => {
-      const args = [...new Set(locations)].map((l) => locationArg(commandFolder(context), l));
+    const written = (all: string[]) => {
+      const locations = [...new Set(all)];
+      const args = locations.map((l) => locationArg(commandFolder(context), l));
       // Each filter quoted, and a space.
-      return args.reduce((chars, arg) => chars + arg.length + 3, 0) <= MAX_TEST_FILTER_CHARS ? args : null;
+      return args.reduce((chars, arg) => chars + arg.length + 3, 0) <= MAX_TEST_FILTER_CHARS
+        ? { args, locations }
+        : null;
     };
     return (
       written(held.map((t) => (t.line ? `${t.filePath}:${t.line}` : t.filePath))) ??
       written(held.map((t) => t.filePath))
     );
+  };
+
+  /**
+   * The projects a run of `locations` names with `--project` (`namedProjectsAt`), none when no test there needs it. A
+   * config the Testing view listed lists a spec it has not seen yet first (one just created), `LIST_FIRST_WAIT_MS` at
+   * most; a config never listed names none.
+   */
+  const namedProjectsFor = async (context: PiwiContext, locations: readonly string[]): Promise<string[]> => {
+    if (!locations.length || !testListings.listed(context.root)) return [];
+    const listing = () => testListings.state(context.root)?.listing ?? null;
+    const seen = listing();
+    const unseen = [
+      ...new Set(locations.filter((l) => !l.endsWith('/')).map((l) => locationSpec(l.replace(/\\/g, '/')))),
+    ].filter((spec) => !seen?.specs.has(spec) && !seen?.broken.has(spec) && !seen?.listedAt.has(spec));
+    if (unseen.length) {
+      testListings.listSpecs(context.root, unseen);
+      await Promise.race([
+        testListings.settled(context.root),
+        new Promise((resolve) => setTimeout(resolve, LIST_FIRST_WAIT_MS).unref()),
+      ]);
+    }
+    return namedProjectsAt(listing(), locations) ?? [];
   };
 
   /** The commands that run each test several times, by ref: what their end says when their run reaches no instance. */
@@ -4942,17 +4980,18 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     if (params.debug) return debugRunArgs(context, params, settings);
     if (!context) return null;
     const repeat = params.repeat ?? null;
-    const named = await testArgs(context, params);
+    const filtered = await testArgs(context, params);
+    const named = filtered?.args ?? null;
     // The projects and the titles the tests run in and by, as Playwright's options.
     const option = (name: string, value: unknown) => (typeof value === 'string' && value ? [name, value] : []);
     // An unnamed project is `--project=`, which Playwright reads as the projects with no name.
     const project = (name: unknown) => (name === '' ? ['--project='] : option('--project', name));
-    // Locations named without their projects (Run this spec, the test at the cursor, an agent's run) run in the
-    // projects the tree would name for them: those that run only when `--project` names them, when no other test is there.
+    // Tests named without their projects (Run this spec, the test at the cursor, a failure's run, an agent's run) name
+    // the projects of those that run only when `--project` names them (`namedProjectsAt`).
     const projects = Array.isArray(params.projects)
       ? params.projects
-      : params.locations?.length
-        ? (namedProjectsAt(testListings.state(context.root)?.listing ?? null, params.locations) ?? [])
+      : filtered
+        ? await namedProjectsFor(context, filtered.locations)
         : [];
     const tests = named && [
       ...named,
@@ -5161,7 +5200,12 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         ? await context.client.runArgs(context.project.id, [...selection.tests]).catch(() => null)
         : null;
     const own = context && answer ? ownTestFilters(context, answer.tests) : null;
-    const selected = own ?? (selection ? playwrightArgsOf(selection.command) : null);
+    const projects = context && own ? await namedProjectsFor(context, own.locations) : [];
+    const selected = own
+      ? [...own.args, ...projects.flatMap((p) => (p === '' ? ['--project='] : ['--project', p]))]
+      : selection
+        ? playwrightArgsOf(selection.command)
+        : null;
     if (!context || !selected?.length || !playwrightTestCommand(selected)) return null;
     const settings = await runSettingsFor(context);
     if (settings === null) return null;

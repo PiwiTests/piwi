@@ -294,7 +294,7 @@ reference.
   quick pick and runs the one chosen.
 
 **Re-run the failing tests** (`piwi.rerunFailing`) runs `FailuresResult.rerun`, one run per Playwright config, or one
-config's alone from its node (`failingRuns`), each started once the task before it ended (`untilRunEnds`). **Run with Piwi** runs `failureRunArgs`. Both name the failure's config
+config's alone from its node (`failingRuns`), each started once the task before it ended (`untilRunEnds`), under a notification whose Cancel starts no more. **Run with Piwi** runs `failureRunArgs`. Both name the failure's config
 (`root`). **Debug with Piwi** (`piwi.debugFailure`, on a failure whose `contextValue` says `debug`) runs the run the
 service built for it (`WorkspaceFailure.debug`) once every file is saved, quietly (the service says why it refuses a
 debug run); so does **Debug with Piwi** among a test's actions (`TestAction.kind` `debug`). **Verify ×3 with Piwi**

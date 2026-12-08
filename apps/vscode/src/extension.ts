@@ -1173,8 +1173,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
     // A task that ended before its process started (its terminal closed first) ends its command all the same.
     vscode.tasks.onDidEndTask((e) => {
       const ref = taskRef(e.execution);
+      if (ref) runEnded(ref);
       if (!ref || !pendingStarts.delete(ref)) return;
-      runEnded(ref);
       explorer?.taskEnded(ref, null);
       void lc.sendNotification(COMMAND_ENDED_NOTIFICATION, { ref, exitCode: null } satisfies CommandEndedParams);
     }),
@@ -1803,11 +1803,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
         void vscode.window.showInformationMessage('Piwi: no failing test to re-run.');
         return;
       }
-      // One run after another: runs in one folder share its output folder and its web server.
-      for (const args of runs) {
-        const command = await runTests(args);
-        if (command?.ref) await untilRunEnds(command.ref);
+      if (runs.length === 1) {
+        await runTests(runs[0]!);
+        return;
       }
+      // One run after another: runs in one folder share its output folder and its web server. Canceling the progress
+      // starts no more of them.
+      await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Piwi', cancellable: true },
+        async (progress, token) => {
+          const canceled = new Promise<void>((resolve) => token.onCancellationRequested(() => resolve()));
+          for (const [index, args] of runs.entries()) {
+            if (token.isCancellationRequested) return;
+            const command = await runTests(args);
+            if (!command?.ref || index === runs.length - 1) continue;
+            progress.report({ message: `run ${index + 1} of ${runs.length} running` });
+            await Promise.race([untilRunEnds(command.ref), canceled]);
+          }
+        },
+      );
     }),
     vscode.commands.registerCommand('piwi.groupFailuresBy', () => failuresView.pickGrouping()),
     // From a Playwright config's node or a run's node of the failures view, that config's baseline.
