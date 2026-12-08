@@ -105,15 +105,9 @@ interface RunEnvironmentOf {
 }
 
 /**
- * Whether two runs are of one environment lineage: the same environment, else, for two runs with none, the same label
- * ignoring case (no label being one lineage too).
+ * The runs of `run`'s environment lineage, as SQL over `test_runs`: the same environment, else, for a run with none,
+ * the same label ignoring case (no label being one lineage too).
  */
-function sameEnvironmentLineage(a: RunEnvironmentOf, b: RunEnvironmentOf): boolean {
-  if (a.environmentId != null || b.environmentId != null) return a.environmentId === b.environmentId;
-  return (a.environment ?? '').toLowerCase() === (b.environment ?? '').toLowerCase();
-}
-
-/** The runs of `run`'s environment lineage (`sameEnvironmentLineage`), as SQL over `test_runs`. */
 function environmentLineageSql(run: RunEnvironmentOf) {
   if (run.environmentId != null) return eq(testRuns.environmentId, run.environmentId);
   return and(
@@ -124,55 +118,94 @@ function environmentLineageSql(run: RunEnvironmentOf) {
   );
 }
 
+/** The runs of `run`'s branch, as SQL over `test_runs`: a run that reports no branch is a lineage of its own. */
+function branchLineageSql(run: { branch: string | null }) {
+  return run.branch == null ? isNull(testRuns.branch) : eq(testRuns.branch, run.branch);
+}
+
+/** Whether automatic markers are off for the instance: `PIWI_AUTO_MARKERS` set to exactly `false`. */
+function autoMarkersDisabled(): boolean {
+  return typeof process !== 'undefined' && process.env?.PIWI_AUTO_MARKERS === 'false';
+}
+
+/** The tooling versions a run reports, which the automatic tooling markers compare. */
+export interface RunToolingVersions {
+  playwrightVersion: string | null;
+  reporterVersion: string | null;
+}
+
+const TOOLS = [
+  { key: 'playwrightVersion', name: 'Playwright' },
+  { key: 'reporterVersion', name: 'Reporter' },
+] as const;
+
+/** The earlier runs of a lineage the tooling markers read, newest first. */
+export const TOOLING_HISTORY_RUNS = 25;
+
 /**
- * Auto-create a timeline marker when a finished run's tooling versions changed
- * from the previous run in the same environment. Conservative (only high-signal
- * changes) and idempotent (skips when an auto marker for this run already
- * exists). Gated by PIWI_AUTO_MARKERS — disabled only when explicitly "false".
+ * The tooling changes a run makes against the earlier runs of its lineage (newest first), one label per tool
+ * (`Playwright 1.49.0 → 1.50.0`): a version that differs from the latest one an earlier run reported, and that none of
+ * the earlier runs reported. A return to a version the lineage already ran is no change.
+ */
+export function toolingVersionChanges(run: RunToolingVersions, earlier: readonly RunToolingVersions[]): string[] {
+  const changes: string[] = [];
+  for (const tool of TOOLS) {
+    const current = run[tool.key];
+    const previous = earlier.find((r) => r[tool.key])?.[tool.key];
+    if (!current || !previous || previous === current) continue;
+    if (earlier.some((r) => r[tool.key] === current)) continue;
+    changes.push(`${tool.name} ${previous} → ${current}`);
+  }
+  return changes;
+}
+
+/** A run as the tooling markers read it. */
+type ToolingRun = RunToolingVersions &
+  RunEnvironmentOf & { id: number; projectId: number; startTime: Date; branch: string | null };
+
+/**
+ * The tooling changes of a stored run (`toolingVersionChanges`) against the latest `TOOLING_HISTORY_RUNS` runs of its
+ * project started before it on the same branch and environment lineage, those the `tooling-markers` use reads.
+ */
+async function storedRunToolingChanges(db: DrizzleDB, run: ToolingRun): Promise<string[]> {
+  const earlier = await db
+    .select({ playwrightVersion: testRuns.playwrightVersion, reporterVersion: testRuns.reporterVersion })
+    .from(testRuns)
+    .where(
+      and(
+        eq(testRuns.projectId, run.projectId),
+        lt(testRuns.startTime, run.startTime),
+        eligibleRunSql('tooling-markers'),
+        environmentLineageSql(run),
+        branchLineageSql(run),
+      ),
+    )
+    .orderBy(desc(testRuns.startTime))
+    .limit(TOOLING_HISTORY_RUNS);
+  return toolingVersionChanges(run, earlier);
+}
+
+/**
+ * Auto-create a timeline marker (category `config`) when a finished run's Playwright or reporter version is new to its
+ * branch and environment lineage (`storedRunToolingChanges`). Idempotent: skips a run that already has an auto marker
+ * other than its incident and environment markers. Gated by `PIWI_AUTO_MARKERS`, disabled only when exactly `false`,
+ * and by the project's `markers` capability.
  */
 export async function syncAutoMarkersForRun(db: DrizzleDB, runId: number): Promise<void> {
-  const autoDisabled = typeof process !== 'undefined' && process.env?.PIWI_AUTO_MARKERS === 'false';
-  if (autoDisabled) return;
+  if (autoMarkersDisabled()) return;
 
   const runRows = await db.select().from(testRuns).where(eq(testRuns.id, runId));
   const run = runRows[0];
-  if (!run) return;
+  if (!run || !isEligibleRun(run, 'tooling-markers')) return;
+  if (await isPassiveCapabilityDeclined(db, run.projectId, 'markers')) return;
 
-  // Don't duplicate an auto marker for this run. The run's incident marker is
-  // a different event and does not count.
   const alreadyMarked = await db
     .select({ id: markers.id })
     .from(markers)
-    .where(
-      and(
-        eq(markers.runId, runId),
-        eq(markers.source, 'auto'),
-        ne(markers.category, 'incident'),
-        or(isNull(markers.description), notLike(markers.description, `${ENVIRONMENT_MARKER_PREFIX}%`)),
-      ),
-    );
+    .where(and(eq(markers.runId, runId), eq(markers.source, 'auto'), toolingMarkerSql()));
   if (alreadyMarked.length > 0) return;
 
-  // Previous runs of this project, most recent first. Filter to the same
-  // environment lineage in JS so environment lineages stay independent.
-  const candidates = await db
-    .select()
-    .from(testRuns)
-    .where(
-      and(eq(testRuns.projectId, run.projectId), lt(testRuns.startTime, run.startTime), notPrivateRun(testRuns.origin)),
-    )
-    .orderBy(desc(testRuns.startTime))
-    .limit(25);
-  const prev = candidates.find((c) => sameEnvironmentLineage(c, run));
-  if (!prev) return;
-
-  const changes: string[] = [];
-  if (prev.playwrightVersion && run.playwrightVersion && prev.playwrightVersion !== run.playwrightVersion) {
-    changes.push(`Playwright ${prev.playwrightVersion} → ${run.playwrightVersion}`);
-  }
-  if (prev.reporterVersion && run.reporterVersion && prev.reporterVersion !== run.reporterVersion) {
-    changes.push(`Reporter ${prev.reporterVersion} → ${run.reporterVersion}`);
-  }
+  const changes = await storedRunToolingChanges(db, run);
   if (changes.length === 0) return;
 
   await db.insert(markers).values({
@@ -187,15 +220,23 @@ export async function syncAutoMarkersForRun(db: DrizzleDB, runId: number): Promi
   });
 }
 
+/** Among a run's auto markers, those of tooling changes: neither its incident marker nor an environment change's. */
+function toolingMarkerSql() {
+  return and(
+    ne(markers.category, 'incident'),
+    or(isNull(markers.description), notLike(markers.description, `${ENVIRONMENT_MARKER_PREFIX}%`)),
+  );
+}
+
 /**
  * Auto-create one timeline marker per kind of environment that changed between a finished run and the previous
- * eligible run on the same branch and environment lineage (`sameEnvironmentLineage`): its runner or browser (category `infra`), or a server under
- * test (`config`), labeled with the fields that changed. A kind either run did not record is no change, so a change
- * is marked once, on the run where it appeared. Idempotent per run and kind; gated by `PIWI_AUTO_MARKERS` like
- * `syncAutoMarkersForRun`, and by the project's `markers` capability.
+ * eligible run on the same branch and environment lineage (`environmentLineageSql`): its runner or browser (category
+ * `infra`), or a server under test (`config`), labeled with the fields that changed. A kind either run did not record
+ * is no change, so a change is marked once, on the run where it appeared. Idempotent per run and kind; gated by
+ * `PIWI_AUTO_MARKERS` like `syncAutoMarkersForRun`, and by the project's `markers` capability.
  */
 export async function syncEnvironmentMarkersForRun(db: DrizzleDB, runId: number): Promise<void> {
-  if (typeof process !== 'undefined' && process.env?.PIWI_AUTO_MARKERS === 'false') return;
+  if (autoMarkersDisabled()) return;
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));
   if (!run || !isEligibleRun(run, 'baseline')) return;
   if (await isPassiveCapabilityDeclined(db, run.projectId, 'markers')) return;
@@ -205,7 +246,7 @@ export async function syncEnvironmentMarkersForRun(db: DrizzleDB, runId: number)
     lt(testRuns.startTime, run.startTime),
     eligibleRunSql('baseline'),
     environmentLineageSql(run),
-    run.branch == null ? isNull(testRuns.branch) : eq(testRuns.branch, run.branch),
+    branchLineageSql(run),
   ];
   const [prev] = await db
     .select({ id: testRuns.id })

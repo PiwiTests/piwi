@@ -110,7 +110,8 @@ export type RunUse =
   | 'test-management'
   | 'cluster-occurrences'
   | 'run-health'
-  | 'pass-reuse';
+  | 'pass-reuse'
+  | 'tooling-markers';
 
 export interface RunUseRule {
   /** The origins whose runs this use never reads. */
@@ -297,6 +298,16 @@ export const RUN_USES: Record<RunUse, RunUseRule> = {
   /** The runs the incident classifier judges, and the runs of other projects it compares them with. */
   'run-health': {
     excludes: [...LAB_RUN_ORIGINS, ...PRIVATE_RUN_ORIGINS],
+    excludesIncidents: false,
+    completeOnly: false,
+    excludesHistoricalImports: false,
+  },
+  /**
+   * The runs whose Playwright and reporter versions the automatic tooling markers compare. An environment incident
+   * leaves a run's tooling as it was.
+   */
+  'tooling-markers': {
+    excludes: NO_TEAM_USE,
     excludesIncidents: false,
     completeOnly: false,
     excludesHistoricalImports: false,

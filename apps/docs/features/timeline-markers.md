@@ -51,13 +51,21 @@ Reading markers is available to anyone who can read the project. Creating, editi
 
 ## Automatic markers
 
-Piwi can create markers for you when a run's tooling changes. On each finished run it compares the run against the previous run **in the same environment** (the environment its label resolved to, so `stg` and `staging` runs of Staging are one lineage) and, when the **Playwright version** or **reporter version** changed, adds an `auto` marker (category `config`) at that run's time — for example _Playwright 1.49.0 → 1.50.0_. Auto markers are labeled with a small sparkle icon and can be edited or deleted like any other.
+Piwi can create markers for you when a run's tooling changes. On each finished run it compares the run against the
+25 runs before it **on the same branch and in the same environment** (the environment its label resolved to, so `stg`
+and `staging` runs of Staging are one lineage; the runs that report no branch are one lineage too). When its
+**Playwright version** or **reporter version** differs from the latest one those runs reported and none of them
+reported it, it adds an `auto` marker (category `config`) at that run's time, for example _Playwright 1.49.0 →
+1.50.0_. Going back to a version the lineage already ran is no change, so two branches on two versions that share an
+environment, or a rollback, add no marker. Private runs, Flake Lab and probe runs, bisect steps and reproductions are
+left out. Auto markers are labeled with a small sparkle icon and can be edited or deleted like any other.
 
 When a run's [environment](./run-environment) differs from the previous run on the same branch and in the same
 environment, it gets one `auto` marker per kind of change, labeled with the fields that changed: its runner or a
 browser (category `infra`), or a server under test (category `config`). A kind either run did not record counts as no
 change, and so does a server's app version whose [build metadata](./run-environment#the-application-s-commit) alone
-changed (`2.3.0+main+1a2b3c4d` → `2.3.0+main+5e6f7a8b`); a marker names an app version without it. A project that declines the Timeline markers [capability](/operate/capabilities) gets none of these.
+changed (`2.3.0+main+1a2b3c4d` → `2.3.0+main+5e6f7a8b`); a marker names an app version without it. A project that
+declines the Timeline markers [capability](/operate/capabilities) gets neither these nor the tooling markers.
 
 A run flagged as an [environment incident](./environment-incidents) gets an `auto` marker in the `incident`
 category, linked to the run.

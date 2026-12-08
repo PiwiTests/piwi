@@ -8,8 +8,9 @@ import { migrateToLatest } from './temp-db';
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set;
 // clear it before importing the handler (which imports the barrel).
 delete process.env.PIWI_DATABASE_URL;
-const { createMarker, updateMarker, deleteMarker, listProjectMarkers, syncAutoMarkersForRun } =
+const { createMarker, updateMarker, deleteMarker, listProjectMarkers, syncAutoMarkersForRun, toolingVersionChanges } =
   await import('../../shared/handlers/markers');
+const { runOrigin } = await import('../../shared/run-eligibility');
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
 
@@ -20,8 +21,10 @@ async function seedRun(
   opts: {
     environment?: string | null;
     environmentId?: number | null;
+    branch?: string | null;
     playwrightVersion?: string;
     reporterVersion?: string;
+    metadata?: Record<string, unknown>;
     startTime: Date;
   },
 ) {
@@ -32,8 +35,11 @@ async function seedRun(
     startTime: opts.startTime,
     environment: opts.environment ?? null,
     environmentId: opts.environmentId ?? null,
+    branch: opts.branch ?? null,
     playwrightVersion: opts.playwrightVersion,
     reporterVersion: opts.reporterVersion,
+    metadata: opts.metadata ?? null,
+    origin: runOrigin(opts.metadata ?? null),
   });
 }
 
@@ -185,6 +191,74 @@ describe('syncAutoMarkersForRun', () => {
     await seedRun(2, { startTime: at(30), environment: 'qa', reporterVersion: '2.0.0' });
     await syncAutoMarkersForRun(db, 2);
     expect((await listProjectMarkers(db, 1)).markers).toHaveLength(1);
+  });
+
+  test('marks a version once on a lineage that goes back and forth between two versions', async () => {
+    const versions = ['0.6.0', '0.7.0', '0.6.0', '0.7.0', '0.6.0'];
+    for (const [i, version] of versions.entries()) {
+      await seedRun(i + 1, { startTime: at(100 - i * 10), branch: 'main', reporterVersion: version });
+      await syncAutoMarkersForRun(db, i + 1);
+    }
+    const { markers } = await listProjectMarkers(db, 1);
+    expect(markers.map((m) => [m.runId, m.label])).toEqual([[2, 'Reporter 0.6.0 → 0.7.0']]);
+  });
+
+  test('compares a run with the runs of its own branch, so branches on two versions mark nothing', async () => {
+    const runs: Array<[string | null, string]> = [
+      ['main', '1.50.0'],
+      ['feature/a', '1.49.0'],
+      ['main', '1.50.0'],
+      ['feature/a', '1.49.0'],
+      [null, '1.48.0'],
+      [null, '1.50.0'],
+      ['main', '1.51.0'],
+    ];
+    for (const [i, [branch, version]] of runs.entries()) {
+      await seedRun(i + 1, { startTime: at(100 - i * 10), branch, playwrightVersion: version });
+      await syncAutoMarkersForRun(db, i + 1);
+    }
+    const { markers } = await listProjectMarkers(db, 1);
+    expect(markers.map((m) => [m.runId, m.label])).toEqual([
+      [6, 'Playwright 1.48.0 → 1.50.0'],
+      [7, 'Playwright 1.50.0 → 1.51.0'],
+    ]);
+  });
+
+  test('leaves private runs out on both sides', async () => {
+    const request = { piwiOrigin: { kind: 'request' } };
+    await seedRun(1, { startTime: at(60), playwrightVersion: '1.50.0' });
+    await seedRun(2, { startTime: at(40), playwrightVersion: '1.51.0', metadata: request });
+    await seedRun(3, { startTime: at(20), playwrightVersion: '1.51.0' });
+    await syncAutoMarkersForRun(db, 2);
+    await syncAutoMarkersForRun(db, 3);
+    const { markers } = await listProjectMarkers(db, 1);
+    expect(markers.map((m) => [m.runId, m.label])).toEqual([[3, 'Playwright 1.50.0 → 1.51.0']]);
+  });
+
+  test('compares with the latest run that reported a version, and marks nothing for a project that declines markers', async () => {
+    await seedRun(1, { startTime: at(60), reporterVersion: '1.0.0' });
+    await seedRun(2, { startTime: at(40) });
+    await seedRun(3, { startTime: at(20), reporterVersion: '2.0.0' });
+    await db.update(schema.projects).set({ capabilities: { markers: 'declined' } });
+    await syncAutoMarkersForRun(db, 3);
+    expect((await listProjectMarkers(db, 1)).markers).toHaveLength(0);
+    await db.update(schema.projects).set({ capabilities: null });
+    await syncAutoMarkersForRun(db, 3);
+    expect((await listProjectMarkers(db, 1)).markers.map((m) => m.label)).toEqual(['Reporter 1.0.0 → 2.0.0']);
+  });
+
+  test('a version the earlier runs reported is no change, whichever came last', () => {
+    const run = (playwrightVersion: string | null, reporterVersion: string | null = null) => ({
+      playwrightVersion,
+      reporterVersion,
+    });
+    expect(toolingVersionChanges(run('1.50.0', '2.0.0'), [run('1.49.0', '1.0.0')])).toEqual([
+      'Playwright 1.49.0 → 1.50.0',
+      'Reporter 1.0.0 → 2.0.0',
+    ]);
+    expect(toolingVersionChanges(run('1.49.0'), [run('1.50.0'), run('1.49.0')])).toEqual([]);
+    expect(toolingVersionChanges(run('1.50.0'), [])).toEqual([]);
+    expect(toolingVersionChanges(run(null), [run('1.49.0')])).toEqual([]);
   });
 
   test('respects PIWI_AUTO_MARKERS=false', async () => {
