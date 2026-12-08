@@ -1162,7 +1162,6 @@ const moreMenuItems = computed(() => {
             :default-branch="defaultBranch"
             :environment-policy="!!defaultEnvironment"
             :default-environment="defaultEnvironment?.name"
-            :show-reset="false"
           >
             <!-- Read by the runs list alone: off the Runs tab it keeps its room, hidden -->
             <template v-if="keptOnlyShown" #trailing>
