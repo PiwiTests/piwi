@@ -898,22 +898,53 @@ describe('sanitizeDomSnapshot', () => {
         '<div><template shadowrootmode="open"><style>:host { </style></template>',
       );
       expect(cut(shadow, shadow.indexOf('<mi>') + 5)).toBe(
-        '<div><template shadowrootmode="open"><style>:host { x: 1 }</style><math><mi>x</math></template>',
+        '<div><template shadowrootmode="open"><style>:host { x: 1 }</style><math><mi>x</mi></math></template>',
       );
     });
 
+    test('closes a raw-text element inside an SVG or MathML integration point, where the parser reads HTML', () => {
+      const foreignObject = '<body><svg><foreignobject><div><style>.a{color:red}</style></div></foreignobject></svg>';
+      expect(cut(foreignObject, foreignObject.indexOf('color'))).toBe(
+        '<body><svg><foreignobject><div><style>.a{</style></foreignobject></svg>',
+      );
+      const mi = '<body><math><mi><style>.a{color:red}</style>x</mi></math>';
+      expect(cut(mi, mi.indexOf('color'))).toBe('<body><math><mi><style>.a{</style></mi></math>');
+      const desc = '<body><svg><desc><noscript>abc def</noscript></desc></svg>';
+      expect(cut(desc, desc.indexOf('def'))).toBe('<body><svg><desc><noscript>abc </noscript></desc></svg>');
+      const annotation = '<math><annotation-xml encoding="text/html"><xmp>abc def</xmp></annotation-xml></math>';
+      expect(cut(annotation, annotation.indexOf('def'))).toBe(
+        '<math><annotation-xml encoding="text/html"><xmp>abc </xmp></annotation-xml></math>',
+      );
+    });
+
+    test('reads an HTML tag that ends SVG content as HTML, and a cap of 0 or less as an empty cut', () => {
+      const breakout = '<body><svg><g><div>broke</div><style>.c{x:1}</style></g></svg>';
+      expect(cut(breakout, breakout.indexOf('x:1'))).toBe('<body><svg><g><div>broke</div><style>.c{</style>');
+      expect(cut('<p>x</p>', 0)).toBe('');
+      expect(cut('<p>x</p>', -5)).toBe('');
+    });
+
     test('at every position of a page, no tag is left open and every enclosing element is closed', () => {
-      const page =
+      const pages = [
         '<!DOCTYPE html>\n<html><head><title>A &amp; B</title><style>p::before { content: "<"; }</style></head>' +
-        '<body><!-- [unresolved snapshot reference] --><p class="x" data-v="a&quot;b">One &lt; two</p>' +
-        '<textarea>x &gt; y</textarea><template shadowrootmode="open"><style>b{}</style><svg><g>c</g></svg>' +
-        '<script></script></template><math><mi>z</mi></math><noscript>n</noscript></body></html>';
-      for (let cap = 0; cap < page.length; cap++) {
-        const out = cut(page, cap);
-        expect(out.lastIndexOf('<')).toBeLessThanOrEqual(out.lastIndexOf('>'));
-        for (const tag of ['style', 'title', 'textarea', 'noscript', 'script', 'template', 'svg', 'math']) {
-          const opened = out.split(new RegExp(`<${tag}[\\s>]`)).length;
-          expect(out.split(`</${tag}>`).length, `<${tag}> cut at ${cap}`).toBe(opened);
+          '<body><!-- [unresolved snapshot reference] --><p class="x" data-v="a&quot;b">One &lt; two</p>' +
+          '<textarea>x &gt; y</textarea><template shadowrootmode="open"><style>b{}</style><svg><g>c</g></svg>' +
+          '<script></script></template><math><mi>z</mi></math><noscript>n</noscript></body></html>',
+        '<body><svg><foreignobject><div><style>.a{color:red}</style><p>t</p></div></foreignobject><g>q</g></svg></body>',
+        '<body><math><mi><style>.a{color:red}</style>x</mi><mo>+</mo></math><p>after</p></body>',
+        '<body><svg><foreignobject><textarea>abc</textarea><iframe>i f</iframe></foreignobject></svg></body>',
+        '<body><svg><desc><noscript>abc def</noscript></desc><title><title>in</title>x</title></svg></body>',
+        '<math><annotation-xml encoding="text/html"><xmp>a b</xmp></annotation-xml></math>',
+      ];
+      const tags = ['style', 'title', 'textarea', 'noscript', 'iframe', 'xmp', 'script', 'template', 'svg', 'math'];
+      for (const page of pages) {
+        for (let cap = 0; cap < page.length; cap++) {
+          const out = cut(page, cap);
+          expect(out.lastIndexOf('<')).toBeLessThanOrEqual(out.lastIndexOf('>'));
+          for (const tag of [...tags, 'foreignobject', 'desc', 'mi', 'annotation-xml']) {
+            const opened = out.split(new RegExp(`<${tag}[\\s>]`)).length;
+            expect(out.split(`</${tag}>`).length, `<${tag}> cut at ${cap} of ${page}`).toBe(opened);
+          }
         }
       }
     });
