@@ -199,7 +199,7 @@ import {
 } from './recorder/page-candidates.js';
 import { listWithReporter, readProjectOptions, type ProjectOptions } from './recorder/project-options.js';
 import { LIST_TESTS_ENV } from './recorder/use-reporter.js';
-import { onlyNamedIds, TestListings, type ListedTest, type ListRunner } from './test-listing.js';
+import { namedProjectsAt, onlyNamedIds, TestListings, type ListedTest, type ListRunner } from './test-listing.js';
 import {
   configTree,
   locationArg,
@@ -4947,9 +4947,16 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     const option = (name: string, value: unknown) => (typeof value === 'string' && value ? [name, value] : []);
     // An unnamed project is `--project=`, which Playwright reads as the projects with no name.
     const project = (name: unknown) => (name === '' ? ['--project='] : option('--project', name));
+    // Locations named without their projects (Run this spec, the test at the cursor, an agent's run) run in the
+    // projects the tree would name for them: those that run only when `--project` names them, when no other test is there.
+    const projects = Array.isArray(params.projects)
+      ? params.projects
+      : params.locations?.length
+        ? (namedProjectsAt(testListings.state(context.root)?.listing ?? null, params.locations) ?? [])
+        : [];
     const tests = named && [
       ...named,
-      ...(Array.isArray(params.projects) ? params.projects.flatMap(project) : []),
+      ...projects.flatMap(project),
       ...option('--grep', params.grep),
       ...option('--grep-invert', params.grepInvert),
     ];

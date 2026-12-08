@@ -232,6 +232,27 @@ export function onlyNamedIds(listing: ConfigListing | null): Set<string> {
   return ids;
 }
 
+/**
+ * The projects a run of `locations` (specs, or `spec:line` of a test or a describe block, relative to the config's
+ * folder) names with `--project`, as the Testing view's tree runs them: those of the listed tests there when each runs
+ * only when `--project` names it (`ListedTest.onlyNamed`). Null when a test there runs without it, or when a location
+ * holds no listed test (a spec not listed yet): the run then goes without `--project`.
+ */
+export function namedProjectsAt(listing: ConfigListing | null, locations: readonly string[]): string[] | null {
+  if (!listing || !locations.length) return null;
+  const projects = new Set<string>();
+  for (const location of locations) {
+    const [, file = location, line] = /^(.*?)(?::(\d+))?(?::\d+)?$/.exec(location.replace(/\\/g, '/')) ?? [];
+    const at = line === undefined ? null : Number(line);
+    const tests = (listing.specs.get(file) ?? []).filter(
+      (t) => at === null || t.line === at || t.suites.some((s) => s.line === at),
+    );
+    if (!tests.length || tests.some((t) => !t.onlyNamed)) return null;
+    for (const t of tests) projects.add(t.project);
+  }
+  return [...projects];
+}
+
 interface Kept extends ListingState {
   configFile: string;
   /** The config's fingerprint when its last whole listing started. */
