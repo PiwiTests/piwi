@@ -770,7 +770,7 @@ const setting: LiveQuestion[] = [
     topic: 'setting',
     question: 'Where do I set what a CI minute costs us?',
     tools: SETTING_TOOLS,
-    facts: [docs('features/quality-reports', 'Cost of a CI minute')],
+    facts: [docs('features/slow-tests', 'Cost of a CI minute')],
     blocks: ['guide'],
     anchors: ['ci-minute-cost'],
   },

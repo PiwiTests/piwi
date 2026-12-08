@@ -47,18 +47,18 @@ describe('durationStats', () => {
     expect(durationStats([null, undefined, null])).toBeNull();
   });
 
-  test('computes avg and p90 for a plain list', () => {
-    expect(durationStats([10, 20, 30, 40, 50])).toEqual({ avg: 30, p90: 50 });
+  test('computes avg, p90 and p95 for a plain list', () => {
+    expect(durationStats([10, 20, 30, 40, 50])).toEqual({ avg: 30, p90: 50, p95: 50 });
   });
 
   test('filters out null/undefined before computing', () => {
     // valid = [30, 10, 20] -> avg 20, sorted [10,20,30], p90 -> 30
-    expect(durationStats([30, null, 10, undefined, 20])).toEqual({ avg: 20, p90: 30 });
+    expect(durationStats([30, null, 10, undefined, 20])).toEqual({ avg: 20, p90: 30, p95: 30 });
   });
 
   test('rounds the average to the nearest integer', () => {
     // valid = [10, 15] -> avg round(12.5) = 13, p90 -> 15
-    expect(durationStats([10, 15])).toEqual({ avg: 13, p90: 15 });
+    expect(durationStats([10, 15])).toEqual({ avg: 13, p90: 15, p95: 15 });
   });
 });
 
