@@ -214,8 +214,12 @@ function environmentKeyOf(run: { environment?: string | null; environmentKey?: s
   return environmentForLabel(run.environment)?.key ?? null;
 }
 
-/** A run's environment as the runs list shows it: its environment's name, else its label. */
-function environmentNameOf(run: { environment?: string | null }): string | null {
+/**
+ * A run's environment as the runs list shows it: its environment's name, else its label. The name the run was read
+ * with comes first, so the server renders the list as the browser does.
+ */
+function environmentNameOf(run: { environment?: string | null; environmentName?: string | null }): string | null {
+  if (run.environmentName !== undefined) return run.environmentName ?? run.environment ?? null;
   return environmentForLabel(run.environment)?.name ?? run.environment ?? null;
 }
 
@@ -1162,7 +1166,6 @@ const moreMenuItems = computed(() => {
             :default-branch="defaultBranch"
             :environment-policy="!!defaultEnvironment"
             :default-environment="defaultEnvironment?.name"
-            :show-reset="false"
           >
             <!-- Read by the runs list alone: off the Runs tab it keeps its room, hidden -->
             <template v-if="keptOnlyShown" #trailing>

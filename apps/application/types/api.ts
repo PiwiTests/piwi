@@ -591,6 +591,8 @@ export interface TestRunSummary {
   environment?: string | null;
   /** The key of the environment `environment` resolves to; null for none. Set on a project's run lists. */
   environmentKey?: string | null;
+  /** The name of the environment `environment` resolves to; null for none. Set on a project's run lists. */
+  environmentName?: string | null;
   branch?: string | null;
   label?: string | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

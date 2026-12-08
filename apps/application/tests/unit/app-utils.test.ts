@@ -38,6 +38,12 @@ describe('formatBytes', () => {
     expect(formatBytes(undefined)).toBe('0 B');
   });
 
+  test('prints bytes as a whole number', () => {
+    expect(formatBytes(27)).toBe('27 B');
+    expect(formatBytes(512)).toBe('512 B');
+    expect(formatBytes(1023)).toBe('1023 B');
+  });
+
   test('scales into KB/MB with two decimals', () => {
     expect(formatBytes(1024)).toBe('1.00 KB');
     expect(formatBytes(1536)).toBe('1.50 KB');

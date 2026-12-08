@@ -78,7 +78,7 @@ import {
   namedProjectEnvironment,
   type DefaultEnvironment,
 } from './default-environment';
-import { environmentScopeSql, runEnvironmentKeySql } from './environment-scope';
+import { environmentScopeSql, runEnvironmentKeySql, runEnvironmentNameSql } from './environment-scope';
 import { eligibleRunSql, notPrivateRun } from '../run-eligibility';
 import { mineFlag, ownRunColumn, ownRunSql, type RunViewer } from '../own-runs';
 import { finalAttemptsOfRuns, isPassedOrFailedStatus, isFailedStatus, ranTest } from '../utils/test-counts';
@@ -86,7 +86,7 @@ import { flakyRate, passRate } from '../utils/pass-rate';
 import { finalAttemptSql, recentFlakySql, testCaseAggregates } from './test-case-aggregates';
 import { getHoldingVerifiedFixes } from './flake-verified';
 import { fixmeSkipPredicate } from '../utils/skip-kind';
-import { latestRunDurationSql, latestRunStatusSql } from './latest-run-status';
+import { latestRunDurationSql, latestRunOutcomeSql, latestRunStatusSql } from './latest-run-status';
 import { clusterIssueChips } from './known-issues';
 import { executionBrowserKey } from './execution-browser';
 import { projectHealth } from '../project-health';
@@ -382,6 +382,7 @@ const RUN_SUMMARY_COLUMNS = {
   shardsFinished: testRuns.shardsFinished,
   environment: testRuns.environment,
   environmentKey: runEnvironmentKeySql(),
+  environmentName: runEnvironmentNameSql(),
   branch: testRuns.branch,
   label: testRuns.label,
   instanceId: testRuns.instanceId,
@@ -1528,8 +1529,7 @@ export async function getProjectTestCases(db: DrizzleDB, projectId: number, opti
   const lastDuration = latestRunDurationSql(realExecution);
   const category = sql<string>`CASE
       WHEN ${recentFlaky} > 0 THEN 'flaky'
-      WHEN ${lastStatus} IN ('timedOut', 'timedout') THEN 'failed'
-      ELSE COALESCE(${lastStatus}, 'never-run')
+      ELSE COALESCE(${latestRunOutcomeSql(realExecution)}, 'never-run')
     END`;
 
   const conditions = [eq(testCases.projectId, projectId)];
@@ -1574,8 +1574,10 @@ export async function getProjectTestCases(db: DrizzleDB, projectId: number, opti
 
   // Every predicate above is per-case (correlated on testCases.id only), so the
   // total is a plain count over test_cases — no join or grouping needed.
-  const countRows: any[] = await db.select({ total: count() }).from(testCases).where(where);
-  const total = Number(countRows[0]?.total ?? 0);
+  const countMatching = async () => {
+    const countRows: any[] = await db.select({ total: count() }).from(testCases).where(where);
+    return Number(countRows[0]?.total ?? 0);
+  };
 
   // Where the test sits in its file, as its latest execution reported it.
   const line = latestExecutionColumn(projectId, testRunsCases.line);
@@ -1597,18 +1599,24 @@ export async function getProjectTestCases(db: DrizzleDB, projectId: number, opti
 
   // A sort on the test cases' own columns picks the page first, so only the
   // executions of that page's tests are aggregated; a sort on an aggregate
-  // needs every test's.
+  // needs every test's. Picking the page counts the matching tests too, so the
+  // filter is evaluated once; an empty page that may hide matching tests (past
+  // the last one, or of no size) counts them on its own.
   let pageIds: number[] | null = null;
+  let total: number;
   if (sort === 'file' || sort === 'title') {
-    const page: Array<{ id: number }> = await db
-      .select({ id: testCases.id })
+    const page: Array<{ id: number; total: number }> = await db
+      .select({ id: testCases.id, total: sql<number>`COUNT(*) OVER ()`.mapWith(Number) })
       .from(testCases)
       .where(where)
       .orderBy(...orderBy)
       .limit(limit)
       .offset(offset);
     pageIds = page.map((r) => r.id);
+    total = page[0]?.total ?? (offset > 0 || limit < 1 ? await countMatching() : 0);
     if (pageIds.length === 0) return { items: [], total, limit, offset };
+  } else {
+    total = await countMatching();
   }
 
   const rows: any[] = await db

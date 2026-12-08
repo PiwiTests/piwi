@@ -35,8 +35,6 @@ const props = withDefaults(
     modelValue: FilterBarState;
     availableEnvironments: Array<string | EnvironmentFilterItem>;
     availableBranches: string[];
-    /** Hide the built-in reset button when the caller supplies its own via #trailing. */
-    showReset?: boolean;
     /** Offer the branch policy (default branch or every branch) for when no branch is picked. */
     branchPolicy?: boolean;
     /** The default branch the policy names; none where each project reads its own. */
@@ -55,7 +53,6 @@ const props = withDefaults(
     environmentPolicyAttrs?: Record<string, string>;
   }>(),
   {
-    showReset: true,
     branchPolicy: false,
     defaultBranch: null,
     branchPolicyHelp: undefined,
@@ -115,25 +112,6 @@ const branchPolicyOptions = computed(() =>
       }
     : null,
 );
-
-const hasActiveFilters = computed(
-  () =>
-    props.modelValue.environments.length > 0 ||
-    props.modelValue.branches.length > 0 ||
-    !props.modelValue.fullRunsOnly ||
-    (props.branchPolicy && !!props.modelValue.allBranches) ||
-    (props.environmentPolicy && !!props.modelValue.allEnvironments),
-);
-
-function reset() {
-  emit('update:modelValue', {
-    environments: [],
-    allEnvironments: false,
-    branches: [],
-    fullRunsOnly: true,
-    allBranches: false,
-  });
-}
 </script>
 
 <template>
@@ -174,16 +152,5 @@ function reset() {
     </label>
 
     <slot name="trailing" />
-
-    <UButton
-      v-if="showReset && hasActiveFilters"
-      variant="ghost"
-      size="sm"
-      color="neutral"
-      icon="i-lucide-x"
-      @click="reset"
-    >
-      Reset
-    </UButton>
   </div>
 </template>

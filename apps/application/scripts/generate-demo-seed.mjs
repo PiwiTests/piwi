@@ -2444,6 +2444,8 @@ function setRequestDuration(nr, ms) {
  * the way the reporter stores attempts: the failed attempt becomes its own row,
  * running the same steps at half the pace up to the call its error names, which
  * waits out the timeout the error gives, and the retry starts once it is over.
+ * The failing step is the one at the error's `file:line`; an error that names
+ * no step of the execution is a seed bug and throws.
  * The failed attempt makes the retry's `requests` the steps it reached make, at
  * half the pace. For each of `requests`, `failedMs` gives its duration on the
  * failed attempt, `lateMs` how long after the failing call gave up it answers
@@ -2458,8 +2460,12 @@ function splitFlakyExecution(
   const timeoutMs = Number(/Timeout:?\s+(\d+)ms/.exec(error)?.[1] ?? 0);
   const halved = (ms) => row.started_at + Math.round((ms - row.started_at) / 2);
   const failingAt = /at (\S+:\d+):\d+\s*$/.exec(error)?.[1];
-  const found = row.steps.findIndex((step) => fileLineOf(step.location) === failingAt);
-  const stop = found >= 0 ? found : row.steps.length - 1;
+  const stop = row.steps.findIndex((step) => fileLineOf(step.location) === failingAt);
+  if (stop < 0) {
+    throw new Error(
+      `Flaky execution ${row.id}: no step of its model runs the call its error names (${failingAt ?? 'no location'})`,
+    );
+  }
   const failing = row.steps[stop];
   const failingStart = failing ? halved(failing.startTime) : row.started_at;
   const failingDuration = failing ? Math.max(Math.round(failing.duration / 2), timeoutMs) : timeoutMs;

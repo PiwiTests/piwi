@@ -202,7 +202,6 @@ const activeSummary = computed(() => {
           :default-environment="defaultEnvironment"
           environment-policy-help="analytics.environment-policy"
           :environment-policy-attrs="ENVIRONMENT_POLICY_ATTRS"
-          :show-reset="false"
         >
           <template #leading>
             <USelectMenu
