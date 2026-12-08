@@ -458,11 +458,29 @@ describe('which tests are flaky', () => {
 
 describe('why a quarantined test failed', () => {
   test('still offers ways to fix, without quarantining it again', async () => {
-    const answer = await ask('Why did this test fail?', `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
-    expectSound(answer, `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`);
-    const ways = only(answer, 'options')[0]!.options.map((o) => o.id);
-    expect(ways).not.toContain('quarantine');
-    expect(ways.length).toBeGreaterThanOrEqual(2);
+    const route = `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}`;
+    const execution = (await handleDemoRequest(`/api${route}`, 'GET')) as {
+      testCaseId: number;
+      testRun: { projectId: number };
+    };
+    const quarantinePath = `/api/projects/${execution.testRun.projectId}/quarantine`;
+    const { created } = (await handleDemoRequest(
+      quarantinePath,
+      'POST',
+      { testCaseId: execution.testCaseId },
+      undefined,
+      null,
+    )) as { created: boolean };
+    try {
+      const answer = await ask('Why did this test fail?', route);
+      expectSound(answer, route);
+      const ways = only(answer, 'options')[0]!.options.map((o) => o.id);
+      expect(ways).not.toContain('quarantine');
+      expect(ways.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      if (created)
+        await handleDemoRequest(`${quarantinePath}/${execution.testCaseId}`, 'DELETE', undefined, undefined, null);
+    }
   });
 });
 
