@@ -9,16 +9,17 @@
   clusterMergeSuggestions,
   projectIntegrations,
 } from '../../server/database/schema';
-import { eq, and, desc, gte, sql, inArray, notInArray, or, isNull, lte, type SQL } from 'drizzle-orm';
+import { eq, and, asc, desc, gte, sql, inArray, notInArray, or, isNull, lte, type SQL } from 'drizzle-orm';
 import { makeTimeBuckets } from './analytics/common';
 import { isLabRun } from './probes';
 import { splitSuitePath } from '../utils/suites';
+import { FAILED_STATUS_KEYS } from '../utils/test-counts';
 
 import type { DrizzleDB } from './db';
 import type { HandbackActor } from '../handback-outcomes';
 import type { ClusterLatestHeadline, OpenFailureCluster, OccurrenceSeriesPoint } from '../../types/api';
 import { appendedTriageNote, splitFailureCluster } from './failure-cluster-ops';
-import { runStartSql } from './run-order';
+import { runStartSql, startedAfterRun } from './run-order';
 import { clusterIssueChips, clusterIssueFilings, clusterKnownIssues } from './known-issues';
 import { readRunIncident } from '../run-incident';
 import {
@@ -60,6 +61,7 @@ import { mayHaveFlakeSuspects } from './flake-profile';
 import { isCapabilityHidden, isPassiveCapabilityDeclined } from './capabilities';
 import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { readStepsOf } from '../../server/utils/execution-steps';
+import { resolveRunBranch } from '../../server/utils/run-branch';
 import type { LocatorHealingResult } from '#shared/locator-healing.types';
 import {
   patchApplies,
@@ -378,6 +380,53 @@ export async function clusterFailureGoesOn(
   return goesOnFromStateRuns(stateRunIds, cluster.lastSeenRunId);
 }
 
+/**
+ * The run a cluster's fix regressed in: the first run, by start time, that started after the run the fix landed in and
+ * failed the cluster again where fix verification counts a regression (a run it reads, on the fix's branch or the
+ * default branch, `classifyFailingRun`). Null when the fix's run or every such run is gone.
+ */
+async function clusterRegressedSinceRunId(
+  db: DrizzleDB,
+  cluster: { id: number; projectId: number; fixLandedRunId: number },
+): Promise<number | null> {
+  const [fixRun] = await db
+    .select({ branch: testRuns.branch, metadata: testRuns.metadata })
+    .from(testRuns)
+    .where(eq(testRuns.id, cluster.fixLandedRunId));
+  if (!fixRun) return null;
+  const fixBranch = (fixRun.branch ?? resolveRunBranch(fixRun.metadata))?.trim() || null;
+  const defaultBranch = await projectDefaultBranch(db, cluster.projectId);
+  const [first] = await db
+    .select({ id: testRuns.id })
+    .from(testRuns)
+    .where(
+      and(
+        eq(testRuns.projectId, cluster.projectId),
+        inArray(
+          testRuns.id,
+          db
+            .select({ runId: testRunsCases.testRunId })
+            .from(testRunsCases)
+            .where(
+              and(
+                eq(testRunsCases.failureClusterId, cluster.id),
+                inArray(testRunsCases.status, [...FAILED_STATUS_KEYS]),
+              ),
+            ),
+        ),
+        startedAfterRun(cluster.fixLandedRunId),
+        eligibleRunSql('fix-verification'),
+        or(
+          fixBranch ? eq(testRuns.branch, fixBranch) : sql`coalesce(${testRuns.branch}, '') = ''`,
+          eq(testRuns.branch, defaultBranch),
+        ),
+      ),
+    )
+    .orderBy(asc(testRuns.startTime), asc(testRuns.id))
+    .limit(1);
+  return first?.id ?? null;
+}
+
 /** Affected tests the cluster detail payload lists; `affectedTests` carries the full count. */
 export const CLUSTER_DETAIL_TESTS_LIMIT = 50;
 
@@ -554,6 +603,11 @@ export async function getFailureCluster(
     fixLandedAt: cluster.fixLandedAt,
   });
 
+  const regressedSinceRunId =
+    cluster.fixVerification === 'regressed' && cluster.fixLandedRunId != null
+      ? await clusterRegressedSinceRunId(db, { ...cluster, fixLandedRunId: cluster.fixLandedRunId })
+      : null;
+
   const clusterState: ClusterState = computeClusterState(
     {
       status: cluster.status ?? 'open',
@@ -568,6 +622,7 @@ export async function getFailureCluster(
       triageNote: cluster.triageNote ?? null,
       snoozedUntil: cluster.snoozedUntil ?? null,
       snoozeMode: cluster.snoozeMode ?? null,
+      regressedSinceRunId,
       affectedTests: Number(countRow?.affectedTests ?? 0),
       quarantinedTests: quarantinedCount,
       knownIssue: reconcileKnownIssue,

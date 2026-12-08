@@ -15,6 +15,12 @@ export function startedBeforeRun(runId: number): SQL {
   return sql`(${testRuns.startTime} < ${start} or (${testRuns.startTime} = ${start} and ${testRuns.id} < ${runId}))`;
 }
 
+/** A condition on `test_runs`: the run started after run `runId`, or at the same moment with a higher id. */
+export function startedAfterRun(runId: number): SQL {
+  const start = runStartSql(runId);
+  return sql`(${testRuns.startTime} > ${start} or (${testRuns.startTime} = ${start} and ${testRuns.id} > ${runId}))`;
+}
+
 /** Of runs `a` and `b`, the one that started later (the higher id when they started at the same moment), as SQL. */
 export function laterRunSql(a: number, b: number): SQL {
   const [high, low] = a > b ? [a, b] : [b, a];
