@@ -35,6 +35,7 @@ import type { TraceDetailsTab } from '~/utils/trace-view-url';
 import type { TimelineCitation } from '~/utils/timeline-rows';
 import { extractStepLocatorUses } from '#shared/locator-chain';
 import type { LightboxSubject } from '~/utils/lightbox';
+import { shownTab } from '~/utils/tab-strip';
 import type { SuspectLinesAnswer } from '#shared/suspect-lines';
 import type { ReelVideo } from '#shared/video-reel';
 import { UNFINISHED_RUN_STATUSES } from '#shared/run-eligibility';
@@ -317,7 +318,22 @@ const requestedTab = computed(() => {
   const asked = route.query.evidence;
   return tabs.value.find((tab) => tab.value === asked)?.value ?? null;
 });
-const activeTab = ref<TabValue>(requestedTab.value ?? computeDefault());
+const selectedTab = ref<TabValue>(requestedTab.value ?? computeDefault());
+/**
+ * The tab shown: the one selected, else the first the strip shows. A default, a link or a citation can name a tab the
+ * strip leaves out (a source the project never captured, a list still empty), and the strip always keeps a selected
+ * tab, its one keyboard stop.
+ */
+const activeTab = computed<TabValue>({
+  get: () =>
+    shownTab(
+      selectedTab.value,
+      tabs.value.map((tab) => tab.value),
+    ),
+  set: (value) => {
+    selectedTab.value = value;
+  },
+});
 
 /** The trace view's details tab that shows what the tab shown here does: Open trace opens on it. */
 const TRACE_TAB_OF: Partial<Record<TabValue, TraceDetailsTab>> = {
@@ -329,14 +345,6 @@ const TRACE_TAB_OF: Partial<Record<TabValue, TraceDetailsTab>> = {
 const traceViewAt = computed(() => {
   const tab = TRACE_TAB_OF[activeTab.value];
   return tab ? { tab } : {};
-});
-
-// A fixture-backed default can be filtered out (the clue cited a source the
-// project never captured); fall back to the first tab that is actually shown.
-watch(tabs, (list) => {
-  if (!list.some((tab) => tab.value === activeTab.value)) {
-    activeTab.value = list[0]?.value ?? 'timeline';
-  }
 });
 
 // The failure timeline, held here for the Timeline and Network tabs so a tab
