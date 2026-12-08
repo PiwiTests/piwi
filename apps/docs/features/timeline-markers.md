@@ -56,7 +56,8 @@ Piwi can create markers for you when a run's tooling changes. On each finished r
 When a run's [environment](./run-environment) differs from the previous run on the same branch and in the same
 environment, it gets one `auto` marker per kind of change, labeled with the fields that changed: its runner or a
 browser (category `infra`), or a server under test (category `config`). A kind either run did not record counts as no
-change. A project that declines the Timeline markers [capability](/operate/capabilities) gets none of these.
+change, and so does a server's app version whose [build metadata](./run-environment#the-application-s-commit) alone
+changed (`2.3.0+main+1a2b3c4d` → `2.3.0+main+5e6f7a8b`); a marker names an app version without it. A project that declines the Timeline markers [capability](/operate/capabilities) gets none of these.
 
 A run flagged as an [environment incident](./environment-incidents) gets an `auto` marker in the `incident`
 category, linked to the run.

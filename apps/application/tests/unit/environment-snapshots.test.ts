@@ -81,6 +81,46 @@ describe('scope and digest', () => {
   });
 });
 
+describe('app version build metadata', async () => {
+  const { withoutBuildMetadata, computeSnapshotDiff } = await import('#shared/environment-snapshots');
+  const server = (appVersion: string) =>
+    sanitizeEnvironmentSnapshot({ kind: 'server', v: 1, origin: 'http://app', appVersion })!;
+
+  test('drops what follows the first plus sign, and keeps a value with nothing before it', () => {
+    expect(withoutBuildMetadata('2.3.0+main+1a2b3c4d')).toBe('2.3.0');
+    expect(withoutBuildMetadata('2.3.0-rc.1+build.7')).toBe('2.3.0-rc.1');
+    expect(withoutBuildMetadata('2.3.0')).toBe('2.3.0');
+    expect(withoutBuildMetadata('+1a2b3c4d')).toBe('+1a2b3c4d');
+  });
+
+  test('two builds of one version share a digest and are no change; another version is one, shown as recorded', () => {
+    const a = server('2.3.0+main+1a2b3c4d');
+    const b = server('2.3.0+main+5e6f7a8b');
+    const c = server('2.4.0+main+9c0d1e2f');
+    expect(environmentDigest(a)).toBe(environmentDigest(b));
+    expect(environmentDigest(a)).not.toBe(environmentDigest(c));
+    expect(computeSnapshotDiff([a], [b])).toEqual([]);
+    expect(computeSnapshotDiff([b], [c])).toEqual([
+      {
+        key: 'server.appVersion@http://app',
+        label: 'App version · http://app',
+        group: 'server',
+        before: '2.3.0+main+5e6f7a8b',
+        after: '2.4.0+main+9c0d1e2f',
+      },
+    ]);
+    expect(computeSnapshotDiff([b], [c], 'compared')[0]).toMatchObject({ before: '2.3.0', after: '2.4.0' });
+  });
+
+  test('the changes since another run leave out a build of the same version', () => {
+    const diff = computeMetadataDiff(null, null, null, null, {
+      before: { snapshots: [server('2.3.0+main+1a2b3c4d')] },
+      after: { snapshots: [server('2.3.0+release+5e6f7a8b')] },
+    });
+    expect(diff).toEqual([]);
+  });
+});
+
 describe('shards and warnings', () => {
   test('lists the compared fields the shards disagree on', () => {
     const shards = [
@@ -299,6 +339,28 @@ describe('environment change markers', async () => {
       source: 'auto',
       label: 'Runner: CI runner image ubuntu24 20261102.1 → ubuntu24 20261109.1',
     });
+  });
+
+  test('marks an app version change without its build metadata, and nothing when only the build metadata changed', async () => {
+    const server = { kind: 'server', v: 1, origin: 'http://app', runtime: '.NET 10.0.0' };
+    const db = await twoRuns();
+    await db.insert(schema.testRuns).values({
+      id: 3,
+      projectId: 1,
+      status: 'passed',
+      startTime: new Date(3000),
+      branch: 'main',
+    });
+    await save(db as never, 1, [{ ...server, appVersion: '2.3.0+main+1a2b3c4d' }]);
+    await save(db as never, 2, [{ ...server, appVersion: '2.3.0+main+5e6f7a8b' }]);
+    await save(db as never, 3, [{ ...server, appVersion: '2.4.0+main+9c0d1e2f' }]);
+    await syncEnvironmentMarkersForRun(db as never, 2);
+    expect(await db.select().from(schema.markers)).toEqual([]);
+    await syncEnvironmentMarkersForRun(db as never, 3);
+    const rows = await db.select().from(schema.markers);
+    expect(rows.map((r) => [r.runId, r.category, r.label])).toEqual([
+      [3, 'config', 'Server: App version · http://app 2.3.0 → 2.4.0'],
+    ]);
   });
 
   test('marks nothing when only informational fields changed or the earlier run recorded nothing', async () => {
