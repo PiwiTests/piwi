@@ -380,7 +380,7 @@ export async function computeChangeCoverage(
     .select({ id: testRuns.id })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, projectId), eligibleRunSql('change-coverage')))
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(windowRuns);
   const recentIds = recent.map((r) => r.id);
 

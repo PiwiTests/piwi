@@ -1584,9 +1584,14 @@ async function loadEvidenceWindow(db: DrizzleDB, projectId: number, limit: numbe
   const defaultBranch = await projectDefaultBranch(db, projectId);
   const window = and(eq(testRuns.projectId, projectId), eligibleRunSql('test-map'), onDefaultBranch(defaultBranch));
   const ids = async (where: SQL | undefined) =>
-    (await db.select({ id: testRuns.id }).from(testRuns).where(where).orderBy(desc(testRuns.id)).limit(limit)).map(
-      (r) => r.id,
-    );
+    (
+      await db
+        .select({ id: testRuns.id })
+        .from(testRuns)
+        .where(where)
+        .orderBy(desc(testRuns.startTime), desc(testRuns.id))
+        .limit(limit)
+    ).map((r) => r.id);
   return { runIds: await ids(window), completeRunIds: await ids(and(window, completeRunSql())) };
 }
 
@@ -1687,7 +1692,7 @@ type AttemptOutcomeRow = {
   passedAfterFailure: boolean;
 };
 
-/** Each test's outcome in every run of the window it ran in, newest run first. */
+/** Each test's outcome in every run of the window it ran in, newest run first: `runIds` lists the runs newest first. */
 async function loadWindowOutcomes(
   db: DrizzleDB,
   ids: number[],
@@ -1717,7 +1722,8 @@ async function loadWindowOutcomes(
       byRunAndTest.set(key, entry);
     }
   }
-  const newestFirst = [...byRunAndTest.values()].sort((a, b) => b.runId - a.runId);
+  const rank = new Map(runIds.map((id, index) => [id, index]));
+  const newestFirst = [...byRunAndTest.values()].sort((a, b) => rank.get(a.runId)! - rank.get(b.runId)!);
   for (const { testCaseId, rows } of newestFirst) {
     const list = outcomes.get(testCaseId) ?? [];
     list.push(windowOutcome(finalAttempts(rows)));
@@ -1923,7 +1929,7 @@ async function loadPassedWithErrors(
     .select({ id: testRuns.id, metadata: testRuns.metadata })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, projectId), eligibleRunSql('test-map'), onDefaultBranch(defaultBranch)))
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(HISTORY_WINDOW_RUNS);
   if (runs.length === 0) return [];
   const runById = new Map(runs.map((r) => [r.id, r]));
@@ -1941,10 +1947,13 @@ async function loadPassedWithErrors(
     })
     .from(testRunsCases)
     .where(inArray(testRunsCases.testRunId, [...runById.keys()]));
+  // `runs` is newest first, so a lower rank is a newer run.
+  const rank = new Map(runs.map((r, index) => [r.id, index]));
   const newestRun = new Map<number, number>();
   for (const a of attempts) {
     if (a.testCaseId == null) continue;
-    newestRun.set(a.testCaseId, Math.max(newestRun.get(a.testCaseId) ?? 0, a.testRunId));
+    const kept = newestRun.get(a.testCaseId);
+    if (kept == null || rank.get(a.testRunId)! < rank.get(kept)!) newestRun.set(a.testCaseId, a.testRunId);
   }
   const finals = finalAttempts(
     attempts.filter(

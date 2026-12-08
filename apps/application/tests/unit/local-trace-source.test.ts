@@ -40,6 +40,15 @@ describe('handOverImport', () => {
   });
 });
 
+describe('openZipBlob', () => {
+  it("tells an entry's inflated size from its directory, without reading it", async () => {
+    const zip = await openZipBlob(new Blob([new Uint8Array(fixture)]));
+    const name = 'resources/1d652473407e891e14d6ddd4e63df7c93b82aaa1.json';
+    expect(zip.entrySize(name)).toBe((await zip.readEntry(name))!.byteLength);
+    expect(zip.entrySize('missing')).toBeNull();
+  });
+});
+
 describe('archiveTraceSource', () => {
   it('answers the model, actions, network and bodies as the stored readers do', async () => {
     const { archive, source } = await openFixture();
@@ -57,7 +66,8 @@ describe('archiveTraceSource', () => {
     }
 
     const network = await source.network();
-    expect(network).toEqual(await stored.getTraceNetworkFromBlob(blobPath, { messages: true }));
+    expect(network).toEqual(await stored.getTraceNetworkFromBlob(blobPath, { messages: true, requestBodies: true }));
+    expect(network.requests?.find((e) => e.requestPostData === '{"item":3}')).toBeTruthy();
     const withBody = network.requests?.find((e) => e.bodySha1);
     expect(withBody?.bodySha1).toBeTruthy();
     if (withBody?.bodySha1) {

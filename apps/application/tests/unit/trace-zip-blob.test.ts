@@ -47,6 +47,26 @@ describe('openZipBlob', () => {
     expect(await archive.readEntry('nope.txt')).toBeNull();
   });
 
+  test('stops inflating an entry once it passes the size its directory declares, and reads none that lies', async () => {
+    const declareTen = (zip: Buffer) => {
+      const lied = Buffer.from(zip);
+      const directory = lied.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+      lied.writeUInt32LE(10, directory + 24);
+      return lied;
+    };
+    const deflated = await yazlZip([{ name: 'big.json', data: Buffer.alloc(8 * 1024 * 1024, 'a') }], {
+      compress: true,
+    });
+    expect(deflated.length).toBeLessThan(100_000);
+    const archive = await openZipBlob(toBlob(declareTen(deflated)));
+    expect(archive.entrySize('big.json')).toBe(10);
+    expect(await archive.readEntry('big.json')).toBeNull();
+    const stored = await openZipBlob(toBlob(declareTen(await yazlZip([{ name: 'a.txt', data: Buffer.alloc(64) }]))));
+    expect(await stored.readEntry('a.txt')).toBeNull();
+    const honest = await openZipBlob(toBlob(deflated));
+    expect((await honest.readEntry('big.json'))!.byteLength).toBe(8 * 1024 * 1024);
+  });
+
   test('rejects something that is not a ZIP at all', async () => {
     await expect(openZipBlob(new Blob(['not a zip, just some text']))).rejects.toThrow(/EOCD/);
   });

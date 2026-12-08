@@ -1,5 +1,5 @@
 import { testTextLabel } from '#shared/utils/test-label';
-import { eq, and, count, lt, desc, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { eq, and, count, desc, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 
 /** Failures scanned for ownership; well past what any comment or digest lists. */
 const OWNER_LOOKUP_LIMIT = 200;
@@ -29,6 +29,7 @@ import { commitUrl } from '#shared/scm-urls';
 import { safeHttpUrl } from '#shared/utils/safe-url';
 import { parseSourceSnippet } from '#shared/source-snippet';
 import { TERMINAL_RUN_STATUSES } from '#shared/handlers/analytics/common';
+import { startedBeforeRun } from '#shared/handlers/run-order';
 import { getClusterKnownIssue } from '../integrations/known-issue';
 import { ANNOUNCING_RUN_STATUSES } from './cluster-claims';
 import type { DbClient } from '../../database';
@@ -112,12 +113,12 @@ export async function loadNewlyLooksFixedTests(
     .where(
       and(
         eq(testRuns.projectId, run.projectId),
-        lt(testRuns.id, run.id),
+        startedBeforeRun(run.id),
         inArray(testRuns.status, ['passed', 'failed']),
         eligibleRunSql('notifications'),
       ),
     )
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(BASELINE_FETCH_LIMIT);
   const previous = priorRuns.find((r) => (r.branch ?? resolveRunBranch(r.metadata) ?? undefined) === branch);
   if (!previous) return current;
@@ -148,14 +149,14 @@ async function loadRunHistory(
     .where(
       and(
         eq(testRuns.projectId, run.projectId),
-        lt(testRuns.id, run.id),
+        startedBeforeRun(run.id),
         sameBranch,
         run.environment ? eq(testRuns.environment, run.environment) : isNull(testRuns.environment),
         inArray(testRuns.status, TERMINAL_RUN_STATUSES),
         eligibleRunSql('notifications'),
       ),
     )
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(BASELINE_FETCH_LIMIT);
   const earlier = prior
     .filter((r) => (r.branch ?? resolveRunBranch(r.metadata) ?? undefined) === branch)
@@ -661,12 +662,12 @@ export async function emitRunNotifications(
         .where(
           and(
             eq(testRuns.projectId, runRow.projectId),
-            lt(testRuns.id, runId),
+            startedBeforeRun(runId),
             inArray(testRuns.status, ['passed', 'failed']),
             eligibleRunSql('run-baseline'),
           ),
         )
-        .orderBy(desc(testRuns.id))
+        .orderBy(desc(testRuns.startTime), desc(testRuns.id))
         .limit(BASELINE_FETCH_LIMIT);
 
       const priorDurations = priorRuns

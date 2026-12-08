@@ -35,6 +35,7 @@ import {
   matchNetworkBodySha1,
   parseNetworkTexts,
   parseStacksTexts,
+  readRequestBodies,
   readSocketMessages,
   resolveSnapshotFile,
   traceFrameSource,
@@ -105,6 +106,8 @@ interface TraceBundle {
   callLogs?: AttemptCallLogs;
   /** The WebSockets' first messages, once the request list has read them. */
   socketMessages?: Map<string, SocketMessages>;
+  /** The request bodies the trace keeps in a resource, once the request list has read them. */
+  requestBodies?: Map<string, string>;
 }
 
 /** One ZIP entry kept compressed, detached from its archive, until a view asks for it. */
@@ -175,12 +178,17 @@ function lazyTraceManifest(blobPath: string): () => Promise<TraceBlobManifest | 
   };
 }
 
-/** One file of the project pool, decoded; null when the name is unsafe or the file cannot be read. */
+/**
+ * One file of the project pool, decoded; null when the name is unsafe or the file cannot be read. With `maxBytes`, a
+ * file stored larger than that is not read, and one that decodes larger stops decoding there.
+ */
 async function readPoolFile(projectPrefix: string, name: string, maxBytes?: number): Promise<Buffer | null> {
   // Names come from the uploaded trace: only a single path segment may address the pool.
   if (!safeStorageSegment(name)) return null;
+  const path = `${projectPrefix}/trace-resources/${name}`;
   try {
-    return decodeResource(await getStorage().readFile(`${projectPrefix}/trace-resources/${name}`), maxBytes);
+    if (maxBytes != null && ((await getStorage().fileSize(path)) ?? 0) > maxBytes) return null;
+    return decodeResource(await getStorage().readFile(path), maxBytes);
   } catch {
     return null;
   }
@@ -479,17 +487,20 @@ export async function getTraceTimelineFromBlob(
 }
 
 /**
- * Full network activity from the trace's HAR-like stream: with `messages`, its WebSockets' messages (read once per
- * loaded trace), and the backend logs and spans of the requests the capture fixtures recorded (`captured`).
+ * Full network activity from the trace's HAR-like stream: with `messages`, its WebSockets' messages, with
+ * `requestBodies`, the request bodies it keeps in a resource (each read once per loaded trace), and the backend logs
+ * and spans of the requests the capture fixtures recorded (`captured`).
  */
 export async function getTraceNetworkFromBlob(
   blobPath: string,
-  options: { captured?: readonly CapturedRequestEvidence[]; messages?: boolean } = {},
+  options: { captured?: readonly CapturedRequestEvidence[]; messages?: boolean; requestBodies?: boolean } = {},
 ): Promise<TraceNetworkResponse> {
   const bundle = await loadTraceBundle(blobPath);
   if (!bundle) return { status: 'no-trace' };
   if (options.messages) bundle.socketMessages ??= await readSocketMessages(bundle.network, bundle.readResource);
+  if (options.requestBodies) bundle.requestBodies ??= await readRequestBodies(bundle.network, bundle.readResource);
   return buildTraceNetwork(bundle.parsed, bundle.network, {
+    ...(options.requestBodies ? { requestBodies: bundle.requestBodies } : {}),
     ...(options.messages ? { socketMessages: bundle.socketMessages } : {}),
     captured: options.captured,
   });

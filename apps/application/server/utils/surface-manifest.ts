@@ -18,7 +18,10 @@ import type { DbClient } from '../database';
 /** Accepts both the server client and the demo's in-browser SQLite client. */
 type DB = DrizzleDB;
 
-/** The most recent run id for a project, used to stamp declared nodes' last-seen. */
+/**
+ * The highest run id of a project, used to stamp declared nodes' last-seen: the graph keeps and prunes its nodes by run
+ * id (`graph-ingest.ts`), so the stamp is the id order's latest, never the run that started last.
+ */
 export async function latestRunId(db: DB, projectId: number): Promise<number> {
   const rows = await db
     .select({ id: testRuns.id })

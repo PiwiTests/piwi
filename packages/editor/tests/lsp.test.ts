@@ -2395,6 +2395,83 @@ describe('the test tree', () => {
       fs.rmSync(path.join(dir, 'tests/listed.spec.ts'));
     }
   });
+  test('runs a spec or a line of tests that run only when --project names it in their projects', async () => {
+    write('tests/admin.spec.ts', "import { test } from '@playwright/test';\ntest('audits', async () => {});\n");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const listed = (fields: Record<string, unknown>) => ({
+      id: 'id',
+      file: 'tests/admin.spec.ts',
+      line: 2,
+      column: 1,
+      title: 'audits',
+      suites: [],
+      project: 'admin',
+      tags: [],
+      onlyNamed: true,
+      ...fields,
+    });
+    const tests = [
+      listed({ id: 'a1' }),
+      listed({ id: 'a2', project: 'admin-mobile' }),
+      listed({
+        id: 'c1',
+        file: 'tests/checkout.spec.ts',
+        line: 3,
+        title: 'pays',
+        project: 'chromium',
+        onlyNamed: false,
+      }),
+    ];
+    listRunner = () => Promise.resolve({ stdout: `PIWI_TESTS ${JSON.stringify(tests)}\n`, stderr: '' });
+    try {
+      await client.sendRequest('piwi/refresh');
+      await waitFor(() =>
+        testItemsPushes.find((p) => specsOf(p.contexts[0]?.nodes ?? []).some((spec) => spec.label === 'admin.spec.ts')),
+      );
+      const command = async (location: string) =>
+        (
+          (await client.sendRequest('piwi/runArgs', {
+            uri: uri(location.replace(/:\d+$/, '')),
+            root: dir,
+            testIds: [],
+            locations: [location],
+          })) as RunCommand
+        ).command;
+      // Run this spec and the test at the cursor, as the tree runs them.
+      expect(await command('tests/admin.spec.ts')).toBe(
+        `npx playwright test "^${dir}/tests/admin.spec.ts" --project admin --project admin-mobile`,
+      );
+      expect(await command('tests/admin.spec.ts:2')).toBe(
+        `npx playwright test "^${dir}/tests/admin.spec.ts:2" --project admin --project admin-mobile`,
+      );
+      // A spec whose tests run without --project names none.
+      expect(await command('tests/checkout.spec.ts')).toBe(`npx playwright test "^${dir}/tests/checkout.spec.ts"`);
+      // A test the instance knows, run by its id, as the failure's Run with Piwi runs it.
+      previewTests = [{ filePath: 'tests/admin.spec.ts', line: 2 }];
+      const byId = (await client.sendRequest('piwi/runArgs', {
+        uri: uri('tests/admin.spec.ts'),
+        root: dir,
+        testIds: [5],
+      })) as RunCommand;
+      expect(byId.command).toBe(
+        `npx playwright test "^${dir}/tests/admin.spec.ts:2" --project admin --project admin-mobile`,
+      );
+      // A spec created after the listing is listed first.
+      write(
+        'tests/audit.spec.ts',
+        "import { test } from '@playwright/test';\ntest('reads the log', async () => {});\n",
+      );
+      tests.push(listed({ id: 'n1', file: 'tests/audit.spec.ts', title: 'reads the log' }));
+      expect(await command('tests/audit.spec.ts')).toBe(
+        `npx playwright test "^${dir}/tests/audit.spec.ts" --project admin`,
+      );
+    } finally {
+      previewTests = null;
+      listRunner = NO_PLAYWRIGHT;
+      fs.rmSync(path.join(dir, 'tests/admin.spec.ts'));
+      fs.rmSync(path.join(dir, 'tests/audit.spec.ts'), { force: true });
+    }
+  });
 });
 
 describe('recording from a paused test', () => {

@@ -105,23 +105,28 @@ test.describe('screenshot matches', () => {
     screenshotMatchStore.reset(testInfo.outputPath('cache'));
   });
 
-  /** Writes the page's or the element's stock capture as the baseline `name`. */
+  /**
+   * Writes the page's or the element's stock capture as this test's baseline `name`, and returns the snapshot name to
+   * assert with: the tests run in parallel, so each gets a file of its own.
+   */
   async function baseline(target: Page | ReturnType<Page['locator']>, name: string) {
+    const own = name.replace(/\.png$/, `-${test.info().testId}.png`);
     const fast = state.fastScreenshots;
     state.fastScreenshots = false;
-    await target.screenshot({ path: test.info().snapshotPath(name, { kind: 'screenshot' }) });
+    await target.screenshot({ path: test.info().snapshotPath(own, { kind: 'screenshot' }) });
     state.fastScreenshots = fast;
+    return own;
   }
 
   test("pass a capture with the baseline's bytes without comparing it, and fail a changed page", async ({ page }) => {
     await page.setContent(STATIC_PAGE);
-    await baseline(page, 'static.png');
+    const name = await baseline(page, 'static.png');
     const before = state.counters.screenshotMatches;
-    await expect(page).toHaveScreenshot('static.png');
+    await expect(page).toHaveScreenshot(name);
     expect(state.counters.screenshotMatches).toBe(before + 1);
     await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<h1>A change</h1>'));
     const error = await expect(page)
-      .toHaveScreenshot('static.png', { timeout: 1000 })
+      .toHaveScreenshot(name, { timeout: 1000 })
       .catch((caught: Error) => caught);
     expect(error).toBeInstanceOf(Error);
     expect(state.counters.screenshotMatches).toBe(before + 1);
@@ -129,9 +134,9 @@ test.describe('screenshot matches', () => {
 
   test('do the same for an element', async ({ page }) => {
     await page.setContent(STATIC_PAGE);
-    await baseline(page.locator('.alpha'), 'panel.png');
+    const name = await baseline(page.locator('.alpha'), 'panel.png');
     const before = state.counters.screenshotMatches;
-    await expect(page.locator('.alpha')).toHaveScreenshot('panel.png');
+    await expect(page.locator('.alpha')).toHaveScreenshot(name);
     expect(state.counters.screenshotMatches).toBe(before + 1);
   });
 
@@ -140,25 +145,25 @@ test.describe('screenshot matches', () => {
 
     test('remember a capture that matched, and pass it later, in this run and the next', async ({ page }) => {
       await page.setContent(STATIC_PAGE);
-      await baseline(page, 'static.png');
+      const name = await baseline(page, 'static.png');
       const { screenshotMatches, rememberedScreenshots } = state.counters;
-      await expect(page).toHaveScreenshot('static.png');
+      await expect(page).toHaveScreenshot(name);
       expect(state.counters.rememberedScreenshots).toBe(rememberedScreenshots + 1);
       expect(state.counters.screenshotMatches).toBe(screenshotMatches);
-      await expect(page).toHaveScreenshot('static.png');
+      await expect(page).toHaveScreenshot(name);
       expect(state.counters.screenshotMatches).toBe(screenshotMatches + 1);
       // The next run reads what this one remembered.
       screenshotMatchStore.reset(screenshotMatchStore.root);
-      await expect(page).toHaveScreenshot('static.png');
+      await expect(page).toHaveScreenshot(name);
       expect(state.counters.screenshotMatches).toBe(screenshotMatches + 2);
     });
 
     test('keep a remembered capture to the options it matched with', async ({ page }) => {
       await page.setContent(STATIC_PAGE);
-      await baseline(page, 'static.png');
-      await expect(page).toHaveScreenshot('static.png');
+      const name = await baseline(page, 'static.png');
+      await expect(page).toHaveScreenshot(name);
       const before = state.counters.screenshotMatches;
-      await expect(page).toHaveScreenshot('static.png', { threshold: 0 });
+      await expect(page).toHaveScreenshot(name, { threshold: 0 });
       expect(state.counters.screenshotMatches).toBe(before);
     });
 
@@ -169,18 +174,18 @@ test.describe('screenshot matches', () => {
       chmodSync(shared, 0o777);
       screenshotMatchStore.reset(shared);
       await page.setContent(STATIC_PAGE);
-      await baseline(page, 'static.png');
-      await expect(page).toHaveScreenshot('static.png');
+      const name = await baseline(page, 'static.png');
+      await expect(page).toHaveScreenshot(name);
       expect(screenshotMatchStore.directory()).toBeNull();
     });
   });
 
   test('leave negated assertions to Playwright', async ({ page }) => {
     await page.setContent(STATIC_PAGE);
-    await baseline(page, 'static.png');
+    const name = await baseline(page, 'static.png');
     await page.evaluate(() => document.body.insertAdjacentHTML('afterbegin', '<h1>A change</h1>'));
     const before = state.counters.screenshotMatches;
-    await expect(page).not.toHaveScreenshot('static.png');
+    await expect(page).not.toHaveScreenshot(name);
     expect(state.counters.screenshotMatches).toBe(before);
   });
 });

@@ -1325,7 +1325,7 @@ export const PIWI_ENV_VARS = {
   },
   PIWI_AUTO_MARKERS: {
     description:
-      'Automatically create a timeline marker when a run’s Playwright or reporter version differs from the previous run in the same environment, when its runner, browser or a server under test differs from the previous run on the same branch and environment, and when a run is flagged as an environment incident (default: enabled). Set to false to disable.',
+      'Automatically create a timeline marker when a run’s Playwright or reporter version is new to its branch and environment (a return to a version they already ran is none), when its runner, browser or a server under test differs from the previous run on the same branch and environment (a new build of the same app version is none), and when a run is flagged as an environment incident (default: enabled). Set to false to disable.',
     category: 'markers',
     type: 'boolean',
     default: 'true',

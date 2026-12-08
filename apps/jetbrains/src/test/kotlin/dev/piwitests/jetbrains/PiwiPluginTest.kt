@@ -1296,6 +1296,60 @@ class PiwiPluginTest : BasePlatformTestCase() {
     }
 
     /**
+     * A change whose call to the listeners the event queue drops still reaches them, with no change after it: the call
+     * is queued once more `STALE_CHANGE_MILLIS` later. A call held back, as while a modal dialog shows, is queued once
+     * more and no further, and the listeners hear the change once.
+     */
+    fun testAChangeWhoseCallIsDroppedOrHeldReachesTheListenersOnce() {
+        val service = project.getService(PiwiProjectService::class.java)
+        val stale = PiwiProjectService.STALE_CHANGE_MILLIS
+        fun dispatchFor(millis: Long, until: () -> Boolean = { false }) {
+            val deadline = System.currentTimeMillis() + millis
+            while (!until() && System.currentTimeMillis() < deadline) {
+                com.intellij.testFramework.PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+                Thread.sleep(20)
+            }
+        }
+        var told = 0
+        service.onChange(testRootDisposable) { told++ }
+        val queue = service.queueOnEventThread
+        val queued = java.util.concurrent.atomic.AtomicInteger()
+        val held = java.util.concurrent.ConcurrentLinkedQueue<Runnable>()
+        val hold = java.util.concurrent.atomic.AtomicBoolean()
+        /** Change the runs once the calls of earlier changes ran and their checks passed. */
+        fun change() {
+            dispatchFor(stale + 300)
+            told = 0
+            queued.set(0)
+            service.runStatusChanged(RunStatusResult(emptyList()))
+        }
+        try {
+            // The first call is dropped.
+            service.queueOnEventThread = { call -> if (queued.incrementAndGet() > 1) queue(call) }
+            change()
+            dispatchFor(stale * 5) { told > 0 }
+            assertEquals(1, told)
+            dispatchFor(stale * 2)
+            assertEquals(1, told)
+            assertEquals(2, queued.get())
+
+            // Every call is held back for three times as long as a call may wait, then runs.
+            service.queueOnEventThread = { call -> queued.incrementAndGet(); if (hold.get()) held += call else queue(call) }
+            hold.set(true)
+            change()
+            dispatchFor(stale * 3)
+            assertEquals(2, queued.get())
+            hold.set(false)
+            held.forEach(queue)
+            dispatchFor(stale * 2)
+            assertEquals(1, told)
+            assertEquals(2, queued.get())
+        } finally {
+            service.queueOnEventThread = queue
+        }
+    }
+
+    /**
      * The status bar item speaks for the Playwright config of the selected file, its text in the error color while that
      * config's tests fail, and its popup holds what its state calls for first, then Piwi's actions.
      */

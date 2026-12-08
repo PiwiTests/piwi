@@ -15,6 +15,7 @@ import {
   buildTraceNetwork,
   buildTraceSnapshots,
   matchNetworkBodySha1,
+  readRequestBodies,
   readSocketMessages,
   resolveSnapshotFile,
   snapshotPhaseOf,
@@ -125,8 +126,9 @@ export async function apiGetDemoTraceNetwork(testRunsCaseId: number): Promise<un
   const bundle = await demoTraceArchive(path);
   if (!bundle) return { status: 'no-trace' };
   const socketMessages = await readSocketMessages(bundle.network, bundle.readResource);
+  const requestBodies = await readRequestBodies(bundle.network, bundle.readResource);
   const captured = await getCapturedRequestEvidence(await getDemoDb(), testRunsCaseId);
-  return buildTraceNetwork(bundle.parsed, bundle.network, { socketMessages, captured });
+  return buildTraceNetwork(bundle.parsed, bundle.network, { socketMessages, requestBodies, captured });
 }
 
 /** GET /api/test-run-cases/:id/trace-network-body?sha1= — mirrors trace-network-body.get.ts. */

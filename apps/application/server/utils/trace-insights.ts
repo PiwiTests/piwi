@@ -25,6 +25,7 @@ import {
   isSecretName,
 } from '@piwitests/core/mask';
 import { maskSensitiveText } from './dom-snapshot-render';
+import { hideBodySecrets, hideEscapedJsonFields } from './body-secrets';
 import { stripAnsi } from '#shared/error-parse';
 import { diffAriaSnapshots } from '#shared/page-diff';
 import { wallClockOf } from '#shared/video-actions';
@@ -568,20 +569,14 @@ function maskRequestUrl(url: string): string {
 /** How far past a body's cap its text is read for credentials, so one the cap cuts is still hidden whole. */
 const BODY_SECRET_MARGIN = 2_000;
 
-/**
- * Mask token-shaped strings in a body preview, hide its credentials (`hideSecretsInText`; a form's fields, `mimeType`
- * `application/x-www-form-urlencoded`, are read as a query's) and cap its length.
- */
+/** Mask token-shaped strings in a body preview, hide its credentials (`hideBodySecrets`) and cap its length. */
 export function maskBodyText(
   text: string,
   capCharsAt: number,
   mimeType?: string,
 ): { content: string; truncated: boolean } {
   const read = capCharsAt > 0 ? text.slice(0, capCharsAt + BODY_SECRET_MARGIN) : text;
-  const masked = maskSensitiveText(read);
-  const hidden = /x-www-form-urlencoded/i.test(mimeType ?? '')
-    ? hideSecretsInText(`&${masked}`).slice(1)
-    : hideSecretsInText(masked);
+  const hidden = hideBodySecrets(maskSensitiveText(read), mimeType);
   if (capCharsAt > 0 && (hidden.length > capCharsAt || read.length < text.length)) {
     return { content: hidden.slice(0, capCharsAt), truncated: true };
   }
@@ -624,6 +619,72 @@ export interface BuildNetworkOptions {
   socketMessages?: ReadonlyMap<string, SocketMessages>;
   /** The requests the capture fixtures recorded, whose backend logs and spans join the trace's. */
   captured?: readonly CapturedRequestEvidence[];
+  /** The request bodies the trace keeps in a resource, by its name (`readRequestBodies`); without it, none is shown. */
+  requestBodies?: ReadonlyMap<string, string>;
+}
+
+/** The most request bodies a request list reads from the trace's resources, and the largest one it reads. */
+const MAX_REQUEST_BODIES_READ = 100;
+const MAX_REQUEST_BODY_FILE_BYTES = 1024 * 1024;
+
+/** The content types of a request body shown as text; a body with none is shown when it reads as text. */
+const TEXT_REQUEST_BODY_MIME_RE = /^text\/|json|xml|javascript|graphql|x-www-form-urlencoded|multipart\/form-data/i;
+
+/** How much of a request body is kept: what `maskBodyText` reads of it, and one more character to tell it was cut. */
+const KEPT_REQUEST_BODY_CHARS = MAX_POST_DATA_CHARS + BODY_SECRET_MARGIN + 1;
+
+/**
+ * The resource a request's body is kept in when the trace holds no text for it inline (`postData._file`, as Playwright
+ * 1.65 records every request body; `_sha1` in older traces); null for any other request, or a body of a content type
+ * that is not text.
+ */
+function requestBodyFile(snapshot: TraceResourceSnapshot): string | null {
+  const postData = snapshot.request?.postData;
+  if (!postData || postData.text) return null;
+  if (postData.mimeType && !TEXT_REQUEST_BODY_MIME_RE.test(postData.mimeType)) return null;
+  return resourceBodyName(postData);
+}
+
+/**
+ * The request bodies a request list shows that the trace keeps in a resource (`requestBodyFile`), by resource name:
+ * at most `MAX_REQUEST_BODIES_READ`, each one stored no larger than `MAX_REQUEST_BODY_FILE_BYTES` (a larger one is not
+ * read) and holding UTF-8 text without a NUL, kept as far as `maskBodyText` reads it (`requestBodyText`). Node-free, so
+ * the server and the demo read them alike.
+ */
+export async function readRequestBodies(
+  snapshots: readonly TraceResourceSnapshot[],
+  readResource: TraceResourceReader,
+): Promise<Map<string, string>> {
+  const read = new Map<string, string>();
+  const tried = new Set<string>();
+  for (const snapshot of snapshots) {
+    const name = requestBodyFile(snapshot);
+    if (!name || tried.has(name)) continue;
+    if (tried.size >= MAX_REQUEST_BODIES_READ) break;
+    tried.add(name);
+    const bytes = await readResource(name, MAX_REQUEST_BODY_FILE_BYTES);
+    if (!bytes || bytes.byteLength > MAX_REQUEST_BODY_FILE_BYTES) continue;
+    const text = requestBodyText(bytes);
+    if (text) read.set(name, text);
+  }
+  return read;
+}
+
+/**
+ * The start of a request body as text, `KEPT_REQUEST_BODY_CHARS` at most; null when it is not UTF-8 or holds a NUL.
+ * Only the bytes those characters can take are decoded, so the string kept holds nothing of the rest.
+ */
+function requestBodyText(bytes: Uint8Array): string | null {
+  // A character takes four bytes of UTF-8 at most; one cut short at the end waits for bytes that never come.
+  const head = bytes.subarray(0, KEPT_REQUEST_BODY_CHARS * 4);
+  if (head.includes(0)) return null;
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: head.byteLength < bytes.byteLength });
+  } catch {
+    return null;
+  }
+  return text.length > KEPT_REQUEST_BODY_CHARS ? text.slice(0, KEPT_REQUEST_BODY_CHARS) : text;
 }
 
 /** A WebSocket's first messages, each at its offset in ms from the socket's start, and how many it exchanged. */
@@ -668,8 +729,6 @@ export async function readSocketMessages(
 
 /** A line `name:value` of a text frame: a STOMP frame's `passcode:…`, a block of headers. */
 const LABELED_LINE_RE = /^([A-Za-z][\w-]*):([^\r\n]*)$/gm;
-/** A JSON field inside a JSON string, its quotes escaped: `"identifier":"{\"token\":\"…\"}"`. */
-const ESCAPED_JSON_FIELD_RE = /\\"([\w-]+)\\"(\s*:\s*)\\"((?:[^"\\]|\\(?!"))*)\\"/g;
 
 /** Whether a label in a message names a credential, as a field, a query parameter or a header would. */
 function secretLabel(name: string): boolean {
@@ -687,11 +746,10 @@ function secretLabel(name: string): boolean {
  */
 function maskSocketText(data: string): string {
   const read = data.slice(0, MAX_SOCKET_TEXT_CHARS + BODY_SECRET_MARGIN);
-  const labeled = read
-    .replace(LABELED_LINE_RE, (line, name: string) => (secretLabel(name) ? `${name}:${HIDDEN_VALUE}` : line))
-    .replace(ESCAPED_JSON_FIELD_RE, (field, name: string, colon: string) =>
-      secretLabel(name) ? `\\"${name}\\"${colon}\\"${HIDDEN_VALUE}\\"` : field,
-    );
+  const labeled = hideEscapedJsonFields(
+    read.replace(LABELED_LINE_RE, (line, name: string) => (secretLabel(name) ? `${name}:${HIDDEN_VALUE}` : line)),
+    secretLabel,
+  );
   const shown = maskBodyText(labeled, MAX_SOCKET_TEXT_CHARS, 'application/x-www-form-urlencoded');
   return shown.truncated || read.length < data.length
     ? `${shown.content.slice(0, MAX_SOCKET_TEXT_CHARS)}…`
@@ -829,7 +887,8 @@ export function buildTraceNetwork(
 
     const isSocket = snapshot._resourceType === 'websocket';
     const bodySha1 = isSocket ? undefined : resourceBodyName(content);
-    const postDataText = request.postData?.text;
+    const bodyFile = requestBodyFile(snapshot);
+    const postDataText = request.postData?.text || (bodyFile ? options.requestBodies?.get(bodyFile) : undefined);
     const startedEpoch = snapshot.startedDateTime ? Date.parse(snapshot.startedDateTime) : Number.NaN;
     const messagesFile = isSocket ? resourceBodyName(content) : undefined;
     const socket = messagesFile ? options.socketMessages?.get(messagesFile) : undefined;

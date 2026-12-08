@@ -49,10 +49,10 @@ watch(
   },
   { immediate: true },
 );
-// A marker clicked on the history chart opens in the project's markers panel.
-function openProjectMarker(markerId: number) {
+// A marker line clicked on the history chart opens its markers in the project's markers panel.
+function openProjectMarker(markerIds: number[]) {
   const pid = testCase.value?.project?.id;
-  if (pid) navigateTo(`/projects/${pid}?tab=runs&marker=${markerId}`);
+  if (pid) navigateTo(`/projects/${pid}?tab=runs&marker=${markerIds.join(',')}`);
 }
 
 useHead(

@@ -3965,11 +3965,26 @@ class GlueTest {
         val queued = Glue.QueuedOnce(staleMillis = 1_000)
         assertTrue(queued.take(10_000))
         assertFalse(queued.take(10_500))
-        // The call waiting since 10 000 never ran: a change a second later queues another.
+        // The call waiting since 10 000 never ran: a change a second later queues another, which alone runs.
         assertTrue(queued.take(11_000))
         assertFalse(queued.take(11_200))
-        queued.ran()
+        assertFalse(queued.requeue(10_000, 11_200))
+        assertFalse(queued.run(10_000))
+        assertTrue(queued.run(11_000))
         assertTrue(queued.take(11_300))
+    }
+
+    @Test
+    fun `a queued call that never ran is queued again with no other change, and one that ran is not`() {
+        val queued = Glue.QueuedOnce(staleMillis = 1_000)
+        assertTrue(queued.take(10_000))
+        // The call queued at 10 000 is dropped, and no change follows: the check a second later queues it again.
+        assertTrue(queued.requeue(10_000, 11_000))
+        assertFalse(queued.take(11_500))
+        assertTrue(queued.run(11_000))
+        // It ran: its check queues nothing, and the next change queues a call.
+        assertFalse(queued.requeue(11_000, 12_000))
+        assertTrue(queued.take(12_100))
     }
 
     @Test

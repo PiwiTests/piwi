@@ -71,6 +71,7 @@ const EXCLUDED: Record<RunUse, string[]> = {
   'cluster-occurrences': ['flake-lab', 'probe', 'bisect', 'reproduce', 'request', 'editor'],
   'run-health': ['flake-lab', 'probe', 'request'],
   'pass-reuse': ['bug', 'flake-lab', 'probe', 'bisect', 'reproduce', 'request'],
+  'tooling-markers': ['flake-lab', 'probe', 'bisect', 'reproduce', 'request'],
 };
 
 /** The uses that leave out an environment incident. */

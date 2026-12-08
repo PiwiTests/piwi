@@ -1162,6 +1162,56 @@ class PiwiRunControlTest : BasePlatformTestCase() {
         assertFalse(sessions.stopRun("ed-6"))
     }
 
+    /**
+     * The end the next run of a pick waits for: done as the run's process ends, after the rerun when the Run tool
+     * window's Rerun starts it again under its ref, and as the IDE's runner does not start a run.
+     */
+    fun testTheNextRunOfAPickWaitsForTheRunsEndItsRerunIncluded() {
+        assertTrue("a run not started is not waited for", sessions.untilEnded("ed-none").isDone)
+        sessions.started("ed-turn", emptyList(), takes = false)
+        val first = sessions.untilEnded("ed-turn")
+        assertFalse(first.isDone)
+        assertFalse(sessions.hasProcess("ed-turn"))
+        val process = NopProcessHandler().apply { startNotify() }
+        sessions.track("ed-turn", process)
+        assertTrue(sessions.hasProcess("ed-turn"))
+        sessions.restarting("ed-turn")
+        process.destroyProcess()
+        waitFor("the first process's end") { first.takeIf { it.isDone } }
+        val rerun = sessions.untilEnded("ed-turn")
+        assertFalse("the rerun is waited for", rerun.isDone)
+        val again = NopProcessHandler().apply { startNotify() }
+        sessions.track("ed-turn", again)
+        again.destroyProcess()
+        waitFor("the rerun's end") { rerun.takeIf { it.isDone } }
+        assertTrue(sessions.untilEnded("ed-turn").isDone)
+        // A process that ended before it was tracked ends the run at once.
+        sessions.started("ed-quick", emptyList(), takes = false)
+        val quick = NopProcessHandler().apply {
+            startNotify()
+            destroyProcess()
+        }
+        waitFor("the quick process's end") { quick.takeIf { it.isProcessTerminated } }
+        sessions.track("ed-quick", quick)
+        assertTrue(sessions.untilEnded("ed-quick").isDone)
+        // A rerun under the ref, which no Rerun of the console announced (the IDE's runner's): its end is waited for.
+        val runnerRerun = NopProcessHandler().apply { startNotify() }
+        sessions.track("ed-turn", runnerRerun)
+        val third = sessions.untilEnded("ed-turn")
+        assertFalse(third.isDone)
+        runnerRerun.destroyProcess()
+        waitFor("the runner's rerun's end") { third.takeIf { it.isDone } }
+        // A run of the IDE's runner that never starts ends there.
+        assertTrue(PlaywrightRunnerGate.available())
+        val settings = PlaywrightRunnerLauncher.configure(project, base.path, listOf("tests/a.spec.ts:3"), mapOf("PIWI_ORIGIN_REF" to "ed-unstarted"))!!
+        sessions.followRunner(settings.configuration, "ed-unstarted")
+        sessions.started("ed-unstarted", emptyList(), takes = false)
+        val executor = DefaultRunExecutor.getRunExecutorInstance()
+        project.messageBus.syncPublisher(ExecutionManager.EXECUTION_TOPIC)
+            .processNotStarted(executor.id, ExecutionEnvironmentBuilder.createOrNull(executor, settings)!!.build())
+        assertTrue(sessions.untilEnded("ed-unstarted").isDone)
+    }
+
     /** A stop no pause bar shows has its page in the Piwi tool window's Paused page tab, until the run ends. */
     fun testAHeadlessStopShowsItsPage() {
         val window = ToolWindowManager.getInstance(project).registerToolWindow(RegisterToolWindowTask.notClosable(PiwiFailuresToolWindowFactory.ID))

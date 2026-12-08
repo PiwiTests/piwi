@@ -62,10 +62,15 @@ script, Go or Terraform file. **Preferences: Open Keyboard Shortcuts** changes t
 | **Piwi: Run the tests that reach this file** | Run the tests that reach the active file through [code reach](/features/code-reach) |
 | **Piwi: Run a saved selection…** | Run a saved [selection](/features/test-selection) |
 | **Piwi: Show the test's actions…** | VS Code: the actions of the test at the cursor, as its gutter offers them |
-| **Piwi: Re-run the failing tests** | Run every test that still fails: [Re-run the failing tests](/features/editor-runs#re-run-the-failing-tests) |
+| **Piwi: Re-run the failing tests** | Run every test that still fails, one config's command after the other's end (canceling the progress starts no more): [Re-run the failing tests](/features/editor-runs#re-run-the-failing-tests) |
 | **Piwi: Turn headed runs on or off** | Run every test Piwi starts in this window headed, or headless: [How a run starts](/features/editor-runs#how-a-run-starts) |
 | **Piwi: Hold failures from each run's start…** | Auto, On or Off: whether a failed test of each run waits at its line for an answer |
 | **Piwi: Run options…** | Both options above in one list, with their choices now: a pick turns Run headed on or off, or opens Hold failures |
+
+A test Playwright runs only when `--project` names its project (`default: false`) runs with `--project` from each of
+these commands, as in the Testing view, the run's other tests then named in their own projects. It takes the config's
+listing of its tests (the Testing view's, or the **Tests** tab's), a spec created since then listed first; a config
+never listed runs without `--project`.
 
 ## The failures and the dashboard
 

@@ -176,6 +176,41 @@ describe('the credentials a mock, a list or a snapshot hides', () => {
     }
   });
 
+  test('are hidden in a JSON field that holds a number, an array or an object, a short number kept', () => {
+    expect(hideSecretsInText('{"otp":123456,"status":200}')).toBe(`{"otp":"${HIDDEN_VALUE}","status":200}`);
+    expect(hideSecretsInText('{"code":404,"message":"Not found"}')).toBe('{"code":404,"message":"Not found"}');
+    expect(hideSecretsInText('{"password":["hunter2"],"user":"ada"}')).toBe(
+      `{"password":"${HIDDEN_VALUE}","user":"ada"}`,
+    );
+    expect(hideSecretsInText('{"credentials":{"user":"ada","pw":"hun}ter2"},"next":1}')).toBe(
+      `{"credentials":"${HIDDEN_VALUE}","next":1}`,
+    );
+    expect(hideSecretsInText('{"user":"ada","tokens":[{"id":1,"value":"abc')).toBe(
+      `{"user":"ada","tokens":"${HIDDEN_VALUE}"`,
+    );
+  });
+
+  test("are hidden in a form's field named like one once its name is decoded, the body's own spelling kept", () => {
+    const form =
+      'authenticity_token=abc&user%5Bemail%5D=a%40b.c&user%5Bpassword%5D=hunter2' +
+      '&user%5Bpassword_confirmation%5D=hunter2&commit=Log+in';
+    expect(hideSecretsInText(`&${form}`).slice(1)).toBe(
+      `authenticity_token=${HIDDEN_VALUE}&user%5Bemail%5D=a%40b.c&user%5Bpassword%5D=${HIDDEN_VALUE}` +
+        `&user%5Bpassword_confirmation%5D=${HIDDEN_VALUE}&commit=Log+in`,
+    );
+    expect(hideSecretsInUrl('https://app.test/login?user+password=x&q=a')).toBe(
+      `https://app.test/login?user+password=${HIDDEN_VALUE}&q=a`,
+    );
+  });
+
+  test('are hidden in an OpenPGP private key block, whole, or to the end of its lines when it was cut', () => {
+    const armor = '-----BEGIN PGP PRIVATE KEY BLOCK-----\nVersion: GnuPG v2\n\nlQOYBF1x2ZQBCAC7\n=abcd\n';
+    expect(hideSecretsInText(`key:\n${armor}-----END PGP PRIVATE KEY BLOCK-----\ndone`)).toBe(
+      `key:\n${HIDDEN_VALUE}\ndone`,
+    );
+    expect(hideSecretsInText(`key:\n${armor}`)).toBe(`key:\n${HIDDEN_VALUE}\n`);
+  });
+
   test('are hidden by the shape of a key or a token Piwi issues, and behind a color code', () => {
     const hex = 'a3'.repeat(32);
     const piwi = [

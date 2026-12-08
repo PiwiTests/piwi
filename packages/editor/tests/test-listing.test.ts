@@ -8,6 +8,7 @@ import { LIST_TESTS_ENV, type ListedTestLine } from '../src/recorder/use-reporte
 import {
   excludingFilter,
   listTests,
+  namedProjectsAt,
   onlyNamedIds,
   parseErrorLines,
   parseTestsLine,
@@ -389,6 +390,62 @@ describe('each config’s listing', () => {
     await settle();
     expect([...onlyNamedIds(listings.state('/w')!.listing)]).toEqual(['b']);
     expect(onlyNamedIds(null).size).toBe(0);
+  });
+
+  test('names the projects a location runs in when every test there runs only when --project names it', () => {
+    const listing = {
+      specs: new Map([
+        [
+          'tests/admin.spec.ts',
+          [
+            listed({ id: 'a1', file: 'tests/admin.spec.ts', line: 3, project: 'admin', onlyNamed: true }),
+            listed({
+              id: 'a2',
+              file: 'tests/admin.spec.ts',
+              line: 9,
+              project: 'admin',
+              onlyNamed: true,
+              suites: [{ title: 'audit', line: 7 }],
+            }),
+            listed({ id: 'a3', file: 'tests/admin.spec.ts', line: 9, project: 'admin-mobile', onlyNamed: true }),
+          ],
+        ],
+        [
+          'tests/mixed.spec.ts',
+          [
+            listed({ id: 'm1', file: 'tests/mixed.spec.ts', line: 3, project: 'admin', onlyNamed: true }),
+            listed({ id: 'm2', file: 'tests/mixed.spec.ts', line: 8, project: 'chromium' }),
+          ],
+        ],
+        [
+          'tests/both.spec.ts',
+          [
+            listed({ id: 'b1', file: 'tests/both.spec.ts', line: 3, project: 'chromium' }),
+            listed({ id: 'b2', file: 'tests/both.spec.ts', line: 3, project: 'admin', onlyNamed: true }),
+          ],
+        ],
+      ]),
+      listedAt: new Map(),
+      broken: new Map(),
+      at: 0,
+    };
+    expect(namedProjectsAt(listing, ['tests/admin.spec.ts'])).toEqual(['admin', 'admin-mobile']);
+    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:3'])).toEqual(['admin']);
+    // A describe block's line, and a location with a column.
+    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:7'])).toEqual(['admin']);
+    expect(namedProjectsAt(listing, ['tests\\admin.spec.ts:3'])).toEqual(['admin']);
+    expect(namedProjectsAt(listing, ['tests/mixed.spec.ts:3'])).toEqual(['admin']);
+    // With such a test there, the others' projects are named too; a test listed in a named project and a default
+    // one runs in its default one.
+    expect(namedProjectsAt(listing, ['tests/mixed.spec.ts'])).toEqual(['admin', 'chromium']);
+    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:3', 'tests/mixed.spec.ts:8'])).toEqual(['admin', 'chromium']);
+    expect(namedProjectsAt(listing, ['tests/'])).toEqual(['admin', 'admin-mobile', 'chromium']);
+    // No test there needs --project, a line with no test, a spec not listed yet: the run names none.
+    expect(namedProjectsAt(listing, ['tests/mixed.spec.ts:8'])).toBeNull();
+    expect(namedProjectsAt(listing, ['tests/both.spec.ts'])).toBeNull();
+    expect(namedProjectsAt(listing, ['tests/admin.spec.ts:20'])).toBeNull();
+    expect(namedProjectsAt(listing, ['tests/new.spec.ts'])).toBeNull();
+    expect(namedProjectsAt(null, ['tests/admin.spec.ts'])).toBeNull();
   });
 
   test('lists a config whole again when a file it reads changed, and keeps the last listing past a failure', async () => {

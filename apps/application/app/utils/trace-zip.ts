@@ -33,6 +33,8 @@ export interface ZipEntryMeta {
   /** Compression method: 0 = stored, 8 = deflated. */
   method: number;
   compressedSize: number;
+  /** The size the directory declares once inflated: an entry inflates no further. */
+  uncompressedSize: number;
   /** Byte offset in the source buffer where compressed data begins. */
   dataStart: number;
 }
@@ -42,6 +44,7 @@ interface CentralEntry {
   name: string;
   method: number;
   compressedSize: number;
+  uncompressedSize: number;
   /** Offset of the entry's local header, which precedes its data. */
   localOffset: number;
 }
@@ -52,9 +55,29 @@ const LOCAL_SIGNATURE = 0x04034b50;
 /** Fixed size of a local file header, before its name and extra fields. */
 const LOCAL_HEADER_SIZE = 30;
 
-async function inflateRaw(compressed: Blob): Promise<Uint8Array> {
-  const stream = compressed.stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+/**
+ * An entry's deflated bytes inflated, or null once they pass `maxBytes`, the size its directory declares: the stream
+ * stops there, so an entry that declares less than it holds never inflates further.
+ */
+async function inflateRaw(compressed: Blob, maxBytes: number): Promise<Uint8Array | null> {
+  const reader = compressed.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (let read = await reader.read(); !read.done; read = await reader.read()) {
+    size += read.value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(read.value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes;
 }
 
 /** Parse the central directory's own bytes into one record per entry. */
@@ -84,13 +107,13 @@ function parseDirectory(cd: Uint8Array, entryCount: number): CentralEntry[] {
 
     // Directories are never entries we can read.
     if (name.endsWith('/')) continue;
-    const { compressedSize, localOffset } = zip64EntryValues(
+    const { compressedSize, uncompressedSize, localOffset } = zip64EntryValues(
       values,
       cd.subarray(extraStart, extraStart + extraLen),
       name,
     );
 
-    entries.push({ name, method, compressedSize, localOffset });
+    entries.push({ name, method, compressedSize, uncompressedSize, localOffset });
   }
 
   return entries;
@@ -128,7 +151,8 @@ export function readZipDirectory(bytes: Uint8Array<ArrayBuffer>): ZipEntryMeta[]
     const dataStart = resolveDataStart(header, entry, bytes.length);
     if (dataStart === null) continue;
 
-    metas.push({ name: entry.name, method: entry.method, compressedSize: entry.compressedSize, dataStart });
+    const { name, method, compressedSize, uncompressedSize } = entry;
+    metas.push({ name, method, compressedSize, uncompressedSize, dataStart });
   }
 
   return metas;
@@ -143,7 +167,9 @@ export async function inflateZipEntry(bytes: Uint8Array<ArrayBuffer>, meta: ZipE
   try {
     const compressed = bytes.subarray(meta.dataStart, meta.dataStart + meta.compressedSize);
     if (meta.method === 0) return compressed;
-    if (meta.method === 8) return await inflateRaw(new Blob([compressed as Uint8Array<ArrayBuffer>]));
+    if (meta.method === 8) {
+      return await inflateRaw(new Blob([compressed as Uint8Array<ArrayBuffer>]), meta.uncompressedSize);
+    }
     return null;
   } catch {
     return null;
@@ -172,6 +198,8 @@ export async function readZipEntries(
 export interface ZipArchive {
   entryNames: string[];
   readEntry: (name: string) => Promise<Uint8Array | null>;
+  /** An entry's size once inflated, as its directory records it, without reading it; null for no such entry. */
+  entrySize: (name: string) => number | null;
 }
 
 /**
@@ -194,6 +222,8 @@ export async function openZipBlob(blob: Blob): Promise<ZipArchive> {
   return {
     entryNames: [...byName.keys()],
 
+    entrySize: (name) => byName.get(name)?.uncompressedSize ?? null,
+
     async readEntry(name) {
       const entry = byName.get(name);
       if (!entry) return null;
@@ -207,8 +237,12 @@ export async function openZipBlob(blob: Blob): Promise<ZipArchive> {
         if (dataStart === null) return null;
 
         const compressed = blob.slice(dataStart, dataStart + entry.compressedSize);
-        if (entry.method === 0) return new Uint8Array(await compressed.arrayBuffer());
-        if (entry.method === 8) return await inflateRaw(compressed);
+        if (entry.method === 0) {
+          return entry.compressedSize === entry.uncompressedSize
+            ? new Uint8Array(await compressed.arrayBuffer())
+            : null;
+        }
+        if (entry.method === 8) return await inflateRaw(compressed, entry.uncompressedSize);
         return null;
       } catch {
         return null;

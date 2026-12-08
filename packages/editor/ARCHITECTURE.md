@@ -590,8 +590,14 @@ to a command that does not run it, which the Testing view, counting a test with 
 show green. A setup or teardown project with `default: false` that a default project depends on is no such project:
 without `--project` Playwright runs it whole beside a project that depends on it, else the tests of it a filter takes,
 so it never runs in a second command. A project's node of a named-only project reads `(only with --project)` after its
-name (`ONLY_NAMED`). The clients start the runs of one pick at once (VS Code's `executeTask` resolves as the task
-starts, JetBrains starts each), so a node holding both kinds runs two Playwright processes in one folder side by side.
+name (`ONLY_NAMED`). The clients start the runs of one pick one after another, each once the one before it ended
+(VS Code's `untilRunEnds`, JetBrains' `PiwiRunSessions.untilEnded`): runs in one folder share its output folder and its
+web server. A run a client names without projects (Run this spec, the test at the cursor, a failure's run by its test
+id, a saved selection, an agent's `run_start`) takes the rule from the listing (`namedProjectsFor`, `namedProjectsAt`),
+on the locations its filters name: with a test there that runs only with `--project`, the command names its projects
+and the other tests' default ones, as one command names one set for all. A listing that runs is waited for, and a spec changed
+or moved since the listing and not in it is listed first (`TestListings.settled`, `LIST_FIRST_WAIT_MS` at most in all);
+a config never listed, or with no listing, names none.
 
 A node holding one the client excludes runs by its children's filters; a node that is not `runnable` runs nothing.
 Every location is written by `locationArg`, from the config's folder as the file system spells it: its whole path,

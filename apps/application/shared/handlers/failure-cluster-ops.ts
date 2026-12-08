@@ -3,7 +3,7 @@
  * and demo reporter implementations.
  */
 
-import { eq, ne, and, or, inArray, sql, isNull, count, asc, desc, type AnyColumn, type SQL } from 'drizzle-orm';
+import { eq, ne, and, or, inArray, sql, isNull, count, asc, desc, type SQL } from 'drizzle-orm';
 import {
   testRuns,
   testRunsCases,
@@ -24,6 +24,7 @@ import { preferExemplar } from '../prefer-exemplar';
 import { isDeclaredLink } from './known-issues';
 import { isCurrentlySnoozed, wakeOnRecurrence, type SnoozeState } from '../inbox-queues';
 import { eligibleRunSql, isEligibleRun } from '../run-eligibility';
+import { earlierRunSql, laterRunSql, runStartSql } from './run-order';
 import type { DrizzleDB } from './db';
 
 /** Per-fingerprint accumulator for the batch being persisted. */
@@ -122,11 +123,6 @@ export async function clusterLabels(
   return new Map(rows.map((row) => [row.id, clusterLabel(row)]));
 }
 
-/** The start time of run `runId`, as a SQL subquery. */
-function runStart(runId: SQL | AnyColumn | number): SQL {
-  return sql`(select ${testRuns.startTime} from ${testRuns} where ${testRuns.id} = ${runId})`;
-}
-
 /**
  * A cluster's first and last seen runs once run `testRunId` saw it: the last
  * seen run moves only to a run that started later (a historical import leaves
@@ -135,8 +131,8 @@ function runStart(runId: SQL | AnyColumn | number): SQL {
  */
 function seenInRun(testRunId: number) {
   return {
-    lastSeenRunId: sql`case when coalesce(${runStart(failureClusters.lastSeenRunId)} <= ${runStart(testRunId)}, true) then ${testRunId} else ${failureClusters.lastSeenRunId} end`,
-    firstSeenRunId: sql`case when ${runStart(failureClusters.firstSeenRunId)} > ${runStart(testRunId)} then ${testRunId} else ${failureClusters.firstSeenRunId} end`,
+    lastSeenRunId: sql`case when coalesce(${runStartSql(failureClusters.lastSeenRunId)} <= ${runStartSql(testRunId)}, true) then ${testRunId} else ${failureClusters.lastSeenRunId} end`,
+    firstSeenRunId: sql`case when ${runStartSql(failureClusters.firstSeenRunId)} > ${runStartSql(testRunId)} then ${testRunId} else ${failureClusters.firstSeenRunId} end`,
   };
 }
 
@@ -261,8 +257,17 @@ export async function splitFailureCluster(
     .where(and(eq(testRunsCases.failureClusterId, sourceId), inArray(testRunsCases.testCaseId, testCaseIds)));
   if (moved.length === 0) return { clusterId: null, testCount: 0 };
 
-  const runIds = moved.map((r) => r.testRunId);
-  const latest = moved.reduce((a, b) => (b.testRunId > a.testRunId ? b : a));
+  // The moved executions' runs, oldest first by start time then id.
+  const runsInOrder = (
+    await db
+      .select({ id: testRuns.id })
+      .from(testRuns)
+      .where(inArray(testRuns.id, [...new Set(moved.map((r) => r.testRunId))]))
+      .orderBy(asc(testRuns.startTime), asc(testRuns.id))
+  ).map((run) => run.id);
+  const firstRunId = runsInOrder[0] ?? Math.min(...moved.map((r) => r.testRunId));
+  const lastRunId = runsInOrder.at(-1) ?? Math.max(...moved.map((r) => r.testRunId));
+  const latest = moved.filter((r) => r.testRunId === lastRunId).reduce((a, b) => (b.id > a.id ? b : a));
   const movedTests = [...new Set(moved.map((r) => r.testCaseId))];
   const aliases = await db
     .select({ fingerprint: failureClusterAliases.fingerprint })
@@ -282,8 +287,8 @@ export async function splitFailureCluster(
         errorType: source.errorType,
         selector: source.selector,
         sampleError: latest.error ?? source.sampleError,
-        firstSeenRunId: Math.min(...runIds),
-        lastSeenRunId: Math.max(...runIds),
+        firstSeenRunId: firstRunId,
+        lastSeenRunId: lastRunId,
         occurrences: moved.length,
         triageNote: triageNote || null,
         // Split from a cluster already announced, it is not new.
@@ -792,8 +797,8 @@ export async function mergeFailureClusters(db: DrizzleDB, survivorId: number, vi
           assignee: mergedAssignee(victim.assignee),
           ...(victimNote ? { triageNote: mergedTriageNote(victimNote) } : {}),
           occurrences: (survivor.occurrences ?? 0) + (victim.occurrences ?? 0),
-          firstSeenRunId: Math.min(survivor.firstSeenRunId, victim.firstSeenRunId),
-          lastSeenRunId: Math.max(survivor.lastSeenRunId, victim.lastSeenRunId),
+          firstSeenRunId: earlierRunSql(survivor.firstSeenRunId, victim.firstSeenRunId),
+          lastSeenRunId: laterRunSql(survivor.lastSeenRunId, victim.lastSeenRunId),
           // Announced when either was: the failures it carries are not new.
           ...(survivor.announcedAt == null && victim.announcedAt ? { announcedAt: victim.announcedAt } : {}),
           ...touchedByOccurrence(triage.status ?? survivor.status),

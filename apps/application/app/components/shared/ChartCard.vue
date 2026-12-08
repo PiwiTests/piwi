@@ -13,6 +13,9 @@
  * its header and the `#folded` peek, its fold state kept per user in the cookie
  * `piwi-section-fold-<foldKey>`, and its legend and actions shown only while it
  * is open.
+ *
+ * When its charts can draw an automatic marker, the header shows the switch that
+ * draws or hides the automatic markers on every chart (`useHideAutoMarkers`).
  */
 import type { HelpTopicKey } from '~/utils/help-content';
 import { chartFileName, chartPng, chartXlsx, copyPng, type ChartExportData } from '~/utils/chart-export';
@@ -41,6 +44,18 @@ const props = withDefaults(
   }>(),
   { png: true },
 );
+
+const autoMarkerCount = provideAutoMarkerCounts();
+// Once shown, the switch stays while a chart reloads and redraws its markers.
+const offerAutoMarkers = ref(false);
+watchEffect(() => {
+  if (autoMarkerCount.value > 0) offerAutoMarkers.value = true;
+});
+const hideAutoMarkers = useHideAutoMarkers();
+const showAutoMarkers = computed({
+  get: () => !hideAutoMarkers.value,
+  set: (shown: boolean) => (hideAutoMarkers.value = !shown),
+});
 
 const cardComponent = computed(() => (props.foldKey ? CollapsibleSectionCard : SectionCard));
 const cardBind = computed(() => ({
@@ -106,6 +121,14 @@ const exportItems = computed(() => [
     <template #actions>
       <ChartLegend v-if="legend?.length && !embedded" :items="legend" />
       <slot name="actions" />
+      <USwitch
+        v-if="offerAutoMarkers"
+        v-model="showAutoMarkers"
+        size="xs"
+        label="Auto markers"
+        title="Draw the automatic markers (Playwright, reporter and environment changes) on the charts; kept in this browser"
+        data-testid="auto-markers-switch"
+      />
       <UDropdownMenu v-if="exportItems[0]!.length > 0" :items="exportItems" :content="{ align: 'end' }">
         <UButton
           icon="i-lucide-ellipsis-vertical"

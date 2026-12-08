@@ -31,6 +31,8 @@ export interface EnvironmentField {
   type: FieldType;
   /** Changes naturally between runs (a host name, a UTC offset): shown de-emphasized, never in the digest. */
   informational?: boolean;
+  /** A SemVer version: two values that differ only in their build metadata (`withoutBuildMetadata`) are equal. */
+  version?: boolean;
 }
 
 export const RUNNER_FIELDS: readonly EnvironmentField[] = [
@@ -74,7 +76,7 @@ export const SERVER_FIELDS: readonly EnvironmentField[] = [
   { key: 'locale', label: 'Culture', type: 'string' },
   { key: 'globalization', label: 'Globalization', type: 'string' },
   { key: 'environmentName', label: 'Environment name', type: 'string' },
-  { key: 'appVersion', label: 'App version', type: 'string' },
+  { key: 'appVersion', label: 'App version', type: 'string', version: true },
   { key: 'appCommit', label: 'App commit', type: 'string', informational: true },
   { key: 'utcOffsetMinutes', label: 'UTC offset (minutes)', type: 'number', informational: true },
   { key: 'hostname', label: 'Host name', type: 'string', informational: true },
@@ -94,6 +96,20 @@ export const ENVIRONMENT_FIELDS: Record<EnvironmentKind, readonly EnvironmentFie
 
 /** Fields that are shown nowhere a run is shared publicly. */
 export const PRIVATE_FIELDS = new Set(['hostname']);
+
+/**
+ * A version without its SemVer build metadata, everything from the first `+` (`2.3.0+main+1a2b3c4d` → `2.3.0`), which
+ * SemVer leaves out of precedence: a build of another commit at the same version. A value that starts with `+` is kept.
+ */
+export function withoutBuildMetadata(version: string): string {
+  const at = version.indexOf('+');
+  return at > 0 ? version.slice(0, at) : version;
+}
+
+/** A field's value as a comparison reads it: a version (`EnvironmentField.version`) without its build metadata. */
+function comparedValue<T>(field: EnvironmentField, value: T): T {
+  return field.version && typeof value === 'string' ? (withoutBuildMetadata(value) as T) : value;
+}
 
 function readField(value: unknown, type: FieldType): string | number | boolean | null {
   if (type === 'string') {
@@ -157,14 +173,15 @@ export function environmentScope(snapshot: WireEnvironmentSnapshot): string {
 }
 
 /**
- * The digest of a snapshot's compared fields: `fnv1a32` of their canonical JSON, the keys in the field list's order.
- * Equal digests mean no compared field changed; a change detector, not a security hash.
+ * The digest of a snapshot's compared fields: `fnv1a32` of their canonical JSON, the keys in the field list's order, a
+ * version without its build metadata. Equal digests mean no compared field changed; a change detector, not a security
+ * hash.
  */
 export function environmentDigest(snapshot: WireEnvironmentSnapshot): string {
   const record = snapshot as unknown as Record<string, unknown>;
   const compared = ENVIRONMENT_FIELDS[snapshot.kind]
     .filter((field) => !field.informational)
-    .map((field) => [field.key, record[field.key] ?? null]);
+    .map((field) => [field.key, comparedValue(field, record[field.key] ?? null)]);
   return fnv1a32(JSON.stringify(compared));
 }
 
@@ -231,7 +248,7 @@ export function disagreeingFields(snapshots: readonly WireEnvironmentSnapshot[])
   const kind = snapshots[0]!.kind;
   return ENVIRONMENT_FIELDS[kind].filter((field) => {
     if (field.informational) return false;
-    const values = new Set(snapshots.map((s) => environmentValue(s, field.key)));
+    const values = new Set(snapshots.map((s) => comparedValue(field, environmentValue(s, field.key))));
     return values.size > 1;
   });
 }
@@ -288,9 +305,20 @@ export interface SnapshotDiffEntry {
 /** Said after the values of a field the shards of one run disagree on. */
 export const SHARDS_DIFFER = '(differs between shards)';
 
-/** One run's value of a field across its snapshots: one value, every value when they differ, null when none. */
-function combinedValue(snapshots: readonly WireEnvironmentSnapshot[], key: string): string | null {
-  const values = [...new Set(snapshots.map((s) => environmentValue(s, key)).filter((v): v is string => v !== null))];
+/**
+ * One run's value of a field across its snapshots: one value, every value when they differ, null when none. `compared`
+ * reads each value as a comparison does (`comparedValue`).
+ */
+function combinedValue(
+  snapshots: readonly WireEnvironmentSnapshot[],
+  field: EnvironmentField,
+  compared = false,
+): string | null {
+  const read = (s: WireEnvironmentSnapshot) => {
+    const value = environmentValue(s, field.key);
+    return compared ? comparedValue(field, value) : value;
+  };
+  const values = [...new Set(snapshots.map(read).filter((v): v is string => v !== null))];
   if (values.length === 0) return null;
   if (values.length === 1) return values[0]!;
   return `${values.join(', ')} ${SHARDS_DIFFER}`;
@@ -298,12 +326,14 @@ function combinedValue(snapshots: readonly WireEnvironmentSnapshot[], key: strin
 
 /**
  * The compared fields of the runner, each browser (by project) and each server (by origin) that changed between two
- * runs. A field one run did not record is not a change, nor is an imported runner's; informational fields are left
- * out.
+ * runs. A field one run did not record is not a change, nor is an imported runner's, nor a version whose build
+ * metadata alone changed (`withoutBuildMetadata`); informational fields are left out. Each entry shows the values as
+ * recorded, or as compared with `shown: 'compared'`.
  */
 export function computeSnapshotDiff(
   before: readonly WireEnvironmentSnapshot[],
   after: readonly WireEnvironmentSnapshot[],
+  shown: 'recorded' | 'compared' = 'recorded',
 ): SnapshotDiffEntry[] {
   before = comparableSnapshots(before);
   after = comparableSnapshots(after);
@@ -318,9 +348,11 @@ export function computeSnapshotDiff(
     if (a.length === 0 || b.length === 0) return;
     for (const field of fields) {
       if (field.informational) continue;
-      const prev = combinedValue(a, field.key);
-      const curr = combinedValue(b, field.key);
-      if (prev === null || curr === null || prev === curr) continue;
+      const prevCompared = combinedValue(a, field, true);
+      const currCompared = combinedValue(b, field, true);
+      if (prevCompared === null || currCompared === null || prevCompared === currCompared) continue;
+      const prev = shown === 'compared' ? prevCompared : combinedValue(a, field);
+      const curr = shown === 'compared' ? currCompared : combinedValue(b, field);
       diff.push({
         key: `${group}.${field.key}${scope ? `@${scope}` : ''}`,
         label: scope ? `${field.label} · ${scope}` : field.label,
@@ -355,8 +387,16 @@ export function computeSnapshotDiff(
 /** What an environment change marker's description starts with, which tells it from the other auto markers. */
 export const ENVIRONMENT_MARKER_PREFIX = 'Environment change';
 
+/** The longest label of an environment change marker: a longer one is cut, ending with `…`. */
+const ENVIRONMENT_MARKER_LABEL_MAX = 300;
+
 const MARKER_CATEGORY: Record<EnvironmentKind, string> = { runner: 'infra', browser: 'infra', server: 'config' };
 const KIND_TITLE: Record<EnvironmentKind, string> = { runner: 'Runner', browser: 'Browser', server: 'Server' };
+
+/** The description of the environment change marker of one kind, which tells the kinds apart. */
+export function environmentMarkerDescription(kind: EnvironmentKind): string {
+  return `${ENVIRONMENT_MARKER_PREFIX}: ${KIND_TITLE[kind].toLowerCase()}`;
+}
 
 /** The digests of a run's snapshots of one kind, as a set. */
 function digestsOf(snapshots: readonly WireEnvironmentSnapshot[], kind: EnvironmentKind): string {
@@ -365,8 +405,9 @@ function digestsOf(snapshots: readonly WireEnvironmentSnapshot[], kind: Environm
 
 /**
  * The automatic markers a run's snapshots call for against the previous run's: one per kind whose compared fields
- * changed (runner and browser `infra`, server `config`), labeled with the fields. A kind either run did not record,
- * and an imported runner, are no change. Shared by the server and the demo seed.
+ * changed (runner and browser `infra`, server `config`), labeled with the fields, a version without its build
+ * metadata. A kind either run did not record, an imported runner and a version whose build metadata alone changed are
+ * no change. Shared by the server and the demo seed.
  */
 export function environmentChangeMarkers(
   before: readonly WireEnvironmentSnapshot[],
@@ -382,15 +423,41 @@ export function environmentChangeMarkers(
     const changes = computeSnapshotDiff(
       a.filter((s) => s.kind === kind),
       b.filter((s) => s.kind === kind),
+      'compared',
     );
     if (changes.length === 0) continue;
     const label = `${KIND_TITLE[kind]}: ${changes.map((c) => `${c.label} ${c.before} → ${c.after}`).join(', ')}`;
     out.push({
       kind,
-      label: label.length > 300 ? `${label.slice(0, 299)}…` : label,
-      description: `${ENVIRONMENT_MARKER_PREFIX}: ${KIND_TITLE[kind].toLowerCase()}`,
+      label:
+        label.length > ENVIRONMENT_MARKER_LABEL_MAX ? `${label.slice(0, ENVIRONMENT_MARKER_LABEL_MAX - 1)}…` : label,
+      description: environmentMarkerDescription(kind),
       category: MARKER_CATEGORY[kind],
     });
   }
   return out;
+}
+
+/**
+ * What the label of a server environment marker (`environmentChangeMarkers`) lists, read against
+ * `withoutBuildMetadata`: `build-only` when every change it lists is an app version whose build metadata alone
+ * changed; `cut` when the changes it shows are, but the label was cut at its length limit, so the changes past the cut
+ * are unknown; `other` for any other change, and for a label in another form.
+ */
+export function serverMarkerChanges(label: string): 'build-only' | 'cut' | 'other' {
+  const prefix = `${KIND_TITLE.server}: `;
+  if (!label.startsWith(prefix)) return 'other';
+  const cut = label.length >= ENVIRONMENT_MARKER_LABEL_MAX && label.endsWith('…');
+  const entries = label.slice(prefix.length).split(', ');
+  const appVersion = `${SERVER_FIELDS.find((field) => field.key === 'appVersion')!.label} · `;
+  for (const entry of cut ? entries.slice(0, -1) : entries) {
+    if (!entry.startsWith(appVersion)) return 'other';
+    const sides = entry.slice(appVersion.length).split(' → ');
+    if (sides.length !== 2) return 'other';
+    const [originAndBefore, after] = sides as [string, string];
+    const space = originAndBefore.indexOf(' ');
+    const before = space < 0 ? '' : originAndBefore.slice(space + 1);
+    if (!before || !after || withoutBuildMetadata(before) !== withoutBuildMetadata(after)) return 'other';
+  }
+  return cut ? 'cut' : 'build-only';
 }

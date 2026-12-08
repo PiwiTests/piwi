@@ -10,6 +10,7 @@ import {
   buildTraceFrames,
   buildTraceNetwork,
   matchNetworkBodySha1,
+  readRequestBodies,
   readSocketMessages,
   resolveSnapshotFile,
   traceFrameSource,
@@ -116,7 +117,8 @@ export function archiveTraceSource(archive: TraceArchive): ArchiveTraceSource {
     attachment: () => null,
     async network(): Promise<TraceNetworkResponse> {
       const socketMessages = await readSocketMessages(archive.network, archive.readResource);
-      return buildTraceNetwork(parsed, archive.network, { socketMessages });
+      const requestBodies = await readRequestBodies(archive.network, archive.readResource);
+      return buildTraceNetwork(parsed, archive.network, { socketMessages, requestBodies });
     },
     async body(sha1): Promise<TraceBodyResponse> {
       const match = /^[a-f0-9]{40}(\.[a-z0-9]{1,10})?$/.test(sha1) ? matchNetworkBodySha1(archive.network, sha1) : null;

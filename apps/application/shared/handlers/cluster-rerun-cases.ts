@@ -35,7 +35,7 @@ export async function clusterRerunCases(db: DrizzleDB, clusterId: number): Promi
     .from(testRunsCases)
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
     .where(eq(testRunsCases.failureClusterId, clusterId))
-    .orderBy(desc(testRunsCases.id))
+    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(MAX_RERUN_TESTS * 10);
   const latest = new Map<string, ResultLine & { case: RetryCase }>();
   for (const r of rows) {
