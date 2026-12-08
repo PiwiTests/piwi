@@ -415,7 +415,7 @@ function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptD
     if (failed && !(twin && (twin.failed || twin.error?.message))) {
       out.push({
         kind: 'step',
-        summary: `Step "${label}" errored on only the failing attempt`,
+        summary: `Step “${label}” errored on only the failing attempt`,
         detail: s.error?.message ?? null,
         only: 'failing',
         ref: { section: 'steps' },
@@ -425,7 +425,7 @@ function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptD
       if (isMuchSlower(s.duration, twin.duration)) {
         out.push({
           kind: 'step',
-          summary: `Step "${label}" was ${formatMs(delta)} slower on the failing attempt`,
+          summary: `Step “${label}” was ${formatMs(delta)} slower on the failing attempt`,
           detail: `${formatMs(s.duration)} vs ${formatMs(twin.duration)}`,
           only: 'failing',
           ref: { section: 'steps' },
@@ -440,7 +440,7 @@ function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptD
       if (paramLines) {
         out.push({
           kind: 'step',
-          summary: `Step "${label}" ran with different params`,
+          summary: `Step “${label}” ran with different params`,
           detail: paramLines,
           ref: { section: 'steps' },
         });
