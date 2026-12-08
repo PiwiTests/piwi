@@ -605,7 +605,7 @@ export async function readChangeCoverage(
       .select({ metadata: testRuns.metadata })
       .from(testRuns)
       .where(and(eq(testRuns.projectId, projectId), notPrivateRun(testRuns.origin)))
-      .orderBy(desc(testRuns.id))
+      .orderBy(desc(testRuns.startTime), desc(testRuns.id))
       .limit(50);
     for (const r of runs) {
       const url = normalizeGitUrl((r.metadata as RunMetadata | null)?.scm?.remoteUrl ?? null);

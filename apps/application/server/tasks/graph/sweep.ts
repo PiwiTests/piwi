@@ -38,7 +38,7 @@ async function backfillDefaultBranches(db: Awaited<ReturnType<typeof getDatabase
       .select({ metadata: testRuns.metadata })
       .from(testRuns)
       .where(and(eq(testRuns.projectId, project.id), notPrivateRun(testRuns.origin)))
-      .orderBy(desc(testRuns.id))
+      .orderBy(desc(testRuns.startTime), desc(testRuns.id))
       .limit(1);
     if (!latest) continue;
 

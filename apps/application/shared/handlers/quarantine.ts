@@ -403,7 +403,7 @@ export async function addQuarantine(
     .select({ id: testRuns.id })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, projectId), notPrivateRun(testRuns.origin)))
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(1);
 
   const source =

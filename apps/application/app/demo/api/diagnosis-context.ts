@@ -187,7 +187,7 @@ async function loadClusterRep(db: DrizzleDB, clusterId: number): Promise<RepRow 
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(eq(testRunsCases.failureClusterId, clusterId))
-    .orderBy(desc(testRunsCases.testRunId))
+    .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(1);
   return withRepSteps(db, rows[0] as Omit<RepRow, 'steps'> | undefined);
 }

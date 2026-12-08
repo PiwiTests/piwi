@@ -103,7 +103,7 @@ export async function gatherAutoCreateFacts(
         testRuns.environmentId,
         testRuns.startTime,
       )
-      .orderBy(desc(testRunsCases.testRunId))
+      .orderBy(desc(testRuns.startTime), desc(testRunsCases.testRunId))
       .limit(FAILURE_ROWS_LIMIT),
     db
       .select({

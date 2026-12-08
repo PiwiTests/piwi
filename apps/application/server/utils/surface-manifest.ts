@@ -24,7 +24,7 @@ export async function latestRunId(db: DB, projectId: number): Promise<number> {
     .select({ id: testRuns.id })
     .from(testRuns)
     .where(and(eq(testRuns.projectId, projectId), notPrivateRun(testRuns.origin)))
-    .orderBy(desc(testRuns.id))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(1);
   return rows[0]?.id ?? 0;
 }

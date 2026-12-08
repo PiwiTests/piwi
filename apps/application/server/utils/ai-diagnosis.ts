@@ -738,7 +738,7 @@ async function orderClustersByWeakestClue(
         .select({ id: testRunsCases.id })
         .from(testRunsCases)
         .where(eq(testRunsCases.failureClusterId, cluster.id))
-        .orderBy(desc(testRunsCases.id))
+        .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
         .limit(1);
       let strength = 'none';
       if (rep) {

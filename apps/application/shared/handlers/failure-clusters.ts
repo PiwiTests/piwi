@@ -18,6 +18,7 @@ import type { DrizzleDB } from './db';
 import type { HandbackActor } from '../handback-outcomes';
 import type { ClusterLatestHeadline, OpenFailureCluster, OccurrenceSeriesPoint } from '../../types/api';
 import { appendedTriageNote, splitFailureCluster } from './failure-cluster-ops';
+import { runStartSql } from './run-order';
 import { clusterIssueChips, clusterIssueFilings, clusterKnownIssues } from './known-issues';
 import { readRunIncident } from '../run-incident';
 import {
@@ -1081,7 +1082,7 @@ export async function getOpenFailureClusters(
     })
     .from(failureClusters)
     .where(where)
-    .orderBy(desc(failureClusters.lastSeenRunId))
+    .orderBy(desc(runStartSql(failureClusters.lastSeenRunId)), desc(failureClusters.lastSeenRunId))
     .limit(Math.min(200, Math.max(1, limit)));
 
   if (clusters.length === 0) return [];
