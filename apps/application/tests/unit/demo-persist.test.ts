@@ -3,7 +3,13 @@ import initSqlJs, { type Database } from 'sql.js';
 import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import { integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import { exportOutsideTransaction, runDemoStatement, transactionOpen } from '~~/app/demo/db.client';
+import {
+  exportOutsideTransaction,
+  mainKeyword,
+  mayWrite,
+  runDemoStatement,
+  transactionOpen,
+} from '~~/app/demo/db.client';
 
 /** What the demo saves to IndexedDB, over a sql.js database driven through drizzle's `sqlite-proxy`, as the demo drives it. */
 
@@ -90,6 +96,63 @@ describe('the demo persist', () => {
     expect(writes).toHaveLength(4);
     expect(await db.select().from(items)).toEqual([{ id: 2, name: 'renamed' }]);
     await db.select({ id: items.id }).from(items).values();
+    const named = db.$with('named').as(db.select().from(items));
+    expect(await db.with(named).select().from(named)).toEqual([{ id: 2, name: 'renamed' }]);
     expect(writes).toHaveLength(4);
+    expect(await db.insert(items).values({ id: 3, name: 'get' }).returning().get()).toEqual({ id: 3, name: 'get' });
+    expect(writes).toHaveLength(5);
+  });
+
+  test('get answers one row, or none', async () => {
+    const { db } = demoDatabase();
+    await db.insert(items).values([
+      { id: 1, name: 'first' },
+      { id: 2, name: 'second' },
+    ]);
+    expect(await db.select().from(items).orderBy(items.id).get()).toEqual({ id: 1, name: 'first' });
+    expect(await db.select({ name: items.name }).from(items).where(eq(items.id, 2)).get()).toEqual({ name: 'second' });
+    expect(await db.select().from(items).where(eq(items.id, 9)).get()).toBeUndefined();
+  });
+
+  test('tells a read from a write past comments and a WITH clause', () => {
+    const reads = [
+      'select 1',
+      '  /* a note */ -- a line\n SELECT * FROM items',
+      'values (1), (2)',
+      'with "named" as (select * from "items") select * from "named"',
+      'WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 3) SELECT x FROM n',
+      'with "a" as (select \'insert ( \'\' delete\' as v), [update] as (select 1) select * from "a"',
+      'with "a" as materialized (select 1) select * from "a"',
+    ];
+    const writes = [
+      'insert into "items" values (1, \'x\') returning *',
+      '/* select */ update "items" set "name" = \'y\'',
+      'delete from "items" returning "id"',
+      'replace into "items" values (1, \'z\')',
+      'with "gone" as (select "id" from "items" where "id" > 1) delete from "items" where "id" in "gone" returning "id"',
+      'with "a" (v) as (select 1) insert into "items" select v, \'w\' from "a"',
+      'create table "t" ("v" integer)',
+      'pragma user_version = 2',
+    ];
+    expect(reads.filter(mayWrite)).toEqual([]);
+    expect(writes.filter((sql) => !mayWrite(sql))).toEqual([]);
+    expect(mainKeyword('with "a" as (select 1) update "items" set "name" = \'u\'')).toBe('update');
+    expect(mainKeyword('-- only a comment')).toBe('');
+  });
+
+  test('a write still stepping holds a transaction: the probe says so and leaves no transaction of its own', () => {
+    const database = new SQL.Database();
+    database.run('CREATE TABLE t (v INTEGER)');
+    database.run('INSERT INTO t VALUES (1), (2)');
+    const stepping = database.prepare('UPDATE t SET v = v + 10 RETURNING v');
+    expect(stepping.step()).toBe(true);
+    expect(transactionOpen(database)).toBe(true);
+    while (stepping.step());
+    stepping.free();
+    expect(transactionOpen(database)).toBe(false);
+    database.run('BEGIN');
+    database.run('INSERT INTO t VALUES (3)');
+    database.run('COMMIT');
+    expect(database.exec('SELECT count(*) FROM t')[0]!.values).toEqual([[3]]);
   });
 });
