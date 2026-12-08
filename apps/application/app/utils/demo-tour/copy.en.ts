@@ -152,11 +152,11 @@ export const EN_COPY = {
         },
         leaks: {
           title: 'Leaks between tests',
-          body: '**Findings** lists what the tests left open past their scope, with the line that opened it. Here the loggedInContext fixture leaves a browser context open in all 10 tests, until the worker shuts down.',
+          body: '**Findings** lists what the tests left open past their scope, with the line that opened it. Here the loggedInContext fixture leaves a browser context open in all 30 tests, until the worker shuts down.',
         },
         incident: {
           title: 'When staging is down, not the tests',
-          body: 'Six of the seven tests that ran failed connecting to staging, so Piwi flagged the run as an environment incident. Flaky scores, baselines, fix verification and the CI gate leave it out, and the trend charts get one marker for it.',
+          body: '18 of the 19 tests that ran failed connecting to staging, so Piwi flagged the run as an environment incident. Flaky scores, baselines, fix verification and the CI gate leave it out, and the trend charts get one marker for it.',
         },
         alerts: {
           title: 'Alerts where you work',

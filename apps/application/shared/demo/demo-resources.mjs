@@ -135,7 +135,7 @@ function workerTree(worker, spans, origin, pages, leaky) {
   const memoryBytes = [];
   for (let at = from, i = 0; at <= to; at += MEMORY_STEP_MS, i++) {
     const open = levelAt(pages, at);
-    memoryBytes.push([at, Math.round((380 + 140 * open + 20 * wobble(worker * 31 + i)) * MB)]);
+    memoryBytes.push([at, Math.round((380 + 90 * open + 20 * wobble(worker * 31 + i)) * MB)]);
   }
   return { worker, cpuCores, memoryBytes };
 }

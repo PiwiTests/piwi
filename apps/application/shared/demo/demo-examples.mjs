@@ -79,11 +79,11 @@ export const DEMO_EXAMPLES = [
     doc: 'features/environment-incidents',
     title: 'E2E Checkout › a run against staging while it was down',
     shows:
-      'Six of the seven tests that ran failed navigating to staging, so the run is an environment incident: not counted, with one incident marker.',
+      '18 of the 19 tests that ran failed navigating to staging, so the run is an environment incident: not counted, with one incident marker.',
     route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
     expect: {
       run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' },
-      incident: { failed: 6, executed: 7 },
+      incident: { failed: 18, executed: 19 },
     },
   },
   {

@@ -46,10 +46,14 @@ interface Complete {
   networkRequests?: Array<{ url: string; status: number; resourceType: string; failure?: string }>;
 }
 
-/** Each test's last `complete` event: the result that decides it. */
+/** Each test's last `complete` event in each Playwright project: the result that decides it. */
 function finalResults(run: StreamedRun): Complete[] {
   const last = new Map<string, Complete>();
-  for (const e of run.events) if (e.type === 'complete') last.set(e.title as string, e as unknown as Complete);
+  for (const e of run.events) {
+    if (e.type !== 'complete') continue;
+    const project = (e.browser as { projectName?: string } | null)?.projectName ?? '';
+    last.set(`${project}\u0000${e.title as string}`, e as unknown as Complete);
+  }
   return [...last.values()];
 }
 
@@ -138,7 +142,9 @@ describe('the seed’s model', () => {
   test('each test runs its model’s steps, for about its usual time', async () => {
     const run = await streamSimulation(simulator, 'passing');
     const results = finalResults(run);
-    expect(results).toHaveLength(DEMO_PROJECTS.find((p) => p.id === 1)!.cases.length);
+    // Every test, in each of the project's Playwright projects.
+    const project = DEMO_PROJECTS.find((p) => p.id === 1)!;
+    expect(results).toHaveLength(project.cases.length * project.browsers.length);
     for (const result of results) {
       if (result.status === 'skipped') continue;
       const usual = testModelUsualMs(1, result.title);
@@ -161,13 +167,14 @@ describe('a skipped test', () => {
       .map((r) => [r.title, (r as unknown as { testAnnotations: unknown }).testAnnotations]);
 
   test('skips as in the newest seeded runs, without a worker, and counts in the run’s skipped tests', async () => {
-    // Staging has the card network sandbox in the newest runs: only the CVV test, switched off, is skipped.
+    // Staging has the card network sandbox in the newest runs: only the CVV test, switched off, is skipped, in each
+    // of the run's three projects.
     const run = await streamSimulation(simulator, 'passing');
-    expect(skips(run)).toEqual([['should show error for invalid CVV', [{ type: 'fixme' }]]]);
+    expect(skips(run)).toEqual(Array(3).fill(['should show error for invalid CVV', [{ type: 'fixme' }]]));
     const skipped = finalResults(run).find((r) => r.status === 'skipped') as unknown as Record<string, unknown>;
     expect(skipped).toMatchObject({ duration: 0, steps: [], workerIndex: null, parallelIndex: null });
     expect(run.events.some((e) => e.type === 'begin' && e.title === skipped.title)).toBe(false);
-    expect(run.finish).toMatchObject({ skippedTests: 1 });
+    expect(run.finish).toMatchObject({ skippedTests: 3 });
     const results = finalResults(run);
     expect(Number(run.finish?.passedTests)).toBe(results.filter((r) => r.status === 'passed').length);
   });

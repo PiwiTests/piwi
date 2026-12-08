@@ -3353,17 +3353,8 @@ export const DEMO_PROJECTS = [
       'tests/checkout/cart.spec.ts': { suitePath: ['Cart'], mode: 'serial', annotations: [] },
       'tests/checkout/address.spec.ts': { suitePath: ['Address'], mode: 'default', annotations: [] },
     },
+    // Every run runs each of these Playwright projects, in this order: the config lists Chromium last.
     browsers: [
-      {
-        projectName: 'Chromium',
-        browserName: 'chromium',
-        channel: null,
-        viewport: { width: 1280, height: 720 },
-        ...DESKTOP,
-        locale: 'en-US',
-        timezoneId: 'America/New_York',
-        colorScheme: 'light',
-      },
       {
         projectName: 'Firefox',
         browserName: 'firefox',
@@ -3384,9 +3375,17 @@ export const DEMO_PROJECTS = [
         timezoneId: 'America/New_York',
         colorScheme: 'light',
       },
+      {
+        projectName: 'Chromium',
+        browserName: 'chromium',
+        channel: null,
+        viewport: { width: 1280, height: 720 },
+        ...DESKTOP,
+        locale: 'en-US',
+        timezoneId: 'America/New_York',
+        colorScheme: 'light',
+      },
     ],
-    /** Which browser config each run uses, cycled by run index (newest first). */
-    browserRotation: [0, 0, 1, 0, 2, 0, 1, 0],
     // A passing test's console: `{path}` stands for each page it opens, and an entry with `pages` is logged on those only.
     consolePassing: [
       {
@@ -3498,7 +3497,6 @@ export const DEMO_PROJECTS = [
       // API tests run in a browserless Playwright project — no page, no viewport.
       { projectName: 'API', browserName: 'chromium', channel: null, viewport: null },
     ],
-    browserRotation: [0],
     consolePassing: null,
     webVitals: false,
     pageState: null,
@@ -3566,7 +3564,6 @@ export const DEMO_PROJECTS = [
         reducedMotion: 'reduce',
       },
     ],
-    browserRotation: [0],
     consolePassing: [
       {
         type: 'warning',
@@ -3639,7 +3636,6 @@ export const DEMO_PROJECTS = [
           'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
       },
     ],
-    browserRotation: [0],
     consolePassing: null,
     webVitals: true,
     pageState: {
@@ -3761,9 +3757,9 @@ export const DEMO_PROJECTS = [
         timezoneId: 'UTC',
         colorScheme: 'light',
       },
-      // Same project name as config 0 — the dark-scheme rollout that breaks S9.
-      // Environment-diff pins its baseline by browser_name, so pass (light) and
-      // fail (dark) rows compare against each other.
+      // The Chromium project after the dark-scheme rollout that breaks the CSV export (`rollout`): the same project
+      // name, so the environment diff, which pins its baseline by browser_name, compares its dark failures with the
+      // light passes before it.
       {
         projectName: 'Chromium',
         browserName: 'chromium',
@@ -3775,7 +3771,8 @@ export const DEMO_PROJECTS = [
         colorScheme: 'dark',
       },
     ],
-    browserRotation: [3, 3, 1, 2, 0, 1, 0, 2, 0, 0],
+    /** The newest runs run the dark Chromium project (config 3) in place of the light one (config 0). */
+    rollout: { browser: 3, replaces: 0, newestRuns: 12 },
     network: [
       {
         method: 'GET',

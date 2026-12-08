@@ -1908,16 +1908,17 @@ describe('the named seeded ids hold in the seed', () => {
 
   // What a name's comment promises beyond its project, title and status, as a condition on its row (`r` a run, `c` an
   // execution).
-  // The last passing full CI run in a run's environment before it, the baseline its Changes tab reads, ran the same
-  // browser project, so the tab pairs its tests.
-  const comparesTests = `(SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = r.id)
-    = (SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = (
+  // The last passing full CI run in a run's environment before it, the baseline its Changes tab reads, passed a test
+  // in a Playwright project the run failed it in: the tab lists a new failure.
+  const showsNewFailure = `EXISTS (SELECT 1 FROM test_runs_cases e JOIN test_runs_cases p
+      ON p.test_case_id = e.test_case_id AND p.browser_name = e.browser_name AND p.status = 'passed'
+    WHERE e.test_run_id = r.id AND e.status = 'failed' AND p.test_run_id = (
       SELECT b.id FROM test_runs b WHERE b.project_id = r.project_id AND b.environment = r.environment
         AND b.origin = 'ci' AND b.status = 'passed' AND b.is_full_run = 1 AND b.start_time < r.start_time
       ORDER BY b.start_time DESC LIMIT 1))`;
   const RUN_ROLES: Partial<Record<keyof typeof DEMO_RUNS, string>> = {
-    checkoutChanges: comparesTests,
-    dashboardChanges: comparesTests,
+    checkoutChanges: showsNewFailure,
+    dashboardChanges: showsNewFailure,
     checkoutLatest: `r.start_time = (SELECT max(start_time) FROM test_runs WHERE project_id = 1 AND origin = 'ci')
       AND EXISTS (SELECT 1 FROM files f JOIN test_runs_cases e ON e.id = f.test_runs_case_id
         WHERE e.test_run_id = r.id AND f.subtype = 'video')`,

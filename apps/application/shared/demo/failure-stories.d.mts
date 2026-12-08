@@ -252,8 +252,10 @@ export interface DemoProject {
   baseUrl: string | null;
   cases: DemoCase[];
   suites: Record<string, { suitePath: string[]; mode: string; annotations: Array<{ type: string }> }>;
+  /** The Playwright projects every run runs, in the order it schedules them. */
   browsers: DemoBrowserProfile[];
-  browserRotation: number[];
+  /** A project config the newest `newestRuns` runs run in place of another (indexes into `browsers`). */
+  rollout?: { browser: number; replaces: number; newestRuns: number };
   /** The requests of a test outside the test models (`demo-test-models.mjs`): project 5's. */
   network?: StoryNetworkRequest[];
   /** `{path}` in a text stands for each page a test opens; an entry with `pages` is logged on those pages only. */
