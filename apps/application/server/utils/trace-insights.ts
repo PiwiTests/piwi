@@ -568,9 +568,55 @@ function maskRequestUrl(url: string): string {
 /** How far past a body's cap its text is read for credentials, so one the cap cuts is still hidden whole. */
 const BODY_SECRET_MARGIN = 2_000;
 
+/** A body that reads as a form's fields whatever its content type: `name=value` pairs joined by `&`, nothing else. */
+const FORM_FIELDS_RE = /^[^=&\s]{1,256}=[^&\s]*(?:&[^=&\s]{1,256}=[^&\s]*)*$/;
+
+/** A multipart part's name, on its `Content-Disposition` line. */
+const PART_NAME_RE = /^content-disposition:[^"\n]*\bname="([^"\n]{0,256})"/i;
+
 /**
- * Mask token-shaped strings in a body preview, hide its credentials (`hideSecretsInText`; a form's fields, `mimeType`
- * `application/x-www-form-urlencoded`, are read as a query's) and cap its length.
+ * A string argument of a GraphQL query, `name: "value"`: as written (`application/graphql`), and with its quotes escaped
+ * inside a JSON body's `query` (`name: \"value\"`).
+ */
+const GRAPHQL_ARGUMENT_RE = /\b([A-Za-z_]\w{0,255})(\s*:\s*")((?:[^"\\\n]|\\.)*)"/g;
+const ESCAPED_GRAPHQL_ARGUMENT_RE = /\b([A-Za-z_]\w{0,255})(\s*:\s*\\")((?:[^"\\]|\\\\|\\[^"\\])*)\\"/g;
+
+/** The value of each part of a multipart body whose field is named like a credential, hidden line by line. */
+function hideMultipartFields(text: string): string {
+  if (!/content-disposition:/i.test(text)) return text;
+  let inBody = false;
+  let secret = false;
+  return text
+    .split('\n')
+    .map((line) => {
+      const bare = line.endsWith('\r') ? line.slice(0, -1) : line;
+      if (bare.startsWith('--')) {
+        inBody = false;
+        secret = false;
+        return line;
+      }
+      if (!inBody) {
+        const name = PART_NAME_RE.exec(bare);
+        if (name) secret = isSecretName(name[1]!);
+        if (!bare) inBody = true;
+        return line;
+      }
+      return secret && bare ? `${HIDDEN_VALUE}${line.slice(bare.length)}` : line;
+    })
+    .join('\n');
+}
+
+/** Each string argument of a GraphQL query named like a credential, hidden. */
+function hideGraphqlArguments(text: string): string {
+  const hide = (close: string) => (all: string, name: string, before: string) =>
+    isSecretName(name) ? `${name}${before}${HIDDEN_VALUE}${close}` : all;
+  return text.replace(GRAPHQL_ARGUMENT_RE, hide('"')).replace(ESCAPED_GRAPHQL_ARGUMENT_RE, hide('\\"'));
+}
+
+/**
+ * Mask token-shaped strings in a body preview, hide its credentials and cap its length. The credentials hidden are
+ * those `hideSecretsInText` finds, a form's fields named like one (`mimeType` `application/x-www-form-urlencoded`, or a
+ * body that reads as one whatever its type), a multipart part's and a GraphQL query's string argument.
  */
 export function maskBodyText(
   text: string,
@@ -578,10 +624,11 @@ export function maskBodyText(
   mimeType?: string,
 ): { content: string; truncated: boolean } {
   const read = capCharsAt > 0 ? text.slice(0, capCharsAt + BODY_SECRET_MARGIN) : text;
-  const masked = maskSensitiveText(read);
-  const hidden = /x-www-form-urlencoded/i.test(mimeType ?? '')
-    ? hideSecretsInText(`&${masked}`).slice(1)
-    : hideSecretsInText(masked);
+  const masked = hideGraphqlArguments(hideMultipartFields(maskSensitiveText(read)));
+  const hidden =
+    /x-www-form-urlencoded/i.test(mimeType ?? '') || FORM_FIELDS_RE.test(masked.trim())
+      ? hideSecretsInText(`&${masked}`).slice(1)
+      : hideSecretsInText(masked);
   if (capCharsAt > 0 && (hidden.length > capCharsAt || read.length < text.length)) {
     return { content: hidden.slice(0, capCharsAt), truncated: true };
   }
@@ -632,20 +679,29 @@ export interface BuildNetworkOptions {
 const MAX_REQUEST_BODIES_READ = 100;
 const MAX_REQUEST_BODY_FILE_BYTES = 1024 * 1024;
 
+/** The content types of a request body shown as text; a body with none is shown when it reads as text. */
+const TEXT_REQUEST_BODY_MIME_RE = /^text\/|json|xml|javascript|graphql|x-www-form-urlencoded|multipart\/form-data/i;
+
+/** How much of a request body is kept: what `maskBodyText` reads of it, and one more character to tell it was cut. */
+const KEPT_REQUEST_BODY_CHARS = MAX_POST_DATA_CHARS + BODY_SECRET_MARGIN + 1;
+
 /**
- * The resource a request's body is kept in when the trace holds no text for it inline, as Playwright 1.65 records a
- * request of the test's API client (`postData._file`); null for any other request.
+ * The resource a request's body is kept in when the trace holds no text for it inline (`postData._file`, as Playwright
+ * 1.65 records every request body; `_sha1` in older traces); null for any other request, or a body of a content type
+ * that is not text.
  */
 function requestBodyFile(snapshot: TraceResourceSnapshot): string | null {
   const postData = snapshot.request?.postData;
-  return postData && !postData.text ? resourceBodyName(postData) : null;
+  if (!postData || postData.text) return null;
+  if (postData.mimeType && !TEXT_REQUEST_BODY_MIME_RE.test(postData.mimeType)) return null;
+  return resourceBodyName(postData);
 }
 
 /**
  * The request bodies a request list shows that the trace keeps in a resource (`requestBodyFile`), by resource name:
- * at most `MAX_REQUEST_BODIES_READ`, each read only up to `MAX_REQUEST_BODY_FILE_BYTES` (a larger one is left out) and
- * only when it is UTF-8 text, kept as far as `maskBodyText` reads it. Node-free, so the server and the demo read them
- * alike.
+ * at most `MAX_REQUEST_BODIES_READ`, each one stored no larger than `MAX_REQUEST_BODY_FILE_BYTES` (a larger one is not
+ * read) and holding UTF-8 text without a NUL, kept as far as `maskBodyText` reads it (`requestBodyText`). Node-free, so
+ * the server and the demo read them alike.
  */
 export async function readRequestBodies(
   snapshots: readonly TraceResourceSnapshot[],
@@ -653,7 +709,6 @@ export async function readRequestBodies(
 ): Promise<Map<string, string>> {
   const read = new Map<string, string>();
   const tried = new Set<string>();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
   for (const snapshot of snapshots) {
     const name = requestBodyFile(snapshot);
     if (!name || tried.has(name)) continue;
@@ -661,15 +716,27 @@ export async function readRequestBodies(
     tried.add(name);
     const bytes = await readResource(name, MAX_REQUEST_BODY_FILE_BYTES);
     if (!bytes || bytes.byteLength > MAX_REQUEST_BODY_FILE_BYTES) continue;
-    let text: string;
-    try {
-      text = decoder.decode(bytes);
-    } catch {
-      continue;
-    }
-    if (text) read.set(name, text.slice(0, MAX_POST_DATA_CHARS + BODY_SECRET_MARGIN + 1));
+    const text = requestBodyText(bytes);
+    if (text) read.set(name, text);
   }
   return read;
+}
+
+/**
+ * The start of a request body as text, `KEPT_REQUEST_BODY_CHARS` at most; null when it is not UTF-8 or holds a NUL.
+ * Only the bytes those characters can take are decoded, so the string kept holds nothing of the rest.
+ */
+function requestBodyText(bytes: Uint8Array): string | null {
+  // A character takes four bytes of UTF-8 at most; one cut short at the end waits for bytes that never come.
+  const head = bytes.subarray(0, KEPT_REQUEST_BODY_CHARS * 4);
+  if (head.includes(0)) return null;
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: head.byteLength < bytes.byteLength });
+  } catch {
+    return null;
+  }
+  return text.length > KEPT_REQUEST_BODY_CHARS ? text.slice(0, KEPT_REQUEST_BODY_CHARS) : text;
 }
 
 /** A WebSocket's first messages, each at its offset in ms from the socket's start, and how many it exchanged. */

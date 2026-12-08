@@ -23,6 +23,7 @@ import {
   type TraceSourceReader,
 } from '../../server/utils/trace-insights';
 import { parseTraceTexts, type ParsedTraceData, type TraceAction } from '../../server/utils/trace-events';
+import { openTraceArchive } from '../../server/utils/trace-archive';
 import { parseZipSync } from '../utils/zip';
 
 function makeAction(overrides: Partial<TraceAction> = {}): TraceAction {
@@ -293,6 +294,44 @@ describe('maskHeaders / maskBodyText', () => {
     expect(truncated).toBe(true);
     expect(content).not.toContain('sk_live');
   });
+
+  test("hides a form's fields named like a credential whatever the body's content type", () => {
+    expect(maskBodyText('password=hunter2&user=ada', 2000, 'text/plain').content).toBe(
+      `password=${HIDDEN_VALUE}&user=ada`,
+    );
+    expect(maskBodyText('password=hunter2&user=ada', 2000).content).toBe(`password=${HIDDEN_VALUE}&user=ada`);
+    expect(maskBodyText('Just a sentence = with words', 2000, 'text/plain').content).toBe(
+      'Just a sentence = with words',
+    );
+  });
+
+  test('hides the value of a multipart part named like a credential, and keeps the others', () => {
+    const body = [
+      '--B',
+      'Content-Disposition: form-data; name="user"',
+      '',
+      'ada',
+      '--B',
+      'Content-Disposition: form-data; name="password"',
+      '',
+      'hunter2',
+      '--B--',
+    ].join('\r\n');
+    const { content } = maskBodyText(body, 2000, 'multipart/form-data; boundary=B');
+    expect(content).not.toContain('hunter2');
+    expect(content).toContain(`name="password"\r\n\r\n${HIDDEN_VALUE}\r\n--B--`);
+    expect(content).toContain('name="user"\r\n\r\nada\r\n');
+  });
+
+  test("hides a GraphQL query's string argument named like a credential, in a JSON body and as written", () => {
+    const json = JSON.stringify({ query: 'mutation { login(user: "ada", password: "hunter2") { token } }' });
+    const masked = maskBodyText(json, 2000, 'application/json').content;
+    expect(masked).not.toContain('hunter2');
+    expect(masked).toContain(`password: \\"${HIDDEN_VALUE}\\"`);
+    expect(masked).toContain('user: \\"ada\\"');
+    const plain = maskBodyText('mutation { login(user: "ada", apiKey: "k-123") }', 2000, 'application/graphql');
+    expect(plain.content).toBe(`mutation { login(user: "ada", apiKey: "${HIDDEN_VALUE}") }`);
+  });
 });
 
 describe('buildTraceNetwork', () => {
@@ -480,6 +519,7 @@ describe('request bodies kept in a resource', () => {
   const files: Record<string, Uint8Array> = {
     'login.json': new TextEncoder().encode('{"user":"ada","password":"hunter2"}'),
     'upload.bin': new Uint8Array([0xff, 0xfe, 0x00, 0x81]),
+    'nul.txt': new TextEncoder().encode('a\u0000b'),
   };
   const asked: Array<[string, number | undefined]> = [];
   const reader: TraceResourceReader = async (name, maxBytes) => {
@@ -500,12 +540,39 @@ describe('request bodies kept in a resource', () => {
     asked.length = 0;
     const snapshots = [
       post({ mimeType: 'application/json', text: '{"inline":true}', _file: 'resources/login.json' }),
-      post({ mimeType: 'application/octet-stream', text: '', _file: 'resources/upload.bin' }),
+      post({ mimeType: 'application/octet-stream', text: '', _file: 'resources/login.json' }),
+      post({ text: '', _file: 'resources/upload.bin' }),
+      post({ text: '', _sha1: 'nul.txt' }),
     ];
     const requestBodies = await readRequestBodies(snapshots, reader);
-    expect(asked.map(([name]) => name)).toEqual(['upload.bin']);
+    expect(asked.map(([name]) => name)).toEqual(['upload.bin', 'nul.txt']);
     const requests = buildTraceNetwork(null, snapshots, { requestBodies }).requests!;
-    expect(requests.map((r) => r.requestPostData)).toEqual(['{"inline":true}', null]);
+    expect(requests.map((r) => r.requestPostData)).toEqual(['{"inline":true}', null, null, null]);
+  });
+
+  test('keeps only the start of a long body, as far as the list shows it', async () => {
+    const long = new TextEncoder().encode(`{"note":"${'é'.repeat(500_000)}"}`);
+    const bodies = await readRequestBodies(
+      [post({ mimeType: 'application/json', text: '', _file: 'long.json' })],
+      async () => long,
+    );
+    expect(bodies.get('long.json')!.length).toBeLessThanOrEqual(4001);
+    expect(bodies.get('long.json')).toMatch(/^\{"note":"é+$/);
+  });
+
+  test("a trace archive reads no resource whose inflated size is over the bound, by its directory's size", async () => {
+    const read: string[] = [];
+    const archive = await openTraceArchive({
+      entryNames: ['resources/big.json', 'resources/small.json'],
+      entrySize: (name) => (name === 'resources/big.json' ? 5_000_000 : 10),
+      readEntry: async (name) => {
+        read.push(name);
+        return new TextEncoder().encode('{"a":1}');
+      },
+    });
+    expect(await archive.readResource('big.json', 1024)).toBeNull();
+    expect(await archive.readResource('small.json', 1024)).not.toBeNull();
+    expect(read).toEqual(['resources/small.json']);
   });
 });
 

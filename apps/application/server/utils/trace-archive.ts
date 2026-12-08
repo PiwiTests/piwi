@@ -38,6 +38,8 @@ export interface TraceZip {
   readonly entryNames: readonly string[];
   /** An entry's bytes, or null when it cannot be read. */
   readEntry(name: string): Promise<Uint8Array | null>;
+  /** An entry's size once inflated, as its directory records it, without reading it; null for no such entry. */
+  entrySize(name: string): number | null;
 }
 
 export interface TraceArchive {
@@ -95,7 +97,7 @@ export async function openTraceArchive(zip: TraceZip): Promise<TraceArchive> {
   }
   const readResource: TraceResourceReader = async (name, maxBytes) => {
     const entry = resourceEntries.get(name) ?? byHash.get(name.split('.')[0]!);
-    if (!entry) return null;
+    if (!entry || (maxBytes != null && (zip.entrySize(entry) ?? 0) > maxBytes)) return null;
     const bytes = await zip.readEntry(entry);
     return bytes && (maxBytes == null || bytes.byteLength <= maxBytes) ? bytes : null;
   };

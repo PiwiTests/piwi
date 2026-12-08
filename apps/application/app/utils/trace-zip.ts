@@ -42,6 +42,7 @@ interface CentralEntry {
   name: string;
   method: number;
   compressedSize: number;
+  uncompressedSize: number;
   /** Offset of the entry's local header, which precedes its data. */
   localOffset: number;
 }
@@ -84,13 +85,13 @@ function parseDirectory(cd: Uint8Array, entryCount: number): CentralEntry[] {
 
     // Directories are never entries we can read.
     if (name.endsWith('/')) continue;
-    const { compressedSize, localOffset } = zip64EntryValues(
+    const { compressedSize, uncompressedSize, localOffset } = zip64EntryValues(
       values,
       cd.subarray(extraStart, extraStart + extraLen),
       name,
     );
 
-    entries.push({ name, method, compressedSize, localOffset });
+    entries.push({ name, method, compressedSize, uncompressedSize, localOffset });
   }
 
   return entries;
@@ -172,6 +173,8 @@ export async function readZipEntries(
 export interface ZipArchive {
   entryNames: string[];
   readEntry: (name: string) => Promise<Uint8Array | null>;
+  /** An entry's size once inflated, as its directory records it, without reading it; null for no such entry. */
+  entrySize: (name: string) => number | null;
 }
 
 /**
@@ -193,6 +196,8 @@ export async function openZipBlob(blob: Blob): Promise<ZipArchive> {
 
   return {
     entryNames: [...byName.keys()],
+
+    entrySize: (name) => byName.get(name)?.uncompressedSize ?? null,
 
     async readEntry(name) {
       const entry = byName.get(name);

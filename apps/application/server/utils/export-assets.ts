@@ -69,6 +69,7 @@ function bufferTraceZip(bytes: Uint8Array): TraceZip {
   const metas = new Map(parseZipDirectory(data).map((meta) => [meta.name, meta]));
   return {
     entryNames: [...metas.keys()],
+    entrySize: (name) => metas.get(name)?.uncompressedSize ?? null,
     async readEntry(name) {
       const meta = metas.get(name);
       if (!meta) return null;
