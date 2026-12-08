@@ -213,17 +213,35 @@ const contexts = computed(() =>
 );
 
 // ── Tabs ─────────────────────────────────────────────────────────────────────
-// A tab with nothing to show reads as the others, without its count.
-const tabs = computed(() => [
-  { value: 'call' as const, label: 'Call', count: null },
-  { value: 'log' as const, label: 'Log', count: log.value.length || null },
-  { value: 'locator' as const, label: 'Locator', count: null },
-  { value: 'console' as const, label: 'Console', count: allConsoleEntries.value.length || null },
-  { value: 'network' as const, label: 'Network', count: props.model.counts.requests || null },
-  { value: 'source' as const, label: 'Source', count: null },
-  { value: 'attachments' as const, label: 'Attachments', count: attached.value.length || null },
-  { value: 'metadata' as const, label: 'Metadata', count: null },
-]);
+// A tab with nothing to show keeps its label's contrast and shows a dash where a count would be.
+const tabs = computed(() => {
+  const a = props.action;
+  return [
+    { value: 'call' as const, label: 'Call', count: null, empty: false },
+    { value: 'log' as const, label: 'Log', count: log.value.length || null, empty: !a?.has.log },
+    { value: 'locator' as const, label: 'Locator', count: null, empty: false },
+    {
+      value: 'console' as const,
+      label: 'Console',
+      count: allConsoleEntries.value.length || null,
+      empty: !allConsoleEntries.value.length,
+    },
+    {
+      value: 'network' as const,
+      label: 'Network',
+      count: props.model.counts.requests || null,
+      empty: !props.model.counts.requests,
+    },
+    { value: 'source' as const, label: 'Source', count: null, empty: !a?.has.stack },
+    {
+      value: 'attachments' as const,
+      label: 'Attachments',
+      count: attached.value.length || null,
+      empty: !attached.value.length,
+    },
+    { value: 'metadata' as const, label: 'Metadata', count: null, empty: false },
+  ];
+});
 
 // The strip is one keyboard stop: the arrow keys, Home and End move to another tab and show it.
 const { tabId, panelId, onKeydown: onTabKey } = useTabStripKeys(() => tabs.value.map((t) => t.value), tab);
@@ -253,6 +271,7 @@ const { tabId, panelId, onKeydown: onTabKey } = useTabStripKeys(() => tabs.value
         >
           {{ item.label }}
           <span v-if="item.count" class="text-xs font-normal text-muted tabular-nums">{{ item.count }}</span>
+          <span v-else-if="item.empty" class="text-xs font-normal text-muted" aria-hidden="true">–</span>
         </button>
       </div>
     </div>
