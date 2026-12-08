@@ -1,4 +1,4 @@
-import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import { and, eq, gt, or, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { testRuns } from '../../server/database/schema';
 
 // Runs are ordered by start time, then by id for runs that started at the same moment: an import of past runs gives
@@ -15,10 +15,12 @@ export function startedBeforeRun(runId: number): SQL {
   return sql`(${testRuns.startTime} < ${start} or (${testRuns.startTime} = ${start} and ${testRuns.id} < ${runId}))`;
 }
 
-/** A condition on `test_runs`: the run started after run `runId`, or at the same moment with a higher id. */
-export function startedAfterRun(runId: number): SQL {
-  const start = runStartSql(runId);
-  return sql`(${testRuns.startTime} > ${start} or (${testRuns.startTime} = ${start} and ${testRuns.id} > ${runId}))`;
+/** A condition on `test_runs`: the run started after the moment `startTime`, or at it with an id above `id`. */
+export function startedAfter(point: { id: number; startTime: Date }): SQL {
+  return or(
+    gt(testRuns.startTime, point.startTime),
+    and(eq(testRuns.startTime, point.startTime), gt(testRuns.id, point.id)),
+  )!;
 }
 
 /** Of runs `a` and `b`, the one that started later (the higher id when they started at the same moment), as SQL. */

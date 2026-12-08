@@ -19,7 +19,7 @@ import type { DrizzleDB } from './db';
 import type { HandbackActor } from '../handback-outcomes';
 import type { ClusterLatestHeadline, OpenFailureCluster, OccurrenceSeriesPoint } from '../../types/api';
 import { appendedTriageNote, splitFailureCluster } from './failure-cluster-ops';
-import { runStartSql, startedAfterRun } from './run-order';
+import { runStartSql, startedAfter } from './run-order';
 import { clusterIssueChips, clusterIssueFilings, clusterKnownIssues } from './known-issues';
 import { readRunIncident } from '../run-incident';
 import {
@@ -381,20 +381,22 @@ export async function clusterFailureGoesOn(
 }
 
 /**
- * The run a cluster's fix regressed in: the first run, by start time, that started after the run the fix landed in and
- * failed the cluster again where fix verification counts a regression (a run it reads, on the fix's branch or the
- * default branch, `classifyFailingRun`). Null when the fix's run or every such run is gone.
+ * The run a cluster's fix regressed in: the first run, by start time, that started after the fix landed (its stored
+ * `fixLandedAt`, the fix's run id breaking a tie) and failed the cluster again where fix verification counts a
+ * regression (a run it reads, on the fix's branch or the default branch, `classifyFailingRun`). A fix whose run is gone
+ * has no branch, as fix verification reads it. Null when the fix's moment is unknown or every such run is gone.
  */
 async function clusterRegressedSinceRunId(
   db: DrizzleDB,
-  cluster: { id: number; projectId: number; fixLandedRunId: number },
+  cluster: { id: number; projectId: number; fixLandedRunId: number; fixLandedAt: Date | null },
 ): Promise<number | null> {
   const [fixRun] = await db
-    .select({ branch: testRuns.branch, metadata: testRuns.metadata })
+    .select({ startTime: testRuns.startTime, branch: testRuns.branch, metadata: testRuns.metadata })
     .from(testRuns)
     .where(eq(testRuns.id, cluster.fixLandedRunId));
-  if (!fixRun) return null;
-  const fixBranch = (fixRun.branch ?? resolveRunBranch(fixRun.metadata))?.trim() || null;
+  const fixedAt = cluster.fixLandedAt ?? fixRun?.startTime ?? null;
+  if (!fixedAt) return null;
+  const fixBranch = fixRun ? (fixRun.branch ?? resolveRunBranch(fixRun.metadata))?.trim() || null : null;
   const defaultBranch = await projectDefaultBranch(db, cluster.projectId);
   const [first] = await db
     .select({ id: testRuns.id })
@@ -414,7 +416,7 @@ async function clusterRegressedSinceRunId(
               ),
             ),
         ),
-        startedAfterRun(cluster.fixLandedRunId),
+        startedAfter({ id: cluster.fixLandedRunId, startTime: fixedAt }),
         eligibleRunSql('fix-verification'),
         or(
           fixBranch ? eq(testRuns.branch, fixBranch) : sql`coalesce(${testRuns.branch}, '') = ''`,

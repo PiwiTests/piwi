@@ -83,6 +83,14 @@ describe("a regressed cluster's state line", () => {
     expect(namedRun(await stateWhenLastSeenIn(3))).toBe(5);
   });
 
+  test('names it from the moment the fix landed once the run it landed in is gone', async () => {
+    await insertRun(3, 3, 'failed');
+    await insertRun(4, 4, 'failed');
+    await db.delete(schema.testRunsCases).where(eq(schema.testRunsCases.testRunId, 2));
+    await db.delete(schema.testRuns).where(eq(schema.testRuns.id, 2));
+    expect(namedRun(await stateWhenLastSeenIn(4))).toBe(3);
+  });
+
   test('passes over a failure on another branch than the fix and the default one', async () => {
     await insertRun(3, 3, 'failed', { branch: 'feature/cart' });
     await insertRun(4, 4, 'failed');
