@@ -94,7 +94,12 @@ beforeEach(async () => {
   });
 });
 
+/** How many tests have ended: a wait of a test vitest gave up on stops as the next begins. */
+let testsEnded = 0;
+
 afterEach(async () => {
+  testsEnded++;
+  vi.useRealTimers();
   closeLiveView();
   for (const stream of streams) stream.end();
   await server.close();
@@ -129,21 +134,23 @@ async function until(check: () => boolean, ms = 5000): Promise<void> {
 
 /**
  * Cut the stream the worker holds, as an instance started again or a proxy does, and move a faked clock on until the
- * worker opens it again: it waits a second before it does.
+ * worker opens it again: it waits a second before it does. It gives up after 2 s, well within the test's time, and
+ * once its test has ended it touches the clock of no other.
  */
 async function cutAndReopen(stream: http.ServerResponse): Promise<void> {
+  const test = testsEnded;
   const opened = streams.length;
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     stream.destroy();
     const start = performance.now();
-    while (streams.length === opened) {
-      if (performance.now() - start > 5000) throw new Error('timed out');
+    while (testsEnded === test && streams.length === opened) {
+      if (performance.now() - start > 2000) throw new Error('timed out');
       await vi.advanceTimersByTimeAsync(100);
       await new Promise((resolve) => setImmediate(resolve));
     }
   } finally {
-    vi.useRealTimers();
+    if (testsEnded === test) vi.useRealTimers();
   }
 }
 
