@@ -894,19 +894,22 @@ const visibleMarkers = computed(() =>
 );
 
 const markersOpen = ref(false);
-const focusMarkerId = ref<number | null>(null);
+const focusMarkerIds = ref<number[] | null>(null);
 
-function handleMarkerClick(id: number) {
-  focusMarkerId.value = id;
+function handleMarkerClick(ids: number[]) {
+  focusMarkerIds.value = ids;
   markersOpen.value = true;
 }
 
-// `?marker=<id>` (a marker clicked on a test case's history chart) opens that
-// marker in the panel, once.
+// `?marker=<id>[,<id>…]` (a marker line clicked on a test case's history chart)
+// opens those markers in the panel, once.
 onMounted(() => {
-  const id = Number(route.query.marker);
-  if (!Number.isInteger(id) || id <= 0) return;
-  handleMarkerClick(id);
+  const ids = String(route.query.marker ?? '')
+    .split(',')
+    .map(Number)
+    .filter((id) => Number.isInteger(id) && id > 0);
+  if (ids.length === 0) return;
+  handleMarkerClick(ids);
   void replaceQuery(router, { marker: undefined });
 });
 
@@ -1732,9 +1735,9 @@ const moreMenuItems = computed(() => {
         <ProjectTimeline
           :project-id="Number(projectId)"
           :markers="markers"
-          :focus-marker-id="focusMarkerId"
+          :focus-marker-ids="focusMarkerIds"
           @changed="refreshMarkers"
-          @clear-focus="focusMarkerId = null"
+          @clear-focus="focusMarkerIds = null"
         />
       </template>
     </USlideover>

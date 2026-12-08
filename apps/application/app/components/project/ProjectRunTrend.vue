@@ -24,7 +24,7 @@ withDefaults(
   { hideMarkers: false, embedded: false, height: 96 },
 );
 
-const emit = defineEmits<{ 'marker-click': [id: number]; 'open-markers': [] }>();
+const emit = defineEmits<{ 'marker-click': [ids: number[]]; 'open-markers': [] }>();
 </script>
 
 <template>

@@ -2438,6 +2438,36 @@ function namedScreenshotScene(width, suffix) {
   };
 }
 
+/**
+ * The Run trend of project 1 with one marker line hovered, clipped to the chart and its tooltip: `marker` is the line's
+ * accessible name (`Marker: <label>`, or `<n> markers: <label>; …` for a line that holds several).
+ */
+function runTrendMarkerScene({ marker, ...scene }) {
+  return {
+    ...scene,
+    route: '/projects/1',
+    viewport: { width: 1400, height: 900 },
+    charts: true,
+    async run({ page, settle, shoot }) {
+      const line = page.locator(`[data-shot="run-trend"]:visible [data-testid="chart-marker"][aria-label="${marker}"]`);
+      await line.waitFor({ timeout: 60_000 });
+      await settle();
+      const box = await line.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.getByTestId('chart-marker-tooltip').waitFor();
+      const boxes = [
+        await page.locator('[data-shot="run-trend"]:visible').boundingBox(),
+        await page.getByTestId('chart-marker-tooltip').boundingBox(),
+      ];
+      const x = Math.max(0, Math.min(...boxes.map((b) => b.x)) - 12);
+      const y = Math.max(0, Math.min(...boxes.map((b) => b.y)) - 12);
+      const right = Math.max(...boxes.map((b) => b.x + b.width)) + 12;
+      const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + 12;
+      await shoot('', { of: false, clip: { x, y, width: right - x, height: bottom - y } });
+    },
+  };
+}
+
 function markersPanelScene(width, suffix) {
   return {
     name: `markers-panel${suffix}`,
@@ -7368,33 +7398,22 @@ const SCENES = [
     of: '[data-shot="run-trend"]',
     pad: 12,
   },
-  {
+  runTrendMarkerScene({
     name: 'run-trend-marker-tooltip',
     description:
-      'Run trend: hovering a timeline marker line shows its category, label, date, environment and description',
+      'Run trend: hovering a timeline marker line shows its category, label, date, environment, commit and description',
     tags: ['docs', 'desktop'],
     out: 'docs',
-    route: '/projects/1',
-    viewport: { width: 1400, height: 900 },
-    charts: true,
-    async run({ page, settle, shoot }) {
-      const marker = page.locator('[data-shot="run-trend"]:visible [data-testid="chart-marker"]').nth(4);
-      await marker.waitFor({ timeout: 60_000 });
-      await settle();
-      const box = await marker.boundingBox();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.getByTestId('chart-marker-tooltip').waitFor();
-      const boxes = [
-        await page.locator('[data-shot="run-trend"]:visible').boundingBox(),
-        await page.getByTestId('chart-marker-tooltip').boundingBox(),
-      ];
-      const x = Math.max(0, Math.min(...boxes.map((b) => b.x)) - 12);
-      const y = Math.max(0, Math.min(...boxes.map((b) => b.y)) - 12);
-      const right = Math.max(...boxes.map((b) => b.x + b.width)) + 12;
-      const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + 12;
-      await shoot('', { of: false, clip: { x, y, width: right - x, height: bottom - y } });
-    },
-  },
+    marker: 'Marker: Staging deploy 4',
+  }),
+  runTrendMarkerScene({
+    name: 'run-trend-marker-group',
+    description:
+      'Run trend: two markers close together share one line whose flag counts them; hovering it lists them, and the header holds the Auto markers switch',
+    tags: ['docs', 'desktop'],
+    out: 'docs',
+    marker: '2 markers: v2.3.0; Production deploy v2.3.0',
+  }),
   markersPanelScene(1280, ''),
   markersPanelScene(390, '-mobile'),
   {

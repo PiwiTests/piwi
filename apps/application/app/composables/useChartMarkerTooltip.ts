@@ -1,8 +1,8 @@
 import type { InjectionKey } from 'vue';
 import type { MarkerInfo } from '~~/types/api';
 
-/** The hovered marker of a chart, with the tooltip position and whether a click opens it. */
-type MarkerTooltipState = ReturnType<typeof useChartTooltip<MarkerInfo>> & { clickable: Ref<boolean> };
+/** The markers of a chart's hovered marker line, with the tooltip position and whether a click opens them. */
+type MarkerTooltipState = ReturnType<typeof useChartTooltip<MarkerInfo[]>> & { clickable: Ref<boolean> };
 
 const MARKER_TOOLTIP_KEY: InjectionKey<MarkerTooltipState> = Symbol('chart-marker-tooltip');
 
@@ -13,7 +13,7 @@ const MARKER_TOOLTIP_KEY: InjectionKey<MarkerTooltipState> = Symbol('chart-marke
  * the SVG namespace, where an HTML `div` never displays.
  */
 export function provideChartMarkerTooltip(): MarkerTooltipState {
-  const state = { ...useChartTooltip<MarkerInfo>(280), clickable: ref(false) };
+  const state = { ...useChartTooltip<MarkerInfo[]>(280), clickable: ref(false) };
   provide(MARKER_TOOLTIP_KEY, state);
   return state;
 }

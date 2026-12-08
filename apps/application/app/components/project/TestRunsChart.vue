@@ -21,7 +21,7 @@ const props = withDefaults(defineProps<Props>(), {
   markers: () => [],
 });
 
-const emit = defineEmits<{ 'marker-click': [id: number] }>();
+const emit = defineEmits<{ 'marker-click': [ids: number[]] }>();
 
 const chartData = computed(() => {
   if (!props.testRuns || props.testRuns.length === 0) {

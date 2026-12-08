@@ -5,12 +5,14 @@ import { getMarkerCategory } from '#shared/marker-categories';
 /**
  * Body of the markers panel: the project's timeline markers as a vertical
  * list, newest first, and the add / edit form, shown in place of the list.
+ * When the project has both manual and automatic markers, a filter narrows
+ * the list to one source.
  */
 const props = defineProps<{
   projectId: number;
   markers: MarkerInfo[];
-  /** When set, open this marker (e.g. after clicking a chart line). */
-  focusMarkerId?: number | null;
+  /** When set, open these markers (the markers of a chart line that was clicked). */
+  focusMarkerIds?: number[] | null;
 }>();
 
 const emit = defineEmits<{ changed: []; 'clear-focus': [] }>();
@@ -20,13 +22,32 @@ const toast = useToast();
 const { can } = useAuth();
 const canEdit = computed(() => can('marker:write', props.projectId));
 
-const rows = computed(() => [...props.markers].sort((a, b) => +new Date(b.occurredAt) - +new Date(a.occurredAt)));
+const SOURCE_FILTERS = [
+  { label: 'All markers', value: 'all' },
+  { label: 'Manual only', value: 'manual' },
+  { label: 'Automatic only', value: 'auto' },
+] as const;
+type SourceFilter = (typeof SOURCE_FILTERS)[number]['value'];
+
+const sourceFilter = ref<SourceFilter>('all');
+const hasBothSources = computed(
+  () => props.markers.some((m) => m.source === 'auto') && props.markers.some((m) => m.source !== 'auto'),
+);
+
+const rows = computed(() =>
+  props.markers
+    .filter((m) => {
+      if (!hasBothSources.value || sourceFilter.value === 'all') return true;
+      return sourceFilter.value === 'auto' ? m.source === 'auto' : m.source !== 'auto';
+    })
+    .sort((a, b) => +new Date(b.occurredAt) - +new Date(a.occurredAt)),
+);
 
 // The panel shows either the list or the form; `editing` null in the form means "add".
 const view = ref<'list' | 'form'>('list');
 const editing = ref<MarkerInfo | null>(null);
-// The marker last opened or saved, outlined in the list so it is easy to find again.
-const highlightId = ref<number | null>(null);
+// The markers last opened or saved, outlined in the list so they are easy to find again.
+const highlightIds = ref<number[]>([]);
 
 function openAdd() {
   editing.value = null;
@@ -35,7 +56,7 @@ function openAdd() {
 
 function openEdit(marker: MarkerInfo) {
   editing.value = marker;
-  highlightId.value = marker.id;
+  highlightIds.value = [marker.id];
   view.value = 'form';
 }
 
@@ -43,27 +64,27 @@ async function backToList() {
   view.value = 'list';
   editing.value = null;
   await nextTick();
-  if (highlightId.value != null) {
-    document.getElementById(`marker-${highlightId.value}`)?.scrollIntoView({ block: 'nearest' });
-  }
+  const first = rows.value.find((m) => highlightIds.value.includes(m.id));
+  if (first) document.getElementById(`marker-${first.id}`)?.scrollIntoView({ block: 'nearest' });
 }
 
 function onSaved(id: number) {
-  highlightId.value = id;
+  highlightIds.value = [id];
   emit('changed');
   backToList();
 }
 
-// A click on a chart line opens that marker: in the form for an editor, or
-// outlined in the list for a reader.
+// A click on a chart line opens its markers: one marker in the form for an
+// editor, otherwise outlined in the list, the filter showing every source.
 watch(
-  () => props.focusMarkerId,
-  (id) => {
-    if (id == null) return;
-    const target = props.markers.find((m) => m.id === id);
-    if (target && canEdit.value) openEdit(target);
-    else if (target) {
-      highlightId.value = target.id;
+  () => props.focusMarkerIds,
+  (ids) => {
+    if (!ids?.length) return;
+    const targets = props.markers.filter((m) => ids.includes(m.id));
+    if (targets.length === 1 && canEdit.value) openEdit(targets[0]!);
+    else if (targets.length > 0) {
+      sourceFilter.value = 'all';
+      highlightIds.value = targets.map((m) => m.id);
       backToList();
     }
     emit('clear-focus');
@@ -120,12 +141,23 @@ async function handleDelete() {
     </div>
 
     <div v-else class="space-y-4">
-      <div class="flex items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
         <p class="flex items-center gap-1.5 text-sm text-muted">
-          {{ markers.length }} {{ markers.length === 1 ? 'marker' : 'markers' }}, newest first
+          {{ rows.length }} {{ rows.length === 1 ? 'marker' : 'markers' }}, newest first
           <HelpHint topic="project.timeline" />
         </p>
-        <UButton v-if="canEdit" label="Add marker" icon="i-lucide-plus" size="sm" @click="openAdd" />
+        <div class="flex items-center gap-2">
+          <USelect
+            v-if="hasBothSources"
+            v-model="sourceFilter"
+            :items="[...SOURCE_FILTERS]"
+            size="sm"
+            class="w-40"
+            aria-label="Markers shown"
+            data-testid="marker-source-filter"
+          />
+          <UButton v-if="canEdit" label="Add marker" icon="i-lucide-plus" size="sm" @click="openAdd" />
+        </div>
       </div>
 
       <EmptyState
@@ -141,6 +173,7 @@ async function handleDelete() {
           :key="m.id"
           class="flex gap-3 scroll-mt-4"
           :data-testid="`marker-item-${m.id}`"
+          :data-highlighted="highlightIds.includes(m.id) || undefined"
         >
           <!-- Category icon on a vertical line joining the markers. -->
           <div class="flex flex-col items-center">
@@ -155,7 +188,7 @@ async function handleDelete() {
 
           <div
             class="min-w-0 flex-1 rounded-lg border p-3 mb-3 transition-colors"
-            :class="highlightId === m.id ? 'border-primary bg-primary/5' : 'border-default'"
+            :class="highlightIds.includes(m.id) ? 'border-primary bg-primary/5' : 'border-default'"
           >
             <div class="flex items-start gap-2">
               <div class="min-w-0 flex-1">

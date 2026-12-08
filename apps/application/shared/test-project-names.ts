@@ -154,6 +154,7 @@ export const PROJECT = {
   LOCATOR_HEAL_NAVIGATION: 'locator-heal-navigation-test',
   LOCATORS_PAGE: 'locators-page-test',
   MALFORMED: 'malformed-project',
+  MARKERS_GROUPED: 'markers-grouped-test',
   MARKERS_PANEL: 'markers-panel-test',
   MCP_TEST: 'mcp-test-project',
   METADATA_RETRIEVAL: 'metadata-retrieval-test',

@@ -29,15 +29,22 @@ Each marker belongs to one project and carries:
 ## Where markers show up
 
 <figure>
-  <img src="/screenshots/run-trend-marker-tooltip.png" alt="A project's Run trend with markers drawn as dashed vertical lines, one hovered: a Release marker named v2.3.0 with its date, environments and description">
+  <img src="/screenshots/run-trend-marker-tooltip.png" alt="A project's Run trend with markers drawn as dashed vertical lines, one hovered: a Deploy marker named Staging deploy 4 with its date, environment, commit and description">
   <figcaption>Markers on the Run trend; hovering one shows its details.</figcaption>
 </figure>
 
 - **Project charts** — the **Run trend** and **Performance trend** charts render each marker as a dashed vertical line with a colored flag handle. Hover the line or its flag for the marker's details (category, label, date, environment, a deploy's short commit, linked run, description); click it to open the marker in the **Markers** panel, in its edit form when you can edit markers.
-- **Markers panel** — a **Markers** button beside the **Run trend** chart (in the project header on a wide screen, at the top of the Runs tab on a narrower one) opens a panel listing the project's markers, newest first. **Add marker** and each marker's edit button open the form in the panel itself; **Delete** is on each marker and in the edit form.
+- **Markers close together** — markers whose lines would fall less than 16 pixels apart share one line, whose flag shows how many it holds, in the category's color or the generic event's when their categories differ. Hovering it lists them; clicking it opens the **Markers** panel with all of them outlined.
+- **Hiding the automatic markers** — a chart that can draw an [automatic marker](#automatic-markers) shows an **Auto markers** switch in its header. Turning it off hides them on every chart, for this browser, and keeps the manual ones; the **Markers** panel still lists them all.
+- **Markers panel** — a **Markers** button beside the **Run trend** chart (in the project header on a wide screen, at the top of the Runs tab on a narrower one) opens a panel listing the project's markers, newest first. When the project has both manual and automatic markers, a menu narrows the list to one of them. **Add marker** and each marker's edit button open the form in the panel itself; **Delete** is on each marker and in the edit form.
 - **Test-case history** — a single test's duration history chart shows the same markers, so you can tell whether an event affected that specific test. Clicking one opens it in the project's **Markers** panel.
 - **Analytics charts** — the trend charts of the [analytics page](./analytics) draw the markers too, with the same details on hover: every marker with one project in scope; across projects only `release`, `infra` and `incident` markers, each labeled with its project. The **Timeline markers** widget lists a period's markers, and the analytics periods *Since a marker* and *Release cycle* start from them.
 - **Run detail** — a run shows an **"After: …"** chip for the nearest preceding marker of its environment, or of all environments, so a single run tells you which event it followed.
+
+<figure>
+  <img src="/screenshots/run-trend-marker-group.png" alt="A project's Run trend where a release marker and the production deploy 20 minutes later share one line with a flag reading 2, hovered: the tooltip lists both markers, and the chart's header shows the Auto markers switch beside the Markers button">
+  <figcaption>Two markers close together share one line; hovering it lists both. The <strong>Auto markers</strong> switch sits in the chart's header.</figcaption>
+</figure>
 
 ## Environment scoping
 
