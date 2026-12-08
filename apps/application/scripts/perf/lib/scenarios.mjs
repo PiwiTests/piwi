@@ -59,7 +59,7 @@ export function knownApiPaths({ projectId, runId, executionId }) {
     '/api/projects/menu',
     `/api/projects/${projectId}`,
     `/api/projects/${projectId}/markers`,
-    `/api/test-runs/${runId}`,
+    `/api/test-runs/${runId}?stepEvents=false`,
     `/api/test-run-cases/${executionId}`,
     execution('timeline'),
     execution('trace-snapshots'),

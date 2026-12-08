@@ -1,1 +1,0 @@
-ALTER TABLE `report_snapshots` ADD `summary` text;

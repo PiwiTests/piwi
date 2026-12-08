@@ -52,11 +52,12 @@ export function stuckAttempt(elapsedMs: number, passingDurations: readonly numbe
  * keys its row by, and what it carries.
  */
 export function testStuckEventData(
-  begin: { title?: unknown; location?: unknown; browser?: unknown; repeatEachIndex?: unknown },
+  begin: { title?: unknown; suitePath?: unknown; location?: unknown; browser?: unknown; repeatEachIndex?: unknown },
   stuck: StuckAttempt,
 ): Record<string, unknown> {
   return {
     title: begin.title,
+    suitePath: begin.suitePath ?? null,
     location: begin.location ?? null,
     browser: begin.browser ?? null,
     repeatEachIndex: begin.repeatEachIndex ?? 0,

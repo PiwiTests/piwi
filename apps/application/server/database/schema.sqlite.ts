@@ -7,6 +7,7 @@ import {
   uniqueIndex,
   primaryKey,
   check,
+  customType,
   type AnySQLiteColumn,
 } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
@@ -712,6 +713,28 @@ export const testRunsCases = sqliteTable(
       .where(sql`status = 'skipped'`),
   }),
 );
+
+/**
+ * A blob read as a `Uint8Array`: libSQL returns an `ArrayBuffer`, the demo's sql.js a `Uint8Array`, and the browser
+ * has no `Buffer` for Drizzle's own blob column to build.
+ */
+const bytes = customType<{ data: Uint8Array; driverData: Uint8Array | ArrayBuffer }>({
+  dataType() {
+    return 'blob';
+  },
+  fromDriver(value) {
+    return value instanceof Uint8Array ? value : new Uint8Array(value);
+  },
+});
+
+// An execution's recorded steps, gzip-compressed JSON (`server/utils/execution-steps.ts`): one row per execution
+// with steps, kept out of `test_runs_cases` so that reading its other columns never reads them.
+export const testRunsCaseSteps = sqliteTable('test_runs_case_steps', {
+  executionId: integer('execution_id')
+    .primaryKey()
+    .references(() => testRunsCases.id, { onDelete: 'cascade' }),
+  steps: bytes('steps').notNull(),
+});
 
 // Locator snapshots table — one row per locator call site, upserted each run.
 // Stores the latest element state and pre-computed alternative locators so

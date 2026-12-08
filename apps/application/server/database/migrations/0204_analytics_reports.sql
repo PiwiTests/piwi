@@ -27,4 +27,11 @@ ALTER TABLE `analytics_daily_rollups` ADD `incident_runs` integer DEFAULT 0 NOT 
 ALTER TABLE `analytics_daily_rollups` ADD `run_error_runs` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE `analytics_daily_rollups` ADD `detail_runs` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX `idx_analytics_daily_rollups_cell` ON `analytics_daily_rollups` (`project_id`,`day`,`environment`,`branch`,`full_run`,`origin`,`part`);--> statement-breakpoint
+ALTER TABLE `analytics_daily_rollups` DROP COLUMN `avg_test_duration_sum_ms`;--> statement-breakpoint
+ALTER TABLE `projects` ADD `target_states` text;--> statement-breakpoint
+ALTER TABLE `report_schedules` ADD `pending_run_at` integer;--> statement-breakpoint
+ALTER TABLE `report_schedules` ADD `last_error` text;--> statement-breakpoint
+ALTER TABLE `report_schedules` ADD `last_error_at` integer;--> statement-breakpoint
+ALTER TABLE `report_snapshots` ADD `summary` text;--> statement-breakpoint
+ALTER TABLE `report_snapshots` ADD `view_count` integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE `test_runs` ADD `p95_test_duration` integer;

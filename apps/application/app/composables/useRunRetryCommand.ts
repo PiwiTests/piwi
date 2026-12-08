@@ -1,6 +1,7 @@
 import type { TestCaseResult } from '~~/types/api';
 import type { RetryCase } from '~/utils/retry-command';
-import { buildRetryCommand, NO_RETRY_COMMAND, retryCaseOf, retryProjects } from '~/utils/retry-command';
+import { buildRetryCommand, NO_RETRY_COMMAND, retryCaseOf, retryProjects, runSharedLines } from '~/utils/retry-command';
+import { liveCaseKey } from '~/utils/test-attempts';
 import { isFlakyExecution } from '#shared/utils/test-counts';
 
 /**
@@ -14,7 +15,8 @@ import { isFlakyExecution } from '#shared/utils/test-counts';
  * rows the Tests list selects, so a test that passed on retry is never re-run; the
  * flaky set the ones that passed after an earlier attempt failed (`isFlakyExecution`); the
  * whole set every test that was not skipped. File, line and project come from the row
- * itself, which makes the command exact. The naming mode and the run options are the
+ * itself, with its full title when another test of the run shares its line (a test
+ * declared in a loop), which makes the command exact. The naming mode and the run options are the
  * page's shared choices (`useRetryOptions`). The command copied starts with the project's run variables, and with
  * an environment's when `environmentId` names one (`useProjectRunVariables`).
  */
@@ -29,8 +31,11 @@ export function useRunRetryCommand(
     () => toValue(environmentId),
   );
 
+  // A row not stored yet (a running test of a live run) has no test case: its title, `describe` titles and line name it.
   const testKeyOf = (tc: TestCaseResult) =>
-    `${tc.testCaseId ?? tc.location ?? tc.title}|${(tc.browser as { projectName?: string } | null)?.projectName ?? ''}`;
+    tc.testCaseId > 0
+      ? `c${tc.testCaseId}|${(tc.browser as { projectName?: string } | null)?.projectName ?? ''}`
+      : liveCaseKey({ ...tc, repeatEachIndex: 0 });
 
   const finalAttempts = computed<TestCaseResult[]>(() => {
     const finalAttempt = new Map<string, TestCaseResult>();
@@ -42,10 +47,13 @@ export function useRunRetryCommand(
     return [...finalAttempt.values()];
   });
 
+  /** The lines several tests of the run share: a test declared in a loop, whose command adds its full title. */
+  const sharedLines = computed(() => runSharedLines(toValue(testCases) ?? []));
+
   /** One case per test and project among the final attempts `keep` selects, whichever repetition it came from. */
   const casesWhere = (keep: (tc: TestCaseResult) => boolean): RetryCase[] => {
     const cases = new Map<string, RetryCase>();
-    for (const tc of finalAttempts.value) if (keep(tc)) cases.set(testKeyOf(tc), retryCaseOf(tc));
+    for (const tc of finalAttempts.value) if (keep(tc)) cases.set(testKeyOf(tc), retryCaseOf(tc, sharedLines.value));
     return [...cases.values()];
   };
 

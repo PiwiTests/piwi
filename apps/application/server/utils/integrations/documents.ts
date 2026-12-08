@@ -14,6 +14,7 @@ import { notLabRun } from '#shared/run-eligibility';
 import { clusterKnownIssues } from '#shared/handlers/known-issues';
 import type { AutomaticFiling } from '#shared/integrations/automation';
 import { buildFixPlan } from '../fix-plan';
+import { readStepsOf } from '../execution-steps';
 import { getFailureCluster } from '#shared/handlers/failure-clusters';
 import { describeCluster } from '#shared/describe-cluster';
 import { caseHeadline } from '#shared/failure-verdict';
@@ -114,7 +115,6 @@ async function gatherClusterFacts(
     ? await db
         .select({
           error: testRunsCases.error,
-          steps: testRunsCases.steps,
           runId: testRunsCases.testRunId,
         })
         .from(testRunsCases)
@@ -130,7 +130,10 @@ async function gatherClusterFacts(
     : [];
 
   const locale = opts.locale ?? DEFAULT_LOCALE;
-  const headlineDesc = occurrence?.error ? caseHeadline({ error: occurrence.error, steps: occurrence.steps }) : null;
+  const headlineDesc =
+    occurrence?.error && executionId
+      ? caseHeadline({ error: occurrence.error, steps: await readStepsOf(db, executionId) })
+      : null;
   const commit = scmCommit(run?.metadata ?? null);
 
   const affectedTests: AffectedTestFact[] = cluster.affectedTestCases.slice(0, 25).map((t) => ({

@@ -88,7 +88,7 @@ startup: PostgreSQL when it is set, else a SQLite file (`.data/piwi.db` by defau
 
 | Area                 | Tables                                                                                                                                                                                                       |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Core results         | `projects`, `test_runs`, `test_suites`, `test_cases`, `test_runs_cases`, `network_requests`, `run_deliveries`                                                                                                |
+| Core results         | `projects`, `test_runs`, `test_suites`, `test_cases`, `test_runs_cases`, `test_runs_case_steps`, `network_requests`, `run_deliveries`                                                                        |
 | Failure analysis     | `failure_clusters`, `failure_cluster_aliases`, `failure_cluster_test_routes`, `cluster_merge_suggestions`, `failure_diagnoses`, `failure_diagnosis_versions`                                                 |
 | Flaky tests          | `quarantined_tests`, `flake_experiments`, `flake_arms`                                                                                                                                                       |
 | Evidence & storage   | `files`, `trace_resources`, `trace_blobs`, `trace_blob_resources`, `case_payloads`, `locator_snapshots`, `locator_usages`                                                                                    |
@@ -113,6 +113,11 @@ Each table's comment in `schema.sqlite.ts` says what a row is.
   fragments and what an attempt wrote to stdout and stderr. One row per unique content per project (SHA-256 `hash`,
   unique `(project_id, hash)`), referenced from `test_runs_cases.*_payload_id`. See the rule in
   `server/database/AGENTS.md`.
+- **`test_runs_case_steps`**: an execution's recorded steps, their JSON text gzip-compressed, one row per execution
+  with steps (`execution_id`, deleted with it). They stay out of `test_runs_cases`, whose other columns SQLite would
+  otherwise read past them. Executions stored before the table keep their steps in `test_runs_cases.steps`, which
+  ingest no longer writes and a startup pass moves to the table on SQLite (`moveInlineStepsOnce`, then
+  `reclaimSpace`); `server/utils/execution-steps.ts` reads either ([steps-table.md](../../adr/steps-table.md)).
 - **`locator_snapshots`**: one row per locator call site (`test_case_id` + `location`), upserted on each run with the
   latest element attributes and the ranked alternatives computed in advance. Unique index on
   `(test_case_id, location)`; the `last_seen_run_id` foreign key is `ON DELETE set null`.

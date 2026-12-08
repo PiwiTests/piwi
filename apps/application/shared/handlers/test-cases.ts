@@ -18,6 +18,7 @@ import { splitSuitePath } from '../utils/suites';
 import { isEndedAtStop } from '../utils/skip-kind';
 import type { TestAnnotation } from '../types';
 import { caseOutput, inlineCasePayloads } from '../../server/utils/case-payloads';
+import { executionColumns, readExecution, readExecutionSteps, readStepsOf } from '../../server/utils/execution-steps';
 import { buildFailureVerdict } from '../failure-verdict';
 import { buildSituation } from '../situation';
 import { summarizeNewerExecutions, type NewerExecutionRow } from '../latest-execution';
@@ -37,6 +38,7 @@ import { finalAttemptSql, recentFlakySql, testCaseAggregates } from './test-case
 import { buildFailureTimeline, type FailureTimeline, type TimelineTrace } from '../failure-timeline';
 import { timelineResources, type TimelineResources } from '../timeline-resources';
 import { readResourceReport } from './resource-reports';
+import { sharedLineResults } from './shared-lines';
 import {
   attachUsualDurations,
   buildUsualDurations,
@@ -297,7 +299,7 @@ export async function getTestRunCase(
     now?: Date;
   } = {},
 ) {
-  const [trc] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
+  const trc = await readExecution(db, id);
   if (!trc) return null;
 
   // Large evidence payloads are content-addressed; a row may still keep them inline.
@@ -342,10 +344,10 @@ export async function getTestRunCase(
           id: testRunsCases.id,
           retries: testRunsCases.retries,
           error: testRunsCases.error,
-          steps: testRunsCases.steps,
         })
         .from(testRunsCases)
         .where(eq(testRunsCases.id, failedSibling.id))
+        .then(async (rows) => Promise.all(rows.map(async (r) => ({ ...r, steps: await readStepsOf(db, r.id) }))))
     : [];
 
   const [[testCase], [testRun], reportList, attachmentList] = await Promise.all([
@@ -481,16 +483,29 @@ export async function getTestRunCase(
     }
   }
 
-  const [networkRequestRows, linksForCaseRun, linksForTestCase, linksForRun, quarantineRows] = await Promise.all([
-    db.select().from(networkRequests).where(eq(networkRequests.testRunsCaseId, trc.id)),
-    db.select().from(entityLinks).where(eq(entityLinks.testRunsCaseId, trc.id)),
-    testCase ? db.select().from(entityLinks).where(eq(entityLinks.testCaseId, testCase.id)) : Promise.resolve([]),
-    db.select().from(entityLinks).where(eq(entityLinks.testRunId, trc.testRunId)),
-    db
-      .select({ id: quarantinedTests.id })
-      .from(quarantinedTests)
-      .where(and(eq(quarantinedTests.testCaseId, trc.testCaseId), isNull(quarantinedTests.releasedAt))),
-  ]);
+  const [networkRequestRows, linksForCaseRun, linksForTestCase, linksForRun, quarantineRows, sharedLines] =
+    await Promise.all([
+      db.select().from(networkRequests).where(eq(networkRequests.testRunsCaseId, trc.id)),
+      db.select().from(entityLinks).where(eq(entityLinks.testRunsCaseId, trc.id)),
+      testCase ? db.select().from(entityLinks).where(eq(entityLinks.testCaseId, testCase.id)) : Promise.resolve([]),
+      db.select().from(entityLinks).where(eq(entityLinks.testRunId, trc.testRunId)),
+      db
+        .select({ id: quarantinedTests.id })
+        .from(quarantinedTests)
+        .where(and(eq(quarantinedTests.testCaseId, trc.testCaseId), isNull(quarantinedTests.releasedAt))),
+      testCase
+        ? sharedLineResults(db, [
+            {
+              testRunId: trc.testRunId,
+              testCaseId: trc.testCaseId,
+              projectId: testCase.projectId,
+              filePath: testCase.filePath,
+              line: trc.line,
+              projectName: trc.browserName,
+            },
+          ])
+        : Promise.resolve(new Set()),
+    ]);
 
   // Whether this execution's stable test case is currently quarantined — lets the
   // failure page offer "Quarantine" / "Release" and mark the row without a
@@ -577,7 +592,7 @@ export async function getTestRunCase(
     const m = /^(.*):(\d+):(\d+)$/.exec(trc.blockedBy);
     if (m) {
       const [row] = await db
-        .select({ ...blockedRefColumns, steps: testRunsCases.steps, error: testRunsCases.error })
+        .select({ ...blockedRefColumns, error: testRunsCases.error })
         .from(testRunsCases)
         .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
         .where(
@@ -593,7 +608,8 @@ export async function getTestRunCase(
         .orderBy(desc(testRunsCases.retries))
         .limit(1);
       if (row) {
-        const steps = Array.isArray(row.steps) ? (row.steps as TreeStepLike[]) : [];
+        const stored = await readStepsOf(db, row.id);
+        const steps = Array.isArray(stored) ? (stored as TreeStepLike[]) : [];
         blockedByCase = { ...toRef(row), failedIn: failureHookContext(steps, row.error) };
       }
     }
@@ -796,6 +812,9 @@ export async function getTestRunCase(
     filePath: testCase?.filePath ?? null,
     suitePath: splitSuitePath(testCase?.suitePath),
     line: trc.line ?? null,
+    // Another test of the run, in the same Playwright project, is declared on the same line: a command that names this
+    // test by its line adds its full title.
+    sharedLine: sharedLines.size > 0,
     column: trc.column ?? null,
     location: trc.line && trc.column ? `${testCase?.filePath}:${trc.line}:${trc.column}` : testCase?.filePath,
     // The Playwright project and the `--repeat-each` repetition the attempt belongs to: with the test case, what tells
@@ -918,7 +937,7 @@ export async function getFailureTimeline(
   id: number,
   opts: { trace?: TimelineTrace | null } = {},
 ): Promise<FailureTimeline> {
-  const [trc] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
+  const trc = await readExecution(db, id);
   if (!trc) return buildFailureTimeline({});
 
   const [networkRequestRows, [testCase]] = await Promise.all([
@@ -1009,14 +1028,19 @@ export async function getUsualDurations(
     eligibleRunSql('baseline'),
   ];
   if (opts.browserName) conds.push(eq(testRunsCases.browserName, opts.browserName));
-  const past: Array<{ id: number; steps: unknown; stepEvents: unknown }> = await db
-    .select({ id: testRunsCases.id, steps: testRunsCases.steps, stepEvents: testRunsCases.stepEvents })
+  const pastRows: Array<{ id: number; stepEvents: unknown }> = await db
+    .select({ id: testRunsCases.id, stepEvents: testRunsCases.stepEvents })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(and(...conds))
     .orderBy(desc(testRunsCases.createdAt), desc(testRunsCases.id))
     .limit(USUAL_DURATION_EXECUTIONS);
-  if (past.length < USUAL_MIN_SAMPLES) return buildUsualDurations([]);
+  if (pastRows.length < USUAL_MIN_SAMPLES) return buildUsualDurations([]);
+  const pastSteps = await readExecutionSteps(
+    db,
+    pastRows.map((r) => r.id),
+  );
+  const past = pastRows.map((r) => ({ ...r, steps: pastSteps.get(r.id) ?? null }));
 
   const requestRows: Array<UsualRequestRow & { testRunsCaseId: number }> = await db
     .select({
@@ -1067,7 +1091,6 @@ export interface ExecutionSteps {
 export async function getExecutionSteps(db: DrizzleDB, id: number): Promise<ExecutionSteps> {
   const [trc] = await db
     .select({
-      steps: testRunsCases.steps,
       startedAt: testRunsCases.startedAt,
       duration: testRunsCases.duration,
       status: testRunsCases.status,
@@ -1076,7 +1099,7 @@ export async function getExecutionSteps(db: DrizzleDB, id: number): Promise<Exec
     .where(eq(testRunsCases.id, id));
   if (!trc) return { steps: [], startedAt: null, duration: null, status: null };
   return {
-    steps: (trc.steps as FlatStep[] | null) ?? [],
+    steps: ((await readStepsOf(db, id)) as FlatStep[] | null) ?? [],
     startedAt: trc.startedAt ?? null,
     duration: trc.duration ?? null,
     status: trc.status ?? null,
@@ -1117,7 +1140,7 @@ export async function loadFailureClueInput(
   id: number,
   opts: { slowRequestMs?: number | null } = {},
 ): Promise<FailureClueInput | null> {
-  const [trc] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
+  const trc = await readExecution(db, id);
   if (!trc) return null;
 
   const evidence = await inlineCasePayloads(db, trc);
@@ -1419,28 +1442,28 @@ async function loadAttemptEvidence(
   row: {
     id: number;
     error: string | null;
-    steps: unknown;
     stepEvents: unknown;
     consoleLogs: unknown;
     pageState: unknown;
     duration: number | null;
   },
 ): Promise<AttemptEvidence> {
-  const [evidence, networkRequestRows] = await Promise.all([
+  const [evidence, networkRequestRows, steps] = await Promise.all([
     inlineCasePayloads(db, row as any),
     db.select().from(networkRequests).where(eq(networkRequests.testRunsCaseId, row.id)),
+    readStepsOf(db, row.id),
   ]);
   return {
     error: row.error,
     parsedError: row.error
       ? parsePlaywrightError(row.error, {
           stepParams: failingStepParams(
-            Array.isArray(row.steps) ? (row.steps as Parameters<typeof failingStepParams>[0]) : null,
+            Array.isArray(steps) ? (steps as Parameters<typeof failingStepParams>[0]) : null,
             row.error,
           ),
         })
       : null,
-    steps: attemptSteps(row.steps, row.stepEvents),
+    steps: attemptSteps(steps, row.stepEvents),
     networkRequests: networkRequestRows.map((nr) => ({
       method: nr.method,
       url: nr.url,
@@ -1483,12 +1506,12 @@ export async function getAttemptDiff(
   id: number,
   ports: AttemptDiffPorts = {},
 ): Promise<AttemptDiffResult> {
-  const [current] = await db.select().from(testRunsCases).where(eq(testRunsCases.id, id));
+  const [current] = await db.select(executionColumns).from(testRunsCases).where(eq(testRunsCases.id, id));
   if (!current) return { applicable: false, reason: 'not-found', attempts: [], differences: [] };
 
   // The attempts of the execution's own repetition: each `--repeat-each` repetition retries on its own.
   const siblingRows = await db
-    .select()
+    .select(executionColumns)
     .from(testRunsCases)
     .where(
       and(

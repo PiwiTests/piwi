@@ -580,7 +580,7 @@ export const SETTINGS_ANCHORS = [
     kind: 'page',
     pages: ['/settings/storage'],
     describes:
-      'Settings → Storage: where the database and files live, the storage backend, how much space runs use, and the cleanup of old runs.',
+      'Settings → Storage: where the database and files live, the storage backend, how much space runs use, the cleanup of old runs and the database space.',
     requires: { permission: 'storage:manage' },
     doc: 'operate/storage#storage-management',
     sample: { route: '/settings/storage' },
@@ -647,6 +647,27 @@ export const SETTINGS_ANCHORS = [
       'The Run cleanup button, which asks to confirm before it permanently deletes the runs older than the age picked.',
     requires: { permission: 'storage:manage' },
     doc: 'operate/storage#data-retention',
+    sample: { route: '/settings/storage' },
+  },
+  {
+    id: 'storage-database-space',
+    kind: 'field',
+    pages: ['/settings/storage'],
+    describes:
+      'The Database space card: the size of the SQLite file, the space in it that holds no data and whether auto-vacuum gives it back.',
+    requires: { permission: 'storage:manage' },
+    help: 'settings.database-space',
+    doc: 'operate/database#space-reclamation',
+    sample: { route: '/settings/storage' },
+  },
+  {
+    id: 'compact-database',
+    kind: 'action',
+    pages: ['/settings/storage'],
+    describes:
+      'The Compact the database button: after a confirmation, a full VACUUM gives the free space back and turns incremental auto-vacuum on.',
+    requires: { permission: 'storage:manage' },
+    doc: 'operate/database#space-reclamation',
     sample: { route: '/settings/storage' },
   },
 

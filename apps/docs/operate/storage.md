@@ -95,6 +95,7 @@ PIWI_S3_SECRET_ACCESS_KEY=your-r2-secret-key
 
 - **Storage analysis** — total storage and file count, the projects that take the most, a breakdown by file kind, growth over time, and the on-disk size (local only), which also surfaces untracked files left on disk.
 - **Cleanup** — permanently delete all test runs older than a configurable number of days (7, 14, 30, 60, 90, 180, or 365 days). [Kept runs](#keeping-runs-forever) are skipped, and so are each project's newest runs when `PIWI_RETENTION_MIN_RUNS` is set. A dialog confirms before deleting, and the result says how many runs were skipped.
+- **Database space** — on SQLite, the size of the database file, the space in it that deleted runs left free, and **Compact the database**, which gives that space back to the filesystem: see [Space reclamation](./database#space-reclamation).
 
 <figure>
   <img src="/screenshots/storage-analysis.png" alt="Settings, Storage: the total storage and its growth, storage over time, the space taken by each file kind, and the projects that take the most">
@@ -148,10 +149,8 @@ A Project admin can **release** a run (**Release keep** in the same menus), whic
 
 ### Space reclamation
 
-Deleting runs removes rows and stored files, but giving the freed pages back to the filesystem depends on the backend:
-
-- **SQLite** — databases created by recent versions have `auto_vacuum=INCREMENTAL` enabled, so the cleanup endpoint reclaims space automatically. Databases created before that (where `PRAGMA auto_vacuum` reports `0`) need a one-off full rebuild: call the cleanup API with `{ "olderThanDays": ..., "vacuum": true }` to run a blocking `VACUUM` after the delete. Expect it to take a while on large databases.
-- **PostgreSQL** — freed space is reused by PostgreSQL's autovacuum; no manual action is needed.
+Deleting runs frees pages in the database; how they go back to the filesystem depends on the backend:
+[Space reclamation](./database#space-reclamation).
 
 ## Storage architecture
 

@@ -11,7 +11,10 @@ import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
 import type { LocalRunOptions } from '~/utils/local-run-args';
 import { desktopArgsAttended, desktopRunRef } from '~/utils/desktop-run-view';
 
-/** What the tray's `startRun` takes for an agent's run: one case, the spec or the test at its line. */
+/**
+ * What the tray's `startRun` takes for an agent's run: one case, the spec or the tests at its line, narrowed to the
+ * test by its full title when the agent named one (`sharedLine`, which makes the run add it).
+ */
 export function desktopAgentRunInput(run: DesktopAgentRun): {
   projectId: number;
   cases: RetryCase[];
@@ -20,10 +23,20 @@ export function desktopAgentRunInput(run: DesktopAgentRun): {
 } {
   return {
     projectId: run.projectId,
-    cases: [{ filePath: run.file, title: '', line: run.line }],
+    cases: [
+      run.testTitle
+        ? {
+            filePath: run.file,
+            title: run.testTitle.at(-1)!,
+            suitePath: run.testTitle.slice(0, -1),
+            line: run.line,
+            sharedLine: true,
+          }
+        : { filePath: run.file, title: '', line: run.line },
+    ],
     title: run.title,
     options: {
-      mode: run.line === null ? 'file' : 'file-line',
+      mode: run.line === null && !run.testTitle ? 'file' : 'file-line',
       runMode: run.headed ? 'headed' : 'normal',
       holdFailures: run.hold,
       repeatEach: 1,

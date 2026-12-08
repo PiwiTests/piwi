@@ -32,6 +32,7 @@ import type { ExportAssetReader } from '#shared/export/types';
 import type { BrowserConfig } from '#shared/types';
 import { bugSpecFileName } from './bug-reports';
 import type { DrizzleDB } from './db';
+import { readStepsOf } from '../../server/utils/execution-steps';
 
 /** What the execution page says about the report before it is downloaded. */
 export interface ExecutionReplaySummary {
@@ -115,10 +116,9 @@ function bugReportTextFiles(report: BugReport): Array<{ name: string; data: stri
  * not exist.
  */
 export async function getExecutionBugReport(db: DrizzleDB, id: number): Promise<ExecutionBugReport | null> {
-  const [row] = await db
+  const [stored] = await db
     .select({
       status: testRunsCases.status,
-      steps: testRunsCases.steps,
       error: testRunsCases.error,
       consoleLogs: testRunsCases.consoleLogs,
       browser: testRunsCases.browser,
@@ -132,7 +132,8 @@ export async function getExecutionBugReport(db: DrizzleDB, id: number): Promise<
     .from(testRunsCases)
     .leftJoin(testCases, eq(testCases.id, testRunsCases.testCaseId))
     .where(eq(testRunsCases.id, id));
-  if (!row) return null;
+  if (!stored) return null;
+  const row = { ...stored, steps: await readStepsOf(db, id) };
 
   const [requests, snapshots, fileRows] = await Promise.all([
     db

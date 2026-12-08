@@ -66,6 +66,11 @@ of a cluster and of its executions shows the cluster's last re-run.
 machine. On a run's page, its menu adds run options the browser remembers (headed, trace, repeat each up to 10 without
 retries, workers up to 4), and one project the tests ran in.
 
+A loop that declares a test in several `describe` blocks gives every copy the same `file:line`. The copied command then
+adds each test's full title, its `describe` titles and its own (`-g`), so only the copies you picked run; selected by
+title, a command always names each test by its full title. A CI re-run sends the lines alone, so it runs every copy
+declared on them.
+
 An action that accepts **Flake Lab** runs `piwi flake` for one flaky test: [Run it in CI](./flake-lab#run-it-in-ci)
 shows the GitHub workflow, and [Flake Lab on Jenkins](./ci-actions#flake-lab-on-jenkins) the Jenkins job.
 
@@ -81,18 +86,8 @@ tests** takes them; the others are disabled, with the reason. Your apps take no 
   <figcaption>Two tags, a test carrying both: the action that takes no tagged tests is disabled.</figcaption>
 </figure>
 
-CI gets one `--grep` over what Playwright greps, a test's titles and its tags, ignoring case, so `@smoke` in a title
-and in the `tag` option both match. Each tag runs up to a space or the end, after any character, as Playwright reads a
-tag from a title (`@example.com` in `emails user@example.com`); one of 60 characters, the most Piwi keeps of a tag,
-matches as a tag's start. **All of them** for `@smoke` and `@checkout` sends:
-
-```text
---grep="^(?=[^]*@smoke(?=\s|$))(?=[^]*@checkout(?=\s|$))"
-```
-
-It is double-quoted like every argument Piwi sends, and reads the same in bash, PowerShell, cmd and
-[`rerun`](/reference/cli#rerun). A tag holding a space, a double quote, or one of `$`, `` ` ``, `\`, `%` and `!` is not
-offered.
+CI gets one `--grep` over a test's titles and its tags: [the arguments a re-run sends](/reference/cli#rerun) shows
+it. A tag holding a space, a double quote, or one of `$`, `` ` ``, `\`, `%` and `!` is not offered.
 
 ## Waiting rows
 

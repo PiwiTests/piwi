@@ -297,6 +297,19 @@ npx @piwitests/reporter rerun --workers=2
 `PIWI_RERUN_ARGS` set and empty runs the whole suite. Unset, the command fails instead: the job did not receive the
 variable, and running everything would hide it.
 
+A re-run names each test by its `file:line`, and each project it failed in with `--project`. A line names every test
+declared on it: the copies a loop declares in several `describe` blocks all run.
+[Tagged tests](/features/ci-rerun#tagged-tests) get one `--grep` over what Playwright greps, a test's titles and its
+tags, ignoring case, so `@smoke` in a title and in the `tag` option both match. Each tag runs up to a space or the end,
+after any character, as Playwright reads a tag from a title (`@example.com` in `emails user@example.com`); one of 60
+characters, the most Piwi keeps of a tag, matches as a tag's start. **All of them** for `@smoke` and `@checkout` sends:
+
+```text
+--grep="^(?=[^]*@smoke(?=\s|$))(?=[^]*@checkout(?=\s|$))"
+```
+
+Every argument is double-quoted, and reads the same in bash, PowerShell, cmd and `rerun`.
+
 | Flag | Description |
 |---|---|
 | `-h`, `--help` | Show help (as the first argument only; any other argument goes to `playwright test`) |

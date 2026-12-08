@@ -1,5 +1,5 @@
 import { open } from 'node:fs/promises';
-import { inflateRaw, inflateRawSync, deflateRawSync } from 'zlib';
+import zlib, { deflateRaw, inflateRaw, inflateRawSync } from 'zlib';
 import { promisify } from 'util';
 import {
   locateZipDirectory,
@@ -11,9 +11,10 @@ import {
 } from '#shared/zip-directory';
 
 const inflateRawAsync = promisify(inflateRaw);
+const deflateRawAsync = promisify(deflateRaw);
 
 /**
- * Deflate level for {@link buildZip}'s optional per-entry compression. Level 6
+ * Deflate level for {@link buildCompressedZip}'s per-entry compression. Level 6
  * is zlib's default — most of the ratio for a fraction of level 9's CPU, which
  * matters because the slim blob is built on the ingest hot path.
  */
@@ -46,10 +47,11 @@ const MAX_ENTRY_BYTES = 512 * 1024 * 1024; // 512 MiB
 const MAX_ARCHIVE_INFLATED_BYTES = 1024 * 1024 * 1024; // 1 GiB
 
 /**
- * Upper bound on the total size of a ZIP produced by {@link buildZip}. The
- * output length is the sum of every entry's decompressed data, so a corrupt or
- * hostile archive whose entries expand to gigabytes would drive a single
- * unbounded allocation and OOM-kill the process. 1 GiB comfortably exceeds any
+ * Upper bound on the total size of a ZIP that {@link buildZip} or
+ * {@link buildCompressedZip} writes. Each entry is checked against it at its
+ * decompressed size, before any work on its bytes, so a corrupt or hostile
+ * archive whose entries expand to gigabytes never drives a single unbounded
+ * allocation that would OOM-kill the process. 1 GiB comfortably exceeds any
  * real trace (event streams plus a fully reconstructed resource pool) while
  * turning a bogus total into a thrown error the caller can recover from.
  */
@@ -79,8 +81,15 @@ export interface ZipEntryMeta {
  */
 export class ZipLimitError extends Error {}
 
-// CRC-32 lookup table (standard polynomial 0xEDB88320)
-function crc32(buf: Buffer): number {
+/**
+ * A buffer's CRC-32: zlib's, from Node 22.2, else {@link tableCrc32}'s. It is read from the module object when the
+ * module loads: a named import of `crc32` fails to link on a Node without it.
+ */
+const crc32: (buf: Buffer) => number =
+  typeof zlib.crc32 === 'function' ? (buf) => zlib.crc32(buf) : (buf) => tableCrc32(buf);
+
+/** A buffer's CRC-32 from a lookup table (standard polynomial 0xEDB88320). */
+export function tableCrc32(buf: Buffer): number {
   // prettier-ignore
   const CRC32_TABLE = [
     0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f, 0xe963a535, 0x9e6495a3,
@@ -392,80 +401,103 @@ export async function parseZip(data: Buffer): Promise<ZipEntry[]> {
   return entries;
 }
 
+/** An entry as the archive writes it: its name's bytes, its payload, how it is stored and the CRC of its data. */
+interface ZipPayload {
+  name: Buffer;
+  payload: Buffer;
+  /** 0 stored, 8 deflated. */
+  method: number;
+  crc: number;
+  rawSize: number;
+}
+
+/** The bytes of an archive's end records, for `entryCount` entries (the ZIP64 ones past 65534). */
+function endRecordBytes(entryCount: number): number {
+  return 22 + (entryCount >= ZIP64_COUNT ? ZIP64_RECORD_BYTES + ZIP64_LOCATOR_BYTES : 0);
+}
+
+/** The bytes an entry adds to the archive: its local header, its payload and its central directory record. */
+function entryBytes(name: Buffer, payloadBytes: number): number {
+  return 30 + name.length + payloadBytes + 46 + name.length;
+}
+
 /**
- * Build a ZIP archive from a list of entries.
- *
- * Entries are stored uncompressed (method 0) by default — the right choice when
- * the archive is reconstructed and served on demand and speed beats size. Pass
- * `{ compress: true }` to deflate each entry that actually shrinks (method 8),
- * leaving already-compressed payloads (PNG screen snapshots, fonts) stored so no
- * CPU is spent growing them. A ZIP freely mixes the two methods per entry —
- * exactly what Playwright's own traces do — so the trace viewer and
- * {@link parseZip} read the result unchanged. Use it when the archive is written
- * once and kept, such as the persisted slim trace blob.
+ * An entry's name bytes, once its raw size is checked: a negative, non-integer or absurd length fails here, not in an
+ * allocation, and the raw length is held against the cap, before any CRC or deflate work touches its bytes (the
+ * compressed payload can only be smaller). `total` is the archive's size so far.
  */
-export function buildZip(entries: ZipEntry[], options: { compress?: boolean } = {}): Buffer {
-  const nameBuffers = entries.map((entry) => Buffer.from(entry.name, 'utf8'));
+function admitEntry(entry: ZipEntry, total: number): Buffer {
+  const raw = entry.data;
+  if (!Number.isSafeInteger(raw.length) || raw.length < 0) throw new Error(`Invalid entry size for "${entry.name}"`);
+  const name = Buffer.from(entry.name, 'utf8');
+  if (total + entryBytes(name, raw.length) > MAX_ZIP_BYTES) throw new Error(`ZIP exceeds ${MAX_ZIP_BYTES} bytes`);
+  return name;
+}
 
-  // Resolve each entry's on-disk payload and method up front: the CRC is always
-  // over the uncompressed data, so validate the raw size first (a negative,
-  // non-integer or absurd length must fail here, not drive an allocation), then
-  // deflate only when it wins. Sizing the output from the resolved payloads
-  // keeps the single allocation exact and bounded whether or not we compressed.
-  const payloads: Buffer[] = [];
-  const methods: number[] = [];
-  const crcs: number[] = [];
+/**
+ * Build a ZIP archive from a list of entries, each stored uncompressed (method
+ * 0): the right choice when the archive is reconstructed and served on demand
+ * and speed beats size.
+ */
+export function buildZip(entries: ZipEntry[]): Buffer {
+  const resolved: ZipPayload[] = [];
+  let total = endRecordBytes(entries.length);
+  for (const entry of entries) {
+    const name = admitEntry(entry, total);
+    resolved.push({ name, payload: entry.data, method: 0, crc: crc32(entry.data), rawSize: entry.data.length });
+    total += entryBytes(name, entry.data.length);
+  }
+  return writeZip(resolved, total);
+}
 
-  // An archive of 65535 entries or more also carries the ZIP64 end-of-directory record and locator.
-  const zip64 = entries.length >= ZIP64_COUNT;
-  let total = 22 + (zip64 ? ZIP64_RECORD_BYTES + ZIP64_LOCATOR_BYTES : 0); // EOCD
-  for (let i = 0; i < entries.length; i++) {
-    const raw = entries[i]!.data;
-    if (!Number.isSafeInteger(raw.length) || raw.length < 0) {
-      throw new Error(`Invalid entry size for "${entries[i]!.name}"`);
-    }
-    // Reject against the cap using the raw length — the compressed payload can
-    // only be smaller — so a hostile or corrupt entry is refused before any CRC
-    // or deflate work touches its bytes.
-    if (total + 30 + nameBuffers[i]!.length + raw.length + 46 + nameBuffers[i]!.length > MAX_ZIP_BYTES) {
-      throw new Error(`ZIP exceeds ${MAX_ZIP_BYTES} bytes`);
-    }
-
-    crcs.push(crc32(raw));
-
+/**
+ * Build a ZIP archive whose entries are deflated (method 8) when that shrinks
+ * them, on zlib's thread pool. Already-compressed payloads (PNG screen
+ * snapshots, fonts) stay stored, so no CPU is spent growing them. A ZIP freely
+ * mixes the two methods per entry — exactly what Playwright's own traces do —
+ * so the trace viewer and {@link parseZip} read the result unchanged. Use it
+ * when the archive is written once and kept, such as the persisted slim trace
+ * blob.
+ */
+export async function buildCompressedZip(entries: ZipEntry[]): Promise<Buffer> {
+  const resolved: ZipPayload[] = [];
+  let total = endRecordBytes(entries.length);
+  for (const entry of entries) {
+    const name = admitEntry(entry, total);
+    const raw = entry.data;
     let payload = raw;
     let method = 0;
-    if (options.compress && raw.length >= MIN_DEFLATE_BYTES) {
-      const deflated = deflateRawSync(raw, { level: DEFLATE_LEVEL });
+    if (raw.length >= MIN_DEFLATE_BYTES) {
+      const deflated = await deflateRawAsync(raw, { level: DEFLATE_LEVEL });
       if (deflated.length < raw.length) {
         payload = deflated;
         method = 8;
       }
     }
-    payloads.push(payload);
-    methods.push(method);
-
-    total += 30 + nameBuffers[i]!.length + payload.length + 46 + nameBuffers[i]!.length;
+    resolved.push({ name, payload, method, crc: crc32(raw), rawSize: raw.length });
+    total += entryBytes(name, payload.length);
   }
+  return writeZip(resolved, total);
+}
 
+/** The archive of `entries`, `total` bytes long: their local headers and payloads, the central directory, the end records. */
+function writeZip(entries: ZipPayload[], total: number): Buffer {
+  const zip64 = entries.length >= ZIP64_COUNT;
   const out = Buffer.allocUnsafe(total);
   const localOffsets: number[] = [];
   let pos = 0;
 
   // Local file headers (30 bytes + filename) followed by the entry payload.
-  for (let i = 0; i < entries.length; i++) {
-    const nameBytes = nameBuffers[i]!;
-    const payload = payloads[i]!;
-    const rawSize = entries[i]!.data.length;
+  for (const { name: nameBytes, payload, method, crc, rawSize } of entries) {
     localOffsets.push(pos);
 
     out.writeUInt32LE(0x04034b50, pos); // signature
     out.writeUInt16LE(20, pos + 4); // version needed (2.0)
     out.writeUInt16LE(0, pos + 6); // flags
-    out.writeUInt16LE(methods[i]!, pos + 8); // method: stored (0) or deflated (8)
+    out.writeUInt16LE(method, pos + 8); // method: stored (0) or deflated (8)
     out.writeUInt16LE(0, pos + 10); // mod time
     out.writeUInt16LE(0, pos + 12); // mod date
-    out.writeUInt32LE(crcs[i]!, pos + 14); // crc-32 (over uncompressed data)
+    out.writeUInt32LE(crc, pos + 14); // crc-32 (over uncompressed data)
     out.writeUInt32LE(payload.length, pos + 18); // compressed size
     out.writeUInt32LE(rawSize, pos + 22); // uncompressed size
     out.writeUInt16LE(nameBytes.length, pos + 26); // filename length
@@ -479,18 +511,16 @@ export function buildZip(entries: ZipEntry[], options: { compress?: boolean } = 
   // Central directory file headers (46 bytes + filename).
   const cdStart = pos;
   for (let i = 0; i < entries.length; i++) {
-    const nameBytes = nameBuffers[i]!;
-    const payload = payloads[i]!;
-    const rawSize = entries[i]!.data.length;
+    const { name: nameBytes, payload, method, crc, rawSize } = entries[i]!;
 
     out.writeUInt32LE(0x02014b50, pos); // signature
     out.writeUInt16LE(20, pos + 4); // version made by
     out.writeUInt16LE(20, pos + 6); // version needed
     out.writeUInt16LE(0, pos + 8); // flags
-    out.writeUInt16LE(methods[i]!, pos + 10); // method: stored (0) or deflated (8)
+    out.writeUInt16LE(method, pos + 10); // method: stored (0) or deflated (8)
     out.writeUInt16LE(0, pos + 12); // mod time
     out.writeUInt16LE(0, pos + 14); // mod date
-    out.writeUInt32LE(crcs[i]!, pos + 16); // crc-32
+    out.writeUInt32LE(crc, pos + 16); // crc-32
     out.writeUInt32LE(payload.length, pos + 20); // compressed size
     out.writeUInt32LE(rawSize, pos + 24); // uncompressed size
     out.writeUInt16LE(nameBytes.length, pos + 28); // filename length

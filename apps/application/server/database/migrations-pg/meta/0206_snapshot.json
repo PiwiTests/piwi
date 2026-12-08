@@ -1,5 +1,5 @@
 {
-  "id": "f41c7f5f-2ae5-4c1a-ac8c-a8e5b05e4a2e",
+  "id": "c3b31db6-955e-4f08-9e13-ce58bb09a8a2",
   "prevId": "c5fe9291-8c5d-4c9e-98af-f697cf348e53",
   "version": "7",
   "dialect": "postgresql",
@@ -11484,24 +11484,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pending_run_at": {
-          "name": "pending_run_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_at": {
-          "name": "last_error_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -15655,6 +15637,41 @@
           "columnsFrom": ["reporter_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.test_runs_case_steps": {
+      "name": "test_runs_case_steps",
+      "schema": "",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "steps": {
+          "name": "steps",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "test_runs_case_steps_execution_id_test_runs_cases_id_fk": {
+          "name": "test_runs_case_steps_execution_id_test_runs_cases_id_fk",
+          "tableFrom": "test_runs_case_steps",
+          "tableTo": "test_runs_cases",
+          "columnsFrom": ["execution_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

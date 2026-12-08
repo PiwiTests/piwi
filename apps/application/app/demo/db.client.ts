@@ -21,6 +21,7 @@ import { drizzle } from 'drizzle-orm/sqlite-proxy';
 import * as schema from '~~/server/database/schema.sqlite';
 import { backfillUnindexedProjects } from '~~/server/utils/locator-usages';
 import { getAppSetting, setAppSetting } from '~~/server/utils/app-settings';
+import { moveInlineStepsOnce } from '~~/server/utils/execution-steps';
 import { backfillDailyRollups, ROLLUPS_BACKFILLED_SETTING } from '#shared/handlers/analytics/rollups';
 import { seedDemoReports } from './report-seed';
 import { pruneSupersededReports, storeCommitTotals } from '~~/server/utils/coverage-totals';
@@ -299,6 +300,13 @@ async function initialize(): Promise<void> {
     { schema },
   );
 
+  // The seed stores the steps inline, as an instance stored them before their
+  // table existed; the server moves them at startup, the demo when its
+  // database opens, before anything else reads them.
+  await moveInlineStepsOnce(drizzleDb as any).catch((e) =>
+    console.warn('[Demo DB] could not move the stored steps', e),
+  );
+
   // The server builds each project's locator index from its stored runs at
   // startup; the demo does the same when its database opens. Projects already
   // built are marked, so a reopened database skips them.
@@ -346,6 +354,41 @@ export async function getDemoDb(): Promise<DemoDB> {
   }
   await initPromise;
   return drizzleDb!;
+}
+
+/** Milliseconds a compaction of the demo database waits, at most, for the transaction open in it to end. */
+const VACUUM_WAIT_MS = 5000;
+
+/**
+ * Turns incremental auto-vacuum on and rewrites `database` without its free pages, once no transaction is open in it,
+ * and returns the file's size in bytes just before. The driver runs a transaction one statement at a time, so another
+ * request's may be open between two of its statements: sql.js then refuses the `VACUUM`, and this waits for the
+ * transaction to end, up to `waitMs`. The statements run on sql.js directly, not through the driver.
+ */
+export async function vacuumOutsideTransaction(database: SqlJsDatabase, waitMs = VACUUM_WAIT_MS): Promise<number> {
+  const deadline = Date.now() + waitMs;
+  for (;;) {
+    try {
+      const [size] = database.exec('SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()');
+      database.run('PRAGMA auto_vacuum = INCREMENTAL');
+      database.run('VACUUM');
+      return Number(size!.values[0]![0]);
+    } catch (e) {
+      if (!String(e).includes('within a transaction') || Date.now() >= deadline) throw e;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/**
+ * Compacts the demo database: the server's full `VACUUM`, which turns incremental auto-vacuum on. Returns the file's
+ * size in bytes just before.
+ */
+export async function compactDemoDb(): Promise<number> {
+  await getDemoDb();
+  const before = await vacuumOutsideTransaction(sqliteDb!);
+  schedulePersist();
+  return before;
 }
 
 /**

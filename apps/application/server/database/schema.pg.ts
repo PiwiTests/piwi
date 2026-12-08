@@ -737,6 +737,22 @@ export const testRunsCases = pgTable(
   }),
 );
 
+/** A `bytea` read as a `Uint8Array` (postgres-js returns a `Buffer`, which is one). */
+const bytes = customType<{ data: Uint8Array; driverData: Uint8Array }>({
+  dataType() {
+    return 'bytea';
+  },
+});
+
+// An execution's recorded steps, gzip-compressed JSON (`server/utils/execution-steps.ts`): one row per execution
+// with steps, kept out of `test_runs_cases` so that reading its other columns never reads them.
+export const testRunsCaseSteps = pgTable('test_runs_case_steps', {
+  executionId: integer('execution_id')
+    .primaryKey()
+    .references(() => testRunsCases.id, { onDelete: 'cascade' }),
+  steps: bytes('steps').notNull(),
+});
+
 // Locator snapshots table — one row per locator call site, upserted each run.
 export const locatorSnapshots = pgTable(
   'locator_snapshots',

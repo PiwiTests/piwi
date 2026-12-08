@@ -1,6 +1,6 @@
 {
-  "id": "296477ae-881f-412f-96a7-69fd05959ae5",
-  "prevId": "f41c7f5f-2ae5-4c1a-ac8c-a8e5b05e4a2e",
+  "id": "c260ba0e-3fc7-44d0-8159-281170de111b",
+  "prevId": "c3b31db6-955e-4f08-9e13-ce58bb09a8a2",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -112,6 +112,179 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.analytics_daily_error_types": {
+      "name": "analytics_daily_error_types",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "full_run": {
+          "name": "full_run",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "error_type": {
+          "name": "error_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "part": {
+          "name": "part",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "failures": {
+          "name": "failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "computed_at": {
+          "name": "computed_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_analytics_daily_error_types_cell": {
+          "name": "idx_analytics_daily_error_types_cell",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "environment",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "branch",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "full_run",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "origin",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "error_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "part",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_analytics_daily_error_types_project_day": {
+          "name": "idx_analytics_daily_error_types_project_day",
+          "columns": [
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "analytics_daily_error_types_project_id_projects_id_fk": {
+          "name": "analytics_daily_error_types_project_id_projects_id_fk",
+          "tableFrom": "analytics_daily_error_types",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.analytics_daily_rollups": {
       "name": "analytics_daily_rollups",
       "schema": "",
@@ -153,6 +326,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         },
         "part": {
           "name": "part",
@@ -237,13 +417,6 @@
           "notNull": true,
           "default": 0
         },
-        "avg_test_duration_sum_ms": {
-          "name": "avg_test_duration_sum_ms",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "p90_test_duration_sum_ms": {
           "name": "p90_test_duration_sum_ms",
           "type": "bigint",
@@ -293,6 +466,69 @@
           "notNull": true,
           "default": 0
         },
+        "p95_test_duration_sum_ms": {
+          "name": "p95_test_duration_sum_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "p95_runs": {
+          "name": "p95_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "fixme_tests": {
+          "name": "fixme_tests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "expected_fail_tests": {
+          "name": "expected_fail_tests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "timed_out_tests": {
+          "name": "timed_out_tests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "retry_ms": {
+          "name": "retry_ms",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "incident_runs": {
+          "name": "incident_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "run_error_runs": {
+          "name": "run_error_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "detail_runs": {
+          "name": "detail_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "computed_at": {
           "name": "computed_at",
           "type": "timestamp",
@@ -330,6 +566,12 @@
             },
             {
               "expression": "full_run",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "origin",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -11041,6 +11283,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "target_states": {
+          "name": "target_states",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "coverage_scope": {
           "name": "coverage_scope",
           "type": "jsonb",
@@ -11675,6 +11923,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "view_count": {
+          "name": "view_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         },
         "size_bytes": {
           "name": "size_bytes",
@@ -15189,6 +15444,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "p95_test_duration": {
+          "name": "p95_test_duration",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "shard_total": {
           "name": "shard_total",
           "type": "integer",
@@ -15661,6 +15922,41 @@
           "columnsFrom": ["reporter_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.test_runs_case_steps": {
+      "name": "test_runs_case_steps",
+      "schema": "",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "steps": {
+          "name": "steps",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "test_runs_case_steps_execution_id_test_runs_cases_id_fk": {
+          "name": "test_runs_case_steps_execution_id_test_runs_cases_id_fk",
+          "tableFrom": "test_runs_case_steps",
+          "tableTo": "test_runs_cases",
+          "columnsFrom": ["execution_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

@@ -5,6 +5,7 @@
  */
 import { eq } from 'drizzle-orm';
 import { testRunsCases } from '../../server/database/schema';
+import { readStepsOf } from '../../server/utils/execution-steps';
 import { actionsFromSteps, timeActions, type RawAction, type VideoActionsResponse } from '../video-actions';
 import { createPageEndMs, type TimingStep } from '../video-reel';
 import type { DrizzleDB } from './db';
@@ -20,12 +21,13 @@ export async function getVideoActions(
   readTrace?: TraceActionReader,
 ): Promise<VideoActionsResponse> {
   const [row] = await db
-    .select({ startedAt: testRunsCases.startedAt, durationMs: testRunsCases.duration, steps: testRunsCases.steps })
+    .select({ startedAt: testRunsCases.startedAt, durationMs: testRunsCases.duration })
     .from(testRunsCases)
     .where(eq(testRunsCases.id, executionId))
     .limit(1);
   if (!row) return NONE;
-  const steps = Array.isArray(row.steps) ? row.steps : null;
+  const stored = await readStepsOf(db, executionId);
+  const steps = Array.isArray(stored) ? stored : null;
   const timing = {
     startedAtMs: row.startedAt ?? null,
     durationMs: row.durationMs ?? null,

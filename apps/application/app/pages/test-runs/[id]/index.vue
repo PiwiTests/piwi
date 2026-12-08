@@ -61,13 +61,16 @@ const isDesktop = useIsDesktop();
 const { can, authState } = useAuth();
 const toast = useToast();
 
-const { data: testRun, error: testRunError } = await useFetch<TestRunDetails>(`/api/test-runs/${runId}`);
+// The run is read without its step events: the Timeline tab reads them when it opens (`useRunStepEvents`).
+const { data: testRun, error: testRunError } = await useFetch<TestRunDetails>(
+  `/api/test-runs/${runId}?stepEvents=false`,
+);
 if (testRunError.value) showPageLoadError(testRunError.value, 'test run');
 // Every later read of the run goes through `reloadRun`: a read that fails (a proxy's 502 while the instance restarts, a
 // run deleted meanwhile) leaves the run the page shows, and resolves to why it failed.
 let lastReadError: unknown = null;
 const readRun = refetchKeeping(testRun, () =>
-  $fetch<TestRunDetails>(`/api/test-runs/${runId}`).catch((error: unknown) => {
+  $fetch<TestRunDetails>(`/api/test-runs/${runId}?stepEvents=false`).catch((error: unknown) => {
     lastReadError = error;
     throw error;
   }),
@@ -674,6 +677,7 @@ function flushPendingEvents() {
       // A running test has run far longer than it usually does: its row says so until it completes.
       const d = data as unknown as {
         title: string;
+        suitePath?: string[] | null;
         location: string;
         browser?: { projectName?: string } | null;
         repeatEachIndex?: number;
@@ -691,6 +695,7 @@ function flushPendingEvents() {
       // A running test of a run outside CI stopped, or went on: its row says where it stands until then.
       const d = data as unknown as {
         title: string;
+        suitePath?: string[] | null;
         location: string;
         browser?: { projectName?: string } | null;
         repeatEachIndex?: number;
@@ -1284,6 +1289,12 @@ const totalWastedTime = computed(() => {
 });
 
 const activeTab = ref('tests');
+/** The step events the Timeline draws, read while its tab is open. */
+const { withStepEvents } = useRunStepEvents(
+  Number(runId),
+  computed(() => activeTab.value === 'timeline'),
+  testRun,
+);
 
 const hasFailures = computed(() => (displayProgress.value?.failedTests ?? 0) > 0);
 
@@ -1352,8 +1363,8 @@ watch(runRefreshKey, () => {
   if (showFailureTabs.value) fetchClusterMeta();
 });
 
-/** The cases the workers timeline draws: while the run is live, the latest list once per frame. */
-const timelineCases = computed(() => (isLive.value ? throttledTestCases.value : displayTestCases.value));
+/** The cases the workers timeline draws, with their step events: while the run is live, the latest list once per frame. */
+const timelineCases = computed(() => withStepEvents(isLive.value ? throttledTestCases.value : displayTestCases.value));
 /** The Timeline tab's count: the lanes the timeline lays out, the workers its header counts. */
 const timelineLanes = computed(() => timelineLaneCount(timelineCases.value));
 
@@ -1751,7 +1762,7 @@ const moreMenuItems = computed(() => {
               />
               <RunTimelineExtras
                 v-if="!isLive"
-                :test-cases="displayTestCases"
+                :test-cases="timelineCases"
                 :cluster-meta="clusterMeta"
                 :project-key="testRun?.projectId"
                 :project-name="testRun?.project?.name"

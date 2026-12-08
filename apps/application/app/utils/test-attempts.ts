@@ -1,31 +1,38 @@
 import type { TestCaseResult } from '~~/types/api';
+import { joinSuitePath } from '#shared/utils/suites';
+
+/** What names a test in a run while it streams: a live event carries a null `suitePath` for a test outside any `describe`. */
+type LiveCaseFields = Pick<TestCaseResult, 'title' | 'location' | 'browser' | 'repeatEachIndex'> & {
+  suitePath?: string[] | null;
+};
 
 /**
  * The identity every attempt of one repetition of a test in a run shares: the
  * persisted test case, its browser project and its `--repeat-each` repetition
- * once known, else the streaming key (title, location, browser and repetition),
- * so live placeholder rows and finished attempt rows group alike. A run stores
- * one row per attempt, and each repetition is a test result of its own.
+ * once known, else the streaming key (title, `describe` titles, location,
+ * browser and repetition), so live placeholder rows and finished attempt rows
+ * group alike. A run stores one row per attempt, and each repetition is a test
+ * result of its own.
  */
-export function testAttemptKey(
-  tc: Pick<TestCaseResult, 'testCaseId' | 'title' | 'location' | 'browser' | 'repeatEachIndex'>,
-): string {
+export function testAttemptKey(tc: LiveCaseFields & Pick<TestCaseResult, 'testCaseId'>): string {
   const browser = browserKey(tc.browser);
   const repeat = tc.repeatEachIndex ?? 0;
   return tc.testCaseId > 0
     ? `c${tc.testCaseId}\x00${browser}\x00${repeat}`
-    : `${tc.title}\x00${tc.location}\x00${browser}\x00${repeat}`;
+    : `${tc.title}\x00${joinSuitePath(tc.suitePath)}\x00${tc.location}\x00${browser}\x00${repeat}`;
 }
 
 /**
  * The key the live run page matches a streamed test's `test-begin` and
- * `test-completed` events on: its title, location, browser project and
- * repetition. A test's retries share it, so a later attempt updates the row of
- * the earlier one, and a row loaded from the database (whose browser object
- * PostgreSQL returns with its keys in another order) matches its stream.
+ * `test-completed` events on: its title, `describe` titles, location, browser
+ * project and repetition. The `describe` titles tell apart the copies of a test
+ * a loop declares on one line in several `describe` blocks. A test's retries
+ * share the key, so a later attempt updates the row of the earlier one, and a
+ * row loaded from the database (whose browser object PostgreSQL returns with
+ * its keys in another order) matches its stream.
  */
-export function liveCaseKey(tc: Pick<TestCaseResult, 'title' | 'location' | 'browser' | 'repeatEachIndex'>): string {
-  return `${tc.title}@@${tc.location}@@${browserKey(tc.browser)}@@${tc.repeatEachIndex ?? 0}`;
+export function liveCaseKey(tc: LiveCaseFields): string {
+  return `${tc.title}@@${joinSuitePath(tc.suitePath)}@@${tc.location}@@${browserKey(tc.browser)}@@${tc.repeatEachIndex ?? 0}`;
 }
 
 /**

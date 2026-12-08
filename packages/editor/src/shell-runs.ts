@@ -154,6 +154,8 @@ export interface ShellRunStart {
   projectId: number;
   file: string;
   line: number | null;
+  /** The test's `describe` titles and title, outermost first: the run takes that test alone. Null for every test. */
+  testTitle: string[] | null;
   headed: boolean;
   hold: boolean;
   title: string;
@@ -637,8 +639,9 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
   }
 
   /**
-   * An agent's run (`run_start`): a spec of a linked folder, relative to one of them or absolute, or the test at a line
-   * of it, which the host's window starts as a person's run, labeled with the agent's name; its Hold failures the
+   * An agent's run (`run_start`): a spec of a linked folder, relative to one of them or absolute, or the tests declared
+   * at a line of it, narrowed to one test by its title when the agent names one, which the host's window starts as a
+   * person's run, labeled with the agent's name; its Hold failures the
    * agent's. Refused for a file outside every linked folder, one that is no spec or that Playwright would read as an
    * option, a line of no test, as the host refuses it (no window open), and for a run nobody attends, which agents are
    * not given: one the window started all the same counts among the agents' runs until it ends, and the window stops
@@ -693,6 +696,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
       projectId: link.id,
       file: relative,
       line,
+      testTitle: start.title,
       headed: start.headed,
       hold: start.hold,
       title,

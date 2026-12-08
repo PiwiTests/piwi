@@ -29,3 +29,9 @@ each drawn one. Keep every interaction proportional to what changed:
 - **A live lane's state, test and stop come ready from the run's `lane` events, never worked out in the browser.** The
   instance reduces them with `@piwitests/core/live-lane` (`shared/live-lanes.ts`, in the server's and the demo's event
   bus); a component that needs where a lane stands reads the page's lanes (`tests/unit/live-lanes.test.ts`).
+
+## Run data
+
+- **The run page reads the run without its step events** (`?stepEvents=false`): the timeline's cases get them from
+  `withStepEvents` (`useRunStepEvents`), read when the Timeline tab opens, and anything else on the page that needs a
+  case's `stepEvents` reads them the same way (`tests/run-timeline-hooks.spec.ts`).

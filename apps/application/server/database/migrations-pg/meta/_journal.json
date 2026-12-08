@@ -1447,43 +1447,15 @@
     {
       "idx": 206,
       "version": "7",
-      "when": 1796493573559,
-      "tag": "0206_report_schedule_failures",
+      "when": 1796652243867,
+      "tag": "0206_execution_steps_table",
       "breakpoints": true
     },
     {
       "idx": 207,
       "version": "7",
-      "when": 1796494390345,
-      "tag": "0207_report_snapshot_summary",
-      "breakpoints": true
-    },
-    {
-      "idx": 208,
-      "version": "7",
-      "when": 1796494953060,
-      "tag": "0208_drop_rollup_avg_test_duration",
-      "breakpoints": true
-    },
-    {
-      "idx": 209,
-      "version": "7",
-      "when": 1796495271015,
-      "tag": "0209_report_snapshot_views",
-      "breakpoints": true
-    },
-    {
-      "idx": 210,
-      "version": "7",
-      "when": 1796498016588,
-      "tag": "0210_analytics_rollup_details",
-      "breakpoints": true
-    },
-    {
-      "idx": 211,
-      "version": "7",
-      "when": 1796499134740,
-      "tag": "0211_project_target_states",
+      "when": 1796715565370,
+      "tag": "0207_analytics_reports",
       "breakpoints": true
     }
   ]

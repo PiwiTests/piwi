@@ -2,7 +2,7 @@
  * A run's executions for the Video tab: each final attempt with its recorded video, when it has one. Served by
  * `GET /api/test-runs/:id/videos` and its demo mirror.
  */
-import { and, asc, count, eq, inArray, like, sql } from 'drizzle-orm';
+import { and, asc, count, eq, like, sql } from 'drizzle-orm';
 import { files, testCases, testRunsCases } from '../../server/database/schema';
 import {
   MAX_LISTED_EXECUTIONS as MAX_LISTED,
@@ -11,6 +11,7 @@ import {
   type TimingStep,
 } from '../video-reel';
 import type { DrizzleDB } from './db';
+import { readExecutionSteps } from '../../server/utils/execution-steps';
 
 /** Executions whose steps are read in one query. */
 const STEP_BATCH = 400;
@@ -123,12 +124,9 @@ export async function getRunVideos(db: DrizzleDB, runId: number): Promise<RunVid
   const anchors = new Map<number, number | null>();
   const anchorable = listed.filter((r) => videos.has(r.executionId) && r.startedAt != null).map((r) => r.executionId);
   for (let i = 0; i < anchorable.length; i += STEP_BATCH) {
-    const stepRows = await db
-      .select({ id: testRunsCases.id, steps: testRunsCases.steps })
-      .from(testRunsCases)
-      .where(inArray(testRunsCases.id, anchorable.slice(i, i + STEP_BATCH)));
-    for (const row of stepRows) {
-      anchors.set(row.id, createPageEndMs(Array.isArray(row.steps) ? (row.steps as TimingStep[]) : null));
+    const stepsById = await readExecutionSteps(db, anchorable.slice(i, i + STEP_BATCH));
+    for (const [id, steps] of stepsById) {
+      anchors.set(id, createPageEndMs(Array.isArray(steps) ? (steps as TimingStep[]) : null));
     }
   }
 

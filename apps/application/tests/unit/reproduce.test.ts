@@ -1,5 +1,6 @@
 import { test, expect } from 'vitest';
 import { buildReproRecipe, buildBisectScript, reproScript, type ReproInput } from '#shared/reproduce';
+import { specTitlePattern } from '#shared/retry-command';
 
 const baseInput: ReproInput = {
   commit: 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678',
@@ -36,6 +37,16 @@ test('recipe — a test with no file path a command can name gets no run step, r
     'No failing test has a file path a command can name, so the step that runs it is left out.',
   ]);
   expect(buildReproRecipe({ ...baseInput, cases: [] }).steps.at(-1)!.bash).toBe('npx playwright test');
+});
+
+test('recipe — a test whose line another test shares is named by its full title too', () => {
+  const recipe = buildReproRecipe({
+    ...baseInput,
+    cases: [{ ...baseInput.cases[0]!, suitePath: ['Guest'], sharedLine: true }],
+  });
+  expect(recipe.steps.at(-1)!.bash).toBe(
+    `npx playwright test "/tests/login.spec.ts:10" --project="chromium" -g "${specTitlePattern({ filePath: 'tests/login.spec.ts', title: 'should login', suitePath: ['Guest'] })}"`,
+  );
 });
 
 test('recipe — every step returns both shell forms', () => {

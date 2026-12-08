@@ -362,6 +362,8 @@ const retryCases = computed(() => [
     title: testCase.value?.title ?? '',
     line: testCase.value?.line ?? null,
     projectName: (testCase.value?.browser as { projectName?: string } | null)?.projectName ?? null,
+    suitePath: testCase.value?.suitePath?.length ? testCase.value.suitePath : null,
+    sharedLine: testCase.value?.sharedLine ?? false,
   },
 ]);
 

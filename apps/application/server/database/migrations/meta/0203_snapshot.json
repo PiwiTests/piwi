@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e25fd90e-1af5-4ac5-bb3d-37d0a3b4405a",
+  "id": "d87e46fe-e11d-4eb3-a8b0-328254a47233",
   "prevId": "03c4abc2-251f-4656-9c38-d4085c842b2b",
   "tables": {
     "account_tokens": {
@@ -9404,27 +9404,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "pending_run_at": {
-          "name": "pending_run_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "last_error_at": {
-          "name": "last_error_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "integer",
@@ -12764,6 +12743,40 @@
           "columnsFrom": ["reporter_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "test_runs_case_steps": {
+      "name": "test_runs_case_steps",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "steps": {
+          "name": "steps",
+          "type": "blob",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "test_runs_case_steps_execution_id_test_runs_cases_id_fk": {
+          "name": "test_runs_case_steps_execution_id_test_runs_cases_id_fk",
+          "tableFrom": "test_runs_case_steps",
+          "tableTo": "test_runs_cases",
+          "columnsFrom": ["execution_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

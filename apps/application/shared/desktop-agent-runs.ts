@@ -14,16 +14,21 @@ const SHELL_RUN_REF = /^desktop-\d{1,10}(?:-unattended)?$/;
 /** The longest spec path, title and refusal an agent's run carries, in characters. */
 const MAX_TEXT = 4096;
 
+/** The most `describe` titles and title an agent's run names its test by. */
+const MAX_TITLES = 64;
+
 /**
  * What the window starts for an agent: the project whose linked folder holds the spec, the spec relative to that
- * folder, the line of the test to run (from 1; the whole spec when null), whether the browser shows, whether a failure
- * waits at its line (**Hold failures**), and the run's title in the tray ("Started by Claude Code").
+ * folder, the line of the tests to run (from 1; the whole spec when null), the test's `describe` titles and title when
+ * the agent named one (the run takes that test alone), whether the browser shows, whether a failure waits at its line
+ * (**Hold failures**), and the run's title in the tray ("Started by Claude Code").
  */
 export interface DesktopAgentRun {
   id: string;
   projectId: number;
   file: string;
   line: number | null;
+  testTitle: string[] | null;
   headed: boolean;
   hold: boolean;
   title: string;
@@ -36,17 +41,37 @@ function text(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= MAX_TEXT;
 }
 
+/** A test's `describe` titles and title: at least its title, each a string that is not blank, none past {@link MAX_TEXT}. */
+function titles(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= MAX_TITLES &&
+    value.every((t) => typeof t === 'string' && t.trim() !== '' && t.length <= MAX_TEXT)
+  );
+}
+
 /** An agent's run as the event stream carries it, checked field by field; null when it is not one. */
 export function desktopAgentRunOf(value: unknown): DesktopAgentRun | null {
   if (typeof value !== 'object' || value === null) return null;
   const run = value as Record<string, unknown>;
-  const { id, projectId, file, line, headed, hold, title } = run;
+  const { id, projectId, file, line, testTitle, headed, hold, title } = run;
   if (typeof id !== 'string' || !AGENT_RUN_ID.test(id)) return null;
   if (!Number.isInteger(projectId) || (projectId as number) < 1) return null;
   if (!text(file) || file.startsWith('-') || !text(title)) return null;
   if (line !== null && (!Number.isInteger(line) || (line as number) < 1)) return null;
+  if (testTitle !== null && !titles(testTitle)) return null;
   if (typeof headed !== 'boolean' || typeof hold !== 'boolean') return null;
-  return { id, projectId: projectId as number, file, line: line as number | null, headed, hold, title };
+  return {
+    id,
+    projectId: projectId as number,
+    file,
+    line: line as number | null,
+    testTitle: testTitle as string[] | null,
+    headed,
+    hold,
+    title,
+  };
 }
 
 /** The window's answer, checked field by field; null when it is not one. */

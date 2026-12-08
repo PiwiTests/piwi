@@ -1215,6 +1215,16 @@ export const HELP_TOPICS = {
     doc: 'operate/storage#storage-management',
     envVars: ['PIWI_RETENTION_DAYS', 'PIWI_RETENTION_MIN_RUNS'],
   },
+  'settings.database-space': {
+    title: 'Database space',
+    text: [
+      'The size of the SQLite file, and the space in it that holds no data, left by deleted runs. Later writes reuse that space; **Compact the database** gives it back to the filesystem with a full `VACUUM`.',
+      '',
+      '- **While it runs** — the server answers no request, and it needs free memory and disk about the size of the data that stays.',
+      '- **Auto-vacuum** — compacting turns incremental auto-vacuum on, so cleanups give the space back by themselves from then on.',
+    ].join('\n'),
+    doc: 'operate/database#space-reclamation',
+  },
   'settings.limits': {
     title: 'Limits',
     text: [

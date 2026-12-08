@@ -113,6 +113,15 @@ describe('RunLanes', () => {
     expect(lanes.lanesOf(7)[0]).toMatchObject({ state: 'between', done: 2, failed: 1 });
   });
 
+  test('the copies a loop declares on one line in several describe blocks each count, one after the other', () => {
+    const lanes = new RunLanes();
+    lanes.hear(7, begin({ suitePath: ['Guest'] }));
+    lanes.hear(7, completed('passed', { suitePath: ['Guest'] }));
+    lanes.hear(7, begin({ suitePath: ['Member'] }));
+    const [ended] = lanes.hear(7, completed('failed', { suitePath: ['Member'] }));
+    expect(ended).toMatchObject({ state: 'between', test: null, done: 2, failed: 1 });
+  });
+
   test('a test.fail() attempt counts as the run stores it, its status already read against what it expected', () => {
     // The reporter and the import store a `test.fail()` test that failed as `passed`, one that passed as `failed`.
     const lanes = new RunLanes();

@@ -165,6 +165,15 @@ async function handleCleanup() {
         />
       </div>
     </SectionCard>
+
+    <!-- The SQLite file: its free space and the compaction that gives it back -->
+    <DatabaseSpaceCard
+      v-if="storage?.database"
+      :space="storage.database"
+      data-shot="database-space"
+      data-tour="storage-database-space"
+      @compacted="refresh()"
+    />
   </div>
 
   <!-- Confirm Dialog -->

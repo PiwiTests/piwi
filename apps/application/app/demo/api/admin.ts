@@ -4,7 +4,9 @@
  * Thin wrapper that delegates to the shared handler.
  */
 
-import { getDemoDb } from '../db.client';
+import { compactDemoDb, getDemoDb } from '../db.client';
+import { readDatabaseSpace } from '~~/server/utils/database-space';
+import type { DatabaseCompaction } from '~~/types/api';
 import { getAdminStats } from '#shared/handlers/admin';
 import { getStorageAnalysis } from '#shared/handlers/admin-storage';
 import { instanceLimitsOf } from '#shared/operator-limits';
@@ -22,7 +24,8 @@ export async function apiGetAdminStats() {
 
 /** GET /api/admin/storage */
 export async function apiGetStorageAnalysis() {
-  const analysis = await getStorageAnalysis(await getDemoDb());
+  const db = await getDemoDb();
+  const analysis = await getStorageAnalysis(db);
   return {
     ...analysis,
     storageSizeOnDisk: null,
@@ -31,7 +34,16 @@ export async function apiGetStorageAnalysis() {
     quota: null,
     // The demo has no operator and no environment: every limit is its default.
     limits: instanceLimitsOf({}, {}, new Date()),
+    database: await readDatabaseSpace(db),
   };
+}
+
+/** POST /api/admin/database/compact: the server's full VACUUM, run on the in-browser database. */
+export async function apiCompactDatabase(): Promise<DatabaseCompaction> {
+  const db = await getDemoDb();
+  const before = await compactDemoDb();
+  const database = await readDatabaseSpace(db);
+  return { freedBytes: Math.max(0, before - database.fileBytes), database };
 }
 
 /**

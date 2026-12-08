@@ -514,7 +514,7 @@ describe('where a failed local run’s end leads', () => {
       { executionId: 5, title: 'lists', suitePath: ['cart'], status: 'failed' },
       { executionId: 6, title: 'pays', suitePath: ['checkout'], status: 'failed' },
     ];
-    runDetails = (url) => (url === '/api/test-runs/78' ? { id: 78, testCases } : null);
+    runDetails = (url) => (url === '/api/test-runs/78?stepEvents=false' ? { id: 78, testCases } : null);
 
     endedProgress = { 'desktop-41': { failure: { title: 'checkout › pays', error: 'expect failed' } } };
     expect(await store.failurePage(run)).toBe('/test-run-cases/6');
@@ -568,7 +568,7 @@ describe('the Piwi runs of a local run of several steps', () => {
       'desktop-42': progress(1, { title: 'checkout › pays', error: 'expect failed' }),
     };
     runDetails = (url) =>
-      url === '/api/test-runs/81'
+      url === '/api/test-runs/81?stepEvents=false'
         ? { id: 81, testCases: [{ executionId: 9, title: 'pays', suitePath: ['checkout'], status: 'failed' }] }
         : { id: 80, testCases: [{ executionId: 4, title: 'pays', suitePath: ['checkout'], status: 'failed' }] };
     expect(await store.failurePage(run)).toBe('/test-run-cases/9');

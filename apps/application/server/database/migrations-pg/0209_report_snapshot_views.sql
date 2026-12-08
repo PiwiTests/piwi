@@ -1,1 +1,0 @@
-ALTER TABLE "report_snapshots" ADD COLUMN "view_count" integer DEFAULT 0 NOT NULL;

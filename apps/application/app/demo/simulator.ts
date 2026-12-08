@@ -1123,7 +1123,7 @@ function stagingDownTests(environment: string): SimTest[] {
 /** The page of a finished run's first failed execution, with `query`; the run's own page when it has none. */
 async function failedExecutionPath(runId: number, query = ''): Promise<string> {
   try {
-    const run = await $fetch<TestRunDetails>(`/api/test-runs/${runId}`);
+    const run = await $fetch<TestRunDetails>(`/api/test-runs/${runId}?stepEvents=false`);
     const failed = run.testCases?.find((c) => c.status === 'failed');
     if (failed) return `/test-run-cases/${failed.executionId}${query}`;
   } catch {
@@ -2158,6 +2158,7 @@ async function runSingleSimulation(
             const holdMs = a.hangMs ?? a.stopMs ?? 0;
             const of = {
               title: test.title,
+              suitePath: test.suitePath ?? null,
               location: test.location,
               retries: attempt,
               workerIndex,

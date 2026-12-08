@@ -1,1 +1,0 @@
-ALTER TABLE `projects` ADD `target_states` text;

@@ -194,6 +194,8 @@ const rollupsTable = await db.execute(
 if (rollupsTable.rows.length > 0) {
   await db.execute("DELETE FROM app_settings WHERE key LIKE 'analytics_rollups%backfilled_at'");
 }
+// The seed stores its steps inline, so the next server start moves them to their table (`moveInlineStepsOnce`).
+await db.execute("DELETE FROM app_settings WHERE key = 'execution_steps_moved_at'");
 
 // The rebase adds a fixed delta to every timestamp, so it may only run over a
 // load that brought in the whole seed. Re-running it against rows that already

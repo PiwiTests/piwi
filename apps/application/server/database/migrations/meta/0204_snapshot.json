@@ -1,8 +1,8 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "ae2fd17e-fb8a-4202-a227-f4f30b599de6",
-  "prevId": "e25fd90e-1af5-4ac5-bb3d-37d0a3b4405a",
+  "id": "04b04db3-4348-4f10-82f4-a4db2159296f",
+  "prevId": "d87e46fe-e11d-4eb3-a8b0-328254a47233",
   "tables": {
     "account_tokens": {
       "name": "account_tokens",
@@ -98,6 +98,119 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "analytics_daily_error_types": {
+      "name": "analytics_daily_error_types",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "day": {
+          "name": "day",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "environment": {
+          "name": "environment",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "branch": {
+          "name": "branch",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "full_run": {
+          "name": "full_run",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "error_type": {
+          "name": "error_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "part": {
+          "name": "part",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "failures": {
+          "name": "failures",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "computed_at": {
+          "name": "computed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_analytics_daily_error_types_cell": {
+          "name": "idx_analytics_daily_error_types_cell",
+          "columns": ["project_id", "day", "environment", "branch", "full_run", "origin", "error_type", "part"],
+          "isUnique": true
+        },
+        "idx_analytics_daily_error_types_project_day": {
+          "name": "idx_analytics_daily_error_types_project_day",
+          "columns": ["project_id", "day"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "analytics_daily_error_types_project_id_projects_id_fk": {
+          "name": "analytics_daily_error_types_project_id_projects_id_fk",
+          "tableFrom": "analytics_daily_error_types",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "analytics_daily_rollups": {
       "name": "analytics_daily_rollups",
       "columns": {
@@ -144,6 +257,14 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
         },
         "part": {
           "name": "part",
@@ -240,14 +361,6 @@
           "autoincrement": false,
           "default": 0
         },
-        "avg_test_duration_sum_ms": {
-          "name": "avg_test_duration_sum_ms",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
         "p90_test_duration_sum_ms": {
           "name": "p90_test_duration_sum_ms",
           "type": "integer",
@@ -304,6 +417,78 @@
           "autoincrement": false,
           "default": 0
         },
+        "p95_test_duration_sum_ms": {
+          "name": "p95_test_duration_sum_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "p95_runs": {
+          "name": "p95_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "fixme_tests": {
+          "name": "fixme_tests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "expected_fail_tests": {
+          "name": "expected_fail_tests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "timed_out_tests": {
+          "name": "timed_out_tests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "retry_ms": {
+          "name": "retry_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "incident_runs": {
+          "name": "incident_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "run_error_runs": {
+          "name": "run_error_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "detail_runs": {
+          "name": "detail_runs",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "computed_at": {
           "name": "computed_at",
           "type": "integer",
@@ -315,7 +500,7 @@
       "indexes": {
         "idx_analytics_daily_rollups_cell": {
           "name": "idx_analytics_daily_rollups_cell",
-          "columns": ["project_id", "day", "environment", "branch", "full_run", "part"],
+          "columns": ["project_id", "day", "environment", "branch", "full_run", "origin", "part"],
           "isUnique": true
         },
         "idx_analytics_daily_rollups_project_day": {
@@ -8978,6 +9163,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "target_states": {
+          "name": "target_states",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "coverage_scope": {
           "name": "coverage_scope",
           "type": "text",
@@ -9574,6 +9766,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "view_count": {
+          "name": "view_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         },
         "size_bytes": {
           "name": "size_bytes",
@@ -12435,6 +12635,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "p95_test_duration": {
+          "name": "p95_test_duration",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "shard_total": {
           "name": "shard_total",
           "type": "integer",
@@ -12771,6 +12978,40 @@
           "columnsFrom": ["reporter_id"],
           "columnsTo": ["id"],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "test_runs_case_steps": {
+      "name": "test_runs_case_steps",
+      "columns": {
+        "execution_id": {
+          "name": "execution_id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "steps": {
+          "name": "steps",
+          "type": "blob",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "test_runs_case_steps_execution_id_test_runs_cases_id_fk": {
+          "name": "test_runs_case_steps_execution_id_test_runs_cases_id_fk",
+          "tableFrom": "test_runs_case_steps",
+          "tableTo": "test_runs_cases",
+          "columnsFrom": ["execution_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

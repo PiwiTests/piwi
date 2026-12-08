@@ -1,5 +1,9 @@
 import { describe, test, expect } from 'vitest';
 import { materializeSelection, type ResolvedTest } from '#shared/selection';
+import { fullTitlePattern } from '#shared/retry-command';
+
+/** A test's full title as a selection greps it. */
+const full = (title: string, suitePath: string[] = []) => fullTitlePattern({ title, suitePath });
 
 const tests: ResolvedTest[] = [
   {
@@ -49,7 +53,20 @@ describe('materializeSelection', () => {
   test('grep format builds a title alternation', () => {
     const m = materializeSelection(tests, 'grep');
     expect(m.args[0]).toBe('--grep');
-    expect(m.args[1]).toBe('(logs in|logs out|adds item)');
+    expect(m.args[1]).toBe(`(${full('logs in')}|${full('logs out')}|${full('adds item')})`);
+  });
+
+  test('grep names each test by its describe titles and title', () => {
+    const copies: ResolvedTest[] = ['Card', 'Wallet'].map((suite, i) => ({
+      ...tests[0]!,
+      testCaseId: 10 + i,
+      suitePath: `Checkout\x1f${suite}`,
+      title: 'pays',
+    }));
+    expect(materializeSelection(copies, 'grep').args).toEqual([
+      '--grep',
+      `(${full('pays', ['Checkout', 'Card'])}|${full('pays', ['Checkout', 'Wallet'])})`,
+    ]);
   });
 
   test('grep escapes regex metacharacters in titles', () => {
@@ -67,7 +84,8 @@ describe('materializeSelection', () => {
       ],
       'grep',
     );
-    expect(m.args[1]).toBe('a \\(b\\) \\[c\\]');
+    expect(m.args[1]).toBe(full('a (b) [c]'));
+    expect(m.args[1]).toContain('a \\(b\\) \\[c\\]');
   });
 
   test('json and empty inputs produce no command', () => {

@@ -10,6 +10,10 @@
 import { test, expect, type APIRequestContext } from './fixtures';
 import { PROJECT } from '#shared/test-project-names';
 import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
+import { specTitlePattern } from '#shared/retry-command';
+
+/** A test of `tests/checkout.spec.ts` as a command greps it, by its spec's file name and its title. */
+const inSpec = (title: string) => specTitlePattern({ filePath: 'tests/checkout.spec.ts', title });
 
 interface FixPlan {
   cluster: { id: number; signature: string; status: string; occurrences: number };
@@ -114,7 +118,7 @@ test.describe.serial('Fix plan', () => {
 
     // One command naming each affected test by file and title, so it still matches once the fix moves lines.
     expect(plan.verify.command).toBe(
-      'npx playwright test "/tests/checkout.spec.ts" -g "checkout applies a coupon|checkout shows the total"',
+      `npx playwright test "/tests/checkout.spec.ts" -g "${inSpec('checkout applies a coupon')}|${inSpec('checkout shows the total')}"`,
     );
     expect(plan.verify.cases.map((c) => `${c.filePath}:${c.line}`)).toEqual([
       'tests/checkout.spec.ts:30',
