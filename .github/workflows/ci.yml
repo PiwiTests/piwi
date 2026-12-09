@@ -78,7 +78,8 @@ jobs:
       # pages and the changelog for its MCP tools. `js` is every workspace the six check jobs (`lint`, `app-unit`,
       # `reporter`, `reporter-floor`, `reporter-latest`, `packages`) format, lint and test, and what knip reads besides
       # them (its config, the configs of the tools it knows, the git hooks), the `playwright-cli` skill copy an
-      # `app-unit` test compares, and the sample app's files the showcase's tests read (its cues).
+      # `app-unit` test compares, and the sample app's files the showcase's tests import or read (its cues, the fixtures
+      # that hold the watched test at them, its spec and the checkout page object).
       - name: Read the areas the change touches
         id: filter
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
@@ -126,6 +127,7 @@ jobs:
               - 'apps/showcase/**'
               - 'examples/sample-app/tests/showcase-cue.ts'
               - 'examples/sample-app/tests/shop-fixtures.ts'
+              - 'examples/sample-app/tests/shop.spec.ts'
               - 'examples/sample-app/tests/pages/checkout-page.ts'
               - 'packages/**'
               - 'integrations/nitro/**'
