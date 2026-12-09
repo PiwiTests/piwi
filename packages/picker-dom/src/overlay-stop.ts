@@ -110,8 +110,13 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   doc.documentElement.appendChild(layer);
   raise(layer);
 
-  /** Place each box on its element, and the label beside the first one shown. */
+  /**
+   * Place each box on its element, and the label beside the first one shown. The boxes are placed from where the
+   * layer's own corner shows: the viewport's, or that of the box which lays out the layer's fixed children (a
+   * transformed body the layer goes into while a pick's panel is open).
+   */
   const place = () => {
+    const origin = layer.getBoundingClientRect();
     let first: any = null;
     targets.forEach((el, i) => {
       const box = boxes[i];
@@ -122,8 +127,8 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
         return;
       }
       box.style.display = 'block';
-      box.style.left = `${rect.left - 2}px`;
-      box.style.top = `${rect.top - 2}px`;
+      box.style.left = `${rect.left - 2 - origin.left}px`;
+      box.style.top = `${rect.top - 2 - origin.top}px`;
       box.style.width = `${rect.width + 4}px`;
       box.style.height = `${rect.height + 4}px`;
       first ??= rect;
@@ -132,8 +137,8 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
       label.style.display = 'block';
       const height = label.offsetHeight || 20;
       const above = first.top - 2 - height - 4;
-      label.style.left = `${Math.max(4, first.left - 2)}px`;
-      label.style.top = `${above >= 4 ? above : first.bottom + 6}px`;
+      label.style.left = `${Math.max(4, first.left - 2) - origin.left}px`;
+      label.style.top = `${(above >= 4 ? above : first.bottom + 6) - origin.top}px`;
     } else {
       label.style.display = 'none';
     }

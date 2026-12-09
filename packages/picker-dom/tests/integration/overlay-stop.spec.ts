@@ -152,6 +152,22 @@ test.describe('showStopHighlight', () => {
     });
   }
 
+  for (const body of ['transform:translateZ(0)', 'isolation:isolate']) {
+    test(`boxes the element under the locators of a pick on a body styled ${body}, scrolled`, async ({ page }) => {
+      await page.setContent(
+        `<body style="${body}"><div style="height:1000px"></div><button id="pay" style="margin-left:100px;width:120px;height:40px">Pay</button><div style="height:2000px"></div><script>scrollTo(0, 800)</script>`,
+      );
+      const pay = page.locator('#pay');
+      await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+      expect(await pay.evaluateAll(showStopHighlight, arg('call-9', 'call', 'pay'))).toBe(1);
+      const layer = page.locator('#__piwi_stop_highlight_call-9');
+      expect(await layer.evaluate((el) => el.nextElementSibling!.id)).toBe('__piwi_picker_choices');
+      const at = (await pay.boundingBox())!;
+      const box = (await page.locator(boxOf('call-9')).boundingBox())!;
+      expect([Math.round(box.x), Math.round(box.y)]).toEqual([Math.round(at.x) - 2, Math.round(at.y) - 2]);
+    });
+  }
+
   test('stays just under the locators of a pick shown in a modal dialog, and over the dialog once they are gone', async ({
     page,
   }) => {
