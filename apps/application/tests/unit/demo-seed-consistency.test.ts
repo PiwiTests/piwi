@@ -149,7 +149,8 @@ describe('runs and executions are numbered in time order', () => {
     expect(executionIds).toEqual([...executionIds].sort((a, b) => a - b));
   });
 
-  test('every reference to a run or an execution follows the renumbering', async () => {
+  // Generates the whole seed again, as the generator's other tests do.
+  test('every reference to a run or an execution follows the renumbering', { timeout: 30_000 }, async () => {
     const OFFSET = 100000;
     const SQL = await (await import('sql.js')).default();
     const offsetDb = new SQL.Database();
