@@ -3,7 +3,7 @@
 // moves, the key strip, the parts' rail, the cues and the chapters; and, for every output frame, what the stage draws
 // and which master frame it draws from.
 import { CALM, around, calmShots, clamp, fit, union, viewAt, viewRect } from './camera.mjs';
-import { keyCaps, keysAt, pointerAt, ringsAt } from './cursor.mjs';
+import { KEYS, keyCaps, keysAt, pointerAt, ringsAt } from './cursor.mjs';
 import { OUTPUT_FPS, frameCount, lineMs, masterFrame, spokenMs } from './timeline.mjs';
 
 /** The stage's frame above each window's content, and the gap it leaves between windows, in master pixels. */
@@ -49,6 +49,9 @@ export const RAIL_BAND = 78;
  * gesture, keeps what it frames above it.
  */
 export const PLATE_BAND = 190;
+
+/** A key strip shown with a subtitle stands this far above the subtitle's band, in output pixels of 1080. */
+const KEYS_ABOVE_PLATE = 12;
 
 /** A window shown whole smaller than `below` (output pixels a master pixel) zooms in on a gesture, to `scale`. */
 const ZOOM = { below: 0.7, scale: 0.75, holdS: 1.4 };
@@ -551,6 +554,13 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
       const shown = strip(g);
       if (shown) keys.push({ at: at(g.kind === 'note' ? g.t : (g.act ?? g.t)), ...shown });
     }
+  }
+
+  // A key strip shown while a subtitle is, which the subtitled cuts burn in at the bottom, stands above it.
+  const burned = beats.flatMap((segment) => segment.lines);
+  for (const key of keys) {
+    const under = burned.some((line) => line.start < key.at + KEYS.show && line.end > key.at);
+    key.bottom = under ? PLATE_BAND + KEYS_ABOVE_PLATE : null;
   }
 
   shots.sort((a, b) => a.t - b.t);

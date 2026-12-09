@@ -205,7 +205,11 @@
         );
       }
     }
-    Object.assign(keys.style, { display: 'flex', opacity: String(state.keys.opacity) });
+    Object.assign(keys.style, {
+      display: 'flex',
+      opacity: String(state.keys.opacity),
+      bottom: state.keys.bottom === null ? '' : `${state.keys.bottom}px`,
+    });
   }
 
   /** Where part `number` stands against the part shown, `current`: done, current or next. */

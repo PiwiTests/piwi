@@ -68,11 +68,14 @@ export function keyCaps(key) {
   return key.split('+').map((part) => names[part] ?? part);
 }
 
-/** The key strip at `t` from `keys` (`{ at, caps, label }`, in order): the latest pressed, for `KEYS.show`. */
+/**
+ * The key strip at `t` from `keys` (`{ at, caps, label, bottom }`, in order): the latest pressed, for `KEYS.show`, its
+ * `bottom` (output pixels from the frame's foot) when it stands above a subtitle, else null.
+ */
 export function keysAt(keys, t) {
   let shown = null;
   for (const key of keys) if (key.at <= t) shown = key;
   if (!shown || t > shown.at + KEYS.show) return null;
   const opacity = Math.min(1, (t - shown.at) / KEYS.fade, (shown.at + KEYS.show - t) / KEYS.fade);
-  return { caps: shown.caps, label: shown.label ?? null, opacity: Math.max(0, opacity) };
+  return { caps: shown.caps, label: shown.label ?? null, opacity: Math.max(0, opacity), bottom: shown.bottom ?? null };
 }

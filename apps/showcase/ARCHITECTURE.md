@@ -224,7 +224,9 @@ renderer that fails stops the others, and the work folder goes once their encode
   `camera` lists the moves planned and kept, each with its two scales.
 - **The pointer and the keys** (`lib/cursor.mjs`): the pointer leaves for a gesture's point when it starts, along an
   arc, arrives within 0.65 s and before it acts, a ring grows where it clicks, and it fades after 2.5 s idle. The key
-  strip shows a key's caps, a palette command (`F1` and its title), an agent's tool call or a note, for 1.6 s.
+  strip shows a key's caps, a palette command (`F1` and its title), an agent's tool call or a note, for 1.6 s, at the
+  bottom right, or above the subtitle's band (`PLATE_BAND`) when a line is read while it shows, so that the burned
+  subtitle never hides it.
 - **The cards and the rail**: the title card (the logo and Piwi's line); the introduction, its lines appearing as they
   are read, the one before dimmed; the first part's card, the story's contents, the part to come named large with its
   line, the rest dimmed; each part's card after it, that part alone, the rail keeping the others; and the end card (the

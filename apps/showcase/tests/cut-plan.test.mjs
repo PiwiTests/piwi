@@ -7,6 +7,7 @@ import {
   STILL_END_MS,
   FAST,
   LOOK,
+  PLATE_BAND,
   RAIL_BAND,
   SHEET,
   TITLE_BAR,
@@ -160,6 +161,28 @@ describe('the plan', () => {
     const line = plan.cues[1];
     assert.equal(line.start, 4);
     assert.ok(Math.abs(line.end - (4 + 0.867 - 0.1)) < 1e-9);
+  });
+});
+
+describe('the key strip', () => {
+  const log = take();
+  log.gestures.push(
+    { beat: 'red-run', kind: 'key', window: 'dashboard', t: 2050, act: 2100, key: 'F9' },
+    { beat: 'red-run', kind: 'command', window: 'dashboard', t: 9000, act: 9100, title: 'File: Save All' },
+  );
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const strips = plan.frames.map((f) => f.keys).filter(Boolean);
+
+  test('stands above the subtitle’s band while a line is read, the burned subtitle under it', () => {
+    const pressed = strips.filter((k) => k.caps.includes('F9'));
+    assert.ok(pressed.length > 0, 'the key shows');
+    assert.ok(pressed.every((k) => k.bottom > PLATE_BAND));
+  });
+
+  test('stays at the bottom with no line read', () => {
+    const command = strips.filter((k) => k.label === 'File: Save All');
+    assert.ok(command.length > 0, 'the command shows');
+    assert.ok(command.every((k) => k.bottom === null));
   });
 });
 
