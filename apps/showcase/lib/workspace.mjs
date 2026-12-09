@@ -19,11 +19,32 @@ export const PROJECT_NAME = 'acme-shop';
 export const PAGE_OBJECT = 'tests/pages/checkout-page.ts';
 export const SPEC = 'tests/shop.spec.ts';
 
+/** The 1-based line of `spec` that declares the test titled `title`; 0 for none. */
+export function testLine(spec, title) {
+  return spec.split('\n').findIndex((line) => line.includes(`test('${title}'`)) + 1;
+}
+
 /**
- * The shop's suite: the shop's spec, its fixtures and its page objects. The sample's other specs show the dashboard's
- * other features (some fail on purpose) and stay out, so a "CI" run runs the whole suite.
+ * The first call of `method` in a page object's `source`, where a Pause asked before the method runs stops it: its
+ * 1-based line and the locator it acts on (`this.page.<locator>.<action>(…)`); null when the method makes none.
  */
-const SHOP_SUITE = /^tests\/(shop\.spec\.ts|shop-fixtures\.ts|pages\/[^/]+\.ts)$/;
+export function firstCall(source, method) {
+  const lines = source.split('\n');
+  const start = lines.findIndex((line) => new RegExp(`^\\s*async ${method}\\(`).test(line));
+  if (start < 0) return null;
+  for (let at = start + 1; at < lines.length && !/^ {2}\}/.test(lines[at]); at++) {
+    const locator = lines[at].match(/this\.page\.(.+)\.\w+\(/)?.[1];
+    if (locator) return { line: at + 1, locator };
+  }
+  return null;
+}
+
+/**
+ * The shop's suite: the shop's spec, its fixtures, its page objects and the cues its fixtures hold the CI test at in
+ * the fix's run (`lib/cues.mjs`). The sample's other specs show the dashboard's other features (some fail on purpose)
+ * and stay out, so a "CI" run runs the whole suite.
+ */
+const SHOP_SUITE = /^tests\/(shop\.spec\.ts|shop-fixtures\.ts|showcase-cue\.ts|pages\/[^/]+\.ts)$/;
 
 /** The developer, and the author of both commits: fictional. */
 const AUTHOR = { name: 'Camille Durand', email: 'camille.durand@acme-shop.example' };

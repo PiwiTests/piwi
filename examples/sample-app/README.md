@@ -160,6 +160,9 @@ taken from the fixtures.
   `CheckoutPage.placeOrder({ name, address, city })`.
 - **Fixtures** (`tests/shop-fixtures.ts`): the three page objects, `shopper` (the test data, an option a spec can
   override with `test.use`) and `signedIn` (signs the shopper in by cookie, so a test starts on the products).
+- **Piwi's showcase** films `places an order` on CI and holds it at two cues (`tests/showcase-cue.ts`): in `signedIn`,
+  and before `placeOrder` in the `checkoutPage` fixture. Only its own run sets `SHOWCASE_CUES`; any other run goes
+  straight on.
 - **Test functions catalog**: `scripts/shop-functions.json` describes each page-object method as the
   [catalog](https://piwitests.dev/features/test-functions) stores it: its parameters, the steps it performs and where
   each parameter comes from. `npm run demo:functions` registers them on the instance.

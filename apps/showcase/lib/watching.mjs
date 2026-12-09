@@ -153,3 +153,17 @@ export function laneLogProblems({ frames, calls, strip, statuses }, maxGapMs = M
   }
   return problems;
 }
+
+/**
+ * The worker of a run's live view that took a Pause asked since `before`, from the run's workers as the instance lists
+ * them (`GET /api/test-runs/:id/live-view/workers`) then and now (`after`): the one whose Pause is still asked and
+ * whose pause state changed twice since, as the instance sent it the Pause and as the worker said it took it
+ * (`pause-asked`, once it began arming its stop at the next call); null while none has.
+ */
+export function pauseTaken(before, after) {
+  const key = (worker) => `${worker.shard ?? ''}:${worker.worker}:${worker.slot ?? ''}`;
+  const seqs = new Map(before.map((worker) => [key(worker), worker.pauseSeq ?? 0]));
+  return (
+    after.find((worker) => worker.pauseAsked && (worker.pauseSeq ?? 0) >= (seqs.get(key(worker)) ?? 0) + 2) ?? null
+  );
+}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { laneLogProblems, tileProblems } from '../lib/watching.mjs';
+import { laneLogProblems, pauseTaken, tileProblems } from '../lib/watching.mjs';
 
 /**
  * A lane panel's log: an image every second through two tests, the calls it named and its filmstrip, then the run's
@@ -81,5 +81,27 @@ describe('Watch all’s tiles of a CI run', () => {
 
   test('named the watched test on no tile', () => {
     assert.match(problems({ '0:0': [image(1), image(2)], '0:1': [image(1), image(2)] }), /no tile .* named/);
+  });
+});
+
+describe('a Pause a CI worker took', () => {
+  /** A worker as the instance lists it, its pause state changed `seq` times. */
+  const worker = (lane, seq, asked = false) => ({
+    shard: null,
+    worker: lane,
+    slot: lane,
+    pauseSeq: seq,
+    ...(asked ? { pauseAsked: { by: 'Camille' } } : {}),
+  });
+  const before = [worker(0, 3), worker(1, 0)];
+
+  test('is the worker’s once it said it took the Pause the instance sent it', () => {
+    assert.deepEqual(pauseTaken(before, [worker(0, 3), worker(1, 2, true)]), worker(1, 2, true));
+  });
+
+  test('is none while the instance has only sent it, nor once the worker dropped it', () => {
+    assert.equal(pauseTaken(before, [worker(0, 3), worker(1, 1, true)]), null, 'sent, not taken yet');
+    assert.equal(pauseTaken(before, [worker(0, 3), worker(1, 2)]), null, 'dropped');
+    assert.equal(pauseTaken(before, [worker(0, 4, true), worker(1, 0)]), null, 'another worker sent one, not taken');
   });
 });
