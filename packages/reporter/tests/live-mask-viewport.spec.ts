@@ -85,6 +85,19 @@ describe('an image taken in a frame’s place', () => {
     expect(await withResizedShots(() => maskSecretFields(page, OPTIONS).screen(frame))).toBeNull();
   });
 
+  it('says why none goes once three in a row showed another viewport, until one shows the viewport read', async () => {
+    const mask = maskSecretFields(page, OPTIONS);
+    const frame = await undatedFrame(page);
+    const reason = "The page's viewport is not the one Playwright set: no image of it goes until they agree.";
+    expect(await withResizedShots(() => mask.screen(frame))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(frame))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(frame))).toBe(reason);
+    expect(await withResizedShots(() => mask.screen(frame))).toBe(reason);
+    // The page agrees again: an image goes, and the count starts over.
+    expect(await mask.screen(frame)).toMatchObject({ width: 1280, height: 720 });
+    expect(await withResizedShots(() => mask.screen(frame))).toBeNull();
+  });
+
   it('goes with the field painted over on a mobile page shown zoomed out', async () => {
     const frame = await undatedFrame(zoomedOut);
     expect(frame.width).toBeGreaterThan(zoomedOut.viewportSize()!.width);
