@@ -217,7 +217,7 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     // the page, a custom element defined late, makes no change the watch sees). A node taken out on its own (its
     // overlay's cleanup) stays out, and once all are, the watch ends.
     const watched = { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] };
-    const roots: any[] = [];
+    const roots = new Set<any>();
     const watch = new g.MutationObserver((records: any[]) => {
       if (!kept().length) return stop();
       let modal = false;
@@ -232,8 +232,8 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     const adopt = (list: any[]): boolean => {
       let modal = false;
       for (const root of list) {
-        if (roots.includes(root)) continue;
-        roots.push(root);
+        if (roots.has(root)) continue;
+        roots.add(root);
         watch.observe(root, watched);
         if (modalsIn(root).length) modal = true;
       }
@@ -250,9 +250,11 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     };
     const kept = () => nodes.filter((node) => node.parentNode);
     const topModal = (): any => {
-      const scanned = [doc, ...openShadowRoots(doc)];
-      adopt(scanned);
-      const modals = scanned.flatMap(modalsIn);
+      const scanned = new Set([doc, ...openShadowRoots(doc)]);
+      // A root no longer in the page is let go: found again, it is watched again.
+      for (const root of roots) if (!scanned.has(root)) roots.delete(root);
+      adopt([...scanned]);
+      const modals = [...scanned].flatMap(modalsIn);
       if (modals.length < 2) return modals[0] ?? null;
       // The top layer's order is not the document's. The topmost dialog's backdrop covers the viewport, and a
       // backdrop hits as its dialog: the dialogs holding what the viewport's middle hits, else those holding what the
