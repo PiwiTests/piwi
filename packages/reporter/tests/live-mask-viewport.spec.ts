@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { jpegCodec, maskSecretFields, maskedImage } from '../src/internal/capture/live-mask.js';
+import { jpegCodec, jpegSize, maskSecretFields, maskedImage } from '../src/internal/capture/live-mask.js';
 import { openPageView, type PageFrame } from '../src/internal/capture/page-view.js';
 
 /**
@@ -8,7 +8,8 @@ import { openPageView, type PageFrame } from '../src/internal/capture/page-view.
  * not go: the masks are painted where those reads put the secret fields. A page resized under the view can hand back a
  * screenshot of its new viewport while both reads still name the old one; here the page's screenshot is one of the same
  * page at another size, and no image goes. A mobile page shown zoomed out to fit its layout viewport goes, its field
- * painted over. Each image is decoded and its field's pixels counted.
+ * painted over. An image taken so goes no larger than the view asks. Each image is decoded and its field's pixels
+ * counted.
  */
 
 /** Where the password field sits, in CSS pixels: green, on a red page. */
@@ -79,6 +80,15 @@ describe('an image taken in a frame’s place', () => {
     const sent = await maskSecretFields(page, OPTIONS).screen(await undatedFrame(page));
     expect(sent).toMatchObject({ width: 1280, height: 720 });
     expect(fieldPixels((sent as { data: Buffer }).data, 1)).toBe(0);
+  });
+
+  it('goes no larger than the view asks, though the frame it stands for is larger', async () => {
+    const asked = { width: 640, height: 360 };
+    const sent = await maskSecretFields(page, { ...OPTIONS, size: () => asked }).screen(await undatedFrame(page));
+    expect(sent).toMatchObject({ width: 1280, height: 720 });
+    const { data } = sent as { data: Buffer };
+    expect(jpegSize(data)).toEqual(asked);
+    expect(fieldPixels(data, 0.5)).toBe(0);
   });
 
   it('does not go when it shows another viewport than its reads measured', async () => {

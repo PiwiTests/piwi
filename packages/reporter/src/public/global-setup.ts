@@ -12,7 +12,7 @@ import { isLiveViewKey } from '@piwitests/core/live-view';
 import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../internal/support/setup-file.js';
 import { answeredRunUrl } from '../internal/support/run-url.js';
 import { ariaSampleIdentity, clearAriaSampleFile, writeAriaSampleFile } from '../internal/support/aria-sampling.js';
-import { isUiMode, isListMode, runnerArgv } from '../internal/support/run-mode.js';
+import { isUiMode, isListMode, isTestMcpServer, runnerArgv } from '../internal/support/run-mode.js';
 import {
   checkBaseUrlOn,
   checkBaseUrls,
@@ -20,6 +20,7 @@ import {
   reporterChecksDependencies,
   sayAnswered,
 } from '../internal/support/base-url-check.js';
+import { runsOtherGlobalSetups } from '../internal/support/file-filter-projects.js';
 import { readCommittedManifest, fetchInstrumentationManifest } from '../internal/manifest/collect.js';
 import { configDirFromConfig } from '../internal/support/test-paths.js';
 import { lookupProjectId, uploadManifest } from '../internal/manifest/run-manifests.js';
@@ -48,6 +49,7 @@ let relaying = false;
  * before any worker starts and before it registers the run, when one does not
  * answer. Their dependency and teardown projects are checked here too, unless
  * a Piwi reporter checks them in its `preprocess` (`reporterChecksDependencies`).
+ * Playwright's test MCP server, which builds none of the config's reporters, gets that check and no run.
  *
  * @param options   Piwi options (uses `serverUrl`, `projectName`, …).
  * @param userSetup An existing global setup to chain after the Piwi registration.
@@ -99,11 +101,21 @@ export function createGlobalSetup(
     if ((entries.length > 0 ? entries : [{ ...options }]).some((entry) => checkBaseUrlOn(entry))) {
       // The dependency and teardown projects are checked here unless a Piwi reporter's `preprocess` checks them.
       const whole = !reporterChecksDependencies(config ?? {}, piwiReporters.map(inlineOf));
-      const checked = await checkBaseUrls(config ?? {}, { whole });
+      // A setup that runs after this one may write the test files the file filters match: none is ruled out then.
+      const fileFilters = !userSetup && !runsOtherGlobalSetups(config);
+      const checked = await checkBaseUrls(config ?? {}, { whole, fileFilters });
       sayAnswered(checked, logger);
       recordTopLevelCheck(checked.map((target) => target.url));
     } else {
       recordTopLevelCheck([]);
+    }
+
+    // Playwright's test MCP server runs this setup on each call of a tool, and none of the config's reporters: a run
+    // registered here would be begun and finished by none. The base URL check above is the one check it runs.
+    if (isTestMcpServer(runnerArgv(config))) {
+      logger.debug('Test MCP server detected — skipping run registration.');
+      if (userSetup) return userSetup(config);
+      return;
     }
 
     if (opts.enabled === false || !opts.serverUrl) {

@@ -174,8 +174,8 @@ export default createGlobalSetup({}, async (config) => {
 ```
 
 Registration is best-effort: with the server unreachable, the run is created when tests begin. Playwright's UI mode
-(`--ui`) skips registration, since it swaps the reporter out, as does `streaming: false`, whose run the dashboard
-receives in one batch at its end; your own setup still runs.
+(`--ui`) and test MCP server skip registration, since neither runs the reporter, as does `streaming: false`, whose run
+the dashboard receives in one batch; your own setup still runs.
 
 ## Multiple reports
 

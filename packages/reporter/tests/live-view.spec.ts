@@ -14,7 +14,7 @@ import {
   type WorkerToInstance,
 } from '@piwitests/core/live-view';
 import { detectCi } from '../src/internal/support/ci.js';
-import { jsonRes, startServer, type FakeServer } from './_helpers.js';
+import { jsonRes, playwrightAtLeast, startServer, type FakeServer } from './_helpers.js';
 
 /**
  * The run page's live view, in real Playwright runs through the built package against a fake instance. The global
@@ -537,10 +537,15 @@ describe('the live view of a run on the instance', () => {
     );
     expect(seen.length).toBeGreaterThan(0);
     expect(bytes / seconds).toBeLessThanOrEqual(LIVE_FRAME_BYTE_RATE * 1.2);
-    // The video's client came first: the frames are at its size, 800 pixels at most.
-    const size = jpegSize(Buffer.from(seen[0]!.message.data, 'base64'))!;
-    expect(size.width).toBeGreaterThan(LIVE_FRAME_WIDTH);
-    expect(size.width).toBeLessThanOrEqual(800);
+    // The video's client came first: the screencast's frames are at its size, 800 pixels at most, and a screenshot
+    // taken in a frame's place goes no larger than the view asks. Before Playwright 1.61 a frame names no time, and a
+    // screenshot goes in the place of each.
+    const sizes = seen.map((f) => jpegSize(Buffer.from(f.message.data, 'base64'))!);
+    expect(sizes.some((size) => size.width > LIVE_FRAME_WIDTH)).toBe(playwrightAtLeast('1.61.0'));
+    for (const size of sizes) {
+      if (size.width > LIVE_FRAME_WIDTH) expect(size.width).toBeLessThanOrEqual(800);
+      else expect(size.height).toBeLessThanOrEqual(LIVE_FRAME_HEIGHT);
+    }
   });
 
   it('shows nothing of the view among the tests’ steps', () => {

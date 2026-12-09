@@ -19,10 +19,10 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  * reads, which goes, painted over, when those agree and it shows the viewport they measured, at the visual viewport's
  * scale, and no image goes when they do not (the page moved or was resized). A child frame's boxes are placed from its
  * iframe's content box; an iframe drawn at another size than its own (a transform), or whose frame does not answer
- * within `FRAME_READ_MS` (a lazy frame, a busy one), is painted over whole. Each image
- * keeps the size of the frame it stands for. The paint is `jpeg-js` as Playwright
- * bundles it: an image is decoded, its boxes filled, scaled down to that size and encoded again. No image goes, and the
- * viewers hear why, while an image shows a masked element and there is no `jpeg-js` to paint with, while the page is
+ * within `FRAME_READ_MS` (a lazy frame, a busy one), is painted over whole. Each image keeps the size of the frame it
+ * stands for, a screenshot taken in its place no larger than the view asks (`size`). The paint is `jpeg-js` as
+ * Playwright bundles it: an image is decoded, its boxes filled, scaled down to that size and encoded again. No image
+ * goes, and the viewers hear why, while an image shows a masked element and there is no `jpeg-js` to paint with, while the page is
  * zoomed in (its visual viewport smaller than its layout viewport, which an image shows and the boxes are read in),
  * while a locator of the project's is one this Playwright cannot build or this reporter cannot read, once the
  * boxes could not be read `MAX_FAILED_READS` times in a row, and once `MAX_MISMATCHED_SHOTS` screenshots since an
@@ -575,6 +575,8 @@ export interface SecretFieldMaskOptions {
   lightQuality?: number;
   /** The longest image that goes, in bytes of JPEG. */
   maxBytes: number;
+  /** The size the view asks for an image of a viewport, in pixels: a screenshot taken in a frame's place goes within it. */
+  size?(viewport: { width: number; height: number }): { width: number; height: number };
 }
 
 export interface SecretFieldMask {
@@ -700,11 +702,16 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
       const { width, height } = again.viewport;
       if (!near(width, after.viewport.width) || !near(height, after.viewport.height)) return null;
       if (!showsViewport(shot, again)) return ++mismatched >= MAX_MISMATCHED_SHOTS ? OTHER_VIEWPORT : null;
-      // The screenshot shows the viewport the reads measured, whatever size the frame it stands for named.
+      // The screenshot shows the viewport the reads measured, whatever size the frame it stands for named, within the
+      // size of that frame and the size the view asks.
       const taken = { data: shot, width, height, at };
-      return sending(
-        shown(taken, again.boxes, (await also?.(taken)) ?? [], fitViewSize({ width, height }, size.width, size.height)),
+      const asked = options.size?.({ width, height }) ?? size;
+      const bound = fitViewSize(
+        { width, height },
+        Math.min(size.width, asked.width),
+        Math.min(size.height, asked.height),
       );
+      return sending(shown(taken, again.boxes, (await also?.(taken)) ?? [], bound));
     },
   };
 }

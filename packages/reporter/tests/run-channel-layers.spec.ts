@@ -73,8 +73,9 @@ test('checkout', async ({ page, request }) => {
     void fetch('/api/checkout', { method: 'POST' });
     void fetch('/api/stream');
   });
-  await page.waitForTimeout(7500);
+  // The page holds still while the editor asks the same layers again, and until a viewer came later.
   await until('asked-again');
+  await page.waitForTimeout(7500);
   expect((await request.get('${base}/api/items')).status()).toBe(200);
   await page.waitForTimeout(1500);
 });
@@ -111,7 +112,11 @@ let socket: net.Socket | null = null;
 const ids: Record<string, string> = {};
 let tests: Array<{ title: string; status: string; errors: string[] }> = [];
 let output = '';
-/** When the same layers were asked again, when a viewer came later, and when the lane view went off. */
+/**
+ * When the checkout test began to hold still, when the same layers were asked again, when a viewer came later, and when
+ * the lane view went off.
+ */
+let stillAt = Infinity;
 let repeatedAt = Infinity;
 let askedAgainAt = Infinity;
 let offAt = Infinity;
@@ -152,9 +157,14 @@ async function onMessage(message: RunToHub): Promise<void> {
   const title = message.title[message.title.length - 1]!;
   ids[title] = message.testId;
   if (title === 'checkout') {
-    await sleep(7000);
-    // The same layers are asked again once the filmstrip of the first ask came.
-    for (let i = 0; i < 100 && layers('filmstrip', message.testId).length < 3; i++) await sleep(100);
+    // The same layers are asked again once the test holds still and its filmstrip has the image of its last checked call.
+    const titles = () =>
+      layers('filmstrip', message.testId).map(
+        ({ message: m }) => (m as Extract<Layer, { layer: 'filmstrip' }>).thumb.title,
+      );
+    for (let i = 0; i < 600 && !(stillAt < Infinity && titles().some((t) => t.startsWith('Is visible'))); i++) {
+      await sleep(100);
+    }
     repeatedAt = Date.now();
     send({ type: 'layers', layers: ['calls', 'events', 'text', 'filmstrip'] });
     await sleep(2000);
@@ -207,7 +217,10 @@ beforeAll(async () => {
       );
       return jsonRes(res, 200, { done });
     }
-    if (route === '/editor/asked-again') return jsonRes(res, 200, { done: askedAgainAt < Infinity });
+    if (route === '/editor/asked-again') {
+      stillAt = Math.min(stillAt, Date.now());
+      return jsonRes(res, 200, { done: askedAgainAt < Infinity });
+    }
     if (route === '/api/missing') {
       const logs = gzipSync(JSON.stringify([{ level: 'Error', message: 'NullReferenceException in CartService' }]));
       res.writeHead(500, { 'content-type': 'application/json', 'x-piwi-logs': logs.toString('base64') });
@@ -387,7 +400,14 @@ describe('the layers of a worker’s lane view', () => {
         message.layer === 'filmstrip' && before.has((message as Extract<Layer, { layer: 'filmstrip' }>).thumb.call),
     );
     expect(resent).toEqual([]);
-    expect(between.filter(({ message }) => message.layer === 'text')).toEqual([]);
+    // The page held still: a text that came meanwhile is the trace's last one being read, never one sent before.
+    const textOf = ({ message }: { message: Layer }) => ('text' in message ? message.text : null);
+    const told = new Set(
+      layers('text', ids.checkout)
+        .filter(({ at }) => at < repeatedAt)
+        .map((one) => textOf(one)?.call),
+    );
+    expect(between.filter((one) => one.message.layer === 'text' && told.has(textOf(one)?.call))).toEqual([]);
     const later = layers('text', ids.checkout).filter(({ at }) => at >= askedAgainAt);
     expect(later.length).toBeGreaterThan(0);
   });

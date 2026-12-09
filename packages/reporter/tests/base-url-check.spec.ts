@@ -10,6 +10,7 @@ import {
   recordTopLevelCheck,
   remoteBrowserNote,
   reporterChecksDependencies,
+  ruledOutProjects,
   selectedProjects,
   suiteProjects,
   topLevelProjects,
@@ -186,6 +187,73 @@ describe('baseUrlTargets', () => {
     // Named alone, a setup project is top-level; with --no-deps, Playwright runs every selected project alone.
     expect(topLevelProjects(config.projects, [...PW, '--project=setup'])).toEqual([setup]);
     expect(topLevelProjects(config.projects, [...PW, '--no-deps'])).toEqual([setup, cleanup, e2e, api]);
+  });
+
+  it('leaves out the projects the file filters leave with no test file, and what only they need', () => {
+    const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
+    const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
+    const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
+    const api = { name: 'api', use: { baseURL: 'https://api.example.test' } };
+    const config = { projects: [setup, cleanup, e2e, api] };
+    // `npx playwright test tests/api/`: no file of setup, cleanup nor e2e matches.
+    const ruledOut = new Set([setup, cleanup, e2e]);
+    expect(baseUrlTargets(config, PW, {}, undefined, false, ruledOut).map((t) => t.url)).toEqual([
+      'https://api.example.test',
+    ]);
+    expect(baseUrlTargets(config, PW, {}, undefined, true, ruledOut).map((t) => t.url)).toEqual([
+      'https://api.example.test',
+    ]);
+    // `npx playwright test tests/e2e/`: e2e runs with its dependency and that one's teardown, whose files match none.
+    const e2eOnly = new Set([setup, cleanup, api]);
+    expect(topLevelProjects(config.projects, PW, undefined, e2eOnly)).toEqual([e2e]);
+    expect(selectedProjects(config.projects, PW, undefined, e2eOnly)).toEqual([setup, cleanup, e2e]);
+    // A filter that matches the setup project's files alone runs it as a top-level project.
+    expect(topLevelProjects(config.projects, PW, undefined, new Set([cleanup, e2e, api]))).toEqual([setup]);
+  });
+
+  it('asks the file filters only of a project whose base URL no project kept checks already', () => {
+    const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
+    const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
+    const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
+    const api = { name: 'api', use: { baseURL: 'https://api.example.test' } };
+    const apiAgain = { name: 'api-firefox', use: { baseURL: 'https://api.example.test' } };
+    const docs = { name: 'docs', use: {} };
+    const projects = [setup, cleanup, e2e, api, apiAgain, docs];
+    // `npx playwright test tests/api/`: the files of setup, cleanup and e2e match none.
+    const reader = (empty: string[]) => {
+      const asked: string[] = [];
+      return {
+        asked,
+        gaveUp: false,
+        leavesEmpty: (project: object) => {
+          const { name } = project as { name: string };
+          asked.push(name);
+          return empty.includes(name);
+        },
+      };
+    };
+    const names = (set: Set<{ name?: string }>) => [...set].map((p) => p.name).sort();
+    const top = reader(['setup', 'cleanup', 'e2e']);
+    expect(names(ruledOutProjects(projects, PW, undefined, false, top))).toEqual(['cleanup', 'e2e', 'setup']);
+    // e2e ruled out leaves its setup top-level, and that one its teardown; api-firefox shares api's base URL, and
+    // docs has none.
+    expect(top.asked).toEqual(['e2e', 'setup', 'cleanup', 'api']);
+    const whole = reader(['setup', 'cleanup', 'e2e']);
+    expect(names(ruledOutProjects(projects, PW, undefined, true, whole))).toEqual(['cleanup', 'e2e', 'setup']);
+    expect(whole.asked).toEqual(['setup', 'cleanup', 'e2e', 'api']);
+    // The setup and its teardown match none either, but the e2e project kept brings them in: they are checked.
+    const kept = reader(['setup', 'cleanup']);
+    const out = ruledOutProjects(projects, PW, undefined, true, kept);
+    expect(kept.asked).toEqual(['setup', 'cleanup', 'e2e', 'api']);
+    expect(baseUrlTargets({ projects }, PW, {}, undefined, true, out).map((t) => t.url)).toEqual([
+      'https://seed.example.test',
+      'http://admin:9000',
+      'https://staging.example.test',
+      'https://api.example.test',
+    ]);
+    // A walk past its bounds rules out nothing.
+    const gaveUp = { gaveUp: false, leavesEmpty: () => ((gaveUp.gaveUp = true), true) };
+    expect([...ruledOutProjects(projects, PW, undefined, false, gaveUp)]).toEqual([]);
   });
 
   it('flags a base URL a remote browser reaches from its own network', () => {

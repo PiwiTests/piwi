@@ -44,7 +44,9 @@ import { jsonRes, startServer, type FakeServer } from './_helpers.js';
  * The worker's side of the instance's live view, against a fake instance and a fake page: a stop the capture fixtures
  * show (`showStop` calls `liveViewStopped`) goes out as it starts and as it ends, the secrets of its call hidden; so
  * are the calls of the frames, each frame naming its test; someone who watches while no test runs hears why no image
- * shows; and the key is out of the worker's environment while its connection is open. Outside CI, the worker holds
+ * shows; a refresh of the lane keeps why no image goes while it is the view's latest word, for a viewer that comes
+ * later too, and forgets it once the refresh's image is dropped with no reason; and the key is out of the worker's
+ * environment while its connection is open. Outside CI, the worker holds
  * the key and sends nothing until the run is shared (Share live): then it opens its stream, with the stop it holds,
  * and as the sharing stops it tells the viewers why and closes it; a run without a key says why it cannot be shared.
  * A CI run's worker opens its stream again while the run lasts, through an outage, an instance started again and a
@@ -167,6 +169,25 @@ const shotOf = (shade: number): Buffer =>
 
 /** The fake page's screenshot. */
 const SHOT = shotOf(255);
+
+const seen = new Map<string, { width: number; height: number; shade: number }>();
+
+/** The size of an image that went (base64), and the shade of its first pixel. */
+function imageOf(data: string): { width: number; height: number; shade: number } {
+  let image = seen.get(data);
+  if (!image) {
+    const decoded = jpegCodec()!.decode(Buffer.from(data, 'base64'), { useTArray: true, formatAsRGBA: true });
+    image = { width: decoded.width, height: decoded.height, shade: decoded.data[0]! };
+    seen.set(data, image);
+  }
+  return image;
+}
+
+/** Whether `data` (base64) is a screenshot of one shade, scaled down within the live view's size. */
+const showsShot = (data: string, shade: number): boolean => {
+  const image = imageOf(data);
+  return image.width === 640 && image.height === 360 && Math.abs(image.shade - shade) <= 4;
+};
 
 /** A page as the view reads it: its viewport, a screencast that paints when told, and its close. */
 function fakePage(shot: Buffer = SHOT): { page: Page; paint: (data: string) => void; close: () => void } {
@@ -325,17 +346,18 @@ describe("the worker's live view connection", () => {
       return posts.some((p) => p.type === 'frame' && 'data' in p);
     });
     const framed = posts.find((p) => p.type === 'frame' && 'data' in p);
-    // No read of the secret fields came before the first frame: an image taken between two reads goes in its place.
-    // It says when the page looked so, in the worker's clock.
+    // No read of the secret fields came before the first frame: an image taken between two reads goes in its place,
+    // no larger than the view asks. It says when the page looked so, in the worker's clock.
     expect(framed).toEqual({
       type: 'frame',
       shard: null,
       worker: 0,
-      data: SHOT.toString('base64'),
+      data: expect.any(String),
       call: HIDDEN_CALL,
       test: 'pays',
       at: expect.any(Number),
     });
+    expect(showsShot((framed as { data: string }).data, 255)).toBe(true);
 
     await liveViewTestEnded();
     await laneTestEnded();
@@ -356,28 +378,28 @@ describe("the worker's live view connection", () => {
     const second = fakePage(secondShot);
     laneSawPage(first.page);
     laneSawPage(second.page);
-    const framesOf = (shot: Buffer): number =>
-      posts.filter((p) => p.type === 'frame' && 'data' in p && p.data === shot.toString('base64')).length;
+    const framesOf = (shade: number): number =>
+      posts.filter((p) => p.type === 'frame' && 'data' in p && showsShot(p.data, shade)).length;
     try {
       laneTestBegan('two-portals-1');
       liveViewTestBegan('two portals', () => null);
       // Before its first call, the page opened last shows.
       await waitFor(() => {
         second.paint('a frame of the second portal');
-        return framesOf(secondShot) > 0;
+        return framesOf(200) > 0;
       });
       // Its call lands on the first page: the view moves there.
       laneCalled(first.page);
       await waitFor(() => {
         first.paint('a frame of the first portal');
-        return framesOf(firstShot) > 0;
+        return framesOf(40) > 0;
       });
       // That page closes: the page opened last that is still open shows again.
-      const before = framesOf(secondShot);
+      const before = framesOf(200);
       first.close();
       await waitFor(() => {
         second.paint('a frame of the second portal');
-        return framesOf(secondShot) > before;
+        return framesOf(200) > before;
       });
       expect(
         posts.filter((p) => p.type === 'frame' && 'data' in p).every((p) => 'test' in p && p.test === 'two portals'),
@@ -432,6 +454,139 @@ describe("the worker's live view connection", () => {
       await laneTestEnded();
       first.close();
       second.close();
+    }
+  });
+
+  it('keeps why no image goes through a refresh, for the viewers there and one that comes later', async () => {
+    // Every image of the page, a lighter one included, is longer than the lane's sink takes.
+    const heavy = fakePage(Buffer.alloc(4096, 1));
+    laneSawPage(heavy.page);
+    laneTestBegan('lane-refused-1');
+    const sink = (refused: Array<string | undefined>) => ({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: () => false,
+      send: () => undefined,
+      refuse: (why: string | undefined) => void refused.push(why),
+    });
+    const first: Array<string | undefined> = [];
+    const lane = subscribeLane(sink(first));
+    let later: ReturnType<typeof subscribeLane> | null = null;
+    try {
+      await waitFor(() => {
+        heavy.paint('x'.repeat(2048));
+        return first.length > 0;
+      });
+      // The image the refresh takes comes once the lighter images' `shotMs` apart allow another.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      lane.refresh();
+      lane.resend();
+      expect(first).toEqual([undefined, undefined]);
+      const second: Array<string | undefined> = [];
+      later = subscribeLane(sink(second));
+      expect(second).toEqual([undefined]);
+      // The image the refresh takes is too long as well: the viewers hear why again.
+      await waitFor(() => first.length > 2);
+      later.resend();
+      expect(second.length).toBeGreaterThan(1);
+    } finally {
+      await later?.close();
+      await lane.close();
+      await laneTestEnded();
+      heavy.close();
+    }
+  });
+
+  it('keeps why no image goes through a refresh only while it is the latest word of the view', async () => {
+    // Every image of the page is longer than the sinks take, until a lighter one of it can be taken.
+    const shifting = fakePage(Buffer.alloc(100_000, 1));
+    laneSawPage(shifting.page);
+    laneTestBegan('lane-refused-2');
+    let busy = false;
+    const sink = (refused: Array<string | undefined>, sent: PageFrame[], isBusy = () => false) => ({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 64 * 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: isBusy,
+      send: (frame: PageFrame) => void sent.push(frame),
+      refuse: (why: string | undefined) => void refused.push(why),
+    });
+    const free = { refused: [] as Array<string | undefined>, sent: [] as PageFrame[] };
+    const held = { refused: [] as Array<string | undefined>, sent: [] as PageFrame[] };
+    const lane = subscribeLane(sink(free.refused, free.sent));
+    const backedUp = subscribeLane(sink(held.refused, held.sent, () => busy));
+    try {
+      await waitFor(() => {
+        shifting.paint('x'.repeat(70_000));
+        return held.refused.length > 0;
+      });
+      // The page can be shown now: a frame goes to the sink that takes it, and waits for the one backed up.
+      busy = true;
+      (shifting.page as unknown as { screenshot: () => Promise<Buffer> }).screenshot = async () => shotOf(40);
+      await waitFor(() => {
+        shifting.paint('a lighter page');
+        return free.sent.length > 0;
+      });
+      lane.refresh();
+      backedUp.resend();
+      expect(held.refused).toHaveLength(1);
+    } finally {
+      await backedUp.close();
+      await lane.close();
+      await laneTestEnded();
+      shifting.close();
+    }
+  });
+
+  it('forgets why no image goes once the image a refresh takes is dropped with no reason', async () => {
+    const heavy = fakePage(Buffer.alloc(100_000, 1));
+    laneSawPage(heavy.page);
+    laneTestBegan('lane-refused-3');
+    const refused: Array<string | undefined> = [];
+    const lane = subscribeLane({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 64 * 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: () => false,
+      send: () => undefined,
+      refuse: (why) => void refused.push(why),
+    });
+    try {
+      await waitFor(() => {
+        heavy.paint('x'.repeat(70_000));
+        return refused.length > 0;
+      });
+      // The page can be shown now, but its viewport reads another size each time: the mask drops each image with no
+      // reason.
+      (heavy.page as unknown as { screenshot: () => Promise<Buffer> }).screenshot = async () => shotOf(40);
+      const fields = heavy.page.mainFrame().locator('*') as unknown as { evaluateAll: () => Promise<unknown> };
+      let reads = 0;
+      fields.evaluateAll = async () => ({ rects: [], width: reads++ % 2 ? 1000 : 1280, height: 720 });
+      lane.refresh();
+      // Until the refresh's image is dropped, a viewer that comes hears the refusal again; after it, nothing.
+      await waitFor(() => {
+        const before = refused.length;
+        lane.resend();
+        return refused.length === before;
+      });
+      expect(refused.every((why) => why === undefined)).toBe(true);
+    } finally {
+      await lane.close();
+      await laneTestEnded();
+      heavy.close();
     }
   });
 

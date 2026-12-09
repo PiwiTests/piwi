@@ -82,7 +82,10 @@ export interface LaneSubscription {
   resend(): void;
   /** The latest frame of where the lane stands now, masked, which this sink took or would take; null for none. */
   latest(): PageFrame | null;
-  /** Forget the latest frame of every sink, and take an image of the page now: the masks changed. */
+  /**
+   * Forget the latest frame of every sink, and take an image of the page now: the masks changed. Why none goes, when
+   * it is the view's latest word, stands until that image goes, is refused again or is dropped with no reason.
+   */
   refresh(): void;
   /**
    * What the sink asks changed (its size, its pace): its frames go at its new pace from now on, and the view opens
@@ -327,9 +330,14 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
       return subscribers.has(own) && kept && !('refused' in kept) && current(kept) ? kept : null;
     },
     refresh: () => {
-      // No frame masked before goes: the ones waiting are dropped with the latest kept.
-      for (const subscriber of subscribers) forgetFrames(subscriber);
-      if (source) source.latest = null;
+      // No frame masked before goes: the ones waiting are dropped with the latest kept. Why none goes stands, while it
+      // is the view's latest word, until the view's image taken now goes, is refused again or is dropped (`withdraw`).
+      const standing = source?.latest && 'refused' in source.latest ? source.latest : null;
+      for (const subscriber of subscribers) {
+        forgetFrames(subscriber);
+        if (standing) subscriber.last = standing;
+      }
+      if (source) source.latest = standing;
       void source?.view.then((view) => view?.refresh());
     },
     asked: () => {
@@ -423,6 +431,7 @@ function open(page: Page, options: Asked, key: string): Source {
     quality: options.quality,
     lightQuality: options.lightQuality,
     maxBytes: options.maxFrameBytes,
+    size: (viewport) => fitViewSize(viewport, options.maxWidth, options.maxHeight),
   });
   const shown: Source = {
     page,
@@ -472,6 +481,12 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
       const kept = { refused: why, at: laneAt() };
       shown.latest = kept;
       for (const subscriber of subscribers) give(subscriber, kept);
+    },
+    withdraw: () => {
+      if (!live() || !shown.latest || !('refused' in shown.latest)) return;
+      const withdrawn = shown.latest;
+      shown.latest = null;
+      for (const subscriber of subscribers) if (subscriber.last === withdrawn) subscriber.last = null;
     },
   }).catch(() => null);
 }

@@ -285,7 +285,9 @@ What the package does to a user's run, process by process.
   change of the page's viewport (**Images apart from viewport changes**, below), and goes at the size
   the view asks: one larger names that size (`PageFrame.fit`), and the mask scales it down in the pass that paints it,
   one decode and one encode with Playwright's `jpeg-js` (40 to 260 ms of the worker's time an image); the lighter one
-  is scaled before it, as its length is told before the mask. An image the same as the one before goes no further.
+  is scaled before it, as its length is told before the mask. The mask's own screenshot in a frame's place goes within
+  both the frame's size and the size the view asks (`size`, `live-mask-viewport.spec.ts`). An image the same as the one
+  before goes no further.
 - **Images apart from viewport changes** (`page-images.ts`): every image a view or an agent takes
   of a page (the view's own, the mask's in place of a frame, `maskedImage`) goes through
   `pageImage`. Chromium ends a clipped `Page.captureScreenshot`, as every page screenshot of
@@ -864,7 +866,11 @@ it keeps for the rest of the run: each suite's mode (`testRun.mode`, Playwright 
 
 With `checkBaseUrl`, it then checks the base URLs of the projects the suite holds that the run did not check yet
 (`internal/support/base-url-check.ts`): the global setup, which runs before Playwright loads the tests, checks the
-top-level projects the run selects (`topLevelProjects`), and `preprocess` the dependency and teardown projects
+top-level projects the run selects (`topLevelProjects`), but those the command line's file filters leave with no test
+file for certain (`ruledOutProjects`, over `internal/support/file-filter-projects.ts`: Playwright's own filter readers
+from `playwright/lib/util` over a bounded walk of each `testDir`, asked only of a project whose base URL no project kept
+checks already, and never while another global setup runs or the command line reads more than one way), and
+`preprocess` the dependency and teardown projects
 Playwright prepends to the suite for the projects that hold a test. The global setup checks those too where no Piwi
 reporter will (`reporterChecksDependencies`: no Piwi entry with the option on, Playwright's test MCP server, or a
 `config.version` below 1.62). It leaves the base URLs it found answering on `globalThis` (the two are separate
@@ -1167,6 +1173,7 @@ src/
                 commands' dashboard), playwright-spawn (how commands start
                 `playwright test` and package managers),
                 base-url-check (the `checkBaseUrl` check of the global setup and `preprocess`),
+                file-filter-projects (the projects the file filters leave with no test file),
                 reporter-entry (whether a config's reporter entry is Piwi's)
   types/
     wire.ts        EXTERNAL server contract
