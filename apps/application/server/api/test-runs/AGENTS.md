@@ -18,10 +18,11 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   pull-request feedback, auto-heal). The comment on the helper lists the order of the rest and the use each step
   follows.
 - **A run finishes and settles from its metadata as stored**: `/finish` and its demo mirror build the metadata they
-  write through `settleStreamedRun` (`server/utils/settle-streamed-run.ts`), writing none when the body sends none, and
-  `settleFinalizingRun` takes out only the pending status, both through `updateRunMetadata`, never writing back a copy
-  read earlier, so what `recordIngestHealth` wrote meanwhile stays (`tests/unit/finalizing-runs.test.ts`,
-  `finalizing-runs-pg.test.ts`, `demo-finish-metadata.test.ts`).
+  write through `settleStreamedRun` (`server/utils/settle-streamed-run.ts`), and `settleFinalizingRun` takes out only
+  the pending status, both through `updateRunMetadata`, never writing back a copy read earlier, so what
+  `recordIngestHealth` wrote meanwhile stays. A body without metadata leaves a finishing run's as it is; a run held
+  `finalizing` keeps its pending status there, so one without metadata settles with `{}`
+  (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`, `demo-finish-metadata.test.ts`).
 
 ## Writing run cases
 

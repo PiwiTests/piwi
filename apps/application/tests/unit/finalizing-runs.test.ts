@@ -274,6 +274,16 @@ describe('/finish while the run’s metadata is written', () => {
     expect(runFinalizeSideEffects.mock.calls[0]![2]).toMatchObject({ metadata: null });
   });
 
+  test('a run without metadata held finalizing keeps only its pending status there, and settles with none of it', async () => {
+    await db.update(schema.testRuns).set({ metadata: null }).where(eq(schema.testRuns.id, 1));
+
+    await finishWithPendingUploads();
+    expect((await runRow()).metadata).toEqual({ pendingStatus: 'passed' });
+
+    await settleFinalizingRun(db as never, { id: 1, projectId: 1 });
+    expect(await runRow()).toMatchObject({ status: 'passed', metadata: {}, origin: 'local', commit: null });
+  });
+
   test('of two /finish requests at once, only one settles the run', async () => {
     const body = { streamToken: 'stream-token', totalTests: 1, metadata: { ci: { provider: 'github' } } };
 
