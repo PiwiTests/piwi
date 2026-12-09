@@ -1,3 +1,5 @@
+import { composedContains, deepActiveElement, followPageModals, pageModalDialogs } from './page-modals.js';
+
 /**
  * Keyboard, text and clipboard events leave a shadow root for the page (they
  * are `composed`), retargeted to its host. A page's shortcut handler then sees
@@ -77,23 +79,17 @@ interface Followed {
 const UNMOUNTED_MS = 10_000;
 
 const followed = new Map<HTMLElement, Followed>();
-let modalObserver: MutationObserver | null = null;
+let unfollowModals: (() => void) | null = null;
 let refreshQueued = false;
 
-let pageDialogs: HTMLCollectionOf<HTMLDialogElement> | null = null;
-
-/** The page's open modal dialog: the one holding the focus, else the last in the document. */
-function openModalDialog(): Element | null {
-  pageDialogs ??= document.getElementsByTagName('dialog');
-  if (pageDialogs.length === 0) return null;
-  let modals: Element[];
-  try {
-    modals = Array.from(document.querySelectorAll('dialog:modal'));
-  } catch {
-    return null;
-  }
-  const active = document.activeElement;
-  return modals.find((dialog) => !!active && dialog.contains(active)) ?? modals[modals.length - 1] ?? null;
+/**
+ * The page's open modal dialog, in the document or in an open shadow root: the one holding the focus, else the last
+ * found.
+ */
+export function openModalDialog(): Element | null {
+  const modals = pageModalDialogs();
+  const active = deepActiveElement();
+  return modals.find((dialog) => composedContains(dialog, active)) ?? modals[modals.length - 1] ?? null;
 }
 
 /** Whether `el` is the box its `position: fixed` descendants are laid out in, rather than the viewport. */
@@ -129,8 +125,8 @@ function refreshPlacements(): void {
     state.dialog = home === document.documentElement ? null : home;
   }
   if (followed.size === 0) {
-    modalObserver?.disconnect();
-    modalObserver = null;
+    unfollowModals?.();
+    unfollowModals = null;
   }
 }
 
@@ -143,10 +139,7 @@ function queueRefresh(): void {
 /** Keeps `host` usable above the page's modal dialogs, for as long as it is on the page. */
 function followModalDialogs(host: HTMLElement): void {
   followed.set(host, { since: Date.now(), mounted: false, dialog: null });
-  if (!modalObserver) {
-    modalObserver = new MutationObserver(queueRefresh);
-    modalObserver.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
-  }
+  unfollowModals ??= followPageModals(queueRefresh);
   queueRefresh();
 }
 

@@ -81,16 +81,27 @@ export function showPauseBar(arg: PauseBarArg): void {
   // Esc pressed in a dialog, a list box or a menu of the page, on a control whose popup is open (a combobox's list, a
   // menu button's menu), or while the page shows a modal dialog, closes it: it leaves the test paused. An open
   // disclosure (an accordion's toggle) has no popup to close.
+  // The key's path crosses the open shadow roots it comes through, and a modal dialog may be in one (a web
+  // component's).
   const pageTakesEscape = (e: any): boolean => {
-    const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
-    const el = path.find((node: any) => node && node.nodeType === 1);
-    if (el && !bar.contains(el) && typeof el.closest === 'function') {
-      if (el.closest('dialog[open],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]')) return true;
+    const path: any[] = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+    const elements = path.filter((node: any) => node && node.nodeType === 1);
+    const el = elements[0];
+    if (el && !bar.contains(el) && typeof el.matches === 'function') {
+      const open = 'dialog[open],[role="dialog"],[role="alertdialog"],[role="listbox"],[role="menu"]';
+      if (elements.some((node: any) => node.matches(open))) return true;
       const popup = '[aria-expanded="true"]:is([role="combobox"],[aria-haspopup]:not([aria-haspopup="false"]))';
       if (el.matches(popup)) return true;
     }
+    const holdsModal = (root: any): boolean => {
+      if (root.querySelector('dialog:modal')) return true;
+      for (const node of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) {
+        if (node.shadowRoot && holdsModal(node.shadowRoot)) return true;
+      }
+      return false;
+    };
     try {
-      return !!doc.querySelector('dialog:modal');
+      return holdsModal(doc);
     } catch {
       return false;
     }

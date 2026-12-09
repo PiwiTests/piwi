@@ -28,14 +28,52 @@ const TARGET = '#d > button:first-of-type';
 const RESULTS = '#piwi-picker-results-host';
 const ORIGIN = 'https://modal-dialog.test';
 
-/** The page with its dialog open, served from an https origin, where the clipboard works. */
-async function openModalPage(context: BrowserContext, dialogStyle = ''): Promise<Page> {
-  await context.route(`${ORIGIN}/**`, (route) =>
-    route.fulfill({ contentType: 'text/html', body: modalPage(dialogStyle) }),
-  );
+/** `html`, served from an https origin, where the clipboard works. */
+async function openPage(context: BrowserContext, html: string): Promise<Page> {
+  await context.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
   const page = await context.newPage();
   await page.goto(`${ORIGIN}/`);
   return page;
+}
+
+/** The page with its dialog open. */
+function openModalPage(context: BrowserContext, dialogStyle = ''): Promise<Page> {
+  return openPage(context, modalPage(dialogStyle));
+}
+
+/**
+ * `<x-modal>`, defined by `defineModal()`: a web component whose open shadow root holds a dialog `dialogId` with the
+ * modal page's two buttons; `open()` shows it as a modal, `close()` closes it.
+ */
+function modalComponent(dialogId: string): string {
+  return `<script>
+    window.defineModal = () => customElements.define('x-modal', class extends HTMLElement {
+      connectedCallback() {
+        if (this.shadowRoot) return;
+        this.attachShadow({ mode: 'open' }).innerHTML = '<dialog id="${dialogId}"><p>Settings</p>' +
+          '<button>Save settings</button><button>Save settings</button></dialog>';
+      }
+      open() { this.shadowRoot.querySelector('dialog').showModal(); }
+      close() { this.shadowRoot.querySelector('dialog').close(); }
+    });
+  </script>`;
+}
+
+/** The modal page's dialog `d`, in the shadow root of `<x-modal id="m">`, closed. */
+const SHADOW_MODAL_PAGE = `<!doctype html><html><body>${modalComponent('d')}<x-modal id="m"></x-modal>
+  <script>defineModal()</script></body></html>`;
+
+/** The modal page's dialog `d`, closed, and `<x-modal id="m">`, defined later, its dialog `late`. */
+const LATE_MODAL_PAGE = `<!doctype html><html><body>${modalComponent('late')}
+  <dialog id="d"><p>Settings</p><button>Save settings</button><button>Save settings</button></dialog>
+  <x-modal id="m"></x-modal></body></html>`;
+
+/** The id of the element the pick results show in, or its tag: in a shadow root too. */
+function shownIn(page: Page): Promise<string> {
+  return page.locator(RESULTS).evaluate((host) => {
+    const parent = host.parentElement!;
+    return parent.id || parent.tagName.toLowerCase();
+  });
 }
 
 /** Picks the dialog's button and waits for the results panel; the anchors step is skipped with a click, or Escape. */
@@ -100,6 +138,44 @@ test.describe('surfaces over a page’s modal dialog', () => {
     await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).close());
     await page.waitForTimeout(200);
     await expect(page.locator(RESULTS)).toHaveCount(0);
+  });
+
+  test('the pick results follow a modal dialog in a web component’s shadow root', async ({ context }) => {
+    await openShadowRoots(context);
+    await stubChromeI18n(context, 'en');
+    const page = await openPage(context, SHADOW_MODAL_PAGE);
+    await page.evaluate(() => (document.getElementById('m') as unknown as { open(): void }).open());
+    await pickInDialog(page);
+    expect(await shownIn(page)).toBe('d');
+    await page
+      .locator(RESULTS)
+      .getByRole('button', { name: /^Copy all/ })
+      .click({ timeout: 5000 });
+
+    await page.evaluate(() => (document.getElementById('m') as unknown as { close(): void }).close());
+    await expect.poll(() => shownIn(page)).toBe('html');
+    await page.evaluate(() => (document.getElementById('m') as unknown as { open(): void }).open());
+    await expect.poll(() => shownIn(page)).toBe('d');
+    await page.evaluate(() => document.getElementById('m')!.remove());
+    await expect.poll(() => shownIn(page)).toBe('html');
+    await expect(page.locator(RESULTS).getByRole('button', { name: /^Copy all/ })).toBeVisible();
+  });
+
+  test('the pick results go into a modal dialog of a custom element defined after they show', async ({ context }) => {
+    await openShadowRoots(context);
+    await stubChromeI18n(context, 'en');
+    const page = await openPage(context, LATE_MODAL_PAGE);
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).showModal());
+    await pickInDialog(page);
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).close());
+    await expect.poll(() => shownIn(page)).toBe('html');
+    await page.evaluate(() => {
+      (window as unknown as { defineModal(): void }).defineModal();
+      (document.getElementById('m') as unknown as { open(): void }).open();
+    });
+    await expect.poll(() => shownIn(page)).toBe('late');
+    await page.evaluate(() => (document.getElementById('m') as unknown as { close(): void }).close());
+    await expect.poll(() => shownIn(page)).toBe('html');
   });
 
   test('a dialog that would hold a fixed surface to its own box keeps it out', async ({ context }) => {

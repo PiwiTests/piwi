@@ -412,6 +412,22 @@ test.describe('coverage overlay on a page', () => {
     await expect(page.locator(`${HOST} .panel`)).toContainText('The page has a dialog open');
   });
 
+  test('says the panel is blocked while a modal dialog of a web component’s shadow root is open', async ({
+    page,
+    context,
+  }) => {
+    await stubCoverageChrome(context);
+    await openShop(page, '?nodialog');
+    await page.evaluate(() => {
+      const host = document.createElement('x-modal');
+      host.attachShadow({ mode: 'open' }).innerHTML = '<dialog><button>OK</button></dialog>';
+      document.body.appendChild(host);
+      host.shadowRoot!.querySelector('dialog')!.showModal();
+    });
+    await injectCoverage(page);
+    await expect(page.locator(`${HOST} .panel`)).toContainText('The page has a dialog open');
+  });
+
   test('collapses to a pill that keeps the summary, and expands back', async ({ page, context }) => {
     await stubCoverageChrome(context);
     await openShop(page, '?nodialog');

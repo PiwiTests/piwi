@@ -139,6 +139,32 @@ test.describe('showPauseBar', () => {
     expect(await page.evaluate(takePauseState)).toBe('resume');
   });
 
+  test('leaves Escape to a web component that is a menu, the focus in its shadow root', async ({ page }) => {
+    await page.setContent(`<!doctype html><html><body><x-menu id="menu" role="menu"></x-menu>
+      <script>
+        document.getElementById('menu').attachShadow({ mode: 'open' }).innerHTML = '<button>Item</button>';
+      </script></body></html>`);
+    await page.evaluate(showPauseBar, ARG);
+    await page.getByRole('button', { name: 'Item' }).press('Escape');
+    expect(await page.evaluate(pauseAnswered)).toBe(false);
+  });
+
+  test('leaves Escape to a modal dialog in a web component’s shadow root, wherever the focus is', async ({ page }) => {
+    await page.setContent(`<!doctype html><html><body><x-modal id="m"></x-modal>
+      <script>
+        document.getElementById('m').attachShadow({ mode: 'open' }).innerHTML =
+          '<dialog id="modal"><button>OK</button></dialog>';
+      </script></body></html>`);
+    await page.evaluate(showPauseBar, ARG);
+    await page.evaluate(() => {
+      (document.getElementById('m')!.shadowRoot!.getElementById('modal') as HTMLDialogElement).showModal();
+      (document.getElementById('m')!.shadowRoot!.activeElement as HTMLElement | null)?.blur();
+    });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#modal')).not.toHaveAttribute('open');
+    expect(await page.evaluate(pauseAnswered)).toBe(false);
+  });
+
   test('leaves Escape to the page while the bar is inert, and resumes on it again once it is not', async ({ page }) => {
     await page.setContent('<!doctype html><html><body><input aria-label="Coupon"></body></html>');
     await page.evaluate(showPauseBar, ARG);

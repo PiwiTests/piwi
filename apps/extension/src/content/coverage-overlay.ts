@@ -47,7 +47,8 @@ import {
   type ViewState,
 } from './coverage-view.js';
 import { deriveTopLocator, isPiwiElement, rankElementLocators } from './verified-locators.js';
-import { attachPanelShadow } from './panel-root.js';
+import { composedContains } from './page-modals.js';
+import { attachPanelShadow, openModalDialog } from './panel-root.js';
 import { LOCATOR_ATTRIBUTES } from './observed-attributes.js';
 
 const HOST_ID = 'piwi-coverage-host';
@@ -295,7 +296,7 @@ function startCoverageOverlay(): void {
   function renderPanel(): void {
     panel.render({
       status,
-      modalOpen: !!openModal(),
+      modalOpen: !!openModalDialog(),
       message,
       projectLabel: project?.projectLabel ?? null,
       context,
@@ -319,22 +320,14 @@ function startCoverageOverlay(): void {
     });
   }
 
-  /** The page's open modal dialog: everything outside it is behind its backdrop and inert. */
-  function openModal(): Element | null {
-    try {
-      return document.querySelector('dialog:modal');
-    } catch {
-      return null;
-    }
-  }
-
   function drawables(): Drawable[] {
     if (!context) return [];
     const { scan: current, index: idx } = context;
     const spotlight = spotlightTest(state);
     const lit = spotlight != null ? new Set(current.tests.find((t) => t.test === spotlight)?.elements ?? []) : null;
-    const modal = openModal();
-    const behindModal = (element: Element) => !!modal && !modal.contains(element);
+    // The page's open modal dialog, in a shadow root too: everything outside it is behind its backdrop and inert.
+    const modal = openModalDialog();
+    const behindModal = (element: Element) => !!modal && !composedContains(modal, element);
     const maxTests = Math.max(1, ...current.covered.map((c) => c.tests.length));
     const out: Drawable[] = [];
     for (const covered of current.covered) {
