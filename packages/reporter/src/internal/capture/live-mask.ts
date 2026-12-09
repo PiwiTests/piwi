@@ -25,10 +25,10 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  * viewers hear why, while an image shows a masked element and there is no `jpeg-js` to paint with, while the page is
  * zoomed in (its visual viewport smaller than its layout viewport, which an image shows and the boxes are read in),
  * while a locator of the project's is one this Playwright cannot build or this reporter cannot read, once the
- * boxes could not be read `MAX_FAILED_READS` times in a row, and once `MAX_MISMATCHED_SHOTS` screenshots in a row,
- * with no image sent between them, showed another viewport than the reads measured, until an image goes again. An
- * element the page shows only between two reads, less than a frame's interval, is not seen. The agent's image of a stopped page is painted over the same way, and over the boxes Playwright
- * measures itself too (`maskedImage`).
+ * boxes could not be read `MAX_FAILED_READS` times in a row, and once `MAX_MISMATCHED_SHOTS` screenshots since an
+ * image last went showed another viewport than the reads measured, until an image goes again. An element the page
+ * shows only between two reads, less than a frame's interval, is not seen. The agent's image of a stopped page is
+ * painted over the same way, and over the boxes Playwright measures itself too (`maskedImage`).
  */
 
 /** A box of the page's viewport, in CSS pixels. */
@@ -83,8 +83,8 @@ const FRAME_READ_MS = 1000;
 /** How many reads may fail in a row before the viewers hear that no image goes. */
 const MAX_FAILED_READS = 3;
 /**
- * How many screenshots in a row may show another viewport than the reads measured, no image sent between them, before
- * the viewers hear that no image goes.
+ * How many screenshots since an image last went may show another viewport than the reads measured before the viewers
+ * hear that no image goes. Screenshots dropped for another reason in between neither count nor start it over.
  */
 export const MAX_MISMATCHED_SHOTS = 3;
 /** The mask's color, in RGB. */
@@ -581,8 +581,8 @@ export interface SecretFieldMask {
   /** Whether an image that shows a masked element went less than `MASKED_SPACING_MS` ago: the next one waits. */
   readonly resting: boolean;
   /**
-   * Whether a screenshot showed another viewport than its reads measured since an image went, fewer times in a row than
-   * it takes to say so (`MAX_MISMATCHED_SHOTS`).
+   * Whether a screenshot showed another viewport than its reads measured since an image went, fewer times than it takes
+   * to say so (`MAX_MISMATCHED_SHOTS`).
    */
   readonly owesReason: boolean;
   /**
@@ -600,7 +600,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
   let maskedAt = -Infinity;
   /** How many reads failed in a row. */
   let failed = 0;
-  /** How many screenshots in a row showed another viewport than their reads measured, since an image was sent. */
+  /** How many screenshots showed another viewport than their reads measured, since an image was sent. */
   let mismatched = 0;
 
   const read = async (): Promise<Read | string | null> => {

@@ -8,10 +8,10 @@ import { PLAYWRIGHT_VERSION, jsonRes, playwrightAtLeast, startServer, withoutCi,
 
 /**
  * Real Playwright runs through the built package with `checkBaseUrl`, on the projects of a setup project, its teardown,
- * a project that depends on the setup and one that does not. The global setup checks the top-level projects alone, so
- * a run of `tests/api/` never probes the base URL of the teardown project it does not run; where Playwright calls
- * `preprocess` (1.62 and later), the reporter checks the dependency and teardown projects of the projects that hold a
- * test. A run either stage stops runs no test and shows on the dashboard as a failed run with the check's message, as
+ * a project that depends on the setup and one that does not. Where Playwright calls `preprocess` (1.62 and later), the
+ * global setup checks the top-level projects alone and the reporter the dependency and teardown projects of the
+ * projects that hold a test, so a run of `tests/api/` never probes the base URL of the teardown project it does not
+ * run; below 1.62, the global setup checks them all. A run either stage stops runs no test and shows on the dashboard as a failed run with the check's message, as
  * any run that stops before its tests does; a run with no test to run reports as usual.
  */
 
@@ -21,7 +21,7 @@ const dist = path.join(pkgRoot, 'dist', 'index.js');
 const project = path.join(pkgRoot, 'tests', `.base-url-check-run-${process.pid}`);
 
 let server: FakeServer;
-/** Base URLs nothing listens on: the teardown project's, and the api project's when `API_DOWN` is set. */
+/** Base URLs nothing listens on: the teardown project's unless `ADMIN_UP` is set, and the api project's when `API_DOWN` is. */
 let adminUrl = '';
 let apiDownUrl = '';
 
@@ -75,7 +75,9 @@ function runRequests(from: number): Record<string, number> {
 /** The run errors the run that ended since `from` reported, each message's first line. */
 function reportedErrors(from: number): string[] {
   const finish = server.requests.slice(from).find((req) => /^\/api\/test-runs\/\d+\/finish/.test(req.url));
-  const errors = finish ? ((JSON.parse(finish.body) as { runErrors?: Array<{ message: string }> }).runErrors ?? []) : [];
+  const errors = finish
+    ? ((JSON.parse(finish.body) as { runErrors?: Array<{ message: string }> }).runErrors ?? [])
+    : [];
   return errors.map((error) => error.message.split('\n')[0]!);
 }
 
@@ -109,7 +111,7 @@ module.exports = wrapConfig(
     reporter: 'list',
     projects: [
       { name: 'setup', testMatch: /seed\\.setup\\.ts/, teardown: 'cleanup', use: { baseURL: ${up} } },
-      { name: 'cleanup', testMatch: /clean\\.teardown\\.ts/, default: false, use: { baseURL: ${JSON.stringify(adminUrl)} } },
+      { name: 'cleanup', testMatch: /clean\\.teardown\\.ts/, default: false, use: { baseURL: process.env.ADMIN_UP ? ${up} : ${JSON.stringify(adminUrl)} } },
       { name: 'e2e', testDir: './tests/e2e', dependencies: ['setup'], use: { baseURL: ${up} } },
       { name: 'api', testDir: './tests/api', use: { baseURL: process.env.API_DOWN ? ${JSON.stringify(apiDownUrl)} : ${up} } },
     ],
@@ -136,19 +138,39 @@ module.exports = wrapConfig(
     fs.rmSync(project, { recursive: true, force: true });
   });
 
-  it('probes no project the run does not run: a run of tests/api/ passes with the teardown’s app down', async () => {
-    const from = server.requests.length;
-    const { code, output } = await run(['tests/api/']);
-    expect(output).not.toContain('did not answer');
-    expect(output).toContain('1 passed');
-    expect(code, output).toBe(0);
-    expect(runRequests(from)).toMatchObject({ setup: 1, begin: 1, start: 0, finish: 1, submit: 0, upload: 0 });
-  }, 120_000);
+  it.skipIf(!playwrightAtLeast('1.62.0'))(
+    'probes no project the run does not run: a run of tests/api/ passes with the teardown’s app down',
+    async () => {
+      const from = server.requests.length;
+      const { code, output } = await run(['tests/api/']);
+      expect(output).not.toContain('did not answer');
+      expect(output).toContain('1 passed');
+      expect(code, output).toBe(0);
+      expect(runRequests(from)).toMatchObject({ setup: 1, begin: 1, start: 0, finish: 1, submit: 0, upload: 0 });
+    },
+    120_000,
+  );
+
+  it.skipIf(playwrightAtLeast('1.62.0'))(
+    'checks the teardown of a selected project in the global setup where Playwright calls no preprocess',
+    async () => {
+      const from = server.requests.length;
+      const { code, output } = await run(['tests/api/']);
+      expect(output).toContain(STOPPED);
+      expect(output).toContain(`${adminUrl} (cleanup): connect ECONNREFUSED`);
+      expect(code).toBe(1);
+      expect(runRequests(from)).toMatchObject({ setup: 0, start: 1, finish: 1 });
+    },
+    120_000,
+  );
 
   it('reports a run with no test to run: an empty shard, and a run that passes with none', async () => {
-    for (const args of [['tests/api/', '--shard=2/2'], ['--grep', 'no such test', '--pass-with-no-tests']]) {
+    for (const args of [
+      ['tests/api/', '--shard=2/2'],
+      ['--grep', 'no such test', '--pass-with-no-tests'],
+    ]) {
       const from = server.requests.length;
-      const { code, output } = await run(args);
+      const { code, output } = await run(args, { ADMIN_UP: '1' });
       expect(code, output).toBe(0);
       expect(runRequests(from), args.join(' ')).toMatchObject({ setup: 1, begin: 1, finish: 1 });
     }

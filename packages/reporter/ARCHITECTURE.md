@@ -745,7 +745,7 @@ What the package does to a user's run, process by process.
   project's `masks` are read through `internalCall` before and after the frame and painted over with the `jpeg-js` of
   `playwright-core/lib/utilsBundle`, feature-checked. Without it, a frame that shows one does not go, nor does one of
   a page zoomed in, nor a screenshot of another viewport than the reads measured: after `MAX_MISMATCHED_SHOTS` of
-  those in a row, the viewers hear that the page's viewport is not the one Playwright set, until an image goes again
+  those since an image last went, the viewers hear that the page's viewport is not the one Playwright set, until an image goes again
   (`tests/live-mask-viewport.spec.ts`).
 - **Its tests.** `tests/live-view.spec.ts`, `tests/live-view-share.spec.ts` and `tests/live-view-worker.spec.ts` drive
   the stream, who it posts for and when, `tests/live-view-binary.spec.ts` the two frame encodings,

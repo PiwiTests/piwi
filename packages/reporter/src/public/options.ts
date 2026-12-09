@@ -326,7 +326,9 @@ export interface PiwiDashboardOptions {
    * server does), the global setup checks those dependency and teardown
    * projects too, whether or not a project that needs them holds a test.
    * With the reporter entry alone, without Piwi's global setup, only
-   * `preprocess` checks, on Playwright 1.62 and later. The check runs from this
+   * `preprocess` checks, on Playwright 1.62 and later; so it does in a
+   * later run of a test server that runs the global setup once (the VS Code
+   * extension's default), after the run registers. The check runs from this
    * machine's network: for a project whose browser runs on another machine
    * (`connectOptions`) and whose `exposeNetwork` rule does not cover the base
    * URL's host and port, its message says so, since that browser reaches the

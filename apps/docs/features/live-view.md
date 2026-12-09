@@ -84,8 +84,8 @@ lane's worker left, as the live view turns off, or as you close it. A view that 
 leaves it, the worker paints over password fields, fields whose `autocomplete` asks for a one-time code or a card's
 number or code, and the project's **Masked elements** (Playwright locators). While one shows, two images a second go at
 most. A zoomed-in page sends no image. While a page's viewport is not the one Playwright set, the images the
-worker takes of the page in place of a frame do not go, and after three in a row the view says why, until an image
-goes again; a frame of the page's own screencast still goes when the masks' reads around it agree. A secret in the
+worker takes of the page in place of a frame do not go, and after three since the last image the view says why,
+until an image goes again; a frame of the page's own screencast still goes when the masks' reads around it agree. A secret in the
 page's own text still shows; the caption and the log hide credentials and typed text. The workers reach the dashboard
 with a key
 the run got as it registered: it opens this run's live view and nothing else, ends with the run, and is never in the
