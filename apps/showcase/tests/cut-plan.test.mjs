@@ -149,6 +149,16 @@ describe('the plan', () => {
     assert.doesNotThrow(() => planCut(take(), { flashFrame: 24, frames: 288 }));
   });
 
+  test('refuses a take none of whose beats ended, or none of the beats asked for', () => {
+    const failed = take();
+    delete failed.beats[0].end;
+    assert.throws(() => planCut(failed, { flashFrame: 24, frames: 10_000 }), /no beat of the take ended/);
+    assert.throws(
+      () => planCut(take(), { flashFrame: 24, frames: 10_000, only: ['paused'] }),
+      /none of the beats paused ended in the take/,
+    );
+  });
+
   test('times the cues, the cards’ marked as such', () => {
     assert.deepEqual(
       plan.cues.map((c) => [c.text, c.card]),

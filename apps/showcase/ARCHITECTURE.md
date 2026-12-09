@@ -187,8 +187,8 @@ renders the 4K cut (the camera then zooms only on a look, past the master's own 
 stage pages side by side (2), `--beats a,b` those beats alone, without the cards (the parts' included), `--video-only`
 the one video to watch (the voiced cut, else the subtitled one) with its subtitles, chapters and contact sheet, and no
 other video, teaser, clip or poster: what the nightly film encodes unless its `full_cut` input asks for every output.
-The cut refuses an `--out` that is, or holds, the take it reads (`refusal`, `lib/results.mjs`), and a master that ends
-before the take's last beat. A signal stops it: every ffmpeg ends, the browser closes and its work folder goes; a
+The cut refuses an `--out` that is, or holds, the take it reads (`refusal`, `lib/results.mjs`), a take none of whose beats
+(or of the `--beats` asked for) ended, and a master that ends before the take's last beat. A signal stops it: every ffmpeg ends, the browser closes and its work folder goes; a
 renderer that fails stops the others, and the work folder goes once their encoders have ended.
 
 `planCut` (`lib/cut-plan.mjs`) reads the take log, pure, and gives every output frame its state:

@@ -426,6 +426,14 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
   }
   const duration = t;
   const beats = segments.filter((s) => s.kind === 'beat');
+  // The cut shows the beats the take played to their end: without one, there is nothing to cut.
+  if (!beats.length) {
+    throw new Error(
+      only
+        ? `none of the beats ${only.join(', ')} ended in the take: nothing to cut`
+        : 'no beat of the take ended (its first one failed, or it stopped before): nothing to cut',
+    );
+  }
   // Each part's span in the cut: from its first beat's start to its last's end, its card left out.
   const spans = new Map();
   for (const segment of beats) {
@@ -435,7 +443,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     else spans.set(segment.part, { start: segment.start, end: segment.end });
   }
   // A master that stopped early would freeze the cut on its last frame: it is refused.
-  const needed = beats.length ? masterSeconds(beats.at(-1).wall.end) * fps : 0;
+  const needed = masterSeconds(beats.at(-1).wall.end) * fps;
   if (needed > frames + 1) {
     throw new Error(
       `the master holds ${frames} frames, ${(frames / fps).toFixed(1)} s, but the take's last beat ends at its ` +
