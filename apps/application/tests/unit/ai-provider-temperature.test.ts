@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildOpenAiBody, type AiCallOptions, type OpenAiAttempt } from '../../server/utils/ai-provider';
+import {
+  buildOpenAiBody,
+  postOpenAiWithFallbacks,
+  type AiCallOptions,
+  type OpenAiAttempt,
+} from '../../server/utils/ai-provider';
+import { buildOpenAiToolBody, type AiStepRequest } from '../../server/utils/ai-tool-calls';
 import { parseEnvTemperature, rolesFromLegacy } from '../../server/utils/ai-settings';
 import type { ResolvedAiRole } from '~~/types/api';
 
@@ -8,7 +14,12 @@ function role(temperature: number | null): ResolvedAiRole {
 }
 
 const opts: AiCallOptions = { system: 'system prompt', user: 'user prompt' };
-const attempt: OpenAiAttempt = { strictFormat: true, withImages: false, completionTokenParameter: 'max_tokens' };
+const attempt: OpenAiAttempt = {
+  strictFormat: true,
+  withImages: false,
+  completionTokenParameter: 'max_tokens',
+  reasoningEffortNone: false,
+};
 
 describe('buildOpenAiBody temperature', () => {
   it('omits temperature entirely when unset — required so reasoning models (o1/o3/GPT-5-class) do not reject the request', () => {
@@ -53,5 +64,58 @@ describe('parseEnvTemperature', () => {
 
     expect(roles.diagnosis?.temperature).toBe(0);
     expect(roles.research?.temperature).toBe(0.5);
+  });
+});
+
+describe('reasoning_effort fallback for function tools', () => {
+  const refusal =
+    "Function tools with reasoning_effort are not supported for gpt-x in /v1/chat/completions. To use function tools, use /v1/responses or set reasoning_effort to 'none'.";
+  const step: AiStepRequest = {
+    system: 's',
+    messages: [{ role: 'user', text: 'hi' }],
+    tools: [{ name: 't', description: 'd', inputSchema: { type: 'object' } }],
+    toolChoice: 'auto',
+    maxTokens: 100,
+  };
+
+  it('sends no reasoning_effort until the server asks for it', () => {
+    expect('reasoning_effort' in buildOpenAiToolBody(role(null), step, attempt)).toBe(false);
+    expect(buildOpenAiToolBody(role(null), step, { ...attempt, reasoningEffortNone: true }).reasoning_effort).toBe(
+      'none',
+    );
+  });
+
+  it('sends it on plain and JSON-schema bodies too, so the retry is never identical', () => {
+    const on = { ...attempt, reasoningEffortNone: true };
+    expect(buildOpenAiBody(role(null), opts, on).reasoning_effort).toBe('none');
+    expect('reasoning_effort' in buildOpenAiBody(role(null), opts, attempt)).toBe(false);
+  });
+
+  it('retries once with reasoning_effort none after that 400', async () => {
+    const sent: OpenAiAttempt[] = [];
+    const { res } = await postOpenAiWithFallbacks(
+      async (a) => {
+        sent.push({ ...a });
+        return sent.length === 1 ? new Response(refusal, { status: 400 }) : new Response('{}', { status: 200 });
+      },
+      { system: '', user: '' },
+      'gpt-x',
+    );
+    expect(res.ok).toBe(true);
+    expect(sent.map((a) => a.reasoningEffortNone)).toEqual([false, true]);
+  });
+
+  it('does not loop when the server still refuses', async () => {
+    let calls = 0;
+    const { res } = await postOpenAiWithFallbacks(
+      async () => {
+        calls++;
+        return new Response(refusal, { status: 400 });
+      },
+      { system: '', user: '' },
+      'gpt-x',
+    );
+    expect(res.status).toBe(400);
+    expect(calls).toBe(2);
   });
 });

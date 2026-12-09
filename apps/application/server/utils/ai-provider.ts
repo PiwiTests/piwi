@@ -492,6 +492,8 @@ export interface OpenAiAttempt {
   withImages: boolean;
   /** Parameter name accepted by the OpenAI-compatible provider for the output limit. */
   completionTokenParameter: 'max_tokens' | 'max_completion_tokens';
+  /** Send `reasoning_effort: 'none'`. */
+  reasoningEffortNone: boolean;
 }
 
 /**
@@ -523,6 +525,7 @@ export function buildOpenAiBody(
     model: config.model,
     [attempt.completionTokenParameter]: opts.maxTokens ?? 8192,
     ...(config.temperature != null ? { temperature: config.temperature } : {}),
+    ...(attempt.reasoningEffortNone ? { reasoning_effort: 'none' } : {}),
     ...(responseFormat ? { response_format: responseFormat } : {}),
     messages: [
       { role: 'system', content: systemContent },
@@ -545,10 +548,16 @@ function rejectsMaxTokens(status: number, body: string, attempt: OpenAiAttempt):
   );
 }
 
+/** "Function tools with reasoning_effort are not supported … set reasoning_effort to 'none'". */
+function rejectsReasoningEffort(status: number, body: string, attempt: OpenAiAttempt): boolean {
+  return status === 400 && !attempt.reasoningEffortNone && /reasoning_effort/i.test(body) && /\bnone\b/i.test(body);
+}
+
 /**
  * POST the chat-completions body, stepping down the compatibility ladder when
  * the server refuses a rung: `image_url` parts are dropped for a model with no
- * vision (its text context still carries the failure evidence), and
+ * vision (its text context still carries the failure evidence), a model that
+ * refuses function tools under its default reasoning gets `reasoning_effort: 'none'`, and
  * `response_format: json_schema` falls back to `json_object` for servers that
  * only know the older mode. Returns the last response, plus its body whenever
  * that response failed (an ok response is left unread for the caller).
@@ -562,6 +571,7 @@ export async function postOpenAiWithFallbacks(
     strictFormat: true,
     withImages: true,
     completionTokenParameter: 'max_tokens',
+    reasoningEffortNone: false,
   };
   const sendAttempt = async (): Promise<{ res: Response; errorBody: string }> => {
     const res = await send(attempt);
@@ -569,7 +579,7 @@ export async function postOpenAiWithFallbacks(
   };
 
   let { res, errorBody } = await sendAttempt();
-  for (let retry = 0; retry < 3 && !res.ok; retry++) {
+  for (let retry = 0; retry < 4 && !res.ok; retry++) {
     let retryWithUpdatedAttempt = false;
 
     if (opts.images?.length && attempt.withImages && rejectsImages(res.status, errorBody)) {
@@ -581,6 +591,14 @@ export async function postOpenAiWithFallbacks(
     if (!retryWithUpdatedAttempt && rejectsMaxTokens(res.status, errorBody, attempt)) {
       console.warn(`[ai-provider] ${model} requires max_completion_tokens — retrying with that parameter`);
       attempt.completionTokenParameter = 'max_completion_tokens';
+      retryWithUpdatedAttempt = true;
+    }
+
+    if (!retryWithUpdatedAttempt && rejectsReasoningEffort(res.status, errorBody, attempt)) {
+      console.warn(
+        `[ai-provider] ${model} refuses tools with its default reasoning — retrying with reasoning_effort none`,
+      );
+      attempt.reasoningEffortNone = true;
       retryWithUpdatedAttempt = true;
     }
 
