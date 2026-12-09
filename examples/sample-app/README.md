@@ -136,7 +136,7 @@ shows its share of functions. A file opens on its source when the dashboard has 
 | `custom-fixtures.spec.ts` | The capture fixtures composed with your own (`fixtures-composed.ts`) |
 | `tags-and-ownership.spec.ts` | Tags in both forms and `piwi:` owner, priority, feature and link annotations |
 | `resource-leak.spec.ts` | **Leaks on purpose**: a context never closed |
-| `shop.spec.ts` | The shop through its page objects (`shop-fixtures.ts`): sign in, add to cart, place an order |
+| `shop.spec.ts` | The shop through its page objects (`shop-fixtures.ts`): sign in, add to cart, place an order. In Piwi's showcase run alone, `places an order` waits for its cues (`showcase-cue.ts`) |
 | `shop-recorded.spec.ts` | An empty test to record into from your editor |
 
 ### Two setups for the fixtures, two wirings for the reporter

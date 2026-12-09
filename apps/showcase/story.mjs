@@ -6,6 +6,7 @@ import { beat, expect, waitFor } from './lib/script.mjs';
 import { TILES } from './lib/set.mjs';
 import { Agent, codeOf, pageSummary, refOf, runsServer } from './lib/agent.mjs';
 import { dataUrlBytes, decodeImage, likeness } from './lib/likeness.mjs';
+import { Cues, CUE_WAIT_MS } from './lib/cues.mjs';
 import { RUN_VERDICT, laneLogProblems, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
 import { PAGE_OBJECT, SPEC, push, read } from './lib/workspace.mjs';
 
@@ -126,16 +127,18 @@ const WATCHED_TEST = 'places an order';
 const CI_WORKERS = 3;
 
 /**
- * How slowly the fix's CI run plays its tests, in ms an action: slow enough that each of its workers is still running
- * when a take, paced as a person, has opened the run page and Watch all.
+ * How slowly the fix's CI run plays its tests, in ms an action: slow enough that the lane panel shows the watched
+ * test's page change and names each of its calls as it goes on (`laneLogProblems`). Where the test stands as a beat
+ * watches or pauses it is the cues' (`lib/cues.mjs`).
  */
 const CI_SLOW_MO = '2000';
 
 /**
  * The test timeout of the fix's CI run, in ms: the slow motion adds `CI_SLOW_MO` to each of its actions, and
- * `places an order` takes about 14, past Playwright's default of 30 s.
+ * `places an order` takes about 14, past Playwright's default of 30 s; and it may wait at each of its two cues for
+ * the longest a cue waits.
  */
-const CI_TIMEOUT = 90_000;
+const CI_TIMEOUT = 90_000 + 2 * CUE_WAIT_MS;
 
 export const STORY = [
   beat({
@@ -301,13 +304,17 @@ export const STORY = [
       await say('browser', { hold: false });
       await runCard(runs).getByText('shop › places an order').waitFor({ timeout: 60_000 });
     },
-    async check({ runs, testPage }) {
+    async check({ repo, runs, testPage }) {
       const card = runCard(runs);
       const text = await card.innerText();
       expect(text.includes('acme-shop') && text.includes('Visual Studio Code'), `the run names its project and editor`);
-      // The editor names the spec by its whole path, anchored at its start.
+      // The editor names the spec by its whole path, anchored at its start, and the test by its line.
+      const line =
+        read(repo.shop, SPEC)
+          .split('\n')
+          .findIndex((code) => code.includes(`test('${WATCHED_TEST}'`)) + 1;
       expect(
-        new RegExp(`npx playwright test "\\^/\\S*/${escaped(SPEC)}:21" --workers=1 --headed`).test(text),
+        new RegExp(`npx playwright test "\\^/\\S*/${escaped(SPEC)}:${line}" --workers=1 --headed`).test(text),
         `the run is the test, headed, one worker: ${text.split('\n').slice(0, 4).join(' | ')}`,
       );
       const page = await testPage();
@@ -512,8 +519,10 @@ export const STORY = [
       gesture.note('the fix is committed and pushed');
       state.fixCommit = push(repo.shop, 'Fix the checkout test for the redesign');
       const before = (await instance.runs()).map((r) => r.id);
-      // A CI run slowed enough to watch, as a long suite's run is, each of its tests on a worker of its own.
-      state.ci = set.ci(state.fixCommit, 'ci-fix', { SLOW_MO: CI_SLOW_MO }, [
+      // A CI run slowed enough to watch, as a long suite's run is, each of its tests on a worker of its own, the
+      // watched test waiting at its cues.
+      const cues = new Cues(path.join(set.dir, 'cues'));
+      state.ci = set.ci(state.fixCommit, 'ci-fix', { SLOW_MO: CI_SLOW_MO, ...cues.env }, [
         `--workers=${CI_WORKERS}`,
         `--timeout=${CI_TIMEOUT}`,
       ]);
@@ -533,21 +542,31 @@ export const STORY = [
         timeout: 120_000,
       });
       await say('all', { hold: false });
+      // The checkout's worker: its test goes on once its tile shows its page, so Watch all sees that page change.
+      const tile = dashboard.getByRole('button', {
+        name: new RegExp(`^Show worker \\d+ in full: ${escaped(WATCHED_TEST)}`),
+      });
+      await tile.getByTestId('watch-all-image').waitFor({ timeout: 60_000 });
+      cues.give('watched');
       await waitFor(
         async () => tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST }).length === 0,
         `Watch all's tiles, "${WATCHED_TEST}"'s page changing`,
         60_000,
       );
       // The checkout's worker, in full, paused at its next call: the project lets its controllers pause a CI test.
-      const tile = dashboard.getByRole('button', {
-        name: new RegExp(`^Show worker \\d+ in full: ${escaped(WATCHED_TEST)}`),
-      });
       await gesture.click('dashboard', tile);
       const panel = dashboard.getByTestId('lane-panel');
       await panel.getByTestId('live-frame').waitFor({ timeout: 60_000 });
+      // The test waits before checkout, where the Pause stops it once asked: at the next call, its first.
+      await waitFor(() => cues.standing('pause'), `"${WATCHED_TEST}" at its pause cue`, 60_000);
       const pause = panel.getByTestId('live-control-pause');
       await gesture.look('dashboard', pause, () => say('pause', { hold: false }));
       await gesture.click('dashboard', pause, { timeout: 30_000 });
+      await panel
+        .getByTestId('live-pause-ask')
+        .filter({ hasText: /^Pause asked/ })
+        .waitFor({ timeout: 30_000 });
+      cues.give('pause');
       const pausedBy = panel.getByTestId('live-paused-by');
       await pausedBy.waitFor({ timeout: 60_000 });
       state.pausedSaid = (await pausedBy.innerText()).trim();

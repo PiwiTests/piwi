@@ -20,10 +20,11 @@ export const PAGE_OBJECT = 'tests/pages/checkout-page.ts';
 export const SPEC = 'tests/shop.spec.ts';
 
 /**
- * The shop's suite: the shop's spec, its fixtures and its page objects. The sample's other specs show the dashboard's
- * other features (some fail on purpose) and stay out, so a "CI" run runs the whole suite.
+ * The shop's suite: the shop's spec, its fixtures, its page objects and the cues its CI test waits at in the fix's run
+ * (`lib/cues.mjs`). The sample's other specs show the dashboard's other features (some fail on purpose) and stay out,
+ * so a "CI" run runs the whole suite.
  */
-const SHOP_SUITE = /^tests\/(shop\.spec\.ts|shop-fixtures\.ts|pages\/[^/]+\.ts)$/;
+const SHOP_SUITE = /^tests\/(shop\.spec\.ts|shop-fixtures\.ts|showcase-cue\.ts|pages\/[^/]+\.ts)$/;
 
 /** The developer, and the author of both commits: fictional. */
 const AUTHOR = { name: 'Camille Durand', email: 'camille.durand@acme-shop.example' };
