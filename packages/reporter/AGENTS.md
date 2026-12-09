@@ -202,10 +202,11 @@ responsibilities.
   the reporter supports: an API added after it is feature-checked, and a spec that needs it skips itself below that
   version (`playwrightAtLeast`, `tests/_helpers.ts`). CI's `reporter-floor` job runs the suite on the floor
   (`scripts/playwright-floor.mjs`), and `docs-drift.test.ts` holds the docs' stated minimum to it.
-- **`preprocess` throws only a `StrictShardsError`, and reads `testRun` before it returns**: Playwright awaits it
-  unguarded, so an error thrown there fails the run (what `balanceShards: 'strict'` asks), and its `TestRun` answers
-  only during the call (`readSuiteModes` in `internal/collect/metadata-collector.ts` keeps what it read;
-  `tests/suite-modes-run.spec.ts`).
+- **`preprocess` throws only a `StrictShardsError` or the `checkBaseUrl` check's error, and reads `testRun` before it
+  returns**: Playwright awaits it unguarded, so an error thrown there fails the run before any test (what
+  `balanceShards: 'strict'` and a base URL that does not answer ask), and its `TestRun` answers only during the call
+  (`readSuiteModes` in `internal/collect/metadata-collector.ts` keeps what it read; `tests/suite-modes-run.spec.ts`,
+  `tests/base-url-check-run.spec.ts`).
 - **`@piwitests/shards` is FSL: never import it nor bundle it.** `internal/support/shard-timings.ts` loads it from the
   user's project at run time (`createRequire` from the config's folder) and checks its `SHARDS_API`; the split itself
   stays in that package (`tests/shard-timings.spec.ts`, `tests/shard-timings-run.spec.ts`).

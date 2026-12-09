@@ -65,7 +65,13 @@ import { parallelIndexOf, workerIndexOf } from '../internal/support/worker-index
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readSelectionStamp } from '../internal/support/selection-env.js';
 import { resolveShardInfo } from '../internal/support/shard-info.js';
-import { isListMode, isMergeReports, runnerArgv } from '../internal/support/run-mode.js';
+import { isListMode, isMergeReports, isUiMode, runnerArgv } from '../internal/support/run-mode.js';
+import {
+  checkBaseUrls,
+  sayAnswered,
+  suiteProjects,
+  takeDeferredRegistration,
+} from '../internal/support/base-url-check.js';
 import {
   changeableProjects,
   changeableTests,
@@ -508,15 +514,19 @@ export class PiwiDashboardReporter {
   /**
    * Playwright reporter hook (Playwright 1.62 and later; 1.59 to 1.61 never call it): the run's suite once Playwright
    * built it, unsharded, before `onBegin`, with the `TestRun` that reads and changes what runs, which answers only until
-   * this returns. Reads the mode of every suite (`readSuiteModes`), then, for a run that asks and only then, changes the
-   * run with the dashboard's answers (`editRun`): the tests a pass reuse plan reuses are skipped, and a sharded run with
-   * `balanceShards` is split by recorded duration. Throws only for `balanceShards: 'strict'` when the shard cannot get
-   * the balanced split (`StrictShardsError`), which fails the shard before any test runs: Playwright fails the run on an
-   * error thrown here, so nothing else is let through.
+   * this returns. Reads the mode of every suite (`readSuiteModes`), checks the base URLs of the projects the run runs
+   * with `checkBaseUrl` (`checkRunBaseUrls`), then registers the run the global setup left to it, and, for a run that
+   * asks and only then, changes the run with the dashboard's answers (`editRun`): the tests a pass reuse plan reuses
+   * are skipped, and a sharded run with `balanceShards` is split by recorded duration. Throws only the base URL check's
+   * error, and for `balanceShards: 'strict'` when the shard cannot get the balanced split (`StrictShardsError`), each
+   * of which fails the run before any test runs: Playwright fails the run on an error thrown here, so nothing else is
+   * let through.
    */
   async preprocess(params: { config: FullConfig; suite: Suite; testRun: PreprocessTestRun }): Promise<void> {
     this.preprocessed = true;
     this.metadataCollector.readSuiteModes(params.suite, params.testRun);
+    await this.checkRunBaseUrls(params.config, params.suite);
+    await takeDeferredRegistration()?.();
     this.heedSetupReadOnly();
     try {
       await this.editRun(params.config, params.suite, params.testRun);
@@ -541,6 +551,19 @@ export class PiwiDashboardReporter {
       }
       this.logger.warn(`Could not prepare the run with the dashboard: ${errorMessage(error)}`);
     }
+  }
+
+  /**
+   * With `checkBaseUrl`, check that each base URL of the projects the run runs answers: those of the suite
+   * `preprocess` holds, each with a test after the filters, and their dependencies and teardown projects. Throws the
+   * check's error, naming each one that did not answer, which stops the run before any test starts. A `--list` run
+   * and UI mode check nothing.
+   */
+  private async checkRunBaseUrls(config: FullConfig, suite: Suite): Promise<void> {
+    if (this.options.checkBaseUrl !== true) return;
+    const argv = runnerArgv(config);
+    if (isListMode(argv) || isUiMode(argv)) return;
+    sayAnswered(await checkBaseUrls(config, { projects: suiteProjects(suite) }), this.logger);
   }
 
   /**

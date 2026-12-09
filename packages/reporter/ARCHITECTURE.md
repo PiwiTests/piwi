@@ -17,7 +17,7 @@ capture modules the dashboard's own tests import (see [Build output](#build-outp
 |---|---|---|
 | `PiwiDashboardReporter` (default + named) | `public/reporter.ts` | the Playwright reporter |
 | `wrapConfig` | `public/config-wrapper.ts` | injects the reporter and the global setup into a Playwright config |
-| `createGlobalSetup` | `public/global-setup.ts` | registers the run before the user's own `globalSetup`, after checking each `baseURL` answers when `checkBaseUrl` is on |
+| `createGlobalSetup` | `public/global-setup.ts` | registers the run before the user's own `globalSetup`, after checking each `baseURL` answers when `checkBaseUrl` is on; where the reporter checks them in `preprocess`, leaves the registration to it |
 | `resolveSelection` | `public/selection.ts` | resolves `PIWI_SELECTION` from an ESM config, returns a grep and stamps the run |
 | `piwiFixtures`, `extendPiwiFixtures` | `internal/capture/capture-fixtures.ts`, re-exported by `index.ts` | the capture fixtures (imported from `@piwitests/reporter`) |
 | `piwiAiFixtures`, `extendPiwiAi` | `internal/ai/ai-fixtures.ts`, re-exported by `index.ts` | the AI-step fixtures (`page.piwiLocator`, `page.piwiRun`), replayed from committed artifacts |
@@ -860,6 +860,15 @@ it keeps for the rest of the run: each suite's mode (`testRun.mode`, Playwright 
 `MetadataCollector.readSuiteModes` keeps by suite, the same objects `onBegin` and `onTestBegin` hand over;
 `getSuiteInfo` and the serial files read it, else `_parallelMode` by the same rule.
 
+With `checkBaseUrl`, it then checks the base URLs of the projects the suite holds, the ones the run runs: each project
+with a test after the filters, and their dependencies and teardown projects (`internal/support/base-url-check.ts`). A
+base URL that does not answer throws the check's message, which fails the run before any test, after `webServer` and
+every global setup. `onBegin` could not: Playwright neither awaits it nor lets an error thrown there stop the run. The
+global setup, which cannot know which projects hold a test, then leaves the check to the reporter and hands it the
+run's registration (`deferRegistration`, on `globalThis`: the two are separate bundles), made once the check passed,
+so a stopped run registers none. On Playwright 1.59 to 1.61, which never call `preprocess`, or when the run's
+reporters leave Piwi's out, the global setup checks every project the run selects before it registers the run.
+
 It changes the run only when asked, with the dashboard's answers, all asked within one 10-second deadline
 (`internal/support/test-run-edits.ts`, never a setup or teardown project, which `TestRun` refuses to change):
 
@@ -1151,7 +1160,7 @@ src/
                 run-mode, test-paths, reporter-version, connection (the
                 commands' dashboard), playwright-spawn (how commands start
                 `playwright test` and package managers),
-                base-url-check (the `checkBaseUrl` check the global setup runs),
+                base-url-check (the `checkBaseUrl` check of `preprocess` or the global setup),
                 reporter-entry (whether a config's reporter entry is Piwi's)
   types/
     wire.ts        EXTERNAL server contract

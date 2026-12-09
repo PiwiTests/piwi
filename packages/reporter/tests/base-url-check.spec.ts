@@ -4,10 +4,14 @@ import {
   baseUrlTargets,
   checkBaseUrl,
   checkBaseUrls,
+  checkedByReporter,
   cliProjectNames,
+  deferRegistration,
   exposeNetworkCovers,
   remoteBrowserNote,
   selectedProjects,
+  suiteProjects,
+  takeDeferredRegistration,
   type BaseUrlProbe,
   type ProbeOutcome,
 } from '../src/internal/support/base-url-check.js';
@@ -148,6 +152,23 @@ describe('baseUrlTargets', () => {
     const slow = { name: 'slow', default: false, use: { baseURL: 'https://perf.example.test' } };
     const config = { projects: [chromium, slow], filteredProjects: [chromium] };
     expect(baseUrlTargets(config, PW).map((t) => t.url)).toEqual(['https://staging.example.test']);
+  });
+
+  it('checks the projects the suite holds, in the config’s order, whatever the command line selects', () => {
+    const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
+    const cleanup = { name: 'cleanup', default: false, use: { baseURL: 'http://admin:9000' } };
+    const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
+    const api = { name: 'api', use: { baseURL: 'https://api.example.test' } };
+    const config = { projects: [setup, cleanup, e2e, api], filteredProjects: [setup, e2e, api] };
+    type Project = { name: string; default?: boolean; teardown?: string; dependencies?: string[]; use: object };
+    const project = (p: Project) => ({ project: () => p });
+    // `npx playwright test tests/api/`: only api holds a test, so Playwright runs it alone.
+    const apiOnly = suiteProjects({ suites: [project(api)] });
+    expect(baseUrlTargets(config, PW, {}, apiOnly).map((t) => t.url)).toEqual(['https://api.example.test']);
+    // A run of e2e holds its dependency and that dependency's teardown, prepended by Playwright.
+    const e2eRun = suiteProjects({ suites: [project(cleanup), project(setup), project(e2e), project(e2e)] });
+    expect(e2eRun).toEqual([cleanup, setup, e2e]);
+    expect(baseUrlTargets(config, PW, {}, e2eRun).map((t) => t.projects[0])).toEqual(['setup', 'cleanup', 'e2e']);
   });
 
   it('flags a base URL a remote browser reaches from its own network', () => {
@@ -318,9 +339,34 @@ describe('checkBaseUrls', () => {
     expect(remoteBrowserNote(target)).toBeNull();
   });
 
+  it('checks only the projects it is given', async () => {
+    const probe: BaseUrlProbe = async (t) => (t.url.includes('api') ? { status: 200 } : { error: 'down' });
+    const api = config.projects[1]!;
+    const checked = await checkBaseUrls(config, { ...fast, argv: PW, attempts: 1, probe, projects: [api] });
+    expect(checked.map((t) => t.url)).toEqual(['https://api.example.test']);
+  });
+
   it('has nothing to check without a base URL', async () => {
     const probe = scripted({ error: 'unreachable' });
     expect(await checkBaseUrls({ projects: [{ name: 'unit', use: {} }] }, { argv: PW, probe })).toEqual([]);
     expect(probe.calls).toBe(0);
+  });
+});
+
+describe('who checks the base URLs', () => {
+  it('is the reporter on Playwright 1.62 and later, when Piwi is among the run’s reporters', () => {
+    expect(checkedByReporter({ version: '1.62.0' }, true)).toBe(true);
+    expect(checkedByReporter({ version: '1.65.1' }, true)).toBe(true);
+    expect(checkedByReporter({ version: '1.61.1' }, true)).toBe(false);
+    expect(checkedByReporter({ version: '1.65.1' }, false)).toBe(false);
+    expect(checkedByReporter({}, true)).toBe(false);
+  });
+
+  it('hands the registration over once, to whoever takes it first', async () => {
+    let registered = 0;
+    deferRegistration(async () => void registered++);
+    await takeDeferredRegistration()?.();
+    expect(registered).toBe(1);
+    expect(takeDeferredRegistration()).toBeNull();
   });
 });

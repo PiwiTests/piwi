@@ -304,18 +304,23 @@ export interface PiwiDashboardOptions {
 
   // ── App under test ─────────────────────────────────────────────────────────
   /**
-   * Check that each `baseURL` the run's projects use answers before any worker
+   * Check that each `baseURL` the run's projects use answers before any test
    * starts, and stop the run with a message naming the ones that do not, so a
    * suite never runs against an environment that is down. Any HTTP answer
    * counts (a redirect or a 404 included) except a 502, 503 or 504 from a
    * gateway; each base URL gets three tries of 10 seconds, 2 seconds apart,
    * sent with the project's `ignoreHTTPSErrors` and `proxy`. A stopped run
-   * runs no test and reaches no dashboard. The check runs in the reporter's
-   * global setup, after `webServer` has started and before the config's own
-   * `globalSetup`, so leave it off when that setup is what starts the app. Only
-   * the projects the run selects are checked, with their dependencies and
-   * teardown projects: the ones `--project` names, or every project but those
-   * declared `default: false` (Playwright 1.64+). The check runs from this
+   * runs no test and reaches no dashboard. On Playwright 1.62 and later, the
+   * reporter checks once Playwright has loaded the tests, after `webServer`
+   * and every global setup, the config's own included, and only the projects
+   * the run runs: those holding a test after the `--project`, file and grep
+   * filters, with their dependencies and teardown projects. On an older
+   * Playwright, or when the run's reporters leave Piwi's out, the reporter's
+   * global setup checks, after `webServer` has started and before the config's
+   * own `globalSetup` (leave it off when that setup is what starts the app),
+   * every project the run selects, with their dependencies and teardown
+   * projects: the ones `--project` names, or every project but those declared
+   * `default: false` (Playwright 1.64+). The check runs from this
    * machine's network: for a project whose browser runs on another machine
    * (`connectOptions`) and whose `exposeNetwork` rule does not cover the base
    * URL's host and port, its message says so, since that browser reaches the

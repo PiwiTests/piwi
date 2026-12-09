@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createGlobalSetup } from '../src/public/global-setup.js';
 import { relayRunLog } from '../src/internal/support/run-log.js';
+import { takeDeferredRegistration } from '../src/internal/support/base-url-check.js';
 import type * as RunLog from '../src/internal/support/run-log.js';
 import { PiwiDashboardReporter } from '../src/public/reporter.js';
 import {
@@ -631,6 +632,57 @@ describe('createGlobalSetup', () => {
         expect(requests).toHaveLength(0);
         expect(readSetupInfo('base-url-down')).toBeNull();
         expect(userSetupCalled).toBe(false);
+      } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    }, 20_000);
+
+    it('leaves the check and the registration to the reporter where its preprocess checks the projects run', async () => {
+      const { server, url, requests } = await startServer((_req, res) =>
+        jsonRes(res, 200, { runId: 8, setupToken: 't' }),
+      );
+      cleanupNames.push('base-url-later');
+      const baseURL = await closedPortUrl();
+      let userSetupCalled = false;
+      try {
+        const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'base-url-later', checkBaseUrl: true }, () => {
+          userSetupCalled = true;
+        });
+        const config = {
+          version: '1.62.0',
+          reporter: [PIWI_REPORTER_ENTRY],
+          projects: [{ name: 'chromium', use: { baseURL } }],
+        };
+        await setupFn(config);
+        expect(userSetupCalled).toBe(true);
+        expect(requests.filter((r) => r.url === '/api/test-runs/setup')).toHaveLength(0);
+        expect(readSetupInfo('base-url-later')).toBeNull();
+
+        await takeDeferredRegistration()!();
+        expect(requests.filter((r) => r.url === '/api/test-runs/setup')).toHaveLength(1);
+        expect(readSetupInfo('base-url-later')?.runId).toBe(8);
+      } finally {
+        takeDeferredRegistration();
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it('checks in the global setup on a Playwright that never calls preprocess', async () => {
+      const { server, url, requests } = await startServer((_req, res) =>
+        jsonRes(res, 200, { runId: 9, setupToken: 't' }),
+      );
+      cleanupNames.push('base-url-floor');
+      const baseURL = await closedPortUrl();
+      try {
+        const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'base-url-floor', checkBaseUrl: true });
+        const config = {
+          version: '1.61.0',
+          reporter: [PIWI_REPORTER_ENTRY],
+          projects: [{ name: 'chromium', use: { baseURL } }],
+        };
+        await expect(setupFn(config)).rejects.toThrow('The app under test did not answer');
+        expect(requests).toHaveLength(0);
+        expect(takeDeferredRegistration()).toBeNull();
       } finally {
         await new Promise<void>((r) => server.close(() => r()));
       }

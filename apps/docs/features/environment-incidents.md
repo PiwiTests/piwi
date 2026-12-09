@@ -86,11 +86,18 @@ whatever the policy says, and exits with code `3`, so a pipeline can tell "the e
 ## Stopping a run before it starts
 
 With the reporter option [`checkBaseUrl`](/reference/reporter-options#checkbaseurl), the reporter checks that each
-`baseURL` of the run's projects answers before any worker starts. When one does not (a refused connection, a name
+`baseURL` of the run's projects answers before any test starts. When one does not (a refused connection, a name
 that does not resolve, no answer in 10 seconds, or a `502`, `503` or `504`, on each of three tries), the run stops
 with a message naming it and Playwright's failure exit code. No test runs, so the outage costs no CI time, and no run
-reaches the dashboard. The option is off by default, and the check runs before the config's own `globalSetup`, so
-leave it off when that setup is what starts the app.
+reaches the dashboard. The option is off by default.
+
+On Playwright 1.62 and later, the check runs once Playwright has loaded the tests, after `webServer` and every
+`globalSetup`, and checks only the projects the run runs: those that hold a test once the `--project`, file and grep
+filters apply, with the projects they depend on and their teardown projects. Running `npx playwright test tests/api/`
+checks the base URL of the project that holds those tests, not that of a `setup` project only another project depends
+on. On an older Playwright, or when the run's reporters leave Piwi's out (`--reporter` on the command line), the check
+runs in Piwi's global setup instead: before the config's own `globalSetup`, so leave it off there when that setup is
+what starts the app, and on every project the run selects, whether or not it holds a test.
 
 The check runs from the machine that runs Playwright. A browser on a grid (`connectOptions`) reaches the app from the
 grid's network instead, unless the `exposeNetwork` rule covers the app's host and port. For such a base URL, the reporter says

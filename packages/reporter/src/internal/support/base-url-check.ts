@@ -1,16 +1,25 @@
 /**
- * The `checkBaseUrl` check, run by the global setup before any worker starts:
- * every `baseURL` the run's projects use must answer. Any HTTP answer counts,
- * a redirect or a 404 included, except a 502, 503 or 504, which a gateway
- * sends when the app behind it is down. The request goes through Playwright's
- * own request context with the project's `ignoreHTTPSErrors` and `proxy`, so
- * it reaches the app the way the tests do, from this machine's network. A
- * project whose browser runs on another machine (`connectOptions`) reaches a
- * base URL from that machine's network unless its `exposeNetwork` rule covers
- * the URL's host; the check's messages say so for such a base URL.
+ * The `checkBaseUrl` check: every `baseURL` the run's projects use must
+ * answer before any test starts. Any HTTP answer counts, a redirect or a 404
+ * included, except a 502, 503 or 504, which a gateway sends when the app
+ * behind it is down. The request goes through Playwright's own request context
+ * with the project's `ignoreHTTPSErrors` and `proxy`, so it reaches the app the
+ * way the tests do, from this machine's network. A project whose browser runs
+ * on another machine (`connectOptions`) reaches a base URL from that machine's
+ * network unless its `exposeNetwork` rule covers the URL's host; the check's
+ * messages say so for such a base URL.
+ *
+ * The reporter runs it in `preprocess` (Playwright 1.62 and later), once
+ * Playwright has loaded the tests, on the projects the run runs: those holding
+ * a test after the filters, with their dependencies and teardown projects. The
+ * global setup runs it instead, on the projects the config and the command line
+ * select, on an older Playwright or for a run whose reporters leave Piwi's out
+ * (`checkedByReporter`).
  */
 import * as net from 'node:net';
 import { errorMessage } from './errors.js';
+import type { Logger } from './logger.js';
+import { playwrightVersionAtLeast } from './playwright-version.js';
 import { runnerArgv } from './run-mode.js';
 
 /** How many times a base URL is tried before it counts as down. */
@@ -36,6 +45,8 @@ interface ProjectLike {
 
 /** The part of Playwright's `FullConfig` the check reads. */
 export interface BaseUrlConfig {
+  /** The Playwright version the run uses. */
+  version?: string;
   projects?: ProjectLike[];
   /**
    * The projects Playwright selected to run, before their dependencies
@@ -189,18 +200,34 @@ function reachedRemotely(use: ProjectLike['use'], url: string, env: NodeJS.Proce
 }
 
 /**
+ * The projects of a suite Playwright hands a reporter, once each: the projects the run runs, when it is the suite of
+ * `preprocess`, which holds each project with a test after the filters and their dependencies and teardown projects.
+ */
+export function suiteProjects<T extends ProjectLike>(suite: { suites: Array<{ project(): T | undefined }> }): T[] {
+  const projects: T[] = [];
+  for (const child of suite.suites) {
+    const project = child.project();
+    if (project && !projects.includes(project)) projects.push(project);
+  }
+  return projects;
+}
+
+/**
  * The distinct base URLs of the projects the run selects, each with the projects that use it. `argv` is the runner's
- * command line (`runnerArgv`).
+ * command line (`runnerArgv`). With `ran`, the projects the run runs (`suiteProjects`), those are checked, in the
+ * config's order, and nothing is read off the command line.
  */
 export function baseUrlTargets(
   config: BaseUrlConfig,
   argv: string[] = runnerArgv(config),
   env: NodeJS.ProcessEnv = process.env,
+  ran?: ProjectLike[],
 ): BaseUrlTarget[] {
   const projects: ProjectLike[] = config.projects?.length ? config.projects : [{ name: '', use: config.use }];
   const filtered = config.projects?.length ? config.filteredProjects : undefined;
+  const chosen = ran ? projects.filter((project) => ran.includes(project)) : selectedProjects(projects, argv, filtered);
   const targets = new Map<string, BaseUrlTarget>();
-  for (const project of selectedProjects(projects, argv, filtered)) {
+  for (const project of chosen) {
     const url = project.use?.baseURL;
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
     const remoteBrowser = reachedRemotely(project.use, url, env);
@@ -285,15 +312,17 @@ export function remoteBrowserNote(target: BaseUrlTarget): string | null {
 }
 
 /**
- * Check every base URL the run's projects use, all at once. Throws an error
- * naming each one that did not answer, so Playwright stops before any worker
- * starts; resolves when there is nothing to check or every one answered.
+ * Check every base URL the run's projects use, all at once: those of `projects`
+ * when given (`suiteProjects`), else those the config and the command line
+ * select. Throws an error naming each one that did not answer, so Playwright
+ * stops before any test starts; resolves when there is nothing to check or
+ * every one answered.
  */
 export async function checkBaseUrls(
   config: BaseUrlConfig,
-  options: BaseUrlCheckOptions & { argv?: string[]; env?: NodeJS.ProcessEnv } = {},
+  options: BaseUrlCheckOptions & { argv?: string[]; env?: NodeJS.ProcessEnv; projects?: ProjectLike[] } = {},
 ): Promise<BaseUrlTarget[]> {
-  const targets = baseUrlTargets(config, options.argv, options.env);
+  const targets = baseUrlTargets(config, options.argv, options.env, options.projects);
   const reasons = await Promise.all(targets.map((target) => checkBaseUrl(target, options)));
   const down = targets.flatMap((target, i) => (reasons[i] ? [{ target, reason: reasons[i]! }] : []));
   if (down.length === 0) return targets;
@@ -311,4 +340,51 @@ export async function checkBaseUrls(
   // Playwright prints the stack of a failed global setup; the message says everything.
   error.stack = message;
   throw error;
+}
+
+/** Say each base URL that answered: a line of the run's output for one a remote browser reaches from its own network. */
+export function sayAnswered(checked: BaseUrlTarget[], logger: Logger): void {
+  for (const target of checked) {
+    const note = remoteBrowserNote(target);
+    if (note) {
+      logger.info(
+        `Base URL answered: ${target.url}. ${note} A navigation failure from that browser can mean its machine cannot reach the app, not that the app is down.`,
+      );
+    } else {
+      logger.debug(`Base URL answered: ${target.url}`);
+    }
+  }
+}
+
+/** The first Playwright that calls a reporter's `preprocess`. */
+const PREPROCESS_SINCE = '1.62';
+
+/**
+ * Whether Piwi's reporter checks the base URLs in its `preprocess`, where the
+ * suite tells the projects the run runs: Piwi's reporter is among the run's
+ * (`piwiReporter`), on Playwright 1.62 or later. Otherwise the global setup
+ * checks them.
+ */
+export function checkedByReporter(config: BaseUrlConfig, piwiReporter: boolean): boolean {
+  return piwiReporter && playwrightVersionAtLeast(config.version, PREPROCESS_SINCE);
+}
+
+const DEFERRED_REGISTRATION = Symbol.for('piwi.registerAfterBaseUrlCheck');
+
+/**
+ * Keep the global setup's registration of the run for the reporter to make once
+ * the base URLs answered, so a run the check stops registers none. The global
+ * setup and the reporter are two bundles in one process: the hand-off is on
+ * `globalThis`.
+ */
+export function deferRegistration(register: () => Promise<void>): void {
+  (globalThis as Record<symbol, unknown>)[DEFERRED_REGISTRATION] = register;
+}
+
+/** The registration `deferRegistration` kept, taken out; null when there is none. */
+export function takeDeferredRegistration(): (() => Promise<void>) | null {
+  const store = globalThis as Record<symbol, unknown>;
+  const register = store[DEFERRED_REGISTRATION];
+  delete store[DEFERRED_REGISTRATION];
+  return typeof register === 'function' ? (register as () => Promise<void>) : null;
 }
