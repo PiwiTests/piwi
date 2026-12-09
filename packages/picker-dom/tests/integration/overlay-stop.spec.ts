@@ -121,27 +121,60 @@ test.describe('showStopHighlight', () => {
     });
   }
 
-  test('stays under the locators of a pick Piwi shows, and over the page again once they are gone', async ({
+  for (const [where, body] of [['', '<body>']] as const) {
+    test(`stays under the locators of a pick Piwi shows${where}, and over the page again once they are gone`, async ({
+      page,
+    }) => {
+      await page.setContent(
+        `${body}<button id="pay" style="position:fixed;left:calc(50% - 60px);top:calc(50% - 20px);width:120px;height:40px">Pay</button>`,
+      );
+      const pay = page.locator('#pay');
+      const box = (await pay.boundingBox())!;
+      const clip = { x: box.x - 6, y: box.y - 6, width: box.width + 12, height: box.height + 12 };
+      const bare = await page.screenshot({ clip });
+      const choices = Array.from({ length: 8 }, (_, i) => ({
+        locator: `getByRole('button').nth(${i})`,
+        score: 90 - i,
+      }));
+      await page.evaluate(showPickerChoices, { failing: null, choices });
+      const covered = await page.screenshot({ clip });
+      expect(await pay.evaluateAll(showStopHighlight, arg('count-7', 'count', "getByRole('button')"))).toBe(1);
+      const layer = page.locator('#__piwi_stop_highlight_count-7');
+      expect(await layer.evaluate((el) => el.matches(':popover-open'))).toBe(false);
+      expect((await page.screenshot({ clip })).equals(covered)).toBe(true);
+      await page.evaluate(() => document.getElementById('__piwi_picker_choices')!.remove());
+      expect(await pay.evaluateAll(showStopHighlight, arg('count-7', 'count', "getByRole('button')"))).toBe(1);
+      expect(await layer.evaluate((el) => el.matches(':popover-open'))).toBe(true);
+      await expect.poll(async () => (await page.screenshot({ clip })).equals(bare)).toBe(false);
+    });
+  }
+
+  test('stays just under the locators of a pick shown in a modal dialog, and over the dialog once they are gone', async ({
     page,
   }) => {
     await page.setContent(
-      '<button id="pay" style="position:fixed;left:calc(50% - 60px);top:calc(50% - 20px);width:120px;height:40px">Pay</button>',
+      '<dialog id="d" style="width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fff"><button id="pay" style="position:fixed;left:20px;top:20px;width:120px;height:40px">Pay</button></dialog><script>d.showModal()</script>',
     );
     const pay = page.locator('#pay');
     const box = (await pay.boundingBox())!;
     const clip = { x: box.x - 6, y: box.y - 6, width: box.width + 12, height: box.height + 12 };
-    const bare = await page.screenshot({ clip });
-    const choices = Array.from({ length: 8 }, (_, i) => ({ locator: `getByRole('button').nth(${i})`, score: 90 - i }));
-    await page.evaluate(showPickerChoices, { failing: null, choices });
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
     const covered = await page.screenshot({ clip });
-    expect(await pay.evaluateAll(showStopHighlight, arg('count-7', 'count', "getByRole('button')"))).toBe(1);
-    const layer = page.locator('#__piwi_stop_highlight_count-7');
+    expect(await pay.evaluateAll(showStopHighlight, arg('call-8', 'call', ''))).toBe(1);
+    const layer = page.locator('#__piwi_stop_highlight_call-8');
+    // In the dialog, just before the list: over the dialog, seen through the list's backdrop, under the list.
+    expect(await layer.evaluate((el) => [el.parentElement!.id, el.nextElementSibling!.id])).toEqual([
+      'd',
+      '__piwi_picker_choices',
+    ]);
     expect(await layer.evaluate((el) => el.matches(':popover-open'))).toBe(false);
-    expect((await page.screenshot({ clip })).equals(covered)).toBe(true);
-    await page.evaluate(() => document.getElementById('__piwi_picker_choices')!.remove());
-    expect(await pay.evaluateAll(showStopHighlight, arg('count-7', 'count', "getByRole('button')"))).toBe(1);
+    await expect.poll(async () => (await page.screenshot({ clip })).equals(covered)).toBe(false);
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+    // Drawn again with the list gone: back on <html>, in the top layer over the dialog.
+    expect(await pay.evaluateAll(showStopHighlight, arg('call-8', 'call', ''))).toBe(1);
+    expect(await layer.evaluate((el) => el.parentElement === document.documentElement)).toBe(true);
     expect(await layer.evaluate((el) => el.matches(':popover-open'))).toBe(true);
-    await expect.poll(async () => (await page.screenshot({ clip })).equals(bare)).toBe(false);
   });
 
   test('shows over a modal dialog the page opens after it, once drawn again', async ({ page }) => {

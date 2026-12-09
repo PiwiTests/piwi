@@ -330,6 +330,35 @@ test.describe('showPickerChoices', () => {
     expect(await page.evaluate(() => typeof (globalThis as any).__piwiChoiceCleanup)).toBe('undefined');
   });
 
+  test('takes a click on a choice while the page shows a modal dialog', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="d"><button>Close</button></dialog><script>d.showModal()</script>',
+    );
+    await page.evaluate(showPickerChoices, {
+      failing: null,
+      choices: [
+        { locator: `getByTestId('pay-now')`, score: 100 },
+        { locator: `getByRole('button', { name: 'Pay now' })`, score: 90 },
+      ],
+    });
+    expect(await page.locator('#__piwi_picker_choices').evaluate((el) => el.parentElement!.id)).toBe('d');
+    await page.locator('#__piwi_picker_choices button').nth(1).click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(1);
+    await expect(page.locator('#__piwi_picker_choices')).toHaveCount(0);
+  });
+
+  test('goes back to the body when the page closes the modal dialog it shows in', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="d"><button>Close</button></dialog><script>d.showModal()</script>',
+    );
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).close());
+    const list = page.locator('#__piwi_picker_choices');
+    expect(await list.evaluate((el) => el.parentElement === document.body)).toBe(true);
+    await list.getByRole('button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
   test('leaves the page unanswered through its cleanup, its keys with it', async ({ page }) => {
     await page.setContent('<!doctype html><html><body><p>The page</p></body></html>');
     await page.evaluate(showPickerChoices, {
