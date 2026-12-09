@@ -60,6 +60,16 @@ describe('durationStats', () => {
     // valid = [10, 15] -> avg round(12.5) = 13, p90 -> 15
     expect(durationStats([10, 15])).toEqual({ avg: 13, p90: 15, p95: 15 });
   });
+
+  test('gives whole milliseconds a 32-bit integer column holds, whatever the durations sent', () => {
+    expect(durationStats([3_000_000_000, 4_000_000_000])).toEqual({
+      avg: 2_147_483_647,
+      p90: 2_147_483_647,
+      p95: 2_147_483_647,
+    });
+    expect(durationStats([10.4, 20.6, -5])).toEqual({ avg: 10, p90: 21, p95: 21 });
+    expect(durationStats([Infinity, Number.NaN, '7' as unknown as number, 12])).toEqual({ avg: 12, p90: 12, p95: 12 });
+  });
 });
 
 describe('median', () => {

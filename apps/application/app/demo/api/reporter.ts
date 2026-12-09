@@ -75,6 +75,7 @@ import { sanitizeTestOutput } from '@piwitests/core/test-output';
 import { upsertCasePayloads } from '~~/server/utils/case-payloads';
 import { saveBatchSteps } from '~~/server/utils/execution-steps';
 import { int32, int64, storableRunCase, storableRunErrors } from '~~/server/utils/storable-values';
+import { finishedRunDuration, runDurationProblem } from '~~/server/utils/run-duration';
 import { workerLane } from '#shared/worker-lane';
 import { resolveRunBranch } from '~~/server/utils/run-branch';
 import { isEligibleRun, runCommit, runOrigin } from '#shared/run-eligibility';
@@ -1185,6 +1186,8 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
   const testRun = testRunResults[0];
 
   if (!testRun) throw demoHttpError(404, 'Test run not found');
+  const durationProblem = runDurationProblem(body.duration);
+  if (durationProblem) throw demoHttpError(400, `Invalid ${durationProblem}`);
   const streamToken = body.streamToken;
   const shardTokenSet = demoShardTokens.get(id) ?? readShardTokensFromMeta(testRun.metadata);
   const isValidShardToken = streamToken ? shardTokenSet?.has(streamToken) : false;
@@ -1315,7 +1318,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
 
   // Non-sharded
   const status = body.status ?? 'failed';
-  const duration = body.duration ?? Date.now() - new Date(testRun.startTime).getTime();
+  const duration = finishedRunDuration(body.duration, testRun.startTime);
 
   let avgTestDuration: number | null = null;
   let p90TestDuration: number | null = null;

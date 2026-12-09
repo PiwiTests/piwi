@@ -16,6 +16,7 @@ import type { WireRunError, WireShardSplit } from '@piwitests/core/wire';
 import { testRuns } from '../database/schema';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { createKeyedLock } from './keyed-lock';
+import { MAX_RUN_DURATION_MS } from './run-duration';
 import { storableRunErrors } from './storable-values';
 import { updateRunMetadata, type MetadataObject, type RunUpdate } from './run-metadata';
 
@@ -53,9 +54,6 @@ export interface ShardReport {
 
 /** How far from its arrival a shard's reported start may place its end before its clock counts as wrong. */
 const CLOCK_TOLERANCE_MS = 24 * 60 * 60 * 1000;
-
-/** The longest duration `test_runs.duration` holds: a 32-bit integer of milliseconds on PostgreSQL. */
-export const MAX_RUN_DURATION_MS = 2_147_483_647;
 
 function finiteNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;

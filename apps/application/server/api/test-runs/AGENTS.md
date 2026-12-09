@@ -78,6 +78,14 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   `upload`, `batchShardTally` and the demo's `app/demo/api/reporter.ts`), `countFailedFromTally(insertedStatusCounts)`
   where the route counts the rows it inserted (`events` and its demo mirror).
 
+## A run's duration
+
+- **A run's duration fits `test_runs.duration`, a 32-bit integer of milliseconds on PostgreSQL**
+  (`server/utils/run-duration.ts`): a `duration` a client sends outside 0 to `MAX_RUN_DURATION_MS` is a 400
+  (`runDurationSchema` in the batch bodies, `runDurationProblem` in `/finish` and its demo mirror), one the server
+  measures goes through `finishedRunDuration` or `shardedRunSpan`, and the test duration statistics through
+  `durationStats` (`tests/unit/run-duration.test.ts`, `run-duration-pg.test.ts`).
+
 ## Sharding
 
 How a run is identified:
