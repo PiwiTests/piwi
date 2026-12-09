@@ -6,7 +6,6 @@ import {
   ranProjectNames,
   resolveRunOrigin,
   resolveRunRef,
-  givenRunRef,
   resolveScmBaseBranch,
   resolveScmBranch,
   resolveScmPrNumber,
@@ -431,17 +430,6 @@ describe('the run origin', () => {
       else process.env.PIWI_ORIGIN = saved.origin;
       if (saved.ref !== undefined) process.env.PIWI_ORIGIN_REF = saved.ref;
     }
-  });
-});
-
-describe('givenRunRef', () => {
-  it('is the name the run was given, never one of its own', () => {
-    expect(givenRunRef({ PIWI_ORIGIN: 'bisect', PIWI_ORIGIN_REF: 'cluster-9', PIWI_RUN_REF: 'desktop-2' })).toBe(
-      'desktop-2',
-    );
-    expect(givenRunRef({ PIWI_ORIGIN: 'editor', PIWI_ORIGIN_REF: 'ed-0a1b2c3d' })).toBe('ed-0a1b2c3d');
-    expect(givenRunRef({})).toBeUndefined();
-    expect(givenRunRef({ CI: 'true', PIWI_RUN_REF: 'terminal-12-34' })).toBeUndefined();
   });
 });
 

@@ -174,19 +174,10 @@ export function resolveRunRef(env: Env, own: () => string = ownRunRef): string |
   const kind = env[PIWI_ORIGIN_ENV.kind]?.trim();
   const launched = !!kind && isRunOriginKind(kind);
   if (!launched && detectCi(env)) return undefined;
-  return givenRunRef(env) ?? (launched ? undefined : own());
-}
-
-/**
- * The name the run was given (`PIWI_RUN_REF`, or an editor run's `PIWI_ORIGIN_REF`) when it is a valid ref, as
- * `resolveRunRef` reads it; undefined when the run was given none, or is a CI run no launcher started.
- */
-export function givenRunRef(env: Env): string | undefined {
-  const kind = env[PIWI_ORIGIN_ENV.kind]?.trim();
-  if (!(kind && isRunOriginKind(kind)) && detectCi(env)) return undefined;
-  return (
-    parseRunOriginRef(env[RUN_REF_ENV]) ?? (kind === 'editor' ? parseRunOriginRef(env[PIWI_ORIGIN_ENV.ref]) : undefined)
-  );
+  const given =
+    parseRunOriginRef(env[RUN_REF_ENV]) ??
+    (kind === 'editor' ? parseRunOriginRef(env[PIWI_ORIGIN_ENV.ref]) : undefined);
+  return given ?? (launched ? undefined : own());
 }
 
 /** A name for a run nothing named: `local-<pid>-<time>`. */
