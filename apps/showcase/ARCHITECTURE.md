@@ -201,7 +201,8 @@ renderer that fails stops the others, and the work folder goes once their encode
   coming or going) longer than 2 s plays at 10×, but for 0.4 s at each end, with a `▶▶ ×10` badge (`FAST`, `pieces`).
   Output frame `i` (30 a second) shows the master's frame nearest its time (`masterFrame`), but for two holds where the
   master shows windows half drawn: a beat's last 0.4 s show the frame at their start, which a card after it holds
-  (`STILL_END_MS`), and a raise holds the frame before it until 0.2 s after its windows were up (`RAISE_PAINT_MS`).
+  (`STILL_END_MS`), and a raise holds the frame before it until 0.2 s after its windows were up (`RAISE_PAINT_MS`), a raise within 0.4 s
+  of a beat's end that beat's still.
 - **The world.** Each window is drawn at its place on the screen, in a frame of the stage's own (a bar naming it, its
   corners rounded, a shadow): the right column moved off VS Code and the Runs window off the test's browser by a gap
   (`world`). VS Code keeps its own title bar: its command center drops Quick Open and the command palette over it. A beat shows the windows of its focus and

@@ -291,6 +291,33 @@ describe('a raise', () => {
   });
 });
 
+describe('a raise at a beat’s start', () => {
+  /** The red run, then a beat in VS Code right after it, no part card between them, its tiles raised as it starts. */
+  const log = take();
+  const next = {
+    id: 'in-editor',
+    title: 'In the editor',
+    card: false,
+    seconds: 10,
+    focus: ['vscode'],
+    lines: ['Code.'],
+  };
+  log.story.splice(2, 0, next);
+  log.beats.push({ id: 'in-editor', start: 12_002, end: 20_000, lines: [{ text: 'Code.', start: 12_002, ms: 733 }] });
+  log.raises.push({ from: 12_005, t: 12_400, up: 'tiles', window: 'vscode' });
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const frameOf = (w) => masterFrame(23.5 / 24 + (w - 1000) / 1000, { fps: 24 });
+
+  test('holds the beat before it still, whose last frames show nothing of the raise', () => {
+    const still = frameOf(12_000 - STILL_END_MS);
+    const painted = frameOf(12_400 + RAISE_PAINT_MS);
+    const between = plan.frames.filter((f) => f.frame > still && f.frame < painted).map((f) => f.frame);
+    assert.deepEqual([...new Set(between)], [], 'no frame between the still and the windows painted');
+    const segment = plan.segments.find((s) => s.id === 'in-editor');
+    assert.equal(plan.frames[Math.round(segment.start * 30)].frame, still, 'the beat opens on the still');
+  });
+});
+
 describe('the parts', () => {
   const CI_IS_RED = { title: 'CI is red', what: 'A short line.' };
   const FIX_IT = { title: 'Fix it', what: 'Another short line.' };
