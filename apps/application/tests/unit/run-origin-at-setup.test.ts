@@ -96,45 +96,50 @@ describe('the origin of a run registered by its global setup', () => {
   });
 });
 
-describe("the desktop app's lookup of its job's steps while they set up", () => {
+describe("the desktop app's lookup of its job's steps", () => {
   const BISECT = { kind: 'bisect', ref: 'cluster-9' } as const;
+  const projectId = async () =>
+    (await db.select().from(schema.projects).where(eq(schema.projects.name, PROJECT)))[0]!.id;
   /** The lookup the tray makes for one step of its job, by the step's name. */
-  const lookupStep = async (step: string) => {
-    const [project] = await db.select().from(schema.projects).where(eq(schema.projects.name, PROJECT));
-    return getProjectLatestRun(db as never, project!.id, { ...BISECT, runs: [step, `${step}-unattended`] });
-  };
-  const runStep = async (metadata: Record<string, unknown>, step: string) => {
-    const { runId, setupToken } = await setup({ body: { projectName: PROJECT, metadata } });
-    await begin({
+  const lookupStep = async (step: string) =>
+    getProjectLatestRun(db as never, await projectId(), { ...BISECT, runs: [step, `${step}-unattended`] });
+  /** The lookup made for a job whose steps have no name, as an editor's watch makes for its run. */
+  const lookupJob = async () => getProjectLatestRun(db as never, await projectId(), BISECT);
+  const setupStep = (metadata: Record<string, unknown>) =>
+    setup({ body: { projectName: PROJECT, instanceId: 'desktop-host', metadata } });
+  const beginStep = (runId: number, setupToken: string, step: string) =>
+    begin({
       params: { id: String(runId) },
       body: { setupToken, totalTests: 1, metadata: { piwiOrigin: BISECT, piwiRunRef: step } },
     });
-    return runId;
-  };
 
-  test('finds each step under its name from its /setup, as the reporter names it there', async () => {
-    const first = await setup({
-      body: { projectName: PROJECT, metadata: { piwiOrigin: BISECT, piwiRunRef: 'desktop-2' } },
-    });
-    expect(await lookupStep('desktop-2')).toEqual({ id: first.runId, status: 'initializing', name: 'desktop-2' });
+  test('links a step once its run began, never while it sets up', async () => {
+    const step = await setupStep({ piwiOrigin: BISECT, piwiRunRef: 'desktop-2' });
+    expect(await lookupStep('desktop-2')).toBeNull();
+    expect(await lookupJob()).toBeNull();
 
-    const second = await runStep({ piwiOrigin: BISECT, piwiRunRef: 'desktop-3' }, 'desktop-3');
-    expect(await lookupStep('desktop-3')).toMatchObject({ id: second, name: 'desktop-3' });
-    expect(await lookupStep('desktop-2')).toMatchObject({ id: first.runId, name: 'desktop-2' });
+    await beginStep(step.runId, step.setupToken, 'desktop-2');
+    expect(await lookupStep('desktop-2')).toEqual({ id: step.runId, status: 'running', name: 'desktop-2' });
+    expect(await lookupStep('desktop-3')).toBeNull();
   });
 
-  test('never takes a step still initializing without a name for the whole job', async () => {
-    const { runId, setupToken } = await setup({ body: { projectName: PROJECT, metadata: { piwiOrigin: BISECT } } });
+  test('links the run that replaced a step whose run never began', async () => {
+    const replaced = await setupStep({ piwiOrigin: BISECT, piwiRunRef: 'desktop-2' });
     expect(await lookupStep('desktop-2')).toBeNull();
 
-    await begin({
-      params: { id: String(runId) },
-      body: { setupToken, totalTests: 1, metadata: { piwiOrigin: BISECT, piwiRunRef: 'desktop-2' } },
-    });
-    expect(await lookupStep('desktop-2')).toMatchObject({ id: runId, name: 'desktop-2' });
+    // Another run of the same instance sets up: the first, which never began, is cancelled.
+    const step = await setupStep({ piwiOrigin: BISECT, piwiRunRef: 'desktop-2' });
+    expect((await runRow(replaced.runId)).status).toBe('cancelled');
+    await beginStep(step.runId, step.setupToken, 'desktop-2');
 
-    const second = await setup({ body: { projectName: PROJECT, metadata: { piwiOrigin: BISECT } } });
-    expect(await lookupStep('desktop-3')).toBeNull();
-    expect((await runRow(second.runId)).origin).toBe('bisect');
+    expect(await lookupStep('desktop-2')).toMatchObject({ id: step.runId, name: 'desktop-2' });
+    expect(await lookupJob()).toMatchObject({ id: step.runId });
+  });
+
+  test('never takes a run without a name still in its setup', async () => {
+    await setupStep({ piwiOrigin: BISECT });
+
+    expect(await lookupStep('desktop-2')).toBeNull();
+    expect(await lookupJob()).toBeNull();
   });
 });
