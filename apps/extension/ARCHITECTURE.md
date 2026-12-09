@@ -2099,8 +2099,9 @@ browser for everything.
   element when the dialog closes or leaves the page. A popover surface (the Tested elements overlay) and a dialog that
   lays out `position: fixed` children in its own box (a `transform`, a `filter`, containment) are left alone. A modal
   dialog in a web component's open shadow root counts as one in the document (`src/content/page-modals.ts`): the
-  watch follows each open shadow root found as it starts, in a subtree the page adds, or on the way of a focus (a
-  dialog takes the focus as it opens, so a shadow root attached without a change the watch sees is found then).
+  watch follows each open shadow root found as it starts, in a subtree the page adds, on the way of a focus (a dialog
+  takes the focus as it opens, so a shadow root attached without a change the watch sees is found then), or anew as
+  a watched `open` attribute changes. The Tested elements overlay follows the same watch for its panel's note.
 
 `picker-dom`'s overlay and anchors step mount inside an open modal dialog the same way. `modal-dialog.spec.ts` covers
 it.
