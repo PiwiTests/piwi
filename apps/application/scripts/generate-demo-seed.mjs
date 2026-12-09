@@ -9350,9 +9350,9 @@ const SELECTIONS = PROJECTS.map((project, i) => ({
 // ── Saved dashboards ────────────────────────────────────────────────────────
 // A shared checkout dashboard over the smoke tests and a two-week sprint, and a
 // private one breaking wasted CI minutes down by browser. Definitions follow
-// `DashboardDefinition` (shared/analytics/dashboards.ts). The sprint started a
-// week before the newest day, and its start date moves with the runs when the
-// seed is rebased, so the current sprint always holds a week of them.
+// `DashboardDefinition` (shared/analytics/dashboards.ts). The sprint started ten
+// days before the newest day, and its start date moves with the runs when the
+// seed is rebased, so the current sprint always holds ten days of them.
 const DASHBOARD_SCOPE = {
   comparison: { kind: 'previous' },
   granularity: 'auto',
@@ -9373,7 +9373,7 @@ const SAVED_DASHBOARDS = [
         period: {
           kind: 'sprint',
           offset: 0,
-          start: new Date(NEWEST_DAY_MS - 6 * 86_400_000).toISOString().slice(0, 10),
+          start: new Date(NEWEST_DAY_MS - 10 * 86_400_000).toISOString().slice(0, 10),
           lengthDays: 14,
         },
         comparison: { kind: 'previous-unit' },
