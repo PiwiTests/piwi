@@ -7,6 +7,7 @@ import { apiError } from '../../server/utils/api-error';
 import { durationStats } from '#shared/utils/stats';
 import { multipartEvent, type MultipartPart } from './multipart-event';
 import { migrateToLatest } from './temp-db';
+import type { SettleColumns } from '../../server/utils/settle-streamed-run';
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set,
 // so clear it before the route modules (which import the barrel) are loaded.
@@ -282,6 +283,12 @@ describe('/finish while the run’s metadata is written', () => {
 
     await settleFinalizingRun(db as never, { id: 1, projectId: 1 });
     expect(await runRow()).toMatchObject({ status: 'passed', metadata: {}, origin: 'local', commit: null });
+  });
+
+  test('a settle takes the metadata through its own argument, never among its other columns', () => {
+    // @ts-expect-error the metadata, its origin and its commit are written from the settle's `metadata` argument
+    const columns: SettleColumns = { status: 'passed', metadata: {} };
+    expect(columns.status).toBe('passed');
   });
 
   test('of two /finish requests at once, only one settles the run', async () => {

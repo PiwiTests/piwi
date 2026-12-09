@@ -36,6 +36,13 @@ export function finishedRunMetadata(sent: unknown, stored: MetadataObject): Meta
   );
 }
 
+/** The columns a settle writes besides the metadata, which goes through its own argument with its origin and commit. */
+export type SettleColumns = Omit<RunUpdate, 'metadata' | 'origin' | 'commit'> & {
+  metadata?: never;
+  origin?: never;
+  commit?: never;
+};
+
 /**
  * Settle a streamed run that is running or interrupted with `set`, in one write. With `metadata`, the run's metadata
  * becomes what it returns from the metadata as stored at the write (`updateRunMetadata`), so what another request of
@@ -47,7 +54,7 @@ export function finishedRunMetadata(sent: unknown, stored: MetadataObject): Meta
 export async function settleStreamedRun(
   db: DrizzleDB,
   runId: number,
-  set: RunUpdate,
+  set: SettleColumns,
   metadata: ((stored: MetadataObject) => MetadataObject) | null,
 ): Promise<{ metadata: unknown } | null> {
   const settling = inArray(testRuns.status, ['running', 'interrupted']);

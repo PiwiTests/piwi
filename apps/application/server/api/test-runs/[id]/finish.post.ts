@@ -4,8 +4,8 @@ import { testRuns } from '../../../database/schema';
 import { runEventBus } from '../../../utils/run-events';
 import { reportedNotKept, withIngestHealth } from '#shared/ingest-health';
 import { resolveRunBranch } from '../../../utils/run-branch';
-import type { MetadataObject, RunUpdate } from '../../../utils/run-metadata';
-import { finishedRunMetadata, settleStreamedRun } from '../../../utils/settle-streamed-run';
+import type { MetadataObject } from '../../../utils/run-metadata';
+import { finishedRunMetadata, settleStreamedRun, type SettleColumns } from '../../../utils/settle-streamed-run';
 import { validateAndReviveRun } from '../../../utils/revive-run';
 import { matchesShardToken, readShardTokensFromMeta, withoutShardToken } from '../../../utils/shard-tokens';
 import { finalizeShardedRun, publishShardProgress } from '../../../utils/sharded-runs';
@@ -195,7 +195,7 @@ export default eventHandler(async (event) => {
     // until the report upload or the stale-run sweep settles the run. The run
     // keeps its stream token until then, which a batch delivery its reporter
     // falls back to names it with (`cancelReplacedRun`).
-    const updateData: RunUpdate = {
+    const updateData: SettleColumns = {
       status: 'finalizing',
       duration,
       // The stale-run sweep measures the wait for the report upload from here.
@@ -242,7 +242,7 @@ export default eventHandler(async (event) => {
 
     runEventBus.publishGlobal({ type: 'run-finalizing', runId: id, projectId: testRun.projectId, status });
   } else {
-    const updateData: RunUpdate = {
+    const updateData: SettleColumns = {
       status,
       duration,
       streamToken: null,
