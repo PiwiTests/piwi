@@ -23,7 +23,7 @@ function isShadowRoot(node: unknown): node is ShadowRoot {
 }
 
 /** The open shadow roots in `node`'s tree, nested ones included. */
-export function openShadowRoots(node: Node): ShadowRoot[] {
+function openShadowRoots(node: Node): ShadowRoot[] {
   if (!isElement(node) && node.nodeType !== Node.DOCUMENT_NODE && !isShadowRoot(node)) return [];
   const found: ShadowRoot[] = [];
   const elements = Array.from((node as ParentNode).querySelectorAll('*'));
