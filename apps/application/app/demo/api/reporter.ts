@@ -75,6 +75,7 @@ import { sanitizeTestOutput } from '@piwitests/core/test-output';
 import { upsertCasePayloads } from '~~/server/utils/case-payloads';
 import { saveBatchSteps } from '~~/server/utils/execution-steps';
 import { int32, int64, storableRunCase, storableRunErrors } from '~~/server/utils/storable-values';
+import { finishedRunDuration, runDurationProblem } from '~~/server/utils/run-duration';
 import { workerLane } from '#shared/worker-lane';
 import { resolveRunBranch } from '~~/server/utils/run-branch';
 import { isEligibleRun, runCommit, runOrigin } from '#shared/run-eligibility';
@@ -470,34 +471,37 @@ export async function apiBeginTestRun(
 
     await cancelInstanceRuns(db, testRun.projectId, testRun.instanceId, id, isSharded);
 
-    const reported = carryExternalIdDuplicates(
-      carryIngestHealth(
-        sanitizeMetadata(body.metadata || (testRun.metadata as Record<string, unknown> | null)),
-        testRun.metadata,
-      ),
-      testRun.metadata,
-    );
-    const metadata = isSharded
-      ? withShardTagsTruncated(reported, testRun.metadata, body.metadata)
-      : carryTagsTruncated(reported, testRun.metadata);
-    await db
-      .update(testRuns)
-      .set({
-        status: 'running',
-        streamToken,
-        totalTests: body.totalTests || 0,
-        branch: resolveRunBranch(body.metadata || testRun.metadata),
-        metadata,
-        origin: runOrigin(metadata),
-        commit: runCommit(metadata),
-        playwrightVersion: body.playwrightVersion || (testRun.playwrightVersion as string | null),
-        reporterVersion: body.reporterVersion || (testRun.reporterVersion as string | null),
-        isFullRun: body.isFullRun !== false ? 1 : 0,
-        filterDetails: body.filterDetails ?? (testRun.filterDetails as Record<string, unknown> | null),
-        // The run's last activity is its begin (server behavior).
-        updatedAt: new Date(),
-      })
-      .where(eq(testRuns.id, id));
+    // What the body leaves out keeps the run's value as stored at the write (server behavior).
+    const branch = resolveRunBranch(body.metadata);
+    const running = {
+      status: 'running',
+      streamToken,
+      totalTests: body.totalTests || 0,
+      ...(branch && { branch }),
+      ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
+      ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
+      isFullRun: body.isFullRun !== false ? 1 : 0,
+      ...(body.filterDetails != null && { filterDetails: body.filterDetails }),
+      // The run's last activity is its begin (server behavior).
+      updatedAt: new Date(),
+    };
+    const reported = (stored: Record<string, unknown>) =>
+      carryExternalIdDuplicates(carryIngestHealth(sanitizeMetadata(body.metadata || stored), stored), stored);
+    if (isSharded || sanitizeMetadata(body.metadata)) {
+      // The metadata written is built from the run's as stored at the write (server behavior).
+      await updateRunMetadata(
+        db,
+        id,
+        (stored) =>
+          isSharded
+            ? withShardTagsTruncated(reported(stored), stored, body.metadata)
+            : carryTagsTruncated(reported(stored), stored),
+        running,
+      );
+    } else {
+      // A begin without metadata leaves the run's as it is (server behavior).
+      await db.update(testRuns).set(running).where(eq(testRuns.id, id));
+    }
 
     publishDemoGlobalEvent({ type: 'run-started', runId: testRun.id, projectId: testRun.projectId });
   } else if (isSharded) {
@@ -1185,6 +1189,8 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
   const testRun = testRunResults[0];
 
   if (!testRun) throw demoHttpError(404, 'Test run not found');
+  const durationProblem = runDurationProblem(body.duration);
+  if (durationProblem) throw demoHttpError(400, `Invalid ${durationProblem}`);
   const streamToken = body.streamToken;
   const shardTokenSet = demoShardTokens.get(id) ?? readShardTokensFromMeta(testRun.metadata);
   const isValidShardToken = streamToken ? shardTokenSet?.has(streamToken) : false;
@@ -1315,7 +1321,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
 
   // Non-sharded
   const status = body.status ?? 'failed';
-  const duration = body.duration ?? Date.now() - new Date(testRun.startTime).getTime();
+  const duration = finishedRunDuration(body.duration, testRun.startTime);
 
   let avgTestDuration: number | null = null;
   let p90TestDuration: number | null = null;

@@ -23,6 +23,7 @@ import { requireRouteId } from '../../../utils/project-access';
 import { requireStreamingRun } from '../../../utils/stream-auth';
 import { RUN_TOKEN_HEADER } from '@piwitests/core/wire';
 import { publicRunUrl } from '#shared/run-url';
+import { finishedRunDuration, runDurationProblem } from '../../../utils/run-duration';
 
 defineRouteMeta({
   openAPI: {
@@ -50,7 +51,11 @@ defineRouteMeta({
               streamToken: { type: 'string' },
               status: { type: 'string' },
               startTime: { type: 'string', format: 'date-time' },
-              duration: { type: 'number' },
+              duration: {
+                type: 'number',
+                description:
+                  'How long the run (or this shard) ran, in milliseconds, stored rounded and held within 0 and 2,147,483,647; a value that is not a finite number answers 400. Without it, a run that is not sharded lasts from its start to this request, at most 2,147,483,647 ms.',
+              },
               durations: { type: 'array', items: { type: 'number' } },
               hasPendingUploads: { type: 'boolean' },
               flakyTests: { type: 'integer' },
@@ -121,6 +126,9 @@ export default eventHandler(async (event) => {
     });
   }
 
+  const durationProblem = runDurationProblem(body.duration);
+  if (durationProblem) throw apiError({ statusCode: 400, message: `Invalid ${durationProblem}` });
+
   // Verify the run exists and the stream token matches
   const testRunResults = await db.select().from(testRuns).where(eq(testRuns.id, id));
   const testRun = testRunResults[0];
@@ -138,7 +146,7 @@ export default eventHandler(async (event) => {
   await validateAndReviveRun(db, id, testRun, body.streamToken, isShardToken);
 
   if (isSharded) return finishShard(db, id, body);
-  const duration = body.duration ?? Date.now() - new Date(testRun.startTime).getTime();
+  const duration = finishedRunDuration(body.duration, testRun.startTime);
 
   await applyReporterKeep(db, id, body.keep);
 

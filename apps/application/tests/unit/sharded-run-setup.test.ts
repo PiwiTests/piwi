@@ -41,7 +41,7 @@ const begin = (await import('../../server/api/test-runs/[id]/begin.post')).defau
 const events = (await import('../../server/api/test-runs/[id]/events.post')).default as unknown as Route;
 const finish = (await import('../../server/api/test-runs/[id]/finish.post')).default as unknown as Route;
 const { runEventBus } = await import('../../server/utils/run-events');
-const { MAX_RUN_DURATION_MS } = await import('../../server/utils/shard-spans');
+const { MAX_RUN_DURATION_MS } = await import('../../server/utils/run-duration');
 const { interruptStaleRuns } = await import('../../server/utils/stale-runs');
 const { shardTokenDigest } = await import('../../server/utils/shard-tokens');
 const { testCaseCache } = await import('../../server/utils/test-case-cache');
@@ -702,6 +702,26 @@ describe("a sharded run's duration", () => {
     ).resolves.toMatchObject({ status: 'passed' });
 
     expect((await readRun(runId)).duration).toBe(MAX_RUN_DURATION_MS);
+  });
+
+  test('keeps the span of shards that ended a month apart within what the duration column holds', async () => {
+    const { runId, tokens } = await beginAllShards();
+
+    await at('2026-10-01T23:01:00.000Z', () => finishShard(runId, tokens[0]!, [10], { duration: 60_000 }));
+    await at('2026-10-31T23:01:30.000Z', () => finishShard(runId, tokens[1]!, [30], { duration: 60_000 }));
+
+    expect((await readRun(runId)).duration).toBe(MAX_RUN_DURATION_MS);
+  });
+
+  test('refuses a shard duration that is not a number with a 400, the shard still running', async () => {
+    const { runId, tokens } = await beginAllShards();
+
+    await expect(finishShard(runId, tokens[1]!, [30], { duration: 'soon' })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'Invalid duration (must be a finite number of milliseconds)',
+    });
+
+    expect(await readRun(runId)).toMatchObject({ status: 'running', shardsFinished: 0 });
   });
 });
 

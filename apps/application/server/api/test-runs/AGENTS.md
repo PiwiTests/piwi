@@ -22,7 +22,9 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   the pending status, both through `updateRunMetadata`, never writing back a copy read earlier, so what
   `recordIngestHealth` wrote meanwhile stays. A body without metadata leaves a finishing run's as it is; a run held
   `finalizing` keeps its pending status there, so one without metadata settles with `{}`
-  (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`, `demo-finish-metadata.test.ts`).
+  (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`, `demo-finish-metadata.test.ts`). `/begin` and
+  its demo mirror build theirs from the row at the write too, and a begin without metadata leaves the run's as `/setup`
+  stored it (`tests/unit/begin-run-metadata.test.ts`).
 
 ## Writing run cases
 
@@ -77,6 +79,15 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   `sumFailedAndTimedOut(body.failedTests, body.timedOutTests)` where the body carries counters (`finish`, `submit`,
   `upload`, `batchShardTally` and the demo's `app/demo/api/reporter.ts`), `countFailedFromTally(insertedStatusCounts)`
   where the route counts the rows it inserted (`events` and its demo mirror).
+
+## A run's duration
+
+- **A run's duration fits `test_runs.duration`, a 32-bit integer of milliseconds on PostgreSQL**
+  (`server/utils/run-duration.ts`): every write of it, an import's included, goes through `storableRunDuration`
+  (`finishedRunDuration`, `shardedRunSpan`), which rounds it and holds it within 0 and `MAX_RUN_DURATION_MS`; a sent
+  `duration` that is not a finite number alone is a 400 (`runDurationSchema` in the batch bodies,
+  `runDurationProblem` in `/finish` and its demo mirror), and the test duration statistics go through `durationStats`
+  (`tests/unit/run-duration.test.ts`, `run-duration-pg.test.ts`, `import-runs.test.ts`).
 
 ## Sharding
 

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { apiError } from './api-error';
 import { optionalNumber, optionalString, problem, wireCaseSchema } from './wire-case-problem';
+import { runDurationSchema } from './run-duration';
 
 /** The status a batch delivery gives its run: Playwright's `FullResult.status`. */
 const RUN_STATUSES = ['passed', 'failed', 'timedout', 'interrupted'] as const;
@@ -11,7 +12,7 @@ const batchRunSchema = z.object({
   startTime: z
     .union([z.string(), z.number()])
     .refine((value) => !Number.isNaN(new Date(value).getTime()), 'Invalid date'),
-  duration: optionalNumber,
+  duration: runDurationSchema,
   totalTests: optionalNumber,
   passedTests: optionalNumber,
   failedTests: optionalNumber,

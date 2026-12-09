@@ -8,7 +8,7 @@ import { carryIngestHealth } from '#shared/ingest-health';
 import { carryExternalIdDuplicates } from '#shared/external-id-duplicates';
 import { carryTagsTruncated, withShardTagsTruncated } from '#shared/tags-truncated';
 import { resolveRunBranch } from '../../../utils/run-branch';
-import { carryRequestOrigin, runCommit, runOrigin } from '#shared/run-eligibility';
+import { carryRequestOrigin, runOrigin } from '#shared/run-eligibility';
 import { runEventBus } from '../../../utils/run-events';
 import { pinProjectRepository } from '../../../utils/scm/project-repository';
 import { matchStartedRunToCiDispatch } from '../../../utils/ci-dispatches';
@@ -156,15 +156,17 @@ async function beginRun(db: DbClient, id: number, body: Record<string, any>) {
       ...(shardTokens ? { shardTokens } : {}),
     });
 
+    // What the body leaves out keeps the run's value as stored at the write.
+    const branch = resolveRunBranch(body.metadata);
     const running = {
       status: 'running',
       streamToken: streamTokenDigest(streamToken),
       totalTests: body.totalTests || 0,
-      branch: resolveRunBranch(body.metadata) ?? testRun.branch,
-      playwrightVersion: body.playwrightVersion || testRun.playwrightVersion,
-      reporterVersion: body.reporterVersion || testRun.reporterVersion,
+      ...(branch && { branch }),
+      ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
+      ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
       isFullRun: body.isFullRun !== false ? 1 : 0,
-      filterDetails: body.filterDetails ?? testRun.filterDetails,
+      ...(body.filterDetails != null && { filterDetails: body.filterDetails }),
       // The stale-run sweep measures the run's quiet time from here.
       updatedAt: new Date(),
     };
@@ -190,12 +192,17 @@ async function beginRun(db: DbClient, id: number, body: Record<string, any>) {
           ),
         running,
       );
+    } else if (sanitizeMetadata(body.metadata)) {
+      // Other requests of the run may write its metadata meanwhile.
+      metadata = await updateRunMetadata(db, id, (stored) => carryTagsTruncated(reported(stored), stored), running);
     } else {
-      metadata = carryTagsTruncated(reported(testRun.metadata), testRun.metadata);
-      await db
+      // A begin without metadata leaves the run's as it is.
+      const [begun] = await db
         .update(testRuns)
-        .set({ ...running, metadata, origin: runOrigin(metadata), commit: runCommit(metadata) })
-        .where(eq(testRuns.id, id));
+        .set(running)
+        .where(eq(testRuns.id, id))
+        .returning({ stored: testRuns.metadata });
+      metadata = (begun?.stored as Record<string, unknown> | null | undefined) ?? null;
     }
 
     // A private run pins nothing of the project's.
