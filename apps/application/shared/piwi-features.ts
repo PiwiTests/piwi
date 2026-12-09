@@ -316,7 +316,7 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
       {
         title: 'Live view availability',
         summary:
-          'Why a running CI or shared run has no Watch, as its Tests tab says: the live view off, a run without a key, no worker connected yet, a run not shared live, or a reverse proxy that buffers the streams.',
+          'What a running CI or shared run’s Tests tab says of its live view, and what to do: the view off, a run without a key, no worker connected yet, a run not shared live, or a Watch that hears nothing behind a reverse proxy that buffers the streams.',
         needs: ['fixtures'],
         where: 'Test run → Tests',
         doc: 'features/live-view-availability',

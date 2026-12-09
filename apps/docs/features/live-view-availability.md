@@ -1,6 +1,6 @@
 ---
 title: Live view availability
-description: "Why a running CI or shared run has no Watch, as its Tests tab says: the live view off, a run without a key, no worker connected yet, a run not shared, or a proxy that buffers the streams."
+description: "What a running CI or shared run's Tests tab says of its live view, and what to do: the view off, a run without a key, no worker connected yet, a run not shared, or a proxy that buffers the streams."
 lang: en-US
 ---
 

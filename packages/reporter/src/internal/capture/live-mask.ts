@@ -581,6 +581,11 @@ export interface SecretFieldMask {
   /** Whether an image that shows a masked element went less than `MASKED_SPACING_MS` ago: the next one waits. */
   readonly resting: boolean;
   /**
+   * Whether a screenshot showed another viewport than its reads measured since an image went, fewer times in a row than
+   * it takes to say so (`MAX_MISMATCHED_SHOTS`).
+   */
+  readonly owesReason: boolean;
+  /**
    * The image that may go for `frame`: itself, painted over, a screenshot in its place, none, or why none goes. The
    * boxes `also` names for that image (the pause bar's band), asked once right before the paint, are painted over in
    * the same pass where there is `jpeg-js`; without it, an image that shows no masked element goes without them.
@@ -655,6 +660,9 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
   return {
     get resting() {
       return Date.now() - maskedAt < MASKED_SPACING_MS;
+    },
+    get owesReason() {
+      return mismatched > 0 && mismatched < MAX_MISMATCHED_SHOTS;
     },
     async screen(frame, also) {
       const before = [...reads].reverse().find((r) => r.ended <= frame.at && r.ended >= frame.at - FRESH_MS) ?? null;

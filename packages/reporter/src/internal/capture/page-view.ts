@@ -30,7 +30,8 @@ import { callMethod, internalCall } from './quiet-capture.js';
  * with: when its screencast gives the view none within `FIRST_FRAME_MS` (a screencast that sends a frame only as the
  * page changes, or one a test's video started first, with none to give yet), or `screen` sends none for the latest and
  * no other comes within `shotMs`, an image of the page goes in its place, at the size the view asks, `STILL_SHOTS`
- * times at most until the page paints anew. Nothing here stores a frame.
+ * times at most until the page paints anew, `OWED_STILL_SHOTS` while `screen` owes the viewers why none goes. Nothing
+ * here stores a frame.
  */
 
 /** How much earlier than the time Playwright names (its paint, or its dispatch) a screencast frame may show the page. */
@@ -44,11 +45,13 @@ const BAR_READ_MS = 1000;
 const UNDATED_MS = 1000;
 /** How long a view waits for its screencast's first frame before an image of the page goes in its place. */
 const FIRST_FRAME_MS = 500;
+/** The most images of a still page a view tries, since a frame last went or the page painted anew. */
+const STILL_SHOTS = 3;
 /**
- * The most images of a still page a view tries, since a frame last went or the page painted anew: never fewer than the
- * mask takes to say why none goes when each shows another viewport than its reads measured.
+ * The most images of a still page a view tries while `screen` owes the viewers why none goes (`owesReason`): enough for
+ * the mask's count of screenshots that showed another viewport to reach its refusal after the usual tries.
  */
-const STILL_SHOTS = Math.max(3, MAX_MISMATCHED_SHOTS);
+const OWED_STILL_SHOTS = STILL_SHOTS + MAX_MISMATCHED_SHOTS;
 
 type Started = { dispose?: () => Promise<unknown> } | undefined;
 type Screencast = {
@@ -326,6 +329,11 @@ export interface PageViewOptions {
   send(frame: PageFrame): void;
   /** Why no image goes: `why`, or each image of the page is too long to send, the lighter one included. */
   refuse(why?: string): void;
+  /**
+   * Whether `screen` is part way to saying why no image goes, and takes more images of a still page to say it: the view
+   * tries up to `OWED_STILL_SHOTS` of them meanwhile.
+   */
+  owesReason?(): boolean;
 }
 
 export interface PageView {
@@ -543,13 +551,16 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     onFrame(shot.data, shot.width, shot.height, at, false, shot.fit);
     return true;
   };
+  /** Whether the view tries another image of a still page: `STILL_SHOTS`, or more while `screen` owes a reason. */
+  const stillLeft = (): boolean =>
+    stills < STILL_SHOTS || (stills < OWED_STILL_SHOTS && options.owesReason?.() === true);
   /**
    * An image of the page goes `ms` from now unless the page gave the view a frame meanwhile, while the view holds its
    * screencast: a still page paints none. None goes while one is being taken, which comes as a frame of its own; one
    * that cannot be taken is tried again `shotMs` later.
    */
   const stillLater = (ms: number): void => {
-    if (closed || stills >= STILL_SHOTS) return;
+    if (closed || !stillLeft()) return;
     if (stillTimer) clearTimeout(stillTimer);
     const before = given;
     stillTimer = setTimeout(() => {
@@ -571,7 +582,7 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
    * now, `STILL_SHOTS` times at most until a frame the page painted goes. A newer frame goes in its place otherwise.
    */
   const dropped = (frame: PageFrame): void => {
-    if (closed || (standsFor.get(frame.data) ?? frame.data) !== last || stills >= STILL_SHOTS) return;
+    if (closed || (standsFor.get(frame.data) ?? frame.data) !== last || !stillLeft()) return;
     again = true;
     if (shooting) stills++;
     else stillLater(options.shotMs);
