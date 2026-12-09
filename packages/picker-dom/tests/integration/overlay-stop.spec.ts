@@ -196,6 +196,31 @@ test.describe('showStopHighlight', () => {
     expect(await layer.evaluate((el) => el.matches(':popover-open'))).toBe(true);
   });
 
+  test('stays just under the locators of a pick shown in a modal dialog of a shadow root, and is taken down from there', async ({
+    page,
+  }) => {
+    await page.setContent(`<!doctype html><x-modal id="m"></x-modal><script>
+      const host = document.getElementById('m');
+      host.attachShadow({ mode: 'open' }).innerHTML =
+        '<dialog id="d"><button id="pay" style="width:120px;height:40px">Pay</button></dialog>';
+      host.shadowRoot.getElementById('d').showModal();
+    </script>`);
+    const pay = page.locator('#pay');
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    const draw = () => pay.evaluateAll(showStopHighlight, arg('call-10', 'call', ''));
+    expect(await draw()).toBe(1);
+    const layer = page.locator('#__piwi_stop_highlight_call-10');
+    expect(await layer.evaluate((el) => [el.parentElement!.id, el.nextElementSibling!.id])).toEqual([
+      'd',
+      '__piwi_picker_choices',
+    ]);
+    // Drawn again on the same element: the same layer, where it is.
+    expect(await draw()).toBe(1);
+    await expect(page.locator('[data-piwi-stop-highlight]')).toHaveCount(1);
+    expect(await page.evaluate(removeStopHighlight, 'call-10')).toBe(true);
+    await expect(page.locator('[data-piwi-stop-highlight]')).toHaveCount(0);
+  });
+
   test('shows over a modal dialog the page opens after it, once drawn again', async ({ page }) => {
     await page.setContent(
       '<button id="pay" style="width:120px;height:40px;margin:100px">Pay</button><dialog id="d" style="width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fff"></dialog>',

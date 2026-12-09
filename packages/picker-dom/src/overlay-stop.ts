@@ -26,14 +26,28 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const gone: Set<string> = g.__piwiStopHighlightsGone instanceof Set ? g.__piwiStopHighlightsGone : new Set();
   g.__piwiStopHighlightsGone = gone;
   if (!doc || !doc.documentElement) return 0;
-  const drawn = doc.getElementById(`__piwi_stop_highlight_${arg.id}`);
+  // The element of `id` in the document or in an open shadow root: a pick's panel shows in a modal dialog a web
+  // component holds, and the layer goes beside it. The open shadow roots are found once, on the first id the document
+  // does not hold.
+  let shadowRoots: any[] | null = null;
+  const openShadowRoots = (node: any): any[] => {
+    const found: any[] = [];
+    for (const el of Array.from(node.querySelectorAll('*') as ArrayLike<any>)) {
+      if (el.shadowRoot) found.push(el.shadowRoot, ...openShadowRoots(el.shadowRoot));
+    }
+    return found;
+  };
+  const byId = (id: string): any =>
+    doc.getElementById(id) ??
+    (shadowRoots ??= openShadowRoots(doc)).map((root) => root.getElementById(id)).find(Boolean) ??
+    null;
+  const drawn = byId(`__piwi_stop_highlight_${arg.id}`);
   const targets = gone.has(arg.id) ? [] : (elements.slice(0, 500) as any[]);
   const shownIn = (layer: any): number =>
     Array.from(layer.children as ArrayLike<any>).filter((box) => box.dataset.box && box.style.display !== 'none')
       .length;
   /** The open panel of Piwi's own pick (its locators to choose from, its anchors), which the highlight stays under. */
-  const openPanel = (): any =>
-    ['__piwi_picker_choices', '__piwi_anchor_panel'].map((id) => doc.getElementById(id)).find(Boolean) ?? null;
+  const openPanel = (): any => ['__piwi_picker_choices', '__piwi_anchor_panel'].map(byId).find(Boolean) ?? null;
   /**
    * Raise the layer above what the page put in the top layer since. While a panel of Piwi's pick is open, the layer
    * leaves the top layer and goes just before the panel, in the panel's own parent: under the panel in any stacking
@@ -163,7 +177,19 @@ export function removeStopHighlight(id: string): boolean {
   const gone: Set<string> = g.__piwiStopHighlightsGone instanceof Set ? g.__piwiStopHighlightsGone : new Set();
   g.__piwiStopHighlightsGone = gone;
   gone.add(id);
-  const layer = g.document?.getElementById(`__piwi_stop_highlight_${id}`);
+  const doc = g.document;
+  if (!doc) return false;
+  // The layer, in the document or in the open shadow root it went into beside a pick's panel.
+  const find = (root: any): any => {
+    const found = root.getElementById(`__piwi_stop_highlight_${id}`);
+    if (found) return found;
+    for (const el of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) {
+      const inner = el.shadowRoot ? find(el.shadowRoot) : null;
+      if (inner) return inner;
+    }
+    return null;
+  };
+  const layer = find(doc);
   if (!layer) return false;
   layer.remove();
   return true;

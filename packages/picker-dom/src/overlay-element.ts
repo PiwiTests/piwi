@@ -176,12 +176,39 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
   // the end of the topmost one, unless it lays out `position: fixed` children in its own box (a transform, a filter,
   // containment…), and move as the page opens or closes a dialog, or takes one out of the document with them, to
   // where the page then lets them take input. Their clicks end at their roots: the page's listeners in the bubble
-  // phase, a dialog's that closes on a click outside it among them, never see one. Kept in sync by hand with the
-  // copies in overlay-anchors.ts and overlay-confirm.ts: each must stay self-contained, since each is serialized independently.
+  // phase, a dialog's that closes on a click outside it among them, never see one. A modal dialog in an open shadow
+  // root (a web component's) counts as one in the document. Kept in sync by hand with the copies in
+  // overlay-anchors.ts and overlay-confirm.ts: each must stay self-contained, since each is serialized independently.
+  // The open shadow roots in `node`'s tree, nested ones included.
+  const openShadowRoots = (node: any): any[] => {
+    if (typeof node?.querySelectorAll !== 'function') return [];
+    const found: any[] = [];
+    for (const el of [node, ...Array.from(node.querySelectorAll('*') as ArrayLike<any>)]) {
+      if (el.shadowRoot) found.push(el.shadowRoot, ...openShadowRoots(el.shadowRoot));
+    }
+    return found;
+  };
+  // The element a point of the viewport hits, inside the open shadow roots it hits.
+  const deepAt = (x: number, y: number): any => {
+    let at = doc.elementFromPoint(x, y);
+    while (at?.shadowRoot) {
+      const inner = at.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === at) break;
+      at = inner;
+    }
+    return at;
+  };
+  // Whether `node` shows inside `modal`, across shadow roots and slots.
+  const holds = (modal: any, node: any): boolean => {
+    for (let n = node; n; n = n.assignedSlot ?? n.parentNode ?? n.host) if (n === modal) return true;
+    return false;
+  };
   const topModal = (): any => {
     let modals: any[] = [];
     try {
-      modals = Array.from(doc.querySelectorAll('dialog:modal'));
+      for (const root of [doc, ...openShadowRoots(doc)]) {
+        modals.push(...Array.from(root.querySelectorAll('dialog:modal') as ArrayLike<any>));
+      }
     } catch {
       modals = [];
     }
@@ -190,10 +217,10 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     // hits as its dialog: the dialogs holding what the viewport's middle hits, else those holding what the middle of
     // their own box hits; the innermost of those.
     const holding = (x: number, y: number) => {
-      const at = doc.elementFromPoint(x, y);
-      return modals.filter((modal) => !!at && modal.contains(at));
+      const at = deepAt(x, y);
+      return modals.filter((modal) => !!at && holds(modal, at));
     };
-    const innermost = (list: any[]) => list.filter((modal) => !list.some((o) => o !== modal && modal.contains(o)));
+    const innermost = (list: any[]) => list.filter((modal) => !list.some((o) => o !== modal && holds(modal, o)));
     const middle = innermost(holding(g.innerWidth / 2, g.innerHeight / 2));
     if (middle.length) return middle[middle.length - 1];
     const own = innermost(
@@ -233,18 +260,29 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
         node.addEventListener(type, (e: any) => e.stopPropagation());
       }
     }
-    // A node taken out on its own (its overlay's cleanup) stays out, and once all are, the watch ends.
+    // A node taken out on its own (its overlay's cleanup) stays out, and once all are, the watch ends. The watch
+    // reaches into each open shadow root, those the page adds later included.
+    const watched = { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] };
     const watch = new g.MutationObserver((records: any[]) => {
       const kept = nodes.filter((node) => node.parentNode);
       if (!kept.length) {
         watch.disconnect();
         return;
       }
-      if (!records.some((r) => r.type === 'attributes') && kept.every((node) => node.isConnected)) return;
+      let rooted = false;
+      for (const r of records) {
+        for (const added of Array.from(r.addedNodes as ArrayLike<any>)) {
+          for (const root of openShadowRoots(added)) {
+            watch.observe(root, watched);
+            rooted = true;
+          }
+        }
+      }
+      if (!rooted && !records.some((r) => r.type === 'attributes') && kept.every((node) => node.isConnected)) return;
       const to = mountParent();
       for (const node of kept) if (node.parentNode !== to) to.appendChild(node);
     });
-    watch.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+    for (const root of [doc, ...openShadowRoots(doc)]) watch.observe(root, watched);
   };
   mount(highlight, label, banner);
 
