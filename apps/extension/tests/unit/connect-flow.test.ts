@@ -285,9 +285,10 @@ describe('the connect and pattern requests', () => {
     expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
   });
 
-  test('the reads of bug reports tell what they read gone from an instance without bug reports, and a 400 by its status', async () => {
+  test('the reads of bug reports tell a report gone from an instance without bug reports, and a 400 by its message', async () => {
+    // The list's route answers no 404 of its own: a 404 there is a route the instance does not have.
     const reads = [
-      { read: () => fetchBugReports(settings, 1), gone: t('common_projectGone') },
+      { read: () => fetchBugReports(settings, 1), gone: t('common_bugReportsUnsupported') },
       { read: () => fetchBugReportSteps(settings, 7), gone: t('common_bugReportGone') },
     ];
     for (const { read, gone } of reads) {
@@ -307,7 +308,7 @@ describe('the connect and pattern requests', () => {
       );
       expect(
         await answer(400, { statusCode: 400, message: 'Invalid bug report ID', data: { errorCode: 'BAD_REQUEST' } }),
-      ).toBe(t('common_instanceStatus', { status: 400 }));
+      ).toBe(t('common_readRefused', { error: 'Invalid bug report ID' }));
     }
   });
 

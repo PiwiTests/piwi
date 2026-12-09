@@ -160,8 +160,14 @@
   "common_bugReportGone": {
     "message": "le rapport de bug n’est plus sur l’instance."
   },
-  "common_projectGone": {
-    "message": "le projet n’est plus sur l’instance."
+  "common_readRefused": {
+    "message": "l’instance a refusé la requête ($error$).",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid bug report ID"
+      }
+    }
   },
   "common_sendTooLarge": {
     "message": "le rapport est trop volumineux pour l’instance. Retirez une capture d’écran et réessayez."

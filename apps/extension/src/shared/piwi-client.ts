@@ -694,11 +694,18 @@ async function sharedRefusal(res: Response, missing: string): Promise<string | n
   return forbidden(res, missing);
 }
 
+/** The instance's own message in a refusal's body, cut short, else its status. */
+async function refusalMessage(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
+  return typeof body?.message === 'string' ? body.message.slice(0, 300) : String(res.status);
+}
+
 /**
- * Why the instance refused a read of bug reports, as a sentence to show: `gone` for its own 404 (what the read names is
- * not there), and an instance without bug reports for a 404 of a route it does not have.
+ * Why the instance refused a read of bug reports, as a sentence to show. A 404 of the instance's own (the code it names)
+ * says what the read names is not there, as `gone`, where the route can answer one; any other 404 is a route the
+ * instance does not have.
  */
-async function readRefusal(res: Response, gone: string): Promise<string> {
+async function readRefusal(res: Response, gone: string | null): Promise<string> {
   const shared = await sharedRefusal(res, t('common_readForbidden'));
   if (shared) return shared;
   if (res.status === 404) {
@@ -708,8 +715,9 @@ async function readRefusal(res: Response, gone: string): Promise<string> {
         .text()
         .catch(() => ''),
     );
-    return code === NOT_FOUND_CODE ? gone : t('common_bugReportsUnsupported');
+    return gone !== null && code === NOT_FOUND_CODE ? gone : t('common_bugReportsUnsupported');
   }
+  if (res.status === 400) return t('common_readRefused', { error: await refusalMessage(res) });
   return t('common_instanceStatus', { status: res.status });
 }
 
@@ -719,11 +727,7 @@ async function refusal(res: Response): Promise<string> {
   if (shared) return shared;
   if (res.status === 404) return t('common_bugReportsUnsupported');
   if (res.status === 413) return t('common_sendTooLarge');
-  if (res.status === 400) {
-    const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
-    const message = typeof body?.message === 'string' ? body.message.slice(0, 300) : String(res.status);
-    return t('common_sendRefused', { error: message });
-  }
+  if (res.status === 400) return t('common_sendRefused', { error: await refusalMessage(res) });
   return t('common_instanceStatus', { status: res.status });
 }
 
@@ -832,7 +836,7 @@ export async function fetchBugReports(settings: ConnectionSettings, projectId: n
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await readRefusal(res, t('common_projectGone')));
+  if (!res.ok) throw new Error(await readRefusal(res, null));
   return listItems<BugReportSummary>(await instanceJson(res)).filter(
     (r) => typeof r?.id === 'number' && r.status !== 'closed' && r.status !== 'dismissed',
   );

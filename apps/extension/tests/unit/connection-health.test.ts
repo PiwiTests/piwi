@@ -79,7 +79,7 @@ describe('the outcome a request’s error stands for', () => {
     expect(healthOutcome(new Error(t('common_sendForbidden')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_readForbidden')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_bugReportGone')))).toBe('ok');
-    expect(healthOutcome(new Error(t('common_projectGone')))).toBe('ok');
+    expect(healthOutcome(new Error(t('common_readRefused', { error: 'Invalid bug report ID' })))).toBe('ok');
     expect(healthOutcome(new Error(t('common_sendRefused', { error: 'title is required' })))).toBe('ok');
     expect(healthOutcome(new Error(t('options_serverUnsupported')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_instanceReadOnly')))).toBe('ok');

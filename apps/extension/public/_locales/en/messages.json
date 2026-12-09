@@ -187,9 +187,15 @@
     "message": "the bug report is no longer on the instance.",
     "description": "Background: the instance answered that the bug report Replay asked for is not there (deleted after the list showed it, or its project deleted). Shown after replay_fromPiwiFailed's colon, so it starts lower-case."
   },
-  "common_projectGone": {
-    "message": "the project is no longer on the instance.",
-    "description": "Background: the instance answered that the project whose bug reports Replay lists is not there. Shown after replay_fromPiwiFailed's colon, so it starts lower-case."
+  "common_readRefused": {
+    "message": "the instance refused the request ($error$).",
+    "description": "Background: the instance refused to list or open a project's bug reports as a request it cannot take (400). $error$ is the instance’s own message, in English. Shown after replay_fromPiwiFailed's colon, so it starts lower-case.",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid bug report ID"
+      }
+    }
   },
   "common_sendTooLarge": {
     "message": "the report is too large for the instance. Leave out a screenshot and try again.",

@@ -160,8 +160,14 @@
   "common_bugReportGone": {
     "message": "el informe de bug ya no está en la instancia."
   },
-  "common_projectGone": {
-    "message": "el proyecto ya no está en la instancia."
+  "common_readRefused": {
+    "message": "la instancia rechazó la solicitud ($error$).",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid bug report ID"
+      }
+    }
   },
   "common_sendTooLarge": {
     "message": "el informe es demasiado grande para la instancia. Quita una captura y vuelve a intentarlo."
