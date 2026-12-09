@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import * as http from 'node:http';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -279,9 +279,26 @@ describe('createGlobalSetup', () => {
       }
     }
 
+    // A run on a CI names its branch: the body is read without one unless a test names it.
+    beforeEach(() => {
+      for (const name of [
+        'PIWI_BRANCH',
+        'JENKINS_URL',
+        'GITHUB_ACTIONS',
+        'GITLAB_CI',
+        'CIRCLECI',
+        'TRAVIS',
+        'TF_BUILD',
+        'BITBUCKET_BUILD_NUMBER',
+      ]) {
+        vi.stubEnv(name, undefined);
+      }
+    });
+
     afterEach(() => {
       delete process.env.PIWI_SHARD;
       delete process.env.PIWI_ORIGIN;
+      vi.unstubAllEnvs();
     });
 
     it("reports Playwright's own --shard", async () => {
@@ -307,6 +324,27 @@ describe('createGlobalSetup', () => {
       process.env.PIWI_ORIGIN = 'ci';
       const body = await setupBody('global-setup-origin', { shard: null });
       expect(body.metadata).toEqual({ piwiOrigin: expect.objectContaining({ kind: 'ci' }) });
+    });
+
+    it('reports the branch PIWI_BRANCH or the CI names, so the run shows it during its global setup', async () => {
+      process.env.PIWI_ORIGIN = 'ci';
+      vi.stubEnv('GITHUB_ACTIONS', 'true');
+      vi.stubEnv('GITHUB_HEAD_REF', 'feature/login');
+      const body = await setupBody('global-setup-branch', { shard: null });
+      expect(body.metadata).toEqual({
+        piwiOrigin: expect.objectContaining({ kind: 'ci' }),
+        scm: { branch: 'feature/login' },
+      });
+
+      vi.stubEnv('PIWI_BRANCH', 'release/2.0');
+      expect((await setupBody('global-setup-branch-override', { shard: null })).metadata).toMatchObject({
+        scm: { branch: 'release/2.0' },
+      });
+    });
+
+    it('reports no branch when neither PIWI_BRANCH nor the CI names one', async () => {
+      const body = await setupBody('global-setup-no-branch', { shard: null });
+      expect(body.metadata).not.toHaveProperty('scm');
     });
 
     it('reports no name for the run, which its /begin sends', async () => {

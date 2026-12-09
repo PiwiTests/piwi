@@ -219,6 +219,8 @@ async function registerRun(
 ): Promise<void> {
   // The shard from Playwright's --shard=1/3, or the one `piwi run --shard` set
   const shard = resolveShardInfo(config);
+  // The branch `PIWI_BRANCH` or the CI names, without asking git: `/begin` sends the one git knows too.
+  const branch = resolveScmBranch(process.env);
 
   const response = await httpClient.postJSON(
     '/api/test-runs/setup',
@@ -232,8 +234,8 @@ async function registerRun(
       instanceId: computeInstanceId(opts.projectName!, resolveRunLabel(opts.runLabel, shard !== null)),
       shardIndex: shard?.current,
       shardTotal: shard?.total,
-      // What launched the run, before `/begin` sends the whole metadata.
-      metadata: { [RUN_ORIGIN_METADATA_KEY]: resolveRunOrigin(process.env) },
+      // What launched the run and its branch, before `/begin` sends the whole metadata.
+      metadata: { [RUN_ORIGIN_METADATA_KEY]: resolveRunOrigin(process.env), ...(branch && { scm: { branch } }) },
       // The dashboard reads from it whether the run's `/begin` carries its setup token in a header too.
       reporterVersion: getReporterVersion(),
       // A key for the run's live view: the instance hands one out only for a project that turned it on, and the
