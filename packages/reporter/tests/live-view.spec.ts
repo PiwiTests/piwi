@@ -537,10 +537,14 @@ describe('the live view of a run on the instance', () => {
     );
     expect(seen.length).toBeGreaterThan(0);
     expect(bytes / seconds).toBeLessThanOrEqual(LIVE_FRAME_BYTE_RATE * 1.2);
-    // The video's client came first: the frames are at its size, 800 pixels at most.
-    const size = jpegSize(Buffer.from(seen[0]!.message.data, 'base64'))!;
-    expect(size.width).toBeGreaterThan(LIVE_FRAME_WIDTH);
-    expect(size.width).toBeLessThanOrEqual(800);
+    // The video's client came first: the screencast's frames are at its size, 800 pixels at most, and a screenshot
+    // taken in a frame's place goes no larger than the view asks.
+    const sizes = seen.map((f) => jpegSize(Buffer.from(f.message.data, 'base64'))!);
+    expect(sizes.some((size) => size.width > LIVE_FRAME_WIDTH)).toBe(true);
+    for (const size of sizes) {
+      if (size.width > LIVE_FRAME_WIDTH) expect(size.width).toBeLessThanOrEqual(800);
+      else expect(size.height).toBeLessThanOrEqual(LIVE_FRAME_HEIGHT);
+    }
   });
 
   it('shows nothing of the view among the tests’ steps', () => {

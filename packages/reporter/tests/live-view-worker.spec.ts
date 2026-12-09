@@ -170,6 +170,25 @@ const shotOf = (shade: number): Buffer =>
 /** The fake page's screenshot. */
 const SHOT = shotOf(255);
 
+const seen = new Map<string, { width: number; height: number; shade: number }>();
+
+/** The size of an image that went (base64), and the shade of its first pixel. */
+function imageOf(data: string): { width: number; height: number; shade: number } {
+  let image = seen.get(data);
+  if (!image) {
+    const decoded = jpegCodec()!.decode(Buffer.from(data, 'base64'), { useTArray: true, formatAsRGBA: true });
+    image = { width: decoded.width, height: decoded.height, shade: decoded.data[0]! };
+    seen.set(data, image);
+  }
+  return image;
+}
+
+/** Whether `data` (base64) is a screenshot of one shade, scaled down within the live view's size. */
+const showsShot = (data: string, shade: number): boolean => {
+  const image = imageOf(data);
+  return image.width === 640 && image.height === 360 && Math.abs(image.shade - shade) <= 4;
+};
+
 /** A page as the view reads it: its viewport, a screencast that paints when told, and its close. */
 function fakePage(shot: Buffer = SHOT): { page: Page; paint: (data: string) => void; close: () => void } {
   let onFrame: ((frame: { data: Buffer; viewportWidth: number; viewportHeight: number }) => unknown) | null = null;
@@ -327,17 +346,18 @@ describe("the worker's live view connection", () => {
       return posts.some((p) => p.type === 'frame' && 'data' in p);
     });
     const framed = posts.find((p) => p.type === 'frame' && 'data' in p);
-    // No read of the secret fields came before the first frame: an image taken between two reads goes in its place.
-    // It says when the page looked so, in the worker's clock.
+    // No read of the secret fields came before the first frame: an image taken between two reads goes in its place,
+    // no larger than the view asks. It says when the page looked so, in the worker's clock.
     expect(framed).toEqual({
       type: 'frame',
       shard: null,
       worker: 0,
-      data: SHOT.toString('base64'),
+      data: expect.any(String),
       call: HIDDEN_CALL,
       test: 'pays',
       at: expect.any(Number),
     });
+    expect(showsShot((framed as { data: string }).data, 255)).toBe(true);
 
     await liveViewTestEnded();
     await laneTestEnded();
@@ -358,28 +378,28 @@ describe("the worker's live view connection", () => {
     const second = fakePage(secondShot);
     laneSawPage(first.page);
     laneSawPage(second.page);
-    const framesOf = (shot: Buffer): number =>
-      posts.filter((p) => p.type === 'frame' && 'data' in p && p.data === shot.toString('base64')).length;
+    const framesOf = (shade: number): number =>
+      posts.filter((p) => p.type === 'frame' && 'data' in p && showsShot(p.data, shade)).length;
     try {
       laneTestBegan('two-portals-1');
       liveViewTestBegan('two portals', () => null);
       // Before its first call, the page opened last shows.
       await waitFor(() => {
         second.paint('a frame of the second portal');
-        return framesOf(secondShot) > 0;
+        return framesOf(200) > 0;
       });
       // Its call lands on the first page: the view moves there.
       laneCalled(first.page);
       await waitFor(() => {
         first.paint('a frame of the first portal');
-        return framesOf(firstShot) > 0;
+        return framesOf(40) > 0;
       });
       // That page closes: the page opened last that is still open shows again.
-      const before = framesOf(secondShot);
+      const before = framesOf(200);
       first.close();
       await waitFor(() => {
         second.paint('a frame of the second portal');
-        return framesOf(secondShot) > before;
+        return framesOf(200) > before;
       });
       expect(
         posts.filter((p) => p.type === 'frame' && 'data' in p).every((p) => 'test' in p && p.test === 'two portals'),

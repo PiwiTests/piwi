@@ -431,6 +431,7 @@ function open(page: Page, options: Asked, key: string): Source {
     quality: options.quality,
     lightQuality: options.lightQuality,
     maxBytes: options.maxFrameBytes,
+    size: (viewport) => fitViewSize(viewport, options.maxWidth, options.maxHeight),
   });
   const shown: Source = {
     page,

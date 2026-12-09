@@ -285,7 +285,9 @@ What the package does to a user's run, process by process.
   change of the page's viewport (**Images apart from viewport changes**, below), and goes at the size
   the view asks: one larger names that size (`PageFrame.fit`), and the mask scales it down in the pass that paints it,
   one decode and one encode with Playwright's `jpeg-js` (40 to 260 ms of the worker's time an image); the lighter one
-  is scaled before it, as its length is told before the mask. An image the same as the one before goes no further.
+  is scaled before it, as its length is told before the mask. The mask's own screenshot in a frame's place goes within
+  both the frame's size and the size the view asks (`size`, `live-mask-viewport.spec.ts`). An image the same as the one
+  before goes no further.
 - **Images apart from viewport changes** (`page-images.ts`): every image a view or an agent takes
   of a page (the view's own, the mask's in place of a frame, `maskedImage`) goes through
   `pageImage`. Chromium ends a clipped `Page.captureScreenshot`, as every page screenshot of
