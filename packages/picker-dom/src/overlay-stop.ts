@@ -15,7 +15,7 @@ export interface StopHighlightArg {
  * raised again on each draw, so it shows above a modal dialog or a popover the page opened and in the viewport under a
  * transformed `<html>`; without popovers, it is a fixed layer under a modal dialog the page shows. While a panel of
  * Piwi's own pick is open (its locators, its anchors), it is a fixed layer just under that panel, beside it in the
- * modal dialog that holds it. A draw on the same elements leaves the layer as it is, one on others
+ * body or in the modal dialog that holds it. A draw on the same elements leaves the layer as it is, one on others
  * draws it anew, and one on none takes it away. Leaves the page's own elements, and Playwright's highlights, as they
  * are. Draws nothing once `removeStopHighlight` took the same `id` down in this document, as a draw that comes after
  * the stop ended would. Answers how many boxes show. Must stay fully self-contained.
@@ -36,7 +36,8 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
     ['__piwi_picker_choices', '__piwi_anchor_panel'].map((id) => doc.getElementById(id)).find(Boolean) ?? null;
   /**
    * Raise the layer above what the page put in the top layer since. While a panel of Piwi's pick is open, the layer
-   * leaves the top layer, a fixed layer under the panel: just before it in the modal dialog that holds it.
+   * leaves the top layer and goes just before the panel, in the panel's own parent: under the panel in any stacking
+   * context the page gives that parent, and in a modal dialog's top layer when the panel shows inside the dialog.
    */
   const raise = (layer: any) => {
     const panel = openPanel();
@@ -47,11 +48,7 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
         // A browser without popovers: the layer has none to hide.
       }
       layer.removeAttribute('popover');
-      if (panel.parentNode === doc.body) {
-        if (layer.parentNode !== doc.documentElement) doc.documentElement.appendChild(layer);
-      } else if (layer.nextSibling !== panel) {
-        panel.parentNode.insertBefore(layer, panel);
-      }
+      if (layer.nextSibling !== panel) panel.parentNode.insertBefore(layer, panel);
       return;
     }
     if (layer.parentNode !== doc.documentElement) doc.documentElement.appendChild(layer);

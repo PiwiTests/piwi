@@ -121,7 +121,10 @@ test.describe('showStopHighlight', () => {
     });
   }
 
-  for (const [where, body] of [['', '<body>']] as const) {
+  for (const [where, body] of [
+    ['', '<body>'],
+    [', on a body that makes its own stacking context', '<body style="isolation:isolate">'],
+  ] as const) {
     test(`stays under the locators of a pick Piwi shows${where}, and over the page again once they are gone`, async ({
       page,
     }) => {
