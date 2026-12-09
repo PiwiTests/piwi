@@ -79,7 +79,13 @@ describe('demo suspect lines', () => {
       expect(answer.suspects.length, story.key).toBeGreaterThan(0);
       // The story's own app files are what its failing tests ran.
       expect(story.appFiles).toContain(answer.suspects[0]!.path);
-      expect(answer.summary.failingWithCoverage).toBe(story.failingCases.length);
+      // Each of its failing tests, in each Playwright project the run failed it in.
+      const failing = (
+        await client.execute(
+          `SELECT count(*) AS n FROM test_runs_cases WHERE failure_cluster_id = ${story.clusterId} AND test_run_id = ${answer.runId} AND status = 'failed'`,
+        )
+      ).rows[0]!.n;
+      expect(answer.summary.failingWithCoverage, story.key).toBe(Number(failing));
     }
   });
 
@@ -100,7 +106,8 @@ describe('demo suspect lines', () => {
     const { demoClusterSuspectLines } = await import('~~/app/demo/api/suspect-lines');
     const answer = await demoClusterSuspectLines(db, 10);
     // ListUsers' three paging statements: the failing test and the two passing
-    // users tests ran them, so the score is 1 / sqrt(1 × 3).
+    // users tests ran them in each of the run's three projects, so the score is
+    // 3 / sqrt(3 × 9).
     expect(answer.suspects).toEqual([
       {
         path: 'api/Users/UsersEndpoints.cs',
@@ -108,22 +115,22 @@ describe('demo suspect lines', () => {
         hunk: [40, 42],
         lines: [[40, 42]],
         granularity: 'lines',
-        failing: 1,
-        passing: 2,
+        failing: 3,
+        passing: 6,
         score: 0.577,
       },
     ]);
     // The range is the pagination commit alone, whose constant and parameters
     // are not statements. The run's two settings tests recorded coverage too,
-    // of other files.
+    // of other files, in each project.
     expect(answer.summary).toEqual({
       changedFiles: 1,
       changedLines: 7,
       hunks: 3,
       executedHunks: 1,
       executedLines: 3,
-      failingWithCoverage: 1,
-      passingWithCoverage: 4,
+      failingWithCoverage: 3,
+      passingWithCoverage: 12,
     });
     expect(answer.unreadFiles).toBeUndefined();
   });
@@ -207,7 +214,7 @@ describe('demo suspect lines', () => {
     const built = await buildFixPlan(db, 10);
     const plan = { ...built!, suspectLines: fixPlanSuspectLines(await demoClusterSuspectLines(db, 10)) };
     expect(fixPlanToMarkdown(plan)).toContain(
-      '- `api/Users/UsersEndpoints.cs` 40-42 (server): executed lines, 1 failing test, 2 passing tests, score 0.58',
+      '- `api/Users/UsersEndpoints.cs` 40-42 (server): executed lines, 3 failing tests, 6 passing tests, score 0.58',
     );
   });
 

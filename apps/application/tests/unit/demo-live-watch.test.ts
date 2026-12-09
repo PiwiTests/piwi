@@ -20,14 +20,21 @@ const pay = {
   category: 'action',
   params: { locator: "getByRole('button', { name: 'Pay' })" },
 };
+/** The email fill before it: the trace holds a page of it before and after. */
+const email = {
+  title: 'Fill "buyer@example.com"',
+  subtitle: "getByRole('textbox', { name: /email/i })",
+  category: 'action',
+  params: { locator: "getByRole('textbox', { name: /email/i })" },
+};
 
 function callLog(id: typeof paypal, ms: number, test = TEST): LiveViewerMessage {
   const log = demoCallLog(pay, { id: 'call@12', testLocation: 'tests/a.spec.ts:1:1', status: 'running', ms });
   return { type: 'call-log', ...id, log, test };
 }
 function page(phase: 'before' | 'after', test = TEST): LiveViewerMessage {
-  const at = { call: 'call@12:1', testLocation: 'tests/a.spec.ts:1:1', phase, index: 0, at: 1_800_000_000_000 };
-  return demoSnapshotNotice(paypal, test, pay, at)!;
+  const at = { call: 'call@10:1', testLocation: 'tests/a.spec.ts:1:1', phase, index: 0, at: 1_800_000_000_000 };
+  return demoSnapshotNotice(paypal, test, email, at)!;
 }
 /** What a simulated worker of `runId` said, as the channel carries it. */
 function say(message: LiveViewerMessage, runId = RUN): void {

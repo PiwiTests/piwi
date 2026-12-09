@@ -152,11 +152,11 @@ export const ES_COPY = {
         },
         leaks: {
           title: 'Fugas entre pruebas',
-          body: '**Findings** lista lo que las pruebas dejaron abierto más allá de su alcance, con la línea que lo abrió. Aquí la fixture loggedInContext deja un contexto de navegador abierto en las 10 pruebas, hasta que el worker se detiene.',
+          body: '**Findings** lista lo que las pruebas dejaron abierto más allá de su alcance, con la línea que lo abrió. Aquí la fixture loggedInContext deja un contexto de navegador abierto en las 30 pruebas, hasta que el worker se detiene.',
         },
         incident: {
           title: 'Cuando lo que cae es staging, no las pruebas',
-          body: 'Seis de las siete pruebas que se ejecutaron fallaron al conectarse a staging, así que Piwi marcó el run como incidente de entorno. Las puntuaciones de inestabilidad, las líneas base, la verificación de correcciones y el control de la CI lo dejan fuera, y las gráficas de tendencia reciben una sola marca.',
+          body: '18 de las 19 pruebas que se ejecutaron fallaron al conectarse a staging, así que Piwi marcó el run como incidente de entorno. Las puntuaciones de inestabilidad, las líneas base, la verificación de correcciones y el control de la CI lo dejan fuera, y las gráficas de tendencia reciben una sola marca.',
         },
         alerts: {
           title: 'Alertas donde trabajas',

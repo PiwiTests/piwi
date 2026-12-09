@@ -72,6 +72,20 @@ export function lineOf(lines, needle, nth = 0) {
   throw new Error(`lineOf: needle not found in source: ${needle}`);
 }
 
+/**
+ * 1-based column of the call of `method` on the first line containing `needle`, after the needle: the column of the
+ * method's name, as a stack frame of the call gives it.
+ *
+ * @param {string[]} lines @param {string} needle @param {string} method
+ * @returns {number}
+ */
+export function callColumn(lines, needle, method) {
+  const line = lines[lineOf(lines, needle) - 1];
+  const at = line.indexOf(`.${method}(`, line.indexOf(needle));
+  if (at < 0) throw new Error(`callColumn: ${method} is not called on ${needle}`);
+  return at + 2;
+}
+
 // ── Error-text builders (mirror reporter/src/internal/collect/error-text.ts output) ──
 
 const ESC = '\u001b';
@@ -1595,6 +1609,8 @@ const SETTINGS_SPEC = [
   "import { test, expect } from '@playwright/test';",
   '',
   "test.describe('Settings', () => {",
+  "  test.describe.configure({ mode: 'parallel' });",
+  '',
   "  test('updates the organization name', async ({ page }) => {",
   "    await page.goto('/settings/organization');",
   "    await page.getByLabel('Organization name').fill('Acme Corp');",
@@ -2209,7 +2225,8 @@ export const FAILURE_STORIES = [
         'should complete checkout with credit card',
         'tests/checkout/checkout.spec.ts',
         lineOf(CHECKOUT_SPEC, 'await fillPaymentDetails(page);', 0),
-        9,
+        // The helper's caller, as V8 names an awaited call: the column of its `await`.
+        5,
         (frames) => buildTestTimeoutError({ timeoutMs: 30000, action: 'locator.click', callLog: PAY_CALL_LOG, frames }),
         [{ file: 'tests/helpers/payment.ts', line: payClickLine, column: 51, fn: 'fillPaymentDetails' }],
         { call: clickCall(checkoutPayLocator, testTimeout(30000)), before: checkoutStepsBefore(0) },
@@ -2218,7 +2235,7 @@ export const FAILURE_STORIES = [
         'should complete checkout with PayPal',
         'tests/checkout/checkout.spec.ts',
         lineOf(CHECKOUT_SPEC, 'await fillPaymentDetails(page);', 1),
-        9,
+        5,
         (frames) => buildTestTimeoutError({ timeoutMs: 30000, action: 'locator.click', callLog: PAY_CALL_LOG, frames }),
         [{ file: 'tests/helpers/payment.ts', line: payClickLine, column: 51, fn: 'fillPaymentDetails' }],
         {
@@ -2805,13 +2822,17 @@ export const FAILURE_STORIES = [
      * reporter's assertion capture, keyed at the expect() call site (the
      * error's innermost frame).
      */
-    captureLocation: `tests/admin/reports.spec.ts:${lineOf(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();")}:18`,
+    captureLocation: `tests/admin/reports.spec.ts:${lineOf(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();")}:${callColumn(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();", 'toBeVisible')}`,
     failingCases: [
       failingCase(
         'exports the monthly report as CSV',
         'tests/admin/reports.spec.ts',
         lineOf(REPORTS_SPEC, "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();"),
-        18,
+        callColumn(
+          REPORTS_SPEC,
+          "await expect(page.getByRole('button', { name: 'Export CSV' })).toBeVisible();",
+          'toBeVisible',
+        ),
         (frames) =>
           buildWebAssertionError({
             matcher: 'expect(locator).toBeVisible()',
@@ -2869,7 +2890,7 @@ export const FAILURE_STORIES = [
         'Users table paginates 25 rows per page',
         'tests/admin/users.spec.ts',
         lineOf(USERS_SPEC, "await expect(page.getByRole('row')).toHaveCount(26);"),
-        44,
+        callColumn(USERS_SPEC, "await expect(page.getByRole('row')).toHaveCount(26);", 'toHaveCount'),
         (frames) =>
           buildWebAssertionError({
             matcher: 'expect(locator).toHaveCount(expected)',
@@ -3353,17 +3374,8 @@ export const DEMO_PROJECTS = [
       'tests/checkout/cart.spec.ts': { suitePath: ['Cart'], mode: 'serial', annotations: [] },
       'tests/checkout/address.spec.ts': { suitePath: ['Address'], mode: 'default', annotations: [] },
     },
+    // Every run runs each of these Playwright projects, in this order: the config lists Chromium last.
     browsers: [
-      {
-        projectName: 'Chromium',
-        browserName: 'chromium',
-        channel: null,
-        viewport: { width: 1280, height: 720 },
-        ...DESKTOP,
-        locale: 'en-US',
-        timezoneId: 'America/New_York',
-        colorScheme: 'light',
-      },
       {
         projectName: 'Firefox',
         browserName: 'firefox',
@@ -3384,9 +3396,17 @@ export const DEMO_PROJECTS = [
         timezoneId: 'America/New_York',
         colorScheme: 'light',
       },
+      {
+        projectName: 'Chromium',
+        browserName: 'chromium',
+        channel: null,
+        viewport: { width: 1280, height: 720 },
+        ...DESKTOP,
+        locale: 'en-US',
+        timezoneId: 'America/New_York',
+        colorScheme: 'light',
+      },
     ],
-    /** Which browser config each run uses, cycled by run index (newest first). */
-    browserRotation: [0, 0, 1, 0, 2, 0, 1, 0],
     // A passing test's console: `{path}` stands for each page it opens, and an entry with `pages` is logged on those only.
     consolePassing: [
       {
@@ -3498,7 +3518,6 @@ export const DEMO_PROJECTS = [
       // API tests run in a browserless Playwright project — no page, no viewport.
       { projectName: 'API', browserName: 'chromium', channel: null, viewport: null },
     ],
-    browserRotation: [0],
     consolePassing: null,
     webVitals: false,
     pageState: null,
@@ -3566,7 +3585,6 @@ export const DEMO_PROJECTS = [
         reducedMotion: 'reduce',
       },
     ],
-    browserRotation: [0],
     consolePassing: [
       {
         type: 'warning',
@@ -3639,7 +3657,6 @@ export const DEMO_PROJECTS = [
           'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
       },
     ],
-    browserRotation: [0],
     consolePassing: null,
     webVitals: true,
     pageState: {
@@ -3728,7 +3745,7 @@ export const DEMO_PROJECTS = [
       'tests/admin/login.spec.ts': { suitePath: ['Login'], mode: 'default', annotations: [] },
       'tests/admin/users.spec.ts': { suitePath: ['Users'], mode: 'default', annotations: [] },
       'tests/admin/reports.spec.ts': { suitePath: ['Reports'], mode: 'default', annotations: [] },
-      'tests/admin/settings.spec.ts': { suitePath: ['Settings'], mode: 'serial', annotations: [] },
+      'tests/admin/settings.spec.ts': { suitePath: ['Settings'], mode: 'parallel', annotations: [] },
     },
     browsers: [
       {
@@ -3761,9 +3778,9 @@ export const DEMO_PROJECTS = [
         timezoneId: 'UTC',
         colorScheme: 'light',
       },
-      // Same project name as config 0 — the dark-scheme rollout that breaks S9.
-      // Environment-diff pins its baseline by browser_name, so pass (light) and
-      // fail (dark) rows compare against each other.
+      // The Chromium project after the dark-scheme rollout that breaks the CSV export (`rollout`): the same project
+      // name, so the environment diff, which pins its baseline by browser_name, compares its dark failures with the
+      // light passes before it.
       {
         projectName: 'Chromium',
         browserName: 'chromium',
@@ -3775,7 +3792,8 @@ export const DEMO_PROJECTS = [
         colorScheme: 'dark',
       },
     ],
-    browserRotation: [3, 3, 1, 2, 0, 1, 0, 2, 0, 0],
+    /** The newest runs run the dark Chromium project (config 3) in place of the light one (config 0). */
+    rollout: { browser: 3, replaces: 0, newestRuns: 12 },
     network: [
       {
         method: 'GET',

@@ -24,11 +24,8 @@ export const DEMO_RUNS = Object.freeze({
   checkoutLatest: 112,
   /** A failed run of e2e-checkout: failures grouped by cluster, the commits it brought, its timeline. */
   checkoutFailing: 99,
-  /**
-   * A failed run of e2e-checkout whose Changes tab compares tests: its baseline ran the same browser project, and it
-   * shows the Apple Pay failure as new, slower and faster tests, and the commits landed since.
-   */
-  checkoutChanges: 86,
+  /** A failed run of e2e-checkout whose Changes tab shows the Apple Pay failure as new, and the commits landed since. */
+  checkoutChanges: 70,
   /** An interrupted run of e2e-checkout, with errors Playwright reported outside its tests. */
   checkoutInterrupted: 88,
   /** A run of e2e-checkout whose tests lost tags past the limit. */
@@ -41,7 +38,7 @@ export const DEMO_RUNS = Object.freeze({
   apiLoginAndOrders: 63,
   /** The latest run of web-dashboard: a resource report that names leaks. */
   dashboardLeaks: 111,
-  /** A failed run of web-dashboard whose Changes tab compares tests against a baseline of the same browser project. */
+  /** A failed run of web-dashboard whose Changes tab shows the users table failure as new. */
   dashboardChanges: 75,
   /** A run of web-dashboard whose server coverage lost part of the run to a backend restart. */
   dashboardCoverageRestart: 75,
@@ -68,61 +65,61 @@ export const DEMO_RUNS = Object.freeze({
 /** Executions (`test_runs_cases` rows), by what their page shows. */
 export const DEMO_EXECUTIONS = Object.freeze({
   /** The latest failure of the checkout Pay timeout, in the latest run, with the story's screenshot, trace and video. */
-  payTimeoutLatest: 1159,
+  payTimeoutLatest: 2221,
   /** A failure of the checkout Pay timeout in an earlier run: a new regression its test failed again after. */
-  payTimeoutEarlier: 923,
+  payTimeoutEarlier: 1796,
   /** A failure first seen in the latest checkout run, whose cluster opened there. */
-  cartNewFailure: 1164,
+  cartNewFailure: 2226,
   /** A test that did not run, in the latest checkout run. */
-  cartDidNotRun: 1165,
+  cartDidNotRun: 2227,
   /** A passing execution, in the latest checkout run. */
-  addressPassing: 1170,
+  addressPassing: 2232,
   /** The checkout Pay timeout in `DEMO_RUNS.checkoutFailing`. */
-  payTimeoutFailingRun: 1063,
+  payTimeoutFailingRun: 2051,
   /** "should apply discount code" passing on retry, a flake the Flake Lab reproduced. */
-  discountPassedOnRetry: 1071,
+  discountPassedOnRetry: 2047,
   /** The Apple Pay failure of the renamed email field. */
-  applePayEmailRenamed: 1161,
+  applePayEmailRenamed: 2223,
   /** A passing checkout with its locators. */
-  creditCardPassing: 475,
+  creditCardPassing: 932,
   /** A passing cart test with its screenshot. */
-  cartTotalPassing: 484,
+  cartTotalPassing: 941,
   /** The api-integration login answering 500. */
-  apiLogin500: 684,
+  apiLogin500: 1328,
   /** The api-integration order status update failure. */
-  apiOrderStatus: 693,
+  apiOrderStatus: 1337,
   /** GET /auth/me failing behind the api-integration login answering 500. */
-  apiAuthMe: 843,
+  apiAuthMe: 1622,
   /** The ui-components modal that never opens, with suspect lines. */
-  modalNeverOpens: 950,
+  modalNeverOpens: 1826,
   /** A ui-components modal failure on a CSS locator no element of the page relates to. */
-  modalCssLocator: 951,
+  modalCssLocator: 1827,
   /** The ui-components strict mode violation on the primary button. */
-  buttonStrictMode: 895,
+  buttonStrictMode: 1724,
   /** The mobile-safari back gesture timing out on its page load. */
-  mobileBackGesture: 906,
+  mobileBackGesture: 1735,
   /** The mobile-safari keyboard failure, which leads with a medium clue. */
-  mobileKeyboard: 1104,
+  mobileKeyboard: 2092,
   /** The mobile-safari date picker failure. */
-  mobileDatePicker: 1105,
+  mobileDatePicker: 2093,
   /** The web-dashboard CSV export failure. */
-  dashboardCsvExport: 525,
+  dashboardCsvExport: 982,
   /** A passing web-dashboard sign-in, with its source. */
-  ssoPassing: 715,
+  ssoPassing: 1359,
   /** The web-dashboard users table showing the wrong page size, with server coverage. */
-  usersTablePageSize: 820,
+  usersTablePageSize: 1576,
   /** "invites a user by email" passing in the same run, with server coverage by line. */
-  inviteUserPassing: 821,
+  inviteUserPassing: 1577,
   /** "toggles dark mode" that did not run: the run hit its max failures. */
-  darkModeDidNotRun: 761,
+  darkModeDidNotRun: 1469,
   /** "toggles dark mode" passing on retry. */
-  darkModePassedOnRetry: 1116,
+  darkModePassedOnRetry: 2104,
   /** The failed attempt of "toggles dark mode", with its source. */
-  darkModeFailedAttempt: 1117,
+  darkModeFailedAttempt: 2125,
   /** The test of `DEMO_RUNS.editorPaused`, paused at two breakpoints, then failed. */
-  editorPausedCartTotal: 1123,
+  editorPausedCartTotal: 2141,
   /** "should remove item from cart" skipped. */
-  cartRemoveSkipped: 1124,
+  cartRemoveSkipped: 2142,
 });
 
 /** Failure clusters, by the key of their story in `failure-stories.mjs`. */

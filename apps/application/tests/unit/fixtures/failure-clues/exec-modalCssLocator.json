@@ -1,11 +1,11 @@
 {
   "execution": {
-    "id": 951,
+    "id": 1827,
     "testCaseId": 31,
     "status": "failed",
-    "duration": 9718,
+    "duration": 12868,
     "browserName": "Chromium",
-    "startedAt": 1796108571135,
+    "startedAt": 1796626750790,
     "locks": [],
     "shardIndex": null
   },
@@ -35,14 +35,14 @@
     "isLocatorResolutionFailure": true
   },
   "timeline": {
-    "origin": 1796108571135,
-    "end": 1796108580853,
+    "origin": 1796626750790,
+    "end": 1796626763658,
     "testStart": 0,
-    "failureAt": 9468,
+    "failureAt": 12618,
     "failedStep": {
-      "index": 3,
+      "index": 2,
       "label": "Wait for selector locator('.modal.is-open')",
-      "at": 4468,
+      "at": 7618,
       "duration": 5000,
       "paused": 0
     },
@@ -52,61 +52,63 @@
           "id": "step-0",
           "lane": "steps",
           "at": 0,
-          "duration": 1176,
-          "label": "Open component page",
+          "duration": 4285,
+          "label": "Navigate /components/modal?content=long",
           "status": "passed",
           "kind": "step",
           "ref": {
             "section": "steps",
             "index": 0
           },
-          "origin": null,
+          "origin": {
+            "file": "tests/ui/modal.spec.ts",
+            "line": 13,
+            "function": null,
+            "chain": []
+          },
           "group": null,
+          "subtitle": "/components/modal?content=long",
+          "params": {
+            "url": "https://integration.design.example.com/components/modal?content=long"
+          },
           "category": "navigation"
         },
         {
           "id": "step-1",
           "lane": "steps",
-          "at": 1176,
-          "duration": 1881,
-          "label": "Interact with component",
+          "at": 4285,
+          "duration": 3333,
+          "label": "Click getByRole('button', { name: 'Open modal' })",
           "status": "passed",
           "kind": "step",
           "ref": {
             "section": "steps",
             "index": 1
           },
-          "origin": null,
+          "origin": {
+            "file": "tests/ui/modal.spec.ts",
+            "line": 14,
+            "function": null,
+            "chain": []
+          },
           "group": null,
+          "subtitle": "getByRole('button', { name: 'Open modal' })",
+          "params": {
+            "locator": "getByRole('button', { name: 'Open modal' })"
+          },
           "category": "action"
         },
         {
           "id": "step-2",
           "lane": "steps",
-          "at": 3057,
-          "duration": 1411,
-          "label": "Assert rendered state",
-          "status": "passed",
-          "kind": "step",
-          "ref": {
-            "section": "steps",
-            "index": 2
-          },
-          "origin": null,
-          "group": null,
-          "category": "assertion"
-        },
-        {
-          "id": "step-3",
-          "lane": "steps",
-          "at": 4468,
+          "at": 7618,
           "duration": 5000,
           "label": "Wait for selector locator('.modal.is-open')",
           "status": "failed",
           "kind": "step",
           "ref": {
             "section": "steps",
-            "index": 3
+            "index": 2
           },
           "origin": {
             "file": "tests/ui/modal.spec.ts",
@@ -127,7 +129,7 @@
         {
           "id": "console-0",
           "lane": "console",
-          "at": 4218,
+          "at": 7368,
           "label": "TypeError: Cannot read properties of undefined (reading 'activate')",
           "status": "pageerror",
           "kind": "console",
@@ -141,9 +143,9 @@
         {
           "id": "network-0",
           "lane": "network",
-          "at": 120,
-          "duration": 50,
-          "label": "GET https://design.example.com/components/button",
+          "at": 15,
+          "duration": 144,
+          "label": "GET https://integration.design.example.com/components/modal?content=long",
           "status": "200",
           "kind": "network",
           "ref": {
@@ -154,52 +156,28 @@
         {
           "id": "network-1",
           "lane": "network",
-          "at": 205,
-          "duration": 20,
-          "label": "GET https://design.example.com/assets/tokens-D2mXq.css",
+          "at": 194,
+          "duration": 176,
+          "label": "GET https://integration.design.example.com/api/content/long-article",
           "status": "200",
           "kind": "network",
           "ref": {
             "section": "networkRequests",
             "index": 1
           }
-        },
-        {
-          "id": "network-2",
-          "lane": "network",
-          "at": 260,
-          "duration": 58,
-          "label": "GET https://design.example.com/assets/components-Bq7Yz.js",
-          "status": "200",
-          "kind": "network",
-          "ref": {
-            "section": "networkRequests",
-            "index": 2
-          }
-        },
-        {
-          "id": "network-3",
-          "lane": "network",
-          "at": 353,
-          "duration": 41,
-          "label": "GET https://design.example.com/fonts/Inter-Variable.woff2",
-          "status": "200",
-          "kind": "network",
-          "ref": {
-            "section": "networkRequests",
-            "index": 3
-          }
         }
       ],
       "backend": [],
-      "dialogs": []
+      "dialogs": [],
+      "pages": [],
+      "output": []
     },
     "pauses": [],
     "unplaced": [],
     "estimated": false,
     "window": {
       "start": 0,
-      "end": 9718
+      "end": 12868
     }
   },
   "healing": {
@@ -228,7 +206,7 @@
   "ariaSnapshot": "- document:\n  - main:\n    - heading \"Modal\"\n    - button \"Open modal\"",
   "ariaSnapshotJson": null,
   "appState": {
-    "url": "https://design.example.com/components/button",
+    "url": "https://integration.design.example.com/components/modal?content=long",
     "hash": null,
     "historyState": null,
     "localStorage": [
@@ -243,9 +221,9 @@
   "environmentDiff": {
     "status": "ok",
     "baseline": {
-      "runId": 106,
-      "executionId": 1113,
-      "startTime": 1796251481000,
+      "runId": 109,
+      "executionId": 2147,
+      "startTime": 1796769653000,
       "environment": "integration"
     },
     "baselineNote": null,
@@ -278,38 +256,22 @@
   "networkRequests": [
     {
       "method": "GET",
-      "url": "https://design.example.com/components/button",
+      "url": "https://integration.design.example.com/components/modal?content=long",
       "status": 200,
-      "duration": 50,
-      "startTime": 1796108571255,
+      "duration": 144,
+      "startTime": 1796626750805,
       "failure": null,
+      "fulfilled": null,
       "serverLogs": null
     },
     {
       "method": "GET",
-      "url": "https://design.example.com/assets/tokens-D2mXq.css",
+      "url": "https://integration.design.example.com/api/content/long-article",
       "status": 200,
-      "duration": 20,
-      "startTime": 1796108571340,
+      "duration": 176,
+      "startTime": 1796626750984,
       "failure": null,
-      "serverLogs": null
-    },
-    {
-      "method": "GET",
-      "url": "https://design.example.com/assets/components-Bq7Yz.js",
-      "status": 200,
-      "duration": 58,
-      "startTime": 1796108571395,
-      "failure": null,
-      "serverLogs": null
-    },
-    {
-      "method": "GET",
-      "url": "https://design.example.com/fonts/Inter-Variable.woff2",
-      "status": 200,
-      "duration": 41,
-      "startTime": 1796108571488,
-      "failure": null,
+      "fulfilled": null,
       "serverLogs": null
     }
   ],
@@ -317,8 +279,8 @@
     {
       "type": "pageerror",
       "text": "TypeError: Cannot read properties of undefined (reading 'activate')",
-      "timestamp": 1796108575353,
-      "location": "https://design.example.com/assets/modal-C7hQx2.js:1:1380"
+      "timestamp": 1796626758158,
+      "location": "https://integration.design.example.com/assets/modal-C7hQx2.js:1:1380"
     }
   ],
   "dialogs": null,
@@ -330,59 +292,20 @@
   ],
   "workerExecutions": [
     {
-      "id": 947,
-      "testCaseId": 27,
-      "title": "Button primary variant renders correctly",
-      "status": "passed",
-      "startedAt": 1796108562958
-    },
-    {
-      "id": 951,
+      "id": 1827,
       "testCaseId": 31,
       "title": "Modal with large content scrolls correctly",
       "status": "failed",
-      "startedAt": 1796108571135
-    },
-    {
-      "id": 955,
-      "testCaseId": 35,
-      "title": "Table pagination works correctly",
-      "status": "passed",
-      "startedAt": 1796108581053
+      "startedAt": 1796626750790
     }
   ],
   "lockHolders": [],
   "cluster": {
-    "fixCommit": "3a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d",
-    "fixLandedRunId": 91,
+    "fixCommit": "7a8b9c0d1e2f30415263748596a7b8c9d0e1f2a3",
+    "fixLandedRunId": 90,
     "fixVerification": "stopped-failing"
   },
   "timeout": 20000,
   "slowRequestMs": null,
-  "flakeSuspects": [
-    {
-      "id": "alongside:36",
-      "kind": "alongside",
-      "label": "Table search filters results alongside",
-      "sentence": "Table search filters results was running in 3 of 3 failures and 3 of 9 passes.",
-      "counts": {
-        "failuresWith": 3,
-        "failures": 3,
-        "passesWith": 3,
-        "passes": 9
-      },
-      "condition": {
-        "kind": "alongside",
-        "testCaseId": 36,
-        "title": "Table search filters results"
-      },
-      "conditionLabel": "run together",
-      "testCaseId": 36,
-      "title": "Table search filters results",
-      "sharedRoutes": [],
-      "approximate": false,
-      "lift": 2.2,
-      "executionIds": [594, 425, 377]
-    }
-  ]
+  "flakeSuspects": []
 }

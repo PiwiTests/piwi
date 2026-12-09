@@ -153,11 +153,11 @@ export const FR_COPY = {
         },
         leaks: {
           title: 'Les fuites entre les tests',
-          body: '**Findings** liste ce que les tests ont laissé ouvert au-delà de leur portée, avec la ligne qui l’a ouvert. Ici, la fixture loggedInContext laisse un contexte de navigateur ouvert dans les 10 tests, jusqu’à l’arrêt du worker.',
+          body: '**Findings** liste ce que les tests ont laissé ouvert au-delà de leur portée, avec la ligne qui l’a ouvert. Ici, la fixture loggedInContext laisse un contexte de navigateur ouvert dans les 30 tests, jusqu’à l’arrêt du worker.',
         },
         incident: {
           title: 'Quand c’est le staging qui tombe, pas les tests',
-          body: 'Six des sept tests exécutés ont échoué en se connectant au staging, donc Piwi a marqué le run comme incident d’environnement. Les scores d’instabilité, les références, la vérification des correctifs et le contrôle de la CI l’ignorent, et les graphiques de tendance reçoivent un seul repère.',
+          body: '18 des 19 tests exécutés ont échoué en se connectant au staging, donc Piwi a marqué le run comme incident d’environnement. Les scores d’instabilité, les références, la vérification des correctifs et le contrôle de la CI l’ignorent, et les graphiques de tendance reçoivent un seul repère.',
         },
         alerts: {
           title: 'Des alertes là où vous travaillez',

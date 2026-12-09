@@ -192,11 +192,12 @@ describe('committed demo trace', () => {
   test('lists its screencast on the wall clock Playwright names each frame by', () => {
     const result = buildTraceFrames(parsed);
     expect(result.status).toBe('ok');
-    // A trace without a test runner's header started when its browser context opened.
-    expect(result.startEpochMs).toBe(parsed.contexts[0]!.wallTime);
+    // A test runner's trace starts when its test did: the wall time of the runner's header.
+    const header = parsed.contexts.find((c) => c.origin === 'testRunner')!;
+    expect(result.startEpochMs).toBe(header.wallTime);
     expect(result.pages).toHaveLength(1);
     const frames = result.pages[0]!.frames;
-    expect(frames).toHaveLength(9);
+    expect(frames).toHaveLength(7);
     for (const frame of frames) {
       // `page@<id>-<epoch ms>.jpeg`: the clock the frame list reads, give or take the context's rounding.
       const named = Number(/-(\d+)\.jpeg$/.exec(frame.name)![1]);

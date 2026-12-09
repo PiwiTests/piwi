@@ -33,7 +33,7 @@ describe('traceNetworkRequestsFromSnapshots', () => {
     expect(doc!.method).toBe('GET');
     expect(doc!.status).toBe(200);
     expect(doc!.resourceType).toBe('document');
-    expect(doc!.duration).toBe(7); // rounded from 7.328ms
+    expect(doc!.duration).toBe(6); // rounded from 6.002ms
     expect(typeof doc!.startTime).toBe('number');
 
     // The aborted API request the fixtures never capture is recovered from the trace.

@@ -71,9 +71,33 @@ export function demoParisRunner() {
   };
 }
 
+/** The developer's laptop, as it reports itself when a run starts from their editor. */
+export function demoDeveloperMachine() {
+  return {
+    kind: 'runner',
+    v: 1,
+    shardIndex: null,
+    timeZone: 'Europe/Paris',
+    utcOffsetMinutes: 60,
+    tzVariable: null,
+    locale: 'en-US',
+    langVariables: 'LANG=en_US.UTF-8',
+    os: 'darwin 24.6 · macOS 15.6',
+    arch: 'arm64',
+    nodeVersion: 'v24.11.0',
+    icuVersion: '77.1',
+    ciImage: null,
+    container: null,
+    cpuModel: 'Apple M3 Pro',
+    cores: 12,
+    memoryBytes: 36 * 1024 ** 3,
+    hostname: 'robin-mbp',
+  };
+}
+
 /**
  * A project's page, as the capture fixtures read it.
- * @param {{ project?: string, browserName?: string | null, shardIndex?: number | null, timeZone?: string, locale?: string }} [options]
+ * @param {{ project?: string, browserName?: string | null, shardIndex?: number | null, timeZone?: string, locale?: string, colorScheme?: string, headless?: boolean }} [options]
  */
 export function demoBrowser({
   project = 'chromium',
@@ -81,6 +105,8 @@ export function demoBrowser({
   shardIndex = null,
   timeZone = 'UTC',
   locale = 'en-US',
+  colorScheme = 'light',
+  headless = true,
 } = {}) {
   const french = locale.startsWith('fr');
   const engine = browserName && browserName in DEMO_BROWSER_VERSIONS ? browserName : 'chromium';
@@ -101,12 +127,12 @@ export function demoBrowser({
     locale,
     languages: french ? 'fr-FR, fr' : 'en-US',
     formatSample: FORMAT_SAMPLES[`${locale}|${timeZone}`] ?? null,
-    prefersColorScheme: 'light',
+    prefersColorScheme: colorScheme,
     prefersReducedMotion: 'no-preference',
     screen: '1280×720',
     devicePixelRatio: 1,
-    userAgent: userAgents[engine],
-    headless: true,
+    userAgent: headless ? userAgents[engine] : userAgents[engine].replace('HeadlessChrome/', 'Chrome/'),
+    headless,
   };
 }
 

@@ -767,7 +767,7 @@ async function checkDemoLiveView(browser, watch) {
     );
     await panel.getByTestId('live-inspect-section').getByRole('button', { name: 'Inspect' }).click();
     const frame = panel.getByTestId('live-inspect-frame').locator('iframe').contentFrame();
-    const pay = frame.locator('#pay[disabled]');
+    const pay = frame.locator('[data-testid="checkout-pay"][disabled]');
     check(
       await pay.waitFor({ timeout: 20000 }).then(
         () => true,
@@ -1337,18 +1337,18 @@ async function checkDemoFlows(page) {
   const selectedAction = page.getByRole('treeitem', { selected: true });
   await selectedAction.waitFor({ timeout: 60000 }).catch(() => {});
   check(
-    (await selectedAction.textContent().catch(() => ''))?.includes('Confirming total') === true,
+    (await selectedAction.textContent().catch(() => ''))?.includes("name: 'Pay' }") === true,
     'the trace view opens on the action that failed the test',
   );
   check(
     await page
       .locator('[data-shot="trace-action-page"] iframe')
       .contentFrame()
-      .getByRole('button', { name: 'Confirming total' })
+      .getByRole('button', { name: 'Pay now' })
       .waitFor({ timeout: 60000 })
       .then(() => true)
       .catch(() => false),
-    'the trace view shows the page after that action, built from the trace',
+    'the trace view shows the page at that action, built from the trace',
   );
 
   // The Locator tab looks for the action's own locator in that inline page, with the engine its document carries.
