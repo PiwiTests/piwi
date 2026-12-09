@@ -6,6 +6,7 @@ the job and reads the files' lengths back.
 """
 
 import json
+import os
 import sys
 import wave
 
@@ -17,8 +18,11 @@ kokoro = Kokoro(job["model"], job["voices"])
 for line in job["lines"]:
     samples, rate = kokoro.create(line["text"], voice=job["voice"], speed=job["speed"], lang=job["lang"])
     pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
-    with wave.open(line["file"], "wb") as out:
+    # Written beside its file, then moved in: a reading stopped halfway leaves no file that reads as done.
+    part = line["file"] + ".part"
+    with wave.open(part, "wb") as out:
         out.setnchannels(1)
         out.setsampwidth(2)
         out.setframerate(rate)
         out.writeframes(pcm.tobytes())
+    os.replace(part, line["file"])

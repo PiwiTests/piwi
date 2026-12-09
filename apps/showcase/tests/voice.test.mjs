@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, test } from 'node:test';
 import { cueSheet, lineMs, scheduleLines, spokenMs } from '../lib/timeline.mjs';
-import { LOUDNESS, VOICE, mixArguments, readingFile, wavMs } from '../lib/voice.mjs';
+import { LOUDNESS, VOICE, mixArguments, readLines, readingFile, wavMs } from '../lib/voice.mjs';
 
 /** A WAV file of `ms` of silence, 16-bit mono at `rate`, its chunks in `order`. */
 function wav(ms, { rate = 22_050, order = ['fmt ', 'data'], extra = false } = {}) {
@@ -86,6 +89,32 @@ describe('the readings', () => {
     assert.match(graph, /atrim=0:10\.000/);
     assert.match(graph, new RegExp(`loudnorm=I=${LOUDNESS.lufs}:TP=${LOUDNESS.peak}`));
     assert.match(graph, /\[voice\]$/);
+  });
+});
+
+describe('the reader', () => {
+  const files = { model: 'model.onnx', voices: 'voices.bin' };
+
+  test('names a Python that is not there', async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    await assert.rejects(
+      readLines(['A line.'], { files, dir, python: path.join(dir, 'no-python') }),
+      /no-python was not found: set SHOWCASE_PYTHON/,
+    );
+  });
+
+  test('ends a reading the signal aborts, at once', { skip: process.platform === 'win32' }, async (t) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    // A reader that never ends.
+    const python = path.join(dir, 'python');
+    fs.writeFileSync(python, '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    const stop = new AbortController();
+    const started = Date.now();
+    setTimeout(() => stop.abort('SIGINT'), 200);
+    await assert.rejects(readLines(['A line.'], { files, dir, python, signal: stop.signal }), { name: 'AbortError' });
+    assert.ok(Date.now() - started < 5000, `ended after ${Date.now() - started} ms`);
   });
 });
 

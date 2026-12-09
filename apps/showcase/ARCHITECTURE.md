@@ -178,8 +178,10 @@ Apache-2.0), a local neural voice, with `am_michael`, a young US man's, at its o
 the kokoro-onnx project releases, downloaded once into `~/.cache/piwi-showcase/voices` (`SHOWCASE_VOICE_CACHE`) and
 checked by their SHA-256. `lib/voice.py` reads the lines in one run of a Python with kokoro-onnx (`SHOWCASE_PYTHON`,
 else `python3`), the model loaded once. Each reading is a WAV in `results/voice/`, named by a hash of the voice, its
-model, its speed and the line, its length read from its header (`wavMs`); a beat holds for those lengths. Reading the
-whole story takes under a minute on four cores, and the lines last about as long as their reading time estimates.
+model, its speed and the line, written whole or not at all, its length read from its header (`wavMs`); a beat holds
+for those lengths. Reading the whole story takes under a minute on four cores, and the lines last about as long as
+their reading time estimates. A download takes 10 minutes at most and the reading 15 (`VOICE_TIMEOUT`), and a signal
+meanwhile ends them and the process, with the signal's code.
 
 ## The cut
 

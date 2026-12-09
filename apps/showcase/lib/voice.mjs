@@ -1,6 +1,6 @@
 // The voice: each line of the story read by Kokoro, a local neural voice, before the take (lines first), so that a beat
 // holds as long as its lines are spoken; and the voice track the cut mixes from those readings, each at its cue.
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -26,6 +26,32 @@ export const VOICE = {
   },
 };
 
+/** The longest the download of one of the voice's files, and Kokoro's reading of the lines, may take, in ms. */
+export const VOICE_TIMEOUT = { download: 10 * 60_000, reading: 15 * 60_000 };
+
+/**
+ * Runs `command` with `args`, `input` on its stdin, ended after `timeout` ms or once `signal` aborts: resolves once it
+ * exits with 0, else rejects with what it wrote to stderr (`stderr`), its `code` (`ENOENT` when it is not found) and
+ * whether it `timedOut`.
+ */
+function run(command, args, { input = '', timeout, signal = null }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'pipe'], timeout, ...(signal && { signal }) });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+    child.on('error', (error) => reject(Object.assign(error, { stderr })));
+    child.on('close', (code, killed) => {
+      if (code === 0) return resolve();
+      const error = new Error(stderr.trim().split('\n').at(-1) || `${command} exited with ${code ?? killed}`);
+      reject(Object.assign(error, { stderr, code, timedOut: killed !== null && !signal?.aborted }));
+    });
+  });
+}
+
 /** The voice track's loudness for the web, in LUFS, and its true peak's ceiling, in dBTP. */
 export const LOUDNESS = { lufs: -16, peak: -1.5 };
 
@@ -38,9 +64,9 @@ const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).dige
 
 /**
  * The voice's files in `dir` (`{ model, voices }`, their paths), downloaded there once (with curl, which follows the
- * machine's proxy) and checked.
+ * machine's proxy), each within `VOICE_TIMEOUT.download` or until `signal` aborts, and checked.
  */
-export function ensureVoice(dir = voiceCache(), say = () => {}) {
+export async function ensureVoice(dir = voiceCache(), { say = () => {}, signal = null } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const paths = {};
   for (const [key, { name, sha256: sum }] of Object.entries(VOICE.files)) {
@@ -48,7 +74,16 @@ export function ensureVoice(dir = voiceCache(), say = () => {}) {
     paths[key] = file;
     if (fs.existsSync(file) && sha256(file) === sum) continue;
     say(`the voice's ${name}, downloaded once into ${dir}`);
-    execFileSync('curl', ['-fsSL', '--retry', '3', '-o', file, VOICE.base + name], { stdio: 'inherit' });
+    const seconds = String(VOICE_TIMEOUT.download / 1000);
+    try {
+      await run('curl', ['-fsSL', '--retry', '3', '--max-time', seconds, '-o', file, VOICE.base + name], {
+        timeout: VOICE_TIMEOUT.download + 10_000,
+        signal,
+      });
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      throw new Error(`the voice's ${name} could not be downloaded: ${error.message}`);
+    }
     if (sha256(file) !== sum) {
       fs.rmSync(file);
       throw new Error(`the voice's ${name} is not the file expected: its SHA-256 differs`);
@@ -89,10 +124,13 @@ export function readingFile(text, voice = VOICE) {
 
 /**
  * Each of `texts` read by the voice (`files`, from `ensureVoice`) into a WAV in `dir`, once per text, by Kokoro's
- * Python package (`SHOWCASE_PYTHON`, else `python3`) in one run: resolves with each text's `file` (in `dir`) and its
- * length, `ms`.
+ * Python package (`SHOWCASE_PYTHON`, else `python3`) in one run, within `VOICE_TIMEOUT.reading` or until `signal`
+ * aborts: resolves with each text's `file` (in `dir`) and its length, `ms`.
  */
-export function readLines(texts, { files, dir, python = process.env.SHOWCASE_PYTHON ?? 'python3', say = () => {} }) {
+export async function readLines(
+  texts,
+  { files, dir, python = process.env.SHOWCASE_PYTHON ?? 'python3', say = () => {}, signal = null },
+) {
   fs.mkdirSync(dir, { recursive: true });
   const unique = [...new Set(texts)];
   const missing = unique.filter((text) => !fs.existsSync(path.join(dir, readingFile(text))));
@@ -107,15 +145,18 @@ export function readLines(texts, { files, dir, python = process.env.SHOWCASE_PYT
       lines: missing.map((text) => ({ text, file: path.join(dir, readingFile(text)) })),
     };
     try {
-      execFileSync(python, ['-I', READER], { input: JSON.stringify(job), stdio: ['pipe', 'ignore', 'pipe'] });
+      await run(python, ['-I', READER], { input: JSON.stringify(job), timeout: VOICE_TIMEOUT.reading, signal });
     } catch (error) {
+      if (signal?.aborted) throw error;
       const stderr = String(error.stderr ?? '');
       const why =
         error.code === 'ENOENT'
           ? `${python} was not found: set SHOWCASE_PYTHON to a Python with kokoro-onnx`
           : /No module named 'kokoro_onnx'/.test(stderr)
             ? `${python} has no kokoro-onnx: pip install kokoro-onnx, or set SHOWCASE_PYTHON`
-            : stderr.trim().split('\n').at(-1);
+            : error.timedOut
+              ? `Kokoro read for more than ${VOICE_TIMEOUT.reading / 60_000} minutes`
+              : error.message;
       throw new Error(`the voice could not read the lines: ${why}`);
     }
   }

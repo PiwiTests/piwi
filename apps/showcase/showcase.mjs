@@ -149,15 +149,33 @@ for (const name of Object.keys(process.env)) {
 if (mode === 'film') needTools();
 results(out);
 
-// The voice reads every line before the take, so that each beat holds as long as its lines are spoken.
+// The voice reads every line before the take, so that each beat holds as long as its lines are spoken. A signal
+// meanwhile ends its download or its reading, then the process, with the signal's code.
 let voice = null;
 if (mode === 'film' && args.includes('--voice')) {
   const { VOICE, ensureVoice, readLines } = await import('./lib/voice.mjs');
   say('Reading the lines with the voice');
-  const files = ensureVoice(undefined, (step) => say(`  ${step}`));
-  const texts = STORY.flatMap((b) => b.lines.en.map(lineText));
-  const readings = readLines(texts, { files, dir: path.join(out, 'voice'), say: (step) => say(`  ${step}`) });
-  voice = { name: `kokoro ${VOICE.name}`, dir: 'voice', readings };
+  const stop = new AbortController();
+  const stopVoice = (signal) => {
+    if (stop.signal.aborted) return;
+    say(`${signal}: ending the voice's reading`);
+    stop.abort(signal);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stopVoice);
+  try {
+    const step = (line) => say(`  ${line}`);
+    const files = await ensureVoice(undefined, { say: step, signal: stop.signal });
+    const texts = STORY.flatMap((b) => b.lines.en.map(lineText));
+    const dir = path.join(out, 'voice');
+    const readings = await readLines(texts, { files, dir, say: step, signal: stop.signal });
+    voice = { name: `kokoro ${VOICE.name}`, dir: 'voice', readings };
+  } catch (error) {
+    if (stop.signal.aborted) process.exit(128 + os.constants.signals[stop.signal.reason]);
+    console.error(error.message);
+    process.exit(1);
+  } finally {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(signal, stopVoice);
+  }
 }
 const logs = path.join(out, 'logs');
 fs.mkdirSync(logs, { recursive: true });
