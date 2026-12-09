@@ -54,6 +54,11 @@ export class Instance {
   async run(id) {
     return this.api(`/api/test-runs/${id}`);
   }
+
+  /** The workers of run `id` that hold a live view stream now, with their pause state. */
+  async liveWorkers(id) {
+    return (await this.api(`/api/test-runs/${id}/live-view/workers`)).workers;
+  }
 }
 
 /** Seeds a database under `dir` and boots the dashboard on it; its output goes to `logFile`. */

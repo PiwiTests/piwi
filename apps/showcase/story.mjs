@@ -8,7 +8,7 @@ import { Agent, codeOf, pageSummary, refOf, runsServer } from './lib/agent.mjs';
 import { parkPointer } from './lib/browser.mjs';
 import { dataUrlBytes, decodeImage, likeness } from './lib/likeness.mjs';
 import { CUE, CUE_WAIT_MS, Cues, WATCHED_TEST } from './lib/cues.mjs';
-import { RUN_VERDICT, laneLogProblems, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
+import { RUN_VERDICT, laneLogProblems, pauseTaken, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
 import { PAGE_OBJECT, SPEC, firstCall, push, read, testLine } from './lib/workspace.mjs';
 
 /** The page object's line the test fails at, and the call on it. */
@@ -558,16 +558,24 @@ export const STORY = [
       await gesture.look('dashboard', pause, () => say('pause', { hold: false }));
       // The test waits before checkout, where the Pause stops it once asked: at the next call, its first. Its page
       // stands still from the cue to Resume, within the lane panel's longest gap (`MAX_FRAME_GAP_MS`): the look comes
-      // before the test stands there, and the cue goes as soon as the Pause is asked.
+      // before the test stands there, and the cue goes as soon as the worker took the Pause.
       await waitFor(() => cues.standing(CUE.pause), `"${WATCHED_TEST}" at its cue ${CUE.pause}`, 60_000);
+      const unpaused = await instance.liveWorkers(live.id);
       await gesture.click('dashboard', pause, { timeout: 30_000 });
-      await panel
-        .getByTestId('live-pause-ask')
-        .filter({ hasText: /^Pause asked/ })
-        .waitFor({ timeout: 30_000 });
+      // The cue goes once the worker took the Pause: its stop waits for the test's next call.
+      await waitFor(
+        async () => pauseTaken(unpaused, await instance.liveWorkers(live.id)),
+        `the worker of "${WATCHED_TEST}" to take the Pause`,
+        30_000,
+      );
       cues.give(CUE.pause);
       const pausedBy = panel.getByTestId('live-paused-by');
-      await pausedBy.waitFor({ timeout: 60_000 });
+      await pausedBy.waitFor({ timeout: 60_000 }).catch(() => {
+        throw new Error(
+          `"${WATCHED_TEST}" took the Pause and left its cue ${CUE.pause}, but no stop showed within 60 s: ` +
+            'most likely its stop was not armed yet as the test went on, and its next call ran unstopped',
+        );
+      });
       state.pausedSaid = (await pausedBy.innerText()).trim();
       state.pausedAt = (await panel.getByTestId('live-paused-panel').innerText()).trim();
       // The test's row in the run's list: the page keeps other copies of it hidden.
