@@ -229,3 +229,55 @@ export async function attachTestBrowser(port, ms = 60_000) {
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
 }
+
+/**
+ * Of a page's viewport corners, as `cornersOf` reads them, the first of the outermost ones whose element holds
+ * nothing there: an element of the page's own (not Piwi's), with no text of its own and nothing to click, such as the
+ * page's main column or its body. Null when no corner is empty.
+ */
+export function emptyCorner(corners) {
+  const empty = corners.filter((corner) => corner.depth >= 0 && corner.own && !corner.text && !corner.control);
+  return empty.reduce((best, corner) => (best && best.depth <= corner.depth ? best : corner), null);
+}
+
+/**
+ * Each viewport corner of `page`, 2 pixels in, top left first, with the element there: how many elements hold it (-1
+ * for none), whether it is the page's own, whether it has text of its own, and whether it or an element holding it
+ * takes a click.
+ */
+function cornersOf(page) {
+  return page.evaluate(() => {
+    const [right, bottom] = [window.innerWidth - 3, window.innerHeight - 3];
+    const points = [
+      [2, 2],
+      [right, 2],
+      [2, bottom],
+      [right, bottom],
+    ];
+    return points.map(([x, y]) => {
+      const element = document.elementFromPoint(x, y);
+      let depth = -1;
+      for (let at = element; at; at = at.parentElement) depth++;
+      return {
+        x,
+        y,
+        depth,
+        own: !element?.closest('[id^="__piwi"]'),
+        text: [...(element?.childNodes ?? [])].some((node) => node.nodeType === 3 && node.textContent.trim()),
+        control: !!element?.closest('a, button, input, select, textarea, label, summary, [role], [tabindex]'),
+      };
+    });
+  });
+}
+
+/**
+ * Parks the pointer of the test's `page` in an empty corner of it (`emptyCorner`), outside any gesture: it rests on
+ * nothing a recorder outlines or the page restyles under it.
+ */
+export async function parkPointer(page) {
+  const corners = await cornersOf(page);
+  const corner = emptyCorner(corners);
+  if (!corner)
+    throw new Error(`no corner of the test's page is empty to park its pointer in: ${JSON.stringify(corners)}`);
+  await page.mouse.move(corner.x, corner.y);
+}

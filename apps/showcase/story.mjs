@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import { beat, expect, waitFor } from './lib/script.mjs';
 import { TILES } from './lib/set.mjs';
 import { Agent, codeOf, pageSummary, refOf, runsServer } from './lib/agent.mjs';
+import { parkPointer } from './lib/browser.mjs';
 import { dataUrlBytes, decodeImage, likeness } from './lib/likeness.mjs';
 import { Cues, CUE_WAIT_MS } from './lib/cues.mjs';
 import { RUN_VERDICT, laneLogProblems, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
@@ -465,8 +466,9 @@ export const STORY = [
       await goToLine(vscode, gesture, FAILING_LINE - 4);
       const box = [page.getByLabel('I accept the terms'), page.getByText('I accept the terms').first()];
       await gesture.look('test-browser', box, () => say('box'));
-      // The pointer off the button the pick left it on: the recorder outlines what it rests on, over the box's label.
-      await page.mouse.move(1, 1);
+      // The pointer off the button the pick left it on, which the recorder would outline over the box's label: parked
+      // in an empty corner of the page, where it outlines nothing and nothing changes on screen.
+      await parkPointer(page);
       await say('record', { hold: false });
       await palette('Piwi: Record at the stop');
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
