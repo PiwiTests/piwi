@@ -22,6 +22,7 @@ import {
 import {
   changeLiveWatch,
   controlCiTest,
+  fetchServerPatterns,
   letGoCiTest,
   openLiveWatch,
   openRunStream,
@@ -64,7 +65,9 @@ describe('the outcome a request’s error stands for', () => {
     expect(healthOutcome(new Error(t('common_apiKeyRejected')))).toBe('unauthorized');
     expect(healthOutcome(new Error(t('common_projectKeyRejected')))).toBe('unauthorized');
     expect(healthOutcome(new Error(t('common_catalogFailed', { status: 401 })))).toBe('unauthorized');
-    expect(healthOutcome(new Error(t('common_instanceStatus', { status: 403 })))).toBe('unauthorized');
+    // A 403 that names no code of the dashboard's: something else at the address answered.
+    expect(healthOutcome(new Error(t('common_instanceStatus', { status: 403 })))).toBe('error');
+    expect(healthOutcome(new Error(t('common_catalogFailed', { status: 403 })))).toBe('error');
     expect(healthOutcome(new Error(t('common_catalogFailed', { status: 500 })))).toBe('error');
     expect(healthOutcome(new Error(t('common_instanceNotPiwi')))).toBe('error');
     expect(healthOutcome('anything')).toBe('error');
@@ -72,6 +75,7 @@ describe('the outcome a request’s error stands for', () => {
 
   it('counts an answer that says the instance works and the key is accepted as ok', () => {
     expect(healthOutcome(new Error(t('common_noLocatorIndex')))).toBe('ok');
+    expect(healthOutcome(new Error(t('common_permissionMissing')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_sendForbidden')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_sendRefused', { error: 'title is required' })))).toBe('ok');
     expect(healthOutcome(new Error(t('options_serverUnsupported')))).toBe('ok');
@@ -246,6 +250,41 @@ describe('the worker’s requests', () => {
     );
     expect(await handleListBugReports(shopTab.tab as chrome.tabs.Tab)).toMatchObject({ ok: true, items: [] });
     expect(local.store[CONNECTION_HEALTH_KEY]).toMatchObject({ outcome: 'ok' });
+  });
+
+  it('read a 403 as the Runs window’s CI requests do, whichever request was answered it', async () => {
+    const answers = {
+      key: () => Response.json({ statusCode: 403, data: { errorCode: 'APP_KEY_ONLY' } }, { status: 403 }),
+      project: () =>
+        Response.json(
+          { statusCode: 403, message: 'No access to this project', data: { errorCode: 'FORBIDDEN' } },
+          { status: 403 },
+        ),
+      other: () => new Response('<h1>Forbidden</h1>', { status: 403 }),
+    };
+    const settings = await getConnectionSettings();
+    const sender = shopTab as chrome.runtime.MessageSender;
+    const requests = [
+      () => handleRefreshCatalog({ projectId: 1, force: true }, sender),
+      () => handleRefreshLocatorIndex({ projectId: 1, force: true }, sender),
+      () => withConnectionHealth(INSTANCE, () => fetchServerPatterns(settings)).catch(() => null),
+      () => withConnectionHealth(INSTANCE, () => letGoCiTest(settings, 7, { watch: 'w1', shard: 1, worker: 0 })),
+    ];
+    for (const [answer, outcome] of [
+      ['key', 'unauthorized'],
+      ['project', 'ok'],
+      ['other', 'error'],
+    ] as const) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => answers[answer]()),
+      );
+      for (const request of requests) {
+        await recordConnectionHealth(INSTANCE, 'unreachable');
+        await request();
+        expect((await getConnectionHealth(INSTANCE))?.outcome).toBe(outcome);
+      }
+    }
   });
 
   it('record what the Runs window’s CI requests were answered, refused key or not', async () => {

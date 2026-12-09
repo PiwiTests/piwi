@@ -737,7 +737,10 @@ that imports `piwi-client.ts` directly. Keep it that way.
   (`fetchBugReportStepShot`). The settings page's other requests show their outcome in their card's status line.
 - `piwi-client.ts` throws sentences, so `healthOutcome` tells the outcomes apart by the catalog's own messages. An
   answer that shows the instance works and the key is accepted (no locator index, a role that cannot send, a refusal
-  it names) is `ok`.
+  it names) is `ok`. A 403 is read as `answerOutcome` reads it (`forbidden`): one that names the key (`APP_KEY_ONLY`)
+  is `common_apiKeyRejected`, `unauthorized`; another of the dashboard's, a permission the key's owner lacks
+  ("Insufficient permissions", "No access to this project"), is `common_permissionMissing` (or the request's own
+  sentence for a role that cannot send or edit), `ok`; one without a code is its status, `error`.
 - A refusal the instance names by its code (`@piwitests/core/refusal`) is said in Piwi Picker's words (`namedRefusal`):
   that it is read-only for now, or that its storage is full and it takes no screenshots. It is read first in a refused
   bug report, replay verdict and URL pattern, so a read-only instance never reads as a duplicate pattern; Connect says

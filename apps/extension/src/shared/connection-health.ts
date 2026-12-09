@@ -65,10 +65,13 @@ function fillsIn(message: string, template: string): boolean {
 
 /**
  * The outcome a request's error stands for. `piwi-client.ts` throws a sentence
- * to show, so the outcome is read from which sentence it is. An answer that
- * says the instance works and the key is accepted (no locator index for the
- * project, a role that cannot send there, an instance older than the URL
- * patterns) counts as `ok`. A request passed on unchanged that reached nothing
+ * to show, so the outcome is read from which sentence it is. A 403 refuses the
+ * key only when it names the key, as `answerOutcome` reads it: `piwi-client.ts`
+ * says so with `common_apiKeyRejected`, and a 403 that names no code with its
+ * status, which counts as `error`. An answer that says the instance works and
+ * the key is accepted (no locator index for the project, a permission the
+ * key's owner lacks, a role that cannot send there, an instance older than the
+ * URL patterns) counts as `ok`. A request passed on unchanged that reached nothing
  * (`fetch`'s `TypeError`, a redirect refused among them) or that the
  * extension gave up waiting on (`TimeoutError`) is `unreachable`.
  */
@@ -82,17 +85,18 @@ export function healthOutcome(error: unknown): HealthOutcome {
   if (message === t('common_instanceNotRunning')) return 'not-running';
   // The desktop app kept as the instance: the program at its address did not prove it holds the token.
   if (message === t('common_desktopNotProven')) return 'unauthorized';
-  const refused = [401, 403].flatMap((status) => [
-    t('common_catalogFailed', { status }),
-    t('common_instanceStatus', { status }),
-    t('common_projectsFailed', { status }),
-    t('common_locatorIndexStatus', { status }),
-  ]);
+  const refused = [
+    t('common_catalogFailed', { status: 401 }),
+    t('common_instanceStatus', { status: 401 }),
+    t('common_projectsFailed', { status: 401 }),
+    t('common_locatorIndexStatus', { status: 401 }),
+  ];
   if ([t('common_apiKeyRejected'), t('common_projectKeyRejected'), ...refused].includes(message)) return 'unauthorized';
   const answered = [
     t('common_instanceReadOnly'),
     t('common_instanceQuotaFiles'),
     t('common_noLocatorIndex'),
+    t('common_permissionMissing'),
     t('common_sendForbidden'),
     t('common_sendTooLarge'),
     t('options_serverUnsupported'),

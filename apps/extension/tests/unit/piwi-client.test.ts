@@ -266,7 +266,7 @@ describe('responses as the dashboard sends them', () => {
   });
 
   test('fetchLocatorIndex explains a rejected key, a missing endpoint and a malformed answer', async () => {
-    answer({ message: 'nope' }, 403);
+    answer({ message: 'nope' }, 401);
     await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow('rejected the API key');
     answer({ message: 'missing' }, 404);
     await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow('no locator index');
@@ -274,6 +274,31 @@ describe('responses as the dashboard sends them', () => {
     await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow('not a locator index');
     answer({ projectId: 1, locators: [{ locator: "getByText('A')" }], tests: [] });
     await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow('not a locator index');
+  });
+
+  test('a 403 refuses the key only when it names the key, and else a permission the key’s owner lacks', async () => {
+    const forbidden = (message: string, errorCode: string) =>
+      answer({ statusCode: 403, message, data: { errorCode } }, 403);
+    forbidden('This key belongs to a connected app and serves only that app’s routes', 'APP_KEY_ONLY');
+    expect(await testConnection(settings)).toEqual({ ok: false, error: t('common_apiKeyRejected') });
+    await expect(fetchProjects(settings)).rejects.toThrow(t('common_apiKeyRejected'));
+    await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_apiKeyRejected'));
+    await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow(t('common_apiKeyRejected'));
+    for (const message of ['Insufficient permissions', 'No access to this project']) {
+      forbidden(message, 'FORBIDDEN');
+      expect(await testConnection(settings)).toEqual({ ok: false, error: t('common_permissionMissing') });
+      await expect(fetchProjects(settings)).rejects.toThrow(t('common_permissionMissing'));
+      await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_permissionMissing'));
+      await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow(t('common_permissionMissing'));
+    }
+    // A 403 with no code of the dashboard's: something else at the address answered.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<h1>Forbidden</h1>', { status: 403 })),
+    );
+    expect(await testConnection(settings)).toEqual({ ok: false, error: t('common_instanceStatus', { status: 403 }) });
+    await expect(fetchCatalog(settings, 1)).rejects.toThrow(t('common_catalogFailed', { status: 403 }));
+    await expect(fetchLocatorIndex(settings, 1)).rejects.toThrow(t('common_locatorIndexStatus', { status: 403 }));
   });
 
   test('an answer that is not JSON, such as a sign-in page, says the instance is not Piwi', async () => {

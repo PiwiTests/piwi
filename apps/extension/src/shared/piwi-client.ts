@@ -12,7 +12,7 @@ import type { EditorPairing, EditorSendPayload } from '@piwitests/core/editor-se
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
-import { notRunning, QUOTA_FILES_CODE, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
+import { APP_KEY_ONLY_CODE, notRunning, QUOTA_FILES_CODE, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { liveUrlOf, parseLiveAnswer, type LiveHub } from '@piwitests/core/run-hub';
 import {
   getInstanceApiKey,
@@ -164,7 +164,7 @@ export async function testConnection(settings: ConnectionSettings, apiKey?: stri
   } catch (err) {
     return { ok: false, error: await unreachableReason(err, url) };
   }
-  if (res.status === 401 || res.status === 403) return { ok: false, error: t('common_apiKeyRejected') };
+  if (res.status === 401) return { ok: false, error: t('common_apiKeyRejected') };
   if (!res.ok) return { ok: false, error: await failedAnswer(res) };
   try {
     await instanceJson(res);
@@ -180,7 +180,11 @@ export async function fetchProjects(settings: ConnectionSettings): Promise<Proje
     headers: await authHeaders(settings),
     signal: timeout(),
   });
-  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_projectsFailed', { status: res.status }));
+  if (!res.ok) {
+    throw new Error(
+      (await forbidden(res)) ?? (await namedRefusal(res)) ?? t('common_projectsFailed', { status: res.status }),
+    );
+  }
   return listItems<ProjectOption>(await instanceJson(res));
 }
 
@@ -354,7 +358,11 @@ export async function fetchCatalog(settings: ConnectionSettings, projectId: numb
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_catalogFailed', { status: res.status }));
+  if (!res.ok) {
+    throw new Error(
+      (await forbidden(res)) ?? (await namedRefusal(res)) ?? t('common_catalogFailed', { status: res.status }),
+    );
+  }
   const body = (await instanceJson(res)) as { testFunctions?: unknown } | null;
   const rows = listItems<{ entry: TestFunctionEntry }>(Array.isArray(body?.testFunctions) ? body.testFunctions : body);
   return rows.map((row) => row?.entry).filter(Boolean);
@@ -390,9 +398,13 @@ export async function fetchLocatorIndex(
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (res.status === 401 || res.status === 403) throw new Error(t('common_projectKeyRejected'));
+  if (res.status === 401) throw new Error(t('common_projectKeyRejected'));
   if (res.status === 404) throw new Error(t('common_noLocatorIndex'));
-  if (!res.ok) throw new Error((await namedRefusal(res)) ?? t('common_locatorIndexStatus', { status: res.status }));
+  if (!res.ok) {
+    throw new Error(
+      (await forbidden(res)) ?? (await namedRefusal(res)) ?? t('common_locatorIndexStatus', { status: res.status }),
+    );
+  }
   const body = (await instanceJson(res)) as LocatorIndex | null;
   const wellFormed =
     !!body &&
@@ -514,7 +526,7 @@ export async function fetchServerPatterns(settings: ConnectionSettings): Promise
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (res.status === 401 || res.status === 403) throw new Error(t('common_apiKeyRejected'));
+  if (res.status === 401) throw new Error(t('common_apiKeyRejected'));
   if (res.status === 404) throw new Error(t('options_serverUnsupported'));
   if (!res.ok) throw new Error(await failedAnswer(res));
   const body = ((await instanceJson(res)) ?? {}) as Partial<ServerPatternsAnswer>;
@@ -551,7 +563,8 @@ export async function addServerPattern(
   }
   if (res.ok) return;
   if (res.status === 401) throw new Error(t('common_apiKeyRejected'));
-  if (res.status === 403) throw new Error(t('options_addForbidden'));
+  const denied = await forbidden(res, t('options_addForbidden'));
+  if (denied) throw new Error(denied);
   if (res.status === 409) throw new Error((await namedRefusal(res)) ?? t('options_addDuplicate'));
   if (res.status === 400) throw new Error(t('options_addInvalid'));
   throw new Error(await failedAnswer(res));
@@ -635,9 +648,27 @@ export async function namedRefusal(res: Response): Promise<string | null> {
   return null;
 }
 
+/**
+ * The sentence for a 403 answer of the dashboard's own, read from the code of its refusal: the key refused when the code
+ * names it (`APP_KEY_ONLY`, a connected app's key, refused on every route but that app's), else `missing`, a permission
+ * the key's owner lacks (`Insufficient permissions`, `No access to this project`), the key accepted. Null for a 403
+ * without a code, from something else at the address, and for any other answer. Reads a copy of the body.
+ */
+async function forbidden(res: Response, missing: string = t('common_permissionMissing')): Promise<string | null> {
+  if (res.status !== 403) return null;
+  const code = refusalCode(
+    await res
+      .clone()
+      .text()
+      .catch(() => ''),
+  );
+  if (code === APP_KEY_ONLY_CODE) return t('common_apiKeyRejected');
+  return code ? missing : null;
+}
+
 /** The sentence for an answer that is not a success: the refusal it names, else its status. */
 async function failedAnswer(res: Response): Promise<string> {
-  return (await namedRefusal(res)) ?? t('common_instanceStatus', { status: res.status });
+  return (await forbidden(res)) ?? (await namedRefusal(res)) ?? t('common_instanceStatus', { status: res.status });
 }
 
 /** Whether the instance refused a connect request because it is read-only for now: an API key still connects. */
@@ -650,7 +681,8 @@ async function refusal(res: Response): Promise<string> {
   const named = await namedRefusal(res);
   if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
-  if (res.status === 403) return t('common_sendForbidden');
+  const denied = await forbidden(res, t('common_sendForbidden'));
+  if (denied) return denied;
   if (res.status === 404) return t('common_bugReportsUnsupported');
   if (res.status === 413) return t('common_sendTooLarge');
   if (res.status === 400) {

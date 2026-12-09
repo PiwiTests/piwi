@@ -123,5 +123,79 @@ export function showPickerChoices(arg: PickerChoicesArg): void {
   doc.addEventListener('keydown', onKey, true);
   g.__piwiChoiceCleanup = cleanup;
   wrap.appendChild(panel);
-  doc.body.appendChild(wrap);
+  // A modal dialog the page opened sits in the top layer and makes the rest of the page inert: Piwi's nodes go at
+  // the end of the topmost one, unless it lays out `position: fixed` children in its own box (a transform, a filter,
+  // containment…), and move as the page opens or closes a dialog, or takes one out of the document with them, to
+  // where the page then lets them take input. Their clicks end at their roots: the page's listeners in the bubble
+  // phase, a dialog's that closes on a click outside it among them, never see one. Kept in sync by hand with the
+  // copies in overlay-element.ts and overlay-anchors.ts: each must stay self-contained, since each is serialized independently.
+  const topModal = (): any => {
+    let modals: any[] = [];
+    try {
+      modals = Array.from(doc.querySelectorAll('dialog:modal'));
+    } catch {
+      modals = [];
+    }
+    if (modals.length < 2) return modals[0] ?? null;
+    // The top layer's order is not the document's. The topmost dialog's backdrop covers the viewport, and a backdrop
+    // hits as its dialog: the dialogs holding what the viewport's middle hits, else those holding what the middle of
+    // their own box hits; the innermost of those.
+    const holding = (x: number, y: number) => {
+      const at = doc.elementFromPoint(x, y);
+      return modals.filter((modal) => !!at && modal.contains(at));
+    };
+    const innermost = (list: any[]) => list.filter((modal) => !list.some((o) => o !== modal && modal.contains(o)));
+    const middle = innermost(holding(g.innerWidth / 2, g.innerHeight / 2));
+    if (middle.length) return middle[middle.length - 1];
+    const own = innermost(
+      modals.filter((modal) => {
+        const r = modal.getBoundingClientRect();
+        return holding(r.left + r.width / 2, r.top + r.height / 2).includes(modal);
+      }),
+    );
+    return own[own.length - 1] ?? modals[modals.length - 1];
+  };
+  const mountParent = (): any => {
+    const modal = topModal();
+    if (!modal) return doc.body;
+    const s = g.getComputedStyle(modal);
+    const holdsFixed =
+      s.transform !== 'none' ||
+      s.perspective !== 'none' ||
+      s.filter !== 'none' ||
+      /\b(paint|layout|strict|content)\b/.test(s.contain) ||
+      /\b(transform|perspective|filter)\b/.test(s.willChange);
+    return holdsFixed ? doc.body : modal;
+  };
+  const mount = (...nodes: any[]) => {
+    const parent = mountParent();
+    for (const node of nodes) {
+      parent.appendChild(node);
+      for (const type of [
+        'click',
+        'dblclick',
+        'auxclick',
+        'contextmenu',
+        'pointerdown',
+        'pointerup',
+        'mousedown',
+        'mouseup',
+      ]) {
+        node.addEventListener(type, (e: any) => e.stopPropagation());
+      }
+    }
+    // A node taken out on its own (its overlay's cleanup) stays out, and once all are, the watch ends.
+    const watch = new g.MutationObserver((records: any[]) => {
+      const kept = nodes.filter((node) => node.parentNode);
+      if (!kept.length) {
+        watch.disconnect();
+        return;
+      }
+      if (!records.some((r) => r.type === 'attributes') && kept.every((node) => node.isConnected)) return;
+      const to = mountParent();
+      for (const node of kept) if (node.parentNode !== to) to.appendChild(node);
+    });
+    watch.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+  };
+  mount(wrap);
 }

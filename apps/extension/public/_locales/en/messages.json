@@ -207,7 +207,7 @@
   },
   "common_apiKeyRejected": {
     "message": "The instance rejected the API key: check it.",
-    "description": "Options: the Piwi instance answered 401 or 403 to the connection test."
+    "description": "The Piwi instance refused the API key: it answered 401, or a 403 that names the key (a connected app’s key)."
   },
   "common_instanceStatus": {
     "message": "The instance answered with an error ($status$).",
@@ -291,7 +291,11 @@
   },
   "common_projectKeyRejected": {
     "message": "The instance rejected the API key for this project.",
-    "description": "Downloading a project’s tested elements was refused (401 or 403)."
+    "description": "Downloading a project’s tested elements was refused with a 401."
+  },
+  "common_permissionMissing": {
+    "message": "The instance accepted the API key, but your account lacks the permission for this.",
+    "description": "The Piwi instance accepted the API key but refused a request (403): the key’s owner lacks a permission, such as access to the project."
   },
   "common_noLocatorIndex": {
     "message": "This Piwi instance has no locator index for the project: update Piwi, or check the project.",

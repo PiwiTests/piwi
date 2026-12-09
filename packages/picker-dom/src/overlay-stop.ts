@@ -13,12 +13,12 @@ export interface StopHighlightArg {
  * over each of `elements` (the first 500) while a test is stopped, in Piwi's own layer of the page, kept on them as the
  * page moves them, and the locator beside the first one shown. The layer is a manual popover in the page's top layer,
  * raised again on each draw, so it shows above a modal dialog or a popover the page opened and in the viewport under a
- * transformed `<html>`; without popovers, and while a panel of Piwi's own pick is open (its locators, its anchors), it
- * is a fixed layer, under that panel and under a modal dialog the page shows. A draw on the same elements leaves the
- * layer as it is,
- * one on others draws it anew, and one on none takes it away. Leaves the page's own elements, and Playwright's
- * highlights, as they are. Draws nothing once `removeStopHighlight` took the same `id` down in this document, as a
- * draw that comes after the stop ended would. Answers how many boxes show. Must stay fully self-contained.
+ * transformed `<html>`; without popovers, it is a fixed layer under a modal dialog the page shows. While a panel of
+ * Piwi's own pick is open (its locators, its anchors), it is a fixed layer just under that panel, beside it in the
+ * body or in the modal dialog that holds it. A draw on the same elements leaves the layer as it is, one on others
+ * draws it anew, and one on none takes it away. Leaves the page's own elements, and Playwright's highlights, as they
+ * are. Draws nothing once `removeStopHighlight` took the same `id` down in this document, as a draw that comes after
+ * the stop ended would. Answers how many boxes show. Must stay fully self-contained.
  */
 export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): number {
   const g = globalThis as any;
@@ -31,21 +31,30 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const shownIn = (layer: any): number =>
     Array.from(layer.children as ArrayLike<any>).filter((box) => box.dataset.box && box.style.display !== 'none')
       .length;
-  // Piwi's own panels of a pick (its locators to choose from, its anchors), which a stop's highlight stays under.
-  const panelOpen = (): boolean =>
-    ['__piwi_picker_choices', '__piwi_anchor_panel'].some((id) => doc.getElementById(id));
+  /** The open panel of Piwi's own pick (its locators to choose from, its anchors), which the highlight stays under. */
+  const openPanel = (): any =>
+    ['__piwi_picker_choices', '__piwi_anchor_panel'].map((id) => doc.getElementById(id)).find(Boolean) ?? null;
   /**
-   * Raise the layer above what the page put in the top layer since; while a panel of Piwi's pick is open, keep it out
-   * of the top layer, a fixed layer under the panel.
+   * Raise the layer above what the page put in the top layer since. While a panel of Piwi's pick is open, the layer
+   * leaves the top layer and goes just before the panel, in the panel's own parent: under the panel in any stacking
+   * context the page gives that parent, and in a modal dialog's top layer when the panel shows inside the dialog.
    */
   const raise = (layer: any) => {
+    const panel = openPanel();
+    if (panel?.parentNode) {
+      try {
+        if (layer.hasAttribute('popover') && layer.matches(':popover-open')) layer.hidePopover();
+      } catch {
+        // A browser without popovers: the layer has none to hide.
+      }
+      layer.removeAttribute('popover');
+      if (layer.nextSibling !== panel) panel.parentNode.insertBefore(layer, panel);
+      return;
+    }
+    if (layer.parentNode !== doc.documentElement) doc.documentElement.appendChild(layer);
     if (layer.__piwiNoPopover) return;
     try {
       if (layer.hasAttribute('popover') && layer.matches(':popover-open')) layer.hidePopover();
-      if (panelOpen()) {
-        layer.removeAttribute('popover');
-        return;
-      }
       layer.setAttribute('popover', 'manual');
       layer.showPopover();
     } catch {
@@ -101,8 +110,13 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   doc.documentElement.appendChild(layer);
   raise(layer);
 
-  /** Place each box on its element, and the label beside the first one shown. */
+  /**
+   * Place each box on its element, and the label beside the first one shown. The boxes are placed from where the
+   * layer's own corner shows: the viewport's, or that of the box which lays out the layer's fixed children (a
+   * transformed body the layer goes into while a pick's panel is open).
+   */
   const place = () => {
+    const origin = layer.getBoundingClientRect();
     let first: any = null;
     targets.forEach((el, i) => {
       const box = boxes[i];
@@ -113,8 +127,8 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
         return;
       }
       box.style.display = 'block';
-      box.style.left = `${rect.left - 2}px`;
-      box.style.top = `${rect.top - 2}px`;
+      box.style.left = `${rect.left - 2 - origin.left}px`;
+      box.style.top = `${rect.top - 2 - origin.top}px`;
       box.style.width = `${rect.width + 4}px`;
       box.style.height = `${rect.height + 4}px`;
       first ??= rect;
@@ -123,8 +137,8 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
       label.style.display = 'block';
       const height = label.offsetHeight || 20;
       const above = first.top - 2 - height - 4;
-      label.style.left = `${Math.max(4, first.left - 2)}px`;
-      label.style.top = `${above >= 4 ? above : first.bottom + 6}px`;
+      label.style.left = `${Math.max(4, first.left - 2) - origin.left}px`;
+      label.style.top = `${(above >= 4 ? above : first.bottom + 6) - origin.top}px`;
     } else {
       label.style.display = 'none';
     }

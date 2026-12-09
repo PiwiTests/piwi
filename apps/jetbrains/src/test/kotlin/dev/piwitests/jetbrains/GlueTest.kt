@@ -285,7 +285,7 @@ class GlueTest {
             ),
             Glue.statusView(status, null),
         )
-        assertEquals("The instance does not answer. $problem. Piwi reads it again on its own.", Glue.connectionSummary(status))
+        assertEquals("$problem. Piwi reads it again on its own.", Glue.connectionSummary(status))
         val stopped = StatusResult(
             listOf(
                 ContextStatus(
@@ -296,10 +296,15 @@ class GlueTest {
             ),
         )
         assertEquals(
-            "The instance does not answer. http://piwi: the instance is not running: it is starting, or whoever runs it " +
-                "stopped it. Piwi reads it again on its own.",
+            "http://piwi: the instance is not running: it is starting, or whoever runs it stopped it. " +
+                "Piwi reads it again on its own.",
             Glue.connectionSummary(stopped),
         )
+        // A service that says no sentence: the instance's address, else the instance.
+        val silent = StatusResult(listOf(ContextStatus(root = "/w", serverUrl = "http://piwi", problemKind = "unreachable")))
+        assertEquals("http://piwi does not answer. Piwi reads it again on its own.", Glue.connectionSummary(silent))
+        val nameless = StatusResult(listOf(ContextStatus(root = "/w", problemKind = "unreachable")))
+        assertEquals("The instance does not answer. Piwi reads it again on its own.", Glue.connectionSummary(nameless))
         val refused = StatusResult(listOf(ContextStatus(root = "/w", problem = "Refused.", problemKind = "refused")))
         assertEquals(Glue.StatusAction.CONNECT, Glue.statusView(refused, null).action)
     }

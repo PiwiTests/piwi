@@ -310,3 +310,23 @@ describe('a pick that ends unanswered', () => {
     }
   }, 15_000);
 });
+
+describe('a pick on a page that shows a modal dialog', () => {
+  it('confirms a locator through each step, the choice list taking the click inside the dialog', async () => {
+    const browser = await chromium.launch();
+    try {
+      const page = await browser.newPage();
+      await page.setContent(
+        '<!doctype html><dialog id="d"><button data-testid="pay">Pay</button></dialog><script>d.showModal()</script>',
+      );
+      const picked = pickLocator(page, { fn: probeElementAttrs, arg: CAPTURED_ATTRS_ARG }, null);
+      await page.locator('#__piwi_picker_banner').waitFor({ state: 'attached' });
+      await page.getByTestId('pay').click({ timeout: 3000 });
+      await page.locator('#__piwi_anchor_panel').getByRole('button', { name: 'Skip (Esc)' }).click({ timeout: 3000 });
+      await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+      expect((await picked)?.picked).toMatchObject({ locator: "getByTestId('pay')", pickedByUser: true });
+    } finally {
+      await browser.close();
+    }
+  }, 15_000);
+});

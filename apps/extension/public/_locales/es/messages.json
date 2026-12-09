@@ -247,6 +247,9 @@
   "common_projectKeyRejected": {
     "message": "La instancia rechazó la clave de API para este proyecto."
   },
+  "common_permissionMissing": {
+    "message": "La instancia aceptó la clave de API, pero tu cuenta no tiene permiso para esto."
+  },
   "common_noLocatorIndex": {
     "message": "Esta instancia de Piwi no tiene índice de locators para el proyecto: actualiza Piwi o revisa el proyecto."
   },

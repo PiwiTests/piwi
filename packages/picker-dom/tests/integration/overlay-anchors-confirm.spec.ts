@@ -1,6 +1,23 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { showAnchorPicker } from '../../src/overlay-anchors.js';
 import { showPickerChoices } from '../../src/overlay-confirm.js';
+import { installPickerOverlay } from '../../src/overlay-element.js';
+
+/** The parent of the element `selector` finds, by its id, or `body`. */
+const parentOf = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((el) => (el.parentElement === document.body ? 'body' : el.parentElement!.id));
+
+/** `<dialog>` elements `a` and `b`, nested or side by side, each holding a button. */
+const TWO_DIALOGS = {
+  nested: '<dialog id="a"><button>A</button><dialog id="b"><button>B</button></dialog></dialog>',
+  'side by side': '<dialog id="a"><button>A</button></dialog><dialog id="b"><button>B</button></dialog>',
+};
+
+/** Shows the dialogs of `ids` as modals, in that order. */
+const showModals = (page: Page, ids: string[]) =>
+  page.evaluate((list) => {
+    for (const id of list) (document.getElementById(id) as HTMLDialogElement).showModal();
+  }, ids);
 
 test.describe('showAnchorPicker', () => {
   test('lists ancestor rows and resolves the selection with a live match count', async ({ page }) => {
@@ -330,6 +347,117 @@ test.describe('showPickerChoices', () => {
     expect(await page.evaluate(() => typeof (globalThis as any).__piwiChoiceCleanup)).toBe('undefined');
   });
 
+  test('takes a click on a choice while the page shows a modal dialog', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="d"><button>Close</button></dialog><script>d.showModal()</script>',
+    );
+    await page.evaluate(showPickerChoices, {
+      failing: null,
+      choices: [
+        { locator: `getByTestId('pay-now')`, score: 100 },
+        { locator: `getByRole('button', { name: 'Pay now' })`, score: 90 },
+      ],
+    });
+    expect(await page.locator('#__piwi_picker_choices').evaluate((el) => el.parentElement!.id)).toBe('d');
+    await page.locator('#__piwi_picker_choices button').nth(1).click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(1);
+    await expect(page.locator('#__piwi_picker_choices')).toHaveCount(0);
+  });
+
+  test('goes back to the body when the page closes the modal dialog it shows in', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="d"><button>Close</button></dialog><script>d.showModal()</script>',
+    );
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('d');
+    await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).close());
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.locator('#__piwi_picker_choices').getByRole('button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  for (const [how, content] of Object.entries(TWO_DIALOGS)) {
+    test(`shows in the topmost of two modal dialogs ${how}, whichever opened first`, async ({ page }) => {
+      for (const order of [
+        ['a', 'b'],
+        ['b', 'a'],
+      ]) {
+        await page.setContent(`<!doctype html>${content}`);
+        await showModals(page, order);
+        await page.evaluate(showPickerChoices, {
+          failing: null,
+          choices: [{ locator: `getByTestId('x')`, score: 100 }],
+        });
+        expect(await parentOf(page, '#__piwi_picker_choices')).toBe(order[1]);
+        await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+        expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+      }
+    });
+  }
+
+  test('goes to the modal dialog still open when the one it shows in closes', async ({ page }) => {
+    await page.setContent(`<!doctype html>${TWO_DIALOGS['side by side']}`);
+    await showModals(page, ['a']);
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('a');
+    await showModals(page, ['b']);
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('b');
+    await page.evaluate(() => (document.getElementById('a') as HTMLDialogElement).close());
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('b');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('goes into a modal dialog the page opens after it shows', async ({ page }) => {
+    await page.setContent('<!doctype html><dialog id="d"><button>Close</button></dialog>');
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.evaluate(() => setTimeout(() => (document.getElementById('d') as HTMLDialogElement).showModal(), 50));
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('d');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('shows in the topmost modal dialog when its box is off screen', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="b" style="margin:0;top:-2000px;bottom:auto"><button>B</button></dialog><dialog id="a"><button>A</button></dialog>',
+    );
+    await showModals(page, ['a', 'b']);
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('b');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('stays in the page when the page takes the modal dialog it shows in out of the document', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="d"><button>Close</button></dialog><script>d.showModal()</script>',
+    );
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('d');
+    await page.evaluate(() => document.getElementById('d')!.remove());
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('keeps its clicks from the modal dialog it shows in, which closes on a click outside its content', async ({
+    page,
+  }) => {
+    await page.setContent(`<!doctype html><dialog id="d"><div id="content"><button>Close</button></div></dialog>
+      <script>
+        d.addEventListener('click', (e) => { if (!document.getElementById('content').contains(e.target)) d.close(); });
+        d.showModal();
+      </script>`);
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    // The list's backdrop, then its panel away from a button.
+    await page.mouse.click(4, 4);
+    const panel = (await page.locator('#__piwi_picker_choices > div').boundingBox())!;
+    await page.mouse.click(panel.x + 4, panel.y + 4);
+    expect(await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).open)).toBe(true);
+    await expect(page.locator('#__piwi_picker_choices')).toHaveCount(1);
+  });
+
   test('leaves the page unanswered through its cleanup, its keys with it', async ({ page }) => {
     await page.setContent('<!doctype html><html><body><p>The page</p></body></html>');
     await page.evaluate(showPickerChoices, {
@@ -344,6 +472,75 @@ test.describe('showPickerChoices', () => {
       await page.evaluate(() => [(globalThis as any).__piwiPickChoice, typeof (globalThis as any).__piwiChoiceCleanup]),
     ).toEqual([undefined, 'undefined']);
     await expect(page.locator('body')).toHaveText('The page');
+  });
+});
+
+test.describe('the element overlay and the anchors step over two modal dialogs', () => {
+  for (const [how, content] of Object.entries(TWO_DIALOGS)) {
+    test(`show in the topmost of two modal dialogs ${how}`, async ({ page }) => {
+      for (const order of [
+        ['a', 'b'],
+        ['b', 'a'],
+      ]) {
+        await page.setContent(`<!doctype html>${content}`);
+        await showModals(page, order);
+        await page.evaluate(installPickerOverlay, { transport: 'global' as const, failing: null });
+        expect(await parentOf(page, '#__piwi_picker_banner')).toBe(order[1]);
+        await page.evaluate(() => (globalThis as any).__piwiPickCleanup());
+        await page.evaluate((id) => {
+          (globalThis as any).__piwiPickedElement = document.querySelector(`#${id} > button`);
+        }, order[1]);
+        await page.evaluate(showAnchorPicker, {
+          tagRoles: { button: 'button', dialog: 'dialog' },
+          inputRoles: {},
+          roleSources: 'button',
+          leafRole: 'button',
+          leafLevel: null,
+          leafTestId: null,
+        });
+        expect(await parentOf(page, '#__piwi_anchor_panel')).toBe(order[1]);
+        await page.getByRole('button', { name: 'Skip (Esc)' }).click({ timeout: 3000 });
+        expect(await page.evaluate(() => (globalThis as any).__piwiAnchorState)).toBe('skipped');
+      }
+    });
+  }
+});
+
+test.describe('the element overlay and the anchors step in a modal dialog that closes on a click outside it', () => {
+  const PAGE = `<!doctype html><dialog id="d"><div id="content"><button id="pay">Pay</button></div></dialog>
+    <script>
+      d.addEventListener('click', (e) => { if (!document.getElementById('content').contains(e.target)) d.close(); });
+      d.showModal();
+    </script>`;
+  const isOpen = (page: Page) => page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).open);
+
+  test('the banner of the element overlay keeps its clicks', async ({ page }) => {
+    await page.setContent(PAGE);
+    await page.evaluate(installPickerOverlay, { transport: 'global' as const, failing: null });
+    const banner = (await page.locator('#__piwi_picker_banner').boundingBox())!;
+    await page.mouse.click(banner.x + 4, banner.y + 4);
+    expect(await isOpen(page)).toBe(true);
+  });
+
+  test('the panel of the anchors step keeps its clicks, on its padding and on a row', async ({ page }) => {
+    await page.setContent(PAGE);
+    await page.evaluate(() => {
+      (globalThis as any).__piwiPickedElement = document.getElementById('pay');
+    });
+    await page.evaluate(showAnchorPicker, {
+      tagRoles: { button: 'button', dialog: 'dialog' },
+      inputRoles: {},
+      roleSources: 'button',
+      leafRole: 'button',
+      leafLevel: null,
+      leafTestId: null,
+    });
+    const panel = (await page.locator('#__piwi_anchor_panel').boundingBox())!;
+    await page.mouse.click(panel.x + 4, panel.y + 4);
+    expect(await isOpen(page)).toBe(true);
+    await page.locator('#__piwi_anchor_panel label').first().click({ timeout: 3000 });
+    expect(await isOpen(page)).toBe(true);
+    await expect(page.locator('#__piwi_anchor_panel')).toHaveCount(1);
   });
 });
 
