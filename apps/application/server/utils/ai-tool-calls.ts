@@ -210,6 +210,7 @@ export function buildOpenAiToolBody(
     model: config.model,
     [attempt.completionTokenParameter]: req.maxTokens,
     ...(config.temperature != null ? { temperature: config.temperature } : {}),
+    ...(attempt.reasoningEffortNone ? { reasoning_effort: 'none' } : {}),
     messages: openAiMessages(req.system, req.messages),
     ...(req.tools.length > 0
       ? {
