@@ -1,6 +1,6 @@
 {
   "name": "@piwitests/core",
-  "version": "0.83.0",
+  "version": "0.83.1",
   "private": true,
   "description": "Pure cross-cutting logic and wire shapes shared by the dashboard and the Playwright reporter",
   "license": "MIT",
