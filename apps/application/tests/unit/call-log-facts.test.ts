@@ -4,7 +4,7 @@ import { callLogFacts, retryLineIndexes } from '#shared/call-log-facts';
 /** The call log of a click on a disabled button, as `public/demo/traces/checkout-pay-timeout.zip` records it. */
 const DISABLED_CLICK = [
   "waiting for getByRole('button', { name: 'Pay' })",
-  '  locator resolved to <button id="pay" disabled class="primary">Pay now</button>',
+  '  locator resolved to <button disabled type="submit" data-testid="checkout-pay">Pay now</button>',
   'attempting click action',
   '  waiting for element to be visible, enabled and stable',
   '  element is not enabled',
@@ -44,7 +44,7 @@ describe('callLogFacts', () => {
       failed: true,
       state: 'not-enabled',
       stateLine: 'element is not enabled',
-      resolvedTo: '<button id="pay" disabled class="primary">Pay now</button>',
+      resolvedTo: '<button disabled type="submit" data-testid="checkout-pay">Pay now</button>',
       retries: 2,
       waitedFor: ['visible', 'enabled', 'stable'],
     });

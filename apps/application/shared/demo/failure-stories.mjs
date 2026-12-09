@@ -2225,7 +2225,8 @@ export const FAILURE_STORIES = [
         'should complete checkout with credit card',
         'tests/checkout/checkout.spec.ts',
         lineOf(CHECKOUT_SPEC, 'await fillPaymentDetails(page);', 0),
-        9,
+        // The helper's caller, as V8 names an awaited call: the column of its `await`.
+        5,
         (frames) => buildTestTimeoutError({ timeoutMs: 30000, action: 'locator.click', callLog: PAY_CALL_LOG, frames }),
         [{ file: 'tests/helpers/payment.ts', line: payClickLine, column: 51, fn: 'fillPaymentDetails' }],
         { call: clickCall(checkoutPayLocator, testTimeout(30000)), before: checkoutStepsBefore(0) },
@@ -2234,7 +2235,7 @@ export const FAILURE_STORIES = [
         'should complete checkout with PayPal',
         'tests/checkout/checkout.spec.ts',
         lineOf(CHECKOUT_SPEC, 'await fillPaymentDetails(page);', 1),
-        9,
+        5,
         (frames) => buildTestTimeoutError({ timeoutMs: 30000, action: 'locator.click', callLog: PAY_CALL_LOG, frames }),
         [{ file: 'tests/helpers/payment.ts', line: payClickLine, column: 51, fn: 'fillPaymentDetails' }],
         {

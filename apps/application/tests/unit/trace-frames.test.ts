@@ -197,7 +197,7 @@ describe('committed demo trace', () => {
     expect(result.startEpochMs).toBe(header.wallTime);
     expect(result.pages).toHaveLength(1);
     const frames = result.pages[0]!.frames;
-    expect(frames).toHaveLength(66);
+    expect(frames).toHaveLength(7);
     for (const frame of frames) {
       // `page@<id>-<epoch ms>.jpeg`: the clock the frame list reads, give or take the context's rounding.
       const named = Number(/-(\d+)\.jpeg$/.exec(frame.name)![1]);
