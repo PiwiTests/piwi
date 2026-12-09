@@ -429,6 +429,27 @@ describe('the parts', () => {
     assert.ok(dashboard.frame.y >= RAIL_BAND, `the dashboard's top at ${dashboard.frame.y}`);
   });
 
+  test('keep a part’s card whole until a slow raise at its beat’s start has painted its windows', () => {
+    const log = parted();
+    log.story[2].focus = ['vscode'];
+    // The tiles come up over the dashboard as the beat starts, slower than the card's fade.
+    log.raises.push({ from: 13_005, t: 13_900, up: 'tiles', window: 'vscode' });
+    const slow = planCut(log, { flashFrame: 24, frames: 10_000 });
+    const beat = slow.segments.find((s) => s.id === 'fixed');
+    const card = (f) => Math.max(0, ...f.cards.map((c) => c.opacity));
+    const empty = slow.frames.filter(
+      (f) => f.t >= beat.start && f.t <= beat.start + 3 && card(f) < 1 && !f.windows.some((w) => w.opacity > 0),
+    );
+    assert.deepEqual(
+      empty.map((f) => f.t),
+      [],
+      'no frame shows the stage bare under the fading card',
+    );
+    const shown = slow.frames.find((f) => f.t > beat.clear);
+    assert.deepEqual(shown.cards, [], 'the card gone once the beat shows clear');
+    assert.ok(beat.clear > beat.start + 0.6, `the beat shows clear later (${beat.clear - beat.start} s in)`);
+  });
+
   test('are the chapters, from each part’s card', () => {
     assert.deepEqual(
       plan.chapters.map((c) => [c.title, c.card, c.start]),

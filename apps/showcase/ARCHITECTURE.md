@@ -232,7 +232,8 @@ renderer that fails stops the others, and the work folder goes once their encode
   are read, the one before dimmed; the first part's card, the story's contents, the part to come named large with its
   line, the rest dimmed; each part's card after it, that part alone, the rail keeping the others; and the end card (the
   dashboard's and the reporter's install lines, the optional editors and Piwi Picker, a line of the other features, and
-  `piwitests.dev`). Each card fades out over what follows it; one after a beat fades in over it, one after a card lies
+  `piwitests.dev`). Each card fades out over what follows it, from its end, or, before a beat that opens with a
+  raise, once the raise has painted its windows; one after a beat fades in over it, one after a card lies
   under it as that one fades out, its words fading in only once that one is gone. The parts' rail runs across the top
   through the beats, each part done ticked, the one shown with its progress through its beats and the beat's title.
 - **The agent's chat** (`agentPanel`): a window the stage draws itself, docked beside the editor over the right

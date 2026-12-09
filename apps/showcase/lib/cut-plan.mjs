@@ -433,6 +433,15 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
   }
   const duration = t;
   const beats = segments.filter((s) => s.kind === 'beat');
+  // A card fades out over the beat after it from its end (`out`), or, when that beat opens with a raise, once the
+  // raise has painted its windows, which show from then on: the card never leaves the stage bare.
+  for (const [i, card] of segments.entries()) {
+    if (card.kind === 'beat') continue;
+    const next = segments[i + 1];
+    const raise = next?.kind === 'beat' && raising.find((r) => next.wall.start > r.a && next.wall.start < r.b);
+    card.out = raise ? Math.max(card.end, cutAt(next, raise.b)) : card.end;
+    if (card.kind === 'part' && next?.kind === 'beat') next.clear = card.out + FADE.card;
+  }
   // The cut shows the beats the take played to their end: without one, there is nothing to cut.
   if (!beats.length) {
     throw new Error(
@@ -653,10 +662,10 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     const cardsShown = [];
     for (const card of cardSegments) {
       const last = card === segments.at(-1);
-      if (time < card.start || (!last && time >= card.end + FADE.card)) continue;
+      if (time < card.start || (!last && time >= card.out + FADE.card)) continue;
       const before = segments[segments.indexOf(card) - 1];
       const fadeIn = before?.kind === 'beat' ? (time - card.start) / FADE.card : 1;
-      const fadeOut = last ? 1 : 1 - (time - card.end) / FADE.card;
+      const fadeOut = last ? 1 : 1 - (time - card.out) / FADE.card;
       const opacity = Math.max(0, Math.min(1, fadeIn, fadeOut));
       const content = before && before.kind !== 'beat' ? (time - card.start - FADE.card) / FADE.card : 1;
       const shown = { opacity, content: Math.max(0, Math.min(1, content)) };
