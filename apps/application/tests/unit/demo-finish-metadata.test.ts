@@ -32,7 +32,7 @@ async function beginRun(metadata?: Record<string, unknown>) {
   return { runId, streamToken };
 }
 
-const finishBody = (streamToken: string, extra: Partial<TestRunFinishPayload> = {}): TestRunFinishPayload => ({
+const finishBody = (streamToken: string | null, extra: Partial<TestRunFinishPayload> = {}): TestRunFinishPayload => ({
   streamToken,
   status: 'passed',
   duration: 1000,
@@ -40,6 +40,8 @@ const finishBody = (streamToken: string, extra: Partial<TestRunFinishPayload> = 
   passedTests: 1,
   failedTests: 0,
   skippedTests: 0,
+  flakyTests: 0,
+  durations: [],
   ...extra,
 });
 

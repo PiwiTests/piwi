@@ -59,6 +59,6 @@ export async function settleStreamedRun(
     .update(testRuns)
     .set(set)
     .where(and(eq(testRuns.id, runId), settling))
-    .returning({ metadata: testRuns.metadata });
-  return settled ?? null;
+    .returning({ stored: testRuns.metadata });
+  return settled ? { metadata: settled.stored } : null;
 }
