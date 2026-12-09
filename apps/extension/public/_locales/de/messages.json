@@ -154,6 +154,21 @@
   "common_sendForbidden": {
     "message": "Ihr Konto kann keine Berichte an dieses Projekt senden."
   },
+  "common_readForbidden": {
+    "message": "Ihr Konto hat keinen Zugriff auf die Bug-Reports dieses Projekts."
+  },
+  "common_bugReportGone": {
+    "message": "der Bug-Report ist nicht mehr auf der Instanz."
+  },
+  "common_readRefused": {
+    "message": "die Instanz hat die Anfrage abgelehnt ($error$).",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid bug report ID"
+      }
+    }
+  },
   "common_sendTooLarge": {
     "message": "der Bericht ist für die Instanz zu groß. Lassen Sie einen Screenshot weg und versuchen Sie es erneut."
   },

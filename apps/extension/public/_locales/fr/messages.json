@@ -154,6 +154,21 @@
   "common_sendForbidden": {
     "message": "votre compte ne peut pas envoyer de rapport à ce projet."
   },
+  "common_readForbidden": {
+    "message": "votre compte n’a pas accès aux rapports de bug de ce projet."
+  },
+  "common_bugReportGone": {
+    "message": "le rapport de bug n’est plus sur l’instance."
+  },
+  "common_readRefused": {
+    "message": "l’instance a refusé la requête ($error$).",
+    "placeholders": {
+      "error": {
+        "content": "$1",
+        "example": "Invalid bug report ID"
+      }
+    }
+  },
   "common_sendTooLarge": {
     "message": "le rapport est trop volumineux pour l’instance. Retirez une capture d’écran et réessayez."
   },

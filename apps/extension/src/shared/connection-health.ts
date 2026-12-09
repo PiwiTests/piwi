@@ -97,11 +97,14 @@ export function healthOutcome(error: unknown): HealthOutcome {
     t('common_instanceQuotaFiles'),
     t('common_noLocatorIndex'),
     t('common_permissionMissing'),
+    t('common_readForbidden'),
+    t('common_bugReportGone'),
     t('common_sendForbidden'),
     t('common_sendTooLarge'),
     t('options_serverUnsupported'),
   ];
-  if (answered.includes(message) || fillsIn(message, t('common_sendRefused', { error: HOLE }))) return 'ok';
+  const declined = [t('common_sendRefused', { error: HOLE }), t('common_readRefused', { error: HOLE })];
+  if (answered.includes(message) || declined.some((template) => fillsIn(message, template))) return 'ok';
   return 'error';
 }
 

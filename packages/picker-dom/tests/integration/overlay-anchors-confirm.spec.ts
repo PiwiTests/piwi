@@ -544,6 +544,220 @@ test.describe('the element overlay and the anchors step in a modal dialog that c
   });
 });
 
+test.describe('a modal dialog in a web component’s shadow root', () => {
+  /**
+   * `<x-modal>`: a web component whose open shadow root holds a `<dialog>` with a button and a slot, its id the host's
+   * followed by `-dialog`; `open()` shows it as a modal, `close()` closes it.
+   */
+  const LATE_COMPONENT = `<script>
+    window.defineModal = () => customElements.define('x-modal', class extends HTMLElement {
+      connectedCallback() {
+        if (this.shadowRoot) return;
+        this.attachShadow({ mode: 'open' }).innerHTML =
+          '<dialog id="' + this.id + '-dialog"><button>Close</button><slot></slot></dialog>';
+      }
+      open() { this.shadowRoot.querySelector('dialog').showModal(); }
+      close() { this.shadowRoot.querySelector('dialog').close(); }
+    });
+  </script>`;
+  /** `<x-modal>` defined as the page loads. */
+  const COMPONENT = `${LATE_COMPONENT}<script>defineModal()</script>`;
+  /** Calls `open` or `close` on the component of `id`. */
+  const toggle = (page: Page, id: string, how: 'open' | 'close') =>
+    page.evaluate(([host, call]) => (document.getElementById(host) as any)[call](), [id, how] as const);
+  const CHOICES = { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] };
+
+  /** Each overlay, shown on the page, and the id of a node of its own. */
+  const OVERLAYS = {
+    'the choice list': {
+      id: '#__piwi_picker_choices',
+      show: (page: Page) => page.evaluate(showPickerChoices, CHOICES),
+    },
+    'the element overlay': {
+      id: '#__piwi_picker_banner',
+      show: (page: Page) => page.evaluate(installPickerOverlay, { transport: 'global' as const, failing: null }),
+    },
+    'the anchors step': {
+      id: '#__piwi_anchor_panel',
+      show: async (page: Page) => {
+        await page.evaluate(() => {
+          (globalThis as any).__piwiPickedElement = document.getElementById('m')!.shadowRoot!.querySelector('button');
+        });
+        await page.evaluate(showAnchorPicker, {
+          tagRoles: { button: 'button', dialog: 'dialog' },
+          inputRoles: {},
+          roleSources: 'button',
+          leafRole: 'button',
+          leafLevel: null,
+          leafTestId: null,
+        });
+      },
+    },
+  };
+
+  for (const [name, overlay] of Object.entries(OVERLAYS)) {
+    test(`${name} follows it as it closes, opens again and leaves the page`, async ({ page }) => {
+      await page.setContent(`<!doctype html>${COMPONENT}<x-modal id="m"></x-modal>`);
+      await toggle(page, 'm', 'open');
+      await overlay.show(page);
+      expect(await parentOf(page, overlay.id)).toBe('m-dialog');
+      await toggle(page, 'm', 'close');
+      await expect.poll(() => parentOf(page, overlay.id)).toBe('body');
+      await toggle(page, 'm', 'open');
+      await expect.poll(() => parentOf(page, overlay.id)).toBe('m-dialog');
+      await page.evaluate(() => document.getElementById('m')!.remove());
+      await expect.poll(() => parentOf(page, overlay.id)).toBe('body');
+    });
+  }
+
+  test('the choice list walks none of the page for a shadow root the page adds without a modal dialog', async ({
+    page,
+  }) => {
+    await page.setContent(`<!doctype html><script>
+      // Counts the walks of the whole document.
+      window.walks = 0;
+      const own = Document.prototype.querySelectorAll;
+      Document.prototype.querySelectorAll = function (selector) {
+        if (selector === '*') window.walks++;
+        return own.call(this, selector);
+      };
+    </script>`);
+    await page.evaluate(showPickerChoices, CHOICES);
+    await page.evaluate(() => {
+      (window as any).walks = 0;
+      for (let i = 0; i < 5; i++) {
+        const host = document.createElement('div');
+        host.attachShadow({ mode: 'open' }).innerHTML = '<p>Card</p>';
+        document.body.appendChild(host);
+      }
+    });
+    // A change the watch sees after them: their records are read by then.
+    await page.evaluate(() => document.body.appendChild(document.createElement('p')));
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await page.evaluate(() => (window as any).walks)).toBe(0);
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
+  });
+
+  test('the choice list goes into one a custom element defined after it shows opens', async ({ page }) => {
+    await page.setContent(`<!doctype html>${LATE_COMPONENT}<x-modal id="m"></x-modal>`);
+    await page.evaluate(showPickerChoices, CHOICES);
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.evaluate(() => {
+      (window as any).defineModal();
+      (document.getElementById('m') as any).open();
+    });
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
+    await toggle(page, 'm', 'close');
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('the choice list leaves one it went into as it closes, whatever showed it the dialog', async ({ page }) => {
+    // The page keeps the focus events to itself: the list learns of the dialog from another change.
+    await page.setContent(
+      `<!doctype html>${LATE_COMPONENT}<details id="more"><summary>More</summary></details><x-modal id="m"></x-modal>` +
+        `<script>addEventListener('focusin', (e) => e.stopImmediatePropagation(), true)</script>`,
+    );
+    await page.evaluate(showPickerChoices, CHOICES);
+    await page.evaluate(() => {
+      (window as any).defineModal();
+      (document.getElementById('m') as any).open();
+    });
+    await page.evaluate(() => ((document.getElementById('more') as HTMLDetailsElement).open = true));
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
+    await toggle(page, 'm', 'close');
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('the choice list shows in it, takes a click, and follows it as it closes, opens and leaves', async ({
+    page,
+  }) => {
+    await page.setContent(`<!doctype html>${COMPONENT}<x-modal id="m"></x-modal>`);
+    await toggle(page, 'm', 'open');
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
+    await toggle(page, 'm', 'close');
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await toggle(page, 'm', 'open');
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('the choice list stays in the page when the page takes the component out of the document', async ({ page }) => {
+    await page.setContent(`<!doctype html>${COMPONENT}<x-modal id="m"></x-modal>`);
+    await toggle(page, 'm', 'open');
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
+    await page.evaluate(() => document.getElementById('m')!.remove());
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('the choice list goes into one the page adds and opens after it shows', async ({ page }) => {
+    await page.setContent(`<!doctype html>${COMPONENT}`);
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.evaluate(() => {
+      const host = document.createElement('x-modal');
+      host.id = 'late';
+      document.body.appendChild(host);
+      (host as any).open();
+    });
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('late-dialog');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('the choice list shows in the topmost of it and a modal dialog of the document, whichever opened first', async ({
+    page,
+  }) => {
+    for (const order of [
+      ['a', 'm'],
+      ['m', 'a'],
+    ]) {
+      await page.setContent(
+        `<!doctype html>${COMPONENT}<dialog id="a"><button>A</button></dialog>` +
+          '<x-modal id="m"><p style="margin:0;font-size:80px">Slotted text</p></x-modal>',
+      );
+      for (const id of order) {
+        if (id === 'a') await showModals(page, ['a']);
+        else await toggle(page, 'm', 'open');
+      }
+      await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+      expect(await parentOf(page, '#__piwi_picker_choices')).toBe(order[1] === 'a' ? 'a' : 'm-dialog');
+      await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+      expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+    }
+  });
+
+  test('the element overlay and the anchors step show in it', async ({ page }) => {
+    await page.setContent(`<!doctype html>${COMPONENT}<x-modal id="m"></x-modal>`);
+    await toggle(page, 'm', 'open');
+    await page.evaluate(installPickerOverlay, { transport: 'global' as const, failing: null });
+    expect(await parentOf(page, '#__piwi_picker_banner')).toBe('m-dialog');
+    await page.evaluate(() => (globalThis as any).__piwiPickCleanup());
+    await page.evaluate(() => {
+      (globalThis as any).__piwiPickedElement = document.getElementById('m')!.shadowRoot!.querySelector('button');
+    });
+    await page.evaluate(showAnchorPicker, {
+      tagRoles: { button: 'button', dialog: 'dialog' },
+      inputRoles: {},
+      roleSources: 'button',
+      leafRole: 'button',
+      leafLevel: null,
+      leafTestId: null,
+    });
+    expect(await parentOf(page, '#__piwi_anchor_panel')).toBe('m-dialog');
+    await page.getByRole('button', { name: 'Skip (Esc)' }).click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiAnchorState)).toBe('skipped');
+  });
+});
+
 test.describe('what the anchors step and the choice list add to the page', () => {
   test('is each marked as Piwi’s own, with an `__piwi` id, which Pick on the image leaves out', async ({ page }) => {
     await page.setContent(`<!doctype html><html><body>

@@ -412,6 +412,35 @@ test.describe('coverage overlay on a page', () => {
     await expect(page.locator(`${HOST} .panel`)).toContainText('The page has a dialog open');
   });
 
+  for (const openFirst of [false, true]) {
+    test(`says the panel is blocked while a modal dialog of a web component’s shadow root is open, ${
+      openFirst ? 'closed after the overlay shows' : 'opened after the overlay shows'
+    }`, async ({ page, context }) => {
+      await stubCoverageChrome(context);
+      await openShop(page, '?nodialog');
+      await page.evaluate(() => {
+        const host = document.createElement('x-modal');
+        host.id = 'modal-host';
+        // Nothing in it the overlay scans.
+        host.attachShadow({ mode: 'open' }).innerHTML = '<dialog><p>Saved</p></dialog>';
+        document.body.appendChild(host);
+      });
+      const dialog = (open: boolean) =>
+        page.evaluate((show) => {
+          const shown = document.getElementById('modal-host')!.shadowRoot!.querySelector('dialog')!;
+          if (show) shown.showModal();
+          else shown.close();
+        }, open);
+      const panel = page.locator(`${HOST} .panel`);
+      if (openFirst) await dialog(true);
+      await injectCoverage(page);
+      const blocked = expect(panel);
+      await (openFirst ? blocked : blocked.not).toContainText('The page has a dialog open');
+      await dialog(!openFirst);
+      await (openFirst ? blocked.not : blocked).toContainText('The page has a dialog open');
+    });
+  }
+
   test('collapses to a pill that keeps the summary, and expands back', async ({ page, context }) => {
     await stubCoverageChrome(context);
     await openShop(page, '?nodialog');

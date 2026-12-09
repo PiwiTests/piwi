@@ -12,7 +12,14 @@ import type { EditorPairing, EditorSendPayload } from '@piwitests/core/editor-se
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
-import { APP_KEY_ONLY_CODE, notRunning, QUOTA_FILES_CODE, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
+import {
+  APP_KEY_ONLY_CODE,
+  NOT_FOUND_CODE,
+  notRunning,
+  QUOTA_FILES_CODE,
+  READ_ONLY_CODE,
+  refusalCode,
+} from '@piwitests/core/refusal';
 import { liveUrlOf, parseLiveAnswer, type LiveHub } from '@piwitests/core/run-hub';
 import {
   getInstanceApiKey,
@@ -676,20 +683,51 @@ async function refusedConnectAsReadOnly(res: Response): Promise<boolean> {
   return (await namedRefusal(res)) === t('common_instanceReadOnly');
 }
 
-/** Why the instance answered a request the way it did, as a sentence to show. */
-async function refusal(res: Response): Promise<string> {
+/**
+ * The sentence for a refusal every request words alike: one the instance names, the key rejected, or `missing`, a
+ * permission the account lacks. Null for any other answer.
+ */
+async function sharedRefusal(res: Response, missing: string): Promise<string | null> {
   const named = await namedRefusal(res);
   if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
-  const denied = await forbidden(res, t('common_sendForbidden'));
-  if (denied) return denied;
+  return forbidden(res, missing);
+}
+
+/** The instance's own message in a refusal's body, cut short, else its status. */
+async function refusalMessage(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
+  return typeof body?.message === 'string' ? body.message.slice(0, 300) : String(res.status);
+}
+
+/**
+ * Why the instance refused a read of bug reports, as a sentence to show. A 404 of the instance's own (the code it names)
+ * says what the read names is not there, as `gone`, where the route can answer one; any other 404 is a route the
+ * instance does not have.
+ */
+async function readRefusal(res: Response, gone: string | null): Promise<string> {
+  const shared = await sharedRefusal(res, t('common_readForbidden'));
+  if (shared) return shared;
+  if (res.status === 404) {
+    const code = refusalCode(
+      await res
+        .clone()
+        .text()
+        .catch(() => ''),
+    );
+    return gone !== null && code === NOT_FOUND_CODE ? gone : t('common_bugReportsUnsupported');
+  }
+  if (res.status === 400) return t('common_readRefused', { error: await refusalMessage(res) });
+  return t('common_instanceStatus', { status: res.status });
+}
+
+/** Why the instance refused a send, as a sentence to show. */
+async function refusal(res: Response): Promise<string> {
+  const shared = await sharedRefusal(res, t('common_sendForbidden'));
+  if (shared) return shared;
   if (res.status === 404) return t('common_bugReportsUnsupported');
   if (res.status === 413) return t('common_sendTooLarge');
-  if (res.status === 400) {
-    const body = (await res.json().catch(() => null)) as { message?: unknown } | null;
-    const message = typeof body?.message === 'string' ? body.message.slice(0, 300) : String(res.status);
-    return t('common_sendRefused', { error: message });
-  }
+  if (res.status === 400) return t('common_sendRefused', { error: await refusalMessage(res) });
   return t('common_instanceStatus', { status: res.status });
 }
 
@@ -798,7 +836,7 @@ export async function fetchBugReports(settings: ConnectionSettings, projectId: n
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await refusal(res));
+  if (!res.ok) throw new Error(await readRefusal(res, null));
   return listItems<BugReportSummary>(await instanceJson(res)).filter(
     (r) => typeof r?.id === 'number' && r.status !== 'closed' && r.status !== 'dismissed',
   );
@@ -819,7 +857,7 @@ export async function fetchBugReportSteps(
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await refusal(res));
+  if (!res.ok) throw new Error(await readRefusal(res, t('common_bugReportGone')));
   const body = ((await instanceJson(res)) ?? {}) as { title?: unknown; steps?: unknown; projectId?: unknown };
   return {
     steps: { ...(body.steps as object), title: typeof body.title === 'string' ? body.title : null },

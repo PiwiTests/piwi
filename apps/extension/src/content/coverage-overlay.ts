@@ -47,7 +47,8 @@ import {
   type ViewState,
 } from './coverage-view.js';
 import { deriveTopLocator, isPiwiElement, rankElementLocators } from './verified-locators.js';
-import { attachPanelShadow } from './panel-root.js';
+import { composedContains, followPageModals } from './page-modals.js';
+import { attachPanelShadow, openModalDialog } from './panel-root.js';
 import { LOCATOR_ATTRIBUTES } from './observed-attributes.js';
 
 const HOST_ID = 'piwi-coverage-host';
@@ -295,7 +296,7 @@ function startCoverageOverlay(): void {
   function renderPanel(): void {
     panel.render({
       status,
-      modalOpen: !!openModal(),
+      modalOpen: !!openModalDialog(),
       message,
       projectLabel: project?.projectLabel ?? null,
       context,
@@ -319,22 +320,14 @@ function startCoverageOverlay(): void {
     });
   }
 
-  /** The page's open modal dialog: everything outside it is behind its backdrop and inert. */
-  function openModal(): Element | null {
-    try {
-      return document.querySelector('dialog:modal');
-    } catch {
-      return null;
-    }
-  }
-
   function drawables(): Drawable[] {
     if (!context) return [];
     const { scan: current, index: idx } = context;
     const spotlight = spotlightTest(state);
     const lit = spotlight != null ? new Set(current.tests.find((t) => t.test === spotlight)?.elements ?? []) : null;
-    const modal = openModal();
-    const behindModal = (element: Element) => !!modal && !modal.contains(element);
+    // The page's open modal dialog, in a shadow root too: everything outside it is behind its backdrop and inert.
+    const modal = openModalDialog();
+    const behindModal = (element: Element) => !!modal && !composedContains(modal, element);
     const maxTests = Math.max(1, ...current.covered.map((c) => c.tests.length));
     const out: Drawable[] = [];
     for (const covered of current.covered) {
@@ -801,6 +794,17 @@ function startCoverageOverlay(): void {
   });
   observer.observe(document.documentElement, observerOptions);
 
+  // A modal dialog of the page that opens or closes, in a shadow root too, changes what the panel says and which boxes
+  // are dimmed.
+  let shownModal = openModalDialog();
+  const unfollowModals = followPageModals(() => {
+    const modal = openModalDialog();
+    if (closed || modal === shownModal) return;
+    shownModal = modal;
+    renderPanelSoon();
+    redraw();
+  });
+
   /** Page changes inside open shadow roots and same-origin frames trigger rescans too. */
   function observeRoots(): void {
     if (closed || !context) return;
@@ -947,6 +951,7 @@ function startCoverageOverlay(): void {
   const off = () => {
     closed = true;
     observer.disconnect();
+    unfollowModals();
     clearInterval(positionTimer);
     clearInterval(urlTimer);
     clearTimeout(scanTimer);

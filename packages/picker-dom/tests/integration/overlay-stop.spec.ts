@@ -15,6 +15,16 @@ const arg = (id: string, kind: StopHighlightArg['kind'], label: string): StopHig
 /** The box drawn over the element at `index` of highlight `id`, as the viewport places it. */
 const boxOf = (id: string, index = 0) => `#__piwi_stop_highlight_${id} > div:nth-child(${index + 1})`;
 
+type Box = { x: number; y: number; width: number; height: number };
+
+/** Expects `box` to frame `element` 2 pixels out on each side, within a pixel. */
+const expectOver = (box: Box, element: Box) => {
+  const framed = [element.x - 2, element.y - 2, element.width + 4, element.height + 4];
+  [box.x, box.y, box.width, box.height].forEach((value, i) =>
+    expect(Math.abs(value - framed[i]!)).toBeLessThanOrEqual(1),
+  );
+};
+
 test.describe('showStopHighlight', () => {
   test('draws a box over each element and the locator beside the first, kept on them as the page scrolls', async ({
     page,
@@ -152,7 +162,7 @@ test.describe('showStopHighlight', () => {
     });
   }
 
-  for (const body of ['transform:translateZ(0)', 'isolation:isolate']) {
+  for (const body of ['transform:translateZ(0)', 'isolation:isolate', 'transform:scale(0.8)', 'zoom:1.5']) {
     test(`boxes the element under the locators of a pick on a body styled ${body}, scrolled`, async ({ page }) => {
       await page.setContent(
         `<body style="${body}"><div style="height:1000px"></div><button id="pay" style="margin-left:100px;width:120px;height:40px">Pay</button><div style="height:2000px"></div><script>scrollTo(0, 800)</script>`,
@@ -164,9 +174,18 @@ test.describe('showStopHighlight', () => {
       expect(await layer.evaluate((el) => el.nextElementSibling!.id)).toBe('__piwi_picker_choices');
       const at = (await pay.boundingBox())!;
       const box = (await page.locator(boxOf('call-9')).boundingBox())!;
-      expect([Math.round(box.x), Math.round(box.y)]).toEqual([Math.round(at.x) - 2, Math.round(at.y) - 2]);
+      expectOver(box, at);
     });
   }
+
+  test('boxes the element on a zoomed <html>', async ({ page }) => {
+    await page.setContent(
+      '<html style="zoom:1.5"><body style="margin:0"><div style="height:300px"></div><button id="pay" style="margin-left:100px;width:120px;height:40px">Pay</button><div style="height:2000px"></div><script>scrollTo(0, 200)</script>',
+    );
+    const pay = page.locator('#pay');
+    expect(await pay.evaluateAll(showStopHighlight, arg('call-11', 'call', 'pay'))).toBe(1);
+    expectOver((await page.locator(boxOf('call-11')).boundingBox())!, (await pay.boundingBox())!);
+  });
 
   test('stays just under the locators of a pick shown in a modal dialog, and over the dialog once they are gone', async ({
     page,
@@ -194,6 +213,51 @@ test.describe('showStopHighlight', () => {
     expect(await pay.evaluateAll(showStopHighlight, arg('call-8', 'call', ''))).toBe(1);
     expect(await layer.evaluate((el) => el.parentElement === document.documentElement)).toBe(true);
     expect(await layer.evaluate((el) => el.matches(':popover-open'))).toBe(true);
+  });
+
+  test('stays just under the locators of a pick shown in a modal dialog of a shadow root, and is taken down from there', async ({
+    page,
+  }) => {
+    await page.setContent(`<!doctype html><x-modal id="m"></x-modal><script>
+      const host = document.getElementById('m');
+      host.attachShadow({ mode: 'open' }).innerHTML =
+        '<dialog id="d"><button id="pay" style="width:120px;height:40px">Pay</button></dialog>';
+      host.shadowRoot.getElementById('d').showModal();
+    </script>`);
+    const pay = page.locator('#pay');
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    const draw = () => pay.evaluateAll(showStopHighlight, arg('call-10', 'call', ''));
+    expect(await draw()).toBe(1);
+    const layer = page.locator('#__piwi_stop_highlight_call-10');
+    expect(await layer.evaluate((el) => [el.parentElement!.id, el.nextElementSibling!.id])).toEqual([
+      'd',
+      '__piwi_picker_choices',
+    ]);
+    // Drawn again on the same element: the same layer, where it is.
+    expect(await draw()).toBe(1);
+    await expect(page.locator('[data-piwi-stop-highlight]')).toHaveCount(1);
+    expect(await page.evaluate(removeStopHighlight, 'call-10')).toBe(true);
+    await expect(page.locator('[data-piwi-stop-highlight]')).toHaveCount(0);
+  });
+
+  test('walks none of the page as it draws again and is taken down, no pick panel open', async ({ page }) => {
+    await page.setContent(`${PAGE}<x-card id="card"></x-card><script>
+      document.getElementById('card').attachShadow({ mode: 'open' }).innerHTML = '<p>In a shadow root</p>';
+      // Counts the walks of a whole tree.
+      window.walks = 0;
+      for (const proto of [Document.prototype, Element.prototype, DocumentFragment.prototype]) {
+        const own = proto.querySelectorAll;
+        proto.querySelectorAll = function (selector) {
+          if (selector === '*') window.walks++;
+          return own.call(this, selector);
+        };
+      }
+    </script>`);
+    // The element by a handle: a locator's own query walks the page.
+    const pay = await page.evaluateHandle(() => [document.getElementById('pay')]);
+    for (let i = 0; i < 3; i++) expect(await pay.evaluate(showStopHighlight, arg('call-12', 'call', ''))).toBe(1);
+    expect(await page.evaluate(removeStopHighlight, 'call-12')).toBe(true);
+    expect(await page.evaluate(() => (window as any).walks)).toBe(0);
   });
 
   test('shows over a modal dialog the page opens after it, once drawn again', async ({ page }) => {

@@ -176,47 +176,120 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
   // the end of the topmost one, unless it lays out `position: fixed` children in its own box (a transform, a filter,
   // containment…), and move as the page opens or closes a dialog, or takes one out of the document with them, to
   // where the page then lets them take input. Their clicks end at their roots: the page's listeners in the bubble
-  // phase, a dialog's that closes on a click outside it among them, never see one. Kept in sync by hand with the
-  // copies in overlay-anchors.ts and overlay-confirm.ts: each must stay self-contained, since each is serialized independently.
-  const topModal = (): any => {
-    let modals: any[] = [];
-    try {
-      modals = Array.from(doc.querySelectorAll('dialog:modal'));
-    } catch {
-      modals = [];
+  // phase, a dialog's that closes on a click outside it among them, never see one. A modal dialog in an open shadow
+  // root (a web component's) counts as one in the document. Kept in sync by hand with the copies in
+  // overlay-anchors.ts and overlay-confirm.ts: each must stay self-contained, since each is serialized independently.
+  // The open shadow roots in `node`'s tree, nested ones included.
+  const openShadowRoots = (node: any): any[] => {
+    if (typeof node?.querySelectorAll !== 'function') return [];
+    const found: any[] = [];
+    for (const el of [node, ...Array.from(node.querySelectorAll('*') as ArrayLike<any>)]) {
+      if (el.shadowRoot) found.push(el.shadowRoot, ...openShadowRoots(el.shadowRoot));
     }
-    if (modals.length < 2) return modals[0] ?? null;
-    // The top layer's order is not the document's. The topmost dialog's backdrop covers the viewport, and a backdrop
-    // hits as its dialog: the dialogs holding what the viewport's middle hits, else those holding what the middle of
-    // their own box hits; the innermost of those.
-    const holding = (x: number, y: number) => {
-      const at = doc.elementFromPoint(x, y);
-      return modals.filter((modal) => !!at && modal.contains(at));
-    };
-    const innermost = (list: any[]) => list.filter((modal) => !list.some((o) => o !== modal && modal.contains(o)));
-    const middle = innermost(holding(g.innerWidth / 2, g.innerHeight / 2));
-    if (middle.length) return middle[middle.length - 1];
-    const own = innermost(
-      modals.filter((modal) => {
-        const r = modal.getBoundingClientRect();
-        return holding(r.left + r.width / 2, r.top + r.height / 2).includes(modal);
-      }),
-    );
-    return own[own.length - 1] ?? modals[modals.length - 1];
+    return found;
   };
-  const mountParent = (): any => {
-    const modal = topModal();
-    if (!modal) return doc.body;
-    const s = g.getComputedStyle(modal);
-    const holdsFixed =
-      s.transform !== 'none' ||
-      s.perspective !== 'none' ||
-      s.filter !== 'none' ||
-      /\b(paint|layout|strict|content)\b/.test(s.contain) ||
-      /\b(transform|perspective|filter)\b/.test(s.willChange);
-    return holdsFixed ? doc.body : modal;
+  // The modal dialogs in `root` itself, none where the browser knows no `:modal`.
+  const modalsIn = (root: any): any[] => {
+    try {
+      return Array.from(root.querySelectorAll('dialog:modal') as ArrayLike<any>);
+    } catch {
+      return [];
+    }
+  };
+  // The element a point of the viewport hits, inside the open shadow roots it hits.
+  const deepAt = (x: number, y: number): any => {
+    let at = doc.elementFromPoint(x, y);
+    while (at?.shadowRoot) {
+      const inner = at.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === at) break;
+      at = inner;
+    }
+    return at;
+  };
+  // Whether `node` shows inside `modal`, across shadow roots and slots.
+  const holds = (modal: any, node: any): boolean => {
+    for (let n = node; n; n = n.assignedSlot ?? n.parentNode ?? n.host) if (n === modal) return true;
+    return false;
   };
   const mount = (...nodes: any[]) => {
+    // The watch follows the document and each open shadow root once it is found: every root a dialog is looked for
+    // in, those a later change adds, and those a focus moves into (a shadow root attached to an element already in
+    // the page, a custom element defined late, makes no change the watch sees). A node taken out on its own (its
+    // overlay's cleanup) stays out, and once all are, the watch ends.
+    const watched = { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] };
+    const roots = new Set<any>();
+    const watch = new g.MutationObserver((records: any[]) => {
+      if (!kept().length) return stop();
+      let modal = false;
+      for (const r of records) {
+        for (const added of Array.from(r.addedNodes as ArrayLike<any>)) {
+          if (!nodes.includes(added) && adopt(openShadowRoots(added))) modal = true;
+        }
+      }
+      if (modal || records.some((r) => r.type === 'attributes') || !kept().every((node) => node.isConnected)) move();
+    });
+    // Watches the roots of `list` not watched yet; whether one of them holds a modal dialog.
+    const adopt = (list: any[]): boolean => {
+      let modal = false;
+      for (const root of list) {
+        if (roots.has(root)) continue;
+        roots.add(root);
+        watch.observe(root, watched);
+        if (modalsIn(root).length) modal = true;
+      }
+      return modal;
+    };
+    const onFocus = (e: any) => {
+      if (!kept().length) return stop();
+      const path: any[] = typeof e.composedPath === 'function' ? e.composedPath() : [];
+      if (adopt(path.filter((node) => node && node.nodeType === 11 && node.host))) move();
+    };
+    const stop = () => {
+      watch.disconnect();
+      doc.removeEventListener('focusin', onFocus, true);
+    };
+    const kept = () => nodes.filter((node) => node.parentNode);
+    const topModal = (): any => {
+      const scanned = new Set([doc, ...openShadowRoots(doc)]);
+      // A root no longer in the page is let go: found again, it is watched again.
+      for (const root of roots) if (!scanned.has(root)) roots.delete(root);
+      adopt([...scanned]);
+      const modals = [...scanned].flatMap(modalsIn);
+      if (modals.length < 2) return modals[0] ?? null;
+      // The top layer's order is not the document's. The topmost dialog's backdrop covers the viewport, and a
+      // backdrop hits as its dialog: the dialogs holding what the viewport's middle hits, else those holding what the
+      // middle of their own box hits; the innermost of those.
+      const holding = (x: number, y: number) => {
+        const at = deepAt(x, y);
+        return modals.filter((modal) => !!at && holds(modal, at));
+      };
+      const innermost = (list: any[]) => list.filter((modal) => !list.some((o) => o !== modal && holds(modal, o)));
+      const middle = innermost(holding(g.innerWidth / 2, g.innerHeight / 2));
+      if (middle.length) return middle[middle.length - 1];
+      const own = innermost(
+        modals.filter((modal) => {
+          const r = modal.getBoundingClientRect();
+          return holding(r.left + r.width / 2, r.top + r.height / 2).includes(modal);
+        }),
+      );
+      return own[own.length - 1] ?? modals[modals.length - 1];
+    };
+    const mountParent = (): any => {
+      const modal = topModal();
+      if (!modal) return doc.body;
+      const s = g.getComputedStyle(modal);
+      const holdsFixed =
+        s.transform !== 'none' ||
+        s.perspective !== 'none' ||
+        s.filter !== 'none' ||
+        /\b(paint|layout|strict|content)\b/.test(s.contain) ||
+        /\b(transform|perspective|filter)\b/.test(s.willChange);
+      return holdsFixed ? doc.body : modal;
+    };
+    const move = () => {
+      const to = mountParent();
+      for (const node of kept()) if (node.parentNode !== to) to.appendChild(node);
+    };
     const parent = mountParent();
     for (const node of nodes) {
       parent.appendChild(node);
@@ -233,18 +306,7 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
         node.addEventListener(type, (e: any) => e.stopPropagation());
       }
     }
-    // A node taken out on its own (its overlay's cleanup) stays out, and once all are, the watch ends.
-    const watch = new g.MutationObserver((records: any[]) => {
-      const kept = nodes.filter((node) => node.parentNode);
-      if (!kept.length) {
-        watch.disconnect();
-        return;
-      }
-      if (!records.some((r) => r.type === 'attributes') && kept.every((node) => node.isConnected)) return;
-      const to = mountParent();
-      for (const node of kept) if (node.parentNode !== to) to.appendChild(node);
-    });
-    watch.observe(doc, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
+    doc.addEventListener('focusin', onFocus, true);
   };
   mount(highlight, label, banner);
 
@@ -612,7 +674,12 @@ export function removePickerOverlay(): void {
   }
   const doc = g.document;
   if (!doc) return;
-  for (const id of ['__piwi_picker_highlight', '__piwi_picker_label', '__piwi_picker_banner']) {
-    doc.getElementById(id)?.remove();
-  }
+  // In the document and in its open shadow roots: the overlay goes into a modal dialog a web component holds.
+  const remove = (root: any) => {
+    for (const id of ['__piwi_picker_highlight', '__piwi_picker_label', '__piwi_picker_banner']) {
+      root.getElementById(id)?.remove();
+    }
+    for (const el of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) if (el.shadowRoot) remove(el.shadowRoot);
+  };
+  remove(doc);
 }

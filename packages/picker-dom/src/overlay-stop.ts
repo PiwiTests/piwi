@@ -26,14 +26,35 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const gone: Set<string> = g.__piwiStopHighlightsGone instanceof Set ? g.__piwiStopHighlightsGone : new Set();
   g.__piwiStopHighlightsGone = gone;
   if (!doc || !doc.documentElement) return 0;
-  const drawn = doc.getElementById(`__piwi_stop_highlight_${arg.id}`);
+  // The layers drawn in this document, by id: one beside a pick's panel may be in a shadow root.
+  const layers: Map<string, any> = g.__piwiStopLayers instanceof Map ? g.__piwiStopLayers : new Map();
+  g.__piwiStopLayers = layers;
+  const kept = layers.get(arg.id);
+  const drawn = kept?.isConnected ? kept : null;
   const targets = gone.has(arg.id) ? [] : (elements.slice(0, 500) as any[]);
   const shownIn = (layer: any): number =>
     Array.from(layer.children as ArrayLike<any>).filter((box) => box.dataset.box && box.style.display !== 'none')
       .length;
-  /** The open panel of Piwi's own pick (its locators to choose from, its anchors), which the highlight stays under. */
-  const openPanel = (): any =>
-    ['__piwi_picker_choices', '__piwi_anchor_panel'].map((id) => doc.getElementById(id)).find(Boolean) ?? null;
+  /**
+   * The open panel of Piwi's own pick (its locators to choose from, its anchors), which the highlight stays under. One
+   * shows while its teardown is set; the open shadow roots are searched only when the document does not hold it (a
+   * modal dialog a web component holds).
+   */
+  const openPanel = (): any => {
+    if (typeof g.__piwiChoiceCleanup !== 'function' && typeof g.__piwiAnchorCleanup !== 'function') return null;
+    const ids = ['__piwi_picker_choices', '__piwi_anchor_panel'];
+    const inDocument = ids.map((id) => doc.getElementById(id)).find(Boolean);
+    if (inDocument) return inDocument;
+    const search = (root: any): any => {
+      for (const el of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) {
+        const found =
+          el.shadowRoot && (ids.map((id) => el.shadowRoot.getElementById(id)).find(Boolean) ?? search(el.shadowRoot));
+        if (found) return found;
+      }
+      return null;
+    };
+    return search(doc);
+  };
   /**
    * Raise the layer above what the page put in the top layer since. While a panel of Piwi's pick is open, the layer
    * leaves the top layer and goes just before the panel, in the panel's own parent: under the panel in any stacking
@@ -76,13 +97,15 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
   const layer = doc.createElement('div');
   layer.id = `__piwi_stop_highlight_${arg.id}`;
+  layers.set(arg.id, layer);
   layer.setAttribute('data-piwi-stop-highlight', arg.kind);
   // Out of the page's accessibility tree: an ARIA snapshot taken at the stop leaves it out.
   layer.setAttribute('aria-hidden', 'true');
   layer.setAttribute('popover', 'manual');
-  // A popover's own look reset: a box of no size at the viewport's corner, its children placed in the viewport.
+  // A popover's own look reset: an empty box at the viewport's corner, its children placed in the viewport. Its size,
+  // as the viewport shows it, measures the scale and zoom of the box that lays it out.
   layer.style.cssText =
-    'position:fixed;inset:auto;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;background:transparent;' +
+    'position:fixed;inset:auto;top:0;left:0;width:100px;height:100px;margin:0;padding:0;border:0;background:transparent;' +
     `overflow:visible;pointer-events:none;z-index:${Z - 1};`;
   layer.__piwiTargets = targets;
   // A light hairline outside the ring and a dark one outside that, so the box keeps its edge on any background.
@@ -113,10 +136,15 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   /**
    * Place each box on its element, and the label beside the first one shown. The boxes are placed from where the
    * layer's own corner shows: the viewport's, or that of the box which lays out the layer's fixed children (a
-   * transformed body the layer goes into while a pick's panel is open).
+   * transformed body the layer goes into while a pick's panel is open), in the layer's own pixels: the viewport's
+   * divided by the scale and the CSS zoom of that box, which the layer's size as shown against its own size gives.
    */
   const place = () => {
     const origin = layer.getBoundingClientRect();
+    const sx = origin.width / layer.offsetWidth || 1;
+    const sy = origin.height / layer.offsetHeight || 1;
+    const x = (left: number) => `${(left - origin.left) / sx}px`;
+    const y = (top: number) => `${(top - origin.top) / sy}px`;
     let first: any = null;
     targets.forEach((el, i) => {
       const box = boxes[i];
@@ -127,18 +155,18 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
         return;
       }
       box.style.display = 'block';
-      box.style.left = `${rect.left - 2 - origin.left}px`;
-      box.style.top = `${rect.top - 2 - origin.top}px`;
-      box.style.width = `${rect.width + 4}px`;
-      box.style.height = `${rect.height + 4}px`;
+      box.style.left = x(rect.left - 2);
+      box.style.top = y(rect.top - 2);
+      box.style.width = `${(rect.width + 4) / sx}px`;
+      box.style.height = `${(rect.height + 4) / sy}px`;
       first ??= rect;
     });
     if (first && arg.label) {
       label.style.display = 'block';
-      const height = label.offsetHeight || 20;
+      const height = (label.offsetHeight || 20) * sy;
       const above = first.top - 2 - height - 4;
-      label.style.left = `${Math.max(4, first.left - 2) - origin.left}px`;
-      label.style.top = `${(above >= 4 ? above : first.bottom + 6) - origin.top}px`;
+      label.style.left = x(Math.max(4, first.left - 2));
+      label.style.top = y(above >= 4 ? above : first.bottom + 6);
     } else {
       label.style.display = 'none';
     }
@@ -163,8 +191,10 @@ export function removeStopHighlight(id: string): boolean {
   const gone: Set<string> = g.__piwiStopHighlightsGone instanceof Set ? g.__piwiStopHighlightsGone : new Set();
   g.__piwiStopHighlightsGone = gone;
   gone.add(id);
-  const layer = g.document?.getElementById(`__piwi_stop_highlight_${id}`);
-  if (!layer) return false;
+  const layers: Map<string, any> | undefined = g.__piwiStopLayers instanceof Map ? g.__piwiStopLayers : undefined;
+  const layer = layers?.get(id);
+  layers?.delete(id);
+  if (!layer?.isConnected) return false;
   layer.remove();
   return true;
 }

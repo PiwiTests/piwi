@@ -3,6 +3,8 @@ import { waitForApproval, type ConnectPoll } from '../../src/shared/connect-flow
 import { describeClient } from '../../src/shared/client-info';
 import {
   addServerPattern,
+  fetchBugReports,
+  fetchBugReportSteps,
   fetchServerPatterns,
   pollConnect,
   sendBugReport,
@@ -281,6 +283,56 @@ describe('the connect and pattern requests', () => {
       await refused({ statusCode: 403, message: 'No access to this project', data: { errorCode: 'FORBIDDEN' } }),
     ).toBe(t('common_sendForbidden'));
     expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
+  });
+
+  test('the reads of bug reports tell a report gone from an instance without bug reports, and a 400 by its message', async () => {
+    // The list's route answers no 404 of its own: a 404 there is a route the instance does not have.
+    const reads = [
+      { read: () => fetchBugReports(settings, 1), gone: t('common_bugReportsUnsupported') },
+      { read: () => fetchBugReportSteps(settings, 7), gone: t('common_bugReportGone') },
+    ];
+    for (const { read, gone } of reads) {
+      const answer = async (status: number, body?: unknown) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => respond(status, body)),
+        );
+        return read().catch((error: Error) => error.message);
+      };
+      // The dashboard's own 404 names its code; a route an older instance does not have answers without one.
+      expect(
+        await answer(404, { statusCode: 404, message: 'Bug report not found', data: { errorCode: 'NOT_FOUND' } }),
+      ).toBe(gone);
+      expect(await answer(404, { statusCode: 404, statusMessage: 'Page not found: /api/bug-reports/7' })).toBe(
+        t('common_bugReportsUnsupported'),
+      );
+      expect(
+        await answer(400, { statusCode: 400, message: 'Invalid bug report ID', data: { errorCode: 'BAD_REQUEST' } }),
+      ).toBe(t('common_readRefused', { error: 'Invalid bug report ID' }));
+    }
+  });
+
+  test('the reads of bug reports say a 403 by its code: the key refused, a role that cannot read, or its status', async () => {
+    const reads = {
+      list: () => fetchBugReports(settings, 1),
+      steps: () => fetchBugReportSteps(settings, 7),
+    };
+    for (const read of Object.values(reads)) {
+      const refused = async (body?: unknown) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => respond(403, body)),
+        );
+        return read().catch((error: Error) => error.message);
+      };
+      expect(await refused({ statusCode: 403, message: 'Refused', data: { errorCode: 'APP_KEY_ONLY' } })).toBe(
+        t('common_apiKeyRejected'),
+      );
+      expect(
+        await refused({ statusCode: 403, message: 'No access to this project', data: { errorCode: 'FORBIDDEN' } }),
+      ).toBe(t('common_readForbidden'));
+      expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
+    }
   });
 
   test('startConnect refuses a verification page that is not a web page', async () => {
