@@ -435,14 +435,14 @@ export const CLUSTER_DETAIL_TESTS_LIMIT = 50;
 export async function getFailureCluster(
   db: DrizzleDB,
   clusterId: number,
-  // `aiConfigured` and `ciRerunAvailable` are server-only signals the next-step
-  // policy reads; the demo and MCP callers omit them (a demo instance configures
-  // neither AI nor a CI re-run). `affectedTestsLimit` bounds the listed affected
-  // tests, and `null` lists every one.
+  // `aiConfigured`, `ciRerunAvailable` and `flakeLabCiAvailable` are the signals
+  // the next-step policy reads (`clusterNextStepSignals`, which the REST route and
+  // the demo pass); the MCP callers omit them. `affectedTestsLimit` bounds the
+  // listed affected tests, and `null` lists every one.
   opts: {
     aiConfigured?: boolean;
     ciRerunAvailable?: boolean;
-    /** Whether a Flake Lab CI target can run a test's experiment (server only). */
+    /** Whether a Flake Lab CI target can run a test's experiment. */
     flakeLabCiAvailable?: (testCaseId: number) => Promise<boolean>;
     now?: Date;
     affectedTestsLimit?: number | null;

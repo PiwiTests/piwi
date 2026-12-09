@@ -19,7 +19,9 @@ import { DEMO_EXECUTIONS } from '#shared/demo/demo-refs.mjs';
  * demo seed. Every failure cluster and every problem execution goes through the
  * shared handlers the REST endpoints and the demo serve (`getFailureCluster`,
  * `getTestRunCase`, `getFailureClues`, `buildFixPlan`, `getLocatorHealing`),
- * with and without an AI provider, and each page's Most likely and Next source
+ * with the demo's CI re-runs and with and without an AI provider (the Next
+ * step's signals, as `next-step-signals.ts` gathers them for the demo's
+ * administrator), and each page's Most likely and Next source
  * line are built the way the pages build them (`pickMostLikely`,
  * `nextStepSourceLine` with the fix plan's patch and the locator healing).
  *
@@ -40,6 +42,9 @@ import { DEMO_EXECUTIONS } from '#shared/demo/demo-refs.mjs';
  * the seeded rows each rule must reach, so the file cannot pass without
  * checking anything.
  */
+
+/** The demo's administrator persona, whose CI re-runs the pages offer. */
+const DEMO_ADMIN = 1;
 
 /** The statuses whose execution page shows Most likely and Next. */
 const PROBLEM_STATUSES = ['failed', 'timedOut', 'timedout', 'didnotrun'];
@@ -181,8 +186,37 @@ async function ids(sql: string): Promise<number[]> {
 async function pageBuilders(db: DrizzleDB, now: Date) {
   const { getTestRunCase, getFailureClues } = await import('#shared/handlers/test-cases');
   const { getFailureCluster } = await import('#shared/handlers/failure-clusters');
+  const { clusterNextStepSignals, executionNextStepSignals } = await import('#shared/handlers/next-step-signals');
+  const { demoCiAvailable } = await import('~~/app/demo/api/ci-rerun');
   const { buildFixPlan } = await import('~~/server/utils/fix-plan');
   const { getLocatorHealing } = await import('~~/server/utils/locator-healing');
+
+  // The Next step's signals as the demo answers them to its administrator: its CI actions, and an AI provider or none.
+  const signalSources = async (sql: string, id: number, aiConfigured: boolean) => {
+    const projectId = Number((await client.execute({ sql, args: [id] })).rows[0]!.projectId);
+    return {
+      aiConfigured: async () => aiConfigured,
+      mayDispatch: true,
+      ciAvailable: (source: Parameters<typeof demoCiAvailable>[2]) =>
+        demoCiAvailable(db as never, projectId, source, DEMO_ADMIN),
+    };
+  };
+  const clusterSignals = async (id: number, aiConfigured: boolean) =>
+    clusterNextStepSignals(
+      db,
+      id,
+      await signalSources('SELECT project_id AS projectId FROM failure_clusters WHERE id = ?', id, aiConfigured),
+    );
+  const executionSignals = async (id: number, aiConfigured: boolean) =>
+    executionNextStepSignals(
+      db,
+      id,
+      await signalSources(
+        'SELECT r.project_id AS projectId FROM test_runs_cases c JOIN test_runs r ON r.id = c.test_run_id WHERE c.id = ?',
+        id,
+        aiConfigured,
+      ),
+    );
 
   const cluesById = new Map<number, FailureCluesResult>();
   const cluesFor = async (id: number) => {
@@ -223,7 +257,7 @@ async function pageBuilders(db: DrizzleDB, now: Date) {
   // test's latest execution when the handler names none) and the cluster's
   // completed diagnosis.
   async function clusterPage(id: number, aiConfigured: boolean, label: string): Promise<PageLines> {
-    const cluster = await getFailureCluster(db, id, { aiConfigured, now });
+    const cluster = await getFailureCluster(db, id, { ...(await clusterSignals(id, aiConfigured)), now });
     if (!cluster) throw new Error(`cluster #${id} not found`);
     const latest = cluster.latestTestRunsCaseId ?? cluster.affectedTestCases[0]?.recentTestRunsCaseId ?? null;
     const clues = latest != null ? await cluesFor(latest) : null;
@@ -252,7 +286,7 @@ async function pageBuilders(db: DrizzleDB, now: Date) {
   // verdict, and Next on a problem execution or one that passed on retry; its
   // source line reads Most likely as computed.
   async function executionPage(id: number, aiConfigured: boolean, label: string): Promise<PageLines> {
-    const execution = await getTestRunCase(db, id, null, { aiConfigured, now });
+    const execution = await getTestRunCase(db, id, null, { ...(await executionSignals(id, aiConfigured)), now });
     if (!execution) throw new Error(`execution #${id} not found`);
     const isProblem = PROBLEM_STATUSES.includes(execution.status);
     const retryPass = execution.status === 'passed' && (execution.retries ?? 0) > 0;
