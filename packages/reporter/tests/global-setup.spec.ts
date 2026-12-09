@@ -588,6 +588,29 @@ describe('createGlobalSetup', () => {
     }
   });
 
+  it("registers no run in Playwright's test MCP server, still checking the base URL and chaining userSetup", async () => {
+    const { server, url, requests } = await startServer((req, res) =>
+      req.url === '/' ? jsonRes(res, 404, {}) : jsonRes(res, 200, { runId: 1, setupToken: 't' }),
+    );
+    cleanupNames.push('global-setup-mcp');
+    const argv = ['node', '/app/node_modules/.bin/playwright', 'run-test-mcp-server'];
+    const config = {
+      argv,
+      version: '1.65.0',
+      reporter: [['@piwitests/reporter', { checkBaseUrl: true }]],
+      projects: [{ name: 'e2e', use: { baseURL: `${url}/` } }],
+    };
+    try {
+      const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'global-setup-mcp' }, async () => 'chained');
+      await expect(setupFn(config)).resolves.toBe('chained');
+      expect(requests.map((r) => r.url)).toEqual(['/']);
+      expect(readSetupInfo('global-setup-mcp')).toBeNull();
+    } finally {
+      delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
   it('extracts serverUrl/projectName from an inline reporter entry when no options are passed', async () => {
     const { server, url, requests } = await startServer((_req, res) =>
       jsonRes(res, 200, { runId: 7, setupToken: 'ttt' }),

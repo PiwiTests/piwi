@@ -12,7 +12,7 @@ import { isLiveViewKey } from '@piwitests/core/live-view';
 import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../internal/support/setup-file.js';
 import { answeredRunUrl } from '../internal/support/run-url.js';
 import { ariaSampleIdentity, clearAriaSampleFile, writeAriaSampleFile } from '../internal/support/aria-sampling.js';
-import { isUiMode, isListMode, runnerArgv } from '../internal/support/run-mode.js';
+import { isUiMode, isListMode, isTestMcpServer, runnerArgv } from '../internal/support/run-mode.js';
 import {
   checkBaseUrlOn,
   checkBaseUrls,
@@ -48,6 +48,7 @@ let relaying = false;
  * before any worker starts and before it registers the run, when one does not
  * answer. Their dependency and teardown projects are checked here too, unless
  * a Piwi reporter checks them in its `preprocess` (`reporterChecksDependencies`).
+ * Playwright's test MCP server, which builds none of the config's reporters, gets that check and no run.
  *
  * @param options   Piwi options (uses `serverUrl`, `projectName`, …).
  * @param userSetup An existing global setup to chain after the Piwi registration.
@@ -104,6 +105,14 @@ export function createGlobalSetup(
       recordTopLevelCheck(checked.map((target) => target.url));
     } else {
       recordTopLevelCheck([]);
+    }
+
+    // Playwright's test MCP server runs this setup on each call of a tool, and none of the config's reporters: a run
+    // registered here would be begun and finished by none. The base URL check above is the one check it runs.
+    if (isTestMcpServer(runnerArgv(config))) {
+      logger.debug('Test MCP server detected — skipping run registration.');
+      if (userSetup) return userSetup(config);
+      return;
     }
 
     if (opts.enabled === false || !opts.serverUrl) {
