@@ -1726,6 +1726,16 @@ async function runSingleSimulation(
   const startTime = new Date();
   const runLabel = shardOverride?.runLabel;
   const instanceId = runLabel ? `${simulatorInstanceId()}|${runLabel}` : simulatorInstanceId();
+  // Each shard lists the same projects, as every shard's reporter reads the
+  // same config: the projects the run's tests run, across its shards.
+  const runTests = shardOverride?.runTests ?? tests;
+  const metadata: Record<string, unknown> = {
+    ...scenario.metadata(),
+    htmlReport: demoHtmlReport(
+      runTests.map((t) => t.browser),
+      scenario.baseURL,
+    ),
+  };
 
   const setup = await $fetch<{ runId: number; projectId: number; setupToken: string }>('/api/test-runs/setup', {
     method: 'POST',
@@ -1739,6 +1749,8 @@ async function runSingleSimulation(
       reporterVersion: DEMO_PIWI_VERSION,
       shardIndex: shardOverride?.shardIndex,
       shardTotal: shardOverride?.shardTotal,
+      // The run's origin, as the reporter sends it at its global setup: the one it was given, else CI or local.
+      metadata: { piwiOrigin: metadata.piwiOrigin ?? { kind: metadata.ci ? 'ci' : 'local' } },
     },
   });
   const runId = setup.runId;
@@ -1747,16 +1759,6 @@ async function runSingleSimulation(
   // Let the 'initializing' state be visible for a moment, like a real global setup
   await sleep(INIT_DELAY_MS / scenario.speed);
 
-  // Each shard lists the same projects, as every shard's reporter reads the
-  // same config: the projects the run's tests run, across its shards.
-  const runTests = shardOverride?.runTests ?? tests;
-  const metadata = {
-    ...scenario.metadata(),
-    htmlReport: demoHtmlReport(
-      runTests.map((t) => t.browser),
-      scenario.baseURL,
-    ),
-  };
   const begin = await $fetch<{ streamToken: string }>(`/api/test-runs/${runId}/begin`, {
     method: 'POST',
     body: {

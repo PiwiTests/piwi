@@ -264,7 +264,7 @@ describe('createGlobalSetup', () => {
     }
   });
 
-  describe('shard identity in the setup call', () => {
+  describe('the shard identity and the origin in the setup call', () => {
     async function setupBody(name: string, config: Record<string, unknown>): Promise<Record<string, unknown>> {
       const { server, url, requests } = await startServer((_req, res) =>
         jsonRes(res, 200, { runId: 3, setupToken: 't' }),
@@ -281,6 +281,7 @@ describe('createGlobalSetup', () => {
 
     afterEach(() => {
       delete process.env.PIWI_SHARD;
+      delete process.env.PIWI_ORIGIN;
     });
 
     it("reports Playwright's own --shard", async () => {
@@ -300,6 +301,12 @@ describe('createGlobalSetup', () => {
       const body = await setupBody('global-setup-no-shard', { shard: null });
       expect(body.shardIndex).toBeUndefined();
       expect(body.shardTotal).toBeUndefined();
+    });
+
+    it('reports what launched the run, before its /begin sends the rest of its metadata', async () => {
+      process.env.PIWI_ORIGIN = 'ci';
+      const body = await setupBody('global-setup-origin', { shard: null });
+      expect(body.metadata).toEqual({ piwiOrigin: expect.objectContaining({ kind: 'ci' }) });
     });
   });
 

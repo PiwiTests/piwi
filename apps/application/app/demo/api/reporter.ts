@@ -299,6 +299,8 @@ export async function apiSetupTestRun(body: TestRunStartPayload, scope: 'all' | 
   const instanceId = body.instanceId || null;
   const shardTotal = body.shardTotal;
   const isSharded = !!(shardTotal && shardTotal > 1);
+  // What the reporter already knows of the run (its origin), stored until its `/begin` sends the whole metadata.
+  const reportedMetadata = sanitizeMetadata(body.metadata);
 
   if (isSharded && instanceId) {
     const existingRuns = await db
@@ -331,7 +333,7 @@ export async function apiSetupTestRun(body: TestRunStartPayload, scope: 'all' | 
     await cancelInstanceRuns(db, project.id, instanceId, undefined, true);
 
     const setupToken = randomToken();
-    const metadata = { shardTokens: [setupToken] } as Record<string, unknown>;
+    const metadata: Record<string, unknown> = { ...reportedMetadata, shardTokens: [setupToken] };
     const testRunResult = await db
       .insert(testRuns)
       .values({
@@ -386,9 +388,9 @@ export async function apiSetupTestRun(body: TestRunStartPayload, scope: 'all' | 
       ...(await resolveRunEnvironment(db, project.id, body.environment)),
       branch: resolveRunBranch(body.metadata),
       label: body.label || null,
-      metadata: null,
-      origin: runOrigin(null),
-      commit: runCommit(null),
+      metadata: reportedMetadata,
+      origin: runOrigin(reportedMetadata),
+      commit: runCommit(reportedMetadata),
       instanceId,
       playwrightVersion: body.playwrightVersion || null,
       reporterVersion: body.reporterVersion || null,

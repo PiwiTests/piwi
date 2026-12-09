@@ -13,6 +13,7 @@ import { findActiveShardedRun } from '../../utils/sharded-runs';
 import { resolveIngestProject } from '../../utils/ingest-project';
 import { applyReporterKeep } from '#shared/handlers/run-keep';
 import { resolveRunBranch } from '../../utils/run-branch';
+import { sanitizeMetadata } from '../../utils/sanitize';
 import { runCommit, runOrigin, withRequestOrigin } from '#shared/run-eligibility';
 import { checkRequestToken, grantedProject, presentsRequestToken, spendRequestToken } from '../../utils/request-tokens';
 import { liveViewRelay, storeLiveViewKey } from '../../utils/live-view';
@@ -46,6 +47,11 @@ defineRouteMeta({
               liveView: {
                 type: 'boolean',
                 description: 'Ask for a live view key, which a project with the live view on gives',
+              },
+              metadata: {
+                type: 'object',
+                description:
+                  'What the reporter knows of the run before its tests start, such as its origin (`piwiOrigin`), stored until `begin` sends the run’s whole metadata, so the run shows what launched it from the start.',
               },
             },
             required: ['projectName'],
@@ -101,6 +107,8 @@ export default eventHandler(async (event) => {
   };
   const shardTotal = body.shardTotal as number | undefined;
   const isSharded = !!(shardTotal && shardTotal > 1);
+  // What the reporter already knows of the run (its origin), stored until its `/begin` sends the whole metadata.
+  const reportedMetadata = sanitizeMetadata(body.metadata);
 
   return withInstanceRunLock(project.id, instanceId, async () => {
     if (isSharded && instanceId) {
@@ -132,7 +140,7 @@ export default eventHandler(async (event) => {
       const setupToken = randomBytes(32).toString('hex');
       const digest = shardTokenDigest(setupToken);
       // The shard is in its global setup until its `/begin` spends the token.
-      const metadata = withShardSetupTokens({ shardTokens: [digest] }, [digest]);
+      const metadata = withShardSetupTokens({ ...reportedMetadata, shardTokens: [digest] }, [digest]);
 
       const testRunResult = await db
         .insert(testRuns)
@@ -197,7 +205,7 @@ export default eventHandler(async (event) => {
     await cancelInstanceRuns(db, project.id, instanceId);
 
     const setupToken = randomBytes(32).toString('hex');
-    const requestMetadata = grant ? withRequestOrigin(null, grant.requestId) : null;
+    const metadata = grant ? withRequestOrigin(reportedMetadata, grant.requestId) : reportedMetadata;
 
     const testRunResult = await db
       .insert(testRuns)
@@ -214,9 +222,9 @@ export default eventHandler(async (event) => {
         ...(await resolveRunEnvironment(db as never, project.id, body.environment)),
         branch: resolveRunBranch(body.metadata),
         label: body.label || null,
-        metadata: requestMetadata,
-        origin: runOrigin(requestMetadata),
-        commit: runCommit(requestMetadata),
+        metadata,
+        origin: runOrigin(metadata),
+        commit: runCommit(metadata),
         requesterId: grant?.requester.id ?? null,
         reporterId: runReporterId(event, signedIn),
         instanceId,
