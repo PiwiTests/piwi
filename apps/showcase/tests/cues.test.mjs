@@ -3,12 +3,14 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { after, afterEach, describe, test } from 'node:test';
-import { CUE, CUES_ENV, CUE_WAIT_MS, Cues, WATCHED_TEST, callAfterCue } from '../lib/cues.mjs';
+import { CUE, CUES_ENV, CUE_WAIT_MS, Cues, WATCHED_TEST } from '../lib/cues.mjs';
 import { REPO_ROOT } from '../lib/workspace.mjs';
 import {
   SHOWCASE_CUES_ENV,
   SHOWCASE_CUE_WAIT_MS,
+  SHOWCASE_TEST,
   showcaseCue,
+  showcaseFilms,
 } from '../../../examples/sample-app/tests/showcase-cue.ts';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-cues-'));
@@ -30,6 +32,25 @@ function cuesAt(name) {
 
 /** A file of the sample app's shop suite. */
 const sample = (file) => fs.readFileSync(path.join(REPO_ROOT, 'examples', 'sample-app', 'tests', file), 'utf8');
+
+/** The fixture `name` of the shop's fixtures, from its first line to the one that closes it. */
+function fixture(name) {
+  const lines = sample('shop-fixtures.ts').split('\n');
+  const start = lines.findIndex((line) => line.startsWith(`  ${name}: async `));
+  if (start < 0) return '';
+  const end = lines.findIndex((line, at) => at > start && /^ {2}\}/.test(line));
+  return lines.slice(start, end + 1).join('\n');
+}
+
+/** Asserts `text` holds each of `parts`, in that order. */
+function inOrder(text, ...parts) {
+  let from = 0;
+  for (const part of parts) {
+    const at = text.indexOf(part, from);
+    assert.ok(at >= 0, `${JSON.stringify(part)} after ${JSON.stringify(text.slice(0, from).slice(-60))} in:\n${text}`);
+    from = at + part.length;
+  }
+}
 
 describe('the cues of the fix’s CI run', () => {
   test('name the variable and the longest wait the sample app reads', () => {
@@ -79,38 +100,42 @@ describe('the cues of the fix’s CI run', () => {
 });
 
 describe('the cues in the sample app’s shop suite', () => {
-  test('are the showcase’s, and only those', () => {
-    const called = ['shop-fixtures.ts', 'pages/checkout-page.ts', 'shop.spec.ts']
-      .flatMap((file) => [...sample(file).matchAll(/showcaseCue\('([^']+)'\)/g)].map((match) => match[1]))
-      .sort();
-    assert.deepEqual(called, Object.values(CUE).sort());
+  test('are the showcase’s, called by the fixtures alone', () => {
+    const calls = (file) => [...sample(file).matchAll(/showcaseCue\('([^']+)'\)/g)].map((match) => match[1]);
+    assert.deepEqual(calls('shop-fixtures.ts').sort(), Object.values(CUE).sort());
+    assert.deepEqual([...calls('pages/checkout-page.ts'), ...calls('shop.spec.ts')], []);
   });
 
-  test('hold the watched test alone at `watched`, by its title', () => {
-    const fixtures = sample('shop-fixtures.ts');
-    assert.match(
-      fixtures,
-      new RegExp(`testInfo\\.title === '${WATCHED_TEST}'\\) await showcaseCue\\('${CUE.watched}'\\)`),
+  test('hold the filmed test alone, in the showcase’s run alone', () => {
+    assert.equal(WATCHED_TEST, SHOWCASE_TEST);
+    assert.equal(showcaseFilms(WATCHED_TEST), false, 'no folder named: any run but the showcase’s');
+    cuesAt('films');
+    assert.equal(showcaseFilms(WATCHED_TEST), true);
+    assert.equal(showcaseFilms('adds products to the cart'), false);
+  });
+
+  test('hold the filmed test at `watched` once `signedIn`, which it asks for, shows the products', () => {
+    inOrder(
+      fixture('signedIn'),
+      "await page.goto('/shop');",
+      `if (showcaseFilms(testInfo.title)) await showcaseCue('${CUE.watched}');`,
+      'await use();',
     );
-    assert.match(sample('shop.spec.ts'), new RegExp(`test\\('${WATCHED_TEST}'`));
+    const declared = sample('shop.spec.ts').match(new RegExp(`test\\('${WATCHED_TEST}'.*`))?.[0] ?? '';
+    inOrder(declared, 'async ({', 'signedIn', '})');
   });
 
-  test('stop the Pause at checkout’s first call, the fill of the name', () => {
-    const source = sample('pages/checkout-page.ts');
-    const { line, locator } = callAfterCue(source, CUE.pause);
-    assert.equal(locator, "getByLabel('Full name')");
-    assert.match(source.split('\n')[line - 1], /getByLabel\('Full name'\)\.fill\(/);
-  });
-});
-
-describe('the call after a cue', () => {
-  test('is the next line’s, with the locator it acts on', () => {
-    const source = ['  async go() {', "    await showcaseCue('pause');", "    await this.page.getByText('A').click();"];
-    assert.deepEqual(callAfterCue(source.join('\n'), 'pause'), { line: 3, locator: "getByText('A')" });
-  });
-
-  test('is none without the cue, and acts on no locator when the next line has none', () => {
-    assert.equal(callAfterCue("await this.page.getByText('A').click();", 'pause'), null);
-    assert.deepEqual(callAfterCue("await showcaseCue('pause');\nawait wait();", 'pause'), { line: 2, locator: null });
+  test('hold the filmed test at `pause` as `placeOrder` starts, which it calls on `checkoutPage`', () => {
+    inOrder(
+      fixture('checkoutPage'),
+      'if (showcaseFilms(testInfo.title)) {',
+      'checkoutPage.placeOrder = async (shipping) => {',
+      `await showcaseCue('${CUE.pause}');`,
+      'await placeOrder(shipping);',
+      'await use(checkoutPage);',
+    );
+    const declared = sample('shop.spec.ts').match(new RegExp(`test\\('${WATCHED_TEST}'.*`))?.[0] ?? '';
+    inOrder(declared, 'async ({', 'checkoutPage', '})');
+    assert.match(sample('shop.spec.ts'), /await checkoutPage\.placeOrder\(shopper\);/);
   });
 });

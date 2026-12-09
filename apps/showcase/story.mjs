@@ -7,12 +7,12 @@ import { TILES } from './lib/set.mjs';
 import { Agent, codeOf, pageSummary, refOf, runsServer } from './lib/agent.mjs';
 import { parkPointer } from './lib/browser.mjs';
 import { dataUrlBytes, decodeImage, likeness } from './lib/likeness.mjs';
-import { CUE, CUE_WAIT_MS, Cues, WATCHED_TEST, callAfterCue } from './lib/cues.mjs';
+import { CUE, CUE_WAIT_MS, Cues, WATCHED_TEST } from './lib/cues.mjs';
 import { RUN_VERDICT, laneLogProblems, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
-import { PAGE_OBJECT, SPEC, push, read } from './lib/workspace.mjs';
+import { PAGE_OBJECT, SPEC, firstCall, push, read, testLine } from './lib/workspace.mjs';
 
 /** The page object's line the test fails at, and the call on it. */
-const FAILING_LINE = 21;
+const FAILING_LINE = 19;
 const BROKEN = "getByRole('button', { name: 'Place order' })";
 const FIXED = "getByRole('button', { name: 'Pay now' })";
 
@@ -302,13 +302,14 @@ export const STORY = [
       await say('browser', { hold: false });
       await runCard(runs).getByText('shop › places an order').waitFor({ timeout: 60_000 });
     },
-    async check({ runs, testPage }) {
+    async check({ repo, runs, testPage }) {
       const card = runCard(runs);
       const text = await card.innerText();
       expect(text.includes('acme-shop') && text.includes('Visual Studio Code'), `the run names its project and editor`);
-      // The editor names the spec by its whole path, anchored at its start.
+      // The editor names the spec by its whole path, anchored at its start, and the test by its line.
+      const line = testLine(read(repo.shop, SPEC), WATCHED_TEST);
       expect(
-        new RegExp(`npx playwright test "\\^/\\S*/${escaped(SPEC)}:21" --workers=1 --headed`).test(text),
+        new RegExp(`npx playwright test "\\^/\\S*/${escaped(SPEC)}:${line}" --workers=1 --headed`).test(text),
         `the run is the test, headed, one worker: ${text.split('\n').slice(0, 4).join(' | ')}`,
       );
       const page = await testPage();
@@ -455,9 +456,8 @@ export const STORY = [
     },
     async run({ set, dashboard, instance, vscode, runs, testPage, gesture, palette, say }) {
       const page = await testPage();
-      // The cursor on the method's own line, off the line of a locator, whose matches the paused page outlines, over
-      // the box's label.
-      await goToLine(vscode, gesture, FAILING_LINE - 5);
+      // The cursor off the line of a locator, whose matches the paused page outlines, over the box's label.
+      await goToLine(vscode, gesture, FAILING_LINE - 4);
       const box = [page.getByLabel('I accept the terms'), page.getByText('I accept the terms').first()];
       await gesture.look('test-browser', box, () => say('box'));
       // The pointer off the button the pick left it on, parked before the recording starts in a corner that holds no
@@ -468,7 +468,7 @@ export const STORY = [
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording · 1 step' }).waitFor({ timeout: 30_000 });
       // The recording brings the cursor back to the stop's line, whose locator the page outlines over the box: off it.
-      await goToLine(vscode, gesture, FAILING_LINE - 5);
+      await goToLine(vscode, gesture, FAILING_LINE - 4);
       await gesture.click('test-browser', page.getByLabel('I accept the terms'));
       await gesture.look('test-browser', page.getByText('I accept the terms').first());
       await vscode.locator('.view-line', { hasText: 'I accept the terms' }).waitFor({ timeout: 30_000 });
@@ -543,6 +543,7 @@ export const STORY = [
         name: new RegExp(`^Show worker \\d+ in full: ${escaped(WATCHED_TEST)}`),
       });
       await tile.getByTestId('watch-all-image').waitFor({ timeout: 60_000 });
+      await waitFor(() => cues.standing(CUE.watched), `"${WATCHED_TEST}" at its cue ${CUE.watched}`, 60_000);
       cues.give(CUE.watched);
       await waitFor(
         async () => tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST }).length === 0,
@@ -586,8 +587,8 @@ export const STORY = [
         `the test's row says it is paused: ${JSON.stringify(state.pausedRow)}`,
       );
       expect(!ENDED.test(state.pausedTest ?? ''), `the paused test had not ended (${state.pausedTest})`);
-      // The stop is the page object's first call after the cue: its place, and its locator.
-      const { line, locator } = callAfterCue(read(repo.shop, PAGE_OBJECT), CUE.pause) ?? {};
+      // The stop is the first call of `placeOrder`, which the cue holds the test before: its place, and its locator.
+      const { line, locator } = firstCall(read(repo.shop, PAGE_OBJECT), 'placeOrder') ?? {};
       const place = `${path.basename(PAGE_OBJECT)}:${line}`;
       expect(
         !!line && !!locator && state.pausedAt.includes(place) && state.pausedAt.includes(locator),

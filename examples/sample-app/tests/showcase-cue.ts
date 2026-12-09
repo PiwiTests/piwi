@@ -7,8 +7,16 @@ import * as path from 'node:path';
 
 export const SHOWCASE_CUES_ENV = 'SHOWCASE_CUES';
 
+/** The test the showcase films. */
+export const SHOWCASE_TEST = 'places an order';
+
 /** The longest a cue waits before it fails the test. */
 export const SHOWCASE_CUE_WAIT_MS = 180_000;
+
+/** Whether the test titled `title` is the one the showcase films, in the showcase's own run. */
+export function showcaseFilms(title: string): boolean {
+  return !!process.env[SHOWCASE_CUES_ENV] && title === SHOWCASE_TEST;
+}
 
 /** Waits for the showcase's cue `name`: writes `<name>.waiting`, then takes `<name>.go` once the showcase writes it. */
 export async function showcaseCue(name: string, waitMs = SHOWCASE_CUE_WAIT_MS): Promise<void> {
