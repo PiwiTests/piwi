@@ -483,6 +483,35 @@ describe('RunSampler', () => {
     ]);
   });
 
+  it('keeps the role of a worker that exited and is not reaped yet, whose command line reads empty', async () => {
+    const procRoot = path.join(dir, 'proc');
+    let clock = 0;
+    machine(procRoot, { busy: 1000, idle: 9000, steal: 0, cpuPsiUs: 0, memPsiUs: 0, availKb: 8_000_000 });
+    proc(procRoot, 100, { ppid: 1, comm: 'node', cmdline: 'node playwright test', ticks: 10, waitMs: 0, rssKb: 1 });
+    const sampler = new RunSampler({
+      rootPid: 100,
+      platform: 'linux',
+      procRoot,
+      intervalMs: 60_000,
+      heavyEvery: 1,
+      tmpDir: dir,
+      now: () => clock,
+    });
+    const internals = sampler as unknown as { running: Promise<void> | null; sample(heavy: boolean): Promise<void> };
+    sampler.start();
+    await internals.running;
+    clock += 1000;
+    const worker = { ppid: 100, comm: 'node', waitMs: 0, rssKb: 1 };
+    proc(procRoot, 200, { ...worker, cmdline: 'node /pw/lib/worker/workerProcessEntry.js', ticks: 30 });
+    await internals.sample(true);
+    // The worker exits: until the runner reaps it, `/proc` lists it with its CPU time and an empty command line.
+    clock += 1000;
+    proc(procRoot, 200, { ...worker, cmdline: '', ticks: 50 });
+    const profile = await sampler.stop();
+    expect(profile.cpu.byRole).toMatchObject({ worker: { cpuMs: 500, processes: 1 } });
+    expect(profile.cpu.byRole?.webServer).toBeUndefined();
+  });
+
   it('keeps a long run’s whole span by merging neighboring points', async () => {
     let clock = 0;
     let busy = 0;

@@ -459,7 +459,10 @@ export class RunSampler {
       const key = `${proc.pid}:${proc.start}`;
       const known = this.tracked.get(key)?.role;
       // The command line is read once, and again on heavy samples: a forked process may exec later.
-      return known && !heavy ? known : roleOf(proc.comm, this.proc.cmdline(proc.pid));
+      if (known && !heavy) return known;
+      const cmdline = this.proc.cmdline(proc.pid);
+      // A process that exited and that its parent has not reaped yet reads an empty command line: it keeps its role.
+      return !cmdline && known ? known : roleOf(proc.comm, cmdline);
     });
     const workers = this.workersOf(tree, roles, (proc) => `${proc.pid}:${proc.start}`);
     const cpuMsByWorker = new Map<string, number>();
