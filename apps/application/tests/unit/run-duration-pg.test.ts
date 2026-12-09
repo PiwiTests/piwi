@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { fileURLToPath } from 'node:url';
 
 /**
- * `/finish` settles a run on PostgreSQL, whose `test_runs.duration` and duration statistics are 32-bit integers of
- * milliseconds, whatever its age and whatever durations it is sent, and refuses a duration that column cannot hold
- * with a 400 rather than a database error. Runs against `PIWI_POSTGRES_TEST_URL`, in a database of its own.
+ * `/finish` and the imports settle a run on PostgreSQL, whose `test_runs.duration` and duration statistics are 32-bit
+ * integers of milliseconds, whatever its age and whatever durations it is sent. Runs against `PIWI_POSTGRES_TEST_URL`,
+ * in a database of its own.
  */
 
 const postgresUrl = process.env.PIWI_POSTGRES_TEST_URL;
@@ -108,11 +108,84 @@ describe.skipIf(!postgresUrl)('the duration of a run finished on PostgreSQL', as
     });
   });
 
-  test('refuses a duration past the column with a 400, the run left running', async () => {
+  test.each([
+    ['past the column', 3_000_000_000, MAX_RUN_DURATION_MS],
+    ['negative', -1500, 0],
+  ])('settles a run whose sent duration is %s', async (_kind, duration, stored) => {
     const id = await insertRunningRun(new Date(Date.now() - 60_000));
 
-    await expect(finishRun(id, { duration: 3_000_000_000 })).rejects.toMatchObject({ statusCode: 400 });
+    await finishRun(id, { duration });
 
-    expect((await runRow(id)).status).toBe('running');
+    expect(await runRow(id)).toMatchObject({ status: 'passed', duration: stored });
+  });
+
+  test('imports a blob whose run duration is past the column, and traces recorded a month apart', async () => {
+    const { importBlobReportRun, importTraceRun } = await import('#shared/handlers/import-runs');
+    const { persistRunCases } = await import('../../server/utils/persist-run-cases');
+    const port = {
+      persistRunCases: (database: unknown, project: number, runId: number, cases: unknown[], options: unknown) =>
+        persistRunCases(database as never, project, runId, cases as never, options as never),
+      storeFile: async ({ entryName }: { entryName: string }) => ({ path: `stored/${entryName}`, size: 1 }),
+      readTraceConsole: async () => null,
+      parseErrorContext: () => ({ ariaSnapshot: null, testSource: null }),
+      publishRunSubmitted: () => {},
+      publishRollupUpdated: () => {},
+    };
+    const testCase = (title: string) => ({
+      title,
+      filePath: 'tests/pay.spec.ts',
+      status: 'passed',
+      line: 3,
+      column: 1,
+    });
+
+    const blob = await importBlobReportRun(db as never, port as never, {
+      projectId,
+      parsed: {
+        blobVersion: 2,
+        playwrightVersion: '1.55.0',
+        startTime: new Date('2026-09-30T10:00:00Z'),
+        duration: 3_000_000_000,
+        status: 'passed',
+        totalTests: 1,
+        passedTests: 1,
+        failedTests: 0,
+        skippedTests: 0,
+        didNotRunTests: 0,
+        flakyTests: 0,
+        shard: null,
+        projectNames: ['chromium'],
+        scm: null,
+        runErrors: [],
+        runner: null,
+        cases: [{ case: { ...testCase('pays'), browser: 'chromium' }, traces: [], attachments: [] }],
+      } as never,
+      readEntry: async (name: string) => new TextEncoder().encode(name),
+      importHash: 'a'.repeat(64),
+      source: 'report.zip',
+    });
+    expect((await runRow(blob.runId)).duration).toBe(MAX_RUN_DURATION_MS);
+
+    const trace = (importHash: string, title: string, startedAt: string) => ({
+      projectId,
+      parsed: {
+        case: { ...testCase(title), startedAt: Date.parse(startedAt), duration: 500 },
+        startedAt: Date.parse(startedAt),
+        duration: 500,
+        playwrightVersion: '1.55.0',
+        rawFilePath: 'tests/pay.spec.ts',
+      },
+      bytes: new TextEncoder().encode(`trace ${title}`),
+      importHash,
+      importGroup: 'b'.repeat(64),
+      source: `${title}.zip`,
+    });
+    await importTraceRun(db as never, port as never, trace('c'.repeat(64), 'pays', '2026-09-01T10:00:00Z') as never);
+    const group = await importTraceRun(
+      db as never,
+      port as never,
+      trace('d'.repeat(64), 'refunds', '2026-10-01T10:00:00Z') as never,
+    );
+    expect(await runRow(group.runId)).toMatchObject({ totalTests: 2, duration: MAX_RUN_DURATION_MS });
   });
 });

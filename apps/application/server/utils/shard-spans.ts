@@ -16,7 +16,7 @@ import type { WireRunError, WireShardSplit } from '@piwitests/core/wire';
 import { testRuns } from '../database/schema';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { createKeyedLock } from './keyed-lock';
-import { MAX_RUN_DURATION_MS } from './run-duration';
+import { MAX_RUN_DURATION_MS, storableRunDuration } from './run-duration';
 import { storableRunErrors } from './storable-values';
 import { updateRunMetadata, type MetadataObject, type RunUpdate } from './run-metadata';
 
@@ -135,7 +135,7 @@ export function shardedRunSpan(spans: ShardSpan[]): { startTime: Date; duration:
   if (spans.length === 0) return null;
   const start = Math.min(...spans.map((span) => Date.parse(span.startTime)));
   const end = Math.max(...spans.map((span) => Date.parse(span.endTime)));
-  return { startTime: new Date(start), duration: Math.min(Math.max(0, end - start), MAX_RUN_DURATION_MS) };
+  return { startTime: new Date(start), duration: storableRunDuration(end - start) };
 }
 
 /** Whether a run's metadata holds the end of shard `shardIndex` already. A shard with no index is never one. */

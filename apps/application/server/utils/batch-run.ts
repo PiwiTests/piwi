@@ -12,6 +12,7 @@ import { storeOrDiscardRun } from './run-deliveries';
 import { storableRunErrors } from './storable-values';
 import { sanitizeMetadata } from './sanitize';
 import { countFlakyBatchCases } from './sharded-runs';
+import { storableRunDuration } from './run-duration';
 import { streamTokenDigest } from './shard-tokens';
 import { refuseRunsPastCeiling } from './storage-quota';
 import { runCommit, runOrigin } from '#shared/run-eligibility';
@@ -65,7 +66,7 @@ export async function createBatchRun(
       projectId,
       status: awaitingFiles ? 'finalizing' : body.status,
       startTime: new Date(body.startTime),
-      duration: body.duration ? Math.round(body.duration) : null,
+      duration: body.duration ? storableRunDuration(body.duration) : null,
       totalTests: body.totalTests || 0,
       passedTests: body.passedTests || 0,
       failedTests: sumFailedAndTimedOut(body.failedTests, body.timedOutTests),

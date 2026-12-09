@@ -691,25 +691,34 @@ describe("a sharded run's duration", () => {
     ]);
   });
 
-  test('keeps the span of shards that ended a month apart within what the duration column holds', async () => {
+  test('keeps an out-of-range duration within what the duration column holds', async () => {
     const { runId, tokens } = await beginAllShards();
 
-    await at('2026-10-01T23:01:00.000Z', () => finishShard(runId, tokens[0]!, [10], { duration: 60_000 }));
+    await at('2026-10-31T23:01:00.000Z', () => finishShard(runId, tokens[0]!, [10], { duration: 60_000 }));
     await expect(
       at('2026-10-31T23:01:30.000Z', () =>
-        finishShard(runId, tokens[1]!, [30], { startTime: '+275760-09-13T00:00:00.000Z', duration: 60_000 }),
+        finishShard(runId, tokens[1]!, [30], { startTime: '+275760-09-13T00:00:00.000Z', duration: 1e16 }),
       ),
     ).resolves.toMatchObject({ status: 'passed' });
 
     expect((await readRun(runId)).duration).toBe(MAX_RUN_DURATION_MS);
   });
 
-  test('refuses a shard duration the duration column cannot hold with a 400, the shard still running', async () => {
+  test('keeps the span of shards that ended a month apart within what the duration column holds', async () => {
     const { runId, tokens } = await beginAllShards();
 
-    await expect(finishShard(runId, tokens[1]!, [30], { duration: 1e16 })).rejects.toMatchObject({
+    await at('2026-10-01T23:01:00.000Z', () => finishShard(runId, tokens[0]!, [10], { duration: 60_000 }));
+    await at('2026-10-31T23:01:30.000Z', () => finishShard(runId, tokens[1]!, [30], { duration: 60_000 }));
+
+    expect((await readRun(runId)).duration).toBe(MAX_RUN_DURATION_MS);
+  });
+
+  test('refuses a shard duration that is not a number with a 400, the shard still running', async () => {
+    const { runId, tokens } = await beginAllShards();
+
+    await expect(finishShard(runId, tokens[1]!, [30], { duration: 'soon' })).rejects.toMatchObject({
       statusCode: 400,
-      message: 'Invalid duration (must be a number of milliseconds from 0 to 2147483647)',
+      message: 'Invalid duration (must be a finite number of milliseconds)',
     });
 
     expect(await readRun(runId)).toMatchObject({ status: 'running', shardsFinished: 0 });

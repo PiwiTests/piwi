@@ -25,6 +25,7 @@ import { saveEnvironmentSnapshots } from './environment-snapshots';
 import { resolveSpecPath, type ParsedTraceImport } from '../../server/utils/trace-import';
 import { resolveRunBranch } from '../../server/utils/run-branch';
 import { storableRunErrors, storedIdentity, storedTestIdentity } from '../../server/utils/storable-values';
+import { storableRunDuration } from '../../server/utils/run-duration';
 import { runCommit, runOrigin } from '../run-eligibility';
 import type { PersistRunCasesOptions } from '../../server/utils/persist-options';
 import { durationStats } from '../utils/stats';
@@ -308,7 +309,7 @@ export async function importBlobReportRun(
       projectId,
       status: parsed.status,
       startTime: parsed.startTime,
-      duration: parsed.duration,
+      duration: parsed.duration == null ? null : storableRunDuration(parsed.duration),
       totalTests: parsed.totalTests,
       passedTests: parsed.passedTests,
       failedTests: parsed.failedTests,
@@ -754,7 +755,7 @@ async function rollUpTraceRun(db: DrizzleDB, testRunId: number, startTime: Date)
     .set({
       status: counts.failedTests > 0 ? 'failed' : 'passed',
       startTime: new Date(earliest),
-      duration: Math.max(0, latestEnd - earliest),
+      duration: storableRunDuration(latestEnd - earliest),
       totalTests: counts.totalTests,
       passedTests: counts.passedTests,
       failedTests: counts.failedTests,

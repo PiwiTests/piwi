@@ -250,3 +250,38 @@ describe('a batch whose executions cannot be stored', () => {
     expect(announced).not.toContain('run-submitted');
   });
 });
+
+describe("a batch run's duration", () => {
+  const durationOf = async (runId: number) =>
+    (await db.select({ id: schema.testRuns.id, duration: schema.testRuns.duration }).from(schema.testRuns)).find(
+      (run) => run.id === runId,
+    )?.duration;
+  const uploadRun = async (duration: unknown) => {
+    const { testCases, projectName, ...testRun } = runBody({ duration });
+    return upload([field('projectName', projectName), field('testRun', testRun), field('testCases', testCases)]);
+  };
+
+  test.each([
+    ['negative, from a clock set back', -5000, 0],
+    ['past the duration column', 3_000_000_000, 2_147_483_647],
+    ['not whole milliseconds', 1234.6, 1235],
+  ])('is held within the column when it is %s, from /submit and from /upload', async (_kind, duration, stored) => {
+    const { runId: submitted } = await submit({ body: runBody({ duration }) });
+    const { runId: uploaded } = await uploadRun(duration);
+
+    expect(await durationOf(submitted)).toBe(stored);
+    expect(await durationOf(uploaded)).toBe(stored);
+  });
+
+  test('that is not a number is refused with a 400 naming the field', async () => {
+    const message = 'must be a finite number of milliseconds';
+    await expect(submit({ body: runBody({ duration: 'soon' }) })).rejects.toMatchObject({
+      statusCode: 400,
+      message: `Invalid duration (${message})`,
+    });
+    await expect(uploadRun('soon')).rejects.toMatchObject({
+      statusCode: 400,
+      message: `Invalid testRun.duration (${message})`,
+    });
+  });
+});

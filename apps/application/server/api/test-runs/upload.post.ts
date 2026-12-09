@@ -22,6 +22,7 @@ import { refuseRunsPastCeiling, storageQuotaState } from '../../utils/storage-qu
 import { reportedNotKept, type IngestHealth } from '#shared/ingest-health';
 import { sanitizeMetadata } from '../../utils/sanitize';
 import { checkUploadRun } from '../../utils/batch-payload';
+import { storableRunDuration } from '../../utils/run-duration';
 import { resolveRunBranch } from '../../utils/run-branch';
 import { isVisibleRun, runCommit, runOrigin } from '#shared/run-eligibility';
 import { runEventBus } from '../../utils/run-events';
@@ -374,7 +375,7 @@ async function handleUpload(
           projectId: project.id,
           status: testRunData.status,
           startTime: new Date(testRunData.startTime),
-          duration: testRunData.duration ? Math.round(testRunData.duration) : null,
+          duration: testRunData.duration ? storableRunDuration(testRunData.duration) : null,
           totalTests: testRunData.totalTests || 0,
           passedTests: testRunData.passedTests || 0,
           failedTests: sumFailedAndTimedOut(testRunData.failedTests, testRunData.timedOutTests),

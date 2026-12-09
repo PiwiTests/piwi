@@ -53,10 +53,8 @@ defineRouteMeta({
               startTime: { type: 'string', format: 'date-time' },
               duration: {
                 type: 'number',
-                minimum: 0,
-                maximum: 2147483647,
                 description:
-                  'How long the run (or this shard) ran, in milliseconds: from 0 to 2,147,483,647, else the request answers 400. Without it, a run that is not sharded lasts from its start to this request, at most 2,147,483,647 ms.',
+                  'How long the run (or this shard) ran, in milliseconds, stored rounded and held within 0 and 2,147,483,647; a value that is not a finite number answers 400. Without it, a run that is not sharded lasts from its start to this request, at most 2,147,483,647 ms.',
               },
               durations: { type: 'array', items: { type: 'number' } },
               hasPendingUploads: { type: 'boolean' },

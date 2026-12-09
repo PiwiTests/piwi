@@ -464,3 +464,42 @@ describe('the evidence and counters of an import', () => {
     }
   });
 });
+
+describe('the duration of an imported run', () => {
+  const MAX_RUN_DURATION_MS = 2_147_483_647;
+  const runOf = async (runId: number) =>
+    (await db.select().from(schema.testRuns).where(eq(schema.testRuns.id, runId)))[0]!;
+
+  test.each([
+    ['past the duration column', 3_000_000_000, MAX_RUN_DURATION_MS],
+    ['negative', -5000, 0],
+  ])("holds a blob's run duration %s within the column", async (_kind, duration, stored) => {
+    const result = await importBlobReportRun(db as never, port(), {
+      projectId: 1,
+      parsed: { ...report([execution('pays', 'pays.png')]), duration },
+      readEntry,
+      importHash: 'd'.repeat(64),
+      source: 'report.zip',
+    });
+
+    expect((await runOf(result.runId)).duration).toBe(stored);
+  });
+
+  test('holds the span of a group of traces recorded a month apart within the column', async () => {
+    const group = '8'.repeat(64);
+    const at = (importHash: string, title: string, startedAt: string) => ({
+      ...traceInput(group),
+      importHash,
+      parsed: {
+        ...trace(title),
+        case: { ...trace(title).case, startedAt: Date.parse(startedAt), duration: 500 },
+        startedAt: Date.parse(startedAt),
+      },
+    });
+
+    await importTraceRun(db as never, port(), at('4'.repeat(64), 'pays', '2026-09-01T10:00:00Z'));
+    const result = await importTraceRun(db as never, port(), at('5'.repeat(64), 'refunds', '2026-10-01T10:00:00Z'));
+
+    expect(await runOf(result.runId)).toMatchObject({ totalTests: 2, duration: MAX_RUN_DURATION_MS });
+  });
+});

@@ -83,10 +83,11 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
 ## A run's duration
 
 - **A run's duration fits `test_runs.duration`, a 32-bit integer of milliseconds on PostgreSQL**
-  (`server/utils/run-duration.ts`): a `duration` a client sends outside 0 to `MAX_RUN_DURATION_MS` is a 400
-  (`runDurationSchema` in the batch bodies, `runDurationProblem` in `/finish` and its demo mirror), one the server
-  measures goes through `finishedRunDuration` or `shardedRunSpan`, and the test duration statistics through
-  `durationStats` (`tests/unit/run-duration.test.ts`, `run-duration-pg.test.ts`).
+  (`server/utils/run-duration.ts`): every write of it, an import's included, goes through `storableRunDuration`
+  (`finishedRunDuration`, `shardedRunSpan`), which rounds it and holds it within 0 and `MAX_RUN_DURATION_MS`; a sent
+  `duration` that is not a finite number alone is a 400 (`runDurationSchema` in the batch bodies,
+  `runDurationProblem` in `/finish` and its demo mirror), and the test duration statistics go through `durationStats`
+  (`tests/unit/run-duration.test.ts`, `run-duration-pg.test.ts`, `import-runs.test.ts`).
 
 ## Sharding
 
