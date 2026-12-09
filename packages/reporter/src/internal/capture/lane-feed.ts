@@ -82,7 +82,10 @@ export interface LaneSubscription {
   resend(): void;
   /** The latest frame of where the lane stands now, masked, which this sink took or would take; null for none. */
   latest(): PageFrame | null;
-  /** Forget the latest frame of every sink, and take an image of the page now: the masks changed. */
+  /**
+   * Forget the latest frame of every sink, and take an image of the page now: the masks changed. Why none goes, when
+   * that was said last, stands until that image goes or is refused again.
+   */
   refresh(): void;
   /**
    * What the sink asks changed (its size, its pace): its frames go at its new pace from now on, and the view opens
@@ -327,9 +330,14 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
       return subscribers.has(own) && kept && !('refused' in kept) && current(kept) ? kept : null;
     },
     refresh: () => {
-      // No frame masked before goes: the ones waiting are dropped with the latest kept.
-      for (const subscriber of subscribers) forgetFrames(subscriber);
-      if (source) source.latest = null;
+      // No frame masked before goes: the ones waiting are dropped with the latest kept. Why none goes stands until the
+      // view's image taken now goes or is refused again.
+      for (const subscriber of subscribers) {
+        const reason = subscriber.last && 'refused' in subscriber.last ? subscriber.last : null;
+        forgetFrames(subscriber);
+        subscriber.last = reason;
+      }
+      if (source?.latest && !('refused' in source.latest)) source.latest = null;
       void source?.view.then((view) => view?.refresh());
     },
     asked: () => {

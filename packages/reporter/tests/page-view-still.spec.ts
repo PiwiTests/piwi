@@ -18,6 +18,7 @@ import { openPageView, type PageFrame, type PageViewOptions } from '../src/inter
  * which then goes where the whole page's would be too long, the view saying once why none goes where it is too long
  * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen), a
  * viewport the test sets while they are taken included (`pageImage`), and goes on while the test stands at that call.
+ * A refresh keeps why no image goes for a viewer that comes meanwhile, and says it again where it still holds.
  */
 
 const STILL = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; padding: 20px; font: 16px sans-serif }</style>
@@ -456,6 +457,54 @@ describe('a live view of a still page', () => {
           await sleep(1500);
           expect(seen.refused).toEqual([undefined]);
           expect(seen.sent).toEqual([]);
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
+
+  it(
+    'says again why no image goes as a refresh finds it still holds, and says it to a viewer that comes before or after',
+    () =>
+      onStillPage(async (page) => {
+        const { options, seen } = viewOptions(() => 'unread');
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.refused.length > 0, 5000);
+          const screened = seen.screened();
+          view!.refresh();
+          // A viewer that comes while the image taken afresh is on its way hears the standing reason.
+          view!.resend();
+          expect(seen.refused).toEqual(['unread', 'unread']);
+          await waitFor(() => seen.screened() > screened, 5000);
+          await waitFor(() => seen.refused.length > 2, 5000);
+          view!.resend();
+          expect(seen.refused).toEqual(['unread', 'unread', 'unread', 'unread']);
+          expect(seen.sent).toEqual([]);
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
+
+  it(
+    'sends the image a refresh takes once why none went no longer holds, and that image to a later viewer',
+    () =>
+      onStillPage(async (page) => {
+        let unread = true;
+        const { options, seen } = viewOptions(() => (unread ? 'unread' : 'send'));
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.refused.length > 0, 5000);
+          unread = false;
+          view!.refresh();
+          await waitFor(() => seen.sent.length > 0, 5000);
+          view!.resend();
+          expect(seen.sent).toHaveLength(2);
+          expect(seen.sent[1]).toBe(seen.sent[0]);
+          expect(seen.refused).toEqual(['unread']);
         } finally {
           await view?.close();
         }

@@ -44,7 +44,8 @@ import { jsonRes, startServer, type FakeServer } from './_helpers.js';
  * The worker's side of the instance's live view, against a fake instance and a fake page: a stop the capture fixtures
  * show (`showStop` calls `liveViewStopped`) goes out as it starts and as it ends, the secrets of its call hidden; so
  * are the calls of the frames, each frame naming its test; someone who watches while no test runs hears why no image
- * shows; and the key is out of the worker's environment while its connection is open. Outside CI, the worker holds
+ * shows; a refresh of the lane keeps why no image goes, for a viewer that comes later too; and the key is out of the
+ * worker's environment while its connection is open. Outside CI, the worker holds
  * the key and sends nothing until the run is shared (Share live): then it opens its stream, with the stop it holds,
  * and as the sharing stops it tells the viewers why and closes it; a run without a key says why it cannot be shared.
  * A CI run's worker opens its stream again while the run lasts, through an outage, an instance started again and a
@@ -432,6 +433,51 @@ describe("the worker's live view connection", () => {
       await laneTestEnded();
       first.close();
       second.close();
+    }
+  });
+
+  it('keeps why no image goes through a refresh, for the viewers there and one that comes later', async () => {
+    // Every image of the page, a lighter one included, is longer than the lane's sink takes.
+    const heavy = fakePage(Buffer.alloc(4096, 1));
+    laneSawPage(heavy.page);
+    laneTestBegan('lane-refused-1');
+    const sink = (refused: Array<string | undefined>) => ({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: () => false,
+      send: () => undefined,
+      refuse: (why: string | undefined) => void refused.push(why),
+    });
+    const first: Array<string | undefined> = [];
+    const lane = subscribeLane(sink(first));
+    let later: ReturnType<typeof subscribeLane> | null = null;
+    try {
+      await waitFor(() => {
+        heavy.paint('x'.repeat(2048));
+        return first.length > 0;
+      });
+      // The image the refresh takes comes once the lighter images' `shotMs` apart allow another.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      lane.refresh();
+      lane.resend();
+      expect(first).toEqual([undefined, undefined]);
+      const second: Array<string | undefined> = [];
+      later = subscribeLane(sink(second));
+      expect(second).toEqual([undefined]);
+      // The image the refresh takes is too long as well: the viewers hear why again.
+      await waitFor(() => first.length > 2);
+      later.resend();
+      expect(second.length).toBeGreaterThan(1);
+    } finally {
+      await later?.close();
+      await lane.close();
+      await laneTestEnded();
+      heavy.close();
     }
   });
 

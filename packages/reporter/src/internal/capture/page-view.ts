@@ -341,7 +341,11 @@ export interface PageView {
   screencast: boolean;
   /** Send the latest frame sent again, or why none goes, for a viewer that came since. */
   resend(): void;
-  /** Forget the latest frame sent, which went through `screen` as it was, and send an image of the page taken now. */
+  /**
+   * Forget the latest frame sent, which went through `screen` as it was, and send an image of the page taken now; why
+   * no frame goes, when the viewers heard it last, stands for a viewer that comes meanwhile, until the image goes or is
+   * refused again.
+   */
   refresh(): void;
   /**
    * The bottom edge of the pause bar's band, in the pixels the latest frame sent names its viewport in, while the bar
@@ -680,7 +684,9 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     },
     refresh: () => {
       if (closed) return;
-      sent = null;
+      // A standing refusal stays for a viewer that comes meanwhile, and is said again if it still holds.
+      if (sent && !('refused' in sent)) sent = null;
+      refused = false;
       last = null;
       stills = 0;
       const taking: Promise<void> = imageNow().then((taken) => {
