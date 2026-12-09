@@ -154,6 +154,9 @@
   "common_sendForbidden": {
     "message": "sua conta não pode enviar relatórios para este projeto."
   },
+  "common_readForbidden": {
+    "message": "sua conta não tem acesso aos relatórios de bug deste projeto."
+  },
   "common_sendTooLarge": {
     "message": "o relatório é grande demais para a instância. Retire uma captura e tente de novo."
   },

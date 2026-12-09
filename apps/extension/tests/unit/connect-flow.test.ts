@@ -3,6 +3,8 @@ import { waitForApproval, type ConnectPoll } from '../../src/shared/connect-flow
 import { describeClient } from '../../src/shared/client-info';
 import {
   addServerPattern,
+  fetchBugReports,
+  fetchBugReportSteps,
   fetchServerPatterns,
   pollConnect,
   sendBugReport,
@@ -281,6 +283,29 @@ describe('the connect and pattern requests', () => {
       await refused({ statusCode: 403, message: 'No access to this project', data: { errorCode: 'FORBIDDEN' } }),
     ).toBe(t('common_sendForbidden'));
     expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
+  });
+
+  test('the reads of bug reports say a 403 by its code: the key refused, a role that cannot read, or its status', async () => {
+    const reads = {
+      list: () => fetchBugReports(settings, 1),
+      steps: () => fetchBugReportSteps(settings, 7),
+    };
+    for (const read of Object.values(reads)) {
+      const refused = async (body?: unknown) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => respond(403, body)),
+        );
+        return read().catch((error: Error) => error.message);
+      };
+      expect(await refused({ statusCode: 403, message: 'Refused', data: { errorCode: 'APP_KEY_ONLY' } })).toBe(
+        t('common_apiKeyRejected'),
+      );
+      expect(
+        await refused({ statusCode: 403, message: 'No access to this project', data: { errorCode: 'FORBIDDEN' } }),
+      ).toBe(t('common_readForbidden'));
+      expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
+    }
   });
 
   test('startConnect refuses a verification page that is not a web page', async () => {

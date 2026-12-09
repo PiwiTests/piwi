@@ -676,12 +676,15 @@ async function refusedConnectAsReadOnly(res: Response): Promise<boolean> {
   return (await namedRefusal(res)) === t('common_instanceReadOnly');
 }
 
-/** Why the instance answered a request the way it did, as a sentence to show. */
-async function refusal(res: Response): Promise<string> {
+/**
+ * Why the instance answered a request the way it did, as a sentence to show. `missing` says a permission the account
+ * lacks: sending to the project, unless the request reads.
+ */
+async function refusal(res: Response, missing: string = t('common_sendForbidden')): Promise<string> {
   const named = await namedRefusal(res);
   if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
-  const denied = await forbidden(res, t('common_sendForbidden'));
+  const denied = await forbidden(res, missing);
   if (denied) return denied;
   if (res.status === 404) return t('common_bugReportsUnsupported');
   if (res.status === 413) return t('common_sendTooLarge');
@@ -798,7 +801,7 @@ export async function fetchBugReports(settings: ConnectionSettings, projectId: n
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await refusal(res));
+  if (!res.ok) throw new Error(await refusal(res, t('common_readForbidden')));
   return listItems<BugReportSummary>(await instanceJson(res)).filter(
     (r) => typeof r?.id === 'number' && r.status !== 'closed' && r.status !== 'dismissed',
   );
@@ -819,7 +822,7 @@ export async function fetchBugReportSteps(
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await refusal(res));
+  if (!res.ok) throw new Error(await refusal(res, t('common_readForbidden')));
   const body = ((await instanceJson(res)) ?? {}) as { title?: unknown; steps?: unknown; projectId?: unknown };
   return {
     steps: { ...(body.steps as object), title: typeof body.title === 'string' ? body.title : null },

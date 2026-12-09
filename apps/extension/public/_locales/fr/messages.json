@@ -154,6 +154,9 @@
   "common_sendForbidden": {
     "message": "votre compte ne peut pas envoyer de rapport à ce projet."
   },
+  "common_readForbidden": {
+    "message": "votre compte n’a pas accès aux rapports de bug de ce projet."
+  },
   "common_sendTooLarge": {
     "message": "le rapport est trop volumineux pour l’instance. Retirez une capture d’écran et réessayez."
   },

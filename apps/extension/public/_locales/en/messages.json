@@ -179,6 +179,10 @@
     "message": "your account cannot send reports to this project.",
     "description": "Background: the instance refused a bug report because the account may not send to that project."
   },
+  "common_readForbidden": {
+    "message": "your account has no access to the bug reports of this project.",
+    "description": "Background: the instance refused to list or open a project's bug reports because the account may not read them. Shown after replay_fromPiwiFailed's colon, so it starts lower-case."
+  },
   "common_sendTooLarge": {
     "message": "the report is too large for the instance. Leave out a screenshot and try again.",
     "description": "Background: the instance refused a bug report as too large."

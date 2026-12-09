@@ -77,6 +77,7 @@ describe('the outcome a request’s error stands for', () => {
     expect(healthOutcome(new Error(t('common_noLocatorIndex')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_permissionMissing')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_sendForbidden')))).toBe('ok');
+    expect(healthOutcome(new Error(t('common_readForbidden')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_sendRefused', { error: 'title is required' })))).toBe('ok');
     expect(healthOutcome(new Error(t('options_serverUnsupported')))).toBe('ok');
     expect(healthOutcome(new Error(t('common_instanceReadOnly')))).toBe('ok');

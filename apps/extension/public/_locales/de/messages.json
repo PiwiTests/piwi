@@ -154,6 +154,9 @@
   "common_sendForbidden": {
     "message": "Ihr Konto kann keine Berichte an dieses Projekt senden."
   },
+  "common_readForbidden": {
+    "message": "Ihr Konto hat keinen Zugriff auf die Bug-Reports dieses Projekts."
+  },
   "common_sendTooLarge": {
     "message": "der Bericht ist für die Instanz zu groß. Lassen Sie einen Screenshot weg und versuchen Sie es erneut."
   },
