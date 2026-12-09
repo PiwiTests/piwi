@@ -172,17 +172,31 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     'max-width:min(620px,92vw);background:#0b1120;color:#f9fafb;border:1px solid #7c3aed;' +
     `border-radius:7px;padding:4px 8px;font:12.5px/1.45 ${MONO};white-space:nowrap;` +
     'overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 18px rgba(0,0,0,.5);';
-  // A modal dialog the page opened sits in the top layer and makes the rest of
-  // the page inert: the overlay goes at its end, unless the dialog lays out
-  // \`position: fixed\` children in its own box (a transform, a filter,
-  // containment…), and back to the body when it closes.
-  const mountParent = (): any => {
-    let modal: any = null;
+  // A modal dialog the page opened sits in the top layer and makes the rest of the page inert: Piwi's nodes go at
+  // the end of the topmost one, unless it lays out `position: fixed` children in its own box (a transform, a filter,
+  // containment…). When that dialog closes, or leaves the document with them, they go where the page then lets them
+  // take input. Kept in sync by hand with the copies in overlay-anchors.ts and overlay-confirm.ts: each must stay
+  // self-contained, since each is serialized independently.
+  const topModal = (): any => {
+    let modals: any[] = [];
     try {
-      modal = doc.querySelector('dialog:modal');
+      modals = Array.from(doc.querySelectorAll('dialog:modal'));
     } catch {
-      modal = null;
+      modals = [];
     }
+    if (modals.length < 2) return modals[0] ?? null;
+    // The top layer's order is not the document's: the topmost dialog is the one the middle of its own box hits (a
+    // dialog's backdrop hits as the dialog), the innermost of those.
+    const hit = modals.filter((modal) => {
+      const r = modal.getBoundingClientRect();
+      const at = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!at && modal.contains(at);
+    });
+    const inner = hit.filter((modal) => !hit.some((other) => other !== modal && modal.contains(other)));
+    return inner[inner.length - 1] ?? modals[modals.length - 1];
+  };
+  const mountParent = (): any => {
+    const modal = topModal();
     if (!modal) return doc.body;
     const s = g.getComputedStyle(modal);
     const holdsFixed =
@@ -194,17 +208,30 @@ export function installPickerOverlay(arg: PickerOverlayArg): void {
     return holdsFixed ? doc.body : modal;
   };
   const mount = (...nodes: any[]) => {
-    const parent = mountParent();
-    for (const node of nodes) parent.appendChild(node);
-    if (parent !== doc.body) {
+    const place = (moved: any[]) => {
+      const parent = mountParent();
+      for (const node of moved) parent.appendChild(node);
+      if (parent === doc.body) return;
       parent.addEventListener(
         'close',
         () => {
-          for (const node of nodes) if (node.parentNode === parent) doc.body.appendChild(node);
+          const left = moved.filter((node) => node.parentNode === parent);
+          if (left.length) place(left);
         },
         { once: true },
       );
-    }
+    };
+    place(nodes);
+    // A node taken out on its own (its overlay's cleanup) stays out, and once all are, the watch ends.
+    const watch = new g.MutationObserver(() => {
+      if (nodes.every((node) => !node.parentNode)) {
+        watch.disconnect();
+        return;
+      }
+      const lost = nodes.filter((node) => node.parentNode && !node.isConnected);
+      if (lost.length) place(lost);
+    });
+    watch.observe(doc, { childList: true, subtree: true });
   };
   mount(highlight, label, banner);
 
