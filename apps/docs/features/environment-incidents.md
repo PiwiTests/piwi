@@ -88,15 +88,15 @@ whatever the policy says, and exits with code `3`, so a pipeline can tell "the e
 With the reporter option [`checkBaseUrl`](/reference/reporter-options#checkbaseurl), the reporter checks that each
 `baseURL` of the run's projects answers before any test starts. When one does not (a refused connection, a name
 that does not resolve, no answer in 10 seconds, or a `502`, `503` or `504`, on each of three tries), the run stops
-with a message naming it and Playwright's failure exit code. No test runs, so the outage costs no CI time, and the run
-shows on the dashboard as a failed run with that message. The option is off by default.
+with a message naming it and Playwright's failure exit code. No test runs, and the run shows on the dashboard as a
+failed run with that message. The option is off by default.
 
 The check has two stages:
 
 - **Piwi's global setup** checks first, before the config's own `globalSetup` (leave the option off when that setup
-  starts the app), the top-level projects the run selects: the ones `--project` names, else every project not
-  declared `default: false`, but one the command line's file filters match no test file of, unless another global
-  setup runs. It still checks one that other filters leave with no test.
+  starts the app), the top-level projects the run selects (the ones `--project` names, else every project not
+  declared `default: false`), less any whose test files the command line's file filters all miss, when that command
+  line reads one way only (no `--`, no `-j4`) and no other global setup runs. `--grep` rules none out.
 - **The reporter**, on Playwright 1.62 and later, then checks the dependency and teardown projects of the projects
   that hold a test: `npx playwright test tests/api/` checks no `setup` project only another project depends on, nor
   its teardown. It runs before `--shard` and `--last-failed` narrow the run, so it checks dependencies other shards,
