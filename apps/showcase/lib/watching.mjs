@@ -19,15 +19,16 @@ export const MIN_FRAMES = 3;
 /** The fewest calls the lane panel names under the image of a test it shows in full, slowed down. */
 export const MIN_CALLS = 2;
 /**
- * The fewest workers Watch all shows the page of, in a CI run of three workers, and the fewest images each shows: a
- * tile that froze on its first image shows one.
+ * The fewest workers Watch all shows the page of, in a CI run of three workers, and the fewest images the worker of the
+ * test a beat watches through shows: a tile that froze on its first image shows one. The other workers' tests may end
+ * before Watch all opens, whatever the take's pace: one image of their last page is all they owe.
  */
 export const MIN_TILES = 2;
 export const MIN_TILE_IMAGES = 2;
 
 /**
  * Records the dashboard's watch of a run in its page as it changes: Watch all's tiles (each new image of a worker's
- * page, by the worker it shows), and the lane panel, docked beside the run page or a sheet: when each new image of the
+ * page, by the worker it shows, with the tile's label then, which names its test), and the lane panel, docked beside the run page or a sheet: when each new image of the
  * page showed, with how many of the lane's tests had ended then (its earlier tests and the outcome it shows), each
  * call it named under the image, the images of its filmstrip, and each thing its status line said, with the same
  * count. `readWatchLog` reads it back.
@@ -44,7 +45,9 @@ export function recordWatch(page) {
         const image = tile.querySelector('[data-testid="watch-all-image"]');
         const worker = tile.dataset.worker;
         const seen = (log.tiles[worker] ??= []);
-        if (image?.src && seen.at(-1)?.src !== image.src) seen.push({ t: Date.now(), src: image.src });
+        if (image?.src && seen.at(-1)?.src !== image.src) {
+          seen.push({ t: Date.now(), src: image.src, label: tile.getAttribute('aria-label') ?? '' });
+        }
       }
       const panel = document.querySelector('[data-testid="lane-panel"]');
       if (!panel) return;
@@ -85,17 +88,29 @@ export function readWatchLog(page) {
 }
 
 /**
- * What is wrong with Watch all's tiles of a run of several workers: none when `minTiles` workers at least showed
- * `minImages` images of their page or more, as it changed.
+ * What is wrong with Watch all's tiles of a run of several workers, a beat watching `test` through: none when
+ * `minTiles` workers at least showed an image of their page, and the worker of `test` (the one whose tile named it)
+ * `minImages` or more, as its page changed.
  */
-export function tileProblems({ tiles }, minTiles = MIN_TILES, minImages = MIN_TILE_IMAGES) {
-  const shown = Object.entries(tiles).filter(([, images]) => images.length >= minImages);
-  if (shown.length >= minTiles) return [];
-  const counts = Object.entries(tiles).map(([worker, images]) => `${worker}: ${images.length}`);
-  return [
-    `Watch all showed ${minImages} images or more of the page of ${shown.length} of ${Object.keys(tiles).length} ` +
-      `workers (${minTiles} at least; images by worker: ${counts.join(', ') || 'none'})`,
-  ];
+export function tileProblems({ tiles }, { test, minTiles = MIN_TILES, minImages = MIN_TILE_IMAGES }) {
+  const problems = [];
+  const workers = Object.entries(tiles);
+  const counts = workers.map(([worker, images]) => `${worker}: ${images.length}`).join(', ') || 'none';
+  const shown = workers.filter(([, images]) => images.length);
+  if (shown.length < minTiles) {
+    problems.push(
+      `Watch all showed the page of ${shown.length} of ${workers.length} workers (${minTiles} at least; ` +
+        `images by worker: ${counts})`,
+    );
+  }
+  const watched = workers.find(([, images]) => images.some((image) => image.label.includes(test)));
+  if (!watched) problems.push(`no tile of Watch all named "${test}" (images by worker: ${counts})`);
+  else if (watched[1].length < minImages) {
+    problems.push(
+      `Watch all showed ${watched[1].length} image of the page of "${test}" (${minImages} at least, as it changed)`,
+    );
+  }
+  return problems;
 }
 
 /**

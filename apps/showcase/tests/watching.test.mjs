@@ -60,22 +60,26 @@ describe('the dashboard’s live view of a CI run’s lane', () => {
 });
 
 describe('Watch all’s tiles of a CI run', () => {
-  const image = (t) => ({ t, src: `data:${t}` });
+  const title = 'places an order';
+  const image = (t, label = 'Show worker 1 in full') => ({ t, src: `data:${t}`, label });
+  const watched = (t) => image(t, `Show worker 2 in full: ${title}`);
+  const problems = (tiles) => tileProblems({ tiles }, { test: title }).join('\n');
 
-  test('have no problem when two workers or more showed their page as it changed', () => {
-    const tiles = { '0:0': [image(1), image(2)], '0:1': [image(1), image(3), image(5)], '0:2': [] };
-    assert.deepEqual(tileProblems({ tiles }), []);
+  test('have no problem when the watched test’s page changed, and another worker’s page showed once', () => {
+    assert.equal(problems({ '0:0': [image(1)], '0:1': [image(1), watched(2)], '0:2': [] }), '');
   });
 
   test('showed the page of one worker alone, or of none', () => {
-    const one = tileProblems({ tiles: { '0:0': [image(1), image(2)], '0:1': [], '0:2': [] } });
-    assert.match(one.join('\n'), /of the page of 1 of 3 workers/);
-    assert.match(tileProblems({ tiles: {} }).join('\n'), /of the page of 0 of 0 workers/);
+    assert.match(problems({ '0:0': [], '0:1': [watched(1), watched(2)], '0:2': [] }), /page of 1 of 3 workers/);
+    assert.match(problems({}), /page of 0 of 0 workers/);
   });
 
-  test('froze on their first image', () => {
-    const frozen = tileProblems({ tiles: { '0:0': [image(1), image(2)], '0:1': [image(1)], '0:2': [image(1)] } });
-    assert.match(frozen.join('\n'), /2 images or more of the page of 1 of 3 workers/);
-    assert.match(frozen.join('\n'), /0:1: 1/);
+  test('froze on the watched test’s first image, whatever the other workers showed', () => {
+    const frozen = problems({ '0:0': [image(1), image(2), image(3)], '0:1': [watched(1)], '0:2': [image(4)] });
+    assert.match(frozen, /showed 1 image of the page of "places an order" \(2 at least/);
+  });
+
+  test('named the watched test on no tile', () => {
+    assert.match(problems({ '0:0': [image(1), image(2)], '0:1': [image(1), image(2)] }), /no tile .* named/);
   });
 });

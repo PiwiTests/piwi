@@ -119,6 +119,9 @@ const PAUSE_BAR_HIDDEN = '#__piwi-pause-bar { display: none !important; }';
 /** A test case's status once it has ended, whatever its outcome: a paused test has none of them. */
 const ENDED = /^(passed|failed|timed_?out|skipped|interrupted|flaky)$/i;
 
+/** The CI test the dashboard's beats watch and pause, the one the redesign broke. */
+const WATCHED_TEST = 'places an order';
+
 /** The workers of the fix's CI run: one for each test of the shop's suite, so Watch all shows them side by side. */
 const CI_WORKERS = 3;
 
@@ -531,12 +534,14 @@ export const STORY = [
       });
       await say('all', { hold: false });
       await waitFor(
-        async () => tileProblems(await readWatchLog(dashboard)).length === 0,
-        `the page of ${CI_WORKERS} workers in Watch all`,
+        async () => tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST }).length === 0,
+        `Watch all's tiles, "${WATCHED_TEST}"'s page changing`,
         60_000,
       );
       // The checkout's worker, in full, paused at its next call: the project lets its controllers pause a CI test.
-      const tile = dashboard.getByRole('button', { name: /^Show worker \d+ in full: places an order/ });
+      const tile = dashboard.getByRole('button', {
+        name: new RegExp(`^Show worker \\d+ in full: ${escaped(WATCHED_TEST)}`),
+      });
       await gesture.click('dashboard', tile);
       const panel = dashboard.getByTestId('lane-panel');
       await panel.getByTestId('live-frame').waitFor({ timeout: 60_000 });
@@ -550,12 +555,12 @@ export const STORY = [
       const row = dashboard.getByTestId('live-paused').filter({ visible: true }).first();
       await row.waitFor({ timeout: 30_000 });
       state.pausedRow = { reason: await row.getAttribute('data-reason'), text: (await row.innerText()).trim() };
-      state.pausedTest = (await instance.run(live.id)).testCases?.find((c) => c.title === 'places an order')?.status;
+      state.pausedTest = (await instance.run(live.id)).testCases?.find((c) => c.title === WATCHED_TEST)?.status;
       // The lane's Paused line, which the camera frames with the lane around it.
       await gesture.look('dashboard', pausedBy, () => say('paused'));
     },
     async check({ dashboard, state }) {
-      const problems = tileProblems(await readWatchLog(dashboard));
+      const problems = tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST });
       expect(!problems.length, `Watch all showed the workers: ${problems.join('; ')}`);
       expect(state.pausedSaid.startsWith('Paused'), `the lane panel says the CI test is paused: ${state.pausedSaid}`);
       expect(
@@ -591,7 +596,7 @@ export const STORY = [
     },
     async check({ dashboard, instance, state }) {
       expect(state.ciExit === 0, `the fix's CI run passed (exit ${state.ciExit})`);
-      const problems = [...tileProblems(state.watchLog), ...laneLogProblems(state.watchLog)];
+      const problems = [...tileProblems(state.watchLog, { test: WATCHED_TEST }), ...laneLogProblems(state.watchLog)];
       expect(!problems.length, `the watch followed the run until it was green: ${problems.join('; ')}`);
       const run = await waitFor(async () => {
         const r = await instance.run(state.liveRun);
