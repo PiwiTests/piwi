@@ -91,6 +91,7 @@ import {
 import { readReportFile } from './steps-file.js';
 import type { ReplayStepView } from '../shared/step-views.js';
 import { attachPanelShadow, clearPanelShadow } from './panel-root.js';
+import { deepActiveElement } from './page-modals.js';
 import { openDesktopRun } from './desktop-run-panel.js';
 import { shareable, shareResultRow } from './share-result.js';
 import { button, DIALOG_CSS, holdFocus } from './replay-ui.js';
@@ -397,10 +398,22 @@ function hudRoot(): ShadowRoot {
 /** The page's element that last had focus, the extension's own surfaces left out. */
 let pageFocus: Element | null = null;
 
+/**
+ * Whether `node` is in one of the extension's surfaces. A surface may sit in a web component's modal dialog, where the
+ * document's `activeElement` and an event's `target` are the component's host: the walk goes up through shadow roots.
+ */
+function inOwnSurface(node: Node | null): boolean {
+  for (let n = node; n; n = n.parentNode ?? (n as ShadowRoot).host ?? null) {
+    if (n instanceof Element && isOwnHost(n)) return true;
+  }
+  return false;
+}
+
 function trackPageFocus(event: FocusEvent): void {
   const target = event.target;
-  if (!(target instanceof Element) || isOwnHost(target)) return;
-  const inner = event.composedPath()[0];
+  const path = event.composedPath();
+  if (!(target instanceof Element) || path.some((node) => node instanceof Element && isOwnHost(node))) return;
+  const inner = path[0];
   pageFocus = inner instanceof Element ? inner : target;
 }
 
@@ -410,13 +423,12 @@ function trackPageFocus(event: FocusEvent): void {
  * Next): to the page's element that last had it, else to the page itself.
  */
 function focusBackOnPage(): void {
-  const active = document.activeElement;
-  if (!active || !isOwnHost(active)) return;
+  if (!inOwnSurface(deepActiveElement())) return;
   if (pageFocus?.isConnected && (pageFocus instanceof HTMLElement || pageFocus instanceof SVGElement)) {
     pageFocus.focus({ preventScroll: true });
   }
-  const still = document.activeElement;
-  if (still && isOwnHost(still) && still instanceof HTMLElement) still.blur();
+  const still = deepActiveElement();
+  if (inOwnSurface(still) && still instanceof HTMLElement) still.blur();
 }
 
 /** Which steps the person played by hand, under the verdict; null when none. */
@@ -1929,8 +1941,8 @@ if (globals.__piwiReplayEntry) {
 } else {
   globals.__piwiReplayEntry = entry;
   document.addEventListener('focusin', trackPageFocus, true);
-  const active = document.activeElement;
-  if (active && active !== document.body && !isOwnHost(active)) pageFocus = active;
+  const active = deepActiveElement();
+  if (active && active !== document.body && !inOwnSurface(active)) pageFocus = active;
   window.addEventListener('beforeunload', () => {
     leaving = true;
   });

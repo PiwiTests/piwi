@@ -8,6 +8,7 @@ import { createLocatorEngine, type LocatorEngine } from '@piwitests/locator-engi
 import { LocatorEngineError } from '@piwitests/locator-engine/selector';
 import { endHoverEmulation, hoverElement } from './hover-emulation.js';
 import { parentOf } from './hover-reveal.js';
+import { deepActiveElement } from './page-modals.js';
 import { isOwnHost } from './record-ui.js';
 import type { FakeCursor } from './replay-cursor.js';
 import { chooseElement, wait, type Observation } from './replay-core.js';
@@ -570,7 +571,8 @@ export async function performPress(
   cursor: FakeCursor,
   caption: string,
 ): Promise<void> {
-  const target = element ?? document.activeElement ?? document.body;
+  // Without an element, the key goes where the focus is, inside a web component's open shadow root too.
+  const target = element ?? deepActiveElement() ?? document.body;
   if (element) {
     await pointAt(element, cursor, caption);
     cursor.outline(null);

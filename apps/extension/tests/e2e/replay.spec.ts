@@ -302,6 +302,40 @@ test.describe('replay-panel.js', () => {
     await expect(page.getByTestId('username-field')).toHaveValue('alice');
   });
 
+  test('a key with no element, played from Next in a web component’s modal dialog, goes back to the page', async ({
+    context,
+  }) => {
+    // The dialog's field takes the focus as it opens, and says when it gets Enter.
+    const modalForm = `<!doctype html><html><body><x-form id="form"></x-form><output id="out"></output><script>
+      const root = document.getElementById('form').attachShadow({ mode: 'open' });
+      root.innerHTML = '<dialog><input aria-label="Coupon"></dialog>';
+      root.querySelector('input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') document.getElementById('out').textContent += 'entered;';
+      });
+      root.querySelector('dialog').showModal();
+    </script></body></html>`;
+    await context.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: 'text/html', body: modalForm }));
+    const steps: PiwiSteps = {
+      ...REPORT,
+      steps: [
+        { action: 'goto', target: null, value: '/', redacted: false, pageUrl: '/', timestamp: 0 },
+        { action: 'press', target: null, value: 'Enter', redacted: false, pageUrl: '/', timestamp: 1 },
+      ],
+    };
+    await stubChrome(context, running(true, null, steps));
+    await openShadowRoots(context);
+    const page = await context.newPage();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto(`${ORIGIN}/`);
+    const hud = page.locator('#piwi-replay-hud-host');
+    await expect(hud).toContainText('step 2 of 2', { timeout: 20_000 });
+    // The person tabs to Next, in the dialog with the page's field, and presses Enter.
+    await hud.getByRole('button', { name: 'Next step' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#out')).toHaveText('entered;');
+    await expect.poll(() => replayState(page).then((s) => s.status)).toBe('done');
+  });
+
   test('a Next from the Piwi panel in DevTools plays the step waiting for it', async ({ context }) => {
     await routePages(context, 'buggy');
     await stubChrome(context, running(true));
