@@ -47,7 +47,7 @@ import {
   type ViewState,
 } from './coverage-view.js';
 import { deriveTopLocator, isPiwiElement, rankElementLocators } from './verified-locators.js';
-import { composedContains } from './page-modals.js';
+import { composedContains, followPageModals } from './page-modals.js';
 import { attachPanelShadow, openModalDialog } from './panel-root.js';
 import { LOCATOR_ATTRIBUTES } from './observed-attributes.js';
 
@@ -794,6 +794,17 @@ function startCoverageOverlay(): void {
   });
   observer.observe(document.documentElement, observerOptions);
 
+  // A modal dialog of the page that opens or closes, in a shadow root too, changes what the panel says and which boxes
+  // are dimmed.
+  let shownModal = openModalDialog();
+  const unfollowModals = followPageModals(() => {
+    const modal = openModalDialog();
+    if (closed || modal === shownModal) return;
+    shownModal = modal;
+    renderPanelSoon();
+    redraw();
+  });
+
   /** Page changes inside open shadow roots and same-origin frames trigger rescans too. */
   function observeRoots(): void {
     if (closed || !context) return;
@@ -940,6 +951,7 @@ function startCoverageOverlay(): void {
   const off = () => {
     closed = true;
     observer.disconnect();
+    unfollowModals();
     clearInterval(positionTimer);
     clearInterval(urlTimer);
     clearTimeout(scanTimer);
