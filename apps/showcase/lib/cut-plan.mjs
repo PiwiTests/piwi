@@ -37,7 +37,7 @@ export const STILL_END_MS = 400;
 /**
  * A raise's windows are painted this long after the take logs them up. From the raise's start (`from`) until then, the
  * cut holds the master's frame before it, the windows half drawn, white, on the frames between, and its layer shows
- * from then on. A raise that starts within `STILL_END_MS` of a beat's end holds that beat's still instead.
+ * from then on. The first raise within `STILL_END_MS` of a beat's end holds that beat's still instead.
  */
 export const RAISE_PAINT_MS = 200;
 
@@ -293,10 +293,13 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     ...agentNotes.slice(0, 1).map((n) => ({ t: n.t - AGENT.typeS * 1000 - 300, window: 'agent', open: true })),
   ].sort((a, b) => a.t - b.t);
   // A raise logged with its start holds the frame before it until its windows are painted, its layer up from then.
-  // A raise at a beat's edge (the next beat's, as it starts) holds the still the ending beat's last frames show.
+  // The first raise at a beat's edge (the next beat's, as it starts) holds the still the ending beat's last frames
+  // show; a raise after it, the frame before it, its windows up by then.
   const edgeStill = (from) => {
     const ended = log.beats.find((b) => b.end && Math.abs(from - b.end) < STILL_END_MS);
-    return ended ? ended.end - STILL_END_MS : Infinity;
+    if (!ended) return Infinity;
+    const still = ended.end - STILL_END_MS;
+    return raises.some((r) => r.from && r.from > still && r.from < from) ? Infinity : still;
   };
   const raising = raises
     .filter((r) => r.from)

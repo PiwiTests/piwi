@@ -318,6 +318,44 @@ describe('a raise at a beat’s start', () => {
   });
 });
 
+describe('two raises at a beat’s start', () => {
+  /** The red run, then a beat in VS Code right after it, its tiles raised as it starts, the dashboard soon after. */
+  const log = take();
+  const next = {
+    id: 'in-editor',
+    title: 'In the editor',
+    card: false,
+    seconds: 10,
+    focus: ['vscode'],
+    lines: ['Code.'],
+  };
+  log.story.splice(2, 0, next);
+  log.beats.push({ id: 'in-editor', start: 12_002, end: 20_000, lines: [{ text: 'Code.', start: 12_002, ms: 733 }] });
+  log.raises.push(
+    { from: 12_005, t: 12_010, up: 'tiles', window: 'vscode' },
+    { from: 12_380, t: 12_390, up: 'dashboard', window: 'dashboard' },
+  );
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const frameOf = (w) => masterFrame(23.5 / 24 + (w - 1000) / 1000, { fps: 24 });
+
+  test('hold the beat before still for the first alone, the second the frame before it', () => {
+    const still = frameOf(12_000 - STILL_END_MS);
+    const first = frameOf(12_010 + RAISE_PAINT_MS);
+    const second = frameOf(12_380 - 1000 / 24);
+    const between = plan.frames.filter((f) => f.frame >= first && f.frame <= second);
+    assert.ok(between.length > 0, 'the first raise’s windows show until the second raise');
+    assert.ok(
+      between.every((f) => f.windows.some((w) => w.id === 'vscode')),
+      'the tiles the first raised, not the layer before it',
+    );
+    const segment = plan.segments.find((s) => s.id === 'in-editor');
+    const beat = plan.frames.filter((f) => f.t >= segment.start && f.t < segment.end).map((f) => f.frame);
+    for (let i = 1; i < beat.length; i++) {
+      assert.ok(beat[i] >= beat[i - 1], `frame ${i} of the beat goes back, to ${beat[i]} (the still is ${still})`);
+    }
+  });
+});
+
 describe('the parts', () => {
   const CI_IS_RED = { title: 'CI is red', what: 'A short line.' };
   const FIX_IT = { title: 'Fix it', what: 'Another short line.' };
