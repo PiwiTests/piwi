@@ -767,7 +767,7 @@ async function checkDemoLiveView(browser, watch) {
     );
     await panel.getByTestId('live-inspect-section').getByRole('button', { name: 'Inspect' }).click();
     const frame = panel.getByTestId('live-inspect-frame').locator('iframe').contentFrame();
-    const pay = frame.locator('#pay[disabled]');
+    const pay = frame.locator('[data-testid="checkout-pay"][disabled]');
     check(
       await pay.waitFor({ timeout: 20000 }).then(
         () => true,
