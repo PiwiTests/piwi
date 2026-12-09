@@ -144,6 +144,7 @@ import {
   withShardDurations,
 } from '~~/server/utils/shard-spans';
 import { updateRunMetadata } from '~~/server/utils/run-metadata';
+import { finishedRunMetadata, settleStreamedRun } from '~~/server/utils/settle-streamed-run';
 import { recordTagsTruncated } from '~~/server/utils/tags-truncated';
 import { publicRunUrl } from '#shared/run-url';
 import { resolveRunEnvironment } from '#shared/handlers/environments';
@@ -1338,38 +1339,41 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
     ? sumFailedAndTimedOut(body.failedTests, body.timedOutTests)
     : testRun.failedTests;
 
-  // Built from the run's metadata as stored at the write, as the server does.
-  const reportedMetadata = (stored: Record<string, unknown>): Record<string, unknown> =>
-    body.metadata
-      ? (carryTagsTruncated(
-          carryExternalIdDuplicates(carryIngestHealth(sanitizeMetadata(body.metadata), stored), stored),
-          stored,
-        ) ?? {})
-      : stored;
   const runErrors = storableRunErrors(body.runErrors);
 
-  await updateRunMetadata(db, id, reportedMetadata, {
-    status,
-    duration,
-    streamToken: null,
-    ...(body.totalTests !== undefined && { totalTests: body.totalTests }),
-    ...(body.passedTests !== undefined && { passedTests: body.passedTests }),
-    ...(hasBodyFailed && { failedTests: failedTestsValue }),
-    ...(body.skippedTests !== undefined && { skippedTests: body.skippedTests }),
-    ...(body.didNotRunTests !== undefined && { didNotRunTests: body.didNotRunTests }),
-    flakyTests,
-    ...(avgTestDuration !== null && { avgTestDuration }),
-    ...(p90TestDuration !== null && { p90TestDuration }),
-    ...(p95TestDuration !== null && { p95TestDuration }),
-    ...(body.metadata && { branch: resolveRunBranch(body.metadata) }),
-    ...(body.label !== undefined && { label: body.label }),
-    ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
-    ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
-    ...(body.setupSteps && { setupSteps: body.setupSteps }),
-    ...(runErrors && { runErrors }),
-    ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
-    ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
-  });
+  // Mirrors the server: the reporter's final metadata, built from the run's as stored at the write, when it sent one.
+  const reportedMetadata = (stored: Record<string, unknown>) => finishedRunMetadata(body.metadata, stored);
+  const settledRun = await settleStreamedRun(
+    db,
+    id,
+    {
+      status,
+      duration,
+      streamToken: null,
+      ...(body.totalTests !== undefined && { totalTests: body.totalTests }),
+      ...(body.passedTests !== undefined && { passedTests: body.passedTests }),
+      ...(hasBodyFailed && { failedTests: failedTestsValue }),
+      ...(body.skippedTests !== undefined && { skippedTests: body.skippedTests }),
+      ...(body.didNotRunTests !== undefined && { didNotRunTests: body.didNotRunTests }),
+      flakyTests,
+      ...(avgTestDuration !== null && { avgTestDuration }),
+      ...(p90TestDuration !== null && { p90TestDuration }),
+      ...(p95TestDuration !== null && { p95TestDuration }),
+      ...(body.metadata && { branch: resolveRunBranch(body.metadata) }),
+      ...(body.label !== undefined && { label: body.label }),
+      ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
+      ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
+      ...(body.setupSteps && { setupSteps: body.setupSteps }),
+      ...(runErrors && { runErrors }),
+      ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
+      ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
+    },
+    body.metadata ? reportedMetadata : null,
+  );
+  if (!settledRun) {
+    const [current] = await db.select({ status: testRuns.status }).from(testRuns).where(eq(testRuns.id, id));
+    return { success: true, runId: id, runUrl: publicRunUrl(id), status: current?.status ?? status };
+  }
 
   await recordFinishedRun(db, id);
 

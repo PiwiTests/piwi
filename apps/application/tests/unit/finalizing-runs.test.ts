@@ -265,6 +265,15 @@ describe('/finish while the run’s metadata is written', () => {
     });
   });
 
+  test('a run without metadata finishing without any keeps none', async () => {
+    await db.update(schema.testRuns).set({ metadata: null }).where(eq(schema.testRuns.id, 1));
+
+    await finish({ params: { id: '1' }, body: { streamToken: 'stream-token', status: 'passed', totalTests: 1 } });
+
+    expect(await runRow()).toMatchObject({ status: 'passed', metadata: null, origin: 'local', commit: null });
+    expect(runFinalizeSideEffects.mock.calls[0]![2]).toMatchObject({ metadata: null });
+  });
+
   test('of two /finish requests at once, only one settles the run', async () => {
     const body = { streamToken: 'stream-token', totalTests: 1, metadata: { ci: { provider: 'github' } } };
 
