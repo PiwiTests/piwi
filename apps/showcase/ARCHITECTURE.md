@@ -63,7 +63,8 @@ check mode has no hooks, and a take's hold its lines there. A failure writes `re
 `showcase.mjs`: the screen from ImageMagick's `import`, the VS Code profile's logs with the extension host's and the
 Piwi output, every log of `results/logs/` (the dashboard's, the CI runs' with their reports, Piwi Picker's worker and
 pages' console), the gestures and the developer's checkout; then VS Code's notifications, which the set hides,
-shown in its notification center and captured as `notifications.png`, `keepNotifications`) and ends the take.
+shown in its notification center, its window raised, and captured as `notifications.png` once the beat's run has
+stopped acting, which a beat past its budget may not have, 30 s at most, `keepNotifications`) and ends the take.
 
 A set that fails to build, or a take whose filming fails to start, leaves the same in `results/failed-set/`, a VS Code
 window that did not come up still open for its screen and logs (`keepOnFailure`). A take stopped by SIGINT, SIGTERM or

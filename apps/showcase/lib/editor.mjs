@@ -167,8 +167,12 @@ export class Editor {
     this.toastsHidden = await this.page.addStyleTag({ content: TOASTS_HIDDEN });
   }
 
-  /** Shows the toasts again, and the notification center, with every notification the window gave. */
+  /**
+   * Raises the window over the others, and shows the toasts again and the notification center, with every
+   * notification the window gave.
+   */
   async showNotifications() {
+    await this.raise();
     await this.toastsHidden?.evaluate((style) => style.remove());
     this.toastsHidden = null;
     await this.command('Notifications: Show Notifications');

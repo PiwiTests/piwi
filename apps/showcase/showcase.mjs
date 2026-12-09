@@ -205,25 +205,30 @@ function keepEvidence(dir) {
   }
 }
 
-/**
- * VS Code's notifications, which the set hides from the take, shown and captured into `dir` after the screen as it
- * was (`notifications.png`), 15 s at most: a failure's error toast among them.
- */
-async function keepNotifications(dir) {
-  if (!set.editor) return;
+/** Resolves with what `promise` resolves with, or rejects with `why` after `ms`. */
+function within(promise, ms, why) {
   let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(why)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * VS Code's notifications, which the set hides from the take, shown in its window raised and captured into `dir` after
+ * the screen as it was (`notifications.png`): a failure's error toast among them. Once the failed beat's run has
+ * stopped acting (`settled`, 30 s at most, else they are left out: its keys would mix with the palette's), 15 s at most.
+ */
+async function keepNotifications(dir, settled = null) {
+  if (!set.editor) return;
   try {
-    await Promise.race([
-      set.editor.showNotifications(),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('VS Code did not show them within 15 s')), 15_000);
-      }),
-    ]);
+    if (settled) await within(settled, 30_000, 'the failed beat still acts after 30 s: they are left out');
+    await within(set.editor.showNotifications(), 15_000, 'VS Code did not show them within 15 s');
     captureScreen(path.join(dir, 'notifications.png'));
   } catch (why) {
     say(`    showing VS Code's notifications failed: ${why.message ?? why}`);
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -328,10 +333,10 @@ try {
     outcomes,
     hooks: filming?.hooks,
     // A beat that fails as a signal's handler closes the set keeps nothing: the handler kept the take as it stood.
-    keep: async (_beat, dir) => {
+    keep: async (_beat, dir, settled) => {
       if (interruption) return;
       keepEvidence(dir);
-      await keepNotifications(dir);
+      await keepNotifications(dir, settled);
     },
   });
   fs.writeFileSync(path.join(out, 'gestures.json'), JSON.stringify(gesture.log, null, 2));

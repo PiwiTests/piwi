@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { Gestures, contentOnScreen, lineGroups, lintLines } from '../lib/script.mjs';
+import { Gestures, contentOnScreen, lineGroups, lintLines, play } from '../lib/script.mjs';
 
 describe('a page’s content on the screen', () => {
   // As Chromium told them on a 3840 × 2160 screen at scale 2, its toolbar 87 CSS pixels high.
@@ -114,5 +114,55 @@ describe('a beat’s lines', () => {
       },
     ]);
     assert.deepEqual(problems, ['b: two lines are said at the moment "x"']);
+  });
+});
+
+describe('a beat that fails', () => {
+  test('past its budget, tells what it keeps when its run, still going, stops acting', async () => {
+    let finish;
+    const run = () => new Promise((resolve) => (finish = resolve));
+    const beat = { id: 'slow', title: 'Slow', budget: 20, focus: [], lines: { en: ['A line.'] }, run };
+    const kept = [];
+    const outcomes = await play({
+      beats: [beat],
+      context: { gesture: {} },
+      out: 'results',
+      say: () => {},
+      keep: async (b, dir, settled) => kept.push({ id: b.id, dir, settled }),
+    });
+    assert.equal(outcomes[0].outcome, 'failed');
+    assert.match(outcomes[0].error, /past its budget/);
+    assert.equal(kept.length, 1);
+    let done = false;
+    kept[0].settled.then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(done, false, 'not while the run goes on');
+    finish();
+    await kept[0].settled;
+    assert.equal(done, true);
+  });
+
+  test('that throws, tells its run has stopped', async () => {
+    const beat = {
+      id: 'broken',
+      title: 'Broken',
+      budget: 1000,
+      focus: [],
+      lines: { en: ['A line.'] },
+      run: () => {
+        throw new Error('no such button');
+      },
+    };
+    let settled = null;
+    await play({
+      beats: [beat],
+      context: { gesture: {} },
+      out: 'results',
+      say: () => {},
+      keep: async (_b, _dir, s) => {
+        settled = s;
+      },
+    });
+    await settled;
   });
 });

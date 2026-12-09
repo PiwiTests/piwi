@@ -93,7 +93,8 @@ npm run showcase:format                                          # :check to ver
 - A virtual take and the cut need ffmpeg (x11grab, libx264, libvpx-vp9) and the stage's fonts, Inter and JetBrains
   Mono (the cut names a missing one and draws in the fallback); the cut, the music from Git LFS (`git lfs pull`). A
   full take is about 6 minutes and its master a few hundred megabytes; check `df` first.
-- A failed beat leaves `results/failed-<beat>/`: the whole screen, every app's log, the gestures and the checkout;
+- A failed beat leaves `results/failed-<beat>/`: the whole screen, then VS Code's notifications, which the set
+  hides, shown in its notification center (`notifications.png`), every app's log, the gestures and the checkout;
   a set that fails to build `results/failed-set/`, and a take stopped by Ctrl+C or another signal
   `results/interrupted/`. `--out <dir>` writes elsewhere: a take empties only a folder it marked as its results.
 
