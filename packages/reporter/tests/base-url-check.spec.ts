@@ -1,17 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import * as http from 'node:http';
 import {
   baseUrlTargets,
   checkBaseUrl,
   checkBaseUrls,
-  checkedByReporter,
   cliProjectNames,
-  deferRegistration,
+  dependencyCheck,
   exposeNetworkCovers,
+  recordTopLevelCheck,
   remoteBrowserNote,
   selectedProjects,
   suiteProjects,
-  takeDeferredRegistration,
+  topLevelProjects,
   type BaseUrlProbe,
   type ProbeOutcome,
 } from '../src/internal/support/base-url-check.js';
@@ -169,6 +169,22 @@ describe('baseUrlTargets', () => {
     const e2eRun = suiteProjects({ suites: [project(cleanup), project(setup), project(e2e), project(e2e)] });
     expect(e2eRun).toEqual([cleanup, setup, e2e]);
     expect(baseUrlTargets(config, PW, {}, e2eRun).map((t) => t.projects[0])).toEqual(['setup', 'cleanup', 'e2e']);
+  });
+
+  it('checks the top-level projects the run selects, not their dependencies and teardown projects', () => {
+    const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
+    const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
+    const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
+    const api = { name: 'api', use: { baseURL: 'https://api.example.test' } };
+    const config = { projects: [setup, cleanup, e2e, api] };
+    expect(topLevelProjects(config.projects, PW)).toEqual([e2e, api]);
+    expect(baseUrlTargets(config, PW).map((t) => t.url)).toEqual([
+      'https://staging.example.test',
+      'https://api.example.test',
+    ]);
+    // Named alone, a setup project is top-level; with --no-deps, Playwright runs every selected project alone.
+    expect(topLevelProjects(config.projects, [...PW, '--project=setup'])).toEqual([setup]);
+    expect(topLevelProjects(config.projects, [...PW, '--no-deps'])).toEqual([setup, cleanup, e2e, api]);
   });
 
   it('flags a base URL a remote browser reaches from its own network', () => {
@@ -353,20 +369,40 @@ describe('checkBaseUrls', () => {
   });
 });
 
-describe('who checks the base URLs', () => {
-  it('is the reporter on Playwright 1.62 and later, when Piwi is among the run’s reporters', () => {
-    expect(checkedByReporter({ version: '1.62.0' }, true)).toBe(true);
-    expect(checkedByReporter({ version: '1.65.1' }, true)).toBe(true);
-    expect(checkedByReporter({ version: '1.61.1' }, true)).toBe(false);
-    expect(checkedByReporter({ version: '1.65.1' }, false)).toBe(false);
-    expect(checkedByReporter({}, true)).toBe(false);
+describe('the check of the dependency and teardown projects', () => {
+  afterEach(() => {
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck')];
   });
 
-  it('hands the registration over once, to whoever takes it first', async () => {
-    let registered = 0;
-    deferRegistration(async () => void registered++);
-    await takeDeferredRegistration()?.();
-    expect(registered).toBe(1);
-    expect(takeDeferredRegistration()).toBeNull();
+  it('follows the global setup’s decision and skips what it checked, once a suite', () => {
+    recordTopLevelCheck(true, ['https://api.example.test']);
+    const suite = {};
+    expect(dependencyCheck(suite, false)).toEqual({ skip: ['https://api.example.test'] });
+    // A second Piwi reporter entry checks that suite no more.
+    expect(dependencyCheck(suite, true)).toBeNull();
+    expect(dependencyCheck({}, false)).toEqual({ skip: ['https://api.example.test'] });
+
+    recordTopLevelCheck(false, []);
+    expect(dependencyCheck({}, true)).toBeNull();
+  });
+
+  it('follows the first entry’s option without Piwi’s global setup, skipping nothing', () => {
+    const suite = {};
+    expect(dependencyCheck(suite, true)).toEqual({ skip: [] });
+    expect(dependencyCheck(suite, false)).toBeNull();
+    expect(dependencyCheck({}, false)).toEqual({ skip: [] });
+  });
+
+  it('skips the base URLs the global setup checked', async () => {
+    const probe = scripted({ status: 200 });
+    const projects = [
+      { name: 'setup', use: { baseURL: 'https://seed.example.test' } },
+      { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } },
+    ];
+    const checked = await checkBaseUrls(
+      { projects },
+      { argv: PW, probe, projects, skip: ['https://staging.example.test'] },
+    );
+    expect(checked.map((t) => t.url)).toEqual(['https://seed.example.test']);
   });
 });

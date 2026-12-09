@@ -13,12 +13,7 @@ import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../interna
 import { answeredRunUrl } from '../internal/support/run-url.js';
 import { ariaSampleIdentity, clearAriaSampleFile, writeAriaSampleFile } from '../internal/support/aria-sampling.js';
 import { isUiMode, isListMode, runnerArgv } from '../internal/support/run-mode.js';
-import {
-  checkBaseUrls,
-  checkedByReporter,
-  deferRegistration,
-  sayAnswered,
-} from '../internal/support/base-url-check.js';
+import { checkBaseUrls, recordTopLevelCheck, sayAnswered } from '../internal/support/base-url-check.js';
 import { readCommittedManifest, fetchInstrumentationManifest } from '../internal/manifest/collect.js';
 import { configDirFromConfig } from '../internal/support/test-paths.js';
 import { lookupProjectId, uploadManifest } from '../internal/manifest/run-manifests.js';
@@ -41,11 +36,11 @@ let relaying = false;
  * The server-run ID and a one-time token are written to a temp file so the
  * reporter instance can pick them up during the streaming handshake.
  *
- * With `checkBaseUrl`, every `baseURL` the run's projects use is checked: by
- * Piwi's reporter once Playwright has loaded the tests, where it can, and the
- * run is registered only after it (`checkedByReporter`); else here first, and
- * the setup throws, stopping the run before any worker starts, when one does
- * not answer.
+ * With `checkBaseUrl`, the `baseURL` of each top-level project the run selects
+ * is checked first, and the setup throws, stopping the run before any worker
+ * starts and before anything reaches the dashboard, when one does not answer.
+ * The reporter's `preprocess` checks the dependency and teardown projects the
+ * run runs after it, as this setup decided.
  *
  * @param options   Piwi options (uses `serverUrl`, `projectName`, …).
  * @param userSetup An existing global setup to chain after the Piwi registration.
@@ -88,10 +83,18 @@ export function createGlobalSetup(
       return;
     }
 
-    // Before the run is registered, so a run stopped here leaves none behind. Where the reporter checks the projects
-    // the run runs, it registers the run after its check.
-    const checkLater = opts.checkBaseUrl === true && checkedByReporter(config ?? {}, !!piwiReporter);
-    if (opts.checkBaseUrl === true && !checkLater) sayAnswered(await checkBaseUrls(config ?? {}), logger);
+    // Before anything reaches the dashboard, so a run stopped here leaves nothing behind. The reporter's `preprocess`
+    // checks the dependency and teardown projects the run runs, as this setup decided.
+    if (opts.checkBaseUrl === true) {
+      const checked = await checkBaseUrls(config ?? {});
+      sayAnswered(checked, logger);
+      recordTopLevelCheck(
+        true,
+        checked.map((target) => target.url),
+      );
+    } else {
+      recordTopLevelCheck(false, []);
+    }
 
     if (opts.enabled === false || !opts.serverUrl) {
       logger.info('Not enabled — set PIWI_DASHBOARD_URL or serverUrl to enable.');
@@ -120,36 +123,10 @@ export function createGlobalSetup(
     // with streaming off, the reporter says it as it meets it.
     if (registers) sayWhenReadOnly(httpClient, logger);
 
-    /** Say an error of this setup; for one that kept the run from being registered, what the reporter hears of it. */
-    const failed = (error: unknown, unregistered: boolean): void => {
-      // A dashboard that refuses the run for its storage quota is said here once: the reporter sends nothing of it.
-      const quotaRefused = unregistered && quotaRefusesRun(error);
-      if (quotaRefused) new StorageQuota(logger).refuseRun();
-      else if (!httpClient.readOnly) logger.warn(`Could not register global setup: ${errorMessage(error)}`);
-      // The reporter says why the run has no live view: the instance did not take its registration.
-      if (unregistered && opts.projectName && !httpClient.readOnly) {
-        writeSetupFailure(opts.projectName, errorMessage(error), quotaRefused ? 'storage-quota' : null);
-      }
-    };
-    const markReadOnly = (): void => {
-      if (httpClient.readOnly && opts.projectName) markSetupReadOnly(opts.projectName);
-    };
-
     try {
       const auth = await httpClient.resolveAuth(opts);
 
-      if (registers && checkLater) {
-        // The reporter registers the run once its check of the base URLs passed, before any test starts.
-        deferRegistration(async () => {
-          try {
-            await registerRun(httpClient, auth, opts, config, logger);
-          } catch (error) {
-            failed(error, true);
-          }
-          markReadOnly();
-        });
-        registered = true;
-      } else if (registers) {
+      if (registers) {
         await registerRun(httpClient, auth, opts, config, logger);
         registered = true;
       }
@@ -211,12 +188,19 @@ export function createGlobalSetup(
         }
       }
     } catch (error) {
-      failed(error, registers && !registered);
+      // A dashboard that refuses the run for its storage quota is said here once: the reporter sends nothing of it.
+      const quotaRefused = registers && !registered && quotaRefusesRun(error);
+      if (quotaRefused) new StorageQuota(logger).refuseRun();
+      else if (!httpClient.readOnly) logger.warn(`Could not register global setup: ${errorMessage(error)}`);
+      // The reporter says why the run has no live view: the instance did not take its registration.
+      if (registers && !registered && opts.projectName && !httpClient.readOnly) {
+        writeSetupFailure(opts.projectName, errorMessage(error), quotaRefused ? 'storage-quota' : null);
+      }
     }
     // The dashboard is read-only, as the global setup said: the reporter sends nothing, saying only that it saved the
     // run's copy. A run registered already is never begun, and keeps its registration, which that copy names as the
     // run it replaces.
-    if (registers) markReadOnly();
+    if (registers && httpClient.readOnly && opts.projectName) markSetupReadOnly(opts.projectName);
 
     if (userSetup) return userSetup(config);
   };

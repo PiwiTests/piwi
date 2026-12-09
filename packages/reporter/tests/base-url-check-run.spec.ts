@@ -7,10 +7,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PLAYWRIGHT_VERSION, jsonRes, playwrightAtLeast, startServer, withoutCi, type FakeServer } from './_helpers.js';
 
 /**
- * Real Playwright runs through the built package with `checkBaseUrl` (Playwright 1.62 and later, where the reporter's
- * `preprocess` checks): only the projects the run runs are checked, so a run of `tests/api/` never probes the base URL
- * of a setup project, its teardown or the project that depends on it; a base URL of a project the run runs that does
- * not answer stops the run before any test, and the run is registered only once the check passed.
+ * Real Playwright runs through the built package with `checkBaseUrl`, on the projects of a setup project, its teardown,
+ * a project that depends on the setup and one that does not. The global setup checks the top-level projects alone, so
+ * a run of `tests/api/` never probes the base URL of the teardown project it does not run; where Playwright calls
+ * `preprocess` (1.62 and later), the reporter checks the dependency and teardown projects of the projects that hold a
+ * test. A run either stage stops runs no test, and sends the dashboard nothing beyond the registration its global
+ * setup made before the second stage: no run is begun, started, submitted or uploaded.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -19,9 +21,9 @@ const dist = path.join(pkgRoot, 'dist', 'index.js');
 const project = path.join(pkgRoot, 'tests', `.base-url-check-run-${process.pid}`);
 
 let server: FakeServer;
-/** Base URLs nothing listens on. */
+/** Base URLs nothing listens on: the teardown project's, and the api project's when `API_DOWN` is set. */
 let adminUrl = '';
-let shopUrl = '';
+let apiDownUrl = '';
 
 async function closedPortUrl(): Promise<string> {
   const listener = net.createServer();
@@ -39,7 +41,7 @@ function write(file: string, text: string): void {
 let runCount = 0;
 
 /** Run the suite with `args`: its exit code and output. */
-async function run(args: string[]): Promise<{ code: number; output: string }> {
+async function run(args: string[], extraEnv: NodeJS.ProcessEnv = {}): Promise<{ code: number; output: string }> {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith('PIWI_')) delete env[key];
   withoutCi(env);
@@ -53,29 +55,37 @@ async function run(args: string[]): Promise<{ code: number; output: string }> {
         `test-results-${++runCount}`,
         ...args,
       ],
-      { cwd: project, env, timeout: 120_000 },
+      { cwd: project, env: { ...env, ...extraEnv }, timeout: 120_000 },
       (error, stdout, stderr) =>
         resolve({ code: typeof error?.code === 'number' ? error.code : 0, output: `${stdout}\n${stderr}` }),
     );
   });
 }
 
-function registrations(from: number): number {
-  return server.requests.slice(from).filter((req) => req.url === '/api/test-runs/setup').length;
+/** The requests since `from` that register, begin, start or send a run, by route. */
+function runRequests(from: number): Record<string, number> {
+  const counts: Record<string, number> = { setup: 0, begin: 0, start: 0, submit: 0, upload: 0 };
+  for (const req of server.requests.slice(from)) {
+    const route = /^\/api\/test-runs\/(?:\d+\/)?(setup|begin|start|submit|upload)(?:[/?]|$)/.exec(req.url)?.[1];
+    if (route) counts[route]!++;
+  }
+  return counts;
 }
 
-describe.skipIf(!playwrightAtLeast('1.62.0'))(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
+describe(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
   beforeAll(async () => {
     if (!fs.existsSync(dist)) throw new Error(`${dist} is missing: run \`npm run reporter:build\` before this spec`);
     adminUrl = await closedPortUrl();
-    shopUrl = await closedPortUrl();
+    apiDownUrl = await closedPortUrl();
     server = await startServer((req, res) => {
       if (req.url === '/api/test-runs/setup') return jsonRes(res, 200, { runId: 1, setupToken: 't' });
       if (req.url === '/api/test-runs/1/begin') return jsonRes(res, 200, { runId: 1, streamToken: 's' });
-      if (req.url.startsWith('/api/')) return jsonRes(res, 200, {});
+      if (req.url === '/api/test-runs/start') return jsonRes(res, 200, { runId: 2, streamToken: 's' });
+      if (req.url.startsWith('/api/')) return jsonRes(res, 200, { runId: 3 });
       // The app under test of the projects whose base URL answers.
       return jsonRes(res, 404, {});
     });
+    const up = JSON.stringify(`${server.url}/`);
     write('tests/setup/seed.setup.ts', `import { test } from '@playwright/test';\ntest('seeds', () => {});\n`);
     write('tests/setup/clean.teardown.ts', `import { test } from '@playwright/test';\ntest('cleans', () => {});\n`);
     write('tests/e2e/shop.spec.ts', `import { test } from '@playwright/test';\ntest('buys', () => {});\n`);
@@ -89,10 +99,10 @@ module.exports = wrapConfig(
     workers: 1,
     reporter: 'list',
     projects: [
-      { name: 'setup', testMatch: /seed\\.setup\\.ts/, teardown: 'cleanup', use: { baseURL: ${JSON.stringify(server.url + '/')} } },
+      { name: 'setup', testMatch: /seed\\.setup\\.ts/, teardown: 'cleanup', use: { baseURL: ${up} } },
       { name: 'cleanup', testMatch: /clean\\.teardown\\.ts/, default: false, use: { baseURL: ${JSON.stringify(adminUrl)} } },
-      { name: 'e2e', testDir: './tests/e2e', dependencies: ['setup'], use: { baseURL: ${JSON.stringify(shopUrl)} } },
-      { name: 'api', testDir: './tests/api', use: { baseURL: ${JSON.stringify(server.url + '/')} } },
+      { name: 'e2e', testDir: './tests/e2e', dependencies: ['setup'], use: { baseURL: ${up} } },
+      { name: 'api', testDir: './tests/api', use: { baseURL: process.env.API_DOWN ? ${JSON.stringify(apiDownUrl)} : ${up} } },
     ],
   }),
   {
@@ -117,25 +127,38 @@ module.exports = wrapConfig(
     fs.rmSync(project, { recursive: true, force: true });
   });
 
-  it('checks only the projects that hold a test after the filters, then registers the run', async () => {
+  it('probes no project the run does not run: a run of tests/api/ passes with the teardown’s app down', async () => {
     const from = server.requests.length;
     const { code, output } = await run(['tests/api/']);
     expect(output).not.toContain('did not answer');
-    expect(output).toContain('lists orders');
     expect(output).toContain('1 passed');
     expect(code, output).toBe(0);
-    expect(registrations(from)).toBe(1);
+    expect(runRequests(from)).toMatchObject({ setup: 1, begin: 1, start: 0, submit: 0, upload: 0 });
   }, 120_000);
 
-  it('stops a run whose projects use a base URL that does not answer, before any test and any registration', async () => {
+  it('stops a run whose top-level project’s app is down in the global setup, sending the dashboard nothing', async () => {
     const from = server.requests.length;
-    const { code, output } = await run([]);
+    const { code, output } = await run(['tests/api/'], { API_DOWN: '1' });
     expect(output).toContain('[Piwi Dashboard] The app under test did not answer, so no test ran:');
-    expect(output).toContain(`${adminUrl} (cleanup): connect ECONNREFUSED`);
-    expect(output).toContain(`${shopUrl} (e2e): connect ECONNREFUSED`);
-    expect(output).not.toContain(`${server.url}/ (`);
+    expect(output).toContain(`${apiDownUrl} (api): connect ECONNREFUSED`);
     expect(output).not.toMatch(/\d+ passed/);
     expect(code).toBe(1);
-    expect(registrations(from)).toBe(0);
+    expect(runRequests(from)).toEqual({ setup: 0, begin: 0, start: 0, submit: 0, upload: 0 });
   }, 120_000);
+
+  it.skipIf(!playwrightAtLeast('1.62.0'))(
+    'stops a run whose dependency’s teardown has its app down in preprocess, beginning no run',
+    async () => {
+      const from = server.requests.length;
+      const { code, output } = await run(['tests/e2e/']);
+      expect(output).toContain('[Piwi Dashboard] The app under test did not answer, so no test ran:');
+      expect(output).toContain(`${adminUrl} (cleanup): connect ECONNREFUSED`);
+      expect(output).not.toContain(`${server.url}/ (`);
+      expect(output).not.toMatch(/\d+ passed/);
+      expect(code).toBe(1);
+      // The global setup registered the run before the second stage: it is never begun, and no other run is made.
+      expect(runRequests(from)).toEqual({ setup: 1, begin: 0, start: 0, submit: 0, upload: 0 });
+    },
+    120_000,
+  );
 });

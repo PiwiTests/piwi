@@ -310,17 +310,24 @@ export interface PiwiDashboardOptions {
    * counts (a redirect or a 404 included) except a 502, 503 or 504 from a
    * gateway; each base URL gets three tries of 10 seconds, 2 seconds apart,
    * sent with the project's `ignoreHTTPSErrors` and `proxy`. A stopped run
-   * runs no test and reaches no dashboard. On Playwright 1.62 and later, the
-   * reporter checks once Playwright has loaded the tests, after `webServer`
-   * and every global setup, the config's own included, and only the projects
-   * the run runs: those holding a test after the `--project`, file and grep
-   * filters, with their dependencies and teardown projects. On an older
-   * Playwright, or when the run's reporters leave Piwi's out, the reporter's
-   * global setup checks, after `webServer` has started and before the config's
-   * own `globalSetup` (leave it off when that setup is what starts the app),
-   * every project the run selects, with their dependencies and teardown
-   * projects: the ones `--project` names, or every project but those declared
-   * `default: false` (Playwright 1.64+). The check runs from this
+   * runs no test. The check has two stages. The reporter's global setup checks
+   * first, after `webServer` has started and before the config's own
+   * `globalSetup` (leave it off when that setup is what starts the app), the
+   * top-level projects the run selects: the ones `--project` names, or every
+   * project but those declared `default: false` (Playwright 1.64+), without
+   * the projects they depend on and their teardown projects. It cannot know
+   * yet which of them hold a test once the file and grep filters apply, so it
+   * checks one the filters leave empty too. A run it stops reaches no
+   * dashboard. Then, on a Playwright that calls the reporter's `preprocess`
+   * (1.62 and later), the reporter checks the dependency and teardown projects
+   * of the projects that hold a test: the global setup has registered the run
+   * by then, and a run this stage stops is never begun. `preprocess` runs
+   * before `--shard` and `--last-failed` narrow the run, so a dependency is
+   * checked when another shard's tests, or tests that passed last time, need
+   * it. On an older Playwright, the global setup's check is all there is;
+   * without Piwi's global setup (the reporter entry alone), `preprocess`
+   * checks every project the run runs, and an older Playwright checks
+   * nothing. The check runs from this
    * machine's network: for a project whose browser runs on another machine
    * (`connectOptions`) and whose `exposeNetwork` rule does not cover the base
    * URL's host and port, its message says so, since that browser reaches the
