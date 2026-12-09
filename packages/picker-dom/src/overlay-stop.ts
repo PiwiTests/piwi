@@ -26,28 +26,35 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const gone: Set<string> = g.__piwiStopHighlightsGone instanceof Set ? g.__piwiStopHighlightsGone : new Set();
   g.__piwiStopHighlightsGone = gone;
   if (!doc || !doc.documentElement) return 0;
-  // The element of `id` in the document or in an open shadow root: a pick's panel shows in a modal dialog a web
-  // component holds, and the layer goes beside it. The open shadow roots are found once, on the first id the document
-  // does not hold.
-  let shadowRoots: any[] | null = null;
-  const openShadowRoots = (node: any): any[] => {
-    const found: any[] = [];
-    for (const el of Array.from(node.querySelectorAll('*') as ArrayLike<any>)) {
-      if (el.shadowRoot) found.push(el.shadowRoot, ...openShadowRoots(el.shadowRoot));
-    }
-    return found;
-  };
-  const byId = (id: string): any =>
-    doc.getElementById(id) ??
-    (shadowRoots ??= openShadowRoots(doc)).map((root) => root.getElementById(id)).find(Boolean) ??
-    null;
-  const drawn = byId(`__piwi_stop_highlight_${arg.id}`);
+  // The layers drawn in this document, by id: one beside a pick's panel may be in a shadow root.
+  const layers: Map<string, any> = g.__piwiStopLayers instanceof Map ? g.__piwiStopLayers : new Map();
+  g.__piwiStopLayers = layers;
+  const kept = layers.get(arg.id);
+  const drawn = kept?.isConnected ? kept : null;
   const targets = gone.has(arg.id) ? [] : (elements.slice(0, 500) as any[]);
   const shownIn = (layer: any): number =>
     Array.from(layer.children as ArrayLike<any>).filter((box) => box.dataset.box && box.style.display !== 'none')
       .length;
-  /** The open panel of Piwi's own pick (its locators to choose from, its anchors), which the highlight stays under. */
-  const openPanel = (): any => ['__piwi_picker_choices', '__piwi_anchor_panel'].map(byId).find(Boolean) ?? null;
+  /**
+   * The open panel of Piwi's own pick (its locators to choose from, its anchors), which the highlight stays under. One
+   * shows while its teardown is set; the open shadow roots are searched only when the document does not hold it (a
+   * modal dialog a web component holds).
+   */
+  const openPanel = (): any => {
+    if (typeof g.__piwiChoiceCleanup !== 'function' && typeof g.__piwiAnchorCleanup !== 'function') return null;
+    const ids = ['__piwi_picker_choices', '__piwi_anchor_panel'];
+    const inDocument = ids.map((id) => doc.getElementById(id)).find(Boolean);
+    if (inDocument) return inDocument;
+    const search = (root: any): any => {
+      for (const el of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) {
+        const found =
+          el.shadowRoot && (ids.map((id) => el.shadowRoot.getElementById(id)).find(Boolean) ?? search(el.shadowRoot));
+        if (found) return found;
+      }
+      return null;
+    };
+    return search(doc);
+  };
   /**
    * Raise the layer above what the page put in the top layer since. While a panel of Piwi's pick is open, the layer
    * leaves the top layer and goes just before the panel, in the panel's own parent: under the panel in any stacking
@@ -90,6 +97,7 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   const MONO = 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
   const layer = doc.createElement('div');
   layer.id = `__piwi_stop_highlight_${arg.id}`;
+  layers.set(arg.id, layer);
   layer.setAttribute('data-piwi-stop-highlight', arg.kind);
   // Out of the page's accessibility tree: an ARIA snapshot taken at the stop leaves it out.
   layer.setAttribute('aria-hidden', 'true');
@@ -183,20 +191,10 @@ export function removeStopHighlight(id: string): boolean {
   const gone: Set<string> = g.__piwiStopHighlightsGone instanceof Set ? g.__piwiStopHighlightsGone : new Set();
   g.__piwiStopHighlightsGone = gone;
   gone.add(id);
-  const doc = g.document;
-  if (!doc) return false;
-  // The layer, in the document or in the open shadow root it went into beside a pick's panel.
-  const find = (root: any): any => {
-    const found = root.getElementById(`__piwi_stop_highlight_${id}`);
-    if (found) return found;
-    for (const el of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) {
-      const inner = el.shadowRoot ? find(el.shadowRoot) : null;
-      if (inner) return inner;
-    }
-    return null;
-  };
-  const layer = find(doc);
-  if (!layer) return false;
+  const layers: Map<string, any> | undefined = g.__piwiStopLayers instanceof Map ? g.__piwiStopLayers : undefined;
+  const layer = layers?.get(id);
+  layers?.delete(id);
+  if (!layer?.isConnected) return false;
   layer.remove();
   return true;
 }

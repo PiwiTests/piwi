@@ -240,6 +240,26 @@ test.describe('showStopHighlight', () => {
     await expect(page.locator('[data-piwi-stop-highlight]')).toHaveCount(0);
   });
 
+  test('walks none of the page as it draws again and is taken down, no pick panel open', async ({ page }) => {
+    await page.setContent(`${PAGE}<x-card id="card"></x-card><script>
+      document.getElementById('card').attachShadow({ mode: 'open' }).innerHTML = '<p>In a shadow root</p>';
+      // Counts the walks of a whole tree.
+      window.walks = 0;
+      for (const proto of [Document.prototype, Element.prototype, DocumentFragment.prototype]) {
+        const own = proto.querySelectorAll;
+        proto.querySelectorAll = function (selector) {
+          if (selector === '*') window.walks++;
+          return own.call(this, selector);
+        };
+      }
+    </script>`);
+    // The element by a handle: a locator's own query walks the page.
+    const pay = await page.evaluateHandle(() => [document.getElementById('pay')]);
+    for (let i = 0; i < 3; i++) expect(await pay.evaluate(showStopHighlight, arg('call-12', 'call', ''))).toBe(1);
+    expect(await page.evaluate(removeStopHighlight, 'call-12')).toBe(true);
+    expect(await page.evaluate(() => (window as any).walks)).toBe(0);
+  });
+
   test('shows over a modal dialog the page opens after it, once drawn again', async ({ page }) => {
     await page.setContent(
       '<button id="pay" style="width:120px;height:40px;margin:100px">Pay</button><dialog id="d" style="width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:#fff"></dialog>',

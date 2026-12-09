@@ -610,6 +610,34 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
     });
   }
 
+  test('the choice list walks none of the page for a shadow root the page adds without a modal dialog', async ({
+    page,
+  }) => {
+    await page.setContent(`<!doctype html><script>
+      // Counts the walks of the whole document.
+      window.walks = 0;
+      const own = Document.prototype.querySelectorAll;
+      Document.prototype.querySelectorAll = function (selector) {
+        if (selector === '*') window.walks++;
+        return own.call(this, selector);
+      };
+    </script>`);
+    await page.evaluate(showPickerChoices, CHOICES);
+    await page.evaluate(() => {
+      (window as any).walks = 0;
+      for (let i = 0; i < 5; i++) {
+        const host = document.createElement('div');
+        host.attachShadow({ mode: 'open' }).innerHTML = '<p>Card</p>';
+        document.body.appendChild(host);
+      }
+    });
+    // A change the watch sees after them: their records are read by then.
+    await page.evaluate(() => document.body.appendChild(document.createElement('p')));
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(await page.evaluate(() => (window as any).walks)).toBe(0);
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
+  });
+
   test('the choice list goes into one a custom element defined after it shows opens', async ({ page }) => {
     await page.setContent(`<!doctype html>${LATE_COMPONENT}<x-modal id="m"></x-modal>`);
     await page.evaluate(showPickerChoices, CHOICES);
