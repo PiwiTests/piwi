@@ -1,6 +1,6 @@
 // The voice: each line of the story read by Kokoro, a local neural voice, before the take (lines first), so that a beat
 // holds as long as its lines are spoken; and the voice track the cut mixes from those readings, each at its cue.
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -26,6 +26,72 @@ export const VOICE = {
   },
 };
 
+/**
+ * How long a download of one of the voice's files may take: `attempts` tries, each `attempt` ms at most, `retryDelay`
+ * ms apart; and Kokoro's reading of the lines, `reading` ms at most.
+ */
+export const VOICE_TIMEOUT = { attempts: 3, attempt: 5 * 60_000, retryDelay: 5_000, reading: 15 * 60_000 };
+
+/**
+ * curl's arguments to download `url` into `file` within `VOICE_TIMEOUT`'s tries, and the `timeout` of the whole, in
+ * ms: every try and the waits between them, and a few seconds more.
+ */
+export function downloadArguments(url, file, limits = VOICE_TIMEOUT) {
+  const args = [
+    '-fsSL',
+    '--retry',
+    String(limits.attempts - 1),
+    '--retry-delay',
+    String(limits.retryDelay / 1000),
+    '--max-time',
+    String(limits.attempt / 1000),
+    '-o',
+    file,
+    url,
+  ];
+  return { args, timeout: limits.attempts * limits.attempt + (limits.attempts - 1) * limits.retryDelay + 10_000 };
+}
+
+/** The signals that stop a take: a child they end was stopped with it. */
+const STOPPING = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
+/**
+ * Runs `command` with `args`, `input` on its stdin, ended after `timeout` ms or once `signal` aborts: resolves once it
+ * exits with 0, else rejects with what it wrote to stderr (`stderr`), its `code` (`ENOENT` when it is not found),
+ * whether it ran past `timeout` (`timedOut`), the signal that ended it otherwise (`killed`), and `stopped`, that signal
+ * when it is one that stops a take (Ctrl+C reaching the child first, say).
+ */
+function run(command, args, { input = '', timeout, signal = null }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'pipe'], ...(signal && { signal }) });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+    }, timeout);
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(Object.assign(error, { stderr }));
+    });
+    child.on('close', (code, by) => {
+      clearTimeout(timer);
+      if (code === 0) return resolve();
+      const killed = timedOut || signal?.aborted ? null : by;
+      const said = stderr.trim().split('\n').at(-1);
+      const error = new Error(killed ? `killed by ${killed}` : said || `${command} exited with ${code}`);
+      reject(
+        Object.assign(error, { stderr, code, timedOut, killed, stopped: STOPPING.includes(killed) ? killed : null }),
+      );
+    });
+  });
+}
+
 /** The voice track's loudness for the web, in LUFS, and its true peak's ceiling, in dBTP. */
 export const LOUDNESS = { lufs: -16, peak: -1.5 };
 
@@ -38,9 +104,9 @@ const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).dige
 
 /**
  * The voice's files in `dir` (`{ model, voices }`, their paths), downloaded there once (with curl, which follows the
- * machine's proxy) and checked.
+ * machine's proxy), each within its tries (`downloadArguments`) or until `signal` aborts, and checked.
  */
-export function ensureVoice(dir = voiceCache(), say = () => {}) {
+export async function ensureVoice(dir = voiceCache(), { say = () => {}, signal = null } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const paths = {};
   for (const [key, { name, sha256: sum }] of Object.entries(VOICE.files)) {
@@ -48,7 +114,14 @@ export function ensureVoice(dir = voiceCache(), say = () => {}) {
     paths[key] = file;
     if (fs.existsSync(file) && sha256(file) === sum) continue;
     say(`the voice's ${name}, downloaded once into ${dir}`);
-    execFileSync('curl', ['-fsSL', '--retry', '3', '-o', file, VOICE.base + name], { stdio: 'inherit' });
+    const { args, timeout } = downloadArguments(VOICE.base + name, file);
+    try {
+      await run('curl', args, { timeout, signal });
+    } catch (error) {
+      if (signal?.aborted || error.stopped) throw error;
+      const why = error.timedOut ? `curl ran past ${Math.round(timeout / 60_000)} minutes` : error.message;
+      throw new Error(`the voice's ${name} could not be downloaded: ${why}`);
+    }
     if (sha256(file) !== sum) {
       fs.rmSync(file);
       throw new Error(`the voice's ${name} is not the file expected: its SHA-256 differs`);
@@ -89,10 +162,20 @@ export function readingFile(text, voice = VOICE) {
 
 /**
  * Each of `texts` read by the voice (`files`, from `ensureVoice`) into a WAV in `dir`, once per text, by Kokoro's
- * Python package (`SHOWCASE_PYTHON`, else `python3`) in one run: resolves with each text's `file` (in `dir`) and its
- * length, `ms`.
+ * Python package (`SHOWCASE_PYTHON`, else `python3`) in one run, within `timeout` ms (`VOICE_TIMEOUT.reading`) or
+ * until `signal` aborts: resolves with each text's `file` (in `dir`) and its length, `ms`.
  */
-export function readLines(texts, { files, dir, python = process.env.SHOWCASE_PYTHON ?? 'python3', say = () => {} }) {
+export async function readLines(
+  texts,
+  {
+    files,
+    dir,
+    python = process.env.SHOWCASE_PYTHON ?? 'python3',
+    say = () => {},
+    signal = null,
+    timeout = VOICE_TIMEOUT.reading,
+  },
+) {
   fs.mkdirSync(dir, { recursive: true });
   const unique = [...new Set(texts)];
   const missing = unique.filter((text) => !fs.existsSync(path.join(dir, readingFile(text))));
@@ -107,15 +190,18 @@ export function readLines(texts, { files, dir, python = process.env.SHOWCASE_PYT
       lines: missing.map((text) => ({ text, file: path.join(dir, readingFile(text)) })),
     };
     try {
-      execFileSync(python, ['-I', READER], { input: JSON.stringify(job), stdio: ['pipe', 'ignore', 'pipe'] });
+      await run(python, ['-I', READER], { input: JSON.stringify(job), timeout, signal });
     } catch (error) {
+      if (signal?.aborted || error.stopped) throw error;
       const stderr = String(error.stderr ?? '');
       const why =
         error.code === 'ENOENT'
           ? `${python} was not found: set SHOWCASE_PYTHON to a Python with kokoro-onnx`
           : /No module named 'kokoro_onnx'/.test(stderr)
             ? `${python} has no kokoro-onnx: pip install kokoro-onnx, or set SHOWCASE_PYTHON`
-            : stderr.trim().split('\n').at(-1);
+            : error.timedOut
+              ? `Kokoro read for more than ${timeout / 1000} s`
+              : error.message;
       throw new Error(`the voice could not read the lines: ${why}`);
     }
   }

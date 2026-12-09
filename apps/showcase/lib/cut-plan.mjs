@@ -3,7 +3,7 @@
 // moves, the key strip, the parts' rail, the cues and the chapters; and, for every output frame, what the stage draws
 // and which master frame it draws from.
 import { CALM, around, calmShots, clamp, fit, union, viewAt, viewRect } from './camera.mjs';
-import { keyCaps, keysAt, pointerAt, ringsAt } from './cursor.mjs';
+import { KEYS, keyCaps, keysAt, pointerAt, ringsAt } from './cursor.mjs';
 import { OUTPUT_FPS, frameCount, lineMs, masterFrame, spokenMs } from './timeline.mjs';
 
 /** The stage's frame above each window's content, and the gap it leaves between windows, in master pixels. */
@@ -37,7 +37,7 @@ export const STILL_END_MS = 400;
 /**
  * A raise's windows are painted this long after the take logs them up. From the raise's start (`from`) until then, the
  * cut holds the master's frame before it, the windows half drawn, white, on the frames between, and its layer shows
- * from then on.
+ * from then on. The first raise within `STILL_END_MS` of a beat's end holds that beat's still instead.
  */
 export const RAISE_PAINT_MS = 200;
 
@@ -49,6 +49,9 @@ export const RAIL_BAND = 78;
  * gesture, keeps what it frames above it.
  */
 export const PLATE_BAND = 190;
+
+/** A key strip shown with a subtitle stands this far above the subtitle's band, in output pixels of 1080. */
+const KEYS_ABOVE_PLATE = 12;
 
 /** A window shown whole smaller than `below` (output pixels a master pixel) zooms in on a gesture, to `scale`. */
 const ZOOM = { below: 0.7, scale: 0.75, holdS: 1.4 };
@@ -242,6 +245,36 @@ function strip(g) {
 }
 
 /**
+ * The contact sheet's page and its grid, in CSS pixels: its padding, the gaps between items, each image at 16:9 with
+ * its `border` on each side, and its caption's one row (`captionGap` above it, `captionLine` tall). `minColumns` at
+ * least.
+ */
+export const SHEET = {
+  width: 1920,
+  height: 1080,
+  pad: 26,
+  gapX: 18,
+  gapY: 22,
+  border: 1,
+  captionGap: 7,
+  captionLine: 18,
+  minColumns: 4,
+};
+
+/** The contact sheet's layout for `count` items: `SHEET`, with the fewest columns whose rows all fit on the page. */
+export function sheetLayout(count, sheet = SHEET) {
+  const fits = (columns) => {
+    const width = (sheet.width - 2 * sheet.pad - (columns - 1) * sheet.gapX) / columns;
+    const row = width * (9 / 16) + 2 * sheet.border + sheet.captionGap + sheet.captionLine;
+    const rows = Math.ceil(count / columns);
+    return 2 * sheet.pad + rows * row + (rows - 1) * sheet.gapY <= sheet.height;
+  };
+  let columns = sheet.minColumns;
+  while (columns < count && !fits(columns)) columns++;
+  return { ...sheet, columns };
+}
+
+/**
  * The plan of the cut of `log` (a take's `take.json`), whose master's first frame showing the sync flash is
  * `flashFrame` and which holds `frames` frames, for an output `width` CSS pixels wide at `dpr` device pixels each.
  * `only` keeps those beats alone, without the cards.
@@ -260,7 +293,17 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     ...agentNotes.slice(0, 1).map((n) => ({ t: n.t - AGENT.typeS * 1000 - 300, window: 'agent', open: true })),
   ].sort((a, b) => a.t - b.t);
   // A raise logged with its start holds the frame before it until its windows are painted, its layer up from then.
-  const raising = raises.filter((r) => r.from).map((r) => ({ a: r.from - 1000 / fps, b: r.t + RAISE_PAINT_MS }));
+  // The first raise at a beat's edge (the next beat's, as it starts) holds the still the ending beat's last frames
+  // show; a raise after it, the frame before it, its windows up by then.
+  const edgeStill = (from) => {
+    const ended = log.beats.find((b) => b.end && Math.abs(from - b.end) < STILL_END_MS);
+    if (!ended) return Infinity;
+    const still = ended.end - STILL_END_MS;
+    return raises.some((r) => r.from && r.from > still && r.from < from) ? Infinity : still;
+  };
+  const raising = raises
+    .filter((r) => r.from)
+    .map((r) => ({ a: Math.min(r.from - 1000 / fps, edgeStill(r.from)), b: r.t + RAISE_PAINT_MS }));
   const layers = raises.map((r) => (r.from ? { ...r, t: r.t + RAISE_PAINT_MS } : r));
   const layerAt = (w) => lastAt(layers, w)?.up ?? 'dashboard';
   const openAt = (id, w) =>
@@ -393,6 +436,23 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
   }
   const duration = t;
   const beats = segments.filter((s) => s.kind === 'beat');
+  // A card fades out over the beat after it from its end (`out`), or, when that beat opens with a raise, once the
+  // raise has painted its windows, which show from then on: the card never leaves the stage bare.
+  for (const [i, card] of segments.entries()) {
+    if (card.kind === 'beat') continue;
+    const next = segments[i + 1];
+    const raise = next?.kind === 'beat' && raising.find((r) => next.wall.start > r.a && next.wall.start < r.b);
+    card.out = raise ? Math.max(card.end, cutAt(next, raise.b)) : card.end;
+    if (card.kind === 'part' && next?.kind === 'beat') next.clear = card.out + FADE.card;
+  }
+  // The cut shows the beats the take played to their end: without one, there is nothing to cut.
+  if (!beats.length) {
+    throw new Error(
+      only
+        ? `none of the beats ${only.join(', ')} ended in the take: nothing to cut`
+        : 'no beat of the take ended (its first one failed, or it stopped before): nothing to cut',
+    );
+  }
   // Each part's span in the cut: from its first beat's start to its last's end, its card left out.
   const spans = new Map();
   for (const segment of beats) {
@@ -402,7 +462,7 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     else spans.set(segment.part, { start: segment.start, end: segment.end });
   }
   // A master that stopped early would freeze the cut on its last frame: it is refused.
-  const needed = beats.length ? masterSeconds(beats.at(-1).wall.end) * fps : 0;
+  const needed = masterSeconds(beats.at(-1).wall.end) * fps;
   if (needed > frames + 1) {
     throw new Error(
       `the master holds ${frames} frames, ${(frames / fps).toFixed(1)} s, but the take's last beat ends at its ` +
@@ -523,6 +583,13 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     }
   }
 
+  // A key strip shown while a subtitle is, which the subtitled cuts burn in at the bottom, stands above it.
+  const burned = beats.flatMap((segment) => segment.lines);
+  for (const key of keys) {
+    const under = burned.some((line) => line.start < key.at + KEYS.show && line.end > key.at);
+    key.bottom = under ? PLATE_BAND + KEYS_ABOVE_PLATE : null;
+  }
+
   shots.sort((a, b) => a.t - b.t);
   // A window reads at the cut's size when a CSS pixel of its page takes an output pixel or more.
   const dprOf = (id) => log.windows[id]?.dpr ?? log.screen.scale;
@@ -598,10 +665,10 @@ export function planCut(log, { flashFrame, frames, width = 1920, dpr = 1, only =
     const cardsShown = [];
     for (const card of cardSegments) {
       const last = card === segments.at(-1);
-      if (time < card.start || (!last && time >= card.end + FADE.card)) continue;
+      if (time < card.start || (!last && time >= card.out + FADE.card)) continue;
       const before = segments[segments.indexOf(card) - 1];
       const fadeIn = before?.kind === 'beat' ? (time - card.start) / FADE.card : 1;
-      const fadeOut = last ? 1 : 1 - (time - card.end) / FADE.card;
+      const fadeOut = last ? 1 : 1 - (time - card.out) / FADE.card;
       const opacity = Math.max(0, Math.min(1, fadeIn, fadeOut));
       const content = before && before.kind !== 'beat' ? (time - card.start - FADE.card) / FADE.card : 1;
       const shown = { opacity, content: Math.max(0, Math.min(1, content)) };

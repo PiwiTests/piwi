@@ -149,15 +149,35 @@ for (const name of Object.keys(process.env)) {
 if (mode === 'film') needTools();
 results(out);
 
-// The voice reads every line before the take, so that each beat holds as long as its lines are spoken.
+// The voice reads every line before the take, so that each beat holds as long as its lines are spoken. A signal
+// meanwhile ends its download or its reading, then the process, with the signal's code.
 let voice = null;
 if (mode === 'film' && args.includes('--voice')) {
   const { VOICE, ensureVoice, readLines } = await import('./lib/voice.mjs');
   say('Reading the lines with the voice');
-  const files = ensureVoice(undefined, (step) => say(`  ${step}`));
-  const texts = STORY.flatMap((b) => b.lines.en.map(lineText));
-  const readings = readLines(texts, { files, dir: path.join(out, 'voice'), say: (step) => say(`  ${step}`) });
-  voice = { name: `kokoro ${VOICE.name}`, dir: 'voice', readings };
+  const stop = new AbortController();
+  const stopVoice = (signal) => {
+    if (stop.signal.aborted) return;
+    say(`${signal}: ending the voice's reading`);
+    stop.abort(signal);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, stopVoice);
+  try {
+    const step = (line) => say(`  ${line}`);
+    const files = await ensureVoice(undefined, { say: step, signal: stop.signal });
+    const texts = STORY.flatMap((b) => b.lines.en.map(lineText));
+    const dir = path.join(out, 'voice');
+    const readings = await readLines(texts, { files, dir, say: step, signal: stop.signal });
+    voice = { name: `kokoro ${VOICE.name}`, dir: 'voice', readings };
+  } catch (error) {
+    // Stopped by a signal: the take's, or one that reached its child first.
+    const stopped = stop.signal.aborted ? stop.signal.reason : error.stopped;
+    if (stopped) process.exit(128 + os.constants.signals[stopped]);
+    console.error(error.message);
+    process.exit(1);
+  } finally {
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(signal, stopVoice);
+  }
 }
 const logs = path.join(out, 'logs');
 fs.mkdirSync(logs, { recursive: true });
@@ -184,6 +204,33 @@ function keepEvidence(dir) {
       recursive: true,
       filter: (file) => !/[\\/](node_modules|test-results|\.nitro)([\\/]|$)/.test(file),
     });
+  }
+}
+
+/** Resolves with what `promise` resolves with, or rejects with `why` after `ms`. */
+function within(promise, ms, why) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(why)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * VS Code's notifications, which the set hides from the take, shown in its window raised and captured into `dir` after
+ * the screen as it was (`notifications.png`): a failure's error toast among them. Once the failed beat's run has
+ * stopped acting (`settled`, 30 s at most, else they are left out: its keys would mix with the palette's), 15 s at most.
+ */
+async function keepNotifications(dir, settled = null) {
+  if (!set.editor) return;
+  try {
+    if (settled) await within(settled, 30_000, 'the failed beat still acts after 30 s: they are left out');
+    await within(set.editor.showNotifications(), 15_000, 'VS Code did not show them within 15 s');
+    captureScreen(path.join(dir, 'notifications.png'));
+  } catch (why) {
+    say(`    showing VS Code's notifications failed: ${why.message ?? why}`);
   }
 }
 
@@ -230,6 +277,7 @@ try {
       console.error(error);
       try {
         keepEvidence(path.join(out, 'failed-set'));
+        await keepNotifications(path.join(out, 'failed-set'));
       } catch (why) {
         say(`  keeping the logs failed: ${why}`);
       }
@@ -287,8 +335,10 @@ try {
     outcomes,
     hooks: filming?.hooks,
     // A beat that fails as a signal's handler closes the set keeps nothing: the handler kept the take as it stood.
-    keep: async (_beat, dir) => {
-      if (!interruption) keepEvidence(dir);
+    keep: async (_beat, dir, settled) => {
+      if (interruption) return;
+      keepEvidence(dir);
+      await keepNotifications(dir, settled);
     },
   });
   fs.writeFileSync(path.join(out, 'gestures.json'), JSON.stringify(gesture.log, null, 2));

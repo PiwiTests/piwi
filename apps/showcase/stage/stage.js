@@ -205,7 +205,11 @@
         );
       }
     }
-    Object.assign(keys.style, { display: 'flex', opacity: String(state.keys.opacity) });
+    Object.assign(keys.style, {
+      display: 'flex',
+      opacity: String(state.keys.opacity),
+      bottom: state.keys.bottom === null ? '' : `${state.keys.bottom}px`,
+    });
   }
 
   /** Where part `number` stands against the part shown, `current`: done, current or next. */
@@ -329,16 +333,27 @@
       plate.style.visibility = rows.length ? 'visible' : 'hidden';
     },
 
-    /** Shows the contact sheet: each item's image (`src`) above its caption (`number`, `title`, `time`). */
-    async sheet(items) {
+    /**
+     * Shows the contact sheet in `grid` (the plan's `sheetLayout`): each item's image (`src`) above its caption (its
+     * `number` when it has one, its `title`, its `time`).
+     */
+    async sheet(items, grid) {
       document.documentElement.className = 'sheet';
       const sheet = $('sheet');
+      Object.assign(sheet.style, {
+        gridTemplateColumns: `repeat(${grid.columns}, minmax(0, 1fr))`,
+        gap: `${grid.gapY}px ${grid.gapX}px`,
+        padding: `${grid.pad}px`,
+      });
       sheet.replaceChildren(
         ...items.map((item) => {
           const figure = document.createElement('figure');
           const img = Object.assign(document.createElement('img'), { src: item.src });
+          img.style.borderWidth = `${grid.border}px`;
           const caption = document.createElement('figcaption');
-          caption.append(Object.assign(document.createElement('b'), { textContent: `${item.number} · ${item.title}` }));
+          Object.assign(caption.style, { marginTop: `${grid.captionGap}px`, lineHeight: `${grid.captionLine}px` });
+          const name = [item.number, item.title].filter(Boolean).join(' · ');
+          caption.append(Object.assign(document.createElement('b'), { textContent: name }));
           caption.append(` · ${item.time}`);
           figure.append(img, caption);
           return figure;

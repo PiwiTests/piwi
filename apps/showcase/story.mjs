@@ -116,6 +116,12 @@ const runCard = (runs) => runs.getByRole('region', { name: 'shop' }).and(runs.lo
 /** What hides Piwi's pause bar from an image of the page, as the reporter hides it from the stop's image. */
 const PAUSE_BAR_HIDDEN = '#__piwi-pause-bar { display: none !important; }';
 
+/** A test case's status once it has ended, whatever its outcome: a paused test has none of them. */
+const ENDED = /^(passed|failed|timed_?out|skipped|interrupted|flaky)$/i;
+
+/** The CI test the dashboard's beats watch and pause, the one the redesign broke. */
+const WATCHED_TEST = 'places an order';
+
 /** The workers of the fix's CI run: one for each test of the shop's suite, so Watch all shows them side by side. */
 const CI_WORKERS = 3;
 
@@ -528,12 +534,14 @@ export const STORY = [
       });
       await say('all', { hold: false });
       await waitFor(
-        async () => tileProblems(await readWatchLog(dashboard)).length === 0,
-        `the page of ${CI_WORKERS} workers in Watch all`,
+        async () => tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST }).length === 0,
+        `Watch all's tiles, "${WATCHED_TEST}"'s page changing`,
         60_000,
       );
       // The checkout's worker, in full, paused at its next call: the project lets its controllers pause a CI test.
-      const tile = dashboard.getByRole('button', { name: /^Show worker \d+ in full: places an order/ });
+      const tile = dashboard.getByRole('button', {
+        name: new RegExp(`^Show worker \\d+ in full: ${escaped(WATCHED_TEST)}`),
+      });
       await gesture.click('dashboard', tile);
       const panel = dashboard.getByTestId('lane-panel');
       await panel.getByTestId('live-frame').waitFor({ timeout: 60_000 });
@@ -547,19 +555,19 @@ export const STORY = [
       const row = dashboard.getByTestId('live-paused').filter({ visible: true }).first();
       await row.waitFor({ timeout: 30_000 });
       state.pausedRow = { reason: await row.getAttribute('data-reason'), text: (await row.innerText()).trim() };
-      state.pausedTest = (await instance.run(live.id)).testCases?.find((c) => c.title === 'places an order')?.status;
+      state.pausedTest = (await instance.run(live.id)).testCases?.find((c) => c.title === WATCHED_TEST)?.status;
       // The lane's Paused line, which the camera frames with the lane around it.
       await gesture.look('dashboard', pausedBy, () => say('paused'));
     },
     async check({ dashboard, state }) {
-      const problems = tileProblems(await readWatchLog(dashboard));
+      const problems = tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST });
       expect(!problems.length, `Watch all showed the workers: ${problems.join('; ')}`);
       expect(state.pausedSaid.startsWith('Paused'), `the lane panel says the CI test is paused: ${state.pausedSaid}`);
       expect(
         state.pausedRow.reason === 'pause' && state.pausedRow.text.startsWith('Paused'),
         `the test's row says it is paused: ${JSON.stringify(state.pausedRow)}`,
       );
-      expect(state.pausedTest !== 'passed', `the paused test had not ended (${state.pausedTest})`);
+      expect(!ENDED.test(state.pausedTest ?? ''), `the paused test had not ended (${state.pausedTest})`);
     },
   }),
 
@@ -588,7 +596,7 @@ export const STORY = [
     },
     async check({ dashboard, instance, state }) {
       expect(state.ciExit === 0, `the fix's CI run passed (exit ${state.ciExit})`);
-      const problems = [...tileProblems(state.watchLog), ...laneLogProblems(state.watchLog)];
+      const problems = [...tileProblems(state.watchLog, { test: WATCHED_TEST }), ...laneLogProblems(state.watchLog)];
       expect(!problems.length, `the watch followed the run until it was green: ${problems.join('; ')}`);
       const run = await waitFor(async () => {
         const r = await instance.run(state.liveRun);
@@ -688,17 +696,25 @@ export const STORY = [
         dashboard.getByRole('button', { name: /^Schedule/ }).first(),
       ];
       await gesture.look('dashboard', reports, () => say('reports'));
+      // A headline tile's value: the line under its label.
+      const value = async (metric) =>
+        (await headline.getByTestId(`stat-${metric}`).locator('p').nth(1).innerText()).trim();
       state.analytics = {
         headline: (await headline.innerText()).replace(/\s+/g, ' '),
         portfolio: (await portfolio.innerText()).replace(/\s+/g, ' '),
+        flaky: await value('flaky-tests'),
+        timeToFix: await value('median-time-to-fix'),
       };
     },
     async check({ state }) {
-      const { headline, portfolio } = state.analytics;
+      const { headline, portfolio, flaky, timeToFix } = state.analytics;
       expect(
         /flaky tests/i.test(headline) && /median time to fix/i.test(headline),
         `the headline numbers: ${headline.slice(0, 200)}`,
       );
+      // The seeded history has flaky tests (the history beat lists them) and failures fixed in its week.
+      expect(/^\d+$/.test(flaky) && Number(flaky) > 0, `the headline counts the flaky tests: ${flaky}`);
+      expect(/\d/.test(timeToFix), `the headline gives the median time to fix: ${timeToFix}`);
       expect(portfolio.includes(HISTORY_PROJECT), `the portfolio lists every project: ${portfolio.slice(0, 200)}`);
     },
   }),
@@ -719,6 +735,7 @@ export const STORY = [
     async run({ editor, vscode, runs, gesture, palette, repo, state, say }) {
       await editor.copy(NEW_TEST);
       // The new test goes at the end of the spec's describe, before its closing line, the file's last.
+      state.specBefore = read(repo.shop, SPEC);
       await openFile(vscode, gesture, SPEC);
       await gesture.press('vscode', 'Control+End');
       await goToLine(vscode, gesture, read(repo.shop, SPEC).trimEnd().split('\n').length);
@@ -741,11 +758,21 @@ export const STORY = [
         .waitFor({ timeout: 30_000 });
     },
     async check({ repo, runs, state }) {
-      const lines = read(repo.shop, SPEC).split('\n');
+      // The spec as it was, the new test's lines before its describe's closing line, its last; indents aside.
+      const before = state.specBefore.trimEnd().split('\n');
+      const pasted = NEW_TEST.trimEnd().split('\n');
+      const closing = before.length - 1;
+      const expected = [...before.slice(0, closing), ...pasted, ...before.slice(closing)].map((line) => line.trim());
+      const now = read(repo.shop, SPEC).trimEnd().split('\n');
+      const differs = expected.findIndex((line, i) => now[i]?.trim() !== line);
       expect(
-        lines[state.newTestLine - 1]?.trim() === NEW_TEST_LAST,
-        `the new test's last line stands at ${state.newTestLine}: ${lines[state.newTestLine - 1]}`,
+        differs < 0 && now.length === expected.length,
+        `the new test stands at the end of the spec's describe: ${
+          differs < 0 ? `${now.length} lines for ${expected.length}` : `line ${differs + 1} reads ${now[differs]}`
+        }`,
       );
+      const last = closing + pasted.findIndex((line) => line.includes(NEW_TEST_LAST)) + 1;
+      expect(state.newTestLine === last, `the run stops at the new test's last line, ${last}: ${state.newTestLine}`);
       const card = runCard(runs);
       expect(
         (await card.getByText('Stopped at a breakpoint').count()) > 0 &&

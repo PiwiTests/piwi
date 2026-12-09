@@ -319,8 +319,9 @@ export function captureScreen(file) {
  * Plays `beats` in order in `mode` (`check`: no capture, no holds; `film`: the take's capture and holds), each beat's
  * check in both, up to the beat `until` when it is given. `hooks.started(beat)` and `hooks.ended(beat)` frame each beat
  * that plays, its check included (where a take marks the beat and holds it while its lines are read). A beat that
- * throws, or runs past its budget, ends the take: `keep(beat, dir)` writes the screen and the logs as they stand into
- * `out/failed-<beat>`. An assertion a known product bug keeps from passing is left out with
+ * throws, or runs past its budget, ends the take: `keep(beat, dir, settled)` writes the screen and the logs as they
+ * stand into `out/failed-<beat>`, `settled` resolving once the beat's run and check have stopped acting (a beat past its
+ * budget still runs). An assertion a known product bug keeps from passing is left out with
  * `context.skip(bug, what)`, which marks the beat. Each beat's outcome goes into `outcomes` as it ends, which the
  * promise resolves with.
  */
@@ -355,17 +356,18 @@ export async function play({
       say(`  · ${b.id}: a card, nothing to play in ${mode} mode`);
     } else {
       let timer;
+      const running = (async () => {
+        await hooks.started?.(b);
+        await context.raise?.(b.focus[0]);
+        await b.run(context);
+        const unsaid = [...moments.keys()].filter((at) => !said.has(at));
+        if (unsaid.length) throw new Error(`the run never reached the moment of its lines: ${unsaid.join(', ')}`);
+        if (b.check) await b.check(context);
+        await hooks.ended?.(b);
+      })();
       try {
         await Promise.race([
-          (async () => {
-            await hooks.started?.(b);
-            await context.raise?.(b.focus[0]);
-            await b.run(context);
-            const unsaid = [...moments.keys()].filter((at) => !said.has(at));
-            if (unsaid.length) throw new Error(`the run never reached the moment of its lines: ${unsaid.join(', ')}`);
-            if (b.check) await b.check(context);
-            await hooks.ended?.(b);
-          })(),
+          running,
           new Promise((_, reject) => {
             timer = setTimeout(() => reject(new Error(`ran past its budget of ${b.budget / 1000} s`)), b.budget);
           }),
@@ -375,7 +377,11 @@ export async function play({
         for (const { bug, what } of skipped) say(`    skipped for a known bug (${bug}): ${what}`);
       } catch (error) {
         const dir = path.join(out, `failed-${b.id}`);
-        await keep(b, dir).catch((why) => say(`    keeping the screen and the logs failed: ${why}`));
+        const settled = running.then(
+          () => {},
+          () => {},
+        );
+        await keep(b, dir, settled).catch((why) => say(`    keeping the screen and the logs failed: ${why}`));
         say(`  ✗ ${b.id} (${seconds()} s): ${error.stack ?? error}`);
         say(`    the screen and the logs are in ${dir}`);
         outcomes.push({ id: b.id, outcome: 'failed', error: String(error.message ?? error) });

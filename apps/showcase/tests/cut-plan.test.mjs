@@ -7,13 +7,16 @@ import {
   STILL_END_MS,
   FAST,
   LOOK,
+  PLATE_BAND,
   RAIL_BAND,
+  SHEET,
   TITLE_BAR,
   agentPanel,
   partCardSeconds,
   partsOf,
   pieces,
   planCut,
+  sheetLayout,
   world,
 } from '../lib/cut-plan.mjs';
 
@@ -146,6 +149,16 @@ describe('the plan', () => {
     assert.doesNotThrow(() => planCut(take(), { flashFrame: 24, frames: 288 }));
   });
 
+  test('refuses a take none of whose beats ended, or none of the beats asked for', () => {
+    const failed = take();
+    delete failed.beats[0].end;
+    assert.throws(() => planCut(failed, { flashFrame: 24, frames: 10_000 }), /no beat of the take ended/);
+    assert.throws(
+      () => planCut(take(), { flashFrame: 24, frames: 10_000, only: ['paused'] }),
+      /none of the beats paused ended in the take/,
+    );
+  });
+
   test('times the cues, the cards’ marked as such', () => {
     assert.deepEqual(
       plan.cues.map((c) => [c.text, c.card]),
@@ -158,6 +171,28 @@ describe('the plan', () => {
     const line = plan.cues[1];
     assert.equal(line.start, 4);
     assert.ok(Math.abs(line.end - (4 + 0.867 - 0.1)) < 1e-9);
+  });
+});
+
+describe('the key strip', () => {
+  const log = take();
+  log.gestures.push(
+    { beat: 'red-run', kind: 'key', window: 'dashboard', t: 2050, act: 2100, key: 'F9' },
+    { beat: 'red-run', kind: 'command', window: 'dashboard', t: 9000, act: 9100, title: 'File: Save All' },
+  );
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const strips = plan.frames.map((f) => f.keys).filter(Boolean);
+
+  test('stands above the subtitle’s band while a line is read, the burned subtitle under it', () => {
+    const pressed = strips.filter((k) => k.caps.includes('F9'));
+    assert.ok(pressed.length > 0, 'the key shows');
+    assert.ok(pressed.every((k) => k.bottom > PLATE_BAND));
+  });
+
+  test('stays at the bottom with no line read', () => {
+    const command = strips.filter((k) => k.label === 'File: Save All');
+    assert.ok(command.length > 0, 'the command shows');
+    assert.ok(command.every((k) => k.bottom === null));
   });
 });
 
@@ -253,6 +288,71 @@ describe('a raise', () => {
     );
     const next = plan.frames[plan.frames.indexOf(held.at(-1)) + 1];
     assert.ok(dashboard(next) < 1, 'then fading out');
+  });
+});
+
+describe('a raise at a beat’s start', () => {
+  /** The red run, then a beat in VS Code right after it, no part card between them, its tiles raised as it starts. */
+  const log = take();
+  const next = {
+    id: 'in-editor',
+    title: 'In the editor',
+    card: false,
+    seconds: 10,
+    focus: ['vscode'],
+    lines: ['Code.'],
+  };
+  log.story.splice(2, 0, next);
+  log.beats.push({ id: 'in-editor', start: 12_002, end: 20_000, lines: [{ text: 'Code.', start: 12_002, ms: 733 }] });
+  log.raises.push({ from: 12_005, t: 12_400, up: 'tiles', window: 'vscode' });
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const frameOf = (w) => masterFrame(23.5 / 24 + (w - 1000) / 1000, { fps: 24 });
+
+  test('holds the beat before it still, whose last frames show nothing of the raise', () => {
+    const still = frameOf(12_000 - STILL_END_MS);
+    const painted = frameOf(12_400 + RAISE_PAINT_MS);
+    const between = plan.frames.filter((f) => f.frame > still && f.frame < painted).map((f) => f.frame);
+    assert.deepEqual([...new Set(between)], [], 'no frame between the still and the windows painted');
+    const segment = plan.segments.find((s) => s.id === 'in-editor');
+    assert.equal(plan.frames[Math.round(segment.start * 30)].frame, still, 'the beat opens on the still');
+  });
+});
+
+describe('two raises at a beat’s start', () => {
+  /** The red run, then a beat in VS Code right after it, its tiles raised as it starts, the dashboard soon after. */
+  const log = take();
+  const next = {
+    id: 'in-editor',
+    title: 'In the editor',
+    card: false,
+    seconds: 10,
+    focus: ['vscode'],
+    lines: ['Code.'],
+  };
+  log.story.splice(2, 0, next);
+  log.beats.push({ id: 'in-editor', start: 12_002, end: 20_000, lines: [{ text: 'Code.', start: 12_002, ms: 733 }] });
+  log.raises.push(
+    { from: 12_005, t: 12_010, up: 'tiles', window: 'vscode' },
+    { from: 12_380, t: 12_390, up: 'dashboard', window: 'dashboard' },
+  );
+  const plan = planCut(log, { flashFrame: 24, frames: 10_000 });
+  const frameOf = (w) => masterFrame(23.5 / 24 + (w - 1000) / 1000, { fps: 24 });
+
+  test('hold the beat before still for the first alone, the second the frame before it', () => {
+    const still = frameOf(12_000 - STILL_END_MS);
+    const first = frameOf(12_010 + RAISE_PAINT_MS);
+    const second = frameOf(12_380 - 1000 / 24);
+    const between = plan.frames.filter((f) => f.frame >= first && f.frame <= second);
+    assert.ok(between.length > 0, 'the first raise’s windows show until the second raise');
+    assert.ok(
+      between.every((f) => f.windows.some((w) => w.id === 'vscode')),
+      'the tiles the first raised, not the layer before it',
+    );
+    const segment = plan.segments.find((s) => s.id === 'in-editor');
+    const beat = plan.frames.filter((f) => f.t >= segment.start && f.t < segment.end).map((f) => f.frame);
+    for (let i = 1; i < beat.length; i++) {
+      assert.ok(beat[i] >= beat[i - 1], `frame ${i} of the beat goes back, to ${beat[i]} (the still is ${still})`);
+    }
   });
 });
 
@@ -365,6 +465,27 @@ describe('the parts', () => {
   test('frame the windows below the rail', () => {
     const [dashboard] = at(red.start + 0.2).windows;
     assert.ok(dashboard.frame.y >= RAIL_BAND, `the dashboard's top at ${dashboard.frame.y}`);
+  });
+
+  test('keep a part’s card whole until a slow raise at its beat’s start has painted its windows', () => {
+    const log = parted();
+    log.story[2].focus = ['vscode'];
+    // The tiles come up over the dashboard as the beat starts, slower than the card's fade.
+    log.raises.push({ from: 13_005, t: 13_900, up: 'tiles', window: 'vscode' });
+    const slow = planCut(log, { flashFrame: 24, frames: 10_000 });
+    const beat = slow.segments.find((s) => s.id === 'fixed');
+    const card = (f) => Math.max(0, ...f.cards.map((c) => c.opacity));
+    const empty = slow.frames.filter(
+      (f) => f.t >= beat.start && f.t <= beat.start + 3 && card(f) < 1 && !f.windows.some((w) => w.opacity > 0),
+    );
+    assert.deepEqual(
+      empty.map((f) => f.t),
+      [],
+      'no frame shows the stage bare under the fading card',
+    );
+    const shown = slow.frames.find((f) => f.t > beat.clear);
+    assert.deepEqual(shown.cards, [], 'the card gone once the beat shows clear');
+    assert.ok(beat.clear > beat.start + 0.6, `the beat shows clear later (${beat.clear - beat.start} s in)`);
   });
 
   test('are the chapters, from each part’s card', () => {
@@ -530,5 +651,29 @@ describe('a card between the title card and the first part', () => {
         ['Get Piwi', true],
       ],
     );
+  });
+});
+
+describe('the contact sheet', () => {
+  /** How tall the sheet's grid of `count` items stands in `layout`, in CSS pixels. */
+  const height = (count, layout) => {
+    const width = (layout.width - 2 * layout.pad - (layout.columns - 1) * layout.gapX) / layout.columns;
+    const row = (width * 9) / 16 + 2 * layout.border + layout.captionGap + layout.captionLine;
+    const rows = Math.ceil(count / layout.columns);
+    return 2 * layout.pad + rows * row + (rows - 1) * layout.gapY;
+  };
+
+  test('keeps its fewest columns while their rows fit on the page', () => {
+    assert.equal(sheetLayout(1).columns, SHEET.minColumns);
+    assert.equal(sheetLayout(12).columns, SHEET.minColumns);
+  });
+
+  test('takes more columns when the rows would run off the page, every item on it', () => {
+    for (const count of [13, 15, 20, 30]) {
+      const layout = sheetLayout(count);
+      assert.ok(layout.columns > SHEET.minColumns, `${count} items in ${layout.columns} columns`);
+      assert.ok(height(count, layout) <= SHEET.height, `${count} items stand ${height(count, layout)} px tall`);
+      assert.ok(height(count, { ...layout, columns: layout.columns - 1 }) > SHEET.height, 'no fewer columns fit');
+    }
   });
 });
