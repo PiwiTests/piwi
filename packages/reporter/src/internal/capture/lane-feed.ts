@@ -84,7 +84,7 @@ export interface LaneSubscription {
   latest(): PageFrame | null;
   /**
    * Forget the latest frame of every sink, and take an image of the page now: the masks changed. Why none goes, when
-   * that was said last, stands until that image goes or is refused again.
+   * it is the view's latest word, stands until that image goes, is refused again or is dropped with no reason.
    */
   refresh(): void;
   /**
@@ -330,14 +330,14 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
       return subscribers.has(own) && kept && !('refused' in kept) && current(kept) ? kept : null;
     },
     refresh: () => {
-      // No frame masked before goes: the ones waiting are dropped with the latest kept. Why none goes stands until the
-      // view's image taken now goes or is refused again.
+      // No frame masked before goes: the ones waiting are dropped with the latest kept. Why none goes stands, while it
+      // is the view's latest word, until the view's image taken now goes, is refused again or is dropped (`withdraw`).
+      const standing = source?.latest && 'refused' in source.latest ? source.latest : null;
       for (const subscriber of subscribers) {
-        const reason = subscriber.last && 'refused' in subscriber.last ? subscriber.last : null;
         forgetFrames(subscriber);
-        subscriber.last = reason;
+        if (standing) subscriber.last = standing;
       }
-      if (source?.latest && !('refused' in source.latest)) source.latest = null;
+      if (source) source.latest = standing;
       void source?.view.then((view) => view?.refresh());
     },
     asked: () => {
@@ -480,6 +480,12 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
       const kept = { refused: why, at: laneAt() };
       shown.latest = kept;
       for (const subscriber of subscribers) give(subscriber, kept);
+    },
+    withdraw: () => {
+      if (!live() || !shown.latest || !('refused' in shown.latest)) return;
+      const withdrawn = shown.latest;
+      shown.latest = null;
+      for (const subscriber of subscribers) if (subscriber.last === withdrawn) subscriber.last = null;
     },
   }).catch(() => null);
 }

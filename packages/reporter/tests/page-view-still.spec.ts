@@ -18,7 +18,8 @@ import { openPageView, type PageFrame, type PageViewOptions } from '../src/inter
  * which then goes where the whole page's would be too long, the view saying once why none goes where it is too long
  * as well; and taking them leaves the page as the test set it (its device scale factor, viewport and screen), a
  * viewport the test sets while they are taken included (`pageImage`), and goes on while the test stands at that call.
- * A refresh keeps why no image goes for a viewer that comes meanwhile, and says it again where it still holds.
+ * A refresh keeps why no image goes for a viewer that comes meanwhile, says it again where it still holds, and withdraws
+ * it once the image it takes is dropped with no reason.
  */
 
 const STILL = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; padding: 20px; font: 16px sans-serif }</style>
@@ -481,6 +482,33 @@ describe('a live view of a still page', () => {
           await waitFor(() => seen.refused.length > 2, 5000);
           view!.resend();
           expect(seen.refused).toEqual(['unread', 'unread', 'unread', 'unread']);
+          expect(seen.sent).toEqual([]);
+        } finally {
+          await view?.close();
+        }
+      }),
+    TIMEOUT,
+  );
+
+  it(
+    'withdraws why no image goes once the image a refresh takes is dropped with no reason',
+    () =>
+      onStillPage(async (page) => {
+        let refreshed = false;
+        let withdrawn = 0;
+        const { options, seen } = viewOptions(() => (refreshed ? 'drop' : 'unread'), 1000, {
+          withdraw: () => void withdrawn++,
+        });
+        const view = await openPageView(page, options);
+        try {
+          await waitFor(() => seen.refused.length > 0, 5000);
+          const screened = seen.screened();
+          refreshed = true;
+          view!.refresh();
+          await waitFor(() => seen.screened() > screened && withdrawn > 0, 5000);
+          expect(withdrawn).toBe(1);
+          view!.resend();
+          expect(seen.refused).toEqual(['unread']);
           expect(seen.sent).toEqual([]);
         } finally {
           await view?.close();

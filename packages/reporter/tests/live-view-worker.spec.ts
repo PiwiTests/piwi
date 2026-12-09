@@ -44,8 +44,9 @@ import { jsonRes, startServer, type FakeServer } from './_helpers.js';
  * The worker's side of the instance's live view, against a fake instance and a fake page: a stop the capture fixtures
  * show (`showStop` calls `liveViewStopped`) goes out as it starts and as it ends, the secrets of its call hidden; so
  * are the calls of the frames, each frame naming its test; someone who watches while no test runs hears why no image
- * shows; a refresh of the lane keeps why no image goes, for a viewer that comes later too; and the key is out of the
- * worker's environment while its connection is open. Outside CI, the worker holds
+ * shows; a refresh of the lane keeps why no image goes while it is the view's latest word, for a viewer that comes
+ * later too, and forgets it once the refresh's image is dropped with no reason; and the key is out of the worker's
+ * environment while its connection is open. Outside CI, the worker holds
  * the key and sends nothing until the run is shared (Share live): then it opens its stream, with the stop it holds,
  * and as the sharing stops it tells the viewers why and closes it; a run without a key says why it cannot be shared.
  * A CI run's worker opens its stream again while the run lasts, through an outage, an instance started again and a
@@ -475,6 +476,94 @@ describe("the worker's live view connection", () => {
       expect(second.length).toBeGreaterThan(1);
     } finally {
       await later?.close();
+      await lane.close();
+      await laneTestEnded();
+      heavy.close();
+    }
+  });
+
+  it('keeps why no image goes through a refresh only while it is the latest word of the view', async () => {
+    // Every image of the page is longer than the sinks take, until a lighter one of it can be taken.
+    const shifting = fakePage(Buffer.alloc(100_000, 1));
+    laneSawPage(shifting.page);
+    laneTestBegan('lane-refused-2');
+    let busy = false;
+    const sink = (refused: Array<string | undefined>, sent: PageFrame[], isBusy = () => false) => ({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 64 * 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: isBusy,
+      send: (frame: PageFrame) => void sent.push(frame),
+      refuse: (why: string | undefined) => void refused.push(why),
+    });
+    const free = { refused: [] as Array<string | undefined>, sent: [] as PageFrame[] };
+    const held = { refused: [] as Array<string | undefined>, sent: [] as PageFrame[] };
+    const lane = subscribeLane(sink(free.refused, free.sent));
+    const backedUp = subscribeLane(sink(held.refused, held.sent, () => busy));
+    try {
+      await waitFor(() => {
+        shifting.paint('x'.repeat(70_000));
+        return held.refused.length > 0;
+      });
+      // The page can be shown now: a frame goes to the sink that takes it, and waits for the one backed up.
+      busy = true;
+      (shifting.page as unknown as { screenshot: () => Promise<Buffer> }).screenshot = async () => shotOf(40);
+      await waitFor(() => {
+        shifting.paint('a lighter page');
+        return free.sent.length > 0;
+      });
+      lane.refresh();
+      backedUp.resend();
+      expect(held.refused).toHaveLength(1);
+    } finally {
+      await backedUp.close();
+      await lane.close();
+      await laneTestEnded();
+      shifting.close();
+    }
+  });
+
+  it('forgets why no image goes once the image a refresh takes is dropped with no reason', async () => {
+    const heavy = fakePage(Buffer.alloc(100_000, 1));
+    laneSawPage(heavy.page);
+    laneTestBegan('lane-refused-3');
+    const refused: Array<string | undefined> = [];
+    const lane = subscribeLane({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 64 * 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: () => false,
+      send: () => undefined,
+      refuse: (why) => void refused.push(why),
+    });
+    try {
+      await waitFor(() => {
+        heavy.paint('x'.repeat(70_000));
+        return refused.length > 0;
+      });
+      // The page can be shown now, but its viewport reads another size each time: the mask drops each image with no
+      // reason.
+      (heavy.page as unknown as { screenshot: () => Promise<Buffer> }).screenshot = async () => shotOf(40);
+      const fields = heavy.page.mainFrame().locator('*') as unknown as { evaluateAll: () => Promise<unknown> };
+      let reads = 0;
+      fields.evaluateAll = async () => ({ rects: [], width: reads++ % 2 ? 1000 : 1280, height: 720 });
+      lane.refresh();
+      // Until the refresh's image is dropped, a viewer that comes hears the refusal again; after it, nothing.
+      await waitFor(() => {
+        const before = refused.length;
+        lane.resend();
+        return refused.length === before;
+      });
+      expect(refused.every((why) => why === undefined)).toBe(true);
+    } finally {
       await lane.close();
       await laneTestEnded();
       heavy.close();

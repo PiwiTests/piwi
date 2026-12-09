@@ -330,6 +330,11 @@ export interface PageViewOptions {
   /** Why no image goes: `why`, or each image of the page is too long to send, the lighter one included. */
   refuse(why?: string): void;
   /**
+   * Why no image goes, said last, no longer stands: the image a refresh took went to `screen`, which sent none and
+   * said no reason.
+   */
+  withdraw?(): void;
+  /**
    * Whether `screen` is part way to saying why no image goes, and takes more images of a still page to say it: the view
    * tries up to `OWED_STILL_SHOTS` of them meanwhile.
    */
@@ -343,8 +348,8 @@ export interface PageView {
   resend(): void;
   /**
    * Forget the latest frame sent, which went through `screen` as it was, and send an image of the page taken now; why
-   * no frame goes, when the viewers heard it last, stands for a viewer that comes meanwhile, until the image goes or is
-   * refused again.
+   * no frame goes, when the viewers heard it last, stands for a viewer that comes meanwhile, until the image goes, is
+   * refused again, or is dropped with no reason (`withdraw`).
    */
   refresh(): void;
   /**
@@ -401,6 +406,8 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
   let sent: PageFrame | { refused: string | undefined } | null = null;
   /** Whether the viewers heard that no frame goes, since the last frame that went. */
   let refused = false;
+  /** Whether the refusal in `sent` was said before the latest refresh, and nothing since confirmed or replaced it. */
+  let unconfirmed = false;
   /** Whether a frame is in `screen`, and its end. */
   let screening = false;
   let screened: Promise<void> | null = null;
@@ -413,12 +420,14 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
   const deliver = (frame: PageFrame): void => {
     if (closed || !options.live()) return;
     refused = false;
+    unconfirmed = false;
     sent = frame;
     options.send(frame);
   };
   const refuse = (why?: string): void => {
     if (closed || refused || !options.live()) return;
     refused = true;
+    unconfirmed = false;
     sent = { refused: why };
     options.refuse(why);
   };
@@ -439,6 +448,12 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
       return deliver(shown);
     }
     if (shown) refuse(shown);
+    else if (unconfirmed && !closed) {
+      // A refusal said before the refresh is no longer the latest word on the view.
+      unconfirmed = false;
+      sent = null;
+      options.withdraw?.();
+    }
     // The viewers hear why none goes, where `screen` said; a still page is tried again either way.
     dropped(frame);
   };
@@ -684,8 +699,10 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     },
     refresh: () => {
       if (closed) return;
-      // A standing refusal stays for a viewer that comes meanwhile, and is said again if it still holds.
+      // A standing refusal stays for a viewer that comes meanwhile, said again if it still holds, withdrawn if the image
+      // taken now is dropped with no reason.
       if (sent && !('refused' in sent)) sent = null;
+      unconfirmed = sent !== null;
       refused = false;
       last = null;
       stills = 0;
