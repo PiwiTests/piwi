@@ -22,7 +22,9 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   the pending status, both through `updateRunMetadata`, never writing back a copy read earlier, so what
   `recordIngestHealth` wrote meanwhile stays. A body without metadata leaves a finishing run's as it is; a run held
   `finalizing` keeps its pending status there, so one without metadata settles with `{}`
-  (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`, `demo-finish-metadata.test.ts`).
+  (`tests/unit/finalizing-runs.test.ts`, `finalizing-runs-pg.test.ts`, `demo-finish-metadata.test.ts`). `/begin` and
+  its demo mirror build theirs from the row at the write too, and a begin without metadata leaves the run's as `/setup`
+  stored it (`tests/unit/begin-run-metadata.test.ts`).
 
 ## Writing run cases
 
