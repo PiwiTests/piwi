@@ -1242,8 +1242,9 @@ object Glue {
 
     /**
      * One sentence on the connection, for the tool window and the settings page, in the words of the tool window's empty
-     * text: an instance that does not answer said so, never as a lost connection. With no status, why: the project waits
-     * for trust, the service cannot start, it stopped (`stopped`), or it has not started yet.
+     * text: an instance that does not answer said so in the service's words (that it is not running, or what reaching it
+     * failed on), never as a lost connection. With no status, why: the project waits for trust, the service cannot start,
+     * it stopped (`stopped`), or it has not started yet.
      */
     fun connectionSummary(
         status: StatusResult?,
@@ -1261,7 +1262,9 @@ object Glue {
         val unproven = contexts.firstOrNull { it.problemKind == "desktop-unproven" }
         val c = contexts.firstOrNull { it.connected }
             ?: return if (unreachable != null) {
-                "The instance does not answer. ${asSentence(unreachable.problem)}Piwi reads it again on its own.$hint"
+                val said = unreachable.problem?.takeIf { it.isNotBlank() }
+                    ?: "${unreachable.serverUrl ?: "The instance"} does not answer"
+                "${asSentence(said)}Piwi reads it again on its own.$hint"
             } else if (unproven != null) {
                 "Not connected. " + (unproven.problem ?: "") + hint
             } else {
