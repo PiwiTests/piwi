@@ -7,6 +7,7 @@ import { apiError } from '../../server/utils/api-error';
 import { durationStats } from '#shared/utils/stats';
 import { multipartEvent, type MultipartPart } from './multipart-event';
 import { migrateToLatest } from './temp-db';
+import type { SettleColumns } from '../../server/utils/settle-streamed-run';
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set,
 // so clear it before the route modules (which import the barrel) are loaded.
@@ -207,6 +208,100 @@ describe('a finalizing run settled while its metadata is written', () => {
     expect(run.status).toBe('failed');
     expect(run.streamToken).toBeNull();
     expect(run.metadata).toEqual({ baseUrl: 'https://app.test', ingestHealth: { tracesSkipped: 2 } });
+  });
+});
+
+describe('/finish while the run’s metadata is written', () => {
+  /** The route's database records a skipped trace just before its first write to the run reaches it. */
+  const recordWhileFinishing = () => {
+    const raced = { recorded: false };
+    const racingClient = new Proxy(client, {
+      get(target, key) {
+        if (key !== 'execute') return Reflect.get(target, key, target);
+        return async (stmt: { sql: string }) => {
+          if (!raced.recorded && /^update "test_runs"/i.test(stmt.sql)) {
+            raced.recorded = true;
+            await recordIngestHealth(db as never, 1, { tracesSkipped: 1 });
+          }
+          return target.execute(stmt as never);
+        };
+      },
+    });
+    state.db = drizzle(racingClient, { schema });
+    return raced;
+  };
+
+  test.each([
+    ['with the metadata it reports', { metadata: { ci: { provider: 'github' } } }, { ci: { provider: 'github' } }],
+    ['without metadata', {}, { baseUrl: 'https://app.test' }],
+  ])('a run held finalizing %s keeps what was recorded meanwhile', async (_name, body, kept) => {
+    const raced = recordWhileFinishing();
+
+    const result = await finishWithPendingUploads(body);
+
+    expect(raced.recorded).toBe(true);
+    expect(result.status).toBe('finalizing');
+    const run = await runRow();
+    expect(run.status).toBe('finalizing');
+    expect(run.metadata).toEqual({ ...kept, ingestHealth: { tracesSkipped: 1 }, pendingStatus: 'passed' });
+  });
+
+  test('a run that finishes keeps what was recorded meanwhile, and its side effects read it', async () => {
+    const raced = recordWhileFinishing();
+
+    const result = await finish({
+      params: { id: '1' },
+      body: { streamToken: 'stream-token', status: 'passed', totalTests: 1, metadata: { ci: { provider: 'github' } } },
+    });
+
+    expect(raced.recorded).toBe(true);
+    expect(result.status).toBe('passed');
+    const run = await runRow();
+    expect(run.status).toBe('passed');
+    expect(run.streamToken).toBeNull();
+    expect(run.origin).toBe('ci');
+    expect(run.metadata).toEqual({ ci: { provider: 'github' }, ingestHealth: { tracesSkipped: 1 } });
+    expect(runFinalizeSideEffects.mock.calls[0]![2]).toMatchObject({
+      metadata: { ci: { provider: 'github' }, ingestHealth: { tracesSkipped: 1 } },
+    });
+  });
+
+  test('a run without metadata finishing without any keeps none', async () => {
+    await db.update(schema.testRuns).set({ metadata: null }).where(eq(schema.testRuns.id, 1));
+
+    await finish({ params: { id: '1' }, body: { streamToken: 'stream-token', status: 'passed', totalTests: 1 } });
+
+    expect(await runRow()).toMatchObject({ status: 'passed', metadata: null, origin: 'local', commit: null });
+    expect(runFinalizeSideEffects.mock.calls[0]![2]).toMatchObject({ metadata: null });
+  });
+
+  test('a run without metadata held finalizing keeps only its pending status there, and settles with none of it', async () => {
+    await db.update(schema.testRuns).set({ metadata: null }).where(eq(schema.testRuns.id, 1));
+
+    await finishWithPendingUploads();
+    expect((await runRow()).metadata).toEqual({ pendingStatus: 'passed' });
+
+    await settleFinalizingRun(db as never, { id: 1, projectId: 1 });
+    expect(await runRow()).toMatchObject({ status: 'passed', metadata: {}, origin: 'local', commit: null });
+  });
+
+  test('a settle takes the metadata through its own argument, never among its other columns', () => {
+    // @ts-expect-error the metadata, its origin and its commit are written from the settle's `metadata` argument
+    const columns: SettleColumns = { status: 'passed', metadata: {} };
+    expect(columns.status).toBe('passed');
+  });
+
+  test('of two /finish requests at once, only one settles the run', async () => {
+    const body = { streamToken: 'stream-token', totalTests: 1, metadata: { ci: { provider: 'github' } } };
+
+    const results = await Promise.all([
+      finish({ params: { id: '1' }, body: { ...body, status: 'passed' } }),
+      finish({ params: { id: '1' }, body: { ...body, status: 'failed' } }),
+    ]);
+
+    const run = await runRow();
+    expect(results.map((result) => result.status)).toEqual([run.status, run.status]);
+    expect(runFinalizeSideEffects).toHaveBeenCalledTimes(1);
   });
 });
 

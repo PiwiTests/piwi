@@ -59,7 +59,7 @@ beforeEach(async () => {
 
 /**
  * Two shards report one run the way the reporter does: each runs global setup
- * (which sends no metadata) and then `/begin` with the run's metadata; then
+ * (which sends only the run's origin) and then `/begin` with the run's metadata; then
  * their cases, then `/finish` per shard.
  */
 async function reportShardedRun(opts: {

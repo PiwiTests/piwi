@@ -144,6 +144,7 @@ import {
   withShardDurations,
 } from '~~/server/utils/shard-spans';
 import { updateRunMetadata } from '~~/server/utils/run-metadata';
+import { finishedRunMetadata, settleStreamedRun } from '~~/server/utils/settle-streamed-run';
 import { recordTagsTruncated } from '~~/server/utils/tags-truncated';
 import { publicRunUrl } from '#shared/run-url';
 import { resolveRunEnvironment } from '#shared/handlers/environments';
@@ -299,6 +300,8 @@ export async function apiSetupTestRun(body: TestRunStartPayload, scope: 'all' | 
   const instanceId = body.instanceId || null;
   const shardTotal = body.shardTotal;
   const isSharded = !!(shardTotal && shardTotal > 1);
+  // What the reporter already knows of the run (its origin), stored until its `/begin` sends the whole metadata.
+  const reportedMetadata = sanitizeMetadata(body.metadata);
 
   if (isSharded && instanceId) {
     const existingRuns = await db
@@ -331,7 +334,7 @@ export async function apiSetupTestRun(body: TestRunStartPayload, scope: 'all' | 
     await cancelInstanceRuns(db, project.id, instanceId, undefined, true);
 
     const setupToken = randomToken();
-    const metadata = { shardTokens: [setupToken] } as Record<string, unknown>;
+    const metadata: Record<string, unknown> = { ...reportedMetadata, shardTokens: [setupToken] };
     const testRunResult = await db
       .insert(testRuns)
       .values({
@@ -386,9 +389,9 @@ export async function apiSetupTestRun(body: TestRunStartPayload, scope: 'all' | 
       ...(await resolveRunEnvironment(db, project.id, body.environment)),
       branch: resolveRunBranch(body.metadata),
       label: body.label || null,
-      metadata: null,
-      origin: runOrigin(null),
-      commit: runCommit(null),
+      metadata: reportedMetadata,
+      origin: runOrigin(reportedMetadata),
+      commit: runCommit(reportedMetadata),
       instanceId,
       playwrightVersion: body.playwrightVersion || null,
       reporterVersion: body.reporterVersion || null,
@@ -1336,20 +1339,14 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
     ? sumFailedAndTimedOut(body.failedTests, body.timedOutTests)
     : testRun.failedTests;
 
-  const reportedMetadata = body.metadata
-    ? carryTagsTruncated(
-        carryExternalIdDuplicates(
-          carryIngestHealth(sanitizeMetadata(body.metadata), testRun.metadata),
-          testRun.metadata,
-        ),
-        testRun.metadata,
-      )
-    : null;
   const runErrors = storableRunErrors(body.runErrors);
 
-  await db
-    .update(testRuns)
-    .set({
+  // Mirrors the server: the reporter's final metadata, built from the run's as stored at the write, when it sent one.
+  const reportedMetadata = (stored: Record<string, unknown>) => finishedRunMetadata(body.metadata, stored);
+  const settledRun = await settleStreamedRun(
+    db,
+    id,
+    {
       status,
       duration,
       streamToken: null,
@@ -1362,12 +1359,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
       ...(avgTestDuration !== null && { avgTestDuration }),
       ...(p90TestDuration !== null && { p90TestDuration }),
       ...(p95TestDuration !== null && { p95TestDuration }),
-      ...(body.metadata && {
-        metadata: reportedMetadata,
-        origin: runOrigin(reportedMetadata),
-        commit: runCommit(reportedMetadata),
-        branch: resolveRunBranch(body.metadata),
-      }),
+      ...(body.metadata && { branch: resolveRunBranch(body.metadata) }),
       ...(body.label !== undefined && { label: body.label }),
       ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
       ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
@@ -1375,8 +1367,13 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
       ...(runErrors && { runErrors }),
       ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
       ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
-    })
-    .where(eq(testRuns.id, id));
+    },
+    body.metadata ? reportedMetadata : null,
+  );
+  if (!settledRun) {
+    const [current] = await db.select({ status: testRuns.status }).from(testRuns).where(eq(testRuns.id, id));
+    return { success: true, runId: id, runUrl: publicRunUrl(id), status: current?.status ?? status };
+  }
 
   await recordFinishedRun(db, id);
 

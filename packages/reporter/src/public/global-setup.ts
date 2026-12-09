@@ -6,7 +6,8 @@ import { Logger } from '../internal/support/logger.js';
 import { computeInstanceId } from '../internal/support/instance-id.js';
 import { detectCi, resolveRunLabel } from '../internal/support/ci.js';
 import { resolveShardInfo } from '../internal/support/shard-info.js';
-import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
+import { resolveRunOrigin, resolveScmBranch } from '../internal/collect/metadata-collector.js';
+import { RUN_ORIGIN_METADATA_KEY } from '@piwitests/core/wire';
 import { isLiveViewKey } from '@piwitests/core/live-view';
 import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../internal/support/setup-file.js';
 import { answeredRunUrl } from '../internal/support/run-url.js';
@@ -231,6 +232,8 @@ async function registerRun(
       instanceId: computeInstanceId(opts.projectName!, resolveRunLabel(opts.runLabel, shard !== null)),
       shardIndex: shard?.current,
       shardTotal: shard?.total,
+      // What launched the run, before `/begin` sends the whole metadata.
+      metadata: { [RUN_ORIGIN_METADATA_KEY]: resolveRunOrigin(process.env) },
       // The dashboard reads from it whether the run's `/begin` carries its setup token in a header too.
       reporterVersion: getReporterVersion(),
       // A key for the run's live view: the instance hands one out only for a project that turned it on, and the
