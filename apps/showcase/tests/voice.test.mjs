@@ -4,7 +4,16 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { describe, test } from 'node:test';
 import { cueSheet, lineMs, scheduleLines, spokenMs } from '../lib/timeline.mjs';
-import { LOUDNESS, VOICE, mixArguments, readLines, readingFile, wavMs } from '../lib/voice.mjs';
+import {
+  LOUDNESS,
+  VOICE,
+  VOICE_TIMEOUT,
+  downloadArguments,
+  mixArguments,
+  readLines,
+  readingFile,
+  wavMs,
+} from '../lib/voice.mjs';
 
 /** A WAV file of `ms` of silence, 16-bit mono at `rate`, its chunks in `order`. */
 function wav(ms, { rate = 22_050, order = ['fmt ', 'data'], extra = false } = {}) {
@@ -89,6 +98,18 @@ describe('the readings', () => {
     assert.match(graph, /atrim=0:10\.000/);
     assert.match(graph, new RegExp(`loudnorm=I=${LOUDNESS.lufs}:TP=${LOUDNESS.peak}`));
     assert.match(graph, /\[voice\]$/);
+  });
+});
+
+describe('the voice’s download', () => {
+  test('tries again after a try that stalls, within the time it is given for every try', () => {
+    const { args, timeout } = downloadArguments('https://example.invalid/model.onnx', 'model.onnx');
+    const option = (name) => Number(args[args.indexOf(name) + 1]);
+    const tries = option('--retry') + 1;
+    assert.equal(tries, VOICE_TIMEOUT.attempts);
+    const everyTry = tries * option('--max-time') * 1000 + (tries - 1) * option('--retry-delay') * 1000;
+    assert.ok(timeout > everyTry, `${timeout} ms for tries that take ${everyTry} ms at most`);
+    assert.deepEqual(args.slice(-3), ['-o', 'model.onnx', 'https://example.invalid/model.onnx']);
   });
 });
 

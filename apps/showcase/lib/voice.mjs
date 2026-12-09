@@ -26,8 +26,31 @@ export const VOICE = {
   },
 };
 
-/** The longest the download of one of the voice's files, and Kokoro's reading of the lines, may take, in ms. */
-export const VOICE_TIMEOUT = { download: 10 * 60_000, reading: 15 * 60_000 };
+/**
+ * How long a download of one of the voice's files may take: `attempts` tries, each `attempt` ms at most, `retryDelay`
+ * ms apart; and Kokoro's reading of the lines, `reading` ms at most.
+ */
+export const VOICE_TIMEOUT = { attempts: 3, attempt: 5 * 60_000, retryDelay: 5_000, reading: 15 * 60_000 };
+
+/**
+ * curl's arguments to download `url` into `file` within `VOICE_TIMEOUT`'s tries, and the `timeout` of the whole, in
+ * ms: every try and the waits between them, and a few seconds more.
+ */
+export function downloadArguments(url, file, limits = VOICE_TIMEOUT) {
+  const args = [
+    '-fsSL',
+    '--retry',
+    String(limits.attempts - 1),
+    '--retry-delay',
+    String(limits.retryDelay / 1000),
+    '--max-time',
+    String(limits.attempt / 1000),
+    '-o',
+    file,
+    url,
+  ];
+  return { args, timeout: limits.attempts * limits.attempt + (limits.attempts - 1) * limits.retryDelay + 10_000 };
+}
 
 /** The signals that stop a take: a child they end was stopped with it. */
 const STOPPING = ['SIGINT', 'SIGTERM', 'SIGHUP'];
@@ -81,7 +104,7 @@ const sha256 = (file) => createHash('sha256').update(fs.readFileSync(file)).dige
 
 /**
  * The voice's files in `dir` (`{ model, voices }`, their paths), downloaded there once (with curl, which follows the
- * machine's proxy), each within `VOICE_TIMEOUT.download` or until `signal` aborts, and checked.
+ * machine's proxy), each within its tries (`downloadArguments`) or until `signal` aborts, and checked.
  */
 export async function ensureVoice(dir = voiceCache(), { say = () => {}, signal = null } = {}) {
   fs.mkdirSync(dir, { recursive: true });
@@ -91,15 +114,12 @@ export async function ensureVoice(dir = voiceCache(), { say = () => {}, signal =
     paths[key] = file;
     if (fs.existsSync(file) && sha256(file) === sum) continue;
     say(`the voice's ${name}, downloaded once into ${dir}`);
-    const seconds = String(VOICE_TIMEOUT.download / 1000);
+    const { args, timeout } = downloadArguments(VOICE.base + name, file);
     try {
-      await run('curl', ['-fsSL', '--retry', '3', '--max-time', seconds, '-o', file, VOICE.base + name], {
-        timeout: VOICE_TIMEOUT.download + 10_000,
-        signal,
-      });
+      await run('curl', args, { timeout, signal });
     } catch (error) {
       if (signal?.aborted || error.stopped) throw error;
-      const why = error.timedOut ? `curl ran past ${VOICE_TIMEOUT.download / 60_000} minutes` : error.message;
+      const why = error.timedOut ? `curl ran past ${Math.round(timeout / 60_000)} minutes` : error.message;
       throw new Error(`the voice's ${name} could not be downloaded: ${why}`);
     }
     if (sha256(file) !== sum) {
