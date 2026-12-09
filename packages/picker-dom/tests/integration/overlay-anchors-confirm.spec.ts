@@ -401,8 +401,30 @@ test.describe('showPickerChoices', () => {
     await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
     expect(await parentOf(page, '#__piwi_picker_choices')).toBe('a');
     await showModals(page, ['b']);
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('b');
     await page.evaluate(() => (document.getElementById('a') as HTMLDialogElement).close());
     await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('b');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('goes into a modal dialog the page opens after it shows', async ({ page }) => {
+    await page.setContent('<!doctype html><dialog id="d"><button>Close</button></dialog>');
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
+    await page.evaluate(() => setTimeout(() => (document.getElementById('d') as HTMLDialogElement).showModal(), 50));
+    await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('d');
+    await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
+    expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
+  });
+
+  test('shows in the topmost modal dialog when its box is off screen', async ({ page }) => {
+    await page.setContent(
+      '<!doctype html><dialog id="b" style="margin:0;top:-2000px;bottom:auto"><button>B</button></dialog><dialog id="a"><button>A</button></dialog>',
+    );
+    await showModals(page, ['a', 'b']);
+    await page.evaluate(showPickerChoices, { failing: null, choices: [{ locator: `getByTestId('x')`, score: 100 }] });
+    expect(await parentOf(page, '#__piwi_picker_choices')).toBe('b');
     await page.locator('#__piwi_picker_choices button').first().click({ timeout: 3000 });
     expect(await page.evaluate(() => (globalThis as any).__piwiPickChoice)).toBe(0);
   });
@@ -482,6 +504,44 @@ test.describe('the element overlay and the anchors step over two modal dialogs',
       }
     });
   }
+});
+
+test.describe('the element overlay and the anchors step in a modal dialog that closes on a click outside it', () => {
+  const PAGE = `<!doctype html><dialog id="d"><div id="content"><button id="pay">Pay</button></div></dialog>
+    <script>
+      d.addEventListener('click', (e) => { if (!document.getElementById('content').contains(e.target)) d.close(); });
+      d.showModal();
+    </script>`;
+  const isOpen = (page: Page) => page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).open);
+
+  test('the banner of the element overlay keeps its clicks', async ({ page }) => {
+    await page.setContent(PAGE);
+    await page.evaluate(installPickerOverlay, { transport: 'global' as const, failing: null });
+    const banner = (await page.locator('#__piwi_picker_banner').boundingBox())!;
+    await page.mouse.click(banner.x + 4, banner.y + 4);
+    expect(await isOpen(page)).toBe(true);
+  });
+
+  test('the panel of the anchors step keeps its clicks, on its padding and on a row', async ({ page }) => {
+    await page.setContent(PAGE);
+    await page.evaluate(() => {
+      (globalThis as any).__piwiPickedElement = document.getElementById('pay');
+    });
+    await page.evaluate(showAnchorPicker, {
+      tagRoles: { button: 'button', dialog: 'dialog' },
+      inputRoles: {},
+      roleSources: 'button',
+      leafRole: 'button',
+      leafLevel: null,
+      leafTestId: null,
+    });
+    const panel = (await page.locator('#__piwi_anchor_panel').boundingBox())!;
+    await page.mouse.click(panel.x + 4, panel.y + 4);
+    expect(await isOpen(page)).toBe(true);
+    await page.locator('#__piwi_anchor_panel label').first().click({ timeout: 3000 });
+    expect(await isOpen(page)).toBe(true);
+    await expect(page.locator('#__piwi_anchor_panel')).toHaveCount(1);
+  });
 });
 
 test.describe('what the anchors step and the choice list add to the page', () => {
