@@ -31,14 +31,20 @@ export function lowerPercentile(sortedAsc: number[], p: number): number {
   return sortedAsc[Math.min(sortedAsc.length - 1, Math.floor((p / 100) * (sortedAsc.length - 1)))]!;
 }
 
+/** The largest value a 32-bit integer column holds, as PostgreSQL's `integer` columns of a run's statistics do. */
+const MAX_INT32 = 2_147_483_647;
+
 /**
- * Compute the average and p90 of a list of durations (ms). Null/undefined
- * entries are ignored. Returns null when there are no valid durations.
+ * Compute the average, p90 and p95 of a list of durations (ms), as whole milliseconds a 32-bit integer column stores:
+ * each duration is rounded and held within 0 and `MAX_INT32`. Entries that are not finite numbers are ignored.
+ * Returns null when there are no valid durations.
  */
 export function durationStats(
   durations: Array<number | null | undefined>,
 ): { avg: number; p90: number; p95: number } | null {
-  const valid = durations.filter((d): d is number => d !== null && d !== undefined);
+  const valid = durations
+    .filter((d): d is number => typeof d === 'number' && Number.isFinite(d))
+    .map((d) => Math.min(Math.max(0, Math.round(d)), MAX_INT32));
   if (valid.length === 0) return null;
   const sum = valid.reduce((a, b) => a + b, 0);
   const sorted = [...valid].sort((a, b) => a - b);

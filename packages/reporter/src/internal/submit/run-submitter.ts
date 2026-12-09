@@ -191,7 +191,8 @@ export class RunSubmitter {
 
   private async submitRun(run: CollectedRun, result: FullResult): Promise<SubmittedRun | null> {
     const endTime = new Date().toISOString();
-    const duration = new Date(endTime).getTime() - new Date(run.startTime!).getTime();
+    // Never negative, should the clock be set back during the run.
+    const duration = Math.max(0, new Date(endTime).getTime() - new Date(run.startTime!).getTime());
 
     // Playwright reports each attempt through `onTestEnd`, so the collected
     // counters tally attempts. Collapse them to distinct-test counts before

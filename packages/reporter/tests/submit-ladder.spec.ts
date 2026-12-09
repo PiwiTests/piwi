@@ -159,6 +159,49 @@ describe('PiwiDashboardReporter submit/fallback ladder', () => {
     expect(eventsBody.testCases.length >= 1).toBeTruthy();
   });
 
+  it('sends a duration of 0, never a negative one, when the clock was set back during the run', async () => {
+    const bodies: Record<string, any> = {};
+    server = await startServer((req, res) => {
+      if (req.url === '/api/test-runs/start') jsonRes(res, 200, { runId: 1, streamToken: 'tok-123' });
+      else if (req.url === '/api/test-runs/1/finish') {
+        bodies.finish = JSON.parse(req.body);
+        jsonRes(res, 200, {});
+      } else if (req.url === '/api/test-runs/submit') {
+        bodies.submit = JSON.parse(req.body);
+        jsonRes(res, 200, { runId: 10, projectId: 20 });
+      } else jsonRes(res, 200, {});
+    });
+
+    for (const streaming of [true, false]) {
+      const reporter = new PiwiDashboardReporter({
+        serverUrl: server.url,
+        projectName,
+        streaming,
+        uploadReport: false,
+        uploadTraces: false,
+        liveFileUploads: false,
+        streamingBatchDelay: 50,
+      });
+      const suite = fakeSuite();
+      const test = fakeTestCase({ title: `clock-${streaming}`, parent: suite });
+      suite.allTests = () => [test];
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        vi.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+        reporter.onBegin(fakeConfig(), suite);
+        reporter.onTestBegin(test, fakeResult({ workerIndex: 0 }));
+        reporter.onTestEnd(test, fakeResult({ status: 'passed', duration: 5, workerIndex: 0 }));
+        vi.setSystemTime(new Date('2026-12-01T09:50:00Z'));
+        await reporter.onEnd({ status: 'passed' } as any);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+
+    expect(bodies.finish.duration).toBe(0);
+    expect(bodies.submit.duration).toBe(0);
+  });
+
   it('streaming disabled, no files: JSON /submit only', async () => {
     let submitBody: any;
     server = await startServer((req, res) => {

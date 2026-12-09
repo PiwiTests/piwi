@@ -1748,6 +1748,7 @@ async function runSingleSimulation(
     ),
   };
 
+  const setupBranch = (metadata.scm as { branch?: string } | undefined)?.branch;
   const setup = await $fetch<{ runId: number; projectId: number; setupToken: string }>('/api/test-runs/setup', {
     method: 'POST',
     body: {
@@ -1760,9 +1761,12 @@ async function runSingleSimulation(
       reporterVersion: DEMO_PIWI_VERSION,
       shardIndex: shardOverride?.shardIndex,
       shardTotal: shardOverride?.shardTotal,
-      // The run's origin alone, as the reporter sends it at its global setup (`PIWI_ORIGIN`, else CI or local): its name
-      // and the rest of its metadata come with its `/begin`.
-      metadata: { piwiOrigin: metadata.piwiOrigin ?? { kind: metadata.ci ? 'ci' : 'local' } },
+      // The run's origin and, on a CI, its branch, as the reporter sends them at its global setup (`PIWI_ORIGIN`, else
+      // CI or local; the branch the CI names): its name and the rest of its metadata come with its `/begin`.
+      metadata: {
+        piwiOrigin: metadata.piwiOrigin ?? { kind: metadata.ci ? 'ci' : 'local' },
+        ...(metadata.ci && setupBranch ? { scm: { branch: setupBranch } } : {}),
+      },
     },
   });
   const runId = setup.runId;

@@ -51,7 +51,7 @@ defineRouteMeta({
               metadata: {
                 type: 'object',
                 description:
-                  'What the reporter knows of the run before its tests start, such as its origin (`piwiOrigin`), stored until `begin` sends the run’s whole metadata, so the run shows what launched it from the start.',
+                  'What the reporter knows of the run before its tests start, such as its origin (`piwiOrigin`) and its branch (`scm.branch`), stored until `begin` sends the run’s whole metadata, so the run shows what launched it and its branch from the start.',
               },
             },
             required: ['projectName'],
