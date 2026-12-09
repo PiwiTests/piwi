@@ -112,7 +112,6 @@ function refreshPlacements(): void {
   const modal = openModalDialog();
   const home = modal && !holdsFixedDescendants(modal) ? modal : document.documentElement;
   for (const [host, state] of followed) {
-    if (host.hasAttribute('popover')) continue;
     if (!host.isConnected) {
       const leftWithDialog = state.dialog !== null && host.parentNode === state.dialog;
       if (!leftWithDialog) {
@@ -121,6 +120,7 @@ function refreshPlacements(): void {
       }
     }
     state.mounted = true;
+    if (host.hasAttribute('popover')) continue;
     if (host.parentNode !== home) home.appendChild(host);
     state.dialog = home === document.documentElement ? null : home;
   }
