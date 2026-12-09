@@ -20,6 +20,7 @@ import {
   reporterChecksDependencies,
   sayAnswered,
 } from '../internal/support/base-url-check.js';
+import { runsOtherGlobalSetups } from '../internal/support/file-filter-projects.js';
 import { readCommittedManifest, fetchInstrumentationManifest } from '../internal/manifest/collect.js';
 import { configDirFromConfig } from '../internal/support/test-paths.js';
 import { lookupProjectId, uploadManifest } from '../internal/manifest/run-manifests.js';
@@ -100,7 +101,9 @@ export function createGlobalSetup(
     if ((entries.length > 0 ? entries : [{ ...options }]).some((entry) => checkBaseUrlOn(entry))) {
       // The dependency and teardown projects are checked here unless a Piwi reporter's `preprocess` checks them.
       const whole = !reporterChecksDependencies(config ?? {}, piwiReporters.map(inlineOf));
-      const checked = await checkBaseUrls(config ?? {}, { whole });
+      // A setup that runs after this one may write the test files the file filters match: none is ruled out then.
+      const fileFilters = !userSetup && !runsOtherGlobalSetups(config);
+      const checked = await checkBaseUrls(config ?? {}, { whole, fileFilters });
       sayAnswered(checked, logger);
       recordTopLevelCheck(checked.map((target) => target.url));
     } else {

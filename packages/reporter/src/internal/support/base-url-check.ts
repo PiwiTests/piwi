@@ -13,8 +13,8 @@
  * own `globalSetup` and before it registers the run, the base URLs of the
  * top-level projects the run selects (`topLevelProjects`), but those the
  * command line's file filters leave with no test file for certain
- * (`projectsFiltersLeaveEmpty`): it cannot know yet which of the others hold a
- * test once the grep filters apply, so it checks them all.
+ * (`ruledOutProjects`): it cannot know yet which of the others hold a test once
+ * the grep filters apply, so it checks them all.
  * Where Playwright calls the reporter's `preprocess`, the reporter then checks
  * the projects the suite holds that the global setup did not: the dependencies
  * and teardown projects of the projects that hold a test, which Playwright
@@ -27,7 +27,7 @@ import { PIWI_ENV_KEYS, readBool } from '../config/env.js';
 import type { Logger } from './logger.js';
 import { playwrightVersionAtLeast } from './playwright-version.js';
 import { isTestMcpServer, runnerArgv } from './run-mode.js';
-import { projectsFiltersLeaveEmpty } from './file-filter-projects.js';
+import { fileFilterReader, type FileFilterReader } from './file-filter-projects.js';
 
 /** How many times a base URL is tried before it counts as down. */
 export const BASE_URL_CHECK_ATTEMPTS = 3;
@@ -119,8 +119,7 @@ function wildcard(pattern: string, flags = 'i'): RegExp {
  * the projects `--project` names (case-insensitive, `*` as a wildcard), or
  * every project when `--project` is absent. With no config to read the
  * runner's command line from, `argv` is this process's. A project of `ruledOut`
- * (`projectsFiltersLeaveEmpty`) is not selected, and brings in none it depends
- * on.
+ * (`ruledOutProjects`) is not selected, and brings in none it depends on.
  */
 export function selectedProjects<T extends ProjectLike>(
   projects: T[],
@@ -183,6 +182,57 @@ export function topLevelProjects<T extends ProjectLike>(
     }
   }
   return selected.filter((p) => !needed.has(p));
+}
+
+/** A project's base URL, when it is one the check probes. */
+function probedUrl(project: ProjectLike): string | null {
+  const url = project.use?.baseURL;
+  return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
+}
+
+/**
+ * The projects the run selects that its file filters leave with no test file (`reader`). The reader is asked only of
+ * a selected project whose base URL, or with `whole` that of a project it brings in, would be checked and no project
+ * kept for certain checks already, so a project that changes nothing is never walked; one ruled out may leave a
+ * project it depends on top-level, which is asked in turn. None once the reader gave up.
+ */
+export function ruledOutProjects<T extends ProjectLike>(
+  projects: T[],
+  argv: string[],
+  filtered: ProjectLike[] | undefined,
+  whole: boolean,
+  reader: Pick<FileFilterReader, 'leavesEmpty' | 'gaveUp'>,
+): Set<T> {
+  const out = new Set<T>();
+  const asked = new Set<T>();
+  const roots = new Set(selectedProjects(projects, [...argv, '--no-deps'], filtered));
+  const bringsIn = (project: T): T[] => (whole ? selectedProjects(projects, argv, [project]) : [project]);
+  for (;;) {
+    const chosen = whole
+      ? selectedProjects(projects, argv, filtered, out)
+      : topLevelProjects(projects, argv, filtered, out);
+    const certain = new Set<string>();
+    for (const project of chosen) {
+      if (!roots.has(project) || !asked.has(project) || out.has(project)) continue;
+      for (const brought of bringsIn(project)) {
+        const url = probedUrl(brought);
+        if (url) certain.add(url);
+      }
+    }
+    const next = chosen.find(
+      (project) =>
+        roots.has(project) &&
+        !asked.has(project) &&
+        bringsIn(project).some((brought) => {
+          const url = probedUrl(brought);
+          return url !== null && !certain.has(url);
+        }),
+    );
+    if (!next) return out;
+    asked.add(next);
+    if (reader.leavesEmpty(next)) out.add(next);
+    if (reader.gaveUp) return new Set();
+  }
 }
 
 function asProxy(value: unknown): Proxy | undefined {
@@ -258,7 +308,7 @@ export function suiteProjects<T extends ProjectLike>(suite: { suites: Array<{ pr
  * projects it selects with their dependencies and teardown projects (`selectedProjects`), each with the projects that
  * use it. `argv` is the runner's command line (`runnerArgv`). With `ran`, the projects the run runs
  * (`suiteProjects`), those are checked, in the config's order, and nothing is read off the command line. A project of
- * `ruledOut` (`projectsFiltersLeaveEmpty`) is left out as the run selects them.
+ * `ruledOut` (`ruledOutProjects`) is left out as the run selects them.
  */
 export function baseUrlTargets(
   config: BaseUrlConfig,
@@ -363,9 +413,10 @@ export function remoteBrowserNote(target: BaseUrlTarget): string | null {
 /**
  * Check every base URL the run's projects use, all at once: those of `projects`
  * when given (`suiteProjects`), else those of the top-level projects the config
- * and the command line select, but those its file filters leave with no test
- * file (`projectsFiltersLeaveEmpty`), with their dependency and teardown
- * projects too when `whole`; but the ones `skip` names, checked already.
+ * and the command line select, with `fileFilters` but those its file filters
+ * leave with no test file (`ruledOutProjects`), with their dependency and
+ * teardown projects too when `whole`; but the ones `skip` names, checked
+ * already.
  * Throws an error naming each one that did not answer, so Playwright stops
  * before any test starts; resolves when there is nothing to check or every one
  * answered.
@@ -378,11 +429,17 @@ export async function checkBaseUrls(
     projects?: ProjectLike[];
     skip?: readonly string[];
     whole?: boolean;
+    /** Rule out the projects the file filters leave with no test file: no setup runs after this check to add one. */
+    fileFilters?: boolean;
   } = {},
 ): Promise<BaseUrlTarget[]> {
   const argv = options.argv ?? runnerArgv(config);
   const env = options.env ?? process.env;
-  const ruledOut = options.projects ? undefined : projectsFiltersLeaveEmpty(config.projects ?? [], argv, env);
+  const reader =
+    options.fileFilters && !options.projects && config.projects?.length ? fileFilterReader(argv, { env }) : null;
+  const ruledOut = reader
+    ? ruledOutProjects(config.projects!, argv, config.filteredProjects, options.whole === true, reader)
+    : undefined;
   const targets = baseUrlTargets(config, argv, env, options.projects, options.whole, ruledOut).filter(
     (target) => !options.skip?.includes(target.url),
   );

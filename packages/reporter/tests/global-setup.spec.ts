@@ -777,6 +777,29 @@ describe('createGlobalSetup', () => {
       }
     });
 
+    it('rules out a project the file filters leave empty only where no setup runs after it', async () => {
+      const down = await closedPortUrl();
+      // `npx playwright test tests/api/`, the e2e project's folder holding no test yet.
+      const config = (setups: string[]) => ({
+        [Symbol('configInternalSymbol')]: { globalSetups: setups },
+        argv: ['node', '/app/node_modules/.bin/playwright', 'test', 'tests/api/'],
+        version: '1.65.0',
+        reporter: [['@piwitests/reporter', { checkBaseUrl: true }]],
+        projects: [
+          { name: 'e2e', testDir: '/nowhere/tests/e2e', testMatch: '**/*.spec.ts', testIgnore: [], use: { baseURL: down } },
+        ],
+      });
+      const stops = `${down} (e2e): connect ECONNREFUSED`;
+      try {
+        await expect(createGlobalSetup({})(config(['/p/piwi.js']))).resolves.toBeUndefined();
+        // A setup of the user's, chained or of its own, may write a test file the filter matches.
+        await expect(createGlobalSetup({}, () => undefined)(config(['/p/piwi.js']))).rejects.toThrow(stops);
+        await expect(createGlobalSetup({})(config(['/p/piwi.js', '/p/seed.ts']))).rejects.toThrow(stops);
+      } finally {
+        delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
+      }
+    }, 60_000);
+
     it('is off by default, and PIWI_CHECK_BASE_URL turns it on', async () => {
       const { server, url, requests } = await startServer((_req, res) =>
         jsonRes(res, 200, { runId: 5, setupToken: 't' }),

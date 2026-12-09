@@ -10,7 +10,8 @@ import { PLAYWRIGHT_VERSION, jsonRes, playwrightAtLeast, startServer, withoutCi,
  * Real Playwright runs through the built package with `checkBaseUrl`, on the projects of a setup project, its teardown,
  * a project that depends on the setup and one that does not. The global setup probes no project the command line's file
  * filters leave with no test file, nor what only such a project needs: a run of `tests/api/` passes with the e2e
- * project's app down, on every Playwright. Where Playwright calls `preprocess` (1.62 and later), the global setup checks
+ * project's app down, on every Playwright, unless a global setup of the user's runs after the check, which may write
+ * a test file the filter matches. Where Playwright calls `preprocess` (1.62 and later), the global setup checks
  * the top-level projects alone and the reporter the dependency and teardown projects of the projects that hold a test;
  * below 1.62, the global setup checks them all. A run either stage stops runs no test and shows on the dashboard as a
  * failed run with the check's message, as any run that stops before its tests does; a run with no test to run reports
@@ -108,6 +109,16 @@ describe(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
     write('tests/setup/clean.teardown.ts', `import { test } from '@playwright/test';\ntest('cleans', () => {});\n`);
     write('tests/e2e/shop.spec.ts', `import { test } from '@playwright/test';\ntest('buys', () => {});\n`);
     write('tests/api/orders.spec.ts', `import { test } from '@playwright/test';\ntest('lists orders', () => {});\n`);
+    // A global setup of the user's that writes a test the filter `tests/api/` matches into the e2e project.
+    write(
+      'late-spec.setup.cjs',
+      `const fs = require('node:fs');
+module.exports = () => {
+  fs.mkdirSync('tests/e2e/tests/api', { recursive: true });
+  fs.writeFileSync('tests/e2e/tests/api/late.spec.ts', "import { test } from '@playwright/test';\\ntest('arrives late', () => {});\\n");
+};
+`,
+    );
     write(
       'playwright.config.cjs',
       `const { defineConfig } = require('@playwright/test');
@@ -116,6 +127,7 @@ module.exports = wrapConfig(
   defineConfig({
     workers: 1,
     reporter: 'list',
+    globalSetup: process.env.LATE_SPEC ? './late-spec.setup.cjs' : undefined,
     projects: [
       { name: 'setup', testMatch: /seed\\.setup\\.ts/, teardown: 'cleanup', use: { baseURL: ${up} } },
       { name: 'cleanup', testMatch: /clean\\.teardown\\.ts/, default: false, use: { baseURL: process.env.ADMIN_UP ? ${up} : ${JSON.stringify(adminUrl)} } },
@@ -170,6 +182,20 @@ module.exports = wrapConfig(
     expect(stopped.output).toContain(STOPPED);
     expect(stopped.output).toContain(`${e2eDownUrl} (e2e): connect ECONNREFUSED`);
     expect(stopped.code).toBe(1);
+  }, 120_000);
+
+  it('rules out no project where another global setup runs after its check, which may write a test file', async () => {
+    const from = server.requests.length;
+    try {
+      const { code, output } = await run(['tests/api/'], { E2E_DOWN: '1', ADMIN_UP: '1', LATE_SPEC: '1' });
+      expect(output).toContain(STOPPED);
+      expect(output).toContain(`${e2eDownUrl} (e2e): connect ECONNREFUSED`);
+      expect(code).toBe(1);
+      // The global setup stopped it, before registering it.
+      expect(runRequests(from)).toMatchObject({ setup: 0, start: 1, finish: 1 });
+    } finally {
+      fs.rmSync(path.join(project, 'tests', 'e2e', 'tests'), { recursive: true, force: true });
+    }
   }, 120_000);
 
   it.skipIf(playwrightAtLeast('1.62.0'))(
