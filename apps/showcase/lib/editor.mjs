@@ -61,7 +61,8 @@ const SETTINGS = {
 
 /**
  * No notification shows as a toast but the one a beat answers, **Debug in my editor**'s question: the others still
- * reach the notification center, out of sight. A rule of the window's style, which no setting holds.
+ * reach the notification center, out of sight, which a failure's evidence shows (`showNotifications`). A rule of the
+ * window's style, which no setting holds.
  */
 const TOASTS_HIDDEN = `.notification-toast-container:not(:has([aria-label*="Debug this test here?"])) {
   display: none !important;
@@ -163,7 +164,14 @@ export class Editor {
 
   /** Hides every notification toast but the debug question (`TOASTS_HIDDEN`). */
   async hideToasts() {
-    await this.page.addStyleTag({ content: TOASTS_HIDDEN });
+    this.toastsHidden = await this.page.addStyleTag({ content: TOASTS_HIDDEN });
+  }
+
+  /** Shows the toasts again, and the notification center, with every notification the window gave. */
+  async showNotifications() {
+    await this.toastsHidden?.evaluate((style) => style.remove());
+    this.toastsHidden = null;
+    await this.command('Notifications: Show Notifications');
   }
 
   async close() {

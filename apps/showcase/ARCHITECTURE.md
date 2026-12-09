@@ -62,7 +62,8 @@ that never reaches a moment of its lines fails, in check mode too. `play` runs t
 check mode has no hooks, and a take's hold its lines there. A failure writes `results/failed-<beat>/` (`keepEvidence` in
 `showcase.mjs`: the screen from ImageMagick's `import`, the VS Code profile's logs with the extension host's and the
 Piwi output, every log of `results/logs/` (the dashboard's, the CI runs' with their reports, Piwi Picker's worker and
-pages' console), the gestures and the developer's checkout) and ends the take.
+pages' console), the gestures and the developer's checkout; then VS Code's notifications, which the set hides,
+shown in its notification center and captured as `notifications.png`, `keepNotifications`) and ends the take.
 
 A set that fails to build, or a take whose filming fails to start, leaves the same in `results/failed-set/`, a VS Code
 window that did not come up still open for its screen and logs (`keepOnFailure`). A take stopped by SIGINT, SIGTERM or

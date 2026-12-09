@@ -187,6 +187,28 @@ function keepEvidence(dir) {
   }
 }
 
+/**
+ * VS Code's notifications, which the set hides from the take, shown and captured into `dir` after the screen as it
+ * was (`notifications.png`), 15 s at most: a failure's error toast among them.
+ */
+async function keepNotifications(dir) {
+  if (!set.editor) return;
+  let timer;
+  try {
+    await Promise.race([
+      set.editor.showNotifications(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('VS Code did not show them within 15 s')), 15_000);
+      }),
+    ]);
+    captureScreen(path.join(dir, 'notifications.png'));
+  } catch (why) {
+    say(`    showing VS Code's notifications failed: ${why.message ?? why}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const teardown = () => set.close({ keep: args.includes('--keep') });
 
 // A take stopped from outside (Ctrl+C, the job's cancel or timeout, a closed terminal) keeps what it had, ends the set
@@ -230,6 +252,7 @@ try {
       console.error(error);
       try {
         keepEvidence(path.join(out, 'failed-set'));
+        await keepNotifications(path.join(out, 'failed-set'));
       } catch (why) {
         say(`  keeping the logs failed: ${why}`);
       }
@@ -288,7 +311,9 @@ try {
     hooks: filming?.hooks,
     // A beat that fails as a signal's handler closes the set keeps nothing: the handler kept the take as it stood.
     keep: async (_beat, dir) => {
-      if (!interruption) keepEvidence(dir);
+      if (interruption) return;
+      keepEvidence(dir);
+      await keepNotifications(dir);
     },
   });
   fs.writeFileSync(path.join(out, 'gestures.json'), JSON.stringify(gesture.log, null, 2));
