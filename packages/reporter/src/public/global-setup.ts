@@ -6,8 +6,8 @@ import { Logger } from '../internal/support/logger.js';
 import { computeInstanceId } from '../internal/support/instance-id.js';
 import { detectCi, resolveRunLabel } from '../internal/support/ci.js';
 import { resolveShardInfo } from '../internal/support/shard-info.js';
-import { resolveRunOrigin, resolveScmBranch } from '../internal/collect/metadata-collector.js';
-import { RUN_ORIGIN_METADATA_KEY } from '@piwitests/core/wire';
+import { givenRunRef, resolveRunOrigin, resolveScmBranch } from '../internal/collect/metadata-collector.js';
+import { RUN_ORIGIN_METADATA_KEY, RUN_REF_METADATA_KEY } from '@piwitests/core/wire';
 import { isLiveViewKey } from '@piwitests/core/live-view';
 import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../internal/support/setup-file.js';
 import { answeredRunUrl } from '../internal/support/run-url.js';
@@ -206,6 +206,12 @@ export function createGlobalSetup(
   };
 }
 
+/** The run's metadata its `/setup` sends: its origin, and the name it was given when it was given one. */
+function setupMetadata(env: NodeJS.ProcessEnv): Record<string, unknown> {
+  const runRef = givenRunRef(env);
+  return { [RUN_ORIGIN_METADATA_KEY]: resolveRunOrigin(env), ...(runRef ? { [RUN_REF_METADATA_KEY]: runRef } : {}) };
+}
+
 /**
  * Register the run the reporter will stream into (`/api/test-runs/setup`), and hand its id, setup token and live view
  * key to the reporter's stream through the setup file.
@@ -232,8 +238,9 @@ async function registerRun(
       instanceId: computeInstanceId(opts.projectName!, resolveRunLabel(opts.runLabel, shard !== null)),
       shardIndex: shard?.current,
       shardTotal: shard?.total,
-      // What launched the run, before `/begin` sends the whole metadata.
-      metadata: { [RUN_ORIGIN_METADATA_KEY]: resolveRunOrigin(process.env) },
+      // What launched the run and the name it was given (none of its own, which `/begin` makes), before `/begin` sends
+      // the whole metadata.
+      metadata: setupMetadata(process.env),
       // The dashboard reads from it whether the run's `/begin` carries its setup token in a header too.
       reporterVersion: getReporterVersion(),
       // A key for the run's live view: the instance hands one out only for a project that turned it on, and the

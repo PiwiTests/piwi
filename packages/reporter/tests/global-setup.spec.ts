@@ -282,6 +282,8 @@ describe('createGlobalSetup', () => {
     afterEach(() => {
       delete process.env.PIWI_SHARD;
       delete process.env.PIWI_ORIGIN;
+      delete process.env.PIWI_ORIGIN_REF;
+      delete process.env.PIWI_RUN_REF;
     });
 
     it("reports Playwright's own --shard", async () => {
@@ -307,6 +309,20 @@ describe('createGlobalSetup', () => {
       process.env.PIWI_ORIGIN = 'ci';
       const body = await setupBody('global-setup-origin', { shard: null });
       expect(body.metadata).toEqual({ piwiOrigin: expect.objectContaining({ kind: 'ci' }) });
+    });
+
+    it('reports the name its launcher gave the run, and none of its own', async () => {
+      process.env.PIWI_ORIGIN = 'bisect';
+      process.env.PIWI_ORIGIN_REF = 'cluster-9';
+      process.env.PIWI_RUN_REF = 'desktop-2';
+      const named = await setupBody('global-setup-run-ref', { shard: null });
+      expect(named.metadata).toEqual({ piwiOrigin: { kind: 'bisect', ref: 'cluster-9' }, piwiRunRef: 'desktop-2' });
+
+      delete process.env.PIWI_RUN_REF;
+      process.env.PIWI_ORIGIN = 'local';
+      delete process.env.PIWI_ORIGIN_REF;
+      const unnamed = await setupBody('global-setup-own-ref', { shard: null });
+      expect(unnamed.metadata).toEqual({ piwiOrigin: { kind: 'local' } });
     });
   });
 
