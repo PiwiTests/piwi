@@ -563,8 +563,8 @@ export async function addServerPattern(
   }
   if (res.ok) return;
   if (res.status === 401) throw new Error(t('common_apiKeyRejected'));
-  if (res.status === 403)
-    throw new Error((await forbidden(res, t('options_addForbidden'))) ?? t('options_addForbidden'));
+  const denied = await forbidden(res, t('options_addForbidden'));
+  if (denied) throw new Error(denied);
   if (res.status === 409) throw new Error((await namedRefusal(res)) ?? t('options_addDuplicate'));
   if (res.status === 400) throw new Error(t('options_addInvalid'));
   throw new Error(await failedAnswer(res));
@@ -681,7 +681,8 @@ async function refusal(res: Response): Promise<string> {
   const named = await namedRefusal(res);
   if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
-  if (res.status === 403) return (await forbidden(res, t('common_sendForbidden'))) ?? t('common_sendForbidden');
+  const denied = await forbidden(res, t('common_sendForbidden'));
+  if (denied) return denied;
   if (res.status === 404) return t('common_bugReportsUnsupported');
   if (res.status === 413) return t('common_sendTooLarge');
   if (res.status === 400) {

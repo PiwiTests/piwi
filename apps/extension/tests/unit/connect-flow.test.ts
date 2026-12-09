@@ -265,6 +265,24 @@ describe('the connect and pattern requests', () => {
     await expect(sendBugReport(settings, 1, send as never)).rejects.toThrow(t('common_instanceQuotaFiles'));
   });
 
+  test('sendBugReport says a 403 by its code: the key refused, a role that cannot send, or its status', async () => {
+    const send = { report: { title: 'Total is wrong' }, screenshots: [] };
+    const refused = async (body?: unknown) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => respond(403, body)),
+      );
+      return sendBugReport(settings, 1, send as never).catch((error: Error) => error.message);
+    };
+    expect(await refused({ statusCode: 403, message: 'Refused', data: { errorCode: 'APP_KEY_ONLY' } })).toBe(
+      t('common_apiKeyRejected'),
+    );
+    expect(
+      await refused({ statusCode: 403, message: 'No access to this project', data: { errorCode: 'FORBIDDEN' } }),
+    ).toBe(t('common_sendForbidden'));
+    expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
+  });
+
   test('startConnect refuses a verification page that is not a web page', async () => {
     vi.stubGlobal(
       'fetch',
@@ -333,9 +351,19 @@ describe('the connect and pattern requests', () => {
   test('addServerPattern explains a refusal', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => respond(403)),
+      vi.fn(async () =>
+        respond(403, { statusCode: 403, message: 'Insufficient permissions', data: { errorCode: 'FORBIDDEN' } }),
+      ),
     );
     await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(/role/);
+    // A 403 with no code of the dashboard's: something else at the address answered.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(403)),
+    );
+    await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(
+      t('common_instanceStatus', { status: 403 }),
+    );
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => respond(403, { statusCode: 403, message: 'Refused', data: { errorCode: 'APP_KEY_ONLY' } })),
