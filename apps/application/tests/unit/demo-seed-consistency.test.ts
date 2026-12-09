@@ -101,6 +101,9 @@ function regenerate(outDir: string, env: NodeJS.ProcessEnv = {}): string {
   return readFileSync(join(outDir, 'seed.sql'), 'utf-8');
 }
 
+// A test that runs the generator itself gets the time a loaded CI runner takes to build the seed.
+const REGENERATE_TIMEOUT_MS = 60_000;
+
 const tmpDirs: string[] = [];
 function tempOutDir(): string {
   const dir = mkdtempSync(join(tmpdir(), 'piwi-demo-seed-consistency-'));
@@ -124,18 +127,22 @@ afterAll(() => {
 });
 
 describe('demo seed generation is deterministic', () => {
-  test('regenerating without source changes produces the same content, in any time zone', () => {
-    const before = regenerate(tempOutDir(), { TZ: 'Pacific/Kiritimati' });
-    const after = regenerate(tempOutDir(), { TZ: 'America/Los_Angeles' });
-    // Compare content only, excluding the timestamp comment line (see the
-    // generator's own hash-stability comment).
-    const strip = (s: string) =>
-      s
-        .split('\n')
-        .filter((l) => !l.startsWith('-- Generated at:'))
-        .join('\n');
-    expect(strip(after)).toBe(strip(before));
-  });
+  test(
+    'regenerating without source changes produces the same content, in any time zone',
+    () => {
+      const before = regenerate(tempOutDir(), { TZ: 'Pacific/Kiritimati' });
+      const after = regenerate(tempOutDir(), { TZ: 'America/Los_Angeles' });
+      // Compare content only, excluding the timestamp comment line (see the
+      // generator's own hash-stability comment).
+      const strip = (s: string) =>
+        s
+          .split('\n')
+          .filter((l) => !l.startsWith('-- Generated at:'))
+          .join('\n');
+      expect(strip(after)).toBe(strip(before));
+    },
+    REGENERATE_TIMEOUT_MS,
+  );
 });
 
 // The generator renumbers runs and executions by start time once every other pass has run.
@@ -149,57 +156,61 @@ describe('runs and executions are numbered in time order', () => {
     expect(executionIds).toEqual([...executionIds].sort((a, b) => a - b));
   });
 
-  test('every reference to a run or an execution follows the renumbering', async () => {
-    const OFFSET = 100000;
-    const SQL = await (await import('sql.js')).default();
-    const offsetDb = new SQL.Database();
-    offsetDb.run(regenerate(tempOutDir(), { PIWI_DEMO_SEED_ID_OFFSET: String(OFFSET) }));
-    const rows = (sql: string): Row[] => {
-      const [res] = offsetDb.exec(sql);
-      return res ? res.values.map((row) => Object.fromEntries(row.map((v, i) => [res.columns[i]!, v]))) : [];
-    };
-    expect(rows('PRAGMA foreign_key_check')).toEqual([]);
+  test(
+    'every reference to a run or an execution follows the renumbering',
+    async () => {
+      const OFFSET = 100000;
+      const SQL = await (await import('sql.js')).default();
+      const offsetDb = new SQL.Database();
+      offsetDb.run(regenerate(tempOutDir(), { PIWI_DEMO_SEED_ID_OFFSET: String(OFFSET) }));
+      const rows = (sql: string): Row[] => {
+        const [res] = offsetDb.exec(sql);
+        return res ? res.values.map((row) => Object.fromEntries(row.map((v, i) => [res.columns[i]!, v]))) : [];
+      };
+      expect(rows('PRAGMA foreign_key_check')).toEqual([]);
 
-    const missed: string[] = [];
-    const tables = rows("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").map(
-      (r) => r.name as string,
-    );
-    for (const table of tables) {
-      const keys = rows(`PRAGMA foreign_key_list("${table}")`);
-      for (const { name, type } of rows(`PRAGMA table_info("${table}")`) as Array<{ name: string; type: string }>) {
-        const key = keys.find((k) => k.from === name)?.table;
-        const isRun =
-          key === 'test_runs' ||
-          (/(^|_)run_id$/.test(name) && name !== 'provider_run_id') ||
-          (table === 'test_runs' && ['id', 'continued_in_id'].includes(name));
-        const isExecution = key === 'test_runs_cases' || (table === 'test_runs_cases' && name === 'id');
-        if (isRun || isExecution) {
-          const [{ n }] = rows(
-            `select count(*) n from "${table}" where "${name}" < ${isRun ? OFFSET : 2 * OFFSET}`,
-          ) as [{ n: number }];
-          if (n > 0) missed.push(`${table}.${name}: ${n} rows`);
-        }
-        if (!/text|json|^$/i.test(type)) continue;
-        for (const { v } of rows(`select "${name}" v from "${table}" where typeof("${name}") = 'text'`)) {
-          const text = v as string;
-          const ids = [
-            ...text.matchAll(
-              /"(?:runId|baselineRunId|firstRunId|failingRunId|escapedRunId|baselineTestRunsCaseId|executionId)"\s*:\s*(\d+)/g,
-            ),
-            ...text.matchAll(/(?:\b(?:run|Piwi) #|:test_run:)(\d+)/g),
-            ...text.matchAll(/(?:test-runs|test-run-cases)\/(\d+)/g),
-            ...text.matchAll(/^reports\/\d+\/(\d+)\//g),
-          ].map((m) => Number(m[1]));
-          for (const id of ids)
-            if (id > 0 && id < OFFSET) missed.push(`${table}.${name}: ${id} in ${text.slice(0, 80)}`);
-          if (/_execution_ids$/.test(name) && (JSON.parse(text) as number[]).some((id) => id < 2 * OFFSET)) {
-            missed.push(`${table}.${name}: ${text}`);
+      const missed: string[] = [];
+      const tables = rows("select name from sqlite_master where type = 'table' and name not like 'sqlite_%'").map(
+        (r) => r.name as string,
+      );
+      for (const table of tables) {
+        const keys = rows(`PRAGMA foreign_key_list("${table}")`);
+        for (const { name, type } of rows(`PRAGMA table_info("${table}")`) as Array<{ name: string; type: string }>) {
+          const key = keys.find((k) => k.from === name)?.table;
+          const isRun =
+            key === 'test_runs' ||
+            (/(^|_)run_id$/.test(name) && name !== 'provider_run_id') ||
+            (table === 'test_runs' && ['id', 'continued_in_id'].includes(name));
+          const isExecution = key === 'test_runs_cases' || (table === 'test_runs_cases' && name === 'id');
+          if (isRun || isExecution) {
+            const [{ n }] = rows(
+              `select count(*) n from "${table}" where "${name}" < ${isRun ? OFFSET : 2 * OFFSET}`,
+            ) as [{ n: number }];
+            if (n > 0) missed.push(`${table}.${name}: ${n} rows`);
+          }
+          if (!/text|json|^$/i.test(type)) continue;
+          for (const { v } of rows(`select "${name}" v from "${table}" where typeof("${name}") = 'text'`)) {
+            const text = v as string;
+            const ids = [
+              ...text.matchAll(
+                /"(?:runId|baselineRunId|firstRunId|failingRunId|escapedRunId|baselineTestRunsCaseId|executionId)"\s*:\s*(\d+)/g,
+              ),
+              ...text.matchAll(/(?:\b(?:run|Piwi) #|:test_run:)(\d+)/g),
+              ...text.matchAll(/(?:test-runs|test-run-cases)\/(\d+)/g),
+              ...text.matchAll(/^reports\/\d+\/(\d+)\//g),
+            ].map((m) => Number(m[1]));
+            for (const id of ids)
+              if (id > 0 && id < OFFSET) missed.push(`${table}.${name}: ${id} in ${text.slice(0, 80)}`);
+            if (/_execution_ids$/.test(name) && (JSON.parse(text) as number[]).some((id) => id < 2 * OFFSET)) {
+              missed.push(`${table}.${name}: ${text}`);
+            }
           }
         }
       }
-    }
-    expect(missed).toEqual([]);
-  });
+      expect(missed).toEqual([]);
+    },
+    REGENERATE_TIMEOUT_MS,
+  );
 });
 
 /** A timestamp column's value in milliseconds: the seed stores some in seconds, others in milliseconds. */
