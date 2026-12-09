@@ -53,6 +53,7 @@ import {
   ciBranchOptions,
   ciDispatchInputValues,
   ciDispatchRequestProblem,
+  ciDispatchStartable,
   offeredCiAction,
   unknownCiActionMessage,
   type CiBranchOption,
@@ -226,6 +227,23 @@ export async function demoCiOffered(
     defaultActionId: demoPick(settings, place).action?.id ?? null,
     lastDispatch: await ciPlaceLastDispatch(db, place),
   };
+}
+
+/**
+ * Whether a dispatch from `source` can be started in the demo, as the server's `ciDispatchAvailability` answers it
+ * through the action a dispatch that names none uses; false for a source outside the project.
+ */
+export async function demoCiAvailable(
+  db: DemoDB,
+  projectId: number,
+  source: CiDispatchSource,
+  viewerId: number | null,
+): Promise<boolean> {
+  const found = await resolveCiDispatchPlace(db, projectId, source, viewerId);
+  if (!found.ok) return false;
+  const settings = await projectCiActions(db, projectId);
+  const pick = demoPick(settings, found.place);
+  return ciDispatchStartable(await readiness(db, settings, found.place, pick, found.place.branch, viewerId));
 }
 
 /** `GET /api/projects/:id/ci-actions/:actionId/branches` in the demo: the run branches, the demo having no repository. */

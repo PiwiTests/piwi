@@ -32,9 +32,9 @@ export type DemoTracePhase = 'before' | 'after';
  * the moments the trace holds a page of.
  */
 export const DEMO_TRACE_CALLS: Readonly<Record<string, { call: string; phases: readonly DemoTracePhase[] }>> = {
-  '/checkout': { call: 'eozk@8', phases: ['after'] },
-  "getByRole('textbox', { name: /email/i })": { call: 'eozk@10', phases: ['before', 'after'] },
-  [PAY_LOCATOR]: { call: 'eozk@12', phases: ['before', 'after'] },
+  '/checkout': { call: 'sueh@51', phases: ['after'] },
+  "getByRole('textbox', { name: /email/i })": { call: 'sueh@53', phases: ['before', 'after'] },
+  [PAY_LOCATOR]: { call: 'sueh@61', phases: ['before'] },
 };
 
 /** The trace's page and its main frame, which every page Inspect shows is of. */

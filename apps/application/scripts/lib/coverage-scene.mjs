@@ -40,7 +40,7 @@ export const COVERAGE_SCENE_SUSPECT_LINES = {
     executedHunks: 1,
     executedLines: 3,
     failingWithCoverage: 1,
-    passingWithCoverage: 4,
+    passingWithCoverage: 12,
   },
   suspects: [
     {
@@ -50,8 +50,8 @@ export const COVERAGE_SCENE_SUSPECT_LINES = {
       lines: [[40, 42]],
       granularity: 'lines',
       failing: 1,
-      passing: 2,
-      score: 0.577,
+      passing: 6,
+      score: 0.378,
     },
   ],
   changedPaths: ['api/Users/UsersEndpoints.cs'],

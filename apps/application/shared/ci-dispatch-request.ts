@@ -457,6 +457,14 @@ function offeredInputs(action: CiAction, started: CiDispatchStart | null): CiAct
   return action.inputs.map((input) => (input.kind === 'choice' ? { ...input, default: values[input.name]! } : input));
 }
 
+/**
+ * Whether a dispatch from a place can be started: it is ready, or it waits only for the person's own token, which the
+ * run dialog asks for first.
+ */
+export function ciDispatchStartable(ready: { available: boolean; code?: UserTokenRefusalCode | null }): boolean {
+  return ready.available || ready.code === 'user-token-required';
+}
+
 /** An action as a place is offered it, with its readiness for the place. */
 export function offeredCiAction(
   action: CiAction,

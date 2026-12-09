@@ -492,7 +492,7 @@ const SPEC_FILE = {
   'toggles dark mode': 'tests/admin/settings.spec.ts',
 };
 
-/** `file:line` → column of the calls the failure stories' errors name, which keep their column. */
+/** `file:line` → column of the calls the failure stories' errors name. */
 const STORY_COLUMNS = new Map(
   FAILURE_STORIES.flatMap((story) =>
     story.failingCases.map((c) => [`${c.frames.at(-1).file}:${c.failingLine}`, c.column]),
@@ -500,22 +500,35 @@ const STORY_COLUMNS = new Map(
 );
 
 /**
- * `file:line:col` of the `nth` occurrence of `needle` at or after the test's own
- * declaration: the column a failure story's error gives that line, else the
- * needle's.
+ * `file:line:col` of the `nth` call on `needle` at or after the test's own
+ * declaration, as Playwright's stack frame gives it: the column of the method
+ * called (`method`), after the needle on its line. A failure story's error
+ * names the same column.
  */
-function callSite(file, title, needle, nth) {
+function callSite(file, title, needle, nth, method) {
   const lines = SOURCE_FILES[file];
   const decl = lineOf(lines, `test('${title}'`);
   let seen = 0;
   for (let i = decl - 1; i < lines.length; i++) {
-    const col = lines[i].indexOf(needle);
-    if (col < 0) continue;
-    if (seen === nth) return `${file}:${i + 1}:${STORY_COLUMNS.get(`${file}:${i + 1}`) ?? col + 1}`;
+    const at = lines[i].indexOf(needle);
+    if (at < 0) continue;
+    if (seen === nth) {
+      const call = lines[i].indexOf(`.${method}(`, at + needle.length);
+      if (call < 0) throw new Error(`web-dashboard Test Map: ${title} calls no ${method} on ${needle}`);
+      const location = `${file}:${i + 1}:${call + 2}`;
+      const story = STORY_COLUMNS.get(`${file}:${i + 1}`);
+      if (story !== undefined && story !== call + 2) {
+        throw new Error(`web-dashboard Test Map: a story's error names ${file}:${i + 1}:${story}, not ${location}`);
+      }
+      return location;
+    }
     seen++;
   }
   throw new Error(`web-dashboard Test Map: ${needle} is not in ${title}`);
 }
+
+/** The method a step of a test's model calls. */
+const STEP_METHODS = { click: 'click', fill: 'fill', select: 'selectOption' };
 
 /**
  * A test's steps in the seed's step-template form: the navigation, then each
@@ -553,7 +566,7 @@ export function webDashboardStepTitles(title) {
         title: `Expect "${extra}"`,
         category: 'assertion',
         weight: 500,
-        location: callSite(file, title, target, nth),
+        location: callSite(file, title, target, nth, extra),
         page,
         arrival,
       };
@@ -571,7 +584,7 @@ export function webDashboardStepTitles(title) {
       category: kind === 'expect' ? 'assertion' : kind === 'fill' ? 'input' : 'action',
       weight: kind === 'expect' ? 500 : 700,
       params: kind === 'fill' ? { locator: target, value: extra } : { locator: target },
-      location: callSite(file, title, target, nth),
+      location: callSite(file, title, target, nth, STEP_METHODS[kind] ?? extra),
       page,
       arrival,
     };

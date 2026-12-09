@@ -59,6 +59,11 @@ import {
   DEMO_TEST_MANAGEMENT_PROJECT_KEY,
   DEMO_UNKNOWN_TEST_CASE_KEY,
 } from '#shared/demo/demo-test-management.mjs';
+import { joinStepsToActions } from '#shared/step-action-join';
+import { parseTraceTexts, traceFileRank } from '~~/server/utils/trace-events';
+import { buildTimelineTraceActions, parseNetworkTexts, parseStacksTexts } from '~~/server/utils/trace-insights';
+import { buildTraceModel } from '~~/server/utils/trace-model';
+import { parseZipSync } from '../utils/zip';
 
 // Root of the Nuxt app (tests/unit/ -> ../..).
 const rootDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
@@ -957,6 +962,38 @@ describe('media wiring', () => {
     ]);
     expect(rows[0]!.test_run_id).toBe(rows[1]!.test_run_id);
     expect(rows[0]!.test_case_id).toBe(rows[1]!.test_case_id);
+  });
+
+  test("the Pay timeout story's steps each join an action of its trace, which ends on the same test timeout", () => {
+    const [row] = q(`
+      select trc.steps, trc.error from files f join test_runs_cases trc on trc.id = f.test_runs_case_id
+      where f.path = 'demo/traces/checkout-pay-timeout.zip'
+    `);
+    expect(row, 'the execution holding the trace').toBeTruthy();
+    const entries = parseZipSync(readFileSync(`${rootDir}/public/demo/traces/checkout-pay-timeout.zip`));
+    const texts = (suffix: string) =>
+      entries
+        .filter((e) => !e.name.includes('/') && e.name.endsWith(suffix))
+        .sort((a, b) => traceFileRank(a.name) - traceFileRank(b.name))
+        .map((e) => e.data.toString('utf8'));
+    const parsed = parseTraceTexts(texts('.trace'));
+    const stacks = parseStacksTexts(texts('.stacks'));
+    const model = buildTraceModel(parsed, {
+      network: parseNetworkTexts(texts('.network')),
+      stacks,
+      embedsSources: true,
+    });
+    const actions = buildTimelineTraceActions(parsed, stacks, model, {
+      knownTestFilePath: 'tests/checkout/checkout.spec.ts',
+    });
+    const steps = JSON.parse(row!.steps as string) as Array<{ title: string; subtitle?: string }>;
+    expect(steps.length).toBeGreaterThan(1);
+    const joined = joinStepsToActions(steps, actions);
+    steps.forEach((step, i) => {
+      expect(joined[i], `${step.title} ${step.subtitle ?? ''}`).not.toBeNull();
+    });
+    expect(String(row!.error).split('\n')[0]).toBe('Test timeout of 30000ms exceeded.');
+    expect(texts('.trace').join('\n')).toContain('Test timeout of 30000ms exceeded.');
   });
 
   test('the visual diff overlay references a baseline that is a real passing execution', () => {
@@ -1908,16 +1945,17 @@ describe('the named seeded ids hold in the seed', () => {
 
   // What a name's comment promises beyond its project, title and status, as a condition on its row (`r` a run, `c` an
   // execution).
-  // The last passing full CI run in a run's environment before it, the baseline its Changes tab reads, ran the same
-  // browser project, so the tab pairs its tests.
-  const comparesTests = `(SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = r.id)
-    = (SELECT group_concat(DISTINCT e.browser_name) FROM test_runs_cases e WHERE e.test_run_id = (
+  // The last passing full CI run in a run's environment before it, the baseline its Changes tab reads, passed a test
+  // in a Playwright project the run failed it in: the tab lists a new failure.
+  const showsNewFailure = `EXISTS (SELECT 1 FROM test_runs_cases e JOIN test_runs_cases p
+      ON p.test_case_id = e.test_case_id AND p.browser_name = e.browser_name AND p.status = 'passed'
+    WHERE e.test_run_id = r.id AND e.status = 'failed' AND p.test_run_id = (
       SELECT b.id FROM test_runs b WHERE b.project_id = r.project_id AND b.environment = r.environment
         AND b.origin = 'ci' AND b.status = 'passed' AND b.is_full_run = 1 AND b.start_time < r.start_time
       ORDER BY b.start_time DESC LIMIT 1))`;
   const RUN_ROLES: Partial<Record<keyof typeof DEMO_RUNS, string>> = {
-    checkoutChanges: comparesTests,
-    dashboardChanges: comparesTests,
+    checkoutChanges: showsNewFailure,
+    dashboardChanges: showsNewFailure,
     checkoutLatest: `r.start_time = (SELECT max(start_time) FROM test_runs WHERE project_id = 1 AND origin = 'ci')
       AND EXISTS (SELECT 1 FROM files f JOIN test_runs_cases e ON e.id = f.test_runs_case_id
         WHERE e.test_run_id = r.id AND f.subtype = 'video')`,
@@ -2159,9 +2197,17 @@ describe('environment incidents', () => {
         `select id, test_case_id, status, error from test_runs_cases where test_run_id = ${run.id as number}`,
       );
       const passed = new Set(rows.filter((r) => r.status === 'passed').map((r) => r.test_case_id));
-      const failures = rows
-        .filter((r) => r.status === 'failed' && !passed.has(r.test_case_id))
-        .map((r) => ({ error: r.error as string, failedRequests: failedRequestsOf(r.id as number) }));
+      // One failure of each test that never passed in the run, as the server loads them.
+      const byCase = new Map<unknown, (typeof rows)[number]>();
+      for (const r of rows) {
+        if (r.status !== 'failed' || passed.has(r.test_case_id)) continue;
+        const seen = byCase.get(r.test_case_id);
+        if (!seen || (!seen.error && r.error)) byCase.set(r.test_case_id, r);
+      }
+      const failures = [...byCase.values()].map((r) => ({
+        error: r.error as string,
+        failedRequests: failedRequestsOf(r.id as number),
+      }));
       const metadata = JSON.parse((run.metadata as string) ?? 'null');
       const verdict = classifyRunHealth({
         runId: run.id as number,

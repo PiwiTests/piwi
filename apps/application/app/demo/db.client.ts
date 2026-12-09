@@ -161,12 +161,132 @@ export function getDemoDbBaseUrl(): string {
   return demoDbBaseUrl;
 }
 
+/**
+ * Whether a transaction is open in `database`, asked of SQLite itself: it refuses a `BEGIN` inside one, and outside
+ * one the probe's empty transaction is committed at once. A write statement still stepping holds a transaction too:
+ * SQLite then refuses the probe's `COMMIT`, and the probe rolls back, which ends that statement's transaction with it.
+ */
+export function transactionOpen(database: SqlJsDatabase): boolean {
+  try {
+    database.run('BEGIN');
+  } catch (e) {
+    if (String(e).includes('within a transaction')) return true;
+    throw e;
+  }
+  try {
+    database.run('COMMIT');
+  } catch {
+    database.run('ROLLBACK');
+    return true;
+  }
+  return false;
+}
+
+/**
+ * The image of `database` to persist, or null while a transaction is open in it: sql.js's `export` closes and reopens
+ * the connection, which ends an open transaction and loses its writes.
+ */
+export function exportOutsideTransaction(database: SqlJsDatabase): Uint8Array | null {
+  return transactionOpen(database) ? null : database.export();
+}
+
+/** The statements that only read: a `SELECT` or `VALUES`, on its own or after a `WITH` clause. */
+const READ_KEYWORDS = new Set(['select', 'values']);
+/** The keywords that open a statement's main clause after a `WITH` clause. */
+const MAIN_KEYWORDS = new Set([...READ_KEYWORDS, 'insert', 'update', 'delete', 'replace']);
+
+/**
+ * The first keyword of a statement's main clause, lower-cased: past whitespace and comments, and past a `WITH`
+ * clause's common table expressions, whose bodies sit in parentheses. Strings and quoted names are skipped whole.
+ */
+export function mainKeyword(sql: string): string {
+  let depth = 0;
+  let first: string | null = null;
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i]!;
+    if (/\s/.test(c)) {
+      i++;
+    } else if (sql.startsWith('--', i)) {
+      const end = sql.indexOf('\n', i);
+      i = end < 0 ? sql.length : end + 1;
+    } else if (sql.startsWith('/*', i)) {
+      const end = sql.indexOf('*/', i + 2);
+      i = end < 0 ? sql.length : end + 2;
+    } else if (c === "'" || c === '"' || c === '`' || c === '[') {
+      const close = c === '[' ? ']' : c;
+      let end = sql.indexOf(close, i + 1);
+      // A doubled quote is one quote inside the string or name.
+      while (end >= 0 && close !== ']' && sql[end + 1] === close) end = sql.indexOf(close, end + 2);
+      i = end < 0 ? sql.length : end + 1;
+    } else if (c === '(') {
+      depth++;
+      i++;
+    } else if (c === ')') {
+      depth--;
+      i++;
+    } else if (/[A-Za-z_]/.test(c)) {
+      const word = /^[A-Za-z_][A-Za-z0-9_$]*/.exec(sql.slice(i))![0];
+      const keyword = word.toLowerCase();
+      if (first === null) {
+        if (keyword !== 'with') return keyword;
+        first = keyword;
+      } else if (depth === 0 && MAIN_KEYWORDS.has(keyword)) {
+        return keyword;
+      }
+      i += word.length;
+    } else {
+      i++;
+    }
+  }
+  return first ?? '';
+}
+
+/** Whether a statement may change the database: any statement but a `SELECT` or `VALUES`, after a `WITH` clause or not. */
+export function mayWrite(sql: string): boolean {
+  return !READ_KEYWORDS.has(mainKeyword(sql));
+}
+
+/**
+ * Runs one statement the drizzle `sqlite-proxy` driver sends, and calls `onWrite` after every statement that may
+ * change the database, whatever the method: a write with `RETURNING` comes through `all`, `get` or `values`. The
+ * driver reads `get`'s rows as one row: the first, or undefined when there is none.
+ */
+export function runDemoStatement(
+  database: SqlJsDatabase,
+  sql: string,
+  params: unknown[],
+  method: 'run' | 'all' | 'values' | 'get',
+  onWrite: () => void,
+): { rows: unknown[] } {
+  if (method === 'run') {
+    database.run(sql, params as import('sql.js').BindParams);
+    onWrite();
+    return { rows: [] };
+  }
+  const stmt = database.prepare(sql);
+  const rows: unknown[][] = [];
+  try {
+    stmt.bind(params as import('sql.js').BindParams);
+    while (stmt.step()) rows.push(stmt.get() as unknown[]);
+  } finally {
+    stmt.free();
+  }
+  if (mayWrite(sql)) onWrite();
+  return { rows: method === 'get' ? (rows[0] as unknown[]) : rows };
+}
+
 async function doPersist(): Promise<void> {
   if (!sqliteDb) {
     console.warn('[Demo DB] doPersist called but db not ready – skipping');
     return;
   }
-  const data = sqliteDb.export();
+  const data = exportOutsideTransaction(sqliteDb);
+  if (!data) {
+    // Persisted once the transaction has ended.
+    schedulePersist();
+    return;
+  }
   // The connection may have been closed by a versionchange from another
   // context; reopen on demand.
   idbInstance ??= await openIDB();
@@ -277,21 +397,7 @@ async function initialize(): Promise<void> {
   drizzleDb = drizzle(
     async (sql, params, method) => {
       try {
-        if (method === 'run') {
-          sqliteDb!.run(sql, params as import('sql.js').BindParams);
-          schedulePersist();
-          return { rows: [] };
-        }
-
-        // 'all' or 'get'
-        const stmt = sqliteDb!.prepare(sql);
-        stmt.bind(params as import('sql.js').BindParams);
-        const rows: unknown[][] = [];
-        while (stmt.step()) {
-          rows.push(stmt.get() as unknown[]);
-        }
-        stmt.free();
-        return { rows };
+        return runDemoStatement(sqliteDb!, sql, params, method, schedulePersist);
       } catch (e) {
         console.error('[Demo DB] query error', e, '\nSQL:', sql, '\nParams:', params);
         throw e;

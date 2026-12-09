@@ -592,6 +592,9 @@ On the execution page:
 - The handlers the demo shares build them (`shared/handlers/test-cases.ts`, `shared/handlers/failure-clusters.ts`),
   from `shared/situation.ts` (with `shared/latest-execution.ts` over `getNewerExecutions`), `shared/cluster-state.ts`
   and `computeNextStep` (`shared/next-step.ts`).
+- The Next step's signals (AI configured, a CI re-run or a Flake Lab CI run available) are gathered by
+  `shared/handlers/next-step-signals.ts`, from the answers each side passes: `serverNextStepSignalSources`
+  (`server/utils/next-step-signals.ts`) on the server, the demo's AI status and CI actions in `app/demo/api/router.ts`.
 - `useNextStepActions` turns the Next row's action id into behavior on both pages, and copies the change the row shows
   (`buildNextStepChange`, `app/utils/next-step-change.ts`).
 - Both pages choose Most likely, and word where the Next step's change comes from, with `shared/most-likely.ts`

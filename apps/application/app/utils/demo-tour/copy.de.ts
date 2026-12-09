@@ -151,11 +151,11 @@ export const DE_COPY = {
         },
         leaks: {
           title: 'Lecks zwischen Tests',
-          body: '**Findings** listet, was die Tests über ihren Gültigkeitsbereich hinaus offen ließen, mit der Zeile, die es öffnete. Hier lässt die Fixture loggedInContext in allen 10 Tests einen Browser-Kontext offen, bis der Worker endet.',
+          body: '**Findings** listet, was die Tests über ihren Gültigkeitsbereich hinaus offen ließen, mit der Zeile, die es öffnete. Hier lässt die Fixture loggedInContext in allen 30 Tests einen Browser-Kontext offen, bis der Worker endet.',
         },
         incident: {
           title: 'Wenn Staging ausfällt und nicht die Tests',
-          body: 'Sechs der sieben ausgeführten Tests scheiterten an der Verbindung zu Staging, also hat Piwi den Lauf als Umgebungsvorfall markiert. Instabilitäts-Scores, Baselines, Fix-Verifizierung und CI-Gate lassen ihn außen vor, und die Trenddiagramme erhalten eine einzige Markierung.',
+          body: '18 der 19 ausgeführten Tests scheiterten an der Verbindung zu Staging, also hat Piwi den Lauf als Umgebungsvorfall markiert. Instabilitäts-Scores, Baselines, Fix-Verifizierung und CI-Gate lassen ihn außen vor, und die Trenddiagramme erhalten eine einzige Markierung.',
         },
         alerts: {
           title: 'Benachrichtigungen dort, wo Sie arbeiten',
