@@ -568,12 +568,12 @@ describe('failure page lines over the demo seed', () => {
       expect.arrayContaining(['cluster #3', execution('apiLogin500')]),
     );
     expect(reached(sameMostLikelyRule)).toEqual(expect.arrayContaining(['cluster #1', 'cluster #10']));
-    // mobileKeyboard leads with a medium clue; Next diagnoses with AI, or reproduces it
+    // cartNewFailure leads with a strong clue; Next diagnoses with AI, or reproduces it
     // locally without a provider. Both fallback steps must meet a strong or
     // medium Most likely somewhere, or the rule checks nothing it is about.
     const denials = reached(noDenialRule);
     expect(denials).toEqual(
-      expect.arrayContaining([execution('mobileKeyboard'), `${execution('mobileKeyboard')} (no AI provider)`]),
+      expect.arrayContaining([execution('cartNewFailure'), `${execution('cartNewFailure')} (no AI provider)`]),
     );
     const fallbackKinds = new Set(
       all()

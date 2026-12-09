@@ -2048,9 +2048,15 @@ for (const proj of DEMO_PROJECTS) {
       const serialKey = `${browser.projectName}\x00${caseDef.file}`;
       if (serial && !serialWorkers.has(serialKey)) serialWorkers.set(serialKey, j % SEED_WORKER_COUNT);
       const workerIndex = serial ? serialWorkers.get(serialKey) : j % SEED_WORKER_COUNT;
-      // A worker runs a spec's beforeAll hook once, before the first of its tests it picks up.
+      // A worker runs a spec's beforeAll hook once, before the first of its tests it picks up: each project's
+      // tests run in workers of their own, so a lane runs the hook again for the next project.
       const hook = SUITE_HOOKS[caseDef.file];
-      const hookRan = setupSteps.some((step) => step.workerIndex === workerIndex && step.location === hook?.location);
+      const hookRan = setupSteps.some(
+        (step) =>
+          step.workerIndex === workerIndex &&
+          step.projectName === browser.projectName &&
+          step.location === hook?.location,
+      );
       if (hook && !isDidNotRunCase && !hookRan) {
         const duration = hook.ms + ((j * 37) % 60);
         setupSteps.push({
@@ -2061,6 +2067,7 @@ for (const proj of DEMO_PROJECTS) {
           status: 'passed',
           location: hook.location,
           workerIndex,
+          projectName: browser.projectName,
         });
         workerCursorMs[workerIndex] += duration + SEED_WORKER_GAP_MS;
       }
@@ -3444,13 +3451,15 @@ const INCIDENT_MARKERS = [];
   target.did_not_run_tests += blocked.length;
   target.label = null;
   RUN_BASE_URLS.set(target.id, `https://${INCIDENT_HOST}`);
-  // The classifier reads the failures of the tests that passed in none of the run's projects.
+  // The classifier reads one failure of each test that passed in none of the run's projects.
   const passedCases = new Set(
     rowsOf(target.id)
       .filter((row) => row.status === 'passed')
       .map((row) => row.test_case_id),
   );
-  const hostFailures = failing.filter((row) => !passedCases.has(row.test_case_id)).length;
+  const hostFailures = new Set(
+    failing.filter((row) => !passedCases.has(row.test_case_id)).map((row) => row.test_case_id),
+  ).size;
   const reason =
     `${failing.length} of ${executed} tests failed, ${hostFailures} of them navigating or connecting to ` +
     `${INCIDENT_HOST} (connection refused).`;
@@ -3609,8 +3618,9 @@ function finalAttemptsOf(rows) {
 // compared with its baseline run's (`runBaselineOf`), by test and Playwright
 // project; a failure where the baseline passed is a new regression, and a pass
 // on retry where the baseline passed cleanly is newly flaky. An environment
-// incident gets no signals.
-{
+// incident gets no signals. The runs added later get theirs once they exist
+// (`signalRegressions` again, before the ids are put in time order).
+function signalRegressions(runs) {
   const rowsByRun = new Map();
   for (const row of TEST_RUNS_CASES) {
     const rows = rowsByRun.get(row.test_run_id);
@@ -3618,7 +3628,7 @@ function finalAttemptsOf(rows) {
     else rowsByRun.set(row.test_run_id, [row]);
   }
   const flaky = (row) => row.status === 'passed' && row.retries > 0;
-  for (const run of TEST_RUNS) {
+  for (const run of runs) {
     if (incidentRunIds.has(run.id)) continue;
     const baseline = runBaselineOf(run);
     if (!baseline) continue;
@@ -3631,6 +3641,8 @@ function finalAttemptsOf(rows) {
     }
   }
 }
+signalRegressions(TEST_RUNS);
+const SIGNALED_RUN_IDS = new Set(TEST_RUNS.map((run) => run.id));
 
 // ── Interrupted tests (post-processing, rng-free) ───────────────────────────
 // A run that reached its max failures stops as its last failing test ends:
@@ -8371,6 +8383,9 @@ const REBASE_SQL = [
         `WHERE json_valid(metadata) AND json_extract(metadata, '$.shards[${shard}].${field}') IS NOT NULL;`,
     ),
   ),
+  `UPDATE analytics_dashboards SET definition = json_set(definition, '$.scope.period.start', ` +
+    `date(json_extract(definition, '$.scope.period.start'), '+' || ${D} || ' seconds')) ` +
+    `WHERE json_valid(definition) AND json_extract(definition, '$.scope.period.kind') = 'sprint';`,
   `UPDATE test_runs SET server_coverage_gaps = json_set(server_coverage_gaps, '$[0].at', ` +
     `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(server_coverage_gaps, '$[0].at'), '+' || ${D} || ' seconds')) ` +
     `WHERE json_valid(server_coverage_gaps) AND json_extract(server_coverage_gaps, '$[0].at') IS NOT NULL;`,
@@ -9335,8 +9350,9 @@ const SELECTIONS = PROJECTS.map((project, i) => ({
 // ── Saved dashboards ────────────────────────────────────────────────────────
 // A shared checkout dashboard over the smoke tests and a two-week sprint, and a
 // private one breaking wasted CI minutes down by browser. Definitions follow
-// `DashboardDefinition` (shared/analytics/dashboards.ts); a sprint period is a
-// cadence from its start date, so it needs no rebase.
+// `DashboardDefinition` (shared/analytics/dashboards.ts). The sprint started a
+// week before the newest day, and its start date moves with the runs when the
+// seed is rebased, so the current sprint always holds a week of them.
 const DASHBOARD_SCOPE = {
   comparison: { kind: 'previous' },
   granularity: 'auto',
@@ -9354,7 +9370,12 @@ const SAVED_DASHBOARDS = [
       v: 1,
       scope: {
         ...DASHBOARD_SCOPE,
-        period: { kind: 'sprint', offset: 0, start: '2025-01-06', lengthDays: 14 },
+        period: {
+          kind: 'sprint',
+          offset: 0,
+          start: new Date(NEWEST_DAY_MS - 6 * 86_400_000).toISOString().slice(0, 10),
+          lengthDays: 14,
+        },
         comparison: { kind: 'previous-unit' },
         projectIds: [1],
         selection: 'smoke',
@@ -9782,6 +9803,7 @@ const CI_DISPATCHES = [];
         id: ++executionId,
         test_run_id: rerunId,
         worker_index: 0,
+        parallel_index: 0,
         shard_index: null,
         is_new_regression: 0,
         is_new_flaky: 0,
@@ -10255,7 +10277,8 @@ const INTEGRATION_ACTIONS = SYNC_RUNS.map((run, index) => {
         }),
       );
   };
-  const executionRun = new Map(TEST_RUNS_CASES.map((row) => [row.id, row.test_run_id]));
+  // A CI re-run names the dispatch that started it; the dispatch names the run it re-ran.
+  const dispatchSource = new Map(CI_DISPATCHES.map((dispatch) => [dispatch.id, dispatch.source_run_id]));
   for (const run of TEST_RUNS) {
     if (SNAPSHOTS_BY_RUN.has(run.id)) continue;
     const rows = TEST_RUNS_CASES.filter((row) => row.test_run_id === run.id);
@@ -10265,7 +10288,7 @@ const INTEGRATION_ACTIONS = SYNC_RUNS.map((run, index) => {
         pushRunSnapshot(run, snapshot);
       continue;
     }
-    const rerunOf = run.origin === 'ci-rerun' ? executionRun.get(run.metadata?.piwiOrigin?.ref) : undefined;
+    const rerunOf = run.origin === 'ci-rerun' ? dispatchSource.get(run.metadata?.piwiOrigin?.ref) : undefined;
     if (rerunOf !== undefined && SNAPSHOTS_BY_RUN.has(rerunOf)) {
       for (const snapshot of SNAPSHOTS_BY_RUN.get(rerunOf)) pushRunSnapshot(run, snapshot);
       continue;
@@ -10408,8 +10431,11 @@ const ANALYTICS_DAILY_ERROR_TYPES = [];
   for (const project of DEMO_PROJECTS) {
     const cfg = PROJECT_CONFIGS[project.id];
     const clock = mulberry32(0xa2c4 + project.id);
-    const tests = caseIdsByProject[project.id].length;
     const ciRuns = TEST_RUNS.filter((run) => run.project_id === project.id && run.origin === 'ci');
+    // A run counts each test once in each Playwright project it runs, as the stored full runs do.
+    const newestFull = ciRuns.filter((run) => run.is_full_run === 1).sort((a, b) => b.start_time - a.start_time)[0];
+    const tests = newestFull.total_tests;
+    const projectsPerRun = Math.max(1, Math.round(tests / caseIdsByProject[project.id].length));
     const executions = TEST_RUNS_CASES.filter((row) => ciRuns.some((run) => run.id === row.test_run_id));
     const waitPerRun = mean(
       ciRuns.map((run) =>
@@ -10434,7 +10460,8 @@ const ANALYTICS_DAILY_ERROR_TYPES = [];
       const row = { ...emptyArchivedRollup(), runs, total_tests: runs * tests, max_total_tests: tests };
       const errorTypes = new Map();
       for (let r = 0; r < runs; r++) {
-        const failed = clock() < failChance ? 1 + (clock() < 0.3 ? 1 : 0) : 0;
+        // A failing test fails in each project the run runs it in.
+        const failed = clock() < failChance ? (1 + (clock() < 0.3 ? 1 : 0)) * projectsPerRun : 0;
         const flaky = clock() < cfg.flakyRate ? 1 : 0;
         row.passed_runs += failed ? 0 : 1;
         row.failed_runs += failed ? 1 : 0;
@@ -10445,15 +10472,15 @@ const ANALYTICS_DAILY_ERROR_TYPES = [];
         row.p90_test_duration_sum_ms += jitter(p90Ms, 0.15);
         row.wait_ms += jitter(waitPerRun, 0.4);
         row.failed_exec_ms += failed * jitter(failedMs, 0.3);
-        row.new_regressions += failed && clock() < 0.25 ? 1 : 0;
+        row.new_regressions += failed && clock() < 0.25 ? projectsPerRun : 0;
         row.new_flaky += flaky && clock() < 0.2 ? 1 : 0;
         row.p95_test_duration_sum_ms += jitter(p95Ms, 0.15);
         // A failed or flaky test ran its retries.
         row.retry_ms += (failed + flaky) * jitter(failedMs, 0.3);
-        for (let f = 0; f < failed; f++) {
+        for (let f = 0; f < failed / projectsPerRun; f++) {
           const type = clock() < 0.7 ? 'assertion' : 'timeout';
-          errorTypes.set(type, (errorTypes.get(type) ?? 0) + 1);
-          if (type === 'timeout') row.timed_out_tests += 1;
+          errorTypes.set(type, (errorTypes.get(type) ?? 0) + projectsPerRun);
+          if (type === 'timeout') row.timed_out_tests += projectsPerRun;
         }
       }
       row.duration_runs = runs;
@@ -10522,6 +10549,68 @@ function emptyArchivedRollup() {
     run_error_runs: 0,
     detail_runs: 0,
   };
+}
+
+// ── Regression signals of the runs added since (rng-free) ───────────────────
+signalRegressions(TEST_RUNS.filter((run) => !SIGNALED_RUN_IDS.has(run.id)));
+
+// ── Worker processes (rng-free) ────────────────────────────────────────────
+// Playwright runs each project's tests in worker processes of their own, and
+// discards a worker once a test in it fails: a lane (`parallel_index`) runs one
+// project's worker, a fresh one after each failure (the retry of a failed test
+// included), then the next project's. Each execution's `worker_index` names its
+// process, numbered in each run and shard as the processes started, and a suite
+// hook names the process that ran it, one whose tests were then stopped included.
+{
+  const lanesOf = new Map();
+  const add = (scope, lane, project, member) => {
+    let lanes = lanesOf.get(scope);
+    if (!lanes) lanesOf.set(scope, (lanes = new Map()));
+    const key = `${lane}\x00${project}`;
+    if (!lanes.has(key)) lanes.set(key, { lane, members: [] });
+    lanes.get(key).members.push(member);
+  };
+  for (const row of TEST_RUNS_CASES) {
+    if (row.worker_index == null) continue;
+    const scope = `${row.test_run_id}|${row.shard_index ?? ''}`;
+    add(scope, row.parallel_index, row.browser_name ?? '', { row, start: row.started_at ?? Infinity });
+  }
+  for (const run of TEST_RUNS) {
+    if (!Array.isArray(run.setup_steps)) continue;
+    run.setup_steps = run.setup_steps.map(({ projectName, ...step }) => {
+      const key = `${step.workerIndex}\x00${projectName ?? ''}`;
+      const scope =
+        [...lanesOf.keys()].find((s) => s.startsWith(`${run.id}|`) && lanesOf.get(s).has(key)) ?? `${run.id}|`;
+      const shown = { ...step };
+      add(scope, step.workerIndex, projectName ?? '', { hook: shown, start: step.startedAt });
+      return shown;
+    });
+  }
+  const failed = (row) => row.status === 'failed' || row.status === 'timedOut' || row.status === 'timedout';
+  for (const lanes of lanesOf.values()) {
+    const processes = [];
+    for (const { lane, members } of lanes.values()) {
+      members.sort((a, b) => a.start - b.start || (a.hook ? -1 : 1));
+      let current = null;
+      let ended = true;
+      for (const member of members) {
+        // A retry runs in a fresh worker: the failed attempt ended the one before.
+        if (ended || (member.row && member.row.retries > 0 && current.members.some((m) => m.row))) {
+          current = { lane, start: member.start, members: [] };
+          processes.push(current);
+        }
+        current.members.push(member);
+        ended = Boolean(member.row && failed(member.row));
+      }
+    }
+    processes.sort((a, b) => a.start - b.start || a.lane - b.lane);
+    processes.forEach((process, index) => {
+      for (const member of process.members) {
+        if (member.hook) member.hook.workerIndex = index;
+        else member.row.worker_index = index;
+      }
+    });
+  }
 }
 
 // ── Ids in time order (rng-free) ───────────────────────────────────────────

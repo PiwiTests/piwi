@@ -1,11 +1,11 @@
 {
   "execution": {
-    "id": 820,
+    "id": 1576,
     "testCaseId": 46,
     "status": "failed",
     "duration": 8197,
     "browserName": "Chromium",
-    "startedAt": 1795976023079,
+    "startedAt": 1796494195079,
     "locks": [],
     "shardIndex": 2
   },
@@ -35,8 +35,8 @@
     "isLocatorResolutionFailure": false
   },
   "timeline": {
-    "origin": 1795976023079,
-    "end": 1795976031276,
+    "origin": 1796494195079,
+    "end": 1796494203276,
     "testStart": 0,
     "failureAt": 7947,
     "failedStep": {
@@ -151,7 +151,9 @@
         }
       ],
       "backend": [],
-      "dialogs": []
+      "dialogs": [],
+      "pages": [],
+      "output": []
     },
     "pauses": [],
     "unplaced": [],
@@ -213,20 +215,13 @@
   "environmentDiff": {
     "status": "ok",
     "baseline": {
-      "runId": 108,
-      "executionId": 1135,
-      "startTime": 1796253641000,
+      "runId": 111,
+      "executionId": 2169,
+      "startTime": 1796771813000,
       "environment": "integration"
     },
     "baselineNote": null,
     "entries": [
-      {
-        "key": "colorScheme",
-        "label": "Color scheme",
-        "group": "browser",
-        "failing": "light",
-        "baseline": "dark"
-      },
       {
         "key": "worker",
         "label": "Worker",
@@ -318,8 +313,9 @@
       "url": "https://admin.example.com/api/session",
       "status": 200,
       "duration": 172,
-      "startTime": 1795976023199,
+      "startTime": 1796494195199,
       "failure": null,
+      "fulfilled": null,
       "serverLogs": null
     },
     {
@@ -327,8 +323,9 @@
       "url": "https://admin.example.com/api/users",
       "status": 200,
       "duration": 104,
-      "startTime": 1795976023406,
+      "startTime": 1796494195406,
       "failure": null,
+      "fulfilled": null,
       "serverLogs": null
     },
     {
@@ -336,8 +333,9 @@
       "url": "https://admin.example.com/api/roles",
       "status": 200,
       "duration": 64,
-      "startTime": 1795976023545,
+      "startTime": 1796494195545,
       "failure": null,
+      "fulfilled": null,
       "serverLogs": null
     },
     {
@@ -345,8 +343,9 @@
       "url": "https://admin.example.com/api/users?page=1",
       "status": 200,
       "duration": 340,
-      "startTime": 1795976025646,
+      "startTime": 1796494197646,
       "failure": null,
+      "fulfilled": null,
       "serverLogs": null
     }
   ],
@@ -356,29 +355,30 @@
     {
       "browserName": "Chromium",
       "status": "failed"
+    },
+    {
+      "browserName": "Firefox",
+      "status": "failed"
+    },
+    {
+      "browserName": "WebKit",
+      "status": "failed"
     }
   ],
   "workerExecutions": [
     {
-      "id": 820,
+      "id": 1576,
       "testCaseId": 46,
       "title": "Users table paginates 25 rows per page",
       "status": "failed",
-      "startedAt": 1795976023079
-    },
-    {
-      "id": 824,
-      "testCaseId": 50,
-      "title": "exports the monthly report as CSV",
-      "status": "passed",
-      "startedAt": 1795976031476
+      "startedAt": 1796494195079
     }
   ],
   "lockHolders": [],
   "cluster": {
     "fixCommit": "b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6",
     "fixLandedRunId": 84,
-    "fixVerification": "diagnosis-verified"
+    "fixVerification": "stopped-failing"
   },
   "timeout": 20000,
   "slowRequestMs": null,
@@ -387,12 +387,12 @@
       "id": "slow-route:GET /api/users",
       "kind": "slow-route",
       "label": "GET /api/users slower (≥340 ms)",
-      "sentence": "GET /api/users took 340 ms or more in 3 of 3 failures and 0 of 16 passes.",
+      "sentence": "GET /api/users took 340 ms or more in 12 of 12 failures and 0 of 45 passes.",
       "counts": {
-        "failuresWith": 3,
-        "failures": 3,
+        "failuresWith": 12,
+        "failures": 12,
         "passesWith": 0,
-        "passes": 16
+        "passes": 45
       },
       "condition": {
         "kind": "delay",
@@ -402,19 +402,19 @@
       "conditionLabel": "delay to 300 ms",
       "route": "GET /api/users",
       "thresholdMs": 340,
-      "lift": 14.400000000000002,
-      "executionIds": [820, 754, 663]
+      "lift": 43.642857142857146,
+      "executionIds": [1596, 1586, 1576, 1462, 1452, 1442, 1381, 1371, 1361, 1283, 1273, 1263]
     },
     {
       "id": "alongside:51",
       "kind": "alongside",
       "label": "updates the organization name alongside",
-      "sentence": "updates the organization name was running in 3 of 3 failures and 4 of 16 passes.",
+      "sentence": "updates the organization name was running in 11 of 12 failures and 17 of 45 passes.",
       "counts": {
-        "failuresWith": 3,
-        "failures": 3,
-        "passesWith": 4,
-        "passes": 16
+        "failuresWith": 11,
+        "failures": 12,
+        "passesWith": 17,
+        "passes": 45
       },
       "condition": {
         "kind": "alongside",
@@ -426,32 +426,52 @@
       "title": "updates the organization name",
       "sharedRoutes": [],
       "approximate": false,
-      "lift": 2.88,
-      "executionIds": [820, 754, 663]
+      "lift": 2.238095238095238,
+      "executionIds": [1596, 1586, 1576, 1452, 1442, 1381, 1371, 1361, 1283, 1273, 1263]
     },
     {
-      "id": "alongside:49",
+      "id": "load",
+      "kind": "load",
+      "label": "7 or more other tests running at once",
+      "sentence": "7 or more other tests were running at once in 5 of 12 failures and 8 of 45 passes.",
+      "counts": {
+        "failuresWith": 5,
+        "failures": 12,
+        "passesWith": 8,
+        "passes": 45
+      },
+      "condition": {
+        "kind": "cpu",
+        "rate": 4
+      },
+      "conditionLabel": "CPU ×4",
+      "thresholdCount": 7,
+      "lift": 2.238095238095238,
+      "executionIds": [1452, 1381, 1371, 1283, 1273]
+    },
+    {
+      "id": "alongside:52",
       "kind": "alongside",
-      "label": "renders the revenue chart alongside",
-      "sentence": "renders the revenue chart was running in 3 of 3 failures and 6 of 16 passes.",
+      "label": "rotates the API token alongside",
+      "sentence": "rotates the API token was running in 3 of 12 failures and 4 of 45 passes.",
       "counts": {
         "failuresWith": 3,
-        "failures": 3,
-        "passesWith": 6,
-        "passes": 16
+        "failures": 12,
+        "passesWith": 4,
+        "passes": 45
       },
       "condition": {
         "kind": "alongside",
-        "testCaseId": 49,
-        "title": "renders the revenue chart"
+        "testCaseId": 52,
+        "title": "rotates the API token"
       },
       "conditionLabel": "run together",
-      "testCaseId": 49,
-      "title": "renders the revenue chart",
+      "testCaseId": 52,
+      "title": "rotates the API token",
       "sharedRoutes": [],
       "approximate": true,
-      "lift": 2.0571428571428574,
-      "executionIds": [820, 754, 663]
+      "lift": 2.6857142857142855,
+      "executionIds": [1586, 1371, 1273]
     }
   ]
 }

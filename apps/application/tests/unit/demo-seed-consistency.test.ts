@@ -2197,9 +2197,17 @@ describe('environment incidents', () => {
         `select id, test_case_id, status, error from test_runs_cases where test_run_id = ${run.id as number}`,
       );
       const passed = new Set(rows.filter((r) => r.status === 'passed').map((r) => r.test_case_id));
-      const failures = rows
-        .filter((r) => r.status === 'failed' && !passed.has(r.test_case_id))
-        .map((r) => ({ error: r.error as string, failedRequests: failedRequestsOf(r.id as number) }));
+      // One failure of each test that never passed in the run, as the server loads them.
+      const byCase = new Map<unknown, (typeof rows)[number]>();
+      for (const r of rows) {
+        if (r.status !== 'failed' || passed.has(r.test_case_id)) continue;
+        const seen = byCase.get(r.test_case_id);
+        if (!seen || (!seen.error && r.error)) byCase.set(r.test_case_id, r);
+      }
+      const failures = [...byCase.values()].map((r) => ({
+        error: r.error as string,
+        failedRequests: failedRequestsOf(r.id as number),
+      }));
       const metadata = JSON.parse((run.metadata as string) ?? 'null');
       const verdict = classifyRunHealth({
         runId: run.id as number,
