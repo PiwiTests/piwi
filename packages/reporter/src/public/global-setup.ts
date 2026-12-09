@@ -219,8 +219,9 @@ async function registerRun(
 ): Promise<void> {
   // The shard from Playwright's --shard=1/3, or the one `piwi run --shard` set
   const shard = resolveShardInfo(config);
-  // The branch `PIWI_BRANCH` or the CI names, without asking git: `/begin` sends the one git knows too.
-  const branch = resolveScmBranch(process.env);
+  // The branch `PIWI_BRANCH` or the CI names, without asking git: `/begin` sends the one git knows too. None with
+  // `collectScmInfo` off, as the run's metadata then holds no `scm`.
+  const branch = opts.collectScmInfo ? resolveScmBranch(process.env) : undefined;
 
   const response = await httpClient.postJSON(
     '/api/test-runs/setup',

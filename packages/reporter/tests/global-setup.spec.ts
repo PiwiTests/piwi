@@ -265,13 +265,17 @@ describe('createGlobalSetup', () => {
   });
 
   describe('the shard identity and the origin in the setup call', () => {
-    async function setupBody(name: string, config: Record<string, unknown>): Promise<Record<string, unknown>> {
+    async function setupBody(
+      name: string,
+      config: Record<string, unknown>,
+      options: Record<string, unknown> = {},
+    ): Promise<Record<string, unknown>> {
       const { server, url, requests } = await startServer((_req, res) =>
         jsonRes(res, 200, { runId: 3, setupToken: 't' }),
       );
       cleanupNames.push(name);
       try {
-        const setupFn = createGlobalSetup({ serverUrl: url, projectName: name });
+        const setupFn = createGlobalSetup({ serverUrl: url, projectName: name, ...options });
         await setupFn({ reporter: [PIWI_REPORTER_ENTRY], ...config });
         return JSON.parse(requests.find((r) => r.url === '/api/test-runs/setup')!.body);
       } finally {
@@ -340,6 +344,12 @@ describe('createGlobalSetup', () => {
       expect((await setupBody('global-setup-branch-override', { shard: null })).metadata).toMatchObject({
         scm: { branch: 'release/2.0' },
       });
+    });
+
+    it('reports no branch with collectScmInfo off', async () => {
+      vi.stubEnv('PIWI_BRANCH', 'release/2.0');
+      const body = await setupBody('global-setup-no-scm', { shard: null }, { collectScmInfo: false });
+      expect(body.metadata).not.toHaveProperty('scm');
     });
 
     it('reports no branch when neither PIWI_BRANCH nor the CI names one', async () => {
