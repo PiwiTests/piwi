@@ -315,9 +315,11 @@ export interface PiwiDashboardOptions {
    * started, before the config's own `globalSetup` (leave it off when that
    * setup is what starts the app) and before it registers the run, the
    * top-level projects the run selects: the ones `--project` names, or every
-   * project but those declared `default: false` (Playwright 1.64+). It cannot
-   * know yet which of them hold a test once the file and grep filters apply,
-   * so it also checks a top-level project the filters leave with no test. On
+   * project but those declared `default: false` (Playwright 1.64+); not one
+   * the command line's file filters, read as Playwright reads them, match no
+   * test file of. It cannot know yet which of them hold a test once the
+   * grep filters or `--last-failed` apply, so it still checks a top-level
+   * project those leave with no test. On
    * Playwright 1.62 and later, a Piwi reporter entry with this option on then
    * checks in its `preprocess` the dependency and teardown projects of the
    * projects that hold a test, before `--shard` and `--last-failed` narrow

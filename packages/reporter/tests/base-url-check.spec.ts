@@ -188,6 +188,28 @@ describe('baseUrlTargets', () => {
     expect(topLevelProjects(config.projects, [...PW, '--no-deps'])).toEqual([setup, cleanup, e2e, api]);
   });
 
+  it('leaves out the projects the file filters leave with no test file, and what only they need', () => {
+    const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
+    const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
+    const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
+    const api = { name: 'api', use: { baseURL: 'https://api.example.test' } };
+    const config = { projects: [setup, cleanup, e2e, api] };
+    // `npx playwright test tests/api/`: no file of setup, cleanup nor e2e matches.
+    const ruledOut = new Set([setup, cleanup, e2e]);
+    expect(baseUrlTargets(config, PW, {}, undefined, false, ruledOut).map((t) => t.url)).toEqual([
+      'https://api.example.test',
+    ]);
+    expect(baseUrlTargets(config, PW, {}, undefined, true, ruledOut).map((t) => t.url)).toEqual([
+      'https://api.example.test',
+    ]);
+    // `npx playwright test tests/e2e/`: e2e runs with its dependency and that one's teardown, whose files match none.
+    const e2eOnly = new Set([setup, cleanup, api]);
+    expect(topLevelProjects(config.projects, PW, undefined, e2eOnly)).toEqual([e2e]);
+    expect(selectedProjects(config.projects, PW, undefined, e2eOnly)).toEqual([setup, cleanup, e2e]);
+    // A filter that matches the setup project's files alone runs it as a top-level project.
+    expect(topLevelProjects(config.projects, PW, undefined, new Set([cleanup, e2e, api]))).toEqual([setup]);
+  });
+
   it('flags a base URL a remote browser reaches from its own network', () => {
     const grid = { wsEndpoint: 'ws://grid.example.test:3000/' };
     const config = {

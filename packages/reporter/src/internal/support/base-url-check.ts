@@ -11,8 +11,10 @@
  *
  * It runs in two stages. The global setup checks first, before the config's
  * own `globalSetup` and before it registers the run, the base URLs of the
- * top-level projects the run selects (`topLevelProjects`): it cannot know yet
- * which of them hold a test once the filters apply, so it checks them all.
+ * top-level projects the run selects (`topLevelProjects`), but those the
+ * command line's file filters leave with no test file for certain
+ * (`projectsFiltersLeaveEmpty`): it cannot know yet which of the others hold a
+ * test once the grep filters apply, so it checks them all.
  * Where Playwright calls the reporter's `preprocess`, the reporter then checks
  * the projects the suite holds that the global setup did not: the dependencies
  * and teardown projects of the projects that hold a test, which Playwright
@@ -25,6 +27,7 @@ import { PIWI_ENV_KEYS, readBool } from '../config/env.js';
 import type { Logger } from './logger.js';
 import { playwrightVersionAtLeast } from './playwright-version.js';
 import { isTestMcpServer, runnerArgv } from './run-mode.js';
+import { projectsFiltersLeaveEmpty } from './file-filter-projects.js';
 
 /** How many times a base URL is tried before it counts as down. */
 export const BASE_URL_CHECK_ATTEMPTS = 3;
@@ -41,6 +44,9 @@ const GATEWAY_ANSWERS: Record<number, string> = {
 
 interface ProjectLike {
   name?: string;
+  testDir?: unknown;
+  testMatch?: unknown;
+  testIgnore?: unknown;
   dependencies?: string[];
   /** The project Playwright runs after the projects that depend on this one. */
   teardown?: string;
@@ -112,12 +118,15 @@ function wildcard(pattern: string, flags = 'i'): RegExp {
  * or, for a named project, by name. Otherwise it is read off the command line:
  * the projects `--project` names (case-insensitive, `*` as a wildcard), or
  * every project when `--project` is absent. With no config to read the
- * runner's command line from, `argv` is this process's.
+ * runner's command line from, `argv` is this process's. A project of `ruledOut`
+ * (`projectsFiltersLeaveEmpty`) is not selected, and brings in none it depends
+ * on.
  */
 export function selectedProjects<T extends ProjectLike>(
   projects: T[],
   argv: string[] = process.argv,
   filtered?: ProjectLike[],
+  ruledOut?: ReadonlySet<ProjectLike>,
 ): T[] {
   let chosen: Set<T>;
   if (Array.isArray(filtered)) {
@@ -125,10 +134,10 @@ export function selectedProjects<T extends ProjectLike>(
     chosen = new Set(projects.filter((p) => filtered.includes(p) || (!!p.name && names.has(p.name))));
   } else {
     const names = cliProjectNames(argv);
-    if (!names || names.length === 0) return projects;
-    const patterns = names.map((name) => wildcard(name));
-    chosen = new Set(projects.filter((p) => patterns.some((re) => re.test(p.name ?? ''))));
+    const patterns = names?.length ? names.map((name) => wildcard(name)) : null;
+    chosen = new Set(projects.filter((p) => !patterns || patterns.some((re) => re.test(p.name ?? ''))));
   }
+  for (const project of ruledOut ?? []) chosen.delete(project as T);
   if (!argv.includes('--no-deps')) {
     const byName = new Map(projects.map((p) => [p.name ?? '', p]));
     const queue = [...chosen];
@@ -156,8 +165,9 @@ export function topLevelProjects<T extends ProjectLike>(
   projects: T[],
   argv: string[] = process.argv,
   filtered?: ProjectLike[],
+  ruledOut?: ReadonlySet<ProjectLike>,
 ): T[] {
-  const selected = selectedProjects(projects, [...argv, '--no-deps'], filtered);
+  const selected = selectedProjects(projects, [...argv, '--no-deps'], filtered, ruledOut);
   if (argv.includes('--no-deps')) return selected;
   const byName = new Map(projects.map((p) => [p.name ?? '', p]));
   const needed = new Set<T>();
@@ -247,7 +257,8 @@ export function suiteProjects<T extends ProjectLike>(suite: { suites: Array<{ pr
  * The distinct base URLs of the top-level projects the run selects (`topLevelProjects`), or with `whole` of the
  * projects it selects with their dependencies and teardown projects (`selectedProjects`), each with the projects that
  * use it. `argv` is the runner's command line (`runnerArgv`). With `ran`, the projects the run runs
- * (`suiteProjects`), those are checked, in the config's order, and nothing is read off the command line.
+ * (`suiteProjects`), those are checked, in the config's order, and nothing is read off the command line. A project of
+ * `ruledOut` (`projectsFiltersLeaveEmpty`) is left out as the run selects them.
  */
 export function baseUrlTargets(
   config: BaseUrlConfig,
@@ -255,14 +266,15 @@ export function baseUrlTargets(
   env: NodeJS.ProcessEnv = process.env,
   ran?: ProjectLike[],
   whole = false,
+  ruledOut?: ReadonlySet<ProjectLike>,
 ): BaseUrlTarget[] {
   const projects: ProjectLike[] = config.projects?.length ? config.projects : [{ name: '', use: config.use }];
   const filtered = config.projects?.length ? config.filteredProjects : undefined;
   const chosen = ran
     ? projects.filter((project) => ran.includes(project))
     : whole
-      ? selectedProjects(projects, argv, filtered)
-      : topLevelProjects(projects, argv, filtered);
+      ? selectedProjects(projects, argv, filtered, ruledOut)
+      : topLevelProjects(projects, argv, filtered, ruledOut);
   const targets = new Map<string, BaseUrlTarget>();
   for (const project of chosen) {
     const url = project.use?.baseURL;
@@ -351,8 +363,9 @@ export function remoteBrowserNote(target: BaseUrlTarget): string | null {
 /**
  * Check every base URL the run's projects use, all at once: those of `projects`
  * when given (`suiteProjects`), else those of the top-level projects the config
- * and the command line select, with their dependency and teardown projects too
- * when `whole`, but the ones `skip` names, checked already.
+ * and the command line select, but those its file filters leave with no test
+ * file (`projectsFiltersLeaveEmpty`), with their dependency and teardown
+ * projects too when `whole`; but the ones `skip` names, checked already.
  * Throws an error naming each one that did not answer, so Playwright stops
  * before any test starts; resolves when there is nothing to check or every one
  * answered.
@@ -367,7 +380,10 @@ export async function checkBaseUrls(
     whole?: boolean;
   } = {},
 ): Promise<BaseUrlTarget[]> {
-  const targets = baseUrlTargets(config, options.argv, options.env, options.projects, options.whole).filter(
+  const argv = options.argv ?? runnerArgv(config);
+  const env = options.env ?? process.env;
+  const ruledOut = options.projects ? undefined : projectsFiltersLeaveEmpty(config.projects ?? [], argv, env);
+  const targets = baseUrlTargets(config, argv, env, options.projects, options.whole, ruledOut).filter(
     (target) => !options.skip?.includes(target.url),
   );
   const reasons = await Promise.all(targets.map((target) => checkBaseUrl(target, options)));

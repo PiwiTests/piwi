@@ -864,7 +864,9 @@ it keeps for the rest of the run: each suite's mode (`testRun.mode`, Playwright 
 
 With `checkBaseUrl`, it then checks the base URLs of the projects the suite holds that the run did not check yet
 (`internal/support/base-url-check.ts`): the global setup, which runs before Playwright loads the tests, checks the
-top-level projects the run selects (`topLevelProjects`), and `preprocess` the dependency and teardown projects
+top-level projects the run selects (`topLevelProjects`), but those the command line's file filters leave with no test
+file for certain (`internal/support/file-filter-projects.ts`, Playwright's own filter readers from `playwright/lib/util`
+over a walk of each `testDir`), and `preprocess` the dependency and teardown projects
 Playwright prepends to the suite for the projects that hold a test. The global setup checks those too where no Piwi
 reporter will (`reporterChecksDependencies`: no Piwi entry with the option on, Playwright's test MCP server, or a
 `config.version` below 1.62). It leaves the base URLs it found answering on `globalThis` (the two are separate
@@ -1167,6 +1169,7 @@ src/
                 commands' dashboard), playwright-spawn (how commands start
                 `playwright test` and package managers),
                 base-url-check (the `checkBaseUrl` check of the global setup and `preprocess`),
+                file-filter-projects (the projects the file filters leave with no test file),
                 reporter-entry (whether a config's reporter entry is Piwi's)
   types/
     wire.ts        EXTERNAL server contract

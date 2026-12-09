@@ -95,8 +95,8 @@ The check has two stages:
 
 - **Piwi's global setup** checks first, before the config's own `globalSetup` (leave the option off when that setup
   starts the app), the top-level projects the run selects: the ones `--project` names, else every project not
-  declared `default: false`. It cannot know yet which projects hold a test once the file and grep filters apply, so
-  it also checks a top-level project the filters leave with no test.
+  declared `default: false`, but one the command line's file filters match no test file of (`tests/api/` leaves
+  out `e2e`). It still checks one the grep filters or `--last-failed` leave with no test.
 - **The reporter**, on Playwright 1.62 and later, then checks the dependency and teardown projects of the projects
   that hold a test: `npx playwright test tests/api/` checks no `setup` project only another project depends on, nor
   its teardown. It runs before `--shard` and `--last-failed` narrow the run, so it checks dependencies other shards,
