@@ -17,7 +17,7 @@ capture modules the dashboard's own tests import (see [Build output](#build-outp
 |---|---|---|
 | `PiwiDashboardReporter` (default + named) | `public/reporter.ts` | the Playwright reporter |
 | `wrapConfig` | `public/config-wrapper.ts` | injects the reporter and the global setup into a Playwright config |
-| `createGlobalSetup` | `public/global-setup.ts` | registers the run before the user's own `globalSetup`, after checking each `baseURL` answers when `checkBaseUrl` is on |
+| `createGlobalSetup` | `public/global-setup.ts` | registers the run before the user's own `globalSetup`, after checking the `baseURL` of each top-level project when `checkBaseUrl` is on |
 | `resolveSelection` | `public/selection.ts` | resolves `PIWI_SELECTION` from an ESM config, returns a grep and stamps the run |
 | `piwiFixtures`, `extendPiwiFixtures` | `internal/capture/capture-fixtures.ts`, re-exported by `index.ts` | the capture fixtures (imported from `@piwitests/reporter`) |
 | `piwiAiFixtures`, `extendPiwiAi` | `internal/ai/ai-fixtures.ts`, re-exported by `index.ts` | the AI-step fixtures (`page.piwiLocator`, `page.piwiRun`), replayed from committed artifacts |
@@ -744,7 +744,9 @@ What the package does to a user's run, process by process.
 - **Each frame is masked before it goes** (`live-mask.ts`): the page's secret fields (`SECRET_FIELD_SELECTOR`) and the
   project's `masks` are read through `internalCall` before and after the frame and painted over with the `jpeg-js` of
   `playwright-core/lib/utilsBundle`, feature-checked. Without it, a frame that shows one does not go, nor does one of
-  a page zoomed in.
+  a page zoomed in, nor a screenshot of another viewport than the reads measured: after `MAX_MISMATCHED_SHOTS` of
+  those since an image last went, the viewers hear that the page's viewport is not the one Playwright set, until an image goes again
+  (`tests/live-mask-viewport.spec.ts`).
 - **Its tests.** `tests/live-view.spec.ts`, `tests/live-view-share.spec.ts` and `tests/live-view-worker.spec.ts` drive
   the stream, who it posts for and when, `tests/live-view-binary.spec.ts` the two frame encodings,
   `tests/live-view-call-log.spec.ts` the call a full view follows, `tests/live-view-layers.spec.ts` its layers,
@@ -859,6 +861,19 @@ Before `onBegin`, Playwright 1.62 and later call the reporter's `preprocess` wit
 it keeps for the rest of the run: each suite's mode (`testRun.mode`, Playwright 1.65 and later), which
 `MetadataCollector.readSuiteModes` keeps by suite, the same objects `onBegin` and `onTestBegin` hand over;
 `getSuiteInfo` and the serial files read it, else `_parallelMode` by the same rule.
+
+With `checkBaseUrl`, it then checks the base URLs of the projects the suite holds that the run did not check yet
+(`internal/support/base-url-check.ts`): the global setup, which runs before Playwright loads the tests, checks the
+top-level projects the run selects (`topLevelProjects`), and `preprocess` the dependency and teardown projects
+Playwright prepends to the suite for the projects that hold a test. The global setup checks those too where no Piwi
+reporter will (`reporterChecksDependencies`: no Piwi entry with the option on, Playwright's test MCP server, or a
+`config.version` below 1.62). It leaves the base URLs it found answering on `globalThis` (the two are separate
+bundles), which the run's first `preprocess` takes and clears (`checkedInRun`), so a later run of a long-lived runner
+reads none; each Piwi entry checks by its own option, adding what it checked to the run's set, so a base URL is probed
+once a run. A base URL that does not answer throws the check's message, which fails the run before any test.
+`onBegin` could not: Playwright neither awaits it nor lets an error thrown there stop the run. As for any run that
+stops before its tests, Playwright then hands `onBegin` an empty root suite as the run ends, and the run is reported
+failed with its run errors.
 
 It changes the run only when asked, with the dashboard's answers, all asked within one 10-second deadline
 (`internal/support/test-run-edits.ts`, never a setup or teardown project, which `TestRun` refuses to change):
@@ -1151,7 +1166,7 @@ src/
                 run-mode, test-paths, reporter-version, connection (the
                 commands' dashboard), playwright-spawn (how commands start
                 `playwright test` and package managers),
-                base-url-check (the `checkBaseUrl` check the global setup runs),
+                base-url-check (the `checkBaseUrl` check of the global setup and `preprocess`),
                 reporter-entry (whether a config's reporter entry is Piwi's)
   types/
     wire.ts        EXTERNAL server contract

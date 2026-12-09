@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { jpegCodec, maskSecretFields, maskedImage } from '../src/internal/capture/live-mask.js';
+import { openPageView, type PageFrame } from '../src/internal/capture/page-view.js';
 
 /**
  * An image taken in a frame's place shows the viewport its two reads measured, at the visual viewport's scale, or does
@@ -85,6 +86,34 @@ describe('an image taken in a frame’s place', () => {
     expect(await withResizedShots(() => maskSecretFields(page, OPTIONS).screen(frame))).toBeNull();
   });
 
+  it('says why none goes once three in a row showed another viewport, until one shows the viewport read', async () => {
+    const mask = maskSecretFields(page, OPTIONS);
+    const frame = await undatedFrame(page);
+    const reason = "The page's viewport is not the one Playwright set: no image of it goes until they agree.";
+    expect(await withResizedShots(() => mask.screen(frame))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(frame))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(frame))).toBe(reason);
+    expect(await withResizedShots(() => mask.screen(frame))).toBe(reason);
+    // The page agrees again: an image goes, and the count starts over.
+    expect(await mask.screen(frame)).toMatchObject({ width: 1280, height: 720 });
+    expect(await withResizedShots(() => mask.screen(frame))).toBeNull();
+  });
+
+  it('starts the count over when a frame its reads bracket goes, with no screenshot taken', async () => {
+    const mask = maskSecretFields(page, OPTIONS);
+    const undated = await undatedFrame(page);
+    const reason = "The page's viewport is not the one Playwright set: no image of it goes until they agree.";
+    for (let i = 0; i < 2; i++) expect(await withResizedShots(() => mask.screen(undated))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(undated))).toBe(reason);
+    // A frame painted just after the last read, which the next read brackets: it goes as it is, though every
+    // screenshot still shows another viewport.
+    const dated = { ...undated, data: await page.screenshot({ type: 'jpeg', scale: 'css' }), at: Date.now() };
+    expect(await withResizedShots(() => mask.screen(dated))).toMatchObject({ width: 1280, height: 720 });
+    expect(await withResizedShots(() => mask.screen(undated))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(undated))).toBeNull();
+    expect(await withResizedShots(() => mask.screen(undated))).toBe(reason);
+  });
+
   it('goes with the field painted over on a mobile page shown zoomed out', async () => {
     const frame = await undatedFrame(zoomedOut);
     expect(frame.width).toBeGreaterThan(zoomedOut.viewportSize()!.width);
@@ -116,4 +145,67 @@ describe('the image of a stopped page', () => {
     }));
     expect(fieldPixels(image!, zoomedOut.viewportSize()!.width / width)).toBe(0);
   });
+});
+
+describe('a live view of a still page whose every screenshot shows another viewport', () => {
+  const REASON = "The page's viewport is not the one Playwright set: no image of it goes until they agree.";
+
+  /**
+   * What a view of a still page sends and refuses within 10 seconds, its screencast painting nothing, as one that sends
+   * a frame only as the page changes: the view takes images of the still page in its place, a few at most. Playwright
+   * holds another viewport as set than the page shows, and clips each screenshot to it; `failing` names the screenshot
+   * calls, from 1, that fail.
+   */
+  async function viewOfStillPage(failing: number[] = []): Promise<{ sent: PageFrame[]; refused: unknown[] }> {
+    const still = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    try {
+      await still.setContent(PAGE);
+      Object.defineProperty(still, 'screencast', {
+        configurable: true,
+        value: { start: async () => ({ dispose: async () => undefined }), stop: async () => undefined },
+      });
+      still.viewportSize = () => resized.viewportSize();
+      let calls = 0;
+      still.screenshot = (async (options) => {
+        if (failing.includes(++calls)) throw new Error('screenshot failed');
+        return resized.screenshot(options);
+      }) as Page['screenshot'];
+      const mask = maskSecretFields(still, OPTIONS);
+      const sent: PageFrame[] = [];
+      const refused: Array<string | undefined> = [];
+      const view = await openPageView(still, {
+        size: () => ({ width: 640, height: 360 }),
+        quality: 50,
+        fps: 4,
+        maxFrameBytes: 384 * 1024,
+        lightQuality: 30,
+        shotMs: 300,
+        busy: () => false,
+        live: () => true,
+        screen: (frame, also) => mask.screen(frame, also),
+        send: (frame) => sent.push(frame),
+        refuse: (why) => refused.push(why),
+        owesReason: () => mask.owesReason,
+      });
+      try {
+        const start = Date.now();
+        while (refused.length === 0 && Date.now() - start < 10_000) await new Promise((r) => setTimeout(r, 50));
+        return { sent, refused };
+      } finally {
+        await view?.close();
+      }
+    } finally {
+      await still.close();
+    }
+  }
+
+  it('tells the viewers why no image goes', async () => {
+    expect(await viewOfStillPage()).toEqual({ sent: [], refused: [REASON] });
+  }, 30_000);
+
+  it('tells them though an image of the still page was dropped for another reason first', async () => {
+    // The first image is the view's own (call 1); the mask's screenshot in its place fails (call 2), and that image
+    // goes nowhere, saying nothing.
+    expect(await viewOfStillPage([2])).toEqual({ sent: [], refused: [REASON] });
+  }, 30_000);
 });

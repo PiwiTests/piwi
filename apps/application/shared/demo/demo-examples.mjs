@@ -755,6 +755,7 @@ export const NO_DEMO_EXAMPLE = {
   'features/assistant': 'It answers in a panel any page opens; the demo’s prepared questions are its examples.',
   'features/watch-a-run': SIMULATED_RUN,
   'features/live-view': SIMULATED_RUN,
+  'features/live-view-availability': SIMULATED_RUN,
   'features/watch-all': SIMULATED_RUN,
   'features/live-view-layers': SIMULATED_RUN,
   'features/live-inspect': SIMULATED_RUN,

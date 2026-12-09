@@ -86,11 +86,26 @@ whatever the policy says, and exits with code `3`, so a pipeline can tell "the e
 ## Stopping a run before it starts
 
 With the reporter option [`checkBaseUrl`](/reference/reporter-options#checkbaseurl), the reporter checks that each
-`baseURL` of the run's projects answers before any worker starts. When one does not (a refused connection, a name
+`baseURL` of the run's projects answers before any test starts. When one does not (a refused connection, a name
 that does not resolve, no answer in 10 seconds, or a `502`, `503` or `504`, on each of three tries), the run stops
-with a message naming it and Playwright's failure exit code. No test runs, so the outage costs no CI time, and no run
-reaches the dashboard. The option is off by default, and the check runs before the config's own `globalSetup`, so
-leave it off when that setup is what starts the app.
+with a message naming it and Playwright's failure exit code. No test runs, so the outage costs no CI time, and the run
+shows on the dashboard as a failed run with that message. The option is off by default.
+
+The check has two stages:
+
+- **Piwi's global setup** checks first, before the config's own `globalSetup` (leave the option off when that setup
+  starts the app), the top-level projects the run selects: the ones `--project` names, else every project not
+  declared `default: false`. It cannot know yet which projects hold a test once the file and grep filters apply, so
+  it also checks a top-level project the filters leave with no test.
+- **The reporter**, on Playwright 1.62 and later, then checks the dependency and teardown projects of the projects
+  that hold a test: `npx playwright test tests/api/` checks no `setup` project only another project depends on, nor
+  its teardown. It runs before `--shard` and `--last-failed` narrow the run, so it checks dependencies other shards,
+  or tests that passed last time, need.
+
+Where the reporter skips the second stage (an older Playwright, command-line reporters without Piwi's, Playwright's
+test MCP server), the global setup checks the dependency and teardown projects too. Without Piwi's global setup, and
+in later runs of a test server that runs it once (the VS Code extension's default), the reporter checks every project
+the run runs, on Playwright 1.62 and later, after the run registers.
 
 The check runs from the machine that runs Playwright. A browser on a grid (`connectOptions`) reaches the app from the
 grid's network instead, unless the `exposeNetwork` rule covers the app's host and port. For such a base URL, the reporter says

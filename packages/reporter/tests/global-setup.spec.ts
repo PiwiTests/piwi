@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { createGlobalSetup } from '../src/public/global-setup.js';
 import { relayRunLog } from '../src/internal/support/run-log.js';
+import { checkedInRun } from '../src/internal/support/base-url-check.js';
 import type * as RunLog from '../src/internal/support/run-log.js';
 import { PiwiDashboardReporter } from '../src/public/reporter.js';
 import {
@@ -632,6 +633,84 @@ describe('createGlobalSetup', () => {
         expect(readSetupInfo('base-url-down')).toBeNull();
         expect(userSetupCalled).toBe(false);
       } finally {
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    }, 20_000);
+
+    /** A config whose setup project's app is down, and whose e2e project, which depends on it, answers at `url`. */
+    function withDownSetup(url: string, down: string, more: Record<string, unknown>) {
+      return {
+        projects: [
+          { name: 'setup', use: { baseURL: down } },
+          { name: 'e2e', dependencies: ['setup'], use: { baseURL: `${url}/` } },
+        ],
+        ...more,
+      };
+    }
+
+    it('checks the top-level projects alone where a Piwi reporter checks their dependencies', async () => {
+      const { server, url, requests } = await startServer((req, res) =>
+        req.url === '/' ? jsonRes(res, 404, {}) : jsonRes(res, 200, { runId: 8, setupToken: 't' }),
+      );
+      cleanupNames.push('base-url-top-level');
+      const down = await closedPortUrl();
+      try {
+        const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'base-url-top-level' });
+        const entry = ['@piwitests/reporter', { checkBaseUrl: true }];
+        await setupFn(withDownSetup(url, down, { version: '1.62.0', reporter: [entry] }));
+        // The setup project's base URL, down, is not probed: the run is registered.
+        expect(requests[0]!.url).toBe('/');
+        expect(requests.map((r) => r.url)).toContain('/api/test-runs/setup');
+        // The run's `preprocess` skips what the global setup checked.
+        expect([...checkedInRun({})]).toEqual([`${url}/`]);
+      } finally {
+        delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    });
+
+    it('checks the dependencies too where no Piwi reporter will', async () => {
+      const { server, url, requests } = await startServer((_req, res) => jsonRes(res, 404, {}));
+      cleanupNames.push('base-url-whole');
+      const down = await closedPortUrl();
+      const stops = `${down} (setup): connect ECONNREFUSED`;
+      try {
+        const on = { serverUrl: url, projectName: 'base-url-whole', checkBaseUrl: true };
+        // A Playwright that never calls `preprocess`.
+        const floor = withDownSetup(url, down, { version: '1.61.0', reporter: [PIWI_REPORTER_ENTRY] });
+        await expect(createGlobalSetup(on)(floor)).rejects.toThrow(stops);
+        // No Piwi reporter among the run's (a `--reporter` override), and a Piwi entry with the check off.
+        const others = withDownSetup(url, down, { version: '1.65.0', reporter: [['list', {}]] });
+        await expect(createGlobalSetup(on)(others)).rejects.toThrow(stops);
+        const off = withDownSetup(url, down, {
+          version: '1.65.0',
+          reporter: [['@piwitests/reporter', { checkBaseUrl: false }]],
+        });
+        await expect(createGlobalSetup({ serverUrl: url, projectName: 'base-url-whole' })(off)).resolves.toBeUndefined();
+        expect(requests.filter((r) => r.url === '/api/test-runs/setup')).toHaveLength(1);
+      } finally {
+        delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
+        await new Promise<void>((r) => server.close(() => r()));
+      }
+    }, 60_000);
+
+    it('checks when any Piwi reporter entry turns the check on, not the first alone', async () => {
+      const { server, url } = await startServer((_req, res) => jsonRes(res, 200, { runId: 9, setupToken: 't' }));
+      cleanupNames.push('base-url-entries');
+      const down = await closedPortUrl();
+      try {
+        const setupFn = createGlobalSetup({ serverUrl: url, projectName: 'base-url-entries' });
+        const config = {
+          version: '1.65.0',
+          reporter: [
+            ['@piwitests/reporter', {}],
+            ['@piwitests/reporter', { checkBaseUrl: true }],
+          ],
+          projects: [{ name: 'e2e', use: { baseURL: down } }],
+        };
+        await expect(setupFn(config)).rejects.toThrow(`${down} (e2e): connect ECONNREFUSED`);
+      } finally {
+        delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
         await new Promise<void>((r) => server.close(() => r()));
       }
     }, 20_000);

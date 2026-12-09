@@ -24,11 +24,11 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  * bundles it: an image is decoded, its boxes filled, scaled down to that size and encoded again. No image goes, and the
  * viewers hear why, while an image shows a masked element and there is no `jpeg-js` to paint with, while the page is
  * zoomed in (its visual viewport smaller than its layout viewport, which an image shows and the boxes are read in),
- * while a locator of the project's is one this Playwright cannot build or this reporter cannot read, and once the
- * boxes could not be read
- * `MAX_FAILED_READS` times in a row. An element the page shows only between two reads, less than a frame's interval,
- * is not seen. The agent's image of a stopped page is painted over the same way, and over the boxes Playwright
- * measures itself too (`maskedImage`).
+ * while a locator of the project's is one this Playwright cannot build or this reporter cannot read, once the
+ * boxes could not be read `MAX_FAILED_READS` times in a row, and once `MAX_MISMATCHED_SHOTS` screenshots since an
+ * image last went showed another viewport than the reads measured, until an image goes again. An element the page
+ * shows only between two reads, less than a frame's interval, is not seen. The agent's image of a stopped page is
+ * painted over the same way, and over the boxes Playwright measures itself too (`maskedImage`).
  */
 
 /** A box of the page's viewport, in CSS pixels. */
@@ -82,6 +82,11 @@ const SAME_WITHIN = 1;
 const FRAME_READ_MS = 1000;
 /** How many reads may fail in a row before the viewers hear that no image goes. */
 const MAX_FAILED_READS = 3;
+/**
+ * How many screenshots since an image last went may show another viewport than the reads measured before the viewers
+ * hear that no image goes. Screenshots dropped for another reason in between neither count nor start it over.
+ */
+export const MAX_MISMATCHED_SHOTS = 3;
 /** The mask's color, in RGB. */
 const MASK_RGB = [96, 96, 96] as const;
 
@@ -91,6 +96,7 @@ const NO_CODEC =
 const UNREAD =
   'The live view cannot read where the secret fields of this page are, so no image of it goes until it can.';
 const ZOOMED = 'This page is zoomed in: no image of it goes until it is not, its secret fields shown larger than read.';
+const OTHER_VIEWPORT = "The page's viewport is not the one Playwright set: no image of it goes until they agree.";
 const UNREADABLE_MASKS =
   'The project masks elements this reporter cannot read: no image goes. Update @piwitests/reporter.';
 
@@ -575,6 +581,11 @@ export interface SecretFieldMask {
   /** Whether an image that shows a masked element went less than `MASKED_SPACING_MS` ago: the next one waits. */
   readonly resting: boolean;
   /**
+   * Whether a screenshot showed another viewport than its reads measured since an image went, fewer times than it takes
+   * to say so (`MAX_MISMATCHED_SHOTS`).
+   */
+  readonly owesReason: boolean;
+  /**
    * The image that may go for `frame`: itself, painted over, a screenshot in its place, none, or why none goes. The
    * boxes `also` names for that image (the pause bar's band), asked once right before the paint, are painted over in
    * the same pass where there is `jpeg-js`; without it, an image that shows no masked element goes without them.
@@ -589,6 +600,8 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
   let maskedAt = -Infinity;
   /** How many reads failed in a row. */
   let failed = 0;
+  /** How many screenshots showed another viewport than their reads measured, since an image was sent. */
+  let mismatched = 0;
 
   const read = async (): Promise<Read | string | null> => {
     const began = Date.now();
@@ -638,9 +651,18 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
     return { ...frame, data };
   };
 
+  /** `result`, an image to send resetting the count of screenshots that showed another viewport. */
+  const sending = (result: PageFrame | string | null): PageFrame | string | null => {
+    if (result && typeof result !== 'string') mismatched = 0;
+    return result;
+  };
+
   return {
     get resting() {
       return Date.now() - maskedAt < MASKED_SPACING_MS;
+    },
+    get owesReason() {
+      return mismatched > 0 && mismatched < MAX_MISMATCHED_SHOTS;
     },
     async screen(frame, also) {
       const before = [...reads].reverse().find((r) => r.ended <= frame.at && r.ended >= frame.at - FRESH_MS) ?? null;
@@ -655,7 +677,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
         showsViewportOf(frame, before) &&
         showsViewportOf(frame, after)
       ) {
-        return shown(frame, after.boxes, (await also?.(frame)) ?? [], size);
+        return sending(shown(frame, after.boxes, (await also?.(frame)) ?? [], size));
       }
       // No read brackets the frame: a screenshot taken between two reads goes in its place.
       if (page.isClosed()) return null;
@@ -677,14 +699,11 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
       if (!sameBoxes(after.boxes, again.boxes)) return null;
       const { width, height } = again.viewport;
       if (!near(width, after.viewport.width) || !near(height, after.viewport.height)) return null;
-      if (!showsViewport(shot, again)) return null;
+      if (!showsViewport(shot, again)) return ++mismatched >= MAX_MISMATCHED_SHOTS ? OTHER_VIEWPORT : null;
       // The screenshot shows the viewport the reads measured, whatever size the frame it stands for named.
       const taken = { data: shot, width, height, at };
-      return shown(
-        taken,
-        again.boxes,
-        (await also?.(taken)) ?? [],
-        fitViewSize({ width, height }, size.width, size.height),
+      return sending(
+        shown(taken, again.boxes, (await also?.(taken)) ?? [], fitViewSize({ width, height }, size.width, size.height)),
       );
     },
   };

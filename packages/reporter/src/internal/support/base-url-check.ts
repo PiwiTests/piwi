@@ -1,17 +1,30 @@
 /**
- * The `checkBaseUrl` check, run by the global setup before any worker starts:
- * every `baseURL` the run's projects use must answer. Any HTTP answer counts,
- * a redirect or a 404 included, except a 502, 503 or 504, which a gateway
- * sends when the app behind it is down. The request goes through Playwright's
- * own request context with the project's `ignoreHTTPSErrors` and `proxy`, so
- * it reaches the app the way the tests do, from this machine's network. A
- * project whose browser runs on another machine (`connectOptions`) reaches a
- * base URL from that machine's network unless its `exposeNetwork` rule covers
- * the URL's host; the check's messages say so for such a base URL.
+ * The `checkBaseUrl` check: every `baseURL` the run's projects use must
+ * answer before any test starts. Any HTTP answer counts, a redirect or a 404
+ * included, except a 502, 503 or 504, which a gateway sends when the app
+ * behind it is down. The request goes through Playwright's own request context
+ * with the project's `ignoreHTTPSErrors` and `proxy`, so it reaches the app the
+ * way the tests do, from this machine's network. A project whose browser runs
+ * on another machine (`connectOptions`) reaches a base URL from that machine's
+ * network unless its `exposeNetwork` rule covers the URL's host; the check's
+ * messages say so for such a base URL.
+ *
+ * It runs in two stages. The global setup checks first, before the config's
+ * own `globalSetup` and before it registers the run, the base URLs of the
+ * top-level projects the run selects (`topLevelProjects`): it cannot know yet
+ * which of them hold a test once the filters apply, so it checks them all.
+ * Where Playwright calls the reporter's `preprocess`, the reporter then checks
+ * the projects the suite holds that the global setup did not: the dependencies
+ * and teardown projects of the projects that hold a test, which Playwright
+ * runs (`dependencyCheck`). Without Piwi's global setup, `preprocess` checks
+ * every project the suite holds.
  */
 import * as net from 'node:net';
 import { errorMessage } from './errors.js';
-import { runnerArgv } from './run-mode.js';
+import { PIWI_ENV_KEYS, readBool } from '../config/env.js';
+import type { Logger } from './logger.js';
+import { playwrightVersionAtLeast } from './playwright-version.js';
+import { isTestMcpServer, runnerArgv } from './run-mode.js';
 
 /** How many times a base URL is tried before it counts as down. */
 export const BASE_URL_CHECK_ATTEMPTS = 3;
@@ -133,6 +146,35 @@ export function selectedProjects<T extends ProjectLike>(
   return projects.filter((p) => chosen.has(p));
 }
 
+/**
+ * The top-level projects the run selects: the selected projects (`selectedProjects` without its closure) but those a
+ * selected project depends on, or runs as its teardown, at any depth, which Playwright runs only when a project that
+ * needs them holds a test. With `--no-deps`, Playwright runs no dependency and no teardown: every selected project is
+ * top-level.
+ */
+export function topLevelProjects<T extends ProjectLike>(
+  projects: T[],
+  argv: string[] = process.argv,
+  filtered?: ProjectLike[],
+): T[] {
+  const selected = selectedProjects(projects, [...argv, '--no-deps'], filtered);
+  if (argv.includes('--no-deps')) return selected;
+  const byName = new Map(projects.map((p) => [p.name ?? '', p]));
+  const needed = new Set<T>();
+  const queue = [...selected];
+  while (queue.length > 0) {
+    const next = queue.shift()!;
+    for (const dep of [...(next.dependencies ?? []), ...(next.teardown ? [next.teardown] : [])]) {
+      const project = byName.get(dep);
+      if (project && !needed.has(project)) {
+        needed.add(project);
+        queue.push(project);
+      }
+    }
+  }
+  return selected.filter((p) => !needed.has(p));
+}
+
 function asProxy(value: unknown): Proxy | undefined {
   const proxy = value as Proxy | undefined;
   return proxy && typeof proxy === 'object' && typeof proxy.server === 'string' ? proxy : undefined;
@@ -189,18 +231,40 @@ function reachedRemotely(use: ProjectLike['use'], url: string, env: NodeJS.Proce
 }
 
 /**
- * The distinct base URLs of the projects the run selects, each with the projects that use it. `argv` is the runner's
- * command line (`runnerArgv`).
+ * The projects of a suite Playwright hands a reporter, once each: the projects the run runs, when it is the suite of
+ * `preprocess`, which holds each project with a test after the filters and their dependencies and teardown projects.
+ */
+export function suiteProjects<T extends ProjectLike>(suite: { suites: Array<{ project(): T | undefined }> }): T[] {
+  const projects: T[] = [];
+  for (const child of suite.suites) {
+    const project = child.project();
+    if (project && !projects.includes(project)) projects.push(project);
+  }
+  return projects;
+}
+
+/**
+ * The distinct base URLs of the top-level projects the run selects (`topLevelProjects`), or with `whole` of the
+ * projects it selects with their dependencies and teardown projects (`selectedProjects`), each with the projects that
+ * use it. `argv` is the runner's command line (`runnerArgv`). With `ran`, the projects the run runs
+ * (`suiteProjects`), those are checked, in the config's order, and nothing is read off the command line.
  */
 export function baseUrlTargets(
   config: BaseUrlConfig,
   argv: string[] = runnerArgv(config),
   env: NodeJS.ProcessEnv = process.env,
+  ran?: ProjectLike[],
+  whole = false,
 ): BaseUrlTarget[] {
   const projects: ProjectLike[] = config.projects?.length ? config.projects : [{ name: '', use: config.use }];
   const filtered = config.projects?.length ? config.filteredProjects : undefined;
+  const chosen = ran
+    ? projects.filter((project) => ran.includes(project))
+    : whole
+      ? selectedProjects(projects, argv, filtered)
+      : topLevelProjects(projects, argv, filtered);
   const targets = new Map<string, BaseUrlTarget>();
-  for (const project of selectedProjects(projects, argv, filtered)) {
+  for (const project of chosen) {
     const url = project.use?.baseURL;
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
     const remoteBrowser = reachedRemotely(project.use, url, env);
@@ -285,15 +349,27 @@ export function remoteBrowserNote(target: BaseUrlTarget): string | null {
 }
 
 /**
- * Check every base URL the run's projects use, all at once. Throws an error
- * naming each one that did not answer, so Playwright stops before any worker
- * starts; resolves when there is nothing to check or every one answered.
+ * Check every base URL the run's projects use, all at once: those of `projects`
+ * when given (`suiteProjects`), else those of the top-level projects the config
+ * and the command line select, with their dependency and teardown projects too
+ * when `whole`, but the ones `skip` names, checked already.
+ * Throws an error naming each one that did not answer, so Playwright stops
+ * before any test starts; resolves when there is nothing to check or every one
+ * answered.
  */
 export async function checkBaseUrls(
   config: BaseUrlConfig,
-  options: BaseUrlCheckOptions & { argv?: string[]; env?: NodeJS.ProcessEnv } = {},
+  options: BaseUrlCheckOptions & {
+    argv?: string[];
+    env?: NodeJS.ProcessEnv;
+    projects?: ProjectLike[];
+    skip?: readonly string[];
+    whole?: boolean;
+  } = {},
 ): Promise<BaseUrlTarget[]> {
-  const targets = baseUrlTargets(config, options.argv, options.env);
+  const targets = baseUrlTargets(config, options.argv, options.env, options.projects, options.whole).filter(
+    (target) => !options.skip?.includes(target.url),
+  );
   const reasons = await Promise.all(targets.map((target) => checkBaseUrl(target, options)));
   const down = targets.flatMap((target, i) => (reasons[i] ? [{ target, reason: reasons[i]! }] : []));
   if (down.length === 0) return targets;
@@ -311,4 +387,79 @@ export async function checkBaseUrls(
   // Playwright prints the stack of a failed global setup; the message says everything.
   error.stack = message;
   throw error;
+}
+
+/** Say each base URL that answered: a line of the run's output for one a remote browser reaches from its own network. */
+export function sayAnswered(checked: BaseUrlTarget[], logger: Logger): void {
+  for (const target of checked) {
+    const note = remoteBrowserNote(target);
+    if (note) {
+      logger.info(
+        `Base URL answered: ${target.url}. ${note} A navigation failure from that browser can mean its machine cannot reach the app, not that the app is down.`,
+      );
+    } else {
+      logger.debug(`Base URL answered: ${target.url}`);
+    }
+  }
+}
+
+/** The first Playwright that calls a reporter's `preprocess`. */
+const PREPROCESS_SINCE = '1.62';
+
+/**
+ * Whether a Piwi reporter entry's options turn the check on, as the reporter reads them: the option, else
+ * `PIWI_CHECK_BASE_URL`.
+ */
+export function checkBaseUrlOn(raw: { checkBaseUrl?: unknown }, env: NodeJS.ProcessEnv = process.env): boolean {
+  if (raw.checkBaseUrl !== undefined) return raw.checkBaseUrl === true;
+  return readBool(env[PIWI_ENV_KEYS.checkBaseUrl]) === true;
+}
+
+/**
+ * Whether a Piwi reporter's `preprocess` checks the dependency and teardown projects of the run: one of the run's Piwi
+ * reporter entries turns the check on (`entries`, each entry's own options), Playwright builds the config's reporters
+ * (never in its test MCP server) and calls `preprocess` (Playwright 1.62 and later, read off `config.version`, the one
+ * sign a global setup has). Otherwise the global setup checks them itself.
+ */
+export function reporterChecksDependencies(
+  config: BaseUrlConfig & { version?: string },
+  entries: Array<{ checkBaseUrl?: unknown }>,
+  argv: string[] = runnerArgv(config),
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return (
+    entries.some((entry) => checkBaseUrlOn(entry, env)) &&
+    !isTestMcpServer(argv) &&
+    playwrightVersionAtLeast(config.version, PREPROCESS_SINCE)
+  );
+}
+
+/** The global setup and the reporter are two bundles in one process: what the global setup checked waits here. */
+const PENDING = Symbol.for('piwi.baseUrlCheck.pending');
+/** The base URLs each run checked, by its suite. */
+const RUNS = Symbol.for('piwi.baseUrlCheck.runs');
+
+type Store = Record<symbol, unknown>;
+
+/** Keep the base URLs Piwi's global setup found answering, for the next run's `preprocess` (`checkedInRun`). */
+export function recordTopLevelCheck(checked: readonly string[]): void {
+  (globalThis as Store)[PENDING] = [...checked];
+}
+
+/**
+ * The base URLs checked in the run whose suite `preprocess` was handed, which every Piwi reporter entry of the run
+ * shares and adds to, so each is probed once a run. The run's first `preprocess` takes what the global setup recorded
+ * and clears it: a later run of a long-lived runner (watch mode, a test server) starts from none.
+ */
+export function checkedInRun(suite: object): Set<string> {
+  const store = globalThis as Store;
+  const runs = (store[RUNS] ??= new WeakMap<object, Set<string>>()) as WeakMap<object, Set<string>>;
+  let checked = runs.get(suite);
+  if (!checked) {
+    const pending = store[PENDING];
+    delete store[PENDING];
+    checked = new Set(Array.isArray(pending) ? (pending as string[]) : []);
+    runs.set(suite, checked);
+  }
+  return checked;
 }

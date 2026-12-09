@@ -102,7 +102,10 @@ function resolveSetupModule(): string {
  * which registers the run on the server. Piwi's module is chained first so the
  * run registers before the user's own setup, appearing as "initializing" on the
  * dashboard while that setup runs; the original setup path(s) are preserved and
- * executed after it.
+ * executed after it. With `checkBaseUrl`, the module checks the base URLs of
+ * the top-level projects first (and of their dependency and teardown projects
+ * where no Piwi reporter checks those) and registers the run only once they
+ * answered.
  *
  * Playwright options required in `globalSetup` are forwarded via `PIWI_*`
  * environment variables (see `applyOptionsToEnv` in `internal/config/env.ts`

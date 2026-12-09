@@ -460,6 +460,7 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
     busy: () => shown.mask.resting || sinks().every((sink) => sink.busy()),
     live,
     screen: (frame, also) => shown.mask.screen(frame, also),
+    owesReason: () => shown.mask.owesReason,
     send: (frame) => {
       if (!live()) return;
       const framed: LaneFrame = { ...frame, test: test?.id ?? null, stop: stop?.id ?? null };

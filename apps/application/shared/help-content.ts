@@ -631,7 +631,7 @@ export const HELP_TOPICS = {
       '- **Worker connection** — waiting can mean startup, reconnection or missing fixtures. Once available, choose **Watch** beside a running test. Images go only to viewers; the view is read-only.',
       '- **Local runs** — the developer chooses **Share live** before anyone can watch on the team instance.',
     ].join('\n'),
-    doc: 'features/live-view#check-availability',
+    doc: 'features/live-view-availability',
   },
   'run.live-view-demo': {
     title: 'Simulated run results',
