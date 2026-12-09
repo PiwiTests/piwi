@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { installPickerOverlay, type PickerOverlayArg } from '../../src/overlay-element.js';
+import { installPickerOverlay, removePickerOverlay, type PickerOverlayArg } from '../../src/overlay-element.js';
 import { probeElementAttrs } from '../../src/probe.js';
 
 const FIXTURE = `<!doctype html><html><body>
@@ -339,5 +339,20 @@ test.describe('installPickerOverlay — shadow roots', () => {
     await page.hover('#sealed');
     await page.click('#sealed');
     expect(await pickedId(page)).toBe('sealed');
+  });
+
+  test('removePickerOverlay takes it out of a modal dialog in a shadow root, its teardown lost', async ({ page }) => {
+    await page.setContent(`<!doctype html><x-modal id="m"></x-modal><script>
+      const root = document.getElementById('m').attachShadow({ mode: 'open' });
+      root.innerHTML = '<dialog id="d"><button>Close</button></dialog>';
+      root.getElementById('d').showModal();
+    </script>`);
+    await install(page, { transport: 'global', failing: null });
+    expect(await page.locator('#__piwi_picker_banner').evaluate((el) => el.parentElement!.id)).toBe('d');
+    await page.evaluate(() => {
+      (globalThis as any).__piwiPickCleanup = undefined;
+    });
+    await page.evaluate(removePickerOverlay);
+    await expect(page.locator('[id^="__piwi_picker_"]')).toHaveCount(0);
   });
 });

@@ -672,7 +672,12 @@ export function removePickerOverlay(): void {
   }
   const doc = g.document;
   if (!doc) return;
-  for (const id of ['__piwi_picker_highlight', '__piwi_picker_label', '__piwi_picker_banner']) {
-    doc.getElementById(id)?.remove();
-  }
+  // In the document and in its open shadow roots: the overlay goes into a modal dialog a web component holds.
+  const remove = (root: any) => {
+    for (const id of ['__piwi_picker_highlight', '__piwi_picker_label', '__piwi_picker_banner']) {
+      root.getElementById(id)?.remove();
+    }
+    for (const el of Array.from(root.querySelectorAll('*') as ArrayLike<any>)) if (el.shadowRoot) remove(el.shadowRoot);
+  };
+  remove(doc);
 }
