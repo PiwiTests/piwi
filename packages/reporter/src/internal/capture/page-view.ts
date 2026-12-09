@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { FrameAcks, LatestPacer, isViewSize } from '@piwitests/core/run-view';
-import { barHiddenShots, jpegCodec, jpegSize, thumbnailOf, within } from './live-mask.js';
+import { MAX_MISMATCHED_SHOTS, barHiddenShots, jpegCodec, jpegSize, thumbnailOf, within } from './live-mask.js';
 import { pageImage } from './page-images.js';
 import { callMethod, internalCall } from './quiet-capture.js';
 
@@ -44,8 +44,11 @@ const BAR_READ_MS = 1000;
 const UNDATED_MS = 1000;
 /** How long a view waits for its screencast's first frame before an image of the page goes in its place. */
 const FIRST_FRAME_MS = 500;
-/** The most images of a still page a view tries, since a frame last went or the page painted anew. */
-const STILL_SHOTS = 3;
+/**
+ * The most images of a still page a view tries, since a frame last went or the page painted anew: never fewer than the
+ * mask takes to say why none goes when each shows another viewport than its reads measured.
+ */
+const STILL_SHOTS = Math.max(3, MAX_MISMATCHED_SHOTS);
 
 type Started = { dispose?: () => Promise<unknown> } | undefined;
 type Screencast = {

@@ -31,23 +31,10 @@ setup. A CI job is told by its provider's variable (`GITHUB_ACTIONS`, `GITLAB_CI
 
 A spec file that imports `test` from `@playwright/test` instead of your [capture fixtures](/guide/capture-fixtures)
 has no view: the log names the first one. A CI run without a view logs why instead, for a reason
-[Check availability](#check-availability) lists, with the error the instance answered.
+[Live view availability](./live-view-availability) lists, with the error the instance answered.
 
 Turning it off ends every view at once. Turned on again, a run that had a view and still runs gets it back within a
 minute.
-
-## Check availability
-
-A running run's **Tests** tab says **Live view available**, or what is missing, its help giving the step:
-
-| It says | Why, and what to do |
-|---|---|
-| **Live view off** | A Project admin turns it on for the next runs, from its help. |
-| **Live view unavailable** | The run has no key: it started before the setting was on, without `wrapConfig`'s global setup, while the instance did not answer that setup, or with `streaming` off. Start a new run. |
-| **Live view waiting** | No worker is connected yet: they are starting. |
-| **No worker connected** | Tests run without one: the specs import `test` from `@playwright/test`, not the [capture fixtures](/guide/capture-fixtures). |
-| **Not shared live** | The run is on a developer's machine: they [share it](./share-live). |
-| **Watch** says nothing has come for 35 seconds | A reverse proxy buffers the live view's streams: turn its buffering off ([Reverse proxy](/operate/deployment#reverse-proxy-https)). |
 
 ## Watch a worker
 
@@ -96,7 +83,8 @@ lane's worker left, as the live view turns off, or as you close it. A view that 
 **Masked in the worker**, with `@piwitests/reporter` 0.64.0 or later (an older one masks nothing): before an image
 leaves it, the worker paints over password fields, fields whose `autocomplete` asks for a one-time code or a card's
 number or code, and the project's **Masked elements** (Playwright locators). While one shows, two images a second go at
-most. A zoomed-in page sends no image. A secret in the page's own text still shows; the caption and the log hide
+most. A zoomed-in page sends no image, nor does a page whose viewport is not the one Playwright set: the view
+says why until they agree. A secret in the page's own text still shows; the caption and the log hide
 credentials and typed text. The workers reach the dashboard with a key
 the run got as it registered: it opens this run's live view and nothing else, ends with the run, and is never in the
 environment of the tests, their hooks or their fixtures. The dashboard keeps the key's SHA-256 digest with the run,
@@ -118,6 +106,7 @@ never the key, so a dashboard that restarts takes it back from the workers while
 
 - [Page events, text and filmstrip](./live-view-layers): what the page and its requests said, beside the image
 - [Watch all workers](./watch-all): every worker's page at once, and following what needs attention
+- [Live view availability](./live-view-availability): why a running run has no **Watch**
 - [Hold a failing CI test](./hold-ci-failure): a CI failure waits while someone who may control the run watches it
 - [Pause a CI test](./pause-ci-test): pause, resume and end a CI test you watch
 - [Stuck tests](./stuck-tests): a test past its usual time

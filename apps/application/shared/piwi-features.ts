@@ -314,6 +314,15 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/live-view',
       },
       {
+        title: 'Live view availability',
+        summary:
+          'Why a running CI or shared run has no Watch, as its Tests tab says: the live view off, a run without a key, no worker connected yet, a run not shared live, or a reverse proxy that buffers the streams.',
+        needs: ['fixtures'],
+        where: 'Test run → Tests',
+        doc: 'features/live-view-availability',
+        parent: 'Live view of a run',
+      },
+      {
         title: 'Watch all workers',
         summary:
           'Every worker of a running CI or shared run as a tile on its run page, an image a second each; a click shows one in full, and Follow what needs attention moves to the worker whose test failed, got stuck or stopped, saying why.',

@@ -26,10 +26,8 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  * zoomed in (its visual viewport smaller than its layout viewport, which an image shows and the boxes are read in),
  * while a locator of the project's is one this Playwright cannot build or this reporter cannot read, once the
  * boxes could not be read `MAX_FAILED_READS` times in a row, and once `MAX_MISMATCHED_SHOTS` screenshots in a row,
- * with no image sent between them, showed another viewport than the reads measured (the page kept the viewport
- * Playwright set before, as a screenshot that overlapped a `setViewportSize` puts back, while Playwright clips each
- * screenshot to the one it holds as set), until an image goes again. An element the page shows only between two reads, less than a frame's interval,
- * is not seen. The agent's image of a stopped page is painted over the same way, and over the boxes Playwright
+ * with no image sent between them, showed another viewport than the reads measured, until an image goes again. An
+ * element the page shows only between two reads, less than a frame's interval, is not seen. The agent's image of a stopped page is painted over the same way, and over the boxes Playwright
  * measures itself too (`maskedImage`).
  */
 
@@ -88,7 +86,7 @@ const MAX_FAILED_READS = 3;
  * How many screenshots in a row may show another viewport than the reads measured, no image sent between them, before
  * the viewers hear that no image goes.
  */
-const MAX_MISMATCHED_SHOTS = 3;
+export const MAX_MISMATCHED_SHOTS = 3;
 /** The mask's color, in RGB. */
 const MASK_RGB = [96, 96, 96] as const;
 
