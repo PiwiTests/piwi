@@ -285,6 +285,32 @@ describe('the connect and pattern requests', () => {
     expect(await refused()).toBe(t('common_instanceStatus', { status: 403 }));
   });
 
+  test('the reads of bug reports tell what they read gone from an instance without bug reports, and a 400 by its status', async () => {
+    const reads = [
+      { read: () => fetchBugReports(settings, 1), gone: t('common_projectGone') },
+      { read: () => fetchBugReportSteps(settings, 7), gone: t('common_bugReportGone') },
+    ];
+    for (const { read, gone } of reads) {
+      const answer = async (status: number, body?: unknown) => {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => respond(status, body)),
+        );
+        return read().catch((error: Error) => error.message);
+      };
+      // The dashboard's own 404 names its code; a route an older instance does not have answers without one.
+      expect(
+        await answer(404, { statusCode: 404, message: 'Bug report not found', data: { errorCode: 'NOT_FOUND' } }),
+      ).toBe(gone);
+      expect(await answer(404, { statusCode: 404, statusMessage: 'Page not found: /api/bug-reports/7' })).toBe(
+        t('common_bugReportsUnsupported'),
+      );
+      expect(
+        await answer(400, { statusCode: 400, message: 'Invalid bug report ID', data: { errorCode: 'BAD_REQUEST' } }),
+      ).toBe(t('common_instanceStatus', { status: 400 }));
+    }
+  });
+
   test('the reads of bug reports say a 403 by its code: the key refused, a role that cannot read, or its status', async () => {
     const reads = {
       list: () => fetchBugReports(settings, 1),

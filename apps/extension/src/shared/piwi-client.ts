@@ -12,7 +12,14 @@ import type { EditorPairing, EditorSendPayload } from '@piwitests/core/editor-se
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { LIVE_STREAM_TYPE } from '@piwitests/core/live-view';
-import { APP_KEY_ONLY_CODE, notRunning, QUOTA_FILES_CODE, READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
+import {
+  APP_KEY_ONLY_CODE,
+  NOT_FOUND_CODE,
+  notRunning,
+  QUOTA_FILES_CODE,
+  READ_ONLY_CODE,
+  refusalCode,
+} from '@piwitests/core/refusal';
 import { liveUrlOf, parseLiveAnswer, type LiveHub } from '@piwitests/core/run-hub';
 import {
   getInstanceApiKey,
@@ -677,15 +684,39 @@ async function refusedConnectAsReadOnly(res: Response): Promise<boolean> {
 }
 
 /**
- * Why the instance answered a request the way it did, as a sentence to show. `missing` says a permission the account
- * lacks: sending to the project, unless the request reads.
+ * The sentence for a refusal every request words alike: one the instance names, the key rejected, or `missing`, a
+ * permission the account lacks. Null for any other answer.
  */
-async function refusal(res: Response, missing: string = t('common_sendForbidden')): Promise<string> {
+async function sharedRefusal(res: Response, missing: string): Promise<string | null> {
   const named = await namedRefusal(res);
   if (named) return named;
   if (res.status === 401) return t('common_apiKeyRejected');
-  const denied = await forbidden(res, missing);
-  if (denied) return denied;
+  return forbidden(res, missing);
+}
+
+/**
+ * Why the instance refused a read of bug reports, as a sentence to show: `gone` for its own 404 (what the read names is
+ * not there), and an instance without bug reports for a 404 of a route it does not have.
+ */
+async function readRefusal(res: Response, gone: string): Promise<string> {
+  const shared = await sharedRefusal(res, t('common_readForbidden'));
+  if (shared) return shared;
+  if (res.status === 404) {
+    const code = refusalCode(
+      await res
+        .clone()
+        .text()
+        .catch(() => ''),
+    );
+    return code === NOT_FOUND_CODE ? gone : t('common_bugReportsUnsupported');
+  }
+  return t('common_instanceStatus', { status: res.status });
+}
+
+/** Why the instance refused a send, as a sentence to show. */
+async function refusal(res: Response): Promise<string> {
+  const shared = await sharedRefusal(res, t('common_sendForbidden'));
+  if (shared) return shared;
   if (res.status === 404) return t('common_bugReportsUnsupported');
   if (res.status === 413) return t('common_sendTooLarge');
   if (res.status === 400) {
@@ -801,7 +832,7 @@ export async function fetchBugReports(settings: ConnectionSettings, projectId: n
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await refusal(res, t('common_readForbidden')));
+  if (!res.ok) throw new Error(await readRefusal(res, t('common_projectGone')));
   return listItems<BugReportSummary>(await instanceJson(res)).filter(
     (r) => typeof r?.id === 'number' && r.status !== 'closed' && r.status !== 'dismissed',
   );
@@ -822,7 +853,7 @@ export async function fetchBugReportSteps(
   } catch {
     throw new Error(t('common_instanceUnreachable'));
   }
-  if (!res.ok) throw new Error(await refusal(res, t('common_readForbidden')));
+  if (!res.ok) throw new Error(await readRefusal(res, t('common_bugReportGone')));
   const body = ((await instanceJson(res)) ?? {}) as { title?: unknown; steps?: unknown; projectId?: unknown };
   return {
     steps: { ...(body.steps as object), title: typeof body.title === 'string' ? body.title : null },

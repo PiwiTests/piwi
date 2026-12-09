@@ -19,6 +19,12 @@ export const QUOTA_RUNS_CODE = 'STORAGE_QUOTA_EXCEEDED';
 export const APP_KEY_ONLY_CODE = 'APP_KEY_ONLY';
 
 /**
+ * The code of the dashboard's own 404: what a route names (a project, a bug report) is not there. A route the dashboard
+ * does not have answers a 404 without it.
+ */
+export const NOT_FOUND_CODE = 'NOT_FOUND';
+
+/**
  * The code a page in front of a dashboard answers with (503, in a refusal's body) while no dashboard answers behind it:
  * one that is starting, or that whoever runs it stopped. The dashboard never sends it; a proxy's maintenance page may.
  */

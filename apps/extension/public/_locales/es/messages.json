@@ -157,6 +157,12 @@
   "common_readForbidden": {
     "message": "tu cuenta no tiene acceso a los informes de bug de este proyecto."
   },
+  "common_bugReportGone": {
+    "message": "el informe de bug ya no está en la instancia."
+  },
+  "common_projectGone": {
+    "message": "el proyecto ya no está en la instancia."
+  },
   "common_sendTooLarge": {
     "message": "el informe es demasiado grande para la instancia. Quita una captura y vuelve a intentarlo."
   },

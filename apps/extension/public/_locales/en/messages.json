@@ -183,6 +183,14 @@
     "message": "your account has no access to the bug reports of this project.",
     "description": "Background: the instance refused to list or open a project's bug reports because the account may not read them. Shown after replay_fromPiwiFailed's colon, so it starts lower-case."
   },
+  "common_bugReportGone": {
+    "message": "the bug report is no longer on the instance.",
+    "description": "Background: the instance answered that the bug report Replay asked for is not there (deleted after the list showed it, or its project deleted). Shown after replay_fromPiwiFailed's colon, so it starts lower-case."
+  },
+  "common_projectGone": {
+    "message": "the project is no longer on the instance.",
+    "description": "Background: the instance answered that the project whose bug reports Replay lists is not there. Shown after replay_fromPiwiFailed's colon, so it starts lower-case."
+  },
   "common_sendTooLarge": {
     "message": "the report is too large for the instance. Leave out a screenshot and try again.",
     "description": "Background: the instance refused a bug report as too large."

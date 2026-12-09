@@ -157,6 +157,12 @@
   "common_readForbidden": {
     "message": "sua conta não tem acesso aos relatórios de bug deste projeto."
   },
+  "common_bugReportGone": {
+    "message": "o relatório de bug não está mais na instância."
+  },
+  "common_projectGone": {
+    "message": "o projeto não está mais na instância."
+  },
   "common_sendTooLarge": {
     "message": "o relatório é grande demais para a instância. Retire uma captura e tente de novo."
   },
