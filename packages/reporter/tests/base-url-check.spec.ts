@@ -4,11 +4,12 @@ import {
   baseUrlTargets,
   checkBaseUrl,
   checkBaseUrls,
+  checkedInRun,
   cliProjectNames,
-  dependencyCheck,
   exposeNetworkCovers,
   recordTopLevelCheck,
   remoteBrowserNote,
+  reporterChecksDependencies,
   selectedProjects,
   suiteProjects,
   topLevelProjects,
@@ -371,29 +372,54 @@ describe('checkBaseUrls', () => {
 
 describe('the check of the dependency and teardown projects', () => {
   afterEach(() => {
-    delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck')];
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
   });
 
-  it('follows the global setup’s decision and skips what it checked, once a suite', () => {
-    recordTopLevelCheck(true, ['https://api.example.test']);
+  it('shares what a run checked between its Piwi entries, and gives a later run none of it', () => {
+    recordTopLevelCheck(['https://api.example.test']);
     const suite = {};
-    expect(dependencyCheck(suite, false)).toEqual({ skip: ['https://api.example.test'] });
-    // A second Piwi reporter entry checks that suite no more.
-    expect(dependencyCheck(suite, true)).toBeNull();
-    expect(dependencyCheck({}, false)).toEqual({ skip: ['https://api.example.test'] });
-
-    recordTopLevelCheck(false, []);
-    expect(dependencyCheck({}, true)).toBeNull();
+    const checked = checkedInRun(suite);
+    expect([...checked]).toEqual(['https://api.example.test']);
+    checked.add('https://seed.example.test');
+    // A second Piwi reporter entry of the run sees what the first checked.
+    expect(checkedInRun(suite)).toBe(checked);
+    // A later run of a long-lived runner starts from none: the first run took the global setup's record.
+    expect([...checkedInRun({})]).toEqual([]);
   });
 
-  it('follows the first entry’s option without Piwi’s global setup, skipping nothing', () => {
-    const suite = {};
-    expect(dependencyCheck(suite, true)).toEqual({ skip: [] });
-    expect(dependencyCheck(suite, false)).toBeNull();
-    expect(dependencyCheck({}, false)).toEqual({ skip: [] });
+  it('is the reporter’s when a Piwi entry turns the check on, Playwright calls preprocess and builds the reporters', () => {
+    const config = { version: '1.62.0' };
+    expect(reporterChecksDependencies(config, [{ checkBaseUrl: true }], PW, {})).toBe(true);
+    expect(reporterChecksDependencies(config, [{}, { checkBaseUrl: true }], PW, {})).toBe(true);
+    expect(reporterChecksDependencies(config, [{}], PW, { PIWI_CHECK_BASE_URL: 'true' })).toBe(true);
+    // Every entry off, none, a Playwright that never calls preprocess, and the test MCP server, which builds none.
+    expect(reporterChecksDependencies(config, [{ checkBaseUrl: false }], PW, { PIWI_CHECK_BASE_URL: 'true' })).toBe(
+      false,
+    );
+    expect(reporterChecksDependencies(config, [], PW, {})).toBe(false);
+    expect(reporterChecksDependencies({ version: '1.61.1' }, [{ checkBaseUrl: true }], PW, {})).toBe(false);
+    const mcp = ['node', '/app/node_modules/.bin/playwright', 'run-test-mcp-server'];
+    expect(reporterChecksDependencies(config, [{ checkBaseUrl: true }], mcp, {})).toBe(false);
   });
 
-  it('skips the base URLs the global setup checked', async () => {
+  it('checks the whole selection, dependencies and teardown projects included, when asked', async () => {
+    const probe = scripted({ status: 200 });
+    const projects = [
+      { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } },
+      { name: 'cleanup', use: { baseURL: 'http://admin:9000' } },
+      { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } },
+    ];
+    const top = await checkBaseUrls({ projects }, { argv: PW, probe });
+    expect(top.map((t) => t.url)).toEqual(['https://staging.example.test']);
+    const whole = await checkBaseUrls({ projects }, { argv: PW, probe, whole: true });
+    expect(whole.map((t) => t.url)).toEqual([
+      'https://seed.example.test',
+      'http://admin:9000',
+      'https://staging.example.test',
+    ]);
+  });
+
+  it('skips the base URLs the run checked', async () => {
     const probe = scripted({ status: 200 });
     const projects = [
       { name: 'setup', use: { baseURL: 'https://seed.example.test' } },

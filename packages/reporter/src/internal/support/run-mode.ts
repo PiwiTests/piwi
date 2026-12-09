@@ -82,3 +82,14 @@ export function isListMode(argv: string[] = process.argv): boolean {
 export function isMergeReports(argv: readonly string[] = process.argv): boolean {
   return argv.slice(2).find((arg) => !arg.startsWith('-')) === 'merge-reports';
 }
+
+/**
+ * Detect Playwright's **test MCP server** (`playwright run-test-mcp-server`), which runs the global setup and the
+ * tests an agent asks for, but none of the config's reporters. The command is the first argument that is not an
+ * option.
+ *
+ * `argv` is the runner's command line (`runnerArgv`), `process.argv` by default.
+ */
+export function isTestMcpServer(argv: readonly string[] = process.argv): boolean {
+  return argv.slice(2).find((arg) => !arg.startsWith('-')) === 'run-test-mcp-server';
+}

@@ -66,7 +66,7 @@ import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '..
 import { readSelectionStamp } from '../internal/support/selection-env.js';
 import { resolveShardInfo } from '../internal/support/shard-info.js';
 import { isListMode, isMergeReports, isUiMode, runnerArgv } from '../internal/support/run-mode.js';
-import { checkBaseUrls, dependencyCheck, sayAnswered, suiteProjects } from '../internal/support/base-url-check.js';
+import { checkBaseUrls, checkedInRun, sayAnswered, suiteProjects } from '../internal/support/base-url-check.js';
 import {
   changeableProjects,
   changeableTests,
@@ -347,8 +347,6 @@ export class PiwiDashboardReporter {
   private shardSplit: WireShardSplit | null = null;
   /** Whether Playwright called `preprocess`, which 1.59 to 1.61 never do. */
   private preprocessed = false;
-  /** The suite `preprocess` was handed: the one `onBegin` gets when the run's tests start. */
-  private preprocessedSuite: Suite | null = null;
   /** Whether `preprocess` took sharding from Playwright (`skipSharding`). */
   private shardingTaken = false;
   /** How `preprocess` balances this shard: `balanceShards` as it applies to the run, null when it does not. */
@@ -520,7 +518,6 @@ export class PiwiDashboardReporter {
    */
   async preprocess(params: { config: FullConfig; suite: Suite; testRun: PreprocessTestRun }): Promise<void> {
     this.preprocessed = true;
-    this.preprocessedSuite = params.suite;
     this.metadataCollector.readSuiteModes(params.suite, params.testRun);
     await this.checkRunBaseUrls(params.config, params.suite);
     this.heedSetupReadOnly();
@@ -550,28 +547,20 @@ export class PiwiDashboardReporter {
   }
 
   /**
-   * With `checkBaseUrl`, as Piwi's global setup decided where it ran (`dependencyCheck`), check that each base URL of
-   * the projects the suite holds answers, but those the global setup checked already: the dependency and teardown
-   * projects of the projects that hold a test, which Playwright prepends to the suite here, and, without Piwi's global
-   * setup, every project the run runs. Throws the check's error, naming each one that did not answer, which stops the
-   * run before any test starts. A `--list` run and UI mode check nothing.
+   * With this entry's `checkBaseUrl`, check that each base URL of the projects the suite holds answers, but those the
+   * run checked already (`checkedInRun`: in Piwi's global setup, or in another Piwi entry's `preprocess`): the
+   * dependency and teardown projects of the projects that hold a test, which Playwright prepends to the suite here,
+   * and, without Piwi's global setup, every project the run runs. Throws the check's error, naming each one that did
+   * not answer, which stops the run before any test starts. A `--list` run and UI mode check nothing.
    */
   private async checkRunBaseUrls(config: FullConfig, suite: Suite): Promise<void> {
     const argv = runnerArgv(config);
     if (isListMode(argv) || isUiMode(argv)) return;
-    const stage = dependencyCheck(suite, this.options.checkBaseUrl === true);
-    if (!stage) return;
-    sayAnswered(await checkBaseUrls(config, { projects: suiteProjects(suite), skip: stage.skip }), this.logger);
-  }
-
-  /**
-   * Whether `suite` is the empty root suite Playwright hands `onBegin` as the run ends when it never began (a global
-   * setup threw, `preprocess` threw, a spec did not load, or the run was interrupted before its tests): another suite
-   * than the one `preprocess` was handed, or, where `preprocess` never ran, a suite with no project in it.
-   */
-  private stoppedBeforeTests(suite: Suite): boolean {
-    if (this.preprocessedSuite) return suite !== this.preprocessedSuite;
-    return suite.suites.length === 0;
+    const checked = checkedInRun(suite);
+    if (this.options.checkBaseUrl !== true) return;
+    const answered = await checkBaseUrls(config, { projects: suiteProjects(suite), skip: [...checked] });
+    for (const target of answered) checked.add(target.url);
+    sayAnswered(answered, this.logger);
   }
 
   /**
@@ -853,8 +842,6 @@ export class PiwiDashboardReporter {
       this.logger.debug('List mode (--list) detected — no run registered or report uploaded.');
       return;
     }
-    // The run stopped before its tests: nothing is sent, and the run its global setup registered is never begun.
-    if (this.stoppedBeforeTests(suite)) return;
     // The tests a pass reuse plan skipped are the dashboard's reused results, not this run's: none is counted or sent.
     const tests = suite.allTests().filter((test) => !this.reusedTestIds.has(test.id));
     if (this.options.shardTimings && config.shard && config.shard.total > 1) {
@@ -1974,7 +1961,7 @@ export class PiwiDashboardReporter {
 
   private async finishRun(result: FullResult): Promise<void> {
     if (this.listMode || !this.enabled) return;
-    // The run stopped before its tests (a global setup or `preprocess` threw, a spec did not load): `onBegin` began nothing.
+    // `onBegin` never ran: the run stopped before its tests (a global setup threw, a spec did not load).
     if (this.startTime === null) {
       this.logger.debug('The run stopped before any test began — nothing to report.');
       // Nothing begins the run the global setup registered: its setup file, this process's alone, goes.

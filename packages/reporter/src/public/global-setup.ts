@@ -13,7 +13,13 @@ import { markSetupReadOnly, writeSetupFailure, writeSetupInfo } from '../interna
 import { answeredRunUrl } from '../internal/support/run-url.js';
 import { ariaSampleIdentity, clearAriaSampleFile, writeAriaSampleFile } from '../internal/support/aria-sampling.js';
 import { isUiMode, isListMode, runnerArgv } from '../internal/support/run-mode.js';
-import { checkBaseUrls, recordTopLevelCheck, sayAnswered } from '../internal/support/base-url-check.js';
+import {
+  checkBaseUrlOn,
+  checkBaseUrls,
+  recordTopLevelCheck,
+  reporterChecksDependencies,
+  sayAnswered,
+} from '../internal/support/base-url-check.js';
 import { readCommittedManifest, fetchInstrumentationManifest } from '../internal/manifest/collect.js';
 import { configDirFromConfig } from '../internal/support/test-paths.js';
 import { lookupProjectId, uploadManifest } from '../internal/manifest/run-manifests.js';
@@ -36,11 +42,12 @@ let relaying = false;
  * The server-run ID and a one-time token are written to a temp file so the
  * reporter instance can pick them up during the streaming handshake.
  *
- * With `checkBaseUrl`, the `baseURL` of each top-level project the run selects
- * is checked first, and the setup throws, stopping the run before any worker
- * starts and before anything reaches the dashboard, when one does not answer.
- * The reporter's `preprocess` checks the dependency and teardown projects the
- * run runs after it, as this setup decided.
+ * With `checkBaseUrl` on for one of the run's Piwi reporter entries (or in
+ * `options` for a run without one), the `baseURL` of each top-level project
+ * the run selects is checked first, and the setup throws, stopping the run
+ * before any worker starts and before it registers the run, when one does not
+ * answer. Their dependency and teardown projects are checked here too, unless
+ * a Piwi reporter checks them in its `preprocess` (`reporterChecksDependencies`).
  *
  * @param options   Piwi options (uses `serverUrl`, `projectName`, …).
  * @param userSetup An existing global setup to chain after the Piwi registration.
@@ -54,13 +61,17 @@ export function createGlobalSetup(
     // (serverUrl / projectName etc. set inline in the reporters array) are visible here without requiring PIWI_* env
     // vars or a separate wrapConfig call.
     const configDir = configDirFromConfig(config);
-    const piwiReporter: unknown[] | undefined = Array.isArray(config?.reporter)
-      ? config.reporter.find(
-          (r: unknown) => Array.isArray(r) && typeof r[0] === 'string' && isPiwiReporterModule(r[0], configDir),
+    const piwiReporters: unknown[][] = Array.isArray(config?.reporter)
+      ? config.reporter.filter(
+          (r: unknown): r is unknown[] =>
+            Array.isArray(r) && typeof r[0] === 'string' && isPiwiReporterModule(r[0], configDir),
         )
-      : undefined;
-    const inline = piwiReporter?.[1];
-    const inlineReporterOptions: Record<string, any> = inline && typeof inline === 'object' ? inline : {};
+      : [];
+    const piwiReporter: unknown[] | undefined = piwiReporters[0];
+    /** The options a Piwi reporter entry sets inline. */
+    const inlineOf = (entry: unknown[] | undefined): Record<string, any> =>
+      entry?.[1] && typeof entry[1] === 'object' ? (entry[1] as Record<string, any>) : {};
+    const inlineReporterOptions = inlineOf(piwiReporter);
 
     const opts = resolveOptions({ ...inlineReporterOptions, ...options } as Record<string, any>, configDir);
     const logger = new Logger(opts.verbose ?? false);
@@ -83,17 +94,16 @@ export function createGlobalSetup(
       return;
     }
 
-    // Before anything reaches the dashboard, so a run stopped here leaves nothing behind. The reporter's `preprocess`
-    // checks the dependency and teardown projects the run runs, as this setup decided.
-    if (opts.checkBaseUrl === true) {
-      const checked = await checkBaseUrls(config ?? {});
+    // Before the run is registered. On for any Piwi reporter entry, read as the reporter reads it under these options.
+    const entries = piwiReporters.map((entry) => ({ ...inlineOf(entry), ...options }));
+    if ((entries.length > 0 ? entries : [{ ...options }]).some((entry) => checkBaseUrlOn(entry))) {
+      // The dependency and teardown projects are checked here unless a Piwi reporter's `preprocess` checks them.
+      const whole = !reporterChecksDependencies(config ?? {}, piwiReporters.map(inlineOf));
+      const checked = await checkBaseUrls(config ?? {}, { whole });
       sayAnswered(checked, logger);
-      recordTopLevelCheck(
-        true,
-        checked.map((target) => target.url),
-      );
+      recordTopLevelCheck(checked.map((target) => target.url));
     } else {
-      recordTopLevelCheck(false, []);
+      recordTopLevelCheck([]);
     }
 
     if (opts.enabled === false || !opts.serverUrl) {

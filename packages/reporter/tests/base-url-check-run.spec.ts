@@ -11,8 +11,8 @@ import { PLAYWRIGHT_VERSION, jsonRes, playwrightAtLeast, startServer, withoutCi,
  * a project that depends on the setup and one that does not. The global setup checks the top-level projects alone, so
  * a run of `tests/api/` never probes the base URL of the teardown project it does not run; where Playwright calls
  * `preprocess` (1.62 and later), the reporter checks the dependency and teardown projects of the projects that hold a
- * test. A run either stage stops runs no test, and sends the dashboard nothing beyond the registration its global
- * setup made before the second stage: no run is begun, started, submitted or uploaded.
+ * test. A run either stage stops runs no test and shows on the dashboard as a failed run with the check's message, as
+ * any run that stops before its tests does; a run with no test to run reports as usual.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -62,15 +62,24 @@ async function run(args: string[], extraEnv: NodeJS.ProcessEnv = {}): Promise<{ 
   });
 }
 
-/** The requests since `from` that register, begin, start or send a run, by route. */
+/** The requests since `from` that register, begin, start, finish or send a run, by route. */
 function runRequests(from: number): Record<string, number> {
-  const counts: Record<string, number> = { setup: 0, begin: 0, start: 0, submit: 0, upload: 0 };
+  const counts: Record<string, number> = { setup: 0, begin: 0, start: 0, finish: 0, submit: 0, upload: 0 };
   for (const req of server.requests.slice(from)) {
-    const route = /^\/api\/test-runs\/(?:\d+\/)?(setup|begin|start|submit|upload)(?:[/?]|$)/.exec(req.url)?.[1];
+    const route = /^\/api\/test-runs\/(?:\d+\/)?(setup|begin|start|finish|submit|upload)(?:[/?]|$)/.exec(req.url)?.[1];
     if (route) counts[route]!++;
   }
   return counts;
 }
+
+/** The run errors the run that ended since `from` reported, each message's first line. */
+function reportedErrors(from: number): string[] {
+  const finish = server.requests.slice(from).find((req) => /^\/api\/test-runs\/\d+\/finish/.test(req.url));
+  const errors = finish ? ((JSON.parse(finish.body) as { runErrors?: Array<{ message: string }> }).runErrors ?? []) : [];
+  return errors.map((error) => error.message.split('\n')[0]!);
+}
+
+const STOPPED = '[Piwi Dashboard] The app under test did not answer, so no test ran:';
 
 describe(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
   beforeAll(async () => {
@@ -133,31 +142,43 @@ module.exports = wrapConfig(
     expect(output).not.toContain('did not answer');
     expect(output).toContain('1 passed');
     expect(code, output).toBe(0);
-    expect(runRequests(from)).toMatchObject({ setup: 1, begin: 1, start: 0, submit: 0, upload: 0 });
+    expect(runRequests(from)).toMatchObject({ setup: 1, begin: 1, start: 0, finish: 1, submit: 0, upload: 0 });
   }, 120_000);
 
-  it('stops a run whose top-level project’s app is down in the global setup, sending the dashboard nothing', async () => {
+  it('reports a run with no test to run: an empty shard, and a run that passes with none', async () => {
+    for (const args of [['tests/api/', '--shard=2/2'], ['--grep', 'no such test', '--pass-with-no-tests']]) {
+      const from = server.requests.length;
+      const { code, output } = await run(args);
+      expect(code, output).toBe(0);
+      expect(runRequests(from), args.join(' ')).toMatchObject({ setup: 1, begin: 1, finish: 1 });
+    }
+  }, 120_000);
+
+  it('stops a run whose top-level project’s app is down in the global setup, before registering it', async () => {
     const from = server.requests.length;
     const { code, output } = await run(['tests/api/'], { API_DOWN: '1' });
-    expect(output).toContain('[Piwi Dashboard] The app under test did not answer, so no test ran:');
+    expect(output).toContain(STOPPED);
     expect(output).toContain(`${apiDownUrl} (api): connect ECONNREFUSED`);
     expect(output).not.toMatch(/\d+ passed/);
     expect(code).toBe(1);
-    expect(runRequests(from)).toEqual({ setup: 0, begin: 0, start: 0, submit: 0, upload: 0 });
+    // The run shows on the dashboard as a failed run, with the check's message.
+    expect(runRequests(from)).toEqual({ setup: 0, begin: 0, start: 1, finish: 1, submit: 0, upload: 0 });
+    expect(reportedErrors(from)).toContain(`Error: ${STOPPED}`);
   }, 120_000);
 
   it.skipIf(!playwrightAtLeast('1.62.0'))(
-    'stops a run whose dependency’s teardown has its app down in preprocess, beginning no run',
+    'stops a run whose dependency’s teardown has its app down in preprocess',
     async () => {
       const from = server.requests.length;
       const { code, output } = await run(['tests/e2e/']);
-      expect(output).toContain('[Piwi Dashboard] The app under test did not answer, so no test ran:');
+      expect(output).toContain(STOPPED);
       expect(output).toContain(`${adminUrl} (cleanup): connect ECONNREFUSED`);
       expect(output).not.toContain(`${server.url}/ (`);
       expect(output).not.toMatch(/\d+ passed/);
       expect(code).toBe(1);
-      // The global setup registered the run before the second stage: it is never begun, and no other run is made.
-      expect(runRequests(from)).toEqual({ setup: 1, begin: 0, start: 0, submit: 0, upload: 0 });
+      // The run the global setup registered before the second stage shows as a failed run, with the check's message.
+      expect(runRequests(from)).toEqual({ setup: 1, begin: 1, start: 0, finish: 1, submit: 0, upload: 0 });
+      expect(reportedErrors(from)).toContain(`Error: ${STOPPED}`);
     },
     120_000,
   );

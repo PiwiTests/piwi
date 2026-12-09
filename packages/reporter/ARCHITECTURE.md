@@ -862,18 +862,18 @@ it keeps for the rest of the run: each suite's mode (`testRun.mode`, Playwright 
 `MetadataCollector.readSuiteModes` keeps by suite, the same objects `onBegin` and `onTestBegin` hand over;
 `getSuiteInfo` and the serial files read it, else `_parallelMode` by the same rule.
 
-With `checkBaseUrl`, it then checks the base URLs of the projects the suite holds that Piwi's global setup did not
+With `checkBaseUrl`, it then checks the base URLs of the projects the suite holds that the run did not check yet
 (`internal/support/base-url-check.ts`): the global setup, which runs before Playwright loads the tests, checks the
-top-level projects the run selects alone (`topLevelProjects`), and `preprocess` the dependency and teardown projects
-Playwright prepends to the suite for the projects that hold a test. The global setup leaves on `globalThis` (the two
-are separate bundles) what its merged options decided and the base URLs it found answering (`recordTopLevelCheck`), so
-`preprocess` follows that decision, skips those URLs and checks each suite once, whatever the number of Piwi reporter
-entries (`dependencyCheck`); without Piwi's global setup, it follows the first entry's option and checks every
-project the suite holds. A base URL that does not answer throws the check's message, which fails the run before any
-test. `onBegin` could not: Playwright neither awaits it nor lets an error thrown there stop the run. A run that stops
-before its tests still gets an `onBegin`, as it ends: Playwright hands it an empty root suite of its own
-(`InternalReporter.onEnd`), which the reporter tells from the suite `preprocess` had, or, where `preprocess` never ran,
-by its having no project (`stoppedBeforeTests`), and then sends nothing.
+top-level projects the run selects (`topLevelProjects`), and `preprocess` the dependency and teardown projects
+Playwright prepends to the suite for the projects that hold a test. The global setup checks those too where no Piwi
+reporter will (`reporterChecksDependencies`: no Piwi entry with the option on, Playwright's test MCP server, or a
+`config.version` below 1.62). It leaves the base URLs it found answering on `globalThis` (the two are separate
+bundles), which the run's first `preprocess` takes and clears (`checkedInRun`), so a later run of a long-lived runner
+reads none; each Piwi entry checks by its own option, adding what it checked to the run's set, so a base URL is probed
+once a run. A base URL that does not answer throws the check's message, which fails the run before any test.
+`onBegin` could not: Playwright neither awaits it nor lets an error thrown there stop the run. As for any run that
+stops before its tests, Playwright then hands `onBegin` an empty root suite as the run ends, and the run is reported
+failed with its run errors.
 
 It changes the run only when asked, with the dashboard's answers, all asked within one 10-second deadline
 (`internal/support/test-run-edits.ts`, never a setup or teardown project, which `TestRun` refuses to change):
