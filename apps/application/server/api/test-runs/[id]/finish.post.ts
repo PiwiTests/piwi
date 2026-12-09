@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { getDatabase, type DbClient } from '../../../database';
 import { testRuns } from '../../../database/schema';
 import { runEventBus } from '../../../utils/run-events';
@@ -7,7 +7,8 @@ import { carryIngestHealth, reportedNotKept, withIngestHealth } from '#shared/in
 import { carryExternalIdDuplicates } from '#shared/external-id-duplicates';
 import { carryTagsTruncated } from '#shared/tags-truncated';
 import { resolveRunBranch } from '../../../utils/run-branch';
-import { carryCiRerunOrigin, carryRequestOrigin, runCommit, runOrigin } from '#shared/run-eligibility';
+import { carryCiRerunOrigin, carryRequestOrigin } from '#shared/run-eligibility';
+import { updateRunMetadata, type MetadataObject, type RunUpdate } from '../../../utils/run-metadata';
 import { validateAndReviveRun } from '../../../utils/revive-run';
 import { matchesShardToken, readShardTokensFromMeta, withoutShardToken } from '../../../utils/shard-tokens';
 import { finalizeShardedRun, publishShardProgress } from '../../../utils/sharded-runs';
@@ -175,15 +176,14 @@ export default eventHandler(async (event) => {
   // ── Non-sharded run (existing behaviour) ─────────────────────────────────
 
   // One /finish settles the run. A request the reporter sends again while this
-  // one runs finds the run settled, changes nothing and answers its status.
-  const settleRun = async (updateData: Record<string, unknown>): Promise<boolean> => {
-    const [settled] = await db
-      .update(testRuns)
-      .set(updateData)
-      .where(and(eq(testRuns.id, id), inArray(testRuns.status, ['running', 'interrupted'])))
-      .returning({ id: testRuns.id });
-    return settled !== undefined;
-  };
+  // one runs finds the run settled, changes nothing and answers its status. The
+  // metadata written is built from the run's metadata as stored at the write,
+  // so what another request of the run records meanwhile stays.
+  const settleRun = (
+    updateData: RunUpdate,
+    metadataFrom: (stored: MetadataObject) => MetadataObject,
+  ): Promise<MetadataObject | null> =>
+    updateRunMetadata(db, id, metadataFrom, updateData, inArray(testRuns.status, ['running', 'interrupted']));
   const settledAnswer = async () => {
     const [current] = await db.select({ status: testRuns.status }).from(testRuns).where(eq(testRuns.id, id));
     return { success: true, runId: id, runUrl: publicRunUrl(id), status: current?.status ?? status };
@@ -199,32 +199,29 @@ export default eventHandler(async (event) => {
 
   // The reporter's final metadata, when it sends one, replaces the stored one
   // and keeps the incident flag, the ingest health and the origin the server recorded.
-  const reportedMetadata = body.metadata
-    ? keepIncidentMetadata(
-        testRun.metadata,
-        carryCiRerunOrigin(
-          carryRequestOrigin(
-            carryTagsTruncated(
-              carryExternalIdDuplicates(
-                carryIngestHealth(sanitizeMetadata(body.metadata), testRun.metadata),
-                testRun.metadata,
+  const reportedMetadata = (stored: MetadataObject): MetadataObject =>
+    body.metadata
+      ? (keepIncidentMetadata(
+          stored,
+          carryCiRerunOrigin(
+            carryRequestOrigin(
+              carryTagsTruncated(
+                carryExternalIdDuplicates(carryIngestHealth(sanitizeMetadata(body.metadata), stored), stored),
+                stored,
               ),
-              testRun.metadata,
+              stored,
             ),
-            testRun.metadata,
+            stored,
           ),
-          testRun.metadata,
-        ),
-      )
-    : null;
+        ) ?? {})
+      : stored;
 
   if (hasPendingUploads) {
     // The reported status waits in the metadata, where it survives a restart,
     // until the report upload or the stale-run sweep settles the run. The run
     // keeps its stream token until then, which a batch delivery its reporter
     // falls back to names it with (`cancelReplacedRun`).
-    const pendingMetadata = withPendingStatus(body.metadata ? reportedMetadata : testRun.metadata, status);
-    const updateData: Record<string, unknown> = {
+    const updateData: RunUpdate = {
       status: 'finalizing',
       duration,
       // The stale-run sweep measures the wait for the report upload from here.
@@ -238,9 +235,6 @@ export default eventHandler(async (event) => {
       ...(avgTestDuration !== null && { avgTestDuration }),
       ...(p90TestDuration !== null && { p90TestDuration }),
       ...(p95TestDuration !== null && { p95TestDuration }),
-      metadata: pendingMetadata,
-      origin: runOrigin(pendingMetadata),
-      commit: runCommit(pendingMetadata),
       ...(body.metadata && { branch: resolveRunBranch(body.metadata) }),
       ...(body.label !== undefined && { label: body.label }),
       ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
@@ -251,7 +245,8 @@ export default eventHandler(async (event) => {
       ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
     };
 
-    if (!(await settleRun(updateData))) return settledAnswer();
+    const held = await settleRun(updateData, (stored) => withPendingStatus(reportedMetadata(stored), status));
+    if (!held) return settledAnswer();
 
     runEventBus.clearRunState(id);
 
@@ -271,7 +266,7 @@ export default eventHandler(async (event) => {
 
     runEventBus.publishGlobal({ type: 'run-finalizing', runId: id, projectId: testRun.projectId, status });
   } else {
-    const updateData: Record<string, unknown> = {
+    const updateData: RunUpdate = {
       status,
       duration,
       streamToken: null,
@@ -284,12 +279,7 @@ export default eventHandler(async (event) => {
       ...(avgTestDuration !== null && { avgTestDuration }),
       ...(p90TestDuration !== null && { p90TestDuration }),
       ...(p95TestDuration !== null && { p95TestDuration }),
-      ...(body.metadata && {
-        metadata: reportedMetadata,
-        origin: runOrigin(reportedMetadata),
-        commit: runCommit(reportedMetadata),
-        branch: resolveRunBranch(body.metadata),
-      }),
+      ...(body.metadata && { branch: resolveRunBranch(body.metadata) }),
       ...(body.label !== undefined && { label: body.label }),
       ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
       ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
@@ -299,7 +289,8 @@ export default eventHandler(async (event) => {
       ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
     };
 
-    if (!(await settleRun(updateData))) return settledAnswer();
+    const metadata = await settleRun(updateData, reportedMetadata);
+    if (!metadata) return settledAnswer();
 
     runEventBus.publish(id, {
       type: 'run-finished',
@@ -319,7 +310,7 @@ export default eventHandler(async (event) => {
 
     await runFinalizeSideEffects(db, id, {
       projectId: testRun.projectId,
-      metadata: testRun.metadata,
+      metadata,
       isFullRun: body.isFullRun === undefined ? testRun.isFullRun : body.isFullRun !== false ? 1 : 0,
       status,
     });

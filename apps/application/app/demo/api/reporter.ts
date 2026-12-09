@@ -1336,47 +1336,38 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
     ? sumFailedAndTimedOut(body.failedTests, body.timedOutTests)
     : testRun.failedTests;
 
-  const reportedMetadata = body.metadata
-    ? carryTagsTruncated(
-        carryExternalIdDuplicates(
-          carryIngestHealth(sanitizeMetadata(body.metadata), testRun.metadata),
-          testRun.metadata,
-        ),
-        testRun.metadata,
-      )
-    : null;
+  // Built from the run's metadata as stored at the write, as the server does.
+  const reportedMetadata = (stored: Record<string, unknown>): Record<string, unknown> =>
+    body.metadata
+      ? (carryTagsTruncated(
+          carryExternalIdDuplicates(carryIngestHealth(sanitizeMetadata(body.metadata), stored), stored),
+          stored,
+        ) ?? {})
+      : stored;
   const runErrors = storableRunErrors(body.runErrors);
 
-  await db
-    .update(testRuns)
-    .set({
-      status,
-      duration,
-      streamToken: null,
-      ...(body.totalTests !== undefined && { totalTests: body.totalTests }),
-      ...(body.passedTests !== undefined && { passedTests: body.passedTests }),
-      ...(hasBodyFailed && { failedTests: failedTestsValue }),
-      ...(body.skippedTests !== undefined && { skippedTests: body.skippedTests }),
-      ...(body.didNotRunTests !== undefined && { didNotRunTests: body.didNotRunTests }),
-      flakyTests,
-      ...(avgTestDuration !== null && { avgTestDuration }),
-      ...(p90TestDuration !== null && { p90TestDuration }),
-      ...(p95TestDuration !== null && { p95TestDuration }),
-      ...(body.metadata && {
-        metadata: reportedMetadata,
-        origin: runOrigin(reportedMetadata),
-        commit: runCommit(reportedMetadata),
-        branch: resolveRunBranch(body.metadata),
-      }),
-      ...(body.label !== undefined && { label: body.label }),
-      ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
-      ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
-      ...(body.setupSteps && { setupSteps: body.setupSteps }),
-      ...(runErrors && { runErrors }),
-      ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
-      ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
-    })
-    .where(eq(testRuns.id, id));
+  await updateRunMetadata(db, id, reportedMetadata, {
+    status,
+    duration,
+    streamToken: null,
+    ...(body.totalTests !== undefined && { totalTests: body.totalTests }),
+    ...(body.passedTests !== undefined && { passedTests: body.passedTests }),
+    ...(hasBodyFailed && { failedTests: failedTestsValue }),
+    ...(body.skippedTests !== undefined && { skippedTests: body.skippedTests }),
+    ...(body.didNotRunTests !== undefined && { didNotRunTests: body.didNotRunTests }),
+    flakyTests,
+    ...(avgTestDuration !== null && { avgTestDuration }),
+    ...(p90TestDuration !== null && { p90TestDuration }),
+    ...(p95TestDuration !== null && { p95TestDuration }),
+    ...(body.metadata && { branch: resolveRunBranch(body.metadata) }),
+    ...(body.label !== undefined && { label: body.label }),
+    ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
+    ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
+    ...(body.setupSteps && { setupSteps: body.setupSteps }),
+    ...(runErrors && { runErrors }),
+    ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
+    ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
+  });
 
   await recordFinishedRun(db, id);
 

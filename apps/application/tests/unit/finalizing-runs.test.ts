@@ -210,6 +210,75 @@ describe('a finalizing run settled while its metadata is written', () => {
   });
 });
 
+describe('/finish while the run’s metadata is written', () => {
+  /** The route's database records a skipped trace just before its first write to the run reaches it. */
+  const recordWhileFinishing = () => {
+    const raced = { recorded: false };
+    const racingClient = new Proxy(client, {
+      get(target, key) {
+        if (key !== 'execute') return Reflect.get(target, key, target);
+        return async (stmt: { sql: string }) => {
+          if (!raced.recorded && /^update "test_runs"/i.test(stmt.sql)) {
+            raced.recorded = true;
+            await recordIngestHealth(db as never, 1, { tracesSkipped: 1 });
+          }
+          return target.execute(stmt as never);
+        };
+      },
+    });
+    state.db = drizzle(racingClient, { schema });
+    return raced;
+  };
+
+  test.each([
+    ['with the metadata it reports', { metadata: { ci: { provider: 'github' } } }, { ci: { provider: 'github' } }],
+    ['without metadata', {}, { baseUrl: 'https://app.test' }],
+  ])('a run held finalizing %s keeps what was recorded meanwhile', async (_name, body, kept) => {
+    const raced = recordWhileFinishing();
+
+    const result = await finishWithPendingUploads(body);
+
+    expect(raced.recorded).toBe(true);
+    expect(result.status).toBe('finalizing');
+    const run = await runRow();
+    expect(run.status).toBe('finalizing');
+    expect(run.metadata).toEqual({ ...kept, ingestHealth: { tracesSkipped: 1 }, pendingStatus: 'passed' });
+  });
+
+  test('a run that finishes keeps what was recorded meanwhile, and its side effects read it', async () => {
+    const raced = recordWhileFinishing();
+
+    const result = await finish({
+      params: { id: '1' },
+      body: { streamToken: 'stream-token', status: 'passed', totalTests: 1, metadata: { ci: { provider: 'github' } } },
+    });
+
+    expect(raced.recorded).toBe(true);
+    expect(result.status).toBe('passed');
+    const run = await runRow();
+    expect(run.status).toBe('passed');
+    expect(run.streamToken).toBeNull();
+    expect(run.origin).toBe('ci');
+    expect(run.metadata).toEqual({ ci: { provider: 'github' }, ingestHealth: { tracesSkipped: 1 } });
+    expect(runFinalizeSideEffects.mock.calls[0]![2]).toMatchObject({
+      metadata: { ci: { provider: 'github' }, ingestHealth: { tracesSkipped: 1 } },
+    });
+  });
+
+  test('of two /finish requests at once, only one settles the run', async () => {
+    const body = { streamToken: 'stream-token', totalTests: 1, metadata: { ci: { provider: 'github' } } };
+
+    const results = await Promise.all([
+      finish({ params: { id: '1' }, body: { ...body, status: 'passed' } }),
+      finish({ params: { id: '1' }, body: { ...body, status: 'failed' } }),
+    ]);
+
+    const run = await runRow();
+    expect(results.map((result) => result.status)).toEqual([run.status, run.status]);
+    expect(runFinalizeSideEffects).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('a finalizing run when another run of its instance starts', () => {
   const reportUpload = () =>
     upload({
