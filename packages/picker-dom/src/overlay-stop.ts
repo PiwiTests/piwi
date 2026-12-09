@@ -94,9 +94,10 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   // Out of the page's accessibility tree: an ARIA snapshot taken at the stop leaves it out.
   layer.setAttribute('aria-hidden', 'true');
   layer.setAttribute('popover', 'manual');
-  // A popover's own look reset: a box of no size at the viewport's corner, its children placed in the viewport.
+  // A popover's own look reset: an empty box at the viewport's corner, its children placed in the viewport. Its size,
+  // as the viewport shows it, measures the scale and zoom of the box that lays it out.
   layer.style.cssText =
-    'position:fixed;inset:auto;top:0;left:0;width:0;height:0;margin:0;padding:0;border:0;background:transparent;' +
+    'position:fixed;inset:auto;top:0;left:0;width:100px;height:100px;margin:0;padding:0;border:0;background:transparent;' +
     `overflow:visible;pointer-events:none;z-index:${Z - 1};`;
   layer.__piwiTargets = targets;
   // A light hairline outside the ring and a dark one outside that, so the box keeps its edge on any background.
@@ -127,10 +128,15 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
   /**
    * Place each box on its element, and the label beside the first one shown. The boxes are placed from where the
    * layer's own corner shows: the viewport's, or that of the box which lays out the layer's fixed children (a
-   * transformed body the layer goes into while a pick's panel is open).
+   * transformed body the layer goes into while a pick's panel is open), in the layer's own pixels: the viewport's
+   * divided by the scale and the CSS zoom of that box, which the layer's size as shown against its own size gives.
    */
   const place = () => {
     const origin = layer.getBoundingClientRect();
+    const sx = origin.width / layer.offsetWidth || 1;
+    const sy = origin.height / layer.offsetHeight || 1;
+    const x = (left: number) => `${(left - origin.left) / sx}px`;
+    const y = (top: number) => `${(top - origin.top) / sy}px`;
     let first: any = null;
     targets.forEach((el, i) => {
       const box = boxes[i];
@@ -141,18 +147,18 @@ export function showStopHighlight(elements: unknown[], arg: StopHighlightArg): n
         return;
       }
       box.style.display = 'block';
-      box.style.left = `${rect.left - 2 - origin.left}px`;
-      box.style.top = `${rect.top - 2 - origin.top}px`;
-      box.style.width = `${rect.width + 4}px`;
-      box.style.height = `${rect.height + 4}px`;
+      box.style.left = x(rect.left - 2);
+      box.style.top = y(rect.top - 2);
+      box.style.width = `${(rect.width + 4) / sx}px`;
+      box.style.height = `${(rect.height + 4) / sy}px`;
       first ??= rect;
     });
     if (first && arg.label) {
       label.style.display = 'block';
-      const height = label.offsetHeight || 20;
+      const height = (label.offsetHeight || 20) * sy;
       const above = first.top - 2 - height - 4;
-      label.style.left = `${Math.max(4, first.left - 2) - origin.left}px`;
-      label.style.top = `${(above >= 4 ? above : first.bottom + 6) - origin.top}px`;
+      label.style.left = x(Math.max(4, first.left - 2));
+      label.style.top = y(above >= 4 ? above : first.bottom + 6);
     } else {
       label.style.display = 'none';
     }
