@@ -181,8 +181,9 @@ checked by their SHA-256. `lib/voice.py` reads the lines in one run of a Python 
 else `python3`), the model loaded once. Each reading is a WAV in `results/voice/`, named by a hash of the voice, its
 model, its speed and the line, written whole or not at all, its length read from its header (`wavMs`); a beat holds
 for those lengths. Reading the whole story takes under a minute on four cores, and the lines last about as long as
-their reading time estimates. A download takes 10 minutes at most and the reading 15 (`VOICE_TIMEOUT`), and a signal
-meanwhile ends them and the process, with the signal's code.
+their reading time estimates. A download takes 10 minutes at most and the reading 15 (`VOICE_TIMEOUT`); a signal
+meanwhile, to the take or first to its child, ends them and the process with the signal's code, and another signal
+that kills the child is named.
 
 ## The cut
 

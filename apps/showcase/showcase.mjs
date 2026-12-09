@@ -170,7 +170,9 @@ if (mode === 'film' && args.includes('--voice')) {
     const readings = await readLines(texts, { files, dir, say: step, signal: stop.signal });
     voice = { name: `kokoro ${VOICE.name}`, dir: 'voice', readings };
   } catch (error) {
-    if (stop.signal.aborted) process.exit(128 + os.constants.signals[stop.signal.reason]);
+    // Stopped by a signal: the take's, or one that reached its child first.
+    const stopped = stop.signal.aborted ? stop.signal.reason : error.stopped;
+    if (stopped) process.exit(128 + os.constants.signals[stopped]);
     console.error(error.message);
     process.exit(1);
   } finally {

@@ -104,12 +104,40 @@ describe('the reader', () => {
     );
   });
 
-  test('ends a reading the signal aborts, at once', { skip: process.platform === 'win32' }, async (t) => {
+  /** A reader, a shell script running `body`, in a folder of its own that the test removes. */
+  const reader = (t, body) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'voice-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-    // A reader that never ends.
     const python = path.join(dir, 'python');
-    fs.writeFileSync(python, '#!/bin/sh\nexec sleep 60\n', { mode: 0o755 });
+    fs.writeFileSync(python, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    return { dir, python };
+  };
+  const posix = { skip: process.platform === 'win32' };
+
+  test('ends a reading past its time, and says so', posix, async (t) => {
+    const { dir, python } = reader(t, 'exec sleep 60');
+    await assert.rejects(readLines(['A line.'], { files, dir, python, timeout: 200 }), (error) => {
+      assert.match(error.message, /Kokoro read for more than 0.2 s/);
+      return true;
+    });
+  });
+
+  test('names a signal that killed the reader, and one that stopped the take as such', posix, async (t) => {
+    const killed = reader(t, 'kill -KILL $$');
+    await assert.rejects(readLines(['A line.'], { files, ...killed }), (error) => {
+      assert.match(error.message, /killed by SIGKILL/);
+      assert.equal(error.stopped, undefined);
+      return true;
+    });
+    const interrupted = reader(t, 'kill -INT $$; sleep 5');
+    await assert.rejects(readLines(['A line.'], { files, ...interrupted }), (error) => {
+      assert.equal(error.stopped, 'SIGINT');
+      return true;
+    });
+  });
+
+  test('ends a reading the signal aborts, at once', posix, async (t) => {
+    const { dir, python } = reader(t, 'exec sleep 60');
     const stop = new AbortController();
     const started = Date.now();
     setTimeout(() => stop.abort('SIGINT'), 200);

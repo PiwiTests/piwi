@@ -29,25 +29,42 @@ export const VOICE = {
 /** The longest the download of one of the voice's files, and Kokoro's reading of the lines, may take, in ms. */
 export const VOICE_TIMEOUT = { download: 10 * 60_000, reading: 15 * 60_000 };
 
+/** The signals that stop a take: a child they end was stopped with it. */
+const STOPPING = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+
 /**
  * Runs `command` with `args`, `input` on its stdin, ended after `timeout` ms or once `signal` aborts: resolves once it
- * exits with 0, else rejects with what it wrote to stderr (`stderr`), its `code` (`ENOENT` when it is not found) and
- * whether it `timedOut`.
+ * exits with 0, else rejects with what it wrote to stderr (`stderr`), its `code` (`ENOENT` when it is not found),
+ * whether it ran past `timeout` (`timedOut`), the signal that ended it otherwise (`killed`), and `stopped`, that signal
+ * when it is one that stops a take (Ctrl+C reaching the child first, say).
  */
 function run(command, args, { input = '', timeout, signal = null }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'pipe'], timeout, ...(signal && { signal }) });
+    const child = spawn(command, args, { stdio: ['pipe', 'ignore', 'pipe'], ...(signal && { signal }) });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+    }, timeout);
     let stderr = '';
     child.stderr.on('data', (chunk) => {
       stderr += chunk;
     });
     child.stdin.on('error', () => {});
     child.stdin.end(input);
-    child.on('error', (error) => reject(Object.assign(error, { stderr })));
-    child.on('close', (code, killed) => {
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(Object.assign(error, { stderr }));
+    });
+    child.on('close', (code, by) => {
+      clearTimeout(timer);
       if (code === 0) return resolve();
-      const error = new Error(stderr.trim().split('\n').at(-1) || `${command} exited with ${code ?? killed}`);
-      reject(Object.assign(error, { stderr, code, timedOut: killed !== null && !signal?.aborted }));
+      const killed = timedOut || signal?.aborted ? null : by;
+      const said = stderr.trim().split('\n').at(-1);
+      const error = new Error(killed ? `killed by ${killed}` : said || `${command} exited with ${code}`);
+      reject(
+        Object.assign(error, { stderr, code, timedOut, killed, stopped: STOPPING.includes(killed) ? killed : null }),
+      );
     });
   });
 }
@@ -81,8 +98,9 @@ export async function ensureVoice(dir = voiceCache(), { say = () => {}, signal =
         signal,
       });
     } catch (error) {
-      if (signal?.aborted) throw error;
-      throw new Error(`the voice's ${name} could not be downloaded: ${error.message}`);
+      if (signal?.aborted || error.stopped) throw error;
+      const why = error.timedOut ? `curl ran past ${VOICE_TIMEOUT.download / 60_000} minutes` : error.message;
+      throw new Error(`the voice's ${name} could not be downloaded: ${why}`);
     }
     if (sha256(file) !== sum) {
       fs.rmSync(file);
@@ -124,12 +142,19 @@ export function readingFile(text, voice = VOICE) {
 
 /**
  * Each of `texts` read by the voice (`files`, from `ensureVoice`) into a WAV in `dir`, once per text, by Kokoro's
- * Python package (`SHOWCASE_PYTHON`, else `python3`) in one run, within `VOICE_TIMEOUT.reading` or until `signal`
- * aborts: resolves with each text's `file` (in `dir`) and its length, `ms`.
+ * Python package (`SHOWCASE_PYTHON`, else `python3`) in one run, within `timeout` ms (`VOICE_TIMEOUT.reading`) or
+ * until `signal` aborts: resolves with each text's `file` (in `dir`) and its length, `ms`.
  */
 export async function readLines(
   texts,
-  { files, dir, python = process.env.SHOWCASE_PYTHON ?? 'python3', say = () => {}, signal = null },
+  {
+    files,
+    dir,
+    python = process.env.SHOWCASE_PYTHON ?? 'python3',
+    say = () => {},
+    signal = null,
+    timeout = VOICE_TIMEOUT.reading,
+  },
 ) {
   fs.mkdirSync(dir, { recursive: true });
   const unique = [...new Set(texts)];
@@ -145,9 +170,9 @@ export async function readLines(
       lines: missing.map((text) => ({ text, file: path.join(dir, readingFile(text)) })),
     };
     try {
-      await run(python, ['-I', READER], { input: JSON.stringify(job), timeout: VOICE_TIMEOUT.reading, signal });
+      await run(python, ['-I', READER], { input: JSON.stringify(job), timeout, signal });
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted || error.stopped) throw error;
       const stderr = String(error.stderr ?? '');
       const why =
         error.code === 'ENOENT'
@@ -155,7 +180,7 @@ export async function readLines(
           : /No module named 'kokoro_onnx'/.test(stderr)
             ? `${python} has no kokoro-onnx: pip install kokoro-onnx, or set SHOWCASE_PYTHON`
             : error.timedOut
-              ? `Kokoro read for more than ${VOICE_TIMEOUT.reading / 60_000} minutes`
+              ? `Kokoro read for more than ${timeout / 1000} s`
               : error.message;
       throw new Error(`the voice could not read the lines: ${why}`);
     }
