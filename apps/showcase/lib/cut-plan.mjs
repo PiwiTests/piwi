@@ -242,6 +242,36 @@ function strip(g) {
 }
 
 /**
+ * The contact sheet's page and its grid, in CSS pixels: its padding, the gaps between items, each image at 16:9 with
+ * its `border` on each side, and its caption's one row (`captionGap` above it, `captionLine` tall). `minColumns` at
+ * least.
+ */
+export const SHEET = {
+  width: 1920,
+  height: 1080,
+  pad: 26,
+  gapX: 18,
+  gapY: 22,
+  border: 1,
+  captionGap: 7,
+  captionLine: 18,
+  minColumns: 4,
+};
+
+/** The contact sheet's layout for `count` items: `SHEET`, with the fewest columns whose rows all fit on the page. */
+export function sheetLayout(count, sheet = SHEET) {
+  const fits = (columns) => {
+    const width = (sheet.width - 2 * sheet.pad - (columns - 1) * sheet.gapX) / columns;
+    const row = width * (9 / 16) + 2 * sheet.border + sheet.captionGap + sheet.captionLine;
+    const rows = Math.ceil(count / columns);
+    return 2 * sheet.pad + rows * row + (rows - 1) * sheet.gapY <= sheet.height;
+  };
+  let columns = sheet.minColumns;
+  while (columns < count && !fits(columns)) columns++;
+  return { ...sheet, columns };
+}
+
+/**
  * The plan of the cut of `log` (a take's `take.json`), whose master's first frame showing the sync flash is
  * `flashFrame` and which holds `frames` frames, for an output `width` CSS pixels wide at `dpr` device pixels each.
  * `only` keeps those beats alone, without the cards.

@@ -661,14 +661,12 @@ html.sheet #stage > :not(#sheet, #backdrop) {
   display: none;
 }
 
+/* The grid's columns, gaps and padding, and each caption's row, are the plan's `sheetLayout`. */
 html.sheet #sheet {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
   align-content: start;
-  gap: 22px 18px;
-  padding: 26px;
 }
 
 #sheet figure {
@@ -677,15 +675,18 @@ html.sheet #sheet {
 
 #sheet img {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   border-radius: 8px;
-  border: 1px solid rgb(255 255 255 / 0.15);
+  border: solid rgb(255 255 255 / 0.15);
 }
 
 #sheet figcaption {
-  margin-top: 7px;
   font-size: 15px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 #sheet figcaption b {

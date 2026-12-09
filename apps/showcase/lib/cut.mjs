@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { findFlash } from './capture.mjs';
-import { TITLE_BAR, planCut } from './cut-plan.mjs';
+import { TITLE_BAR, planCut, sheetLayout } from './cut-plan.mjs';
 import {
   OUTPUT_FPS,
   chapterTime,
@@ -610,13 +610,15 @@ export async function cut({
         file,
       ]);
       server.files.set(`/sheet/${i}.jpg`, fs.readFileSync(file));
+      // A beat by its number, the first and last cards as the title and the end; a card between them by its title.
       const number =
-        s.kind === 'card' ? (i === 0 ? 'Title' : i === plan.segments.length - 1 ? 'End' : s.title) : String(s.number);
+        s.kind === 'card' ? (i === 0 ? 'Title' : i === plan.segments.length - 1 ? 'End' : null) : String(s.number);
       sheet.push({ src: `/sheet/${i}.jpg`, number, title: s.title, time: chapterTime(at) });
     }
-    const contact = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
+    const layout = sheetLayout(sheet.length);
+    const contact = await browser.newPage({ viewport: { width: layout.width, height: layout.height } });
     await contact.goto(`${server.url}/rsheet/stage.html`);
-    await contact.evaluate((items) => window.stage.sheet(items), sheet);
+    await contact.evaluate(([items, grid]) => window.stage.sheet(items, grid), [sheet, layout]);
     await timed('contact-sheet.jpg', () =>
       contact.screenshot({ path: path.join(out, 'contact-sheet.jpg'), type: 'jpeg', quality: 88 }),
     );

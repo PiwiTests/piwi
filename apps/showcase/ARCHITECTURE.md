@@ -247,19 +247,19 @@ screenshotted (CDP, PNG), or the last screenshot sent again when neither the sta
 piped into ffmpeg (H.264, CRF 12). No frame is written to disk. The ranges' files, concatenated, are the render, from
 which ffmpeg makes the outputs; the subtitles are the stage's plates (PNG with transparency, one a cue), overlaid.
 
-| Output (in `cut/`)                                   | What it is                                                                                                      |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `piwi-showcase.mp4`, `piwi-showcase-subtitled.mp4`   | the full cut, H.264 (CRF 20), over the music (AAC): voiced when the take was; with the subtitles burned in      |
-| `piwi-showcase.webm`, `piwi-showcase-subtitled.webm` | the same, VP9 (CRF 34), the sound in Opus                                                                       |
-| `piwi-showcase-voice.m4a`                            | the voice track, when the take was voiced or `--voice-track` was given                                          |
-| `piwi-showcase.cues.csv`                             | the cue sheet: each line's start and end, its beat and its text, for a person who reads them                    |
-| `piwi-showcase.en.vtt`, `.en.srt`                    | every line, the cards' too (the burned subtitles leave those to the cards)                                      |
-| `piwi-showcase.chapters.txt`, `.chapters.vtt`        | the parts as video sites read them, none under 10 s (`foldChapters`), and as a `<track kind="chapters">`        |
-| `teaser.mp4`, `teaser.webm`                          | the story from the red run to the fix written (`TEASER_BEATS`), about 45 s, subtitled, 1920 × 1080, within 7 MB |
-| `clips/<nn>-<beat>.mp4`                              | each beat, muted, without subtitles                                                                             |
-| `posters/`                                           | the title card's, the teaser's first frame, each clip's at the middle of its lines                              |
-| `contact-sheet.jpg`                                  | a frame of the subtitled cut per beat and card but the parts', at the middle of its lines                       |
-| `cut.json`                                           | the summary: the render's time, each output's size and encoding time, the segments                              |
+| Output (in `cut/`)                                   | What it is                                                                                                                                                        |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `piwi-showcase.mp4`, `piwi-showcase-subtitled.mp4`   | the full cut, H.264 (CRF 20), over the music (AAC): voiced when the take was; with the subtitles burned in                                                        |
+| `piwi-showcase.webm`, `piwi-showcase-subtitled.webm` | the same, VP9 (CRF 34), the sound in Opus                                                                                                                         |
+| `piwi-showcase-voice.m4a`                            | the voice track, when the take was voiced or `--voice-track` was given                                                                                            |
+| `piwi-showcase.cues.csv`                             | the cue sheet: each line's start and end, its beat and its text, for a person who reads them                                                                      |
+| `piwi-showcase.en.vtt`, `.en.srt`                    | every line, the cards' too (the burned subtitles leave those to the cards)                                                                                        |
+| `piwi-showcase.chapters.txt`, `.chapters.vtt`        | the parts as video sites read them, none under 10 s (`foldChapters`), and as a `<track kind="chapters">`                                                          |
+| `teaser.mp4`, `teaser.webm`                          | the story from the red run to the fix written (`TEASER_BEATS`), about 45 s, subtitled, 1920 × 1080, within 7 MB                                                   |
+| `clips/<nn>-<beat>.mp4`                              | each beat, muted, without subtitles                                                                                                                               |
+| `posters/`                                           | the title card's, the teaser's first frame, each clip's at the middle of its lines                                                                                |
+| `contact-sheet.jpg`                                  | a frame of the subtitled cut per beat and card but the parts', at the middle of its lines, in as many columns as fit them on one 1920 × 1080 page (`sheetLayout`) |
+| `cut.json`                                           | the summary: the render's time, each output's size and encoding time, the segments                                                                                |
 
 The voice track lays each line's reading at its cue, the cards' too (`mixArguments`: `adelay`, `amix`), as long as the
 cut, at −16 LUFS and a true peak of −1.5 dBTP (`loudnorm`, `LOUDNESS`), 48 kHz; a line plays at its own speed, as the

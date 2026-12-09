@@ -8,12 +8,14 @@ import {
   FAST,
   LOOK,
   RAIL_BAND,
+  SHEET,
   TITLE_BAR,
   agentPanel,
   partCardSeconds,
   partsOf,
   pieces,
   planCut,
+  sheetLayout,
   world,
 } from '../lib/cut-plan.mjs';
 
@@ -530,5 +532,29 @@ describe('a card between the title card and the first part', () => {
         ['Get Piwi', true],
       ],
     );
+  });
+});
+
+describe('the contact sheet', () => {
+  /** How tall the sheet's grid of `count` items stands in `layout`, in CSS pixels. */
+  const height = (count, layout) => {
+    const width = (layout.width - 2 * layout.pad - (layout.columns - 1) * layout.gapX) / layout.columns;
+    const row = (width * 9) / 16 + 2 * layout.border + layout.captionGap + layout.captionLine;
+    const rows = Math.ceil(count / layout.columns);
+    return 2 * layout.pad + rows * row + (rows - 1) * layout.gapY;
+  };
+
+  test('keeps its fewest columns while their rows fit on the page', () => {
+    assert.equal(sheetLayout(1).columns, SHEET.minColumns);
+    assert.equal(sheetLayout(12).columns, SHEET.minColumns);
+  });
+
+  test('takes more columns when the rows would run off the page, every item on it', () => {
+    for (const count of [13, 15, 20, 30]) {
+      const layout = sheetLayout(count);
+      assert.ok(layout.columns > SHEET.minColumns, `${count} items in ${layout.columns} columns`);
+      assert.ok(height(count, layout) <= SHEET.height, `${count} items stand ${height(count, layout)} px tall`);
+      assert.ok(height(count, { ...layout, columns: layout.columns - 1 }) > SHEET.height, 'no fewer columns fit');
+    }
   });
 });
