@@ -161,7 +161,7 @@
     "message": "o relatório de bug não está mais na instância."
   },
   "common_readRefused": {
-    "message": "a instância recusou a solicitação ($error$).",
+    "message": "a instância recusou a requisição ($error$).",
     "placeholders": {
       "error": {
         "content": "$1",

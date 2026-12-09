@@ -161,7 +161,7 @@
     "message": "el informe de bug ya no está en la instancia."
   },
   "common_readRefused": {
-    "message": "la instancia rechazó la solicitud ($error$).",
+    "message": "la instancia rechazó la petición ($error$).",
     "placeholders": {
       "error": {
         "content": "$1",
