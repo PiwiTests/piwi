@@ -18,8 +18,12 @@ export const MAX_FRAME_GAP_MS = 15_000;
 export const MIN_FRAMES = 3;
 /** The fewest calls the lane panel names under the image of a test it shows in full, slowed down. */
 export const MIN_CALLS = 2;
-/** The fewest workers Watch all shows an image of, in a CI run of three workers. */
+/**
+ * The fewest workers Watch all shows the page of, in a CI run of three workers, and the fewest images each shows: a
+ * tile that froze on its first image shows one.
+ */
 export const MIN_TILES = 2;
+export const MIN_TILE_IMAGES = 2;
 
 /**
  * Records the dashboard's watch of a run in its page as it changes: Watch all's tiles (each new image of a worker's
@@ -81,14 +85,16 @@ export function readWatchLog(page) {
 }
 
 /**
- * What is wrong with Watch all's tiles of a run of several workers: none when `minTiles` workers at least showed an
- * image of their page.
+ * What is wrong with Watch all's tiles of a run of several workers: none when `minTiles` workers at least showed
+ * `minImages` images of their page or more, as it changed.
  */
-export function tileProblems({ tiles }, minTiles = MIN_TILES) {
-  const shown = Object.entries(tiles).filter(([, images]) => images.length);
+export function tileProblems({ tiles }, minTiles = MIN_TILES, minImages = MIN_TILE_IMAGES) {
+  const shown = Object.entries(tiles).filter(([, images]) => images.length >= minImages);
   if (shown.length >= minTiles) return [];
+  const counts = Object.entries(tiles).map(([worker, images]) => `${worker}: ${images.length}`);
   return [
-    `Watch all showed the page of ${shown.length} of ${Object.keys(tiles).length} workers (${minTiles} at least)`,
+    `Watch all showed ${minImages} images or more of the page of ${shown.length} of ${Object.keys(tiles).length} ` +
+      `workers (${minTiles} at least; images by worker: ${counts.join(', ') || 'none'})`,
   ];
 }
 

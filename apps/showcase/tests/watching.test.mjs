@@ -62,13 +62,20 @@ describe('the dashboard’s live view of a CI run’s lane', () => {
 describe('Watch all’s tiles of a CI run', () => {
   const image = (t) => ({ t, src: `data:${t}` });
 
-  test('have no problem when the page of two workers or more showed', () => {
-    assert.deepEqual(tileProblems({ tiles: { '0:0': [image(1), image(2)], '0:1': [image(1)], '0:2': [] } }), []);
+  test('have no problem when two workers or more showed their page as it changed', () => {
+    const tiles = { '0:0': [image(1), image(2)], '0:1': [image(1), image(3), image(5)], '0:2': [] };
+    assert.deepEqual(tileProblems({ tiles }), []);
   });
 
   test('showed the page of one worker alone, or of none', () => {
-    const one = tileProblems({ tiles: { '0:0': [image(1)], '0:1': [], '0:2': [] } });
-    assert.match(one.join('\n'), /showed the page of 1 of 3 workers/);
-    assert.match(tileProblems({ tiles: {} }).join('\n'), /showed the page of 0 of 0 workers/);
+    const one = tileProblems({ tiles: { '0:0': [image(1), image(2)], '0:1': [], '0:2': [] } });
+    assert.match(one.join('\n'), /of the page of 1 of 3 workers/);
+    assert.match(tileProblems({ tiles: {} }).join('\n'), /of the page of 0 of 0 workers/);
+  });
+
+  test('froze on their first image', () => {
+    const frozen = tileProblems({ tiles: { '0:0': [image(1), image(2)], '0:1': [image(1)], '0:2': [image(1)] } });
+    assert.match(frozen.join('\n'), /2 images or more of the page of 1 of 3 workers/);
+    assert.match(frozen.join('\n'), /0:1: 1/);
   });
 });
