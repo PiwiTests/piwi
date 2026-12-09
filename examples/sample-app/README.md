@@ -136,7 +136,7 @@ shows its share of functions. A file opens on its source when the dashboard has 
 | `custom-fixtures.spec.ts` | The capture fixtures composed with your own (`fixtures-composed.ts`) |
 | `tags-and-ownership.spec.ts` | Tags in both forms and `piwi:` owner, priority, feature and link annotations |
 | `resource-leak.spec.ts` | **Leaks on purpose**: a context never closed |
-| `shop.spec.ts` | The shop through its page objects (`shop-fixtures.ts`): sign in, add to cart, place an order. In Piwi's showcase run alone, `places an order` waits for its cues (`showcase-cue.ts`) |
+| `shop.spec.ts` | The shop through its page objects (`shop-fixtures.ts`): sign in, add to cart, place an order |
 | `shop-recorded.spec.ts` | An empty test to record into from your editor |
 
 ### Two setups for the fixtures, two wirings for the reporter
@@ -160,6 +160,9 @@ taken from the fixtures.
   `CheckoutPage.placeOrder({ name, address, city })`.
 - **Fixtures** (`tests/shop-fixtures.ts`): the three page objects, `shopper` (the test data, an option a spec can
   override with `test.use`) and `signedIn` (signs the shopper in by cookie, so a test starts on the products).
+- **Piwi's showcase** films `places an order` on CI and waits for it at two cues (`tests/showcase-cue.ts`): the
+  `showcaseWatched` fixture and the first line of `placeOrder`. Only its own run sets `SHOWCASE_CUES`; any other run
+  goes straight on.
 - **Test functions catalog**: `scripts/shop-functions.json` describes each page-object method as the
   [catalog](https://piwitests.dev/features/test-functions) stores it: its parameters, the steps it performs and where
   each parameter comes from. `npm run demo:functions` registers them on the instance.

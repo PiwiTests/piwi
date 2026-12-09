@@ -1,5 +1,4 @@
 import { test, expect } from './shop-fixtures';
-import { showcaseCue } from './showcase-cue';
 
 // The shop, driven through its page objects, which the fixtures give each test (see shop-fixtures.ts). The tags and
 // `piwi:` annotations feed the dashboard's feature map and ownership: see tags-and-ownership.spec.ts.
@@ -20,13 +19,10 @@ test.describe('shop', { tag: '@shop', annotation: { type: 'piwi:owner', descript
   });
 
   test('places an order', { tag: '@critical', ...feature('Checkout') }, async ({ page, signedIn, productsPage, checkoutPage, shopper }) => {
-    // In Piwi's showcase run alone, the test waits for its cues: to be watched, then to be paused before checkout.
-    await showcaseCue('watched');
     await productsPage.addToCart('Rain jacket');
     await page.getByRole('link', { name: 'Cart' }).click();
     await expect(page.getByText('Total: €129.00')).toBeVisible();
     await page.getByRole('button', { name: 'Checkout' }).click();
-    await showcaseCue('pause');
     await checkoutPage.placeOrder(shopper);
     await expect(page.getByRole('heading', { name: `Thank you, ${shopper.name}!` })).toBeVisible();
     // The backend priced the order and wrote its summary.

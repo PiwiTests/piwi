@@ -1,27 +1,30 @@
 /**
- * Piwi's showcase films this suite on the real tools: it watches `places an order` run on CI from the dashboard and
- * pauses it there, at moments of its own story. The test waits for the showcase's cue at those moments, in that run
- * alone: in any other run, `showcaseCue` returns at once.
+ * Piwi's showcase films `places an order` on CI and acts on it at two cues: `watched` and `pause`. Only a run whose
+ * environment names the showcase's folder (`SHOWCASE_CUES`) waits for them; any other run goes on at once.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-/** The variable that names the folder the showcase gives its cues in; unset in any other run. */
 export const SHOWCASE_CUES_ENV = 'SHOWCASE_CUES';
 
-/** The longest the test waits for a cue: past it, the test goes on. */
+/** The longest a cue waits before it fails the test. */
 export const SHOWCASE_CUE_WAIT_MS = 180_000;
 
-/**
- * Waits here for the showcase's cue `name`, when the run's environment names the showcase's folder: the test says it
- * stands here with the file `<name>.waiting`, and goes on once the showcase writes `<name>.go`.
- */
-export async function showcaseCue(name: string): Promise<void> {
+/** Waits for the showcase's cue `name`: writes `<name>.waiting`, then takes `<name>.go` once the showcase writes it. */
+export async function showcaseCue(name: string, waitMs = SHOWCASE_CUE_WAIT_MS): Promise<void> {
   const dir = process.env[SHOWCASE_CUES_ENV];
   if (!dir) return;
-  fs.writeFileSync(path.join(dir, `${name}.waiting`), '');
-  const until = Date.now() + SHOWCASE_CUE_WAIT_MS;
-  while (!fs.existsSync(path.join(dir, `${name}.go`)) && Date.now() < until) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
+  const waiting = path.join(dir, `${name}.waiting`);
+  const go = path.join(dir, `${name}.go`);
+  fs.writeFileSync(waiting, '');
+  try {
+    const until = Date.now() + waitMs;
+    while (!fs.existsSync(go)) {
+      if (Date.now() >= until) throw new Error(`Piwi's showcase gave no cue "${name}" within ${waitMs} ms`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    fs.rmSync(go, { force: true });
+  } finally {
+    fs.rmSync(waiting, { force: true });
   }
 }

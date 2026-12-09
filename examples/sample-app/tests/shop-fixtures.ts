@@ -8,6 +8,7 @@ import { extendPiwiFixtures } from '@piwitests/reporter';
 import { CheckoutPage, type Shipping } from './pages/checkout-page';
 import { LoginPage } from './pages/login-page';
 import { ProductsPage } from './pages/products-page';
+import { showcaseCue } from './showcase-cue';
 
 /** The shopper a test plays: who signs in, and where the orders go. */
 export interface Shopper extends Shipping {
@@ -21,6 +22,8 @@ interface ShopFixtures {
   shopper: Shopper;
   /** Signs the shopper in without the sign-in page, as a session cookie: the test starts on the products. */
   signedIn: void;
+  /** Holds the test Piwi's showcase watches at its cue `watched` (`showcase-cue.ts`). */
+  showcaseWatched: void;
 }
 
 export const test = extendPiwiFixtures(base).extend<ShopFixtures>({
@@ -40,5 +43,13 @@ export const test = extendPiwiFixtures(base).extend<ShopFixtures>({
     await page.goto('/shop');
     await use();
   },
+  // Automatic, and asks for the page: the test waits with its page open, before `signedIn` opens the shop.
+  showcaseWatched: [
+    async ({ page }, use, testInfo) => {
+      if (testInfo.title === 'places an order') await showcaseCue('watched');
+      await use();
+    },
+    { auto: true },
+  ],
 });
 export { expect };

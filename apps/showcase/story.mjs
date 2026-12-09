@@ -7,12 +7,12 @@ import { TILES } from './lib/set.mjs';
 import { Agent, codeOf, pageSummary, refOf, runsServer } from './lib/agent.mjs';
 import { parkPointer } from './lib/browser.mjs';
 import { dataUrlBytes, decodeImage, likeness } from './lib/likeness.mjs';
-import { Cues, CUE_WAIT_MS } from './lib/cues.mjs';
+import { CUE, CUE_WAIT_MS, Cues, WATCHED_TEST, callAfterCue } from './lib/cues.mjs';
 import { RUN_VERDICT, laneLogProblems, readWatchLog, recordWatch, tileProblems } from './lib/watching.mjs';
 import { PAGE_OBJECT, SPEC, push, read } from './lib/workspace.mjs';
 
 /** The page object's line the test fails at, and the call on it. */
-const FAILING_LINE = 19;
+const FAILING_LINE = 21;
 const BROKEN = "getByRole('button', { name: 'Place order' })";
 const FIXED = "getByRole('button', { name: 'Pay now' })";
 
@@ -121,9 +121,6 @@ const PAUSE_BAR_HIDDEN = '#__piwi-pause-bar { display: none !important; }';
 /** A test case's status once it has ended, whatever its outcome: a paused test has none of them. */
 const ENDED = /^(passed|failed|timed_?out|skipped|interrupted|flaky)$/i;
 
-/** The CI test the dashboard's beats watch and pause, the one the redesign broke. */
-const WATCHED_TEST = 'places an order';
-
 /** The workers of the fix's CI run: one for each test of the shop's suite, so Watch all shows them side by side. */
 const CI_WORKERS = 3;
 
@@ -203,7 +200,7 @@ export const STORY = [
       await gesture.look('dashboard', mostLikely, () => say('failure'));
       const change = dashboard.locator('[data-shot="next-step-change"] [data-diff]').first();
       const diff = [
-        change.getByText('checkout-page.ts:19').first(),
+        change.getByText(`checkout-page.ts:${FAILING_LINE}`).first(),
         change.getByText("'Place order'").first(),
         change.getByText("'Pay now'").first(),
       ];
@@ -305,17 +302,13 @@ export const STORY = [
       await say('browser', { hold: false });
       await runCard(runs).getByText('shop › places an order').waitFor({ timeout: 60_000 });
     },
-    async check({ repo, runs, testPage }) {
+    async check({ runs, testPage }) {
       const card = runCard(runs);
       const text = await card.innerText();
       expect(text.includes('acme-shop') && text.includes('Visual Studio Code'), `the run names its project and editor`);
-      // The editor names the spec by its whole path, anchored at its start, and the test by its line.
-      const line =
-        read(repo.shop, SPEC)
-          .split('\n')
-          .findIndex((code) => code.includes(`test('${WATCHED_TEST}'`)) + 1;
+      // The editor names the spec by its whole path, anchored at its start.
       expect(
-        new RegExp(`npx playwright test "\\^/\\S*/${escaped(SPEC)}:${line}" --workers=1 --headed`).test(text),
+        new RegExp(`npx playwright test "\\^/\\S*/${escaped(SPEC)}:21" --workers=1 --headed`).test(text),
         `the run is the test, headed, one worker: ${text.split('\n').slice(0, 4).join(' | ')}`,
       );
       const page = await testPage();
@@ -462,8 +455,9 @@ export const STORY = [
     },
     async run({ set, dashboard, instance, vscode, runs, testPage, gesture, palette, say }) {
       const page = await testPage();
-      // The cursor off the line of a locator, whose matches the paused page outlines, over the box's label.
-      await goToLine(vscode, gesture, FAILING_LINE - 4);
+      // The cursor on the method's own line, off the line of a locator, whose matches the paused page outlines, over
+      // the box's label.
+      await goToLine(vscode, gesture, FAILING_LINE - 5);
       const box = [page.getByLabel('I accept the terms'), page.getByText('I accept the terms').first()];
       await gesture.look('test-browser', box, () => say('box'));
       // The pointer off the button the pick left it on, parked before the recording starts in a corner that holds no
@@ -474,7 +468,7 @@ export const STORY = [
       // The recorder records once it has its first step, the page it starts on, which the editor counts.
       await vscode.locator('.statusbar-item', { hasText: 'Piwi: recording · 1 step' }).waitFor({ timeout: 30_000 });
       // The recording brings the cursor back to the stop's line, whose locator the page outlines over the box: off it.
-      await goToLine(vscode, gesture, FAILING_LINE - 4);
+      await goToLine(vscode, gesture, FAILING_LINE - 5);
       await gesture.click('test-browser', page.getByLabel('I accept the terms'));
       await gesture.look('test-browser', page.getByText('I accept the terms').first());
       await vscode.locator('.view-line', { hasText: 'I accept the terms' }).waitFor({ timeout: 30_000 });
@@ -549,7 +543,7 @@ export const STORY = [
         name: new RegExp(`^Show worker \\d+ in full: ${escaped(WATCHED_TEST)}`),
       });
       await tile.getByTestId('watch-all-image').waitFor({ timeout: 60_000 });
-      cues.give('watched');
+      cues.give(CUE.watched);
       await waitFor(
         async () => tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST }).length === 0,
         `Watch all's tiles, "${WATCHED_TEST}"'s page changing`,
@@ -559,19 +553,22 @@ export const STORY = [
       await gesture.click('dashboard', tile);
       const panel = dashboard.getByTestId('lane-panel');
       await panel.getByTestId('live-frame').waitFor({ timeout: 60_000 });
-      // The test waits before checkout, where the Pause stops it once asked: at the next call, its first.
-      await waitFor(() => cues.standing('pause'), `"${WATCHED_TEST}" at its pause cue`, 60_000);
       const pause = panel.getByTestId('live-control-pause');
       await gesture.look('dashboard', pause, () => say('pause', { hold: false }));
+      // The test waits before checkout, where the Pause stops it once asked: at the next call, its first. Its page
+      // stands still from the cue to Resume, within the lane panel's longest gap (`MAX_FRAME_GAP_MS`): the look comes
+      // before the test stands there, and the cue goes as soon as the Pause is asked.
+      await waitFor(() => cues.standing(CUE.pause), `"${WATCHED_TEST}" at its cue ${CUE.pause}`, 60_000);
       await gesture.click('dashboard', pause, { timeout: 30_000 });
       await panel
         .getByTestId('live-pause-ask')
         .filter({ hasText: /^Pause asked/ })
         .waitFor({ timeout: 30_000 });
-      cues.give('pause');
+      cues.give(CUE.pause);
       const pausedBy = panel.getByTestId('live-paused-by');
       await pausedBy.waitFor({ timeout: 60_000 });
       state.pausedSaid = (await pausedBy.innerText()).trim();
+      state.pausedAt = (await panel.getByTestId('live-paused-panel').innerText()).trim();
       // The test's row in the run's list: the page keeps other copies of it hidden.
       const row = dashboard.getByTestId('live-paused').filter({ visible: true }).first();
       await row.waitFor({ timeout: 30_000 });
@@ -580,7 +577,7 @@ export const STORY = [
       // The lane's Paused line, which the camera frames with the lane around it.
       await gesture.look('dashboard', pausedBy, () => say('paused'));
     },
-    async check({ dashboard, state }) {
+    async check({ dashboard, repo, state }) {
       const problems = tileProblems(await readWatchLog(dashboard), { test: WATCHED_TEST });
       expect(!problems.length, `Watch all showed the workers: ${problems.join('; ')}`);
       expect(state.pausedSaid.startsWith('Paused'), `the lane panel says the CI test is paused: ${state.pausedSaid}`);
@@ -589,6 +586,13 @@ export const STORY = [
         `the test's row says it is paused: ${JSON.stringify(state.pausedRow)}`,
       );
       expect(!ENDED.test(state.pausedTest ?? ''), `the paused test had not ended (${state.pausedTest})`);
+      // The stop is the page object's first call after the cue: its place, and its locator.
+      const { line, locator } = callAfterCue(read(repo.shop, PAGE_OBJECT), CUE.pause) ?? {};
+      const place = `${path.basename(PAGE_OBJECT)}:${line}`;
+      expect(
+        !!line && !!locator && state.pausedAt.includes(place) && state.pausedAt.includes(locator),
+        `the test paused at ${place}, on ${locator}: ${JSON.stringify(state.pausedAt)}`,
+      );
     },
   }),
 

@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import { showcaseCue } from '../showcase-cue';
 
 /** Where an order goes. */
 export interface Shipping {
@@ -13,6 +14,7 @@ export class CheckoutPage {
 
   /** Fills in the shipping details and places the order. */
   async placeOrder(shipping: Shipping): Promise<void> {
+    await showcaseCue('pause');
     await this.page.getByLabel('Full name').fill(shipping.name);
     await this.page.getByLabel('Address').fill(shipping.address);
     await this.page.getByLabel('City').fill(shipping.city);
