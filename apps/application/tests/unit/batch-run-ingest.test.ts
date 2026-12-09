@@ -263,6 +263,7 @@ describe("a batch run's duration", () => {
 
   test.each([
     ['negative, from a clock set back', -5000, 0],
+    ['zero, as the reporter sends after a clock set back', 0, 0],
     ['past the duration column', 3_000_000_000, 2_147_483_647],
     ['not whole milliseconds', 1234.6, 1235],
   ])('is held within the column when it is %s, from /submit and from /upload', async (_kind, duration, stored) => {

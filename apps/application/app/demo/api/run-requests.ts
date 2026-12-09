@@ -38,6 +38,7 @@ import { isVisibleRun, runCommit, runOrigin, withRequestOrigin } from '#shared/r
 import type { AccessSummary } from '#shared/permissions';
 import { getDemoDb } from '../db.client';
 import { demoHttpError } from './http-error';
+import { storableRunDuration } from '~~/server/utils/run-duration';
 
 /** When the simulated app moves a request on, in milliseconds after it was made. */
 const CLAIM_AFTER_MS = 2000;
@@ -104,7 +105,7 @@ async function startRequestedRun(db: DemoDb, row: HeldRequest, startTime: Date):
 async function endRequestedRun(db: DemoDb, runId: number, row: HeldRequest, passed: boolean, endedAt: Date) {
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));
   if (!run || run.status !== 'running') return;
-  const duration = Math.max(0, endedAt.getTime() - run.startTime.getTime());
+  const duration = storableRunDuration(endedAt.getTime() - run.startTime.getTime());
   if (!passed) {
     await db
       .update(testRuns)

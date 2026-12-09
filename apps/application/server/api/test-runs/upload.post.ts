@@ -375,7 +375,7 @@ async function handleUpload(
           projectId: project.id,
           status: testRunData.status,
           startTime: new Date(testRunData.startTime),
-          duration: testRunData.duration ? storableRunDuration(testRunData.duration) : null,
+          duration: testRunData.duration == null ? null : storableRunDuration(testRunData.duration),
           totalTests: testRunData.totalTests || 0,
           passedTests: testRunData.passedTests || 0,
           failedTests: sumFailedAndTimedOut(testRunData.failedTests, testRunData.timedOutTests),

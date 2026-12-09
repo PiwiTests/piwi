@@ -66,7 +66,7 @@ export async function createBatchRun(
       projectId,
       status: awaitingFiles ? 'finalizing' : body.status,
       startTime: new Date(body.startTime),
-      duration: body.duration ? storableRunDuration(body.duration) : null,
+      duration: body.duration == null ? null : storableRunDuration(body.duration),
       totalTests: body.totalTests || 0,
       passedTests: body.passedTests || 0,
       failedTests: sumFailedAndTimedOut(body.failedTests, body.timedOutTests),
