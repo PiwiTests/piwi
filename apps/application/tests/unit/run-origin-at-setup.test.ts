@@ -33,6 +33,7 @@ type Route = (event: RouteEvent) => Promise<Record<string, any>>;
 const setup = (await import('../../server/api/test-runs/setup.post')).default as unknown as Route;
 const begin = (await import('../../server/api/test-runs/[id]/begin.post')).default as unknown as Route;
 const { readShardSetupTokens, shardTokenDigest } = await import('../../server/utils/shard-tokens');
+const { getProjectLatestRun } = await import('../../shared/handlers/test-runs');
 
 type Db = ReturnType<typeof drizzle<typeof schema>>;
 let db: Db;
@@ -92,5 +93,48 @@ describe('the origin of a run registered by its global setup', () => {
     const { runId } = await setup({ body: { projectName: PROJECT, metadata: { piwiOrigin: { kind: 'request' } } } });
 
     expect((await runRow(runId)).origin).toBe('local');
+  });
+});
+
+describe("the desktop app's lookup of its job's steps while they set up", () => {
+  const BISECT = { kind: 'bisect', ref: 'cluster-9' } as const;
+  /** The lookup the tray makes for one step of its job, by the step's name. */
+  const lookupStep = async (step: string) => {
+    const [project] = await db.select().from(schema.projects).where(eq(schema.projects.name, PROJECT));
+    return getProjectLatestRun(db as never, project!.id, { ...BISECT, runs: [step, `${step}-unattended`] });
+  };
+  const runStep = async (metadata: Record<string, unknown>, step: string) => {
+    const { runId, setupToken } = await setup({ body: { projectName: PROJECT, metadata } });
+    await begin({
+      params: { id: String(runId) },
+      body: { setupToken, totalTests: 1, metadata: { piwiOrigin: BISECT, piwiRunRef: step } },
+    });
+    return runId;
+  };
+
+  test('finds each step under its name from its /setup, as the reporter names it there', async () => {
+    const first = await setup({
+      body: { projectName: PROJECT, metadata: { piwiOrigin: BISECT, piwiRunRef: 'desktop-2' } },
+    });
+    expect(await lookupStep('desktop-2')).toEqual({ id: first.runId, status: 'initializing', name: 'desktop-2' });
+
+    const second = await runStep({ piwiOrigin: BISECT, piwiRunRef: 'desktop-3' }, 'desktop-3');
+    expect(await lookupStep('desktop-3')).toMatchObject({ id: second, name: 'desktop-3' });
+    expect(await lookupStep('desktop-2')).toMatchObject({ id: first.runId, name: 'desktop-2' });
+  });
+
+  test('never takes a step still initializing without a name for the whole job', async () => {
+    const { runId, setupToken } = await setup({ body: { projectName: PROJECT, metadata: { piwiOrigin: BISECT } } });
+    expect(await lookupStep('desktop-2')).toBeNull();
+
+    await begin({
+      params: { id: String(runId) },
+      body: { setupToken, totalTests: 1, metadata: { piwiOrigin: BISECT, piwiRunRef: 'desktop-2' } },
+    });
+    expect(await lookupStep('desktop-2')).toMatchObject({ id: runId, name: 'desktop-2' });
+
+    const second = await setup({ body: { projectName: PROJECT, metadata: { piwiOrigin: BISECT } } });
+    expect(await lookupStep('desktop-3')).toBeNull();
+    expect((await runRow(second.runId)).origin).toBe('bisect');
   });
 });

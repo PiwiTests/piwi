@@ -77,8 +77,9 @@ export function parseLatestRunNames(value: unknown): string[] | null | undefined
  * one its launcher stamped with that kind and ref (`PIWI_ORIGIN`, `PIWI_ORIGIN_REF`): the desktop app finds the run a
  * local process of its own produced, and `name`, the launcher's name for the run (`PIWI_RUN_REF`), null when the
  * reporter recorded none. With `origin.runs`, a run its launcher named matches only under one of those names; a run
- * the reporter recorded no name for still matches. A private run is found by its origin alone, and only for its
- * requester (`viewerId`). Throws `Project not found` for a project that does not exist.
+ * the reporter recorded no name for still matches once it began (a run still initializing may get its name at its
+ * `/begin`). A private run is found by its origin alone, and only for its requester (`viewerId`). Throws
+ * `Project not found` for a project that does not exist.
  */
 export async function getProjectLatestRun(
   db: DrizzleDB,
@@ -124,8 +125,10 @@ async function findProjectLatestRun(
       if (runOrigin(r.metadata) !== origin.kind || runOriginRef(r.metadata) !== ref) return false;
       if (!isVisibleRun(r, viewerId)) return false;
       const named = runLauncherRef(r.metadata);
+      if (!runs) return true;
+      if (named === null) return r.status !== 'initializing';
       // A job the desktop app ran in a throwaway checkout on an editor's channel is named with its commit too.
-      return !runs || named === null || runs.has(named) || runs.has(withoutCheckout(named));
+      return runs.has(named) || runs.has(withoutCheckout(named));
     });
     return found ? { id: found.id, status: found.status, name: runLauncherRef(found.metadata) } : null;
   }
