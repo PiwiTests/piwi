@@ -466,8 +466,8 @@ export const STORY = [
       await goToLine(vscode, gesture, FAILING_LINE - 4);
       const box = [page.getByLabel('I accept the terms'), page.getByText('I accept the terms').first()];
       await gesture.look('test-browser', box, () => say('box'));
-      // The pointer off the button the pick left it on, which the recorder would outline over the box's label: parked
-      // in an empty corner of the page, where it outlines nothing and nothing changes on screen.
+      // The pointer off the button the pick left it on, parked before the recording starts in a corner that holds no
+      // text and no control, where it stays: the recorder outlines what the pointer moves onto, so it outlines nothing.
       await parkPointer(page);
       await say('record', { hold: false });
       await palette('Piwi: Record at the stop');
