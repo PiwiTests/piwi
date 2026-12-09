@@ -312,12 +312,37 @@ describe('the connect and pattern requests', () => {
     expect(init.headers).toEqual({ ...wireHeaders(), 'X-API-Key': 'pd_key' });
   });
 
+  test('fetchServerPatterns says the key is refused only for a 401 or a 403 that names it', async () => {
+    const refused = async (status: number, body?: unknown) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => respond(status, body)),
+      );
+      return fetchServerPatterns(settings).catch((error: Error) => error.message);
+    };
+    expect(await refused(401)).toBe(t('common_apiKeyRejected'));
+    expect(await refused(403, { statusCode: 403, message: 'Refused', data: { errorCode: 'APP_KEY_ONLY' } })).toBe(
+      t('common_apiKeyRejected'),
+    );
+    expect(
+      await refused(403, { statusCode: 403, message: 'Insufficient permissions', data: { errorCode: 'FORBIDDEN' } }),
+    ).toBe(t('common_permissionMissing'));
+    expect(await refused(403)).toBe(t('common_instanceStatus', { status: 403 }));
+  });
+
   test('addServerPattern explains a refusal', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => respond(403)),
     );
     await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(/role/);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => respond(403, { statusCode: 403, message: 'Refused', data: { errorCode: 'APP_KEY_ONLY' } })),
+    );
+    await expect(addServerPattern(settings, 1, { pattern: 'https://a/**' })).rejects.toThrow(
+      t('common_apiKeyRejected'),
+    );
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => respond(409)),

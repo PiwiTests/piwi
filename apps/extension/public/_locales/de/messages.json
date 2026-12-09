@@ -247,6 +247,9 @@
   "common_projectKeyRejected": {
     "message": "Die Instanz hat den API-Schlüssel für dieses Projekt abgelehnt."
   },
+  "common_permissionMissing": {
+    "message": "Die Instanz hat den API-Schlüssel angenommen, aber Ihrem Konto fehlt die Berechtigung dafür."
+  },
   "common_noLocatorIndex": {
     "message": "Diese Piwi-Instanz hat keinen Locator-Index für das Projekt: Aktualisieren Sie Piwi oder prüfen Sie das Projekt."
   },
