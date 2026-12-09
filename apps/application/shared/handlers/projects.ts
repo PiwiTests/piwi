@@ -1927,13 +1927,9 @@ export async function getProjectSlowTests(
     .from(testRunsCases)
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
-    .where(
-      and(
-        inArray(testRunsCases.testRunId, runIds),
-        eq(testCases.projectId, projectId),
-        notInArray(testRunsCases.status, ['skipped', 'didnotrun']),
-      ),
-    );
+    // The runs are the project's, so their executions are of the project's test cases: the filter names the runs
+    // alone, and SQLite starts from their executions whatever order it reads the indexes in.
+    .where(and(inArray(testRunsCases.testRunId, runIds), notInArray(testRunsCases.status, ['skipped', 'didnotrun'])));
 
   // Group by test case and compute aggregates
   const testCaseMap = new Map<
@@ -2072,7 +2068,8 @@ export async function getProjectTimeoutOpportunities(
     .from(testRunsCases)
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
-    .where(and(inArray(testRunsCases.testRunId, runIds), eq(testCases.projectId, projectId)));
+    // The project's runs alone, as in getProjectSlowTests.
+    .where(inArray(testRunsCases.testRunId, runIds));
 
   type Acc = {
     testCaseId: number;

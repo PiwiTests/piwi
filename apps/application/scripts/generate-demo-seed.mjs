@@ -72,7 +72,13 @@ import {
 import { computeDemoFingerprint } from '../shared/demo/demo-fingerprint.mjs';
 import { demoExecutionResources, demoResourceReport } from '../shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '../shared/demo/demo-run-projects.mjs';
-import { demoBrowser, demoCiRunner, demoParisRunner, demoServer } from '../shared/demo/demo-environments.mjs';
+import {
+  demoBrowser,
+  demoCiRunner,
+  demoDeveloperMachine,
+  demoParisRunner,
+  demoServer,
+} from '../shared/demo/demo-environments.mjs';
 import { DEMO_PIWI_VERSION, DEMO_PLAYWRIGHT_VERSION } from '../shared/demo/demo-versions.mjs';
 import {
   environmentChangeMarkers,
@@ -1034,7 +1040,7 @@ const CLUSTER_FIXES = {
   4: { verification: 'stopped-failing', quiet: [0, 9] },
   5: { verification: 'stopped-failing', quiet: [0, 3] },
   6: { verification: 'stopped-failing', quiet: [0, 4] },
-  9: { verification: 'stopped-failing', quiet: [0, 2] },
+  9: { verification: 'stopped-failing', quiet: [0, 9] },
   10: { verification: 'stopped-failing', quiet: [0, 4] },
 };
 
@@ -1261,13 +1267,30 @@ function escapeRegExp(text) {
 const RUN_BASE_URLS = new Map();
 /** The schedule entry each CI run was made from, by run id. */
 const RUN_EVENTS = new Map();
+/** The `--grep` of each project's partial push runs: the spec files a branch's few changes touch. */
 const RUN_GREPS = {
-  1: 'checkout|cart',
+  1: 'cart',
   2: 'auth|orders',
   3: 'button|modal',
   4: 'navigation',
   5: 'users|reports',
 };
+
+/**
+ * Whether a run's `--grep` selects a test of a Playwright project, as Playwright reads a command-line grep: a pattern
+ * matched without regard to case against the test's project name, file, describe titles, title and tags.
+ */
+function grepSelects(grep, proj, browser, caseDef, tags) {
+  const titlePath = [
+    '',
+    browser.projectName ?? '',
+    caseDef.file,
+    ...(proj.suites?.[caseDef.file]?.suitePath ?? []),
+    caseDef.title,
+    ...tags.map((tag) => `@${tag}`),
+  ];
+  return new RegExp(grep, 'i').test(titlePath.join(' '));
+}
 
 // Parallel-worker model for seeded runs: tests are pulled round-robin across a
 // fixed pool of workers and run back-to-back per worker (matching the demo
@@ -1313,11 +1336,13 @@ function seedBeforeHooks(durationMs) {
  * explicit `Wait for timeout` sleep that counts as wasted time under the
  * default wasted-wait patterns. `beforeHooks` sizes the before hooks (a case
  * running authored steps passes the beforeEach hook that holds them, 0 when
- * its spec has none). Segment offsets are emitted as absolute epoch ms
- * anchored to the case's start so the timeline can place each segment. Returns
- * the events plus the total wasted ms (sum of the explicit timeout sleeps).
+ * its spec has none). A test of a project with no browser (`browserless`)
+ * sets up its `request` fixture in place of the context and the page, and
+ * waits on no page. Segment offsets are emitted as absolute epoch ms anchored
+ * to the case's start so the timeline can place each segment. Returns the
+ * events plus the total wasted ms (sum of the explicit timeout sleeps).
  */
-function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, beforeHooks = null) {
+function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, beforeHooks = null, browserless = false) {
   const events = [];
   let offset = 0;
   const seg = (title, category, duration, status, loc = null, hooks = null) => {
@@ -1329,13 +1354,18 @@ function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, bef
   const frac = (f, min, max) => segmentMs(caseDuration, f, min, max);
 
   const { context, page, beforeEach } = beforeHooks ?? seedBeforeHooks(caseDuration);
+  const fixtures = browserless
+    ? [{ title: 'Fixture "request"', category: 'fixture', duration: context + page }]
+    : [
+        { title: 'Fixture "context"', category: 'fixture', duration: context },
+        { title: 'Fixture "page"', category: 'fixture', duration: page },
+      ];
   seg('Before Hooks', 'hook', context + page + beforeEach, 'passed', null, [
-    { title: 'Fixture "context"', category: 'fixture', duration: context },
-    { title: 'Fixture "page"', category: 'fixture', duration: page },
+    ...fixtures,
     ...(beforeEach > 0 ? [{ title: 'beforeEach hook', category: 'hook', duration: beforeEach }] : []),
   ]);
   // Framework-injected navigation wait — not wasted.
-  seg('Wait for load state', 'wait', frac(0.1, 80, 600), 'passed');
+  if (!browserless) seg('Wait for load state', 'wait', frac(0.1, 80, 600), 'passed');
 
   let wastedMs = 0;
   if (waitHeavy) {
@@ -1345,14 +1375,18 @@ function buildSeedStepEvents(caseStartMs, caseDuration, location, waitHeavy, bef
     wastedMs += timeoutDur;
   }
   // Wait for selector — framework-injected, not wasted.
-  seg('Wait for selector', 'wait', frac(0.06, 40, 500), 'passed');
+  if (!browserless) seg('Wait for selector', 'wait', frac(0.06, 40, 500), 'passed');
   // Teardown closes the test, after its body.
   const afterHooks = frac(0.05, 50, 160);
   const afterEach = Math.round(afterHooks * 0.6);
   offset = Math.max(offset, caseDuration - afterHooks);
   seg('After Hooks', 'hook', afterHooks, 'passed', null, [
     { title: 'afterEach hook', category: 'hook', duration: afterEach },
-    { title: 'Fixture "page"', category: 'fixture', duration: afterHooks - afterEach },
+    {
+      title: browserless ? 'Fixture "request"' : 'Fixture "page"',
+      category: 'fixture',
+      duration: afterHooks - afterEach,
+    },
   ]);
 
   return { stepEvents: events, wastedMs };
@@ -1767,18 +1801,49 @@ for (const proj of DEMO_PROJECTS) {
   // timeout no story error reports.
   const oversizedCaseId = caseIds.find((id, k) => k >= 1 && id !== flakyCaseId && !storyTestTimeoutOf(id));
 
+  // The Playwright projects run `i` runs: every configured one, the rolled-out config in place of the one it replaces
+  // on the newest runs.
+  const browsersForRun = (i) => {
+    const { rollout } = proj;
+    if (!rollout) return proj.browsers;
+    return proj.browsers.flatMap((browser, k) => {
+      if (k === rollout.browser) return [];
+      return k === rollout.replaces && i < rollout.newestRuns ? [proj.browsers[rollout.browser]] : [browser];
+    });
+  };
+  // A test's tags, by its place in the project.
+  const tagsOf = (caseId) => demoTags(caseById.get(caseId).file, caseIds.indexOf(caseId));
+  // The run's grep: `@smoke` on a smoke run, the project's on a partial push run, none on a full run.
+  const grepForRun = (i) => {
+    const event = schedule[i];
+    if (event.kind === 'smoke') return '@smoke';
+    return event.kind === 'push' && i % 5 === 4 ? RUN_GREPS[proj.id] : null;
+  };
+  // The executions of run `i`: each project runs every test the run's grep selects, the projects one after another.
+  const executionsForRun = (i) => {
+    const grep = grepForRun(i);
+    return browsersForRun(i).flatMap((browser) =>
+      caseIds
+        .filter((id) => !grep || grepSelects(grep, proj, browser, caseById.get(id), tagsOf(id)))
+        .map((caseId) => ({ caseId, browser })),
+    );
+  };
+  // Whether a story fails in a project: one whose browser profile its firing names, else every one.
+  const storyFailsIn = (story, browser) =>
+    !story.firing.requiresColorScheme || browser.colorScheme === story.firing.requiresColorScheme;
+  const storyCaseIds = (story) =>
+    new Set(story.failingCases.map((fc) => caseIdByKey.get(`${proj.id}\x00${story.specFile}\x00${fc.title}`)));
+
   // Decide which stories fire on which runs (deterministic). A story is
-  // eligible once its suspect commit has landed (and, for environment-driven
-  // stories, only on runs whose browser profile matches); it always fires on
-  // the first eligible run (the regression's first appearance), then keeps
-  // firing with its configured chance.
-  const browserForRun = (i) => proj.browsers[proj.browserRotation[i % proj.browserRotation.length]] ?? proj.browsers[0];
+  // eligible once its suspect commit has landed, on runs that run one of its
+  // tests in a project it fails in; it always fires on the first eligible run
+  // (the regression's first appearance), then keeps firing with its configured
+  // chance.
   const eligible = (story, i) => {
     const suspectIdx = commits.findIndex((c) => c.sha === story.suspectSha);
     if (suspectIdx === -1 || commitIdxForRun(i) > suspectIdx) return false;
-    const scheme = story.firing.requiresColorScheme;
-    if (scheme && browserForRun(i).colorScheme !== scheme) return false;
-    return true;
+    const own = storyCaseIds(story);
+    return executionsForRun(i).some((e) => own.has(e.caseId) && storyFailsIn(story, e.browser));
   };
   const firingByRun = new Map(); // runIndex → story[]
   rng = partRng(proj.id, 0xf12e);
@@ -1813,54 +1878,47 @@ for (const proj of DEMO_PROJECTS) {
     const event = schedule[i];
     rng = partRng(proj.id, i + 1);
     const startMs = event.startMs;
-    // A smoke run runs the project's @smoke test alone.
-    const runCaseIds =
-      event.kind === 'smoke'
-        ? caseIds.filter((id, j) => demoTags(caseById.get(id).file, j).includes('smoke'))
-        : caseIds;
+    // A smoke run runs the project's @smoke test alone, a partial push run the tests its grep selects.
+    const executions = executionsForRun(i);
     const startTime = Math.floor(startMs / 1000);
     const duration = Math.round(cfg.baseDuration + (rng() - 0.5) * 0.2 * cfg.baseDuration);
     const avgTestDuration = Math.round(cfg.baseAvg + (rng() - 0.5) * 0.15 * cfg.baseAvg);
     const p90TestDuration = Math.round(cfg.baseP90 + (rng() - 0.5) * 0.15 * cfg.baseP90);
-    const browser = browserForRun(i);
     const commit = commits[commitIdxForRun(i)];
 
+    // The executions each firing story fails: its tests, in the projects it fails in.
     const firingStories = firingByRun.get(i) ?? [];
-    const failingCaseIds = new Set();
+    const failing = new Set();
     for (const story of firingStories) {
-      for (const fc of story.failingCases) {
-        const caseId = caseIdByKey.get(`${proj.id}\x00${story.specFile}\x00${fc.title}`);
-        if (runCaseIds.includes(caseId)) failingCaseIds.add(caseId);
-      }
+      const own = storyCaseIds(story);
+      for (const e of executions) if (own.has(e.caseId) && storyFailsIn(story, e.browser)) failing.add(e);
     }
 
-    let status = failingCaseIds.size > 0 ? 'failed' : 'passed';
-    // A failure that cuts the suite short: trailing (non-failing) tests never
-    // execute and the run is interrupted.
-    const didNotRunCaseIds = new Set();
-    // Why each did-not-run case never executed, keyed by case id. The serial
-    // cascade (a `previous-failure`, with a `blocked_by`) is stitched in by a
-    // post-processing pass so it can't perturb this loop's rng stream.
-    const reasonByCase = new Map();
-    const blockedByByCase = new Map();
-    if (failingCaseIds.size > 0 && cfg.interrupted.includes(i)) {
+    let status = failing.size > 0 ? 'failed' : 'passed';
+    // A failure that cuts the suite short: the last (non-failing) executions never run and the run is interrupted. The
+    // serial cascade (a `previous-failure`, with a `blocked_by`) is stitched in by a post-processing pass so it can't
+    // perturb this loop's rng stream.
+    const didNotRun = new Set();
+    if (failing.size > 0 && cfg.interrupted.includes(i)) {
       status = 'interrupted';
-      for (let j = runCaseIds.length - 1; j >= 0 && didNotRunCaseIds.size < 3; j--) {
-        if (!failingCaseIds.has(runCaseIds[j])) didNotRunCaseIds.add(runCaseIds[j]);
+      for (let j = executions.length - 1; j >= 0 && didNotRun.size < 3; j--) {
+        if (!failing.has(executions[j])) didNotRun.add(executions[j]);
       }
-      for (const id of didNotRunCaseIds) reasonByCase.set(id, 'max-failures');
     }
 
+    // The run's flaky result: its flaky test in one of its projects, a different one from run to run.
+    const flakyCandidates = executions.filter((e) => e.caseId === flakyCaseId);
+    const flakyExecution = flakyCandidates[i % Math.max(1, flakyCandidates.length)];
     const flakyThisRun =
       status !== 'interrupted' &&
       i >= (FLAKY_CASES[proj.id]?.quietRuns ?? 0) &&
-      runCaseIds.includes(flakyCaseId) &&
-      !failingCaseIds.has(flakyCaseId) &&
+      flakyExecution !== undefined &&
+      !failing.has(flakyExecution) &&
       rng() < cfg.flakyRate;
     const flakyTests = flakyThisRun ? 1 : 0;
-    const failedTests = failingCaseIds.size;
-    const didNotRunTests = didNotRunCaseIds.size;
-    const passedTests = runCaseIds.length - failedTests - didNotRunTests;
+    const failedTests = failing.size;
+    const didNotRunTests = didNotRun.size;
+    const passedTests = executions.length - failedTests - didNotRunTests;
 
     // A main run tests the project's environment; a smoke run, Production.
     const environment = event.kind === 'smoke' ? 'production' : cfg.environment;
@@ -1869,7 +1927,7 @@ for (const proj of DEMO_PROJECTS) {
     if (PROJECT_ORIGINS[proj.id]) RUN_BASE_URLS.set(runId, runOrigin);
     RUN_EVENTS.set(runId, event);
     // A push run on a branch's few files is a partial run with its grep (`RUN_GREPS`); a smoke run runs the @smoke test.
-    const partial = event.kind === 'smoke' || (event.kind === 'push' && i % 5 === 4);
+    const grep = grepForRun(i);
     // Every run comes from the Jenkins job a re-run of its failures goes to.
     const job = rerunActionOf(proj.id, environment).target.fields.job;
     const metadata = {
@@ -1912,7 +1970,7 @@ for (const proj of DEMO_PROJECTS) {
       start_time: startTime,
       // The run's duration, average and p90 are computed from its executions once they are final.
       duration,
-      total_tests: runCaseIds.length,
+      total_tests: executions.length,
       passed_tests: passedTests,
       failed_tests: failedTests,
       skipped_tests: 0,
@@ -1932,8 +1990,8 @@ for (const proj of DEMO_PROJECTS) {
       instance_id: null,
       playwright_version: DEMO_PLAYWRIGHT_VERSION,
       reporter_version: DEMO_PIWI_VERSION,
-      is_full_run: partial ? 0 : 1,
-      filter_details: partial ? JSON.stringify({ grep: event.kind === 'smoke' ? '@smoke' : RUN_GREPS[proj.id] }) : null,
+      is_full_run: grep ? 0 : 1,
+      filter_details: grep ? JSON.stringify({ grep }) : null,
       ...keepColumnsFor(proj.id, i, startTime),
       created_at: startTime,
       updated_at: startTime + Math.floor(duration / 1000),
@@ -1962,12 +2020,15 @@ for (const proj of DEMO_PROJECTS) {
     // The worker each serial group of a modeled project runs on: all its tests, in order, on the worker of its first.
     const serialWorkers = new Map();
 
-    for (let j = 0; j < runCaseIds.length; j++) {
-      const caseId = runCaseIds[j];
+    for (let j = 0; j < executions.length; j++) {
+      const execution = executions[j];
+      const { caseId, browser } = execution;
+      // The test's place in its project, which its tags, locks and metadata follow.
+      const caseIndex = caseIds.indexOf(caseId);
       const caseDef = caseById.get(caseId);
-      const isFailedCase = failingCaseIds.has(caseId);
-      const isDidNotRunCase = didNotRunCaseIds.has(caseId);
-      const isFlakyCase = flakyThisRun && caseId === flakyCaseId;
+      const isFailedCase = failing.has(execution);
+      const isDidNotRunCase = didNotRun.has(execution);
+      const isFlakyCase = flakyThisRun && execution === flakyExecution;
 
       const storyEntry = isFailedCase ? storyByCaseId.get(caseId) : null;
       const story = storyEntry?.story ?? null;
@@ -1983,12 +2044,19 @@ for (const proj of DEMO_PROJECTS) {
         ? 0
         : Math.max(500, Math.round((avgTestDuration + (rng() - 0.5) * 0.3 * avgTestDuration) * durationFactor));
 
-      const serial = proj.id !== WEB_DASHBOARD_PROJECT_ID && proj.suites?.[caseDef.file]?.mode === 'serial';
-      if (serial && !serialWorkers.has(caseDef.file)) serialWorkers.set(caseDef.file, j % SEED_WORKER_COUNT);
-      const workerIndex = serial ? serialWorkers.get(caseDef.file) : j % SEED_WORKER_COUNT;
-      // A worker runs a spec's beforeAll hook once, before the first of its tests it picks up.
+      const serial = proj.suites?.[caseDef.file]?.mode === 'serial';
+      const serialKey = `${browser.projectName}\x00${caseDef.file}`;
+      if (serial && !serialWorkers.has(serialKey)) serialWorkers.set(serialKey, j % SEED_WORKER_COUNT);
+      const workerIndex = serial ? serialWorkers.get(serialKey) : j % SEED_WORKER_COUNT;
+      // A worker runs a spec's beforeAll hook once, before the first of its tests it picks up: each project's
+      // tests run in workers of their own, so a lane runs the hook again for the next project.
       const hook = SUITE_HOOKS[caseDef.file];
-      const hookRan = setupSteps.some((step) => step.workerIndex === workerIndex && step.location === hook?.location);
+      const hookRan = setupSteps.some(
+        (step) =>
+          step.workerIndex === workerIndex &&
+          step.projectName === browser.projectName &&
+          step.location === hook?.location,
+      );
       if (hook && !isDidNotRunCase && !hookRan) {
         const duration = hook.ms + ((j * 37) % 60);
         setupSteps.push({
@@ -1999,6 +2067,7 @@ for (const proj of DEMO_PROJECTS) {
           status: 'passed',
           location: hook.location,
           workerIndex,
+          projectName: browser.projectName,
         });
         workerCursorMs[workerIndex] += duration + SEED_WORKER_GAP_MS;
       }
@@ -2050,15 +2119,17 @@ for (const proj of DEMO_PROJECTS) {
       let testAnnotations = null;
       if (flakyCaseId && caseId === flakyCaseId) {
         testAnnotations = [{ type: 'slow' }];
-      } else if (proj.id === 1 && j === 0) {
+      } else if (proj.id === 1 && caseIndex === 0) {
         testAnnotations = [{ type: 'smoke' }];
       }
 
       // Timeline step events: every executed case shows hooks/fixtures/waits;
       // ~1/3 of long-enough cases also carry an explicit wasted `Wait for timeout`,
-      // except a case running its authored steps, which never sleeps.
+      // except a case running its authored steps, which never sleeps, and a test
+      // with no page.
       // Did-not-run cases never executed, so they have no step events.
-      const waitHeavy = !isDidNotRunCase && !failure?.beforeHooks && caseDuration >= 1500 && j % 3 === 0;
+      const waitHeavy =
+        !isDidNotRunCase && !failure?.beforeHooks && caseDuration >= 1500 && caseIndex % 3 === 0 && !!browser.viewport;
       const { stepEvents, wastedMs } = isDidNotRunCase
         ? { stepEvents: null, wastedMs: 0 }
         : buildSeedStepEvents(
@@ -2067,6 +2138,7 @@ for (const proj of DEMO_PROJECTS) {
             `${caseDef.file}:${caseDef.declLine}:${caseDef.declColumn}`,
             waitHeavy,
             failure?.beforeHooks,
+            !browser.viewport,
           );
 
       // Themed browser console. Failing cases carry only what the story says a
@@ -2161,9 +2233,9 @@ for (const proj of DEMO_PROJECTS) {
         browser,
         browser_name: browser.projectName ?? null,
         test_annotations: testAnnotations,
-        tags: JSON.stringify(demoTags(caseDef.file, j)),
-        locks: JSON.stringify(demoLocks(caseDef.file, j)),
-        test_meta: demoTestMeta(caseDef.file, j),
+        tags: JSON.stringify(tagsOf(caseId)),
+        locks: JSON.stringify(demoLocks(caseDef.file, caseIndex)),
+        test_meta: demoTestMeta(caseDef.file, caseIndex),
         steps,
         locator_pages_payload_id:
           steps.length > 0
@@ -2191,8 +2263,8 @@ for (const proj of DEMO_PROJECTS) {
         test_source_frames: isFailedCase ? buildSourceFrames(storyEntry.failingCase) : null,
         worker_index: isDidNotRunCase ? null : workerIndex,
         started_at: isDidNotRunCase ? null : caseStartMs,
-        did_not_run_reason: isDidNotRunCase ? (reasonByCase.get(caseId) ?? null) : null,
-        blocked_by: isDidNotRunCase ? (blockedByByCase.get(caseId) ?? null) : null,
+        did_not_run_reason: isDidNotRunCase ? 'max-failures' : null,
+        blocked_by: null,
         created_at: caseStartMs,
       });
 
@@ -2300,10 +2372,10 @@ function markDidNotRun(row, reason, blockedBy) {
 }
 
 // ── Serial-group cascade (post-processing, rng-free) ────────────────────────
-// Rewrite one story-free-cart checkout run so the first `Cart` test fails and
-// the serial group skips the rest — each blocked test linking back (`blocked_by`)
-// to the failure. Applied after generation so it can't perturb the deterministic
-// rng stream the rest of the seed depends on.
+// Rewrite the Chromium project of one story-free-cart checkout run so the first
+// `Cart` test fails and the serial group skips the rest — each blocked test
+// linking back (`blocked_by`) to the failure. Applied after generation so it
+// can't perturb the deterministic rng stream the rest of the seed depends on.
 {
   const cartKey = (title) => caseIdByKey.get(`1\x00tests/checkout/cart.spec.ts\x00${title}`);
   const blockerCaseId = cartKey('should add item to cart');
@@ -2317,7 +2389,7 @@ function markDidNotRun(row, reason, blockedBy) {
 
   for (const targetRunId of proj1RunIds) {
     const cartRows = TEST_RUNS_CASES.filter(
-      (row) => row.test_run_id === targetRunId && cartCaseIds.has(row.test_case_id),
+      (row) => row.test_run_id === targetRunId && row.browser_name === 'Chromium' && cartCaseIds.has(row.test_case_id),
     );
     // Only a run where every cart test cleanly passed can host the cascade.
     if (cartRows.length !== cartCaseIds.size) continue;
@@ -2343,7 +2415,14 @@ function markDidNotRun(row, reason, blockedBy) {
         row.error = CASCADE_BLOCKER_ERROR;
         row.duration = duration;
         if (row.step_events) {
-          row.step_events = buildSeedStepEvents(row.started_at, duration, null, false).stepEvents;
+          row.step_events = buildSeedStepEvents(
+            row.started_at,
+            duration,
+            null,
+            false,
+            null,
+            !row.browser?.viewport,
+          ).stepEvents;
           row.wasted_time_ms = 0;
         }
         row.slowest_step = expectStep.title;
@@ -2495,7 +2574,9 @@ function splitFlakyExecution(
       duration: i === stop ? failingDuration : Math.round(step.duration / 2),
       ...(i === stop ? { failed: true, error: { message: error.split('\n')[0] } } : {}),
     })),
-    step_events: row.step_events ? buildSeedStepEvents(row.started_at, failedDuration, null, false).stepEvents : null,
+    step_events: row.step_events
+      ? buildSeedStepEvents(row.started_at, failedDuration, null, false, null, !row.browser?.viewport).stepEvents
+      : null,
     wasted_time_ms: 0,
     created_at: row.started_at,
   };
@@ -2575,14 +2656,21 @@ const FLAKE_SUSPECT_SLOW_PASSES = 2;
 
   // Project 1 runs, newest first — the newest run has the smallest id.
   const proj1Runs = TEST_RUNS.filter((r) => r.project_id === 1).sort((a, b) => a.id - b.id);
-  const rowOf = (run) => TEST_RUNS_CASES.find((row) => row.test_run_id === run.id && row.test_case_id === flakyCaseId);
+  // The test's executions in a run, one per Playwright project; the flaky one first.
+  const rowsOf = (run) =>
+    TEST_RUNS_CASES.filter((row) => row.test_run_id === run.id && row.test_case_id === flakyCaseId).sort(
+      (a, b) => b.retries - a.retries || a.id - b.id,
+    );
 
-  // Enough flaky runs for a suspect: turn the newest clean passes flaky until there are.
-  let flakyCount = proj1Runs.filter((run) => rowOf(run)?.retries === 1).length;
-  for (const run of proj1Runs) {
+  // Enough flaky runs for a suspect: turn a clean pass of the newest runs with none flaky until there are.
+  let flakyCount = proj1Runs.filter((run) => rowsOf(run).some((row) => row.retries === 1)).length;
+  for (const [index, run] of proj1Runs.entries()) {
     if (flakyCount >= FLAKE_SUSPECT_MIN_FLAKY_RUNS) break;
-    const row = rowOf(run);
-    if (!row || row.status !== 'passed' || row.retries !== 0) continue;
+    const rows = rowsOf(run);
+    if (rows.some((row) => row.retries > 0)) continue;
+    const clean = rows.filter((row) => row.status === 'passed' && row.retries === 0);
+    const row = clean[index % Math.max(1, clean.length)];
+    if (!row) continue;
     row.retries = 1;
     row.attempts = JSON.stringify([
       { retry: 0, status: 'failed', duration: Math.round(row.duration / 2), startedAt: row.started_at },
@@ -2594,45 +2682,50 @@ const FLAKE_SUSPECT_SLOW_PASSES = 2;
 
   let slowPasses = 0;
   for (const [index, run] of proj1Runs.entries()) {
-    const row = rowOf(run);
-    if (!row || row.status !== 'passed') continue;
-    const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
-    if (row.retries !== 1) {
-      // A clean pass: the cart answers fast, bar a few slow recalculations that answered before the assertion gave
-      // up, so the test passed anyway.
-      const slow = index % 5 === 3 && slowPasses < FLAKE_SUSPECT_SLOW_PASSES;
-      if (slow) slowPasses++;
-      const recalculated = requests.filter(isCart).at(-1);
-      const assertion = row.steps.at(-1);
-      for (const nr of requests) {
-        if (!isCart(nr)) continue;
-        const answeredBy = assertion.startTime + assertion.duration - 30 - nr.start_time;
-        setRequestDuration(
-          nr,
-          slow && nr === recalculated ? Math.min(1800 + index * 10, answeredBy) : 60 + ((index * 37) % 140),
-        );
+    for (const row of rowsOf(run)) {
+      if (row.status !== 'passed') continue;
+      const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
+      if (row.retries !== 1) {
+        // A clean pass: the cart answers fast, bar a few slow recalculations that answered before the assertion gave
+        // up, so the test passed anyway.
+        const slow = index % 5 === 3 && slowPasses < FLAKE_SUSPECT_SLOW_PASSES;
+        if (slow) slowPasses++;
+        const recalculated = requests.filter(isCart).at(-1);
+        const assertion = row.steps.at(-1);
+        for (const nr of requests) {
+          if (!isCart(nr)) continue;
+          const answeredBy = assertion.startTime + assertion.duration - 30 - nr.start_time;
+          setRequestDuration(
+            nr,
+            slow && nr === recalculated ? Math.min(1800 + index * 10, answeredBy) : 60 + ((index * 37) % 140),
+          );
+        }
+        continue;
       }
-      continue;
-    }
 
-    // A flaky run: on the failed first attempt the cart recalculated after the coupon answered once the assertion had
-    // given up; on the retry, the cart was fast.
-    FLAKE_DEMO.failureCommit ??= run.metadata?.scm?.commit ?? null;
-    const recalculated = requests.filter(isCart).at(-1);
-    const failedRequests = splitFlakyExecution(row, {
-      error: CHECKOUT_FLAKY_ERROR,
-      requests,
-      failedMs: () => undefined,
-      lateMs: (nr) => (nr === recalculated ? 40 + ((index * 137) % 120) : undefined),
-      retryMs: (nr) => (isCart(nr) ? 60 + ((index * 37) % 140) : undefined),
-    });
-    FLAKE_DEMO.failedCartMs.push(failedRequests.filter(isCart).at(-1).duration);
-    FLAKE_DEMO.tracedAttempts ??= {
-      failed: TEST_RUNS_CASES.find(
-        (other) => other.test_run_id === run.id && other.test_case_id === flakyCaseId && other.status === 'failed',
-      ),
-      passed: row,
-    };
+      // A flaky run: on the failed first attempt the cart recalculated after the coupon answered once the assertion had
+      // given up; on the retry, the cart was fast.
+      FLAKE_DEMO.failureCommit ??= run.metadata?.scm?.commit ?? null;
+      const recalculated = requests.filter(isCart).at(-1);
+      const failedRequests = splitFlakyExecution(row, {
+        error: CHECKOUT_FLAKY_ERROR,
+        requests,
+        failedMs: () => undefined,
+        lateMs: (nr) => (nr === recalculated ? 40 + ((index * 137) % 120) : undefined),
+        retryMs: (nr) => (isCart(nr) ? 60 + ((index * 37) % 140) : undefined),
+      });
+      FLAKE_DEMO.failedCartMs.push(failedRequests.filter(isCart).at(-1).duration);
+      FLAKE_DEMO.tracedAttempts ??= {
+        failed: TEST_RUNS_CASES.find(
+          (other) =>
+            other.test_run_id === run.id &&
+            other.test_case_id === flakyCaseId &&
+            other.browser_name === row.browser_name &&
+            other.status === 'failed',
+        ),
+        passed: row,
+      };
+    }
   }
 }
 
@@ -2706,15 +2799,16 @@ const FLAKE_FIX_DEMO = { caseId: null, failedRowsMs: [], failedCountMs: [], fail
 // ── An order-dependent flake (post-processing, rng-free) ────────────────────
 // Web Dashboard's `toggles dark mode` saves the theme on the signed-in admin's
 // row, and `updates the organization name` stamps that row as it saves the
-// organization (ORDER_FLAKE in the story fixtures). A run where the
-// organization test had not finished when the toggle started is a race: the
-// theme save conflicts, the toggle's first attempt fails, and its retry, once
-// the organization save is over, passes. The Playwright project most of the
+// organization (ORDER_FLAKE in the story fixtures); every Playwright project of
+// a run signs in as that admin against the same backend. A toggle that started
+// before any organization test of its run had finished is a race: the theme
+// save conflicts, the toggle's first attempt fails, and its retry, once the
+// organization save is over, passes. The Playwright project most of the
 // toggle's executions ran in, whose executions its path variation compares,
 // holds at least ORDER_FLAKE.minRaces races: its closest calls become races,
-// the organization test then ending just after the toggle started (moved once
-// the worker lanes are packed, below). Every race has the toggle flaky, and no
-// other run does.
+// the organization tests that had finished then ending just after the toggle
+// started (moved once the worker lanes are packed, below). Every race has the
+// toggle flaky, and no other execution does.
 /** What the coverage below needs from this block: the two tests, and how far each closest call's organization test moves. */
 const ORDER_DEMO = { caseId: null, earlierCaseId: null, delays: new Map() };
 {
@@ -2724,31 +2818,39 @@ const ORDER_DEMO = { caseId: null, earlierCaseId: null, delays: new Map() };
   if (!caseId || !earlierCaseId) throw new Error('ORDER_FLAKE names a test its project does not have');
   ORDER_DEMO.caseId = caseId;
   ORDER_DEMO.earlierCaseId = earlierCaseId;
-  const rowOf = (run, id) =>
-    TEST_RUNS_CASES.find((row) => row.test_run_id === run.id && row.test_case_id === id && row.started_at !== null);
+  const rowsOf = (run, id) =>
+    TEST_RUNS_CASES.filter((row) => row.test_run_id === run.id && row.test_case_id === id && row.started_at !== null);
+  // Each toggle, with its run's organization tests that had finished when it started.
   const pairs = TEST_RUNS.filter((run) => run.project_id === projectId)
     .sort((a, b) => a.id - b.id)
     .flatMap((run) => {
-      const row = rowOf(run, caseId);
-      const other = rowOf(run, earlierCaseId);
-      // How long before the toggle started the organization test finished: negative when it had not.
-      return row && other ? [{ run, row, other, margin: row.started_at - (other.started_at + other.duration) }] : [];
+      const others = rowsOf(run, earlierCaseId);
+      if (others.length === 0) return [];
+      return rowsOf(run, caseId).map((row) => {
+        const finished = others.filter((o) => o.started_at + o.duration <= row.started_at);
+        // How long before the toggle started the first organization test finished: negative when none had.
+        const margin = row.started_at - Math.min(...others.map((o) => o.started_at + o.duration));
+        return { run, row, finished, margin };
+      });
     });
-  const races = new Set(pairs.filter((p) => p.margin < 0).map((p) => p.run.id));
+  const races = new Set(pairs.filter((p) => p.margin < 0).map((p) => p.row));
   const perProject = new Map();
   for (const { row } of pairs) perProject.set(row.browser_name, (perProject.get(row.browser_name) ?? 0) + 1);
   const compared = [...perProject.entries()].sort((a, b) => b[1] - a[1])[0][0];
-  const comparedRaces = () => pairs.filter((p) => p.row.browser_name === compared && races.has(p.run.id)).length;
+  const comparedRaces = () => pairs.filter((p) => p.row.browser_name === compared && races.has(p.row)).length;
   const closest = pairs
     .filter((p) => p.row.browser_name === compared && p.margin >= 0)
     .sort((a, b) => a.margin - b.margin);
-  for (const { run, other, margin } of closest) {
+  for (const { row, finished } of closest) {
     if (comparedRaces() >= minRaces) break;
-    races.add(run.id);
-    ORDER_DEMO.delays.set(other.id, margin + SEED_WORKER_GAP_MS);
+    races.add(row);
+    for (const other of finished) {
+      const delay = row.started_at - (other.started_at + other.duration) + SEED_WORKER_GAP_MS;
+      ORDER_DEMO.delays.set(other.id, Math.max(ORDER_DEMO.delays.get(other.id) ?? 0, delay));
+    }
   }
   for (const { run, row } of pairs) {
-    const race = races.has(run.id);
+    const race = races.has(row);
     if (race && row.status === 'passed' && row.retries === 0) {
       row.retries = 1;
       row.attempts = JSON.stringify([
@@ -3151,13 +3253,13 @@ let pushRunSnapshot = null;
     list.push(run);
     byProject.set(run.project_id, list);
   }
-  /** Each run's projects, from its executions: name → engine. */
+  /** Each run's projects, from its executions: name → its config. */
   const projectsByRun = new Map();
   for (const row of TEST_RUNS_CASES) {
     const name = row.browser?.projectName;
     if (!name) continue;
     const projects = projectsByRun.get(row.test_run_id) ?? new Map();
-    if (!projects.has(name)) projects.set(name, row.browser?.browserName ?? null);
+    if (!projects.has(name)) projects.set(name, row.browser);
     projectsByRun.set(row.test_run_id, projects);
   }
   const push = (run, snapshot) => {
@@ -3178,7 +3280,17 @@ let pushRunSnapshot = null;
   pushRunSnapshot = push;
   const browsers = (run, options) => {
     const projects = [...(projectsByRun.get(run.id) ?? new Map()).entries()].sort((x, y) => x[0].localeCompare(y[0]));
-    for (const [project, browserName] of projects) push(run, demoBrowser({ ...options, project, browserName }));
+    for (const [project, browser] of projects) {
+      push(
+        run,
+        demoBrowser({
+          ...options,
+          project,
+          browserName: browser?.browserName ?? null,
+          colorScheme: browser?.colorScheme ?? 'light',
+        }),
+      );
+    }
   };
   for (const runs of byProject.values()) {
     runs.sort((a, b) => b.start_time - a.start_time || b.id - a.id);
@@ -3339,8 +3451,17 @@ const INCIDENT_MARKERS = [];
   target.did_not_run_tests += blocked.length;
   target.label = null;
   RUN_BASE_URLS.set(target.id, `https://${INCIDENT_HOST}`);
+  // The classifier reads one failure of each test that passed in none of the run's projects.
+  const passedCases = new Set(
+    rowsOf(target.id)
+      .filter((row) => row.status === 'passed')
+      .map((row) => row.test_case_id),
+  );
+  const hostFailures = new Set(
+    failing.filter((row) => !passedCases.has(row.test_case_id)).map((row) => row.test_case_id),
+  ).size;
   const reason =
-    `${failing.length} of ${executed} tests failed, ${failing.length} of them navigating or connecting to ` +
+    `${failing.length} of ${executed} tests failed, ${hostFailures} of them navigating or connecting to ` +
     `${INCIDENT_HOST} (connection refused).`;
   target.metadata.incident = {
     rule: 'host-unreachable',
@@ -3349,7 +3470,7 @@ const INCIDENT_MARKERS = [];
     projects: [],
     failedTests: failing.length,
     executedTests: executed,
-    hostFailures: failing.length,
+    hostFailures,
     decidedBy: 'rule',
     decidedAt: new Date((target.start_time + 600) * 1000).toISOString(),
     firstRunId: target.id,
@@ -3446,86 +3567,185 @@ const INCIDENT_MARKERS = [];
 }
 
 // ── Regression / new-flaky signals ──────────────────────────────────────────
-// Mirror the server's computeRegressionSignals: walk each test's final
-// executions in each Playwright project (one per run: an earlier attempt of a
-// retried test is not one) in chronological order; a failure right after a
-// pass is a new regression, and a retry-pass right after a clean pass is newly
-// flaky. A partial run gets its signals but is no one's baseline.
-{
-  const retried = new Set(
-    TEST_RUNS_CASES.filter((trc) => trc.retries > 0).map((trc) => `${trc.test_run_id}:${trc.test_case_id}`),
-  );
-  const partialRunIds = new Set(TEST_RUNS.filter((run) => run.is_full_run === 0).map((run) => run.id));
-  const byTest = new Map();
-  for (const trc of TEST_RUNS_CASES) {
-    // An environment incident gets no regression signals and is no one's baseline.
-    if (incidentRunIds.has(trc.test_run_id)) continue;
-    if (trc.retries === 0 && retried.has(`${trc.test_run_id}:${trc.test_case_id}`)) continue;
-    const key = `${trc.test_case_id}:${trc.browser_name}`;
-    if (!byTest.has(key)) byTest.set(key, []);
-    byTest.get(key).push(trc);
+
+/** The origins no run baseline reads: lab runs, runs that investigate a failure, and private runs. */
+const NO_BASELINE_ORIGINS = new Set(['flake-lab', 'probe', 'bisect', 'reproduce', 'request']);
+
+/**
+ * The run `selectBaselineRun` compares `run` with (`run-baseline`): the newest earlier passing complete run of the
+ * project, no environment incident, on the run's branch, then the branch it targets (its pull request's base, else the
+ * project's default), then any branch, in its environment first.
+ */
+function runBaselineOf(run) {
+  const earlier = TEST_RUNS.filter(
+    (r) =>
+      r.project_id === run.project_id &&
+      r.start_time < run.start_time &&
+      r.is_full_run === 1 &&
+      r.status === 'passed' &&
+      !NO_BASELINE_ORIGINS.has(r.origin) &&
+      !incidentRunIds.has(r.id),
+  ).sort((a, b) => b.start_time - a.start_time);
+  const target = run.metadata?.scm?.baseBranch ?? SCM_REPOS[run.project_id]?.defaultBranch ?? 'main';
+  const branches = run.branch ? [...new Set([run.branch, target]), null] : [null];
+  for (const sameEnvironment of run.environment ? [true, false] : [false]) {
+    for (const branch of branches) {
+      const found = earlier.find(
+        (r) => (!sameEnvironment || r.environment === run.environment) && (branch === null || r.branch === branch),
+      );
+      if (found) return found;
+    }
   }
-  for (const rows of byTest.values()) {
-    rows.sort((a, b) => a.started_at - b.started_at);
-    let prev = null;
-    for (const trc of rows) {
-      if (trc.status === 'didnotrun') continue;
-      if (prev) {
-        if (trc.status === 'failed' && prev.status === 'passed') trc.is_new_regression = 1;
-        if (trc.status === 'passed' && trc.retries > 0 && prev.status === 'passed' && prev.retries === 0) {
-          trc.is_new_flaky = 1;
-        }
-      }
-      if (!partialRunIds.has(trc.test_run_id)) prev = trc;
+  return null;
+}
+
+/** A result's key: its test, its Playwright project and its repetition. */
+const resultKeyOf = (row) => `${row.test_case_id}|${row.browser_name ?? ''}|${row.repeat_each_index ?? 0}`;
+
+/** The final attempt of each result among `rows`: its highest retry, the later of two with as many. */
+function finalAttemptsOf(rows) {
+  const finals = new Map();
+  for (const row of rows) {
+    const final = finals.get(resultKeyOf(row));
+    if (!final || row.retries > final.retries || (row.retries === final.retries && row.id > final.id)) {
+      finals.set(resultKeyOf(row), row);
+    }
+  }
+  return [...finals.values()];
+}
+
+// Mirror the server's computeRegressionSignals: each run's final results are
+// compared with its baseline run's (`runBaselineOf`), by test and Playwright
+// project; a failure where the baseline passed is a new regression, and a pass
+// on retry where the baseline passed cleanly is newly flaky. An environment
+// incident gets no signals. The runs added later get theirs once they exist
+// (`signalRegressions` again, before the ids are put in time order).
+function signalRegressions(runs) {
+  const rowsByRun = new Map();
+  for (const row of TEST_RUNS_CASES) {
+    const rows = rowsByRun.get(row.test_run_id);
+    if (rows) rows.push(row);
+    else rowsByRun.set(row.test_run_id, [row]);
+  }
+  const flaky = (row) => row.status === 'passed' && row.retries > 0;
+  for (const run of runs) {
+    if (incidentRunIds.has(run.id)) continue;
+    const baseline = runBaselineOf(run);
+    if (!baseline) continue;
+    const before = new Map(finalAttemptsOf(rowsByRun.get(baseline.id) ?? []).map((row) => [resultKeyOf(row), row]));
+    for (const row of finalAttemptsOf(rowsByRun.get(run.id) ?? [])) {
+      const was = before.get(resultKeyOf(row));
+      if (!was || was.status !== 'passed') continue;
+      if (row.status === 'failed' || row.status === 'timedOut') row.is_new_regression = 1;
+      if (flaky(row) && !flaky(was)) row.is_new_flaky = 1;
     }
   }
 }
+signalRegressions(TEST_RUNS);
+const SIGNALED_RUN_IDS = new Set(TEST_RUNS.map((run) => run.id));
 
 // ── Interrupted tests (post-processing, rng-free) ───────────────────────────
-// When a run is interrupted, the test in flight is cut short: Playwright reports
-// it `interrupted`, an outcome of none (neither passed, failed, skipped nor did
-// not run), and the tests after it never run. In each interrupted run the first
-// of its unreached tests becomes that test, so the run page's count bar names
-// the gap it leaves ("1 interrupted") and the history strips draw it neutral.
-// It ran, as ingest stores it: on the lane that came free first, from then
-// until the run stopped, as its last other test ended, so it has a start, a lane
-// and a partial duration.
+// A run that reached its max failures stops as its last failing test ends:
+// Playwright schedules no test after it, and cuts short the tests in flight,
+// which it reports `interrupted`, an outcome of none (neither passed, failed,
+// skipped nor did not run). In each such run, a test that started after that
+// moment did not run, and one still running then is interrupted there, its
+// steps, requests and console cut at the stop, so the run page's count bar
+// names the gap ("1 interrupted") and the history strips draw it neutral. A
+// run with no test in flight then has the first of its unreached tests start
+// on the lane that came free first and run until the stop.
 {
-  const interruptedRuns = new Map(TEST_RUNS.filter((run) => run.status === 'interrupted').map((run) => [run.id, run]));
-  const firstUnreached = new Map();
+  const interruptedRuns = TEST_RUNS.filter((run) => run.status === 'interrupted' && run.origin === 'ci');
+  const byRun = new Map();
   for (const row of TEST_RUNS_CASES) {
-    if (!interruptedRuns.has(row.test_run_id) || row.status !== 'didnotrun') continue;
-    const known = firstUnreached.get(row.test_run_id);
-    if (!known || row.id < known.id) firstUnreached.set(row.test_run_id, row);
+    const rows = byRun.get(row.test_run_id);
+    if (rows) rows.push(row);
+    else byRun.set(row.test_run_id, [row]);
   }
-  for (const [runId, row] of firstUnreached) {
-    const run = interruptedRuns.get(runId);
-    const ran = TEST_RUNS_CASES.filter((r) => r.test_run_id === runId && r.started_at !== null);
-    const stopMs = Math.max(...ran.map((r) => r.started_at + r.duration));
-    const laneEnds = new Map();
-    for (const r of ran) {
-      if (r.worker_index == null) continue;
-      const key = `${r.shard_index ?? ''}|${r.worker_index}`;
-      const end = r.started_at + r.duration + SEED_WORKER_GAP_MS;
-      const lane = laneEnds.get(key);
-      if (!lane || end > lane.end) laneEnds.set(key, { end, shard: r.shard_index ?? null, worker: r.worker_index });
+  const requestsOf = (row) => NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === row.id);
+  const dropRequests = (ids) => {
+    for (let k = NETWORK_REQUESTS.length - 1; k >= 0; k--) {
+      if (ids.has(NETWORK_REQUESTS[k].test_runs_case_id)) NETWORK_REQUESTS.splice(k, 1);
     }
-    const free = [...laneEnds.values()].sort((a, b) => a.end - b.end)[0];
-    const startedAt = free.end;
-    const duration = stopMs - startedAt;
-    if (duration < 1000) throw new Error(`Run ${runId}: no lane was free a second before its run stopped`);
-    row.status = 'interrupted';
-    row.did_not_run_reason = null;
-    row.blocked_by = null;
-    row.started_at = startedAt;
-    row.created_at = startedAt;
-    row.duration = duration;
-    row.worker_index = free.worker;
-    row.shard_index = free.shard;
-    row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration, startedAt }]);
-    run.did_not_run_tests -= 1;
-    const runEndMs = run.start_time * 1000 + run.duration;
-    if (startedAt + duration > runEndMs) throw new Error(`Run ${runId}: its interrupted test ends after the run`);
+  };
+  for (const run of interruptedRuns) {
+    const rows = byRun.get(run.id) ?? [];
+    const retried = new Set(rows.filter((r) => r.retries > 0).map(resultKeyOf));
+    // The failures that count toward the budget: final results, not a retried test's failed attempt.
+    const failures = rows.filter((r) => r.status === 'failed' && r.retries === 0 && !retried.has(resultKeyOf(r)));
+    if (failures.length === 0) continue;
+    const stopMs = Math.max(...failures.map((r) => r.started_at + r.duration));
+    const unreached = new Set();
+    let inFlight = 0;
+    for (const row of rows) {
+      if (row.started_at === null || row.status === 'failed' || retried.has(resultKeyOf(row))) continue;
+      if (row.started_at >= stopMs) {
+        if (row.status === 'passed') run.passed_tests -= 1;
+        if (row.status === 'skipped') run.skipped_tests -= 1;
+        markDidNotRun(row, 'max-failures', null);
+        run.did_not_run_tests += 1;
+        unreached.add(row.id);
+        continue;
+      }
+      if (row.started_at + row.duration <= stopMs) continue;
+      // In flight at the stop: cut there.
+      if (row.status === 'passed') run.passed_tests -= 1;
+      inFlight++;
+      row.status = 'interrupted';
+      row.duration = stopMs - row.started_at;
+      row.attempts = JSON.stringify([
+        { retry: 0, status: 'interrupted', duration: row.duration, startedAt: row.started_at },
+      ]);
+      row.steps = row.steps
+        .filter((step) => step.startTime < stopMs)
+        .map((step) => ({ ...step, duration: Math.min(step.duration, stopMs - step.startTime) }));
+      const slowest = row.steps.reduce((x, y) => (y.duration > x.duration ? y : x), row.steps[0]);
+      row.slowest_step = slowest?.title ?? null;
+      row.slowest_step_duration = slowest?.duration ?? null;
+      row.step_events = row.step_events
+        ? buildSeedStepEvents(row.started_at, row.duration, null, false, null, !row.browser?.viewport).stepEvents
+        : null;
+      row.wasted_time_ms = 0;
+      row.console_logs = row.console_logs?.filter((entry) => entry.timestamp < stopMs) ?? null;
+      for (const nr of requestsOf(row)) {
+        if (nr.start_time >= stopMs) unreached.add(`request:${nr.id}`);
+        else if (nr.start_time + (nr.duration ?? 0) > stopMs) setRequestDuration(nr, stopMs - nr.start_time);
+      }
+    }
+    dropRequests(unreached);
+    for (let k = NETWORK_REQUESTS.length - 1; k >= 0; k--) {
+      if (unreached.has(`request:${NETWORK_REQUESTS[k].id}`)) NETWORK_REQUESTS.splice(k, 1);
+    }
+    if (inFlight === 0) {
+      // No test was in flight: the first unreached test started on the lane that came free first, until the stop.
+      const row = rows.filter((r) => r.status === 'didnotrun').sort((x, y) => x.id - y.id)[0];
+      if (!row) throw new Error(`Run ${run.id}: it stopped with no test in flight and none unreached`);
+      const laneEnds = new Map();
+      for (const r of rows) {
+        if (r.started_at === null || r.worker_index == null) continue;
+        const key = `${r.shard_index ?? ''}|${r.worker_index}`;
+        const end = r.started_at + r.duration + SEED_WORKER_GAP_MS;
+        const lane = laneEnds.get(key);
+        if (!lane || end > lane.end) laneEnds.set(key, { end, shard: r.shard_index ?? null, worker: r.worker_index });
+      }
+      const free = [...laneEnds.values()].sort((x, y) => x.end - y.end)[0];
+      const duration = stopMs - free.end;
+      if (duration < 1000) throw new Error(`Run ${run.id}: no lane was free a second before its run stopped`);
+      row.status = 'interrupted';
+      row.did_not_run_reason = null;
+      row.blocked_by = null;
+      row.started_at = free.end;
+      row.created_at = free.end;
+      row.duration = duration;
+      row.worker_index = free.worker;
+      row.shard_index = free.shard;
+      row.attempts = JSON.stringify([{ retry: 0, status: 'interrupted', duration, startedAt: free.end }]);
+      run.did_not_run_tests -= 1;
+    }
+    settleRunDuration(
+      run,
+      rows.filter((r) => r.started_at !== null),
+    );
   }
 }
 
@@ -3588,10 +3808,16 @@ for (const story of FAILURE_STORIES) {
     caseIdByKey.get(`${story.projectId}\x00${story.specFile}\x00${fc.title}`),
   );
 
+  // Each project the newest failing run of a member case ran it in took its screenshot.
   if (media.screenshot) {
     for (const caseId of memberCaseIds) {
-      const trc = latestTrc(caseId, (t) => t.failure_cluster_id === story.clusterId);
-      if (trc) {
+      const latest = latestTrc(caseId, (t) => t.failure_cluster_id === story.clusterId);
+      if (!latest) continue;
+      const shots = TEST_RUNS_CASES.filter(
+        (t) =>
+          t.test_run_id === latest.test_run_id && t.test_case_id === caseId && t.failure_cluster_id === story.clusterId,
+      ).sort((a, b) => a.started_at - b.started_at || a.id - b.id);
+      for (const trc of shots) {
         attach(trc, {
           type: 'attachment',
           subtype: 'screenshot',
@@ -3603,6 +3829,14 @@ for (const story of FAILURE_STORIES) {
   }
 
   const anchorTrc = latestTrc(memberCaseIds[0], (t) => t.failure_cluster_id === story.clusterId);
+  // The trace and the video are Chromium recordings (`record-demo-media.mjs`): in a project that runs Chromium, they
+  // ride its Chromium execution.
+  const runsChromium = DEMO_PROJECTS.find((p) => p.id === story.projectId).browsers.some(
+    (b) => b.projectName === 'Chromium',
+  );
+  if (anchorTrc && (media.trace || media.video) && runsChromium && anchorTrc.browser_name !== 'Chromium') {
+    throw new Error(`Story ${story.key}: its newest failure runs in ${anchorTrc.browser_name}, not in Chromium`);
+  }
   if (anchorTrc && media.trace) {
     attach(anchorTrc, { type: 'trace', subtype: 'trace', label: 'trace', relPath: `demo/traces/${media.trace}` });
   }
@@ -3781,17 +4015,18 @@ for (const shot of PASSING_SCREENSHOTS) {
   }
 }
 
-// The newest run of the first project keeps a video on each test that ran in at most 6 s on its first
-// attempt, as a suite that records every test does, so the run page's Video tab has reels on several worker
-// lanes; the Pay timeout's failure there keeps its story's video (above). The other tests keep none, which
-// shows the tests a reel steps over. Attached last for the same reason. Each short test plays its own clip,
-// recorded by `scripts/record-demo-media.mjs`.
+// The newest run of the first project keeps a video on each test its Chromium project ran in at most 6 s on its
+// first attempt, as a suite that records every test of that project does, so the run page's Video tab has reels on
+// several worker lanes; the Pay timeout's failure there keeps its story's video (above). The other tests keep none,
+// which shows the tests a reel steps over. Attached last for the same reason. Each short test plays its own clip,
+// recorded in Chromium by `scripts/record-demo-media.mjs`.
 {
   const run = TEST_RUNS.find((r) => r.project_id === 1);
   const MAX_CLIP_TEST_MS = 6000;
   const recorded = TEST_RUNS_CASES.filter(
     (t) =>
       t.test_run_id === run?.id &&
+      t.browser_name === 'Chromium' &&
       (t.status === 'passed' || t.status === 'failed') &&
       (t.retries ?? 0) === 0 &&
       t.duration <= MAX_CLIP_TEST_MS,
@@ -4140,9 +4375,10 @@ for (const story of FAILURE_STORIES) {
 // actions are exercisable, plus one rejected pair that demonstrates a
 // dismissed suggestion. Each pair shares a project; cluster_a_id <
 // cluster_b_id as the unique pair index requires.
-// The LLM pair is judged an hour after the later of its two clusters first failed.
-const mobilePairJudgedAt =
-  Math.floor(Math.max(clusterStats[7].firstStartMs, clusterStats[11].firstStartMs) / 1000) + 3600;
+// Each pair is suggested an hour after the later of its two clusters first failed; the rejected one was dismissed a
+// day later.
+const suggestedAt = (a, b) =>
+  Math.floor(Math.max(clusterStats[a].firstStartMs, clusterStats[b].firstStartMs) / 1000) + 3600;
 const MERGE_SUGGESTIONS = [
   {
     id: 1,
@@ -4155,8 +4391,8 @@ const MERGE_SUGGESTIONS = [
     llm_reason:
       'Both started failing at the commit that added the full-bleed hero image: the landing page load and the delivery form both wait on the same slow page.',
     status: 'pending',
-    created_at: mobilePairJudgedAt,
-    updated_at: mobilePairJudgedAt,
+    created_at: suggestedAt(7, 11),
+    updated_at: suggestedAt(7, 11),
   },
   {
     id: 2,
@@ -4168,8 +4404,8 @@ const MERGE_SUGGESTIONS = [
     llm_confidence: null,
     llm_reason: null,
     status: 'pending',
-    created_at: ts('2025-04-23T14:30:00'),
-    updated_at: ts('2025-04-23T14:30:00'),
+    created_at: suggestedAt(5, 6),
+    updated_at: suggestedAt(5, 6),
   },
   {
     id: 3,
@@ -4182,8 +4418,8 @@ const MERGE_SUGGESTIONS = [
     llm_reason:
       'One failure is a click timeout, the other a renamed field — different root-cause families despite sharing the checkout spec.',
     status: 'rejected',
-    created_at: ts('2025-04-22T09:00:00'),
-    updated_at: ts('2025-04-22T09:00:00'),
+    created_at: suggestedAt(1, 2),
+    updated_at: suggestedAt(1, 2) + 86_400,
   },
 ];
 
@@ -6524,11 +6760,12 @@ function seedCoverageReports(story, run, fragmentIdOf) {
           trc.started_at !== null &&
           (trc.test_case_id === ORDER_DEMO.caseId || trc.test_case_id === ORDER_DEMO.earlierCaseId),
       ).sort((a, b) => a.started_at - b.started_at);
-      const other = rows.find((trc) => trc.test_case_id === ORDER_DEMO.earlierCaseId);
+      const others = rows.filter((o) => o.test_case_id === ORDER_DEMO.earlierCaseId);
       for (const trc of rows) {
         let entries = coverage.earlier;
         if (trc.test_case_id === ORDER_DEMO.caseId) {
-          const conflicted = Boolean(other) && other.started_at + other.duration > trc.started_at;
+          // No organization test of the run had finished when the toggle started.
+          const conflicted = others.length > 0 && others.every((o) => o.started_at + o.duration > trc.started_at);
           if (conflicted !== (trc.status === 'failed')) {
             throw new Error(
               `Execution ${trc.id}: the toggle fails exactly when the organization test has not finished`,
@@ -7103,8 +7340,7 @@ const ANCHOR_SEC = collectAnchorSec();
 // their own branch, a few minutes after each commit: each run holds a main run's results for the spec file the change
 // touches, moved to its own time. #412's run fails the checkout tests on cluster 1's disabled Pay button between that
 // cluster's fix and its return on main; #418's first run passes the discount test on a retry, its second passes.
-// Each run evaluated the merge gate and posted its comment, as `piwi gate` and pull-request feedback record them. The
-// pull request job runs one browser project, the one of the run the gate compares it with.
+// Each run evaluated the merge gate and posted its comment, as `piwi gate` and pull-request feedback record them.
 const GATE_POLICY = { failOnFlaky: true, maxNewRegressions: 0, maxUncoveredChanges: 0 };
 /** The policy as `gate.post.ts` stores it: the request's rules with the defaults of the ones it left out. */
 const STORED_GATE_POLICY = {
@@ -7122,46 +7358,11 @@ const PR_FEEDBACK_POSTS = [];
   const repo = SCM_REPOS[1];
   const pullRequest = (number) => repo.pullRequests.find((pr) => pr.number === number);
   const fileOf = new Map(TEST_CASES.map((c) => [c.id, c.file_path]));
-  const resultKey = (row) => `${row.test_case_id}|${row.browser_name ?? ''}|${row.repeat_each_index ?? 0}`;
-  /** The final attempt of each result among `rows`: its highest retry, the later of two with as many. */
-  const finalsOf = (rows) => {
-    const finals = new Map();
-    for (const row of rows) {
-      const final = finals.get(resultKey(row));
-      if (!final || row.retries > final.retries || (row.retries === final.retries && row.id > final.id)) {
-        finals.set(resultKey(row), row);
-      }
-    }
-    return [...finals.values()];
-  };
+  const finalsOf = finalAttemptsOf;
   /** The cluster each copied execution's original joined. */
   const sourceClusters = new Map();
   const unexpected = (row) => row.status === 'failed' || row.status === 'timedout';
-  const SET_ASIDE_ORIGINS = new Set(['flake-lab', 'probe', 'request']);
-  /**
-   * The run `computeRunInsights` compares `run` with, as `selectBaselineRun` picks it: the newest earlier passing full
-   * run of the project, on the run's branch, then the branch it targets, then any, in its environment first.
-   */
-  const baselineOf = (run) => {
-    const earlier = TEST_RUNS.filter(
-      (r) =>
-        r.project_id === run.project_id &&
-        r.start_time < run.start_time &&
-        r.is_full_run === 1 &&
-        r.status === 'passed' &&
-        !SET_ASIDE_ORIGINS.has(r.origin),
-    ).sort((a, b) => b.start_time - a.start_time);
-    const target = run.metadata.scm.baseBranch ?? repo.defaultBranch;
-    for (const sameEnvironment of [true, false]) {
-      for (const branch of [run.branch, target, null]) {
-        const found = earlier.find(
-          (r) => (!sameEnvironment || r.environment === run.environment) && (branch === null || r.branch === branch),
-        );
-        if (found) return found;
-      }
-    }
-    return null;
-  };
+  const baselineOf = runBaselineOf;
   const testKeyOf = (row) => `${row.test_case_id}|${row.browser_name ?? ''}`;
   const flaky = (row) => row.status === 'passed' && (row.passed_after_failure ?? row.retries > 0);
 
@@ -7231,19 +7432,12 @@ const PR_FEEDBACK_POSTS = [];
     };
     const baseline = baselineOf(run);
     if (!baseline) throw new Error(`#${pull.number}’s run has no baseline`);
-    const ranOn = TEST_RUNS_CASES.find((c) => c.test_run_id === baseline.id);
-    for (const row of rows) Object.assign(row, { browser_name: ranOn.browser_name, browser: ranOn.browser });
     settleRunDuration(run, rows);
     TEST_RUNS.push(run);
     TEST_RUNS_CASES.push(...rows);
     if (RUN_BASE_URLS.has(source.id)) RUN_BASE_URLS.set(id, RUN_BASE_URLS.get(source.id));
-    // Its runner and server as the copied run recorded them; its browser as the baseline's.
-    for (const snapshot of SNAPSHOTS_BY_RUN.get(source.id) ?? []) {
-      if (snapshot.kind !== 'browser') pushRunSnapshot(run, snapshot);
-    }
-    for (const snapshot of SNAPSHOTS_BY_RUN.get(baseline.id) ?? []) {
-      if (snapshot.kind === 'browser') pushRunSnapshot(run, snapshot);
-    }
+    // Its runner, server and browsers as the copied run recorded them.
+    for (const snapshot of SNAPSHOTS_BY_RUN.get(source.id) ?? []) pushRunSnapshot(run, snapshot);
     const record = { pull, commit, run, rows, finals: finalsOf(rows), baseline };
     PULL_REQUEST_RUNS.push(record);
     return record;
@@ -8189,6 +8383,9 @@ const REBASE_SQL = [
         `WHERE json_valid(metadata) AND json_extract(metadata, '$.shards[${shard}].${field}') IS NOT NULL;`,
     ),
   ),
+  `UPDATE analytics_dashboards SET definition = json_set(definition, '$.scope.period.start', ` +
+    `date(json_extract(definition, '$.scope.period.start'), '+' || ${D} || ' seconds')) ` +
+    `WHERE json_valid(definition) AND json_extract(definition, '$.scope.period.kind') = 'sprint';`,
   `UPDATE test_runs SET server_coverage_gaps = json_set(server_coverage_gaps, '$[0].at', ` +
     `strftime('%Y-%m-%dT%H:%M:%fZ', json_extract(server_coverage_gaps, '$[0].at'), '+' || ${D} || ' seconds')) ` +
     `WHERE json_valid(server_coverage_gaps) AND json_extract(server_coverage_gaps, '$[0].at') IS NOT NULL;`,
@@ -9153,8 +9350,9 @@ const SELECTIONS = PROJECTS.map((project, i) => ({
 // ── Saved dashboards ────────────────────────────────────────────────────────
 // A shared checkout dashboard over the smoke tests and a two-week sprint, and a
 // private one breaking wasted CI minutes down by browser. Definitions follow
-// `DashboardDefinition` (shared/analytics/dashboards.ts); a sprint period is a
-// cadence from its start date, so it needs no rebase.
+// `DashboardDefinition` (shared/analytics/dashboards.ts). The sprint started ten
+// days before the newest day, and its start date moves with the runs when the
+// seed is rebased, so the current sprint always holds ten days of them.
 const DASHBOARD_SCOPE = {
   comparison: { kind: 'previous' },
   granularity: 'auto',
@@ -9172,7 +9370,12 @@ const SAVED_DASHBOARDS = [
       v: 1,
       scope: {
         ...DASHBOARD_SCOPE,
-        period: { kind: 'sprint', offset: 0, start: '2025-01-06', lengthDays: 14 },
+        period: {
+          kind: 'sprint',
+          offset: 0,
+          start: new Date(NEWEST_DAY_MS - 10 * 86_400_000).toISOString().slice(0, 10),
+          lengthDays: 14,
+        },
         comparison: { kind: 'previous-unit' },
         projectIds: [1],
         selection: 'smoke',
@@ -9600,11 +9803,20 @@ const CI_DISPATCHES = [];
         id: ++executionId,
         test_run_id: rerunId,
         worker_index: 0,
+        parallel_index: 0,
         shard_index: null,
         is_new_regression: 0,
         is_new_flaky: 0,
       };
-      shiftExecution(execution, clockMs - pass.started_at, []);
+      // Its requests, as the pass made them, at the re-run's time.
+      const requests = NETWORK_REQUESTS.filter((nr) => nr.test_runs_case_id === pass.id).map((nr) => ({
+        ...nr,
+        id: nrId++,
+        test_runs_case_id: execution.id,
+        test_run_id: rerunId,
+      }));
+      NETWORK_REQUESTS.push(...requests);
+      shiftExecution(execution, clockMs - pass.started_at, requests);
       clockMs = execution.started_at + (execution.duration ?? 0) + SEED_WORKER_GAP_MS;
       return execution;
     });
@@ -10046,6 +10258,56 @@ const INTEGRATION_ACTIONS = SYNC_RUNS.map((run, index) => {
   }
 }
 
+// ── Snapshots of the runs added since (rng-free) ────────────────────────────
+// Where each run added after the snapshot pass executed: an editor's run on the
+// developer's laptop, its browser headed; a CI re-run where the run it re-ran
+// did; any other CI run on a CI runner, with its project's newest browsers.
+{
+  const browsersOf = (rows, options) => {
+    const projects = new Map();
+    for (const row of rows) if (row.browser?.projectName) projects.set(row.browser.projectName, row.browser);
+    return [...projects.entries()]
+      .sort((x, y) => x[0].localeCompare(y[0]))
+      .map(([project, browser]) =>
+        demoBrowser({
+          ...options,
+          project,
+          browserName: browser.browserName ?? null,
+          colorScheme: browser.colorScheme ?? 'light',
+        }),
+      );
+  };
+  // A CI re-run names the dispatch that started it; the dispatch names the run it re-ran.
+  const dispatchSource = new Map(CI_DISPATCHES.map((dispatch) => [dispatch.id, dispatch.source_run_id]));
+  for (const run of TEST_RUNS) {
+    if (SNAPSHOTS_BY_RUN.has(run.id)) continue;
+    const rows = TEST_RUNS_CASES.filter((row) => row.test_run_id === run.id);
+    if (run.origin === 'editor') {
+      pushRunSnapshot(run, demoDeveloperMachine());
+      for (const snapshot of browsersOf(rows, { timeZone: 'Europe/Paris', headless: false }))
+        pushRunSnapshot(run, snapshot);
+      continue;
+    }
+    const rerunOf = run.origin === 'ci-rerun' ? dispatchSource.get(run.metadata?.piwiOrigin?.ref) : undefined;
+    if (rerunOf !== undefined && SNAPSHOTS_BY_RUN.has(rerunOf)) {
+      for (const snapshot of SNAPSHOTS_BY_RUN.get(rerunOf)) pushRunSnapshot(run, snapshot);
+      continue;
+    }
+    const newest = TEST_RUNS.filter(
+      (r) =>
+        r.project_id === run.project_id &&
+        r.origin === 'ci' &&
+        r.start_time <= run.start_time &&
+        SNAPSHOTS_BY_RUN.has(r.id),
+    ).reduce((a, b) => (!a || b.start_time > a.start_time ? b : a), null);
+    pushRunSnapshot(run, demoCiRunner());
+    const projects = rows.length
+      ? browsersOf(rows)
+      : (SNAPSHOTS_BY_RUN.get(newest?.id) ?? []).filter((s) => s.kind === 'browser');
+    for (const snapshot of projects) pushRunSnapshot(run, snapshot);
+  }
+}
+
 // ── Each run's environment (rng-free) ──────────────────────────────────────
 // The environment each run's label resolves to, as ingest stores it with the run.
 for (const run of TEST_RUNS) run.environment_id = seedEnvironmentId(run.project_id, run.environment);
@@ -10169,8 +10431,11 @@ const ANALYTICS_DAILY_ERROR_TYPES = [];
   for (const project of DEMO_PROJECTS) {
     const cfg = PROJECT_CONFIGS[project.id];
     const clock = mulberry32(0xa2c4 + project.id);
-    const tests = caseIdsByProject[project.id].length;
     const ciRuns = TEST_RUNS.filter((run) => run.project_id === project.id && run.origin === 'ci');
+    // A run counts each test once in each Playwright project it runs, as the stored full runs do.
+    const newestFull = ciRuns.filter((run) => run.is_full_run === 1).sort((a, b) => b.start_time - a.start_time)[0];
+    const tests = newestFull.total_tests;
+    const projectsPerRun = Math.max(1, Math.round(tests / caseIdsByProject[project.id].length));
     const executions = TEST_RUNS_CASES.filter((row) => ciRuns.some((run) => run.id === row.test_run_id));
     const waitPerRun = mean(
       ciRuns.map((run) =>
@@ -10195,7 +10460,8 @@ const ANALYTICS_DAILY_ERROR_TYPES = [];
       const row = { ...emptyArchivedRollup(), runs, total_tests: runs * tests, max_total_tests: tests };
       const errorTypes = new Map();
       for (let r = 0; r < runs; r++) {
-        const failed = clock() < failChance ? 1 + (clock() < 0.3 ? 1 : 0) : 0;
+        // A failing test fails in each project the run runs it in.
+        const failed = clock() < failChance ? (1 + (clock() < 0.3 ? 1 : 0)) * projectsPerRun : 0;
         const flaky = clock() < cfg.flakyRate ? 1 : 0;
         row.passed_runs += failed ? 0 : 1;
         row.failed_runs += failed ? 1 : 0;
@@ -10206,15 +10472,15 @@ const ANALYTICS_DAILY_ERROR_TYPES = [];
         row.p90_test_duration_sum_ms += jitter(p90Ms, 0.15);
         row.wait_ms += jitter(waitPerRun, 0.4);
         row.failed_exec_ms += failed * jitter(failedMs, 0.3);
-        row.new_regressions += failed && clock() < 0.25 ? 1 : 0;
+        row.new_regressions += failed && clock() < 0.25 ? projectsPerRun : 0;
         row.new_flaky += flaky && clock() < 0.2 ? 1 : 0;
         row.p95_test_duration_sum_ms += jitter(p95Ms, 0.15);
         // A failed or flaky test ran its retries.
         row.retry_ms += (failed + flaky) * jitter(failedMs, 0.3);
-        for (let f = 0; f < failed; f++) {
+        for (let f = 0; f < failed / projectsPerRun; f++) {
           const type = clock() < 0.7 ? 'assertion' : 'timeout';
-          errorTypes.set(type, (errorTypes.get(type) ?? 0) + 1);
-          if (type === 'timeout') row.timed_out_tests += 1;
+          errorTypes.set(type, (errorTypes.get(type) ?? 0) + projectsPerRun);
+          if (type === 'timeout') row.timed_out_tests += projectsPerRun;
         }
       }
       row.duration_runs = runs;
@@ -10283,6 +10549,68 @@ function emptyArchivedRollup() {
     run_error_runs: 0,
     detail_runs: 0,
   };
+}
+
+// ── Regression signals of the runs added since (rng-free) ───────────────────
+signalRegressions(TEST_RUNS.filter((run) => !SIGNALED_RUN_IDS.has(run.id)));
+
+// ── Worker processes (rng-free) ────────────────────────────────────────────
+// Playwright runs each project's tests in worker processes of their own, and
+// discards a worker once a test in it fails: a lane (`parallel_index`) runs one
+// project's worker, a fresh one after each failure (the retry of a failed test
+// included), then the next project's. Each execution's `worker_index` names its
+// process, numbered in each run and shard as the processes started, and a suite
+// hook names the process that ran it, one whose tests were then stopped included.
+{
+  const lanesOf = new Map();
+  const add = (scope, lane, project, member) => {
+    let lanes = lanesOf.get(scope);
+    if (!lanes) lanesOf.set(scope, (lanes = new Map()));
+    const key = `${lane}\x00${project}`;
+    if (!lanes.has(key)) lanes.set(key, { lane, members: [] });
+    lanes.get(key).members.push(member);
+  };
+  for (const row of TEST_RUNS_CASES) {
+    if (row.worker_index == null) continue;
+    const scope = `${row.test_run_id}|${row.shard_index ?? ''}`;
+    add(scope, row.parallel_index, row.browser_name ?? '', { row, start: row.started_at ?? Infinity });
+  }
+  for (const run of TEST_RUNS) {
+    if (!Array.isArray(run.setup_steps)) continue;
+    run.setup_steps = run.setup_steps.map(({ projectName, ...step }) => {
+      const key = `${step.workerIndex}\x00${projectName ?? ''}`;
+      const scope =
+        [...lanesOf.keys()].find((s) => s.startsWith(`${run.id}|`) && lanesOf.get(s).has(key)) ?? `${run.id}|`;
+      const shown = { ...step };
+      add(scope, step.workerIndex, projectName ?? '', { hook: shown, start: step.startedAt });
+      return shown;
+    });
+  }
+  const failed = (row) => row.status === 'failed' || row.status === 'timedOut' || row.status === 'timedout';
+  for (const lanes of lanesOf.values()) {
+    const processes = [];
+    for (const { lane, members } of lanes.values()) {
+      members.sort((a, b) => a.start - b.start || (a.hook ? -1 : 1));
+      let current = null;
+      let ended = true;
+      for (const member of members) {
+        // A retry runs in a fresh worker: the failed attempt ended the one before.
+        if (ended || (member.row && member.row.retries > 0 && current.members.some((m) => m.row))) {
+          current = { lane, start: member.start, members: [] };
+          processes.push(current);
+        }
+        current.members.push(member);
+        ended = Boolean(member.row && failed(member.row));
+      }
+    }
+    processes.sort((a, b) => a.start - b.start || a.lane - b.lane);
+    processes.forEach((process, index) => {
+      for (const member of process.members) {
+        if (member.hook) member.hook.workerIndex = index;
+        else member.row.worker_index = index;
+      }
+    });
+  }
 }
 
 // ── Ids in time order (rng-free) ───────────────────────────────────────────

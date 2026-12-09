@@ -602,7 +602,7 @@ describe('failure page lines over the demo seed', () => {
       expect.arrayContaining(['cluster #3', execution('apiLogin500')]),
     );
     expect(reached(sameMostLikelyRule)).toEqual(expect.arrayContaining(['cluster #1', 'cluster #10']));
-    // cartNewFailure leads with a medium Most likely; Next diagnoses with AI, or reproduces it
+    // cartNewFailure leads with a strong clue; Next diagnoses with AI, or reproduces it
     // locally without a provider. Both fallback steps must meet a strong or
     // medium Most likely somewhere, or the rule checks nothing it is about.
     const denials = reached(noDenialRule);

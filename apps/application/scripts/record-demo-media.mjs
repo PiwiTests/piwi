@@ -25,7 +25,18 @@
 
 import { createRequire } from 'module';
 import { createServer } from 'http';
-import { mkdirSync, copyFileSync, statSync } from 'fs';
+import { spawn } from 'child_process';
+import {
+  mkdirSync,
+  copyFileSync,
+  statSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+  readdirSync,
+  readFileSync,
+  existsSync,
+} from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { tmpdir } from 'os';
@@ -40,6 +51,7 @@ import {
   addressFormPage,
 } from './demo-pages.mjs';
 import { resolveChromium } from './lib/dev-server.mjs';
+import { sourceText } from '../shared/demo/failure-stories.mjs';
 
 const require = createRequire(import.meta.url);
 const pw = require('playwright');
@@ -49,6 +61,7 @@ const chromium = pw.chromium;
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const TRACES_DIR = join(__dirname, '../public/demo/traces');
 const VIDEOS_DIR = join(__dirname, '../public/demo/videos');
+const ROOT_DIR = join(__dirname, '../../..');
 const EXECUTABLE = process.env.PIWI_DEMO_CHROMIUM || resolveChromium();
 
 /**
@@ -56,6 +69,8 @@ const EXECUTABLE = process.env.PIWI_DEMO_CHROMIUM || resolveChromium();
  * function returning `{ status, contentType, body }` for non-200/HTML
  * responses like the hung quote fetch), a `viewport`, an optional
  * `colorScheme`, the `run(page)` interaction, and which outputs to capture.
+ * A scenario with a `test` runs that test of the story's seeded sources with
+ * the Playwright test runner instead of a `run`.
  */
 /** A JSON answer. */
 const json = (body, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) });
@@ -147,17 +162,18 @@ const SCENARIOS = [
     viewport: { width: 640, height: 480 },
     routes: {
       '/checkout': () => checkoutFormPage({ pending: true, contactRestructured: true }),
-      // Never resolves — the Pay button stays disabled, so the click below
-      // genuinely times out waiting for "enabled" (real actionability check).
+      // Never resolves — the Pay button stays disabled, so the click genuinely
+      // waits for "enabled" until the test timeout (real actionability check).
       '/api/quote': () => new Promise(() => {}),
     },
-    async run(page, baseUrl) {
-      await page.goto(`${baseUrl}/checkout`);
-      await page.getByRole('textbox', { name: /email/i }).fill('buyer@example.com');
-      await page
-        .getByRole('button', { name: 'Confirming total…' })
-        .click({ timeout: 2500 })
-        .catch(() => {});
+    // The story's own test, run by the Playwright test runner from its seeded
+    // sources: the trace's actions, call sites and error are the seeded steps'.
+    test: {
+      files: ['tests/checkout/checkout.spec.ts', 'tests/helpers/payment.ts'],
+      title: 'should complete checkout with credit card',
+      timeout: 30000,
+      status: 'timedOut',
+      error: 'Test timeout of 30000ms exceeded.',
     },
     outputs: ['trace', 'video'],
   },
@@ -264,11 +280,110 @@ function startServer(routes) {
   });
 }
 
+/** A terminal color code, as the test runner writes them into an error's message. */
+const TERMINAL_COLOR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+/** The results of a test runner's JSON report: each test's last result, with its title. */
+function resultsOf(report) {
+  const out = [];
+  const visit = (suite) => {
+    for (const spec of suite.specs ?? []) {
+      for (const test of spec.tests ?? []) out.push({ title: spec.title, result: test.results?.at(-1) ?? null });
+    }
+    for (const child of suite.suites ?? []) visit(child);
+  };
+  for (const suite of report.suites ?? []) visit(suite);
+  return out;
+}
+
+/**
+ * Run a scenario's `test` once with the Playwright test runner, from a throwaway project holding the story's source
+ * files, recording `output` (`trace` or `video`), and return the file it wrote. The run must end as the story does:
+ * the test's last result has the scenario's `status` and its error starts with the scenario's `error`.
+ */
+async function runTest(scenario, baseUrl, output) {
+  const dir = join(tmpdir(), 'acme-shop');
+  rmSync(dir, { recursive: true, force: true });
+  try {
+    for (const file of scenario.test.files) {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), sourceText(file));
+    }
+    // A junction on Windows, which needs no privilege; a plain directory link elsewhere.
+    symlinkSync(join(ROOT_DIR, 'node_modules'), join(dir, 'node_modules'), 'junction');
+    const config = {
+      testDir: 'tests',
+      timeout: scenario.test.timeout,
+      workers: 1,
+      retries: 0,
+      reporter: [['line'], ['json', { outputFile: 'results.json' }]],
+      outputDir: 'test-results',
+      use: {
+        baseURL: baseUrl,
+        viewport: scenario.viewport,
+        colorScheme: scenario.colorScheme,
+        trace: output === 'trace' ? 'on' : 'off',
+        video: output === 'video' ? { mode: 'on', size: scenario.viewport } : 'off',
+        launchOptions: { executablePath: EXECUTABLE, args: ['--no-sandbox', '--disable-setuid-sandbox'] },
+      },
+    };
+    writeFileSync(join(dir, 'playwright.config.js'), `module.exports = ${JSON.stringify(config, null, 2)};\n`);
+    const cli = join(ROOT_DIR, 'node_modules/@playwright/test/cli.js');
+    // A grep matches the project name, the file and the title path, joined by spaces: the title ends it.
+    const grep = `${scenario.test.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+    // The test runner runs in a process of its own: this one serves the pages the test opens.
+    await new Promise((resolve, reject) => {
+      const run = spawn(process.execPath, [cli, 'test', '--grep', grep], { cwd: dir, stdio: 'inherit' });
+      run.on('error', reject);
+      run.on('exit', resolve);
+    });
+
+    const report = join(dir, 'results.json');
+    const results = existsSync(report) ? resultsOf(JSON.parse(readFileSync(report, 'utf8'))) : [];
+    const ran = results.find((r) => r.title === scenario.test.title)?.result;
+    // The runner's message, its terminal colors left out.
+    const message = (ran?.errors?.[0]?.message ?? ran?.error?.message ?? '').replace(TERMINAL_COLOR, '');
+    if (results.length !== 1 || ran?.status !== scenario.test.status || !message.startsWith(scenario.test.error)) {
+      throw new Error(
+        `${scenario.name}: the test did not end as its story does (${results.length} test(s), ` +
+          `${ran?.status ?? 'no result'}: ${message.split('\n')[0] || 'no error'})`,
+      );
+    }
+
+    const outputDir = join(dir, 'test-results');
+    const [testDir] = readdirSync(outputDir).filter((name) => !name.startsWith('.'));
+    if (!testDir) throw new Error(`${scenario.name}: the test runner wrote no results`);
+    const target =
+      output === 'trace' ? join(TRACES_DIR, `${scenario.name}.zip`) : join(VIDEOS_DIR, `${scenario.name}.webm`);
+    copyFileSync(join(outputDir, testDir, output === 'trace' ? 'trace.zip' : 'video.webm'), target);
+    return target;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Record a scenario's `test`: its trace and its video each in a run of their own, so the trace holds no video. */
+async function recordTest(scenario, baseUrl) {
+  const outputs = [];
+  for (const output of ['trace', 'video']) {
+    if (scenario.outputs.includes(output)) outputs.push(await runTest(scenario, baseUrl, output));
+  }
+  return outputs;
+}
+
 async function recordScenario(browser, scenario) {
   const server = await startServer(scenario.routes);
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   const contextOpts = { viewport: scenario.viewport, colorScheme: scenario.colorScheme };
+
+  if (scenario.test) {
+    try {
+      return await recordTest(scenario, baseUrl);
+    } finally {
+      server.close();
+    }
+  }
 
   const outputs = [];
 

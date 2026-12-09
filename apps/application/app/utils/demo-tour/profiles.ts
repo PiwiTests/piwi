@@ -231,7 +231,7 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
       {
         id: 'leaks',
         route: `/test-runs/${DEMO_RUNS.dashboardLeaks}?tab=resources`,
-        expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' }, resources: { leakedTests: 10 } },
+        expect: { run: { id: DEMO_RUNS.dashboardLeaks, project: 'web-dashboard' }, resources: { leakedTests: 30 } },
         anchor: 'run-leaks',
         side: 'bottom',
         align: 'start',
@@ -242,7 +242,7 @@ export const TOUR_PROFILES: readonly TourProfile[] = [
         route: `/test-runs/${DEMO_RUNS.checkoutIncident}`,
         expect: {
           run: { id: DEMO_RUNS.checkoutIncident, project: 'e2e-checkout' },
-          incident: { failed: 6, executed: 7 },
+          incident: { failed: 18, executed: 19 },
         },
         anchor: 'run-incident',
         side: 'bottom',

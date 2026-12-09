@@ -1443,6 +1443,13 @@
       "when": 1796764004102,
       "tag": "0205_cluster_created_index",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "6",
+      "when": 1796788077998,
+      "tag": "0206_case_created_run_index",
+      "breakpoints": true
     }
   ]
 }

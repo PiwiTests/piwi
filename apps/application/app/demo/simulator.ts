@@ -865,6 +865,16 @@ function baseTests(opts: BaseTestOptions): SimTest[] {
 }
 
 /**
+ * Every test in each Playwright project the seeded checkout runs run, in their order: what a run of the whole suite
+ * runs. `tests` builds one project's tests, each call drawing its own durations.
+ */
+function inSeededProjects(tests: () => SimTest[]): SimTest[] {
+  return CHECKOUT_PROJECT.browsers.flatMap((browser) =>
+    tests().map((test) => ({ ...test, browser: seededBrowser(browser.projectName) })),
+  );
+}
+
+/**
  * A run's tests with the checkout tests that skip in it skipped, as in the newest seeded runs: the CVV test switched
  * off with `test.fixme()`, and the expired-card test skipping itself without the card network sandbox. Only a test
  * that would pass cleanly is skipped, as the seed does.
@@ -1138,7 +1148,8 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
   {
     id: 'passing',
     label: 'Passing run',
-    description: 'The checkout tests pass across 4 parallel workers, the switched-off CVV test skipped',
+    description:
+      'The checkout tests pass in each browser project across 4 parallel workers, the switched-off CVV test skipped',
     icon: 'i-lucide-circle-check-big',
     group: 'results',
     speed: 1.5,
@@ -1149,7 +1160,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
       buildMetadata({
         customData: { deployId: 'deploy-2026-06-11.3', region: 'eu-west-1' },
       }),
-    tests: (environment) => baseTests({ environment }),
+    tests: (environment) => inSeededProjects(() => baseTests({ environment })),
   },
   {
     id: 'failures',
@@ -1307,7 +1318,7 @@ export const DEMO_SCENARIOS: DemoScenario[] = [
     group: 'setups',
     tab: 'timeline',
     result: {
-      text: 'Each shard ran one browser, and both listed the run’s two projects: against a Chromium-only baseline, the Changes tab shows the browsers that changed.',
+      text: 'Each shard ran one browser, and both listed the run’s two projects: against a baseline that ran three, the Changes tab shows the browsers that changed.',
       link: { label: 'Open Changes', to: (runId) => `/test-runs/${runId}?tab=changes` },
     },
     speed: 2.5,

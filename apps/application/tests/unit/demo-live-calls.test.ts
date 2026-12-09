@@ -59,10 +59,10 @@ describe('the call log of a demo step', () => {
     expect(story.locator).toBe(pay.params!.locator);
     for (const line of SIMULATOR_CALL_LOGS.checkoutPay) expect(story.failingCases[1]!.error).toContain(`  - ${line}`);
 
-    const early = demoCallLog(pay, { id: 'eozk@12', testLocation: location, status: 'running', ms: 0 });
+    const early = demoCallLog(pay, { id: 'sueh@61', testLocation: location, status: 'running', ms: 0 });
     expect(early.lines).toEqual(SIMULATOR_CALL_LOGS.checkoutPay.map((line) => `- ${line}`));
 
-    const log = demoCallLog(pay, { id: 'eozk@12', testLocation: location, status: 'running', ms: 60_150 });
+    const log = demoCallLog(pay, { id: 'sueh@61', testLocation: location, status: 'running', ms: 60_150 });
     expect(log.call).toEqual({
       title: "Click getByRole('button', { name: 'Pay' })",
       file: 'tests/helpers/payment.ts',
@@ -79,7 +79,7 @@ describe('the call log of a demo step', () => {
 
   test('a call that ended matches nothing any more, and a failed one says the call the test timeout cut short', () => {
     const error = storyByClusterId(1)!.failingCases[1]!.error;
-    const log = demoCallLog(pay, { id: 'eozk@12', testLocation: location, status: 'failed', ms: 30_000, error });
+    const log = demoCallLog(pay, { id: 'sueh@61', testLocation: location, status: 'failed', ms: 30_000, error });
     expect(log.target).toBeNull();
     expect(log.error).toBe('locator.click: Test timeout of 30000ms exceeded.');
     expect(demoCallError('Error: boom\n    at x.ts:1:1')).toBe('Error: boom');
@@ -91,7 +91,7 @@ describe('the call log of a demo step', () => {
       lines: ['- navigating to "https://shop.example.com/checkout", waiting until "load"'],
       target: null,
     });
-    expect(demoCallLog(email, { id: 'eozk@10', testLocation: location, status: 'passed', ms: 420 }).lines).toEqual([
+    expect(demoCallLog(email, { id: 'sueh@53', testLocation: location, status: 'passed', ms: 420 }).lines).toEqual([
       "- waiting for getByRole('textbox', { name: /email/i })",
     ]);
     const bare = { title: 'Wait for timeout', category: 'wait' };
@@ -99,33 +99,33 @@ describe('the call log of a demo step', () => {
   });
 
   test('reads as a watch reads it, the text a fill types hidden', () => {
-    const log = demoCallLog(email, { id: 'eozk@10', testLocation: location, status: 'running', ms: 0 });
+    const log = demoCallLog(email, { id: 'sueh@53', testLocation: location, status: 'running', ms: 0 });
     const message = read({ type: 'call-log', ...worker, log, test: 'should complete checkout with PayPal' });
     expect(message).toMatchObject({ type: 'call-log', ...worker, test: 'should complete checkout with PayPal' });
     expect(message?.type === 'call-log' && message.log.call.title).toBe(
       'Fill "<hidden>" getByRole(\'textbox\', { name: /email/i })',
     );
-    const long = demoCallLog(pay, { id: 'eozk@12', testLocation: location, status: 'running', ms: 6 * 60_000 });
+    const long = demoCallLog(pay, { id: 'sueh@61', testLocation: location, status: 'running', ms: 6 * 60_000 });
     expect(read({ type: 'call-log', ...worker, log: long, test: null })).toMatchObject({ log: { lines: long.lines } });
   });
 });
 
 describe('the pages Inspect shows of a demo step', () => {
   test('a step of the trace names its call and moment, read as a watch reads it; any other names none', () => {
-    const at = { call: 'eozk@12:7', testLocation: location, index: 2, at: 1_800_000_000_000 };
+    const at = { call: 'sueh@61:7', testLocation: location, index: 2, at: 1_800_000_000_000 };
     const before = demoSnapshotNotice(worker, 'should complete checkout with PayPal', pay, { ...at, phase: 'before' });
-    expect(before).toMatchObject({ type: 'snapshot', call: 'eozk@12:7', phase: 'before', main: true, index: 2 });
+    expect(before).toMatchObject({ type: 'snapshot', call: 'sueh@61:7', phase: 'before', main: true, index: 2 });
     expect(read(before!)).toEqual(before);
     expect(demoSnapshotNotice(worker, 'x', navigate, { ...at, phase: 'before' })).toBeNull();
-    expect(demoSnapshotNotice(worker, 'x', navigate, { ...at, call: 'eozk@8:3', phase: 'after' })).toMatchObject({
-      call: 'eozk@8:3',
+    expect(demoSnapshotNotice(worker, 'x', navigate, { ...at, call: 'sueh@51:3', phase: 'after' })).toMatchObject({
+      call: 'sueh@51:3',
     });
     const card = { ...email, subtitle: "getByLabel('Card number')", params: { locator: "getByLabel('Card number')" } };
     expect(demoSnapshotNotice(worker, 'x', card, { ...at, phase: 'after' })).toBeNull();
     // Each attempt's calls are its own, the trace's call read back from them.
-    expect(demoCallId(pay, 6, '7')).toBe('eozk@12:7');
+    expect(demoCallId(pay, 6, '7')).toBe('sueh@61:7');
     expect(demoCallId(card, 3, '7')).toBe('demo@3:7');
-    expect(demoTraceCall('eozk@12:7')).toBe('eozk@12');
+    expect(demoTraceCall('sueh@61:7')).toBe('sueh@61');
     expect(isLayerCallId(demoCallId(pay, 6, '1234'))).toBe(true);
     expect(demoTestHasPages([navigate, card])).toBe(true);
     expect(demoTestHasPages([card])).toBe(false);
@@ -147,11 +147,11 @@ describe('the pages Inspect shows of a demo step', () => {
         expect(page.html, `${phase}@${call}`).toContain('<h1>Checkout</h1>');
       }
     }
-    const atPay = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, {}, { callId: 'eozk@12', phase: 'before' });
-    expect(atPay.html).toMatch(/<button class="primary" id="pay" disabled=""/);
+    const atPay = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, {}, { callId: 'sueh@61', phase: 'before' });
+    expect(atPay.html).toMatch(/<button type="submit" data-testid="checkout-pay" disabled=""/);
     expect(atPay.viewport).toEqual({ width: 640, height: 480 });
 
-    // As a live worker sends it, the page holds no secret field's value: the card's number and code are removed.
+    // As a live worker sends it, the page holds no secret field's value: the card's number is hidden, its code removed.
     expect(atPay.html).toContain('<input id="card" value="4242 4242 4242 4242">');
     expect(atPay.html).toContain('<input id="cvv" value="123">');
     const live = withLiveSecretsHidden(data);
@@ -162,11 +162,11 @@ describe('the pages Inspect shows of a demo step', () => {
         expect(page.html, `${phase}@${call}`).not.toContain('4242');
       }
     }
-    const livePay = extractDomSnapshot(live, DOM_SNAPSHOT_CAP_CHARS, {}, { callId: 'eozk@12', phase: 'before' });
+    const livePay = extractDomSnapshot(live, DOM_SNAPSHOT_CAP_CHARS, {}, { callId: 'sueh@61', phase: 'before' });
     expect(livePay.html).toContain(
       '<input id="email" type="email" aria-label="Contact email" value="buyer@example.com">',
     );
-    expect(livePay.html).toContain('<input id="card">');
+    expect(livePay.html).toContain('<input id="card" value="&lt;hidden&gt;">');
     expect(livePay.html).toContain('<input id="cvv">');
   });
 });
