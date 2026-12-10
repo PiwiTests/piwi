@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   environmentalSkipReason,
   inspectionGateFromTestInfo,
+  retriesForFailure,
   shouldInspectOnFailure,
   type InspectionGate,
 } from '../src/internal/capture/inspect-on-failure.js';
@@ -81,6 +82,35 @@ describe('shouldInspectOnFailure', () => {
     expect(shouldInspectOnFailure(openGate({ retry: 0, retries: 2 }))).toBe(false);
     expect(shouldInspectOnFailure(openGate({ retry: 1, retries: 2 }))).toBe(false);
     expect(shouldInspectOnFailure(openGate({ retry: 2, retries: 2 }))).toBe(true);
+  });
+});
+
+describe('retriesForFailure', () => {
+  const rules = [{ count: 1 }, { count: 3, condition: /Target crashed|worker process exited unexpectedly/ }];
+
+  it('gives a failure the largest count of the rules that apply to its errors', () => {
+    expect(retriesForFailure(rules, 3, [{ message: 'expect(locator).toBeVisible() failed' }])).toBe(1);
+    expect(retriesForFailure(rules, 3, [{ message: 'page.click: Target crashed' }])).toBe(3);
+    expect(
+      retriesForFailure(rules, 3, [{ message: 'one' }, { message: 'Error: worker process exited unexpectedly' }]),
+    ).toBe(3);
+  });
+
+  it('gives none when no rule applies, and the project’s retries without a list', () => {
+    expect(retriesForFailure([{ count: 2, condition: /ECONNRESET/ }], 2, [{ message: 'timeout' }])).toBe(0);
+    expect(retriesForFailure(undefined, 2, [{ message: 'timeout' }])).toBe(2);
+  });
+
+  it('reads the project’s rules off the worker’s TestInfo', () => {
+    const testInfo = {
+      status: 'failed',
+      expectedStatus: 'passed',
+      retry: 1,
+      errors: [{ message: 'expect(received).toBe(expected)' }],
+      project: { use: { headless: false }, retries: 3 },
+      _projectInternal: { retries: rules },
+    };
+    expect(inspectionGateFromTestInfo(testInfo as never, 'true').retries).toBe(1);
   });
 });
 
