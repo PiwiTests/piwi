@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StorageAnalysis } from '~~/types/api';
+import type { StorageAnalysis, StorageSizeOnDisk } from '~~/types/api';
 import { envVarsByCategory, getEnvVarMeta } from '#shared/piwi-env-vars';
 
 const toast = useToast();
@@ -14,6 +14,20 @@ const {
 } = useFetch<StorageAnalysis>('/api/admin/storage', { lazy: true, server: false });
 // The server renders before the fetch starts (`idle`), so idle reads as loading too.
 const loading = computed(() => status.value === 'idle' || status.value === 'pending');
+
+// The size on disk walks every stored file, minutes on a folder of millions: only its tile waits for it. A refresh
+// joins the measure under way; the one after a cleanup starts afresh, so it counts what the cleanup left.
+const {
+  data: sizeOnDisk,
+  refresh: refreshSizeOnDisk,
+  status: sizeOnDiskStatus,
+} = useFetch<StorageSizeOnDisk>('/api/admin/storage/size-on-disk', { lazy: true, server: false, dedupe: 'defer' });
+const measuring = computed(() => sizeOnDiskStatus.value === 'idle' || sizeOnDiskStatus.value === 'pending');
+
+function refreshAll() {
+  void refreshSizeOnDisk();
+  return refresh();
+}
 
 // Storage-backend env vars, driven by the shared registry (single source of
 // truth). Excludes test-only vars (they are not runtime settings).
@@ -67,6 +81,7 @@ async function handleCleanup() {
         (skipped.length ? ` Skipped ${skipped.join(' and ')}.` : ''),
       color: 'success',
     });
+    void refreshSizeOnDisk({ dedupe: 'cancel' });
     await refresh();
   } catch (error: unknown) {
     const errorMessage =
@@ -129,7 +144,14 @@ async function handleCleanup() {
     />
 
     <!-- Storage analysis: usage, growth over time, by file kind, by project -->
-    <StorageAnalysisDashboard :analysis="storage ?? null" :pending="loading" :error="error" @refresh="refresh()" />
+    <StorageAnalysisDashboard
+      :analysis="storage ?? null"
+      :pending="loading"
+      :error="error"
+      :size-on-disk="sizeOnDisk?.storageSizeOnDisk"
+      :measuring="measuring"
+      @refresh="refreshAll()"
+    />
 
     <!-- Cleanup Section -->
     <SectionCard

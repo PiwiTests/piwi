@@ -7,9 +7,10 @@ import { S3StorageAdapter } from '../../server/storage/s3';
 import type { StorageAdapter } from '../../server/storage/types';
 
 /**
- * `GET /api/admin/storage` measures the storage folder on disk for local storage, and walks nothing on S3, whose
- * `storageSizeOnDisk` is null. `GET /api/admin/stats` names where the
- * data lives and walks nothing.
+ * `GET /api/admin/storage/size-on-disk` measures the storage folder on disk for local storage, once for the requests
+ * that arrive during a walk unless a stored file was deleted since it began, and walks nothing on S3, whose
+ * `storageSizeOnDisk` is null. `GET /api/admin/storage` and `GET /api/admin/stats` name where the data lives and walk
+ * nothing.
  */
 
 const state = vi.hoisted(() => ({
@@ -45,6 +46,7 @@ type Answer = {
 };
 type Route = (e: unknown) => Promise<Answer>;
 const storageRoute = (await import('../../server/api/admin/storage.get')).default as unknown as Route;
+const sizeOnDiskRoute = (await import('../../server/api/admin/storage/size-on-disk.get')).default as unknown as Route;
 const statsRoute = (await import('../../server/api/admin/stats.get')).default as unknown as Route;
 
 const env = { ...process.env };
@@ -68,29 +70,15 @@ function useLocalStorage() {
 }
 
 describe('GET /api/admin/storage', () => {
-  test('measures every file of the local storage folder, its subfolders included', async () => {
+  test('names where the data lives and walks nothing', async () => {
     writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
-    mkdirSync(join(folder, 'project-1', 'trace-resources'), { recursive: true });
-    for (let i = 0; i < 100; i++) writeFileSync(join(folder, 'project-1', 'trace-resources', `r${i}`), 'x'.repeat(10));
     useLocalStorage();
 
     const answer = await storageRoute({});
 
-    expect(answer.storageSizeOnDisk).toBe(1234 + 100 * 10);
     expect(answer.storageLocation).toBe(resolve(folder));
     expect(answer).toMatchObject({ trackedTotal: 7 });
-    expect(walked).toEqual([resolve(folder)]);
-  });
-
-  test('walks nothing on S3, and reports no size on disk', async () => {
-    process.env.PIWI_STORAGE_TYPE = 's3';
-    process.env.PIWI_S3_BUCKET = 'evidence';
-    state.storage = new S3StorageAdapter({ bucket: 'evidence', region: 'eu-west-3' });
-
-    const answer = await storageRoute({});
-
-    expect(answer.storageSizeOnDisk).toBeNull();
-    expect(answer.storageLocation).toBe('S3 bucket: evidence');
+    expect(answer).not.toHaveProperty('storageSizeOnDisk');
     expect(walked).toEqual([]);
   });
 
@@ -99,6 +87,55 @@ describe('GET /api/admin/storage', () => {
     expect((await storageRoute({})).database).toBeNull();
     state.dialect = 'sqlite';
     expect((await storageRoute({})).database).toEqual(SPACE);
+  });
+});
+
+describe('GET /api/admin/storage/size-on-disk', () => {
+  test('measures every file of the local storage folder, its subfolders included', async () => {
+    writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
+    mkdirSync(join(folder, 'project-1', 'trace-resources'), { recursive: true });
+    for (let i = 0; i < 100; i++) writeFileSync(join(folder, 'project-1', 'trace-resources', `r${i}`), 'x'.repeat(10));
+    useLocalStorage();
+
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1234 + 100 * 10);
+    expect(walked).toEqual([resolve(folder)]);
+  });
+
+  test('walks the folder once for the requests that arrive during a walk, and again for a later one', async () => {
+    writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
+    useLocalStorage();
+
+    const answers = await Promise.all([sizeOnDiskRoute({}), sizeOnDiskRoute({})]);
+
+    expect(answers.map((a) => a.storageSizeOnDisk)).toEqual([1234, 1234]);
+    expect(walked).toHaveLength(1);
+
+    writeFileSync(join(folder, 'other.html'), 'x'.repeat(6));
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1240);
+    expect(walked).toHaveLength(2);
+  });
+
+  test('walks afresh for a request that follows a deletion, while a walk begun before it is under way', async () => {
+    writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
+    writeFileSync(join(folder, 'old.html'), 'x'.repeat(6));
+    useLocalStorage();
+
+    const before = sizeOnDiskRoute({});
+    await state.storage!.deleteFile('old.html');
+    const after = await sizeOnDiskRoute({});
+    await before;
+
+    expect(after.storageSizeOnDisk).toBe(1234);
+    expect(walked).toHaveLength(2);
+  });
+
+  test('walks nothing on S3, and reports no size on disk', async () => {
+    process.env.PIWI_STORAGE_TYPE = 's3';
+    process.env.PIWI_S3_BUCKET = 'evidence';
+    state.storage = new S3StorageAdapter({ bucket: 'evidence', region: 'eu-west-3' });
+
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBeNull();
+    expect(walked).toEqual([]);
   });
 });
 

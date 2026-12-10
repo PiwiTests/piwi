@@ -1892,11 +1892,9 @@ export interface StorageAnalysisData {
 
 /**
  * Storage analysis returned by GET /api/admin/storage — the computed breakdown
- * plus the physical location labels and, for local storage, the measured
- * on-disk size (which can exceed `totalBytes` when untracked files linger).
+ * plus the physical location labels, the quota, the limits and the database space.
  */
 export interface StorageAnalysis extends StorageAnalysisData {
-  storageSizeOnDisk: number | null;
   /** Where the database lives: a resolved SQLite file path, or a label for PostgreSQL. */
   databaseLocation: string;
   /** Where files live: a resolved local storage path, or a label for S3. */
@@ -1910,6 +1908,12 @@ export interface StorageAnalysis extends StorageAnalysisData {
   limits: InstanceLimits;
   /** The SQLite database's size and free pages, the demo's in-browser one included; null on PostgreSQL. */
   database: DatabaseSpace | null;
+}
+
+/** GET /api/admin/storage/size-on-disk: the local storage folder measured on disk. */
+export interface StorageSizeOnDisk {
+  /** Bytes under the folder, more than `totalBytes` when untracked files linger; null for a remote store (S3). */
+  storageSizeOnDisk: number | null;
 }
 
 /** A SQLite database's size and the part of it that holds no data. */
