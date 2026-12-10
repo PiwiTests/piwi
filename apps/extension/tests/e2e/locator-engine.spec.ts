@@ -412,6 +412,7 @@ test.describe('locator engine matches Playwright', () => {
     await servePages(page, ORIGIN, {
       'aria.html': `<!doctype html><html><head><style>
         .before::before { content: "Step "; } .contents { display: contents; } .hidden { display: none; }
+        .fits option::before { content: "* "; }
       </style></head><body>
         <header><nav aria-label="Main"><ul>
           <li><a href="/docs">Docs: getting started</a></li>
@@ -432,6 +433,7 @@ on time</textarea>
             <input aria-label="Name" required>
             <div role="checkbox" aria-required="true" aria-checked="false">Terms</div>
             <select aria-label="Size" required><option label="Small (S)">S</option><optgroup label="Large sizes"><option label="Extra large">XL</option></optgroup></select>
+            <select class="fits" aria-label="Fits" multiple><optgroup label="Slim fits"><option label="Slim XL">XL slim</option><option label="">Regular</option></optgroup></select>
             <label for="rating">Rating</label><x-rating id="rating" role="spinbutton" aria-valuenow="4"></x-rating>
             <button type="submit" disabled>Pay now</button>
             <button aria-pressed="true" aria-expanded="true">Options</button>

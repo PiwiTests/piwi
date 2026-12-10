@@ -1,8 +1,9 @@
 /**
  * An element's accessibility tree as Playwright's `locator.ariaSnapshot()` writes it (its default mode): one YAML line
- * per node with a role (`- button "Pay now" [disabled]`, `- textbox "Email" [required]`), text as `- text: …`, a link's address as `- /url: …` and a
- * text box's placeholder as `- /placeholder: …`, nested under the node that holds them. Elements with no role, or
- * `none` / `presentation`, give their children to their parent; nodes hidden from assistive technology are left out.
+ * per node with a role (`- button "Pay now" [disabled]`, `- textbox "Email" [required]`), text as `- text: …`, a
+ * link's address as `- /url: …` and a text box's placeholder as `- /placeholder: …`, nested under the node that holds
+ * them. Elements with no role, or `none` / `presentation`, give their children to their parent; nodes hidden from
+ * assistive technology are left out.
  * The roles, names and states come from `DomModel`, which follows Playwright's own rules; the tree, its text and its
  * quoting follow Playwright's `generateAriaTree` and `renderAriaSnapshotAsYaml`.
  */
@@ -16,6 +17,7 @@ import {
   isElementNode,
   isTextNodeNotRendered,
   normalizeWhiteSpace,
+  tagNameOf,
   type DomModel,
 } from './engine-aria.js';
 
@@ -77,7 +79,7 @@ const ARIA_REQUIRED_ROLES = [
 
 /** Whether a control is required: a native `required` on an input, text area or select, else `aria-required`. */
 function ariaRequired(element: Element): boolean {
-  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(element.nodeName) && element.hasAttribute('required')) return true;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tagNameOf(element)) && element.hasAttribute('required')) return true;
   return element.getAttribute('aria-required')?.toLowerCase() === 'true';
 }
 

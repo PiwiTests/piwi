@@ -1494,7 +1494,7 @@ export function isTextNodeNotRendered(text: Text): boolean {
   return tagNameOf(parent) === 'OPTION' && !!(parent.getAttribute('label') || '').trim();
 }
 
-/** An `<option>` or `<optgroup>` with a `label` attribute, whose name is that label and not its content. */
+/** An `<option>` or `<optgroup>` with a `label` attribute, empty or not: its `::before` is left out of its name. */
 function isOptionOrOptgroupWithLabel(element: Element): boolean {
   const tag = tagNameOf(element);
   return (tag === 'OPTION' || tag === 'OPTGROUP') && element.hasAttribute('label');

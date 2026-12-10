@@ -10,6 +10,9 @@
       .gone {
         display: none;
       }
+      .fits option::before {
+        content: '* ';
+      }
       .ghost {
         visibility: hidden;
       }
@@ -114,6 +117,14 @@
           <option label="Small (S)">S</option>
           <optgroup label="Large sizes">
             <option label="Extra large">XL</option>
+          </optgroup>
+        </select>
+
+        <label for="fits">Fits</label>
+        <select id="fits" class="fits" multiple>
+          <optgroup label="Slim fits">
+            <option label="Slim XL">XL slim</option>
+            <option label="">Regular</option>
           </optgroup>
         </select>
 
