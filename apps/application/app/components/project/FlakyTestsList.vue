@@ -4,6 +4,9 @@ import type { TopFlakeSuspect } from '#shared/handlers/flake-profile';
 import type { FlakeLabSummary } from '#shared/handlers/flake-lab';
 import { buildTestRowBadges } from '~/utils/test-row-badges';
 import { projectRunScopeQuery, type ProjectRunScope } from '#shared/project-run-scope';
+import { FLAKY_SEARCH_FIELDS, collectTestSearchValues, type TestSearchSubject } from '#shared/test-search';
+import { searchTestRows } from '~/utils/test-list-search';
+import { bulkActionToast, runBulkAction } from '~/utils/bulk-action';
 
 const props = defineProps<{
   projectId: string | number;
@@ -20,9 +23,11 @@ const toast = useToast();
 const { can } = useAuth();
 const canQuarantine = computed(() => can('quarantine:write', props.projectId));
 const quarantiningId = ref<number | null>(null);
+const bulkBusy = ref(false);
 
 const runsWindow = useViewState('failures:flaky-runs-window', () => 50);
 const rootCauseFilter = useViewState<string[]>('failures:flaky-root-causes', () => []);
+const search = useViewState('failures:flaky-search', () => '');
 
 const {
   data: flaky,
@@ -52,10 +57,28 @@ const verifiedFixed = computed(() => flaky.value?.verifiedFixed ?? []);
 // The server renders before the client-only fetch starts (`idle`), so idle reads as loading too.
 const loading = computed(() => status.value === 'idle' || status.value === 'pending');
 
-const filteredTests = computed(() => {
-  if (rootCauseFilter.value.length === 0) return tests.value ?? [];
-  return (tests.value ?? []).filter((t) => rootCauseFilter.value.includes(t.rootCause ?? ''));
+function searchSubject(test: FlakyTest): TestSearchSubject {
+  return {
+    title: test.title,
+    filePath: test.filePath,
+    tags: test.tags,
+    owner: test.owner,
+    priority: test.priority,
+    externalId: test.externalId,
+  };
+}
+const searchValues = computed(() =>
+  collectTestSearchValues((tests.value ?? []).map(searchSubject), FLAKY_SEARCH_FIELDS),
+);
+const searched = computed(() => {
+  const byCause =
+    rootCauseFilter.value.length === 0
+      ? (tests.value ?? [])
+      : (tests.value ?? []).filter((t) => rootCauseFilter.value.includes(t.rootCause ?? ''));
+  return searchTestRows(byCause, search.value, FLAKY_SEARCH_FIELDS, searchSubject);
 });
+const filteredTests = computed(() => searched.value.rows);
+const filtering = computed(() => rootCauseFilter.value.length > 0 || search.value.trim() !== '');
 
 watch(tests, (list) => emit('count', list?.length ?? 0));
 
@@ -108,6 +131,44 @@ watch(
   { immediate: true },
 );
 
+// ── Bulk quarantine ─────────────────────────────────────────────────────────
+// Select the listed tests not yet quarantined, or all of them the filters show, and quarantine them at once.
+const selectableTests = computed(() =>
+  canQuarantine.value ? filteredTests.value.filter((t) => !quarantined.value.has(t.testCaseId)) : [],
+);
+const {
+  selectedCount,
+  selectedRows,
+  allSelected,
+  someSelected,
+  isSelected,
+  toggle: toggleSelected,
+  toggleAll,
+  clear: clearSelection,
+} = useRowSelection(
+  () => selectableTests.value,
+  (t) => t.testCaseId,
+);
+const selectedTestCaseIds = computed(() => selectedRows.value.map((t) => t.testCaseId));
+
+async function quarantineSelected() {
+  const selected = selectedRows.value;
+  if (selected.length === 0) return;
+  bulkBusy.value = true;
+  try {
+    const { succeeded, failed } = await runBulkAction(selected, (test) => postQuarantine(test));
+    const n = succeeded.length;
+    toast.add(bulkActionToast(`${n} test${n === 1 ? '' : 's'} quarantined`, n, failed.length));
+    if (n > 0) {
+      markQuarantined(succeeded.map((t) => t.testCaseId));
+      clearSelection();
+      emit('quarantined');
+    }
+  } finally {
+    bulkBusy.value = false;
+  }
+}
+
 /** The latest Flake Lab experiment, when it reproduced the test. */
 function reproducedBy(testCaseId: number): FlakeLabSummary | null {
   const lab = topSuspects.value.get(testCaseId)?.lab;
@@ -118,24 +179,31 @@ function suspectLink(testCaseId: number, suspectId: string): string {
   return `/test-cases/${testCaseId}?tab=flakiness&suspect=${encodeURIComponent(suspectId)}`;
 }
 
+/** Quarantine one test; a proposed test is quarantined with Piwi's proposal and its reasons. */
+function postQuarantine(test: FlakyTest) {
+  const proposal = proposals.value.get(test.testCaseId);
+  return $fetch(`/api/projects/${props.projectId}/quarantine`, {
+    method: 'POST',
+    body: proposal
+      ? { testCaseId: test.testCaseId, reason: proposal.rationale, source: 'proposed' }
+      : { testCaseId: test.testCaseId, reason: 'Flaky', source: 'manual' },
+  });
+}
+
+/** Mark tests quarantined in the list, and drop the proposals they applied. */
+function markQuarantined(testCaseIds: number[]) {
+  quarantined.value = new Set([...quarantined.value, ...testCaseIds]);
+  const next = new Map(proposals.value);
+  for (const id of testCaseIds) next.delete(id);
+  proposals.value = next;
+}
+
 async function quarantineTest(test: FlakyTest) {
   quarantiningId.value = test.testCaseId;
-  // Quarantining a proposed test applies Piwi's proposal, with its reasons.
-  const proposal = proposals.value.get(test.testCaseId);
   try {
-    await $fetch(`/api/projects/${props.projectId}/quarantine`, {
-      method: 'POST',
-      body: proposal
-        ? { testCaseId: test.testCaseId, reason: proposal.rationale, source: 'proposed' }
-        : { testCaseId: test.testCaseId, reason: 'Flaky', source: 'manual' },
-    });
+    await postQuarantine(test);
     toast.add({ title: 'Test quarantined', description: test.title, color: 'success' });
-    quarantined.value = new Set([...quarantined.value, test.testCaseId]);
-    if (proposal) {
-      const next = new Map(proposals.value);
-      next.delete(test.testCaseId);
-      proposals.value = next;
-    }
+    markQuarantined([test.testCaseId]);
     emit('quarantined');
   } catch (error: unknown) {
     const message =
@@ -205,41 +273,89 @@ function flakyBadges(test: FlakyTest) {
 <template>
   <UCard data-shot="flaky-table">
     <template #header>
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <p class="text-sm text-gray-500 inline-flex items-center gap-1">
-            Tests that fail intermittently — detected by retry passes and status alternations
-            <HelpHint topic="project.flaky-tests" />
-          </p>
-          <div class="flex items-center gap-1.5">
+      <div class="space-y-3">
+        <p class="text-sm text-gray-500 inline-flex items-center gap-1">
+          Tests that fail intermittently — detected by retry passes and status alternations
+          <HelpHint topic="project.flaky-tests" />
+        </p>
+        <FilterToolbar>
+          <template #start>
             <UButton
               v-for="opt in ROOT_CAUSE_OPTIONS"
               :key="opt.value"
               size="xs"
               :variant="rootCauseFilter.includes(opt.value) ? 'solid' : 'outline'"
-              :color="rootCauseFilter.includes(opt.value) ? 'neutral' : 'neutral'"
+              color="neutral"
               @click="toggleRootCauseFilter(opt.value)"
             >
               {{ opt.label }}
             </UButton>
-          </div>
-        </div>
-        <USelect
-          v-model="runsWindow"
-          :items="[
-            { label: 'Last 20 runs', value: 20 },
-            { label: 'Last 50 runs', value: 50 },
-            { label: 'Last 100 runs', value: 100 },
-          ]"
-          size="xs"
-          class="w-36"
-        />
+          </template>
+          <TestSearchInput
+            v-model="search"
+            :fields="FLAKY_SEARCH_FIELDS"
+            :values="searchValues"
+            :find-shortcut="false"
+            placeholder="Search, or filter with file:, tag:, owner:…"
+            label="Search flaky tests"
+            class="w-full sm:w-72"
+            data-testid="flaky-search"
+          />
+          <USelect
+            v-model="runsWindow"
+            :items="[
+              { label: 'Last 20 runs', value: 20 },
+              { label: 'Last 50 runs', value: 50 },
+              { label: 'Last 100 runs', value: 100 },
+            ]"
+            size="xs"
+            class="w-36"
+            aria-label="Runs the analysis reads"
+          />
+        </FilterToolbar>
       </div>
     </template>
+
+    <BulkActionBar v-if="selectedCount > 0" class="mb-3" :count="selectedCount" @clear="clearSelection">
+      <CoverageLossPopover
+        :project-id="projectId"
+        :project-name="projectName"
+        :test-case-ids="selectedTestCaseIds"
+        :active="coverageActive"
+      >
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-shield-alert"
+          :loading="bulkBusy"
+          data-testid="flaky-bulk-quarantine"
+          @click="quarantineSelected"
+        >
+          Quarantine {{ selectedCount }}
+        </UButton>
+      </CoverageLossPopover>
+    </BulkActionBar>
 
     <LoadingState v-if="loading && filteredTests.length === 0" text="Loading flaky tests…" />
 
     <div v-else-if="filteredTests.length" class="rounded-lg border border-default overflow-hidden">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-default bg-elevated/40 px-3 py-1.5">
+        <SelectAllCheckbox
+          v-if="selectableTests.length > 0"
+          :checked="allSelected"
+          :indeterminate="someSelected"
+          noun="flaky tests"
+          data-testid="flaky-select-all"
+          @toggle="toggleAll"
+        />
+        <span class="text-xs text-muted tabular-nums">
+          {{ filteredTests.length
+          }}{{ filteredTests.length !== (tests?.length ?? 0) ? ` / ${tests?.length ?? 0}` : '' }} flaky test{{
+            (tests?.length ?? 0) === 1 ? '' : 's'
+          }}
+        </span>
+      </div>
       <TestRow
         v-for="test in filteredTests"
         :key="test.testCaseId"
@@ -253,6 +369,11 @@ function flakyBadges(test: FlakyTest) {
         :badges="flakyBadges(test)"
         :project-key="projectId"
         :project-name="projectName"
+        :highlight="searched.highlights"
+        :selectable="canQuarantine"
+        :select-disabled-reason="quarantined.has(test.testCaseId) ? 'Already quarantined' : null"
+        :selected="isSelected(test.testCaseId)"
+        @toggle="toggleSelected(test.testCaseId)"
       >
         <template #metrics>
           <span
@@ -351,7 +472,8 @@ function flakyBadges(test: FlakyTest) {
     </div>
 
     <p v-if="!loading && filteredTests.length === 0" class="text-sm text-gray-500 py-4 text-center">
-      No flaky tests detected in the last {{ runsWindow }} runs.
+      <template v-if="filtering && tests?.length">No flaky test matches the filters.</template>
+      <template v-else>No flaky tests detected in the last {{ runsWindow }} runs.</template>
     </p>
 
     <div v-if="verifiedFixed.length" class="mt-4 space-y-1.5" data-testid="flaky-verified-fixed">

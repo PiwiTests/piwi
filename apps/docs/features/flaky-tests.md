@@ -28,7 +28,7 @@ once it has 3 of them in the window, with a retry pass or two flips.
   <figcaption>The score and the impact ranking, computed for one test.</figcaption>
 </figure>
 
-The project's **Failures** tab has a **Flaky** view with a **lookback window** of 20, 50 or 100 runs. Each flaky test links to its history and, unless already quarantined, offers **Quarantine**.
+The project's **Failures** tab has a **Flaky** view with a **lookback window** of 20, 50 or 100 runs. Each flaky test links to its history and offers **Quarantine**, alone or for every checked test; the root-cause filter and the [search](/reference/test-search) narrow the list.
 
 **Scoping**: only runs within the project's **Filters** count: environment (the [default environment](./environments#default-environment) unless picked), branch (the [default branch](./branches#the-default-branch) unless picked) and full runs only.
 
@@ -52,8 +52,6 @@ Every flaky test is tagged with one of six categories, using keyword and distrib
 
 A test is classified when it passes on retry in a finished run, and a listed test still without a category when the
 list opens.
-
-Filter the flaky table by category to triage a class of failures at once.
 
 ### Suspects
 
@@ -140,7 +138,7 @@ and [`set_test_quarantine`](/reference/mcp-tools#set_test_quarantine).
 
 The gate always states how many failures quarantine excluded, and `--max-quarantined` sets a ceiling on the list.
 
-Manage it from the **Quarantine** view of the project's **Failures** tab, or over the REST API (see the [API docs](https://piwitests.dev/demo/settings/api)).
+Manage it from the **Quarantine** view of the project's **Failures** tab, or over the REST API (see the [API docs](https://piwitests.dev/demo/settings/api)). **Ready to release** narrows it, and checked tests release together.
 
 ## Regression signals
 

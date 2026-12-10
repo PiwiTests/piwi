@@ -11766,6 +11766,37 @@ const SCENES = [
     pad: 12,
     colorScheme: 'dark',
   },
+  {
+    name: 'flaky-bulk-quarantine',
+    description:
+      'The flaky list with every test not yet quarantined selected, and the bar that quarantines them at once',
+    route: '/projects/1?tab=flaky-tests',
+    viewport: { width: 1280, height: 900 },
+    of: '[data-shot="flaky-table"]',
+    pad: 12,
+    run: async ({ page, shoot, settle }) => {
+      await page.locator('[data-testid="flaky-select-all"]').check();
+      await page.locator('[data-testid="flaky-bulk-quarantine"]').waitFor();
+      await settle();
+      await shoot();
+    },
+  },
+  {
+    name: 'quarantine-bulk-release',
+    description: 'The quarantine list searched, its shown tests selected, and the bar that releases them at once',
+    route: '/projects/1?tab=quarantine',
+    viewport: { width: 1280, height: 900 },
+    of: '[data-shot="quarantine-table"]',
+    pad: 12,
+    run: async ({ page, shoot, settle }) => {
+      await page.getByLabel('Search quarantined tests').fill('file:cart');
+      await page.keyboard.press('Escape');
+      await page.locator('[data-testid="quarantine-select-all"]').check();
+      await page.locator('[data-testid="quarantine-bulk-release"]').waitFor();
+      await settle();
+      await shoot();
+    },
+  },
 
   // ── Resources ──────────────────────────────────────────────────────────
   // Web Dashboard's newest run in the demo seed is a leaky one.
