@@ -39,7 +39,7 @@ export async function apiGetStorageAnalysis() {
 
 /** GET /api/admin/storage/size-on-disk: the demo stores its files in the browser, with no folder to measure. */
 export async function apiGetStorageSizeOnDisk(): Promise<StorageSizeOnDisk> {
-  return { storageSizeOnDisk: null };
+  return { storageSizeOnDisk: null, measuredAt: null };
 }
 
 /** POST /api/admin/database/compact: the server's full VACUUM, run on the in-browser database. */

@@ -15,17 +15,30 @@ const {
 // The server renders before the fetch starts (`idle`), so idle reads as loading too.
 const loading = computed(() => status.value === 'idle' || status.value === 'pending');
 
-// The size on disk walks every stored file, minutes on a folder of millions: only its tile waits for it. A refresh
-// joins the measure under way; the one after a cleanup starts afresh, so it counts what the cleanup left.
+// The size on disk walks every stored file, minutes on a folder of millions: only its tile waits for it. The server
+// answers a measure of the last 5 minutes; Refresh asks for a fresh one, unless a measure is under way, which it
+// joins. After a cleanup the server measures afresh by itself, so the size counts what the cleanup left.
+let measureAfresh = false;
 const {
   data: sizeOnDisk,
   refresh: refreshSizeOnDisk,
   status: sizeOnDiskStatus,
-} = useFetch<StorageSizeOnDisk>('/api/admin/storage/size-on-disk', { lazy: true, server: false, dedupe: 'defer' });
+} = useAsyncData(
+  'storage-size-on-disk',
+  () => {
+    const fresh = measureAfresh;
+    measureAfresh = false;
+    return $fetch<StorageSizeOnDisk>('/api/admin/storage/size-on-disk', fresh ? { query: { fresh: true } } : {});
+  },
+  { lazy: true, server: false, dedupe: 'defer' },
+);
 const measuring = computed(() => sizeOnDiskStatus.value === 'idle' || sizeOnDiskStatus.value === 'pending');
 
 function refreshAll() {
-  void refreshSizeOnDisk();
+  if (!measuring.value) {
+    measureAfresh = true;
+    void refreshSizeOnDisk();
+  }
   return refresh();
 }
 
@@ -149,6 +162,7 @@ async function handleCleanup() {
       :pending="loading"
       :error="error"
       :size-on-disk="sizeOnDisk?.storageSizeOnDisk"
+      :measured-at="sizeOnDisk?.measuredAt"
       :measuring="measuring"
       @refresh="refreshAll()"
     />

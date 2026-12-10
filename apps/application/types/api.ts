@@ -1914,6 +1914,8 @@ export interface StorageAnalysis extends StorageAnalysisData {
 export interface StorageSizeOnDisk {
   /** Bytes under the folder, more than `totalBytes` when untracked files linger; null for a remote store (S3). */
   storageSizeOnDisk: number | null;
+  /** When the measure ended (ISO): it answers for 5 minutes unless asked afresh. Null for a remote store. */
+  measuredAt: string | null;
 }
 
 /** A SQLite database's size and the part of it that holds no data. */

@@ -8,8 +8,8 @@ import type { StorageAdapter } from '../../server/storage/types';
 
 /**
  * `GET /api/admin/storage/size-on-disk` measures the storage folder on disk for local storage, once for the requests
- * that arrive during a walk unless a stored file was deleted since it began, and walks nothing on S3, whose
- * `storageSizeOnDisk` is null. `GET /api/admin/storage` and `GET /api/admin/stats` name where the data lives and walk
+ * that arrive during a walk and for those of the next 5 minutes, unless one asks for a fresh measure or a stored file
+ * was deleted since the walk began, and walks nothing on S3, whose `storageSizeOnDisk` is null. `GET /api/admin/storage` and `GET /api/admin/stats` name where the data lives and walk
  * nothing.
  */
 
@@ -37,9 +37,11 @@ vi.mock('../../server/utils/filesize', async (importOriginal) => {
 
 vi.stubGlobal('defineRouteMeta', () => {});
 vi.stubGlobal('eventHandler', (handler: unknown) => handler);
+vi.stubGlobal('getQuery', (event: { query?: Record<string, string> }) => event.query ?? {});
 
 type Answer = {
   storageSizeOnDisk?: number | null;
+  measuredAt?: string | null;
   storageLocation: string;
   databaseLocation: string;
   database?: unknown;
@@ -58,6 +60,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   rmSync(folder, { recursive: true, force: true });
   process.env = { ...env };
   state.dialect = 'postgres';
@@ -101,18 +104,34 @@ describe('GET /api/admin/storage/size-on-disk', () => {
     expect(walked).toEqual([resolve(folder)]);
   });
 
-  test('walks the folder once for the requests that arrive during a walk, and again for a later one', async () => {
+  test('walks the folder once for the requests that arrive during a walk', async () => {
     writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
     useLocalStorage();
 
     const answers = await Promise.all([sizeOnDiskRoute({}), sizeOnDiskRoute({})]);
 
     expect(answers.map((a) => a.storageSizeOnDisk)).toEqual([1234, 1234]);
+    expect(answers[0]!.measuredAt).toEqual(expect.any(String));
     expect(walked).toHaveLength(1);
+  });
+
+  test('answers the measure of the last 5 minutes, and walks again when it is older or asked fresh', async () => {
+    writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
+    useLocalStorage();
+    const first = await sizeOnDiskRoute({});
 
     writeFileSync(join(folder, 'other.html'), 'x'.repeat(6));
-    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1240);
+    expect(await sizeOnDiskRoute({})).toEqual(first);
+    expect(walked).toHaveLength(1);
+
+    expect((await sizeOnDiskRoute({ query: { fresh: 'true' } })).storageSizeOnDisk).toBe(1240);
     expect(walked).toHaveLength(2);
+
+    writeFileSync(join(folder, 'third.html'), 'x'.repeat(10));
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now + 5 * 60 * 1000);
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1250);
+    expect(walked).toHaveLength(3);
   });
 
   test('walks afresh for a request that follows a deletion, while a walk begun before it is under way', async () => {
@@ -129,12 +148,24 @@ describe('GET /api/admin/storage/size-on-disk', () => {
     expect(walked).toHaveLength(2);
   });
 
+  test('measures afresh after a deletion instead of answering the measure taken before it', async () => {
+    writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
+    writeFileSync(join(folder, 'old.html'), 'x'.repeat(6));
+    useLocalStorage();
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1240);
+
+    await state.storage!.deleteFile('old.html');
+
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1234);
+    expect(walked).toHaveLength(2);
+  });
+
   test('walks nothing on S3, and reports no size on disk', async () => {
     process.env.PIWI_STORAGE_TYPE = 's3';
     process.env.PIWI_S3_BUCKET = 'evidence';
     state.storage = new S3StorageAdapter({ bucket: 'evidence', region: 'eu-west-3' });
 
-    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBeNull();
+    expect(await sizeOnDiskRoute({})).toEqual({ storageSizeOnDisk: null, measuredAt: null });
     expect(walked).toEqual([]);
   });
 });

@@ -15,6 +15,8 @@ const props = defineProps<{
   error?: unknown;
   /** Bytes measured on disk; null for a remote store, undefined until measured or when the measure failed. */
   sizeOnDisk?: number | null;
+  /** When the size on disk was measured (ISO); the server answers a measure of the last few minutes. */
+  measuredAt?: string | null;
   /** Whether the storage folder is being measured. */
   measuring?: boolean;
 }>();
@@ -58,14 +60,19 @@ const onDiskValue = computed(() => {
  * when clearly above the tracked total, so rounding and the odd temp file stay
  * quiet.
  */
+const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
 const untrackedHint = computed(() => {
   if (props.measuring) return 'walking the storage folder';
   if (props.sizeOnDisk == null) return 'measured on disk';
+  // The clock ticks every 30 s: a measure taken since its last tick reads as just now, never as a time to come.
+  const measured = props.measuredAt
+    ? `measured ${formatRelativeTime(props.measuredAt, Math.max(clock.value, Date.parse(props.measuredAt)))}`
+    : 'measured on disk';
   const untracked = props.sizeOnDisk - totalBytes.value;
   if (untracked > 1024 * 1024 && untracked > totalBytes.value * 0.05) {
-    return `${formatBytes(untracked)} untracked`;
+    return `${formatBytes(untracked)} untracked · ${measured}`;
   }
-  return 'measured on disk';
+  return measured;
 });
 
 // By file kind (composition) ------------------------------------------------
