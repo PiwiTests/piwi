@@ -429,6 +429,10 @@ on time</textarea>
             <label><input type="checkbox" checked> Save the card</label>
             <label><input type="checkbox" aria-checked="mixed"> Some</label>
             <select aria-label="Country"><option>France</option><option selected>Spain</option></select>
+            <input aria-label="Name" required>
+            <div role="checkbox" aria-required="true" aria-checked="false">Terms</div>
+            <select aria-label="Size" required><option label="Small (S)">S</option><optgroup label="Large sizes"><option label="Extra large">XL</option></optgroup></select>
+            <label for="rating">Rating</label><x-rating id="rating" role="spinbutton" aria-valuenow="4"></x-rating>
             <button type="submit" disabled>Pay now</button>
             <button aria-pressed="true" aria-expanded="true">Options</button>
           </form>
@@ -447,6 +451,7 @@ on time</textarea>
         </main>
         <section id="owned" aria-label="Owned region">Owned text</section>
         <script>
+          customElements.define('x-rating', class extends HTMLElement { static formAssociated = true; });
           document.getElementById('host').attachShadow({ mode: 'open' }).innerHTML =
             '<p>Shadow <slot></slot> text</p><button>In shadow</button>';
         </script>

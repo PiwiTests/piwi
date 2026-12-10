@@ -109,6 +109,17 @@
           <option>express</option>
         </select>
 
+        <label for="size">Size</label>
+        <select id="size" required>
+          <option label="Small (S)">S</option>
+          <optgroup label="Large sizes">
+            <option label="Extra large">XL</option>
+          </optgroup>
+        </select>
+
+        <label for="rating">Rating</label>
+        <x-rating id="rating" role="spinbutton" aria-valuenow="4"></x-rating>
+
         <label for="city">City</label>
         <input id="city" list="cities" />
         <datalist id="cities">
@@ -399,6 +410,10 @@
         }
       }
       customElements.define('x-card', XCard);
+      class XRating extends HTMLElement {
+        static formAssociated = true;
+      }
+      customElements.define('x-rating', XRating);
       document.getElementById('mixed').indeterminate = true;
     </script>
   </body>
