@@ -11,7 +11,7 @@
  * network/console signal feeds the flaky root-cause classifier.
  */
 import { stepLabel } from '@piwitests/core/step-analysis';
-import type { CallLogState, ParsedPlaywrightError } from '#shared/error-parse';
+import { stripAnsi, type CallLogState, type ParsedPlaywrightError } from '#shared/error-parse';
 import type { PageStateLike } from '#shared/page-state';
 import { requestRouteKey } from '#shared/utils/route';
 import { SLOWER_FACTOR, isMuchSlower, stepMatchKey } from '#shared/duration-standout';
@@ -49,6 +49,8 @@ export interface AttemptStep {
   category?: string | null;
   failed?: boolean | null;
   error?: { message?: string } | null;
+  /** True when the test caught the step's error and went on: it is none of the test's errors. */
+  recovered?: boolean | null;
 }
 
 export interface AttemptNetworkRequest {
@@ -136,7 +138,7 @@ function firstLine(text: string): string {
 function errorHeadline(evidence: AttemptEvidence): string {
   const head = evidence.parsedError?.messageHead?.trim();
   if (head) return firstLine(head);
-  return evidence.error ? firstLine(evidence.error) : 'Error';
+  return evidence.error ? firstLine(stripAnsi(evidence.error)) : 'Error';
 }
 
 /** Roles that mark a structural node in a Playwright ARIA (YAML) snapshot. */
@@ -195,7 +197,8 @@ export function diffAttempts(failing: AttemptEvidence, passing: AttemptEvidence)
   // ── Error: present on the failing attempt, gone on the pass ────────────────
   const failError = failing.error?.trim() ? failing.error.trim() : null;
   const passError = passing.error?.trim() ? passing.error.trim() : null;
-  if (failError && failError !== passError) {
+  const failingErrorRow = failError && failError !== passError ? failError : null;
+  if (failingErrorRow) {
     diffs.push({
       kind: 'error',
       summary: errorHeadline(failing),
@@ -248,7 +251,7 @@ export function diffAttempts(failing: AttemptEvidence, passing: AttemptEvidence)
   }
 
   // ── Steps: a step that errored, or was much slower, on one attempt ─────────
-  for (const entry of stepDiffs(failing.steps ?? [], passing.steps ?? [])) {
+  for (const entry of stepDiffs(failing.steps ?? [], passing.steps ?? [], failingErrorRow)) {
     diffs.push(entry);
   }
 
@@ -395,7 +398,22 @@ function paramsDiffLines(failing: AttemptStep, passing: AttemptStep): string | n
   return changed.map((k) => `${k}: ${k in f ? f[k] : '∅'} → ${k in p ? p[k] : '∅'}`).join('\n');
 }
 
-function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptDiffEntry[] {
+/**
+ * The step's error, without its colors, when the error row's text holds it: the error the test failed on, thrown
+ * inside the step. Null for an error the test caught (`recovered`) and for one the error row does not hold.
+ */
+function errorRowPart(step: AttemptStep, errorRow: string | null): string | null {
+  const text = step.error?.message ? stripAnsi(step.error.message).trim() : '';
+  if (!text || step.recovered || errorRow == null) return null;
+  return stripAnsi(errorRow).includes(text) ? text : null;
+}
+
+/**
+ * The steps that errored, ran much slower or ran with different params on one attempt. `errorRow` is the failing
+ * attempt's error when the diff lists it: the outermost step that threw it names the step and leaves its text to that
+ * row, and the steps inside it, which Playwright gives the same error, get no row.
+ */
+function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[], errorRow: string | null): AttemptDiffEntry[] {
   // Align on the label (title + subtitle), so newer Playwright's bare "Click"
   // titles do not collapse every action onto one key; params disambiguate two
   // steps that still share a label.
@@ -408,18 +426,25 @@ function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptD
     if (!passByLabel.has(label)) passByLabel.set(label, s);
   }
   const out: AttemptDiffEntry[] = [];
+  const thrownErrors = new Set<string>();
   for (const s of failSteps) {
     const label = stepLabel(s);
     const twin = passByKey.get(stepMatchKey(s)) ?? passByLabel.get(label);
     const failed = Boolean(s.failed || s.error?.message);
     if (failed && !(twin && (twin.failed || twin.error?.message))) {
-      out.push({
-        kind: 'step',
-        summary: `Step “${label}” errored on only the failing attempt`,
-        detail: s.error?.message ?? null,
-        only: 'failing',
-        ref: { section: 'steps' },
-      });
+      const thrown = errorRowPart(s, errorRow);
+      if (!thrown || !thrownErrors.has(thrown)) {
+        if (thrown) thrownErrors.add(thrown);
+        out.push({
+          kind: 'step',
+          summary: thrown
+            ? `Step “${label}” threw the error above`
+            : `Step “${label}” errored on only the failing attempt`,
+          detail: thrown ? null : (s.error?.message ?? null),
+          only: 'failing',
+          ref: { section: 'steps' },
+        });
+      }
     } else if (twin && s.duration != null && twin.duration != null) {
       const delta = s.duration - twin.duration;
       if (isMuchSlower(s.duration, twin.duration)) {

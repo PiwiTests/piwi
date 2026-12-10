@@ -25,6 +25,7 @@ export const PROJECT = {
   ASSISTANT_PROPOSALS: 'assistant-proposals-test',
   ASSISTANT: 'assistant-test',
   ATTEMPT_CALL_LOG: 'attempt-call-log-test',
+  ATTEMPT_DIFF_ANSI: 'attempt-diff-ansi-test',
   AUTH_ROLE_CHECKS: 'auth-role-checks-test',
   AUTH_TEST: 'auth-test-project',
   BLOB_GZ: 'blob-gz-test-project',
