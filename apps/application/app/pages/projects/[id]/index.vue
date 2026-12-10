@@ -185,12 +185,6 @@ interface ScopedRun {
   mine?: true;
 }
 
-// A run's branch reads the scalar column, falling back to the SCM metadata for
-// runs reported before the branch column existed.
-function runBranch(run: { branch?: string | null; metadata?: { scm?: { branch?: string | null } } | null }) {
-  return run.branch ?? run.metadata?.scm?.branch ?? null;
-}
-
 /** The newest runs of any scope: what the filters offer, and the runs they hide. */
 const recentRuns = computed<ScopedRun[]>(() => project.value?.unscopedRuns ?? project.value?.testRuns ?? []);
 

@@ -137,11 +137,11 @@ provideExternalIdUrl(() => testRun.value?.project?.externalIdUrl);
 provideTestManagementKeys(() => testRun.value?.project?.id);
 type LatestRunInfo = { id: number; status: string } | null;
 // On a branch, the freshness pill compares the run with the newest run of that branch, not of the whole project.
-const freshnessBranch = testRun.value?.branch ?? null;
+const freshnessBranch = computed(() => runBranch(testRun.value));
 const { data: latestRunInfo, refresh: refreshLatestRun } = projectId
   ? await useFetch<LatestRunInfo>(`/api/projects/${projectId}/latest-run`, {
-      key: `latest-run-${projectId}-${freshnessBranch ?? ''}`,
-      query: freshnessBranch ? { branch: freshnessBranch } : undefined,
+      key: () => `latest-run-${projectId}-${freshnessBranch.value ?? ''}`,
+      query: computed(() => (freshnessBranch.value ? { branch: freshnessBranch.value } : {})),
     })
   : { data: ref<LatestRunInfo>(null), refresh: async () => {} };
 useRunStream(refreshLatestRun);
@@ -164,10 +164,10 @@ const quarantinedCaseIds = computed(() => new Set((quarantineData.value?.entries
 
 // The project's latest run stands in until the lookup answers, and only off a branch.
 const latestRunId = computed(
-  () => latestRunInfo.value?.id ?? (freshnessBranch ? null : testRun.value?.project?.latestRunId) ?? null,
+  () => latestRunInfo.value?.id ?? (freshnessBranch.value ? null : testRun.value?.project?.latestRunId) ?? null,
 );
 const latestRunStatus = computed(
-  () => latestRunInfo.value?.status ?? (freshnessBranch ? null : testRun.value?.project?.latestRunStatus) ?? null,
+  () => latestRunInfo.value?.status ?? (freshnessBranch.value ? null : testRun.value?.project?.latestRunStatus) ?? null,
 );
 const isLatestRunActive = computed(() => latestRunStatus.value === 'running' || latestRunStatus.value === 'finalizing');
 

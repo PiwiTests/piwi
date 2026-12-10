@@ -49,7 +49,7 @@ describe('latest-run selection is chronological, not MAX(id)', () => {
     expect(parseLatestRunBranch(' fix/cart ')).toBe('fix/cart');
     expect(parseLatestRunBranch(['a', 'b'])).toBeNull();
     expect(parseLatestRunBranch('   ')).toBeNull();
-    expect(parseLatestRunBranch('x'.repeat(256))).toBeNull();
+    expect(parseLatestRunBranch('x'.repeat(300))).toBe('x'.repeat(300));
   });
 
   test('getTestRun exposes the chronologically newest run as project.latestRunId', async () => {

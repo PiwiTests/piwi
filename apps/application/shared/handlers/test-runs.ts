@@ -62,7 +62,7 @@ export function parseLatestRunBranch(value: unknown): string | null | undefined 
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value !== 'string') return null;
   const branch = value.trim();
-  return branch && branch.length <= 255 ? branch : null;
+  return branch || null;
 }
 
 /** The most launcher names one latest-run lookup takes. */

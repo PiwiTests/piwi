@@ -189,7 +189,7 @@ export const AUTHORED_GUIDES: readonly AuthoredGuide[] = [
         anchor: 'run-details',
         resolve: 'latest-run',
         title: 'What CI sent with the run',
-        body: 'The reporter detects the branch, commit, author and CI build itself, and a run’s facts line shows them with a link to the build. Shards of one pipeline merge into one run; **Details** shows how many have reported, with the versions, timings and retention.',
+        body: 'The reporter detects the branch, commit, author and CI build itself: the line under a run’s title shows the code it tested, and its facts line links to the build. Shards of one pipeline merge into one run; **Details** shows how many have reported, with the versions, timings and retention.',
         side: 'bottom',
         align: 'start',
       },

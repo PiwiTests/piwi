@@ -18,7 +18,7 @@ defineRouteMeta({
         in: 'query',
         required: false,
         schema: { type: 'string' },
-        description: 'Only runs on this branch; ignored with origin',
+        description: 'Only runs on this branch; not applied with origin',
       },
       {
         name: 'run',

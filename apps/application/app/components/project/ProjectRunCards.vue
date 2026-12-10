@@ -21,11 +21,6 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ toggle: [runId: number] }>();
-
-/** A run's branch: the stored column, else the SCM metadata of a run stored before it existed. */
-function runBranch(run: TestRunSummary): string | null {
-  return run.branch ?? run.metadata?.scm?.branch ?? null;
-}
 </script>
 
 <template>

@@ -12,7 +12,7 @@ export const RUNS_ANCHORS = [
     kind: 'page',
     pages: ['/test-runs/[id]'],
     describes:
-      'The run’s header: its status, number and label, the primary action, the branch, pull request and commit it tested, one line of facts, Details, and the count bar that filters the tests.',
+      'The run’s header: its status, number and label, the primary action, the branch and commit it tested, one facts line, Details, and the count bar.',
     doc: 'features/ui-overview#test-run-detail',
     sample: {
       route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
@@ -65,7 +65,7 @@ export const RUNS_ANCHORS = [
     kind: 'block',
     pages: ['/test-runs/[id]'],
     describes:
-      'The line under the run’s title: the branch it tested (click to copy), its pull request and the branch that targets, the commit with its subject, and its author. A run with no branch says so, with how to name one.',
+      'The line under the run’s title: the branch it tested, its pull request and the branch it targets, the commit with its subject, and its author.',
     help: 'run.noBranch',
     doc: 'features/branches',
     sample: {

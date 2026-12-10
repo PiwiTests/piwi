@@ -1537,7 +1537,8 @@ const routes: RouteEntry[] = [
       const names = q?.getAll('run') ?? [];
       const runs = parseLatestRunNames(names.length > 0 ? names : undefined);
       if (runs === null) throw demoHttpError(400, 'run needs up to 64 valid run names');
-      const branch = parseLatestRunBranch(q?.get('branch') ?? undefined);
+      const branches = q?.getAll('branch') ?? [];
+      const branch = parseLatestRunBranch(branches.length > 1 ? branches : branches[0]);
       if (branch === null) throw demoHttpError(400, 'branch needs a branch name');
       try {
         return await getProjectLatestRun(

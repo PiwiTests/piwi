@@ -81,8 +81,8 @@ test.describe('The code a run tested', () => {
   test('points an earlier run at the newer run on its branch, not on the project', async ({ page }) => {
     await page.goto(`/test-runs/${earlier}`);
     await waitForHydration(page);
-    const newer = page.getByRole('link', { name: `Go to latest run #${later} on feature/pay-retry` });
-    await expect(newer).toHaveText(`Newer run on this branch → #${later}`);
+    const newer = page.getByRole('link', { name: `Newer run on this branch → #${later}` });
+    await expect(newer).toHaveAttribute('title', 'Compared with the runs on feature/pay-retry');
 
     await page.goto(`/test-runs/${later}`);
     await waitForHydration(page);
@@ -95,7 +95,7 @@ test.describe('The code a run tested', () => {
     const line = page.getByTestId('run-source');
     await expect(line.getByTestId('run-branch')).toHaveText('no branch');
     await line.getByRole('button', { name: 'Help: No branch recorded' }).click();
-    await expect(page.getByText('Set PIWI_BRANCH in the job to name it.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Set PIWI_BRANCH where the tests run to name it', { exact: false })).toBeVisible();
     await expect(line).toContainText('by Ada Lovelace');
     // Off a branch, the pill reads the whole project: this run is its newest.
     await expect(page.getByText('Latest run', { exact: true })).toBeVisible();

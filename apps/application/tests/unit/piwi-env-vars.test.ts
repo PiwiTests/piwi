@@ -238,6 +238,8 @@ describe('PIWI_ENV_VARS registry', () => {
       // Read by the reporter of a run started in a terminal, which it shares live from its start; the run page's
       // help names it.
       'PIWI_SHARE_LIVE',
+      // Read by the reporter as the run's branch; the run page's help names it for a run that recorded none.
+      'PIWI_BRANCH',
     ]);
     const realMissing = missing.filter((v) => !knownFalsePositives.has(v));
     expect(realMissing.sort()).toEqual([]);

@@ -21,14 +21,15 @@ import type { RunWhat } from '~/composables/useRunPlace';
 import { retryProjects as retryProjectsOf, type RetryCase } from '~/utils/retry-command';
 import { RUN_REQUEST_LIMITS } from '@piwitests/core/run-request';
 import { disagreeingFields, serverWarnings } from '#shared/environment-snapshots';
-import { commitUrl } from '#shared/scm-urls';
+import { commitUrl, detectScmHost } from '#shared/scm-urls';
 import { deployedCommitSource } from '#shared/deployed-words';
 import { normalizeGitUrl } from '~~/server/utils/scm/git-url';
 
 /**
  * The run page's detail header (the run variant of `DetailHeader`): status,
  * Run #N, the label editor, the kept mark and the marker chip on the first line with the
- * primary action, one facts line with a Details popover for the rest, and one
+ * primary action, the branch, pull request and commit the run tested under it
+ * (`RunSourceLine`), one facts line with a Details popover for the rest, and one
  * count bar whose segments filter the Tests tab. The `notes` slot leads the lines
  * between the facts and the count bar, for what the page knows of the run while it goes on.
  */
@@ -120,16 +121,17 @@ const environmentWarning = computed(() => {
   return null;
 });
 const scm = computed(() => props.testRun?.metadata?.scm);
-/** The branch the run tested: the stored column, else the SCM metadata of a run stored before it existed. */
-const runBranch = computed(() => {
-  if (props.testRun?.branch) return props.testRun.branch;
-  const branch = scm.value?.branch?.trim();
-  return branch && branch !== 'HEAD' ? branch : null;
+const testedBranch = computed(() => runBranch(props.testRun));
+/** A text field of the SCM metadata, which the reporter's wire format does not type-check. */
+function scmText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+/** The repository the run's links point into: its own remote on a host Piwi links to, else the project's. */
+const repositoryUrl = computed(() => {
+  const remote = normalizeGitUrl(scmText(scm.value?.remoteUrl));
+  if (remote && detectScmHost(remote)) return remote;
+  return props.testRun?.project?.repositoryUrl ?? remote;
 });
-/** The repository the run's links point into: its own remote, else the project's. */
-const repositoryUrl = computed(
-  () => normalizeGitUrl(scm.value?.remoteUrl ?? null) ?? props.testRun?.project?.repositoryUrl ?? null,
-);
 /** The application's commit a run of a deployed environment ran against, linked in the run's repository. */
 const deployed = computed(() => {
   const found = props.testRun?.deployedCommit;
@@ -487,12 +489,13 @@ function onLabelKeydown(e: KeyboardEvent) {
 
     <template #subtitle>
       <RunSourceLine
-        :branch="runBranch"
-        :base-branch="scm?.baseBranch"
+        :branch="testedBranch"
+        :branch-pending="testRun.status === 'initializing'"
+        :base-branch="scmText(scm?.baseBranch)"
         :pr-number="scm?.prNumber"
-        :commit="scm?.commit"
-        :commit-message="scm?.commitMessage"
-        :author="scm?.author"
+        :commit="scmText(scm?.commit)"
+        :commit-message="scmText(scm?.commitMessage)"
+        :author="scmText(scm?.author)"
         :repository-url="repositoryUrl"
       />
     </template>
