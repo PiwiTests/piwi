@@ -272,10 +272,10 @@ export const DEMO_EXAMPLES = [
   {
     id: 'flake-lab-tab',
     doc: 'features/flake-lab',
-    title: 'UI Components › Flake Lab tab',
+    title: 'E2E Checkout › Flake Lab tab',
     shows: 'Where each flaky test of the project stands in the lab, and the command it needs next.',
-    route: '/projects/3?tab=flake-lab',
-    expect: { project: { id: 3, name: 'ui-components' } },
+    route: '/projects/1?tab=flake-lab',
+    expect: { project: { id: 1, name: 'e2e-checkout' } },
   },
   {
     id: 'resources-leaky-run',
