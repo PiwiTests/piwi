@@ -51,6 +51,7 @@ const FILES = [
   'app/components/test-case/CoverageDivergencePart.vue',
   'app/components/test-case/CoverageDivergenceSource.vue',
   'app/components/shared/CoverageSourceView.vue',
+  'app/components/shared/ImageBlink.vue',
   'app/components/cluster/ClusterAffectedTests.vue',
   'app/components/shared/TestRow.vue',
 ];

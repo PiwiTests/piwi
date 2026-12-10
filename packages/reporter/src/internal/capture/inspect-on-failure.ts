@@ -28,8 +28,30 @@ export interface InspectionGate {
   headless: unknown;
   /** Zero-based attempt index (`testInfo.retry`). */
   retry: number;
-  /** Configured retry count for the project (`testInfo.project.retries`). */
+  /** The retries the project gives this failure (`retriesForFailure`). */
   retries: number;
+}
+
+/**
+ * The retries a project gives a failure with these errors, as Playwright decides them: with a list of rules
+ * (`retries: [{ count, condition }]`, Playwright 1.66+), the largest `count` among the rules without a `condition` or
+ * whose `condition` matches the message of one of the errors; otherwise `fallback`, the project's `retries`.
+ */
+export function retriesForFailure(
+  rules: unknown,
+  fallback: number,
+  errors: ReadonlyArray<{ message?: string }>,
+): number {
+  if (!Array.isArray(rules)) return fallback;
+  let retries = 0;
+  for (const rule of rules as Array<{ count?: unknown; condition?: unknown }>) {
+    if (typeof rule?.count !== 'number') continue;
+    const condition = rule.condition;
+    const applies =
+      !(condition instanceof RegExp) || errors.some((error) => (error.message ?? '').match(condition) !== null);
+    if (applies) retries = Math.max(retries, rule.count);
+  }
+  return retries;
 }
 
 /** Decide whether the failing page should be handed to the Inspector. */
@@ -72,6 +94,8 @@ export function inspectionGateFromTestInfo(
   enabled: string | undefined = process.env.PIWI_INSPECT_ON_FAIL,
 ): InspectionGate {
   const use = (testInfo.project?.use ?? {}) as { headless?: unknown };
+  // The project's retry rules, as Playwright 1.66 and later keep them on the worker's project.
+  const rules = (testInfo as { _projectInternal?: { retries?: unknown } })._projectInternal?.retries;
   return {
     enabled,
     ci: detectCi(process.env),
@@ -79,6 +103,6 @@ export function inspectionGateFromTestInfo(
     expectedStatus: testInfo.expectedStatus,
     headless: use.headless,
     retry: testInfo.retry,
-    retries: testInfo.project?.retries ?? 0,
+    retries: retriesForFailure(rules, testInfo.project?.retries ?? 0, testInfo.errors ?? []),
   };
 }

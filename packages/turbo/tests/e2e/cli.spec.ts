@@ -32,7 +32,8 @@ function runEnv(cacheDir: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 
 /**
  * Runs `piwi-turbo` in the CLI project. A run whose first worker was forked before the spare had loaded runs again, up
- * to three times in all: the tests check what a loaded spare and its early browser do.
+ * to three times in all: the tests check what a loaded spare and its early browser do. A command the warm daemon ran in
+ * its own process runs once, since the daemon then warms a runner with that command's environment, which would take it.
  */
 function run(args: string[], cacheDir: string, env: NodeJS.ProcessEnv = {}) {
   let output = '';
@@ -46,7 +47,7 @@ function run(args: string[], cacheDir: string, env: NodeJS.ProcessEnv = {}) {
     });
     output = `${result.stdout}${result.stderr}`;
     status = result.status;
-    if (!/spare worker \d+ not used: it was still loading/.test(output)) break;
+    if (!/spare worker \d+ not used: it was still loading/.test(output) || /no warm runner/.test(output)) break;
   }
   return { status, output };
 }

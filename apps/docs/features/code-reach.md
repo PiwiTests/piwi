@@ -152,8 +152,10 @@ The [API](https://piwitests.dev/demo/settings/api) (`/settings/api` on your inst
 - A module whose top-level code calls its own functions, a table built on import, counts for every test that loads it.
 - A function a minifier inlines into another counts for the file it was inlined into.
 - Chromium drops the coverage of a document the page leaves, so each document is read as it goes: the capture adds a
-  `beforeunload` listener in an isolated world, out of the page's reach, and the debugger stops on it for that read. A
-  document left without `beforeunload` (a crash) keeps only what an earlier read saw.
+  `beforeunload` listener in an isolated world, out of the page's reach, and the debugger stops on it for that read.
+  A `goto`, `reload`, `goBack` or `goForward` of the test waits for that read before it runs, since Chrome Headless
+  Shell 160 and later skip that stop for them. A document left without `beforeunload` (a crash) keeps only what an
+  earlier read saw.
 - On a page open before the test, what ran there before counts only if it runs again, and what a page runs on its own
   meanwhile (a timer, a poll) counts too.
 - Reach is per branch: a branch's own runs replace its tests' reach, and the default branch's stands in for the rest.

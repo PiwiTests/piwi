@@ -444,6 +444,42 @@ export function canonicalLocator(expr: string): string | null {
   return chain ? renderLocatorChain(chain) : null;
 }
 
+/** The calls that pick one element of a locator's matches. */
+const PICK_METHODS: ReadonlySet<string> = new Set(['first', 'last', 'nth']);
+
+/** An argument with the `visible()` links `locateOnlyVisible` adds to the locators it holds removed. */
+function argWithoutAddedVisible(arg: LocatorArg): LocatorArg {
+  if (arg.type === 'chain') return { type: 'chain', chain: withoutAddedVisible(arg.chain, true) };
+  if (arg.type === 'object')
+    return { type: 'object', entries: arg.entries.map(([k, v]) => [k, argWithoutAddedVisible(v)]) };
+  return arg;
+}
+
+/** A chain without the `visible()` links `locateOnlyVisible` adds: before each pick, and at its end unless nested. */
+function withoutAddedVisible(chain: LocatorChain, nested: boolean): LocatorChain {
+  const calls = chain.calls.map((call) => ({ method: call.method, args: call.args.map(argWithoutAddedVisible) }));
+  const kept = calls.filter((call, i) => {
+    if (call.method !== 'visible' || call.args.length > 0) return true;
+    const next = calls[i + 1];
+    return next ? !PICK_METHODS.has(next.method) : nested;
+  });
+  return { calls: kept.length > 0 ? kept : calls };
+}
+
+/**
+ * A locator as Playwright reports the call of a context that finds only visible elements (`locateOnlyVisible`,
+ * Playwright 1.66 and later), read back as the test wrote it: without the `visible()` Playwright puts before each
+ * `first()`, `last()` and `nth()` and at the end of the chain, and before each pick of a nested locator. A `visible()`
+ * the test wrote there goes too: Playwright adds none where one is, so the two read the same. The text as given when it
+ * is no chain or holds none of them.
+ */
+export function withoutOnlyVisibleLinks(expr: string): string {
+  const chain = tryParseLocatorChain(expr);
+  if (!chain) return expr;
+  const kept = withoutAddedVisible(chain, false);
+  return JSON.stringify(kept) === JSON.stringify(chain) ? expr : renderLocatorChain(kept);
+}
+
 /**
  * The call that picks the final element: the last locating call. Two chains
  * with the same target call but different containers

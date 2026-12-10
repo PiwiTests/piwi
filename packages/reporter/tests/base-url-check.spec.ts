@@ -7,6 +7,7 @@ import {
   checkedInRun,
   cliProjectNames,
   exposeNetworkCovers,
+  hasOwnWebServer,
   recordTopLevelCheck,
   remoteBrowserNote,
   reporterChecksDependencies,
@@ -189,6 +190,37 @@ describe('baseUrlTargets', () => {
     expect(topLevelProjects(config.projects, [...PW, '--no-deps'])).toEqual([setup, cleanup, e2e, api]);
   });
 
+  it('leaves every project to the projects the run runs while one has a web server of its own, started by then', () => {
+    const local = {
+      name: 'local',
+      webServer: [{ command: 'npm run start', url: 'http://localhost:3000' }],
+      use: { baseURL: 'http://localhost:3000' },
+    };
+    const production = { name: 'production', webServer: [], use: { baseURL: 'https://shop.example.test' } };
+    const config = { projects: [local, production] };
+    expect(hasOwnWebServer(local)).toBe(true);
+    expect(hasOwnWebServer(production)).toBe(false);
+    expect(hasOwnWebServer({ webServer: { command: 'npm run start' } })).toBe(true);
+    expect(baseUrlTargets(config, PW)).toEqual([]);
+    expect(baseUrlTargets(config, PW, {}, undefined, true)).toEqual([]);
+    expect(baseUrlTargets(config, PW, {}, [local, production]).map((t) => t.url)).toEqual([
+      'http://localhost:3000',
+      'https://shop.example.test',
+    ]);
+    // A project it brings in starts the server another project's base URL names.
+    const app = { name: 'app', webServer: [{ command: 'npm run start', url: 'http://localhost:3000' }] };
+    const e2e = { name: 'e2e', dependencies: ['app'], use: { baseURL: 'http://localhost:3000' } };
+    expect(baseUrlTargets({ projects: [app, e2e] }, PW)).toEqual([]);
+    expect(baseUrlTargets({ projects: [app, e2e] }, [...PW, '--project=e2e'])).toEqual([]);
+    expect(baseUrlTargets({ projects: [app, e2e] }, PW, {}, [app, e2e]).map((t) => t.url)).toEqual([
+      'http://localhost:3000',
+    ]);
+    // A run that selects no project with a server of its own is checked in the global setup.
+    expect(
+      baseUrlTargets({ projects: [local, production] }, [...PW, '--project=production']).map((t) => t.url),
+    ).toEqual(['https://shop.example.test']);
+  });
+
   it('leaves out the projects the file filters leave with no test file, and what only they need', () => {
     const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
     const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
@@ -260,7 +292,10 @@ describe('baseUrlTargets', () => {
     const grid = { wsEndpoint: 'ws://grid.example.test:3000/' };
     const config = {
       projects: [
-        { name: 'local', use: { baseURL: 'http://localhost:3000', connectOptions: { ...grid, exposeNetwork: '<loopback>' } } },
+        {
+          name: 'local',
+          use: { baseURL: 'http://localhost:3000', connectOptions: { ...grid, exposeNetwork: '<loopback>' } },
+        },
         { name: 'staging', use: { baseURL: 'https://staging.example.test', connectOptions: grid } },
         { name: 'firefox', use: { baseURL: 'https://staging.example.test' } },
         { name: 'api', use: { baseURL: 'https://api.example.test' } },
@@ -279,7 +314,10 @@ describe('baseUrlTargets', () => {
       'https://api.example.test': true,
     });
     expect(
-      remote({ PW_TEST_CONNECT_WS_ENDPOINT: 'ws://other.example.test/', PW_TEST_CONNECT_EXPOSE_NETWORK: '*.example.test' }),
+      remote({
+        PW_TEST_CONNECT_WS_ENDPOINT: 'ws://other.example.test/',
+        PW_TEST_CONNECT_EXPOSE_NETWORK: '*.example.test',
+      }),
     ).toEqual({
       'http://localhost:3000': false,
       'https://staging.example.test': true,
@@ -329,7 +367,10 @@ describe('exposeNetworkCovers', () => {
   });
 
   it("compares a rule's port with the URL's, 80 or 443 when it names none", () => {
-    expect(covers('app.example.test:80', 'http://app.example.test/', 'https://app.example.test/')).toEqual([true, false]);
+    expect(covers('app.example.test:80', 'http://app.example.test/', 'https://app.example.test/')).toEqual([
+      true,
+      false,
+    ]);
     expect(covers('app.example.test:443', 'https://app.example.test/')).toEqual([true]);
   });
 
@@ -412,11 +453,16 @@ describe('checkBaseUrls', () => {
   it('says when a remote browser reaches a base URL from its own network', async () => {
     const remote = {
       projects: [
-        { name: 'grid', use: { baseURL: 'https://staging.example.test', connectOptions: { wsEndpoint: 'ws://grid/' } } },
+        {
+          name: 'grid',
+          use: { baseURL: 'https://staging.example.test', connectOptions: { wsEndpoint: 'ws://grid/' } },
+        },
       ],
     };
     const probe = scripted({ error: 'getaddrinfo ENOTFOUND staging.example.test' });
-    const error = await checkBaseUrls(remote, { ...fast, argv: PW, env: {}, attempts: 1, probe }).catch((e: Error) => e);
+    const error = await checkBaseUrls(remote, { ...fast, argv: PW, env: {}, attempts: 1, probe }).catch(
+      (e: Error) => e,
+    );
     expect((error as Error).message.split('\n').slice(1, 3)).toEqual([
       '  https://staging.example.test (grid): getaddrinfo ENOTFOUND staging.example.test (1 attempt)',
       "    The check ran from this machine's network, but a project's remote browser reaches staging.example.test from its own, since its exposeNetwork rule does not cover that address.",

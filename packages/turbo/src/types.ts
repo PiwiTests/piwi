@@ -50,8 +50,8 @@ export interface TurboOptions {
    */
   earlyInjection: boolean;
   /**
-   * Experimental: a trace that leaves out script bodies does not request them from the browser, and on Chromium leaves
-   * the DOM snapshot after each call, and before most, in flight rather than awaiting it.
+   * Experimental, Chromium: a trace leaves the DOM snapshot after each call, and before most, in flight rather than
+   * awaiting it.
    */
   fastTraces: boolean;
   /**

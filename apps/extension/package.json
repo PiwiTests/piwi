@@ -27,7 +27,7 @@
     "@piwitests/run-model": "*"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@types/chrome": "^0.3.6",
     "archiver": "^8.0.0",
     "sharp": "^0.35.5",

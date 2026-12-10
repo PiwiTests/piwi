@@ -10,6 +10,7 @@ import {
   quoteJsString,
   renderLocatorChain,
   scanLocatorChain,
+  withoutOnlyVisibleLinks,
   tryParseLocatorChain,
 } from '../src/locator-chain';
 
@@ -244,5 +245,38 @@ describe('quoteJsString', () => {
       const call = parseLocatorChain(`getByText(${quoteJsString(value)})`).calls[0]!;
       expect(call.args).toEqual([{ type: 'string', value }]);
     }
+  });
+});
+
+describe('withoutOnlyVisibleLinks', () => {
+  // The chains Playwright 1.66 reports for these calls in a context with `locateOnlyVisible`.
+  test.each([
+    ["getByRole('button', { name: 'Save' }).visible()", "getByRole('button', { name: 'Save' })"],
+    ["getByRole('listitem').visible().nth(1)", "getByRole('listitem').nth(1)"],
+    ["getByRole('listitem').filter({ hasText: 'b' }).visible()", "getByRole('listitem').filter({ hasText: 'b' })"],
+    [
+      "getByRole('listitem').visible().last().getByRole('generic').or(locator('b')).visible().first()",
+      "getByRole('listitem').last().getByRole('generic').or(locator('b')).first()",
+    ],
+    [
+      "getByRole('listitem').filter({ has: locator('b').visible().first() }).visible().nth(1)",
+      "getByRole('listitem').filter({ has: locator('b').first() }).nth(1)",
+    ],
+    [
+      "locator('iframe').contentFrame().getByRole('button').visible()",
+      "locator('iframe').contentFrame().getByRole('button')",
+    ],
+  ])('reads %s as the test wrote it', (reported, written) => {
+    expect(withoutOnlyVisibleLinks(reported)).toBe(written);
+  });
+
+  test('keeps a visible() Playwright adds nowhere, and a nested one at the end of its locator', () => {
+    const own = "getByRole('listitem').visible().filter({ has: locator('b').visible() }).getByRole('button')";
+    expect(withoutOnlyVisibleLinks(own)).toBe(own);
+  });
+
+  test('keeps the text as given when it is no chain or holds no added link', () => {
+    expect(withoutOnlyVisibleLinks('https://example.com/a.visible()')).toBe('https://example.com/a.visible()');
+    expect(withoutOnlyVisibleLinks('getByText("it\'s")')).toBe('getByText("it\'s")');
   });
 });

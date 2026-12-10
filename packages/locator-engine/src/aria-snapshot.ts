@@ -1,8 +1,9 @@
 /**
  * An element's accessibility tree as Playwright's `locator.ariaSnapshot()` writes it (its default mode): one YAML line
- * per node with a role (`- button "Pay now" [disabled]`), text as `- text: …`, a link's address as `- /url: …` and a
- * text box's placeholder as `- /placeholder: …`, nested under the node that holds them. Elements with no role, or
- * `none` / `presentation`, give their children to their parent; nodes hidden from assistive technology are left out.
+ * per node with a role (`- button "Pay now" [disabled]`, `- textbox "Email" [required]`), text as `- text: …`, a
+ * link's address as `- /url: …` and a text box's placeholder as `- /placeholder: …`, nested under the node that holds
+ * them. Elements with no role, or `none` / `presentation`, give their children to their parent; nodes hidden from
+ * assistive technology are left out.
  * The roles, names and states come from `DomModel`, which follows Playwright's own rules; the tree, its text and its
  * quoting follow Playwright's `generateAriaTree` and `renderAriaSnapshotAsYaml`.
  */
@@ -14,7 +15,9 @@ import {
   ARIA_PRESSED_ROLES,
   ARIA_SELECTED_ROLES,
   isElementNode,
+  isTextNodeNotRendered,
   normalizeWhiteSpace,
+  tagNameOf,
   type DomModel,
 } from './engine-aria.js';
 
@@ -30,6 +33,7 @@ interface AriaNode {
   invalid?: boolean | 'grammar' | 'spelling';
   level?: number;
   pressed?: boolean | 'mixed';
+  required?: boolean;
   selected?: boolean;
   ariaHidden?: boolean;
 }
@@ -56,18 +60,33 @@ const ARIA_INVALID_ROLES = [
   'tree',
 ];
 
+/** The roles whose required state a snapshot writes, as Playwright lists them. */
+const ARIA_REQUIRED_ROLES = [
+  'checkbox',
+  'combobox',
+  'gridcell',
+  'listbox',
+  'radiogroup',
+  'spinbutton',
+  'textbox',
+  'tree',
+  'columnheader',
+  'rowheader',
+  'searchbox',
+  'switch',
+  'treegrid',
+];
+
+/** Whether a control is required: a native `required` on an input, text area or select, else `aria-required`. */
+function ariaRequired(element: Element): boolean {
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tagNameOf(element)) && element.hasAttribute('required')) return true;
+  return element.getAttribute('aria-required')?.toLowerCase() === 'true';
+}
+
 function ariaInvalid(element: Element): boolean | 'grammar' | 'spelling' {
   const value = element.getAttribute('aria-invalid')?.toLowerCase();
   if (!value || value.trim() === '' || value === 'false') return false;
   return value === 'grammar' || value === 'spelling' ? value : true;
-}
-
-/** A text node Playwright reads no text from: a shadow host's own child it slots nowhere, or inside a closed details. */
-function textNotRendered(text: Node): boolean {
-  const parent = text.parentElement;
-  if (!parent) return false;
-  if (parent.shadowRoot && !(text as Text).assignedSlot) return true;
-  return parent.nodeName === 'DETAILS' && !(parent as HTMLDetailsElement).open;
 }
 
 /** Whether an element lays out inline, as Playwright's box of a snapshot node reads it. */
@@ -95,6 +114,7 @@ function toAriaNode(model: DomModel, element: Element): AriaNode | null {
   if (ARIA_INVALID_ROLES.includes(role)) node.invalid = ariaInvalid(element);
   if (ARIA_LEVEL_ROLES.includes(role)) node.level = model.level(element);
   if (ARIA_PRESSED_ROLES.includes(role)) node.pressed = model.pressed(element);
+  if (ARIA_REQUIRED_ROLES.includes(role)) node.required = ariaRequired(element);
   if (ARIA_SELECTED_ROLES.includes(role)) node.selected = model.selected(element);
   if (element.getAttribute('aria-hidden')?.toLowerCase() === 'true') node.ariaHidden = true;
   if (element.nodeName === 'INPUT' || element.nodeName === 'TEXTAREA') {
@@ -121,7 +141,8 @@ function buildTree(model: DomModel, root: Element): AriaNode {
     if (visited.has(node)) return;
     visited.add(node);
     if (node.nodeType === TEXT_NODE) {
-      if (node.nodeValue && !textNotRendered(node) && parent.role !== 'textbox') parent.children.push(node.nodeValue);
+      if (node.nodeValue && !isTextNodeNotRendered(node as Text) && parent.role !== 'textbox')
+        parent.children.push(node.nodeValue);
       return;
     }
     if (!isElementNode(node) || model.isHiddenForAria(node)) return;
@@ -237,6 +258,7 @@ function nodeKey(node: AriaNode): string {
   if (node.level) key += ` [level=${node.level}]`;
   if (node.pressed === 'mixed') key += ' [pressed=mixed]';
   if (node.pressed === true) key += ' [pressed]';
+  if (node.required) key += ' [required]';
   if (node.selected === true) key += ' [selected]';
   if (node.ariaHidden) key += ' [aria-hidden]';
   return key;

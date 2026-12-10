@@ -2,7 +2,8 @@
 /**
  * Visual diff between the failing screenshot and the same test's last passing
  * screenshot. Self-contained: fetches (and thereby lazily computes) the diff
- * for a test-run case, then offers an overlay view and a side-by-side view.
+ * for a test-run case, then offers an overlay view, a side-by-side view and a
+ * blink view (the two screenshots in turn in one place).
  * Used on the test-case detail page and the cluster evidence column.
  */
 
@@ -65,15 +66,34 @@ const emit = defineEmits<{ available: [value: boolean] }>();
 const available = computed(() => !pending.value && !error.value && !!diff.value);
 watch(available, (value) => emit('available', value), { immediate: true });
 
-const view = ref<'overlay' | 'side-by-side'>('overlay');
+const view = ref<'overlay' | 'side-by-side' | 'blink'>('overlay');
 const viewItems = [
   { label: 'Overlay', value: 'overlay' as const },
   { label: 'Side by side', value: 'side-by-side' as const },
+  { label: 'Blink', value: 'blink' as const },
 ];
 
 const overlaySrc = computed(() => (diff.value ? fileApiUrl(diff.value.path, 'image/png', config.app?.baseURL) : ''));
 const failingSrc = computed(() => (diff.value ? fileApiUrl(diff.value.failingPath, null, config.app?.baseURL) : ''));
 const baselineSrc = computed(() => (diff.value ? fileApiUrl(diff.value.baselinePath, null, config.app?.baseURL) : ''));
+
+const blinkImages = computed(
+  () =>
+    [
+      { src: failingSrc.value, label: 'Failing', alt: 'Failing screenshot' },
+      { src: baselineSrc.value, label: 'Last passing', alt: 'Last passing screenshot' },
+    ] as const,
+);
+
+/** The Blink images that did not load, by index: the failing screenshot, then the last passing one. */
+const unloaded = ref<[boolean, boolean]>([false, false]);
+const unloadedText = computed(() => {
+  const [failing, baseline] = unloaded.value;
+  if (failing && baseline) return 'Neither screenshot could be loaded.';
+  if (failing) return 'The failing screenshot could not be loaded.';
+  if (baseline) return 'The last passing screenshot could not be loaded.';
+  return null;
+});
 
 const changedPct = computed(() => (diff.value ? (diff.value.changedPixelRatio * 100).toFixed(2) : '0'));
 
@@ -127,6 +147,7 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
     v-if="available && diff"
     ref="card"
     v-bind="cardBind"
+    data-shot="visual-diff"
     icon="i-lucide-images"
     title="Visual diff"
     help="visual-diff"
@@ -160,6 +181,7 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
     <div class="flex justify-end mb-2">
       <UTabs
         v-model="view"
+        color="neutral"
         :items="viewItems"
         size="xs"
         :content="false"
@@ -182,6 +204,17 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
         @keydown.space.prevent="lightboxIndex = 2"
       />
       <p class="px-2 py-1 text-[10px] text-gray-500">Red pixels mark differences against the last passing run</p>
+    </div>
+
+    <!-- Blink: the failing screenshot and the baseline in turn, in one place -->
+    <div v-else-if="view === 'blink'" class="space-y-1">
+      <ImageBlink
+        :images="blinkImages"
+        :max-height="384"
+        @open="(index) => (lightboxIndex = index)"
+        @error="(index) => (unloaded[index] = true)"
+      />
+      <p v-if="unloadedText" class="text-xs text-muted">{{ unloadedText }}</p>
     </div>
 
     <!-- Side by side: stacks vertically on phones -->

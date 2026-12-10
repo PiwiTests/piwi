@@ -9,9 +9,12 @@
  * has not resolved yet: a script seen in an earlier test is never read again.
  * Chromium reports no coverage for a document the page's main frame has left,
  * so the coverage is also read as each document is left: the debugger stops on
- * its `beforeunload`, from a listener the capture adds in an isolated world, and
- * the reads add up: a test that navigates reaches the files of every document it
- * went through. An iframe's earlier documents stay covered, their sources read
+ * its `beforeunload`, from a listener the capture adds in an isolated world, and,
+ * for a navigation the test starts (`goto`, `reload`, `goBack`, `goForward`), as
+ * the call is about to run, heard through Playwright's in-process server
+ * instrumentation: Chrome Headless Shell 160 and later stop at no
+ * `beforeunload` of a navigation the browser starts. The reads add up: a test
+ * that navigates reaches the files of every document it went through. An iframe's earlier documents stay covered, their sources read
  * before they go.
  *
  * Each covered script is resolved to original files in one of two ways:
@@ -73,6 +76,7 @@ import {
   cssCoverageInWorker,
 } from '../collect/coverage-settings.js';
 import { internalCall, internalCallWithin } from './quiet-capture.js';
+import { hookCall, inProcessImpl, serverInstrumentationOf } from './live-call-log.js';
 
 /** Largest source map fetched, in bytes. */
 const MAX_MAP_BYTES = 20 * 1024 * 1024;
@@ -633,6 +637,8 @@ interface CoverageCapture {
   reading: Set<Promise<void>>;
   /** The address of the page's current document. */
   pageUrl: string;
+  /** Stops hearing the page's navigation calls (`hearLeavingCalls`). */
+  unhear: () => void;
 }
 
 const captures = new WeakMap<Page, CoverageCapture>();
@@ -693,24 +699,100 @@ function onPaused(
     event.reason === 'EventListener' &&
     (event.data as { eventName?: string } | undefined)?.eventName === 'listener:beforeunload' &&
     (event.callFrames?.[0]?.functionName ?? MARK_FUNCTION) === MARK_FUNCTION;
-  // Both reads run while the document is still there: the page resumes only once each has answered.
-  const read = leaving
-    ? Promise.all([
-        capture.js ? readCoverage(page, capture.cdp) : Promise.resolve([]),
-        capture.css ? readCssUsage(page, capture.cdp, capture.css) : Promise.resolve(),
-      ])
-    : null;
-  if (read) {
-    // Merged before the page resumes, against its scripts as it knows them now.
-    const merging = read.then(([coverage]) =>
-      mergeCoverageRead(capture.ran, capture.scripts, coverage, capture.keepIdle, capture.blocks),
-    );
-    capture.reading.add(merging);
-    void merging.finally(() => capture.reading.delete(merging));
-  }
-  void (read ?? Promise.resolve()).finally(() => {
+  // The page resumes only once the reads have answered.
+  const read = leaving ? readLeftDocument(page, capture) : Promise.resolve();
+  void read.finally(() => {
     internalCall(page, () => capture.cdp.send('Debugger.resume')).catch(() => {});
   });
+}
+
+/**
+ * Read what the page's current document reached, while it is still there, and merge it against the page's scripts as
+ * it knows them now. Settles once both reads answered, and the texts of its style sheets being read, `READ_WAIT_MS`
+ * at most; never rejects.
+ */
+function readLeftDocument(page: Page, capture: CoverageCapture): Promise<void> {
+  const css = capture.css;
+  const read = Promise.all([
+    capture.js ? readCoverage(page, capture.cdp) : Promise.resolve([]),
+    css ? readCssUsage(page, capture.cdp, css).then(() => settledWithin(Promise.all(css.reading))) : Promise.resolve(),
+  ]);
+  const merging = read.then(([coverage]) =>
+    mergeCoverageRead(capture.ran, capture.scripts, coverage, capture.keepIdle, capture.blocks),
+  );
+  capture.reading.add(merging);
+  void merging.finally(() => capture.reading.delete(merging));
+  return merging.catch(() => undefined);
+}
+
+/** Settles once `run` did, or `ms` passed (`READ_WAIT_MS` by default); never rejects. */
+function settledWithin(run: Promise<unknown>, ms = READ_WAIT_MS): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+    const done = (): void => {
+      clearTimeout(timer);
+      resolve();
+    };
+    run.then(done, done);
+  });
+}
+
+/** The calls that leave a page's document: its main frame's `goto`, and the page's `reload`, `goBack` and `goForward`. */
+const LEAVING_CALLS = new Set(['goto', 'reload', 'goBack', 'goForward']);
+
+/** How long a navigation call of the test waits for the read of the document it leaves, at most. */
+const LEAVING_HOLD_MS = 3000;
+
+/**
+ * Read the page's document before a navigation call of the test leaves it (`LEAVING_CALLS`), as the call is about to
+ * run, through the context's in-process server instrumentation: the listener holds the call until the reads answered,
+ * `LEAVING_HOLD_MS` at most, and the reads go on after it. A no-op for a browser of another process, which has no
+ * in-process server. It stops hearing as the page closes, or when what it returns is called; never throws.
+ */
+function hearLeavingCalls(page: Page, capture: CoverageCapture): () => void {
+  const server = serverInstrumentationOf(page.context());
+  const pageImpl = inProcessImpl(page);
+  if (!server || !pageImpl) return () => undefined;
+  const leavesPage = (target: unknown, method: string): boolean => {
+    if (target === pageImpl) return method !== 'goto';
+    const frame = target as { _page?: unknown; _parentFrame?: unknown } | null;
+    return method === 'goto' && frame?._page === pageImpl && !frame._parentFrame;
+  };
+  const listener = {
+    onBeforeCall: async (...args: unknown[]): Promise<void> => {
+      let read: Promise<void> | null = null;
+      try {
+        const call = hookCall(args);
+        if (!call || !LEAVING_CALLS.has(call.meta.method)) return;
+        // Playwright 1.63 and later hand the hook the call's progress, then its object; an earlier one the object first.
+        const target = call.meta === args[1] ? args[0] : args[1];
+        if (captures.get(page) === capture && leavesPage(target, call.meta.method))
+          read = readLeftDocument(page, capture);
+      } catch {
+        // A call is heard, or not, but never broken.
+      }
+      if (read) await settledWithin(read, LEAVING_HOLD_MS);
+    },
+  };
+  try {
+    server.instrumentation.addListener(listener, server.impl);
+  } catch {
+    return () => undefined;
+  }
+  let hearing = true;
+  const stop = (): void => {
+    if (!hearing) return;
+    hearing = false;
+    page.off('close', stop);
+    try {
+      server.instrumentation.removeListener(listener);
+    } catch {
+      // The context's server object went with it.
+    }
+  };
+  page.once('close', stop);
+  return stop;
 }
 
 function versionKey(url: string, hash: string): string {
@@ -915,6 +997,7 @@ export async function startCodeReach(page: Page): Promise<boolean> {
       blocks,
       reading: new Set(),
       pageUrl: page.url(),
+      unhear: () => undefined,
     };
     const marks = marksOf(page);
     cdp.on('Debugger.scriptParsed', (event) => onScriptParsed(page, capture, event));
@@ -957,6 +1040,7 @@ export async function startCodeReach(page: Page): Promise<boolean> {
     );
     await markCurrentDocument(page, capture.cdp);
     captures.set(page, capture);
+    capture.unhear = hearLeavingCalls(page, capture);
     return true;
   } catch {
     if (cdp) await detach(page, cdp);
@@ -984,6 +1068,7 @@ export async function stopPageCoverage(page: Page): Promise<PageCoverage> {
   const capture = captures.get(page);
   if (!capture) return { scripts: null, sheets: [] };
   captures.delete(page);
+  capture.unhear();
   const { cdp } = capture;
   const sheets = async (): Promise<CapturedSheet[]> => {
     if (!capture.css) return [];

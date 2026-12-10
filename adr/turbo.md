@@ -374,12 +374,17 @@ take there. A mouse move is answered at the browser's next frame, 16.7 ms, which
 
 ## Consequences
 
-- **The hooks tie the package to the Playwright versions they were tested with** (1.64.1 and 1.65.1). A new version
-  needs the hooks' end-to-end suite and the benchmark before it joins `TESTED_VERSIONS`; `PIWI_TURBO_ALLOW_UNTESTED=1`
-  lets a user try one. The first update, to 1.65.1, changed no internal a hook wraps but one event a hook relied on:
-  Playwright now reports a request as failed once its document is gone, so a keepalive request still on its way no
-  longer counted as waiting for `keepStaticCache`, and its isolation pair failed. The hook reads the requests still
-  pending from Chromium's own events instead. The other 246 tests of the suite passed unchanged.
+- **The hooks tie the package to the Playwright versions they were tested with** (1.64.1, 1.65.1 and 1.66.0). A new
+  version needs the hooks' end-to-end suite and the benchmark before it joins `TESTED_VERSIONS`;
+  `PIWI_TURBO_ALLOW_UNTESTED=1` lets a user try one. The first update, to 1.65.1, changed no internal a hook wraps but
+  one event a hook relied on: Playwright now reports a request as failed once its document is gone, so a keepalive
+  request still on its way no longer counted as waiting for `keepStaticCache`, and its isolation pair failed. The hook
+  reads the requests still pending from Chromium's own events instead. The other 246 tests of the suite passed
+  unchanged. The update to 1.66.0 changed the race against a destroyed context, which keeps its error and formats the
+  stack only when it clones it: `fastStackTraces` found no `new Error().stack` there, and 90 of the suite's 263 tests
+  failed on its shape check. The check reads the error's creation instead. The recorder kept both lines the shape
+  check of `fastTraces`' script bodies part reads, so that check passed while the call it overrides went unmade; the
+  part was removed, as the bullet on it below plans, and its two tests with it.
 - **Context reuse widens what a test can leak to the next one.** The isolation pairs cover storage of every kind,
   Cache Storage a page or a service worker writes after the test, permissions, headers, offline mode, HTTP
   credentials, routes, init scripts, bindings, CDP sessions and what they emulate, the clock, the viewport, media,

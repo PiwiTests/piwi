@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
  * The images a screenshot assertion attached, compared: its **Diff** image, the expected and actual images **Side by
- * side**, or one over the other behind a **Slider** (expected on the left of it, actual on the right). A click on an
- * image opens it larger (`open`, with the image's role).
+ * side**, one over the other behind a **Slider** (expected on the left of it, actual on the right), or shown in turn in
+ * one place (**Blink**). A click on an image opens it larger (`open`, with the image's role).
  */
 import type { ImageComparison } from '~/utils/trace-attachments';
 
@@ -14,9 +14,19 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [image: 'expected' | 'actual' | 'diff'] }>();
 
-type Mode = 'diff' | 'side' | 'slider';
-const MODE_LABELS: Record<Mode, string> = { diff: 'Diff', side: 'Side by side', slider: 'Slider' };
-const modes = computed<Mode[]>(() => (props.urls.diff ? ['diff', 'side', 'slider'] : ['side', 'slider']));
+type Mode = 'diff' | 'side' | 'slider' | 'blink';
+const MODE_LABELS: Record<Mode, string> = { diff: 'Diff', side: 'Side by side', slider: 'Slider', blink: 'Blink' };
+const modes = computed<Mode[]>(() =>
+  props.urls.diff ? ['diff', 'side', 'slider', 'blink'] : ['side', 'slider', 'blink'],
+);
+const BLINK_PARTS = ['expected', 'actual'] as const;
+const blinkImages = computed(
+  () =>
+    [
+      { src: props.urls.expected, label: 'Expected', alt: `${props.comparison.name}: expected` },
+      { src: props.urls.actual, label: 'Actual', alt: `${props.comparison.name}: actual` },
+    ] as const,
+);
 const mode = ref<Mode>(props.urls.diff ? 'diff' : 'side');
 /** Where the slider sits, in percent of the width from the left: the expected image shows left of it. */
 const position = ref(50);
@@ -85,6 +95,13 @@ const brokenText = computed(() => {
         <figcaption class="text-xs text-muted">{{ part === 'expected' ? 'Expected' : 'Actual' }}</figcaption>
       </figure>
     </div>
+
+    <ImageBlink
+      v-else-if="mode === 'blink'"
+      :images="blinkImages"
+      @open="(index) => emit('open', BLINK_PARTS[index])"
+      @error="(index) => (broken[BLINK_PARTS[index]] = true)"
+    />
 
     <div v-else class="space-y-1">
       <div class="relative mx-auto w-fit max-w-full overflow-hidden rounded-md border border-default bg-elevated/40">

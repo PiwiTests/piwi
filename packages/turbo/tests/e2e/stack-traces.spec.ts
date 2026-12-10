@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 import { state } from '../../src/hooks';
 import { expect, test } from '../../src/test';
@@ -41,18 +42,41 @@ test('keeps the location of a failed assertion in the test file', () => {
   expect(error?.stack).toContain(`stack-traces.spec.ts:${line}:`);
 });
 
-/** The stacks formatted while `run` runs whose top frame is the race of an evaluation against its context. */
+/** playwright-core as the hooks reach it: through the installed @playwright/test and its playwright. */
+const core = createRequire(createRequire(require.resolve('@playwright/test')).resolve('playwright/package.json'));
+const { LongStandingScope } = (
+  core('playwright-core/lib/coreBundle') as {
+    iso: { LongStandingScope: { prototype: { _race: (...args: unknown[]) => unknown } } };
+  }
+).iso;
+
+/** Whether the scope's race running now is an evaluation's race against its context. */
+function inContextRace(): boolean {
+  const limit = Error.stackTraceLimit;
+  Error.stackTraceLimit = 8;
+  try {
+    return callSites().some((site) => site.getFunctionName() === 'raceAgainstContextDestroyed');
+  } finally {
+    Error.stackTraceLimit = limit;
+  }
+}
+
+/**
+ * The races of an evaluation against its context that capture a stack while `run` runs: each starts by capturing one
+ * (Playwright 1.64 and 1.65 format it there too), and one that starts at a stack limit of 0 captures no frame.
+ */
 async function raceStacks(run: () => Promise<unknown>): Promise<number> {
-  const prepare = Error.prepareStackTrace!;
+  const proto = LongStandingScope.prototype;
+  const race = proto._race;
   let count = 0;
-  Error.prepareStackTrace = (error, stack) => {
-    if (stack[0]?.getFunctionName() === '_race') count++;
-    return prepare(error, stack);
+  proto._race = function (this: unknown, ...args: unknown[]) {
+    if (Error.stackTraceLimit > 0 && inContextRace()) count++;
+    return race.apply(this, args);
   };
   try {
     await run();
   } finally {
-    Error.prepareStackTrace = prepare;
+    proto._race = race;
   }
   return count;
 }
@@ -114,7 +138,7 @@ test('alone, leaves the race of an evaluation against its context to Playwright'
 test.describe('with another hook on', () => {
   test.use({ skipStabilityWait: true });
 
-  test("an evaluation's race against its context's destruction formats no stack", async ({ page }) => {
+  test("an evaluation's race against its context's destruction captures no stack", async ({ page }) => {
     await page.setContent('<p>race</p>');
     const before = state.counters.lightRaces;
     const evaluations = async () => {

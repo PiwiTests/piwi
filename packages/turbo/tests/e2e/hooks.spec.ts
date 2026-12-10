@@ -1,5 +1,5 @@
 import { captureFailure, test, expect } from '../../src/test';
-import { chmodSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { checkVersion, screenshotMatchStore, state } from '../../src/hooks';
@@ -836,30 +836,6 @@ test.describe('fast traces', () => {
   });
   test.afterAll(() => server.close());
 
-  test('a trace requests no script body, and response.body() still reads it', async ({ context, page }, testInfo) => {
-    await context.tracing.start({ snapshots: true });
-    const before = state.counters.skippedScriptBodies;
-    const [script] = await Promise.all([page.waitForResponse('**/app.js'), page.goto(url)]);
-    expect(await page.evaluate(() => (window as unknown as { loaded?: boolean }).loaded)).toBe(true);
-    expect(await script.text()).toBe('window.loaded = true;');
-    await context.tracing.stop({ path: testInfo.outputPath('trace.zip') });
-    expect(state.counters.skippedScriptBodies).toBe(before + 1);
-  });
-
-  test('a HAR recording keeps the bodies of scripts', async ({ browser, context }, testInfo) => {
-    // The test's own context is what turns the hooks on for the test.
-    void context;
-    const har = testInfo.outputPath('scripts.har');
-    const recorded = await browser.newContext({ recordHar: { path: har, content: 'embed' } });
-    const before = state.counters.skippedScriptBodies;
-    await (await recorded.newPage()).goto(url);
-    await recorded.close();
-    const entries = (JSON.parse(readFileSync(har, 'utf8')) as HarFile).log.entries;
-    const script = entries.find((entry) => entry.request.url.endsWith('/app.js'));
-    expect(script?.response.content.text).toBe('window.loaded = true;');
-    expect(state.counters.skippedScriptBodies).toBe(before);
-  });
-
   test('takes the DOM snapshots of a trace in flight, and records the ones stock does', async ({
     browser,
     context,
@@ -979,7 +955,3 @@ async function traceSnapshots(path: string): Promise<{ calls: string[]; snapshot
       ]),
   };
 }
-
-type HarFile = {
-  log: { entries: Array<{ request: { url: string }; response: { content: { text?: string } } }> };
-};

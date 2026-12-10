@@ -52,6 +52,7 @@ import {
 } from '@piwitests/core/step-analysis';
 import { isCaptureStep } from '@piwitests/core/step-tree';
 import { pauseStepEvents, readPauses } from '../internal/collect/pause-events.js';
+import { findsOnlyVisible } from '../internal/collect/only-visible.js';
 import { computeInstanceId } from '../internal/support/instance-id.js';
 import { getReporterVersion } from '../internal/support/reporter-version.js';
 import {
@@ -1572,7 +1573,12 @@ export class PiwiDashboardReporter {
     if (this.options.collectPerformanceMetrics && result.steps?.length > 0) {
       // The stops at Piwi's pause bar: the steps keep their clock, the statistics leave the stopped time out.
       const pauses = readPauses(findPiwiAttachment(result.attachments, ATTACHMENT_NAMES.pauses)?.body);
-      testCase.performanceMetrics = collectStepMetrics(result.steps, result.errors, pauses);
+      testCase.performanceMetrics = collectStepMetrics(
+        result.steps,
+        result.errors,
+        pauses,
+        findsOnlyVisible(test, result.attachments),
+      );
       const stepEvents = extractTestStepEvents(result.steps, result.startTime);
       const waitEvents = extractWaitEvents(result.steps);
       // The stops before the waits, which can be many: the dashboard keeps the first events of a test.

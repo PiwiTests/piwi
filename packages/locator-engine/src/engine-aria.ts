@@ -813,6 +813,7 @@ export class DomModel {
   private readonly disabledChain = new Map<Element, boolean>();
   private readonly texts = new Map<Element | ShadowRoot, ElementText>();
   private readonly labelTexts = new Map<Element, ElementText[]>();
+  private readonly labelsByControl = new Map<Node, Map<Element, Element[]>>();
   private readonly hiddenForAria = new Map<Element, boolean>();
   private readonly normalizedNames = new Map<Element, string>();
   private readonly normalizedHiddenNames = new Map<Element, string>();
@@ -976,6 +977,7 @@ export class DomModel {
 
   /** The text CSS `content` gives an element or its pseudo-element, as Playwright reads it (`getCSSContent`). */
   cssContent(element: Element, pseudo?: '::before' | '::after'): string | undefined {
+    if (pseudo === '::before' && isOptionOrOptgroupWithLabel(element)) return undefined;
     const cache =
       pseudo === '::before' ? this.beforeContents : pseudo === '::after' ? this.afterContents : this.contents;
     if (cache.has(element)) return cache.get(element);
@@ -1005,6 +1007,35 @@ export class DomModel {
       )
       .filter((text) => !!text)
       .join(' ');
+  }
+
+  /**
+   * The `<label>`s associated with an element, as Playwright reads them (`getAssociatedLabels`): a labelable element's
+   * `labels`, and for a custom element each `<label>` of its document or shadow root whose `control` it is (a
+   * form-associated custom element).
+   */
+  associatedLabels(element: Element): Element[] {
+    const tag = tagNameOf(element);
+    const isNonHiddenInput = tag === 'INPUT' && (element as HTMLInputElement).type !== 'hidden';
+    if (['BUTTON', 'METER', 'OUTPUT', 'PROGRESS', 'SELECT', 'TEXTAREA'].includes(tag) || isNonHiddenInput) {
+      return Array.from((element as HTMLInputElement).labels || []);
+    }
+    if (!element.localName.includes('-')) return [];
+    const root = element.getRootNode();
+    let byControl = this.labelsByControl.get(root);
+    if (!byControl) {
+      byControl = new Map();
+      const all: Element[] = Array.from((root as Document | ShadowRoot).querySelectorAll?.('label') ?? []);
+      if (root.nodeType === ELEMENT_NODE && tagNameOf(root as Element) === 'LABEL') all.unshift(root as Element);
+      for (const label of all) {
+        const control = (label as HTMLLabelElement).control;
+        if (!control) continue;
+        const labels = byControl.get(control) ?? byControl.set(control, []).get(control)!;
+        labels.push(label);
+      }
+      this.labelsByControl.set(root, byControl);
+    }
+    return byControl.get(element) ?? [];
   }
 
   private textAlternative(element: Element, ctx: NameContext): string {
@@ -1090,6 +1121,13 @@ export class DomModel {
     }
 
     if (role !== 'presentation' && role !== 'none') {
+      if (!labelledByRefs && tag.includes('-')) {
+        const labels = this.associatedLabels(element);
+        if (labels.length) {
+          ctx.visited.add(element);
+          return this.labelsText(labels, ctx);
+        }
+      }
       const native = this.nativeTextAlternative(element, tag, !!labelledByRefs, ctx, childCtx);
       if (native !== undefined) return native;
     }
@@ -1192,6 +1230,13 @@ export class DomModel {
       const alt = element.getAttribute('alt') || '';
       if (alt.trim()) return alt;
       return element.getAttribute('title') || '';
+    }
+    if (tag === 'OPTION' || tag === 'OPTGROUP') {
+      const label = element.getAttribute('label') || '';
+      if (label.trim()) {
+        ctx.visited.add(element);
+        return label;
+      }
     }
     if (tag === 'TABLE') {
       ctx.visited.add(element);
@@ -1425,13 +1470,7 @@ export class DomModel {
     if (ariaLabel !== null && ariaLabel.trim()) {
       return [{ full: ariaLabel, normalized: normalizeWhiteSpace(ariaLabel), immediate: [ariaLabel] }];
     }
-    const tag = tagNameOf(element);
-    const isNonHiddenInput = tag === 'INPUT' && (element as HTMLInputElement).type !== 'hidden';
-    if (['BUTTON', 'METER', 'OUTPUT', 'PROGRESS', 'SELECT', 'TEXTAREA'].includes(tag) || isNonHiddenInput) {
-      const labels = (element as HTMLInputElement).labels;
-      if (labels) return Array.from(labels).map((label) => this.text(label));
-    }
-    return [];
+    return this.associatedLabels(element).map((label) => this.text(label));
   }
 }
 
@@ -1443,14 +1482,22 @@ function inHiddenReference(ctx: NameContext): boolean {
 }
 
 /**
- * Text the browser does not render: a shadow host's own text that no slot takes, and a closed `<details>`'s own
- * text, outside its `<summary>`. Accessible names leave it out.
+ * Text the browser does not render: a shadow host's own text that no slot takes, a closed `<details>`'s own text,
+ * outside its `<summary>`, and the text of an `<option>` whose `label` names it. Accessible names and snapshots leave
+ * it out.
  */
-function isTextNodeNotRendered(text: Text): boolean {
+export function isTextNodeNotRendered(text: Text): boolean {
   const parent = text.parentElement;
   if (!parent) return false;
   if (parent.shadowRoot && !text.assignedSlot) return true;
-  return tagNameOf(parent) === 'DETAILS' && !(parent as HTMLDetailsElement).open;
+  if (tagNameOf(parent) === 'DETAILS' && !(parent as HTMLDetailsElement).open) return true;
+  return tagNameOf(parent) === 'OPTION' && !!(parent.getAttribute('label') || '').trim();
+}
+
+/** An `<option>` or `<optgroup>` with a `label` attribute, empty or not: its `::before` is left out of its name. */
+function isOptionOrOptgroupWithLabel(element: Element): boolean {
+  const tag = tagNameOf(element);
+  return (tag === 'OPTION' || tag === 'OPTGROUP') && element.hasAttribute('label');
 }
 
 function skippedForTextMatching(node: Element | ShadowRoot): boolean {

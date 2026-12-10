@@ -10,6 +10,9 @@
       .gone {
         display: none;
       }
+      .fits option::before {
+        content: '* ';
+      }
       .ghost {
         visibility: hidden;
       }
@@ -108,6 +111,25 @@
           <option selected>fragile</option>
           <option>express</option>
         </select>
+
+        <label for="size">Size</label>
+        <select id="size" required>
+          <option label="Small (S)">S</option>
+          <optgroup label="Large sizes">
+            <option label="Extra large">XL</option>
+          </optgroup>
+        </select>
+
+        <label for="fits">Fits</label>
+        <select id="fits" class="fits" multiple>
+          <optgroup label="Slim fits">
+            <option label="Slim XL">XL slim</option>
+            <option label="">Regular</option>
+          </optgroup>
+        </select>
+
+        <label for="rating">Rating</label>
+        <x-rating id="rating" role="spinbutton" aria-valuenow="4"></x-rating>
 
         <label for="city">City</label>
         <input id="city" list="cities" />
@@ -399,6 +421,10 @@
         }
       }
       customElements.define('x-card', XCard);
+      class XRating extends HTMLElement {
+        static formAssociated = true;
+      }
+      customElements.define('x-rating', XRating);
       document.getElementById('mixed').indeterminate = true;
     </script>
   </body>
