@@ -74,7 +74,10 @@ Two ways to compare against something else:
 - **Commits since the baseline** — the commit range, a copyable `git log` command and, when the SCM host is known, a link to the commits.
 - **Deployed to Staging**, for a run of a [deployed environment](./deployed-environments) — the application's commit
   each run tested, the application's commits between them, and the environment's deploy markers between the two runs.
-- **Environment changes** — the fields that differ (environment, branch, CI provider, browsers, and the [test order](#shuffled-runs) of a shuffled run), in *This run* / *Baseline* columns. The browsers are those of the Playwright projects each run ran: the ones `--project` selects, the projects they depend on, and their teardown projects.
+- **Environment changes** — the fields that differ (environment, branch, CI provider, browsers, and the [test order](#shuffled-runs) of a shuffled run), in _This run_ / _Baseline_ columns. The browsers are those of the Playwright projects each run ran: the ones `--project` selects, the projects they depend on, and their teardown projects.
+
+Each test is compared with itself in the same Playwright project, so a run of several projects can list a test once
+per project, and each row then names its project.
 
 <figure>
   <img src="/screenshots/run-changes.png" alt="Run Changes tab showing the baseline selector, the test that newly started failing, the slower and faster tests, the commits landed since the baseline and the deploys between the two runs">

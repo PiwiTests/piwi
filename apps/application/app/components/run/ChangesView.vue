@@ -31,6 +31,11 @@ const route = useRoute();
 const router = useRouter();
 const runId = Number(route.params.id);
 
+// A test runs once per browser project, so with several projects each row names its own.
+const manyBrowserProjects = computed(
+  () => new Set(props.testCases.map((tc) => tc.browser?.projectName).filter(Boolean)).size > 1,
+);
+
 const isLive = computed(() => props.testRun?.status === 'running' || props.testRun?.status === 'finalizing');
 
 // The explicit baseline run the URL asks for, or null for the automatic choice.
@@ -305,6 +310,7 @@ function clusterIssue(tc: TestCaseResult) {
             :issue="clusterIssue(tc)"
             :project-key="projectKey"
             :project-name="projectName"
+            :names-browser-project="manyBrowserProjects"
           />
         </div>
       </SectionCard>
@@ -327,6 +333,7 @@ function clusterIssue(tc: TestCaseResult) {
             :issue="clusterIssue(tc)"
             :project-key="projectKey"
             :project-name="projectName"
+            :names-browser-project="manyBrowserProjects"
           />
         </div>
       </SectionCard>
@@ -349,6 +356,7 @@ function clusterIssue(tc: TestCaseResult) {
             :issue="clusterIssue(tc)"
             :project-key="projectKey"
             :project-name="projectName"
+            :names-browser-project="manyBrowserProjects"
           />
         </div>
       </SectionCard>
@@ -371,6 +379,7 @@ function clusterIssue(tc: TestCaseResult) {
             :issue="clusterIssue(tc)"
             :project-key="projectKey"
             :project-name="projectName"
+            :names-browser-project="manyBrowserProjects"
           />
         </div>
       </SectionCard>
@@ -395,6 +404,9 @@ function clusterIssue(tc: TestCaseResult) {
               >
                 <span class="text-red-500 font-mono shrink-0 tabular-nums">+{{ r.pctChange }}%</span>
                 <span class="truncate text-highlighted hover:underline min-w-0">{{ r.title }}</span>
+                <span v-if="manyBrowserProjects && r.projectName" class="shrink-0 text-xs text-muted">{{
+                  r.projectName
+                }}</span>
                 <span class="ml-auto shrink-0 text-xs text-muted tabular-nums">
                   <DurationValue :ms="r.durationBefore" /> → <DurationValue :ms="r.durationAfter" />
                 </span>
@@ -412,6 +424,9 @@ function clusterIssue(tc: TestCaseResult) {
               >
                 <span class="text-green-600 font-mono shrink-0 tabular-nums">{{ i.pctChange }}%</span>
                 <span class="truncate text-highlighted hover:underline min-w-0">{{ i.title }}</span>
+                <span v-if="manyBrowserProjects && i.projectName" class="shrink-0 text-xs text-muted">{{
+                  i.projectName
+                }}</span>
                 <span class="ml-auto shrink-0 text-xs text-muted tabular-nums">
                   <DurationValue :ms="i.durationBefore" /> → <DurationValue :ms="i.durationAfter" />
                 </span>
