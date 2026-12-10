@@ -421,6 +421,27 @@ describe('computeScenarioGaps — the evidence window', () => {
     expect((await gaps.listScenarioGaps(db, 1, { detector: 'orphan-test' })).map((g) => g.key)).toEqual(['test:1']);
   });
 
+  test('a node seen only in an imported past run is not recent, whatever its id', async () => {
+    const run = (id: number, startedAt: number) => ({
+      id,
+      projectId: 1,
+      status: 'passed',
+      startTime: new Date(startedAt * 1000),
+      branch: 'main',
+      metadata: metadata as never,
+    });
+    // Thirty live runs, then an import of a run a year older under a higher id.
+    await db
+      .insert(schema.testRuns)
+      .values([...Array.from({ length: 30 }, (_, i) => run(i + 1, 1_700_000_000 + i * 3600)), run(90, 1_670_000_000)]);
+    await db.insert(schema.testCases).values({ id: 1, projectId: 1, filePath: 'a.spec.ts', title: 'billing' });
+    await db.insert(schema.graphNodes).values(node('GET /api/billing', 90));
+    await db.insert(schema.graphEdges).values(reach(1, 'GET /api/billing'));
+
+    await gaps.computeScenarioGaps(db, 1);
+    expect((await gaps.listScenarioGaps(db, 1, { detector: 'orphan-test' })).map((g) => g.key)).toEqual(['test:1']);
+  });
+
   test('partial runs never age a node toward retirement', async () => {
     await db.insert(schema.testRuns).values(
       Array.from({ length: 40 }, (_, i) => ({

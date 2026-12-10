@@ -268,6 +268,27 @@ describe('graph pruning', () => {
     expect(edges).toHaveLength(0);
   });
 
+  test('pruneStaleCanonicalNodes counts the window by start time: an imported past run is stale', async () => {
+    // Thirty-one live runs, then an import of a run a year older under a higher id.
+    for (let i = 1; i <= 31; i++) {
+      await db
+        .insert(schema.testRuns)
+        .values({ id: i, projectId: 1, status: 'passed', startTime: new Date((1_700_000_000 + i * 3600) * 1000) });
+    }
+    await db
+      .insert(schema.testRuns)
+      .values({ id: 90, projectId: 1, status: 'passed', startTime: new Date(1_670_000_000_000) });
+    await db.insert(schema.graphNodes).values([
+      { projectId: 1, kind: 'route', key: 'GET /old', firstSeenRunId: 90, lastSeenRunId: 90, lastSeenAt: daysAgo(1) },
+      { projectId: 1, kind: 'route', key: 'GET /floor', firstSeenRunId: 2, lastSeenRunId: 2, lastSeenAt: daysAgo(1) },
+      { projectId: 1, kind: 'route', key: 'GET /first', firstSeenRunId: 1, lastSeenRunId: 1, lastSeenAt: daysAgo(1) },
+    ]);
+
+    expect(await pruneStaleCanonicalNodes(db)).toBe(2);
+    const active = await db.select().from(schema.graphNodes).where(isNull(schema.graphNodes.prunedAt));
+    expect(active.map((n) => n.key)).toEqual(['GET /floor']);
+  });
+
   test('a pruned node reappearing keeps its first-seen run and clears pruned_at', async () => {
     await db.insert(schema.graphNodes).values({
       projectId: 1,
@@ -424,12 +445,34 @@ describe('rebuildProjectGraph reads the pages a test ran locators on', () => {
 });
 
 describe('last_seen never moves backwards', () => {
+  const reach = [{ testCaseId: 5, routes: [{ method: 'GET', normalizedUrl: '/x', status: 200 }], pages: [] }];
+  const run = (id: number, startedAt: number) => ({
+    id,
+    projectId: 1,
+    status: 'passed',
+    startTime: new Date(startedAt * 1000),
+  });
+
   test('an older run re-ingested does not lower last_seen_run_id', async () => {
-    const reach = [{ testCaseId: 5, routes: [{ method: 'GET', normalizedUrl: '/x', status: 200 }], pages: [] }];
+    await db.insert(schema.testRuns).values([run(5, 1_700_000_000), run(10, 1_700_003_600)]);
     await ingestRunGraph(db, 1, 10, reach);
     await ingestRunGraph(db, 1, 5, reach); // older run, must not win
     const [node] = await db.select().from(schema.graphNodes).where(eq(schema.graphNodes.key, 'GET /x'));
     expect(node!.lastSeenRunId).toBe(10);
+  });
+
+  test('an imported past run does not replace a later run, whatever its id', async () => {
+    await db.insert(schema.testRuns).values([run(10, 1_700_000_000), run(90, 1_670_000_000), run(91, 1_700_003_600)]);
+    await ingestRunGraph(db, 1, 10, reach);
+    await ingestRunGraph(db, 1, 90, reach);
+    const edge = () => db.select().from(schema.graphEdges).where(eq(schema.graphEdges.toKey, 'GET /x'));
+    const node = () => db.select().from(schema.graphNodes).where(eq(schema.graphNodes.key, 'GET /x'));
+    expect((await node())[0]!.lastSeenRunId).toBe(10);
+    expect((await edge())[0]!.lastSeenRunId).toBe(10);
+    // A run that started later does move it on.
+    await ingestRunGraph(db, 1, 91, reach);
+    expect((await node())[0]!.lastSeenRunId).toBe(91);
+    expect((await edge())[0]!.lastSeenRunId).toBe(91);
   });
 });
 

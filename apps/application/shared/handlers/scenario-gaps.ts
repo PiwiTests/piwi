@@ -1569,8 +1569,22 @@ function onDefaultBranch(defaultBranch: string) {
 export interface EvidenceWindow {
   /** The default branch's newest runs the Test Map may read, partial ones included. */
   runIds: number[];
-  /** The complete runs among the default branch's newest: the ones whose absence of a node says it vanished. */
+  /** The complete runs among the default branch's newest, latest start first: the ones whose absence of a node says it vanished. */
   completeRunIds: number[];
+}
+
+/** When each of `runIds` started, in milliseconds; a run no longer stored is left out. */
+async function loadRunStarts(db: DrizzleDB, runIds: (number | null)[]): Promise<Map<number, number>> {
+  const ids = [...new Set(runIds.filter((id): id is number => id != null))];
+  const starts = new Map<number, number>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = await db
+      .select({ id: testRuns.id, startTime: testRuns.startTime })
+      .from(testRuns)
+      .where(inArray(testRuns.id, ids.slice(i, i + 500)));
+    for (const r of rows) starts.set(r.id, r.startTime.getTime());
+  }
+  return starts;
 }
 
 /**
@@ -2440,14 +2454,23 @@ export async function computeScenarioGaps(
     probed: probedDependencies.has(dependencyKey),
   }));
 
-  // Node recency for orphan tests: a node seen since the oldest complete run of the
-  // window. With no complete run, nothing says a node vanished.
-  const windowStart = completeRunIds.length > 0 ? Math.min(...completeRunIds) : null;
+  // Node recency for orphan tests: a node whose last run started no earlier than
+  // the oldest complete run of the window (by start time: an imported past run is
+  // old whatever its id). With no complete run, nothing says a node vanished.
+  const windowStart = completeRunIds.at(-1) ?? null;
+  const runStarts =
+    windowStart == null
+      ? new Map<number, number>()
+      : await loadRunStarts(db, [windowStart, ...nodeRows.map((n) => n.lastSeenRunId)]);
+  const windowStartTime = windowStart == null ? undefined : runStarts.get(windowStart);
   const nodeSeenRecently = new Map<string, boolean>();
   for (const node of nodeRows) {
+    const seen = node.lastSeenRunId == null ? undefined : runStarts.get(node.lastSeenRunId);
     nodeSeenRecently.set(
       `${node.kind}\x00${node.key}`,
-      windowStart == null || (node.lastSeenRunId ?? -1) >= windowStart,
+      windowStart == null ||
+        windowStartTime == null ||
+        (seen != null && (seen > windowStartTime || (seen === windowStartTime && node.lastSeenRunId! >= windowStart))),
     );
   }
 
