@@ -6,11 +6,11 @@ lang: en-US
 
 # Test search
 
-A run's **Tests** tab and a project's **Tests** tab share one search box and one language: words that look in every
-text of a test, and qualifiers in the style of GitHub search that look in one field, such as `file:cart.spec.ts` or
-`describe:"Guest checkout"`. The box lists the qualifiers when it is empty and the values each one can take as you type,
-and the list marks what matched. `Ctrl` + `F` (`⌘` + `F` on macOS) jumps to the box; pressed again there, it opens the
-browser's own find.
+A run's **Tests** tab, a project's **Tests** tab and the [**Flaky** and **Quarantine**](/features/flaky-tests) views of its **Failures** tab
+share one search box and one language: words that look in every text of a test, and qualifiers in the style of GitHub
+search that look in one field, such as `file:cart.spec.ts` or `describe:"Guest checkout"`. The box lists the
+qualifiers when it is empty and the values each one can take as you type, and the list marks what matched. On the
+Tests tabs, `Ctrl` + `F` (`⌘` + `F` on macOS) jumps to the box; pressed again there, it opens the browser's own find.
 
 ## Words and phrases
 
@@ -20,19 +20,19 @@ term: `"guest checkout"`.
 
 ## Qualifiers
 
-| Qualifier | Also written | Matches | Tests tab |
+| Qualifier | Also written | Matches | Where |
 |---|---|---|---|
-| `file:` | `path:` | The spec file path | Run and project |
+| `file:` | `path:` | The spec file path | Run, project, Flaky and Quarantine |
 | `describe:` | `suite:` | A describe block | Run and project |
-| `title:` | `test:`, `name:` | The test title | Run and project |
-| `tag:` | | A tag, with or without its `@` | Run and project |
+| `title:` | `test:`, `name:` | The test title | Run, project, Flaky and Quarantine |
+| `tag:` | | A tag, with or without its `@` | Run, project, Flaky and Quarantine |
 | `browser:` | `project:` | The Playwright project the execution ran in | Run |
 | `error:` | | The error text | Run |
 | `lock:` | | A [lock](/reference/test-metadata#test-locks) the test declares | Run and project |
-| `owner:` | | The `piwi:owner` [annotation](/reference/test-metadata#ownership-metadata-piwi-annotations) | Run and project |
-| `priority:` | | The `piwi:priority` annotation | Run and project |
+| `owner:` | | The `piwi:owner` [annotation](/reference/test-metadata#ownership-metadata-piwi-annotations) | Run, project, Flaky and Quarantine |
+| `priority:` | | The `piwi:priority` annotation | Run, project and Flaky |
 | `feature:` | | The `piwi:feature` annotation | Run and project |
-| `id:` | | The test's [external ID](/reference/test-metadata#external-test-ids) | Run and project |
+| `id:` | | The test's [external ID](/reference/test-metadata#external-test-ids) | Run, project, Flaky and Quarantine |
 | `is:` | | `is:stuck`: a running test marked [Stuck?](/features/stuck-tests), while the run is live | Run |
 | `worker:` | | The [worker lane](/reference/test-metadata#worker-lanes) the execution ran on, from 1 in each shard; a result from a reporter that sends no lane matches none | Run |
 | `shard:` | | The shard the execution ran in, from 1 | Run |

@@ -8,6 +8,9 @@
  * experiment proved the fix after the quarantine.
  */
 import { buildTestRowBadges } from '~/utils/test-row-badges';
+import { QUARANTINE_SEARCH_FIELDS, collectTestSearchValues, type TestSearchSubject } from '#shared/test-search';
+import { searchTestRows } from '~/utils/test-list-search';
+import { bulkActionToast, runBulkAction } from '~/utils/bulk-action';
 
 const props = defineProps<{
   projectId: string | number;
@@ -107,10 +110,74 @@ async function quarantine(testCaseId: number, reason: string) {
   }
 }
 
+// ── Filters and bulk release ────────────────────────────────────────────────
+const search = useViewState('failures:quarantine-search', () => '');
+const readyOnly = useViewState('failures:quarantine-ready-only', () => false);
+
+function searchSubject(entry: QuarantineEntry): TestSearchSubject {
+  return {
+    title: entry.title,
+    filePath: entry.filePath,
+    tags: entry.tags,
+    owner: entry.owner,
+    externalId: entry.externalId,
+  };
+}
+const entries = computed(() => data.value?.entries ?? []);
+const searchValues = computed(() =>
+  collectTestSearchValues(entries.value.map(searchSubject), QUARANTINE_SEARCH_FIELDS),
+);
+const searched = computed(() =>
+  searchTestRows(
+    readyOnly.value ? entries.value.filter((e) => e.releaseProposed && !e.releaseDismissed) : entries.value,
+    search.value,
+    QUARANTINE_SEARCH_FIELDS,
+    searchSubject,
+  ),
+);
+const shownEntries = computed(() => searched.value.rows);
+
+const {
+  selectedCount,
+  selectedRows,
+  allSelected,
+  someSelected,
+  isSelected,
+  toggle: toggleSelected,
+  toggleAll,
+  clear: clearSelection,
+} = useRowSelection(
+  () => (canQuarantine.value ? shownEntries.value : []),
+  (entry) => entry.testCaseId,
+);
+const selectedTestCaseIds = computed(() => selectedRows.value.map((entry) => entry.testCaseId));
+const bulkBusy = ref(false);
+
+function deleteQuarantine(testCaseId: number) {
+  return $fetch(`/api/projects/${props.projectId}/quarantine/${testCaseId}`, { method: 'DELETE' });
+}
+
+async function releaseSelected() {
+  const ids = selectedTestCaseIds.value;
+  if (ids.length === 0) return;
+  bulkBusy.value = true;
+  try {
+    const { succeeded, failed } = await runBulkAction(ids, deleteQuarantine);
+    const n = succeeded.length;
+    toast.add(bulkActionToast(`${n} test${n === 1 ? '' : 's'} released`, n, failed.length));
+    if (n > 0) {
+      clearSelection();
+      await refresh();
+    }
+  } finally {
+    bulkBusy.value = false;
+  }
+}
+
 async function release(testCaseId: number) {
   busy.value = testCaseId;
   try {
-    await $fetch(`/api/projects/${props.projectId}/quarantine/${testCaseId}`, { method: 'DELETE' });
+    await deleteQuarantine(testCaseId);
     toast.add({ title: 'Released', color: 'success' });
     await refresh();
   } catch {
@@ -151,88 +218,158 @@ async function release(testCaseId: number) {
           text="Nothing quarantined. Tests you quarantine appear here with their progress back out."
         />
 
-        <div v-else class="rounded-lg border border-default overflow-hidden">
-          <TestRow
-            v-for="entry in data.entries"
-            :key="entry.id"
-            :href="`/test-cases/${entry.testCaseId}`"
-            :title="entry.title"
-            :display-title="entry.displayTitle"
-            :external-id="entry.externalId"
-            status="quarantined"
-            icon="i-lucide-shield-alert"
-            icon-class="text-amber-600 dark:text-amber-400"
-            :file-path="entry.filePath"
-            :badges="buildTestRowBadges({ tags: entry.tags, meta: { owner: entry.owner ?? undefined } })"
-            :project-key="projectId"
-            :project-name="projectName"
-          >
-            <template #metrics>
-              <UBadge
-                v-if="entry.releaseReason === 'verified-fix'"
-                color="success"
-                variant="soft"
+        <template v-else>
+          <FilterToolbar class="mb-3">
+            <template #start>
+              <UButton
                 size="xs"
-                :title="
-                  mounted
-                    ? `Flake Lab verified the fix ${formatRelativeTime(entry.verifiedFix!.verifiedAt)}`
-                    : undefined
-                "
-                data-testid="quarantine-verified-fix"
+                color="neutral"
+                :variant="readyOnly ? 'solid' : 'outline'"
+                :aria-pressed="readyOnly"
+                data-testid="quarantine-ready-only"
+                @click="readyOnly = !readyOnly"
               >
-                Verified fixed{{ entry.verifiedFix?.commit ? ` on ${entry.verifiedFix.commit.slice(0, 7)}` : '' }} —
-                ready
-              </UBadge>
-              <UBadge v-else-if="entry.releaseProposed" color="success" variant="soft" size="xs">
-                {{ entry.consecutivePasses }} green — ready
-              </UBadge>
-              <span v-else-if="entry.runsSinceQuarantine === 0" class="text-xs">not run yet</span>
-              <span v-else class="text-xs tabular-nums" title="Consecutive passes toward release">
-                {{ entry.consecutivePasses }} / {{ data.releaseAfterConsecutivePasses }}
-              </span>
-              <span class="tabular-nums" :title="`Quarantined ${formatAge(entry.ageMs)} ago`">
-                {{ formatAge(entry.ageMs) }}
-              </span>
-              <span
-                v-if="entry.releaseProposed && entry.releaseDismissed"
-                class="text-xs"
-                data-testid="quarantine-release-dismissed"
-              >
-                release dismissed
-              </span>
-              <QuarantineDismissButton
-                v-else-if="entry.releaseProposed && canQuarantine"
-                :project-id="projectId"
-                :test-case-id="entry.testCaseId"
-                proposal="release"
-                @dismissed="refresh()"
-              />
-              <CoverageLossPopover
-                v-if="canQuarantine"
-                :project-id="projectId"
-                :project-name="projectName"
-                :test-case-ids="[entry.testCaseId]"
-                action="release"
-                :active="coverageActive"
-              >
-                <UButton
-                  size="xs"
-                  :color="entry.releaseProposed && !entry.releaseDismissed ? 'primary' : 'neutral'"
-                  variant="soft"
-                  :loading="busy === entry.testCaseId"
-                  data-tour="quarantine-release"
-                  @click="release(entry.testCaseId)"
-                >
-                  Release
-                </UButton>
-              </CoverageLossPopover>
+                Ready to release
+              </UButton>
             </template>
+            <TestSearchInput
+              v-model="search"
+              :fields="QUARANTINE_SEARCH_FIELDS"
+              :values="searchValues"
+              :find-shortcut="false"
+              placeholder="Search, or filter with file:, tag:, owner:…"
+              label="Search quarantined tests"
+              class="w-full sm:w-72"
+              data-testid="quarantine-search"
+            />
+          </FilterToolbar>
 
-            <template v-if="entry.reason" #subline>
-              <p class="text-xs text-muted">{{ entry.reason }}</p>
-            </template>
-          </TestRow>
-        </div>
+          <BulkActionBar v-if="selectedCount > 0" class="mb-3" :count="selectedCount" @clear="clearSelection">
+            <CoverageLossPopover
+              :project-id="projectId"
+              :project-name="projectName"
+              :test-case-ids="selectedTestCaseIds"
+              action="release"
+              :active="coverageActive"
+            >
+              <UButton
+                size="xs"
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-shield-check"
+                :loading="bulkBusy"
+                data-testid="quarantine-bulk-release"
+                @click="releaseSelected"
+              >
+                Release {{ selectedCount }}
+              </UButton>
+            </CoverageLossPopover>
+          </BulkActionBar>
+
+          <p v-if="shownEntries.length === 0" class="text-sm text-muted py-4 text-center">
+            No quarantined test matches the filters.
+          </p>
+
+          <div v-else class="rounded-lg border border-default overflow-hidden">
+            <SelectableListHeader
+              :selectable="canQuarantine"
+              :checked="allSelected"
+              :indeterminate="someSelected"
+              :disabled="bulkBusy"
+              noun="quarantined tests"
+              :shown="shownEntries.length"
+              :total="data.entries.length"
+              unit="quarantined"
+              @toggle="toggleAll"
+            />
+            <TestRow
+              v-for="entry in shownEntries"
+              :key="entry.id"
+              :href="`/test-cases/${entry.testCaseId}`"
+              :title="entry.title"
+              :display-title="entry.displayTitle"
+              :external-id="entry.externalId"
+              status="quarantined"
+              icon="i-lucide-shield-alert"
+              icon-class="text-amber-600 dark:text-amber-400"
+              :file-path="entry.filePath"
+              :badges="buildTestRowBadges({ tags: entry.tags, meta: { owner: entry.owner ?? undefined } })"
+              :project-key="projectId"
+              :project-name="projectName"
+              :highlight="searched.highlights"
+              :selectable="canQuarantine"
+              :select-disabled-reason="bulkBusy ? 'Releasing the selected tests' : null"
+              :selected="isSelected(entry.testCaseId)"
+              @toggle="toggleSelected(entry.testCaseId)"
+            >
+              <template #metrics>
+                <UBadge
+                  v-if="entry.releaseReason === 'verified-fix'"
+                  color="success"
+                  variant="soft"
+                  size="xs"
+                  :title="
+                    mounted
+                      ? `Flake Lab verified the fix ${formatRelativeTime(entry.verifiedFix!.verifiedAt)}`
+                      : undefined
+                  "
+                  data-testid="quarantine-verified-fix"
+                >
+                  Verified fixed{{ entry.verifiedFix?.commit ? ` on ${entry.verifiedFix.commit.slice(0, 7)}` : '' }} —
+                  ready
+                </UBadge>
+                <UBadge v-else-if="entry.releaseProposed" color="success" variant="soft" size="xs">
+                  {{ entry.consecutivePasses }} green — ready
+                </UBadge>
+                <span v-else-if="entry.runsSinceQuarantine === 0" class="text-xs">not run yet</span>
+                <span v-else class="text-xs tabular-nums" title="Consecutive passes toward release">
+                  {{ entry.consecutivePasses }} / {{ data.releaseAfterConsecutivePasses }}
+                </span>
+                <span class="tabular-nums" :title="`Quarantined ${formatAge(entry.ageMs)} ago`">
+                  {{ formatAge(entry.ageMs) }}
+                </span>
+                <span
+                  v-if="entry.releaseProposed && entry.releaseDismissed"
+                  class="text-xs"
+                  data-testid="quarantine-release-dismissed"
+                >
+                  release dismissed
+                </span>
+                <QuarantineDismissButton
+                  v-else-if="entry.releaseProposed && canQuarantine"
+                  :project-id="projectId"
+                  :test-case-id="entry.testCaseId"
+                  proposal="release"
+                  @dismissed="refresh()"
+                />
+                <CoverageLossPopover
+                  v-if="canQuarantine"
+                  :project-id="projectId"
+                  :project-name="projectName"
+                  :test-case-ids="[entry.testCaseId]"
+                  action="release"
+                  :active="coverageActive"
+                >
+                  <UButton
+                    size="xs"
+                    :color="entry.releaseProposed && !entry.releaseDismissed ? 'primary' : 'neutral'"
+                    variant="soft"
+                    :loading="busy === entry.testCaseId"
+                    :disabled="bulkBusy"
+                    data-tour="quarantine-release"
+                    @click="release(entry.testCaseId)"
+                  >
+                    Release
+                  </UButton>
+                </CoverageLossPopover>
+              </template>
+
+              <template v-if="entry.reason" #subline>
+                <p class="text-xs text-muted">{{ entry.reason }}</p>
+              </template>
+            </TestRow>
+          </div>
+        </template>
       </template>
     </SectionCard>
 

@@ -367,23 +367,30 @@ export async function getProjectQuarantine(db: DrizzleDB, projectId: number, opt
   return { entries, debt, candidates, releaseAfterConsecutivePasses: RELEASE_AFTER_CONSECUTIVE_PASSES };
 }
 
-/** Whether a test is one of the project's quarantine candidates (`proposeQuarantineCandidates`). */
-async function isQuarantineCandidate(db: DrizzleDB, projectId: number, testCaseId: number): Promise<boolean> {
+/** The ids of the project's quarantine candidates (`proposeQuarantineCandidates`). */
+async function quarantineCandidateIds(db: DrizzleDB, projectId: number): Promise<Set<number>> {
   const candidates = await proposeQuarantineCandidates(db, projectId, await getQuarantinedCaseIds(db, projectId));
-  return candidates.some((candidate) => candidate.testCaseId === testCaseId);
+  return new Set(candidates.map((candidate) => candidate.testCaseId));
 }
 
 /**
  * Quarantine a test. Idempotent: quarantining an already-quarantined test
  * leaves the original entry (and its streak) alone rather than resetting it.
  * The entry is `proposed` when the caller says it applies Piwi's proposal and
- * the test is a candidate, `manual` otherwise.
+ * the test is a candidate, `manual` otherwise. A caller quarantining several
+ * tests passes the candidates it read once as `candidateIds`.
  */
 export async function addQuarantine(
   db: DrizzleDB,
   projectId: number,
   testCaseId: number,
-  options: { reason?: string | null; source?: string; createdBy?: number | null; actor?: HandbackActor } = {},
+  options: {
+    reason?: string | null;
+    source?: string;
+    createdBy?: number | null;
+    actor?: HandbackActor;
+    candidateIds?: ReadonlySet<number>;
+  } = {},
 ): Promise<{ created: boolean }> {
   const [testCase] = await db
     .select({ id: testCases.id, projectId: testCases.projectId })
@@ -406,8 +413,9 @@ export async function addQuarantine(
     .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(1);
 
-  const source =
-    options.source === 'proposed' && (await isQuarantineCandidate(db, projectId, testCaseId)) ? 'proposed' : 'manual';
+  const candidateIds =
+    options.source === 'proposed' ? (options.candidateIds ?? (await quarantineCandidateIds(db, projectId))) : null;
+  const source = candidateIds?.has(testCaseId) ? 'proposed' : 'manual';
   // A request running at the same time (a bulk quarantine of two clusters that share a test) may insert first: the
   // index of active quarantines keeps its row, and this call creates none.
   const inserted = await db
@@ -441,6 +449,74 @@ export async function addQuarantine(
   }
   dropProjectTestFilters(projectId);
   return { created: true };
+}
+
+/** One test of a bulk quarantine, as `POST /api/projects/:id/quarantine/bulk` takes it. */
+export interface QuarantineRequest {
+  testCaseId: number;
+  reason?: string | null;
+  source?: string;
+}
+
+/** The most tests one bulk quarantine takes. */
+export const MAX_BULK_QUARANTINE = 500;
+
+/**
+ * The tests of a bulk quarantine's body (`{ tests: [{ testCaseId, reason?, source? }] }`), or the message of the 400
+ * that refuses it. A reason is cut to 500 characters, as the single quarantine cuts it.
+ */
+export function readQuarantineRequests(body: unknown): QuarantineRequest[] | string {
+  const tests = (body as { tests?: unknown } | null)?.tests;
+  if (!Array.isArray(tests) || tests.length === 0) return 'tests must be a non-empty array';
+  if (tests.length > MAX_BULK_QUARANTINE) return `tests takes at most ${MAX_BULK_QUARANTINE} entries`;
+  const out: QuarantineRequest[] = [];
+  for (const test of tests as Array<{ testCaseId?: unknown; reason?: unknown; source?: unknown } | null>) {
+    const testCaseId = Number(test?.testCaseId);
+    if (!Number.isSafeInteger(testCaseId) || testCaseId <= 0) return 'each test needs a testCaseId';
+    out.push({
+      testCaseId,
+      reason: typeof test?.reason === 'string' ? test.reason.slice(0, 500) : null,
+      source: typeof test?.source === 'string' ? test.source : 'manual',
+    });
+  }
+  return out;
+}
+
+/**
+ * Quarantine several tests of a project, each as `addQuarantine` does, reading
+ * the project's candidates once for all of them. A test that is not in the
+ * project is reported, and the others are quarantined all the same.
+ */
+export async function quarantineTests(
+  db: DrizzleDB,
+  projectId: number,
+  tests: readonly QuarantineRequest[],
+  options: { createdBy?: number | null; actor?: HandbackActor } = {},
+) {
+  const candidateIds = tests.some((test) => test.source === 'proposed')
+    ? await quarantineCandidateIds(db, projectId)
+    : undefined;
+  const results: Array<{ testCaseId: number; created: boolean } | { testCaseId: number; error: 'not-found' }> = [];
+  for (const test of tests) {
+    try {
+      const { created } = await addQuarantine(db, projectId, test.testCaseId, {
+        reason: test.reason,
+        source: test.source,
+        createdBy: options.createdBy,
+        actor: options.actor,
+        candidateIds,
+      });
+      results.push({ testCaseId: test.testCaseId, created });
+    } catch (e) {
+      if (e instanceof Error && e.message === 'Test case not found in this project') {
+        results.push({ testCaseId: test.testCaseId, error: 'not-found' });
+      } else {
+        throw e;
+      }
+    }
+  }
+  const quarantined = results.filter((result) => 'created' in result && result.created).length;
+  return { quarantined, results };
 }
 
 /**
@@ -540,7 +616,7 @@ export async function dismissQuarantineProposal(
     if (!progress?.earned && !progress?.verifiedFix) return false;
   } else {
     if (active) return false;
-    if (!(await isQuarantineCandidate(db, projectId, testCaseId))) return false;
+    if (!(await quarantineCandidateIds(db, projectId)).has(testCaseId)) return false;
   }
   // A quarantine proposal is scoped to the newest run the candidates read, so one dismissed again after a newer such
   // run counts again.

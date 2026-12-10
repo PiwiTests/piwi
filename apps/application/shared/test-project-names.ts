@@ -112,6 +112,7 @@ export const PROJECT = {
   FLAKE_SUSPECTS: 'flake-suspects-test',
   FLAKE_VERIFIED: 'flake-verified-test',
   FLAKY_BOARD: 'flaky-board-test',
+  FLAKY_BULK: 'flaky-bulk-test',
   GATE_POLICY: 'gate-policy-test',
   GROUPS: 'groups-test',
   GZIP_MIME: 'gzip-mime-test',

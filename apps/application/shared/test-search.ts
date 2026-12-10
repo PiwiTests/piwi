@@ -141,6 +141,12 @@ export const CATALOG_SEARCH_FIELDS: readonly TestSearchField[] = [
   'id',
 ];
 
+/** The qualifiers of a project's Flaky list: tests without an execution's error, browser or run. */
+export const FLAKY_SEARCH_FIELDS: readonly TestSearchField[] = ['file', 'title', 'tag', 'owner', 'priority', 'id'];
+
+/** The qualifiers of a project's Quarantine list. */
+export const QUARANTINE_SEARCH_FIELDS: readonly TestSearchField[] = ['file', 'title', 'tag', 'owner', 'id'];
+
 /** The fields a free word or phrase is looked for in, when the list has them. */
 const FREE_TEXT_FIELDS: readonly TestSearchField[] = ['title', 'describe', 'file', 'error'];
 

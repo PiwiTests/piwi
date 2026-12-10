@@ -7,6 +7,7 @@ import type { SortingState } from '@tanstack/vue-table';
 import type { ProjectFailureCluster } from '~~/types/api';
 import { safeHttpUrl } from '#shared/utils/safe-url';
 import { projectRunScopeQuery, type ProjectRunScope } from '#shared/project-run-scope';
+import { bulkActionToast, runBulkAction } from '~/utils/bulk-action';
 
 const props = defineProps<{
   projectId: string | number;
@@ -78,56 +79,32 @@ const toast = useToast();
 // Setting a cluster's status needs `triage:write` on the project.
 const { can } = useAuth();
 const canTriage = computed(() => can('triage:write', props.projectId));
-const selectedIds = ref<Set<number>>(new Set());
 const rows = computed(() => clusters.value ?? []);
-const selectedCount = computed(() => selectedIds.value.size);
-const allSelected = computed(() => rows.value.length > 0 && rows.value.every((c) => selectedIds.value.has(c.id)));
-const someSelected = computed(() => selectedIds.value.size > 0 && !allSelected.value);
+const {
+  selectedIds,
+  selectedCount,
+  allSelected,
+  someSelected,
+  toggle: toggleRow,
+  toggleAll,
+  clear: clearSelection,
+} = useRowSelection(
+  () => rows.value,
+  (c) => c.id,
+);
 const bulkBusy = ref(false);
-
-function toggleRow(id: number) {
-  const next = new Set(selectedIds.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
-  selectedIds.value = next;
-}
-function toggleAll() {
-  selectedIds.value = allSelected.value ? new Set() : new Set(rows.value.map((c) => c.id));
-}
-function clearSelection() {
-  selectedIds.value = new Set();
-}
-// Drop selections that scroll out when the status filter changes.
-watch(clusters, () => {
-  const present = new Set(rows.value.map((c) => c.id));
-  const filtered = new Set([...selectedIds.value].filter((id) => present.has(id)));
-  if (filtered.size !== selectedIds.value.size) selectedIds.value = filtered;
-});
 
 async function setStatus(status: 'open' | 'resolved' | 'ignored') {
   const ids = [...selectedIds.value];
   if (ids.length === 0) return;
   bulkBusy.value = true;
-  let succeeded = 0;
-  let failed = 0;
   try {
-    for (const id of ids) {
-      try {
-        await $fetch(`/api/failure-clusters/${id}/status`, { method: 'PATCH', body: { status } });
-        succeeded++;
-      } catch {
-        failed++;
-      }
-    }
-    const label = `${succeeded} cluster${succeeded === 1 ? '' : 's'} set to ${status}`;
-    if (failed === 0) toast.add({ title: label, color: 'success' });
-    else
-      toast.add({
-        title: label,
-        description: `${failed} could not be updated.`,
-        color: succeeded > 0 ? 'warning' : 'error',
-      });
-    if (succeeded > 0) {
+    const { succeeded, failed } = await runBulkAction(ids, (id) =>
+      $fetch(`/api/failure-clusters/${id}/status`, { method: 'PATCH', body: { status } }),
+    );
+    const n = succeeded.length;
+    toast.add(bulkActionToast(`${n} cluster${n === 1 ? '' : 's'} set to ${status}`, n, failed.length));
+    if (n > 0) {
       clearSelection();
       await refresh();
     }
@@ -174,33 +151,26 @@ const columns = computed<TableColumn<ProjectFailureCluster>[]>(() => [
     </template>
 
     <!-- Bulk status bar — appears once clusters are selected. -->
-    <div
-      v-if="canTriage && selectedCount > 0"
-      class="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2"
-    >
-      <span class="text-sm font-medium" aria-live="polite"> {{ selectedCount }} selected </span>
-      <div class="flex flex-wrap items-center gap-2 ml-auto">
-        <UDropdownMenu
-          :items="[
-            { label: 'Open', onSelect: () => setStatus('open') },
-            { label: 'Resolved', onSelect: () => setStatus('resolved') },
-            { label: 'Ignored', onSelect: () => setStatus('ignored') },
-          ]"
+    <BulkActionBar v-if="canTriage && selectedCount > 0" class="mb-3" :count="selectedCount" @clear="clearSelection">
+      <UDropdownMenu
+        :items="[
+          { label: 'Open', onSelect: () => setStatus('open') },
+          { label: 'Resolved', onSelect: () => setStatus('resolved') },
+          { label: 'Ignored', onSelect: () => setStatus('ignored') },
+        ]"
+      >
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="soft"
+          icon="i-lucide-triangle-alert"
+          trailing-icon="i-lucide-chevron-down"
+          :loading="bulkBusy"
         >
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="soft"
-            icon="i-lucide-triangle-alert"
-            trailing-icon="i-lucide-chevron-down"
-            :loading="bulkBusy"
-          >
-            Set status…
-          </UButton>
-        </UDropdownMenu>
-        <UButton size="xs" color="neutral" variant="ghost" icon="i-lucide-x" @click="clearSelection">Clear</UButton>
-      </div>
-    </div>
+          Set status…
+        </UButton>
+      </UDropdownMenu>
+    </BulkActionBar>
 
     <!-- md+ : one row per cluster, sized to fit without a horizontal scroll -->
     <div class="hidden md:block">
@@ -212,14 +182,7 @@ const columns = computed<TableColumn<ProjectFailureCluster>[]>(() => [
         :ui="{ base: 'w-full', td: 'py-3 align-top', th: 'py-2 text-xs uppercase tracking-wide' }"
       >
         <template #select-header>
-          <input
-            type="checkbox"
-            class="size-4 cursor-pointer accent-primary focus-visible:ring-2 focus-visible:ring-primary rounded"
-            :checked="allSelected"
-            :indeterminate.prop="someSelected"
-            :aria-label="allSelected ? 'Deselect all clusters' : 'Select all clusters'"
-            @change="toggleAll"
-          />
+          <SelectAllCheckbox :checked="allSelected" :indeterminate="someSelected" noun="clusters" @toggle="toggleAll" />
         </template>
         <template #select-cell="{ row }">
           <input

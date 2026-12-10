@@ -317,6 +317,8 @@ import { validateExtractedFunction } from '#shared/test-function-extract-prompt'
 import { createTestFunctionSchema, updateTestFunctionSchema } from '#shared/test-function-schemas';
 import {
   addQuarantine,
+  quarantineTests,
+  readQuarantineRequests,
   dismissQuarantineProposal,
   getProjectQuarantine,
   releaseQuarantine,
@@ -3615,6 +3617,20 @@ const routes: RouteEntry[] = [
       const result = await addQuarantine(await getDemoDb(), +m[1]!, testCaseId, {
         reason: typeof b.reason === 'string' ? b.reason.slice(0, 500) : null,
         source: b.source,
+        createdBy: ctx?.actingUserId ?? undefined,
+      });
+      return { success: true, ...result };
+    },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/projects\/(\d+)\/quarantine\/bulk$/,
+    permission: 'quarantine:write',
+    handler: async (m, body, _q, ctx) => {
+      await assertDemoEntityScope(ctx, 'project', +m[1]!);
+      const tests = readQuarantineRequests(body);
+      if (typeof tests === 'string') throw demoHttpError(400, tests);
+      const result = await quarantineTests(await getDemoDb(), +m[1]!, tests, {
         createdBy: ctx?.actingUserId ?? undefined,
       });
       return { success: true, ...result };

@@ -68,9 +68,11 @@ const props = withDefaults(
     /** The tracker issue this execution's failure is tracked in, shown as a chip after the metrics. */
     issue?: KnownIssueRef | null;
     quarantined?: boolean;
-    /** Render a selection checkbox on a failing row and reflect `selected`. */
+    /** Render a selection checkbox and reflect `selected`. */
     selectable?: boolean;
     selected?: boolean;
+    /** Why the row's checkbox is shown disabled (its title); the row keeps its place among selectable rows. */
+    selectDisabledReason?: string | null;
     /**
      * Make the whole row a selector: a click anywhere (and the title) emits
      * `select` instead of navigating, and `active` reflects the chosen row. Used
@@ -127,6 +129,7 @@ const props = withDefaults(
     quarantined: false,
     selectable: false,
     selected: false,
+    selectDisabledReason: null,
     selectOnClick: false,
     active: false,
     liveStep: null,
@@ -261,8 +264,10 @@ const clusterLabel = computed(() =>
       <input
         v-if="selectable"
         type="checkbox"
-        class="size-4 shrink-0 mt-0.5 cursor-pointer accent-primary focus-visible:ring-2 focus-visible:ring-primary rounded"
+        class="size-4 shrink-0 mt-0.5 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 accent-primary focus-visible:ring-2 focus-visible:ring-primary rounded"
         :checked="selected"
+        :disabled="!!selectDisabledReason"
+        :title="selectDisabledReason ?? undefined"
         :aria-label="`Select ${title}`"
         @click.stop
         @change="emit('toggle')"
