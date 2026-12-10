@@ -181,6 +181,7 @@ export async function apiDemoImport(form: FormData): Promise<ImportRunResponse> 
       projectId: project.id,
       parsed,
       bytes: file,
+      readEntry: archive.readEntry,
       importHash,
       importGroup,
       source: importGroup ? 'trace files' : 'trace file',

@@ -71,8 +71,9 @@ again and the retry imports it in full.
 
 If you kept `test-results/` from a CI job rather than a blob report, upload the `trace.zip` files inside it. Each one
 rebuilds its execution from what the trace recorded: the test's title and describe blocks, its spec file and line, its
-timeout, browser and emulation settings, its start time and duration, its steps, its browser console, and — when the
-test failed — the error with its call log, so it clusters like any other failure. A caught action error
+timeout, browser and emulation settings, its start time and duration, its steps, its browser console, its annotations,
+what it wrote to stdout and stderr, the attachments it made (`testInfo.attach`), and — when the test failed — the error
+with its call log, so it clusters like any other failure. A caught action error
 (`click().catch(() => {})`) leaves it passed.
 
 **Traces you select together become one run.** A trace carries no notion of the run it belonged to, so Piwi treats the
@@ -155,8 +156,8 @@ instead of failing mid-upload.
 
 - **Sharded runs import separately.** A blob report that is one shard of a larger run becomes its own run in Piwi —
   shards are not merged. The import summary flags this when it detects one.
-- **Traces carry less than reports.** No annotations, no worker index, no `didnotrun` tests, no step subtitles or
-  params, and no screenshots or videos — a trace holds only itself.
+- **Traces carry less than reports.** No worker index, no `didnotrun` tests, no step subtitles or params, and no
+  screenshots or videos — a trace holds only itself.
 - **Administrators only.** Importing can create projects and back-dates history, so no project role grants it.
 - **One archive per request.** The page handles batching for you.
 

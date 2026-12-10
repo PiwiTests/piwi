@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test, expect } from 'vitest';
 import {
+  importedTraceCase,
   parseTraceArchive,
   parseTraceTitle,
   resolveSpecPath,
@@ -8,6 +11,7 @@ import {
 } from '../../server/utils/trace-import';
 import { openArchive, ArchiveError } from '../../server/utils/archive-reader';
 import { buildZip } from '../../server/utils/trace-zip';
+import { parseTraceTexts } from '../../server/utils/trace-events';
 import { buildTraceArchive, buildBlobReport } from '../utils/blob-report-fixture';
 
 /** The parser reads entries through an injected reader; on the server that is the ZIP. */
@@ -186,6 +190,55 @@ describe('parseTraceArchive', () => {
     // `log` is dropped, matching what the capture fixtures keep.
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ type: 'error', text: 'boom' });
+  });
+
+  test("keeps the test's output, annotations and attachment bodies", async () => {
+    const archive = readFileSync(join(__dirname, '../fixtures/trace-evidence-1.65.zip'));
+    const { entryNames, readEntry } = openArchive(archive);
+    const parsed = await parseTraceArchive(entryNames, readEntry);
+
+    expect(parsed.case.stdout).toContain('stdout: the test starts');
+    expect(parsed.case.stderr).toContain('stderr: a warning the test wrote');
+    // The error context is listed by the runner action and by its step: it is stored once.
+    expect(parsed.attachments.map((a) => a.name).sort()).toEqual(['error-context', 'form-state']);
+    const formState = parsed.attachments.find((a) => a.name === 'form-state')!;
+    expect(formState).toMatchObject({ contentType: 'text/plain' });
+    expect(entryNames).toContain(formState.entry);
+    expect(await readEntry(formState.entry)).not.toBeNull();
+  });
+
+  test("merges the annotations of the runner's context and of each action, each once", async () => {
+    const parsed = importedTraceCase(
+      parseTraceTexts([
+        [
+          {
+            type: 'context-options',
+            origin: 'testRunner',
+            wallTime: 1_700_000_000_000,
+            monotonicTime: 0,
+            annotations: [{ type: 'issue', description: 'https://example.test/1' }],
+          },
+          { type: 'context-options', origin: 'library', title: 'a.spec.ts:3 › works', wallTime: 1, monotonicTime: 0 },
+          { type: 'before', callId: 'c1', class: 'Test', method: 'test.step', startTime: 1, title: 'step' },
+          {
+            type: 'after',
+            callId: 'c1',
+            endTime: 2,
+            annotations: [
+              { type: 'issue', description: 'https://example.test/1' },
+              { type: 'slow', description: 'runtime' },
+              { description: 'no type' },
+            ],
+          },
+        ]
+          .map((event) => JSON.stringify(event))
+          .join('\n'),
+      ]),
+    );
+    expect(parsed.case.testAnnotations).toEqual([
+      { type: 'issue', description: 'https://example.test/1' },
+      { type: 'slow', description: 'runtime' },
+    ]);
   });
 
   test('refuses a trace with no test title', async () => {

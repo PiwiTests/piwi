@@ -67,6 +67,8 @@ export interface TraceAction {
    * `sha1` of a body the trace keeps (`attachments/<sha1>`).
    */
   attachments?: Array<{ name: string; contentType: string; sha1?: string }>;
+  /** The annotations the test held when a runner action ended (`test.info().annotations`), at most 50. */
+  annotations?: TraceAnnotation[];
   snapshotName?: string;
   beforeSnapshot?: string;
   afterSnapshot?: string;
@@ -173,6 +175,12 @@ export interface TraceFrameSnapshot {
  * `origin: 'library'` carries the browser context (name, viewport, locale) and
  * the display title `file:line › suite › … › test`.
  */
+/** A test annotation as the trace records it (`{ type, description? }`). */
+export interface TraceAnnotation {
+  type: string;
+  description?: string;
+}
+
 export interface TraceContextOptions {
   origin?: string;
   browserName?: string;
@@ -189,6 +197,8 @@ export interface TraceContextOptions {
   /** The attribute `getByTestId` reads. */
   testIdAttributeName?: string;
   options?: Record<string, unknown>;
+  /** The test's annotations when the runner's context opened, raw: read through `readTraceAnnotations`. */
+  annotations?: unknown;
 }
 
 /**
@@ -452,6 +462,18 @@ function readAttachments(value: unknown): TraceAction['attachments'] {
   return attachments.length ? attachments : undefined;
 }
 
+/** The annotations a trace event lists, at most 50, each a `type` and an optional `description`, cut to length. */
+export function readTraceAnnotations(value: unknown): TraceAnnotation[] {
+  if (!Array.isArray(value)) return [];
+  return value
+    .filter((item): item is { type: string; description?: unknown } => typeof item?.type === 'string')
+    .slice(0, 50)
+    .map((item) => ({
+      type: item.type.slice(0, 200),
+      ...(typeof item.description === 'string' ? { description: item.description.slice(0, 2000) } : {}),
+    }));
+}
+
 /** A thrown value that is no `Error` as Playwright serializes it (`{ s: 'boom' }`, `{ n: 42 }`), as text. */
 function thrownValueText(value: unknown): string {
   if (!value || typeof value !== 'object') return '';
@@ -552,6 +574,8 @@ function extractFromEvents(events: Record<string, unknown>[]): ParsedTraceData {
         if (result) action.result = result;
         const attachments = readAttachments(evt.attachments);
         if (attachments) action.attachments = attachments;
+        const annotations = readTraceAnnotations(evt.annotations);
+        if (annotations.length) action.annotations = annotations;
         // Same v8/v9 split as the `before` event: v9 omits the pointer and emits a
         // `frame-snapshot` with `phase: 'after'`, named `after@${callId}` above.
         const afterSnapshot =

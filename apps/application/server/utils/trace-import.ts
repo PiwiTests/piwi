@@ -16,6 +16,7 @@
 
 import {
   parseTraceTexts,
+  readTraceAnnotations,
   SHOWN_CONTEXT_OPTIONS,
   traceFileRank,
   type ParsedTraceData,
@@ -25,6 +26,7 @@ import type { ArchiveEntryReader } from './blob-report';
 import { consoleLogsFromTrace } from './import-evidence';
 import { collectStepMetrics } from '#shared/step-analysis';
 import { joinErrorMessages, appendErrorLocation } from '#shared/error-text';
+import { mergeAnnotations } from '#shared/status-classify';
 import type { RunCaseInput } from './persist-run-cases';
 
 /** Raised for an archive that is recognisably not an importable trace. */
@@ -43,6 +45,15 @@ export interface ParsedTraceImport {
    * matched against the paths the project already knows.
    */
   rawFilePath: string;
+  /** The attachments whose bodies the trace keeps, each once, by the archive entry that holds its body. */
+  attachments: ImportedTraceAttachment[];
+}
+
+/** An attachment of an imported trace: its name and type, and the archive entry of its body (`attachments/<sha1>`). */
+export interface ImportedTraceAttachment {
+  name: string;
+  contentType: string;
+  entry: string;
 }
 
 /** Does this archive look like a trace rather than a blob report? */
@@ -231,6 +242,15 @@ export function importedTraceCase(parsed: ParsedTraceData): ParsedTraceImport {
   const status = errorText ? (isTimeout(errorText) ? 'timedOut' : 'failed') : 'passed';
 
   const metrics = collectStepMetrics(stepsFromActions(parsed, wallTime, monotonicTime));
+  const annotations = mergeAnnotations(
+    { annotations: readTraceAnnotations(runnerContext?.annotations) },
+    { annotations: parsed.actions.flatMap((action) => action.annotations ?? []) },
+  );
+  const written = (stream: 'stdout' | 'stderr') =>
+    parsed.output
+      .filter((entry) => entry.stream === stream)
+      .map((entry) => entry.text)
+      .join('') || null;
 
   return {
     case: {
@@ -251,12 +271,32 @@ export function importedTraceCase(parsed: ParsedTraceData): ParsedTraceImport {
       consoleLogs: consoleLogsFromTrace(parsed, wallTime),
       startedAt: wallTime,
       browser: browserConfigFrom(libraryContext),
+      testAnnotations: annotations.length ? annotations : null,
+      stdout: written('stdout'),
+      stderr: written('stderr'),
     },
     startedAt: wallTime,
     duration,
     playwrightVersion: anchor.playwrightVersion ?? libraryContext?.playwrightVersion ?? null,
     rawFilePath: filePath,
+    attachments: traceAttachments(parsed),
   };
+}
+
+/** The attachments the trace's actions made whose bodies it keeps, each body once, in the order they were made. */
+function traceAttachments(parsed: ParsedTraceData): ImportedTraceAttachment[] {
+  const out: ImportedTraceAttachment[] = [];
+  const seen = new Set<string>();
+  for (const action of parsed.actions) {
+    for (const attachment of action.attachments ?? []) {
+      if (!attachment.sha1) continue;
+      const key = `${attachment.name}\x00${attachment.sha1}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ name: attachment.name, contentType: attachment.contentType, entry: `attachments/${attachment.sha1}` });
+    }
+  }
+  return out;
 }
 
 /** True when the failure is Playwright's own test-timeout message. */
