@@ -16,8 +16,9 @@ const {
 const loading = computed(() => status.value === 'idle' || status.value === 'pending');
 
 // The size on disk walks every stored file, minutes on a folder of millions: only its tile waits for it. The server
-// answers a measure of the last 5 minutes; Refresh asks for a fresh one, unless a measure is under way, which it
-// joins. After a cleanup the server measures afresh by itself, so the size counts what the cleanup left.
+// answers a measure of the last 5 minutes; Refresh asks for a fresh one once a measure has arrived, and otherwise joins
+// the measure under way or asks again for the one the server keeps. After a cleanup the server measures afresh by
+// itself, so the size counts what the cleanup left. Leaving the page aborts the request.
 let measureAfresh = false;
 const {
   data: sizeOnDisk,
@@ -25,10 +26,13 @@ const {
   status: sizeOnDiskStatus,
 } = useAsyncData(
   'storage-size-on-disk',
-  () => {
+  (_nuxtApp, { signal }) => {
     const fresh = measureAfresh;
     measureAfresh = false;
-    return $fetch<StorageSizeOnDisk>('/api/admin/storage/size-on-disk', fresh ? { query: { fresh: true } } : {});
+    return $fetch<StorageSizeOnDisk>('/api/admin/storage/size-on-disk', {
+      ...(fresh ? { query: { fresh: true } } : {}),
+      signal,
+    });
   },
   { lazy: true, server: false, dedupe: 'defer' },
 );
@@ -36,10 +40,16 @@ const measuring = computed(() => sizeOnDiskStatus.value === 'idle' || sizeOnDisk
 
 function refreshAll() {
   if (!measuring.value) {
-    measureAfresh = true;
+    measureAfresh = sizeOnDiskStatus.value === 'success';
     void refreshSizeOnDisk();
   }
   return refresh();
+}
+
+/** Measures the folder again after a cleanup, showing no size until then: the one before it counts deleted files. */
+function remeasureAfterCleanup() {
+  sizeOnDisk.value = undefined;
+  void refreshSizeOnDisk({ dedupe: 'cancel' });
 }
 
 // Storage-backend env vars, driven by the shared registry (single source of
@@ -94,7 +104,7 @@ async function handleCleanup() {
         (skipped.length ? ` Skipped ${skipped.join(' and ')}.` : ''),
       color: 'success',
     });
-    void refreshSizeOnDisk({ dedupe: 'cancel' });
+    remeasureAfterCleanup();
     await refresh();
   } catch (error: unknown) {
     const errorMessage =

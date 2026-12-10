@@ -7,14 +7,15 @@ defineRouteMeta({
     tags: ['Admin'],
     summary: 'Get the storage size on disk',
     description:
-      'Returns `storageSizeOnDisk`: the bytes under the local storage folder, measured file by file (null on S3), which exceed `totalBytes` of `GET /api/admin/storage` when untracked files linger, and `measuredAt`, when the measure ended (null on S3). The walk takes minutes on a folder of millions of files: requests that arrive during one wait for it, and its measure answers the requests of the next 5 minutes, unless a stored file was deleted since it began. `fresh=true` measures again instead of answering a measure already taken. Requires `storage:manage` (administrators only).',
+      'Returns `storageSizeOnDisk`: the bytes under the local storage folder, measured file by file (null on S3), which exceed `totalBytes` of `GET /api/admin/storage` when untracked files linger, and `measuredAt`, when the measure ended (null on S3). The walk takes minutes on a folder of millions of files: requests that arrive during one wait for it, and its measure answers the requests of the next 5 minutes, unless a stored file was deleted since it began. `fresh=true` sets aside a measure already taken: it measures again, or waits for the walk under way. Requires `storage:manage` (administrators only).',
     parameters: [
       {
         in: 'query',
         name: 'fresh',
         required: false,
         schema: { type: 'boolean' },
-        description: 'Walk the folder again instead of answering the measure of the last 5 minutes.',
+        description:
+          'Set aside the measure of the last 5 minutes: walk the folder again, or wait for the walk under way.',
       },
     ],
     'x-required-permission': 'storage:manage',

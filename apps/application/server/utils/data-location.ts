@@ -38,6 +38,9 @@ export interface SizeOnDisk {
 interface Walk {
   root: string;
   deletions: number;
+  stop: AbortController;
+  /** The walk begun in its place after a deletion: its measure answers this walk's requests. */
+  next: Walk | null;
   size: Promise<SizeOnDisk>;
 }
 
@@ -50,9 +53,10 @@ let measured: { root: string; deletions: number; size: SizeOnDisk; at: number } 
  * Bytes under the storage folder, measured on disk; null for a remote store (S3) or storage that cannot be opened.
  * The size can exceed the tracked total when untracked files linger. Walking every file takes minutes on a folder of
  * millions, so only `GET /api/admin/storage/size-on-disk` asks for it, and a measure answers the requests of the next
- * `SIZE_ON_DISK_MAX_AGE_MS` unless one asks for a `fresh` measure. A request waits for the walk under way. Neither a
- * measure nor a walk begun before a deletion answers a request made after it, so a measure asked after a cleanup
- * counts what the cleanup left.
+ * `SIZE_ON_DISK_MAX_AGE_MS` unless one asks for a `fresh` measure. A request, `fresh` or not, waits for the walk
+ * under way. Neither a measure nor a walk begun before a deletion answers a request made after it, so a measure asked
+ * after a cleanup counts what the cleanup left: such a walk stops, and its requests wait for the one begun in its
+ * place, so one walk at most runs at a time.
  */
 export async function getStorageSizeOnDisk(options: { fresh?: boolean } = {}): Promise<SizeOnDisk | null> {
   let root: string | null;
@@ -75,22 +79,29 @@ export async function getStorageSizeOnDisk(options: { fresh?: boolean } = {}): P
   }
 
   if (walk?.root !== root || walk.deletions !== deletions) {
-    const started: Walk = {
-      root,
-      deletions,
-      size: getDirectorySize(root).then((bytes) => {
-        const at = Date.now();
-        const size = { bytes, measuredAt: new Date(at).toISOString() };
-        if (!measured || measured.root !== root || measured.deletions <= deletions) {
-          measured = { root, deletions, size, at };
-        }
-        return size;
-      }),
-    };
-    void started.size.finally(() => {
-      if (walk === started) walk = null;
-    });
-    walk = started;
+    const previous = walk;
+    walk = startWalk(root, deletions);
+    if (previous) {
+      previous.next = walk;
+      previous.stop.abort();
+    }
   }
   return walk.size;
+}
+
+function startWalk(root: string, deletions: number): Walk {
+  const started: Walk = { root, deletions, stop: new AbortController(), next: null, size: null as never };
+  started.size = getDirectorySize(root, started.stop.signal).then((bytes) => {
+    if (started.next) return started.next.size;
+    const at = Date.now();
+    const size = { bytes, measuredAt: new Date(at).toISOString() };
+    if (!measured || measured.root !== root || measured.deletions <= deletions) {
+      measured = { root, deletions, size, at };
+    }
+    return size;
+  });
+  void started.size.finally(() => {
+    if (walk === started) walk = null;
+  });
+  return started;
 }

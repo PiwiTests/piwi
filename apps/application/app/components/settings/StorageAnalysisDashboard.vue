@@ -60,19 +60,19 @@ const onDiskValue = computed(() => {
  * when clearly above the tracked total, so rounding and the odd temp file stay
  * quiet.
  */
-const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
-const untrackedHint = computed(() => {
+const onDiskHint = computed(() => {
   if (props.measuring) return 'walking the storage folder';
-  if (props.sizeOnDisk == null) return 'measured on disk';
-  // The clock ticks every 30 s: a measure taken since its last tick reads as just now, never as a time to come.
-  const measured = props.measuredAt
-    ? `measured ${formatRelativeTime(props.measuredAt, Math.max(clock.value, Date.parse(props.measuredAt)))}`
-    : 'measured on disk';
+  if (props.sizeOnDisk === undefined) return "couldn't be measured: Refresh to retry";
+  if (props.sizeOnDisk === null) return 'not measured on remote storage';
   const untracked = props.sizeOnDisk - totalBytes.value;
-  if (untracked > 1024 * 1024 && untracked > totalBytes.value * 0.05) {
-    return `${formatBytes(untracked)} untracked · ${measured}`;
-  }
-  return measured;
+  if (untracked > 1024 * 1024 && untracked > totalBytes.value * 0.05) return `${formatBytes(untracked)} untracked`;
+  return props.measuredAt ? '' : 'measured on disk';
+});
+const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
+/** When the size shown was measured; the clock ticks every 30 s, so a measure since its last tick reads as just now. */
+const measuredLabel = computed(() => {
+  if (props.measuring || props.sizeOnDisk == null || !props.measuredAt) return null;
+  return `measured ${formatRelativeTime(props.measuredAt, Math.max(clock.value, Date.parse(props.measuredAt)))}`;
 });
 
 // By file kind (composition) ------------------------------------------------
@@ -190,7 +190,12 @@ const growthSubtitle = computed(() => {
           :value="formatBytes(largestProject?.bytes)"
           :hint="largestProject?.name ?? undefined"
         />
-        <StatTile label="On disk" :value="onDiskValue" :hint="untrackedHint" />
+        <StatTile label="On disk" :value="onDiskValue">
+          <template #hint>
+            {{ onDiskHint }}<template v-if="onDiskHint && measuredLabel"> · </template>
+            <span v-if="measuredLabel" :title="prettyDateFormat(measuredAt)">{{ measuredLabel }}</span>
+          </template>
+        </StatTile>
       </StatTileGrid>
     </SectionCard>
 

@@ -25,12 +25,17 @@ vi.mock('../../server/utils/auth', () => ({ requireAuth: async () => ({}) }));
 vi.mock('#shared/handlers/admin-storage', () => ({ getStorageAnalysis: async () => ({ trackedTotal: 7 }) }));
 vi.mock('#shared/handlers/admin', () => ({ getAdminStats: async () => ({ projects: 2 }) }));
 const walked = vi.hoisted(() => [] as string[]);
+const signals = vi.hoisted(() => [] as (AbortSignal | undefined)[]);
+/** While set, a walk waits for it before it reads the folder. */
+const hold = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
 vi.mock('../../server/utils/filesize', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../server/utils/filesize')>();
   return {
-    getDirectorySize: (path: string) => {
+    getDirectorySize: async (path: string, signal?: AbortSignal) => {
       walked.push(path);
-      return real.getDirectorySize(path);
+      signals.push(signal);
+      if (hold.gate) await hold.gate;
+      return real.getDirectorySize(path, signal);
     },
   };
 });
@@ -57,6 +62,8 @@ let folder: string;
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'piwi-data-location-'));
   walked.length = 0;
+  signals.length = 0;
+  hold.gate = null;
 });
 
 afterEach(() => {
@@ -129,23 +136,31 @@ describe('GET /api/admin/storage/size-on-disk', () => {
 
     writeFileSync(join(folder, 'third.html'), 'x'.repeat(10));
     const now = Date.now();
-    vi.spyOn(Date, 'now').mockReturnValue(now + 5 * 60 * 1000);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 5 * 60 * 1000 - 1000);
+    expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1240);
+    expect(walked).toHaveLength(2);
+
+    clock.mockReturnValue(now + 5 * 60 * 1000);
     expect((await sizeOnDiskRoute({})).storageSizeOnDisk).toBe(1250);
     expect(walked).toHaveLength(3);
   });
 
-  test('walks afresh for a request that follows a deletion, while a walk begun before it is under way', async () => {
+  test('stops a walk begun before a deletion, and answers its requests with the walk begun after it', async () => {
     writeFileSync(join(folder, 'report.html'), 'x'.repeat(1234));
     writeFileSync(join(folder, 'old.html'), 'x'.repeat(6));
     useLocalStorage();
+    let open!: () => void;
+    hold.gate = new Promise((resolve) => (open = resolve));
 
     const before = sizeOnDiskRoute({});
     await state.storage!.deleteFile('old.html');
-    const after = await sizeOnDiskRoute({});
-    await before;
+    const after = sizeOnDiskRoute({});
+    open();
 
-    expect(after.storageSizeOnDisk).toBe(1234);
+    expect((await after).storageSizeOnDisk).toBe(1234);
+    expect((await before).storageSizeOnDisk).toBe(1234);
     expect(walked).toHaveLength(2);
+    expect(signals.map((signal) => signal?.aborted)).toEqual([true, false]);
   });
 
   test('measures afresh after a deletion instead of answering the measure taken before it', async () => {

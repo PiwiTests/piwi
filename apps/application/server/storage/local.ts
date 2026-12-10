@@ -136,9 +136,13 @@ export class LocalStorageAdapter implements StorageAdapter {
 
   async deleteDirectory(path: string): Promise<void> {
     const fullPath = this.resolvePath(path);
-    if (existsSync(fullPath)) {
-      await rm(fullPath, { recursive: true, force: true });
+    try {
+      if (existsSync(fullPath)) {
+        await rm(fullPath, { recursive: true, force: true });
+      }
+    } finally {
+      // A removal that failed part way may still have deleted files.
+      deletions++;
     }
-    deletions++;
   }
 }

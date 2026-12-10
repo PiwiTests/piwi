@@ -8,7 +8,7 @@ defineRouteMeta({
     tags: ['Admin'],
     summary: 'Get admin statistics',
     description:
-      'Returns aggregate statistics about projects, test runs, test cases and files (their tracked size), and where the database and the storage live. It reads no file in the storage folder: `GET /api/admin/storage` measures its size on disk. Requires `storage:manage` (administrators only).',
+      'Returns aggregate statistics about projects, test runs, test cases and files (their tracked size), and where the database and the storage live. It reads no file in the storage folder: `GET /api/admin/storage/size-on-disk` measures its size on disk. Requires `storage:manage` (administrators only).',
     'x-required-permission': 'storage:manage',
   },
 });
