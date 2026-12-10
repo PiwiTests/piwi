@@ -146,6 +146,36 @@ describe('diffAttempts', () => {
     );
   });
 
+  test('a step that threw the error listed first names it without repeating its text', () => {
+    const message =
+      "\u001B[31mError:\u001B[39m expect(locator).toHaveCount(expected) failed\n\nLocator: getByRole('row')";
+    const failing: AttemptEvidence = {
+      error: `${message}\n    at tests/towns.spec.ts:6:3`,
+      steps: [{ title: 'Before Hooks', duration: 20_000, error: { message } }],
+    };
+    const passing = cleanPass({ steps: [{ title: 'Before Hooks', duration: 300 }] });
+    const diff = diffAttempts(failing, passing);
+    expect(diff.find((d) => d.kind === 'error')?.detail).toBe(failing.error);
+    expect(diff.find((d) => d.kind === 'step')).toEqual({
+      kind: 'step',
+      summary: 'Step “Before Hooks” threw the error above',
+      detail: null,
+      only: 'failing',
+      ref: { section: 'steps' },
+    });
+  });
+
+  test('a step whose error is not the error listed first keeps its own text', () => {
+    const failing: AttemptEvidence = {
+      error: 'Test timeout of 30000ms exceeded.',
+      steps: [{ title: 'Wait for event "download"', duration: 30_000, error: { message: 'Target page closed' } }],
+    };
+    const passing = cleanPass({ steps: [{ title: 'Wait for event "download"', duration: 400 }] });
+    const stepRow = diffAttempts(failing, passing).find((d) => d.kind === 'step');
+    expect(stepRow?.summary).toBe('Step “Wait for event "download"” errored on only the failing attempt');
+    expect(stepRow?.detail).toBe('Target page closed');
+  });
+
   test('a step run on both attempts with different params is reported', () => {
     const failing = cleanPass({
       steps: [

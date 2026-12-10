@@ -195,7 +195,8 @@ export function diffAttempts(failing: AttemptEvidence, passing: AttemptEvidence)
   // ── Error: present on the failing attempt, gone on the pass ────────────────
   const failError = failing.error?.trim() ? failing.error.trim() : null;
   const passError = passing.error?.trim() ? passing.error.trim() : null;
-  if (failError && failError !== passError) {
+  const failingErrorRow = failError && failError !== passError ? failError : null;
+  if (failingErrorRow) {
     diffs.push({
       kind: 'error',
       summary: errorHeadline(failing),
@@ -248,7 +249,7 @@ export function diffAttempts(failing: AttemptEvidence, passing: AttemptEvidence)
   }
 
   // ── Steps: a step that errored, or was much slower, on one attempt ─────────
-  for (const entry of stepDiffs(failing.steps ?? [], passing.steps ?? [])) {
+  for (const entry of stepDiffs(failing.steps ?? [], passing.steps ?? [], failingErrorRow)) {
     diffs.push(entry);
   }
 
@@ -395,7 +396,17 @@ function paramsDiffLines(failing: AttemptStep, passing: AttemptStep): string | n
   return changed.map((k) => `${k}: ${k in f ? f[k] : '∅'} → ${k in p ? p[k] : '∅'}`).join('\n');
 }
 
-function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptDiffEntry[] {
+/** Whether a step's error message is part of the error row's text: the same error, thrown inside the step. */
+function repeatsErrorRow(message: string | null | undefined, errorRow: string | null): boolean {
+  const text = message ? stripAnsi(message).trim() : '';
+  return text.length > 0 && errorRow != null && stripAnsi(errorRow).includes(text);
+}
+
+/**
+ * The steps that errored, ran much slower or ran with different params on one attempt. `errorRow` is the failing
+ * attempt's error when the diff lists it: a step that threw it names the step and leaves its text to that row.
+ */
+function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[], errorRow: string | null): AttemptDiffEntry[] {
   // Align on the label (title + subtitle), so newer Playwright's bare "Click"
   // titles do not collapse every action onto one key; params disambiguate two
   // steps that still share a label.
@@ -413,10 +424,13 @@ function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[]): AttemptD
     const twin = passByKey.get(stepMatchKey(s)) ?? passByLabel.get(label);
     const failed = Boolean(s.failed || s.error?.message);
     if (failed && !(twin && (twin.failed || twin.error?.message))) {
+      const repeated = repeatsErrorRow(s.error?.message, errorRow);
       out.push({
         kind: 'step',
-        summary: `Step “${label}” errored on only the failing attempt`,
-        detail: s.error?.message ?? null,
+        summary: repeated
+          ? `Step “${label}” threw the error above`
+          : `Step “${label}” errored on only the failing attempt`,
+        detail: repeated ? null : (s.error?.message ?? null),
         only: 'failing',
         ref: { section: 'steps' },
       });

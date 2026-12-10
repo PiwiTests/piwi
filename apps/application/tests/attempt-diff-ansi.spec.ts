@@ -3,8 +3,9 @@ import { waitForHydration } from './utils';
 import { PROJECT } from '#shared/test-project-names';
 
 /**
- * A test whose first attempt failed an assertion and whose retry passed, the error as Playwright prints it, ANSI
- * colors included: the Attempts tab renders those colors and never shows their escape codes.
+ * A test whose first attempt failed an assertion in its `beforeEach` hook and whose retry passed, the error as
+ * Playwright prints it, ANSI colors included: the Attempts tab renders those colors, never their escape codes, and
+ * shows the error's text once, in the error row, the hook's row naming it.
  */
 const ESC = '\u001B';
 const ANSI_ERROR = [
@@ -16,7 +17,9 @@ const ANSI_ERROR = [
   'Timeout:  20000ms',
 ].join('\n');
 
-test.describe('Attempts — an error with ANSI colors', () => {
+const HOOK_STEP = { title: 'Before Hooks', category: 'hook', startTime: 0 };
+
+test.describe('Attempts — an error with ANSI colors, thrown in a hook', () => {
   let retryPassId: number;
 
   test.beforeAll(async ({ request }) => {
@@ -45,9 +48,17 @@ test.describe('Attempts — an error with ANSI colors', () => {
             duration: 20_400,
             retries: 0,
             attempts: attempts.slice(0, 1),
-            error: ANSI_ERROR,
+            error: `${ANSI_ERROR}\n    at tests/towns.spec.ts:6:3`,
+            steps: [{ ...HOOK_STEP, duration: 20_100, error: { message: ANSI_ERROR } }],
           },
-          { ...lists, status: 'passed', duration: 900, retries: 1, attempts },
+          {
+            ...lists,
+            status: 'passed',
+            duration: 900,
+            retries: 1,
+            attempts,
+            steps: [{ ...HOOK_STEP, duration: 300 }],
+          },
         ]),
       },
     });
@@ -59,14 +70,20 @@ test.describe('Attempts — an error with ANSI colors', () => {
     )!.executionId;
   });
 
-  test('the error row renders the colors, not the escape codes', async ({ page }) => {
+  test('the error row renders the colors, not the escape codes, and the hook row does not repeat them', async ({
+    page,
+  }) => {
     await page.goto(`/test-run-cases/${retryPassId}`);
     await waitForHydration(page);
     await page.getByRole('tab', { name: /^Attempts/ }).click();
 
-    const row = page.locator('[data-shot="attempts-diff"] li').filter({ hasText: 'Timeout:  20000ms' });
-    await expect(row).toContainText('Expected: 1');
-    await expect(row).not.toContainText('[39m');
-    await expect(row.locator('span[style*="color"]').filter({ hasText: /^0$/ })).toBeVisible();
+    const rows = page.locator('[data-shot="attempts-diff"] li');
+    const errorRow = rows.filter({ hasText: 'Timeout:  20000ms' });
+    await expect(errorRow).toContainText('Expected: 1');
+    await expect(errorRow).not.toContainText('[39m');
+    await expect(errorRow.locator('span[style*="color"]').filter({ hasText: /^0$/ })).toBeVisible();
+
+    await expect(rows.filter({ hasText: 'Step “Before Hooks” threw the error above' })).toBeVisible();
+    await expect(errorRow).toHaveCount(1);
   });
 });

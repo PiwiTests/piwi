@@ -77,7 +77,8 @@ When a test passed on retry, the **Attempts** tab lists every attempt (status an
 - a **request**, keyed by route (`GET /api/cart/:id`), that failed (5xx or no response) on one attempt only, or took
   at least 1 s and twice as long on the failing one;
 - a **console** error, warning or page error on one attempt;
-- a **step** that errored, ran much slower, or ran with different **params** on one attempt;
+- a **step** that errored, ran much slower, or ran with different **params** on one attempt; a step that threw the
+  error listed first says so, without repeating its text;
 - a **page-state or URL** difference, including storage keys and cookies;
 - an **ARIA structural** difference at the landmark and heading level.
 
