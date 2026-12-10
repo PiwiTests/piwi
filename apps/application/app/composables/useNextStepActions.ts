@@ -125,6 +125,15 @@ export function useNextStepActions(handlers: NextStepActionHandlers) {
         await navigateTo({ path: `/test-runs/${runId}`, query: tab ? { tab } : {} });
         break;
       }
+      case 'open-url': {
+        const url = payload?.url;
+        if (typeof url !== 'string' || !/^https?:\/\//.test(url)) break;
+        // The desktop window opens nothing itself: the shell hands the page to the default browser.
+        const core = tauriCore();
+        if (core) await core.invoke('desktop_open_external', { url }).catch(() => {});
+        else window.open(url, '_blank', 'noopener');
+        break;
+      }
       case 'mark-resolved':
         await handlers.setClusterStatus('resolved');
         break;

@@ -62,6 +62,9 @@ import { isCapabilityHidden, isPassiveCapabilityDeclined } from './capabilities'
 import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { readStepsOf } from '../../server/utils/execution-steps';
 import { resolveRunBranch } from '../../server/utils/run-branch';
+import { normalizeGitUrl } from '../../server/utils/scm/git-url';
+import { commitUrl } from '#shared/scm-urls';
+import type { RunMetadata } from '../../server/utils/run-json-types';
 import type { LocatorHealingResult } from '#shared/locator-healing.types';
 import {
   patchApplies,
@@ -97,6 +100,23 @@ export interface ClusterPatchFacts {
   patchInCodeAtCheck: boolean;
   /** The diagnosis ran after the fix landed at `fixLandedAt`, so its own patch check read the code the fix left. */
   diagnosedAfterFix: boolean;
+}
+
+/**
+ * The page of a resolved cluster's fix commit on its repository's host, read from the run the fix landed in, or null
+ * when the cluster is open, has no fix commit, or its run names no known host.
+ */
+export async function clusterFixCommitUrl(
+  db: DrizzleDB,
+  cluster: { status: string | null; fixCommit: string | null; fixLandedRunId: number | null },
+): Promise<string | null> {
+  if (cluster.status !== 'resolved' || !cluster.fixCommit || cluster.fixLandedRunId == null) return null;
+  const [run] = await db
+    .select({ metadata: testRuns.metadata })
+    .from(testRuns)
+    .where(eq(testRuns.id, cluster.fixLandedRunId));
+  const remoteUrl = (run?.metadata as RunMetadata | null)?.scm?.remoteUrl ?? null;
+  return commitUrl(normalizeGitUrl(remoteUrl), cluster.fixCommit);
 }
 
 export async function getClusterPatchFacts(
@@ -685,6 +705,11 @@ export async function getFailureCluster(
     fixVerification: cluster.fixVerification ?? null,
     fixLandedRunId: cluster.fixLandedRunId ?? null,
     fixCommit: cluster.fixCommit ?? null,
+    fixCommitUrl: await clusterFixCommitUrl(db, {
+      status: cluster.status ?? 'open',
+      fixCommit: cluster.fixCommit ?? null,
+      fixLandedRunId: cluster.fixLandedRunId ?? null,
+    }),
     ticketDoneKey,
     ...healingFacts,
     diagnosisCompleted: patchFacts.diagnosisCompleted,

@@ -360,6 +360,38 @@ describe('computeNextStep — precedence between rows', () => {
     expect(step({ ...regressed, patchInCodeAtCheck: true }).kind).toBe('see-what-changed');
   });
 
+  test('a resolved cluster whose verified fix put the diagnosed patch in the code points at the fix commit', () => {
+    const held = {
+      diagnosisCompleted: true,
+      hasPatch: true,
+      patchAppliesCleanly: true,
+      patchValidationStatus: 'applies',
+      fixVerification: 'diagnosis-verified',
+      fixCommit: '0f1e2d3c4b5a6978',
+      clusterStatus: 'resolved',
+      patchCheckedAtFix: true,
+      patchAppliesAtCheck: false,
+      patchInCodeAtCheck: true,
+      clusterId: 3,
+    } as const;
+    const url = 'https://github.com/acme/shop/commit/0f1e2d3c4b5a6978';
+    const s = step({ ...held, fixCommitUrl: url });
+    expect(s.kind).toBe('see-fix');
+    expect(s.title).toBe('The fix held — the diagnosed patch landed in 0f1e2d3');
+    expect(s.why).toBe('A verified fix put the diagnosed patch in the code, and the failures stopped.');
+    expect(s.primary).toEqual({ label: 'Open the fix commit', action: 'open-url', payload: { url } });
+    expect(s.secondary.map((a) => a.action)).toEqual(['read-diagnosis', 'reopen']);
+    // A host Piwi cannot link: the diagnosis is what to read.
+    const unlinked = step(held);
+    expect(unlinked.kind).toBe('see-fix');
+    expect(unlinked.primary.action).toBe('read-diagnosis');
+    expect(unlinked.secondary.map((a) => a.action)).toEqual(['reopen']);
+    // Still open: marking it resolved comes first.
+    expect(step({ ...held, clusterStatus: 'open' }).kind).toBe('mark-resolved');
+    // A diagnosis made after the fix read the code the fix left: its own check decides.
+    expect(step({ ...held, diagnosedAfterFix: true }).kind).not.toBe('see-fix');
+  });
+
   test('a fix that stopped failing after a verified fix put the patch in the code follows the diagnosis', () => {
     const s = step({
       diagnosisCompleted: true,

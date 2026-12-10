@@ -24,6 +24,7 @@ export type NextStepKind =
   | 'replace-locator'
   | 'apply-patch'
   | 'follow-diagnosis'
+  | 'see-fix'
   | 'see-what-changed'
   | 'verify-flake-fix'
   | 'reproduce-flake'
@@ -74,6 +75,8 @@ export interface NextStepInput {
   fixVerification?: string | null;
   fixLandedRunId?: number | null;
   fixCommit?: string | null;
+  /** The fix commit's page on its repository's host, when the host is known. */
+  fixCommitUrl?: string | null;
   /** The cluster's known ticket is Done and the newest finished run no longer fails: its key. */
   ticketDoneKey?: string | null;
 
@@ -269,7 +272,7 @@ export function patchDecision(input: NextStepInput) {
     : staleAtFix
       ? 'its patch did not apply at the fix’s commit'
       : null;
-  return { fixUnconfirmed, patchStillToApply, regressedChecked, regressedInCode, shortfallAtFix };
+  return { fixUnconfirmed, patchStillToApply, regressedChecked, regressedInCode, inCodeAtCheck, shortfallAtFix };
 }
 
 function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
@@ -278,7 +281,8 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
   const withExecution = input.executionId != null ? { executionId: input.executionId } : undefined;
 
   const verified = input.fixVerification === 'diagnosis-verified' || input.fixVerification === 'stopped-failing';
-  const { fixUnconfirmed, patchStillToApply, regressedChecked, regressedInCode, shortfallAtFix } = patchDecision(input);
+  const { fixUnconfirmed, patchStillToApply, regressedChecked, regressedInCode, inCodeAtCheck, shortfallAtFix } =
+    patchDecision(input);
   const patchFirst = fixUnconfirmed && input.clusterStatus === 'open';
   const hasCleanPatch = input.diagnosisCompleted === true && patchStillToApply;
 
@@ -331,6 +335,30 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
       why: 'The ticket is Done and the latest run no longer fails, but the cluster is still marked open.',
       primary: { label: 'Mark resolved', action: 'mark-resolved', payload: withCluster },
       secondary: [{ label: 'Reopen if it comes back', action: 'reopen', payload: withCluster }],
+    };
+  }
+
+  // 2c — a resolved cluster whose verified fix put the diagnosed patch in the code: the fix commit is what to read.
+  if (
+    input.clusterStatus === 'resolved' &&
+    input.fixVerification === 'diagnosis-verified' &&
+    input.diagnosisCompleted === true &&
+    inCodeAtCheck
+  ) {
+    const commit = input.fixCommit?.trim() ? shortCommit(input.fixCommit.trim()) : null;
+    const readDiagnosis = { label: 'Read the diagnosis', action: 'read-diagnosis', payload: withCluster };
+    const url = input.fixCommitUrl?.trim() || null;
+    return {
+      kind: 'see-fix',
+      title: commit
+        ? `The fix held — the diagnosed patch landed in ${commit}`
+        : 'The fix held — the diagnosed patch landed',
+      why: 'A verified fix put the diagnosed patch in the code, and the failures stopped.',
+      primary: url ? { label: 'Open the fix commit', action: 'open-url', payload: { url } } : readDiagnosis,
+      secondary: [
+        ...(url ? [readDiagnosis] : []),
+        { label: 'Reopen if it comes back', action: 'reopen', payload: withCluster },
+      ],
     };
   }
 

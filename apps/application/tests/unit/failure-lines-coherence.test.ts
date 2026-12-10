@@ -32,6 +32,7 @@ import { DEMO_EXECUTIONS } from '#shared/demo/demo-refs.mjs';
  * - a test that did not run gives its reason, and its Next opens the failure that
  *   blocked it or the run, never reproduces or diagnoses;
  * - a Next from the diagnosis quotes it when Most likely shows something else;
+ * - a resolved cluster whose verified fix put the diagnosed patch in the code reads resolved and opens its fix;
  * - a cluster and its latest occurrence's execution lead with the same Most likely;
  * - no Next says nothing explains the failure beside a strong or medium Most likely;
  * - no Situation or State sentence says "unassigned";
@@ -328,9 +329,10 @@ async function pageBuilders(db: DrizzleDB, now: Date) {
 }
 
 /**
- * Every diagnosis-verified cluster again, open, with its diagnosed patch
- * recorded as still applying at the fix's commit, and its latest occurrence's
- * page: the fix is then unconfirmed and the patch leads.
+ * Every diagnosis-verified cluster again, with its latest occurrence's page, twice: resolved as having stopped failing
+ * with no fix identified, its verified fix's check kept, so Next follows the diagnosis and says the patch is in the
+ * code; then open, with its diagnosed patch recorded as still applying at the fix's commit, so the fix is unconfirmed
+ * and the patch leads.
  */
 async function buildVariants(builders: Awaited<ReturnType<typeof pageBuilders>>): Promise<PageLines[]> {
   const rows = (
@@ -346,6 +348,19 @@ async function buildVariants(builders: Awaited<ReturnType<typeof pageBuilders>>)
   const out: PageLines[] = [];
   for (const row of rows) {
     const clusterId = Number(row.id);
+    const verification = (value: string) =>
+      client.execute({
+        sql: `UPDATE failure_clusters SET fix_verification = ? WHERE id = ?`,
+        args: [value, clusterId],
+      });
+    await verification('stopped-failing');
+    const stopped = await builders.clusterPage(clusterId, true, `cluster #${clusterId}, stopped failing`);
+    out.push(stopped);
+    if (stopped.latestExecutionId != null) {
+      const id = stopped.latestExecutionId;
+      out.push(await builders.executionPage(id, true, `execution #${id}, stopped failing`));
+    }
+    await verification('diagnosis-verified');
     const atFix = { status: 'applies', inCode: false, runId: Number(row.runId), commit: String(row.fixCommit ?? '') };
     await client.execute({
       sql: `UPDATE failure_diagnoses SET details = json_set(details, '$.patchValidationAtFix', json(?))
@@ -397,8 +412,14 @@ const all = () => [...pages, ...variants];
 /** The execution page of a cluster page's latest occurrence, built under the same variant. */
 function latestOccurrencePage(cluster: PageLines): PageLines | undefined {
   const variantOf = variants.includes(cluster) ? variants : pages;
+  // A variant's pages share the words after the entity's name.
+  const variant = (label: string) => label.replace(/^\S+ #\d+/, '');
   return variantOf.find(
-    (p) => p.page === 'execution' && p.id === cluster.latestExecutionId && p.aiConfigured === cluster.aiConfigured,
+    (p) =>
+      p.page === 'execution' &&
+      p.id === cluster.latestExecutionId &&
+      p.aiConfigured === cluster.aiConfigured &&
+      variant(p.label) === variant(cluster.label),
   );
 }
 
@@ -473,6 +494,18 @@ function followDiagnosisReasonRule(): RuleResult {
     if (!p.next.why.includes(p.next.shortfall) || !p.sourceLine.endsWith(clause)) {
       result.violations.push(describePage(p));
     }
+  }
+  return result;
+}
+
+/** A resolved cluster whose verified fix put the diagnosed patch in the code reads resolved, and Next opens its fix. */
+function fixHeldRule(): RuleResult {
+  const result: RuleResult = { checked: [], violations: [] };
+  for (const p of all()) {
+    if (p.next?.kind !== 'see-fix') continue;
+    result.checked.push(p.label);
+    const stateResolved = p.page !== 'cluster' || p.state?.kind === 'resolved';
+    if (!stateResolved || p.next.primary.action !== 'open-url') result.violations.push(describePage(p));
   }
   return result;
 }
@@ -558,6 +591,10 @@ describe('failure page lines over the demo seed', () => {
     expect(followDiagnosisReasonRule().violations).toEqual([]);
   });
 
+  test('a resolved cluster whose fix held reads resolved and opens its fix commit', () => {
+    expect(fixHeldRule().violations).toEqual([]);
+  });
+
   test("a cluster and its latest occurrence's execution lead with the same Most likely", () => {
     expect(sameMostLikelyRule().violations).toEqual([]);
   });
@@ -592,15 +629,21 @@ describe('failure page lines over the demo seed', () => {
     expect(reached(retryPassRule)).toEqual(
       expect.arrayContaining([execution('darkModePassedOnRetry'), execution('discountPassedOnRetry')]),
     );
-    // The Pay timeout and cluster #1 lead with the quote story while Next applies the diagnosed patch; the login 500
-    // and cluster #3 with the server error while Next follows the diagnosis.
+    // The Pay timeout and cluster #1 lead with the quote story while Next applies the diagnosed patch; cluster #3,
+    // having stopped failing, with the server error while Next follows the diagnosis.
     expect(reached(diagnosisSourceRule)).toEqual(
-      expect.arrayContaining([execution('payTimeoutLatest'), 'cluster #1', execution('apiLogin500'), 'cluster #3']),
+      expect.arrayContaining([execution('payTimeoutLatest'), 'cluster #1', 'cluster #3, stopped failing']),
     );
-    // Cluster #3's verified fix put its patch in the code: the cluster page and the login 500 say so.
+    // Cluster #3's verified fix put its patch in the code: having stopped failing since, the cluster page and its
+    // latest occurrence follow the diagnosis and say so.
     expect(reached(followDiagnosisReasonRule)).toEqual(
-      expect.arrayContaining(['cluster #3', execution('apiLogin500')]),
+      expect.arrayContaining([
+        'cluster #3, stopped failing',
+        expect.stringMatching(/^execution #\d+, stopped failing$/),
+      ]),
     );
+    // Resolved with that fix, the login 500 and cluster #3 point at the fix commit.
+    expect(reached(fixHeldRule)).toEqual(expect.arrayContaining(['cluster #3', execution('apiLogin500')]));
     expect(reached(sameMostLikelyRule)).toEqual(expect.arrayContaining(['cluster #1', 'cluster #10']));
     // cartNewFailure leads with a strong clue; Next diagnoses with AI, or reproduces it
     // locally without a provider. Both fallback steps must meet a strong or
