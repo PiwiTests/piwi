@@ -7,6 +7,7 @@
  * from an imported blob report's step events.
  */
 import { stripAnsi } from './error-parse';
+import { withoutOnlyVisibleLinks } from './locator-chain';
 import {
   HIDDEN_VALUE,
   hideSecretsInError,
@@ -418,27 +419,35 @@ export function hideTypedStepTitle(title: string, category?: string | null): str
  * built-in category when available. The text a fill, a typing or an insert
  * typed into a field that may hold a secret is hidden from the title and the
  * params (`withoutTypedText`), and what may be a secret from the step's error
- * (`hideSecretsInError`).
+ * (`hideSecretsInError`). With `onlyVisible`, for a test whose context finds only visible elements, a call's locator
+ * reads as the test wrote it (`withoutOnlyVisibleLinks`); an assertion's already does.
  */
-export function flattenSteps(steps: any[], depth = 0): FlatStep[] {
+export function flattenSteps(steps: any[], depth = 0, onlyVisible = false): FlatStep[] {
   const result: FlatStep[] = [];
   for (const step of steps) {
+    const written = onlyVisible && step.category === 'pw:api';
+    const subtitle =
+      written && typeof step.subtitle === 'string' ? withoutOnlyVisibleLinks(step.subtitle) : step.subtitle;
+    const params =
+      written && typeof step.params?.locator === 'string'
+        ? { ...step.params, locator: withoutOnlyVisibleLinks(step.params.locator) }
+        : step.params;
     // The step's subtitle, and its locator as Playwright gave it, before the params are cut short.
-    const named = [step.subtitle, step.params?.locator].filter((v) => typeof v === 'string' && v).join(' ');
+    const named = [subtitle, params?.locator].filter((v) => typeof v === 'string' && v).join(' ');
     const typed = withoutTypedText(
       typeof step.title === 'string' ? step.title : '',
-      normalizeStepParams(step.params, step.category),
+      normalizeStepParams(params, step.category),
       named || null,
       step.category,
     );
     const flat: FlatStep = {
       title: hideStepTitleUrl(typed.title, step.category),
       duration: step.duration,
-      category: categorizeStep(step.title, step.category, step.params),
+      category: categorizeStep(step.title, step.category, params),
       depth,
     };
-    if (typeof step.subtitle === 'string' && step.subtitle.length > 0) {
-      flat.subtitle = maskTokenLike(hideStepTextSecrets(step.subtitle));
+    if (typeof subtitle === 'string' && subtitle.length > 0) {
+      flat.subtitle = maskTokenLike(hideStepTextSecrets(subtitle));
     }
     if (typed.params) flat.params = typed.params;
     if (step.error?.message) {
@@ -451,7 +460,7 @@ export function flattenSteps(steps: any[], depth = 0): FlatStep[] {
     if (location) flat.location = location;
     if (step.startTime) flat.startTime = step.startTime instanceof Date ? step.startTime.getTime() : step.startTime;
     result.push(flat);
-    if (step.steps?.length > 0) result.push(...flattenSteps(step.steps, depth + 1));
+    if (step.steps?.length > 0) result.push(...flattenSteps(step.steps, depth + 1, onlyVisible));
   }
   return result;
 }
@@ -541,14 +550,16 @@ export interface StepMetrics {
  * caught are marked `recovered`. With the test's `pauses` (its stops at Piwi's
  * pause bar), every figure reads each step's duration less the time the test
  * stood stopped while it ran (`unpausedDuration`); the flat steps keep their
- * measured durations, and a step that never finished keeps Playwright's `-1`.
+ * measured durations, and a step that never finished keeps Playwright's `-1`. With `onlyVisible`, the test's context
+ * found only visible elements (`flattenSteps`).
  */
 export function collectStepMetrics(
   steps: any[],
   errors?: readonly TestErrorLike[] | null,
   pauses: readonly PauseSpan[] = [],
+  onlyVisible = false,
 ): StepMetrics {
-  const flatSteps = flattenSteps(steps);
+  const flatSteps = flattenSteps(steps, 0, onlyVisible);
   if (errors) markRecoveredSteps(flatSteps, errors);
   const own = (s: { startTime?: unknown; duration: number }) =>
     pauses.length > 0 && s.duration > 0 ? unpausedDuration(s, pauses) : s.duration;

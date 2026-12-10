@@ -216,6 +216,7 @@ import {
   browserLinesInWorker,
   serverCoverageInWorker,
 } from '../collect/coverage-settings.js';
+import { projectFindsOnlyVisible } from '../collect/only-visible.js';
 import type { LineRange } from '@piwitests/core/coverage';
 import { isDueForAriaSample } from '../support/aria-sampling.js';
 import { configDirFromConfig, relativeTestPath } from '../support/test-paths.js';
@@ -3244,6 +3245,17 @@ function thrownText(error: unknown): string {
  * capture and attach console/network listeners. Idempotent — safe to call on a
  * page already reached through another path (browser patch, `page` fixture).
  */
+/** Whether the page's context finds only visible elements (`locateOnlyVisible`), read from Playwright's client. */
+function findsOnlyVisible(page: Page): boolean {
+  try {
+    return (
+      (page.context() as unknown as { _options?: { locateOnlyVisible?: unknown } })._options?.locateOnlyVisible === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 function instrumentPage(page: Page): void {
   if (!page || INSTRUMENTED_PAGES.has(page)) return;
   INSTRUMENTED_PAGES.add(page);
@@ -3900,6 +3912,16 @@ async function flushSink(sink: CaptureSink, testInfo: TestInfo): Promise<void> {
     await testInfo.attach(ATTACHMENT_NAMES.pauses, {
       contentType: 'application/json',
       body: Buffer.from(JSON.stringify(sink.stops.map((stop) => ({ ...stop, title: shownTitle(stop.title) })))),
+    });
+  }
+
+  // Whether the page's context finds only visible elements (Playwright 1.66+), when the project's `use` does not say
+  // so: the reporter reads the test's calls without the `visible()` Playwright adds to their locators.
+  const onlyVisible = page ? findsOnlyVisible(page) : null;
+  if (onlyVisible !== null && onlyVisible !== projectFindsOnlyVisible(testInfo.project?.use)) {
+    await testInfo.attach(ATTACHMENT_NAMES.contextOptions, {
+      contentType: 'application/json',
+      body: Buffer.from(JSON.stringify({ locateOnlyVisible: onlyVisible })),
     });
   }
 

@@ -457,6 +457,31 @@ describe('flattenSteps and categorizeStep', () => {
     ]);
   });
 
+  test("with onlyVisible, a call's locator reads as the test wrote it and an assertion's stays as Playwright gave it", () => {
+    const steps = [
+      {
+        title: 'Click',
+        category: 'pw:api',
+        duration: 2,
+        subtitle: "getByRole('listitem').visible().nth(1)",
+        params: { locator: "getByRole('listitem').visible().nth(1)" },
+      },
+      {
+        title: 'Expect "toHaveCount"',
+        category: 'expect',
+        duration: 1,
+        subtitle: "getByRole('listitem').visible()",
+        params: { locator: "getByRole('listitem').visible()" },
+      },
+    ];
+    const written = flattenSteps(steps, 0, true);
+    expect(written.map((s) => [s.subtitle, s.params?.locator])).toEqual([
+      ["getByRole('listitem').nth(1)", "getByRole('listitem').nth(1)"],
+      ["getByRole('listitem').visible()", "getByRole('listitem').visible()"],
+    ]);
+    expect(flattenSteps(steps)[0]!.subtitle).toBe("getByRole('listitem').visible().nth(1)");
+  });
+
   test('a test.step is a group whatever its title, an API request is api, an attachment is attach', () => {
     expect(categorizeStep('Fill contact details', 'test.step')).toBe('test.step');
     expect(categorizeStep('POST', 'pw:api', { url: '/api/seed', method: 'POST' })).toBe('api');

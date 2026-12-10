@@ -1114,7 +1114,10 @@ src/
                 the editor, as the `pause` step events the dashboard draws and
                 the step statistics leave out), run-errors (what the run keeps
                 of an error outside any test, from `onError`), test-output
-                (what it keeps of what an attempt wrote to stdout and stderr)
+                (what it keeps of what an attempt wrote to stdout and stderr),
+                only-visible (whether a test's context found only visible
+                elements, `piwi-context-options` or the project's `use`: its
+                calls' locators are stored without the `visible()` Playwright adds)
     manifest/   collect (the committed manifest, `/__piwi/manifest` per base URL or origin),
                 run-manifests (the instrumented origins the run reached beyond its base URLs,
                 fetched as each is first seen, uploaded once the run is submitted)

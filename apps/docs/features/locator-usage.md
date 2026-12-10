@@ -10,6 +10,8 @@ Before you change an element — rename a label, remove a `data-testid`, replace
 
 Playwright reports the full locator chain on every locator step: `getByRole('form', { name: 'Shipping' }).getByLabel('Country')`, not only the last call. Piwi already stores those steps for every execution, passing ones included, so it indexes each chain with the action that used it (`Select option`, `Expect toHaveValue`, …) and the call site (`file:line:col`, often a page-object method). Nothing extra is captured while tests run: the index works with the reporter alone, and with [locator healing](./locator-healing) turned off.
 
+With `locateOnlyVisible` (Playwright 1.66 and later), Playwright reports each action's chain with `visible()` added before every `first()`, `last()` and `nth()` and at its end. Piwi stores the chain as the test wrote it, without them, for a project whose `use` turns the option on, and with the [capture fixtures](../guide/capture-fixtures) for a file or a context that does. A `visible()` the test wrote in one of those places reads the same, so it goes too. A run [imported from a blob report](../guide/importing-runs) keeps the chains as Playwright reported them.
+
 ## The Locators tab
 
 An execution's evidence card has a **Locators** tab listing every locator the test used, in order, with the action and the call site. The count beside each one is how many tests in the project use the same chain. A test case's page shows the same list for its latest execution.

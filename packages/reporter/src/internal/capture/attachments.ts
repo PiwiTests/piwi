@@ -29,6 +29,7 @@ export const ATTACHMENT_NAMES = {
   resources: 'piwi-resources',
   pauses: 'piwi-pauses',
   environment: 'piwi-environment',
+  contextOptions: 'piwi-context-options',
 } as const;
 
 /** Set of every internal attachment name — used to skip them when collecting user attachments. */
