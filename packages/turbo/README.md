@@ -245,10 +245,10 @@ withOptimizations(config, {
 - **`fastStackTraces`**: Playwright captures a stack of 50 frames for every API call, and source-map-support looks up a
   source map for each frame. The frames of Node and of `node_modules`, which have none, are formatted without the
   lookup; stack traces read the same. With another experimental hook on, which puts Playwright's server classes within
-  reach, the server's race of every evaluation in a page against its context's destruction captures no stack: it formats
-  one through source-map-support in case it must clone that error, but the client gives a failed call the test's own
-  frames, so the test's errors read the same, and a trace records the server's error without Playwright's internal
-  frames. The errors Playwright prepares in case a call times out, two for every call and a third for a call with a
+  reach, the server's race of every evaluation in a page against its context's destruction captures no stack:
+  Playwright captures one in case it must clone that error (1.64 and 1.65 also format it through source-map-support),
+  but the client gives a failed call the test's own frames, so the test's errors read the same, and a trace records the
+  server's error without Playwright's internal frames. The errors Playwright prepares in case a call times out, two for every call and a third for a call with a
   timeout, capture no stack either, and on Chromium the one it prepares with every command, in case the command fails,
   captures one frame: in a trace and in Playwright's debug log these errors keep their message and lose the rest of
   Playwright's internal frames. Neither showed outside the 5% that a call making one command varies by from
@@ -310,7 +310,7 @@ The hooks wrap Playwright's server inside each test worker: the server `Page.pro
 first page the frame class, its selectors, the handle and element handle classes, the page's handling of a file
 chooser, Chromium's CDP session and the trace recorder, from the first document the execution context class, and the
 worker's `Error.prepareStackTrace`. They refuse to run, with an error that names the reason, on a `playwright-core`
-version they were not tested with (`TESTED_VERSIONS`, currently 1.64.1 and 1.65.1), on an internal with another shape, or when the
+version they were not tested with (`TESTED_VERSIONS`, currently 1.64.1, 1.65.1 and 1.66.0), on an internal with another shape, or when the
 browser runs outside the worker: a shape found at a test's first action ends that action with the error. `PIWI_TURBO_ALLOW_UNTESTED=1` runs them on another version, at your own risk. What each lever was
 measured to save is in the
 [decision record](https://github.com/PiwiTests/piwi/blob/main/adr/turbo.md).

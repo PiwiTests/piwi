@@ -848,8 +848,8 @@ function hookEarlyInjection(proto: ServerPage): void {
 
 /**
  * fastStackTraces, with other hooks on: every evaluation in a page races its context's destruction, and the race
- * captures and formats a stack of the server's frames as it starts, in case it must clone the destruction's error with
- * it. The client gives a failed call the test's own frames, so the test's error reads the same without it; a trace
+ * captures a stack of the server's frames as it starts (Playwright 1.64 and 1.65 format it there too), in case it must
+ * clone the destruction's error with it. The client gives a failed call the test's own frames, so the test's error reads the same without it; a trace
  * records the server's error with no internal frames. The race captures no stack instead.
  */
 /** Whether Playwright shows its internal stack frames in the errors it gives (`PWDEBUGIMPL`, its own tests). */
@@ -885,7 +885,8 @@ function hookContextRace(context: ServerPage): void {
   const scope = context?._contextDestroyedScope;
   const scopeRace = scope && Object.getPrototypeOf(scope)._race;
   const scopeSource = String(scopeRace);
-  const capture = scopeSource.indexOf('new Error().stack');
+  // 1.64 and 1.65 format the stack at once (`new Error().stack`), 1.66 keeps the error and formats it when it clones it.
+  const capture = scopeSource.indexOf('new Error()');
   if (
     typeof race !== 'function' ||
     !String(race).includes('this._contextDestroyedScope.race(promise)') ||
