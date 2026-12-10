@@ -382,7 +382,9 @@ take there. A mouse move is answered at the browser's next frame, 16.7 ms, which
   reads the requests still pending from Chromium's own events instead. The other 246 tests of the suite passed
   unchanged. The update to 1.66.0 changed the race against a destroyed context, which keeps its error and formats the
   stack only when it clones it: `fastStackTraces` found no `new Error().stack` there, and 90 of the suite's 263 tests
-  failed on its shape check. The check reads the error's creation instead; the suite then passed whole.
+  failed on its shape check. The check reads the error's creation instead. The recorder kept both lines the shape
+  check of `fastTraces`' script bodies part reads, so that check passed while the call it overrides went unmade; the
+  part was removed, as the bullet on it below plans, and its two tests with it.
 - **Context reuse widens what a test can leak to the next one.** The isolation pairs cover storage of every kind,
   Cache Storage a page or a service worker writes after the test, permissions, headers, offline mode, HTTP
   credentials, routes, init scripts, bindings, CDP sessions and what they emulate, the clock, the viewport, media,

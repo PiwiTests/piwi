@@ -11,8 +11,7 @@
 //                     for the same context options
 //   early injection   creates Playwright's injected script and utility script in the utility world of a tab's new
 //                     document as soon as its context exists, while the document loads, instead of at its first call
-//   fast traces       a trace that leaves out script bodies does not request them from the browser, and on Chromium
-//                     a traced call returns while its DOM snapshots are taken
+//   fast traces       on Chromium, a traced call returns while its DOM snapshots are taken
 //   skip stability wait  pointer actions stop waiting for the element to keep still for two animation frames; the
 //                     visible, enabled and hit-target checks stay
 //   fast stack traces the worker's stack traces format the frames of Node and of node_modules without looking up a
@@ -92,7 +91,6 @@ export const state = {
     keptCaches: 0,
     lightPageResets: 0,
     earlyInjections: 0,
-    skippedScriptBodies: 0,
     deferredSnapshots: 0,
     lightRaces: 0,
     lightTimeouts: 0,
@@ -846,12 +844,6 @@ function hookEarlyInjection(proto: ServerPage): void {
   };
 }
 
-/**
- * fastStackTraces, with other hooks on: every evaluation in a page races its context's destruction, and the race
- * captures a stack of the server's frames as it starts (Playwright 1.64 and 1.65 format it there too), in case it must
- * clone the destruction's error with it. The client gives a failed call the test's own frames, so the test's error reads the same without it; a trace
- * records the server's error with no internal frames. The race captures no stack instead.
- */
 /** Whether Playwright shows its internal stack frames in the errors it gives (`PWDEBUGIMPL`, its own tests). */
 export function internalFramesShown(): boolean {
   const utils = playwrightCore().load('playwright-core/lib/coreBundle').utils as
@@ -862,6 +854,13 @@ export function internalFramesShown(): boolean {
   return utils.showInternalStackFrames() || utils.isUnderTest();
 }
 
+/**
+ * fastStackTraces, with other hooks on: every evaluation in a page races its context's destruction, and the race
+ * captures a stack of the server's frames as it starts (Playwright 1.64 and 1.65 format it there too), in case it must
+ * clone the destruction's error with it. The client gives a failed call the test's own frames, so the test's error
+ * reads the same without it; a trace records the server's error with no internal frames. The race captures no stack
+ * instead.
+ */
 function hookContextRaces(proto: ServerPage): void {
   const contextCreated = proto.contextCreated as ((world: string, context: ServerPage) => void) | undefined;
   if (typeof contextCreated !== 'function') throw new IncompatibleError("Playwright's frame has no contextCreated()");
@@ -885,7 +884,7 @@ function hookContextRace(context: ServerPage): void {
   const scope = context?._contextDestroyedScope;
   const scopeRace = scope && Object.getPrototypeOf(scope)._race;
   const scopeSource = String(scopeRace);
-  // 1.64 and 1.65 format the stack at once (`new Error().stack`), 1.66 keeps the error and formats it when it clones it.
+  // 1.64 and 1.65 format the stack at once (`new Error().stack`), 1.66 keeps the error and formats it as it clones it.
   const capture = scopeSource.indexOf('new Error()');
   if (
     typeof race !== 'function' ||
@@ -978,43 +977,9 @@ function hookCallRunner(proto: ServerPage): void {
   state.runHooked = true;
 }
 
-const NO_BODY = Buffer.alloc(0);
-
-/**
- * fastTraces: Playwright's trace recorder requests the body of every response, then leaves out those of scripts unless
- * the trace is live. A script's body is not requested. The override covers the recorder's own request alone, so
- * `response.body()` still reads the body.
- */
+/** fastTraces: wraps the DOM snapshots of the trace of a server page's context (`hookSnapshots`). */
 function hookTracer(page: ServerPage): void {
   hookSnapshots(page.browserContext?.tracing);
-  const tracer = page.browserContext?.tracing?._harTracer;
-  const proto = tracer && Object.getPrototypeOf(tracer);
-  const finished = proto?._onRequestFinished as ((request: ServerPage, response: ServerPage) => unknown) | undefined;
-  const source = String(finished);
-  const bodyRequest = source.indexOf('response2.internalBody()');
-  if (
-    typeof finished !== 'function' ||
-    bodyRequest < 0 ||
-    !source.includes('this._options.omitScripts && request2.resourceType() === "script"')
-  ) {
-    throw new IncompatibleError(
-      "Playwright's trace recorder no longer requests script bodies and then leaves them out",
-    );
-  }
-  // Up to its body request the handler runs without awaiting, so the override is in place for that request only.
-  if (source.slice(0, bodyRequest).includes('await '))
-    throw new IncompatibleError("Playwright's trace recorder awaits before it requests a response body");
-  proto._onRequestFinished = function (this: ServerPage, request: ServerPage, response: ServerPage) {
-    if (!state.fastTraces || !response || !this._options?.omitScripts || request.resourceType() !== 'script')
-      return finished.call(this, request, response);
-    state.counters.skippedScriptBodies++;
-    response.internalBody = () => Promise.resolve(NO_BODY);
-    try {
-      return finished.call(this, request, response);
-    } finally {
-      delete response.internalBody;
-    }
-  };
   state.tracerHooked = true;
 }
 

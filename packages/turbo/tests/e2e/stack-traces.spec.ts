@@ -42,8 +42,10 @@ test('keeps the location of a failed assertion in the test file', () => {
   expect(error?.stack).toContain(`stack-traces.spec.ts:${line}:`);
 });
 
+/** playwright-core as the hooks reach it: through the installed @playwright/test and its playwright. */
+const core = createRequire(createRequire(require.resolve('@playwright/test')).resolve('playwright/package.json'));
 const { LongStandingScope } = (
-  createRequire(__filename)('playwright-core/lib/coreBundle') as {
+  core('playwright-core/lib/coreBundle') as {
     iso: { LongStandingScope: { prototype: { _race: (...args: unknown[]) => unknown } } };
   }
 ).iso;

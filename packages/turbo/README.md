@@ -41,7 +41,7 @@ import { test, expect } from '@piwitests/turbo/test';
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `safe` | Nothing a test observes changes. Traces the config records are kept for failures (recorded on the first retry when it retries), screenshots are taken of failed tests only, video on the first retry. Node's compile cache shortens the start of each test worker.                               |
 | `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests, in place of a new context for each test.                                                                                                           |
-| `max`  | `fast`, plus the experimental hooks but `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, assertions that fail once the page is idle, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces that do not request the script bodies they leave out, and actions that take fewer round trips with the browser. |
+| `max`  | `fast`, plus the experimental hooks but `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, assertions that fail once the page is idle, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces whose DOM snapshots do not hold up each call, and actions that take fewer round trips with the browser. |
 
 A preset only lowers costs your config has: it never turns on traces, screenshots or video the config leaves off. An
 option named beside the preset wins over it.
@@ -248,12 +248,13 @@ withOptimizations(config, {
   reach, the server's race of every evaluation in a page against its context's destruction captures no stack:
   Playwright captures one in case it must clone that error (1.64 and 1.65 also format it through source-map-support),
   but the client gives a failed call the test's own frames, so the test's errors read the same, and a trace records the
-  server's error without Playwright's internal frames. The errors Playwright prepares in case a call times out, two for every call and a third for a call with a
-  timeout, capture no stack either, and on Chromium the one it prepares with every command, in case the command fails,
-  captures one frame: in a trace and in Playwright's debug log these errors keep their message and lose the rest of
-  Playwright's internal frames. Neither showed outside the 5% that a call making one command varies by from
-  run to run. Where Playwright shows its internal frames (`PWDEBUGIMPL`), all three keep their
-  stack. For the race alone, TodoMVC took 6% less time and SVGOMG 4%.
+  server's error without Playwright's internal frames. The errors Playwright prepares in case a call times out, two for
+  every call and a third for a call with a timeout, capture no stack either, and on Chromium the one it prepares with
+  every command, in case the command fails, captures one frame: in a trace and in Playwright's debug log these errors
+  keep their message and lose the rest of Playwright's internal frames. Neither showed outside the 5% that a call
+  making one command varies by from run to run. Where Playwright shows its internal frames (`PWDEBUGIMPL`), all three
+  keep their stack. Where Playwright formats the race's stack (1.64 and 1.65), the race alone took TodoMVC 6% less
+  time and SVGOMG 4%.
 - **`screenshotMatches`**: Playwright decodes the capture and the baseline of every screenshot assertion to compare
   them, about 40 ms for a 1280×720 page. A capture whose bytes are the baseline's, or those of a capture that matched
   the same baseline with the same options before, passes without that; any other is compared as Playwright compares
@@ -283,16 +284,13 @@ withOptimizations(config, {
   engine or test id attribute registered after the navigation is seen, as without the hook; the script's listeners on
   the window are added before the page's own, which a page can tell apart only when an action's hit-target check
   stops an event.
-- **`fastTraces`**: a trace that records DOM snapshots leaves out the bodies of scripts unless it is live, and Playwright
-  requests each one from the browser before leaving it out, which holds up the page's load. Those bodies are not
-  requested; the trace is the same, `response.body()` still reads them, and a HAR recording keeps them. On Chromium, the
-  DOM snapshot a trace takes after each call, and before most actions, assertions and evaluations, is left in flight
-  rather than awaited, unless the trace also records screenshots, aria snapshots or coverage. Navigation, closing a
+- **`fastTraces`**: on Chromium, the DOM snapshot a trace takes after each call, and before most actions, assertions
+  and evaluations, is left in flight rather than awaited, unless the trace also records screenshots, aria snapshots or
+  coverage. Navigation, closing a
   page or context, the page's keyboard, mouse and touchscreen, screenshots, viewport and media changes, CDP sessions
   and the trace's stop wait for the snapshots in flight, each for 3 s at most, and the snapshot right before an
-  action's input is awaited as Playwright does. The trace holds the same calls and snapshots. TodoMVC with a trace of
-  every test (`retain-on-failure` without retries) took 12% less time for the script bodies, and 8% less again for the
-  snapshots; SVGOMG 6% less for the snapshots.
+  action's input is awaited as Playwright does. The trace holds the same calls and snapshots. With a trace of every
+  test (`retain-on-failure` without retries), TodoMVC took 8% less time and SVGOMG 6%.
 - **`fastActions`**: an action finds its element, then asks the page twice more, for what it logs about the element and
   for the element itself, and the page a third time for a preview of the element that no test reads. The lookup returns
   the element, and its log is read by a command sent right behind it, so both answers arrive together; Playwright's own
@@ -336,7 +334,7 @@ own suite. The benchmark lives in the repository and is not part of the npm pack
 several of its levers follow techniques the fork makes its defaults: faster PNG encoding, less waiting between checks, failure screenshots taken only on
 failure, instant animations, assertions that fail once the page is idle, pointer actions that skip the wait for a
 still element, a reused, reset browser context, a lighter reset of its tab, Playwright's injected script created while
-a page loads, traces that skip the script bodies they leave out, actions that reach the browser in fewer round trips,
+a page loads, actions that reach the browser in fewer round trips,
 a code cache of Playwright's modules and a worker started before the runner needs it. @piwitests/turbo applies them to stock Playwright at runtime instead of forking it. It contains no
 Flashwright or Playwright code; both are Apache-2.0.
 
