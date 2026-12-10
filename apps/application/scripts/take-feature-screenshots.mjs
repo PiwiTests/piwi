@@ -2439,6 +2439,33 @@ function namedScreenshotScene(width, suffix) {
 }
 
 /**
+ * The Visual diff view of the latest Pay timeout in Blink, its failing screenshot and its last passing one in turn,
+ * paused on the failing one so the capture holds still, at `width` px.
+ */
+function visualDiffBlinkScene(width, suffix) {
+  return {
+    name: `visual-diff-blink${suffix}`,
+    description: `Failing execution: the Visual diff in Blink, the failing and the last passing screenshot in turn, at ${width} px`,
+    route: `/test-run-cases/${DEMO_EXECUTIONS.payTimeoutLatest}?evidence=screen`,
+    viewport: { width, height: width < 640 ? 844 : 1000 },
+    async run({ page, settle, shoot }) {
+      const view = page.getByRole('tab', { name: 'Visual diff' });
+      await view.waitFor({ timeout: 60_000 });
+      await view.click();
+      await page.getByRole('tab', { name: 'Blink' }).click();
+      const blink = page.getByTestId('image-blink');
+      await blink.getByRole('button', { name: 'Pause' }).click();
+      if ((await blink.getByTestId('image-blink-shown').textContent()) !== 'Failing') {
+        await blink.getByRole('button', { name: 'Show failing' }).click();
+      }
+      await page.mouse.move(0, 0);
+      await settle();
+      await shoot(undefined, { of: '[data-shot="visual-diff"]', pad: 12 });
+    },
+  };
+}
+
+/**
  * The Run trend of project 1 with one marker line hovered, clipped to the chart and its tooltip: `marker` is the line's
  * accessible name (`Marker: <label>`, or `<n> markers: <label>; …` for a line that holds several).
  */
@@ -6345,6 +6372,8 @@ const SCENES = [
     deviceScaleFactor: 2,
     outputWidth: 1376,
   },
+  visualDiffBlinkScene(1280, ''),
+  visualDiffBlinkScene(390, '-narrow'),
   {
     name: 'evidence-output',
     description: 'Failing execution: the Output tab of its evidence, what the test wrote to stderr',

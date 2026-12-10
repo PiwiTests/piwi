@@ -2,7 +2,8 @@
 /**
  * Visual diff between the failing screenshot and the same test's last passing
  * screenshot. Self-contained: fetches (and thereby lazily computes) the diff
- * for a test-run case, then offers an overlay view and a side-by-side view.
+ * for a test-run case, then offers an overlay view, a side-by-side view and a
+ * blink view (the two screenshots in turn in one place).
  * Used on the test-case detail page and the cluster evidence column.
  */
 
@@ -65,15 +66,24 @@ const emit = defineEmits<{ available: [value: boolean] }>();
 const available = computed(() => !pending.value && !error.value && !!diff.value);
 watch(available, (value) => emit('available', value), { immediate: true });
 
-const view = ref<'overlay' | 'side-by-side'>('overlay');
+const view = ref<'overlay' | 'side-by-side' | 'blink'>('overlay');
 const viewItems = [
   { label: 'Overlay', value: 'overlay' as const },
   { label: 'Side by side', value: 'side-by-side' as const },
+  { label: 'Blink', value: 'blink' as const },
 ];
 
 const overlaySrc = computed(() => (diff.value ? fileApiUrl(diff.value.path, 'image/png', config.app?.baseURL) : ''));
 const failingSrc = computed(() => (diff.value ? fileApiUrl(diff.value.failingPath, null, config.app?.baseURL) : ''));
 const baselineSrc = computed(() => (diff.value ? fileApiUrl(diff.value.baselinePath, null, config.app?.baseURL) : ''));
+
+const blinkImages = computed(
+  () =>
+    [
+      { src: failingSrc.value, label: 'Failing', alt: 'Failing screenshot' },
+      { src: baselineSrc.value, label: 'Last passing', alt: 'Last passing screenshot' },
+    ] as const,
+);
 
 const changedPct = computed(() => (diff.value ? (diff.value.changedPixelRatio * 100).toFixed(2) : '0'));
 
@@ -127,6 +137,7 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
     v-if="available && diff"
     ref="card"
     v-bind="cardBind"
+    data-shot="visual-diff"
     icon="i-lucide-images"
     title="Visual diff"
     help="visual-diff"
@@ -183,6 +194,14 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
       />
       <p class="px-2 py-1 text-[10px] text-gray-500">Red pixels mark differences against the last passing run</p>
     </div>
+
+    <!-- Blink: the failing screenshot and the baseline in turn, in one place -->
+    <ImageBlink
+      v-else-if="view === 'blink'"
+      :images="blinkImages"
+      image-class="max-h-96"
+      @open="(index) => (lightboxIndex = index)"
+    />
 
     <!-- Side by side: stacks vertically on phones -->
     <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2">

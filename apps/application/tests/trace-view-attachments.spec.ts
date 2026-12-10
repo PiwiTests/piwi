@@ -146,6 +146,29 @@ test.describe('Trace view — attachments', () => {
       /inset\(0(px)? 80% 0(px)? 0(px)?\)/,
     );
 
+    // Blink shows the two in turn in one place; Pause holds the one showing, Show … switches by hand.
+    await comparison.getByRole('button', { name: 'Blink' }).click();
+    const blink = comparison.getByTestId('image-blink');
+    const shown = blink.getByTestId('image-blink-shown');
+    await expect(shown).toHaveText('Actual');
+    await expect(shown).toHaveText('Expected');
+    await blink.getByRole('button', { name: 'Pause' }).click();
+    await expect(blink).toContainText('paused');
+    const held = await shown.textContent();
+    const other = held === 'Expected' ? 'Actual' : 'Expected';
+    await blink.getByRole('button', { name: `Show ${other.toLowerCase()}` }).click();
+    await expect(shown).toHaveText(other);
+    await expect(comparison.getByRole('img', { name: `cart: ${other.toLowerCase()}` })).toBeVisible();
+    await expect(comparison.getByRole('img', { name: `cart: ${held!.toLowerCase()}` })).toHaveCount(0);
+
+    // With reduced motion it starts paused, on the expected image.
+    await comparison.getByRole('button', { name: 'Slider' }).click();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await comparison.getByRole('button', { name: 'Blink' }).click();
+    await expect(blink).toContainText('paused');
+    await expect(shown).toHaveText('Expected');
+    await expect(blink.getByRole('button', { name: 'Resume' })).toBeVisible();
+
     // A note shows in place.
     await row('Attach "notes"').click();
     await expect(details.getByLabel('notes')).toContainText('cart total: 41.00');

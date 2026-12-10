@@ -80,8 +80,8 @@ Under the page, the details of the selected action follow the selection:
   the sources, opened in your editor from its path.
 - **Attachments**: what it and the steps under it attached (`testInfo.attach`), from the execution's files when the
   reporter kept them, else from the trace; an image and a short text show in place. The expected, actual and
-  diff images of a failed `toHaveScreenshot` show as one comparison: the **Diff**, the two images **Side by side**, or
-  one over the other behind a **Slider**.
+  diff images of a failed `toHaveScreenshot` show as one comparison: the **Diff**, the two images **Side by side**, one
+  over the other behind a **Slider**, or alternating (**Blink**).
 - **Metadata**: the Playwright version, the browser and platform, the test's timeout, how the page was emulated, and
   what the trace holds or was recorded without.
 

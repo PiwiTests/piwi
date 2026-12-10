@@ -1759,7 +1759,7 @@ export const HELP_TOPICS = {
   // ── Visual diff ──────────────────────────────────────────────────────────
   'visual-diff': {
     title: 'Visual diff',
-    text: 'Pixel-compares the failing screenshot against the same test’s last passing screenshot (same browser, preferring the same environment and then the same branch). Red pixels in the overlay mark what changed. When the two screenshots have different dimensions the ratio is flagged as unreliable.',
+    text: 'Pixel-compares the failing screenshot against the same test’s last passing screenshot (same browser, preferring the same environment and then the same branch). Red pixels in the overlay mark what changed, and **Blink** shows the two screenshots in turn in one place. When the two screenshots have different dimensions the ratio is flagged as unreliable.',
   },
 
   // ── Page diff ────────────────────────────────────────────────────────────
