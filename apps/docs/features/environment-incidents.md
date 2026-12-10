@@ -102,9 +102,6 @@ The check has two stages:
   its teardown. It runs before `--shard` and `--last-failed` narrow the run, so it checks dependencies other shards,
   or tests that passed last time, need.
 
-A project with a `webServer` of its own (Playwright 1.66 and later) is left to the reporter's stage: Playwright starts
-that server after the global setups.
-
 Where the reporter skips the second stage (an older Playwright, command-line reporters without Piwi's, Playwright's
 test MCP server), the global setup checks the dependency and teardown projects too. Without Piwi's global setup, and
 in later runs of a test server that runs it once (the VS Code extension's default), the reporter checks every project
