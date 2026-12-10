@@ -551,7 +551,32 @@ describe('resolveScmBranch — branch fallback chain', () => {
     expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'refs/remotes/origin/feature/a' }, 'HEAD')).toBe(
       'feature/a',
     );
-    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'release/2.0' }, 'HEAD')).toBe('release/2.0');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'upstream/release/2.0' }, 'HEAD')).toBe('release/2.0');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'develop' }, 'HEAD')).toBe('develop');
+  });
+
+  it('Jenkins records the tag of a tag build', () => {
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'refs/tags/v1.0' }, 'HEAD')).toBe('v1.0');
+  });
+
+  it('Jenkins records no branch for a commit SHA build', () => {
+    const env = { JENKINS_URL: 'x', GIT_LOCAL_BRANCH: 'detached', GIT_BRANCH: 'detached' };
+    expect(resolveScmBranch(env, 'HEAD')).toBeUndefined();
+    expect(resolveScmBranch({ ...env, GIT_LOCAL_BRANCH: undefined }, 'HEAD')).toBeUndefined();
+  });
+
+  it('Jenkins reads a GitHub Pull Request Builder build from its own variables, never its pr/ ref', () => {
+    const env = {
+      JENKINS_URL: 'x',
+      GIT_BRANCH: 'origin/pr/42/merge',
+      ghprbSourceBranch: 'feature/pay',
+      ghprbTargetBranch: 'main',
+      ghprbPullId: '42',
+    };
+    expect(resolveScmBranch(env, 'HEAD')).toBe('feature/pay');
+    expect(resolveScmBaseBranch(env)).toBe('main');
+    expect(resolveScmPrNumber(env)).toBe('42');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/pr/42/merge' }, 'HEAD')).toBeUndefined();
   });
 
   it('Jenkins prefers BRANCH_NAME, then GIT_LOCAL_BRANCH, over GIT_BRANCH', () => {

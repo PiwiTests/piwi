@@ -27,11 +27,11 @@ When `collectScmInfo` is enabled (default), the reporter collects:
 The branch is resolved through a fallback chain so a CI pull-request build never records the literal
 `HEAD` git reports on a detached checkout: an explicit `PIWI_BRANCH` override, then the CI provider's
 branch variables (`GITHUB_HEAD_REF`/`GITHUB_REF_NAME`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`/
-`CI_COMMIT_REF_NAME`, `CIRCLE_BRANCH`, Jenkins' `CHANGE_BRANCH`/`BRANCH_NAME`, then the Git plugin's
-`GIT_LOCAL_BRANCH`/`GIT_BRANCH` without its remote, and the equivalents for Travis, Azure and Bitbucket),
+`CI_COMMIT_REF_NAME`, `CIRCLE_BRANCH`, Jenkins' `CHANGE_BRANCH`/`BRANCH_NAME`/`ghprbSourceBranch`, then the Git
+plugin's `GIT_LOCAL_BRANCH`/`GIT_BRANCH` without its remote, and the equivalents for Travis, Azure and Bitbucket),
 then the local git checkout. On a pull-request build the target branch (`GITHUB_BASE_REF`,
 `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `TRAVIS_BRANCH` on a Travis pull-request build, `SYSTEM_PULLREQUEST_TARGETBRANCH`,
-`BITBUCKET_PR_DESTINATION_BRANCH`, `CHANGE_TARGET`, or `PIWI_BASE_BRANCH` to name it yourself) is
+`BITBUCKET_PR_DESTINATION_BRANCH`, `CHANGE_TARGET`/`ghprbTargetBranch`, or `PIWI_BASE_BRANCH` to name it yourself) is
 recorded as the run's **base branch**, which [baselines](/guide/concepts#baseline-last-green-run) fall
 back to when the branch has no history of its own.
 

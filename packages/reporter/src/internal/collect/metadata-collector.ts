@@ -60,6 +60,9 @@ export function withoutCredentials(remoteUrl: string): string {
 /** git's answer for a detached HEAD checkout — a state, not a branch name. */
 const DETACHED_HEAD = 'HEAD';
 
+/** The Jenkins Git plugin's branch name for a build of a commit SHA — a state, not a branch name. */
+const JENKINS_DETACHED = 'detached';
+
 /**
  * Resolve the logical branch through a fallback chain, never returning the
  * literal `HEAD` git reports on the detached checkouts CI creates:
@@ -69,8 +72,9 @@ const DETACHED_HEAD = 'HEAD';
  *      `collectCiInfo` uses (Jenkins → GitHub → GitLab → CircleCI → Travis →
  *      Azure), plus Bitbucket. Pull-request source-branch variables win over
  *      the plain ref so a PR build records the branch under test. A Jenkins job
- *      outside a multibranch pipeline names its branch only in the Git
- *      plugin's `GIT_LOCAL_BRANCH` or `GIT_BRANCH` (`origin/develop`).
+ *      outside a multibranch pipeline names its branch in the GitHub Pull
+ *      Request Builder's `ghprbSourceBranch`, else in the Git plugin's
+ *      `GIT_LOCAL_BRANCH` or `GIT_BRANCH` (`origin/develop`).
  *   3. git's `--abbrev-ref HEAD`, with `HEAD` treated as unknown.
  *
  * Returns `undefined` when nothing yields a real branch — callers store
@@ -89,7 +93,11 @@ export function resolveScmBranch(env: Env, gitBranch?: string): string | undefin
   if (override) return override;
 
   let provider: string | undefined;
-  if (env.JENKINS_URL) provider = pick('CHANGE_BRANCH', 'BRANCH_NAME', 'GIT_LOCAL_BRANCH') ?? jenkinsGitBranch(env);
+  if (env.JENKINS_URL)
+    provider =
+      pick('CHANGE_BRANCH', 'BRANCH_NAME', 'ghprbSourceBranch') ??
+      jenkinsLocalBranch(env.GIT_LOCAL_BRANCH) ??
+      jenkinsGitBranch(env.GIT_BRANCH);
   else if (env.GITHUB_ACTIONS) provider = pick('GITHUB_HEAD_REF', 'GITHUB_REF_NAME');
   else if (env.GITLAB_CI) provider = pick('CI_MERGE_REQUEST_SOURCE_BRANCH_NAME', 'CI_COMMIT_REF_NAME');
   else if (env.CIRCLECI) provider = pick('CIRCLE_BRANCH');
@@ -118,7 +126,8 @@ export function resolveScmPrNumber(env: Env): string | undefined {
     env.CI_MERGE_REQUEST_IID ??
     env.BITBUCKET_PR_ID ??
     env.SYSTEM_PULLREQUEST_PULLREQUESTNUMBER ??
-    env.CHANGE_ID;
+    env.CHANGE_ID ??
+    env.ghprbPullId;
   const trimmed = raw?.trim();
   return trimmed && /^\d+$/.test(trimmed) ? trimmed : undefined;
 }
@@ -141,7 +150,7 @@ export function resolveScmBaseBranch(env: Env): string | undefined {
   if (override) return override;
 
   let target: string | undefined;
-  if (env.JENKINS_URL) target = env.CHANGE_TARGET;
+  if (env.JENKINS_URL) target = env.CHANGE_TARGET ?? env.ghprbTargetBranch;
   else if (env.GITHUB_ACTIONS) target = env.GITHUB_BASE_REF;
   else if (env.GITLAB_CI) target = env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME;
   else if (env.TRAVIS)
@@ -221,16 +230,32 @@ function normalizeRef(ref: string): string {
   return ref.replace(/^refs\/heads\//, '');
 }
 
+/** The Jenkins Git plugin's `GIT_LOCAL_BRANCH`, unless it names no branch. */
+function jenkinsLocalBranch(value: string | undefined): string | undefined {
+  const branch = value?.trim();
+  return branch && branch !== DETACHED_HEAD && branch !== JENKINS_DETACHED ? branch : undefined;
+}
+
 /**
  * The branch Jenkins' Git plugin names in `GIT_BRANCH` on a job that is not a
  * multibranch pipeline: the remote-tracking ref (`origin/develop`,
- * `refs/remotes/origin/develop`), read without its remote.
+ * `upstream/develop`, `refs/remotes/origin/develop`) without its remote, or the
+ * tag of a `refs/tags/` build. A commit SHA build (`detached`) and a pull
+ * request's ref (`origin/pr/42/merge`) name no branch.
  */
-function jenkinsGitBranch(env: Env): string | undefined {
-  const ref = env.GIT_BRANCH?.trim().replace(/^refs\/remotes\//, '');
+function jenkinsGitBranch(value: string | undefined): string | undefined {
+  const ref = value?.trim();
   if (!ref) return undefined;
-  const branch = ref.replace(/^origin\//, '');
-  return branch && branch !== DETACHED_HEAD ? branch : undefined;
+  let branch: string;
+  if (ref.startsWith('refs/tags/')) branch = ref.slice('refs/tags/'.length);
+  else if (ref.startsWith('refs/heads/')) branch = ref.slice('refs/heads/'.length);
+  else {
+    const remoteRef = ref.replace(/^refs\/remotes\//, '');
+    const slash = remoteRef.indexOf('/');
+    branch = slash === -1 ? remoteRef : remoteRef.slice(slash + 1);
+  }
+  if (/^pr\/\d+\/(?:head|merge)$/.test(branch)) return undefined;
+  return jenkinsLocalBranch(branch);
 }
 
 /**

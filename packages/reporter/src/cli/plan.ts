@@ -30,6 +30,7 @@ import { privateTempDir, writePrivateFile } from '../internal/support/private-fi
 import { PIWI_ENV_KEYS, PIWI_PLAN_ENV, PIWI_PLAN_SKIP_ENV } from '../internal/config/env.js';
 import { playwrightVersionAtLeast } from '../internal/support/playwright-version.js';
 import { resolveCliConnection } from '../internal/support/connection.js';
+import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readInstalledPlaywrightVersion } from './add-reporter.js';
 import { findKey, git, gitChange, readOption, runRun, spawnPlaywrightForRun } from './select.js';
@@ -223,13 +224,13 @@ async function makePlan(args: PlanArgs, projectId: number, key: string): Promise
       );
     }
   }
-  const branch = tryGit(['rev-parse', '--abbrev-ref', 'HEAD']);
+  const branch = resolveScmBranch(process.env, tryGit(['rev-parse', '--abbrev-ref', 'HEAD']) ?? undefined);
   return createPlan(args, projectId, {
     selection: key,
     playwrightVersion,
     environment: args.environment,
     commit: tryGit(['rev-parse', 'HEAD']),
-    branch: branch && branch !== 'HEAD' ? branch : null,
+    branch: branch ?? null,
     worktree: worktreeState(),
     diffs,
   });
