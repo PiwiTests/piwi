@@ -2,7 +2,7 @@ import { describe, test, expect, beforeEach, afterEach } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, statSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { copyDemoMedia, projectMediaPath } from '../../scripts/copy-demo-media.mjs';
+import { copyDemoMedia, projectMediaPath, projectVisualDiffMetadata } from '../../scripts/copy-demo-media.mjs';
 
 let root: string;
 let publicDemoDir: string;
@@ -25,6 +25,31 @@ afterEach(() => {
 describe('projectMediaPath', () => {
   test('puts a seeded demo path inside the folder of its project', () => {
     expect(projectMediaPath(2, 'demo/screenshots/shot.png')).toBe('project-2/demo/screenshots/shot.png');
+  });
+});
+
+describe('projectVisualDiffMetadata', () => {
+  test('moves the two screenshots a seeded visual diff compares inside the folder of its project', () => {
+    const metadata = {
+      changedPixels: 12,
+      failingPath: 'demo/screenshots/failing.png',
+      baselinePath: 'demo/screenshots/passing.png',
+    };
+    expect(projectVisualDiffMetadata(3, metadata)).toEqual({
+      changedPixels: 12,
+      failingPath: 'project-3/demo/screenshots/failing.png',
+      baselinePath: 'project-3/demo/screenshots/passing.png',
+    });
+  });
+
+  test('leaves metadata whose screenshots already moved, so a second load changes nothing', () => {
+    expect(
+      projectVisualDiffMetadata(3, {
+        failingPath: 'project-3/demo/screenshots/failing.png',
+        baselinePath: 'project-3/demo/screenshots/passing.png',
+      }),
+    ).toBeNull();
+    expect(projectVisualDiffMetadata(3, null)).toBeNull();
   });
 });
 

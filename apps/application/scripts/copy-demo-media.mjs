@@ -23,6 +23,23 @@ export function projectMediaPath(projectId, seededPath) {
 }
 
 /**
+ * The metadata of a seeded visual diff with the screenshots it compares (`failingPath`, `baselinePath`) moved inside
+ * the folder of project `projectId` as their rows are, or null when neither names a seeded `demo/…` path.
+ */
+export function projectVisualDiffMetadata(projectId, metadata) {
+  let moved = false;
+  const paths = {};
+  for (const key of ['failingPath', 'baselinePath']) {
+    const path = metadata?.[key];
+    if (typeof path === 'string' && path.startsWith(DEMO_MEDIA_PREFIX)) {
+      paths[key] = projectMediaPath(projectId, path);
+      moved = true;
+    }
+  }
+  return moved ? { ...metadata, ...paths } : null;
+}
+
+/**
  * Copy the binary behind each stored media path (`project-<id>/demo/<rest>`)
  * from `publicDemoDir/<rest>` to the same path in the storage directory,
  * writing only files whose destination is missing or differs in size. Real

@@ -16,7 +16,7 @@ import { execSync } from 'child_process';
 import { join, dirname, isAbsolute, resolve } from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
-import { copyDemoMedia, DEMO_MEDIA_PREFIX, projectMediaPath } from './copy-demo-media.mjs';
+import { copyDemoMedia, DEMO_MEDIA_PREFIX, projectMediaPath, projectVisualDiffMetadata } from './copy-demo-media.mjs';
 import { generateDemoSeedSql } from './lib/dev-server.mjs';
 
 const require = createRequire(import.meta.url);
@@ -177,6 +177,17 @@ for (const row of seededMedia.rows) {
     sql: 'UPDATE files SET path = ? WHERE id = ?',
     args: [projectMediaPath(row.projectId, row.path), row.id],
   });
+}
+// A seeded visual diff names the two screenshots it compares in its metadata: they move with their rows.
+const seededDiffs = await db.execute(
+  "SELECT f.id, f.metadata, f.path FROM files f WHERE f.type = 'visual-diff' AND f.path LIKE 'project-%/demo/%'",
+);
+for (const row of seededDiffs.rows) {
+  const projectId = /^project-(\d+)\//.exec(String(row.path))?.[1];
+  const metadata =
+    projectId && row.metadata ? projectVisualDiffMetadata(projectId, JSON.parse(String(row.metadata))) : null;
+  if (!metadata) continue;
+  await db.execute({ sql: 'UPDATE files SET metadata = ? WHERE id = ?', args: [JSON.stringify(metadata), row.id] });
 }
 const storedMedia = await db.execute("SELECT DISTINCT path FROM files WHERE path LIKE 'project-%/demo/%'");
 const copied = copyDemoMedia(
