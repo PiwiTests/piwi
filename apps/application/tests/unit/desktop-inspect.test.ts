@@ -231,9 +231,10 @@ describe.skipIf(!chromium)('the reader of a lane’s trace, on a trace a browser
       expect('html' in before && before.html).not.toContain(SECRET);
       own.reader.close();
 
-      // The trace finished, a reader of it keeps the same pages with a runner's title of each call, as the lane's
-      // layers named it, or with none; the text the title types is hidden in it.
-      await context.tracing.stop();
+      // The trace finished and saved, as the runner saves an attempt's (a trace stopped unsaved leaves no file), a
+      // reader of it keeps the same pages with a runner's title of each call, as the lane's layers named it, or with
+      // none; the text the title types is hidden in it.
+      await context.tracing.stop({ path: path.join(root, 'attempt.zip') });
       const plain = readerOf(traces, 'attempt');
       const titled = readerOf(traces, 'attempt', () => `Fill "${SECRET}" getByLabel('Password')`);
       await plain.reader.turn();
