@@ -115,7 +115,7 @@ What the package does to a user's run, process by process.
   document of a covered page, added in an isolated world, and a listener on the
   context's in-process server instrumentation that holds a navigation call of the
   page (`goto`, `reload`, `goBack`, `goForward`) as it is about to run, until the
-  document it leaves is read (3 seconds at most, Playwright's limit for the hook).
+  document it leaves is read, 3 seconds at most; it goes as the page closes.
 - With server coverage on (`coverage.server`), the `X-Piwi-Coverage` request ids of each
   test's responses, its pages' and its API calls' (`piwi-server-coverage-requests`).
 

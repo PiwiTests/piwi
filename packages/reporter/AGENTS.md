@@ -37,8 +37,8 @@ responsibilities.
    - the `__piwiProbeElement` global the capture fixtures install into every instrumented page
      (`internal/capture/capture-fixtures.ts`), and the `beforeunload` listener code reach adds to each document of a
      covered page, in its own isolated world, with its listener on the context's in-process server instrumentation,
-     which holds a `goto`, `reload`, `goBack` or `goForward` of the page until the document it leaves is read
-     (`internal/capture/code-reach.ts`);
+     which holds a `goto`, `reload`, `goBack` or `goForward` of the page until the document it leaves is read, 3 s
+     at most (`internal/capture/code-reach.ts`);
    - the boxed stack prefix `internal/capture/quiet-capture.ts` registers for this package's `dist/` in each worker;
    - the resource ledger's listener on each worker's Playwright (its before-close hook of a context included), its
      wrappers on the browser types and on the `sendMessageToServer` of the worker's connection and of each browser it

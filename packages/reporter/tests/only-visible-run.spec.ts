@@ -6,13 +6,14 @@ import type { TestCase, TestResult } from '@playwright/test/reporter';
 import { collectStepMetrics } from '@piwitests/core/step-analysis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { findsOnlyVisible } from '../src/internal/collect/only-visible.js';
-import { playwrightAtLeast, withoutCi } from './_helpers.js';
+import { playwrightAtLeast, startServer, withoutCi, type FakeServer } from './_helpers.js';
 
 /**
  * A real Playwright run through the built package's capture fixtures, in a project whose `use` says nothing of
  * `locateOnlyVisible`: one file turns it on with `test.use`, one leaves it off. Playwright reports each call of the
  * first with `visible()` links the test never wrote; the fixtures say its context finds only visible elements
- * (`piwi-context-options`), and the reporter stores its calls' locators as the test wrote them.
+ * (`piwi-context-options`), and the reporter stores its calls' locators as the test wrote them: as read here from what
+ * the run's own reporter gets, and as the Piwi reporter of the run sends them to a fake dashboard.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -62,6 +63,7 @@ interface DumpedTest {
 
 let tests: DumpedTest[] = [];
 let output = '';
+let server: FakeServer | undefined;
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
@@ -80,6 +82,11 @@ exports.expect = expect;
 `,
     );
     write('dump-reporter.cjs', DUMP_REPORTER);
+    server = await startServer((req, res) => {
+      const found = req.url.startsWith('/api/test-runs');
+      res.writeHead(found ? 200 : 404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(found ? { runId: 1, projectId: 7 } : {}));
+    });
     // Its own outputDir: Playwright defaults to the package's test-results/, which every spawned run clears on start.
     write(
       'playwright.config.cjs',
@@ -89,7 +96,21 @@ module.exports = defineConfig({
   outputDir: './test-results',
   timeout: 15000,
   workers: 1,
-  reporter: [['./dump-reporter.cjs', { outputFile: 'results.json' }]],
+  reporter: [
+    [${JSON.stringify(dist)}, {
+      serverUrl: ${JSON.stringify(server.url)},
+      apiKey: 'pd_test',
+      projectName: 'shop',
+      streaming: false,
+      uploadTraces: false,
+      uploadReport: false,
+      captureResources: false,
+      collectEnvironmentInfo: false,
+      uploadManifest: false,
+      sampleAriaOnPass: false,
+    }],
+    ['./dump-reporter.cjs', { outputFile: 'results.json' }],
+  ],
   use: { headless: true },
 });
 `,
@@ -98,8 +119,7 @@ module.exports = defineConfig({
     write('tests/all.spec.cjs', SPEC(false));
 
     const env: NodeJS.ProcessEnv = { ...process.env };
-    for (const name of ['PWDEBUG', 'PIWI_DASHBOARD_URL', 'PIWI_PAUSE_AT', 'PIWI_RUN_CHANNEL', 'PIWI_EDITOR_SEND'])
-      delete env[name];
+    for (const name of Object.keys(env)) if (name === 'PWDEBUG' || name.startsWith('PIWI_')) delete env[name];
     withoutCi(env);
     await new Promise<void>((resolve) => {
       execFile(
@@ -116,7 +136,8 @@ module.exports = defineConfig({
     tests = fs.existsSync(results) ? (JSON.parse(fs.readFileSync(results, 'utf8')) as DumpedTest[]) : [];
   }, 150_000);
 
-  afterAll(() => {
+  afterAll(async () => {
+    await server?.close();
     fs.rmSync(project, { recursive: true, force: true });
   });
 
@@ -163,4 +184,28 @@ module.exports = defineConfig({
       "getByRole('listitem').visible()",
     ]);
   });
+
+  it('sends the dashboard both tests with their locators stored that way', () => {
+    const submitted = server!.requests
+      .filter((req) => req.url.split('?')[0] === '/api/test-runs/submit')
+      .flatMap((req) => (JSON.parse(req.body) as { testCases?: SubmittedCase[] }).testCases ?? []);
+    const sent = (file: string) => {
+      const found = submitted.find((tc) => tc.location?.includes(file));
+      if (!found) throw new Error(`no submitted case for ${file}:\n${output}`);
+      return (found.steps ?? []).filter((s) => s.params?.locator).map((s) => s.params!.locator);
+    };
+    const written = [
+      "getByRole('button', { name: 'Save' })",
+      "getByRole('listitem').nth(1)",
+      "getByRole('listitem').visible()",
+    ];
+    expect(sent('only-visible.spec.cjs')).toEqual(written);
+    expect(sent('all.spec.cjs')).toEqual(written);
+  });
 });
+
+/** A test case of the submit body, as far as these tests read it. */
+interface SubmittedCase {
+  location?: string;
+  steps?: Array<{ params?: { locator?: string } }> | null;
+}

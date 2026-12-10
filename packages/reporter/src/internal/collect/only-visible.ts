@@ -1,9 +1,13 @@
 import type { TestCase, TestResult } from '@playwright/test/reporter';
 import { ATTACHMENT_NAMES, findPiwiAttachment } from '../capture/attachments.js';
 
-/** Whether a project's `use` makes its contexts find only visible elements (`locateOnlyVisible`, Playwright 1.66+). */
+/**
+ * Whether a project's `use` makes its contexts find only visible elements (`locateOnlyVisible`, Playwright 1.66+), set
+ * as its own option or, as Playwright's fixture falls back to, in `contextOptions`.
+ */
 export function projectFindsOnlyVisible(use: unknown): boolean {
-  return (use as { locateOnlyVisible?: unknown } | undefined)?.locateOnlyVisible === true;
+  const options = use as { locateOnlyVisible?: unknown; contextOptions?: { locateOnlyVisible?: unknown } } | undefined;
+  return (options?.locateOnlyVisible ?? options?.contextOptions?.locateOnlyVisible) === true;
 }
 
 /**

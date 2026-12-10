@@ -324,8 +324,9 @@ export function suiteProjects<T extends ProjectLike>(suite: { suites: Array<{ pr
  * projects it selects with their dependencies and teardown projects (`selectedProjects`), each with the projects that
  * use it. `argv` is the runner's command line (`runnerArgv`). With `ran`, the projects the run runs
  * (`suiteProjects`), those are checked, in the config's order, and nothing is read off the command line. A project of
- * `ruledOut` (`ruledOutProjects`) is left out as the run selects them. Without `ran`, the global setup's stage, a
- * project with a web server of its own (`hasOwnWebServer`) is left out: its server is not started yet.
+ * `ruledOut` (`ruledOutProjects`) is left out as the run selects them. Without `ran`, the global setup's stage, none is
+ * checked while a project the run selects has a web server of its own (`hasOwnWebServer`): Playwright starts it after
+ * the global setups, and it may serve any project's base URL.
  */
 export function baseUrlTargets(
   config: BaseUrlConfig,
@@ -342,9 +343,9 @@ export function baseUrlTargets(
     : whole
       ? selectedProjects(projects, argv, filtered, ruledOut)
       : topLevelProjects(projects, argv, filtered, ruledOut);
+  if (!ran && (whole ? chosen : selectedProjects(projects, argv, filtered, ruledOut)).some(hasOwnWebServer)) return [];
   const targets = new Map<string, BaseUrlTarget>();
   for (const project of chosen) {
-    if (!ran && hasOwnWebServer(project)) continue;
     const url = project.use?.baseURL;
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
     const remoteBrowser = reachedRemotely(project.use, url, env);

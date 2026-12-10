@@ -3240,11 +3240,6 @@ function thrownText(error: unknown): string {
   }
 }
 
-/**
- * Instrument a single page: wrap its locator-building methods for healing
- * capture and attach console/network listeners. Idempotent — safe to call on a
- * page already reached through another path (browser patch, `page` fixture).
- */
 /** Whether the page's context finds only visible elements (`locateOnlyVisible`), read from Playwright's client. */
 function findsOnlyVisible(page: Page): boolean {
   try {
@@ -3256,6 +3251,11 @@ function findsOnlyVisible(page: Page): boolean {
   }
 }
 
+/**
+ * Instrument a single page: wrap its locator-building methods for healing
+ * capture and attach console/network listeners. Idempotent — safe to call on a
+ * page already reached through another path (browser patch, `page` fixture).
+ */
 function instrumentPage(page: Page): void {
   if (!page || INSTRUMENTED_PAGES.has(page)) return;
   INSTRUMENTED_PAGES.add(page);

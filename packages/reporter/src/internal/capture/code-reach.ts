@@ -725,10 +725,10 @@ function readLeftDocument(page: Page, capture: CoverageCapture): Promise<void> {
   return merging.catch(() => undefined);
 }
 
-/** Settles once `run` did, or `READ_WAIT_MS` passed; never rejects. */
-function settledWithin(run: Promise<unknown>): Promise<void> {
+/** Settles once `run` did, or `ms` passed (`READ_WAIT_MS` by default); never rejects. */
+function settledWithin(run: Promise<unknown>, ms = READ_WAIT_MS): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, READ_WAIT_MS);
+    const timer = setTimeout(resolve, ms);
     timer.unref?.();
     const done = (): void => {
       clearTimeout(timer);
@@ -741,11 +741,14 @@ function settledWithin(run: Promise<unknown>): Promise<void> {
 /** The calls that leave a page's document: its main frame's `goto`, and the page's `reload`, `goBack` and `goForward`. */
 const LEAVING_CALLS = new Set(['goto', 'reload', 'goBack', 'goForward']);
 
+/** How long a navigation call of the test waits for the read of the document it leaves, at most. */
+const LEAVING_HOLD_MS = 3000;
+
 /**
  * Read the page's document before a navigation call of the test leaves it (`LEAVING_CALLS`), as the call is about to
  * run, through the context's in-process server instrumentation: the listener holds the call until the reads answered,
- * `READ_WAIT_MS` at most. A no-op for a browser of another process, which has no in-process server. Returns what stops
- * hearing; never throws.
+ * `LEAVING_HOLD_MS` at most, and the reads go on after it. A no-op for a browser of another process, which has no
+ * in-process server. It stops hearing as the page closes, or when what it returns is called; never throws.
  */
 function hearLeavingCalls(page: Page, capture: CoverageCapture): () => void {
   const server = serverInstrumentationOf(page.context());
@@ -769,7 +772,7 @@ function hearLeavingCalls(page: Page, capture: CoverageCapture): () => void {
       } catch {
         // A call is heard, or not, but never broken.
       }
-      if (read) await read;
+      if (read) await settledWithin(read, LEAVING_HOLD_MS);
     },
   };
   try {
@@ -777,13 +780,19 @@ function hearLeavingCalls(page: Page, capture: CoverageCapture): () => void {
   } catch {
     return () => undefined;
   }
-  return () => {
+  let hearing = true;
+  const stop = (): void => {
+    if (!hearing) return;
+    hearing = false;
+    page.off('close', stop);
     try {
       server.instrumentation.removeListener(listener);
     } catch {
       // The context's server object went with it.
     }
   };
+  page.once('close', stop);
+  return stop;
 }
 
 function versionKey(url: string, hash: string): string {

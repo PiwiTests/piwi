@@ -190,7 +190,7 @@ describe('baseUrlTargets', () => {
     expect(topLevelProjects(config.projects, [...PW, '--no-deps'])).toEqual([setup, cleanup, e2e, api]);
   });
 
-  it('leaves a project with a web server of its own to the projects the run runs, its server started by then', () => {
+  it('leaves every project to the projects the run runs while one has a web server of its own, started by then', () => {
     const local = {
       name: 'local',
       webServer: [{ command: 'npm run start', url: 'http://localhost:3000' }],
@@ -201,12 +201,24 @@ describe('baseUrlTargets', () => {
     expect(hasOwnWebServer(local)).toBe(true);
     expect(hasOwnWebServer(production)).toBe(false);
     expect(hasOwnWebServer({ webServer: { command: 'npm run start' } })).toBe(true);
-    expect(baseUrlTargets(config, PW).map((t) => t.url)).toEqual(['https://shop.example.test']);
-    expect(baseUrlTargets(config, PW, {}, undefined, true).map((t) => t.url)).toEqual(['https://shop.example.test']);
+    expect(baseUrlTargets(config, PW)).toEqual([]);
+    expect(baseUrlTargets(config, PW, {}, undefined, true)).toEqual([]);
     expect(baseUrlTargets(config, PW, {}, [local, production]).map((t) => t.url)).toEqual([
       'http://localhost:3000',
       'https://shop.example.test',
     ]);
+    // A project it brings in starts the server another project's base URL names.
+    const app = { name: 'app', webServer: [{ command: 'npm run start', url: 'http://localhost:3000' }] };
+    const e2e = { name: 'e2e', dependencies: ['app'], use: { baseURL: 'http://localhost:3000' } };
+    expect(baseUrlTargets({ projects: [app, e2e] }, PW)).toEqual([]);
+    expect(baseUrlTargets({ projects: [app, e2e] }, [...PW, '--project=e2e'])).toEqual([]);
+    expect(baseUrlTargets({ projects: [app, e2e] }, PW, {}, [app, e2e]).map((t) => t.url)).toEqual([
+      'http://localhost:3000',
+    ]);
+    // A run that selects no project with a server of its own is checked in the global setup.
+    expect(
+      baseUrlTargets({ projects: [local, production] }, [...PW, '--project=production']).map((t) => t.url),
+    ).toEqual(['https://shop.example.test']);
   });
 
   it('leaves out the projects the file filters leave with no test file, and what only they need', () => {
