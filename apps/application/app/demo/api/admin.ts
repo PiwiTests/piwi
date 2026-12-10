@@ -6,7 +6,7 @@
 
 import { compactDemoDb, getDemoDb } from '../db.client';
 import { readDatabaseSpace } from '~~/server/utils/database-space';
-import type { DatabaseCompaction } from '~~/types/api';
+import type { DatabaseCompaction, StorageSizeOnDisk } from '~~/types/api';
 import { getAdminStats } from '#shared/handlers/admin';
 import { getStorageAnalysis } from '#shared/handlers/admin-storage';
 import { instanceLimitsOf } from '#shared/operator-limits';
@@ -28,7 +28,6 @@ export async function apiGetStorageAnalysis() {
   const analysis = await getStorageAnalysis(db);
   return {
     ...analysis,
-    storageSizeOnDisk: null,
     databaseLocation: 'In-browser database (demo)',
     storageLocation: 'In-browser storage (demo)',
     quota: null,
@@ -36,6 +35,11 @@ export async function apiGetStorageAnalysis() {
     limits: instanceLimitsOf({}, {}, new Date()),
     database: await readDatabaseSpace(db),
   };
+}
+
+/** GET /api/admin/storage/size-on-disk: the demo stores its files in the browser, with no folder to measure. */
+export async function apiGetStorageSizeOnDisk(): Promise<StorageSizeOnDisk> {
+  return { storageSizeOnDisk: null, measuredAt: null };
 }
 
 /** POST /api/admin/database/compact: the server's full VACUUM, run on the in-browser database. */

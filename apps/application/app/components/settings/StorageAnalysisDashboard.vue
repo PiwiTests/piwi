@@ -3,7 +3,8 @@
  * Storage analysis for the Storage settings page: headline usage, growth over
  * the retained data's lifetime, the split by evidence family and the projects
  * that consume the most space. Presentational — the page fetches
- * `/api/admin/storage` and passes it in, so a cleanup refresh re-renders here.
+ * `/api/admin/storage` and passes it in, so a cleanup refresh re-renders here,
+ * and the size on disk apart, as its walk can take minutes.
  */
 import type { StorageAnalysis } from '~~/types/api';
 import { STORAGE_KIND_SERIES, barGeometry, dayTickIndices, formatTickDate } from '~/utils/chart';
@@ -12,6 +13,12 @@ const props = defineProps<{
   analysis: StorageAnalysis | null;
   pending?: boolean;
   error?: unknown;
+  /** Bytes measured on disk; null for a remote store, undefined until measured or when the measure failed. */
+  sizeOnDisk?: number | null;
+  /** When the size on disk was measured (ISO); the server answers a measure of the last few minutes. */
+  measuredAt?: string | null;
+  /** Whether the storage folder is being measured. */
+  measuring?: boolean;
 }>();
 const emit = defineEmits<{ refresh: [] }>();
 
@@ -43,19 +50,29 @@ const pctOfTotal = (bytes: number) => (totalBytes.value > 0 ? Math.round((bytes 
 
 // KPIs ----------------------------------------------------------------------
 const largestProject = computed(() => props.analysis?.byProject[0] ?? null);
-const onDisk = computed(() => props.analysis?.storageSizeOnDisk ?? null);
+const onDiskValue = computed(() => {
+  if (props.sizeOnDisk === null) return 'Remote';
+  if (props.sizeOnDisk !== undefined) return formatBytes(props.sizeOnDisk);
+  return props.measuring ? 'Measuring…' : 'Unknown';
+});
 /**
  * Bytes on disk with no tracked row behind them — a leak signal. Shown only
  * when clearly above the tracked total, so rounding and the odd temp file stay
  * quiet.
  */
-const untrackedHint = computed(() => {
-  if (onDisk.value == null) return 'measured on disk';
-  const untracked = onDisk.value - totalBytes.value;
-  if (untracked > 1024 * 1024 && untracked > totalBytes.value * 0.05) {
-    return `${formatBytes(untracked)} untracked`;
-  }
-  return 'measured on disk';
+const onDiskHint = computed(() => {
+  if (props.measuring) return 'walking the storage folder';
+  if (props.sizeOnDisk === undefined) return "couldn't be measured: Refresh to retry";
+  if (props.sizeOnDisk === null) return 'not measured on remote storage';
+  const untracked = props.sizeOnDisk - totalBytes.value;
+  if (untracked > 1024 * 1024 && untracked > totalBytes.value * 0.05) return `${formatBytes(untracked)} untracked`;
+  return props.measuredAt ? '' : 'measured on disk';
+});
+const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
+/** When the size shown was measured; the clock ticks every 30 s, so a measure since its last tick reads as just now. */
+const measuredLabel = computed(() => {
+  if (props.measuring || props.sizeOnDisk == null || !props.measuredAt) return null;
+  return `measured ${formatRelativeTime(props.measuredAt, Math.max(clock.value, Date.parse(props.measuredAt)))}`;
 });
 
 // By file kind (composition) ------------------------------------------------
@@ -173,7 +190,12 @@ const growthSubtitle = computed(() => {
           :value="formatBytes(largestProject?.bytes)"
           :hint="largestProject?.name ?? undefined"
         />
-        <StatTile label="On disk" :value="onDisk == null ? 'Remote' : formatBytes(onDisk)" :hint="untrackedHint" />
+        <StatTile label="On disk" :value="onDiskValue">
+          <template #hint>
+            {{ onDiskHint }}<template v-if="onDiskHint && measuredLabel"> · </template>
+            <span v-if="measuredLabel" :title="prettyDateFormat(measuredAt)">{{ measuredLabel }}</span>
+          </template>
+        </StatTile>
       </StatTileGrid>
     </SectionCard>
 

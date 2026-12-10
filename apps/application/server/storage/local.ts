@@ -18,6 +18,14 @@ const readFileAsync = promisify(fsReadFile);
 const writeFileAsync = promisify(fsWriteFile);
 const mkdirAsync = promisify(fsMkdir);
 
+/** How many deletions under any local storage folder have finished since the server started. */
+let deletions = 0;
+
+/** The count of finished local deletions: a measure of the folder begun at a lower count may hold deleted files. */
+export function localDeletions(): number {
+  return deletions;
+}
+
 /**
  * Local file system storage adapter
  * Stores files in a local directory
@@ -123,12 +131,18 @@ export class LocalStorageAdapter implements StorageAdapter {
     } catch {
       // Ignore if it doesn't exist
     }
+    deletions++;
   }
 
   async deleteDirectory(path: string): Promise<void> {
     const fullPath = this.resolvePath(path);
-    if (existsSync(fullPath)) {
-      await rm(fullPath, { recursive: true, force: true });
+    try {
+      if (existsSync(fullPath)) {
+        await rm(fullPath, { recursive: true, force: true });
+      }
+    } finally {
+      // A removal that failed part way may still have deleted files.
+      deletions++;
     }
   }
 }

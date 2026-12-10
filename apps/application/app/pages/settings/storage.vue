@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { StorageAnalysis } from '~~/types/api';
+import type { StorageAnalysis, StorageSizeOnDisk } from '~~/types/api';
 import { envVarsByCategory, getEnvVarMeta } from '#shared/piwi-env-vars';
 
 const toast = useToast();
@@ -14,6 +14,43 @@ const {
 } = useFetch<StorageAnalysis>('/api/admin/storage', { lazy: true, server: false });
 // The server renders before the fetch starts (`idle`), so idle reads as loading too.
 const loading = computed(() => status.value === 'idle' || status.value === 'pending');
+
+// The size on disk walks every stored file, minutes on a folder of millions: only its tile waits for it. The server
+// answers a measure of the last 5 minutes; Refresh asks for a fresh one once a measure has arrived, and otherwise joins
+// the measure under way or asks again for the one the server keeps. After a cleanup the server measures afresh by
+// itself, so the size counts what the cleanup left. Leaving the page aborts the request.
+let measureAfresh = false;
+const {
+  data: sizeOnDisk,
+  refresh: refreshSizeOnDisk,
+  status: sizeOnDiskStatus,
+} = useAsyncData(
+  'storage-size-on-disk',
+  (_nuxtApp, { signal }) => {
+    const fresh = measureAfresh;
+    measureAfresh = false;
+    return $fetch<StorageSizeOnDisk>('/api/admin/storage/size-on-disk', {
+      ...(fresh ? { query: { fresh: true } } : {}),
+      signal,
+    });
+  },
+  { lazy: true, server: false, dedupe: 'defer' },
+);
+const measuring = computed(() => sizeOnDiskStatus.value === 'idle' || sizeOnDiskStatus.value === 'pending');
+
+function refreshAll() {
+  if (!measuring.value) {
+    measureAfresh = sizeOnDiskStatus.value === 'success';
+    void refreshSizeOnDisk();
+  }
+  return refresh();
+}
+
+/** Measures the folder again after a cleanup, showing no size until then: the one before it counts deleted files. */
+function remeasureAfterCleanup() {
+  sizeOnDisk.value = undefined;
+  void refreshSizeOnDisk({ dedupe: 'cancel' });
+}
 
 // Storage-backend env vars, driven by the shared registry (single source of
 // truth). Excludes test-only vars (they are not runtime settings).
@@ -67,6 +104,7 @@ async function handleCleanup() {
         (skipped.length ? ` Skipped ${skipped.join(' and ')}.` : ''),
       color: 'success',
     });
+    remeasureAfterCleanup();
     await refresh();
   } catch (error: unknown) {
     const errorMessage =
@@ -129,7 +167,15 @@ async function handleCleanup() {
     />
 
     <!-- Storage analysis: usage, growth over time, by file kind, by project -->
-    <StorageAnalysisDashboard :analysis="storage ?? null" :pending="loading" :error="error" @refresh="refresh()" />
+    <StorageAnalysisDashboard
+      :analysis="storage ?? null"
+      :pending="loading"
+      :error="error"
+      :size-on-disk="sizeOnDisk?.storageSizeOnDisk"
+      :measured-at="sizeOnDisk?.measuredAt"
+      :measuring="measuring"
+      @refresh="refreshAll()"
+    />
 
     <!-- Cleanup Section -->
     <SectionCard
