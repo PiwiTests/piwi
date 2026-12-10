@@ -57,6 +57,14 @@ export interface LatestRunOrigin {
   runs?: readonly string[];
 }
 
+/** The branch a latest-run lookup's `branch` query names; undefined when it names none, null when it is not a branch name. */
+export function parseLatestRunBranch(value: unknown): string | null | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value !== 'string') return null;
+  const branch = value.trim();
+  return branch && branch.length <= 255 ? branch : null;
+}
+
 /** The most launcher names one latest-run lookup takes. */
 export const MAX_LATEST_RUN_NAMES = 64;
 
@@ -78,16 +86,18 @@ export function parseLatestRunNames(value: unknown): string[] | null | undefined
  * local process of its own produced, and `name`, the launcher's name for the run (`PIWI_RUN_REF`), null when the
  * reporter recorded none. A run matches an origin once it began: one still initializing never does. With
  * `origin.runs`, a run its launcher named matches only under one of those names; a run the reporter recorded no name
- * for still matches. A private run is found by its origin alone, and only for its requester (`viewerId`). Throws
- * `Project not found` for a project that does not exist.
+ * for still matches. A private run is found by its origin alone, and only for its requester (`viewerId`). With
+ * `branch` and no `origin`, the most recent run on that branch. Throws `Project not found` for a project that does
+ * not exist.
  */
 export async function getProjectLatestRun(
   db: DrizzleDB,
   projectId: number,
   origin: LatestRunOrigin | null = null,
   viewerId: number | null = null,
+  branch: string | null = null,
 ) {
-  const latest = await findProjectLatestRun(db, projectId, origin, viewerId);
+  const latest = await findProjectLatestRun(db, projectId, origin, viewerId, branch);
   if (latest) return latest;
   const [project] = await db.select({ id: projects.id }).from(projects).where(eq(projects.id, projectId));
   if (!project) throw new Error('Project not found');
@@ -99,6 +109,7 @@ async function findProjectLatestRun(
   projectId: number,
   origin: LatestRunOrigin | null,
   viewerId: number | null,
+  branch: string | null,
 ): Promise<{ id: number; status: string; name?: string | null } | null> {
   if (origin) {
     const ref = parseRunOriginRef(origin.ref);
@@ -134,7 +145,13 @@ async function findProjectLatestRun(
   const rows = await db
     .select({ id: testRuns.id, status: testRuns.status })
     .from(testRuns)
-    .where(and(eq(testRuns.projectId, projectId), notPrivateRun(testRuns.origin)))
+    .where(
+      and(
+        eq(testRuns.projectId, projectId),
+        notPrivateRun(testRuns.origin),
+        branch ? eq(testRuns.branch, branch) : undefined,
+      ),
+    )
     // Rank by start_time (id as a deterministic tiebreaker): rows can be
     // ingested out of chronological order (historical uploads on the server;
     // the demo seed inserts runs newest-first). Matches `listProjects`.

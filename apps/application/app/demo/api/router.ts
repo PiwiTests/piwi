@@ -498,6 +498,7 @@ import {
   getNetworkRequests,
   getFailureGroups,
   getProjectLatestRun,
+  parseLatestRunBranch,
   parseLatestRunNames,
 } from '#shared/handlers/test-runs';
 import { computeRunInsights } from '#shared/handlers/run-insights';
@@ -1536,11 +1537,15 @@ const routes: RouteEntry[] = [
       const names = q?.getAll('run') ?? [];
       const runs = parseLatestRunNames(names.length > 0 ? names : undefined);
       if (runs === null) throw demoHttpError(400, 'run needs up to 64 valid run names');
+      const branch = parseLatestRunBranch(q?.get('branch') ?? undefined);
+      if (branch === null) throw demoHttpError(400, 'branch needs a branch name');
       try {
         return await getProjectLatestRun(
           await getDemoDb(),
           +m[1]!,
           isRunOriginKind(origin) ? { kind: origin, ref: q!.get('ref')!, runs } : null,
+          null,
+          branch ?? null,
         );
       } catch (e) {
         if ((e as Error)?.message === 'Project not found') throw demoHttpError(404, 'Project not found');

@@ -136,8 +136,13 @@ const projectId = testRun.value?.projectId;
 provideExternalIdUrl(() => testRun.value?.project?.externalIdUrl);
 provideTestManagementKeys(() => testRun.value?.project?.id);
 type LatestRunInfo = { id: number; status: string } | null;
+// On a branch, the freshness pill compares the run with the newest run of that branch, not of the whole project.
+const freshnessBranch = testRun.value?.branch ?? null;
 const { data: latestRunInfo, refresh: refreshLatestRun } = projectId
-  ? await useFetch<LatestRunInfo>(`/api/projects/${projectId}/latest-run`, { key: `latest-run-${projectId}` })
+  ? await useFetch<LatestRunInfo>(`/api/projects/${projectId}/latest-run`, {
+      key: `latest-run-${projectId}-${freshnessBranch ?? ''}`,
+      query: freshnessBranch ? { branch: freshnessBranch } : undefined,
+    })
   : { data: ref<LatestRunInfo>(null), refresh: async () => {} };
 useRunStream(refreshLatestRun);
 
@@ -157,8 +162,13 @@ const reloadQuarantine = projectId
   : async () => 'answered' as const;
 const quarantinedCaseIds = computed(() => new Set((quarantineData.value?.entries ?? []).map((e) => e.testCaseId)));
 
-const latestRunId = computed(() => latestRunInfo.value?.id ?? testRun.value?.project?.latestRunId ?? null);
-const latestRunStatus = computed(() => latestRunInfo.value?.status ?? testRun.value?.project?.latestRunStatus ?? null);
+// The project's latest run stands in until the lookup answers, and only off a branch.
+const latestRunId = computed(
+  () => latestRunInfo.value?.id ?? (freshnessBranch ? null : testRun.value?.project?.latestRunId) ?? null,
+);
+const latestRunStatus = computed(
+  () => latestRunInfo.value?.status ?? (freshnessBranch ? null : testRun.value?.project?.latestRunStatus) ?? null,
+);
 const isLatestRunActive = computed(() => latestRunStatus.value === 'running' || latestRunStatus.value === 'finalizing');
 
 const { copy } = useCopy();
@@ -1571,6 +1581,7 @@ const moreMenuItems = computed(() => {
                   :latest-run-id="latestRunId"
                   :current-run-id="Number(runId)"
                   :is-active="isLatestRunActive"
+                  :branch="freshnessBranch"
                 />
               </template>
             </BreadcrumbNav>
