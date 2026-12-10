@@ -25,6 +25,9 @@ apps/jetbrains/.kotlin
 apps/jetbrains/build
 apps/jetbrains/.ide
 
+# The hooks husky writes on every install (`prepare`), which run the hooks of .husky/
+.husky/_/
+
 # Feature screenshots (scripts/take-feature-screenshots.mjs)
 .screens
 
