@@ -2453,11 +2453,7 @@ function visualDiffBlinkScene(width, suffix) {
       await view.waitFor({ timeout: 60_000 });
       await view.click();
       await page.getByRole('tab', { name: 'Blink' }).click();
-      const blink = page.getByTestId('image-blink');
-      await blink.getByRole('button', { name: 'Pause' }).click();
-      if ((await blink.getByTestId('image-blink-shown').textContent()) !== 'Failing') {
-        await blink.getByRole('button', { name: 'Show failing' }).click();
-      }
+      await page.getByTestId('image-blink').getByRole('button', { name: 'Failing', exact: true }).click();
       await page.mouse.move(0, 0);
       await settle();
       await shoot(undefined, { of: '[data-shot="visual-diff"]', pad: 12 });

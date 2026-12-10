@@ -85,6 +85,16 @@ const blinkImages = computed(
     ] as const,
 );
 
+/** The Blink images that did not load, by index: the failing screenshot, then the last passing one. */
+const unloaded = ref<[boolean, boolean]>([false, false]);
+const unloadedText = computed(() => {
+  const [failing, baseline] = unloaded.value;
+  if (failing && baseline) return 'Neither screenshot could be loaded.';
+  if (failing) return 'The failing screenshot could not be loaded.';
+  if (baseline) return 'The last passing screenshot could not be loaded.';
+  return null;
+});
+
 const changedPct = computed(() => (diff.value ? (diff.value.changedPixelRatio * 100).toFixed(2) : '0'));
 
 const ratioColor = computed<'success' | 'warning' | 'error'>(() => {
@@ -171,6 +181,7 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
     <div class="flex justify-end mb-2">
       <UTabs
         v-model="view"
+        color="neutral"
         :items="viewItems"
         size="xs"
         :content="false"
@@ -196,12 +207,15 @@ defineExpose({ reveal: () => card.value?.reveal?.() });
     </div>
 
     <!-- Blink: the failing screenshot and the baseline in turn, in one place -->
-    <ImageBlink
-      v-else-if="view === 'blink'"
-      :images="blinkImages"
-      image-class="max-h-96"
-      @open="(index) => (lightboxIndex = index)"
-    />
+    <div v-else-if="view === 'blink'" class="space-y-1">
+      <ImageBlink
+        :images="blinkImages"
+        :max-height="384"
+        @open="(index) => (lightboxIndex = index)"
+        @error="(index) => (unloaded[index] = true)"
+      />
+      <p v-if="unloadedText" class="text-xs text-muted">{{ unloadedText }}</p>
+    </div>
 
     <!-- Side by side: stacks vertically on phones -->
     <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2">

@@ -146,27 +146,29 @@ test.describe('Trace view — attachments', () => {
       /inset\(0(px)? 80% 0(px)? 0(px)?\)/,
     );
 
-    // Blink shows the two in turn in one place; Pause holds the one showing, Show … switches by hand.
+    // Blink shows the two in turn in one place; Pause holds the one showing, an image's name shows that one.
     await comparison.getByRole('button', { name: 'Blink' }).click();
     const blink = comparison.getByTestId('image-blink');
-    const shown = blink.getByTestId('image-blink-shown');
-    await expect(shown).toHaveText('Actual');
-    await expect(shown).toHaveText('Expected');
+    const expectedImage = comparison.getByRole('img', { name: 'cart: expected' });
+    const actualImage = comparison.getByRole('img', { name: 'cart: actual' });
+    await expect(actualImage).toBeVisible();
+    await expect(expectedImage).toBeVisible();
     await blink.getByRole('button', { name: 'Pause' }).click();
-    await expect(blink).toContainText('paused');
-    const held = await shown.textContent();
-    const other = held === 'Expected' ? 'Actual' : 'Expected';
-    await blink.getByRole('button', { name: `Show ${other.toLowerCase()}` }).click();
-    await expect(shown).toHaveText(other);
-    await expect(comparison.getByRole('img', { name: `cart: ${other.toLowerCase()}` })).toBeVisible();
-    await expect(comparison.getByRole('img', { name: `cart: ${held!.toLowerCase()}` })).toHaveCount(0);
+    await expect(blink).toContainText('Paused');
+    await blink.getByRole('button', { name: 'Actual', exact: true }).click();
+    await expect(blink.getByRole('button', { name: 'Actual', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(actualImage).toBeVisible();
+    await expect(expectedImage).toHaveCount(0);
+    await blink.getByRole('button', { name: 'Expected', exact: true }).click();
+    await expect(expectedImage).toBeVisible();
+    await expect(actualImage).toHaveCount(0);
 
     // With reduced motion it starts paused, on the expected image.
     await comparison.getByRole('button', { name: 'Slider' }).click();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await comparison.getByRole('button', { name: 'Blink' }).click();
-    await expect(blink).toContainText('paused');
-    await expect(shown).toHaveText('Expected');
+    await expect(blink).toContainText('Paused');
+    await expect(blink.getByRole('button', { name: 'Expected', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await expect(blink.getByRole('button', { name: 'Resume' })).toBeVisible();
 
     // A note shows in place.
