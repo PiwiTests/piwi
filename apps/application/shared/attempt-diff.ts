@@ -49,6 +49,8 @@ export interface AttemptStep {
   category?: string | null;
   failed?: boolean | null;
   error?: { message?: string } | null;
+  /** True when the test caught the step's error and went on: it is none of the test's errors. */
+  recovered?: boolean | null;
 }
 
 export interface AttemptNetworkRequest {
@@ -396,15 +398,20 @@ function paramsDiffLines(failing: AttemptStep, passing: AttemptStep): string | n
   return changed.map((k) => `${k}: ${k in f ? f[k] : '∅'} → ${k in p ? p[k] : '∅'}`).join('\n');
 }
 
-/** Whether a step's error message is part of the error row's text: the same error, thrown inside the step. */
-function repeatsErrorRow(message: string | null | undefined, errorRow: string | null): boolean {
-  const text = message ? stripAnsi(message).trim() : '';
-  return text.length > 0 && errorRow != null && stripAnsi(errorRow).includes(text);
+/**
+ * The step's error, without its colors, when the error row's text holds it: the error the test failed on, thrown
+ * inside the step. Null for an error the test caught (`recovered`) and for one the error row does not hold.
+ */
+function errorRowPart(step: AttemptStep, errorRow: string | null): string | null {
+  const text = step.error?.message ? stripAnsi(step.error.message).trim() : '';
+  if (!text || step.recovered || errorRow == null) return null;
+  return stripAnsi(errorRow).includes(text) ? text : null;
 }
 
 /**
  * The steps that errored, ran much slower or ran with different params on one attempt. `errorRow` is the failing
- * attempt's error when the diff lists it: a step that threw it names the step and leaves its text to that row.
+ * attempt's error when the diff lists it: the outermost step that threw it names the step and leaves its text to that
+ * row, and the steps inside it, which Playwright gives the same error, get no row.
  */
 function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[], errorRow: string | null): AttemptDiffEntry[] {
   // Align on the label (title + subtitle), so newer Playwright's bare "Click"
@@ -419,21 +426,25 @@ function stepDiffs(failSteps: AttemptStep[], passSteps: AttemptStep[], errorRow:
     if (!passByLabel.has(label)) passByLabel.set(label, s);
   }
   const out: AttemptDiffEntry[] = [];
+  const thrownErrors = new Set<string>();
   for (const s of failSteps) {
     const label = stepLabel(s);
     const twin = passByKey.get(stepMatchKey(s)) ?? passByLabel.get(label);
     const failed = Boolean(s.failed || s.error?.message);
     if (failed && !(twin && (twin.failed || twin.error?.message))) {
-      const repeated = repeatsErrorRow(s.error?.message, errorRow);
-      out.push({
-        kind: 'step',
-        summary: repeated
-          ? `Step “${label}” threw the error above`
-          : `Step “${label}” errored on only the failing attempt`,
-        detail: repeated ? null : (s.error?.message ?? null),
-        only: 'failing',
-        ref: { section: 'steps' },
-      });
+      const thrown = errorRowPart(s, errorRow);
+      if (!thrown || !thrownErrors.has(thrown)) {
+        if (thrown) thrownErrors.add(thrown);
+        out.push({
+          kind: 'step',
+          summary: thrown
+            ? `Step “${label}” threw the error above`
+            : `Step “${label}” errored on only the failing attempt`,
+          detail: thrown ? null : (s.error?.message ?? null),
+          only: 'failing',
+          ref: { section: 'steps' },
+        });
+      }
     } else if (twin && s.duration != null && twin.duration != null) {
       const delta = s.duration - twin.duration;
       if (isMuchSlower(s.duration, twin.duration)) {

@@ -77,8 +77,7 @@ When a test passed on retry, the **Attempts** tab lists every attempt (status an
 - a **request**, keyed by route (`GET /api/cart/:id`), that failed (5xx or no response) on one attempt only, or took
   at least 1 s and twice as long on the failing one;
 - a **console** error, warning or page error on one attempt;
-- a **step** that errored, ran much slower, or ran with different **params** on one attempt; a step that threw the
-  error listed first says so, without repeating its text;
+- a **step** that errored, ran much slower, or ran with different **params** on one attempt;
 - a **page-state or URL** difference, including storage keys and cookies;
 - an **ARIA structural** difference at the landmark and heading level.
 
@@ -86,7 +85,7 @@ Each difference links to its evidence tab, a request that is one of the test's [
 it. The comparison feeds the [root-cause classifier](./flaky-tests#root-cause-classification).
 
 <figure>
-  <img src="/screenshots/attempt-diff.png" alt="An execution's Attempts tab: the failed and the passed attempt, then what differed between them: an error only on the failing attempt, a request taking 5.4 s on the failing attempt against 97 ms on the passing one, a step that errored only there">
+  <img src="/screenshots/attempt-diff.png" alt="An execution's Attempts tab: the failed and the passed attempt, then what differed between them: an error only on the failing attempt, a request taking 5.5 s on the failing attempt against 97 ms on the passing one, a step that errored only there">
   <figcaption>What differed between a failing attempt and the passing retry.</figcaption>
 </figure>
 

@@ -146,23 +146,58 @@ describe('diffAttempts', () => {
     );
   });
 
-  test('a step that threw the error listed first names it without repeating its text', () => {
-    const message =
-      "\u001B[31mError:\u001B[39m expect(locator).toHaveCount(expected) failed\n\nLocator: getByRole('row')";
+  test('the outermost step that threw the error listed first names it, and the steps inside it get no row', () => {
+    const message = "Error: expect(locator).toHaveCount(expected) failed\n\nLocator: getByRole('row')";
     const failing: AttemptEvidence = {
-      error: `${message}\n    at tests/towns.spec.ts:6:3`,
-      steps: [{ title: 'Before Hooks', duration: 20_000, error: { message } }],
+      error: `\u001B[31mError:\u001B[39m expect(locator).toHaveCount(expected) failed\n\nLocator: getByRole('row')\n    at tests/towns.spec.ts:6:3`,
+      steps: [
+        { title: 'Before Hooks', duration: 20_000, error: { message } },
+        { title: 'beforeEach hook', duration: 20_000, error: { message } },
+        { title: 'Expect "toHaveCount"', subtitle: "getByRole('row')", duration: 20_000, error: { message } },
+      ],
     };
-    const passing = cleanPass({ steps: [{ title: 'Before Hooks', duration: 300 }] });
+    const passing = cleanPass({
+      steps: [
+        { title: 'Before Hooks', duration: 300 },
+        { title: 'beforeEach hook', duration: 300 },
+        { title: 'Expect "toHaveCount"', subtitle: "getByRole('row')", duration: 300 },
+      ],
+    });
     const diff = diffAttempts(failing, passing);
     expect(diff.find((d) => d.kind === 'error')?.detail).toBe(failing.error);
-    expect(diff.find((d) => d.kind === 'step')).toEqual({
-      kind: 'step',
-      summary: 'Step “Before Hooks” threw the error above',
-      detail: null,
-      only: 'failing',
-      ref: { section: 'steps' },
+    expect(diff.filter((d) => d.kind === 'step')).toEqual([
+      {
+        kind: 'step',
+        summary: 'Step “Before Hooks” threw the error above',
+        detail: null,
+        only: 'failing',
+        ref: { section: 'steps' },
+      },
+    ]);
+  });
+
+  test('a step whose error the test caught keeps its own text, even when the test later failed on the same error', () => {
+    const message = 'Error: expect(locator).toBeVisible() failed';
+    const failing: AttemptEvidence = {
+      error: `${message}\n    at tests/save.spec.ts:20:5`,
+      steps: [
+        { title: 'Expect "toBeVisible"', subtitle: "getByText('Saved')", error: { message }, recovered: true },
+        { title: 'Click', subtitle: "getByRole('button', { name: 'Save' })" },
+        { title: 'Expect "toBeVisible"', subtitle: "getByText('Saved')", error: { message } },
+      ],
+    };
+    const passing = cleanPass({
+      steps: [
+        { title: 'Expect "toBeVisible"', subtitle: "getByText('Saved')" },
+        { title: 'Click', subtitle: "getByRole('button', { name: 'Save' })" },
+        { title: 'Expect "toBeVisible"', subtitle: "getByText('Saved')" },
+      ],
     });
+    const rows = diffAttempts(failing, passing).filter((d) => d.kind === 'step');
+    expect(rows.map((d) => [d.summary, d.detail])).toEqual([
+      ['Step “Expect "toBeVisible" getByText(\'Saved\')” errored on only the failing attempt', message],
+      ['Step “Expect "toBeVisible" getByText(\'Saved\')” threw the error above', null],
+    ]);
   });
 
   test('a step whose error is not the error listed first keeps its own text', () => {
