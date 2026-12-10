@@ -29,7 +29,7 @@ import { normalizeGitUrl } from '~~/server/utils/scm/git-url';
  * The run page's detail header (the run variant of `DetailHeader`): status,
  * Run #N, the label editor, the kept mark and the marker chip on the first line with the
  * primary action, the branch, pull request and commit the run tested under it
- * (`RunSourceLine`), one facts line with a Details popover for the rest, and one
+ * when the reporter recorded any (`RunSourceLine`), one facts line with a Details popover for the rest, and one
  * count bar whose segments filter the Tests tab. The `notes` slot leads the lines
  * between the facts and the count bar, for what the page knows of the run while it goes on.
  */
@@ -126,6 +126,11 @@ const testedBranch = computed(() => runBranch(props.testRun));
 function scmText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null;
 }
+/** Whether the reporter recorded any of the code the run tested: a run with none keeps the header's room. */
+const hasSource = computed(
+  () =>
+    !!testedBranch.value || !!scmText(scm.value?.commit) || !!scmText(scm.value?.author) || scm.value?.prNumber != null,
+);
 /** The repository the run's links point into: its own remote on a host Piwi links to, else the project's. */
 const repositoryUrl = computed(() => {
   const remote = normalizeGitUrl(scmText(scm.value?.remoteUrl));
@@ -487,7 +492,7 @@ function onLabelKeydown(e: KeyboardEvent) {
       </UTooltip>
     </template>
 
-    <template #subtitle>
+    <template v-if="hasSource" #subtitle>
       <RunSourceLine
         :branch="testedBranch"
         :branch-pending="testRun.status === 'initializing'"

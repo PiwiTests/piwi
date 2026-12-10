@@ -6,8 +6,9 @@ import { PROJECT } from '#shared/test-project-names';
  * The line under a run's title names the code it tested: the branch, the pull
  * request and the branch it targets, the commit with its subject, and its
  * author, the pull request and the commit linked to the repository's host. A
- * run with no branch says so, with a hint. The pill beside the project in the
- * breadcrumb compares a run with the newest run on its branch.
+ * run with no branch says so, with a hint, and a run with no source recorded
+ * at all has no such line. The pill beside the project in the breadcrumb
+ * compares a run with the newest run on its branch.
  */
 
 const SHA = '3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e';
@@ -51,8 +52,10 @@ test.describe('The code a run tested', () => {
   let earlier: number;
   let later: number;
   let noBranch: number;
+  let noSource: number;
 
   test.beforeAll(async ({ request }) => {
+    noSource = await submitRun(request, 40, null);
     earlier = await submitRun(request, 30, pullRequest);
     later = await submitRun(request, 20, { ...pullRequest, commit: SHA.replace('3f', '4a') });
     await submitRun(request, 10, { branch: 'main', commit: SHA.replace('3f', '5b') });
@@ -99,5 +102,12 @@ test.describe('The code a run tested', () => {
     await expect(line).toContainText('by Ada Lovelace');
     // Off a branch, the pill reads the whole project: this run is its newest.
     await expect(page.getByText('Latest run', { exact: true })).toBeVisible();
+  });
+
+  test('leaves the line out for a run that recorded no source at all', async ({ page }) => {
+    await page.goto(`/test-runs/${noSource}`);
+    await waitForHydration(page);
+    await expect(page.getByRole('button', { name: 'Details' })).toBeVisible();
+    await expect(page.getByTestId('run-source')).toHaveCount(0);
   });
 });

@@ -727,7 +727,7 @@ export const HELP_TOPICS = {
   },
   'run.noBranch': {
     title: 'No branch recorded',
-    text: 'The reporter recorded no branch for this run. Set `PIWI_BRANCH` where the tests run to name it; until then, the branch filters list the run under the default branch.\n\n- **Detached checkout**: git was on a commit, not a branch (a CI checkout, the desktop app’s Reproduce), and no CI variable the reporter reads named one\n- **No git**: the tests ran outside a git checkout\n- **`collectScmInfo: false`**: the reporter records no SCM data, `PIWI_BRANCH` included',
+    text: 'The reporter recorded no branch for this run: git was on a commit, not a branch (a CI checkout, the desktop app’s Reproduce), and no CI variable it reads named one. Set `PIWI_BRANCH` where the tests run to name it; until then, the branch filters list the run under the default branch.',
     doc: 'features/branches#how-the-branch-is-recorded',
   },
   'run.shuffle': {
