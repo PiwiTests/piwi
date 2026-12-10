@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui';
 import type { TestRunSummary } from '~~/types/api';
+import { shortCommit } from '#shared/scm-urls';
 
 /**
  * The runs list below `md`: one card per run, in place of the runs table. The
@@ -20,6 +21,11 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ toggle: [runId: number] }>();
+
+/** A run's branch: the stored column, else the SCM metadata of a run stored before it existed. */
+function runBranch(run: TestRunSummary): string | null {
+  return run.branch ?? run.metadata?.scm?.branch ?? null;
+}
 </script>
 
 <template>
@@ -65,6 +71,16 @@ const emit = defineEmits<{ toggle: [runId: number] }>();
             :interrupted="run.interruptedTests ?? 0"
             :total="run.totalTests"
           />
+          <div
+            v-if="runBranch(run) || run.metadata?.scm?.commit"
+            class="flex items-center gap-1.5 min-w-0 text-xs text-muted"
+            data-testid="run-card-source"
+          >
+            <span v-if="runBranch(run)" class="flex min-w-0">
+              <BranchLabel :name="runBranch(run)" class="text-highlighted" />
+            </span>
+            <code v-if="run.metadata?.scm?.commit" class="shrink-0">{{ shortCommit(run.metadata.scm.commit) }}</code>
+          </div>
           <div class="flex items-center justify-between text-xs text-muted">
             <ClientDate :date="run.startTime" />
             <DurationValue v-if="!isLiveRun(run)" :ms="run.duration" />

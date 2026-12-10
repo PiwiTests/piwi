@@ -1423,13 +1423,13 @@ const moreMenuItems = computed(() => {
               <template #metadata-cell="{ row }">
                 <div
                   v-if="runBranch(row.original) || row.original.metadata?.scm?.commit"
-                  class="flex items-center gap-1.5 text-xs cursor-pointer"
+                  class="flex flex-col text-xs cursor-pointer max-w-36"
                   @click="openRun(row.original.id)"
                 >
-                  <span v-if="runBranch(row.original)" class="flex min-w-0 max-w-24">
-                    <BranchLabel :name="runBranch(row.original)" class="text-gray-600 dark:text-gray-300" />
+                  <span v-if="runBranch(row.original)" class="flex min-w-0">
+                    <BranchLabel :name="runBranch(row.original)" class="text-highlighted" />
                   </span>
-                  <code v-if="row.original.metadata?.scm?.commit" class="text-gray-500 shrink-0">
+                  <code v-if="row.original.metadata?.scm?.commit" class="ps-4 text-muted">
                     {{ row.original.metadata.scm.commit.substring(0, 7) }}
                   </code>
                 </div>
