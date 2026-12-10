@@ -180,10 +180,9 @@ function attemptLabel(retry: number): string {
               >
               <span class="text-sm font-medium break-words">{{ entry.summary }}</span>
             </div>
-            <pre
-              v-if="entry.detail"
-              class="text-xs text-muted font-mono whitespace-pre-wrap break-words max-h-32 overflow-y-auto"
-              >{{ entry.detail }}</pre>
+            <div v-if="entry.detail" class="max-h-32 overflow-y-auto">
+              <ErrorText :text="entry.detail" mode="block" />
+            </div>
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
               <button
                 v-if="citationLabel(entry)"

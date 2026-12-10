@@ -88,6 +88,13 @@ describe('diffAttempts', () => {
     ]);
   });
 
+  test('an error without a parsed head is summarized by its first line without ANSI codes', () => {
+    const error = '\u001B[31mError:\u001B[39m expect(locator).toBeVisible() failed\n\nLocator: getByRole("dialog")';
+    const [row] = diffAttempts({ error, duration: 1000 }, cleanPass());
+    expect(row!.summary).toBe('Error: expect(locator).toBeVisible() failed');
+    expect(row!.detail).toBe(error);
+  });
+
   test('a timing-only difference yields a single duration row', () => {
     const failing = cleanPass({ error: null, duration: 8000 });
     const passing = cleanPass({ duration: 1500 });

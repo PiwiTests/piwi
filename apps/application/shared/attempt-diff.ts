@@ -11,7 +11,7 @@
  * network/console signal feeds the flaky root-cause classifier.
  */
 import { stepLabel } from '@piwitests/core/step-analysis';
-import type { CallLogState, ParsedPlaywrightError } from '#shared/error-parse';
+import { stripAnsi, type CallLogState, type ParsedPlaywrightError } from '#shared/error-parse';
 import type { PageStateLike } from '#shared/page-state';
 import { requestRouteKey } from '#shared/utils/route';
 import { SLOWER_FACTOR, isMuchSlower, stepMatchKey } from '#shared/duration-standout';
@@ -136,7 +136,7 @@ function firstLine(text: string): string {
 function errorHeadline(evidence: AttemptEvidence): string {
   const head = evidence.parsedError?.messageHead?.trim();
   if (head) return firstLine(head);
-  return evidence.error ? firstLine(evidence.error) : 'Error';
+  return evidence.error ? firstLine(stripAnsi(evidence.error)) : 'Error';
 }
 
 /** Roles that mark a structural node in a Playwright ARIA (YAML) snapshot. */
