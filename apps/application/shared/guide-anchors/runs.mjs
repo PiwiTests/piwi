@@ -12,7 +12,7 @@ export const RUNS_ANCHORS = [
     kind: 'page',
     pages: ['/test-runs/[id]'],
     describes:
-      'The run’s header: its status, number and label, the primary action, one line of facts, Details, and the count bar that filters the tests.',
+      'The run’s header: its status, number and label, the primary action, the branch, pull request and commit it tested, one line of facts, Details, and the count bar that filters the tests.',
     doc: 'features/ui-overview#test-run-detail',
     sample: {
       route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
@@ -58,6 +58,19 @@ export const RUNS_ANCHORS = [
     sample: {
       route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}`,
       expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
+    },
+  },
+  {
+    id: 'run-source',
+    kind: 'block',
+    pages: ['/test-runs/[id]'],
+    describes:
+      'The line under the run’s title: the branch it tested (click to copy), its pull request and the branch that targets, the commit with its subject, and its author. A run with no branch says so, with how to name one.',
+    help: 'run.noBranch',
+    doc: 'features/branches',
+    sample: {
+      route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
+      expect: { run: { id: DEMO_RUNS.checkoutFailing, project: 'e2e-checkout' } },
     },
   },
   {

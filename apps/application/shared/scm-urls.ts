@@ -150,6 +150,26 @@ export function branchUrl(repositoryUrl: string | null | undefined, branch: stri
   }
 }
 
+/** Deep link to a pull request (a merge request on GitLab), or null when the host is unknown. */
+export function pullRequestUrl(repositoryUrl: string | null | undefined, number: number): string | null {
+  if (!repositoryUrl || !Number.isInteger(number) || number <= 0) return null;
+  const repo = repoBase(repositoryUrl);
+  if (!repo) return null;
+  switch (repo.host) {
+    case 'github':
+      return `${repo.base}/pull/${number}`;
+    case 'gitlab':
+      return `${repo.base}/-/merge_requests/${number}`;
+    case 'bitbucket':
+      return `${repo.base}/pull-requests/${number}`;
+  }
+}
+
+/** A pull request as its host names it: `!42` for a GitLab merge request, else `#42`. */
+export function pullRequestLabel(repositoryUrl: string | null | undefined, number: number): string {
+  return detectScmHost(repositoryUrl) === 'gitlab' ? `MR !${number}` : `PR #${number}`;
+}
+
 /**
  * The API each host serves its repositories under, as an SCM credential's
  * destination names it: the host's API origin, then the path of its

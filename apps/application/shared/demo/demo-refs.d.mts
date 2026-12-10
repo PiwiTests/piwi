@@ -9,6 +9,7 @@ export declare const DEMO_RUNS: Readonly<{
   checkoutChanges: number;
   checkoutInterrupted: number;
   checkoutTagsCut: number;
+  checkoutPullRequest: number;
   checkoutIncident: number;
   apiFailing: number;
   apiLoginAndOrders: number;

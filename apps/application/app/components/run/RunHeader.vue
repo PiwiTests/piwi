@@ -120,6 +120,16 @@ const environmentWarning = computed(() => {
   return null;
 });
 const scm = computed(() => props.testRun?.metadata?.scm);
+/** The branch the run tested: the stored column, else the SCM metadata of a run stored before it existed. */
+const runBranch = computed(() => {
+  if (props.testRun?.branch) return props.testRun.branch;
+  const branch = scm.value?.branch?.trim();
+  return branch && branch !== 'HEAD' ? branch : null;
+});
+/** The repository the run's links point into: its own remote, else the project's. */
+const repositoryUrl = computed(
+  () => normalizeGitUrl(scm.value?.remoteUrl ?? null) ?? props.testRun?.project?.repositoryUrl ?? null,
+);
 /** The application's commit a run of a deployed environment ran against, linked in the run's repository. */
 const deployed = computed(() => {
   const found = props.testRun?.deployedCommit;
@@ -475,6 +485,18 @@ function onLabelKeydown(e: KeyboardEvent) {
       </UTooltip>
     </template>
 
+    <template #subtitle>
+      <RunSourceLine
+        :branch="runBranch"
+        :base-branch="scm?.baseBranch"
+        :pr-number="scm?.prNumber"
+        :commit="scm?.commit"
+        :commit-message="scm?.commitMessage"
+        :author="scm?.author"
+        :repository-url="repositoryUrl"
+      />
+    </template>
+
     <template #primary>
       <!-- Copy retry command (with a mode picker) leads on a red run, the run button in the
            desktop app, which re-runs the failed tests there; the report leads on a green one,
@@ -552,17 +574,6 @@ function onLabelKeydown(e: KeyboardEvent) {
       <template v-if="testRun?.duration">
         <span class="text-dimmed">·</span>
         <DurationValue :ms="testRun.duration" />
-      </template>
-      <template v-if="scm?.branch || scm?.commit || scm?.author">
-        <span class="text-dimmed">·</span>
-        <BranchLabel v-if="scm?.branch" :name="scm.branch" inherit copyable />
-        <code
-          v-if="scm?.commit"
-          class="font-mono bg-zinc-100 dark:bg-zinc-800 px-1 py-0.5 rounded"
-          :title="scm.commit"
-          >{{ scm.commit.length >= 8 ? scm.commit.substring(0, 8) : scm.commit }}</code
-        >
-        <span v-if="scm?.author">{{ scm.author }}</span>
       </template>
       <ClientOnly>
         <RunCoverageFact

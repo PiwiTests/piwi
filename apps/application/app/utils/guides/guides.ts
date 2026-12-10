@@ -59,7 +59,7 @@ export const AUTHORED_GUIDES: readonly AuthoredGuide[] = [
         anchor: 'run-header',
         resolve: 'latest-run',
         title: 'One run, from the top',
-        body: 'A run’s page opens on its status, its number and one line of facts: when it started, how long it took, its branch and commit. The count bar under it filters the tests by outcome, and on a red run **Copy retry command** copies the command that runs its failed tests again.',
+        body: 'A run’s page opens on its status and number, the branch, pull request and commit it tested under them, then one line of facts: when it started, how long it took, where it ran. The count bar under it filters the tests by outcome, and on a red run **Copy retry command** copies the command that runs its failed tests again.',
         side: 'bottom',
         align: 'start',
       },

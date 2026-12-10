@@ -725,6 +725,11 @@ export const HELP_TOPICS = {
     text: 'Part of this run’s server coverage is missing. A backend that **restarted** during the run starts its coverage empty: the lines each test ran are kept, but what the earlier process ran outside a request (startup, background work) is lost. One **unreachable** at the end of the run sent no run-level coverage: only the lines the tests ran are kept. The commit’s combined coverage says so in its notes.',
     doc: 'features/server-coverage#limits',
   },
+  'run.noBranch': {
+    title: 'No branch recorded',
+    text: 'The reporter found no branch for this run: CI checked out a detached commit, and none of the CI variables it reads named one. Set `PIWI_BRANCH` in the job to name it. Until then, the branch filters list the run under the default branch.',
+    doc: 'features/branches#how-the-branch-is-recorded',
+  },
   'run.shuffle': {
     title: 'Shuffled run',
     text: 'Playwright ran this run’s tests in a random order (`--shuffle`). Click the seed to copy `--shuffle <seed>`: a run with the same tests, workers and seed runs them in the same order again, to reproduce a failure that depends on which test ran before.',

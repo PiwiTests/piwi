@@ -97,7 +97,8 @@ chain in the locator index, per branch. See [Who uses a locator](./locator-usage
 ## Test run detail
 
 `/test-runs/:id`: one run. The header carries the status, the primary action ([**Copy retry command**](./ci-rerun) on a red run,
-the HTML report on a green one) and one facts line, and a **count bar** filters the tests by status. While it runs,
+the HTML report on a green one), the [branch](./branches), pull request and commit it tested under the title, one
+facts line, and a **count bar** that filters the tests by status. While it runs,
 results stream in and the tab title shows its progress. When ingest left something out or rebuilt
 it, the facts line counts **ingest notes** and **Details** lists them: steps and console entries over the
 [ingest caps](/reference/configuration#ingest-limits), traces not stored, evidence rebuilt from a trace, and the
