@@ -1,6 +1,6 @@
 /**
  * Tests for the dashboard-overview endpoints:
- *   GET /api/projects/:id/latest-run  – id + status of the project's most recent run
+ *   GET /api/projects/:id/latest-run  – id, status and start of the project's most recent run
  *   GET /api/projects/overview        – compact per-project overview with trend data
  */
 import { test, expect } from './fixtures';
@@ -57,7 +57,7 @@ test.describe.serial('Latest Run API Tests', () => {
     expect(response.ok()).toBeTruthy();
     const data = await response.json();
 
-    expect(data).toEqual({ id: secondRunId, status: 'failed' });
+    expect(data).toEqual({ id: secondRunId, status: 'failed', startTime: expect.any(String) });
   });
 
   test('GET /api/projects/:id/latest-run returns 400 for a non-numeric project id', async ({ request }) => {

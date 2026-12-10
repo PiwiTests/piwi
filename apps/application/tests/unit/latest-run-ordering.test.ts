@@ -34,13 +34,33 @@ beforeAll(async () => {
 describe('latest-run selection is chronological, not MAX(id)', () => {
   test('getProjectLatestRun returns the newest run by start_time', async () => {
     const latest = await getProjectLatestRun(db, 1);
-    expect(latest).toEqual({ id: 5, status: 'failed' });
+    expect(latest).toMatchObject({ id: 5, status: 'failed', startTime: expect.any(Date) });
   });
 
   test('with a branch, getProjectLatestRun returns the newest run on that branch', async () => {
-    expect(await getProjectLatestRun(db, 1, null, null, 'fix/cart')).toEqual({ id: 8, status: 'passed' });
-    expect(await getProjectLatestRun(db, 1, null, null, 'main')).toEqual({ id: 5, status: 'failed' });
+    expect(await getProjectLatestRun(db, 1, null, null, 'fix/cart')).toMatchObject({ id: 8, status: 'passed' });
+    expect(await getProjectLatestRun(db, 1, null, null, 'main')).toMatchObject({ id: 5, status: 'failed' });
     expect(await getProjectLatestRun(db, 1, null, null, 'gone')).toBeNull();
+  });
+
+  test("a requester's own private run counts for them alone", async () => {
+    await db.insert(schema.users).values([
+      { id: 31, username: 'ada', password: '', role: 'member', name: 'Ada' },
+      { id: 32, username: 'bob', password: '', role: 'member', name: 'Bob' },
+    ]);
+    await db.insert(schema.testRuns).values({
+      id: 30,
+      projectId: 1,
+      status: 'passed',
+      startTime: at(200),
+      branch: 'fix/cart',
+      origin: 'request',
+      requesterId: 31,
+    });
+    expect(await getProjectLatestRun(db, 1, null, 31, 'fix/cart')).toMatchObject({ id: 30 });
+    expect(await getProjectLatestRun(db, 1, null, 32, 'fix/cart')).toMatchObject({ id: 8 });
+    expect(await getProjectLatestRun(db, 1, null, null, 'fix/cart')).toMatchObject({ id: 8 });
+    await db.delete(schema.testRuns).where(sql`id = 30`);
   });
 
   test('the branch query names a branch, or nothing', () => {

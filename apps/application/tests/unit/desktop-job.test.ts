@@ -414,7 +414,7 @@ describe('linking a local run by its origin reference', () => {
         },
       ].map((row) => ({ ...row, origin: runOrigin(row.metadata) })),
     );
-    expect(await getProjectLatestRun(db, 1)).toEqual({ id: 13, status: 'failed' });
+    expect(await getProjectLatestRun(db, 1)).toMatchObject({ id: 13, status: 'failed' });
     expect(await getProjectLatestRun(db, 1, { kind: 'desktop', ref: mine })).toEqual({
       id: 10,
       status: 'passed',
