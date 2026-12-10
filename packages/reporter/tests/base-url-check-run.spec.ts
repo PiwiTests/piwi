@@ -15,7 +15,8 @@ import { PLAYWRIGHT_VERSION, jsonRes, playwrightAtLeast, startServer, withoutCi,
  * the top-level projects alone and the reporter the dependency and teardown projects of the projects that hold a test;
  * below 1.62, the global setup checks them all. A run either stage stops runs no test and shows on the dashboard as a
  * failed run with the check's message, as any run that stops before its tests does; a run with no test to run reports
- * as usual.
+ * as usual. A project with a `webServer` of its own (1.66 and later) is checked by the reporter alone, once Playwright
+ * has started its server.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -31,6 +32,8 @@ let server: FakeServer;
 let adminUrl = '';
 let apiDownUrl = '';
 let e2eDownUrl = '';
+/** The base URL of the `local` project (`OWN_SERVER`), served by its own `webServer` once Playwright starts it. */
+let localUrl = '';
 
 async function closedPortUrl(): Promise<string> {
   const listener = net.createServer();
@@ -96,6 +99,7 @@ describe(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
     adminUrl = await closedPortUrl();
     apiDownUrl = await closedPortUrl();
     e2eDownUrl = await closedPortUrl();
+    localUrl = await closedPortUrl();
     server = await startServer((req, res) => {
       if (req.url === '/api/test-runs/setup') return jsonRes(res, 200, { runId: 1, setupToken: 't' });
       if (req.url === '/api/test-runs/1/begin') return jsonRes(res, 200, { runId: 1, streamToken: 's' });
@@ -109,6 +113,11 @@ describe(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
     write('tests/setup/clean.teardown.ts', `import { test } from '@playwright/test';\ntest('cleans', () => {});\n`);
     write('tests/e2e/shop.spec.ts', `import { test } from '@playwright/test';\ntest('buys', () => {});\n`);
     write('tests/api/orders.spec.ts', `import { test } from '@playwright/test';\ntest('lists orders', () => {});\n`);
+    write('tests/local/home.spec.ts', `import { test } from '@playwright/test';\ntest('opens home', () => {});\n`);
+    write(
+      'serve.cjs',
+      `require('node:http').createServer((req, res) => res.end('ok')).listen(Number(process.argv[2]), '127.0.0.1');\n`,
+    );
     // A global setup of the user's that writes a test the filter `tests/api/` matches into the e2e project.
     write(
       'late-spec.setup.cjs',
@@ -133,6 +142,9 @@ module.exports = wrapConfig(
       { name: 'cleanup', testMatch: /clean\\.teardown\\.ts/, default: false, use: { baseURL: process.env.ADMIN_UP ? ${up} : ${JSON.stringify(adminUrl)} } },
       { name: 'e2e', testDir: './tests/e2e', dependencies: ['setup'], use: { baseURL: process.env.E2E_DOWN ? ${JSON.stringify(e2eDownUrl)} : ${up} } },
       { name: 'api', testDir: './tests/api', use: { baseURL: process.env.API_DOWN ? ${JSON.stringify(apiDownUrl)} : ${up} } },
+      ...(process.env.OWN_SERVER
+        ? [{ name: 'local', testDir: './tests/local', webServer: { command: 'node serve.cjs ${new URL(localUrl).port}', url: ${JSON.stringify(localUrl)} }, use: { baseURL: ${JSON.stringify(localUrl)} } }]
+        : []),
     ],
   }),
   {
@@ -222,6 +234,19 @@ module.exports = wrapConfig(
       expect(runRequests(from), args.join(' ')).toMatchObject({ setup: 1, begin: 1, finish: 1 });
     }
   }, 120_000);
+
+  it.skipIf(!playwrightAtLeast('1.66.0'))(
+    'checks a project with a web server of its own once Playwright has started it',
+    async () => {
+      const from = server.requests.length;
+      const { code, output } = await run(['--project=local'], { OWN_SERVER: '1' });
+      expect(output).not.toContain('did not answer');
+      expect(output).toContain('1 passed');
+      expect(code, output).toBe(0);
+      expect(runRequests(from)).toMatchObject({ setup: 1, begin: 1, start: 0, finish: 1, submit: 0, upload: 0 });
+    },
+    120_000,
+  );
 
   it('stops a run whose top-level project’s app is down in the global setup, before registering it', async () => {
     const from = server.requests.length;

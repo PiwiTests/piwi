@@ -336,7 +336,9 @@ export interface PiwiDashboardOptions {
    * machine's network: for a project whose browser runs on another machine
    * (`connectOptions`) and whose `exposeNetwork` rule does not cover the base
    * URL's host and port, its message says so, since that browser reaches the
-   * app from its own network. **Defaults to `false`**. Can also be set with `PIWI_CHECK_BASE_URL=true`.
+   * app from its own network. A project with a `webServer` of its own
+   * (Playwright 1.66+) is checked only in `preprocess`, since Playwright
+   * starts that server after the global setups. **Defaults to `false`**. Can also be set with `PIWI_CHECK_BASE_URL=true`.
    */
   checkBaseUrl?: boolean;
 

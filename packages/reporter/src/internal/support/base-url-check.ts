@@ -20,6 +20,10 @@
  * and teardown projects of the projects that hold a test, which Playwright
  * runs (`dependencyCheck`). Without Piwi's global setup, `preprocess` checks
  * every project the suite holds.
+ *
+ * A project with a `webServer` of its own (Playwright 1.66+) is left to
+ * `preprocess`: Playwright starts that server after the global setups, and
+ * before it loads the suite and calls `preprocess`.
  */
 import * as net from 'node:net';
 import { errorMessage } from './errors.js';
@@ -51,6 +55,17 @@ interface ProjectLike {
   /** The project Playwright runs after the projects that depend on this one. */
   teardown?: string;
   use?: { baseURL?: unknown; ignoreHTTPSErrors?: unknown; proxy?: unknown; connectOptions?: unknown };
+  /** The project's own web servers (Playwright 1.66+), as an array in `FullProject`. */
+  webServer?: unknown;
+}
+
+/**
+ * Whether Playwright starts a web server for this project alone (`webServer` of a project, Playwright 1.66+): it
+ * starts it after the global setups, so the global setup's check cannot reach the app yet.
+ */
+export function hasOwnWebServer(project: ProjectLike): boolean {
+  const servers = project.webServer;
+  return Array.isArray(servers) ? servers.length > 0 : typeof servers === 'object' && servers !== null;
 }
 
 /** The part of Playwright's `FullConfig` the check reads. */
@@ -184,8 +199,9 @@ export function topLevelProjects<T extends ProjectLike>(
   return selected.filter((p) => !needed.has(p));
 }
 
-/** A project's base URL, when it is one the check probes. */
+/** A project's base URL, when it is one the global setup's check probes. */
 function probedUrl(project: ProjectLike): string | null {
+  if (hasOwnWebServer(project)) return null;
   const url = project.use?.baseURL;
   return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : null;
 }
@@ -308,7 +324,8 @@ export function suiteProjects<T extends ProjectLike>(suite: { suites: Array<{ pr
  * projects it selects with their dependencies and teardown projects (`selectedProjects`), each with the projects that
  * use it. `argv` is the runner's command line (`runnerArgv`). With `ran`, the projects the run runs
  * (`suiteProjects`), those are checked, in the config's order, and nothing is read off the command line. A project of
- * `ruledOut` (`ruledOutProjects`) is left out as the run selects them.
+ * `ruledOut` (`ruledOutProjects`) is left out as the run selects them. Without `ran`, the global setup's stage, a
+ * project with a web server of its own (`hasOwnWebServer`) is left out: its server is not started yet.
  */
 export function baseUrlTargets(
   config: BaseUrlConfig,
@@ -327,6 +344,7 @@ export function baseUrlTargets(
       : topLevelProjects(projects, argv, filtered, ruledOut);
   const targets = new Map<string, BaseUrlTarget>();
   for (const project of chosen) {
+    if (!ran && hasOwnWebServer(project)) continue;
     const url = project.use?.baseURL;
     if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) continue;
     const remoteBrowser = reachedRemotely(project.use, url, env);
