@@ -23,7 +23,7 @@
  */
 import { cssUrls, replaceCssUrls } from '#shared/css-urls';
 import { sanitizePageInteraction } from '#shared/page-interaction';
-import { CHILD_FRAME_OWN_ATTRS, FRAME_HTML_ATTR, FRAME_URL_ATTR } from '#shared/snapshot-frames';
+import { CHILD_FRAME_OWN_ATTRS, FRAME_HTML_ATTR, FRAME_URL_ATTR, childFrameUrls } from '#shared/snapshot-frames';
 import {
   capturingAction,
   frameSnapshotMoment,
@@ -666,16 +666,24 @@ export interface SnapshotViewOptions extends SanitizeOptions {
   onCanvas?: () => void;
 }
 
+/** A rendered snapshot after sanitizing. */
+export interface SanitizedSnapshot {
+  html: string;
+  truncated: boolean;
+  /**
+   * Each child frame's address as recorded, in `childFrameUrls` order: the base its relative references resolve
+   * against. Present only when masking changed one of them in the markup.
+   */
+  childFrameUrls?: (string | null)[];
+}
+
 /**
  * Mask token-shaped strings and cap the rendered HTML. Pure and unit-testable.
  * The renderer already masks password fields and drops inline handlers and
  * script bodies — this pass handles secrets baked into ordinary markup.
  */
-export function sanitizeDomSnapshot(
-  html: string,
-  capChars: number,
-  options: SanitizeOptions = {},
-): { html: string; truncated: boolean } {
+export function sanitizeDomSnapshot(html: string, capChars: number, options: SanitizeOptions = {}): SanitizedSnapshot {
+  const frameUrls = html.includes(FRAME_HTML_ATTR) ? childFrameUrls(html) : [];
   let budget = INLINE_IMAGES_MAX_CHARS;
   const { marked, restore } = setAsideDataUris(html, (uri) => {
     const keep =
@@ -692,7 +700,11 @@ export function sanitizeDomSnapshot(
     out = cutRenderedMarkup(out, capChars) + '\n<!-- [truncated] -->';
     truncated = true;
   }
-  return { html: restore(out), truncated };
+  const sanitized = restore(out);
+  // The recorded addresses go beside the markup only when masking changed one of them.
+  const masked = frameUrls.length ? childFrameUrls(sanitized) : [];
+  const changed = masked.some((url, i) => url !== frameUrls[i]);
+  return { html: sanitized, truncated, ...(changed ? { childFrameUrls: frameUrls } : {}) };
 }
 
 /**
@@ -1076,6 +1088,8 @@ export interface DomSnapshotResult {
   viewport?: { width: number; height: number };
   /** The rendered frame's document URL — the base for resolving `<link href>` when inlining stylesheets. */
   frameUrl?: string;
+  /** Each child frame's address as recorded (`SanitizedSnapshot.childFrameUrls`), the base its references resolve against. */
+  childFrameUrls?: (string | null)[];
   /**
    * The archive entry of the screencast frame of the rendered page nearest its moment, when the page holds a canvas
    * whose place was recorded: what `withCanvasScreencast` draws the canvases from.
@@ -1163,7 +1177,7 @@ export function renderSanitizedSnapshot(
   options: SnapshotViewOptions = {},
   onUnresolved?: () => void,
   onTooLarge?: () => void,
-): { html: string; truncated: boolean } | null {
+): SanitizedSnapshot | null {
   if (!options.childFrames)
     return renderStyledOrLean(snapshots, snapshotName, capChars, options, onUnresolved, onTooLarge);
   let framesTooLarge = false;
@@ -1184,7 +1198,7 @@ function renderStyledOrLean(
   options: SnapshotViewOptions,
   onUnresolved?: () => void,
   onTooLarge?: () => void,
-): { html: string; truncated: boolean } | null {
+): SanitizedSnapshot | null {
   let tooLarge = false;
   const { childFrames, onCanvas } = options;
   const styled = renderSnapshotHtml(snapshots, snapshotName, {
@@ -1286,6 +1300,7 @@ export function extractDomSnapshot(
       action: fa?.apiName,
       viewport: rendered?.viewport,
       frameUrl: rendered?.frameUrl,
+      ...(result.childFrameUrls ? { childFrameUrls: result.childFrameUrls } : {}),
       ...(screencastFrame ? { screencastFrame } : {}),
     };
   }

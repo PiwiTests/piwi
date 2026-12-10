@@ -763,7 +763,13 @@ export class RunInspect {
     target.viewport = viewport;
     const frameUrl = typeof rendered.frameUrl === 'string' ? rendered.frameUrl : undefined;
     const inlined = await inlineSnapshotAssets(
-      { status: 'ok', html: sanitized.html, ...(viewport ? { viewport } : {}), ...(frameUrl ? { frameUrl } : {}) },
+      {
+        status: 'ok',
+        html: sanitized.html,
+        ...(viewport ? { viewport } : {}),
+        ...(frameUrl ? { frameUrl } : {}),
+        ...(sanitized.childFrameUrls ? { childFrameUrls: sanitized.childFrameUrls } : {}),
+      },
       this.assets(named),
     );
     return { html: stripNetworkReferences(inlined.html ?? sanitized.html), viewport };
