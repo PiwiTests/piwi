@@ -6,7 +6,7 @@ lang: en-US
 
 # Test search
 
-A run's **Tests** tab, a project's **Tests** tab and the **Flaky** and **Quarantine** views of its **Failures** tab
+A run's **Tests** tab, a project's **Tests** tab and the [**Flaky** and **Quarantine**](/features/flaky-tests) views of its **Failures** tab
 share one search box and one language: words that look in every text of a test, and qualifiers in the style of GitHub
 search that look in one field, such as `file:cart.spec.ts` or `describe:"Guest checkout"`. The box lists the
 qualifiers when it is empty and the values each one can take as you type, and the list marks what matched. On the
