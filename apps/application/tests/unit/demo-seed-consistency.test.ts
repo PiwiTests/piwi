@@ -1891,6 +1891,7 @@ describe('the named seeded ids hold in the seed', () => {
     editorCancelled: { project: 'e2e-checkout', status: 'cancelled' },
     editorPaused: { project: 'e2e-checkout', status: 'failed' },
     dashboardAllReused: { project: 'web-dashboard', status: 'passed' },
+    checkoutPullRequest: { project: 'e2e-checkout', status: 'passed' },
   };
   const EXECUTIONS: Record<keyof typeof DEMO_EXECUTIONS, { title: string; status: string }> = {
     payTimeoutLatest: { title: 'should complete checkout with credit card', status: 'failed' },
@@ -1968,6 +1969,9 @@ describe('the named seeded ids hold in the seed', () => {
     dashboardCoverageRestart: 'r.shard_total = 2 AND r.server_coverage_gaps IS NOT NULL',
     editorCancelled: `r.continued_in_id = ${DEMO_RUNS.editorPaused}`,
     dashboardAllReused: 'r.reused_count > 0 AND r.total_tests = 0',
+    checkoutPullRequest: `r.metadata LIKE '%"prNumber"%' AND r.metadata LIKE '%"baseBranch"%'
+      AND EXISTS (SELECT 1 FROM test_runs n WHERE n.project_id = r.project_id AND n.branch = r.branch
+        AND n.start_time > r.start_time)`,
   };
   const EXECUTION_ROLES: Partial<Record<keyof typeof DEMO_EXECUTIONS, string>> = {
     payTimeoutLatest: `c.test_run_id = ${DEMO_RUNS.checkoutLatest}

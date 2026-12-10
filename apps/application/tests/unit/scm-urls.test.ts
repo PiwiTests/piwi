@@ -7,6 +7,8 @@ import {
   fileUrl,
   branchUrl,
   isPlainRevision,
+  pullRequestUrl,
+  pullRequestLabel,
 } from '#shared/scm-urls';
 
 describe('scm-urls', () => {
@@ -63,6 +65,20 @@ describe('scm-urls', () => {
       'https://gitlab.com/acme/web/-/blob/main/src/a.ts',
     );
     expect(branchUrl('https://github.com/acme/web', 'feat/x')).toBe('https://github.com/acme/web/tree/feat%2Fx');
+  });
+
+  it('links a pull request on each host, and names a GitLab one a merge request', () => {
+    expect(pullRequestUrl('https://github.com/acme/web', 42)).toBe('https://github.com/acme/web/pull/42');
+    expect(pullRequestUrl('https://gitlab.com/acme/web/', 42)).toBe('https://gitlab.com/acme/web/-/merge_requests/42');
+    expect(pullRequestUrl('https://bitbucket.org/acme/web', 42)).toBe(
+      'https://bitbucket.org/acme/web/pull-requests/42',
+    );
+    expect(pullRequestUrl('https://git.acme.internal/acme/web', 42)).toBeNull();
+    expect(pullRequestUrl('https://github.com/acme/web', 0)).toBeNull();
+    expect(pullRequestUrl(null, 42)).toBeNull();
+    expect(pullRequestLabel('https://gitlab.com/acme/web', 42)).toBe('MR !42');
+    expect(pullRequestLabel('https://github.com/acme/web', 42)).toBe('PR #42');
+    expect(pullRequestLabel(null, 42)).toBe('PR #42');
   });
 });
 

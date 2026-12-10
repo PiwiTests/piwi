@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
  * The header of a detail page: one status chip, the title and the exceptional
- * badges on the first line with a primary action, then one line of facts with a
- * Details popover holding the rest. Built for the execution, cluster and run
- * pages to share; each page fills the facts, primary-action, details and menu
- * slots with its own content.
+ * badges on the first line with a primary action, an optional subtitle line under
+ * it, then one line of facts with a Details popover holding the rest. Built
+ * for the execution, cluster and run pages to share; each page fills the
+ * subtitle, facts, primary-action, details and menu slots with its own content.
  */
 
 interface HeaderBadge {
@@ -56,6 +56,9 @@ defineProps<{
         <slot name="menu" />
       </div>
     </div>
+
+    <!-- An optional line under the title row (the run page's branch and commit) -->
+    <div v-if="$slots.subtitle"><slot name="subtitle" /></div>
 
     <!-- Line 2: the facts line, with a Details popover for everything else -->
     <div v-if="$slots.facts || $slots.details" class="flex items-center gap-x-2 gap-y-1 flex-wrap text-xs text-muted">

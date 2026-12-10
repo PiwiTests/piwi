@@ -546,6 +546,54 @@ describe('resolveScmBranch — branch fallback chain', () => {
     expect(resolveScmBranch(env, 'HEAD')).toBe('pr-src');
   });
 
+  it("Jenkins outside a multibranch pipeline reads the Git plugin's branch without its remote", () => {
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/develop' }, 'HEAD')).toBe('develop');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'refs/remotes/origin/feature/a' }, 'HEAD')).toBe(
+      'feature/a',
+    );
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'upstream/release/2.0' }, 'HEAD')).toBe('release/2.0');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'develop' }, 'HEAD')).toBe('develop');
+  });
+
+  it('Jenkins records the tag of a tag build', () => {
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'refs/tags/v1.0' }, 'HEAD')).toBe('v1.0');
+  });
+
+  it('Jenkins records no branch for a commit SHA build', () => {
+    const env = { JENKINS_URL: 'x', GIT_LOCAL_BRANCH: 'detached', GIT_BRANCH: 'detached' };
+    expect(resolveScmBranch(env, 'HEAD')).toBeUndefined();
+    expect(resolveScmBranch({ ...env, GIT_LOCAL_BRANCH: undefined }, 'HEAD')).toBeUndefined();
+  });
+
+  it('Jenkins reads a GitHub Pull Request Builder build from its own variables, never its pr/ ref', () => {
+    const env = {
+      JENKINS_URL: 'x',
+      GIT_BRANCH: 'origin/pr/42/merge',
+      ghprbSourceBranch: 'feature/pay',
+      ghprbTargetBranch: 'main',
+      ghprbPullId: '42',
+    };
+    expect(resolveScmBranch(env, 'HEAD')).toBe('feature/pay');
+    expect(resolveScmBaseBranch(env)).toBe('main');
+    expect(resolveScmPrNumber(env)).toBe('42');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/pr/42/merge' }, 'HEAD')).toBeUndefined();
+  });
+
+  it('Jenkins prefers BRANCH_NAME, then GIT_LOCAL_BRANCH, over GIT_BRANCH', () => {
+    const env = { JENKINS_URL: 'x', GIT_LOCAL_BRANCH: 'local', GIT_BRANCH: 'origin/remote' };
+    expect(resolveScmBranch(env, 'HEAD')).toBe('local');
+    expect(resolveScmBranch({ ...env, BRANCH_NAME: 'multibranch' }, 'HEAD')).toBe('multibranch');
+  });
+
+  it('Jenkins ignores a GIT_BRANCH that names no branch', () => {
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/HEAD' }, 'HEAD')).toBeUndefined();
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/' }, 'local-work')).toBe('local-work');
+  });
+
+  it('GIT_BRANCH is read only under Jenkins', () => {
+    expect(resolveScmBranch({ GIT_BRANCH: 'origin/develop' }, 'HEAD')).toBeUndefined();
+  });
+
   it('Bitbucket reads BITBUCKET_BRANCH', () => {
     const env = { BITBUCKET_BUILD_NUMBER: '9', BITBUCKET_BRANCH: 'bb-branch' };
     expect(resolveScmBranch(env, 'HEAD')).toBe('bb-branch');
@@ -582,6 +630,8 @@ describe('resolveScmPrNumber — pull-request number capture', () => {
   it('reads Bitbucket BITBUCKET_PR_ID, Azure, and Jenkins CHANGE_ID', () => {
     expect(resolveScmPrNumber({ BITBUCKET_PR_ID: '21' })).toBe('21');
     expect(resolveScmPrNumber({ SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: '34' })).toBe('34');
+    expect(resolveScmPrNumber({ TRAVIS_PULL_REQUEST: '55' })).toBe('55');
+    expect(resolveScmPrNumber({ TRAVIS_PULL_REQUEST: 'false' })).toBeUndefined();
     expect(resolveScmPrNumber({ CHANGE_ID: '55' })).toBe('55');
   });
 

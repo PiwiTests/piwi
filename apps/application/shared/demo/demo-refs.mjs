@@ -60,6 +60,8 @@ export const DEMO_RUNS = Object.freeze({
   editorPaused: 106,
   /** A run of web-dashboard whose pass reuse plan skipped every test. */
   dashboardAllReused: 108,
+  /** An earlier run of an e2e-checkout pull request: its PR, the branch it targets, and a newer run on its branch. */
+  checkoutPullRequest: 97,
 });
 
 /** Executions (`test_runs_cases` rows), by what their page shows. */

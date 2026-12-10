@@ -272,10 +272,10 @@ test.describe('Dashboard UI Tests', () => {
     await page.goto(`/test-runs/${runId}`);
     await waitForHydration(page);
 
-    // The facts line carries environment, branch, commit and the CI build link.
+    // The line under the title carries the branch and commit, the facts line the environment and the CI build link.
     await expect(page.getByText('staging', { exact: true })).toBeVisible();
     await expect(page.getByText('main', { exact: true })).toBeVisible();
-    await expect(page.getByText('abc123de')).toBeVisible();
+    await expect(page.getByText('abc123d', { exact: true })).toBeVisible();
     await expect(page.getByText('Build #42')).toBeVisible();
 
     // Tags live in the Details popover.
@@ -311,7 +311,7 @@ test.describe('Dashboard UI Tests', () => {
     await page.goto(`/test-runs/${runId}`);
     await waitForHydration(page);
 
-    // Branch is on the facts line; versions and tags are in the Details popover.
+    // The branch is under the title; versions and tags are in the Details popover.
     await expect(page.getByText('main', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Details' }).click();
     await expect(page.getByText('Playwright v1.51.0')).toBeVisible();

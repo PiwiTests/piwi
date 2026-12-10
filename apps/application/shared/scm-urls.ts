@@ -1,6 +1,7 @@
 /**
  * The single source of provider-specific SCM URLs — host detection and the
- * deep-link shapes for a commit, a compare range, a file and a branch.
+ * deep-link shapes for a commit, a compare range, a file, a branch and a pull
+ * request.
  *
  * Provider-specific hostname rules and URL templates live *only* here: nothing
  * else in the codebase re-implements a `github.com` / `gitlab` / `bitbucket.org`
@@ -65,9 +66,9 @@ export function isPlainRevision(revision: string): boolean {
   return /^[A-Za-z0-9][\w./-]{0,199}$/.test(revision) && !revision.includes('..');
 }
 
-/** A commit as a sentence shows it: a full hex SHA cut to its first 7 characters, any other ref as it is. */
+/** A commit as a sentence shows it: a hex SHA (SHA-1 or SHA-256) cut to its first 7 characters, any other ref as it is. */
 export function shortCommit(commit: string): string {
-  return /^[0-9a-f]{8,40}$/i.test(commit) ? commit.slice(0, 7) : commit;
+  return /^[0-9a-f]{8,64}$/i.test(commit) ? commit.slice(0, 7) : commit;
 }
 
 /**
@@ -148,6 +149,26 @@ export function branchUrl(repositoryUrl: string | null | undefined, branch: stri
     case 'bitbucket':
       return `${repo.base}/branch/${encoded}`;
   }
+}
+
+/** Deep link to a pull request (a merge request on GitLab), or null when the host is unknown. */
+export function pullRequestUrl(repositoryUrl: string | null | undefined, number: number): string | null {
+  if (!repositoryUrl || !Number.isInteger(number) || number <= 0) return null;
+  const repo = repoBase(repositoryUrl);
+  if (!repo) return null;
+  switch (repo.host) {
+    case 'github':
+      return `${repo.base}/pull/${number}`;
+    case 'gitlab':
+      return `${repo.base}/-/merge_requests/${number}`;
+    case 'bitbucket':
+      return `${repo.base}/pull-requests/${number}`;
+  }
+}
+
+/** A pull request as its host names it: `MR !42` for a GitLab merge request, else `PR #42`. */
+export function pullRequestLabel(repositoryUrl: string | null | undefined, number: number): string {
+  return detectScmHost(repositoryUrl) === 'gitlab' ? `MR !${number}` : `PR #${number}`;
 }
 
 /**

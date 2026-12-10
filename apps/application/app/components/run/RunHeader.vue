@@ -21,14 +21,15 @@ import type { RunWhat } from '~/composables/useRunPlace';
 import { retryProjects as retryProjectsOf, type RetryCase } from '~/utils/retry-command';
 import { RUN_REQUEST_LIMITS } from '@piwitests/core/run-request';
 import { disagreeingFields, serverWarnings } from '#shared/environment-snapshots';
-import { commitUrl } from '#shared/scm-urls';
+import { commitUrl, detectScmHost } from '#shared/scm-urls';
 import { deployedCommitSource } from '#shared/deployed-words';
 import { normalizeGitUrl } from '~~/server/utils/scm/git-url';
 
 /**
  * The run page's detail header (the run variant of `DetailHeader`): status,
  * Run #N, the label editor, the kept mark and the marker chip on the first line with the
- * primary action, one facts line with a Details popover for the rest, and one
+ * primary action, the branch, pull request and commit the run tested under it
+ * when the reporter recorded any (`RunSourceLine`), one facts line with a Details popover for the rest, and one
  * count bar whose segments filter the Tests tab. The `notes` slot leads the lines
  * between the facts and the count bar, for what the page knows of the run while it goes on.
  */
@@ -120,6 +121,22 @@ const environmentWarning = computed(() => {
   return null;
 });
 const scm = computed(() => props.testRun?.metadata?.scm);
+const testedBranch = computed(() => runBranch(props.testRun));
+/** A text field of the SCM metadata, which the reporter's wire format does not type-check. */
+function scmText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+/** Whether the reporter recorded any of the code the run tested: a run with none keeps the header's room. */
+const hasSource = computed(
+  () =>
+    !!testedBranch.value || !!scmText(scm.value?.commit) || !!scmText(scm.value?.author) || scm.value?.prNumber != null,
+);
+/** The repository the run's links point into: its own remote on a host Piwi links to, else the project's. */
+const repositoryUrl = computed(() => {
+  const remote = normalizeGitUrl(scmText(scm.value?.remoteUrl));
+  if (remote && detectScmHost(remote)) return remote;
+  return props.testRun?.project?.repositoryUrl ?? remote;
+});
 /** The application's commit a run of a deployed environment ran against, linked in the run's repository. */
 const deployed = computed(() => {
   const found = props.testRun?.deployedCommit;
@@ -475,6 +492,19 @@ function onLabelKeydown(e: KeyboardEvent) {
       </UTooltip>
     </template>
 
+    <template v-if="hasSource" #subtitle>
+      <RunSourceLine
+        :branch="testedBranch"
+        :branch-pending="testRun.status === 'initializing'"
+        :base-branch="scmText(scm?.baseBranch)"
+        :pr-number="scm?.prNumber"
+        :commit="scmText(scm?.commit)"
+        :commit-message="scmText(scm?.commitMessage)"
+        :author="scmText(scm?.author)"
+        :repository-url="repositoryUrl"
+      />
+    </template>
+
     <template #primary>
       <!-- Copy retry command (with a mode picker) leads on a red run, the run button in the
            desktop app, which re-runs the failed tests there; the report leads on a green one,
@@ -552,17 +582,6 @@ function onLabelKeydown(e: KeyboardEvent) {
       <template v-if="testRun?.duration">
         <span class="text-dimmed">·</span>
         <DurationValue :ms="testRun.duration" />
-      </template>
-      <template v-if="scm?.branch || scm?.commit || scm?.author">
-        <span class="text-dimmed">·</span>
-        <BranchLabel v-if="scm?.branch" :name="scm.branch" inherit copyable />
-        <code
-          v-if="scm?.commit"
-          class="font-mono bg-zinc-100 dark:bg-zinc-800 px-1 py-0.5 rounded"
-          :title="scm.commit"
-          >{{ scm.commit.length >= 8 ? scm.commit.substring(0, 8) : scm.commit }}</code
-        >
-        <span v-if="scm?.author">{{ scm.author }}</span>
       </template>
       <ClientOnly>
         <RunCoverageFact

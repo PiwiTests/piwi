@@ -648,6 +648,8 @@ export interface TestRunDetails {
   runErrors?: WireRunError[] | null;
   /** Where the run executed: each shard's runner, each project's browser, each server under test. */
   environments?: RunEnvironments;
+  /** The branch the run tested (`resolveRunBranch`); null when the reporter found none. */
+  branch?: string | null;
   /** The label the run reported (the reporter's `environment` option or `PIWI_ENVIRONMENT`), as it came. */
   environment?: string | null;
   /** The project's environment the label resolves to, by key or alias; null for none. */
@@ -698,6 +700,8 @@ export interface TestRunDetails {
     latestRunStatus?: string | null;
     /** Link to a test in the team's test management tool, `{id}` replaced by the test's external ID. */
     externalIdUrl?: string | null;
+    /** The repository the project's SCM calls read; null until a run names one. */
+    repositoryUrl?: string | null;
   };
   reports?: ReportInfo[];
   testCases?: TestCaseResult[];

@@ -7024,6 +7024,22 @@ const SCENES = [
 
   // ── Feature states (report artifacts) ─────────────────────────────────────
   {
+    name: 'run-source',
+    description:
+      'Run page of a pull request run: the branch, the pull request and the branch it targets, and the commit under the title, with the newer run on its branch, wide then narrow',
+    route: `/test-runs/${DEMO_RUNS.checkoutPullRequest}`,
+    viewport: { width: 1280, height: 620 },
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-tour="run-source"]').waitFor();
+      await settle();
+      await shoot('wide', { of: '[data-shot="run-header"]', pad: 8 });
+      await page.setViewportSize({ width: 390, height: 1400 });
+      await settle();
+      await shoot('narrow', { of: '[data-shot="run-header"]', pad: 8 });
+    },
+    outputs: ['run-source-wide.png', 'run-source-narrow.png'],
+  },
+  {
     name: 'run-kept',
     description: 'Run page of a kept run: the Kept mark in the header and who kept it, in Details',
     // The latest checkout run is the v2.4.0 release run, kept by its release marker.

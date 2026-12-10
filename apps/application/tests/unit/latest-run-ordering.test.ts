@@ -8,7 +8,7 @@ import { migrateToLatest } from './temp-db';
 // The schema barrel picks the PostgreSQL schema at import time when
 // PIWI_DATABASE_URL is set, so clear it before importing the handlers.
 delete process.env.PIWI_DATABASE_URL;
-const { getProjectLatestRun, getTestRun } = await import('../../shared/handlers/test-runs');
+const { getProjectLatestRun, getTestRun, parseLatestRunBranch } = await import('../../shared/handlers/test-runs');
 
 const now = Date.now();
 const at = (minutesAgo: number) => new Date(now - minutesAgo * 60 * 1000);
@@ -25,9 +25,9 @@ beforeAll(async () => {
   // id, so the NEWEST run (by start_time) has the SMALLEST id and the OLDEST run
   // has the LARGEST id. Ordering by MAX(id) would therefore pick the OLDEST run.
   await db.insert(schema.testRuns).values([
-    { id: 5, projectId: 1, status: 'failed', startTime: at(1), isFullRun: 1 }, // newest
-    { id: 8, projectId: 1, status: 'passed', startTime: at(300), isFullRun: 1 },
-    { id: 12, projectId: 1, status: 'passed', startTime: at(900), isFullRun: 1 }, // oldest
+    { id: 5, projectId: 1, status: 'failed', startTime: at(1), isFullRun: 1, branch: 'main' }, // newest
+    { id: 8, projectId: 1, status: 'passed', startTime: at(300), isFullRun: 1, branch: 'fix/cart' },
+    { id: 12, projectId: 1, status: 'passed', startTime: at(900), isFullRun: 1, branch: 'fix/cart' }, // oldest
   ]);
 });
 
@@ -35,6 +35,21 @@ describe('latest-run selection is chronological, not MAX(id)', () => {
   test('getProjectLatestRun returns the newest run by start_time', async () => {
     const latest = await getProjectLatestRun(db, 1);
     expect(latest).toEqual({ id: 5, status: 'failed' });
+  });
+
+  test('with a branch, getProjectLatestRun returns the newest run on that branch', async () => {
+    expect(await getProjectLatestRun(db, 1, null, null, 'fix/cart')).toEqual({ id: 8, status: 'passed' });
+    expect(await getProjectLatestRun(db, 1, null, null, 'main')).toEqual({ id: 5, status: 'failed' });
+    expect(await getProjectLatestRun(db, 1, null, null, 'gone')).toBeNull();
+  });
+
+  test('the branch query names a branch, or nothing', () => {
+    expect(parseLatestRunBranch(undefined)).toBeUndefined();
+    expect(parseLatestRunBranch('')).toBeUndefined();
+    expect(parseLatestRunBranch(' fix/cart ')).toBe('fix/cart');
+    expect(parseLatestRunBranch(['a', 'b'])).toBeNull();
+    expect(parseLatestRunBranch('   ')).toBeNull();
+    expect(parseLatestRunBranch('x'.repeat(300))).toBe('x'.repeat(300));
   });
 
   test('getTestRun exposes the chronologically newest run as project.latestRunId', async () => {
