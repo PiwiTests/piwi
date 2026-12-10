@@ -33,6 +33,19 @@ async function openExecution(page: Page) {
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
+/**
+ * **Don't show again**, then the server's answer to the dismissal: the nudge hides at once, before the dismissal is
+ * kept, so a read of the dismissals waits for it.
+ */
+async function dismissNudge(page: Page) {
+  const kept = page.waitForResponse(
+    (r) => r.url().endsWith(`/api/assistant/nudge-dismissals/${NUDGE}`) && r.request().method() === 'PUT',
+  );
+  await nudge(page).getByRole('button', { name: "Don't show again" }).click();
+  await expect(nudge(page)).toHaveCount(0);
+  expect((await kept).ok()).toBeTruthy();
+}
+
 /** A page in a browser context of its own: no storage shared with the test's page. */
 async function freshPage(browser: Browser, baseURL: string | undefined) {
   const context = await browser.newContext({ baseURL });
@@ -91,8 +104,7 @@ test.describe('Nudges', () => {
 
   test("Don't show again hides it, and it stays hidden in another browser", async ({ page, browser, baseURL }) => {
     await openExecution(page);
-    await nudge(page).getByRole('button', { name: "Don't show again" }).click();
-    await expect(nudge(page)).toHaveCount(0);
+    await dismissNudge(page);
 
     const dismissed = (await (await page.request.get('/api/assistant/nudge-dismissals')).json()) as {
       items: AssistantNudgeDismissal[];
@@ -130,8 +142,7 @@ test.describe('Nudges', () => {
       await page.getByPlaceholder('Type a command or search…').fill('Why did it fail?');
       await expect(page.getByRole('option', { name: /Ask Piwi/ })).toHaveCount(0);
       await page.keyboard.press('Escape');
-      await nudge(page).getByRole('button', { name: "Don't show again" }).click();
-      await expect(nudge(page)).toHaveCount(0);
+      await dismissNudge(page);
       const dismissed = (await (await request.get('/api/assistant/nudge-dismissals')).json()) as {
         items: AssistantNudgeDismissal[];
       };
