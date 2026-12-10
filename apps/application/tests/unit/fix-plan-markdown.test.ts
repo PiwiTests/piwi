@@ -61,6 +61,8 @@ function makePlan(overrides: Partial<FixPlan> = {}): FixPlan {
       cases: [{ filePath: 'tests/checkout.spec.ts', title: 'checkout completes', line: 42, projectName: 'chromium' }],
       browserName: 'chromium',
       commit: 'abc123',
+      branch: 'main',
+      baseBranch: null,
       good: 'green01',
       bad: 'abc123',
       clusterId: 7,

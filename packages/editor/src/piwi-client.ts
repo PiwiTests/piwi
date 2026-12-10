@@ -391,6 +391,9 @@ export interface ReproduceDesktop {
   cases: Array<{ filePath: string; title: string; line?: number | null; projectName?: string | null }>;
   browserName: string | null;
   commit: string | null;
+  /** The failing run's branch and the branch it targets; an older instance sends neither. */
+  branch?: string | null;
+  baseBranch?: string | null;
   /** The bisect window: the last green commit and the failing one. */
   good: string | null;
   bad: string | null;

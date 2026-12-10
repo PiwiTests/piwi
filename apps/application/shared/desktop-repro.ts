@@ -17,6 +17,7 @@ import {
   type FlakeLabJobPlan,
 } from '@piwitests/core/desktop-job';
 import { parseFlakePlan, type FlakeCondition } from '@piwitests/core/flake-plan';
+import { ciRefProblem } from '#shared/ci-dispatch-request';
 
 /** How long a request waits for the developer, and how long its verdict stays readable. */
 export const REPRO_REQUEST_TTL_MS = 10 * 60_000;
@@ -58,6 +59,10 @@ const reproBodySchema = z.object({
 
 const SHA = /^[0-9a-f]{7,40}$/i;
 const shaSchema = z.string().trim().regex(SHA, 'A commit SHA (7 to 40 hex characters)');
+const branchSchema = z
+  .string()
+  .trim()
+  .refine((name) => ciRefProblem(name) === null, 'A branch name');
 
 /** Whether a spec path is relative to the Playwright config's directory: never a flag, never outside it. */
 function isRelativeSpecPath(p: string): boolean {
@@ -144,6 +149,7 @@ const labPlanSchema = z.object({
   failures: count,
   passes: count,
   failureCommit: shaSchema.nullable(),
+  failureBranch: branchSchema.nullish(),
   medianDurationMs: z.number().min(0).max(86_400_000).nullable(),
   errorSignatures: z.array(z.string().max(2000)).max(20),
   control: labArmSchema.refine((a) => a.id === 'control' && a.conditions.length === 0, 'The control arm'),
@@ -165,6 +171,8 @@ const jobBodySchema = z
     kind: z.enum(['reproduce', 'bisect']),
     commit: shaSchema,
     good: shaSchema.nullish(),
+    branch: branchSchema.nullish(),
+    baseBranch: branchSchema.nullish(),
     tests: z.array(jobTestSchema).min(1).max(50),
     browser: z
       .string()
@@ -182,6 +190,9 @@ export interface DesktopJob {
   commit: string;
   /** The good end of a bisect; null to reproduce. */
   good: string | null;
+  /** The failing run's branch, and the branch it targets, which the job's runs record; null when it named none. */
+  branch: string | null;
+  baseBranch: string | null;
   /** The failing tests; for a Flake Lab job, the test its plan experiments on. */
   tests: Array<{ filePath: string; title: string; line: number | null; projectName: string | null }>;
   browser: string | null;
@@ -243,6 +254,7 @@ function labJobPlan(plan: z.infer<typeof labPlanSchema>): FlakeLabJobPlan {
     failures: plan.failures,
     passes: plan.passes,
     failureCommit: plan.failureCommit?.toLowerCase() ?? null,
+    failureBranch: plan.failureBranch || null,
     medianDurationMs: plan.medianDurationMs,
     errorSignatures: plan.errorSignatures,
     suspects: [],
@@ -276,6 +288,8 @@ export function parseReproRequest(contentType: string | undefined, body: unknown
         job: {
           commit: commit.toLowerCase(),
           good: null,
+          branch: plan.failureBranch || null,
+          baseBranch: null,
           tests: [
             {
               filePath: plan.test.file.replace(/\\/g, '/'),
@@ -296,7 +310,7 @@ export function parseReproRequest(contentType: string | undefined, body: unknown
   if (kind !== undefined && kind !== 'steps') {
     const job = jobBodySchema.safeParse(body);
     if (!job.success) return invalid(job.error.issues);
-    const { kind: jobKind, commit, good, tests, browser, title, instanceUrl, clusterId } = job.data;
+    const { kind: jobKind, commit, good, branch, baseBranch, tests, browser, title, instanceUrl, clusterId } = job.data;
     return {
       ok: true,
       request: {
@@ -304,6 +318,8 @@ export function parseReproRequest(contentType: string | undefined, body: unknown
         job: {
           commit: commit.toLowerCase(),
           good: jobKind === 'bisect' ? good!.toLowerCase() : null,
+          branch: branch || null,
+          baseBranch: (branch && baseBranch) || null,
           tests: tests.map((t) => ({
             filePath: t.filePath.replace(/\\/g, '/'),
             title: t.title,

@@ -235,6 +235,12 @@ export interface LocalRun {
   /** Bisect window ends (kind === 'bisect'). */
   good: string | null;
   bad: string | null;
+  /**
+   * The reproduced run's branch and the branch it targets, which the runs of a worktree checked out at a commit record
+   * (kind === 'reproduce' or 'bisect').
+   */
+  branch?: string | null;
+  baseBranch?: string | null;
   /** Live bisect state (kind === 'bisect'). */
   bisect: BisectState | null;
   /** Where a found bisect result is persisted and linked (kind === 'bisect'). */
@@ -927,6 +933,8 @@ export function useDesktopLocalRuns() {
         clusterId: run.bisectTarget?.clusterId ?? null,
         originRef: run.originRef,
         environment: runPick(run),
+        branch: run.branch ?? null,
+        baseBranch: run.baseBranch ?? null,
       });
     }
     return spawnCommand(run, 'desktop_reproduce_here', {
@@ -937,6 +945,8 @@ export function useDesktopLocalRuns() {
       clusterId: run.clusterId ?? null,
       originRef: run.originRef,
       environment: runPick(run),
+      branch: run.branch ?? null,
+      baseBranch: run.baseBranch ?? null,
     });
   }
 
@@ -1227,6 +1237,8 @@ export function useDesktopLocalRuns() {
     clusterId?: number | null;
     good?: string | null;
     bad?: string | null;
+    branch?: string | null;
+    baseBranch?: string | null;
     bisectTarget?: BisectTarget | null;
     repro?: ReproRunState | null;
     flake?: FlakeLabRunState | null;
@@ -1267,6 +1279,8 @@ export function useDesktopLocalRuns() {
       clusterId: input.clusterId ?? null,
       good: input.good ?? null,
       bad: input.bad ?? null,
+      branch: input.branch ?? null,
+      baseBranch: input.baseBranch ?? null,
       bisect: input.kind === 'bisect' ? { step: null, stepsEstimate: null, candidates: [], firstBad: null } : null,
       bisectTarget: input.bisectTarget ?? null,
       repro: input.repro ?? null,
@@ -1347,6 +1361,9 @@ export function useDesktopLocalRuns() {
     projectLabel?: string | null;
     cases: RetryCase[];
     commit: string;
+    /** The failing run's branch and the branch it targets, which the reproduction's runs record. */
+    branch?: string | null;
+    baseBranch?: string | null;
     browserName?: string | null;
     /** The failure cluster reproduced, recorded as the run's origin reference. */
     clusterId?: number | null;
@@ -1369,6 +1386,8 @@ export function useDesktopLocalRuns() {
       options: { ...DEFAULT_LOCAL_RUN_OPTIONS },
       steps: [],
       commit: input.commit,
+      branch: input.branch ?? null,
+      baseBranch: input.baseBranch ?? null,
       clusterId: input.clusterId ?? null,
       browserName: input.browserName ?? null,
     });
@@ -1386,6 +1405,9 @@ export function useDesktopLocalRuns() {
     cases: RetryCase[];
     good: string;
     bad: string;
+    /** The failing run's branch and the branch it targets, which each step's runs record. */
+    branch?: string | null;
+    baseBranch?: string | null;
     browserName?: string | null;
     target?: BisectTarget | null;
     /** Run this test's reproducing Flake Lab arm at each step instead of the plain test. */
@@ -1411,6 +1433,8 @@ export function useDesktopLocalRuns() {
       steps: [],
       good: input.good,
       bad: input.bad,
+      branch: input.branch ?? null,
+      baseBranch: input.baseBranch ?? null,
       browserName: input.browserName ?? null,
       bisectTarget: input.target ?? null,
     });
@@ -1675,6 +1699,8 @@ export function useDesktopLocalRuns() {
       projectLabel: input.projectLabel,
       cases: job.tests,
       browserName: job.browser,
+      branch: job.branch,
+      baseBranch: job.baseBranch,
       jobRequestId: input.request.id,
       environment: input.environment,
       confirmed: input.confirmed,
@@ -1811,6 +1837,8 @@ export function useDesktopLocalRuns() {
         projectLabel: run.projectLabel,
         cases: run.cases,
         commit: run.commit,
+        branch: run.branch,
+        baseBranch: run.baseBranch,
         browserName: run.browserName,
         clusterId: run.clusterId,
         environment,
@@ -1824,6 +1852,8 @@ export function useDesktopLocalRuns() {
         cases: run.cases,
         good: run.good,
         bad: run.bad,
+        branch: run.branch,
+        baseBranch: run.baseBranch,
         browserName: run.browserName,
         target: run.bisectTarget,
         flakeTestCaseId: run.flakeTestCaseId,

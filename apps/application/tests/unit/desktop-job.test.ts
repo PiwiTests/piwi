@@ -40,6 +40,8 @@ describe('an editor job request', () => {
         job: {
           commit: BAD,
           good: GOOD,
+          branch: null,
+          baseBranch: null,
           tests: [{ filePath: 'tests/cart.spec.ts', title: 'applies the coupon', line: 12, projectName: 'chromium' }],
           browser: 'chromium',
           clusterId: 214,
@@ -65,6 +67,17 @@ describe('an editor job request', () => {
       refused({ tests: [{ filePath: 'a.spec.ts', title: 't', projectName: 'x --config=evil.ts' }] }),
     ).toMatchObject({ ok: false });
     expect(parseReproRequest('text/plain', bisectJob)).toMatchObject({ ok: false, statusCode: 415 });
+  });
+
+  it("carries the failing run's branch and its base, which the job's runs record", () => {
+    const parsed = parseReproRequest('application/json', { ...bisectJob, branch: 'feat/cart', baseBranch: 'main' });
+    expect(parsed).toMatchObject({ ok: true, request: { job: { branch: 'feat/cart', baseBranch: 'main' } } });
+    // A base branch alone names nothing.
+    const baseAlone = parseReproRequest('application/json', { ...bisectJob, baseBranch: 'main' });
+    expect(baseAlone).toMatchObject({ ok: true, request: { job: { branch: null, baseBranch: null } } });
+    for (const branch of ['--upload-pack=x', 'a b', 'HEAD', 'a..b']) {
+      expect(parseReproRequest('application/json', { ...bisectJob, branch })).toMatchObject({ ok: false });
+    }
   });
 
   it('reads a reproduction without a good commit', () => {
@@ -144,6 +157,8 @@ describe("an editor's Flake Lab job", () => {
         job: {
           commit: BAD,
           good: null,
+          branch: null,
+          baseBranch: null,
           tests: [
             { filePath: 'tests/cart.spec.ts', title: 'cart › applies the coupon', line: null, projectName: 'chromium' },
           ],
@@ -153,6 +168,7 @@ describe("an editor's Flake Lab job", () => {
             ...labPlan,
             test: { ...labPlan.test, file: 'tests/cart.spec.ts' },
             failureCommit: BAD,
+            failureBranch: null,
             suspects: [],
             verifies: null,
           },
@@ -161,6 +177,19 @@ describe("an editor's Flake Lab job", () => {
         instanceUrl: 'https://piwi.example.com',
       },
     });
+  });
+
+  it("takes the branch of the plan's failure for the lab's runs", () => {
+    const parsed = parseReproRequest('application/json', {
+      ...labJob,
+      plan: { ...labPlan, failureBranch: 'feat/cart' },
+    });
+    expect(parsed).toMatchObject({
+      ok: true,
+      request: { job: { branch: 'feat/cart', plan: { failureBranch: 'feat/cart' } } },
+    });
+    const odd = parseReproRequest('application/json', { ...labJob, plan: { ...labPlan, failureBranch: 'a b' } });
+    expect(odd).toMatchObject({ ok: false });
   });
 
   it('refuses a plan that could put a flag or a path outside the folder on the command line', () => {

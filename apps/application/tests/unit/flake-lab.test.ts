@@ -163,10 +163,11 @@ describe('the reproduce plan', () => {
     expect(plan.combined?.conditions.map((c) => c.kind).sort()).toEqual(['alongside', 'cpu', 'delay']);
   });
 
-  test('carries the signatures of the failures, the failure commit and the median pass', async () => {
+  test("carries the signatures of the failures, the failure's commit and branch, and the median pass", async () => {
     const plan = await lab.getFlakeExperimentPlan(db as never, FLAKY, { now: NOW });
     expect(plan.errorSignatures).toEqual([flakeErrorSignature(CART_ERROR)]);
     expect(plan.failureCommit).toBe('abc1234');
+    expect(plan.failureBranch).toBe('main');
     expect(plan.medianDurationMs).toBe(4_000);
     expect(plan.failures).toBe(5);
   });
@@ -217,6 +218,7 @@ describe('the reproduce plan', () => {
       },
       others: new Map(),
       failureCommit: null,
+      failureBranch: null,
       medianDurationMs: null,
       errorSignatures: [],
     });

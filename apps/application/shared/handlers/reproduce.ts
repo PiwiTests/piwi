@@ -16,7 +16,7 @@ import { eq } from 'drizzle-orm';
 import { failureClusters, testCases, testRuns, testRunsCases } from '../../server/database/schema';
 import { normalizeGitUrl } from '../../server/utils/scm/git-url';
 import { selectBaselineRun } from '../../server/utils/branch-baseline';
-import { resolveRunBranch } from '../../server/utils/run-branch';
+import { resolveRunBaseBranch, resolveRunBranch } from '../../server/utils/run-branch';
 import { readProjectDefaultBranch, resolveFallbackBranch } from './baseline-scope';
 import { getReproducingArm } from './flake-lab';
 import { readProjectRunVariables } from './run-variables';
@@ -162,6 +162,8 @@ export async function computeReproduceContext(db: DrizzleDB, input: ReproduceInp
     cases: input.cases,
     browserName: input.browserName,
     commit,
+    branch: run ? (run.branch ?? resolveRunBranch(run.metadata)) : null,
+    baseBranch: run ? resolveRunBaseBranch(run.metadata) : null,
     environmentId: run?.environmentId ?? null,
     good: lastGreenCommit,
     bad: commit,
