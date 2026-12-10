@@ -822,9 +822,10 @@ const pageSections: Record<string, () => void> = {
   locatorHealing: () => toolbox.value?.scrollToSection('locator-fix'),
 };
 provide(clusterSectionLocatorKey, {
-  // Answered from static maps so a citation renders as a button at SSR time too,
-  // not only once the evidence card has mounted and registered its ref.
-  canLocate: (id: string) => id in pageSections || id in EVIDENCE_SECTION_TAB,
+  // Answered from static maps until the evidence card has mounted, so a citation renders as a button at SSR time
+  // too; the mounted card then answers for the tabs its strip lists.
+  canLocate: (id: string) =>
+    id in pageSections || (evidenceTabs.value ? evidenceTabs.value.canLocate(id) : id in EVIDENCE_SECTION_TAB),
   open: (id: string, index?: number) => {
     toolbox.value?.closePanel();
     if (id in pageSections) pageSections[id]!();
