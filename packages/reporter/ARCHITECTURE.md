@@ -112,7 +112,10 @@ What the package does to a user's run, process by process.
   proxy that records each call, the `request` fixture's and each browser context's own
   `request` (`page.request`) included.
 - Code reach (`internal/capture/code-reach.ts`): a `beforeunload` listener on each
-  document of a covered page, added in an isolated world.
+  document of a covered page, added in an isolated world, and a listener on the
+  context's in-process server instrumentation that holds a navigation call of the
+  page (`goto`, `reload`, `goBack`, `goForward`) as it is about to run, until the
+  document it leaves is read (3 seconds at most, Playwright's limit for the hook).
 - With server coverage on (`coverage.server`), the `X-Piwi-Coverage` request ids of each
   test's responses, its pages' and its API calls' (`piwi-server-coverage-requests`).
 
@@ -1057,7 +1060,7 @@ test ran and every function V8 listed, run or not (`allFunctions`). The workers 
 `piwi-browser-functions` attachments, as many per test as the capture caps need.
 
 With `coverage.css: 'rules'`, the same per-page capture (`internal/capture/code-reach.ts`) also reads Chromium's
-CSS rule usage, at each document's `beforeunload` pause and at the end. `internal/capture/css-coverage.ts` resolves
+CSS rule usage, at each document's `beforeunload` pause, before each navigation call of the test and at the end. `internal/capture/css-coverage.ts` resolves
 each sheet to its file (source map, a Vite dev server's `data-vite-dev-id`, or the served path) and its rules to
 line ranges (`@piwitests/core/css-rules`). The matched rules ride `piwi-css-coverage` as browser files' function
 ranges, whatever `coverage.browser` is. Every rule of the sheets rides `piwi-css-rules`, added to the run's
