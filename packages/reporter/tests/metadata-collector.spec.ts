@@ -546,6 +546,29 @@ describe('resolveScmBranch — branch fallback chain', () => {
     expect(resolveScmBranch(env, 'HEAD')).toBe('pr-src');
   });
 
+  it("Jenkins outside a multibranch pipeline reads the Git plugin's branch without its remote", () => {
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/develop' }, 'HEAD')).toBe('develop');
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'refs/remotes/origin/feature/a' }, 'HEAD')).toBe(
+      'feature/a',
+    );
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'release/2.0' }, 'HEAD')).toBe('release/2.0');
+  });
+
+  it('Jenkins prefers BRANCH_NAME, then GIT_LOCAL_BRANCH, over GIT_BRANCH', () => {
+    const env = { JENKINS_URL: 'x', GIT_LOCAL_BRANCH: 'local', GIT_BRANCH: 'origin/remote' };
+    expect(resolveScmBranch(env, 'HEAD')).toBe('local');
+    expect(resolveScmBranch({ ...env, BRANCH_NAME: 'multibranch' }, 'HEAD')).toBe('multibranch');
+  });
+
+  it('Jenkins ignores a GIT_BRANCH that names no branch', () => {
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/HEAD' }, 'HEAD')).toBeUndefined();
+    expect(resolveScmBranch({ JENKINS_URL: 'x', GIT_BRANCH: 'origin/' }, 'local-work')).toBe('local-work');
+  });
+
+  it('GIT_BRANCH is read only under Jenkins', () => {
+    expect(resolveScmBranch({ GIT_BRANCH: 'origin/develop' }, 'HEAD')).toBeUndefined();
+  });
+
   it('Bitbucket reads BITBUCKET_BRANCH', () => {
     const env = { BITBUCKET_BUILD_NUMBER: '9', BITBUCKET_BRANCH: 'bb-branch' };
     expect(resolveScmBranch(env, 'HEAD')).toBe('bb-branch');

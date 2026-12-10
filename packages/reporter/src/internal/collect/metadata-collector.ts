@@ -68,7 +68,9 @@ const DETACHED_HEAD = 'HEAD';
  *   2. CI provider branch variables, in the same provider precedence
  *      `collectCiInfo` uses (Jenkins → GitHub → GitLab → CircleCI → Travis →
  *      Azure), plus Bitbucket. Pull-request source-branch variables win over
- *      the plain ref so a PR build records the branch under test.
+ *      the plain ref so a PR build records the branch under test. A Jenkins job
+ *      outside a multibranch pipeline names its branch only in the Git
+ *      plugin's `GIT_LOCAL_BRANCH` or `GIT_BRANCH` (`origin/develop`).
  *   3. git's `--abbrev-ref HEAD`, with `HEAD` treated as unknown.
  *
  * Returns `undefined` when nothing yields a real branch — callers store
@@ -87,7 +89,7 @@ export function resolveScmBranch(env: Env, gitBranch?: string): string | undefin
   if (override) return override;
 
   let provider: string | undefined;
-  if (env.JENKINS_URL) provider = pick('CHANGE_BRANCH', 'BRANCH_NAME');
+  if (env.JENKINS_URL) provider = pick('CHANGE_BRANCH', 'BRANCH_NAME', 'GIT_LOCAL_BRANCH') ?? jenkinsGitBranch(env);
   else if (env.GITHUB_ACTIONS) provider = pick('GITHUB_HEAD_REF', 'GITHUB_REF_NAME');
   else if (env.GITLAB_CI) provider = pick('CI_MERGE_REQUEST_SOURCE_BRANCH_NAME', 'CI_COMMIT_REF_NAME');
   else if (env.CIRCLECI) provider = pick('CIRCLE_BRANCH');
@@ -217,6 +219,18 @@ export function ranProjectNames(config: { projects?: unknown; filteredProjects?:
 /** Strip a leading `refs/heads/` a provider may prefix onto a branch variable. */
 function normalizeRef(ref: string): string {
   return ref.replace(/^refs\/heads\//, '');
+}
+
+/**
+ * The branch Jenkins' Git plugin names in `GIT_BRANCH` on a job that is not a
+ * multibranch pipeline: the remote-tracking ref (`origin/develop`,
+ * `refs/remotes/origin/develop`), read without its remote.
+ */
+function jenkinsGitBranch(env: Env): string | undefined {
+  const ref = env.GIT_BRANCH?.trim().replace(/^refs\/remotes\//, '');
+  if (!ref) return undefined;
+  const branch = ref.replace(/^origin\//, '');
+  return branch && branch !== DETACHED_HEAD ? branch : undefined;
 }
 
 /**
