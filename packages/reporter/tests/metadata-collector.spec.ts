@@ -630,6 +630,8 @@ describe('resolveScmPrNumber — pull-request number capture', () => {
   it('reads Bitbucket BITBUCKET_PR_ID, Azure, and Jenkins CHANGE_ID', () => {
     expect(resolveScmPrNumber({ BITBUCKET_PR_ID: '21' })).toBe('21');
     expect(resolveScmPrNumber({ SYSTEM_PULLREQUEST_PULLREQUESTNUMBER: '34' })).toBe('34');
+    expect(resolveScmPrNumber({ TRAVIS_PULL_REQUEST: '55' })).toBe('55');
+    expect(resolveScmPrNumber({ TRAVIS_PULL_REQUEST: 'false' })).toBeUndefined();
     expect(resolveScmPrNumber({ CHANGE_ID: '55' })).toBe('55');
   });
 

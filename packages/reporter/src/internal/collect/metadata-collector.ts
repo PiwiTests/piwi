@@ -127,7 +127,8 @@ export function resolveScmPrNumber(env: Env): string | undefined {
     env.BITBUCKET_PR_ID ??
     env.SYSTEM_PULLREQUEST_PULLREQUESTNUMBER ??
     env.CHANGE_ID ??
-    env.ghprbPullId;
+    env.ghprbPullId ??
+    env.TRAVIS_PULL_REQUEST;
   const trimmed = raw?.trim();
   return trimmed && /^\d+$/.test(trimmed) ? trimmed : undefined;
 }
