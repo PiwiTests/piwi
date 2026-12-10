@@ -11775,7 +11775,7 @@ const SCENES = [
     of: '[data-shot="flaky-table"]',
     pad: 12,
     run: async ({ page, shoot, settle }) => {
-      await page.locator('[data-testid="flaky-select-all"]').check();
+      await page.getByLabel('Select all flaky tests').check();
       await page.locator('[data-testid="flaky-bulk-quarantine"]').waitFor();
       await settle();
       await shoot();
@@ -11791,7 +11791,7 @@ const SCENES = [
     run: async ({ page, shoot, settle }) => {
       await page.getByLabel('Search quarantined tests').fill('file:cart');
       await page.keyboard.press('Escape');
-      await page.locator('[data-testid="quarantine-select-all"]').check();
+      await page.getByLabel('Select all quarantined tests').check();
       await page.locator('[data-testid="quarantine-bulk-release"]').waitFor();
       await settle();
       await shoot();

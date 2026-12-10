@@ -65,7 +65,7 @@ test.describe('Flaky and quarantine bulk actions', () => {
     await expect(list.getByText('2 / 3 flaky tests')).toBeVisible();
     await expect(list.getByText('pays by card')).toHaveCount(0);
 
-    await list.getByTestId('flaky-select-all').check();
+    await list.getByLabel('Select all flaky tests').check();
     await expect(page.getByTestId('bulk-action-bar')).toContainText('2 selected');
     await page.getByTestId('flaky-bulk-quarantine').click();
     await expect(list.getByTestId('flaky-quarantined')).toHaveCount(2);
@@ -73,7 +73,7 @@ test.describe('Flaky and quarantine bulk actions', () => {
     expect(await quarantinedTitles(request)).toEqual(['adds an item', 'removes an item']);
 
     await list.getByLabel('Search flaky tests').fill('');
-    await list.getByTestId('flaky-select-all').check();
+    await list.getByLabel('Select all flaky tests').check();
     await expect(page.getByTestId('bulk-action-bar')).toContainText('1 selected');
   });
 
@@ -85,7 +85,7 @@ test.describe('Flaky and quarantine bulk actions', () => {
 
     await list.getByLabel('Search quarantined tests').fill('removes');
     await expect(list.getByText('1 / 2 quarantined')).toBeVisible();
-    await list.getByTestId('quarantine-select-all').check();
+    await list.getByLabel('Select all quarantined tests').check();
     await page.getByTestId('quarantine-bulk-release').click();
     await expect(list.getByText('No quarantined test matches the filters.')).toBeVisible();
     expect(await quarantinedTitles(request)).toEqual(['adds an item']);

@@ -271,21 +271,17 @@ async function release(testCaseId: number) {
           </p>
 
           <div v-else class="rounded-lg border border-default overflow-hidden">
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-default bg-elevated/40 px-3 py-1.5">
-              <SelectAllCheckbox
-                v-if="canQuarantine"
-                :checked="allSelected"
-                :indeterminate="someSelected"
-                noun="quarantined tests"
-                data-testid="quarantine-select-all"
-                @toggle="toggleAll"
-              />
-              <span class="text-xs text-muted tabular-nums">
-                {{ shownEntries.length
-                }}{{ shownEntries.length !== data.entries.length ? ` / ${data.entries.length}` : '' }}
-                quarantined
-              </span>
-            </div>
+            <SelectableListHeader
+              :selectable="canQuarantine"
+              :checked="allSelected"
+              :indeterminate="someSelected"
+              :disabled="bulkBusy"
+              noun="quarantined tests"
+              :shown="shownEntries.length"
+              :total="data.entries.length"
+              unit="quarantined"
+              @toggle="toggleAll"
+            />
             <TestRow
               v-for="entry in shownEntries"
               :key="entry.id"
@@ -302,6 +298,7 @@ async function release(testCaseId: number) {
               :project-name="projectName"
               :highlight="searched.highlights"
               :selectable="canQuarantine"
+              :select-disabled-reason="bulkBusy ? 'Releasing the selected tests' : null"
               :selected="isSelected(entry.testCaseId)"
               @toggle="toggleSelected(entry.testCaseId)"
             >
@@ -358,6 +355,7 @@ async function release(testCaseId: number) {
                     :color="entry.releaseProposed && !entry.releaseDismissed ? 'primary' : 'neutral'"
                     variant="soft"
                     :loading="busy === entry.testCaseId"
+                    :disabled="bulkBusy"
                     data-tour="quarantine-release"
                     @click="release(entry.testCaseId)"
                   >

@@ -6,7 +6,6 @@ import { buildTestRowBadges } from '~/utils/test-row-badges';
 import { projectRunScopeQuery, type ProjectRunScope } from '#shared/project-run-scope';
 import { FLAKY_SEARCH_FIELDS, collectTestSearchValues, type TestSearchSubject } from '#shared/test-search';
 import { searchTestRows } from '~/utils/test-list-search';
-import { bulkActionToast, runBulkAction } from '~/utils/bulk-action';
 
 const props = defineProps<{
   projectId: string | number;
@@ -151,19 +150,30 @@ const {
 );
 const selectedTestCaseIds = computed(() => selectedRows.value.map((t) => t.testCaseId));
 
+type BulkQuarantineResponse = ApiResponse<typeof import('~~/server/api/projects/[id]/quarantine/bulk.post').default>;
+
+/** Quarantine the selected tests in one request, which reads the project's candidates once for all of them. */
 async function quarantineSelected() {
   const selected = selectedRows.value;
   if (selected.length === 0) return;
   bulkBusy.value = true;
   try {
-    const { succeeded, failed } = await runBulkAction(selected, (test) => postQuarantine(test));
-    const n = succeeded.length;
-    toast.add(bulkActionToast(`${n} test${n === 1 ? '' : 's'} quarantined`, n, failed.length));
-    if (n > 0) {
-      markQuarantined(succeeded.map((t) => t.testCaseId));
-      clearSelection();
-      emit('quarantined');
-    }
+    const { quarantined: created, results } = await $fetch<BulkQuarantineResponse>(
+      `/api/projects/${props.projectId}/quarantine/bulk`,
+      { method: 'POST', body: { tests: selected.map(quarantineRequest) } },
+    );
+    const done = results.filter((r) => 'created' in r).map((r) => r.testCaseId);
+    const missing = results.length - done.length;
+    toast.add({
+      title: `${created} test${created === 1 ? '' : 's'} quarantined`,
+      description: missing > 0 ? `${missing} no longer in the project.` : undefined,
+      color: missing > 0 ? 'warning' : 'success',
+    });
+    markQuarantined(done);
+    clearSelection();
+    emit('quarantined');
+  } catch (error: unknown) {
+    toast.add({ title: 'Quarantine failed', description: fetchErrorMessage(error), color: 'error' });
   } finally {
     bulkBusy.value = false;
   }
@@ -179,15 +189,19 @@ function suspectLink(testCaseId: number, suspectId: string): string {
   return `/test-cases/${testCaseId}?tab=flakiness&suspect=${encodeURIComponent(suspectId)}`;
 }
 
-/** Quarantine one test; a proposed test is quarantined with Piwi's proposal and its reasons. */
-function postQuarantine(test: FlakyTest) {
+/** What quarantining a test sends: a proposed test is quarantined with Piwi's proposal and its reasons. */
+function quarantineRequest(test: FlakyTest) {
   const proposal = proposals.value.get(test.testCaseId);
-  return $fetch(`/api/projects/${props.projectId}/quarantine`, {
-    method: 'POST',
-    body: proposal
-      ? { testCaseId: test.testCaseId, reason: proposal.rationale, source: 'proposed' }
-      : { testCaseId: test.testCaseId, reason: 'Flaky', source: 'manual' },
-  });
+  return proposal
+    ? { testCaseId: test.testCaseId, reason: proposal.rationale, source: 'proposed' }
+    : { testCaseId: test.testCaseId, reason: 'Flaky', source: 'manual' };
+}
+
+/** The server's message of a failed request, or a generic one. */
+function fetchErrorMessage(error: unknown): string {
+  const message =
+    error && typeof error === 'object' && 'data' in error ? (error.data as { message?: string })?.message : undefined;
+  return message || 'An error occurred';
 }
 
 /** Mark tests quarantined in the list, and drop the proposals they applied. */
@@ -201,14 +215,12 @@ function markQuarantined(testCaseIds: number[]) {
 async function quarantineTest(test: FlakyTest) {
   quarantiningId.value = test.testCaseId;
   try {
-    await postQuarantine(test);
+    await $fetch(`/api/projects/${props.projectId}/quarantine`, { method: 'POST', body: quarantineRequest(test) });
     toast.add({ title: 'Test quarantined', description: test.title, color: 'success' });
     markQuarantined([test.testCaseId]);
     emit('quarantined');
   } catch (error: unknown) {
-    const message =
-      error && typeof error === 'object' && 'data' in error ? (error.data as { message?: string })?.message : undefined;
-    toast.add({ title: 'Quarantine failed', description: message || 'An error occurred', color: 'error' });
+    toast.add({ title: 'Quarantine failed', description: fetchErrorMessage(error), color: 'error' });
   } finally {
     quarantiningId.value = null;
   }
@@ -340,22 +352,17 @@ function flakyBadges(test: FlakyTest) {
     <LoadingState v-if="loading && filteredTests.length === 0" text="Loading flaky tests…" />
 
     <div v-else-if="filteredTests.length" class="rounded-lg border border-default overflow-hidden">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-default bg-elevated/40 px-3 py-1.5">
-        <SelectAllCheckbox
-          v-if="selectableTests.length > 0"
-          :checked="allSelected"
-          :indeterminate="someSelected"
-          noun="flaky tests"
-          data-testid="flaky-select-all"
-          @toggle="toggleAll"
-        />
-        <span class="text-xs text-muted tabular-nums">
-          {{ filteredTests.length
-          }}{{ filteredTests.length !== (tests?.length ?? 0) ? ` / ${tests?.length ?? 0}` : '' }} flaky test{{
-            (tests?.length ?? 0) === 1 ? '' : 's'
-          }}
-        </span>
-      </div>
+      <SelectableListHeader
+        :selectable="selectableTests.length > 0"
+        :checked="allSelected"
+        :indeterminate="someSelected"
+        :disabled="bulkBusy"
+        noun="flaky tests"
+        :shown="filteredTests.length"
+        :total="tests?.length ?? 0"
+        :unit="(tests?.length ?? 0) === 1 ? 'flaky test' : 'flaky tests'"
+        @toggle="toggleAll"
+      />
       <TestRow
         v-for="test in filteredTests"
         :key="test.testCaseId"
@@ -371,7 +378,9 @@ function flakyBadges(test: FlakyTest) {
         :project-name="projectName"
         :highlight="searched.highlights"
         :selectable="canQuarantine"
-        :select-disabled-reason="quarantined.has(test.testCaseId) ? 'Already quarantined' : null"
+        :select-disabled-reason="
+          quarantined.has(test.testCaseId) ? 'Already quarantined' : bulkBusy ? 'Quarantining the selected tests' : null
+        "
         :selected="isSelected(test.testCaseId)"
         @toggle="toggleSelected(test.testCaseId)"
       >
@@ -425,6 +434,7 @@ function flakyBadges(test: FlakyTest) {
               color="warning"
               icon="i-lucide-shield-alert"
               :loading="quarantiningId === test.testCaseId"
+              :disabled="bulkBusy"
               data-tour="flaky-test-quarantine"
               data-tour-part="quarantine"
               @click="quarantineTest(test)"
