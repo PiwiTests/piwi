@@ -7,10 +7,10 @@ lang: en-US
 # Clue rules
 
 A **clue** is a one-line finding a deterministic rule draws from the evidence Piwi already stores for a failing
-execution; no model is involved. This page lists every rule, the stories that chain them, and how the
-[**Most likely**](#most-likely) line picks what it shows. The same clues are handed to the
-[AI diagnosis](/features/ai-diagnosis) as evidence to confirm or refute. Where clues appear on the page:
-[Failure evidence](/features/evidence#clues).
+execution; no model is involved. This page lists every rule, the stories that chain them, how the
+[**Most likely**](#most-likely) line picks what it shows, and the order in which the [**Next**](#next-step) line picks
+its action. The same clues are handed to the [AI diagnosis](/features/ai-diagnosis) as evidence to confirm or refute.
+Where clues appear on the page: [Failure evidence](/features/evidence#clues).
 
 ## Rules
 
@@ -76,6 +76,32 @@ agree*), all the clues when the top clue leads and others exist, or, under a dia
 A story or a clue marks the evidence its clues cite; a diagnosis cites sections, not rows. When the
 [Next](/features/fix-plans#the-next-step) step's change comes from a diagnosis that Most likely does not show, its line
 names that diagnosis and its summary.
+
+## Next step
+
+The **Next** line of the execution page and the cluster page shows one action, picked by one policy from what the page
+knows. The first match wins:
+
+1. open a **blocking** failure;
+2. **open the run** when the run stopped before the test;
+3. **mark resolved** a verified-but-open cluster, unless the diagnosis verified the fix and its patch still applies at
+   the fix's commit (the patch comes first, with *Mark resolved* in its menu), or one whose ticket is Done and that
+   stopped failing;
+4. **open the fix commit** of a resolved cluster whose verified fix put the diagnosed patch in the code, or read the
+   diagnosis when Piwi cannot link the repository's host;
+5. **replace the locator** when [healing](/features/locator-healing) has one;
+6. **apply the diagnosed patch**, or follow the diagnosis when its patch is stale, unchecked, missing or already
+   landed;
+7. **see what changed** when a fix regressed (ahead of the diagnosis once a verified fix landed the patch);
+8. **verify the flake fix** under the condition a [Flake Lab](/features/flake-lab) experiment reproduced;
+9. **reproduce the flake** under its top untested suspect;
+10. **compare attempts** on a retry pass or a newly flaky test;
+11. **re-run in CI** for a crash or failed navigation (with
+    [`run:control`](/operate/project-access#what-each-role-can-do));
+12. **diagnose with AI**;
+13. else **reproduce locally**.
+
+What each action copies and offers: [Fix plans](/features/fix-plans#the-next-step).
 
 ## Related
 

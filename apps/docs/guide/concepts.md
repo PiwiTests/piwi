@@ -236,7 +236,7 @@ failed again or passed, then the cluster it joins, its status and its issue. It 
 
 The **one recommended action** a failure page leads with, chosen by a policy rather than offered as a menu: apply a
 diagnosed patch, replace a broken locator, reproduce locally, re-run in CI, mark a cluster resolved. Every other action
-lives in the toolbox. The policy and its order: [Fix plans](/features/fix-plans#the-next-step).
+lives in the toolbox. The policy and its order: [Clue rules](/reference/clues#next-step).
 
 ### Cluster state
 
