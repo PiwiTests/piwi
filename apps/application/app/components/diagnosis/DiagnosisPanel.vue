@@ -593,7 +593,7 @@ defineExpose({
             Dismiss
           </UButton>
         </div>
-        <p class="text-xs text-gray-400">Started {{ formatRelativeTime(diagnosis.updatedAt) }}</p>
+        <p class="text-xs text-gray-400">Started <ClientDate :date="diagnosis.updatedAt" relative /></p>
       </div>
 
       <!-- Streaming error banner -->

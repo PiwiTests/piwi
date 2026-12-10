@@ -192,8 +192,8 @@ const feedbackIcon = (f: string | null) =>
                 />
               </div>
               <ClientOnly>
-                <p class="text-xs text-gray-500 mt-0.5" :title="prettyDateFormat(e.createdAt)">
-                  {{ formatRelativeTime(e.createdAt) }}
+                <p class="text-xs text-gray-500 mt-0.5">
+                  <ClientDate :date="e.createdAt" relative />
                 </p>
               </ClientOnly>
               <div class="flex flex-wrap items-center gap-1 mt-1">

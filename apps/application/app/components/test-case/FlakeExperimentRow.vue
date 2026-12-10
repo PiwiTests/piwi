@@ -33,7 +33,7 @@ const e = computed(() => props.experiment);
       </span>
       {{ e.source }}<span v-if="e.machine"> on {{ e.machine }}</span>
       <span v-if="e.playwrightProject"> · {{ e.playwrightProject }}</span>
-      <span v-if="e.finishedAt"> · {{ formatRelativeTime(e.finishedAt) }}</span>
+      <span v-if="e.finishedAt"> · <ClientDate :date="e.finishedAt" relative /></span>
     </p>
     <ul class="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-muted">
       <li v-for="a in e.arms" :key="a.id" class="tabular-nums">

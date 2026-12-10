@@ -77,9 +77,7 @@ async function revoke() {
             <span>Connected: <ClientDate :date="app.createdAt" date-only /></span>
             <span v-if="app.target?.online">Online now</span>
             <ClientOnly v-else-if="app.target?.lastSeenAt">
-              <span :title="prettyDateFormat(app.target.lastSeenAt)"
-                >Last seen {{ formatRelativeTime(app.target.lastSeenAt) }}</span
-              >
+              <span>Last seen <ClientDate :date="app.target.lastSeenAt" relative /></span>
             </ClientOnly>
             <span v-else-if="!app.target && app.lastUsedAt"
               >Last used: <ClientDate :date="app.lastUsedAt" date-only

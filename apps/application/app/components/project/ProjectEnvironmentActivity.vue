@@ -75,7 +75,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
               >Run #{{ activity.lastRun.id }}</NuxtLink
             >
             <BranchLabel v-if="activity.lastRun.branch" :name="activity.lastRun.branch" />
-            <span class="text-xs text-muted">{{ formatRelativeTime(activity.lastRun.startTime) }}</span>
+            <span class="text-xs text-muted"><ClientDate :date="activity.lastRun.startTime" relative /></span>
           </p>
           <p v-else class="text-sm text-muted">No run reported this environment yet.</p>
         </section>
@@ -93,7 +93,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
                 >run #{{ activity.lastIncident.runId }}</NuxtLink
               >
               <template v-if="activity.lastIncident.runId != null"> · </template>
-              {{ formatRelativeTime(activity.lastIncident.at) }}
+              <ClientDate :date="activity.lastIncident.at" relative />
             </span>
           </p>
           <p v-else class="text-sm text-muted">None recorded.</p>
@@ -121,7 +121,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
                   >run #{{ version.lastRunId }}</NuxtLink
                 >
                 <template v-if="version.runs > 1"> and {{ plural(version.runs - 1, 'earlier run') }}</template>
-                · {{ formatRelativeTime(version.lastSeenAt) }}
+                · <ClientDate :date="version.lastSeenAt" relative />
               </span>
             </li>
           </ul>
@@ -141,7 +141,7 @@ const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
             >
               <span class="text-highlighted break-words">{{ deploy.label }}</span>
               <code v-if="deploy.commit" class="font-mono text-xs text-muted">{{ deploy.commit.slice(0, 7) }}</code>
-              <span class="ml-auto text-xs text-muted">{{ formatRelativeTime(deploy.deployedAt) }}</span>
+              <span class="ml-auto text-xs text-muted"><ClientDate :date="deploy.deployedAt" relative /></span>
             </li>
             <li v-if="activity.moreDeploys" class="px-3 py-1.5 text-xs text-muted">Older deploys left out</li>
           </ul>

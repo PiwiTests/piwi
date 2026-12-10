@@ -26,8 +26,8 @@ defineProps<{ tc: TestCaseWithStats }>();
   </div>
   <DurationValue v-if="tc.avgDuration != null" :ms="tc.avgDuration" class="tabular-nums" />
   <ClientOnly>
-    <span class="tabular-nums" :title="prettyDateFormat(tc.lastRun)">
-      {{ tc.lastRun != null ? formatRelativeTime(tc.lastRun) : '—' }}
+    <span class="tabular-nums">
+      <ClientDate v-if="tc.lastRun != null" :date="tc.lastRun" relative /><template v-else>—</template>
     </span>
   </ClientOnly>
 </template>

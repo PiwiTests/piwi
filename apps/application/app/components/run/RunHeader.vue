@@ -762,9 +762,7 @@ function onLabelKeydown(e: KeyboardEvent) {
         <span v-if="testRun?.keptAt">
           {{ describeKeep(testRun) }}
           <ClientOnly>
-            <span class="text-muted" :title="prettyDateFormat(testRun.keptAt)">
-              · {{ formatRelativeTime(testRun.keptAt, clock) }}</span
-            >
+            <span class="text-muted"> · <ClientDate :date="testRun.keptAt" :now="clock" relative /></span>
           </ClientOnly>
         </span>
         <span v-else>Not kept — retention deletes it once it is old enough</span>

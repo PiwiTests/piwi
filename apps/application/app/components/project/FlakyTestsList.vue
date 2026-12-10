@@ -475,7 +475,7 @@ function flakyBadges(test: FlakyTest) {
               {{ test.retryPassRuns }} retry pass{{ test.retryPassRuns === 1 ? '' : 'es' }}
             </span>
             <span v-if="test.alternations >= 2" class="tabular-nums">{{ test.alternations }} flips</span>
-            <span v-if="test.lastFlakeAt">Last flake {{ formatRelativeTime(test.lastFlakeAt) }}</span>
+            <span v-if="test.lastFlakeAt">Last flake <ClientDate :date="test.lastFlakeAt" relative /></span>
           </div>
         </template>
       </TestRow>

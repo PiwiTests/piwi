@@ -62,7 +62,7 @@ function deltaMeta(delta: number | null): { icon: string; class: string } | null
                 ></template
               ></span
             >
-            <span v-if="row.latestRun">{{ formatRelativeTime(row.latestRun.startTime) }}</span>
+            <span v-if="row.latestRun"><ClientDate :date="row.latestRun.startTime" relative /></span>
           </div>
         </div>
       </div>
@@ -166,7 +166,7 @@ function deltaMeta(delta: number | null): { icon: string; class: string } | null
                   >
                     <RunStatusBadge :status="row.latestRun.status" />
                     <span class="text-xs text-gray-500 dark:text-gray-400">
-                      {{ formatRelativeTime(row.latestRun.startTime) }}
+                      <ClientDate :date="row.latestRun.startTime" relative />
                     </span>
                   </NuxtLink>
                   <span v-else class="text-xs text-gray-400">No runs</span>

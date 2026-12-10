@@ -378,7 +378,9 @@ defineExpose({
       <!-- Stored snapshots age: when they were captured reads the browser's clock. -->
       <span :class="sourceClass">
         {{ sourceNote
-        }}<ClientOnly v-if="healing?.capturedAt"> · captured {{ formatRelativeTime(healing.capturedAt) }}</ClientOnly>
+        }}<ClientOnly v-if="healing?.capturedAt">
+          · captured <ClientDate :date="healing.capturedAt" relative
+        /></ClientOnly>
       </span>
     </template>
     <template v-if="pickTraceUrl || healing?.failingLocator" #actions>

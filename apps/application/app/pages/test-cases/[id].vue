@@ -231,7 +231,11 @@ useViewScroll(
                 flaky
               </span>
               <span aria-hidden class="opacity-40">·</span>
-              <span>last run {{ testCase?.lastRunAt ? formatRelativeTime(testCase.lastRunAt) : '—' }}</span>
+              <span
+                >last run <ClientDate v-if="testCase?.lastRunAt" :date="testCase.lastRunAt" relative /><template v-else
+                  >—</template
+                ></span
+              >
             </div>
           </div>
 

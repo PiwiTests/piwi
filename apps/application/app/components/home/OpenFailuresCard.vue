@@ -189,9 +189,6 @@ function clusterHref(cluster: OpenFailureCluster): string {
 function open(cluster: OpenFailureCluster): void {
   navigateTo(clusterHref(cluster));
 }
-function ageTitle(cluster: OpenFailureCluster): string {
-  return cluster.lastSeenAt ? prettyDateFormat(cluster.lastSeenAt) : '';
-}
 function ownerName(cluster: OpenFailureCluster): string | null {
   return effectiveAssignee(cluster);
 }
@@ -882,9 +879,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
               <ClientOnly>
                 <template v-if="cluster.lastSeenAt">
                   <span class="shrink-0">·</span>
-                  <span :title="ageTitle(cluster)" class="whitespace-nowrap">{{
-                    formatRelativeTime(cluster.lastSeenAt)
-                  }}</span>
+                  <span class="whitespace-nowrap"><ClientDate :date="cluster.lastSeenAt" relative /></span>
                 </template>
               </ClientOnly>
               <template v-if="cluster.seenOnlyLocally">

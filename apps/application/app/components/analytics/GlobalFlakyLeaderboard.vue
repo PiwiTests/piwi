@@ -53,7 +53,7 @@ function rateColor(rate: number): string {
           <p class="text-sm font-medium truncate">{{ row.title }}</p>
           <p class="text-xs text-gray-500 dark:text-gray-400 truncate">
             {{ row.projectLabel || row.projectName }} · flaked {{ row.retryPassRuns }}/{{ row.totalRuns }} runs
-            <template v-if="row.lastFlakeAt"> · last {{ formatRelativeTime(row.lastFlakeAt) }}</template>
+            <template v-if="row.lastFlakeAt"> · last <ClientDate :date="row.lastFlakeAt" relative /></template>
           </p>
         </div>
         <div class="text-right shrink-0">

@@ -92,9 +92,7 @@ function what(request: RunRequestView): string {
             <span class="min-w-0 break-words">{{ request.projectName || `Project ${request.projectId}` }}</span>
             <span class="min-w-0 break-words">{{ what(request) }}</span>
             <ClientOnly>
-              <span :title="prettyDateFormat(request.createdAt)"
-                >Asked {{ formatRelativeTime(request.createdAt) }}</span
-              >
+              <span>Asked <ClientDate :date="request.createdAt" relative /></span>
             </ClientOnly>
             <NuxtLink v-if="request.runId" :to="`/test-runs/${request.runId}`" :class="SENTENCE_LINK_CLASS"
               >Run #{{ request.runId }}</NuxtLink

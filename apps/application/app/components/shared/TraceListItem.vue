@@ -22,7 +22,9 @@ const { name, downloadUrl, onDownload } = useTraceLinks(() => props.trace);
       <UIcon name="i-lucide-file-archive" class="size-4 text-gray-400 shrink-0" />
       <span class="text-sm truncate" :title="trace.filePath">{{ name }}</span>
       <span v-if="trace.size" class="text-xs text-gray-400 shrink-0">{{ formatBytes(trace.size) }}</span>
-      <span v-if="showTime" class="text-xs text-gray-400 shrink-0">{{ formatRelativeTime(trace.createdAt) }}</span>
+      <span v-if="showTime" class="text-xs text-gray-400 shrink-0"
+        ><ClientDate :date="trace.createdAt" relative
+      /></span>
     </div>
     <div class="flex items-center gap-1.5 shrink-0">
       <OpenTraceButton :trace="trace" :test-runs-case-id="testRunsCaseId" icon="i-lucide-bug-play" />

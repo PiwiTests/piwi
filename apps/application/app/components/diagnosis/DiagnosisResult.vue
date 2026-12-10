@@ -646,12 +646,12 @@ const cachedTokens = computed<number>(() => pipeline.value.reduce((acc, s) => ac
           </UBadge>
           <span v-if="isAgentDiagnosis(diagnosis.provider)" data-shot="diagnosis-agent-author">
             {{ diagnosisAuthorLabel(diagnosis.provider, diagnosis.model) }} ·
-            {{ formatRelativeTime(diagnosis.updatedAt) }}
+            <ClientDate :date="diagnosis.updatedAt" relative />
           </span>
           <span v-else>
             {{ diagnosis.model }} · {{ formatTokens(diagnosis.inputTokens, diagnosis.outputTokens)
             }}<template v-if="cachedTokens > 0"> ({{ cachedTokens }} cached)</template> ·
-            {{ formatRelativeTime(diagnosis.updatedAt) }}
+            <ClientDate :date="diagnosis.updatedAt" relative />
           </span>
         </div>
       </div>

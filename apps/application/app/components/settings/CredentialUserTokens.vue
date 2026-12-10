@@ -93,7 +93,7 @@ async function remove(userId: number | null) {
             <span class="font-mono">{{ token.remoteUser }}</span> ·
             <template v-if="token.state === 'invalid'">refused by {{ receiver }}</template>
             <ClientOnly v-else-if="token.lastUsedAt">
-              <span :title="prettyDateFormat(token.lastUsedAt)">used {{ formatRelativeTime(token.lastUsedAt) }}</span>
+              <span>used <ClientDate :date="token.lastUsedAt" relative /></span>
             </ClientOnly>
             <template v-else>never used</template>
           </p>

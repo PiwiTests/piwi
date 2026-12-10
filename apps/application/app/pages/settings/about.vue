@@ -122,7 +122,7 @@ const dbBackendLabel = computed(() => {
         <!-- Relative to the browser's clock, so the server renders only the line's height. -->
         <p v-if="buildTime" class="mt-0.5 min-h-5">
           <ClientOnly>
-            <span :title="prettyDateFormat(buildTime)">Built {{ formatRelativeTime(buildTime) }}</span>
+            <span>Built <ClientDate :date="buildTime" relative /></span>
           </ClientOnly>
         </p>
         <!-- The desktop app opens the changelog from its Updates card. -->

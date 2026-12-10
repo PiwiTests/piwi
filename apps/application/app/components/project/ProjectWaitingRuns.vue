@@ -30,7 +30,7 @@ const shownRows = computed(() => (showAll.value ? props.rows : props.rows.slice(
             · {{ row.kind === 'dispatch' ? 'dispatched' : 'sent' }}
             <!-- Relative to the browser's clock, so the server renders none of it. -->
             <ClientOnly>
-              <span :title="prettyDateFormat(row.at)">{{ formatRelativeTime(row.at) }}</span>
+              <ClientDate :date="row.at" relative />
             </ClientOnly>
             <template v-if="row.by"> by {{ row.by }}</template>
             <template v-if="row.kind === 'request'"> · only you see it</template>

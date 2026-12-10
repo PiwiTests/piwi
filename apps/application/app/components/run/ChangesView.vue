@@ -263,7 +263,7 @@ function clusterIssue(tc: TestCaseResult) {
           <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
             <BranchLabel :name="data.baseline!.branch" copyable />
             <EnvironmentBadge :name="data.baseline!.environment" />
-            <span>{{ formatRelativeTime(data.baseline!.startTime) }}</span>
+            <span><ClientDate :date="data.baseline!.startTime" relative /></span>
           </span>
         </div>
         <p class="text-xs text-muted leading-6">
@@ -494,7 +494,7 @@ function clusterIssue(tc: TestCaseResult) {
               >
                 <span class="text-highlighted break-words">{{ deploy.label }}</span>
                 <code v-if="deploy.commit" class="font-mono text-xs text-muted">{{ deploy.commit.slice(0, 7) }}</code>
-                <span class="ml-auto text-xs text-muted">{{ formatRelativeTime(deploy.deployedAt) }}</span>
+                <span class="ml-auto text-xs text-muted"><ClientDate :date="deploy.deployedAt" relative /></span>
               </li>
             </ul>
           </div>

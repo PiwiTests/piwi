@@ -51,7 +51,7 @@ function who(item: ClusterActivityItem): string | null {
     <template #folded>
       {{ items[0]!.text }}
       <ClientOnly>
-        <span :title="prettyDateFormat(items[0]!.at)"> · {{ formatRelativeTime(items[0]!.at) }}</span>
+        <span> · <ClientDate :date="items[0]!.at" relative /></span>
       </ClientOnly>
     </template>
     <ol class="space-y-2">
@@ -61,7 +61,7 @@ function who(item: ClusterActivityItem): string | null {
           <p class="text-sm text-highlighted leading-relaxed break-words">{{ item.text }}</p>
           <p class="text-xs text-muted">
             <ClientOnly>
-              <span :title="prettyDateFormat(item.at)">{{ formatRelativeTime(item.at) }}</span>
+              <ClientDate :date="item.at" relative />
             </ClientOnly>
             <template v-if="who(item)"> · {{ who(item) }}</template>
             <template v-if="item.commit">

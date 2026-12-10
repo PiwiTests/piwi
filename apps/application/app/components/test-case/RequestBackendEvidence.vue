@@ -118,7 +118,7 @@ function toggleStack(index: number) {
           <span v-if="log.category" class="text-gray-400 shrink-0 font-mono">[{{ log.category }}]</span>
           <span class="font-mono break-all text-gray-700 dark:text-gray-300 flex-1 min-w-0">{{ log.message }}</span>
           <span v-if="log.timestamp" class="shrink-0 text-gray-400 tabular-nums" :title="fullTimestamp(log.timestamp)">
-            {{ formatRelativeTime(log.timestamp) }}
+            <ClientDate :date="log.timestamp" relative />
           </span>
         </div>
         <div v-if="log.stack" class="mt-1.5">

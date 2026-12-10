@@ -54,13 +54,7 @@ const lead = computed(() => {
         >, last passed in
         <NuxtLink :to="`/test-run-cases/${streak.lastPass.id}`" :class="SENTENCE_LINK_CLASS"
           >run #{{ streak.lastPass.runId }}</NuxtLink
-        ><ClientOnly
-          >,
-          <span :title="prettyDateFormat(streak.lastPass.startTime)">{{
-            formatRelativeTime(streak.lastPass.startTime)
-          }}</span></ClientOnly
-        ></template
-      ></span
-    >
+        ><ClientOnly>, <ClientDate :date="streak.lastPass.startTime" relative /></ClientOnly></template
+    ></span>
   </div>
 </template>
