@@ -32,7 +32,7 @@ function delivery(s: ReportSnapshotSummary): string {
       </NuxtLink>
       <p class="text-xs text-muted break-words">{{ s.dashboardName }} · {{ s.period.label }}</p>
       <p class="text-xs text-muted break-words">
-        <ClientOnly>{{ formatRelativeTime(s.generatedAt) }} · </ClientOnly>{{ delivery(s) }}
+        <ClientOnly><ClientDate :date="s.generatedAt" relative /> · </ClientOnly>{{ delivery(s) }}
       </p>
     </li>
   </ul>

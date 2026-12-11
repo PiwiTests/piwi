@@ -421,6 +421,27 @@ describe('computeScenarioGaps — the evidence window', () => {
     expect((await gaps.listScenarioGaps(db, 1, { detector: 'orphan-test' })).map((g) => g.key)).toEqual(['test:1']);
   });
 
+  test('a node seen only in an imported past run is not recent, whatever its id', async () => {
+    const run = (id: number, startedAt: number) => ({
+      id,
+      projectId: 1,
+      status: 'passed',
+      startTime: new Date(startedAt * 1000),
+      branch: 'main',
+      metadata: metadata as never,
+    });
+    // Thirty live runs, then an import of a run a year older under a higher id.
+    await db
+      .insert(schema.testRuns)
+      .values([...Array.from({ length: 30 }, (_, i) => run(i + 1, 1_700_000_000 + i * 3600)), run(90, 1_670_000_000)]);
+    await db.insert(schema.testCases).values({ id: 1, projectId: 1, filePath: 'a.spec.ts', title: 'billing' });
+    await db.insert(schema.graphNodes).values(node('GET /api/billing', 90));
+    await db.insert(schema.graphEdges).values(reach(1, 'GET /api/billing'));
+
+    await gaps.computeScenarioGaps(db, 1);
+    expect((await gaps.listScenarioGaps(db, 1, { detector: 'orphan-test' })).map((g) => g.key)).toEqual(['test:1']);
+  });
+
   test('partial runs never age a node toward retirement', async () => {
     await db.insert(schema.testRuns).values(
       Array.from({ length: 40 }, (_, i) => ({
@@ -1023,5 +1044,26 @@ describe('computeScenarioGaps — surface drift', () => {
 
     await gaps.computeScenarioGaps(db, 1);
     expect((await drift()).map((g) => g.key)).toEqual(['control:button:Print']);
+  });
+});
+
+describe('surface drift after a past run is imported', () => {
+  test('the surface of the run that built the graph stays its baseline', async () => {
+    const { computeScenarioGaps, listScenarioGaps } = await import('../../shared/handlers/scenario-gaps');
+    const db = drizzle(createClient({ url: ':memory:' }), { schema });
+    await migrateToLatest(db);
+    await db.insert(schema.projects).values({ id: 1, name: 'A' });
+    const now = Date.now();
+    await db.insert(schema.testRuns).values([
+      { id: 1, projectId: 1, status: 'passed', startTime: new Date(now - 60_000) },
+      { id: 2, projectId: 1, status: 'passed', startTime: new Date(now - 30 * 86_400_000) },
+    ]);
+    await db.insert(schema.graphNodes).values([
+      { projectId: 1, kind: 'page', key: '/a', firstSeenRunId: 1, lastSeenRunId: 1 },
+      { projectId: 1, kind: 'page', key: '/b', firstSeenRunId: 1, lastSeenRunId: 1 },
+      { projectId: 1, kind: 'page', key: '/legacy', firstSeenRunId: 2, lastSeenRunId: 2 },
+    ]);
+    await computeScenarioGaps(db as never, 1);
+    expect(await listScenarioGaps(db as never, 1, { detector: 'surface-drift' })).toEqual([]);
   });
 });

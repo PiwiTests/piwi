@@ -136,6 +136,8 @@ export interface FlakeExperimentPlan {
   passes: number;
   /** The commit of the test's latest failure, when its run recorded one. */
   failureCommit: string | null;
+  /** The branch of that failure's run, which a lab's runs at its commit record; null when it recorded none. */
+  failureBranch: string | null;
   /** The median duration of the test's passing attempts in the window, ms. */
   medianDurationMs: number | null;
   errorSignatures: string[];
@@ -259,6 +261,7 @@ interface PlanInput {
   /** Other tests the suspects name, by test case id. */
   others: Map<number, FlakeTestRef>;
   failureCommit: string | null;
+  failureBranch: string | null;
   medianDurationMs: number | null;
   errorSignatures: string[];
   runs?: number | null;
@@ -328,6 +331,7 @@ export function buildFlakeReproducePlan(input: PlanInput): FlakeExperimentPlan {
     failures: input.profile.failures,
     passes: input.profile.passes,
     failureCommit: input.failureCommit,
+    failureBranch: input.failureBranch,
     medianDurationMs: input.medianDurationMs,
     errorSignatures: input.errorSignatures,
     suspects,
@@ -366,6 +370,7 @@ async function loadPlanHistory(db: DrizzleDB, testCaseId: number, now: Date) {
       error: testRunsCases.error,
       project: testRunsCases.browserName,
       metadata: testRuns.metadata,
+      branch: testRuns.branch,
     })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
@@ -391,9 +396,12 @@ async function loadPlanHistory(db: DrizzleDB, testCaseId: number, now: Date) {
   const projectCounts = new Map<string, number>();
   for (const r of failed) if (r.project) projectCounts.set(r.project, (projectCounts.get(r.project) ?? 0) + 1);
   const project = [...projectCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  // The latest failure whose run recorded a commit: the one a lab checks out.
+  const failure = failed.find((r) => scmCommit(r.metadata));
   return {
     errorSignatures: signatures,
-    failureCommit: failed.map((r) => scmCommit(r.metadata)).find((c) => c) ?? null,
+    failureCommit: failure ? scmCommit(failure.metadata) : null,
+    failureBranch: failure?.branch ?? null,
     medianDurationMs: roundOrNull(
       median(rows.filter((r) => r.status === 'passed' && r.duration != null).map((r) => r.duration as number)),
     ),
@@ -456,6 +464,7 @@ export async function getFlakeExperimentPlan(
     profile,
     others: await loadTestRefs(db, otherIds),
     failureCommit: history.failureCommit,
+    failureBranch: history.failureBranch,
     medianDurationMs: history.medianDurationMs,
     errorSignatures: history.errorSignatures,
     runs: opts.runs,

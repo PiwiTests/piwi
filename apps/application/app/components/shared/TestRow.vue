@@ -99,6 +99,8 @@ const props = withDefaults(
     highlighted?: boolean;
     projectKey?: string | number | null;
     projectName?: string | null;
+    /** Name the row's browser project beside its icon: the list holds a test once per project. */
+    namesBrowserProject?: boolean;
     /** How many badges to show before the rest fold into `+N`. */
     badgeMax?: number;
     /** Extra left padding in px, to indent a row under a nested group header. */
@@ -140,6 +142,7 @@ const props = withDefaults(
     highlighted: false,
     projectKey: null,
     projectName: null,
+    namesBrowserProject: false,
     badgeMax: 3,
     indent: 0,
     suitePath: null,
@@ -333,7 +336,7 @@ const clusterLabel = computed(() =>
                   </span>
                 </template>
                 <DurationValue v-else-if="tc.duration" :ms="tc.duration" />
-                <BrowserBadge :browser="tc.browser" size="sm" />
+                <BrowserBadge :browser="tc.browser" size="sm" :labeled="namesBrowserProject" />
                 <UBadge
                   v-if="(tc.retries ?? 0) > 0 && tc.status !== 'running'"
                   color="warning"

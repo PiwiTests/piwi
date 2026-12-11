@@ -29,7 +29,7 @@ const causesTitle = computed(() => props.followUp.causes.join(' '));
     {{ line }}{{ followUp.tests ? ` of ${testCount(followUp.tests)}` : '' }}, dispatched to {{ followUp.target }}
     <!-- Relative to the browser's clock, so the server renders none of it, here and below. -->
     <ClientOnly>
-      <span :title="prettyDateFormat(followUp.at)">{{ formatRelativeTime(followUp.at) }}</span>
+      <ClientDate :date="followUp.at" relative />
     </ClientOnly>
     <template v-if="followUp.by"> by {{ followUp.by }}</template>
     <template v-if="ciLink">
@@ -59,7 +59,7 @@ const causesTitle = computed(() => props.followUp.causes.join(' '));
       <template v-if="followUp.kind === 'dispatch'">
         · sent
         <ClientOnly>
-          <span :title="prettyDateFormat(followUp.at)">{{ formatRelativeTime(followUp.at) }}</span>
+          <ClientDate :date="followUp.at" relative />
         </ClientOnly>
         <template v-if="followUp.by"> by {{ followUp.by }}</template>
       </template>

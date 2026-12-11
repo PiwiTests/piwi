@@ -1,6 +1,20 @@
 import { runPlanId } from '../run-plan';
 import { markerAppliesToRun } from '../marker-environments';
-import { eq, sql, desc, and, isNotNull, inArray, or, notInArray, count, lt, gte, getTableColumns } from 'drizzle-orm';
+import {
+  eq,
+  sql,
+  desc,
+  and,
+  isNotNull,
+  inArray,
+  or,
+  not,
+  notInArray,
+  count,
+  lt,
+  gte,
+  getTableColumns,
+} from 'drizzle-orm';
 import {
   environments,
   testRuns,
@@ -28,8 +42,12 @@ import type { DrizzleDB } from './db';
 import { parseRunOriginRef, type RunOriginKind } from '@piwitests/core/wire';
 import { withoutCheckout } from '@piwitests/core/run-channel';
 import {
+  INVESTIGATION_RUN_ORIGINS,
+  LAB_RUN_ORIGINS,
   isVisibleRun,
   notPrivateRun,
+  runOriginIn,
+  visibleRunSql,
   runLauncherRef,
   runOrigin,
   runOriginIs,
@@ -87,8 +105,9 @@ export function parseLatestRunNames(value: unknown): string[] | null | undefined
  * reporter recorded none. A run matches an origin once it began: one still initializing never does. With
  * `origin.runs`, a run its launcher named matches only under one of those names; a run the reporter recorded no name
  * for still matches. A private run is found by its origin alone, and only for its requester (`viewerId`). With
- * `branch` and no `origin`, the most recent run on that branch. Throws `Project not found` for a project that does
- * not exist.
+ * `branch` and no `origin`, the most recent run on that branch. Without `origin`, the viewer's own private runs count
+ * with the others, and the answer carries the run's start (`startTime`), which a run page compares with its own.
+ * Throws `Project not found` for a project that does not exist.
  */
 export async function getProjectLatestRun(
   db: DrizzleDB,
@@ -110,7 +129,7 @@ async function findProjectLatestRun(
   origin: LatestRunOrigin | null,
   viewerId: number | null,
   branch: string | null,
-): Promise<{ id: number; status: string; name?: string | null } | null> {
+): Promise<{ id: number; status: string; name?: string | null; startTime?: Date | null } | null> {
   if (origin) {
     const ref = parseRunOriginRef(origin.ref);
     if (!ref) return null;
@@ -143,13 +162,19 @@ async function findProjectLatestRun(
     return found ? { id: found.id, status: found.status, name: runLauncherRef(found.metadata) } : null;
   }
   const rows = await db
-    .select({ id: testRuns.id, status: testRuns.status })
+    .select({ id: testRuns.id, status: testRuns.status, startTime: testRuns.startTime })
     .from(testRuns)
     .where(
       and(
         eq(testRuns.projectId, projectId),
-        notPrivateRun(testRuns.origin),
-        branch ? eq(testRuns.branch, branch) : undefined,
+        visibleRunSql(viewerId),
+        // On a branch, a lab or investigation run at another commit is no newer run of it.
+        branch
+          ? and(
+              eq(testRuns.branch, branch),
+              not(runOriginIn(testRuns.origin, [...LAB_RUN_ORIGINS, ...INVESTIGATION_RUN_ORIGINS])),
+            )
+          : undefined,
       ),
     )
     // Rank by start_time (id as a deterministic tiebreaker): rows can be

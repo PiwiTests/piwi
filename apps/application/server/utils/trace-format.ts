@@ -40,12 +40,8 @@ const ignored = (why: string): TraceFormatUse => ({ ignored: why });
 
 const TYPE = read('every event is told apart by its type');
 const CALL_ID = read('the action the event belongs to');
-const REPORTER_ATTACHMENTS = ignored(
-  "the reporter uploads each attachment with the test's result; an imported trace's are not shown",
-);
-const REPORTER_ANNOTATIONS = ignored(
-  "the reporter sends the test's annotations with its result; an imported trace's are not shown",
-);
+const IMPORTED_ATTACHMENTS = read("importedTraceCase: an imported trace's attachments, stored with its execution");
+const IMPORTED_ANNOTATIONS = read("importedTraceCase: an imported trace's annotations, stored with its execution");
 const ACTION_KEYS: Record<string, TraceFormatUse> = {
   type: TYPE,
   callId: read('the action, in every view that names one'),
@@ -77,7 +73,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
     screencast: read('the screencast frames of the Screen lane, from 1.63'),
     screenshots: read("an action's screenshots, in the Screen tab"),
     aria: read("an action's accessibility tree snapshots"),
-    attachments: REPORTER_ATTACHMENTS,
+    attachments: IMPORTED_ATTACHMENTS,
   },
   types: {
     before: {
@@ -92,7 +88,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         endTime: read("the action's end on the time axis"),
         error: read("the action's error, and which action failed"),
         afterSnapshot: read("the action's after snapshot, named in a v8 trace"),
-        annotations: REPORTER_ANNOTATIONS,
+        annotations: IMPORTED_ANNOTATIONS,
         attachments: read(
           'the names and types of the attachments an action made, marked in the action list and shown under the action',
         ),
@@ -142,7 +138,7 @@ export const TRACE_FORMAT: TraceFormatInventory = {
         platform: read('the trace model: the operating system'),
         testTimeout: read("the test's timeout"),
         options: read("the context's options: viewport, locale, timezone, user agent"),
-        annotations: REPORTER_ANNOTATIONS,
+        annotations: IMPORTED_ANNOTATIONS,
         contextId: ignored('one trace file holds one context'),
         sdkLanguage: read("the trace model: the language the test was written in, which a locator's syntax follows"),
         testIdAttributeName: read('the trace model: the attribute `getByTestId` reads'),

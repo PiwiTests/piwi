@@ -451,6 +451,8 @@ export async function importTraceRun(
     projectId: number;
     parsed: ParsedTraceImport;
     bytes: StorableBytes;
+    /** Reads an entry of the trace's archive: the bodies of its attachments. */
+    readEntry?: ArchiveEntryReader;
     importHash: string;
     importGroup: string | null;
     source: string;
@@ -520,6 +522,7 @@ export async function importTraceRun(
   if (!run) throw new Error('Failed to create the imported test run');
 
   let traceCount = 0;
+  let attachmentCount = 0;
   let stored: StoredImportFile | null = null;
   try {
     // Stage the trace first: its stored path is derived from the bytes, so it
@@ -579,6 +582,30 @@ export async function importTraceRun(
     });
     traceCount = 1;
 
+    for (const ref of input.readEntry ? parsed.attachments : []) {
+      const body = await input.readEntry!(ref.entry);
+      if (!body) continue;
+      const file = await port.storeFile({
+        projectId,
+        testRunId: run.id,
+        testRunsCaseId,
+        kind: 'attachment',
+        entryName: ref.entry,
+        bytes: body,
+      });
+      await db.insert(files).values({
+        testRunsCaseId,
+        testRunId: run.id,
+        type: 'attachment',
+        subtype: ref.name,
+        label: ref.contentType,
+        path: file.path,
+        size: file.size,
+        blobId: file.blobId ?? null,
+      });
+      attachmentCount++;
+    }
+
     await rollUpTraceRun(db, run.id, new Date(parsed.startedAt));
   } catch (error) {
     // A failed import leaves no run of its own behind, so a retry of the same
@@ -599,7 +626,7 @@ export async function importTraceRun(
     projectId,
     'imported',
     traceCount,
-    0,
+    attachmentCount,
     [parsed.case.filePath],
     [...(parsed.case.suitePath ?? []), parsed.case.title].join(' › '),
   );

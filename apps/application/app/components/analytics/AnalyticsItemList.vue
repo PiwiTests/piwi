@@ -47,7 +47,7 @@ const cardTitle = computed(
         </NuxtLink>
         <p class="text-xs text-muted break-words">
           {{ item.projectName }}<template v-if="item.detail"> · {{ item.detail }}</template>
-          <ClientOnly v-if="item.at"> · {{ formatRelativeTime(item.at) }}</ClientOnly>
+          <ClientOnly v-if="item.at"> · <ClientDate :date="item.at" relative /></ClientOnly>
         </p>
       </li>
     </ul>

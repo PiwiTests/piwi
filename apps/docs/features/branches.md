@@ -70,7 +70,7 @@ Notification subscriptions can filter by branch and alert only on the default br
 
 - **Views read the default branch by default.** Analytics counts each project's default branch (plus runs with no branch) until you pick branches or *All branches* (see [Branch policy](./analytics#branch-policy)). The flaky leaderboard does the same unless you scope it, with the [fallbacks](#the-default-branch) while the default branch is unknown. Both read a project's default environment too, when it has one.
 - **Branches are a run dimension, not entities.** There is no per-branch merge-readiness verdict, branch-class gate policy, or retention by branch class.
-- **A run needs a resolvable branch.** A purely local run with no CI variables, a detached `HEAD`, and no `PIWI_BRANCH` records no branch at all, so it will not appear under any branch filter.
+- **A run needs a resolvable branch.** A purely local run with no CI variables, a detached `HEAD`, and no `PIWI_BRANCH` records no branch at all, so it will not appear under any branch filter. A run the [desktop app](./desktop) starts in a throwaway worktree of a commit (Reproduce here, a bisect step, a Flake Lab run) records the branch of the run it starts from (for Flake Lab, the test's latest failure), or none when git would refuse that name.
 
 ## Try it in the demo
 

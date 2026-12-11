@@ -152,4 +152,25 @@ describe('findFixedBefore — the earlier diagnosis', () => {
     expect(match?.diagnosisTitle).toBeNull();
     expect(match?.diagnosisFeedback).toBe('down');
   });
+
+  it('links the fix commit only when it is a plain revision', async () => {
+    const { db, schema, open, findFixedBefore } = await setup();
+    await db.insert(schema.testRuns).values({
+      id: 1,
+      projectId: 1,
+      status: 'failed',
+      startTime: new Date(),
+      metadata: { scm: { remoteUrl: 'https://github.com/acme/shop.git' } },
+    });
+    let [match] = await findFixedBefore(db, open);
+    expect(match?.fixCommitUrl).toBe('https://github.com/acme/shop/commit/abc1234def');
+
+    await db
+      .update(schema.failureClusters)
+      .set({ fixCommit: '../../../other-org/repo' })
+      .where(eq(schema.failureClusters.id, 1));
+    [match] = await findFixedBefore(db, open);
+    expect(match?.clusterId).toBe(1);
+    expect(match?.fixCommitUrl).toBeNull();
+  });
 });

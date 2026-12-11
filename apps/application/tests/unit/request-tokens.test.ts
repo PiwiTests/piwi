@@ -370,12 +370,13 @@ describe('a private run', () => {
     expect(await resolveRunProjectId(db as never, sourceRunId, otherUserId)).toBe(projectId);
   });
 
-  test('is never a project’s latest run, except to its requester asking for it by its origin', async () => {
+  test('is a project’s latest run to its requester alone', async () => {
     const requestId = 'b'.repeat(32);
     const run = await privateRun(userId, requestId);
     const origin = { kind: 'request' as const, ref: requestId };
     expect((await getProjectLatestRun(db as never, projectId))?.id).toBe(sourceRunId);
-    expect((await getProjectLatestRun(db as never, projectId, null, userId))?.id).toBe(sourceRunId);
+    expect((await getProjectLatestRun(db as never, projectId, null, userId))?.id).toBe(run.id);
+    expect((await getProjectLatestRun(db as never, projectId, null, otherUserId))?.id).toBe(sourceRunId);
     expect((await getProjectLatestRun(db as never, projectId, origin, userId))?.id).toBe(run.id);
     expect(await getProjectLatestRun(db as never, projectId, origin, otherUserId)).toBeNull();
     expect(await getProjectLatestRun(db as never, projectId, origin, null)).toBeNull();

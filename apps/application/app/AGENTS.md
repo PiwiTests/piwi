@@ -248,7 +248,9 @@ views are exempt only where a rule says so.
   the format screenshots and tests expect.
 - **Absolute timestamps render client-only**: the server and the browser rarely share a time zone. Render a date with
   `ClientDate`, and wrap a `title` tooltip that binds `prettyDateFormat` in `ClientOnly`. The same holds for anything
-  formatted with the browser's locale (`toLocaleString()`, `viewerLocale()`).
+  formatted with the browser's locale (`toLocaleString()`, `viewerLocale()`), and for a relative time, which the
+  server and the browser compute a moment apart: a template prints it with `<ClientDate relative>`, never
+  `{{ formatRelativeTime(…) }}` (`tests/unit/relative-time-client-only.test.ts`).
 - **Data several components of one page read under one key** (capability states, the project list) passes
   `dedupe: 'defer'` and `getCachedData: reuseWithinRender` (`app/utils/shared-fetch.ts`). Without them each caller
   fetches again during the server render.

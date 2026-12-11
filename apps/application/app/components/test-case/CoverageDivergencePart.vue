@@ -92,7 +92,7 @@ function toggle(row: DivergenceRow) {
       >
       in
       <NuxtLink :to="`/test-runs/${baseline.runId}`" :class="SENTENCE_LINK_CLASS">run #{{ baseline.runId }}</NuxtLink>
-      · {{ formatRelativeTime(baseline.startedAt) }}
+      · <ClientDate :date="baseline.startedAt" relative />
       <template v-if="baseline.branch"> · {{ baseline.branch }}</template>
       <template v-if="baseline.commit">
         · <span class="font-mono">{{ baseline.commit.slice(0, 7) }}</span></template

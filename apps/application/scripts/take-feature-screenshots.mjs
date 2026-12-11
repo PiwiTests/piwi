@@ -11728,7 +11728,7 @@ const SCENES = [
     description: 'A project’s Flake Lab tab: each flaky test’s lab state and next command, and the newest experiments',
     tags: ['docs', 'desktop'],
     out: 'docs',
-    route: '/projects/3?tab=flake-lab',
+    route: '/projects/1?tab=flake-lab',
     viewport: { width: 1280, height: 1400 },
     of: '[data-shot="flake-lab"]',
     pad: 12,
@@ -11737,7 +11737,7 @@ const SCENES = [
     name: 'flake-lab-tab-mobile',
     description: 'A project’s Flake Lab tab at phone width',
     tags: ['desktop'],
-    route: '/projects/3?tab=flake-lab',
+    route: '/projects/1?tab=flake-lab',
     viewport: { width: 390, height: 2400 },
   },
   {

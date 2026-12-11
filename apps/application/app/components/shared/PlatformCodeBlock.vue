@@ -43,34 +43,35 @@ function pick(next: Shell) {
   }
 }
 
+const SHELLS: readonly Shell[] = ['bash', 'powershell'];
+const picked = computed<Shell>({ get: () => shell.value, set: pick });
+const { tabId, panelId, onKeydown } = useTabStripKeys(() => SHELLS, picked);
+
 const code = computed(() => (shell.value === 'bash' ? props.bash : props.powershell));
 const lang = computed(() => (shell.value === 'bash' ? 'bash' : 'powershell'));
 </script>
 
 <template>
   <div class="space-y-1.5">
-    <div class="flex items-center gap-1" role="tablist" aria-label="Shell">
+    <div class="flex items-center gap-1" role="tablist" aria-label="Shell" @keydown="onKeydown">
       <UButton
+        v-for="option in SHELLS"
+        :id="tabId(option)"
+        :key="option"
         size="xs"
-        :color="shell === 'bash' ? 'primary' : 'neutral'"
-        :variant="shell === 'bash' ? 'subtle' : 'ghost'"
+        :color="shell === option ? 'primary' : 'neutral'"
+        :variant="shell === option ? 'subtle' : 'ghost'"
         role="tab"
-        :aria-selected="shell === 'bash'"
-        @click="pick('bash')"
+        :aria-selected="shell === option"
+        :aria-controls="panelId"
+        :tabindex="shell === option ? 0 : -1"
+        @click="pick(option)"
       >
-        Linux / macOS
-      </UButton>
-      <UButton
-        size="xs"
-        :color="shell === 'powershell' ? 'primary' : 'neutral'"
-        :variant="shell === 'powershell' ? 'subtle' : 'ghost'"
-        role="tab"
-        :aria-selected="shell === 'powershell'"
-        @click="pick('powershell')"
-      >
-        Windows (PowerShell)
+        {{ option === 'bash' ? 'Linux / macOS' : 'Windows (PowerShell)' }}
       </UButton>
     </div>
-    <CodeBlock :code="code" :lang="lang" />
+    <div :id="panelId" role="tabpanel" :aria-labelledby="tabId(shell)">
+      <CodeBlock :code="code" :lang="lang" />
+    </div>
   </div>
 </template>

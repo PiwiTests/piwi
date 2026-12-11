@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { FailureDiagnosis } from '~~/server/database/schema';
-import { formatRelativeTime } from '~/utils';
 import { DIAGNOSIS_SECTION_SHORT, isKnownSectionId } from '#shared/diagnosis-sections';
 import { escapeHtml } from '#shared/markdown-to-html';
 import { storedPatchValidation, type PatchValidation } from '#shared/patch';
@@ -646,12 +645,12 @@ const cachedTokens = computed<number>(() => pipeline.value.reduce((acc, s) => ac
           </UBadge>
           <span v-if="isAgentDiagnosis(diagnosis.provider)" data-shot="diagnosis-agent-author">
             {{ diagnosisAuthorLabel(diagnosis.provider, diagnosis.model) }} ·
-            {{ formatRelativeTime(diagnosis.updatedAt) }}
+            <ClientDate :date="diagnosis.updatedAt" relative />
           </span>
           <span v-else>
             {{ diagnosis.model }} · {{ formatTokens(diagnosis.inputTokens, diagnosis.outputTokens)
             }}<template v-if="cachedTokens > 0"> ({{ cachedTokens }} cached)</template> ·
-            {{ formatRelativeTime(diagnosis.updatedAt) }}
+            <ClientDate :date="diagnosis.updatedAt" relative />
           </span>
         </div>
       </div>

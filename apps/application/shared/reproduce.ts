@@ -151,6 +151,12 @@ export interface ReproduceDesktopContext {
   browserName: string | null;
   /** The failing commit to check out for a reproduction. */
   commit: string | null;
+  /**
+   * The failing run's branch, and the branch it targets: a checkout of the commit knows neither, so the runs of a
+   * reproduction or a bisect record them. Null when the run recorded none.
+   */
+  branch: string | null;
+  baseBranch: string | null;
   /** The environment of the failing run, which a reproduction starts on unless it is protected; null for none. */
   environmentId?: number | null;
   /** The bisect window's `good` end (last green commit), when known. */

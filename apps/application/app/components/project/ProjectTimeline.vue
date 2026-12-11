@@ -197,7 +197,7 @@ async function handleDelete() {
                 <div class="font-medium text-highlighted break-words">{{ m.label }}</div>
                 <div class="mt-0.5 text-xs text-muted">
                   <ClientDate :date="m.occurredAt" />
-                  <ClientOnly> · {{ formatRelativeTime(m.occurredAt) }}</ClientOnly>
+                  <ClientOnly> · <ClientDate :date="m.occurredAt" relative /></ClientOnly>
                 </div>
               </div>
               <div v-if="canEdit" class="flex shrink-0 -me-1 -mt-1">

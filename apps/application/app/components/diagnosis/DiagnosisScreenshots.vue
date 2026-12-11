@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { DiagnoseImage } from '~/composables/useClusterDiagnosis';
-import { formatRelativeTime } from '~/utils';
 import { diagnosisImageOrder, takeInTurns } from '~/utils/diagnosis-screenshots';
 
 interface AffectedCase {
@@ -195,9 +194,9 @@ onMounted(loadScreenshots);
             >
             <span v-if="img.retries > 0" class="text-[8px] text-gray-400 leading-tight">retry {{ img.retries }}</span>
             <span v-if="img.browser" class="text-[8px] text-gray-400 leading-tight truncate">{{ img.browser }}</span>
-            <span v-if="img.startTime" class="text-[8px] text-gray-400 leading-tight ml-auto">{{
-              formatRelativeTime(img.startTime)
-            }}</span>
+            <span v-if="img.startTime" class="text-[8px] text-gray-400 leading-tight ml-auto"
+              ><ClientDate :date="img.startTime" relative
+            /></span>
           </div>
         </div>
       </div>

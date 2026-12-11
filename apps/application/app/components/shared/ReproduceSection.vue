@@ -106,6 +106,8 @@ function reproduceHere() {
     projectLabel: props.projectLabel,
     cases: ctx.cases,
     commit: commit.value,
+    branch: ctx.branch,
+    baseBranch: ctx.baseBranch,
     browserName: ctx.browserName,
     clusterId: ctx.clusterId,
     environment: reproduceEnvironment.value,
@@ -123,6 +125,8 @@ function bisectHere() {
     cases: ctx.cases,
     good: ctx.good,
     bad: ctx.bad,
+    branch: ctx.branch,
+    baseBranch: ctx.baseBranch,
     browserName: ctx.browserName,
     target: { clusterId: ctx.clusterId, repositoryUrl: ctx.repositoryUrl },
     flakeTestCaseId: ctx.flakeArm?.testCaseId ?? null,
@@ -274,7 +278,7 @@ const hasWebServer = computed(() => inspection.value?.webServer ?? false);
         <ul class="space-y-0.5">
           <li v-if="bisect.deployed.more">Earlier deploys left out</li>
           <li v-for="deploy in bisect.deployed.deploys" :key="`${deploy.label}-${deploy.deployedAt}`">
-            {{ deployText(deploy) }} · {{ formatRelativeTime(deploy.deployedAt) }}
+            {{ deployText(deploy) }} · <ClientDate :date="deploy.deployedAt" relative />
           </li>
         </ul>
       </div>

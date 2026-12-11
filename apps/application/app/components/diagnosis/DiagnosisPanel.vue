@@ -15,7 +15,6 @@ import { extractCitedSectionIds } from '#shared/diagnosis-sections';
 import { isDiagnosisStale, stalenessReason } from '#shared/diagnosis-staleness';
 import { isAgentDiagnosis } from '#shared/agent-diagnosis';
 import type { DiagnoseImage } from '~/composables/useClusterDiagnosis';
-import { formatRelativeTime } from '~/utils';
 
 const props = withDefaults(
   defineProps<{
@@ -593,7 +592,7 @@ defineExpose({
             Dismiss
           </UButton>
         </div>
-        <p class="text-xs text-gray-400">Started {{ formatRelativeTime(diagnosis.updatedAt) }}</p>
+        <p class="text-xs text-gray-400">Started <ClientDate :date="diagnosis.updatedAt" relative /></p>
       </div>
 
       <!-- Streaming error banner -->

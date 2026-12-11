@@ -6,7 +6,7 @@
  * cluster's triage note onto this one.
  */
 import type { FixedBeforeMatch } from '#shared/fix-plan.types';
-import { formatRelativeTime, formatLongDuration } from '~/utils';
+import { formatLongDuration } from '~/utils';
 
 defineProps<{
   matches: FixedBeforeMatch[];
@@ -44,7 +44,7 @@ function onApply(match: FixedBeforeMatch) {
 
         <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
           <ClientOnly>
-            <span v-if="m.resolvedAt">Fixed {{ formatRelativeTime(m.resolvedAt) }}</span>
+            <span v-if="m.resolvedAt">Fixed <ClientDate :date="m.resolvedAt" relative /></span>
           </ClientOnly>
           <template v-if="m.fixCommit">
             <span aria-hidden="true">·</span>

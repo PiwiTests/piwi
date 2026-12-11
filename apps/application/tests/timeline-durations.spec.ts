@@ -181,9 +181,10 @@ test.describe('Timeline durations', () => {
     await expect(all.nth(1)).toBeFocused();
     await expect(all.nth(1)).toHaveAttribute('tabindex', '0');
     await expect(first).toHaveAttribute('tabindex', '-1');
-    const panel = card.getByRole('tabpanel');
+    // The card's own panel, named by its tab: the Screen tab holds a tab strip of its own.
+    const panel = card.locator(`[id="${await all.nth(1).getAttribute('aria-controls')}"]`);
+    await expect(panel).toHaveAttribute('role', 'tabpanel');
     await expect(panel).toHaveAttribute('aria-labelledby', (await all.nth(1).getAttribute('id'))!);
-    await expect(all.nth(1)).toHaveAttribute('aria-controls', (await panel.getAttribute('id'))!);
 
     await page.keyboard.press('End');
     await expect(all.last()).toBeFocused();

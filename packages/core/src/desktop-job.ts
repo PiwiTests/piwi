@@ -56,6 +56,8 @@ export interface FlakeLabJobPlan {
   passes: number;
   /** The commit of the test's latest failure: the one the lab checks out. */
   failureCommit: string | null;
+  /** The branch of that failure's run, which the lab's runs record; an older instance sends none. */
+  failureBranch?: string | null;
   medianDurationMs: number | null;
   errorSignatures: string[];
   /** Always empty: the lab prints suspects in its text output only, and a job reads its JSON. */
@@ -73,6 +75,9 @@ export interface DesktopJobRequest {
   commit: string;
   /** The last green commit, the good end of a bisect. */
   good?: string | null;
+  /** The failing run's branch, and the branch it targets, which the job's runs record. */
+  branch?: string | null;
+  baseBranch?: string | null;
   /** The failing tests; a `flake-lab` job takes its test from `plan`. */
   tests?: DesktopJobTest[];
   /** The browser to install (`chromium`, `firefox`, `webkit`). */

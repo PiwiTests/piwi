@@ -6,10 +6,14 @@ const props = defineProps<{
   dateOnly?: boolean;
   /** Show how long ago ("3 hours ago"), the full date on hover. */
   relative?: boolean;
+  /** The time a relative date is measured from; by default a clock that ticks while the date is shown. */
+  now?: number;
 }>();
 
+const tickingNow = useTickingNow();
+
 const formatted = computed(() => prettyDateFormat(props.date, { dateOnly: props.dateOnly }));
-const relativeText = computed(() => (props.date == null ? '' : formatRelativeTime(props.date)));
+const relativeText = computed(() => formatRelativeTime(props.date, props.now ?? tickingNow.value));
 </script>
 
 <!--
@@ -20,7 +24,7 @@ const relativeText = computed(() => (props.date == null ? '' : formatRelativeTim
 -->
 <template>
   <ClientOnly>
-    <span v-if="relative" v-bind="$attrs" :title="formatted">{{ relativeText }}</span>
+    <span v-if="relative" :title="formatted" v-bind="$attrs">{{ relativeText }}</span>
     <span v-else v-bind="$attrs">{{ formatted }}</span>
   </ClientOnly>
 </template>

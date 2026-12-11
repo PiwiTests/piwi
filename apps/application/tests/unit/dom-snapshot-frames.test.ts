@@ -270,6 +270,65 @@ describe('inlineSnapshotAssets — child frames', () => {
     expect(reads.sort()).toEqual(['own', 'shared']);
   });
 
+  test('a child whose address holds a long hex segment, masked in the markup, resolves against its recorded address', async () => {
+    const hex = '0123456789abcdef0123456789abcdef';
+    const list = [
+      snapshot('frame@main', 'after@c1', ['HTML', {}, ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@hex' }]]]),
+      {
+        ...snapshot(
+          'frame@hex',
+          'after@c1',
+          [
+            'HTML',
+            {},
+            ['HEAD', {}, ['LINK', { rel: 'stylesheet', href: 'style.css' }]],
+            ['BODY', {}, ['IFRAME', { src: '/snapshot/frame@nested' }]],
+          ],
+          false,
+        ),
+        frameUrl: `https://app.test/frames/${hex}/child.html`,
+      },
+      {
+        ...snapshot(
+          'frame@nested',
+          'after@c1',
+          ['HTML', {}, ['HEAD', {}, ['LINK', { rel: 'stylesheet', href: 'nested.css' }]], ['BODY', {}]],
+          false,
+        ),
+        frameUrl: `https://app.test/frames/${hex}/nested/inner.html`,
+      },
+    ];
+    const sanitized = renderSanitizedSnapshot(list, 'after@c1', 1_000_000, { childFrames: true })!;
+    expect(sanitized.html).not.toContain(hex);
+    expect(sanitized.childFrameUrls).toEqual([
+      `https://app.test/frames/${hex}/child.html`,
+      `https://app.test/frames/${hex}/nested/inner.html`,
+    ]);
+    const css: Record<string, string> = { style: '.child { color: red }', nested: '.nested { color: blue }' };
+    const inlined = await inlineSnapshotAssets(
+      {
+        status: 'ok',
+        html: sanitized.html,
+        frameUrl: 'https://app.test/page',
+        childFrameUrls: sanitized.childFrameUrls,
+      },
+      {
+        byUrl: new Map([
+          [`https://app.test/frames/${hex}/style.css`, sheet('style')],
+          [`https://app.test/frames/${hex}/nested/nested.css`, sheet('nested')],
+        ]),
+        read: async (res) => Buffer.from(css[res.sha1]!),
+      },
+    );
+    const [frame] = childFrames(inlined.html!);
+    expect(frame!.html).toContain('.child { color: red }');
+    expect(childFrames(frame!.html)[0]!.html).toContain('.nested { color: blue }');
+    // The markup keeps the masked address, and the served result holds no recorded one.
+    expect(inlined.html).not.toContain(hex);
+    expect(inlined.childFrameUrls).toBeUndefined();
+    expect(JSON.stringify(inlined)).not.toContain(hex);
+  });
+
   test('the CSS of every frame counts against one budget', async () => {
     const big = 'a{}'.repeat(1_200_000);
     const frames = Array.from({ length: 4 }, (_, i) => ['IFRAME', { src: `/snapshot/frame@${i}` }]);

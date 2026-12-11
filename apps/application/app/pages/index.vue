@@ -446,7 +446,7 @@ useViewScroll(() => dashboardPanelBody('home'));
                   <div>
                     <div class="font-medium truncate">{{ run.projectLabel || run.projectName }}</div>
                     <div class="text-xs text-gray-400">
-                      Run #{{ run.id }}<ClientOnly> · {{ formatRelativeTime(run.startTime) }}</ClientOnly
+                      Run #{{ run.id }}<ClientOnly> · <ClientDate :date="run.startTime" relative /></ClientOnly
                       ><span v-if="ownMark(run)" data-testid="own-run-mark"> · {{ ownMark(run) }}</span>
                     </div>
                   </div>

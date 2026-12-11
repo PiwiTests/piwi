@@ -85,6 +85,19 @@ test.describe.serial('Home — failure inbox', () => {
     // Back to All open clears the query.
     await card.getByRole('tab', { name: /All open/ }).click();
     await expect(page).not.toHaveURL(/queue=/);
+
+    // The queues are one keyboard stop, moved through with the arrow keys.
+    const allOpen = card.getByRole('tab', { name: /All open/ });
+    await allOpen.focus();
+    await page.keyboard.press('End');
+    const last = card.getByRole('tab').last();
+    await expect(last).toBeFocused();
+    await expect(last).toHaveAttribute('aria-selected', 'true');
+    await expect(allOpen).toHaveAttribute('tabindex', '-1');
+    await page.keyboard.press('Home');
+    await expect(allOpen).toBeFocused();
+    await expect(page).not.toHaveURL(/queue=/);
+    await expect(card.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', (await allOpen.getAttribute('id'))!);
   });
 
   test('keyboard: j selects a row and o opens it', async ({ page }) => {

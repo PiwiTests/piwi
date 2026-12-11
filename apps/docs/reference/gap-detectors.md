@@ -196,7 +196,8 @@ The graph stays proportional to the application's surface, not its data volume:
 - **Old nodes retire.** A node unseen for 30 complete default-branch runs leaves the graph, unless an open, snoozed
   or accepted gap other than *Surface drift* is about it: that node stays until the gap is closed or dismissed, and a
   *Surface drift* gap closes with its node. With a [retention period](/operate/storage#data-retention), a node goes
-  with the runs that saw it, whatever gap is about it.
+  with the runs that saw it, whatever gap is about it. Runs count by when they started, so a node seen only in an
+  [imported](/guide/importing-runs) past run is old however recently it was imported.
 
 ## Related
 

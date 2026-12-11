@@ -18,7 +18,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  max,
   min,
   ne,
   not,
@@ -1569,8 +1568,22 @@ function onDefaultBranch(defaultBranch: string) {
 export interface EvidenceWindow {
   /** The default branch's newest runs the Test Map may read, partial ones included. */
   runIds: number[];
-  /** The complete runs among the default branch's newest: the ones whose absence of a node says it vanished. */
+  /** The complete runs among the default branch's newest, latest start first: the ones whose absence of a node says it vanished. */
   completeRunIds: number[];
+}
+
+/** When each of `runIds` started, in milliseconds; a run no longer stored is left out. */
+async function loadRunStarts(db: DrizzleDB, runIds: (number | null)[]): Promise<Map<number, number>> {
+  const ids = [...new Set(runIds.filter((id): id is number => id != null))];
+  const starts = new Map<number, number>();
+  for (let i = 0; i < ids.length; i += 500) {
+    const rows = await db
+      .select({ id: testRuns.id, startTime: testRuns.startTime })
+      .from(testRuns)
+      .where(inArray(testRuns.id, ids.slice(i, i + 500)));
+    for (const r of rows) starts.set(r.id, r.startTime.getTime());
+  }
+  return starts;
 }
 
 /**
@@ -1779,8 +1792,9 @@ async function loadUntrustedTests(
 }
 
 /**
- * The run that first built the project's graph: the earliest first-seen run of
- * its observed, canonical surface, pruned nodes included, so a later sweep does
+ * The run that first built the project's graph: the lowest first-seen run id of
+ * its observed, canonical surface (ids follow the order runs were ingested, an
+ * imported past run's included), pruned nodes included, so a later sweep does
  * not move it. Features (written by the recompute), declared nodes (stamped on
  * ingest) and code-reach files are not observed surface.
  */
@@ -2440,14 +2454,23 @@ export async function computeScenarioGaps(
     probed: probedDependencies.has(dependencyKey),
   }));
 
-  // Node recency for orphan tests: a node seen since the oldest complete run of the
-  // window. With no complete run, nothing says a node vanished.
-  const windowStart = completeRunIds.length > 0 ? Math.min(...completeRunIds) : null;
+  // Node recency for orphan tests: a node whose last run started no earlier than
+  // the oldest complete run of the window (by start time: an imported past run is
+  // old whatever its id). With no complete run, nothing says a node vanished.
+  const windowStart = completeRunIds.at(-1) ?? null;
+  const runStarts =
+    windowStart == null
+      ? new Map<number, number>()
+      : await loadRunStarts(db, [windowStart, ...nodeRows.map((n) => n.lastSeenRunId)]);
+  const windowStartTime = windowStart == null ? undefined : runStarts.get(windowStart);
   const nodeSeenRecently = new Map<string, boolean>();
   for (const node of nodeRows) {
+    const seen = node.lastSeenRunId == null ? undefined : runStarts.get(node.lastSeenRunId);
     nodeSeenRecently.set(
       `${node.kind}\x00${node.key}`,
-      windowStart == null || (node.lastSeenRunId ?? -1) >= windowStart,
+      windowStart == null ||
+        windowStartTime == null ||
+        (seen != null && (seen > windowStartTime || (seen === windowStartTime && node.lastSeenRunId! >= windowStart))),
     );
   }
 
@@ -3099,37 +3122,58 @@ interface IndexedLocatorUse {
   lastSeenRunId: number | null;
 }
 
-/** The default branch's locator uses the index saw within the reach age, one row per distinct use. */
+/**
+ * The default branch's locator uses the index saw within the reach age, one row per distinct use: when it was last
+ * seen, and the run that saw it that started last (the id breaking a tie), since the graph orders recency by start.
+ */
 async function loadIndexedLocatorUses(
   db: DrizzleDB,
   projectId: number,
   now: Date = new Date(),
 ): Promise<IndexedLocatorUse[]> {
-  return db
+  const rows = await db
     .select({
       testCaseId: locatorUsages.testCaseId,
       target: locatorUsages.target,
       action: locatorUsages.action,
       callSite: locatorUsages.callSite,
       page: locatorUsages.page,
-      lastSeenAt: max(locatorUsages.lastSeenAt),
-      lastSeenRunId: max(locatorUsages.lastSeenRunId),
+      lastSeenAt: locatorUsages.lastSeenAt,
+      lastSeenRunId: locatorUsages.lastSeenRunId,
+      runStart: testRuns.startTime,
     })
     .from(locatorUsages)
+    .leftJoin(testRuns, eq(testRuns.id, locatorUsages.lastSeenRunId))
     .where(
       and(
         eq(locatorUsages.projectId, projectId),
         eq(locatorUsages.branch, ''),
         gte(locatorUsages.lastSeenAt, new Date(now.getTime() - LOCATOR_REACH_MAX_AGE_MS)),
       ),
-    )
-    .groupBy(
-      locatorUsages.testCaseId,
-      locatorUsages.target,
-      locatorUsages.action,
-      locatorUsages.callSite,
-      locatorUsages.page,
     );
+  const time = (value: Date | number | string | null | undefined) =>
+    value == null ? -Infinity : new Date(value).getTime();
+  const uses = new Map<string, IndexedLocatorUse & { runStart: number }>();
+  for (const { runStart, ...row } of rows) {
+    const key = JSON.stringify([row.testCaseId, row.target, row.action, row.callSite, row.page]);
+    const start = row.lastSeenRunId == null ? -Infinity : time(runStart);
+    const prev = uses.get(key);
+    if (!prev) {
+      uses.set(key, { ...row, runStart: start });
+      continue;
+    }
+    if (time(row.lastSeenAt) > time(prev.lastSeenAt)) prev.lastSeenAt = row.lastSeenAt;
+    const later =
+      row.lastSeenRunId != null &&
+      (prev.lastSeenRunId == null ||
+        start > prev.runStart ||
+        (start === prev.runStart && row.lastSeenRunId > prev.lastSeenRunId));
+    if (later) {
+      prev.lastSeenRunId = row.lastSeenRunId;
+      prev.runStart = start;
+    }
+  }
+  return [...uses.values()].map(({ runStart: _start, ...use }) => use);
 }
 
 /**

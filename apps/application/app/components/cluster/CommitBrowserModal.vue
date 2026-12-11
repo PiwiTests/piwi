@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { filterCommits, formatRelativeTime } from '~/utils';
+import { filterCommits } from '~/utils';
 import type { CommitListItem, ScmChangedFile } from '~~/types/api';
 
 const props = defineProps<{
@@ -227,7 +227,7 @@ function confirm() {
                   <code class="text-primary shrink-0">{{ c.shortSha }}</code>
                   <span class="truncate">{{ c.author }}</span>
                   <template v-if="c.date">
-                    <span class="shrink-0">· {{ formatRelativeTime(c.date) }}</span>
+                    <span class="shrink-0">· <ClientDate :date="c.date" relative /></span>
                   </template>
                   <UBadge v-if="isAutoSelected(c.sha)" size="xs" color="info" variant="soft" class="shrink-0">
                     auto
@@ -267,7 +267,7 @@ function confirm() {
                 <code class="text-xs font-mono text-primary">{{ focusedCommit.shortSha }}</code>
                 <span class="text-xs text-gray-400">
                   {{ focusedCommit.author
-                  }}<template v-if="focusedCommit.date"> · {{ formatRelativeTime(focusedCommit.date) }}</template>
+                  }}<template v-if="focusedCommit.date"> · <ClientDate :date="focusedCommit.date" relative /></template>
                 </span>
               </div>
               <p class="text-sm font-semibold">

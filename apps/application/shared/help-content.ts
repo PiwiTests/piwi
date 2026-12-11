@@ -727,7 +727,7 @@ export const HELP_TOPICS = {
   },
   'run.noBranch': {
     title: 'No branch recorded',
-    text: 'The reporter recorded no branch for this run: git was on a commit, not a branch (a CI checkout, the desktop app’s Reproduce), and no CI variable it reads named one. Set `PIWI_BRANCH` where the tests run to name it; until then, the branch filters list the run under the default branch.',
+    text: 'The reporter recorded no branch for this run: git was on a commit, not a branch (a CI checkout), and no CI variable it reads named one. Set `PIWI_BRANCH` where the tests run to name it; until then, the branch filters list the run under the default branch.',
     doc: 'features/branches#how-the-branch-is-recorded',
   },
   'run.shuffle': {

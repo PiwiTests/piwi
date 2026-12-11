@@ -135,7 +135,7 @@ let pageLeft = false;
 const projectId = testRun.value?.projectId;
 provideExternalIdUrl(() => testRun.value?.project?.externalIdUrl);
 provideTestManagementKeys(() => testRun.value?.project?.id);
-type LatestRunInfo = { id: number; status: string } | null;
+type LatestRunInfo = { id: number; status: string; startTime?: string | null } | null;
 // On a branch, the freshness pill compares the run with the newest run of that branch, not of the whole project.
 const freshnessBranch = computed(() => runBranch(testRun.value));
 const { data: latestRunInfo, refresh: refreshLatestRun } = projectId
@@ -162,14 +162,28 @@ const reloadQuarantine = projectId
   : async () => 'answered' as const;
 const quarantinedCaseIds = computed(() => new Set((quarantineData.value?.entries ?? []).map((e) => e.testCaseId)));
 
-// The project's latest run stands in until the lookup answers, and only off a branch.
-const latestRunId = computed(
-  () => latestRunInfo.value?.id ?? (freshnessBranch.value ? null : testRun.value?.project?.latestRunId) ?? null,
-);
+// The project's latest run stands in until the lookup answers, and only off a branch. A run the lookup answers counts
+// as newer only when it started after this one; otherwise this run is the latest.
+const latestRunId = computed(() => {
+  const latest =
+    latestRunInfo.value?.id ?? (freshnessBranch.value ? null : testRun.value?.project?.latestRunId) ?? null;
+  const latestStart = latestRunInfo.value?.startTime;
+  const ownStart = testRun.value?.startTime;
+  if (latest !== null && latestStart && ownStart && Date.parse(latestStart) <= new Date(ownStart).getTime()) {
+    return Number(runId);
+  }
+  return latest;
+});
 const latestRunStatus = computed(
   () => latestRunInfo.value?.status ?? (freshnessBranch.value ? null : testRun.value?.project?.latestRunStatus) ?? null,
 );
-const isLatestRunActive = computed(() => latestRunStatus.value === 'running' || latestRunStatus.value === 'finalizing');
+// A run in its global setup (`initializing`) already has its branch, and is running.
+const isLatestRunActive = computed(
+  () =>
+    latestRunStatus.value === 'initializing' ||
+    latestRunStatus.value === 'running' ||
+    latestRunStatus.value === 'finalizing',
+);
 
 const { copy } = useCopy();
 const isDeleteConfirmOpen = ref(false);

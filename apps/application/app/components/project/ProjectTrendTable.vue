@@ -205,7 +205,7 @@ const columns: TableColumn<Row>[] = [
             <RunStatusBadge :status="row.original.latestFullRun.status" />
             <div class="text-xs text-gray-500 dark:text-gray-400">
               <div class="min-h-4">
-                <ClientOnly>{{ formatRelativeTime(row.original.latestFullRun.startTime) }}</ClientOnly>
+                <ClientDate :date="row.original.latestFullRun.startTime" relative />
               </div>
               <DurationValue v-if="row.original.latestFullRun.duration" :ms="row.original.latestFullRun.duration" />
             </div>
@@ -265,7 +265,7 @@ const columns: TableColumn<Row>[] = [
             >
               <RunStatusBadge :status="row.latestFullRun.status" />
               <span class="text-gray-500 dark:text-gray-400 truncate">
-                <ClientOnly>{{ formatRelativeTime(row.latestFullRun.startTime) }}</ClientOnly>
+                <ClientDate :date="row.latestFullRun.startTime" relative />
               </span>
             </NuxtLink>
             <span v-else class="text-gray-400">No full runs</span>

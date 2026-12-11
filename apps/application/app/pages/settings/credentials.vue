@@ -148,9 +148,7 @@ async function remove() {
                 <template v-if="credential.disabled">Disabled</template>
                 <template v-else-if="credential.secretEnvSet === false">Variable not set</template>
                 <ClientOnly v-else-if="credential.lastUsedAt">
-                  <span :title="prettyDateFormat(credential.lastUsedAt)">
-                    Used {{ formatRelativeTime(credential.lastUsedAt) }}
-                  </span>
+                  <span> Used <ClientDate :date="credential.lastUsedAt" relative /> </span>
                 </ClientOnly>
                 <template v-else>Never used</template>
               </span>

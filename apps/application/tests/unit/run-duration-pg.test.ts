@@ -174,6 +174,7 @@ describe.skipIf(!postgresUrl)('the duration of a run finished on PostgreSQL', as
         duration: 500,
         playwrightVersion: '1.55.0',
         rawFilePath: 'tests/pay.spec.ts',
+        attachments: [],
       },
       bytes: new TextEncoder().encode(`trace ${title}`),
       importHash,

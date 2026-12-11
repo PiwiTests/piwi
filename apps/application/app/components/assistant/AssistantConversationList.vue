@@ -33,7 +33,7 @@ const {
         >
           <span class="block truncate text-sm text-highlighted">{{ item.title || 'Untitled conversation' }}</span>
           <span class="block text-xs text-muted">
-            <ClientOnly>{{ formatRelativeTime(item.updatedAt) }}</ClientOnly>
+            <ClientDate :date="item.updatedAt" relative />
           </span>
         </button>
         <UButton

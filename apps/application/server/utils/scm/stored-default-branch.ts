@@ -2,8 +2,8 @@
  * The default branch of a project resolved from stored data only, with no SCM
  * call and no provider import, so the demo mirror can share it with the server.
  */
-import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
-import { notPrivateRun } from '#shared/run-eligibility';
+import { and, eq, inArray, isNotNull, ne, not, sql } from 'drizzle-orm';
+import { INVESTIGATION_RUN_ORIGINS, LAB_RUN_ORIGINS, notPrivateRun, runOriginIn } from '#shared/run-eligibility';
 import { projects, testRuns } from '../../database/schema';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { FALLBACK_DEFAULT_BRANCH } from './git-url';
@@ -17,8 +17,10 @@ export interface DefaultBranchProject {
 /**
  * The branch the most of each project's runs are on — the best local guess at
  * the default branch when nothing has recorded one — for the projects that have
- * runs on a branch. Empty and whitespace branches are ignored; ties break on the
- * most recently seen run. One query per 500 projects, no network call.
+ * runs on a branch. Empty and whitespace branches are ignored, and so are the
+ * runs a person chose the branch of (private, lab and investigation runs); ties
+ * break on the most recently seen run. One query per 500 projects, no network
+ * call.
  */
 export async function mostCommonRunBranches(db: DrizzleDB, projectIds: number[]): Promise<Map<number, string>> {
   const common = new Map<number, string>();
@@ -33,6 +35,7 @@ export async function mostCommonRunBranches(db: DrizzleDB, projectIds: number[])
           isNotNull(testRuns.branch),
           ne(testRuns.branch, ''),
           notPrivateRun(testRuns.origin),
+          not(runOriginIn(testRuns.origin, [...LAB_RUN_ORIGINS, ...INVESTIGATION_RUN_ORIGINS])),
         ),
       )
       .groupBy(testRuns.projectId, testRuns.branch)

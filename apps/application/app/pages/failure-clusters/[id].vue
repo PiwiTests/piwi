@@ -584,6 +584,7 @@ const moreMenuItems = computed<DropdownMenuItem[][]>(() => {
 const scmEl = ref<HTMLElement | null>(null);
 const whatChangedLine = ref<ComponentPublicInstance | null>(null);
 const evidenceTabs = ref<{
+  canLocate: (id: string) => boolean;
   revealSection: (id: string, index?: number) => boolean;
   selectTab: (t: string) => void;
 } | null>(null);
@@ -632,7 +633,8 @@ const pageSections: Record<string, () => void> = {
   failingAction: scrollToScm,
 };
 provide(clusterSectionLocatorKey, {
-  canLocate: (id: string) => id in pageSections || id in EVIDENCE_SECTION_TAB,
+  canLocate: (id: string) =>
+    id in pageSections || (evidenceTabs.value ? evidenceTabs.value.canLocate(id) : id in EVIDENCE_SECTION_TAB),
   open: (id: string, index?: number) => {
     toolbox.value?.closePanel();
     if (id in pageSections) pageSections[id]!();

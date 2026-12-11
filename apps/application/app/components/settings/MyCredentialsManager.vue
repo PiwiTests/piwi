@@ -107,9 +107,7 @@ async function remove(entry: MyCredentialEntry) {
                 As <span class="font-mono">{{ entry.token.remoteUser }}</span
                 >, tested
                 <ClientOnly>
-                  <span :title="prettyDateFormat(entry.token.testedAt)">{{
-                    formatRelativeTime(entry.token.testedAt)
-                  }}</span>
+                  <ClientDate :date="entry.token.testedAt" relative />
                 </ClientOnly>
               </template>
               <template v-if="entry.disabled"> · Disabled by an administrator</template>

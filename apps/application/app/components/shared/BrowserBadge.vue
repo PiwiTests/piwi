@@ -4,6 +4,8 @@ import type { BrowserConfig } from '#shared/types';
 const props = defineProps<{
   browser: BrowserConfig | null | undefined;
   size?: 'sm' | 'md' | 'lg';
+  /** Name the project beside its icon, for a list that holds a test once per project. */
+  labeled?: boolean;
 }>();
 
 const name = computed(() => props.browser?.projectName ?? null);
@@ -45,7 +47,15 @@ const tooltipText = computed(() => {
 
 <template>
   <DeferredTooltip v-if="name" :text="tooltipText" :popper="{ placement: 'top' }">
-    <span class="shrink-0 cursor-help inline-flex" role="img" :aria-label="name">
+    <span
+      v-if="labeled"
+      class="min-w-0 max-w-40 cursor-help inline-flex items-center gap-1"
+      data-testid="browser-project"
+    >
+      <UIcon :name="icon" :class="[iconSizeClass, 'shrink-0']" :style="{ color: hexColor }" aria-hidden="true" />
+      <span class="truncate">{{ name }}</span>
+    </span>
+    <span v-else class="shrink-0 cursor-help inline-flex" role="img" :aria-label="name">
       <UIcon :name="icon" :class="iconSizeClass" :style="{ color: hexColor }" />
     </span>
   </DeferredTooltip>

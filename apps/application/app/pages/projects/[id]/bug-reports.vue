@@ -114,7 +114,7 @@ useHead(
                       · <span class="font-mono">{{ item.path }}</span></template
                     >
                     <template v-if="item.reportedBy"> · {{ item.reportedBy }}</template>
-                    · <span :title="prettyDateFormat(item.createdAt)">{{ formatRelativeTime(item.createdAt) }}</span>
+                    · <ClientDate :date="item.createdAt" relative />
                     <template v-if="item.lastVerdict">
                       · {{ verdictLabel(item.lastVerdict) }} ({{ item.reproductions }}
                       {{ item.reproductions === 1 ? 'try' : 'tries' }})

@@ -57,7 +57,7 @@ const project = computed(() =>
     <template v-else>
       <span class="size-2 shrink-0 rounded-full" :class="statusPalette(status.run.status).bg" aria-hidden="true" />
       <span>
-        Last run from {{ project }}, {{ formatRelativeTime(status.run.startTime) }} ·
+        Last run from {{ project }}, <ClientDate :date="status.run.startTime" relative /> ·
         <NuxtLink :to="`/test-runs/${status.run.id}`" :class="SENTENCE_LINK_CLASS">Open it</NuxtLink>
       </span>
     </template>

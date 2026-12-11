@@ -148,6 +148,7 @@ async function importOpenedArchive(
         projectId,
         parsed,
         bytes: trace.blob,
+        readEntry,
         importHash,
         importGroup,
         source: importGroup ? 'trace files' : archive.filename,

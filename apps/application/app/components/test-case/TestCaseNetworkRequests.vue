@@ -159,11 +159,6 @@ function shortContentType(ct: string): string {
   return sub.replace(/^vnd\.[^+]*\+?/, '').replace(/^x-/, '') || ct;
 }
 
-function fullTimestamp(ts?: number): string {
-  if (!ts) return '';
-  return new Date(ts).toLocaleString();
-}
-
 const decorated = computed<DecoratedRequest[]>(() => {
   return props.requests.map((req, i) => {
     const logs = Array.isArray(req.serverLogs) ? req.serverLogs : [];
@@ -403,12 +398,8 @@ function rowAccent(r: DecoratedRequest): string {
             <UIcon name="i-lucide-server" class="size-3.5" /><DurationValue :ms="req.serverMs" no-title />
           </span>
 
-          <span
-            v-if="req.startTime"
-            class="shrink-0 text-xs text-gray-400 hidden sm:inline"
-            :title="fullTimestamp(req.startTime)"
-          >
-            {{ formatRelativeTime(req.startTime) }}
+          <span v-if="req.startTime" class="shrink-0 text-xs text-gray-400 hidden sm:inline">
+            <ClientDate :date="req.startTime" relative />
           </span>
           <span
             class="ml-1 shrink-0 inline-flex items-baseline gap-1.5 text-xs tabular-nums"

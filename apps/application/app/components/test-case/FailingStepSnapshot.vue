@@ -212,6 +212,11 @@ const activeView = computed(() => {
   if (view.value && tabs.value.some((tab) => tab.value === view.value)) return view.value;
   return tabs.value.find((tab) => tab.hasContent)?.value ?? tabs.value[0]?.value ?? null;
 });
+const chosenView = computed<string>({
+  get: () => activeView.value ?? '',
+  set: (value) => (view.value = value),
+});
+const { tabId, panelId, onKeydown: onTabKey } = useTabStripKeys(() => tabs.value.map((tab) => tab.value), chosenView);
 watch(
   activeView,
   (value) => {
@@ -257,13 +262,17 @@ const frameHeight = computed(() => (props.full ? 'max-h-[32rem]' : 'max-h-80'));
           role="tablist"
           :aria-label="full ? 'Screen view' : 'Page at the failing step'"
           class="inline-flex flex-wrap gap-1 rounded-md bg-elevated/60 p-0.5"
+          @keydown="onTabKey"
         >
           <button
             v-for="tab in tabs"
+            :id="tabId(tab.value)"
             :key="tab.value"
             type="button"
             role="tab"
             :aria-selected="activeView === tab.value ? 'true' : 'false'"
+            :aria-controls="panelId"
+            :tabindex="activeView === tab.value ? 0 : -1"
             class="rounded whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-primary transition-colors"
             :class="[
               full ? 'px-2.5 py-1 text-sm' : 'px-2 py-0.5 text-xs',
@@ -298,88 +307,95 @@ const frameHeight = computed(() => (props.full ? 'max-h-[32rem]' : 'max-h-80'));
       </div>
     </div>
 
-    <!-- ── Screenshot ──────────────────────────────────────────── -->
-    <template v-if="activeView === 'screenshot'">
-      <p v-if="unplacedShots" class="text-xs text-muted">
-        Playwright took one screenshot per page the test had open, and none says which page it failed on. The
-        <DocLink to="guide/capture-fixtures#what-gets-captured" no-icon>capture fixtures</DocLink> add a screenshot of
-        that page.
-      </p>
-      <div v-if="shots.length" :class="shots.length > 1 ? 'grid gap-3 sm:grid-cols-2' : ''">
-        <figure v-for="(shot, idx) in shots" :key="shot.src" class="min-w-0 space-y-1">
-          <figcaption class="flex items-center gap-1 text-xs text-muted">
-            <span
-              v-if="shot.failed"
-              class="inline-block size-1.5 shrink-0 rounded-full"
-              :class="STATUS_PALETTE.failed.bg"
-              aria-hidden="true"
+    <div
+      :id="panelId"
+      class="space-y-2.5"
+      :role="stripShown ? 'tabpanel' : undefined"
+      :aria-labelledby="stripShown && activeView ? tabId(activeView) : undefined"
+    >
+      <!-- ── Screenshot ──────────────────────────────────────────── -->
+      <template v-if="activeView === 'screenshot'">
+        <p v-if="unplacedShots" class="text-xs text-muted">
+          Playwright took one screenshot per page the test had open, and none says which page it failed on. The
+          <DocLink to="guide/capture-fixtures#what-gets-captured" no-icon>capture fixtures</DocLink> add a screenshot of
+          that page.
+        </p>
+        <div v-if="shots.length" :class="shots.length > 1 ? 'grid gap-3 sm:grid-cols-2' : ''">
+          <figure v-for="(shot, idx) in shots" :key="shot.src" class="min-w-0 space-y-1">
+            <figcaption class="flex items-center gap-1 text-xs text-muted">
+              <span
+                v-if="shot.failed"
+                class="inline-block size-1.5 shrink-0 rounded-full"
+                :class="STATUS_PALETTE.failed.bg"
+                aria-hidden="true"
+              />
+              <span class="truncate" :title="shot.name">{{ shot.name }}</span>
+            </figcaption>
+            <ZoomableImage
+              inline
+              :src="shot.src"
+              :alt="shot.name"
+              :failed="shot.failed"
+              frame-class="rounded-lg bg-default"
+              :img-class="`${full ? 'max-h-[28rem]' : 'max-h-72'} w-auto max-w-full object-contain`"
+              @open="lightboxIndex = idx"
             />
-            <span class="truncate" :title="shot.name">{{ shot.name }}</span>
-          </figcaption>
-          <ZoomableImage
-            inline
-            :src="shot.src"
-            :alt="shot.name"
-            :failed="shot.failed"
-            frame-class="rounded-lg bg-default"
-            :img-class="`${full ? 'max-h-[28rem]' : 'max-h-72'} w-auto max-w-full object-contain`"
-            @open="lightboxIndex = idx"
+          </figure>
+        </div>
+        <p v-else class="text-xs text-muted">
+          No screenshot for this execution. Playwright takes one when a test fails with
+          <code class="font-mono">screenshot: 'only-on-failure'</code>.
+        </p>
+      </template>
+
+      <!-- ── DOM ─────────────────────────────────────────────────── -->
+      <!-- Rendered as the page, never as escaped markup; kept once opened. -->
+      <figure v-if="domOpened && hasDom" v-show="activeView === 'dom'" class="min-w-0 space-y-1">
+        <figcaption class="flex items-center gap-1 text-xs text-muted">
+          <span
+            v-if="failed && domAt?.phase !== 'before'"
+            class="inline-block size-1.5 shrink-0 rounded-full"
+            :class="STATUS_PALETTE.failed.bg"
+            aria-hidden="true"
           />
-        </figure>
-      </div>
-      <p v-else class="text-xs text-muted">
-        No screenshot for this execution. Playwright takes one when a test fails with
-        <code class="font-mono">screenshot: 'only-on-failure'</code>.
-      </p>
-    </template>
-
-    <!-- ── DOM ─────────────────────────────────────────────────── -->
-    <!-- Rendered as the page, never as escaped markup; kept once opened. -->
-    <figure v-if="domOpened && hasDom" v-show="activeView === 'dom'" class="min-w-0 space-y-1">
-      <figcaption class="flex items-center gap-1 text-xs text-muted">
-        <span
-          v-if="failed && domAt?.phase !== 'before'"
-          class="inline-block size-1.5 shrink-0 rounded-full"
-          :class="STATUS_PALETTE.failed.bg"
-          aria-hidden="true"
+          {{ domCaption }}
+        </figcaption>
+        <DomSnapshotFrame
+          :frame-src="dom.frameSrc.value"
+          :src-doc="dom.srcDoc.value"
+          :viewport="dom.viewport.value"
+          :title="`DOM ${domCaption.toLowerCase()}`"
+          :stage-class="frameHeight"
         />
-        {{ domCaption }}
-      </figcaption>
-      <DomSnapshotFrame
-        :frame-src="dom.frameSrc.value"
-        :src-doc="dom.srcDoc.value"
-        :viewport="dom.viewport.value"
-        :title="`DOM ${domCaption.toLowerCase()}`"
-        :stage-class="frameHeight"
-      />
-    </figure>
-    <template v-if="activeView === 'dom' && !hasDom">
-      <p v-if="dom.pending.value || traceSnapshotsPending" class="flex items-center gap-2 text-xs text-muted">
-        <UIcon name="i-lucide-loader" class="size-4 animate-spin" /> Rendering the page…
-      </p>
-      <p v-else class="text-xs text-muted">
-        No DOM snapshot for this execution. It comes from the Playwright trace — keep traces for failures with
-        <code class="font-mono">trace: 'retain-on-failure'</code>.
-      </p>
-    </template>
+      </figure>
+      <template v-if="activeView === 'dom' && !hasDom">
+        <p v-if="dom.pending.value || traceSnapshotsPending" class="flex items-center gap-2 text-xs text-muted">
+          <UIcon name="i-lucide-loader" class="size-4 animate-spin" /> Rendering the page…
+        </p>
+        <p v-else class="text-xs text-muted">
+          No DOM snapshot for this execution. It comes from the Playwright trace — keep traces for failures with
+          <code class="font-mono">trace: 'retain-on-failure'</code>.
+        </p>
+      </template>
 
-    <!-- ── Accessibility tree ──────────────────────────────────── -->
-    <template v-if="activeView === 'aria'">
-      <div v-if="hasAria" class="space-y-1.5">
-        <div v-if="ariaDerived && ariaFromExecution" class="flex justify-end">
-          <TraceDerivedChip />
+      <!-- ── Accessibility tree ──────────────────────────────────── -->
+      <template v-if="activeView === 'aria'">
+        <div v-if="hasAria" class="space-y-1.5">
+          <div v-if="ariaDerived && ariaFromExecution" class="flex justify-end">
+            <TraceDerivedChip />
+          </div>
+          <div class="overflow-y-auto" :class="frameHeight">
+            <MarkdownPreview :text="'```yaml\n' + ariaText + '\n```'" />
+          </div>
         </div>
-        <div class="overflow-y-auto" :class="frameHeight">
-          <MarkdownPreview :text="'```yaml\n' + ariaText + '\n```'" />
-        </div>
+        <EvidenceEmptyState v-else-if="ariaState" :state="ariaState" doc="/capture-fixtures" compact />
+        <p v-else class="text-xs text-muted">No accessibility tree for this execution.</p>
+      </template>
+
+      <!-- ── The host's views, kept mounted so each can report its content ── -->
+      <div v-for="extra in extraViews ?? []" v-show="activeView === extra.value" :key="extra.value">
+        <slot :name="extra.value" />
       </div>
-      <EvidenceEmptyState v-else-if="ariaState" :state="ariaState" doc="/capture-fixtures" compact />
-      <p v-else class="text-xs text-muted">No accessibility tree for this execution.</p>
-    </template>
-
-    <!-- ── The host's views, kept mounted so each can report its content ── -->
-    <div v-for="extra in extraViews ?? []" v-show="activeView === extra.value" :key="extra.value">
-      <slot :name="extra.value" />
     </div>
 
     <ScreenshotLightbox v-model="lightboxIndex" :images="shots" :subject="subject" />

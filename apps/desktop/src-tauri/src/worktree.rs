@@ -414,6 +414,73 @@ pub(crate) fn origin_env(
     env
 }
 
+/// The branch of the run a job reproduces, and the branch that run targets. A
+/// worktree checked out at a commit answers git with `HEAD`, so the job's runs
+/// record these instead (`PIWI_BRANCH`, `PIWI_BASE_BRANCH`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct JobBranch {
+    branch: Option<String>,
+    base: Option<String>,
+}
+
+impl JobBranch {
+    /// The window's names, each kept only when [`valid_branch`] reads it as a
+    /// branch name (the job then runs and records no branch); a base branch
+    /// counts only beside a branch.
+    pub(crate) fn checked(branch: Option<String>, base: Option<String>) -> Self {
+        let named = |value: Option<String>| value.filter(|name| valid_branch(name));
+        let branch = named(branch);
+        let base = named(base).filter(|_| branch.is_some());
+        Self { branch, base }
+    }
+
+    /// The branch a Flake Lab plan names for the test's latest failure
+    /// (`failureBranch`), left out when it is not a branch name.
+    pub(crate) fn of_plan(plan: &serde_json::Value) -> Self {
+        let branch = plan
+            .get("failureBranch")
+            .and_then(|v| v.as_str())
+            .filter(|name| valid_branch(name))
+            .map(str::to_string);
+        Self { branch, base: None }
+    }
+
+    /// The environment that names it to the reporter.
+    pub(crate) fn env(&self) -> Vec<(&'static str, String)> {
+        let mut env = Vec::new();
+        if let Some(branch) = &self.branch {
+            env.push(("PIWI_BRANCH", branch.clone()));
+        }
+        if let Some(base) = &self.base {
+            env.push(("PIWI_BASE_BRANCH", base.clone()));
+        }
+        env
+    }
+}
+
+/// Whether `name` is a branch name as `git check-ref-format --branch` reads
+/// one, by the rules of the dashboard's `ciRefProblem`: at most 255 bytes, not
+/// `@` or `HEAD`, no space, ASCII control character or `~^:?*[\`, no `..`, `//` or
+/// `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between `/`
+/// that starts with `.` or ends with `.lock`.
+pub(crate) fn valid_branch(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && name != "@"
+        && name != "HEAD"
+        && !name.starts_with(['-', '/'])
+        && !name.ends_with(['/', '.'])
+        && !name.contains("..")
+        && !name.contains("//")
+        && !name.contains("@{")
+        && !name
+            .chars()
+            .any(|c| c <= ' ' || c == '\u{7f}' || "~^:?*[\\".contains(c))
+        && !name
+            .split('/')
+            .any(|part| part.starts_with('.') || part.ends_with(".lock"))
+}
+
 /// A run's origin reference: the failure cluster (or bug report) it was
 /// launched for, else the reference the webview chose for it. A reference is
 /// at most 200 letters, digits and `._:/#@-`, as the reporter keeps it.
@@ -1267,12 +1334,15 @@ pub async fn desktop_reproduce_here(
     cluster_id: Option<u64>,
     origin_ref: Option<String>,
     environment: Option<EnvironmentPick>,
+    branch: Option<String>,
+    base_branch: Option<String>,
 ) -> Result<u32, String> {
     validate_args(&args)?;
     if !valid_sha(&commit) {
         return Err("invalid commit".into());
     }
     let origin_ref = origin_reference(cluster_id, origin_ref)?;
+    let job_branch = JobBranch::checked(branch, base_branch);
     let (folder, git, place) = resolve_repo(&app, &project_id)?;
     let settings =
         crate::environments::read_settings_for_run(&app, &project_id, environment).await?;
@@ -1311,6 +1381,7 @@ pub async fn desktop_reproduce_here(
             &args,
             browser.as_deref(),
             origin_ref.as_deref(),
+            &job_branch,
             &settings,
             &stop,
         )
@@ -1331,6 +1402,7 @@ async fn reproduce_driver(
     args: &[String],
     browser: Option<&str>,
     origin_ref: Option<&str>,
+    job_branch: &JobBranch,
     settings: &RunSettings,
     stop: &AtomicBool,
 ) -> Option<i32> {
@@ -1359,7 +1431,8 @@ async fn reproduce_driver(
     if stop.load(Ordering::SeqCst) || !selects_a_test(app, id, &dir, args, settings).await {
         return None;
     }
-    let env = origin_env("reproduce", origin_ref);
+    let mut env = origin_env("reproduce", origin_ref);
+    env.extend(job_branch.env());
     let attended = crate::hub_env::attended_args(args);
     let job = (folder, commit);
     run_test_phase(app, id, &dir, job, args, browser, &env, settings, stop, attended).await
@@ -1595,12 +1668,15 @@ pub async fn desktop_bisect_here(
     cluster_id: Option<u64>,
     origin_ref: Option<String>,
     environment: Option<EnvironmentPick>,
+    branch: Option<String>,
+    base_branch: Option<String>,
 ) -> Result<u32, String> {
     validate_args(&args)?;
     if !valid_sha(&good) || !valid_sha(&bad) {
         return Err("invalid commit".into());
     }
     let origin_ref = origin_reference(cluster_id, origin_ref)?;
+    let job_branch = JobBranch::checked(branch, base_branch);
     let (folder, git, place) = resolve_repo(&app, &project_id)?;
     let settings = crate::environments::read_run_settings(&app, &project_id, environment).await?;
     settings.refuse_protected(
@@ -1660,6 +1736,7 @@ pub async fn desktop_bisect_here(
             browser.as_deref(),
             flake_test_case_id,
             origin_ref.as_deref(),
+            &job_branch,
             &settings,
             &stop,
         )
@@ -1684,6 +1761,7 @@ async fn bisect_driver(
     // A flake-aware bisect asks `piwi flake verify --bisect` for this test at each step.
     flake: Option<u64>,
     origin_ref: Option<&str>,
+    job_branch: &JobBranch,
     settings: &RunSettings,
     stop: &AtomicBool,
 ) -> Option<i32> {
@@ -1771,7 +1849,7 @@ async fn bisect_driver(
             "skip"
         } else if let Some(test_case_id) = flake {
             let at = candidate.as_deref().unwrap_or_default();
-            let code = run_flake_step(app, id, folder, &dir, at, test_case_id, &settings.envs(), stop).await;
+            let code = run_flake_step(app, id, folder, &dir, at, test_case_id, job_branch, &settings.envs(), stop).await;
             if stop.load(Ordering::SeqCst) {
                 return None;
             }
@@ -1783,7 +1861,8 @@ async fn bisect_driver(
                 }
             }
         } else {
-            let env = origin_env("bisect", origin_ref);
+            let mut env = origin_env("bisect", origin_ref);
+            env.extend(job_branch.env());
             let job = (folder, candidate.as_deref().unwrap_or_default());
             let code =
                 run_test_phase(app, id, &dir, job, args, browser, &env, settings, stop, false).await;
@@ -1852,6 +1931,7 @@ async fn run_flake_step(
     dir: &Path,
     commit: &str,
     test_case_id: u64,
+    job_branch: &JobBranch,
     variables: &[(String, String)],
     stop: &AtomicBool,
 ) -> Option<i32> {
@@ -1863,7 +1943,8 @@ async fn run_flake_step(
         return None;
     };
     let args = flake_bisect_args(&cli, test_case_id);
-    let env = lab_env_with_hub(app, id, false, folder, commit).await;
+    let mut env = lab_env_with_hub(app, id, false, folder, commit).await;
+    env.extend(job_branch.env());
     run_sidecar_streaming(app, id, Some(&cli), dir, args, &env, variables).await
 }
 
@@ -1905,6 +1986,7 @@ pub async fn desktop_flake_lab_here(
     .await
     .map_err(|e| e.to_string())??;
     let (project_id, commit) = parse_flake_target(&plan)?;
+    let job_branch = JobBranch::of_plan(&plan);
     let commit = commit.ok_or(
         "the test's latest failure has no commit on record, so there is nothing to check out — run `piwi flake` in your checkout instead",
     )?;
@@ -1958,6 +2040,7 @@ pub async fn desktop_flake_lab_here(
             dirty,
             test_case_id,
             &options,
+            &job_branch,
             &settings,
             &stop,
         )
@@ -1988,6 +2071,7 @@ async fn flake_lab_driver(
     dirty: bool,
     test_case_id: u64,
     options: &FlakeLabOptions,
+    job_branch: &JobBranch,
     settings: &RunSettings,
     stop: &AtomicBool,
 ) -> Option<i32> {
@@ -1996,7 +2080,8 @@ async fn flake_lab_driver(
         return None;
     }
     let args = flake_lab_args(&cli, test_case_id, options);
-    let env = lab_env_with_hub(app, id, false, folder, commit).await;
+    let mut env = lab_env_with_hub(app, id, false, folder, commit).await;
+    env.extend(job_branch.env());
     run_sidecar_streaming(app, id, Some(&cli), &dir, args, &env, &settings.envs()).await
 }
 
@@ -2076,6 +2161,7 @@ pub async fn desktop_flake_lab_job(
         .await
         .map_err(|e| e.to_string())??;
     let (commit, plan) = parse_lab_job(&request)?;
+    let job_branch = JobBranch::of_plan(&plan);
     let (folder, git, place) = resolve_repo(&app, &project_id)?;
     let settings = crate::environments::read_run_settings(&app, &project_id, environment).await?;
     settings.refuse_protected("Flake Lab", "its runs cannot be kept to the required tags")?;
@@ -2117,7 +2203,8 @@ pub async fn desktop_flake_lab_job(
 
     tauri::async_runtime::spawn(async move {
         let code = lab_job_driver(
-            &app, id, &folder, &place, &worktree, &commit, dirty, &plan_file, &settings, &stop,
+            &app, id, &folder, &place, &worktree, &commit, dirty, &plan_file, &job_branch, &settings,
+            &stop,
         )
         .await;
         let _ = std::fs::remove_file(&plan_file);
@@ -2146,6 +2233,7 @@ async fn lab_job_driver(
     commit: &str,
     dirty: bool,
     plan_file: &Path,
+    job_branch: &JobBranch,
     settings: &RunSettings,
     stop: &AtomicBool,
 ) -> Option<i32> {
@@ -2154,7 +2242,8 @@ async fn lab_job_driver(
         return None;
     }
     let args = lab_job_args(&cli, plan_file);
-    let env = lab_env_with_hub(app, id, false, folder, commit).await;
+    let mut env = lab_env_with_hub(app, id, false, folder, commit).await;
+    env.extend(job_branch.env());
     let (code, stdout) = run_sidecar(app, id, &dir, args, &env, &settings.envs(), true).await;
     crate::runner::emit_verdict(app, RunEventPayload::lab(id, parse_lab_report(&stdout)));
     code
@@ -2467,6 +2556,64 @@ mod tests {
             origin_env("bisect", None),
             [("PIWI_ORIGIN", "bisect".to_string())]
         );
+    }
+
+    #[test]
+    fn a_jobs_runs_record_the_reproduced_runs_branch_and_its_base() {
+        let both = JobBranch::checked(Some("feat/x".into()), Some("main".into()));
+        assert_eq!(
+            both.env(),
+            [
+                ("PIWI_BRANCH", "feat/x".to_string()),
+                ("PIWI_BASE_BRANCH", "main".to_string())
+            ]
+        );
+        // A base branch alone names nothing; an empty name is none.
+        let base_alone = JobBranch::checked(Some(String::new()), Some("main".into()));
+        assert_eq!(base_alone.env(), []);
+        assert_eq!(JobBranch::checked(None, None).env(), []);
+        // A name git refuses is left out, and the job still runs.
+        assert_eq!(
+            JobBranch::checked(Some("--upload-pack=x".into()), None).env(),
+            []
+        );
+        assert_eq!(
+            JobBranch::checked(Some("release 2.0".into()), Some("main".into())).env(),
+            []
+        );
+        assert_eq!(
+            JobBranch::checked(Some("feat/x".into()), Some("a b".into())).env(),
+            [("PIWI_BRANCH", "feat/x".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_branch_name_follows_gits_rules() {
+        for name in ["main", "feat/x", "release-1.2", "user/fix_42", "feat/café"] {
+            assert!(valid_branch(name), "{name}");
+        }
+        for name in [
+            "", "@", "HEAD", "-x", ".x", "a/.x", "/x", "x/", "x.", "x.lock", "a.lock/b", "a..b",
+            "a//b", "a@{1}", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[b", "a\\b", "a\nb",
+        ] {
+            assert!(!valid_branch(name), "{name:?}");
+        }
+        // As the dashboard's check, which git follows: only ASCII control characters are refused.
+        assert!(valid_branch("feat\u{85}x"));
+        assert!(!valid_branch(&"a".repeat(256)));
+    }
+
+    #[test]
+    fn a_flake_lab_reads_the_failures_branch_from_its_plan() {
+        let plan = serde_json::json!({ "projectId": 3, "failureBranch": "feat/x" });
+        assert_eq!(
+            JobBranch::of_plan(&plan).env(),
+            [("PIWI_BRANCH", "feat/x".to_string())]
+        );
+        let older = serde_json::json!({ "projectId": 3 });
+        assert_eq!(JobBranch::of_plan(&older).env(), []);
+        let odd = serde_json::json!({ "failureBranch": "a b" });
+        assert_eq!(JobBranch::of_plan(&odd).env(), []);
     }
 
     #[test]

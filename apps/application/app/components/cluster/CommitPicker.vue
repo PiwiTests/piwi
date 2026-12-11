@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { filterCommits, formatRelativeTime } from '~/utils';
+import { filterCommits } from '~/utils';
 import type { CommitListItem } from '~~/types/api';
 
 const props = defineProps<{
@@ -232,7 +232,7 @@ function clear(e: Event) {
                 {{ c.message }}
               </p>
               <p class="text-xs text-gray-400 leading-snug truncate">
-                {{ c.author }}<template v-if="c.date"> · {{ formatRelativeTime(c.date) }} </template>
+                {{ c.author }}<template v-if="c.date"> · <ClientDate :date="c.date" relative /> </template>
               </p>
             </div>
             <UIcon v-if="modelValue === c.sha" name="i-lucide-check" class="size-3.5 text-primary shrink-0 mt-0.5" />

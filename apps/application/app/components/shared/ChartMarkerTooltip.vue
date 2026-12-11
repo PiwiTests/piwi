@@ -43,7 +43,7 @@ const more = computed(() => Math.max(0, (props.markers?.length ?? 0) - LISTED));
       <MarkerBadge :marker="single" category-only size="sm" />
       <div class="font-semibold text-highlighted leading-snug break-words">{{ single.label }}</div>
       <div class="text-xs text-muted">
-        {{ prettyDateFormat(single.occurredAt) }} · {{ formatRelativeTime(single.occurredAt) }}
+        {{ prettyDateFormat(single.occurredAt) }} · <ClientDate :date="single.occurredAt" relative />
       </div>
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <EnvironmentBadge v-if="single.environment" :name="single.environmentName ?? single.environment" />

@@ -559,6 +559,12 @@ export function notPrivateRun(origin: SQLWrapper = testRuns.origin): SQL {
   return sql`NOT ${runOriginIn(origin, PRIVATE_RUN_ORIGINS)}`;
 }
 
+/** SQL predicate: the viewer sees the run (`isVisibleRun`): every run but another person's private one. */
+export function visibleRunSql(viewerId: number | null): SQL {
+  if (viewerId === null) return notPrivateRun();
+  return or(notPrivateRun(), eq(testRuns.requesterId, viewerId)) as SQL;
+}
+
 /**
  * SQL predicate: the run is set aside from team use (`notLabRun`), except the viewer's own private runs, for a list
  * that shows them to their requester.

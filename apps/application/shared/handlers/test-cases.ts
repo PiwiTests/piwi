@@ -25,7 +25,12 @@ import { summarizeNewerExecutions, type NewerExecutionRow } from '../latest-exec
 import { computeNextStep } from '../next-step';
 import { describeDidNotRun } from '../did-not-run';
 import { ticketReconcileKey } from '#shared/cluster-state';
-import { clusterFailureGoesOn, getClusterPatchFacts, getHealingStepFacts } from './failure-clusters';
+import {
+  clusterFailureGoesOn,
+  clusterFixCommitUrl,
+  getClusterPatchFacts,
+  getHealingStepFacts,
+} from './failure-clusters';
 import { isLabRun, notLabExecution, notLabRun } from './probes';
 import { eligibleRunSql, notLabRunOrOwn } from '../run-eligibility';
 import { getFlakeProfile, mayHaveFlakeSuspects } from './flake-profile';
@@ -781,6 +786,13 @@ export async function getTestRunCase(
     fixVerification: failureCluster?.fixVerification ?? null,
     fixLandedRunId: failureCluster?.fixLandedRunId ?? null,
     fixCommit: failureCluster?.fixCommit ?? null,
+    fixCommitUrl: failureCluster
+      ? await clusterFixCommitUrl(db, {
+          status: failureCluster.status ?? null,
+          fixCommit: failureCluster.fixCommit ?? null,
+          fixLandedRunId: failureCluster.fixLandedRunId ?? null,
+        })
+      : null,
     ticketDoneKey,
     ...healingFacts,
     diagnosisCompleted: patchFacts?.diagnosisCompleted ?? false,

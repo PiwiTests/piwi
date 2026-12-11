@@ -30,6 +30,8 @@ interface PerfChangeEntry {
   executionId: number;
   title: string;
   filePath: string;
+  /** The Playwright project it ran in, null when the reporter named none. */
+  projectName: string | null;
   durationBefore: number;
   durationAfter: number;
   pctChange: number;
@@ -366,6 +368,7 @@ export async function computeRunInsights(
           executionId: cc.id,
           title: cc.title,
           filePath: cc.filePath,
+          projectName: cc.browserName || null,
           durationBefore: before,
           durationAfter: after,
           pctChange,

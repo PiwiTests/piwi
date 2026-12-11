@@ -102,6 +102,17 @@ export function childFrames(html: string): ChildFrame[] {
   return frames;
 }
 
+/**
+ * The address of every child frame of `html`, its own frames' after it (document order, each frame before the frames
+ * it holds), null for one without an address. Read before a pass rewrites the markup's text, the list names each frame
+ * the pass leaves, in the same order. Pure.
+ */
+export function childFrameUrls(html: string): (string | null)[] {
+  const urls: (string | null)[] = [];
+  for (const frame of childFrames(html)) urls.push(frame.url, ...childFrameUrls(frame.html));
+  return urls;
+}
+
 /** A child frame's start tag as the renderer writes it, holding `html` and `url`. */
 export function childFrameTag(frame: ChildFrame): string {
   const url = frame.url === null ? '' : ` ${FRAME_URL_ATTR}="${encodeFrameAttr(frame.url)}"`;

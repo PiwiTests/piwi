@@ -286,7 +286,7 @@ const columns = computed<TableColumn<ProjectFailureCluster>[]>(() => [
             </NuxtLink>
             <ClientOnly>
               <span v-if="row.original.lastSeenAt" class="ml-1 text-xs text-gray-400">
-                ({{ formatRelativeTime(row.original.lastSeenAt) }})
+                (<ClientDate :date="row.original.lastSeenAt" relative />)
               </span>
             </ClientOnly>
           </div>
@@ -364,7 +364,7 @@ const columns = computed<TableColumn<ProjectFailureCluster>[]>(() => [
             </NuxtLink>
             <ClientOnly>
               <span v-if="cluster.lastSeenAt" class="text-gray-400"
-                >({{ formatRelativeTime(cluster.lastSeenAt) }})</span
+                >(<ClientDate :date="cluster.lastSeenAt" relative />)</span
               >
             </ClientOnly>
           </span>

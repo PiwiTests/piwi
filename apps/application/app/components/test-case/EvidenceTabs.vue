@@ -524,8 +524,10 @@ function bringIntoView(row: HTMLElement | null) {
   page.scrollBy({ top: delta, behavior: 'smooth' });
 }
 
+/** Whether a cited section sits on a tab the strip lists. */
 function canLocate(sectionId: string): boolean {
-  return sectionId in EVIDENCE_SECTION_TAB;
+  const tab = EVIDENCE_SECTION_TAB[sectionId];
+  return tab != null && tabs.value.some((listed) => listed.value === tab);
 }
 
 /**
@@ -536,7 +538,7 @@ function canLocate(sectionId: string): boolean {
  */
 function revealSection(sectionId: string, index?: number): boolean {
   const tab = EVIDENCE_SECTION_TAB[sectionId];
-  if (!tab) return false;
+  if (!tab || !canLocate(sectionId)) return false;
   activeTab.value = tab;
   const citedView = SECTION_SCREEN_VIEW[sectionId];
   if (citedView) screenView.value = citedView;

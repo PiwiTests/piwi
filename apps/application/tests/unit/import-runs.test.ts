@@ -88,6 +88,7 @@ function trace(title: string): ParsedTraceImport {
     duration: 500,
     playwrightVersion: '1.55.0',
     rawFilePath: 'checkout.spec.ts',
+    attachments: [],
   };
 }
 
@@ -326,6 +327,29 @@ describe('importTraceRun', () => {
     const [testCase] = await db.select().from(schema.testCases).where(eq(schema.testCases.title, 'pays'));
     expect(testCase!.tags).toEqual(['checkout']);
   });
+  test("stores the trace's attachments with its execution, as a blob report's are", async () => {
+    const input = {
+      ...traceInput(),
+      parsed: {
+        ...trace('attaches'),
+        attachments: [
+          { name: 'form-state', contentType: 'text/plain', entry: `attachments/${'a'.repeat(40)}` },
+          { name: 'missing', contentType: 'text/plain', entry: `attachments/${'b'.repeat(40)}` },
+        ],
+      },
+      importHash: 'd'.repeat(64),
+      readEntry: async (name: string) => (name.includes('a'.repeat(40)) ? new TextEncoder().encode('state') : null),
+    };
+
+    const result = await importTraceRun(db as never, port(), input);
+
+    expect(result.attachmentCount).toBe(1);
+    const stored = await db.select().from(schema.files).where(eq(schema.files.testRunId, result.runId));
+    expect(stored.map((f) => [f.type, f.subtype, f.label]).sort()).toEqual([
+      ['attachment', 'form-state', 'text/plain'],
+      ['trace', null, null],
+    ]);
+  });
 });
 
 describe('the evidence and counters of an import', () => {
@@ -375,6 +399,7 @@ describe('the evidence and counters of an import', () => {
       parsed: {
         ...trace(title),
         rawFilePath: filePath,
+        attachments: [],
         case: { ...trace(title).case, filePath, suitePath, status, browser: 'chromium' },
       },
     });

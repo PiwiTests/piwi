@@ -257,7 +257,9 @@ function rowMenu(d: DashboardSummary) {
                   <p v-if="d.description" class="text-xs text-muted break-words">{{ d.description }}</p>
                   <p class="text-xs text-muted">
                     {{ facts(d) }}
-                    <ClientOnly v-if="d.lastViewedAt"> · opened {{ formatRelativeTime(d.lastViewedAt) }}</ClientOnly>
+                    <ClientOnly v-if="d.lastViewedAt">
+                      · opened <ClientDate :date="d.lastViewedAt" relative
+                    /></ClientOnly>
                   </p>
                 </div>
                 <UDropdownMenu :items="rowMenu(d)" :content="{ align: 'end' }">

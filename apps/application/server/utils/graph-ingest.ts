@@ -12,7 +12,22 @@
  * graph.
  */
 
-import { and, asc, eq, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  not,
+  or,
+  sql,
+  type AnyColumn,
+  type SQL,
+} from 'drizzle-orm';
 import {
   graphNodes,
   graphEdges,
@@ -200,6 +215,17 @@ function edgeSortKey(e: PendingEdge): string {
   return `${e.fromKind}\x00${e.fromKey}\x00${e.kind}\x00${e.toKind}\x00${e.toKey}`;
 }
 
+/**
+ * Whether the run a graph row last saw started after run `runId` (the later id
+ * first among runs that started together), or is that run with `orSame`. The
+ * graph's recency follows when a run started, never its id: an import of past
+ * runs gives old runs high ids.
+ */
+function seenAfterRun(lastSeenRunId: AnyColumn, runId: number, orSame = false): SQL {
+  const idOrder = orSame ? sql.raw('>=') : sql.raw('>');
+  return sql`exists (select 1 from ${testRuns} seen_run, ${testRuns} this_run where seen_run.id = ${lastSeenRunId} and this_run.id = ${runId} and (seen_run.start_time > this_run.start_time or (seen_run.start_time = this_run.start_time and seen_run.id ${idOrder} this_run.id)))`;
+}
+
 async function chunkedUpsertNodes(
   db: DB,
   projectId: number,
@@ -236,10 +262,11 @@ async function chunkedUpsertNodes(
         .onConflictDoUpdate({
           target: conflict.target,
           targetWhere: conflict.targetWhere,
-          // Never let last_seen move backwards: an older run re-ingested (a
-          // rebuild, or an out-of-order concurrent write) must not lower it, or
-          // the staleness sweep would misjudge the node's age.
-          setWhere: sql`excluded.last_seen_run_id >= coalesce(${graphNodes.lastSeenRunId}, -1)`,
+          // Never let last_seen move backwards: a run that started before the
+          // one the node holds (an import of past runs, a rebuild, an
+          // out-of-order concurrent write) must not replace it, or the
+          // staleness sweep would misjudge the node's age.
+          setWhere: sql`not ${seenAfterRun(graphNodes.lastSeenRunId, runId)}`,
           set: {
             lastSeenRunId: sql`excluded.last_seen_run_id`,
             lastSeenAt: sql`excluded.last_seen_at`,
@@ -297,7 +324,7 @@ async function chunkedUpsertEdges(
           target: conflict.target,
           targetWhere: conflict.targetWhere,
           // Never let last_seen move backwards (see chunkedUpsertNodes).
-          setWhere: sql`excluded.last_seen_run_id >= coalesce(${graphEdges.lastSeenRunId}, -1)`,
+          setWhere: sql`not ${seenAfterRun(graphEdges.lastSeenRunId, runId)}`,
           set: {
             lastSeenRunId: sql`excluded.last_seen_run_id`,
             lastSeenAt: sql`excluded.last_seen_at`,
@@ -766,7 +793,7 @@ export async function rebuildProjectGraph(db: DB, projectId: number): Promise<{ 
     .select({ id: testRuns.id, branch: testRuns.branch, metadata: testRuns.metadata })
     .from(testRuns)
     .where(eq(testRuns.projectId, projectId))
-    .orderBy(asc(testRuns.id));
+    .orderBy(asc(testRuns.startTime), asc(testRuns.id));
 
   let processed = 0;
   for (const run of runs) {
@@ -915,11 +942,13 @@ const STALE_NODE_RUN_SCAN = STALE_NODE_RUNS * 10;
  * gap, independently of `PIWI_RETENTION_DAYS` (which is opt-in and cannot be
  * relied on).
  *
- * The window counts default-branch, non-lab runs only — the runs that bump a
- * canonical node's `last_seen_run_id`. Counting pull-request and lab runs (as
- * a naive "last 30 runs" does) lets thirty pull-request runs with no default-branch
- * run in between prune every canonical node, wiping the graph and closing every
- * gap built on it. A node backing any open, snoozed or accepted gap is kept so
+ * The window is the thirty canonical runs that started last, and a node is
+ * unseen when the run it last saw started before the oldest of them (an
+ * imported past run is old whatever its id). It counts default-branch, non-lab
+ * runs only — the runs that bump a canonical node's `last_seen_run_id`.
+ * Counting pull-request and lab runs (as a naive "last 30 runs" does) lets
+ * thirty pull-request runs with no default-branch run in between prune every
+ * canonical node, wiping the graph and closing every gap built on it. A node backing any open, snoozed or accepted gap is kept so
  * triage never loses its subject, except a surface-drift gap: that gap holds
  * only while its node is in the graph, and closes once the node is pruned.
  *
@@ -952,7 +981,7 @@ export async function pruneStaleCanonicalNodes(db: DB): Promise<number> {
       .select({ id: testRuns.id, metadata: testRuns.metadata })
       .from(testRuns)
       .where(and(eq(testRuns.projectId, projectId), onDefault, eligibleRunSql('test-map'), completeRunSql()))
-      .orderBy(sql`${testRuns.id} desc`)
+      .orderBy(desc(testRuns.startTime), desc(testRuns.id))
       .limit(STALE_NODE_RUN_SCAN);
     const canonical = canonicalRuns.filter((r) => !isLabRun(r.metadata)).slice(0, STALE_NODE_RUNS);
     // Fewer than a full window of canonical runs — nothing has been unseen long enough.
@@ -967,7 +996,8 @@ export async function pruneStaleCanonicalNodes(db: DB): Promise<number> {
           eq(graphNodes.projectId, projectId),
           isNull(graphNodes.branch),
           isNull(graphNodes.prunedAt),
-          lt(graphNodes.lastSeenRunId, windowFloor),
+          isNotNull(graphNodes.lastSeenRunId),
+          not(seenAfterRun(graphNodes.lastSeenRunId, windowFloor, true)),
         ),
       );
     if (stale.length === 0) continue;

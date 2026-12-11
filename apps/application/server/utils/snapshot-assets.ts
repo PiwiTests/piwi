@@ -14,6 +14,7 @@ import {
   mediaMatchesViewport,
   maskCssText,
   type DomSnapshotResult,
+  withoutFrameUrls,
 } from './dom-snapshot-render';
 import { bytesToBase64 } from './trace-insights';
 import { childFrames, childFrameTag, replaceChildFrames } from '#shared/snapshot-frames';
@@ -92,6 +93,9 @@ interface AssetSource {
   budget: { value: number };
   cssBudget: { value: number };
   sheets: Map<string, string | null>;
+  /** Each child frame's address as recorded (`DomSnapshotResult.childFrameUrls`), and the next one to read. */
+  frameUrls: (string | null)[];
+  nextFrame: number;
 }
 
 /**
@@ -165,18 +169,20 @@ export async function inlineSnapshotAssets(
   result: DomSnapshotResult,
   snapshotAssets: SnapshotAssets,
 ): Promise<DomSnapshotResult> {
-  if (result.status !== 'ok' || !result.html) return result;
+  if (result.status !== 'ok' || !result.html) return withoutFrameUrls(result);
   const urlToRes = snapshotAssets.byUrl;
-  if (urlToRes.size === 0) return result;
+  if (urlToRes.size === 0) return withoutFrameUrls(result);
   const assets: AssetSource = {
     urlToRes,
     read: snapshotAssets.read,
     budget: { value: INLINE_ASSET_BUDGET },
     cssBudget: { value: INLINE_STYLES_MAX_CHARS },
     sheets: new Map(),
+    frameUrls: result.childFrameUrls ?? [],
+    nextFrame: 0,
   };
   const html = await inlineDocumentAssets(result.html, result.frameUrl, result.viewport, assets);
-  return html === result.html ? result : { ...result, html };
+  return withoutFrameUrls(html === result.html ? result : { ...result, html });
 }
 
 /**
@@ -217,7 +223,10 @@ async function inlineDocumentAssets(
   // A child frame's own media queries read its size, which the snapshot does not record: every sheet applies there.
   const inlined: string[] = [];
   for (const frame of frames) {
-    inlined.push(await inlineDocumentAssets(frame.html, frame.url ?? frameUrl, undefined, assets));
+    // The address as recorded: the markup's may hold a masked segment.
+    const recorded = assets.frameUrls.length > 0 ? assets.frameUrls[assets.nextFrame++] : undefined;
+    const url = recorded === undefined ? frame.url : recorded;
+    inlined.push(await inlineDocumentAssets(frame.html, url ?? frameUrl, undefined, assets));
   }
   return replaceChildFrames(withImages, (frame, i) => childFrameTag({ ...frame, html: inlined[i]! }));
 }

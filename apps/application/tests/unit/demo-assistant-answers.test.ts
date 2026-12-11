@@ -342,11 +342,11 @@ describe('why it failed', () => {
     }
   });
 
-  test('on a cluster whose verified fix put the patch in the code: says so, and offers no patch', async () => {
+  test('on a cluster whose verified fix put the patch in the code: says so, points at the fix, and offers no patch', async () => {
     const answer = await ask('Why did this fail?', `/failure-clusters/${DEMO_CLUSTERS['auth-login-500']}`);
     const text = textOf(answer);
     expect(text).toContain('But a verified fix put its patch in the code.');
-    expect(text).toContain('**Next:** Follow the diagnosis.');
+    expect(text).toContain('**Next:** The fix held — the diagnosed patch landed in ');
     expect((only(answer, 'options')[0]?.options ?? []).map((o) => o.id)).not.toContain('apply-patch');
   });
 

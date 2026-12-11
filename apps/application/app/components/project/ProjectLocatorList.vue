@@ -103,8 +103,7 @@ const rows = computed(() => {
           <p class="text-xs text-muted">
             {{ row.actions.slice(0, 4).map(locatorActionLabel).join(', ')
             }}<template v-if="row.actions.length > 4"> and {{ row.actions.length - 4 }} more</template> · last seen
-            {{ formatRelativeTime(row.entry.lastSeenAt)
-            }}<template v-if="row.pages">
+            <ClientDate :date="row.entry.lastSeenAt" relative /><template v-if="row.pages">
               · on <span data-pages :title="row.pagesDetail">{{ row.pages }}</span></template
             ><template v-if="row.stability">
               · <span data-stability :title="row.stabilityDetail">{{ row.stability }}</span></template
