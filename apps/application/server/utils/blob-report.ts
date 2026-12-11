@@ -21,7 +21,6 @@ import {
   contextOptionsFindOnlyVisible,
   extractTestStepEvents,
   extractWaitEvents,
-  projectFindsOnlyVisible,
   type TestErrorLike,
 } from '#shared/step-analysis';
 import { dirnamePosix, isAbsolutePosix, joinPosix, normalizePosix, relativePosix } from '#shared/utils/posix-path';
@@ -165,7 +164,10 @@ interface ResultAccumulator {
   stdout: Array<string | Uint8Array>;
   /** What the attempt wrote to stderr (`onStdIO`), in order: text, or bytes. */
   stderr: Array<string | Uint8Array>;
-  /** Whether the test's context found only visible elements, as its `piwi-context-options` attachment says; null without one. */
+  /**
+   * Whether the test's context found only visible elements, as the capture fixtures' `piwi-context-options` attachment
+   * says; null without one. A blob report keeps no project's `use` (`locateOnlyVisible`), only this attachment.
+   */
   contextOnlyVisible: boolean | null;
 }
 
@@ -184,8 +186,6 @@ interface PlannedTest {
   repeatEachIndex: number;
   projectName: string;
   browser: Record<string, unknown>;
-  /** Whether the project's contexts find only visible elements (`locateOnlyVisible`). */
-  onlyVisible: boolean;
 }
 
 /**
@@ -274,7 +274,6 @@ function collectPlannedTests(
     browser.browserName = use.defaultBrowserType;
   }
   const projectTimeout = typeof project.timeout === 'number' ? project.timeout : null;
-  const onlyVisible = projectFindsOnlyVisible(use);
 
   // v2 nests everything under `entries`; older archives split `suites`/`tests`.
   const childrenOf = (node: Record<string, unknown>): Record<string, unknown>[] => {
@@ -302,7 +301,6 @@ function collectPlannedTests(
           repeatEachIndex: typeof child.repeatEachIndex === 'number' ? child.repeatEachIndex : 0,
           projectName,
           browser,
-          onlyVisible,
         });
       } else {
         walk(child, [...suitePath, typeof child.title === 'string' ? child.title : '']);
@@ -583,7 +581,7 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
         acc?.rootSteps ?? [],
         resultErrors(result.errors, resolver),
         [],
-        acc?.contextOnlyVisible ?? plan?.onlyVisible ?? false,
+        acc?.contextOnlyVisible ?? false,
       );
       const stepEvents = [
         ...extractTestStepEvents(acc?.rootSteps ?? [], new Date(acc?.startedAt ?? 0)),
