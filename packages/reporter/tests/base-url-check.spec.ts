@@ -295,6 +295,24 @@ describe('baseUrlTargets', () => {
     // A walk past its bounds rules out nothing.
     const gaveUp = { gaveUp: false, leavesEmpty: () => ((gaveUp.gaveUp = true), true) };
     expect([...ruledOutProjects(projects, PW, undefined, false, gaveUp)]).toEqual([]);
+    // A walk that runs past its bounds on a project sharing a kept project's base URL keeps those ruled out before it.
+    const alone = { name: 'e2e', use: e2e.use };
+    const late = [alone, api, apiAgain];
+    const lateReader = {
+      asked: [] as string[],
+      gaveUp: false,
+      leavesEmpty(project: object) {
+        const { name } = project as { name: string };
+        this.asked.push(name);
+        if (name === 'api-firefox') this.gaveUp = true;
+        return name === 'e2e';
+      },
+    };
+    const lateOut = ruledOutProjects(late, PW, undefined, false, lateReader);
+    expect(lateReader.asked).toEqual(['e2e', 'api', 'api-firefox']);
+    expect(baseUrlTargets({ projects: late }, PW, {}, undefined, false, lateOut).map((t) => t.url)).toEqual([
+      'https://api.example.test',
+    ]);
   });
 
   it('flags a base URL a remote browser reaches from its own network', () => {
