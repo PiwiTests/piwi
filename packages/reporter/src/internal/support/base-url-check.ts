@@ -208,9 +208,9 @@ function probedUrl(project: ProjectLike): string | null {
 
 /**
  * The projects the run selects that its file filters leave with no test file (`reader`). The reader is asked only of
- * a selected project whose base URL, or with `whole` that of a project it brings in, would be checked and no project
- * kept for certain checks already, so a project that changes nothing is never walked; one ruled out may leave a
- * project it depends on top-level, which is asked in turn. None once the reader gave up.
+ * a selected project with a base URL to check, or with `whole` one it brings in has: a project that shares a kept
+ * project's base URL is asked too, since a failure names it and its remote browser adds a note. One ruled out may
+ * leave a project it depends on top-level, which is asked in turn. None once the reader gave up.
  */
 export function ruledOutProjects<T extends ProjectLike>(
   projects: T[],
@@ -227,22 +227,9 @@ export function ruledOutProjects<T extends ProjectLike>(
     const chosen = whole
       ? selectedProjects(projects, argv, filtered, out)
       : topLevelProjects(projects, argv, filtered, out);
-    const certain = new Set<string>();
-    for (const project of chosen) {
-      if (!roots.has(project) || !asked.has(project) || out.has(project)) continue;
-      for (const brought of bringsIn(project)) {
-        const url = probedUrl(brought);
-        if (url) certain.add(url);
-      }
-    }
     const next = chosen.find(
       (project) =>
-        roots.has(project) &&
-        !asked.has(project) &&
-        bringsIn(project).some((brought) => {
-          const url = probedUrl(brought);
-          return url !== null && !certain.has(url);
-        }),
+        roots.has(project) && !asked.has(project) && bringsIn(project).some((brought) => probedUrl(brought) !== null),
     );
     if (!next) return out;
     asked.add(next);

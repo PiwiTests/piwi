@@ -243,7 +243,7 @@ describe('baseUrlTargets', () => {
     expect(topLevelProjects(config.projects, PW, undefined, new Set([cleanup, e2e, api]))).toEqual([setup]);
   });
 
-  it('asks the file filters only of a project whose base URL no project kept checks already', () => {
+  it('asks the file filters of every project with a base URL to check', () => {
     const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
     const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
     const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
@@ -267,21 +267,30 @@ describe('baseUrlTargets', () => {
     const names = (set: Set<{ name?: string }>) => [...set].map((p) => p.name).sort();
     const top = reader(['setup', 'cleanup', 'e2e']);
     expect(names(ruledOutProjects(projects, PW, undefined, false, top))).toEqual(['cleanup', 'e2e', 'setup']);
-    // e2e ruled out leaves its setup top-level, and that one its teardown; api-firefox shares api's base URL, and
-    // docs has none.
-    expect(top.asked).toEqual(['e2e', 'setup', 'cleanup', 'api']);
+    // e2e ruled out leaves its setup top-level, and that one its teardown; docs has no base URL.
+    expect(top.asked).toEqual(['e2e', 'setup', 'cleanup', 'api', 'api-firefox']);
     const whole = reader(['setup', 'cleanup', 'e2e']);
     expect(names(ruledOutProjects(projects, PW, undefined, true, whole))).toEqual(['cleanup', 'e2e', 'setup']);
-    expect(whole.asked).toEqual(['setup', 'cleanup', 'e2e', 'api']);
+    expect(whole.asked).toEqual(['setup', 'cleanup', 'e2e', 'api', 'api-firefox']);
     // The setup and its teardown match none either, but the e2e project kept brings them in: they are checked.
     const kept = reader(['setup', 'cleanup']);
     const out = ruledOutProjects(projects, PW, undefined, true, kept);
-    expect(kept.asked).toEqual(['setup', 'cleanup', 'e2e', 'api']);
+    expect(kept.asked).toEqual(['setup', 'cleanup', 'e2e', 'api', 'api-firefox']);
     expect(baseUrlTargets({ projects }, PW, {}, undefined, true, out).map((t) => t.url)).toEqual([
       'https://seed.example.test',
       'http://admin:9000',
       'https://staging.example.test',
       'https://api.example.test',
+    ]);
+    // A project sharing a kept project's base URL, which the filters leave empty, is neither named nor noted.
+    const grid = {
+      ...apiAgain,
+      use: { ...apiAgain.use, connectOptions: { wsEndpoint: 'ws://grid.example.test:3000/' } },
+    };
+    const shared = [api, grid];
+    const gridOut = ruledOutProjects(shared, PW, undefined, false, reader(['api-firefox']));
+    expect(baseUrlTargets({ projects: shared }, PW, {}, undefined, false, gridOut)).toMatchObject([
+      { url: 'https://api.example.test', projects: ['api'], remoteBrowser: false },
     ]);
     // A walk past its bounds rules out nothing.
     const gaveUp = { gaveUp: false, leavesEmpty: () => ((gaveUp.gaveUp = true), true) };
