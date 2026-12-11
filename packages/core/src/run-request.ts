@@ -183,6 +183,26 @@ const PLAYWRIGHT_PROJECT = /^[\p{L}\p{N}_.:@/+][\p{L}\p{N}\p{M}_ .:@/+()-]{0,99}
  * selectors, the Hangul fillers, the combining grapheme joiner).
  */
 export const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+/**
+ * The characters refused in a test request's `sentBy`: controls, U+2028 and U+2029, and the bidi marks, overrides
+ * and isolates, which could reorder the words around the name. Joiners and variation selectors stay: names and emoji
+ * use them.
+ */
+const SENDER_REFUSED = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+/**
+ * A person's name as a test request's `sentBy` carries it, or '' when nothing of it is left: the characters
+ * `SENDER_REFUSED` names taken out, trimmed, and cut to `MAX_SENT_BY_CHARS` without splitting a character.
+ */
+export function readableSentBy(name: string): string {
+  let kept = '';
+  for (const character of name.replace(SENDER_REFUSED, '').trim()) {
+    if (kept.length + character.length > MAX_SENT_BY_CHARS) break;
+    kept += character;
+  }
+  return kept.trim();
+}
+
 /** What a shell or a glob expands, and `:`, which Playwright reads as the start of a line number. */
 const SPEC_PATH_SPECIAL = /[*?|&%^"<>$`:!]/;
 /** What git refuses in a ref name, besides control characters: `..`, `~ ^ : ? * [ \`, a space and `@{`. */
@@ -416,13 +436,10 @@ function readTestRequest(value: Record<string, unknown>, problems: string[]): Ru
   if (source !== undefined && !(isRecord(source) && Object.keys(source).length === 0)) {
     problems.push('source must be empty for a test request.');
   }
-  if (
-    typeof sentBy !== 'string' ||
-    sentBy.trim() === '' ||
-    sentBy.length > MAX_SENT_BY_CHARS ||
-    HIDDEN_CHARACTER.test(sentBy)
-  ) {
-    problems.push(`sentBy must name a person in at most ${MAX_SENT_BY_CHARS} characters, with no hidden character.`);
+  if (typeof sentBy !== 'string' || sentBy === '' || readableSentBy(sentBy) !== sentBy) {
+    problems.push(
+      `sentBy must name a person in at most ${MAX_SENT_BY_CHARS} characters, trimmed, with no control or bidi character.`,
+    );
   }
   return parsedOptions;
 }

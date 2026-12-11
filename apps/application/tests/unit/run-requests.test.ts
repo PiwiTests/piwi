@@ -872,6 +872,44 @@ describe('a test request', () => {
     expect(runRequestOf(row, { name: null, username: 'robin' })).toMatchObject({ sentBy: 'robin' });
   });
 
+  test('names its sender in words the parser takes, whatever their display name holds', async () => {
+    const c = await caller();
+    const row = await testRequest(c.target.id);
+    const sentBy = (name: string | null, username = 'robin') => {
+      const request = runRequestOf(row, { name, username });
+      return request?.kind === 'test' ? request.sentBy : null;
+    };
+    expect(sentBy('Ada \u2764\ufe0f')).toBe('Ada \u2764\ufe0f');
+    expect(sentBy('Ada \u{1f469}\u200d\u{1f4bb}')).toBe('Ada \u{1f469}\u200d\u{1f4bb}');
+    expect(sentBy('\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645')).toBe(
+      '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645',
+    );
+    expect(sentBy('Ada\u202e Lovelace\n')).toBe('Ada Lovelace');
+    expect(sentBy('x'.repeat(300))).toBe('x'.repeat(200));
+    expect(sentBy('\u2066 ')).toBe('robin');
+    expect(sentBy(' ', '\u0000')).toBe('Someone');
+  });
+
+  test('one that no longer passes the parser ends saying to send another test request', async () => {
+    const c = await caller();
+    const id = await request({ kind: 'test', projectId: null, targetId: c.target.id, source: {} });
+    expect((await requestsForTarget(c, new Date(), FEATURES)).requests).toEqual([]);
+    expect(await stored(id)).toMatchObject({
+      state: 'ended',
+      outcome: 'error',
+      detail: 'This request no longer passes the checks of this version of Piwi: send another test request',
+    });
+  });
+
+  test('is claimed by no other app once the app it was sent to was revoked', async () => {
+    const c = await caller();
+    const other = await caller();
+    const row = await testRequest(c.target.id);
+    await db.update(schema.runRequests).set({ targetId: null }).where(eq(schema.runRequests.id, row.id));
+    expect(await claimRequest(other, row.id, FEATURES)).toMatchObject({ ok: false, statusCode: 409 });
+    expect(await stored(row.id)).toMatchObject({ state: 'waiting', targetId: null });
+  });
+
   test('needs no project, and Run on my machine on for none', async () => {
     state.machineRuns = new Set();
     const c = await caller();

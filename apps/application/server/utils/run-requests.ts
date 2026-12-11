@@ -7,6 +7,7 @@ import {
   RUN_REQUEST_LIMITS,
   parseRunRequest,
   readRunRequestFolderHints,
+  readableSentBy,
   type RunRequest,
   type RunRequestFolderHints,
   type RunRequestOffer,
@@ -26,6 +27,7 @@ import { isOptInCapabilityOn } from '#shared/handlers/capabilities';
 import { can, type AccessSummary } from '#shared/permissions';
 import { LOCAL_RUN_ORIGINS, PRIVATE_RUN_ORIGINS, runOriginIn } from '#shared/run-eligibility';
 import { ACTIVE_STATES, projectNamesOf, RUN_STATES } from '#shared/handlers/run-requests';
+import { NOBODY_ANSWERED } from '#shared/test-request-progress';
 import { readProjectRunVariables } from '#shared/handlers/run-variables';
 import { environmentRunSettings, listProjectEnvironments } from '#shared/handlers/environments';
 import type { EnvironmentRecord } from '#shared/environments';
@@ -152,21 +154,25 @@ export async function requireRunTarget(
 }
 
 /** End a waiting request whose stored values no longer pass the parser, so its page says so rather than expired. */
-async function endUnreadableRequest(db: DbClient, id: string, now: Date): Promise<void> {
+async function endUnreadableRequest(db: DbClient, row: Pick<RunRequestRow, 'id' | 'kind'>, now: Date): Promise<void> {
+  const again = row.kind === 'test' ? 'send another test request' : 'ask for the run again';
   await db
     .update(runRequests)
     .set({
       state: 'ended',
       outcome: 'error',
-      detail: 'This request no longer passes the checks of this version of Piwi: ask for the run again',
+      detail: `This request no longer passes the checks of this version of Piwi: ${again}`,
       updatedAt: now,
     })
-    .where(and(eq(runRequests.id, id), eq(runRequests.state, 'waiting')));
+    .where(and(eq(runRequests.id, row.id), eq(runRequests.state, 'waiting')));
 }
 
-/** A person as a test request names them to their app: their display name, else their username. */
+/**
+ * A person as a test request names them to their app, in words the parser takes (`readableSentBy`): their display
+ * name, else their username, else `Someone` when neither has a character left.
+ */
 export function requesterName(requester: Pick<User, 'name' | 'username'>): string {
-  return requester.name?.trim() || requester.username;
+  return readableSentBy(requester.name ?? '') || readableSentBy(requester.username) || 'Someone';
 }
 
 /**
@@ -220,7 +226,7 @@ export async function endStaleRequests(db: DbClient, now = new Date(), id?: stri
   const one = id === undefined ? undefined : eq(runRequests.id, id);
   const unanswered = await db
     .update(runRequests)
-    .set({ state: 'ended', outcome: 'error', detail: 'Nobody answered this request in the app', updatedAt: now })
+    .set({ state: 'ended', outcome: 'error', detail: NOBODY_ANSWERED, updatedAt: now })
     .where(
       and(one, eq(runRequests.state, 'claimed'), lt(runRequests.claimedAt, new Date(now.getTime() - ANSWER_WINDOW_MS))),
     )
@@ -411,7 +417,7 @@ export async function requestsForTarget(
     }
     const request = runRequestOfferOf(row, user);
     if (request) requests.push(request);
-    else if (!isReadOnly()) await endUnreadableRequest(db, row.id, now);
+    else if (!isReadOnly()) await endUnreadableRequest(db, row, now);
   }
   const stops = await db
     .select({ id: runRequests.id })
@@ -529,7 +535,10 @@ export async function claimRequest(
         eq(runRequests.requesterId, target.userId),
         eq(runRequests.state, 'waiting'),
         gt(runRequests.expiresAt, now),
-        or(isNull(runRequests.targetId), eq(runRequests.targetId, target.id)),
+        // A test request is the app's it was sent to alone: one whose app was revoked is nobody's.
+        row.kind === 'test'
+          ? eq(runRequests.targetId, target.id)
+          : or(isNull(runRequests.targetId), eq(runRequests.targetId, target.id)),
       ),
     )
     .returning();

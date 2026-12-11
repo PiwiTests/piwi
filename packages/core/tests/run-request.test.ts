@@ -8,6 +8,7 @@ import {
   parseRunRequest,
   parseRunRequestOptions,
   parseRunRequestTest,
+  readableSentBy,
   readRunRequestFolderHints,
   specFileArgument,
   specFilePattern,
@@ -296,18 +297,50 @@ describe('parseRunRequest of a test request', () => {
     expect(problemsOf(without)).toEqual(['projectId must be null for a test request.']);
   });
 
-  test('needs the name of the person who sent it, with no hidden character', () => {
+  test('needs the name of the person who sent it, trimmed, with no control or bidi character', () => {
     const { sentBy: _, ...without } = testRequest;
     expect(problemsOf(without)).toHaveLength(1);
     expect(problemsOf({ ...testRequest, sentBy: ' ' })).toHaveLength(1);
+    expect(problemsOf({ ...testRequest, sentBy: ' Ada' })).toHaveLength(1);
     expect(problemsOf({ ...testRequest, sentBy: 'Ada\u202eLovelace' })).toHaveLength(1);
+    expect(problemsOf({ ...testRequest, sentBy: 'Ada\nLovelace' })).toHaveLength(1);
     expect(problemsOf({ ...testRequest, sentBy: 'a'.repeat(201) })).toHaveLength(1);
   });
 
+  test('takes names that use joiners and variation selectors', () => {
+    for (const sentBy of [
+      'Ada \u2764\ufe0f',
+      'Ada \u{1f469}\u200d\u{1f4bb}',
+      '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645',
+    ]) {
+      expect(parseRunRequest({ ...testRequest, sentBy }).ok).toBe(true);
+    }
+  });
   test('a run request still needs 1 to 200 tests, a project and no sentBy', () => {
     expect(problemsOf({ ...request, tests: [] })).toEqual(['tests must list 1 to 200 tests.']);
     expect(problemsOf({ ...request, projectId: null })).toEqual(['projectId must be a project id.']);
     expect(problemsOf({ ...request, sentBy: 'Ada' })).toEqual(['sentBy is not a field of a run request.']);
+  });
+});
+
+describe('readableSentBy', () => {
+  test('keeps names with joiners and variation selectors as they are', () => {
+    expect(readableSentBy('Ada \u2764\ufe0f')).toBe('Ada \u2764\ufe0f');
+    expect(readableSentBy('Ada \u{1f469}\u200d\u{1f4bb}')).toBe('Ada \u{1f469}\u200d\u{1f4bb}');
+  });
+
+  test('takes out controls and bidi characters, and trims', () => {
+    expect(readableSentBy(' Ada\u202e Lovelace\n')).toBe('Ada Lovelace');
+    expect(readableSentBy('\u2066\u0000 ')).toBe('');
+  });
+
+  test('cuts a long name to 200 characters without splitting one', () => {
+    expect(readableSentBy('a'.repeat(250))).toBe('a'.repeat(200));
+    const cut = readableSentBy(`${'a'.repeat(199)}\u{1f469}`);
+    expect(cut).toBe('a'.repeat(199));
+    expect(parseRunRequest({ id: ID, kind: 'test', projectId: null, sentBy: readableSentBy('b'.repeat(300)) }).ok).toBe(
+      true,
+    );
   });
 });
 
