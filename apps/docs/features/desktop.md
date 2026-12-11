@@ -34,16 +34,15 @@ What each installer needs:
 | **macOS** 13.5+ (Apple silicon) | `.dmg` |
 | **Linux** (x86-64) | `.AppImage`, `.deb` or `.rpm`, each needing a system WebKitGTK (`webkit2gtk-4.1`) |
 
-On Linux, connecting to a [team instance](./run-on-my-machine#connect-the-desktop-app) also needs a keychain: a
-Secret Service provider such as GNOME Keyring, KWallet 5.97+ or KeePassXC ([what happens without one](./run-on-my-machine#on-linux-a-keychain)).
+On Linux, [connecting to a team instance](./run-on-my-machine#connect-the-desktop-app) needs a Secret Service
+keychain, unlocked: GNOME Keyring, KWallet 5.97+ or KeePassXC with Secret Service on. Without one, **Connect** fails
+and the app stays disconnected.
 
 The installers, [Piwi Runner](./piwi-runner)'s too, are **unsigned**: on macOS, open the app
 once, then **Open Anyway** in **Privacy & Security**; on Windows, **More info** then **Run anyway** in SmartScreen.
 
-Install the desktop app or [Piwi Runner](./piwi-runner#piwi-runner-or-the-desktop-app), not both: the desktop app
-also takes the runs a team instance asks for. The `.exe` refuses to install while Piwi Runner is installed and says
-so; the `.deb` and the `.rpm` conflict with Piwi Runner's package, so your package manager refuses, or offers to
-remove it. The `.msi` and the `.dmg` do not check: uninstall Piwi Runner first.
+Install it or [Piwi Runner](./piwi-runner#piwi-runner-or-the-desktop-app), not both: the `.exe`, `.deb` and `.rpm`
+refuse while the other is installed.
 
 Its data, and how to back it up: [the desktop app's data](/operate/backup-restore#the-desktop-app).
 
@@ -86,9 +85,7 @@ address and token to configure by hand. Keep the token in `PIWI_API_KEY`.
 
 A dashboard link opened in your browser opens in the app, closing its tab. A `piwi://open/<page>` link opens its
 page there, starting the app if needed (macOS: from Applications; Linux: after one run). A
-`piwi://connect?instance=<address>` link opens **Settings → Team instance** with that address filled in, for
-[Run on my machine](/features/run-on-my-machine#connect-the-desktop-app): it connects nothing until you click
-**Connect** and allow the app on the instance's page.
+`piwi://connect?instance=<address>` link fills in that address on **Settings → Team instance**, and connects nothing.
 
 ## Projects from local folders
 

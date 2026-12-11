@@ -28,8 +28,7 @@ signature, installs it the way it was installed (`.exe`, `.msi`, `.dmg`, `.AppIm
 the new version, after asking to stop the runs still going. Your connection and linked folders stay. **Settings → About**
 in its window shows the version installed and where the tray's update and log items are, with links to this page, the
 release notes and the page to report a problem. A new release's Piwi Runner files can reach the release a few minutes after the desktop app's; until then **Check for
-updates…** says the newer version is being published, to try again in a few minutes, and the startup check stays
-silent. On a desktop that shows no tray icon, install a new version from the latest release over
+updates…** says to try again in a few minutes. On a desktop that shows no tray icon, install a new version from the latest release over
 the old one.
 
 ## Piwi Runner or the desktop app
@@ -40,12 +39,9 @@ Piwi Runner is for a machine that only runs what the instance asks.
 
 So the installers keep them apart, where the format can check:
 
-- **Windows `.exe`**: Piwi Runner's refuses to install while Piwi Desktop is installed (by its `.exe` or its `.msi`),
-  and the desktop app's refuses while Piwi Runner is; each says which app to uninstall first. An update of an app
-  installed before this check goes on.
-- **Linux `.deb` and `.rpm`**: each package conflicts with the other app's (`piwi-desktop`, `piwi-runner`), so `dpkg`
-  or `rpm` refuses, and `apt` or `dnf` offers to remove the other.
-- **Windows `.msi` and macOS `.dmg`**: no check. Uninstall the other app first, or drag it out of **Applications**.
+- **Windows `.exe`**: each refuses while the other app is installed, by either installer, and says so.
+- **Linux `.deb` and `.rpm`**: each conflicts with the other's package (`piwi-desktop`, `piwi-runner`).
+- **Windows `.msi` and macOS `.dmg`**: no check. Uninstall the other app first.
 
 Each app keeps its own settings, linked folders and keychain entry, so uninstalling one leaves the other's alone.
 
@@ -54,7 +50,7 @@ Each app keeps its own settings, linked folders and keychain entry, so uninstall
 Until it is connected, its window opens on the instance's address, with the three steps from a test there to its run
 here. It connects the way the desktop app does: enter the instance's address and click **Connect**, then allow **Piwi
 Runner** on the instance's page with the code the window shows. Its key stays in the operating system's keychain
-([on Linux, a Secret Service provider](./run-on-my-machine#on-linux-a-keychain)).
+([on Linux](./desktop#where-it-is)).
 Each project's folder is linked on the first request for it. The rest, from the confirmation to **Stop**, is described
 in [Run on my machine](./run-on-my-machine#in-the-app).
 

@@ -9,7 +9,7 @@ lang: en-US
 <Needs admin />
 
 Run on my machine lets a signed-in person ask the desktop app or [Piwi Runner](./piwi-runner) on their own machine to
-run tests they found on the dashboard; either one is enough. The instance carries the request; the app asks them before every run, in its own window, and runs the tests
+run tests they found on the dashboard. The app asks them before every run, in its own window, and runs the tests
 in their own folder. The run it starts reports back to the instance as a **requested run**: theirs alone, and kept
 out of everything the team sees.
 
@@ -38,22 +38,10 @@ Turned off or declined, the instance refuses every request for that project, and
 
 In Piwi Desktop, open **Settings → Team instance**, enter the instance's address and click
 **Connect**. The app opens the instance's page, which asks you to allow **Piwi Desktop** with the code the app shows.
-The run dialog's **Open it in Piwi Desktop** link does the first step for you: it opens that page with the instance's
-address filled in. The link connects nothing and carries no key; you still click **Connect**, and allow the app on the
-instance's page.
 Once allowed, the app keeps its key in the operating system's keychain (Keychain on macOS, Credential Manager on
-Windows, the Secret Service on Linux), never in a file, and holds its connection to the instance open while it runs.
+Windows, [Secret Service](./desktop#where-it-is) on Linux), never in a file, and holds its connection to the instance open while it runs.
 An app connects to one instance at a time. **Disconnect** removes the key from the keychain; the app stays listed in
 the instance's Connected apps until you revoke it there. A key the instance revoked leaves the keychain too.
-
-### On Linux, a keychain
-
-On Linux the app keeps its key through the Secret Service, which the desktop session provides: GNOME Keyring on GNOME
-and most other desktops, KWallet 5.97 or later on KDE, or KeePassXC with its Secret Service integration turned on. The
-keyring must be unlocked, which logging in usually does; a locked one asks for its password when you connect. With no
-provider running, as on a bare window manager or over SSH, **Connect** fails with "Could not keep the key" and the
-keychain's error, and the app stays disconnected: start one of them, then connect again. A key kept by one provider
-is not found by another.
 
 Each project's folder is linked on this machine, per instance, when its first request asks, or beforehand on
 **Settings → Team instance**, which lists them with **Unlink**. **Find it for me** looks where your runs came from, for the repository's clones and
@@ -74,12 +62,10 @@ the linked folder, and the exact command. Nothing runs until you click **Run**:
 
 - **The folder**: linked, with a Playwright config and `@playwright/test` installed, and every spec of the request
   inside it.
-- **The browsers**: the folder's Playwright reads its config and says whether the browsers of the request's projects,
-  and of the projects they depend on, are installed. A missing one names the command that installs it, such as
-  `npx playwright install firefox`; run it in the folder, then click **Check again**. A project that runs a browser of
-  the system (`channel: 'chrome'` or `'msedge'`) is not checked.
+- **The browsers** of the request's projects, installed for the folder's Playwright; a missing one shows its install
+  command and **Check again**.
 - **The commit**: the run's branch and commit against the folder's. On another commit, or with uncommitted changes, the
-  tests are picked by their titles (`--grep`) rather than by their lines, which may have moved.
+  tests are picked by title (`--grep`), not by line.
 - **One run per folder**: while another run goes on in the folder, the request waits, and is checked again once it
   ends. A command takes at most 24,000 characters.
 - **The [environment](./environments)** the request names, which an older app cannot apply, and the
