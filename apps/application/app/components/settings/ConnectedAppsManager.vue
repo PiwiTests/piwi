@@ -99,7 +99,7 @@ async function revoke() {
       <div
         v-for="app in apps"
         :key="app.id"
-        class="flex items-center justify-between gap-3 rounded-lg border border-default px-4 py-3"
+        class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between rounded-lg border border-default px-4 py-3"
       >
         <div class="flex-1 min-w-0">
           <div class="flex items-start gap-2">
@@ -127,31 +127,33 @@ async function revoke() {
             <p v-if="presenceOf(app)?.reason" class="text-xs text-muted mt-1" data-testid="connected-app-reason">
               {{ presenceOf(app)!.reason }}
             </p>
+            <!-- Rendered empty first, so a screen reader announces the first words that come in. -->
             <p
-              v-if="app.target && tests.progressOf(app.target.id)"
-              class="text-xs text-muted mt-1 flex items-start gap-1.5"
+              v-if="app.target"
+              :class="['text-xs text-muted flex items-start gap-1.5', { 'mt-1': tests.progressOf(app.target.id) }]"
               data-testid="connected-app-test-request"
               aria-live="polite"
             >
-              <span
-                aria-hidden="true"
-                :class="['size-2 rounded-full shrink-0 mt-1', TEST_DOTS[tests.progressOf(app.target.id)!.tone]]"
-              />
-              <span>{{ tests.progressOf(app.target.id)!.sentence }}</span>
+              <template v-if="tests.progressOf(app.target.id)">
+                <span
+                  aria-hidden="true"
+                  :class="['size-2 rounded-full shrink-0 mt-1', TEST_DOTS[tests.progressOf(app.target.id)!.tone]]"
+                />
+                <span>{{ tests.progressOf(app.target.id)!.sentence }}</span>
+              </template>
             </p>
           </ClientOnly>
         </div>
-        <div class="flex flex-wrap items-center justify-end gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 sm:justify-end sm:shrink-0">
           <ClientOnly>
             <UButton
               v-if="canSendTest(app)"
               label="Send a test request"
-              icon="i-lucide-send"
               color="neutral"
               variant="outline"
               size="sm"
               :loading="tests.sending.value === app.target!.id"
-              :disabled="tests.sending.value !== null"
+              :disabled="tests.sending.value !== null || tests.isMoving(app.target!.id)"
               data-testid="connected-app-send-test"
               @click="tests.send(app.target!.id)"
             />

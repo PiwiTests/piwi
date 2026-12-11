@@ -34,9 +34,9 @@ export function useConnectedAppTests() {
             const fresh = await $fetch<RunRequestView>(`/api/run-requests/${view.id}`);
             // Another test was sent to this app meanwhile.
             if (sent.value[Number(targetId)]?.id === view.id) sent.value = { ...sent.value, [targetId]: fresh };
-          } catch {
-            // Gone for this person, or they were signed out: the page stops following it.
-            if (sent.value[Number(targetId)]?.id === view.id) {
+          } catch (error) {
+            // A failed read is tried again at the next turn; a request Piwi answers is gone stops being followed.
+            if (refetchFailure(error) === 'gone' && sent.value[Number(targetId)]?.id === view.id) {
               const { [Number(targetId)]: _gone, ...rest } = sent.value;
               sent.value = rest;
             }
@@ -48,7 +48,7 @@ export function useConnectedAppTests() {
   }
 
   async function send(targetId: number) {
-    if (sending.value !== null) return;
+    if (sending.value !== null || isMoving(targetId)) return;
     sending.value = targetId;
     try {
       const view = await $fetch<ApiResponse<typeof import('~~/server/api/run-requests/test.post').default>>(
@@ -69,10 +69,16 @@ export function useConnectedAppTests() {
     return view ? testRequestProgress(view) : null;
   }
 
+  /** Whether the app's last test request still moves: another one waits until it is answered or ends. */
+  function isMoving(targetId: number): boolean {
+    const progress = progressOf(targetId);
+    return !!progress && !progress.final;
+  }
+
   onScopeDispose(() => {
     disposed = true;
     if (timer) clearTimeout(timer);
   });
 
-  return { send, sending, progressOf };
+  return { send, sending, progressOf, isMoving };
 }

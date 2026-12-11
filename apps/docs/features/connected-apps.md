@@ -33,12 +33,15 @@ instance tells the others to drop it. An app can also ask for its requests inste
 
 **Send a test request** asks one of your own apps that runs tests, when it is not unreachable, to show you it hears
 the instance. Nothing runs: the app reads no project files and starts no browser. Its window names the instance and
-who sent the request, with **It works** and **Not now**. The row follows the request without a reload:
+who sent the request, with **It works** and **Not now**. The row follows the request without a reload, and the button
+stays off until the request ends:
 
 - **Sent**: the request waits for the app.
 - **Shown in the app**: the app took it and shows its window.
 - **Answered**: someone clicked **It works** or **Not now** in the app's window.
 - **Not answered in time**: the app did not show it within 2 minutes, or nobody answered its window within 10.
+- **Refused**: the app gave it up unanswered, for one because it started again while showing it; the row says why.
+- **Ended unanswered**: the instance ended it, for one because the app stopped calling it; the row says why.
 - **Needs an update**: the app is older than test requests; update the desktop app or Piwi Runner on that machine.
 
 A test request needs [sign-in](/operate/authentication). It is sent from the dashboard, never with an API key, and
