@@ -20,7 +20,7 @@ import { and, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
 import { failureClusters, failureDiagnoses, testCases, testRunsCases } from '../database/schema';
 import { extractErrorSignature, maskSelector } from '#shared/error-fingerprint';
 import { cosineSimilarity, parseEmbedding } from './cluster-similarity';
-import { runLinkRepositoryUrl } from './scm/link-repository';
+import { projectLinkRepositoryUrl } from './scm/link-repository';
 import { commitUrl, isPlainRevision } from '#shared/scm-urls';
 import { rankFixedBefore, type MemoryCandidate, type MemoryCluster } from '#shared/cluster-memory';
 import type { FixedBeforeMatch } from '#shared/fix-plan.types';
@@ -166,7 +166,7 @@ export async function findFixedBefore(db: DrizzleDB, cluster: ClusterRow): Promi
     db,
     ranked.map((r) => r.clusterId),
   );
-  const repositoryUrl = await runLinkRepositoryUrl(db, cluster.lastSeenRunId);
+  const repositoryUrl = await projectLinkRepositoryUrl(db, cluster.projectId);
 
   return ranked.map((match) => {
     const row = byId.get(match.clusterId)!;

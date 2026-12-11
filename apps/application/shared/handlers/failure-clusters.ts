@@ -62,7 +62,7 @@ import { isCapabilityHidden, isPassiveCapabilityDeclined } from './capabilities'
 import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { readStepsOf } from '../../server/utils/execution-steps';
 import { resolveRunBranch } from '../../server/utils/run-branch';
-import { runLinkRepositoryUrl } from '../../server/utils/scm/link-repository';
+import { projectLinkRepositoryUrl } from '../../server/utils/scm/link-repository';
 import { commitUrl, isPlainRevision } from '#shared/scm-urls';
 import type { LocatorHealingResult } from '#shared/locator-healing.types';
 import {
@@ -107,11 +107,11 @@ export interface ClusterPatchFacts {
  */
 export async function clusterFixCommitUrl(
   db: DrizzleDB,
-  cluster: { status: string | null; fixCommit: string | null; fixLandedRunId: number | null },
+  cluster: { projectId: number; status: string | null; fixCommit: string | null; fixLandedRunId: number | null },
 ): Promise<string | null> {
   if (cluster.status !== 'resolved' || !cluster.fixCommit || cluster.fixLandedRunId == null) return null;
   if (!isPlainRevision(cluster.fixCommit)) return null;
-  return commitUrl(await runLinkRepositoryUrl(db, cluster.fixLandedRunId), cluster.fixCommit);
+  return commitUrl(await projectLinkRepositoryUrl(db, cluster.projectId), cluster.fixCommit);
 }
 
 export async function getClusterPatchFacts(
@@ -701,6 +701,7 @@ export async function getFailureCluster(
     fixLandedRunId: cluster.fixLandedRunId ?? null,
     fixCommit: cluster.fixCommit ?? null,
     fixCommitUrl: await clusterFixCommitUrl(db, {
+      projectId: cluster.projectId,
       status: cluster.status ?? 'open',
       fixCommit: cluster.fixCommit ?? null,
       fixLandedRunId: cluster.fixLandedRunId ?? null,

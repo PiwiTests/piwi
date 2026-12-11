@@ -15,6 +15,7 @@ beforeAll(async () => {
   await db.insert(schema.projects).values([
     { id: 1, name: 'Alpha', repositoryUrl: 'https://github.com/acme/app' },
     { id: 2, name: 'Beta' },
+    { id: 3, name: 'Gamma', repositoryUrl: 'https://gitlab.corp.example:8443/team/app.git' },
   ]);
   await db.insert(schema.testRuns).values([
     // The run names another host: the link keeps to the project's pinned repository.
@@ -38,12 +39,18 @@ beforeAll(async () => {
 afterAll(() => close());
 
 describe('the link to a resolved cluster’s fix commit', () => {
-  const resolved = { status: 'resolved', fixLandedRunId: 7 };
+  const resolved = { projectId: 1, status: 'resolved', fixLandedRunId: 7 };
 
   test('names the commit on the project’s pinned repository, whatever host the run names', async () => {
     expect(await clusterFixCommitUrl(db, { ...resolved, fixCommit: 'abc1234def' })).toBe(
       'https://github.com/acme/app/commit/abc1234def',
     );
+  });
+
+  test('keeps the port of a pinned repository, and outlives the run that landed the fix', async () => {
+    expect(
+      await clusterFixCommitUrl(db, { projectId: 3, status: 'resolved', fixLandedRunId: 404, fixCommit: 'abc1234def' }),
+    ).toBe('https://gitlab.corp.example:8443/team/app/-/commit/abc1234def');
   });
 
   test('is left out for a commit that is not a plain revision', async () => {
@@ -54,11 +61,13 @@ describe('the link to a resolved cluster’s fix commit', () => {
 
   test('is left out while the project has no pinned repository', async () => {
     expect(
-      await clusterFixCommitUrl(db, { status: 'resolved', fixLandedRunId: 8, fixCommit: 'abc1234def' }),
+      await clusterFixCommitUrl(db, { projectId: 2, status: 'resolved', fixLandedRunId: 8, fixCommit: 'abc1234def' }),
     ).toBeNull();
   });
 
   test('is left out for an open cluster', async () => {
-    expect(await clusterFixCommitUrl(db, { status: 'open', fixLandedRunId: 7, fixCommit: 'abc1234def' })).toBeNull();
+    expect(
+      await clusterFixCommitUrl(db, { projectId: 1, status: 'open', fixLandedRunId: 7, fixCommit: 'abc1234def' }),
+    ).toBeNull();
   });
 });
