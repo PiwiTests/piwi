@@ -774,9 +774,10 @@ export interface WireRunnerEnvironment {
   /** `LANG`, `LC_ALL` and `LC_TIME` that are set, as `NAME=value` joined by spaces. */
   langVariables?: string | null;
   /**
-   * Which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` the project's run variables set for this run, in that order, from
-   * the names the target that started it passed (`RUN_VARIABLE_NAMES_VARIABLE` of `run-variables`); null or absent
-   * for none, and from a target or reporter that does not say. Never a value, and never a change on its own.
+   * Which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` the run's run variables (its project's and its environment's) set, in
+   * that order, from the names the target that started it passed (`RUN_VARIABLE_NAMES_VARIABLE` of `run-variables`);
+   * null or absent for none, and from a target or reporter that does not say. Never a value, and never a change on its
+   * own.
    */
   runVariableNames?: string[] | null;
   /** Platform, kernel release and distribution or OS version. */
@@ -884,7 +885,7 @@ export const RUNNER_SNAPSHOT_VARIABLES = ['TZ', 'LANG', 'LC_ALL', 'LC_TIME'] as 
 
 /**
  * Which of {@link RUNNER_SNAPSHOT_VARIABLES} `names` holds, in that order, as the runner snapshot records the ones the
- * project's run variables set (`runVariableNames`); null for none. Reads any value: an entry that is not one of them is
+ * run's run variables set (`runVariableNames`); null for none. Reads any value: an entry that is not one of them is
  * left out.
  */
 export function runnerRunVariableNames(names: unknown): string[] | null {

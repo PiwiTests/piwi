@@ -182,9 +182,10 @@ export const PIWI_ORIGIN_ENV = {
 export { RERUN_ARGS_ENV } from '@piwitests/core/rerun-args';
 
 /**
- * The names of the project's run variables, comma-separated, which the desktop app, Piwi Runner and the editor service
- * set on the Playwright process beside the variables themselves. Not an option: the runner snapshot reads it once to
- * name which of `TZ` and the locale variables the project set (`internal/collect/environment.ts`).
+ * The names of the run's run variables (its project's and its environment's), comma-separated, which the desktop app,
+ * Piwi Runner and the editor service set on the Playwright process beside the variables themselves. Not an option: the
+ * runner snapshot reads it once to name which of `TZ` and the locale variables they set
+ * (`internal/collect/environment.ts`).
  */
 export const PIWI_RUN_VARIABLE_NAMES_ENV = RUN_VARIABLE_NAMES_VARIABLE;
 

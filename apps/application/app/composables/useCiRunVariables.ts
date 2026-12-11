@@ -1,6 +1,6 @@
 import type { CiRunVariableName, CiRunVariableOffer, CiRunVariables } from '#shared/ci-run-variables';
 
-/** The reads on their way, by project: the buttons of one page share a read. */
+/** The reads on their way, by project: the buttons that mount together share one. */
 const reading = new Map<number, Promise<void>>();
 
 function idOf(raw: number | string | null | undefined): number | null {
@@ -10,8 +10,10 @@ function idOf(raw: number | string | null | undefined): number | null {
 
 /**
  * CI's time zone and locale offered as the project's run variables (`GET /api/projects/:id/ci-run-variables`), read in
- * the browser once per page for a viewer who manages the project, and nothing for anyone else: `offer(name)` is the
- * offer of `TZ` or `LANG`, null when there is none. `forget(id)` drops what was read, once the run variables are saved.
+ * the browser each time a component using it mounts, for a viewer who manages the project, and nothing for anyone
+ * else; the components that mount together share one read, and show the last answer while the next comes. `offer(name)`
+ * is the offer of `TZ` or `LANG`, null when there is none. `forget(id)` drops what was read, once the run variables are
+ * saved.
  */
 export function useCiRunVariables(projectId: MaybeRefOrGetter<number | string | null | undefined> = null) {
   const store = useState<Record<number, CiRunVariables>>('ci-run-variables', () => ({}));
@@ -20,7 +22,6 @@ export function useCiRunVariables(projectId: MaybeRefOrGetter<number | string | 
   const allowed = computed(() => id.value != null && can('project:manage', id.value));
 
   function read(project: number): Promise<void> {
-    if (store.value[project]) return Promise.resolve();
     let asked = reading.get(project);
     if (!asked) {
       asked = $fetch<CiRunVariables>(`/api/projects/${project}/ci-run-variables`)

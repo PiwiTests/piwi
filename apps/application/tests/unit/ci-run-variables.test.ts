@@ -3,8 +3,10 @@ import {
   ciLangValue,
   ciRunVariableOffers,
   ciTimeZoneValue,
+  offerMatchesSuspect,
   parseRunVariableQuery,
   runVariableQuery,
+  suspectRunVariable,
   withRunVariable,
 } from '#shared/ci-run-variables';
 
@@ -17,6 +19,12 @@ describe('CI’s time zone and locale as run variables', () => {
     expect(ciTimeZoneValue({ timeZone: null })).toBeNull();
   });
 
+  it('reads the time zone the runner ran in when its TZ names a file or no zone', () => {
+    expect(ciTimeZoneValue({ timeZone: 'UTC', tzVariable: ':/etc/localtime' })).toBe('UTC');
+    expect(ciTimeZoneValue({ timeZone: 'Europe/Paris', tzVariable: 'Not/AZone' })).toBe('Europe/Paris');
+    expect(ciTimeZoneValue({ timeZone: ':/etc/localtime' })).toBeNull();
+  });
+
   it('reads LC_ALL, then LANG, then the locale written as a LANG value', () => {
     expect(ciLangValue({ locale: 'en-US', langVariables: 'LANG=C.UTF-8 LC_ALL=de_DE.UTF-8' })).toBe('de_DE.UTF-8');
     expect(ciLangValue({ locale: 'en-US', langVariables: 'LANG=C.UTF-8 LC_TIME=fr_FR.UTF-8' })).toBe('C.UTF-8');
@@ -27,8 +35,20 @@ describe('CI’s time zone and locale as run variables', () => {
 
   it('offers TZ then LANG, with the browser setting the Playwright config takes on Windows', () => {
     expect(ciRunVariableOffers(ciRunner, [])).toEqual([
-      { name: 'TZ', value: 'UTC', current: null, browserOption: { key: 'timezoneId', value: 'UTC' } },
-      { name: 'LANG', value: 'C.UTF-8', current: null, browserOption: { key: 'locale', value: 'en-US' } },
+      {
+        name: 'TZ',
+        value: 'UTC',
+        source: 'timeZone',
+        current: null,
+        browserOption: { key: 'timezoneId', value: 'UTC' },
+      },
+      {
+        name: 'LANG',
+        value: 'C.UTF-8',
+        source: 'LANG',
+        current: null,
+        browserOption: { key: 'locale', value: 'en-US' },
+      },
     ]);
   });
 
@@ -38,6 +58,11 @@ describe('CI’s time zone and locale as run variables', () => {
       { name: 'LANG', value: 'fr_FR.UTF-8' },
     ]);
     expect(offers.map((offer) => [offer.name, offer.current])).toEqual([['LANG', 'fr_FR.UTF-8']]);
+  });
+
+  it('offers no LANG while the project’s run variables set LC_ALL, which wins over it', () => {
+    const offers = ciRunVariableOffers(ciRunner, [{ name: 'LC_ALL', value: 'fr_FR.UTF-8' }]);
+    expect(offers.map((offer) => offer.name)).toEqual(['TZ']);
   });
 
   it('offers no locale for a runner that recorded none', () => {
@@ -62,5 +87,17 @@ describe('CI’s time zone and locale as run variables', () => {
     expect(parseRunVariableQuery(query)).toEqual({ name: 'LANG', value: 'en_US.UTF-8' });
     expect(parseRunVariableQuery('=UTC')).toBeNull();
     expect(parseRunVariableQuery(['TZ=UTC'])).toBeNull();
+  });
+
+  it('offers CI’s value beside a suspect only when CI’s runner ran in the value the failures share', () => {
+    const [timeZone, lang] = ciRunVariableOffers(ciRunner, []);
+    expect(suspectRunVariable('environment:runnerTimeZone:UTC')).toEqual({ name: 'TZ', value: 'UTC' });
+    expect(suspectRunVariable('environment:runnerLocale:en-US')).toEqual({ name: 'LANG', value: 'en-US' });
+    expect(suspectRunVariable('slow-route:GET /api/cart')).toBeNull();
+    expect(offerMatchesSuspect(timeZone!, 'UTC')).toBe(true);
+    expect(offerMatchesSuspect(lang!, 'en-US')).toBe(true);
+    // The failures share Europe/Paris and the passes UTC: CI's UTC is not what the failures share.
+    expect(offerMatchesSuspect(timeZone!, 'Europe/Paris')).toBe(false);
+    expect(offerMatchesSuspect(lang!, 'fr-FR')).toBe(false);
   });
 });

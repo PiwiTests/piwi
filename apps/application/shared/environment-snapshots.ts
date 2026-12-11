@@ -130,7 +130,7 @@ function readShardIndex(value: unknown): number | null {
 /**
  * One delivered snapshot rebuilt from its listed fields only, its strings cut to `ENVIRONMENT_STRING_MAX`; null when
  * it is not a snapshot of a known kind. Nothing outside the field lists is kept, but a runner's `runVariableNames`:
- * which of `TZ` and the locale variables the project's run variables set, only those names, kept when there is one.
+ * which of `TZ` and the locale variables the run's run variables set, only those names, kept when there is one.
  */
 export function sanitizeEnvironmentSnapshot(value: unknown): WireEnvironmentSnapshot | null {
   if (!value || typeof value !== 'object') return null;
@@ -208,11 +208,11 @@ const RUNNER_FIELDS_SET_BY: Record<string, readonly string[]> = {
   langVariables: ['LANG', 'LC_ALL', 'LC_TIME'],
 };
 
-/** Said beside a runner field the project's run variables set. */
-export const SET_BY_RUN_VARIABLES = 'set by the project’s run variables';
+/** Said beside a runner field the run's run variables set. */
+export const SET_BY_RUN_VARIABLES = 'set by run variables';
 
 /**
- * Whether the project's run variables set a runner field of `snapshot`: its `runVariableNames` hold a variable that
+ * Whether the run's run variables set a runner field of `snapshot`: its `runVariableNames` hold a variable that
  * sets it. False for any other field, for another kind, and for a snapshot that does not say.
  */
 export function setByRunVariables(snapshot: WireEnvironmentSnapshot | null | undefined, key: string): boolean {
@@ -330,9 +330,9 @@ export interface SnapshotDiffEntry {
   before: string | null;
   after: string | null;
   group: 'runner' | 'browser' | 'server';
-  /** The baseline's project run variables set this runner field (`setByRunVariables`). */
+  /** The baseline's run variables set this runner field (`setByRunVariables`). */
   beforeFromRunVariables?: boolean;
-  /** This run's project run variables set this runner field. */
+  /** This run's run variables set this runner field. */
   afterFromRunVariables?: boolean;
 }
 
@@ -362,7 +362,7 @@ function combinedValue(
  * The compared fields of the runner, each browser (by project) and each server (by origin) that changed between two
  * runs. A field one run did not record is not a change, nor is an imported runner's, nor a version whose build
  * metadata alone changed (`withoutBuildMetadata`); informational fields are left out. Each entry shows the values as
- * recorded, or as compared with `shown: 'compared'`, and says on which side the project's run variables set it
+ * recorded, or as compared with `shown: 'compared'`, and says on which side the run's run variables set it
  * (`setByRunVariables`), which is never a change on its own.
  */
 export function computeSnapshotDiff(

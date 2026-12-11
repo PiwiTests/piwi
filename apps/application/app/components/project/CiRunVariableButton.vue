@@ -2,17 +2,32 @@
 /**
  * Offers CI's time zone (`TZ`) or locale (`LANG`) as one of the project's run variables, with the value the runner of
  * its latest CI run on the default branch recorded, so every run Piwi starts for the project runs in CI's. Shown only
- * to a member who manages the project, and only while the run variables do not already hold that value. It never
+ * to a member who manages the project, only while the run variables do not already hold that value, and, with
+ * `matching` (a flake suspect's time zone or locale), only when CI's runner ran in that one. It never
  * saves: the dialog says what the variable does and opens the run variables setting with it filled in, and names the
  * Playwright config's `use.timezoneId` or `use.locale` for a browser on Windows, which may not follow the variable.
  */
 import type { CiRunVariableName } from '#shared/ci-run-variables';
-import { runVariableQuery } from '#shared/ci-run-variables';
+import { offerMatchesSuspect, runVariableQuery } from '#shared/ci-run-variables';
 
-const props = defineProps<{ projectId: number | null | undefined; name: CiRunVariableName }>();
+const props = defineProps<{
+  projectId: number | null | undefined;
+  name: CiRunVariableName;
+  /** The time zone or locale CI's runner must have run in for the button to show: a suspect's value. */
+  matching?: string;
+}>();
 
 const { answer, offer: offerOf } = useCiRunVariables(() => props.projectId);
-const offer = computed(() => offerOf(props.name));
+const offer = computed(() => {
+  const found = offerOf(props.name);
+  return found && (props.matching === undefined || offerMatchesSuspect(found, props.matching)) ? found : null;
+});
+/** The runner's own variable the value comes from (`TZ=UTC`), when it set one. */
+const fromVariable = computed(() =>
+  offer.value && (offer.value.source === 'TZ' || offer.value.source === 'LC_ALL' || offer.value.source === 'LANG')
+    ? `${offer.value.source}=${offer.value.value}`
+    : null,
+);
 const open = ref(false);
 
 const isTimeZone = computed(() => props.name === 'TZ');
@@ -48,18 +63,24 @@ async function accept() {
     >
       Use CI’s {{ noun }}
     </UButton>
-    <UModal v-model:open="open" :title="`Run in CI’s ${noun}`" data-shot="ci-run-variable-dialog">
+    <UModal v-model:open="open" :title="`Run in CI’s ${noun}`">
       <template #body>
-        <div class="space-y-3 text-sm text-highlighted leading-relaxed">
+        <div class="space-y-3 text-sm text-highlighted leading-relaxed" data-shot="ci-run-variable-dialog">
           <p>
             The latest CI run on <BranchLabel :name="answer.run.branch" />,
             <NuxtLink :to="`/test-runs/${answer.run.id}`" :class="SENTENCE_LINK_CLASS"
               >run #{{ answer.run.id }}</NuxtLink
             >, ran in the {{ noun }} <code>{{ offer.browserOption.value }}</code
+            ><template v-if="fromVariable"
+              >, its runner setting <code>{{ fromVariable }}</code></template
             >. Add <code>{{ assignment }}</code> to the project’s run variables, and every run Piwi starts for it gets
             it: Run on my machine, Piwi Runner, the desktop app’s and the editors’ runs.
             <template v-if="isTimeZone">
               <code>TZ</code> reaches the test code and the web server the config starts, not only the browser.
+            </template>
+            <template v-else>
+              <code>LANG</code> sets the locale on Linux and macOS where the machine sets no <code>LC_ALL</code>, and
+              each part no <code>LC_*</code> variable sets.
             </template>
           </p>
           <p v-if="offer.current">

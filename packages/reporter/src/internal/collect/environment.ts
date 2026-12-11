@@ -135,7 +135,7 @@ function attempt<T>(read: () => T): T | null {
 /**
  * The runner snapshot: where Playwright and this reporter run. Reads a closed list of fields; no environment variable
  * is copied whole. A field that cannot be read is null. `runVariableNames` names which of `TZ` and the locale
- * variables the project's run variables set, from the names the target that started the run passed; absent for none.
+ * variables the run's run variables set, from the names the target that started the run passed; absent for none.
  */
 export function collectRunnerEnvironment(
   env: Env,

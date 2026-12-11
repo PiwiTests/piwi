@@ -144,7 +144,7 @@ export interface EnvironmentSnapshot {
   values: Record<string, string | null>;
   /** The keys whose value was inferred, not observed. */
   inferred: Set<string>;
-  /** The runner keys the project's run variables set (`setByRunVariables`); absent for none. */
+  /** The runner keys the run's run variables set (`setByRunVariables`); absent for none. */
   fromRunVariables?: Set<string>;
 }
 
@@ -159,7 +159,7 @@ export interface EnvironmentDiffEntry {
   /** The failing side's value was inferred (the browser read nothing): labeled so in the UI. */
   failingInferred?: boolean;
   baselineInferred?: boolean;
-  /** The project's run variables set the failing side's value: labeled so, never a change on its own. */
+  /** The run's run variables set the failing side's value: labeled so, never a change on its own. */
   failingFromRunVariables?: boolean;
   baselineFromRunVariables?: boolean;
 }

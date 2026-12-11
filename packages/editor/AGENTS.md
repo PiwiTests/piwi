@@ -22,7 +22,7 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
 - **The instance, the project's reporter and the desktop app may be older than the service: keep reading them.** Each
   is installed on its own, so a route or a field an older one lacks has a fallback, and the variables a test run passes
   the reporter (`PIWI_ORIGIN`, `PIWI_ORIGIN_REF`, `PIWI_PAUSE_AT`, `PIWI_RUN_CHANNEL`, `PIWI_RECORD_CHANNEL`,
-  `PIWI_COVERAGE_SERVER`, `PIWI_COVERAGE_BROWSER`) keep their names and formats. On the run channel, an intent a
+  `PIWI_COVERAGE_SERVER`, `PIWI_COVERAGE_BROWSER`, `PIWI_RUN_VARIABLE_NAMES`) keep their names and formats. On the run channel, an intent a
   worker's `run-attach` does not list in `takes` is refused. ([ARCHITECTURE.md](ARCHITECTURE.md#clients-and-versions))
 - **A change is pushed only when it differs from what the client holds.** `piwi/statusChanged`, `piwi/runStatusChanged`,
   `piwi/failuresChanged` and `piwi/coverageChanged` compare with the last answer sent or answered,

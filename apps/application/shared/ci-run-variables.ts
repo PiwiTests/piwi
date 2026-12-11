@@ -16,6 +16,11 @@ export interface CiRunVariableOffer {
   name: CiRunVariableName;
   /** The value CI's runner records. */
   value: string;
+  /**
+   * Where the value comes from: the runner's own variable (`TZ`, `LC_ALL`, `LANG`), else what it ran in (`timeZone`,
+   * `locale`, a BCP 47 locale written as a `LANG` value).
+   */
+  source: 'TZ' | 'LC_ALL' | 'LANG' | 'timeZone' | 'locale';
   /** What the project's run variables set it to now; null for nothing. */
   current: string | null;
   /** The browser's own setting for the Playwright config (`use.timezoneId`, `use.locale`), which Windows needs. */
@@ -54,9 +59,37 @@ function langOfLocale(locale: string | null | undefined): string | null {
   return `${match[1]}${match[2] ? `_${match[2]}` : ''}.UTF-8`;
 }
 
-/** CI's `TZ`: the variable the runner set, else the time zone it ran in. */
+/** Whether `value` is a time zone `Intl` knows by name (`UTC`, `Europe/Paris`), not a path such as `:/etc/localtime`. */
+function isNamedTimeZone(value: string): boolean {
+  if (value.startsWith(':') || value.includes('..')) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** A time zone a `TZ` run variable can hold by name, else null. */
+function namedTimeZone(value: string | null | undefined): string | null {
+  const usableValue = usable('TZ', value);
+  return usableValue && isNamedTimeZone(usableValue) ? usableValue : null;
+}
+
+/** CI's `TZ` and where it comes from: the variable the runner set when it names a time zone, else the one it ran in. */
+function ciTimeZone(runner: CiRunner): { value: string; source: 'TZ' | 'timeZone' } | null {
+  const variable = namedTimeZone(runner.tzVariable);
+  if (variable) return { value: variable, source: 'TZ' };
+  const timeZone = namedTimeZone(runner.timeZone);
+  return timeZone ? { value: timeZone, source: 'timeZone' } : null;
+}
+
+/**
+ * CI's `TZ`: the variable the runner set when it names a time zone (`UTC`, `Europe/Paris`), else the time zone it ran
+ * in. A `TZ` that names a file (`:/etc/localtime`) would mean each machine's own zone, so it is never offered.
+ */
 export function ciTimeZoneValue(runner: CiRunner): string | null {
-  return usable('TZ', runner.tzVariable) ?? usable('TZ', runner.timeZone);
+  return ciTimeZone(runner)?.value ?? null;
 }
 
 /**
@@ -64,35 +97,44 @@ export function ciTimeZoneValue(runner: CiRunner): string | null {
  * written as one (`en-US` gives `en_US.UTF-8`).
  */
 export function ciLangValue(runner: CiRunner): string | null {
-  return (
-    usable('LANG', langVariable(runner.langVariables, 'LC_ALL')) ??
-    usable('LANG', langVariable(runner.langVariables, 'LANG')) ??
-    usable('LANG', langOfLocale(runner.locale))
-  );
+  return ciLang(runner)?.value ?? null;
+}
+
+/** {@link ciLangValue} and where it comes from. */
+function ciLang(runner: CiRunner): { value: string; source: 'LC_ALL' | 'LANG' | 'locale' } | null {
+  const all = usable('LANG', langVariable(runner.langVariables, 'LC_ALL'));
+  if (all) return { value: all, source: 'LC_ALL' };
+  const lang = usable('LANG', langVariable(runner.langVariables, 'LANG'));
+  if (lang) return { value: lang, source: 'LANG' };
+  const locale = usable('LANG', langOfLocale(runner.locale));
+  return locale ? { value: locale, source: 'locale' } : null;
 }
 
 /**
  * The run variables CI's runner is offered as, `TZ` then `LANG`, each only when its value can be a run variable's and
- * `current`, the project's run variables, does not already set it to that value.
+ * `current`, the project's run variables, does not already set it to that value. `LANG` is not offered while they set
+ * `LC_ALL`, which wins over it.
  */
 export function ciRunVariableOffers(runner: CiRunner, current: readonly RunVariable[]): CiRunVariableOffer[] {
   const currentOf = (name: string) => current.find((variable) => variable.name === name)?.value ?? null;
   const offers: CiRunVariableOffer[] = [];
-  const timeZone = ciTimeZoneValue(runner);
-  if (timeZone && currentOf('TZ') !== timeZone) {
+  const timeZone = ciTimeZone(runner);
+  if (timeZone && currentOf('TZ') !== timeZone.value) {
     offers.push({
       name: 'TZ',
-      value: timeZone,
+      value: timeZone.value,
+      source: timeZone.source,
       current: currentOf('TZ'),
-      browserOption: { key: 'timezoneId', value: runner.timeZone?.trim() || timeZone },
+      browserOption: { key: 'timezoneId', value: namedTimeZone(runner.timeZone) ?? timeZone.value },
     });
   }
-  const lang = ciLangValue(runner);
+  const lang = ciLang(runner);
   const locale = runner.locale?.trim();
-  if (lang && locale && currentOf('LANG') !== lang) {
+  if (lang && locale && currentOf('LC_ALL') === null && currentOf('LANG') !== lang.value) {
     offers.push({
       name: 'LANG',
-      value: lang,
+      value: lang.value,
+      source: lang.source,
       current: currentOf('LANG'),
       browserOption: { key: 'locale', value: locale },
     });
@@ -117,4 +159,31 @@ export function parseRunVariableQuery(raw: unknown): RunVariable | null {
   const at = raw.indexOf('=');
   if (at <= 0) return null;
   return { name: raw.slice(0, at), value: raw.slice(at + 1) };
+}
+
+/** The flake suspect ids of a runner's time zone and locale (`environment:runnerTimeZone:UTC`), by the variable each offers. */
+const SUSPECT_PREFIXES: ReadonlyArray<[CiRunVariableName, string]> = [
+  ['TZ', 'environment:runnerTimeZone:'],
+  ['LANG', 'environment:runnerLocale:'],
+];
+
+/**
+ * The run variable a flake suspect offers CI's value of, with the value the failures share: `TZ` for a runner time zone
+ * suspect, `LANG` for a runner locale one; null for any other suspect.
+ */
+export function suspectRunVariable(suspectId: string): { name: CiRunVariableName; value: string } | null {
+  for (const [name, prefix] of SUSPECT_PREFIXES) {
+    if (suspectId.startsWith(prefix) && suspectId.length > prefix.length) {
+      return { name, value: suspectId.slice(prefix.length) };
+    }
+  }
+  return null;
+}
+
+/**
+ * Whether `offer` is CI's value of what a suspect's failures share: CI's runner ran in `value` (the time zone or locale
+ * the offer's browser setting names).
+ */
+export function offerMatchesSuspect(offer: CiRunVariableOffer, value: string): boolean {
+  return offer.browserOption.value === value;
 }

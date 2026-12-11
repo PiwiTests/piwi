@@ -11,9 +11,10 @@ import { readCiRunVariables } from '#shared/handlers/run-variables';
 import { DEMO_TESTS } from '#shared/demo/demo-refs.mjs';
 
 /**
- * The demo's story of a test that fails on CI and passes on a laptop, over a freshly generated seed: the mobile
- * project's pull-to-refresh test failed only on CI's runner in UTC and passed 25 times on the developer's laptop in
- * Paris, so its Flakiness tab lists the runner's time zone as a suspect and offers CI's `TZ` as a run variable.
+ * The demo's runs on a laptop, over a freshly generated seed: the mobile project's pull-to-refresh test failed only
+ * on CI's runner in UTC and passed 25 times on the developer's laptop in Paris, so its Flakiness tab lists the
+ * runner's time zone as a suspect and offers CI's `TZ` as a run variable; a run whose time zone an environment's run
+ * variables set says so; and a requested run in Paris offers CI's `TZ` in its Changes tab.
  */
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
@@ -55,4 +56,27 @@ test('the pull-to-refresh test’s failures share CI’s time zone and its passe
 test('the mobile project is offered CI’s time zone as a run variable', async () => {
   const answer = await readCiRunVariables(db, 4);
   expect(answer?.offers.find((offer) => offer.name === 'TZ')).toMatchObject({ value: 'UTC', current: null });
+});
+
+test('a laptop run whose time zone the run variables set names TZ in its runner snapshot', async () => {
+  const { rows } = await client.execute(
+    `SELECT r.project_id, s.snapshot FROM test_runs r JOIN test_run_environment_snapshots s ON s.run_id = r.id
+     WHERE s.kind = 'runner' AND json_extract(s.snapshot, '$.runVariableNames') IS NOT NULL`,
+  );
+  expect(rows).toHaveLength(1);
+  const runner = JSON.parse(String(rows[0]!.snapshot)) as { timeZone: string; runVariableNames: string[] };
+  expect(runner).toMatchObject({ timeZone: 'UTC', runVariableNames: ['TZ'] });
+  expect(Number(rows[0]!.project_id)).toBe(3);
+});
+
+test('the administrator’s requested run ran in another time zone than CI', async () => {
+  const { rows } = await client.execute(
+    `SELECT r.project_id, r.requester_id, s.snapshot FROM test_runs r
+     JOIN test_run_environment_snapshots s ON s.run_id = r.id AND s.kind = 'runner' WHERE r.origin = 'request'`,
+  );
+  expect(rows).toHaveLength(1);
+  expect(Number(rows[0]!.requester_id)).toBe(1);
+  expect(JSON.parse(String(rows[0]!.snapshot)).timeZone).toBe('Europe/Paris');
+  const answer = await readCiRunVariables(db, Number(rows[0]!.project_id));
+  expect(answer?.offers.find((offer) => offer.name === 'TZ')?.value).toBe('UTC');
 });

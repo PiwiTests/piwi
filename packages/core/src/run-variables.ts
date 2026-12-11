@@ -364,7 +364,7 @@ export function withRunVariables(command: string, variables: readonly RunVariabl
 /**
  * The variable a target that applies run variables sets on the Playwright process beside them: their names,
  * comma-separated, never their values. The reporter reads it to say which of the variables its runner snapshot records
- * the project set (`runnerRunVariableNames` in `./wire`).
+ * the run variables set (`runnerRunVariableNames` in `./wire`).
  */
 export const RUN_VARIABLE_NAMES_VARIABLE = 'PIWI_RUN_VARIABLE_NAMES';
 

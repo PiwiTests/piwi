@@ -4,7 +4,7 @@
  * ones grouped by where they belong, titled only when more than one group changed, each with this execution's value
  * and the other's; then, in one line, the keys that vary naturally between runs. `thisLabel` and `otherLabel` name
  * the two sides. Shared by the environment diff card (against the last pass) and the comparison with the team's CI
- * (against the closest CI pass). A runner value the project's run variables set says so beside it.
+ * (against the closest CI pass). A runner value the run's run variables set says so beside it.
  */
 import type { EnvironmentDiffEntry, EnvironmentGroup } from '#shared/environment-diff';
 import { SET_BY_RUN_VARIABLES } from '#shared/environment-snapshots';

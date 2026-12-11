@@ -58,7 +58,7 @@ again before it runs anything: a variable refused there runs nothing, rather tha
 
 A run Piwi starts with run variables also gets `PIWI_RUN_VARIABLE_NAMES`, their names separated by commas and never
 their values. The reporter records which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` it names, so the run's
-[environment](./run-environment) labels the time zone and locale they set.
+[environment](./run-environment) labels the time zone, `TZ` and locale variables they set.
 
 A re-run in CI passes arguments only: a CI action picks its tenant with its fixed inputs, per
 [deployment environment](./ci-actions#what-an-action-has).
