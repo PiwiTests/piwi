@@ -5,6 +5,7 @@ import { buildZip } from '../../server/utils/trace-zip';
 import { buildBlobReport } from '../utils/blob-report-fixture';
 import { MAX_RUN_ERRORS } from '@piwitests/core/run-errors';
 import { MAX_TEST_OUTPUT_CHARS } from '@piwitests/core/test-output';
+import type { FlatStep } from '@piwitests/core/step-analysis';
 
 /** The parser reads entries through an injected reader; on the server that is the ZIP. */
 const parse = (archive: Buffer) => parseBlobReport(openArchive(archive).readEntry);
@@ -579,7 +580,7 @@ describe("a blob report's test output and its errors outside any test", () => {
 describe('a blob report of a context that finds only visible elements', () => {
   const reported = "getByRole('button').visible().first().visible()";
   const clickOf = (parsed: Awaited<ReturnType<typeof parse>>, title: string) =>
-    parsed.cases.find((c) => c.case.title === title)!.case.steps!.find((step) => step.title === 'Click');
+    (parsed.cases.find((c) => c.case.title === title)!.case.steps as FlatStep[]).find((step) => step.title === 'Click');
 
   test("reads each call's locator as the test wrote it, as the project's use or the test's attachment says", async () => {
     const contextOptions = (locateOnlyVisible: boolean) => ({
