@@ -610,9 +610,11 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
     });
   }
 
-  test('the choice list walks none of the page for a shadow root the page adds without a modal dialog', async ({
+  test('the choice list walks none of the page for a shadow root the page adds without a modal dialog, its scan aside', async ({
     page,
   }) => {
+    // The scan for shadow roots attached late runs once a second: the clock stays short of it.
+    await page.clock.install();
     await page.setContent(`<!doctype html><script>
       // Counts the walks of the whole document.
       window.walks = 0;
@@ -633,8 +635,10 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
     });
     // A change the watch sees after them: their records are read by then.
     await page.evaluate(() => document.body.appendChild(document.createElement('p')));
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await page.clock.runFor(50);
     expect(await page.evaluate(() => (window as any).walks)).toBe(0);
+    await page.clock.runFor(1000);
+    expect(await page.evaluate(() => (window as any).walks)).toBe(1);
     expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
   });
 

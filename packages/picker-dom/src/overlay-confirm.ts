@@ -164,10 +164,10 @@ export function showPickerChoices(arg: PickerChoicesArg): void {
   };
   const mount = (...nodes: any[]) => {
     // The watch follows the document and each open shadow root once it is found: those in the page as it starts,
-    // those a later change adds, those a focus moves into, and, by a scan once a second, those attached to an element
-    // already in the page (a custom element defined late), which make no change the watch sees. A root whose host
-    // leaves the page is let go. A node taken out on its own (its overlay's cleanup) stays out, and once all are, the
-    // watch ends.
+    // those a later change adds, those a focus moves into, and, by a scan once a second while the page shows, those
+    // attached to an element already in the page (a custom element defined late), which make no change the watch sees.
+    // A root whose host leaves the page is let go. A node taken out on its own (its overlay's cleanup) stays out, and
+    // once all are, the watch ends.
     const watched = { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] };
     const roots = new Set<any>();
     const watch = new g.MutationObserver((records: any[]) => {
@@ -212,6 +212,7 @@ export function showPickerChoices(arg: PickerChoicesArg): void {
     };
     const sweep = g.setInterval(() => {
       if (!kept().length) return stop();
+      if (doc.hidden) return;
       if (adopt(openShadowRoots(doc))) move();
     }, 1000);
     const stop = () => {

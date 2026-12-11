@@ -1,9 +1,10 @@
 /**
  * The page's modal dialogs, those in its open shadow roots (a web component's) with those of the document. While a
  * surface follows them, a watch keeps the open shadow roots and the dialogs they hold: each root found as the watch
- * starts, in a subtree the page adds, on the way of a focus, or by a scan every `SWEEP_MS` (a shadow root attached to
- * an element already in the page, a custom element defined late, makes no change the watch sees). A root whose host
- * leaves the page, and a dialog that leaves it, are let go. A closed shadow root stays out of reach.
+ * starts, in a subtree the page adds, on the way of a focus, or by a scan every `SWEEP_MS` while the page shows (a
+ * shadow root attached to an element already in the page, a custom element defined late, makes no change the watch
+ * sees). A root whose host leaves the page, and a dialog that leaves it, are let go. A closed shadow root stays out of
+ * reach.
  */
 
 const WATCHED: MutationObserverInit = { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] };
@@ -76,13 +77,12 @@ function prune(): void {
   for (const dialog of shadowDialogs) if (!dialog.isConnected) shadowDialogs.delete(dialog);
 }
 
-/** Watches the open shadow roots of the page not watched yet: those attached to an element already in it. */
+/** Watches the open shadow roots not watched yet, those attached to an element already in the page, while it shows. */
 function sweepRoots(): void {
-  if (adopt(openShadowRoots(document))) notify();
+  if (!document.hidden && adopt(openShadowRoots(document))) notify();
 }
 
 function onRecords(records: MutationRecord[]): void {
-  if (records.some((record) => record.removedNodes.length)) prune();
   for (const record of records) {
     for (const node of Array.from(record.addedNodes)) {
       if (!isElement(node)) continue;
@@ -92,6 +92,7 @@ function onRecords(records: MutationRecord[]): void {
       for (const dialog of Array.from(node.querySelectorAll('dialog'))) shadowDialogs.add(dialog);
     }
   }
+  if (records.some((record) => record.removedNodes.length)) prune();
   notify();
 }
 
