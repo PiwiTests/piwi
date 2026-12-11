@@ -46,6 +46,15 @@ Windows, the Secret Service on Linux), never in a file, and holds its connection
 An app connects to one instance at a time. **Disconnect** removes the key from the keychain; the app stays listed in
 the instance's Connected apps until you revoke it there. A key the instance revoked leaves the keychain too.
 
+### On Linux, a keychain
+
+On Linux the app keeps its key through the Secret Service, which the desktop session provides: GNOME Keyring on GNOME
+and most other desktops, KWallet 5.97 or later on KDE, or KeePassXC with its Secret Service integration turned on. The
+keyring must be unlocked, which logging in usually does; a locked one asks for its password when you connect. With no
+provider running, as on a bare window manager or over SSH, **Connect** fails with "Could not keep the key" and the
+keychain's error, and the app stays disconnected: start one of them, then connect again. A key kept by one provider
+is not found by another.
+
 Each project's folder is linked on this machine, per instance, when its first request asks, or beforehand on
 **Settings → Team instance**, which lists them with **Unlink**. **Find it for me** looks where your runs came from, for the repository's clones and
 in your code folders; a picked folder without the tests gets a better one offered.

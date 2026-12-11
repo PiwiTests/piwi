@@ -60,7 +60,7 @@ projects and their dependencies, and a missing one fails with the `playwright in
 Left for later: **Install browsers**, a request from the run page's selection of
 tests, a request for one spec file (D3's `{ runId, filePath }`, which the instance takes and no page offers yet),
 **Create issue** on a requested run's progress (D17), and the target recorded on the run (D14's
-`piwiInteractive.client`); the Linux keychain is built but not yet tried on a Linux desktop. PR 4 is split in
+`piwiInteractive.client`); the Linux keychain is tried in CI against GNOME Keyring (a key kept, read back, and read by a second process and after the keyring restarted), not yet on KWallet or KeePassXC. PR 4 is split in
 three after its spike (posted on #1163): 4a, the run target outside the dashboard's server, 4b, Piwi Runner, 4c, its
 releases. PR 4a is built: the desktop app's side of a request (the host it runs, the requests it holds, the device
 flow, what the shell starts) and the window's view of it are `@piwitests/editor/run-target` and `run-target-view`;

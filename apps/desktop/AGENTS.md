@@ -223,3 +223,6 @@ cargo test --manifest-path src-tauri/Cargo.toml   # the shell's Rust unit tests
 fails when any of them is missing. So `cargo test` needs `fetch-node`, `stage` and
 `npx tauri icon ../application/public/logo.svg` to have run first; `reusable-e2e-desktop.yml` does all three before it
 runs the tests.
+The keychain tests in `run_target.rs` (`keychain_tests`) return at once unless `PIWI_SECRET_SERVICE_TEST` is set: they
+write to the real keychain. The workflow's `keychain` job runs them on Linux against GNOME Keyring and greps their
+count, so renaming one means editing it there too.

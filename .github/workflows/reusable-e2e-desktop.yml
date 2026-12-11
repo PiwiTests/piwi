@@ -118,3 +118,88 @@ jobs:
           path: apps/desktop/playwright-report
           if-no-files-found: ignore
           retention-days: 7
+
+  # The keychain the device flow's key goes in, on Linux: both apps' code against a real Secret Service, GNOME Keyring
+  # run headless in a D-Bus session and unlocked with a known password. A key kept in one session is read by another
+  # process, then by a new session once the daemon restarted. The tests skip without PIWI_SECRET_SERVICE_TEST.
+  keychain:
+    name: Linux keychain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      KEYRING_PASSWORD: piwi-keychain-test
+      TEST_INSTANCE: https://keychain-test.piwi.invalid
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          install: 'false'
+
+      - name: Install desktop deps
+        working-directory: apps/desktop
+        run: npm ci --prefer-offline --no-audit --fund=false
+
+      # Tauri's Linux prerequisites to compile the crate, and the Secret Service provider.
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            dbus \
+            gnome-keyring
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
+
+      - name: Cache cargo
+        uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: keychain
+
+      # build.rs needs the sidecar, the staged server and the icons to be there; these tests use none of them.
+      - name: Stand in for the sidecar and the server, and generate the icons
+        working-directory: apps/desktop
+        run: |
+          mkdir -p src-tauri/binaries src-tauri/resources/app-server/.output
+          cp "$(command -v node)" src-tauri/binaries/piwi-desktop-node-x86_64-unknown-linux-gnu
+          npx tauri icon ../application/public/logo.svg
+
+      # Each run must pass the number of tests it names, so a renamed test fails here rather than run nothing.
+      - name: Keep a key and read it back, in each app
+        working-directory: apps/desktop/src-tauri
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            eval "$(printf %s "$KEYRING_PASSWORD" | gnome-keyring-daemon --unlock --components=secrets)"
+            export PIWI_SECRET_SERVICE_TEST=1 PIWI_SECRET_SERVICE_LEAVE=1
+            for features in "" runner; do
+              said=$(cargo test --lib --features "$features" keychain_tests)
+              echo "$said"
+              grep -q "test result: ok. 2 passed" <<< "$said"
+            done
+          '
+
+      - name: Read each key after the keyring restarted
+        working-directory: apps/desktop/src-tauri
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            eval "$(printf %s "$KEYRING_PASSWORD" | gnome-keyring-daemon --unlock --components=secrets)"
+            export PIWI_KEYCHAIN_READ_INSTANCE="$TEST_INSTANCE"
+            for app in desktop runner; do
+              features=$([ "$app" = runner ] && echo runner || true)
+              said=$(PIWI_KEYCHAIN_READ_KEY="pd_${app}_keychain_test" \
+                cargo test --lib --features "$features" -- --exact run_target::keychain_tests::reads_the_key_kept_before)
+              echo "$said"
+              grep -q "test result: ok. 1 passed" <<< "$said"
+            done
+          '

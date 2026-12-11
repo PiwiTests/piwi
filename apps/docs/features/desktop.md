@@ -34,6 +34,9 @@ What each installer needs:
 | **macOS** 13.5+ (Apple silicon) | `.dmg` |
 | **Linux** (x86-64) | `.AppImage`, `.deb` or `.rpm`, each needing a system WebKitGTK (`webkit2gtk-4.1`) |
 
+On Linux, connecting to a [team instance](./run-on-my-machine#connect-the-desktop-app) also needs a keychain: a
+Secret Service provider such as GNOME Keyring, KWallet 5.97+ or KeePassXC ([what happens without one](./run-on-my-machine#on-linux-a-keychain)).
+
 The installers, [Piwi Runner](./piwi-runner)'s too, are **unsigned**: on macOS, open the app
 once, then **Open Anyway** in **Privacy & Security**; on Windows, **More info** then **Run anyway** in SmartScreen.
 

@@ -52,7 +52,8 @@ Each app keeps its own settings, linked folders and keychain entry, so uninstall
 
 Until it is connected, its window opens on the instance's address, with the three steps from a test there to its run
 here. It connects the way the desktop app does: enter the instance's address and click **Connect**, then allow **Piwi
-Runner** on the instance's page with the code the window shows. Its key stays in the operating system's keychain.
+Runner** on the instance's page with the code the window shows. Its key stays in the operating system's keychain
+([on Linux, a Secret Service provider](./run-on-my-machine#on-linux-a-keychain)).
 Each project's folder is linked on the first request for it. The rest, from the confirmation to **Stop**, is described
 in [Run on my machine](./run-on-my-machine#in-the-app).
 
