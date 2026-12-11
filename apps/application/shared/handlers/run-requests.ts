@@ -35,7 +35,8 @@ import type { DrizzleDB } from './db';
 export type RunRequestSourceInput =
   | { executionId: number }
   | { runId: number; tests: 'failed' | 'all' }
-  | { runId: number; filePath: string };
+  | { runId: number; filePath: string }
+  | { runId: number; executionIds: number[] };
 
 export type ResolvedRequestTests =
   | {
@@ -51,8 +52,8 @@ export type ResolvedRequestTests =
 
 /**
  * The tests a request runs, read from the stored executions, never from the browser: an execution, the failed or
- * all tests of a run (final attempts only, one per test and Playwright project), or the tests of one spec file of a
- * run. A test the parser refuses, or one stored without a line (which would select its whole file), is left out and
+ * all tests of a run (final attempts only, one per test and Playwright project), the tests of one spec file of a
+ * run, or executions of a run picked on its page (an id of another run's names nothing). A test the parser refuses, or one stored without a line (which would select its whole file), is left out and
  * counted. Also answers what the request came from (the run, and its branch and commit when they pass the parser) and
  * the Playwright projects the tests ran in, which bound the request's `project` option.
  */
@@ -74,6 +75,7 @@ export async function resolveRequestTests(db: DrizzleDB, input: RunRequestSource
     runId = input.runId;
     conditions.push(eq(testRunsCases.testRunId, runId));
     if ('filePath' in input) conditions.push(eq(testCases.filePath, input.filePath));
+    else if ('executionIds' in input) conditions.push(inArray(testRunsCases.id, input.executionIds));
     else if (input.tests === 'failed') conditions.push(inArray(testRunsCases.status, [...FAILED_STATUS_KEYS]));
   }
 
@@ -352,6 +354,7 @@ export const runRequestBodySchema = z.object({
     z.object({ executionId: id }).strict(),
     z.object({ runId: id, tests: z.enum(['failed', 'all']) }).strict(),
     z.object({ runId: id, filePath: z.string().min(1).max(500) }).strict(),
+    z.object({ runId: id, executionIds: z.array(id).min(1).max(RUN_REQUEST_LIMITS.tests.max) }).strict(),
   ]),
   options: z.unknown().optional(),
   targetId: id.optional(),

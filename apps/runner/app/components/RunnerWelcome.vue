@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
  * The window while it is not connected: Piwi Runner's mark and what it does, the instance's address to connect to (or
- * the code to allow it there, while the sign-in waits), and the three steps from a test on the instance to its run
- * here.
+ * the code to allow it there, while the sign-in waits), the three steps from a test on the instance to its run
+ * here, and **Start on login** (`useRunnerBackgroundSettings`), since a Runner that is not running looks offline to the
+ * instance.
  */
 const words = useRunUiWords();
 const { t } = useRunnerWords();
+const { settings, saving, setStartOnLogin } = useRunnerBackgroundSettings();
 
 const steps = computed(() => [
   t('runner_stepConnect'),
@@ -43,5 +45,14 @@ const steps = computed(() => [
         </li>
       </ol>
     </div>
+    <UCard v-if="settings" :ui="{ body: 'p-4 sm:p-5' }" data-testid="runner-welcome-login">
+      <USwitch
+        :model-value="settings.start_on_login"
+        :disabled="saving"
+        :label="t('runner_startOnLogin')"
+        :description="t('runner_startOnLoginSetupHint')"
+        @update:model-value="setStartOnLogin($event === true)"
+      />
+    </UCard>
   </section>
 </template>

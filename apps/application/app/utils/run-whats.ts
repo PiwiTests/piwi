@@ -1,7 +1,7 @@
 /**
- * The Whats the failure pages and a test's page offer the run dialog (`RunWhat`): one test, a cluster's tests and a
- * Flake Lab experiment. A request to one of the person's apps names one test or a run's tests, so the apps are
- * offered a cluster's tests and an experiment disabled, with the reason.
+ * The Whats the failure pages and a test's page offer the run dialog (`RunWhat`): one test, its spec file, a cluster's
+ * tests and a Flake Lab experiment. A request to one of the person's apps names one test, a spec file or a run's tests,
+ * so the apps are offered a cluster's tests and an experiment disabled, with the reason.
  */
 import type { CiDispatchSourceInput } from '#shared/ci-dispatch-request';
 import type { FlakeLabKind } from '#shared/ci-dispatches';
@@ -16,6 +16,19 @@ export function executionTestWhat(executionId: number, title: string): RunWhat {
     tests: title ? [title] : undefined,
     app: { source: { executionId } },
     ci: { source: { executionId, scope: 'test' } },
+  };
+}
+
+/**
+ * One spec file of a run, every test of it the run holds: a request to an app names the file and the instance resolves
+ * its tests (at most 200, or it refuses the request); CI does not run one file.
+ */
+export function specFileWhat(runId: number, filePath: string): RunWhat {
+  return {
+    key: 'file',
+    label: `Its spec file, ${filePath.split('/').pop()}`,
+    app: { source: { runId, filePath } },
+    ci: null,
   };
 }
 

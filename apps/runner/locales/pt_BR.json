@@ -56,6 +56,18 @@
   "runner_startOnLoginHint": {
     "message": "Inicia o Piwi Runner na área de notificação quando você faz login no computador."
   },
+  "runner_startOnLoginSetupHint": {
+    "message": "Inicia o Piwi Runner na área de notificação quando você faz login no computador. Um Runner que não está em execução parece offline para a instância, e os pedidos dele esperam."
+  },
+  "runner_runPageHint": {
+    "message": "Só você vê esta execução em $host$: abra-a lá para acompanhá-la no painel. Para mostrá-la a um colega, crie um link de compartilhamento na página de um dos testes dela.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runner_saveFailed": {
     "message": "Não foi possível salvar a configuração"
   },

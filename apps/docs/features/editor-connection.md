@@ -79,7 +79,7 @@ The browser sign-in opens the instance's page with a code: check that the editor
 **Allow**. While it waits, the editor keeps the code and the page's link at hand, with **Copy code**, **Copy link**
 and **Open browser again**, for a browser that opened elsewhere. The editor receives an [API key](/operate/api-keys)
 created for you and named after it, such as "Piwi in WebStorm on macOS", which you revoke under **Settings →
-Account → [Connected apps](/features/run-on-my-machine#connected-apps)**.
+Account → [Connected apps](/features/connected-apps)**.
 
 When the environment or a `.env` names another instance, Connect saves your choice and says which source comes first.
 In a JetBrains IDE, an instance on your machine is reached at `localhost`, `127.0.0.1` or `[::1]`, whichever it

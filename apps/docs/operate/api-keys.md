@@ -58,7 +58,7 @@ dedicated CI account.
 
 Connecting the [browser extension](/features/extension-connection), an editor or the desktop app creates a key too,
 once you click **Allow** on the page it opens: it is named after the app ("Piwi Picker in Chrome on Windows") and
-listed under **Settings → Account → [Connected apps](/features/run-on-my-machine#connected-apps)**, not with these
+listed under **Settings → Account → [Connected apps](/features/connected-apps)**, not with these
 keys.
 
 <figure>

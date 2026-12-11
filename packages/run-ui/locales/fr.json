@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "En attente de votre autorisation sur $host$. Cette fenêtre continue d’elle-même une fois que c’est fait.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Rouvrir la page"
   },
@@ -981,6 +990,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Ouvrir l’exécution #$id$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Créer un ticket"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Créer un ticket sur l’exécution #$id$ dans son instance",
     "placeholders": {
       "id": {
         "content": "$1",

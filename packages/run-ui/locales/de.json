@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Wartet, bis Sie es auf $host$ zulassen. Danach geht dieses Fenster von selbst weiter.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Seite erneut öffnen"
   },
@@ -981,6 +990,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Lauf #$id$ öffnen",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Ticket anlegen"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Ein Ticket zu Lauf #$id$ auf seiner Instanz anlegen",
     "placeholders": {
       "id": {
         "content": "$1",

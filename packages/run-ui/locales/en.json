@@ -55,6 +55,16 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Waiting for you to allow it on $host$. This window goes on by itself once you have.",
+    "description": "Under the code while signing in, beside a spinner: what to do next, and that the app needs nothing more here. $host$ is the instance's host name.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Open the page again",
     "description": "Button: opens the instance's sign-in page in the browser again."
@@ -1146,6 +1156,20 @@
   "runui_pageOpenRun": {
     "message": "Open run #$id$",
     "description": "Name screen readers give the Open link beside a run's number: opens the run's page. $id$ is the run's number on the instance it reports to.",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Create issue",
+    "description": "Link beside a run's number and Open, for a run on a team instance: opens the run's page in the browser with its Create issue form open. As the dashboard's own button reads; a few words."
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Create an issue about run #$id$ on its instance",
+    "description": "Name screen readers give the Create issue link beside a run's number. $id$ is the run's number on the instance it reports to.",
     "placeholders": {
       "id": {
         "content": "$1",

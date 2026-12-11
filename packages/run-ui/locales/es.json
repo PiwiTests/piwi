@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Esperando a que lo autorices en $host$. Esta ventana sigue sola en cuanto lo hagas.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Volver a abrir la página"
   },
@@ -981,6 +990,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Abrir la ejecución #$id$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Crear incidencia"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Crear una incidencia sobre la ejecución #$id$ en su instancia",
     "placeholders": {
       "id": {
         "content": "$1",

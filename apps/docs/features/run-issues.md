@@ -15,6 +15,9 @@ and [project binding](./issue-tracking#the-project-binding) as an issue about a 
 ## Where it is
 
 - **On a run's page**, the header's **Create issue** files an issue about the whole run.
+- **On a requested run's progress**, in [Piwi Runner](./piwi-runner) or the desktop app's Local runs, **Create issue**
+  beside **Run #78 · Open** opens that run's page in the browser with the modal open. A run of
+  [Run on my machine](./run-on-my-machine) is yours alone, so its issue is filed by you, from its page.
 - **On an execution with no failure cluster** (a passed or skipped test, or a failure not grouped), the **More
   actions** menu's **Create issue** files one about that test. An execution with a cluster files on its cluster, as
   [Issue tracking](./issue-tracking#what-it-does-exactly) describes.

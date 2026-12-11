@@ -28,9 +28,9 @@ vi.stubGlobal('apiError', apiError);
 
 const { generateApiKey } = await import('../../server/utils/auth');
 const { claimRequest, requireRunTarget } = await import('../../server/utils/run-requests');
+const { RUN_TARGET_ONLINE_MS } = await import('#shared/run-target-presence');
 const {
   MAX_STREAMS_PER_TARGET,
-  RUN_TARGET_ONLINE_MS,
   RUN_TARGET_RECHECK_MS,
   isRunTargetOnline,
   publishRunRequest,

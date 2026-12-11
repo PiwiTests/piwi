@@ -26,6 +26,22 @@ describe('where a run started, as its header says it', () => {
     expect(runStartedFrom({ piwiOrigin: { kind: 'bisect' } })).toBe('a bisect');
   });
 
+  it('names the app that ran a requested run, from a closed list only', () => {
+    const request = { kind: 'request', ref: 'a'.repeat(32) };
+    expect(runStartedFrom({ piwiOrigin: request, piwiInteractive: { client: 'runner', ref: 'desktop-4' } })).toBe(
+      'a run request, in Piwi Runner on your machine',
+    );
+    expect(runStartedFrom({ piwiOrigin: request, piwiInteractive: { client: 'desktop', ref: 'desktop-4' } })).toBe(
+      'a run request, in the desktop app on your machine',
+    );
+    for (const client of ['Piwi Runner', 'evil<b>', null]) {
+      expect(runStartedFrom({ piwiOrigin: request, piwiInteractive: { client, ref: 'desktop-4' } })).toBe(
+        'a run request, on your machine',
+      );
+    }
+    expect(runStartedFrom({ piwiOrigin: request })).toBe('a run request, on your machine');
+  });
+
   it('says nothing of an origin it does not know', () => {
     expect(runStartedFrom({ piwiOrigin: { kind: 'teleport' } })).toBeNull();
   });

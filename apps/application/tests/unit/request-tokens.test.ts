@@ -35,7 +35,7 @@ const { REQUEST_TOKEN_LIFETIME_MS, checkRequestToken, grantedProject, spendReque
   await import('../../server/utils/request-tokens');
 const { sanitizeMetadata } = await import('../../server/utils/sanitize');
 const { resolveRunProjectId, resolveTestRunCaseProjectId } = await import('../../server/utils/project-access');
-const { carryRequestOrigin, isLabRun, isVisibleRun, runLauncherRef, runOrigin, withRequestOrigin } =
+const { carryRequestOrigin, isLabRun, isVisibleRun, requestedRunClient, runLauncherRef, runOrigin, withRequestOrigin } =
   await import('#shared/run-eligibility');
 const { getProjectLatestRun } = await import('#shared/handlers/test-runs');
 const { getTestCase } = await import('#shared/handlers/test-cases');
@@ -325,6 +325,30 @@ describe('the request origin', () => {
     expect(runLauncherRef(stamped)).toBe(request);
     const next = sanitizeMetadata({ piwiRunRef: 'local-4242-1762400000999' });
     expect(runLauncherRef(carryRequestOrigin(next, stamped))).toBe(request);
+  });
+
+  test('names the app the instance gave the request to, never the one the reporter names', () => {
+    const request = 'a'.repeat(32);
+    const reported = { piwiInteractive: { client: 'VS Code', ref: 'desktop-7' } };
+    const stamped = withRequestOrigin(reported, request, 'runner');
+    expect(stamped.piwiInteractive).toEqual({ client: 'runner', ref: 'desktop-7' });
+    expect(requestedRunClient(stamped)).toBe('runner');
+    // A reporter that named no hub: the run is still named by its app, under the request's id.
+    expect(withRequestOrigin(null, request, 'desktop').piwiInteractive).toEqual({ client: 'desktop', ref: request });
+    // Without the app, the reporter's client is dropped.
+    expect(withRequestOrigin(reported, request).piwiInteractive).toEqual({ client: null, ref: 'desktop-7' });
+    // The reporter's later metadata keeps the app.
+    const next = sanitizeMetadata({ piwiInteractive: { client: 'desktop', ref: 'desktop-7' }, ci: false });
+    expect(requestedRunClient(carryRequestOrigin(next, stamped))).toBe('runner');
+    // Only a requested run names one, and only from the list.
+    expect(requestedRunClient({ piwiInteractive: { client: 'runner', ref: 'desktop-7' } })).toBeNull();
+    expect(requestedRunClient(withRequestOrigin(null, request, 'phone' as never))).toBeNull();
+  });
+
+  test('is stamped with the kind of the app that claimed the request', async () => {
+    const { token } = await ranRequest();
+    const grant = await checkRequestToken(bearer(token), {});
+    expect(grant?.client).toBe('desktop');
   });
 
   test('wins over the lab stamps a reporter writes', () => {
