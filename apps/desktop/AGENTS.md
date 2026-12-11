@@ -159,6 +159,10 @@ shell and are feature-equivalent.
   the pinned `wix.upgradeCode`, the `.exe`'s `PIWI_REMOVE_FORMER_INSTALL` hook, the packages' `piwi-dashboard`
   relations, and the start-on-login move (`login_item.rs`, whose test holds the three to `FORMER_PRODUCT_NAME`). Never
   change `upgradeCode`; `runner.conf.json` drops all of these (`apps/runner/tests/bundle-config.test.ts`).
+- **Piwi Desktop and Piwi Runner are never installed side by side.** Each `.exe` refuses while the other app is
+  installed (`windows/refuse-beside.nsh`, first in each hooks file's `NSIS_HOOK_PREINSTALL`), and each `.deb` and
+  `.rpm` conflicts with the other's package; the `.msi` and the `.dmg` do not check
+  (`apps/runner/tests/bundle-config.test.ts`).
 - **The installer art is rendered, never edited by hand**: `npm run installer-art` (`scripts/installer-art.mjs`) draws
   `src-tauri/windows/*.bmp` from the logos in `apps/application/public/`, as BMPs at the sizes the NSIS and WiX pages
   show them.

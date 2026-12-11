@@ -1,6 +1,6 @@
 ---
 title: Piwi Runner
-description: "Piwi Runner takes Run on my machine requests from a team instance without the dashboard: where to get it, how it installs beside the desktop app, and how it stays in the tray."
+description: "Piwi Runner takes Run on my machine requests from a team instance without the dashboard: where to get it, why it installs instead of the desktop app, never beside it, and how it stays in the tray."
 lang: en-US
 ---
 
@@ -37,9 +37,16 @@ You need one of the two, not both. The desktop app takes the same requests, with
 and adds the dashboard on your machine; a requested run can be paused, stepped and watched from either window.
 Piwi Runner is for a machine that only runs what the instance asks.
 
-Installed together, they live side by side, and neither installer replaces the other: each has its own name, install
-folder, Linux package, settings, linked folders and keychain entry. Connected to the same instance, both are listed in
-**Connected apps**, and a request goes to the one you pick on the page.
+So the installers keep them apart, where the format can check:
+
+- **Windows `.exe`**: Piwi Runner's refuses to install while Piwi Desktop is installed (by its `.exe` or its `.msi`),
+  and the desktop app's refuses while Piwi Runner is; each says which app to uninstall first. An update of an app
+  installed before this check goes on.
+- **Linux `.deb` and `.rpm`**: each package conflicts with the other app's (`piwi-desktop`, `piwi-runner`), so `dpkg`
+  or `rpm` refuses, and `apt` or `dnf` offers to remove the other.
+- **Windows `.msi` and macOS `.dmg`**: no check. Uninstall the other app first, or drag it out of **Applications**.
+
+Each app keeps its own settings, linked folders and keychain entry, so uninstalling one leaves the other's alone.
 
 ## Connect it
 

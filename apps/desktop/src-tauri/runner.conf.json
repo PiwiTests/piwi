@@ -21,8 +21,8 @@
   "bundle": {
     "fileAssociations": null,
     "linux": {
-      "deb": { "conflicts": null, "replaces": null },
-      "rpm": { "conflicts": null, "obsoletes": null }
+      "deb": { "conflicts": ["piwi-desktop"], "replaces": null },
+      "rpm": { "conflicts": ["piwi-desktop"], "obsoletes": null }
     },
     "windows": {
       "wix": {

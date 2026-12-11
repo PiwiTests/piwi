@@ -37,6 +37,11 @@ What each installer needs:
 The installers, [Piwi Runner](./piwi-runner)'s too, are **unsigned**: on macOS, open the app
 once, then **Open Anyway** in **Privacy & Security**; on Windows, **More info** then **Run anyway** in SmartScreen.
 
+Install the desktop app or [Piwi Runner](./piwi-runner#piwi-runner-or-the-desktop-app), not both: the desktop app
+also takes the runs a team instance asks for. The `.exe` refuses to install while Piwi Runner is installed and says
+so; the `.deb` and the `.rpm` conflict with Piwi Runner's package, so your package manager refuses, or offers to
+remove it. The `.msi` and the `.dmg` do not check: uninstall Piwi Runner first.
+
 Its data, and how to back it up: [the desktop app's data](/operate/backup-restore#the-desktop-app).
 
 The tray menu, in the editors' order: **Show the stopped test** if one waits, **Open Piwi Desktop**, **Stop** per

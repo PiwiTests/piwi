@@ -348,6 +348,25 @@ installer fails with "Error opening file for writing". Builds up to 0.37 lacked
 that hook, so the NSIS installer also stops a sidecar still running from its
 install folder (`src-tauri/windows/installer-hooks.nsh`) before copying files.
 
+### Piwi Desktop or Piwi Runner, never both
+
+Both apps take the runs a team instance asks for, so a machine has one or the
+other. Each installer that can check refuses while the other app is installed:
+
+- **`.exe`**: `PIWI_REFUSE_BESIDE` (`src-tauri/windows/refuse-beside.nsh`),
+  first in each app's `NSIS_HOOK_PREINSTALL`, looks for the other app's per-user
+  uninstall key (HKCU, named after its product) and for an uninstall key under
+  HKLM whose `DisplayName` is the other product and `Publisher` ours (its `.msi`),
+  then shows a message naming the app to uninstall and aborts, removing the
+  install folder if it is still empty. An `/UPDATE` run is never refused, so an
+  install made beside the other before the check keeps updating.
+- **`.deb` / `.rpm`**: `piwi-desktop` and `piwi-runner` each list the other in
+  `Conflicts` (`bundle.linux.*.conflicts`), with no `Replaces` or `Obsoletes`:
+  `dpkg` and `rpm` refuse, `apt` and `dnf` offer to remove the other package.
+- **`.msi`**: not checked; the docs ask for the other app to be uninstalled
+  first.
+- **`.dmg` / AppImage**: no installer step.
+
 ### From Piwi Dashboard to Piwi Desktop
 
 Releases up to 0.68 were installed as **Piwi Dashboard** (`productName`). The

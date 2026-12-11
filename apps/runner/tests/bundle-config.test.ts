@@ -48,12 +48,38 @@ describe("Piwi Runner's merged bundle config", () => {
     expect(desktop.bundle.windows.wix.upgradeCode).toBeTruthy();
     expect(runner.bundle.windows.wix).not.toHaveProperty('upgradeCode');
     expect(desktop.bundle.linux.deb.replaces).toEqual(['piwi-dashboard']);
-    for (const [format, keys] of [
-      ['deb', ['conflicts', 'replaces']],
-      ['rpm', ['conflicts', 'obsoletes']],
+    expect(desktop.bundle.linux.rpm.obsoletes).toEqual(['piwi-dashboard']);
+    expect(runner.bundle.linux.deb).not.toHaveProperty('replaces');
+    expect(runner.bundle.linux.rpm).not.toHaveProperty('obsoletes');
+    for (const format of ['deb', 'rpm'] as const) {
+      expect(runner.bundle.linux[format].conflicts).not.toContain('piwi-dashboard');
+    }
+  });
+
+  test('each package conflicts with the other app’s, named as Tauri names a package: the product, kebab-cased', () => {
+    const packageName = (product: string) => product.toLowerCase().replaceAll(' ', '-');
+    for (const format of ['deb', 'rpm'] as const) {
+      expect(desktop.bundle.linux[format].conflicts).toEqual(['piwi-dashboard', packageName(runner.productName)]);
+      expect(runner.bundle.linux[format].conflicts).toEqual([packageName(desktop.productName)]);
+    }
+  });
+
+  test('each .exe installer refuses to install while the other app is installed, naming it', () => {
+    const hooks = (config: Record<string, any>) =>
+      fs.readFileSync(path.join(shell, config.bundle.windows.nsis.installerHooks), 'utf8');
+    const preinstall = (config: Record<string, any>) =>
+      /!macro NSIS_HOOK_PREINSTALL\n([\s\S]*?)!macroend/.exec(hooks(config))?.[1] ?? '';
+    for (const [own, other] of [
+      [desktop, runner],
+      [runner, desktop],
     ] as const) {
-      expect(desktop.bundle.linux[format]).toMatchObject(Object.fromEntries(keys.map((k) => [k, ['piwi-dashboard']])));
-      for (const key of keys) expect(runner.bundle.linux?.[format] ?? {}).not.toHaveProperty(key);
+      expect(hooks(own)).toContain('!include "${__FILEDIR__}\\refuse-beside.nsh"');
+      // The check comes first, before the template copies a file.
+      expect(preinstall(own).trim().split('\n')[0]).toMatch(
+        new RegExp(
+          `^!insertmacro PIWI_REFUSE_BESIDE "${other.productName}" "${other.productName} is installed on this computer[^"]*${own.productName}[^"]*"$`,
+        ),
+      );
     }
   });
 
