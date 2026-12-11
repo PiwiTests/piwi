@@ -460,6 +460,11 @@ describe('every host of the run-target routes', () => {
     expect(asked!.runnable).toBe(true);
 
     expect((await host.call('POST', `/requests/${REQUEST_ID}/launch`, SHELL)).status).toBe(404);
+    // A test request's answer, to a run request held, names the decisions a run request takes.
+    expect(await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, { decision: 'works' })).toMatchObject({
+      status: 400,
+      body: { message: 'The decision is run or not-now' },
+    });
     const answered = await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, {
       decision: 'run',
       command: asked!.command,

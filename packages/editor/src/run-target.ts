@@ -1102,6 +1102,11 @@ export function isHeldTestRequest(id: string): boolean {
   return state.tests.has(id);
 }
 
+/** Whether this app holds the run request `id`, asking the person about it or with its run. */
+export function isHeldRunRequest(id: string): boolean {
+  return state.held.has(id);
+}
+
 /**
  * What the shell starts for a request after **Run**: the instance and the request token, once, the project, the
  * folder **Run** approved, the arguments after `playwright test` it approved, the run variables its command started

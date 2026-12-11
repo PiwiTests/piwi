@@ -13,6 +13,7 @@ import {
   connectRunTarget,
   disconnectRunTarget,
   instanceUrlOf,
+  isHeldRunRequest,
   isHeldTestRequest,
   isRequestId,
   keyToKeep,
@@ -207,7 +208,8 @@ export const RUN_TARGET_ROUTES = {
     shellOnly: false,
     handle: async (request) => {
       const { decision, command, environment } = bodyOf(request);
-      if (decision === 'works' || isHeldTestRequest(request.id!)) {
+      const id = request.id!;
+      if (isHeldTestRequest(id) || (decision === 'works' && !isHeldRunRequest(id))) {
         if (decision !== 'works' && decision !== 'not-now') return refused(400, 'The decision is works or not-now');
         const answered = await answerTestRequest(request.id!, decision);
         return answered.ok ? ok({ launch: false }) : refused(answered.statusCode, answered.message);
