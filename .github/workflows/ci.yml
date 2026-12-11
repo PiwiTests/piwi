@@ -582,6 +582,11 @@ jobs:
       - name: Install the oldest Playwright the reporter supports
         run: node scripts/playwright-floor.mjs --install
 
+      # The reporter's source compiles against the oldest Playwright's types too: a user builds it on any version.
+      - name: Typecheck the reporter on it
+        working-directory: packages/reporter
+        run: npx tsc --noEmit -p tsconfig.json
+
       - name: Install its Chromium
         run: npx playwright install chromium --with-deps
 
