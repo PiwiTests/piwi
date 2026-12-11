@@ -63,6 +63,9 @@ export function failureOverlayArmed(env: NodeJS.ProcessEnv): boolean {
   return env[PIWI_ENV_KEYS.inspectOnFailure] === 'true' || env[PIWI_ENV_KEYS.pickLocatorOnFailure] === 'true';
 }
 
+/** The name every file of `PIWI_TEST_RETRIES` starts with, in the private temporary folder. */
+export const TEST_RETRIES_PREFIX = 'piwi-test-retries-';
+
 /** A retry rule of a test as the reporter writes it for the workers: its count, and its condition's pattern. */
 export interface WrittenRetryRule {
   count: number;

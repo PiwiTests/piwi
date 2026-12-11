@@ -25,7 +25,8 @@ responsibilities.
      Playwright's debugger or UI mode, nor with `PIWI_EDITOR=off`), with an editor's `PIWI_RECORD_CHANNEL`, and
      `PIWI_EDITOR_SEND` (the app's, or the pairing an editor's file names), unless the run names its own
      (`tests/terminal-run.spec.ts`); and outside CI `PIWI_STOP_NOTES` (`internal/support/stop-notes.ts`,
-     `tests/stop-text.spec.ts`);
+     `tests/stop-text.spec.ts`), and with a failure-time overlay armed `PIWI_TEST_RETRIES`, each test's retry rules,
+     removed in `onEnd` (`internal/capture/inspect-on-failure.ts`, `tests/inspect-on-failure.spec.ts`);
    - the one read of each worker's first page per project, on `about:blank` before the test navigates, through
      `internalCall`, attached as `piwi-environment` (`internal/capture/browser-environment.ts`), and the two
      `GET /__piwi/environment` requests to each instrumented origin, as a test first reaches it and as the last test ends

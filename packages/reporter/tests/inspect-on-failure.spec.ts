@@ -12,7 +12,8 @@ import {
   type InspectionGate,
 } from '../src/internal/capture/inspect-on-failure.js';
 import { resolveOptions, applyOptionsToEnv, PIWI_ENV_KEYS, PIWI_TEST_RETRIES_ENV } from '../src/internal/config/env.js';
-import { withoutCi } from './_helpers.js';
+import { fakeConfig, fakeSuite, withoutCi } from './_helpers.js';
+import { PiwiDashboardReporter } from '../src/public/reporter.js';
 
 /** A gate that passes every check — each test flips exactly one field. */
 function openGate(overrides: Partial<InspectionGate> = {}): InspectionGate {
@@ -231,6 +232,37 @@ describe('inspectOnFailure option plumbing', () => {
     } finally {
       if (saved === undefined) delete process.env.PIWI_INSPECT_ON_FAIL;
       else process.env.PIWI_INSPECT_ON_FAIL = saved;
+    }
+  });
+});
+
+describe("the reporter's handoff of each test's retry rules to the workers", () => {
+  it('writes them in onBegin while a failure-time overlay is armed, and removes them in onEnd', async () => {
+    const saved = { ...process.env };
+    withoutCi(process.env);
+    process.env.PIWI_INSPECT_ON_FAIL = 'true';
+    delete process.env.PIWI_DASHBOARD_URL;
+    delete process.env[PIWI_TEST_RETRIES_ENV];
+    try {
+      const tests = [{ id: 'configured', retries: 2, _retries: [{ count: 2 }] }];
+      const reporter = new PiwiDashboardReporter({ captureResources: false });
+      reporter.onBegin(fakeConfig(), { ...fakeSuite(), allTests: () => tests });
+      const file = process.env[PIWI_TEST_RETRIES_ENV];
+      expect(file).toBeTruthy();
+      expect(JSON.parse(fs.readFileSync(file!, 'utf8'))).toEqual({ configured: [{ count: 2 }] });
+      await reporter.onEnd({ status: 'passed' } as never);
+      expect(fs.existsSync(file!)).toBe(false);
+      expect(process.env[PIWI_TEST_RETRIES_ENV]).toBeUndefined();
+
+      delete process.env.PIWI_INSPECT_ON_FAIL;
+      new PiwiDashboardReporter({ captureResources: false }).onBegin(fakeConfig(), {
+        ...fakeSuite(),
+        allTests: () => tests,
+      });
+      expect(process.env[PIWI_TEST_RETRIES_ENV]).toBeUndefined();
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
     }
   });
 });
