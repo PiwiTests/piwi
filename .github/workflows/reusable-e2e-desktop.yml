@@ -183,7 +183,7 @@ jobs:
             eval "$(printf %s "$KEYRING_PASSWORD" | gnome-keyring-daemon --unlock --components=secrets)"
             export PIWI_SECRET_SERVICE_TEST=1 PIWI_SECRET_SERVICE_LEAVE=1
             for features in "" runner; do
-              said=$(cargo test --lib --features "$features" keychain_tests)
+              said=$(cargo test --lib --features "$features" keychain_tests) || { echo "$said"; exit 1; }
               echo "$said"
               grep -q "test result: ok. 2 passed" <<< "$said"
             done
@@ -198,7 +198,8 @@ jobs:
             for app in desktop runner; do
               features=$([ "$app" = runner ] && echo runner || true)
               said=$(PIWI_KEYCHAIN_READ_KEY="pd_${app}_keychain_test" \
-                cargo test --lib --features "$features" -- --exact run_target::keychain_tests::reads_the_key_kept_before)
+                cargo test --lib --features "$features" -- --exact run_target::keychain_tests::reads_the_key_kept_before) \
+                || { echo "$said"; exit 1; }
               echo "$said"
               grep -q "test result: ok. 1 passed" <<< "$said"
             done
