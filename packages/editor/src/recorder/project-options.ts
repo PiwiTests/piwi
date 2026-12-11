@@ -199,7 +199,14 @@ export function listWithReporter(
   configFile: string,
   reporter: string,
   args: string[],
-  options: { timeoutMs: number; doing: string; env?: Record<string, string>; maxOutput?: number },
+  options: {
+    timeoutMs: number;
+    doing: string;
+    env?: Record<string, string>;
+    /** The environment `env` is laid over: this process's when not given. */
+    baseEnv?: NodeJS.ProcessEnv;
+    maxOutput?: number;
+  },
 ): Promise<ListOutput> {
   const cwd = path.dirname(configFile);
   const cli = resolvePlaywrightCli(cwd);
@@ -219,7 +226,7 @@ export function listWithReporter(
       [cli, 'test', '--list', '--pass-with-no-tests', `--reporter=${reporter}`, '-c', configFile, ...args],
       {
         cwd,
-        env: projectNodeEnv(node, { ...process.env, ...options.env, FORCE_COLOR: '0' }),
+        env: projectNodeEnv(node, { ...(options.baseEnv ?? process.env), ...options.env, FORCE_COLOR: '0' }),
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
       },

@@ -677,6 +677,21 @@ describe('the browsers a requested run needs', () => {
     expect(answered.body).toEqual({ launch: true });
     expect(browserReads.count).toBe(1);
   });
+
+  test('are not read when Run names a command other than the one the request would run', async () => {
+    browserReads.count = 0;
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: { 3: folder } });
+    const asked = async () => ((await host.call('GET', '', SHELL)).body?.requests ?? []) as { command: string }[];
+    await until(async () => (await asked()).length === 1);
+    const [request] = await asked();
+    const answered = await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, {
+      decision: 'run',
+      command: `${request!.command} --headed`,
+    });
+    expect(answered.status).toBe(409);
+    expect((await host.call('POST', `/requests/${REQUEST_ID}/plan`, SHELL)).status).toBe(200);
+    expect(browserReads.count).toBe(0);
+  });
 });
 
 describe('a request waiting for a folder another run is going in', () => {

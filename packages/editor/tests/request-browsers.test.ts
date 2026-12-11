@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { browsersNeeded, missingBrowsers, parseBrowsersLine } from '../src/request-browsers';
+import { browsersNeeded, configReadEnv, missingBrowsers, parseBrowsersLine } from '../src/request-browsers';
 
 const NODE_MODULES = path.join(__dirname, '..', '..', '..', 'node_modules');
 
@@ -167,5 +167,25 @@ describe('missingBrowsers', () => {
         { project: 'firefox', browser: 'firefox', installed: true },
       ]),
     ).toEqual(['chromium', 'webkit']);
+  });
+});
+
+describe('configReadEnv', () => {
+  test('leaves out the desktop shell’s tokens, secret key and server, and keeps the rest', () => {
+    expect(
+      configReadEnv({
+        PATH: '/bin',
+        HOME: '/home/me',
+        BASE_URL: 'http://localhost:3000',
+        CI: '1',
+        NODE_ENV: 'production',
+        NODE_COMPILE_CACHE: '/cache',
+        NUXT_PUBLIC_DESKTOP: 'true',
+        NITRO_PORT: '7494',
+        PIWI_DESKTOP_TOKEN: 'token',
+        PIWI_SECRET_KEY: 'secret',
+        PIWI_DATABASE_PATH: '/data/piwi.db',
+      }),
+    ).toEqual({ PATH: '/bin', HOME: '/home/me', BASE_URL: 'http://localhost:3000', CI: '1' });
   });
 });

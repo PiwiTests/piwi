@@ -31,13 +31,7 @@ import {
 } from './request-host';
 import { setWireTool } from './http';
 import { browsersNeeded } from './request-browsers';
-import {
-  planRequestedRun,
-  requiredTagsFilterArg,
-  type ReadBrowserNeeds,
-  type RequestPlan,
-  type RequestRunVariables,
-} from './request-run';
+import { planRequestedRun, requiredTagsFilterArg, type RequestPlan, type RequestRunVariables } from './request-run';
 import {
   runTargetErrorSentence,
   type RunRequestPromptView,
@@ -71,10 +65,11 @@ interface HeldRequest {
   approved: { args: string[]; folder: string; variables: RunVariable[]; environment: EnvironmentForRun | null } | null;
   launched: boolean;
   /**
-   * Whether the person clicked **Run** on it: from then on its checks read the folder's config for the browsers the
-   * run needs, which runs the project's code.
+   * The command the person clicked **Run** on, once its checks passed and its environment was confirmed: while the
+   * request's command stays this one, its checks read the folder's config for the browsers the run needs, which runs
+   * the project's code.
    */
-  browsersRead: boolean;
+  browsersFor: string | null;
   /** Whether the requester asked to stop it. */
   stopRequested: boolean;
   /** Whether **Run** is being answered to the instance now. */
@@ -457,7 +452,7 @@ async function takeOffer(host: RequestHost, offer: RunRequestOffer): Promise<voi
       token: null,
       approved: null,
       launched: false,
-      browsersRead: false,
+      browsersFor: null,
       stopRequested: false,
       answering: false,
       expiry: null,
@@ -851,9 +846,14 @@ function foldersRunning(except?: HeldRequest): string[] {
   ];
 }
 
-/** What reads the browsers a held request's run needs: nothing until the person clicked **Run** on it. */
-function browsersReader(held: HeldRequest): ReadBrowserNeeds | null {
-  return held.browsersRead ? browsersNeeded : null;
+/**
+ * Plan a held request's run in `folder`, reading the browsers it needs only when its command is the one the person
+ * clicked **Run** on (`browsersFor`).
+ */
+async function planHeld(held: HeldRequest, folder: string | null): Promise<RequestPlan> {
+  const plan = await planRequestedRun(held.request, folder, foldersRunning(held), held.variables);
+  if (!plan.runnable || held.browsersFor === null || plan.display !== held.browsersFor) return plan;
+  return planRequestedRun(held.request, folder, foldersRunning(held), held.variables, browsersNeeded);
 }
 
 /** Whether `held` is still held as `id` and waits for the person's answer: not being answered, nor run. */
@@ -867,13 +867,7 @@ export async function planAgain(id: string): Promise<RunRequestPromptView | null
   if (!unanswered(id, held)) return null;
   await readVariablesAgain(held);
   if (!unanswered(id, held)) return null;
-  const plan = await planRequestedRun(
-    held.request,
-    linksHere().get(held.request.projectId) ?? null,
-    foldersRunning(held),
-    held.variables,
-    browsersReader(held),
-  );
+  const plan = await planHeld(held, linksHere().get(held.request.projectId) ?? null);
   // Answered or gone while it was planned: the window shows it no more.
   if (!unanswered(id, held)) return null;
   held.plan = plan;
@@ -900,15 +894,7 @@ async function planWaiting(): Promise<void> {
   // The variables each plan is made with: a plan whose request read them again meanwhile (at **Run**) is dropped.
   const planned = waiting.map(([, held]) => held.variables);
   const plans = await Promise.all(
-    waiting.map(([, held]) =>
-      planRequestedRun(
-        held.request,
-        linksHere().get(held.request.projectId) ?? null,
-        foldersRunning(held),
-        held.variables,
-        browsersReader(held),
-      ).catch(() => null),
-    ),
+    waiting.map(([, held]) => planHeld(held, linksHere().get(held.request.projectId) ?? null).catch(() => null)),
   );
   if (turn !== planning) return;
   waiting.forEach(([id, held], i) => {
@@ -955,14 +941,7 @@ export async function answerRunRequest(
         if (state.held.get(id) === held && held.stopRequested) drop(id, 'stopped');
         return { ok: false, statusCode: 409, message: 'This request was stopped' };
       }
-      held.browsersRead = true;
-      held.plan = await planRequestedRun(
-        held.request,
-        folder,
-        foldersRunning(held),
-        held.variables,
-        browsersReader(held),
-      );
+      held.plan = await planRequestedRun(held.request, folder, foldersRunning(held), held.variables);
       // The folder, the run variables or the environment changed since the window showed them: it shows the checks and
       // the command again.
       if (!folder || !held.plan.runnable || held.plan.args.length === 0 || held.plan.display !== shownCommand) {
@@ -979,6 +958,17 @@ export async function answerRunRequest(
       if (environment?.protected && confirmedEnvironment !== environment.key) {
         tellWindow({ type: 'run-request', request: promptOf(held) });
         return { ok: false, statusCode: 409, message: `Confirm the run for ${environment.name} first` };
+      }
+      // The command shown, checked and confirmed: only now does the folder's config run, for the browsers it needs.
+      held.browsersFor = held.plan.display;
+      held.plan = await planHeld(held, folder);
+      if (state.held.get(id) !== held || held.stopRequested || state.host !== host) {
+        if (state.held.get(id) === held && held.stopRequested) drop(id, 'stopped');
+        return { ok: false, statusCode: 409, message: 'This request was stopped' };
+      }
+      if (!held.plan.runnable || held.plan.display !== shownCommand) {
+        tellWindow({ type: 'run-request', request: promptOf(held) });
+        return { ok: false, statusCode: 409, message: 'A check failed: the run cannot start' };
       }
       // The shell keeps a protected environment's run to its required tags itself, from the environment it is handed.
       const filter = environment?.protected ? requiredTagsFilterArg(environment) : null;

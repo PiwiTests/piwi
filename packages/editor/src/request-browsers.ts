@@ -156,6 +156,22 @@ function writtenReporter(): string {
   return file;
 }
 
+/** What the desktop shell sets on the process that serves its requests, which no project's config reads. */
+const SHELL_ONLY = new Set(['NODE_ENV', 'NODE_COMPILE_CACHE', 'NUXT_PUBLIC_DESKTOP']);
+
+/**
+ * `source` without what the desktop shell gave the process that reads a request (its tokens, its secret key, its
+ * server's address and database), which leaves the environment the shell starts a run in. A project's config reads
+ * only that.
+ */
+export function configReadEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(source).filter(
+      ([name]) => !SHELL_ONLY.has(name) && !name.startsWith('PIWI_') && !name.startsWith('NITRO_'),
+    ),
+  );
+}
+
 /** How long an answer with every browser installed is kept: a request is checked again as **Run** is clicked. */
 const INSTALLED_TTL_MS = 60_000;
 
@@ -183,6 +199,7 @@ export async function browsersNeeded(
     const { stdout } = await listWithReporter(configFile, writtenReporter(), [NO_SPEC], {
       timeoutMs: READ_TIMEOUT_MS,
       doing: `read ${path.basename(configFile)}`,
+      baseEnv: configReadEnv(),
       env: {
         ...env,
         [BROWSER_PROJECTS_ENV]: JSON.stringify(projects),
