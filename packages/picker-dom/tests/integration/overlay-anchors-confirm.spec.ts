@@ -654,9 +654,9 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
   });
 
   test('the choice list leaves one it went into as it closes, whatever showed it the dialog', async ({ page }) => {
-    // The page keeps the focus events to itself: the list learns of the dialog from another change.
+    // The page keeps the focus events to itself, and nothing else changes: the list finds the dialog by its scan.
     await page.setContent(
-      `<!doctype html>${LATE_COMPONENT}<details id="more"><summary>More</summary></details><x-modal id="m"></x-modal>` +
+      `<!doctype html>${LATE_COMPONENT}<x-modal id="m"></x-modal>` +
         `<script>addEventListener('focusin', (e) => e.stopImmediatePropagation(), true)</script>`,
     );
     await page.evaluate(showPickerChoices, CHOICES);
@@ -664,7 +664,6 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
       (window as any).defineModal();
       (document.getElementById('m') as any).open();
     });
-    await page.evaluate(() => ((document.getElementById('more') as HTMLDetailsElement).open = true));
     await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
     await toggle(page, 'm', 'close');
     await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');

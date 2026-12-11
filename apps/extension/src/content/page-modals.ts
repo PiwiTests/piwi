@@ -1,14 +1,16 @@
 /**
  * The page's modal dialogs, those in its open shadow roots (a web component's) with those of the document. While a
  * surface follows them, a watch keeps the open shadow roots and the dialogs they hold: each root found as the watch
- * starts, in a subtree the page adds, on the way of a focus, or anew as a watched `open` attribute changes (a shadow
- * root attached to an element already in the page, a custom element defined late, makes no change the watch sees, and
- * a modal dialog takes the focus as it opens). A closed shadow root stays out of reach.
+ * starts, in a subtree the page adds, on the way of a focus, or by a scan every `SWEEP_MS` (a shadow root attached to
+ * an element already in the page, a custom element defined late, makes no change the watch sees). A root whose host
+ * leaves the page, and a dialog that leaves it, are let go. A closed shadow root stays out of reach.
  */
 
 const WATCHED: MutationObserverInit = { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] };
+const SWEEP_MS = 1000;
 
 let observer: MutationObserver | null = null;
+let sweep: ReturnType<typeof setInterval> | null = null;
 const roots = new Set<ShadowRoot>();
 const shadowDialogs = new Set<Element>();
 const listeners = new Set<() => void>();
@@ -68,23 +70,19 @@ function notify(): void {
   for (const listener of listeners) listener();
 }
 
-/**
- * Finds the page's open shadow roots anew: watches those not watched yet, and lets go of those no longer in the page
- * with their dialogs.
- */
-function rescan(): void {
-  const found = new Set(openShadowRoots(document));
-  for (const root of roots) {
-    if (found.has(root)) continue;
-    roots.delete(root);
-    for (const dialog of shadowDialogs) if (dialog.getRootNode() === root) shadowDialogs.delete(dialog);
-  }
-  adopt(found);
+/** Lets go of the roots whose host left the page, and of the dialogs that left it. */
+function prune(): void {
+  for (const root of roots) if (!root.host.isConnected) roots.delete(root);
+  for (const dialog of shadowDialogs) if (!dialog.isConnected) shadowDialogs.delete(dialog);
+}
+
+/** Watches the open shadow roots of the page not watched yet: those attached to an element already in it. */
+function sweepRoots(): void {
+  if (adopt(openShadowRoots(document))) notify();
 }
 
 function onRecords(records: MutationRecord[]): void {
-  // A dialog that opens or closes may be in a shadow root the watch has not found yet.
-  if (records.some((record) => record.type === 'attributes')) rescan();
+  if (records.some((record) => record.removedNodes.length)) prune();
   for (const record of records) {
     for (const node of Array.from(record.addedNodes)) {
       if (!isElement(node)) continue;
@@ -114,12 +112,15 @@ export function followPageModals(onChange: () => void): () => void {
     shadowDialogs.clear();
     adopt(openShadowRoots(document));
     document.addEventListener('focusin', onFocus, true);
+    sweep = setInterval(sweepRoots, SWEEP_MS);
   }
   return () => {
     listeners.delete(onChange);
     if (listeners.size || !observer) return;
     observer.disconnect();
     observer = null;
+    if (sweep) clearInterval(sweep);
+    sweep = null;
     document.removeEventListener('focusin', onFocus, true);
   };
 }

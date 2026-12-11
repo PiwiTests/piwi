@@ -533,20 +533,24 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
     return false;
   };
   const mount = (...nodes: any[]) => {
-    // The watch follows the document and each open shadow root once it is found: every root a dialog is looked for
-    // in, those a later change adds, and those a focus moves into (a shadow root attached to an element already in
-    // the page, a custom element defined late, makes no change the watch sees). A node taken out on its own (its
-    // overlay's cleanup) stays out, and once all are, the watch ends.
+    // The watch follows the document and each open shadow root once it is found: those in the page as it starts,
+    // those a later change adds, those a focus moves into, and, by a scan once a second, those attached to an element
+    // already in the page (a custom element defined late), which make no change the watch sees. A root whose host
+    // leaves the page is let go. A node taken out on its own (its overlay's cleanup) stays out, and once all are, the
+    // watch ends.
     const watched = { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] };
     const roots = new Set<any>();
     const watch = new g.MutationObserver((records: any[]) => {
       if (!kept().length) return stop();
       let modal = false;
+      let removed = false;
       for (const r of records) {
         for (const added of Array.from(r.addedNodes as ArrayLike<any>)) {
           if (!nodes.includes(added) && adopt(openShadowRoots(added))) modal = true;
         }
+        if (r.removedNodes.length) removed = true;
       }
+      if (removed && prune()) modal = true;
       if (modal || records.some((r) => r.type === 'attributes') || !kept().every((node) => node.isConnected)) move();
     });
     // Watches the roots of `list` not watched yet; whether one of them holds a modal dialog.
@@ -565,17 +569,29 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
       const path: any[] = typeof e.composedPath === 'function' ? e.composedPath() : [];
       if (adopt(path.filter((node) => node && node.nodeType === 11 && node.host))) move();
     };
+    // Lets go of the roots whose host left the page (found again, a root is watched again); whether there was one.
+    const prune = (): boolean => {
+      let gone = false;
+      for (const root of roots) {
+        if (root.host && !root.host.isConnected) {
+          roots.delete(root);
+          gone = true;
+        }
+      }
+      return gone;
+    };
+    const sweep = g.setInterval(() => {
+      if (!kept().length) return stop();
+      if (adopt(openShadowRoots(doc))) move();
+    }, 1000);
     const stop = () => {
       watch.disconnect();
+      g.clearInterval(sweep);
       doc.removeEventListener('focusin', onFocus, true);
     };
     const kept = () => nodes.filter((node) => node.parentNode);
     const topModal = (): any => {
-      const scanned = new Set([doc, ...openShadowRoots(doc)]);
-      // A root no longer in the page is let go: found again, it is watched again.
-      for (const root of roots) if (!scanned.has(root)) roots.delete(root);
-      adopt([...scanned]);
-      const modals = [...scanned].flatMap(modalsIn);
+      const modals = [...roots].flatMap(modalsIn);
       if (modals.length < 2) return modals[0] ?? null;
       // The top layer's order is not the document's. The topmost dialog's backdrop covers the viewport, and a
       // backdrop hits as its dialog: the dialogs holding what the viewport's middle hits, else those holding what the
@@ -611,6 +627,7 @@ export function showAnchorPicker(arg: AnchorPickerArg): void {
       const to = mountParent();
       for (const node of kept()) if (node.parentNode !== to) to.appendChild(node);
     };
+    adopt([doc, ...openShadowRoots(doc)]);
     const parent = mountParent();
     for (const node of nodes) {
       parent.appendChild(node);
