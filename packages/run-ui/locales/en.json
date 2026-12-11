@@ -55,6 +55,16 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Waiting for you to allow it on $host$. This window goes on by itself once you have.",
+    "description": "Under the code while signing in, beside a spinner: what to do next, and that the app needs nothing more here. $host$ is the instance's host name.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Open the page again",
     "description": "Button: opens the instance's sign-in page in the browser again."

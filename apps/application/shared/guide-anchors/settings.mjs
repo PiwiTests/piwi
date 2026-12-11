@@ -106,7 +106,7 @@ export const SETTINGS_ANCHORS = [
       'The apps you connected from their own window, each with when it connected and, for one that runs tests, whether it is online, and Revoke.',
     shownWhen: 'When authentication is on.',
     help: 'settings.connected-apps',
-    doc: 'features/run-on-my-machine#connected-apps',
+    doc: 'features/connected-apps',
     sample: { route: '/settings/account' },
   },
   {

@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Aguardando você autorizar em $host$. Esta janela continua sozinha assim que você autorizar.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Abrir a página de novo"
   },

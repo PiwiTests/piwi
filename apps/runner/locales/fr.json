@@ -56,6 +56,18 @@
   "runner_startOnLoginHint": {
     "message": "Lance Piwi Runner dans la zone de notification quand vous ouvrez votre session."
   },
+  "runner_startOnLoginSetupHint": {
+    "message": "Lance Piwi Runner dans la zone de notification quand vous ouvrez votre session. Un Runner arrêté paraît hors ligne pour l’instance, et ses demandes attendent."
+  },
+  "runner_runPageHint": {
+    "message": "Vous seul voyez cette exécution sur $host$ : ouvrez-la là-bas pour la suivre dans le tableau de bord. Pour la montrer à un collègue, créez un lien de partage sur la page d’un de ses tests.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runner_saveFailed": {
     "message": "Impossible d’enregistrer le réglage"
   },

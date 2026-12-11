@@ -56,6 +56,18 @@
   "runner_startOnLoginHint": {
     "message": "Startet Piwi Runner im Infobereich, wenn Sie sich anmelden."
   },
+  "runner_startOnLoginSetupHint": {
+    "message": "Startet Piwi Runner im Infobereich, wenn Sie sich anmelden. Ein Runner, der nicht läuft, wirkt für die Instanz offline, und seine Anfragen warten."
+  },
+  "runner_runPageHint": {
+    "message": "Nur Sie sehen diesen Lauf auf $host$: Öffnen Sie ihn dort, um ihn im Dashboard zu verfolgen. Um ihn jemandem zu zeigen, erstellen Sie auf der Seite eines seiner Tests einen Freigabelink.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runner_saveFailed": {
     "message": "Einstellung konnte nicht gespeichert werden"
   },

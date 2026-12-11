@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import type { ConnectedApp, ConnectedAppsResponse } from '~~/types/api';
+import { runTargetPresence, type RunTargetPresence } from '#shared/run-target-presence';
 
 /**
- * The apps a user connected through the device flow (Piwi Picker, an editor, the desktop app), each with
- * when it last connected and, for an app that runs tests, whether it is online now and whether it may compare a test
- * with the team's CI; **Revoke** disconnects one. Keyed
+ * The apps a user connected through the device flow (Piwi Picker, an editor, the desktop app, Piwi Runner), each with
+ * when it last connected and, for an app that runs tests, how it stands with a dot of its tone (`runTargetPresence`:
+ * online, online without its live connection, or unreachable, with why and what to do) and whether it may compare a
+ * test with the team's CI; **Revoke** disconnects one. Keyed
  * by `userId`, as `ApiKeysManager` is, so it serves the Account page and the administrator's Users page alike.
  */
 const props = defineProps<{ userId: number }>();
@@ -19,6 +21,18 @@ const KIND_ICONS: Record<ConnectedApp['kind'], string> = {
 };
 
 const apps = ref<ConnectedApp[]>([]);
+
+const PRESENCE_DOTS: Record<RunTargetPresence['tone'], string> = {
+  online: 'bg-success',
+  polling: 'bg-warning',
+  unreachable: 'bg-error',
+};
+
+/** How an app that runs tests stands, shown in the browser alone, as of its clock; null for any other app. */
+function presenceOf(app: ConnectedApp): RunTargetPresence | null {
+  if (!app.target || (app.kind !== 'desktop' && app.kind !== 'runner')) return null;
+  return runTargetPresence(app.kind, app.target);
+}
 
 async function loadApps() {
   try {
@@ -58,8 +72,8 @@ async function revoke() {
 <template>
   <div class="space-y-4">
     <p class="text-sm text-muted">
-      The apps connected to this instance from their own window: Piwi Picker, an editor, the desktop app. Each holds a
-      key of its own; revoke one to disconnect it.
+      The apps connected to this instance from their own window: Piwi Picker, an editor, the desktop app, Piwi Runner.
+      Each holds a key of its own; revoke one to disconnect it.
     </p>
 
     <div v-if="apps.length > 0" class="space-y-2" data-shot="connected-apps">
@@ -75,8 +89,13 @@ async function revoke() {
           </div>
           <div class="text-xs text-muted mt-1 flex flex-wrap gap-x-4">
             <span>Connected: <ClientDate :date="app.createdAt" date-only /></span>
-            <span v-if="app.target?.online">Online now</span>
-            <ClientOnly v-else-if="app.target?.lastSeenAt">
+            <ClientOnly v-if="presenceOf(app)">
+              <span class="inline-flex items-center gap-1.5" data-testid="connected-app-presence">
+                <span aria-hidden="true" :class="['size-2 rounded-full', PRESENCE_DOTS[presenceOf(app)!.tone]]" />
+                {{ presenceOf(app)!.label }}
+              </span>
+            </ClientOnly>
+            <ClientOnly v-if="app.target && !app.target.online && app.target.lastSeenAt">
               <span>Last seen <ClientDate :date="app.target.lastSeenAt" relative /></span>
             </ClientOnly>
             <span v-else-if="!app.target && app.lastUsedAt"
@@ -85,6 +104,11 @@ async function revoke() {
             <span v-if="app.target?.version">Version {{ app.target.version }}</span>
             <span v-if="app.target?.compares">Compares with the team instance</span>
           </div>
+          <ClientOnly>
+            <p v-if="presenceOf(app)?.reason" class="text-xs text-muted mt-1" data-testid="connected-app-reason">
+              {{ presenceOf(app)!.reason }}
+            </p>
+          </ClientOnly>
         </div>
         <UButton
           label="Revoke"

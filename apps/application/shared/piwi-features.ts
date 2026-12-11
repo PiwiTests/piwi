@@ -1069,6 +1069,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         where: 'Piwi Runner',
         doc: 'features/piwi-runner',
       },
+      {
+        title: 'Connected apps',
+        summary:
+          'Every app you connected from its own window, Piwi Picker, an editor, the desktop app or Piwi Runner, with how each stands, why one cannot be reached, and Revoke.',
+        needs: [],
+        where: 'Settings → Account → Connected apps',
+        doc: 'features/connected-apps',
+      },
     ],
   },
   {

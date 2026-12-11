@@ -4,6 +4,7 @@ import { runTargets, users, type RunRequestRow } from '../database/schema';
 import type { DbClient } from '../database';
 import { getUserAccessCached } from './auth';
 import { mayReceiveOn, runRequestOfferOf, targetProjectNames, type TargetProjectName } from './run-requests';
+import { RUN_TARGET_ONLINE_MS } from '#shared/run-target-presence';
 
 /**
  * What a connected target hears on its stream (`GET /api/run-targets/stream`): the requests, stops, held requests and
@@ -28,13 +29,6 @@ export type RunTargetEvent =
 
 /** How often an open stream checks its target's key again. */
 export const RUN_TARGET_RECHECK_MS = 60_000;
-
-/**
- * How recently a target with an open stream must have called the instance to show as online: its app calls a target
- * route (`GET /api/run-targets/requests`) every minute while its stream is open, since a connection a sleeping laptop
- * dropped can look open for minutes.
- */
-export const RUN_TARGET_ONLINE_MS = 2 * 60_000;
 
 /** The streams one target may hold open at once. */
 export const MAX_STREAMS_PER_TARGET = 3;

@@ -44,13 +44,14 @@ folder, Linux package, settings, linked folders and keychain entry. Connected to
 ## Connect it
 
 Until it is connected, its window opens on the instance's address, with the three steps from a test there to its run
-here. It connects the way the desktop app does: enter the instance's address and click **Connect**, then allow **Piwi
-Runner** on the instance's page with the code the window shows. Its key stays in the operating system's keychain.
+here, and **Start on login**: a Piwi Runner that is not running cannot take requests. It connects the way the
+desktop app does: enter the instance's address and click **Connect**, then allow **Piwi Runner** on the instance's
+page with the code the window shows; the window waits until you do. Its key stays in the operating system's keychain.
 Each project's folder is linked on the first request for it. The rest, from the confirmation to **Stop**, is described
 in [Run on my machine](./run-on-my-machine#in-the-app).
 
-Once connected, the top of the window says which instance it takes requests from, with a dot of its state: green while
-connected, amber while it connects or the instance does not answer, when a line above the runs also says that its
+The top of the window shows the version installed and, once connected, which instance it takes requests from, with a
+dot of its state: green while connected, amber while it connects or the instance does not answer, when a line above the runs also says that its
 requests reach the machine again once it answers. A click on it opens the connection's settings.
 
 **Settings** shows a section at a time: **Connection** (the instance, a button that opens it in the browser, and
@@ -70,9 +71,8 @@ Each run Piwi Runner starts shows in its window live, as the desktop app's runs 
 **Finish**, **Pause all** and **Resume all**, and the stopped test's page, live with **Watch**. A `page.pause()`,
 a step or a breakpoint waits in the window until you answer it, and the window comes to the front, on its runs. [**Hold failures**](./watch-a-run#hold-failures),
 a switch on each running run you attend, off until you turn it on, keeps a failing test at its line too, until you
-resume it. Once the run reported to the instance, it shows **Run #78 · Open · Create issue**: **Open** opens its page
-there, and **Create issue** opens that page with its [Create issue](./run-issues) form open, to file what you
-found with your own comment; it keeps both after the run ended. A run that goes on while the window reloads shows again, with **Stop**, or **Force stop**
+resume it. Once the run reported to the instance, it shows **Run #78 · Open · Create issue**, kept after the run
+ended: **Open** opens its page there, **Create issue** that page with its [Create issue](./run-issues) form open. A run that goes on while the window reloads shows again, with **Stop**, or **Force stop**
 while it winds down.
 **Assert a region** and **Mock a request** make their code in the window, to copy: Piwi Runner has no editor and
 writes no file. A requested run cannot be [shared live](./share-live): the instance gives it no [live view](./live-view) key, since it
@@ -92,7 +92,8 @@ shown. The run shown has its project, when it started and how long it has run, *
 </figure>
 
 Once a run ended, its tests say how each came out, as its output tells it, a failed one with the first lines of its
-error, and it shows **Run #78 · Open · Create issue** once it reported to the instance. The output keeps Playwright's colors and its
+error, and **Run #78 · Open · Create issue** once it reported, with a reminder that only you see it there: to show a
+teammate, make a [share link](./share-links) on one of its tests. The output keeps Playwright's colors and its
 last 2,000 lines, with a filter, **Go to the first error** and **Copy output**, as the
 [desktop app's](./local-runs-tray#its-output) does. **Clear finished** empties the Finished list; the window keeps the
 last 15 runs that ended in any case, never dropping one the moment it ends.

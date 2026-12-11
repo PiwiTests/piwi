@@ -1,6 +1,6 @@
 ---
 title: Run on my machine
-description: "Ask the desktop app or Piwi Runner on your own machine to run Playwright tests from the dashboard: who may ask, how an administrator turns it on, Connected apps, and why a requested run is yours alone."
+description: "Ask the desktop app or Piwi Runner on your own machine to run Playwright tests from the dashboard: who may ask, how an administrator turns it on, and why a requested run is yours alone."
 lang: en-US
 ---
 
@@ -37,11 +37,11 @@ Turned off or declined, the instance refuses every request for that project, and
 ## Connect the desktop app
 
 In Piwi Desktop, open **Settings → Team instance**, enter the instance's address and click
-**Connect**. The app opens the instance's page, which asks you to allow **Piwi Desktop** with the code the app shows.
-Once allowed, the app keeps its key in the operating system's keychain (Keychain on macOS, Credential Manager on
-Windows, the Secret Service on Linux), never in a file, and holds its connection to the instance open while it runs.
+**Connect**. The app opens the instance's page, which asks you to allow **Piwi Desktop** with the code the app shows,
+and waits until you do. Once allowed, the app keeps its key in the operating system's keychain (Keychain on macOS,
+Credential Manager on Windows, the Secret Service on Linux), never in a file, and holds its connection to the instance open while it runs.
 An app connects to one instance at a time. **Disconnect** removes the key from the keychain; the app stays listed in
-the instance's Connected apps until you revoke it there. A key the instance revoked leaves the keychain too.
+the instance's [Connected apps](./connected-apps) until you revoke it there. A key the instance revoked leaves the keychain too.
 
 Each project's folder is linked on this machine, per instance, when its first request asks, or beforehand on
 **Settings → Team instance**, which lists them with **Unlink**. **Find it for me** looks where your runs came from, for the repository's clones and
@@ -51,19 +51,13 @@ in your code folders; a picked folder without the tests gets a better one offere
 
 The run button of a run (its failed tests, or all of them), an execution (that test, or its spec file) or a test
 (that test) lists your apps under **Where** where the capability is on and you may ask: **Run on my machine**, or
-**Run on my machine or CI** with [CI actions](./ci-actions). On a run's page, two more:
+**Run on my machine or CI** with [CI actions](./ci-actions). A run's test list sends two more to your apps only: the
+tests you select, from the selection bar, and one spec file, from the play button of its row when grouped by **File**.
 
-- **The tests you select** in its test list: the selection bar's run button sends them, beside **Copy retry
-  command**.
-- **One spec file**: grouped by **File**, each file's row has a play button that sends every test of the file the run
-  holds.
-
-CI does not run a selection or a single file. With an app picked, the dialog offers the run options of **Copy retry
-command**: headed, trace, repeat each, workers and, when the tests ran in more than one, the Playwright project. The
-instance resolves the tests from what the run stored, never from the page. A request holds at most 200 tests: past
-that, the dialog keeps your apps disabled and says so (for an execution's spec file, the instance refuses the request
-with the same words); select fewer, or send one test. A test with no recorded line is
-left out, and the dialog says how many.
+With an app picked, the dialog offers the run options of **Copy retry command**: headed, trace, repeat each, workers
+and, when the tests ran in more than one, the Playwright project. The instance takes the tests from what the run
+stored, never from the page. A request holds at most 200 tests: past that, your apps stay disabled and the dialog
+says so. A test with no recorded line is left out, and the dialog says how many.
 
 ## In the app
 
@@ -84,10 +78,9 @@ the linked folder, and the exact command. Nothing runs until you click **Run**:
 in the app within 10 minutes ends.
 
 The app takes the command and a key for this one run from its own server, never from the page or the window. That key
-starts one run within 30 minutes and nothing else. The run shows in the app's Local runs while it goes on, with **Run
-#78 · Open · Create issue** once it reported to the instance, which it keeps after the run ended: **Create issue** opens
-the run's page in the browser with its Create issue form open. Filing needs an issue tracker connected to the instance
-and the `issue:create` permission; without them, the page says why.
+starts one run within 30 minutes and nothing else. The run shows in the app's Local runs, with **Run #78 · Open ·
+Create issue** once it reported, kept after it ended: **Create issue** opens the run's page with its
+[Create issue](./run-issues) form open.
 
 ## Follow and stop
 
@@ -110,25 +103,13 @@ only you can read that holds the key of that one run. The reporter and its worke
 whatever server and credentials the config names. A file that is missing or holds no key turns the reporter off for
 the run, and it says why; on macOS and Linux, so does a file others can read.
 
-## Connected apps
-
-**Settings → Account → Connected apps** lists the apps you connected from their own window: Piwi Picker, an editor, the
-desktop app. Each shows when it connected and, for an app that runs tests, **Online now** while its connection is open
-and it called the instance within the last two minutes, or else when it was last seen. **Revoke** disconnects one: the
-instance closes the connection of an app that runs tests at once, and refuses its next call. An administrator sees the
-same list for any user in **Settings → Users → API keys**. The keys these apps hold are not listed under API keys.
-
-The instance sends a connected app each request as it is made, with the time it stops waiting, and the requests still
-waiting each time the app connects again. When a waiting request is stopped, or another of your apps takes it, the
-instance tells the others to drop it. An app can also ask for its requests instead, where a proxy cuts long connections.
-
 ## A requested run is yours alone
 
 A requested run shows to the person who asked for it, and to nobody else:
 
 - **Its own page** opens for you, and reads as not found for anyone else, as do its executions, attachments,
-  traces and reports. Its header says where it ran: **Started from a run request, in Piwi Runner on your machine** (or
-  in the desktop app), from the app the instance gave the request to, never from what the run reported.
+  traces and reports. Its header names the app that ran it: **Started from a run request, in Piwi Runner on your
+  machine**.
 - **The test's recent executions** list it for you, marked **On your machine**. The test's pass rate, flaky score and
   history leave it out.
 - **No list a project's members read** shows it: the project's runs, search, analytics, the MCP tools.
@@ -148,3 +129,4 @@ does, so you can show a teammate what happened on your machine. It appears in th
 - [Desktop app](./desktop): the app that takes requests
 - [Desktop app runs](./desktop-runs): the runs the desktop app starts and how you follow them
 - [Share links](./share-links): showing one execution to someone without an account
+- [Connected apps](./connected-apps): how each app you connected stands, and revoking one

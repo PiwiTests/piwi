@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The top of the window: Piwi Runner's mark and name, where its connection stands once it is `known`, with a dot of its
+ * The top of the window: Piwi Runner's mark, name and version installed, where its connection stands once it is `known`, with a dot of its
  * state (a click opens the connection's settings, `connection`), and the window's two views, the runs, with how many run
  * now, those the hub still has from before the window reloaded included, and the settings.
  */
@@ -17,6 +17,7 @@ const { runs } = useRunnerRuns();
 const hub = useDesktopRunHub();
 const words = useRunUiWords();
 const { t } = useRunnerWords();
+const version = String(useRuntimeConfig().public.runnerVersion ?? '');
 
 const host = computed(() => teamInstanceHost(connection.value.instance, words));
 /** Where the connection stands, in a few words that name the instance. */
@@ -55,7 +56,16 @@ const views = computed<TabsItem[]>(() => [
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
       <RunnerLogo class="size-10 shrink-0 rounded-xl shadow-sm" />
       <div class="min-w-0 flex-1">
-        <h1 class="text-base leading-tight font-semibold text-highlighted">Piwi Runner</h1>
+        <div class="flex flex-wrap items-baseline gap-x-2">
+          <h1 class="text-base leading-tight font-semibold text-highlighted">Piwi Runner</h1>
+          <span
+            v-if="version"
+            class="text-xs text-muted tabular-nums"
+            :title="t('runner_version', { version })"
+            data-testid="runner-header-version"
+            >{{ version }}</span
+          >
+        </div>
         <button
           v-if="known"
           type="button"
