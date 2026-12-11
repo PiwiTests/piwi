@@ -40,7 +40,7 @@ const {
   runVariablesForTarget,
   stopOwnRequest,
 } = await import('../../server/utils/run-requests');
-const { listOwnRequests } = await import('#shared/handlers/run-requests');
+const { listOwnRequests, runRequestBodySchema } = await import('#shared/handlers/run-requests');
 const { RUN_REQUEST_LIMITS } = await import('@piwitests/core/run-request');
 const { buildAccessSummary, InstanceRole, ProjectRole } = await import('#shared/permissions');
 
@@ -316,6 +316,40 @@ describe('resolveRequestTests', () => {
     expect(all.ok && all.tests).toHaveLength(3);
     const file = await resolveRequestTests(db as never, { runId, filePath: 'tests/cart.spec.ts' });
     expect(file.ok && file.tests.map((t) => t.title)).toEqual(['adds an item']);
+  });
+
+  test('the executions picked on a run’s page: its final attempts, and none of another run', async () => {
+    const executions = await db
+      .select({ id: schema.testRunsCases.id, browserName: schema.testRunsCases.browserName })
+      .from(schema.testRunsCases)
+      .where(eq(schema.testRunsCases.testRunId, runId));
+    const firefox = executions.find((e) => e.browserName === 'firefox')!.id;
+    const picked = await resolveRequestTests(db as never, { runId, executionIds: [firefox] });
+    expect(picked).toMatchObject({
+      ok: true,
+      source: { runId, branch: 'main', commit: '9f8e7d6' },
+      tests: [
+        { filePath: 'tests/checkout.spec.ts', title: 'pays with a saved card', line: 12, projectName: 'firefox' },
+      ],
+    });
+    const [other] = await db
+      .insert(schema.testRuns)
+      .values({ projectId: allowed, status: 'failed', startTime: T0 })
+      .returning();
+    expect(await resolveRequestTests(db as never, { runId: other!.id, executionIds: [firefox] })).toMatchObject({
+      ok: false,
+      statusCode: 422,
+    });
+    // A retried attempt that was not the last names nothing.
+    const retried = executions.map((e) => e.id).sort((a, b) => a - b)[0]!;
+    expect(await resolveRequestTests(db as never, { runId, executionIds: [retried] })).toMatchObject({ ok: false });
+  });
+
+  test('a selection holds 1 to 200 executions', () => {
+    const body = (executionIds: number[]) => runRequestBodySchema.safeParse({ source: { runId: 1, executionIds } });
+    expect(body([]).success).toBe(false);
+    expect(body(Array.from({ length: 200 }, (_, i) => i + 1)).success).toBe(true);
+    expect(body(Array.from({ length: 201 }, (_, i) => i + 1)).success).toBe(false);
   });
 
   test('a run or a file with nothing to run', async () => {

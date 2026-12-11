@@ -49,11 +49,21 @@ in your code folders; a picked folder without the tests gets a better one offere
 
 ## Ask for a run
 
-The run button of a run (its failed tests, or all of them), an execution or a test (that test) lists your apps under
-**Where** where the capability is on and you may ask: **Run on my machine**, or **Run on my machine or CI** with
-[CI actions](./ci-actions). With an app picked, the dialog offers the run options of **Copy retry command**: headed,
-trace, repeat each, workers and, when the tests ran in more than one, the Playwright project. A request holds at most
-200 tests; a test with no recorded line is left out, and the dialog says how many.
+The run button of a run (its failed tests, or all of them), an execution (that test, or its spec file) or a test
+(that test) lists your apps under **Where** where the capability is on and you may ask: **Run on my machine**, or
+**Run on my machine or CI** with [CI actions](./ci-actions). On a run's page, two more:
+
+- **The tests you select** in its test list: the selection bar's run button sends them, beside **Copy retry
+  command**.
+- **One spec file**: grouped by **File**, each file's row has a play button that sends every test of the file the run
+  holds.
+
+CI does not run a selection or a single file. With an app picked, the dialog offers the run options of **Copy retry
+command**: headed, trace, repeat each, workers and, when the tests ran in more than one, the Playwright project. The
+instance resolves the tests from what the run stored, never from the page. A request holds at most 200 tests: past
+that, the dialog keeps your apps disabled and says so (for an execution's spec file, the instance refuses the request
+with the same words); select fewer, or send one test. A test with no recorded line is
+left out, and the dialog says how many.
 
 ## In the app
 
