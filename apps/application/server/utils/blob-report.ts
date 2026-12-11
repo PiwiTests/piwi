@@ -16,9 +16,12 @@
  */
 
 import {
+  CONTEXT_OPTIONS_ATTACHMENT,
   collectStepMetrics,
+  contextOptionsFindOnlyVisible,
   extractTestStepEvents,
   extractWaitEvents,
+  projectFindsOnlyVisible,
   type TestErrorLike,
 } from '#shared/step-analysis';
 import { dirnamePosix, isAbsolutePosix, joinPosix, normalizePosix, relativePosix } from '#shared/utils/posix-path';
@@ -162,6 +165,8 @@ interface ResultAccumulator {
   stdout: Array<string | Uint8Array>;
   /** What the attempt wrote to stderr (`onStdIO`), in order: text, or bytes. */
   stderr: Array<string | Uint8Array>;
+  /** Whether the test's context found only visible elements, as its `piwi-context-options` attachment says; null without one. */
+  contextOnlyVisible: boolean | null;
 }
 
 /** A test as declared in the `onProject` suite tree. */
@@ -179,6 +184,8 @@ interface PlannedTest {
   repeatEachIndex: number;
   projectName: string;
   browser: Record<string, unknown>;
+  /** Whether the project's contexts find only visible elements (`locateOnlyVisible`). */
+  onlyVisible: boolean;
 }
 
 /**
@@ -267,6 +274,7 @@ function collectPlannedTests(
     browser.browserName = use.defaultBrowserType;
   }
   const projectTimeout = typeof project.timeout === 'number' ? project.timeout : null;
+  const onlyVisible = projectFindsOnlyVisible(use);
 
   // v2 nests everything under `entries`; older archives split `suites`/`tests`.
   const childrenOf = (node: Record<string, unknown>): Record<string, unknown>[] => {
@@ -294,6 +302,7 @@ function collectPlannedTests(
           repeatEachIndex: typeof child.repeatEachIndex === 'number' ? child.repeatEachIndex : 0,
           projectName,
           browser,
+          onlyVisible,
         });
       } else {
         walk(child, [...suitePath, typeof child.title === 'string' ? child.title : '']);
@@ -379,6 +388,15 @@ function resultErrors(errors: unknown, resolver: PathResolver): TestErrorLike[] 
 function applyAttachments(acc: ResultAccumulator, attachments: unknown): void {
   if (!Array.isArray(attachments)) return;
   for (const raw of attachments as Record<string, unknown>[]) {
+    if (
+      raw.name === CONTEXT_OPTIONS_ATTACHMENT &&
+      raw.contentType === 'application/json' &&
+      typeof raw.base64 === 'string'
+    ) {
+      const json = base64Bytes(raw.base64);
+      const said = json && contextOptionsFindOnlyVisible(new TextDecoder().decode(json));
+      if (typeof said === 'boolean') acc.contextOnlyVisible = said;
+    }
     // An inline `body` attachment carries no archive entry — nothing to store.
     if (typeof raw.path !== 'string' || !raw.path) continue;
     const ref: BlobAttachmentRef = {
@@ -491,6 +509,7 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
         attachments: [],
         stdout: [],
         stderr: [],
+        contextOnlyVisible: null,
       });
       continue;
     }
@@ -547,6 +566,7 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
       if (acc && Array.isArray(result.attachments)) {
         acc.traces = [];
         acc.attachments = [];
+        acc.contextOnlyVisible = null;
         applyAttachments(acc, result.attachments);
       }
 
@@ -559,7 +579,12 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
       const expectedStatus = typeof test.expectedStatus === 'string' ? test.expectedStatus : null;
       const status = classifyStatus(rawStatus, annotations, expectedStatus);
 
-      const metrics = collectStepMetrics(acc?.rootSteps ?? [], resultErrors(result.errors, resolver));
+      const metrics = collectStepMetrics(
+        acc?.rootSteps ?? [],
+        resultErrors(result.errors, resolver),
+        [],
+        acc?.contextOnlyVisible ?? plan?.onlyVisible ?? false,
+      );
       const stepEvents = [
         ...extractTestStepEvents(acc?.rootSteps ?? [], new Date(acc?.startedAt ?? 0)),
         ...extractWaitEvents(acc?.rootSteps ?? []),
