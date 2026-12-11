@@ -424,19 +424,14 @@ pub(crate) struct JobBranch {
 }
 
 impl JobBranch {
-    /// The window's names, each checked by [`valid_branch`]; an empty one is
-    /// none, and a base branch counts only beside a branch.
-    pub(crate) fn checked(branch: Option<String>, base: Option<String>) -> Result<Self, String> {
-        let named = |value: Option<String>| -> Result<Option<String>, String> {
-            match value.filter(|v| !v.is_empty()) {
-                None => Ok(None),
-                Some(name) if valid_branch(&name) => Ok(Some(name)),
-                Some(_) => Err("invalid branch".into()),
-            }
-        };
-        let branch = named(branch)?;
-        let base = named(base)?.filter(|_| branch.is_some());
-        Ok(Self { branch, base })
+    /// The window's names, each kept only when [`valid_branch`] reads it as a
+    /// branch name (the job then runs and records no branch); a base branch
+    /// counts only beside a branch.
+    pub(crate) fn checked(branch: Option<String>, base: Option<String>) -> Self {
+        let named = |value: Option<String>| value.filter(|name| valid_branch(name));
+        let branch = named(branch);
+        let base = named(base).filter(|_| branch.is_some());
+        Self { branch, base }
     }
 
     /// The branch a Flake Lab plan names for the test's latest failure
@@ -465,7 +460,7 @@ impl JobBranch {
 
 /// Whether `name` is a branch name as `git check-ref-format --branch` reads
 /// one, by the rules of the dashboard's `ciRefProblem`: at most 255 bytes, not
-/// `@` or `HEAD`, no space, control character or `~^:?*[\`, no `..`, `//` or
+/// `@` or `HEAD`, no space, ASCII control character or `~^:?*[\`, no `..`, `//` or
 /// `@{`, no leading `-` or `/`, no trailing `/` or `.`, and no part between `/`
 /// that starts with `.` or ends with `.lock`.
 pub(crate) fn valid_branch(name: &str) -> bool {
@@ -480,7 +475,7 @@ pub(crate) fn valid_branch(name: &str) -> bool {
         && !name.contains("@{")
         && !name
             .chars()
-            .any(|c| c.is_control() || c == ' ' || "~^:?*[\\".contains(c))
+            .any(|c| c <= ' ' || c == '\u{7f}' || "~^:?*[\\".contains(c))
         && !name
             .split('/')
             .any(|part| part.starts_with('.') || part.ends_with(".lock"))
@@ -1347,7 +1342,7 @@ pub async fn desktop_reproduce_here(
         return Err("invalid commit".into());
     }
     let origin_ref = origin_reference(cluster_id, origin_ref)?;
-    let job_branch = JobBranch::checked(branch, base_branch)?;
+    let job_branch = JobBranch::checked(branch, base_branch);
     let (folder, git, place) = resolve_repo(&app, &project_id)?;
     let settings =
         crate::environments::read_settings_for_run(&app, &project_id, environment).await?;
@@ -1681,7 +1676,7 @@ pub async fn desktop_bisect_here(
         return Err("invalid commit".into());
     }
     let origin_ref = origin_reference(cluster_id, origin_ref)?;
-    let job_branch = JobBranch::checked(branch, base_branch)?;
+    let job_branch = JobBranch::checked(branch, base_branch);
     let (folder, git, place) = resolve_repo(&app, &project_id)?;
     let settings = crate::environments::read_run_settings(&app, &project_id, environment).await?;
     settings.refuse_protected(
@@ -2565,7 +2560,7 @@ mod tests {
 
     #[test]
     fn a_jobs_runs_record_the_reproduced_runs_branch_and_its_base() {
-        let both = JobBranch::checked(Some("feat/x".into()), Some("main".into())).unwrap();
+        let both = JobBranch::checked(Some("feat/x".into()), Some("main".into()));
         assert_eq!(
             both.env(),
             [
@@ -2574,11 +2569,22 @@ mod tests {
             ]
         );
         // A base branch alone names nothing; an empty name is none.
-        let base_alone = JobBranch::checked(Some(String::new()), Some("main".into())).unwrap();
+        let base_alone = JobBranch::checked(Some(String::new()), Some("main".into()));
         assert_eq!(base_alone.env(), []);
-        assert_eq!(JobBranch::checked(None, None).unwrap().env(), []);
-        assert!(JobBranch::checked(Some("--upload-pack=x".into()), None).is_err());
-        assert!(JobBranch::checked(Some("feat/x".into()), Some("a b".into())).is_err());
+        assert_eq!(JobBranch::checked(None, None).env(), []);
+        // A name git refuses is left out, and the job still runs.
+        assert_eq!(
+            JobBranch::checked(Some("--upload-pack=x".into()), None).env(),
+            []
+        );
+        assert_eq!(
+            JobBranch::checked(Some("release 2.0".into()), Some("main".into())).env(),
+            []
+        );
+        assert_eq!(
+            JobBranch::checked(Some("feat/x".into()), Some("a b".into())).env(),
+            [("PIWI_BRANCH", "feat/x".to_string())]
+        );
     }
 
     #[test]
@@ -2592,6 +2598,8 @@ mod tests {
         ] {
             assert!(!valid_branch(name), "{name:?}");
         }
+        // As the dashboard's check, which git follows: only ASCII control characters are refused.
+        assert!(valid_branch("feat\u{85}x"));
         assert!(!valid_branch(&"a".repeat(256)));
     }
 

@@ -59,10 +59,12 @@ const reproBodySchema = z.object({
 
 const SHA = /^[0-9a-f]{7,40}$/i;
 const shaSchema = z.string().trim().regex(SHA, 'A commit SHA (7 to 40 hex characters)');
+/** A branch name, left out when git would refuse it: the job still runs, and records no branch. */
 const branchSchema = z
   .string()
   .trim()
-  .refine((name) => ciRefProblem(name) === null, 'A branch name');
+  .nullish()
+  .transform((name) => (name && ciRefProblem(name) === null ? name : null));
 
 /** Whether a spec path is relative to the Playwright config's directory: never a flag, never outside it. */
 function isRelativeSpecPath(p: string): boolean {
@@ -149,7 +151,7 @@ const labPlanSchema = z.object({
   failures: count,
   passes: count,
   failureCommit: shaSchema.nullable(),
-  failureBranch: branchSchema.nullish(),
+  failureBranch: branchSchema,
   medianDurationMs: z.number().min(0).max(86_400_000).nullable(),
   errorSignatures: z.array(z.string().max(2000)).max(20),
   control: labArmSchema.refine((a) => a.id === 'control' && a.conditions.length === 0, 'The control arm'),
@@ -171,8 +173,8 @@ const jobBodySchema = z
     kind: z.enum(['reproduce', 'bisect']),
     commit: shaSchema,
     good: shaSchema.nullish(),
-    branch: branchSchema.nullish(),
-    baseBranch: branchSchema.nullish(),
+    branch: branchSchema,
+    baseBranch: branchSchema,
     tests: z.array(jobTestSchema).min(1).max(50),
     browser: z
       .string()

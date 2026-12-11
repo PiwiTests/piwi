@@ -1,6 +1,20 @@
 import { runPlanId } from '../run-plan';
 import { markerAppliesToRun } from '../marker-environments';
-import { eq, sql, desc, and, isNotNull, inArray, or, notInArray, count, lt, gte, getTableColumns } from 'drizzle-orm';
+import {
+  eq,
+  sql,
+  desc,
+  and,
+  isNotNull,
+  inArray,
+  or,
+  not,
+  notInArray,
+  count,
+  lt,
+  gte,
+  getTableColumns,
+} from 'drizzle-orm';
 import {
   environments,
   testRuns,
@@ -28,8 +42,11 @@ import type { DrizzleDB } from './db';
 import { parseRunOriginRef, type RunOriginKind } from '@piwitests/core/wire';
 import { withoutCheckout } from '@piwitests/core/run-channel';
 import {
+  INVESTIGATION_RUN_ORIGINS,
+  LAB_RUN_ORIGINS,
   isVisibleRun,
   notPrivateRun,
+  runOriginIn,
   visibleRunSql,
   runLauncherRef,
   runOrigin,
@@ -148,7 +165,17 @@ async function findProjectLatestRun(
     .select({ id: testRuns.id, status: testRuns.status, startTime: testRuns.startTime })
     .from(testRuns)
     .where(
-      and(eq(testRuns.projectId, projectId), visibleRunSql(viewerId), branch ? eq(testRuns.branch, branch) : undefined),
+      and(
+        eq(testRuns.projectId, projectId),
+        visibleRunSql(viewerId),
+        // On a branch, a lab or investigation run at another commit is no newer run of it.
+        branch
+          ? and(
+              eq(testRuns.branch, branch),
+              not(runOriginIn(testRuns.origin, [...LAB_RUN_ORIGINS, ...INVESTIGATION_RUN_ORIGINS])),
+            )
+          : undefined,
+      ),
     )
     // Rank by start_time (id as a deterministic tiebreaker): rows can be
     // ingested out of chronological order (historical uploads on the server;

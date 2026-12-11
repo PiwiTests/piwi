@@ -63,6 +63,15 @@ describe('latest-run selection is chronological, not MAX(id)', () => {
     await db.delete(schema.testRuns).where(sql`id = 30`);
   });
 
+  test('a lab or investigation run is no newer run of a branch', async () => {
+    await db.insert(schema.testRuns).values([
+      { id: 41, projectId: 1, status: 'failed', startTime: at(100), branch: 'fix/cart', origin: 'bisect' },
+      { id: 42, projectId: 1, status: 'failed', startTime: at(50), branch: 'fix/cart', origin: 'flake-lab' },
+    ]);
+    expect(await getProjectLatestRun(db, 1, null, null, 'fix/cart')).toMatchObject({ id: 8 });
+    await db.delete(schema.testRuns).where(sql`id in (41, 42)`);
+  });
+
   test('the branch query names a branch, or nothing', () => {
     expect(parseLatestRunBranch(undefined)).toBeUndefined();
     expect(parseLatestRunBranch('')).toBeUndefined();

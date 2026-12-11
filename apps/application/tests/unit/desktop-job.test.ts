@@ -75,8 +75,12 @@ describe('an editor job request', () => {
     // A base branch alone names nothing.
     const baseAlone = parseReproRequest('application/json', { ...bisectJob, baseBranch: 'main' });
     expect(baseAlone).toMatchObject({ ok: true, request: { job: { branch: null, baseBranch: null } } });
+    // A name git refuses is left out, and the job still runs.
     for (const branch of ['--upload-pack=x', 'a b', 'HEAD', 'a..b']) {
-      expect(parseReproRequest('application/json', { ...bisectJob, branch })).toMatchObject({ ok: false });
+      expect(parseReproRequest('application/json', { ...bisectJob, branch, baseBranch: 'main' })).toMatchObject({
+        ok: true,
+        request: { job: { branch: null, baseBranch: null } },
+      });
     }
   });
 
@@ -189,7 +193,7 @@ describe("an editor's Flake Lab job", () => {
       request: { job: { branch: 'feat/cart', plan: { failureBranch: 'feat/cart' } } },
     });
     const odd = parseReproRequest('application/json', { ...labJob, plan: { ...labPlan, failureBranch: 'a b' } });
-    expect(odd).toMatchObject({ ok: false });
+    expect(odd).toMatchObject({ ok: true, request: { job: { branch: null, plan: { failureBranch: null } } } });
   });
 
   it('refuses a plan that could put a flag or a path outside the folder on the command line', () => {
