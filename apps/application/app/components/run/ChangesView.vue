@@ -404,9 +404,12 @@ function clusterIssue(tc: TestCaseResult) {
               >
                 <span class="text-red-500 font-mono shrink-0 tabular-nums">+{{ r.pctChange }}%</span>
                 <span class="truncate text-highlighted hover:underline min-w-0">{{ r.title }}</span>
-                <span v-if="manyBrowserProjects && r.projectName" class="shrink-0 text-xs text-muted">{{
-                  r.projectName
-                }}</span>
+                <span
+                  v-if="manyBrowserProjects && r.projectName"
+                  class="max-w-28 truncate text-xs text-muted"
+                  :title="r.projectName"
+                  >{{ r.projectName }}</span
+                >
                 <span class="ml-auto shrink-0 text-xs text-muted tabular-nums">
                   <DurationValue :ms="r.durationBefore" /> → <DurationValue :ms="r.durationAfter" />
                 </span>
@@ -424,9 +427,12 @@ function clusterIssue(tc: TestCaseResult) {
               >
                 <span class="text-green-600 font-mono shrink-0 tabular-nums">{{ i.pctChange }}%</span>
                 <span class="truncate text-highlighted hover:underline min-w-0">{{ i.title }}</span>
-                <span v-if="manyBrowserProjects && i.projectName" class="shrink-0 text-xs text-muted">{{
-                  i.projectName
-                }}</span>
+                <span
+                  v-if="manyBrowserProjects && i.projectName"
+                  class="max-w-28 truncate text-xs text-muted"
+                  :title="i.projectName"
+                  >{{ i.projectName }}</span
+                >
                 <span class="ml-auto shrink-0 text-xs text-muted tabular-nums">
                   <DurationValue :ms="i.durationBefore" /> → <DurationValue :ms="i.durationAfter" />
                 </span>

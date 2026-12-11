@@ -6,7 +6,7 @@
  * cluster's triage note onto this one.
  */
 import type { FixedBeforeMatch } from '#shared/fix-plan.types';
-import { formatRelativeTime, formatLongDuration } from '~/utils';
+import { formatLongDuration } from '~/utils';
 
 defineProps<{
   matches: FixedBeforeMatch[];

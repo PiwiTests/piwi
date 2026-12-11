@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { filterCommits, formatRelativeTime } from '~/utils';
+import { filterCommits } from '~/utils';
 import type { CommitListItem } from '~~/types/api';
 
 const props = defineProps<{

@@ -11,7 +11,7 @@
 import type { FailureDiagnosis } from '~~/server/database/schema';
 import { diagnosisAuthorLabel } from '#shared/agent-diagnosis';
 import { storedPatchValidation } from '#shared/patch';
-import { formatRelativeTime, prettyDateFormat } from '~/utils';
+import { prettyDateFormat } from '~/utils';
 
 const props = defineProps<{
   open: boolean;

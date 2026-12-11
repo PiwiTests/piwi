@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { DiagnoseImage } from '~/composables/useClusterDiagnosis';
-import { formatRelativeTime } from '~/utils';
 import { diagnosisImageOrder, takeInTurns } from '~/utils/diagnosis-screenshots';
 
 interface AffectedCase {

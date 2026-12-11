@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { FailureDiagnosis } from '~~/server/database/schema';
-import { formatRelativeTime } from '~/utils';
 import { DIAGNOSIS_SECTION_SHORT, isKnownSectionId } from '#shared/diagnosis-sections';
 import { escapeHtml } from '#shared/markdown-to-html';
 import { storedPatchValidation, type PatchValidation } from '#shared/patch';

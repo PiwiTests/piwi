@@ -61,6 +61,13 @@ useHead(
   })),
 );
 
+const mounted = useMounted();
+const tickingNow = useTickingNow();
+/** An execution row's title: how long ago it started, measured in the browser alone; its number until then. */
+function executionTitle(exec: { id: number; startTime: string | Date | number | null }): string {
+  return mounted.value ? formatRelativeTime(exec.startTime, tickingNow.value) : `Execution #${exec.id}`;
+}
+
 const passRate = computed<number | null>(() => testCase.value?.passRate ?? null);
 
 /** A run of this test on this computer: by its title, up to 20 times with a trace, until the failure that comes and goes. */
@@ -337,7 +344,7 @@ useViewScroll(
                 v-for="exec in testCase.recentExecutions"
                 :key="exec.id"
                 :href="`/test-run-cases/${exec.id}`"
-                :title="formatRelativeTime(exec.startTime)"
+                :title="executionTitle(exec)"
                 :status="exec.status"
                 :ended-at-stop="exec.endedAtStop"
                 :error="exec.error"

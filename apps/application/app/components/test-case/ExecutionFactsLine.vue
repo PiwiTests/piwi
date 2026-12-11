@@ -246,11 +246,7 @@ defineExpose({ revealRawError });
       >
         {{ ciInfo?.buildNumber ? `Build #${ciInfo.buildNumber}` : 'View build' }}
       </a>
-      <ClientOnly>
-        <span v-if="testCase?.startedAt" :title="new Date(testCase.startedAt).toLocaleString()">
-          <ClientDate :date="testCase.startedAt" relative />
-        </span>
-      </ClientOnly>
+      <ClientDate v-if="testCase?.startedAt" :date="testCase.startedAt" relative />
     </span>
 
     <UPopover :content="detailsContent" @update:open="onDetailsOpen">

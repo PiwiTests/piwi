@@ -15,7 +15,6 @@ import { extractCitedSectionIds } from '#shared/diagnosis-sections';
 import { isDiagnosisStale, stalenessReason } from '#shared/diagnosis-staleness';
 import { isAgentDiagnosis } from '#shared/agent-diagnosis';
 import type { DiagnoseImage } from '~/composables/useClusterDiagnosis';
-import { formatRelativeTime } from '~/utils';
 
 const props = withDefaults(
   defineProps<{

@@ -47,9 +47,13 @@ const tooltipText = computed(() => {
 
 <template>
   <DeferredTooltip v-if="name" :text="tooltipText" :popper="{ placement: 'top' }">
-    <span v-if="labeled" class="shrink-0 cursor-help inline-flex items-center gap-1" data-testid="browser-project">
-      <UIcon :name="icon" :class="iconSizeClass" :style="{ color: hexColor }" aria-hidden="true" />
-      <span>{{ name }}</span>
+    <span
+      v-if="labeled"
+      class="min-w-0 max-w-40 cursor-help inline-flex items-center gap-1"
+      data-testid="browser-project"
+    >
+      <UIcon :name="icon" :class="[iconSizeClass, 'shrink-0']" :style="{ color: hexColor }" aria-hidden="true" />
+      <span class="truncate">{{ name }}</span>
     </span>
     <span v-else class="shrink-0 cursor-help inline-flex" role="img" :aria-label="name">
       <UIcon :name="icon" :class="iconSizeClass" :style="{ color: hexColor }" />

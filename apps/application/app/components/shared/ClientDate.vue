@@ -6,12 +6,14 @@ const props = defineProps<{
   dateOnly?: boolean;
   /** Show how long ago ("3 hours ago"), the full date on hover. */
   relative?: boolean;
-  /** The time a relative date is measured from, for a view that ticks; the current time by default. */
+  /** The time a relative date is measured from; by default a clock that ticks while the date is shown. */
   now?: number;
 }>();
 
+const tickingNow = useTickingNow();
+
 const formatted = computed(() => prettyDateFormat(props.date, { dateOnly: props.dateOnly }));
-const relativeText = computed(() => (props.date == null ? '' : formatRelativeTime(props.date, props.now)));
+const relativeText = computed(() => formatRelativeTime(props.date, props.now ?? tickingNow.value));
 </script>
 
 <!--

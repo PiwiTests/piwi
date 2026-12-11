@@ -58,11 +58,6 @@ function spanColor(s: ServerSpanEntry): string {
   return 'bg-emerald-400 dark:bg-emerald-500';
 }
 
-function fullTimestamp(ts?: number): string {
-  if (!ts) return '';
-  return new Date(ts).toLocaleString();
-}
-
 /** The logs whose stack trace is open, by their place in `logs`. */
 const stackOpen = ref<Set<number>>(new Set());
 function toggleStack(index: number) {
@@ -117,7 +112,7 @@ function toggleStack(index: number) {
           <span class="shrink-0 font-mono lowercase" :class="logLevelTextClass(log.level)">{{ log.level }}</span>
           <span v-if="log.category" class="text-gray-400 shrink-0 font-mono">[{{ log.category }}]</span>
           <span class="font-mono break-all text-gray-700 dark:text-gray-300 flex-1 min-w-0">{{ log.message }}</span>
-          <span v-if="log.timestamp" class="shrink-0 text-gray-400 tabular-nums" :title="fullTimestamp(log.timestamp)">
+          <span v-if="log.timestamp" class="shrink-0 text-gray-400 tabular-nums">
             <ClientDate :date="log.timestamp" relative />
           </span>
         </div>
