@@ -3,7 +3,13 @@ import type { RunRequestOffer, RunRequestState } from '@piwitests/core/run-reque
 import { runTargets, users, type RunRequestRow } from '../database/schema';
 import type { DbClient } from '../database';
 import { getUserAccessCached } from './auth';
-import { mayReceiveOn, runRequestOfferOf, targetProjectNames, type TargetProjectName } from './run-requests';
+import {
+  markTestRequestUnanswerable,
+  mayReceiveOn,
+  runRequestOfferOf,
+  targetProjectNames,
+  type TargetProjectName,
+} from './run-requests';
 import { RUN_TARGET_ONLINE_MS } from '#shared/run-target-presence';
 
 /**
@@ -35,13 +41,17 @@ export const MAX_STREAMS_PER_TARGET = 3;
 
 type Listener = (event: RunTargetEvent) => void;
 
-const listeners = new Map<number, Set<Listener>>();
+/** Each target's open streams, each with the features its app declared as it opened it. */
+const listeners = new Map<number, Map<Listener, readonly string[]>>();
 
-/** Listen to one target's events; answers the call that stops listening. */
-export function subscribeRunTarget(targetId: number, listener: Listener): () => void {
+/**
+ * Listen to one target's events, as an app that declared `features` (`declaredFeatures`) opened its stream; answers
+ * the call that stops listening.
+ */
+export function subscribeRunTarget(targetId: number, listener: Listener, features: readonly string[] = []): () => void {
   let set = listeners.get(targetId);
-  if (!set) listeners.set(targetId, (set = new Set()));
-  set.add(listener);
+  if (!set) listeners.set(targetId, (set = new Map()));
+  set.set(listener, features);
   return () => {
     const current = listeners.get(targetId);
     if (!current) return;
@@ -63,20 +73,29 @@ export function isRunTargetOnline(targetId: number, lastSeenAt: Date | null, now
   return runTargetStreamCount(targetId) > 0 && lastSeenAt !== null && now - lastSeenAt.getTime() < RUN_TARGET_ONLINE_MS;
 }
 
-/** Send an event to every stream a target holds open. */
-export function publishToRunTarget(targetId: number, event: RunTargetEvent): void {
-  for (const listener of [...(listeners.get(targetId) ?? [])]) {
+/**
+ * Send an event to every stream a target holds open, or to those whose app declared `feature`. Answers how many
+ * streams heard it.
+ */
+export function publishToRunTarget(targetId: number, event: RunTargetEvent, feature?: string): number {
+  let heard = 0;
+  for (const [listener, features] of [...(listeners.get(targetId) ?? [])]) {
+    if (feature !== undefined && !features.includes(feature)) continue;
+    heard++;
     try {
       listener(event);
     } catch {
       // One stream's failure never stops the others.
     }
   }
+  return heard;
 }
 
 /**
  * Send a new request, still waiting for a claim, to the requester's targets that are online and may take it: the one
  * it names, or any of theirs whose owner holds `run:receive` on its project while **Run on my machine** is on there.
+ * A test request goes to the streams of the target it names whose app declared `test-requests`; when none of its open
+ * streams did, the request keeps the words why at once.
  */
 export async function publishRunRequest(db: DbClient, row: RunRequestRow): Promise<void> {
   if (row.state !== 'waiting') return;
@@ -85,9 +104,18 @@ export async function publishRunRequest(db: DbClient, row: RunRequestRow): Promi
     (t) => runTargetStreamCount(t.id) > 0 && (row.targetId === null || row.targetId === t.id),
   );
   if (!online.length) return;
-  const request = runRequestOfferOf(row);
   const [owner] = await db.select().from(users).where(eq(users.id, row.requesterId));
+  const request = owner ? runRequestOfferOf(row, owner) : null;
   if (!request || !owner) return;
+  if (row.kind === 'test') {
+    const heard = online.reduce(
+      (sum, target) => sum + publishToRunTarget(target.id, { type: 'request', request, projects: [] }, 'test-requests'),
+      0,
+    );
+    if (heard === 0) await markTestRequestUnanswerable(db, row.id);
+    return;
+  }
+  if (row.projectId === null) return;
   if (!(await mayReceiveOn(db, await getUserAccessCached(db, owner), row.projectId))) return;
   const projects = await targetProjectNames(db, [row.projectId]);
   for (const target of online) publishToRunTarget(target.id, { type: 'request', request, projects });

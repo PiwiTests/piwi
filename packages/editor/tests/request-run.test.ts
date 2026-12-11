@@ -9,7 +9,7 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { requiredTagsGrepInvert, type EnvironmentForRun } from '@piwitests/core/environments';
-import { specFileArgument, specFilePattern, type RunRequest } from '@piwitests/core/run-request';
+import { specFileArgument, specFilePattern, type RunTestsRequest } from '@piwitests/core/run-request';
 import {
   argsLength,
   planRequestedRun,
@@ -52,7 +52,7 @@ function git(...args: string[]): string {
   }).trim();
 }
 
-function request(overrides: Partial<RunRequest> = {}): RunRequest {
+function request(overrides: Partial<RunTestsRequest> = {}): RunTestsRequest {
   return {
     id: 'f'.repeat(32),
     kind: 'run',

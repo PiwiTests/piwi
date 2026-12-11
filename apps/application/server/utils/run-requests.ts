@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm';
-import type { H3Event } from 'h3';
+import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, ne, or } from 'drizzle-orm';
+import { getQuery, type H3Event } from 'h3';
 import {
   FINAL_RUN_REQUEST_STATES,
   RUN_REQUEST_ID,
@@ -16,6 +16,7 @@ import {
 import { runRequests, runTargets, testRuns, type RunRequestRow, type RunTarget, type User } from '../database/schema';
 import { getDatabase, type DbClient } from '../database';
 import { apiError } from './api-error';
+import { checkRateLimit, rateLimitedError } from './rate-limit';
 import { isReadOnly } from './operator-limits';
 import { extractApiKey, getUserAccessCached, isAuthEnabled, resolveApiKey } from './auth';
 import { RUN_TARGET_PERMISSIONS, type RunTargetPermission } from './extension-connect';
@@ -59,6 +60,17 @@ export function requireRunRequestId(event: H3Event): string {
   const id = getRouterParam(event, 'id') ?? '';
   if (!RUN_REQUEST_ID.test(id)) throw apiError({ statusCode: 404, message: 'No run request has this id' });
   return id;
+}
+
+/** How many requests, test requests included, one person may make in a minute. */
+const CREATE_RATE_LIMIT = { limit: 20, windowMs: 60_000 };
+
+/** 429 once the person made `CREATE_RATE_LIMIT` requests within its window, run and test requests together. */
+export function limitRunRequestRate(event: H3Event, userId: number): void {
+  const rateKey = `run-requests:create:${userId}`;
+  if (!checkRateLimit(rateKey, CREATE_RATE_LIMIT.limit, CREATE_RATE_LIMIT.windowMs)) {
+    throw rateLimitedError(event, [rateKey]);
+  }
 }
 
 /** A request belongs to the person who made it, so the routes need sign-in turned on. */
@@ -152,8 +164,16 @@ async function endUnreadableRequest(db: DbClient, id: string, now: Date): Promis
     .where(and(eq(runRequests.id, id), eq(runRequests.state, 'waiting')));
 }
 
-/** The request a target receives, rebuilt and checked by the one parser. Null when a stored value no longer passes. */
-export function runRequestOf(row: RunRequestRow): RunRequest | null {
+/** A person as a test request names them to their app: their display name, else their username. */
+export function requesterName(requester: Pick<User, 'name' | 'username'>): string {
+  return requester.name?.trim() || requester.username;
+}
+
+/**
+ * The request a target receives, rebuilt and checked by the one parser, a test request naming its `requester`. Null
+ * when a stored value no longer passes.
+ */
+export function runRequestOf(row: RunRequestRow, requester: Pick<User, 'name' | 'username'>): RunRequest | null {
   const parsed = parseRunRequest({
     id: row.id,
     kind: row.kind,
@@ -161,13 +181,17 @@ export function runRequestOf(row: RunRequestRow): RunRequest | null {
     tests: row.tests,
     options: row.options,
     source: row.source,
+    ...(row.kind === 'test' ? { sentBy: requesterName(requester) } : {}),
   });
   return parsed.ok ? parsed.value : null;
 }
 
 /** The request as a target is offered it, with the time it stops waiting. Null when a stored value no longer passes. */
-export function runRequestOfferOf(row: RunRequestRow): RunRequestOffer | null {
-  const request = runRequestOf(row);
+export function runRequestOfferOf(
+  row: RunRequestRow,
+  requester: Pick<User, 'name' | 'username'>,
+): RunRequestOffer | null {
+  const request = runRequestOf(row, requester);
   return request && { ...request, expiresAt: row.expiresAt.toISOString() };
 }
 
@@ -274,10 +298,41 @@ const NO_RUN_VARIABLES =
 const NO_ENVIRONMENTS =
   'An app that cannot apply environments was asked to run this request for one: update Piwi Desktop or Piwi Runner.';
 
+/**
+ * The words a test request keeps when the app it was sent to cannot answer one: it is never offered there, and goes on
+ * waiting until it expires, saying why.
+ */
+export const NO_TEST_REQUESTS = 'This app cannot answer a test request: update Piwi Desktop or Piwi Runner.';
+
 /** The features a target declared with its claim (`claimRequest`), those this instance knows. */
 export function claimedFeatures(declared: unknown): RunTargetFeature[] {
   const listed = Array.isArray(declared) ? (declared as unknown[]) : [];
   return RUN_TARGET_FEATURES.filter((feature) => listed.includes(feature));
+}
+
+/**
+ * The features a target declares on its stream and list calls, those this instance knows: the `features` query,
+ * comma-separated. An app that sends none (an older one) declares none.
+ */
+export function declaredFeatures(event: H3Event): RunTargetFeature[] {
+  const raw = getQuery(event).features;
+  const values = (Array.isArray(raw) ? raw : [raw]).filter((value): value is string => typeof value === 'string');
+  return claimedFeatures(values.join(',').split(',').slice(0, 20));
+}
+
+/** Record on a waiting test request that the app it was sent to cannot answer one, unless it says so already. */
+export async function markTestRequestUnanswerable(db: DbClient, id: string, now = new Date()): Promise<void> {
+  if (isReadOnly()) return;
+  await db
+    .update(runRequests)
+    .set({ detail: NO_TEST_REQUESTS, updatedAt: now })
+    .where(
+      and(
+        eq(runRequests.id, id),
+        eq(runRequests.state, 'waiting'),
+        or(isNull(runRequests.detail), ne(runRequests.detail, NO_TEST_REQUESTS)),
+      ),
+    );
 }
 
 /**
@@ -296,8 +351,10 @@ async function lacksRunVariables(db: DbClient, features: readonly string[], proj
 async function missingFeature(
   db: DbClient,
   features: readonly string[],
-  request: { projectId: number; environmentId: number | null },
+  request: { kind: string; projectId: number | null; environmentId: number | null },
 ): Promise<string | null> {
+  if (request.kind === 'test') return features.includes('test-requests') ? null : NO_TEST_REQUESTS;
+  if (request.projectId === null) return null;
   if (request.environmentId !== null && !features.includes('environments')) return NO_ENVIRONMENTS;
   return (await lacksRunVariables(db, features, request.projectId)) ? NO_RUN_VARIABLES : null;
 }
@@ -310,14 +367,17 @@ export async function mayReceiveOn(db: DbClient, access: AccessSummary, projectI
 /**
  * The requests a target should act on: those still waiting for one of its owner's targets, and its own stops: a run
  * to end, or a request that ended at a stop within the last 10 minutes (a claim to stop showing, or a run the second
- * stop ended). `held` names the requests the instance counts as the target's, claimed or with their run, so a target
- * that started again ends those it no longer holds. `projects` names the projects of those requests and the ones the
- * target has a folder for, where its owner holds `run:receive`. A waiting request whose stored values no longer pass
- * the parser is left out, and ended unless the instance is read-only.
+ * stop ended). A test request is offered only to the target it was sent to, and only when that target declares
+ * `test-requests` (`features`); to one that does not, the request keeps the words why. `held` names the requests the
+ * instance counts as the target's, claimed or with their run, so a target that started again ends those it no longer
+ * holds. `projects` names the projects of those requests and the ones the target has a folder for, where its owner
+ * holds `run:receive`. A waiting request whose stored values no longer pass the parser is left out, and ended unless
+ * the instance is read-only.
  */
 export async function requestsForTarget(
-  { db, target, access }: RunTargetCaller,
+  { db, user, target, access }: RunTargetCaller,
   now = new Date(),
+  features: readonly string[] = [],
 ): Promise<{
   requests: RunRequestOffer[];
   stops: string[];
@@ -338,9 +398,18 @@ export async function requestsForTarget(
   const on = new Map<number, boolean>();
   const requests: RunRequestOffer[] = [];
   for (const row of waiting) {
-    if (!on.has(row.projectId)) on.set(row.projectId, await mayReceiveOn(db, access, row.projectId));
-    if (!on.get(row.projectId)) continue;
-    const request = runRequestOfferOf(row);
+    if (row.kind === 'test') {
+      if (row.targetId !== target.id) continue;
+      if (!features.includes('test-requests')) {
+        await markTestRequestUnanswerable(db, row.id, now);
+        continue;
+      }
+    } else {
+      if (row.projectId === null) continue;
+      if (!on.has(row.projectId)) on.set(row.projectId, await mayReceiveOn(db, access, row.projectId));
+      if (!on.get(row.projectId)) continue;
+    }
+    const request = runRequestOfferOf(row, user);
     if (request) requests.push(request);
     else if (!isReadOnly()) await endUnreadableRequest(db, row.id, now);
   }
@@ -365,7 +434,8 @@ export async function requestsForTarget(
     .from(runRequests)
     .where(and(eq(runRequests.targetId, target.id), inArray(runRequests.state, ACTIVE_STATES)));
   const held = holding.map((row) => ({ id: row.id, state: row.state as RunRequestState }));
-  const named = [...new Set([...requests.map((r) => r.projectId), ...storedProjectIds(target)])].filter(
+  const requested = requests.flatMap((r) => (r.projectId === null ? [] : [r.projectId]));
+  const named = [...new Set([...requested, ...storedProjectIds(target)])].filter(
     (id) => on.get(id) ?? can(access, 'run:receive', id),
   );
   return { requests, stops: stops.map((s) => s.id), held, projects: await targetProjectNames(db, named) };
@@ -415,7 +485,9 @@ async function moveOrExplain(
  * Claim a waiting request for this target, in one conditional update: a second claim, from a reconnect or a second
  * process, finds it claimed and answers 409. An expired request cannot be claimed. `features` are what the target
  * declares with this claim (`RUN_TARGET_FEATURES`), kept on the request: a target that does not apply run variables
- * cannot claim one of a project that sets some, which goes on waiting for an app that does and keeps the words why.
+ * cannot claim one of a project that sets some, which goes on waiting for an app that does and keeps the words why,
+ * and one that does not declare `test-requests` cannot claim a test request. A test request names no project: the
+ * owner's target it was sent to claims it.
  */
 export async function claimRequest(
   { db, target, access }: RunTargetCaller,
@@ -425,6 +497,7 @@ export async function claimRequest(
 ): Promise<TargetMoveResult> {
   const [row] = await db
     .select({
+      kind: runRequests.kind,
       projectId: runRequests.projectId,
       environmentId: runRequests.environmentId,
       state: runRequests.state,
@@ -433,7 +506,7 @@ export async function claimRequest(
     .from(runRequests)
     .where(and(eq(runRequests.id, id), eq(runRequests.requesterId, target.userId)));
   if (!row) return { ok: false, statusCode: 404, message: 'No run request has this id' };
-  if (!(await mayReceiveOn(db, access, row.projectId))) {
+  if (row.projectId !== null && !(await mayReceiveOn(db, access, row.projectId))) {
     return { ok: false, statusCode: 403, message: NOT_ALLOWED };
   }
   const declared = claimedFeatures(features);
@@ -483,6 +556,7 @@ export async function runVariablesForTarget(
       and(eq(runRequests.id, id), eq(runRequests.requesterId, target.userId), eq(runRequests.targetId, target.id)),
     );
   if (!row) return { ok: false, statusCode: 404, message: 'No run request this app claimed has this id' };
+  if (row.projectId === null) return { ok: true, runVariables: [], environment: null };
   if (!(await mayReceiveOn(db, access, row.projectId))) return { ok: false, statusCode: 403, message: NOT_ALLOWED };
   const settings = await environmentRunSettings(db as never, row.projectId, row.environmentId ?? null, {
     canManage: can(access, 'project:manage', row.projectId),
@@ -547,6 +621,7 @@ export async function folderHintsForTarget(
       and(eq(runRequests.id, id), eq(runRequests.requesterId, target.userId), eq(runRequests.targetId, target.id)),
     );
   if (!row) return { ok: false, statusCode: 404, message: 'No run request of this app has this id' };
+  if (row.projectId === null) return { ok: true, hints: readRunRequestFolderHints({}) };
   if (!(await mayReceiveOn(db, access, row.projectId))) {
     return { ok: false, statusCode: 403, message: NOT_ALLOWED };
   }
@@ -576,7 +651,8 @@ export type TargetAnswer = { decision: 'run' } | { decision: 'not-now' } | { dec
  * The person's answer in the target, to a request this target claimed: **Run** moves it to `starting` and answers a
  * request token (`server/utils/request-tokens.ts`), kept as its digest, **Not now** moves it to `declined`, a failed check to
  * `refused` with its words. **Run** is refused once the requester stopped it, and checks again that the project
- * allows it, as the claim did.
+ * allows it, as the claim did. To a test request, `run` is the person's **It works**: the request ends as `passed`,
+ * with no request token, since nothing runs.
  */
 export async function answerRequest(
   { db, target, access }: RunTargetCaller,
@@ -584,19 +660,22 @@ export async function answerRequest(
   answer: TargetAnswer,
   now = new Date(),
 ): Promise<TargetMoveResult> {
+  let works = false;
   if (answer.decision === 'run') {
     const [row] = await db
       .select({
+        kind: runRequests.kind,
         projectId: runRequests.projectId,
         environmentId: runRequests.environmentId,
         claimFeatures: runRequests.claimFeatures,
       })
       .from(runRequests)
       .where(and(eq(runRequests.id, id), eq(runRequests.targetId, target.id)));
-    if (row && !(await mayReceiveOn(db, access, row.projectId))) {
+    works = row?.kind === 'test';
+    if (row?.projectId != null && !(await mayReceiveOn(db, access, row.projectId))) {
       return { ok: false, statusCode: 403, message: NOT_ALLOWED };
     }
-    const missing = row ? await missingFeature(db, claimedFeatures(row.claimFeatures), row) : null;
+    const missing = row && !works ? await missingFeature(db, claimedFeatures(row.claimFeatures), row) : null;
     if (missing) {
       await db
         .update(runRequests)
@@ -606,16 +685,18 @@ export async function answerRequest(
     }
   }
   const base = [eq(runRequests.id, id), eq(runRequests.targetId, target.id), eq(runRequests.state, 'claimed')];
-  const minted = answer.decision === 'run' ? newRequestToken() : null;
-  const values = minted
-    ? {
-        state: 'starting',
-        requestTokenDigest: minted.digest,
-        requestTokenExpiresAt: new Date(now.getTime() + REQUEST_TOKEN_LIFETIME_MS),
-      }
-    : answer.decision === 'not-now'
-      ? { state: 'declined' }
-      : { state: 'refused', detail: answer.decision === 'refused' ? answer.detail : null };
+  const minted = answer.decision === 'run' && !works ? newRequestToken() : null;
+  const values = works
+    ? { state: 'ended', outcome: 'passed' }
+    : minted
+      ? {
+          state: 'starting',
+          requestTokenDigest: minted.digest,
+          requestTokenExpiresAt: new Date(now.getTime() + REQUEST_TOKEN_LIFETIME_MS),
+        }
+      : answer.decision === 'not-now'
+        ? { state: 'declined' }
+        : { state: 'refused', detail: answer.decision === 'refused' ? answer.detail : null };
   if (answer.decision === 'run') base.push(isNull(runRequests.stopRequestedAt));
   const moved = await db
     .update(runRequests)

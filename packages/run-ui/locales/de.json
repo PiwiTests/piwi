@@ -479,6 +479,32 @@
   "runui_requestStartFailed": {
     "message": "Lauf konnte nicht gestartet werden"
   },
+  "runui_testRequestTitle": {
+    "message": "Eine Testanfrage"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ hat diesen Test von $host$ gesendet, um zu prüfen, ob die Instanz diese App erreicht. Nichts wird ausgeführt und keine Datei gelesen: Antworten Sie, und das Dashboard zeigt Ihre Antwort. Ohne Antwort verfällt die Anfrage um $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Es funktioniert"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "Die Testanfrage konnte nicht beantwortet werden"
+  },
   "runui_checkFolderNone": {
     "message": "Auf diesem Rechner ist kein Ordner mit diesem Projekt verknüpft."
   },

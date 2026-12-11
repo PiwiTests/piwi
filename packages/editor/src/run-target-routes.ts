@@ -9,9 +9,11 @@ import { isBrowserRequest, type HostRequest } from './host-guard';
 import { mintSessionCode } from './run-target-session';
 import {
   answerRunRequest,
+  answerTestRequest,
   connectRunTarget,
   disconnectRunTarget,
   instanceUrlOf,
+  isHeldTestRequest,
   isRequestId,
   keyToKeep,
   localRunsOf,
@@ -27,6 +29,7 @@ import {
   useLinks,
   useLocalRuns,
   waitingRunRequests,
+  waitingTestRequests,
   type EndedRun,
 } from './run-target';
 
@@ -78,12 +81,13 @@ function endedRunsOf(value: unknown): EndedRun[] | null {
 }
 
 export const RUN_TARGET_ROUTES = {
-  /** The connection and the requests the window asks about. */
+  /** The connection, and the run requests and test requests the window asks about. */
   status: {
     method: 'GET',
     path: '',
     shellOnly: false,
-    handle: () => ok({ connection: runTargetConnection(), requests: waitingRunRequests() }),
+    handle: () =>
+      ok({ connection: runTargetConnection(), requests: waitingRunRequests(), tests: waitingTestRequests() }),
   },
   /** Start the device flow on an instance. */
   connect: {
@@ -193,8 +197,9 @@ export const RUN_TARGET_ROUTES = {
     },
   },
   /**
-   * The person's answer in the window: the command it showed, and for a protected environment the key of the one the
-   * person confirmed (`environment`).
+   * The person's answer in the window: to a run request, `run` or `not-now`, the command it showed, and for a
+   * protected environment the key of the one the person confirmed (`environment`); to a test request, `works` or
+   * `not-now`.
    */
   answer: {
     method: 'POST',
@@ -202,6 +207,11 @@ export const RUN_TARGET_ROUTES = {
     shellOnly: false,
     handle: async (request) => {
       const { decision, command, environment } = bodyOf(request);
+      if (decision === 'works' || isHeldTestRequest(request.id!)) {
+        if (decision !== 'works' && decision !== 'not-now') return refused(400, 'The decision is works or not-now');
+        const answered = await answerTestRequest(request.id!, decision);
+        return answered.ok ? ok({ launch: false }) : refused(answered.statusCode, answered.message);
+      }
       if (decision !== 'run' && decision !== 'not-now') return refused(400, 'The decision is run or not-now');
       const answered = await answerRunRequest(
         request.id!,

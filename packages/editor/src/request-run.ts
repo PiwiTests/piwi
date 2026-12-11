@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { ENVIRONMENT_VARIABLE, requiredTagsGrepInvert, type EnvironmentForRun } from '@piwitests/core/environments';
-import { specFileArgument, specFilePattern, type RunRequest } from '@piwitests/core/run-request';
+import { specFileArgument, specFilePattern, type RunTestsRequest } from '@piwitests/core/run-request';
 import {
   bashQuote,
   powerShellQuote,
@@ -225,7 +225,7 @@ function sameCommit(a: string, b: string): boolean {
 }
 
 /** Whether a request's tests are picked by title: off its commit, with changes, or when a test has no line. */
-export function picksByTitle(request: RunRequest, offCommit: boolean): boolean {
+export function picksByTitle(request: RunTestsRequest, offCommit: boolean): boolean {
   return offCommit || request.tests.some((t) => !t.line);
 }
 
@@ -239,7 +239,7 @@ export function picksByTitle(request: RunRequest, offCommit: boolean): boolean {
  * `file:` URL.
  */
 export function requestedRunArgs(
-  request: RunRequest,
+  request: RunTestsRequest,
   folder: string,
   byTitle: boolean,
   windows = process.platform === 'win32',
@@ -273,7 +273,7 @@ export function requestedRunArgs(
 }
 
 /** The Playwright projects a request's run names: its option's, else its tests'; none runs every project. */
-function requestedProjects(request: RunRequest): string[] {
+function requestedProjects(request: RunTestsRequest): string[] {
   if (request.options.project) return [request.options.project];
   return [...new Set(request.tests.map((t) => t.projectName ?? '').filter(Boolean))];
 }
@@ -284,7 +284,7 @@ function requestedProjects(request: RunRequest): string[] {
  * could not tell, or every browser the run needs is a branded one it does not install.
  */
 async function browsersCheck(
-  request: RunRequest,
+  request: RunTestsRequest,
   configFile: string,
   variables: RunVariable[],
   environment: EnvironmentForRun | null,
@@ -363,7 +363,7 @@ export function requestedRunDisplay(
  * person clicked **Run**.
  */
 export async function planRequestedRun(
-  request: RunRequest,
+  request: RunTestsRequest,
   folder: string | null,
   runningIn: string[] = [],
   variables: RequestRunVariables = { ok: true, value: [] },

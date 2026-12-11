@@ -4,9 +4,9 @@ import { createRunRequest, runRequestBodySchema } from '#shared/handlers/run-req
 import { getDatabase } from '../../database';
 import { getRequestAccess, refuseApiKey, requireAuth } from '../../utils/auth';
 import { requireProjectPermission, resolveRunProjectId, resolveTestRunCaseProjectId } from '../../utils/project-access';
-import { checkRateLimit, rateLimitedError } from '../../utils/rate-limit';
 import { publishRunRequest } from '../../utils/run-target-events';
 import {
+  limitRunRequestRate,
   newRunRequestId,
   requireMachineRunsOn,
   requireSignInForRunRequests,
@@ -34,16 +34,11 @@ defineRouteMeta({
   },
 });
 
-const CREATE_RATE_LIMIT = { limit: 20, windowMs: 60_000 };
-
 export default eventHandler(async (event) => {
   requireSignInForRunRequests(event);
   const user = await requireAuth(event);
   refuseApiKey(event);
-  const rateKey = `run-requests:create:${user.id}`;
-  if (!checkRateLimit(rateKey, CREATE_RATE_LIMIT.limit, CREATE_RATE_LIMIT.windowMs)) {
-    throw rateLimitedError(event, [rateKey]);
-  }
+  limitRunRequestRate(event, user.id);
 
   const parsed = runRequestBodySchema.safeParse(await readBody(event));
   if (!parsed.success) {

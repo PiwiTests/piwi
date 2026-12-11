@@ -103,7 +103,12 @@ updates…** and a startup check. What remains of 4c: signing the installers (a 
 Windows) and Runner's own installer art. The instance's side of PR 2 is done. Since [compare-with-team.md](../adr/compare-with-team.md), the key the device flow
 gives the desktop app also holds `project:read` (Compare with team instance), the desktop app connects where Run on my
 machine is off for the comparison alone, and
-`requireRunTarget` takes each route's own permission. The
+`requireRunTarget` takes each route's own permission. Built since: a test request (kind `test`, no project, no tests,
+`sentBy` naming its sender), sent from Connected apps with **Send a test request** to one of the person's own apps,
+session only, within the request limits, without the capability or a project permission; an app declares
+`test-requests` on its stream and list (`?features=`), an app that does not is neither offered one nor able to claim
+it (409), and the window answers **It works** (the request ends as passed) or **Not now** without reading a folder or
+starting anything. The
 maintainer settled on 2026-11-06: the desktop app and Piwi Runner
 take run requests, the desktop app first (D7); IDE windows are left to runs-from-the-dashboard (D7); every run is
 confirmed in the target (D2); a request carries resolved tests and is

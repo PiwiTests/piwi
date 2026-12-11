@@ -1,4 +1,4 @@
-import { requestsForTarget, requireRunTarget } from '../../utils/run-requests';
+import { declaredFeatures, requestsForTarget, requireRunTarget } from '../../utils/run-requests';
 import {
   MAX_STREAMS_PER_TARGET,
   RUN_TARGET_RECHECK_MS,
@@ -13,7 +13,7 @@ defineRouteMeta({
     tags: ['Run requests'],
     summary: 'Stream the run requests and stops of a connected app',
     description:
-      'For a run target (the desktop app, Piwi Runner), authenticated with the key the device flow gave it, which holds `run:receive`; any other credential is refused. Server-sent events, each a JSON object with a `type`: first `snapshot`, the `requests`, `stops`, `held` and `projects` that `GET /api/run-targets/requests` answers; then `request` for each new request the target may take, with `projects` naming its project, `stop` with the `id` of a request it holds whose requester asked to stop it, `withdrawn` with the `id` of a request it was offered that no longer waits for it (stopped, or claimed by another of its owner’s apps), and `revoked` as the stream closes because the app’s key was revoked or deleted, with the app or with its owner. Each offered request carries `expiresAt`, when it stops waiting for a claim. A request can come twice, in the snapshot and as it is made: the target keys requests by id. A comment line is sent every 15 seconds, and the stream checks its key again every minute. While its stream is open the app calls `GET /api/run-targets/requests` every minute, which records it as seen: it shows as online in **Connected apps** while its stream is open and it was seen within two minutes. A target holds 3 streams at most (429). Where a proxy cuts long responses, the target polls `GET /api/run-targets/requests` instead.',
+      'For a run target (the desktop app, Piwi Runner), authenticated with the key the device flow gave it, which holds `run:receive`; any other credential is refused. Server-sent events, each a JSON object with a `type`: first `snapshot`, the `requests`, `stops`, `held` and `projects` that `GET /api/run-targets/requests` answers; then `request` for each new request the target may take, with `projects` naming its project, `stop` with the `id` of a request it holds whose requester asked to stop it, `withdrawn` with the `id` of a request it was offered that no longer waits for it (stopped, or claimed by another of its owner’s apps), and `revoked` as the stream closes because the app’s key was revoked or deleted, with the app or with its owner. Each offered request carries `expiresAt`, when it stops waiting for a claim. The `features` query names, comma-separated, what the app does beyond a run request, as its claims do: a test request (kind `test`) is offered only on a stream that declares `test-requests`, and only to the target it was sent to. A request can come twice, in the snapshot and as it is made: the target keys requests by id. A comment line is sent every 15 seconds, and the stream checks its key again every minute. While its stream is open the app calls `GET /api/run-targets/requests` every minute, which records it as seen: it shows as online in **Connected apps** while its stream is open and it was seen within two minutes. A target holds 3 streams at most (429). Where a proxy cuts long responses, the target polls `GET /api/run-targets/requests` instead.',
     'x-required-permission': 'run:receive',
     security: [{ bearerAuth: [] }],
     responses: {
@@ -32,6 +32,7 @@ function isKeyGone(err: unknown): boolean {
 
 export default eventHandler(async (event) => {
   const caller = await requireRunTarget(event);
+  const features = declaredFeatures(event);
   if (runTargetStreamCount(caller.target.id) >= MAX_STREAMS_PER_TARGET) {
     throw apiError({ statusCode: 429, message: `This app already holds ${MAX_STREAMS_PER_TARGET} streams open` });
   }
@@ -59,11 +60,15 @@ export default eventHandler(async (event) => {
       send({ type: 'revoked' });
       close();
     };
-    const unsubscribe = subscribeRunTarget(caller.target.id, (message) => {
-      if (message.type === 'revoked') return revoke();
-      if (ready) send(message);
-      else held.push(message);
-    });
+    const unsubscribe = subscribeRunTarget(
+      caller.target.id,
+      (message) => {
+        if (message.type === 'revoked') return revoke();
+        if (ready) send(message);
+        else held.push(message);
+      },
+      features,
+    );
     const refused = (err: unknown) => (isKeyGone(err) ? revoke() : close());
     const recheck = setInterval(() => {
       requireRunTarget(event, { seen: false }).catch(refused);
@@ -77,7 +82,7 @@ export default eventHandler(async (event) => {
     // Checked again once subscribed: a revoke between the first check and the subscription is heard by nobody.
     requireRunTarget(event, { seen: false }).then(
       (current) =>
-        requestsForTarget(current).then(({ requests, stops, held: holds, projects }) => {
+        requestsForTarget(current, new Date(), features).then(({ requests, stops, held: holds, projects }) => {
           send({ type: 'snapshot', requests, stops, held: holds, projects });
           ready = true;
           for (const message of held.splice(0)) send(message);

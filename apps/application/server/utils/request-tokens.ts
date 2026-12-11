@@ -94,7 +94,8 @@ export async function checkRequestToken(
     .from(runRequests)
     .leftJoin(runTargets, eq(runTargets.id, runRequests.targetId))
     .where(spendable(digest, now));
-  if (!found) throw apiError({ statusCode: 401, message: INVALID });
+  // A test request never holds a token: one found without a project starts nothing.
+  if (!found || found.projectId === null) throw apiError({ statusCode: 401, message: INVALID });
   const [requester] = await db.select().from(users).where(eq(users.id, found.requesterId));
   if (!requester) throw apiError({ statusCode: 401, message: INVALID });
   const access = await getUserAccessCached(db, requester);

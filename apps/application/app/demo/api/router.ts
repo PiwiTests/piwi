@@ -113,6 +113,7 @@ import {
 } from './test-management';
 import {
   apiCreateRunRequest,
+  apiCreateTestRequest,
   apiGetRunRequest,
   apiListRunRequests,
   apiStopRunRequest,
@@ -4181,6 +4182,11 @@ const routes: RouteEntry[] = [
       assertDemoScope(ctx, input.projectId);
       return apiCreateRunRequest(requesterId, input, demoCan(ctx, 'project:manage', input.projectId));
     },
+  },
+  {
+    method: 'POST',
+    pattern: /^\/api\/run-requests\/test$/,
+    handler: async (_m, body, _q, ctx) => apiCreateTestRequest(demoRequester(ctx), body),
   },
   {
     method: 'GET',

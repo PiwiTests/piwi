@@ -479,6 +479,32 @@
   "runui_requestStartFailed": {
     "message": "Impossible de démarrer l’exécution"
   },
+  "runui_testRequestTitle": {
+    "message": "Une demande de test"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ a envoyé ce test depuis $host$ pour vérifier que l’instance joint cette application. Rien ne s’exécute et aucun fichier n’est lu : répondez, et le tableau de bord affiche votre réponse. Sans réponse, la demande prend fin à $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Ça marche"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "Impossible de répondre à la demande de test"
+  },
   "runui_checkFolderNone": {
     "message": "Aucun dossier n’est lié à ce projet sur cette machine."
   },

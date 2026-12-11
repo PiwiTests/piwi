@@ -479,6 +479,32 @@
   "runui_requestStartFailed": {
     "message": "No se pudo iniciar la ejecución"
   },
+  "runui_testRequestTitle": {
+    "message": "Una solicitud de prueba"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ envió esta prueba desde $host$ para comprobar que la instancia llega a esta aplicación. No se ejecuta nada ni se lee ningún archivo: respóndela y el panel mostrará tu respuesta. Si no la respondes, la solicitud caduca a las $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Funciona"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "No se pudo responder a la solicitud de prueba"
+  },
   "runui_checkFolderNone": {
     "message": "Ninguna carpeta de esta máquina está vinculada a este proyecto."
   },

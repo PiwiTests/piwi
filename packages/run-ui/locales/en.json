@@ -559,6 +559,36 @@
     "message": "Could not start the run",
     "description": "Title of an error notification: starting the requested run failed."
   },
+  "runui_testRequestTitle": {
+    "message": "A test request",
+    "description": "Title of the dialog that shows a test request from the team instance: nothing runs."
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ sent this test from $host$ to check that the instance reaches this app. Nothing runs and no file is read: answer it, and the dashboard shows your answer. The request ends unanswered at $time$.",
+    "description": "Paragraph of the test request dialog. $person$ is the name of the person who sent it and $host$ the instance's address, both highlighted; $time$ a time of day.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "3:45 PM"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "It works",
+    "description": "Button: answers the test request, which tells the dashboard the app works with the instance."
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "Could not answer the test request",
+    "description": "Title of an error notification: answering the test request failed."
+  },
   "runui_checkFolderNone": {
     "message": "No folder is linked to this project on this machine.",
     "description": "A failed check of a run request: no folder of this machine is linked to the request's project."

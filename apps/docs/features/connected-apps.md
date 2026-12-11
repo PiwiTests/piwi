@@ -29,6 +29,22 @@ The instance sends a connected app each request as it is made, with the time it 
 waiting each time the app connects again. When a waiting request is stopped, or another of your apps takes it, the
 instance tells the others to drop it. An app can also ask for its requests instead, where a proxy cuts long connections.
 
+## Send a test request
+
+**Send a test request** asks one of your own apps that runs tests, when it is not unreachable, to show you it hears
+the instance. Nothing runs: the app reads no project files and starts no browser. Its window names the instance and
+who sent the request, with **It works** and **Not now**. The row follows the request without a reload:
+
+- **Sent**: the request waits for the app.
+- **Shown in the app**: the app took it and shows its window.
+- **Answered**: someone clicked **It works** or **Not now** in the app's window.
+- **Not answered in time**: the app did not show it within 2 minutes, or nobody answered its window within 10.
+- **Needs an update**: the app is older than test requests; update the desktop app or Piwi Runner on that machine.
+
+A test request needs [sign-in](/operate/authentication). It is sent from the dashboard, never with an API key, and
+counts toward the same limits as a [run request](./run-on-my-machine): requests a minute, and requests waiting at once.
+It needs neither **Run on my machine** turned on nor a permission on a project, and no other app is offered it.
+
 ## Revoke one
 
 **Revoke** disconnects one: the instance closes the connection of an app that runs tests at once, and refuses its next

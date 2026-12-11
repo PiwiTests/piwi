@@ -1,17 +1,24 @@
 <script setup lang="ts">
 import type { ConnectedApp, ConnectedAppsResponse } from '~~/types/api';
 import { runTargetPresence, type RunTargetPresence } from '#shared/run-target-presence';
+import type { TestRequestProgress } from '#shared/test-request-progress';
 
 /**
  * The apps a user connected through the device flow (Piwi Picker, an editor, the desktop app, Piwi Runner), each with
  * when it last connected and, for an app that runs tests, how it stands with a dot of its tone (`runTargetPresence`:
  * online, online without its live connection, or unreachable, with why and what to do) and whether it may compare a
  * test with the team's CI; **Revoke** disconnects one. Keyed
- * by `userId`, as `ApiKeysManager` is, so it serves the Account page and the administrator's Users page alike.
+ * by `userId`, as `ApiKeysManager` is, so it serves the Account page and the administrator's Users page alike. On the
+ * person's own list, an app that runs tests and is not unreachable offers **Send a test request**, and its row follows
+ * the test until the app answers it (`useConnectedAppTests`).
  */
 const props = defineProps<{ userId: number }>();
 
 const toast = useToast();
+const { authState } = useAuth();
+const tests = useConnectedAppTests();
+/** Whether the list is the signed-in person's own: a test request goes to one's own apps alone. */
+const ownList = computed(() => authState.value.user?.id === props.userId);
 
 const KIND_ICONS: Record<ConnectedApp['kind'], string> = {
   picker: 'i-lucide-mouse-pointer-click',
@@ -27,6 +34,18 @@ const PRESENCE_DOTS: Record<RunTargetPresence['tone'], string> = {
   polling: 'bg-warning',
   unreachable: 'bg-error',
 };
+
+const TEST_DOTS: Record<TestRequestProgress['tone'], string> = {
+  pending: 'bg-warning',
+  success: 'bg-success',
+  error: 'bg-error',
+};
+
+/** Whether the row offers **Send a test request**: one of the person's own apps that runs tests and can be reached. */
+function canSendTest(app: ConnectedApp): boolean {
+  const presence = presenceOf(app);
+  return ownList.value && !!app.target && !!presence && presence.tone !== 'unreachable';
+}
 
 /** How an app that runs tests stands, shown in the browser alone, as of its clock; null for any other app. */
 function presenceOf(app: ConnectedApp): RunTargetPresence | null {
@@ -108,16 +127,44 @@ async function revoke() {
             <p v-if="presenceOf(app)?.reason" class="text-xs text-muted mt-1" data-testid="connected-app-reason">
               {{ presenceOf(app)!.reason }}
             </p>
+            <p
+              v-if="app.target && tests.progressOf(app.target.id)"
+              class="text-xs text-muted mt-1 flex items-start gap-1.5"
+              data-testid="connected-app-test-request"
+              aria-live="polite"
+            >
+              <span
+                aria-hidden="true"
+                :class="['size-2 rounded-full shrink-0 mt-1', TEST_DOTS[tests.progressOf(app.target.id)!.tone]]"
+              />
+              <span>{{ tests.progressOf(app.target.id)!.sentence }}</span>
+            </p>
           </ClientOnly>
         </div>
-        <UButton
-          label="Revoke"
-          icon="i-lucide-unplug"
-          color="error"
-          variant="ghost"
-          size="sm"
-          @click="confirmRevoke(app)"
-        />
+        <div class="flex flex-wrap items-center justify-end gap-2 shrink-0">
+          <ClientOnly>
+            <UButton
+              v-if="canSendTest(app)"
+              label="Send a test request"
+              icon="i-lucide-send"
+              color="neutral"
+              variant="outline"
+              size="sm"
+              :loading="tests.sending.value === app.target!.id"
+              :disabled="tests.sending.value !== null"
+              data-testid="connected-app-send-test"
+              @click="tests.send(app.target!.id)"
+            />
+          </ClientOnly>
+          <UButton
+            label="Revoke"
+            icon="i-lucide-unplug"
+            color="error"
+            variant="ghost"
+            size="sm"
+            @click="confirmRevoke(app)"
+          />
+        </div>
       </div>
     </div>
 

@@ -80,14 +80,14 @@ function offer(): RunRequestOffer {
 }
 
 async function fakeInstance() {
-  const calls: { method: string; path: string; body: unknown }[] = [];
+  const calls: { method: string; path: string; query: string; body: unknown }[] = [];
   const streams: http.ServerResponse[] = [];
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (chunk) => (raw += chunk));
     req.on('end', () => {
-      const url = req.url ?? '';
-      calls.push({ method: req.method ?? '', path: url, body: raw ? JSON.parse(raw) : null });
+      const [url = '', query = ''] = (req.url ?? '').split('?');
+      calls.push({ method: req.method ?? '', path: url, query, body: raw ? JSON.parse(raw) : null });
       if (url === '/api/run-targets/stream') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         const snapshot = {
@@ -118,7 +118,7 @@ async function fakeInstance() {
         res.end(JSON.stringify({ requests: [], stops: [], held: heldOnInstance }));
       } else if (url === '/api/run-targets/self') {
         res.end(JSON.stringify({ projects: namesOnInstance, compares: comparesOnInstance }));
-      } else if (url.startsWith('/api/run-targets/projects/3/test-comparison?')) {
+      } else if (url === '/api/run-targets/projects/3/test-comparison') {
         res.end(JSON.stringify({ testCase: { id: 12 } }));
       } else if (url.endsWith('/claim')) {
         const { expiresAt: _expiresAt, ...request } = offer();
@@ -214,8 +214,8 @@ describe('Compare with team instance', () => {
 
     const answer = await compareWithTeam(path.join(folder, 'tests', '..'), query);
     expect(answer).toEqual({ ok: true, instance: instance.url, projectId: 3, answer: { testCase: { id: 12 } } });
-    const asked = instance.calls.find((c) => c.path.startsWith('/api/run-targets/projects/3/test-comparison?'))!;
-    expect(new URL(asked.path, instance.url).searchParams.get('title')).toBe('pays with a saved card');
+    const asked = instance.calls.find((c) => c.path === '/api/run-targets/projects/3/test-comparison')!;
+    expect(new URLSearchParams(asked.query).get('title')).toBe('pays with a saved card');
 
     expect(await compareWithTeam(os.tmpdir(), query)).toMatchObject({ ok: false, problem: 'no-team-project' });
   });

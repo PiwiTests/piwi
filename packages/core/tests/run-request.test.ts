@@ -264,6 +264,53 @@ describe('parseRunRequest', () => {
   });
 });
 
+describe('parseRunRequest of a test request', () => {
+  const testRequest = { id: ID, kind: 'test', projectId: null, sentBy: 'Ada Lovelace' };
+
+  test('reads a test request, with no project, no test, the default options and an empty source', () => {
+    expect(parseRunRequest(testRequest)).toEqual({
+      ok: true,
+      value: { ...testRequest, tests: [], options: { headed: true }, source: {} },
+    });
+  });
+
+  test('reads it back as the instance sends it, with its empty fields', () => {
+    const sent = { ...testRequest, tests: [], options: { headed: true }, source: {} };
+    expect(parseRunRequest(sent)).toEqual({ ok: true, value: sent });
+  });
+
+  test('refuses tests, options other than the defaults, or a source', () => {
+    expect(problemsOf({ ...testRequest, tests: request.tests })).toEqual(['tests must be empty for a test request.']);
+    expect(problemsOf({ ...testRequest, options: { workers: 2 } })).toEqual([
+      'options must keep their defaults for a test request.',
+    ]);
+    expect(problemsOf({ ...testRequest, options: { headed: false } })).toEqual([
+      'options must keep their defaults for a test request.',
+    ]);
+    expect(problemsOf({ ...testRequest, source: { runId: 4 } })).toEqual(['source must be empty for a test request.']);
+  });
+
+  test('refuses a project, and a request with no project field', () => {
+    expect(problemsOf({ ...testRequest, projectId: 7 })).toEqual(['projectId must be null for a test request.']);
+    const { projectId: _, ...without } = testRequest;
+    expect(problemsOf(without)).toEqual(['projectId must be null for a test request.']);
+  });
+
+  test('needs the name of the person who sent it, with no hidden character', () => {
+    const { sentBy: _, ...without } = testRequest;
+    expect(problemsOf(without)).toHaveLength(1);
+    expect(problemsOf({ ...testRequest, sentBy: ' ' })).toHaveLength(1);
+    expect(problemsOf({ ...testRequest, sentBy: 'Ada\u202eLovelace' })).toHaveLength(1);
+    expect(problemsOf({ ...testRequest, sentBy: 'a'.repeat(201) })).toHaveLength(1);
+  });
+
+  test('a run request still needs 1 to 200 tests, a project and no sentBy', () => {
+    expect(problemsOf({ ...request, tests: [] })).toEqual(['tests must list 1 to 200 tests.']);
+    expect(problemsOf({ ...request, projectId: null })).toEqual(['projectId must be a project id.']);
+    expect(problemsOf({ ...request, sentBy: 'Ada' })).toEqual(['sentBy is not a field of a run request.']);
+  });
+});
+
 describe('parseRunRequestOptions', () => {
   test('defaults to headed', () => {
     expect(parseRunRequestOptions(undefined)).toEqual({ ok: true, value: { headed: true } });

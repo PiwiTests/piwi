@@ -45,14 +45,14 @@ async function fakeInstance(handlers: {
   /** The JSON a refusal carries instead of `{ message: 'answered <status>' }`. */
   refusalJson?: unknown;
 }) {
-  const calls: { method: string; path: string; authorization?: string; body: string }[] = [];
+  const calls: { method: string; path: string; query: string; authorization?: string; body: string }[] = [];
   const streams: http.ServerResponse[] = [];
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (chunk) => (body += chunk));
     req.on('end', () => {
-      const path = req.url ?? '';
-      calls.push({ method: req.method ?? '', path, authorization: req.headers.authorization, body });
+      const [path = '', query = ''] = (req.url ?? '').split('?');
+      calls.push({ method: req.method ?? '', path, query, authorization: req.headers.authorization, body });
       const status = handlers.status?.(path) ?? null;
       if (status) {
         res.writeHead(status, { 'Content-Type': handlers.refusalBody ? 'text/html' : 'application/json' });
@@ -209,6 +209,14 @@ describe('the request host', () => {
     expect(describeCall.method).toBe('PUT');
     expect(JSON.parse(describeCall.body)).toEqual({ platform: 'macOS', version: '0.68.0', projectIds: [1, 2] });
     expect(instance.calls.every((c) => c.authorization === `Bearer ${KEY}`)).toBe(true);
+    // The stream and the list say what the app does beyond a run request, test requests among it.
+    const declared = ['/api/run-targets/stream', '/api/run-targets/requests'].map((path) =>
+      new URLSearchParams(instance.calls.find((c) => c.path === path)!.query).get('features')?.split(','),
+    );
+    expect(declared).toEqual([
+      ['run-variables', 'environments', 'test-requests'],
+      ['run-variables', 'environments', 'test-requests'],
+    ]);
   });
 
   test('ends once, on its first list, the requests counted as its own that it no longer holds', async () => {
@@ -279,10 +287,10 @@ describe('the request host', () => {
     await until(() => statuses.includes('online'));
 
     await made.compare(4, { filePath: 'tests/a b.spec.ts', title: 'pays & leaves' });
-    const asked = instance.calls.find((c) => c.path.startsWith('/api/run-targets/projects/4/test-comparison?'))!;
+    const asked = instance.calls.find((c) => c.path === '/api/run-targets/projects/4/test-comparison')!;
     expect(asked.method).toBe('GET');
     expect(asked.authorization).toBe(`Bearer ${KEY}`);
-    expect(new URL(asked.path, instance.url).searchParams.get('title')).toBe('pays & leaves');
+    expect(new URLSearchParams(asked.query).get('title')).toBe('pays & leaves');
 
     await expect(made.compare(9, { filePath: 'a.spec.ts', title: 'a' })).rejects.toMatchObject({
       status: 403,
@@ -450,9 +458,10 @@ describe('the request host', () => {
     cleanups.push(instance.close);
     const { made } = host(instance.url);
     expect((await made.claim(id(1))).id).toBe(id(1));
-    // The claim says the app applies a project's run variables, and the environment a request names.
+    // The claim says the app applies a project's run variables and the environment a request names, and answers a
+    // test request.
     expect(JSON.parse(instance.calls.find((c) => c.path.endsWith('/claim'))!.body)).toEqual({
-      features: ['run-variables', 'environments'],
+      features: ['run-variables', 'environments', 'test-requests'],
     });
     expect(await made.answer(id(1), { decision: 'run' })).toEqual({ requestToken: `pdq_${'b'.repeat(64)}` });
     await made.report(id(1), { state: 'ended', outcome: 'passed' });
