@@ -6,7 +6,7 @@ import { tabStripTarget } from '~/utils/tab-strip';
  * selected tab, -1 on the others), and ArrowLeft, ArrowRight, Home and End select another tab and focus it. Bind
  * `tabId(value)` and `aria-controls="panelId"` on each tab, `onKeydown` on the `tablist`, and `panelId` with
  * `aria-labelledby="tabId(selected)"` on the `tabpanel`. Keys held with Alt, Ctrl or Meta are left to the browser.
- * A key moves from the focused tab, so presses in a row each move one tab while a selection kept in the URL updates.
+ * A key moves from the focused tab.
  */
 export function useTabStripKeys<T extends string>(values: () => readonly T[], selected: Ref<T>) {
   const uid = useId();

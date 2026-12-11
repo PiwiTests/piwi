@@ -21,7 +21,7 @@ import { failureClusters, failureDiagnoses, testCases, testRuns, testRunsCases }
 import { extractErrorSignature, maskSelector } from '#shared/error-fingerprint';
 import { cosineSimilarity, parseEmbedding } from './cluster-similarity';
 import { normalizeGitUrl } from './scm/git-url';
-import { commitUrl } from '#shared/scm-urls';
+import { commitUrl, isPlainRevision } from '#shared/scm-urls';
 import { rankFixedBefore, type MemoryCandidate, type MemoryCluster } from '#shared/cluster-memory';
 import type { FixedBeforeMatch } from '#shared/fix-plan.types';
 import type { RunMetadata } from './run-json-types';
@@ -189,7 +189,7 @@ export async function findFixedBefore(db: DrizzleDB, cluster: ClusterRow): Promi
       openMs: row.timeToResolutionMs,
       fixCommit: row.fixCommit,
       fixCommitShort: row.fixCommit ? row.fixCommit.slice(0, 7) : null,
-      fixCommitUrl: row.fixCommit ? commitUrl(repositoryUrl, row.fixCommit) : null,
+      fixCommitUrl: row.fixCommit && isPlainRevision(row.fixCommit) ? commitUrl(repositoryUrl, row.fixCommit) : null,
       triageNote: row.triageNote,
       owner: tests.get(row.id)?.owner ?? null,
       // A diagnosis rated unhelpful is not offered as how the cluster was fixed.

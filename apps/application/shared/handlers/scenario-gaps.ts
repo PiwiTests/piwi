@@ -10,7 +10,6 @@
 
 import {
   and,
-  asc,
   count,
   desc,
   eq,
@@ -19,6 +18,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  min,
   ne,
   not,
   notInArray,
@@ -1792,17 +1792,16 @@ async function loadUntrustedTests(
 }
 
 /**
- * The run that first built the project's graph: the first-seen run of its
- * observed, canonical surface that started first (the id breaking a tie),
- * pruned nodes included, so a later sweep does not move it. Features (written by
- * the recompute), declared nodes (stamped on ingest) and code-reach files are
- * not observed surface.
+ * The run that first built the project's graph: the lowest first-seen run id of
+ * its observed, canonical surface (ids follow the order runs were ingested, an
+ * imported past run's included), pruned nodes included, so a later sweep does
+ * not move it. Features (written by the recompute), declared nodes (stamped on
+ * ingest) and code-reach files are not observed surface.
  */
 async function loadFirstGraphRunId(db: DrizzleDB, projectId: number): Promise<number | null> {
   const [row] = await db
-    .select({ first: graphNodes.firstSeenRunId })
+    .select({ first: min(graphNodes.firstSeenRunId) })
     .from(graphNodes)
-    .innerJoin(testRuns, eq(testRuns.id, graphNodes.firstSeenRunId))
     .where(
       and(
         eq(graphNodes.projectId, projectId),
@@ -1811,9 +1810,7 @@ async function loadFirstGraphRunId(db: DrizzleDB, projectId: number): Promise<nu
         notInArray(graphNodes.origin, ['manifest', 'openapi']),
         not(and(eq(graphNodes.kind, 'file'), eq(graphNodes.origin, 'coverage'))!),
       ),
-    )
-    .orderBy(asc(testRuns.startTime), asc(testRuns.id))
-    .limit(1);
+    );
   return row?.first ?? null;
 }
 

@@ -1046,3 +1046,24 @@ describe('computeScenarioGaps — surface drift', () => {
     expect((await drift()).map((g) => g.key)).toEqual(['control:button:Print']);
   });
 });
+
+describe('surface drift after a past run is imported', () => {
+  test('the surface of the run that built the graph stays its baseline', async () => {
+    const { computeScenarioGaps, listScenarioGaps } = await import('../../shared/handlers/scenario-gaps');
+    const db = drizzle(createClient({ url: ':memory:' }), { schema });
+    await migrateToLatest(db);
+    await db.insert(schema.projects).values({ id: 1, name: 'A' });
+    const now = Date.now();
+    await db.insert(schema.testRuns).values([
+      { id: 1, projectId: 1, status: 'passed', startTime: new Date(now - 60_000) },
+      { id: 2, projectId: 1, status: 'passed', startTime: new Date(now - 30 * 86_400_000) },
+    ]);
+    await db.insert(schema.graphNodes).values([
+      { projectId: 1, kind: 'page', key: '/a', firstSeenRunId: 1, lastSeenRunId: 1 },
+      { projectId: 1, kind: 'page', key: '/b', firstSeenRunId: 1, lastSeenRunId: 1 },
+      { projectId: 1, kind: 'page', key: '/legacy', firstSeenRunId: 2, lastSeenRunId: 2 },
+    ]);
+    await computeScenarioGaps(db as never, 1);
+    expect(await listScenarioGaps(db as never, 1, { detector: 'surface-drift' })).toEqual([]);
+  });
+});
