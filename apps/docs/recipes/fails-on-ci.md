@@ -68,7 +68,8 @@ every CI attempt and so has no Flakiness tab, or for a date computed outside the
 Run the test with CI's time zone and `LANG`, as its runner snapshot shows them.
 
 From Piwi, make them the project's [run variables](/features/run-variables): a project admin adds a `TZ` row and a
-`LANG` row in **Project → Settings → Run variables**. Every run Piwi starts for the project then gets them:
+`LANG` row in **Project → Settings → Run variables**, or clicks **Use CI's time zone** beside a time zone suspect on
+the Flakiness tab. Every run Piwi starts for the project then gets them:
 [Run on my machine](/features/run-on-my-machine) from the desktop app or [Piwi Runner](/features/piwi-runner), and the
 editors' runs. Every command Piwi gives to copy, such as a run's retry command, starts with them. Run on my machine
 is experimental and off until an administrator turns it on; a copied command needs no app. Run variables apply to

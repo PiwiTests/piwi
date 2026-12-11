@@ -535,6 +535,7 @@ export const HELP_TOPICS = {
       '- **Values** — 1 to 500 letters, digits, spaces and `_ - . , : / @ + =`: no `$`, backslash, quote or shell operator. Never a secret: commands and confirmations show them; a secret stays in each machine’s `.env`.',
       '- **Refused names** — those that change which code runs, which browser starts, where results go or the CI a run reports: `PATH`, `HOME`, `PREFIX`, `NODE_OPTIONS`, `CI`, and names starting with `PIWI_`, `PLAYWRIGHT_`, `NODE_`, `NPM_`, `GIT_` or `GITHUB_`, among others. Each app that runs the tests checks them again, and runs nothing when one fails.',
       '- **Building and starting the app** stay in the Playwright config: read the variable there (`webServer.env`, `projectName`), so CI and a terminal run the same steps.',
+      '- **CI’s time zone and locale** — when a test’s failures share CI’s time zone or locale and its passes another, **Use CI’s time zone** or **Use CI’s locale** beside the suspect opens this section with `TZ` or `LANG` filled in from the runner of the latest CI run on the default branch. Nothing is saved until you save; a browser on Windows needs `use.timezoneId` or `use.locale` in the Playwright config as well.',
     ].join('\n'),
     doc: 'features/run-variables',
   },
@@ -768,6 +769,8 @@ export const HELP_TOPICS = {
       'What differs between this run and one baseline. By default that is the last passing run in the same environment — on the same branch, then the branch it forked from (the pull request’s target, else the project’s default branch), then any branch. When no earlier full run passed, it is the last failed run, found the same way; the line under the selector says which rung applied.',
       '',
       'Pick a base branch to take the baseline from that branch only, or pick one earlier run: each shows its branch, environment and outcome. The tests that started or stopped failing, the ones that got slower or faster, the commits landed since the baseline, and the environment fields that moved are all read against that one baseline.',
+      '',
+      'On a requested run, a runner time zone or locale that moved offers CI’s as a run variable to a member who manages the project.',
     ].join('\n'),
     doc: 'features/run-changes',
     recipe: { question: 'Regression or flake?', doc: 'recipes/regression-or-flaky' },
@@ -1117,7 +1120,7 @@ export const HELP_TOPICS = {
 
   'case.flakiness': {
     title: 'Flake suspects',
-    text: 'What this test’s failures share and its passes do not, over its last 30 days (at most 200 attempts): a route that is slower or fails, another test running alongside or just before on the same worker, load, a browser. Failures and passes count the attempts showing the factor, out of all. A suspect needs 3 failures and to be at least twice as common among failures as among passes; at most 5 are listed. The condition is what a lab would apply to test it.',
+    text: 'What this test’s failures share and its passes do not, over its last 30 days (at most 200 attempts): a route that is slower or fails, another test running alongside or just before on the same worker, load, a browser. Failures and passes count the attempts showing the factor, out of all. A suspect needs 3 failures and to be at least twice as common among failures as among passes; at most 5 are listed. The condition is what a lab would apply to test it. Beside a runner time zone or locale suspect, a member who manages the project can open the run variables setting with CI’s `TZ` or `LANG` filled in.',
     doc: 'features/flaky-tests#suspects',
   },
 

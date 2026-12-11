@@ -76,6 +76,7 @@ export declare const DEMO_TESTS: Readonly<{
   creditCard: number;
   discountCode: number;
   tablePagination: number;
+  pullToRefresh: number;
   updatesOrganizationName: number;
   darkMode: number;
 }>;

@@ -129,6 +129,13 @@ const windowLine = computed(() => {
   return `${attempts} in the last ${p.windowDays} days: ${p.failures} failed, ${p.passes} passed`;
 });
 
+/** The run variable a runner time zone or locale suspect offers CI's value of (`CiRunVariableButton`), else null. */
+function ciRunVariableOf(s: FlakeSuspect): 'TZ' | 'LANG' | null {
+  if (s.id.startsWith('environment:runnerTimeZone:')) return 'TZ';
+  if (s.id.startsWith('environment:runnerLocale:')) return 'LANG';
+  return null;
+}
+
 function detailLine(s: FlakeSuspect): string | null {
   const parts: string[] = [];
   if (s.sharedRoutes?.length) parts.push(`Both write ${s.sharedRoutes.join(', ')}`);
@@ -185,6 +192,7 @@ function detailLine(s: FlakeSuspect): string | null {
                 {{ s.label }}
               </p>
               <p v-if="detailLine(s)" class="text-xs text-muted break-words">{{ detailLine(s) }}</p>
+              <CiRunVariableButton v-if="ciRunVariableOf(s)" :project-id="projectId" :name="ciRunVariableOf(s)!" />
             </div>
             <p
               class="text-sm text-highlighted tabular-nums md:text-right"

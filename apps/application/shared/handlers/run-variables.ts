@@ -1,7 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { projects } from '../../server/database/schema';
 import { storedRunVariables, type RunVariable } from '#shared/run-variables';
+import { ciRunVariableOffers, type CiRunVariables } from '#shared/ci-run-variables';
 import type { DrizzleDB } from './db';
+import { readProjectDefaultBranch } from './baseline-scope';
+import { loadLatestCiRunner } from './environment-snapshots';
 
 /** A project's run variables, in their order (`[]` for none), or null for a project that does not exist. */
 export async function readProjectRunVariables(db: DrizzleDB, projectId: number): Promise<RunVariable[] | null> {
@@ -10,4 +13,21 @@ export async function readProjectRunVariables(db: DrizzleDB, projectId: number):
     .from(projects)
     .where(eq(projects.id, projectId));
   return row ? storedRunVariables(row.runVariables) : null;
+}
+
+/**
+ * CI's time zone and locale as the project's run variables could set them (`ciRunVariableOffers`): from the runner
+ * snapshot of the project's latest CI run on its default branch, each offered only when the project's run variables
+ * do not already hold its value. Null for a project that does not exist.
+ */
+export async function readCiRunVariables(db: DrizzleDB, projectId: number): Promise<CiRunVariables | null> {
+  const current = await readProjectRunVariables(db, projectId);
+  if (!current) return null;
+  const branch = await readProjectDefaultBranch(db, projectId, null);
+  const latest = await loadLatestCiRunner(db, projectId, branch);
+  if (!latest) return { run: null, offers: [] };
+  return {
+    run: { id: latest.runId, branch, startTime: latest.startTime },
+    offers: ciRunVariableOffers(latest.runner, current),
+  };
 }

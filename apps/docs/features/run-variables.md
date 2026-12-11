@@ -71,6 +71,20 @@ value winning for a name both set, at most 20 together, and `PIWI_ENVIRONMENT` s
 most copied commands offer the environment to pick ([where](./environments#choose-the-environment-of-a-run)); **None**,
 a fix plan's verify command and the reproduce recipe apply the project's alone.
 
+## CI's time zone and locale
+
+A test that fails on CI and passes on your machine often depends on the time zone or the locale. When a flaky test's
+failures share CI's and its passes another, its time zone or locale suspect on the
+[Flakiness tab](./flaky-tests#suspects) has **Use CI's time zone** or **Use CI's locale**, and so does a
+[requested run](./run-on-my-machine)'s runner time zone or locale in its **Changes** tab. The values come from the
+runner of the project's latest CI run on the default branch: `TZ` its time zone (`UTC`), `LANG` its `LC_ALL` or `LANG`,
+else its locale written as one (`en-US` gives `en_US.UTF-8`).
+
+The button shows to a member who can manage the project, and only while the run variables do not hold that value. It
+saves nothing: its dialog says what the variable does, names the value it replaces, and opens this setting with the
+variable filled in; **Save changes** applies it. On Windows a browser may follow neither `TZ` nor `LANG`, so the dialog
+also gives the Playwright config line that pins the browser (`use: { timezoneId: 'UTC' }`).
+
 ## Building and starting the app
 
 Piwi runs no command of a project's settings before a run. Building and starting the app for a tenant belong in the

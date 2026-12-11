@@ -435,6 +435,9 @@ const PROJECTS = [
     // ride it, so they go too).
     capabilities: { markers: 'declined', 'test-map': 'declined' },
     ci_rerun: jenkinsRerun('rerun-mobile-safari', 'mobile-web/safari'),
+    // The newest run repeats one file on the developer's laptop: the status filter keeps the project's status on its
+    // default branch's full runs.
+    status_filter: { environments: [], branches: [], allBranches: false, fullRunsOnly: true },
   },
   {
     id: 5,
@@ -10258,9 +10261,158 @@ const INTEGRATION_ACTIONS = SYNC_RUNS.map((run, index) => {
   }
 }
 
+// ── Fails on CI, passes on the developer's laptop (post-processing, rng-free) ──
+// The mobile suite's gestures file, with its flaky pull-to-refresh test, run 25
+// times in a row from the desktop app (`--repeat-each 25`) on the developer's
+// laptop in Paris, on main, after the demo's newest run: every repeat passes,
+// each with the requests of the test's newest pass. The test's failures all ran
+// on CI's runner in UTC and most of its passes on the laptop, so the runner's
+// time zone becomes one of its suspects, and the Flakiness tab offers CI's `TZ`
+// as the project's run variable. The run gets the developer machine's snapshots
+// with the other runs added since.
+const LAPTOP_REPEATS = 25;
+{
+  const file = 'tests/mobile/gestures.spec.ts';
+  const cases = TEST_CASES.filter((c) => c.project_id === 4 && caseById.get(c.id)?.file === file).sort(
+    (a, b) => caseById.get(a.id).declLine - caseById.get(b.id).declLine,
+  );
+  if (!cases.some((c) => c.title === FLAKY_CASES[4].title)) throw new Error(`${file} has no pull-to-refresh test`);
+  const templates = cases.map((testCase) => {
+    const template = TEST_RUNS_CASES.filter(
+      (row) =>
+        row.test_case_id === testCase.id && row.status === 'passed' && row.retries === 0 && row.started_at !== null,
+    ).sort((a, b) => b.started_at - a.started_at)[0];
+    if (!template) throw new Error(`No passing execution of ${testCase.title} to model the laptop’s repeats on`);
+    return template;
+  });
+  const newest = TEST_RUNS.filter((r) => r.project_id === 4 && r.origin === 'ci' && r.branch === 'main').reduce(
+    (a, b) => (b.start_time > a.start_time ? b : a),
+  );
+  // A second after the demo's newest run, so the ids of every other run and execution stay where they are.
+  const T = (Math.max(...TEST_RUNS.map((r) => r.start_time)) + 1) * 1000;
+  const workers = 4;
+  const gap = 120;
+  const slot = Math.max(...templates.map((row) => row.duration)) + gap;
+  const total = LAPTOP_REPEATS * templates.length;
+  const clockMs = Math.ceil(total / workers) * slot + 1_500;
+  const durations = templates.map((row) => row.duration);
+  // The laptop serves the app itself: what the CI run requested on its environment's host goes to the local one.
+  const localOrigin = projectOrigin(4, 'development');
+  const toLocal = (text, runId) => {
+    const ciOrigin = RUN_BASE_URLS.get(runId);
+    return typeof text === 'string' && ciOrigin ? text.split(ciOrigin).join(localOrigin) : text;
+  };
+  /** A step with every URL in it on the local host. */
+  const relocated = (step, runId) => JSON.parse(toLocal(JSON.stringify(step), runId));
+  const id = Math.max(...TEST_RUNS.map((r) => r.id)) + 1;
+  let executionId = Math.max(...TEST_RUNS_CASES.map((c) => c.id));
+  const startTime = Math.floor(T / 1000);
+  RUN_BASE_URLS.set(id, localOrigin);
+  TEST_RUNS.push({
+    id,
+    project_id: 4,
+    status: 'passed',
+    start_time: startTime,
+    duration: clockMs,
+    total_tests: total,
+    passed_tests: total,
+    failed_tests: 0,
+    skipped_tests: 0,
+    did_not_run_tests: 0,
+    flaky_tests: 0,
+    avg_test_duration: Math.round(durations.reduce((sum, d) => sum + d, 0) / durations.length),
+    p90_test_duration: Math.max(...durations),
+    environment: 'development',
+    branch: 'main',
+    label: null,
+    metadata: {
+      piwiOrigin: { kind: 'desktop' },
+      scm: { ...newest.metadata?.scm, branch: 'main' },
+      htmlReport: demoHtmlReport(
+        templates.map((row) => row.browser),
+        localOrigin,
+      ),
+    },
+    origin: 'desktop',
+    reporter_id: DEMO_DEVELOPER.id,
+    commit_sha: newest.commit_sha,
+    stream_token: null,
+    instance_id: null,
+    playwright_version: DEMO_PLAYWRIGHT_VERSION,
+    reporter_version: DEMO_PIWI_VERSION,
+    is_full_run: 0,
+    filter_details: JSON.stringify({ files: [file] }),
+    kept_at: null,
+    kept_by: null,
+    keep_source: null,
+    keep_reason: null,
+    created_at: startTime,
+    updated_at: startTime + Math.ceil(clockMs / 1000),
+  });
+  for (let index = 0; index < total; index++) {
+    const template = templates[index % templates.length];
+    const startedAt = T + 800 + Math.floor(index / workers) * slot;
+    const shift = startedAt - template.started_at;
+    executionId += 1;
+    TEST_RUNS_CASES.push({
+      ...template,
+      id: executionId,
+      test_run_id: id,
+      status: 'passed',
+      error: null,
+      failure_cluster_id: null,
+      retries: 0,
+      repeat_each_index: Math.floor(index / templates.length),
+      attempts: JSON.stringify([{ retry: 0, status: 'passed', duration: template.duration, startedAt }]),
+      is_new_regression: 0,
+      is_new_flaky: 0,
+      steps: (template.steps ?? []).map((step) => ({
+        ...relocated(step, template.test_run_id),
+        startTime: step.startTime + shift,
+      })),
+      step_events: (template.step_events ?? []).map((event) => ({
+        ...relocated(event, template.test_run_id),
+        startedAt: event.startedAt + shift,
+      })),
+      locator_pages_payload_id: null,
+      web_vitals: null,
+      page_state: null,
+      ai_usage: null,
+      console_logs: null,
+      dialogs: null,
+      aria_snapshot: null,
+      aria_snapshot_json: null,
+      aria_snapshot_payload_id: null,
+      evidence_sources: null,
+      code_reach_payload_id: null,
+      coverage_payload_id: null,
+      page_inventory_payload_id: null,
+      resources: null,
+      worker_index: index % workers,
+      shard_index: null,
+      started_at: startedAt,
+      did_not_run_reason: null,
+      blocked_by: null,
+      created_at: startedAt,
+    });
+    for (const request of NETWORK_REQUESTS.filter((r) => r.test_runs_case_id === template.id)) {
+      NETWORK_REQUESTS.push({
+        ...request,
+        id: nrId++,
+        test_runs_case_id: executionId,
+        test_run_id: id,
+        url: toLocal(request.url, template.test_run_id),
+        normalized_url: seedNormalizeUrl(toLocal(request.url, template.test_run_id)),
+        start_time: request.start_time + shift,
+        server_logs: request.server_logs?.map((log) => ({ ...log, timestamp: log.timestamp + shift })) ?? null,
+      });
+    }
+  }
+}
+
 // ── Snapshots of the runs added since (rng-free) ────────────────────────────
-// Where each run added after the snapshot pass executed: an editor's run on the
-// developer's laptop, its browser headed; a CI re-run where the run it re-ran
+// Where each run added after the snapshot pass executed: an editor's or the
+// desktop app's run on the developer's laptop, its browser headed; a CI re-run where the run it re-ran
 // did; any other CI run on a CI runner, with its project's newest browsers.
 {
   const browsersOf = (rows, options) => {
@@ -10282,7 +10434,7 @@ const INTEGRATION_ACTIONS = SYNC_RUNS.map((run, index) => {
   for (const run of TEST_RUNS) {
     if (SNAPSHOTS_BY_RUN.has(run.id)) continue;
     const rows = TEST_RUNS_CASES.filter((row) => row.test_run_id === run.id);
-    if (run.origin === 'editor') {
+    if (run.origin === 'editor' || run.origin === 'desktop') {
       pushRunSnapshot(run, demoDeveloperMachine());
       for (const snapshot of browsersOf(rows, { timeZone: 'Europe/Paris', headless: false }))
         pushRunSnapshot(run, snapshot);

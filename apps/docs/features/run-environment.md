@@ -91,6 +91,15 @@ $env:TZ='UTC'; $env:LANG='en_US.UTF-8'; npx playwright test
 On Windows, `LANG` changes the locale of neither Node.js nor the browser, and a browser may not follow `TZ`, so the
 PowerShell command reproduces neither reliably: set `use.timezoneId` and `use.locale` in the Playwright config
 instead.
+
+To run every test Piwi starts for the project in CI's time zone or locale, make them [run variables](./run-variables).
+When a flaky test's failures share CI's time zone or locale and its passes another, the suspect on the **Flakiness**
+tab has **Use CI's time zone** (or **Use CI's locale**); so does a requested run's runner time zone or locale in the
+**Changes** tab. The value is the one the runner of the project's latest CI run on the default branch recorded, and the
+button shows only to a member who can manage the project, while the run variables do not already hold it. It saves
+nothing: it says what `TZ` or `LANG` does, names the `use.timezoneId` or `use.locale` line a browser on Windows needs,
+and opens the run variables setting with the variable filled in, for you to save.
+
 [Fails on CI, passes locally](/recipes/fails-on-ci) walks through it from the run page to the fix.
 
 ## Try it in the demo
