@@ -118,6 +118,25 @@ describe("Piwi Runner's own files", () => {
     expect(own(runner.bundle.windows.nsis.installerIcon)).toBe(true);
     expect(own(runner.bundle.windows.nsis.uninstallerIcon)).toBe(true);
   });
+
+  test("shows its own art on every installer, the files installer-art.mjs renders, never the desktop app's", () => {
+    const { nsis, wix } = runner.bundle.windows;
+    const art = [
+      nsis.headerImage,
+      nsis.uninstallerHeaderImage,
+      nsis.sidebarImage,
+      wix.bannerPath,
+      wix.dialogImagePath,
+      runner.bundle.macOS.dmg.background,
+    ];
+    const script = fs.readFileSync(path.join(shell, '..', 'scripts', 'installer-art.mjs'), 'utf8');
+    for (const file of art) {
+      expect(path.posix.basename(file)).toMatch(/^runner-/);
+      expect(fs.existsSync(path.join(shell, file)), file).toBe(true);
+      expect(script).toContain(`'${path.posix.basename(file)}'`);
+    }
+    expect(desktop.bundle.macOS.dmg).toBeUndefined();
+  });
 });
 
 describe("Piwi Runner's update channel", () => {

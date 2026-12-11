@@ -165,7 +165,8 @@ shell and are feature-equivalent.
   (`apps/runner/tests/bundle-config.test.ts`).
 - **The installer art is rendered, never edited by hand**: `npm run installer-art` (`scripts/installer-art.mjs`) draws
   `src-tauri/windows/*.bmp` from the logos in `apps/application/public/`, as BMPs at the sizes the NSIS and WiX pages
-  show them.
+  show them, and Piwi Runner's `runner-*` files (its dmg background in `src-tauri/macos/`) from its icon
+  (`apps/runner/tests/bundle-config.test.ts`).
 - **The `runner` cargo feature builds Piwi Runner from this crate.** It swaps the entry (`runner_app::run`), the
   product, the sidecar's script, the keychain service and the request folders' prefix, and shares the rest of
   `run_target.rs`, the window guards and the supervisor ([layout](../runner/ARCHITECTURE.md#the-shell-build)).

@@ -247,7 +247,11 @@ The `.exe` (NSIS) and the `.msi` (WiX) show the Piwi artwork:
 `src-tauri/windows/*.bmp`, rendered from the logos in
 `apps/application/public/` by `npm run installer-art` (run it again after a
 logo changes; it needs the repository root's `npm ci`). Both installers carry
-the app icon.
+the app icon. The same script draws Piwi Runner's own art from
+`apps/runner/app-icon.svg`: the `runner-*.bmp` its `.exe` and `.msi` show, and
+the background of its `.dmg` window (`src-tauri/macos/runner-dmg-background.png`),
+which `runner.conf.json` names. The bundler lays out a dmg's window only when
+`TAURI_BUNDLER_DMG_IGNORE_CI` is `true` on CI, which Runner's release build sets.
 
 The `.exe`'s welcome page asks for the port the dashboard listens on
 (`src-tauri/windows/installer-hooks.nsh`), filled with the one the app will use.
