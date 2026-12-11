@@ -149,6 +149,16 @@ function item(n: number): string {
 /** Two frames of the same payment form: a frame locator finds both, which an action refuses. */
 const FRAMES = `<!doctype html><html><body><iframe src="/pay"></iframe><iframe src="/pay"></iframe></body></html>`;
 const PAY = `<!doctype html><html><body><button onclick="this.textContent = 'Paid'">Pay</button></body></html>`;
+/** A frame of another origin (the same server as `localhost`) in an open shadow root, given the focus once loaded. */
+const SHADOW_FRAME = `<!doctype html><html><body><p data-testid="ready">loading</p><div id="host"></div><script>
+  const frame = document.createElement('iframe');
+  frame.src = location.href.replace('127.0.0.1', 'localhost').replace('/shadow-frame', '/typed');
+  frame.addEventListener('load', () => { frame.focus(); document.querySelector('[data-testid=ready]').textContent = 'ready'; });
+  document.getElementById('host').attachShadow({ mode: 'open' }).append(frame);
+</script></body></html>`;
+const TYPED = `<!doctype html><html><body><p data-testid="keys"></p><script>
+  addEventListener('keydown', (e) => { document.querySelector('[data-testid=keys]').textContent += e.key; });
+</script></body></html>`;
 
 test.use({
   pages: {
@@ -161,6 +171,8 @@ test.use({
     '/items/2': item(2),
     '/frames': FRAMES,
     '/pay': PAY,
+    '/shadow-frame': SHADOW_FRAME,
+    '/typed': TYPED,
   },
   // The next item takes a while to answer.
   delays: { '/items/2': 2500 },
@@ -550,6 +562,25 @@ test('a step whose frame locator finds two frames goes to the person, as a Playw
   await expect.poll(async () => (await replayState(worker)).handOver?.step ?? null, { timeout: 30_000 }).toBe(1);
   expect((await replayState(worker)).handOver?.reason).toMatch(/^2 elements match/);
   for (const frame of page.frames().slice(1)) await expect(frame.getByRole('button')).toHaveText('Pay');
+});
+
+test('a key with no element goes to the frame of another origin that holds the focus inside a shadow root', async ({
+  context,
+  control,
+  site,
+  worker,
+}) => {
+  const doc = stepsDoc('Shadow frame', site, [
+    step('goto', '/shadow-frame', { value: '/shadow-frame' }),
+    expectText('/shadow-frame', 'ready', 'ready'),
+    step('press', '/shadow-frame', { value: 'q' }),
+  ]);
+  const page = await startReplay(control, context, site, doc, '/shadow-frame');
+  const state = await finished(worker);
+  expect(state.handOver ?? null).toBeNull();
+  expect(state.results.map((r) => r.status)).toEqual(['done', 'passed', 'done']);
+  const typed = page.frames().find((frame) => frame.url().includes('/typed'));
+  await expect(typed!.getByTestId('keys')).toHaveText('q');
 });
 
 test('sets the recorded viewport again on a page the tab comes back to, and says so no more once the session is gone', async ({

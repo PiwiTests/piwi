@@ -44,9 +44,9 @@ export function composedContains(ancestor: Node, node: Node | null): boolean {
   return false;
 }
 
-/** The element that holds the focus, inside the open shadow roots it is in. */
-export function deepActiveElement(): Element | null {
-  let active = document.activeElement;
+/** The element that holds the focus of `doc` (this page's by default), inside the open shadow roots it is in. */
+export function deepActiveElement(doc: Document = document): Element | null {
+  let active = doc.activeElement;
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active;
 }
