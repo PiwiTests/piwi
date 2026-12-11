@@ -10,6 +10,7 @@
 
 import {
   and,
+  asc,
   count,
   desc,
   eq,
@@ -18,8 +19,6 @@ import {
   isNotNull,
   isNull,
   lt,
-  max,
-  min,
   ne,
   not,
   notInArray,
@@ -1793,15 +1792,17 @@ async function loadUntrustedTests(
 }
 
 /**
- * The run that first built the project's graph: the earliest first-seen run of
- * its observed, canonical surface, pruned nodes included, so a later sweep does
- * not move it. Features (written by the recompute), declared nodes (stamped on
- * ingest) and code-reach files are not observed surface.
+ * The run that first built the project's graph: the first-seen run of its
+ * observed, canonical surface that started first (the id breaking a tie),
+ * pruned nodes included, so a later sweep does not move it. Features (written by
+ * the recompute), declared nodes (stamped on ingest) and code-reach files are
+ * not observed surface.
  */
 async function loadFirstGraphRunId(db: DrizzleDB, projectId: number): Promise<number | null> {
   const [row] = await db
-    .select({ first: min(graphNodes.firstSeenRunId) })
+    .select({ first: graphNodes.firstSeenRunId })
     .from(graphNodes)
+    .innerJoin(testRuns, eq(testRuns.id, graphNodes.firstSeenRunId))
     .where(
       and(
         eq(graphNodes.projectId, projectId),
@@ -1810,7 +1811,9 @@ async function loadFirstGraphRunId(db: DrizzleDB, projectId: number): Promise<nu
         notInArray(graphNodes.origin, ['manifest', 'openapi']),
         not(and(eq(graphNodes.kind, 'file'), eq(graphNodes.origin, 'coverage'))!),
       ),
-    );
+    )
+    .orderBy(asc(testRuns.startTime), asc(testRuns.id))
+    .limit(1);
   return row?.first ?? null;
 }
 
@@ -3122,37 +3125,58 @@ interface IndexedLocatorUse {
   lastSeenRunId: number | null;
 }
 
-/** The default branch's locator uses the index saw within the reach age, one row per distinct use. */
+/**
+ * The default branch's locator uses the index saw within the reach age, one row per distinct use: when it was last
+ * seen, and the run that saw it that started last (the id breaking a tie), since the graph orders recency by start.
+ */
 async function loadIndexedLocatorUses(
   db: DrizzleDB,
   projectId: number,
   now: Date = new Date(),
 ): Promise<IndexedLocatorUse[]> {
-  return db
+  const rows = await db
     .select({
       testCaseId: locatorUsages.testCaseId,
       target: locatorUsages.target,
       action: locatorUsages.action,
       callSite: locatorUsages.callSite,
       page: locatorUsages.page,
-      lastSeenAt: max(locatorUsages.lastSeenAt),
-      lastSeenRunId: max(locatorUsages.lastSeenRunId),
+      lastSeenAt: locatorUsages.lastSeenAt,
+      lastSeenRunId: locatorUsages.lastSeenRunId,
+      runStart: testRuns.startTime,
     })
     .from(locatorUsages)
+    .leftJoin(testRuns, eq(testRuns.id, locatorUsages.lastSeenRunId))
     .where(
       and(
         eq(locatorUsages.projectId, projectId),
         eq(locatorUsages.branch, ''),
         gte(locatorUsages.lastSeenAt, new Date(now.getTime() - LOCATOR_REACH_MAX_AGE_MS)),
       ),
-    )
-    .groupBy(
-      locatorUsages.testCaseId,
-      locatorUsages.target,
-      locatorUsages.action,
-      locatorUsages.callSite,
-      locatorUsages.page,
     );
+  const time = (value: Date | number | string | null | undefined) =>
+    value == null ? -Infinity : new Date(value).getTime();
+  const uses = new Map<string, IndexedLocatorUse & { runStart: number }>();
+  for (const { runStart, ...row } of rows) {
+    const key = JSON.stringify([row.testCaseId, row.target, row.action, row.callSite, row.page]);
+    const start = row.lastSeenRunId == null ? -Infinity : time(runStart);
+    const prev = uses.get(key);
+    if (!prev) {
+      uses.set(key, { ...row, runStart: start });
+      continue;
+    }
+    if (time(row.lastSeenAt) > time(prev.lastSeenAt)) prev.lastSeenAt = row.lastSeenAt;
+    const later =
+      row.lastSeenRunId != null &&
+      (prev.lastSeenRunId == null ||
+        start > prev.runStart ||
+        (start === prev.runStart && row.lastSeenRunId > prev.lastSeenRunId));
+    if (later) {
+      prev.lastSeenRunId = row.lastSeenRunId;
+      prev.runStart = start;
+    }
+  }
+  return [...uses.values()].map(({ runStart: _start, ...use }) => use);
 }
 
 /**
