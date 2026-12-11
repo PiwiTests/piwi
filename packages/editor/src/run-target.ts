@@ -30,7 +30,14 @@ import {
   type RequestHostStatus,
 } from './request-host';
 import { setWireTool } from './http';
-import { planRequestedRun, requiredTagsFilterArg, type RequestPlan, type RequestRunVariables } from './request-run';
+import { browsersNeeded } from './request-browsers';
+import {
+  planRequestedRun,
+  requiredTagsFilterArg,
+  type ReadBrowserNeeds,
+  type RequestPlan,
+  type RequestRunVariables,
+} from './request-run';
 import {
   runTargetErrorSentence,
   type RunRequestPromptView,
@@ -63,6 +70,11 @@ interface HeldRequest {
    */
   approved: { args: string[]; folder: string; variables: RunVariable[]; environment: EnvironmentForRun | null } | null;
   launched: boolean;
+  /**
+   * Whether the person clicked **Run** on it: from then on its checks read the folder's config for the browsers the
+   * run needs, which runs the project's code.
+   */
+  browsersRead: boolean;
   /** Whether the requester asked to stop it. */
   stopRequested: boolean;
   /** Whether **Run** is being answered to the instance now. */
@@ -445,6 +457,7 @@ async function takeOffer(host: RequestHost, offer: RunRequestOffer): Promise<voi
       token: null,
       approved: null,
       launched: false,
+      browsersRead: false,
       stopRequested: false,
       answering: false,
       expiry: null,
@@ -838,6 +851,11 @@ function foldersRunning(except?: HeldRequest): string[] {
   ];
 }
 
+/** What reads the browsers a held request's run needs: nothing until the person clicked **Run** on it. */
+function browsersReader(held: HeldRequest): ReadBrowserNeeds | null {
+  return held.browsersRead ? browsersNeeded : null;
+}
+
 /** Whether `held` is still held as `id` and waits for the person's answer: not being answered, nor run. */
 function unanswered(id: string, held: HeldRequest | undefined): held is HeldRequest {
   return !!held && state.held.get(id) === held && !held.answering && !held.token && !held.launched;
@@ -854,6 +872,7 @@ export async function planAgain(id: string): Promise<RunRequestPromptView | null
     linksHere().get(held.request.projectId) ?? null,
     foldersRunning(held),
     held.variables,
+    browsersReader(held),
   );
   // Answered or gone while it was planned: the window shows it no more.
   if (!unanswered(id, held)) return null;
@@ -887,6 +906,7 @@ async function planWaiting(): Promise<void> {
         linksHere().get(held.request.projectId) ?? null,
         foldersRunning(held),
         held.variables,
+        browsersReader(held),
       ).catch(() => null),
     ),
   );
@@ -935,7 +955,14 @@ export async function answerRunRequest(
         if (state.held.get(id) === held && held.stopRequested) drop(id, 'stopped');
         return { ok: false, statusCode: 409, message: 'This request was stopped' };
       }
-      held.plan = await planRequestedRun(held.request, folder, foldersRunning(held), held.variables);
+      held.browsersRead = true;
+      held.plan = await planRequestedRun(
+        held.request,
+        folder,
+        foldersRunning(held),
+        held.variables,
+        browsersReader(held),
+      );
       // The folder, the run variables or the environment changed since the window showed them: it shows the checks and
       // the command again.
       if (!folder || !held.plan.runnable || held.plan.args.length === 0 || held.plan.display !== shownCommand) {

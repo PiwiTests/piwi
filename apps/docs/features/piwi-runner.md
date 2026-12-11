@@ -27,17 +27,15 @@ updates…** in the system tray menu checks again; when one is found, **Install 
 signature, installs it the way it was installed (`.exe`, `.msi`, `.dmg`, `.AppImage`, `.deb` or `.rpm`) and starts
 the new version, after asking to stop the runs still going. Your connection and linked folders stay. **Settings → About**
 in its window shows the version installed and where the tray's update and log items are, with links to this page, the
-release notes and the page to report a problem. A new release's Piwi Runner files can reach the release a few minutes after the desktop app's; until then **Check for
-updates…** says to try again in a few minutes. On a desktop that shows no tray icon, install a new version from the latest release over
-the old one.
+release notes and the page to report a problem. Piwi Runner's files can reach a release minutes after the desktop
+app's; until then **Check for updates…** says to try again soon. On a desktop that shows no tray icon, install a new
+version from the latest release over the old one.
 
 ## Piwi Runner or the desktop app
 
 You need one of the two, not both. The desktop app takes the same requests, with the same confirmation and checks,
-and adds the dashboard on your machine; a requested run can be paused, stepped and watched from either window.
-Piwi Runner is for a machine that only runs what the instance asks.
-
-So the installers keep them apart, where the format can check:
+and adds the dashboard on your machine; a requested run can be paused, stepped and watched from either window. The
+installers keep them apart, where the format can check:
 
 - **Windows `.exe`**: each refuses while the other app is installed, by either installer, and says so.
 - **Linux `.deb` and `.rpm`**: each conflicts with the other's package (`piwi-desktop`, `piwi-runner`).

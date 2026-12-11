@@ -16,7 +16,7 @@ import {
   type RunVariable,
   type RunVariableShell,
 } from '@piwitests/core/run-variables';
-import { browsersNeeded, missingBrowsers, type BrowserNeed } from './request-browsers';
+import { missingBrowsers, type BrowserNeed } from './request-browsers';
 import { currentBranch, hasUncommittedChanges, headCommit, playwrightConfigFile, repositoryRoot } from './workspace';
 
 /**
@@ -357,16 +357,17 @@ export function requestedRunDisplay(
  * check, and so does a command past `REQUESTED_RUN_ARGS_MAX_CHARS`. `variables` are the run variables and the
  * environment as the target read them from the instance (`RequestRunVariables`): a problem fails the check, and the
  * command starts with them, `PIWI_ENVIRONMENT` set to the environment's key, a protected one's run kept to its
- * required tags. Once every other check of the folder passed, the folder's Playwright reads its config for the browsers
- * the run's projects need (`readNeeds`), and a browser it does not find installed fails the check with the command
- * that installs it.
+ * required tags. With `readNeeds`, once every other check of the folder passed, the folder's Playwright reads its
+ * config for the browsers the run's projects need, and a browser it does not find installed fails the check with the
+ * command that installs it. Reading the config runs the project's code: the caller passes `readNeeds` only once the
+ * person clicked **Run**.
  */
 export async function planRequestedRun(
   request: RunRequest,
   folder: string | null,
   runningIn: string[] = [],
   variables: RequestRunVariables = { ok: true, value: [] },
-  readNeeds: ReadBrowserNeeds = browsersNeeded,
+  readNeeds: ReadBrowserNeeds | null = null,
 ): Promise<RequestPlan> {
   const checks: RequestCheck[] = [];
   const environment = variables.ok ? (variables.environment ?? null) : null;
@@ -437,7 +438,7 @@ export async function planRequestedRun(
   if (!playwrightInstalled(real)) checks.push(check('playwright', 'fail', 'playwright-missing'));
   else checks.push(check('playwright', 'ok', 'playwright-installed'));
 
-  if (configFile && variables.ok && !checks.some((c) => c.level === 'fail')) {
+  if (readNeeds && configFile && variables.ok && !checks.some((c) => c.level === 'fail')) {
     const browsers = await browsersCheck(request, configFile, variables.value, environment, readNeeds);
     if (browsers) checks.push(browsers);
   }

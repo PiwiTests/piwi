@@ -55,8 +55,9 @@ command and the folder the window showed, once the request has been shown unchan
 reach no other server. Built since: the desktop app answers `piwi://connect?instance=<origin>`, which the run
 dialog links when no app of the person's takes requests, by showing Settings → Team instance with the origin filled in
 and not submitted (Piwi Runner answers `piwi-runner://connect` by coming to the front, and its address is typed in its
-window); the browsers check, read-only: the folder's Playwright reads its config for the browsers of the request's
-projects and their dependencies, and a missing one fails with the `playwright install` command and **Check again**; a
+window); the browsers check, read-only and made once the person clicked **Run**, since reading the config runs the
+project's code: the folder's Playwright reads it for the browsers of the request's projects and their dependencies, and
+a missing one fails with the `playwright install` command and **Check again**; a
 request for the tests selected in a run's test list (`{ runId, executionIds }`, 1 to 200 final attempts of that run,
 resolved by the instance), and for one spec file (D3's `{ runId, filePath }`) from a file's group in that list and from
 an execution's run button; **Create issue** on a requested run's progress (D17), in Piwi Runner and the desktop app, a

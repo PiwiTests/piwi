@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { requiredTagsGrepInvert } from '@piwitests/core/environments';
 import type { RunRequestOffer } from '@piwitests/core/run-request';
 import { cookiesOf, isBrowserRequest, presentsToken, TOKEN_COOKIE } from '../src/host-guard';
+import type * as RequestBrowsers from '../src/request-browsers';
 import type * as RunTargetStream from '../src/run-target-stream';
 import { MAX_HUB_BUFFERED } from '../src/run-hub';
 import { resetDesktopRunTarget, subscribeRunTargetWindow } from '../src/run-target';
@@ -32,6 +33,17 @@ import {
   WINDOW_STREAM_PATH,
   type StreamSink,
 } from '../src/run-target-stream';
+
+/** How many times the folder's config was read for the browsers a run needs. */
+const browserReads = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('../src/request-browsers', async (importOriginal) => ({
+  ...(await importOriginal<typeof RequestBrowsers>()),
+  browsersNeeded: async () => {
+    browserReads.count++;
+    return null;
+  },
+}));
 
 /** How many times each stream's `stop` ran: the stop a stream returns runs once, when its reader leaves. */
 const stopped = vi.hoisted(() => ({ window: 0, shell: 0, opened: 0 }));
@@ -646,6 +658,24 @@ describe('the search for a request’s folder', () => {
   test('answers 404 for a request the window no longer asks about', async () => {
     await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: {} });
     expect((await host.call('POST', `/requests/${'f'.repeat(32)}/folder-search`, SHELL, {})).status).toBe(404);
+  });
+});
+
+describe('the browsers a requested run needs', () => {
+  test('are read from the folder’s config only once the person clicks Run', async () => {
+    browserReads.count = 0;
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: { 3: folder } });
+    const asked = async () => ((await host.call('GET', '', SHELL)).body?.requests ?? []) as { command: string }[];
+    await until(async () => (await asked()).length === 1);
+    const [request] = await asked();
+    expect((await host.call('POST', `/requests/${REQUEST_ID}/plan`, SHELL)).status).toBe(200);
+    expect(browserReads.count).toBe(0);
+    const answered = await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, {
+      decision: 'run',
+      command: request!.command,
+    });
+    expect(answered.body).toEqual({ launch: true });
+    expect(browserReads.count).toBe(1);
   });
 });
 

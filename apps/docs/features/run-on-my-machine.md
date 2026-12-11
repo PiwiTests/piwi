@@ -66,8 +66,8 @@ the linked folder, and the exact command. Nothing runs until you click **Run**:
 
 - **The folder**: linked, with a Playwright config and `@playwright/test` installed, and every spec of the request
   inside it.
-- **The browsers** of the request's projects, installed for the folder's Playwright; a missing one shows its install
-  command and **Check again**.
+- **The browsers** of the request's projects, read from the config when you click **Run**, since reading it runs the
+  project's code; a missing one stops the run and shows its install command and **Check again**.
 - **The commit**: the run's branch and commit against the folder's. On another commit, or with uncommitted changes, the
   tests are picked by title (`--grep`), not by line.
 - **One run per folder**: while another run goes on in the folder, the request waits, and is checked again once it
