@@ -252,6 +252,13 @@ export const PIWI_FLAKE_ENV = {
 export const PIWI_RESOURCES_RESULTS_ENV = 'PIWI_RESOURCES_RESULTS';
 
 /**
+ * The JSON file of each test's own retry rules, by test id, that the reporter writes in `onBegin`, before any worker
+ * starts, when a failure-time overlay is armed: the worker's `testInfo` knows only its project's, not the retries a
+ * `test.describe.configure({ retries })` gives the test. Not an option.
+ */
+export const PIWI_TEST_RETRIES_ENV = 'PIWI_TEST_RETRIES';
+
+/**
  * The file each worker of a CI run appends the lines it prints to the run's log to, outside any test's output: the
  * global setup names it as it relays them (`internal/support/run-log.ts`), before any worker starts. Not an option.
  */

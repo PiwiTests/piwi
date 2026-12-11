@@ -24,6 +24,7 @@ import {
   PIWI_SHARE_LIVE_ENV,
   readBool,
   PIWI_RESOURCES_RESULTS_ENV,
+  PIWI_TEST_RETRIES_ENV,
   type DotEnvUse,
   type IgnoredEnvValue,
 } from '../internal/config/env.js';
@@ -62,6 +63,7 @@ import {
   sourceLineReader,
 } from '../internal/support/source-snippet.js';
 import { detectCi, resolveRunLabel } from '../internal/support/ci.js';
+import { failureOverlayArmed, testRetryRules } from '../internal/capture/inspect-on-failure.js';
 import { parallelIndexOf, workerIndexOf } from '../internal/support/worker-index.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readSelectionStamp } from '../internal/support/selection-env.js';
@@ -106,7 +108,7 @@ import {
   readSetupInfo,
   type SetupInfo,
 } from '../internal/support/setup-file.js';
-import { privateTempDir, readPrivateFile } from '../internal/support/private-file.js';
+import { privateTempDir, readPrivateFile, writePrivateFile } from '../internal/support/private-file.js';
 import {
   LIVE_VIEW_ENV,
   formatLiveViewEnv,
@@ -834,6 +836,18 @@ export class PiwiDashboardReporter {
     this.logger.warn(`Could not balance the shards (${why}): Playwright splits this run.`);
   }
 
+  /** Write each test's retry rules for the workers (`PIWI_TEST_RETRIES`), removed as the run's process ends. */
+  private writeTestRetries(tests: readonly TestCase[]): void {
+    const file = path.join(privateTempDir(), `piwi-test-retries-${process.pid}-${Date.now()}.json`);
+    try {
+      writePrivateFile(file, JSON.stringify(testRetryRules(tests)));
+      process.env[PIWI_TEST_RETRIES_ENV] = file;
+      process.once('exit', () => fs.rmSync(file, { force: true }));
+    } catch (error) {
+      this.logger.debug(`Test retries not written: ${errorMessage(error)}`);
+    }
+  }
+
   /** Playwright reporter hook: called once at the start of the test run */
   onBegin(config: FullConfig, suite: Suite): void {
     const argv = runnerArgv(config);
@@ -857,6 +871,8 @@ export class PiwiDashboardReporter {
     }
     // The workers, which start after this hook, read the boolean variables as the reporter does.
     normalizeBoolEnv(process.env);
+    // A failure-time overlay waits for the test's last attempt, which its own retry rules decide.
+    if (failureOverlayArmed(process.env)) this.writeTestRetries(tests);
     // A requested run's workers reach neither the config's server nor its credentials.
     if (namesRequestedRun(process.env)) applyRequestedRunEnv(process.env);
     // A run started in a terminal attaches to its hub, the editor whose workspace holds it, else the desktop app whose

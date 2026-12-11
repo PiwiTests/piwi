@@ -108,7 +108,8 @@ $env:PIWI_INSPECT_ON_FAIL='true'; npx playwright test --headed
 
 Both local options need a **headed** browser (`--headed` or `headless: false`), never activate under CI (a CI
 provider's variable such as `GITHUB_ACTIONS` or `JENKINS_URL`, or `CI` set to anything but `false` or `0`), skip
-expected failures (`test.fail()`), and with retries configured open only on the final attempt. The run waits while the
+expected failures (`test.fail()`), and with retries configured open only on the final attempt, counting the retries
+a `test.describe.configure({ retries })` gives the test. The run waits while the
 overlay is open (the test timeout is lifted), so prefer `--workers=1`.
 
 ## Pick a replacement locator on the failing page (local runs)
