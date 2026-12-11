@@ -483,7 +483,7 @@
     "message": "Um pedido de teste"
   },
   "runui_testRequestIntro": {
-    "message": "$person$ enviou este teste de $host$ para verificar que a instância alcança este aplicativo. Nada é executado e nenhum arquivo é lido: responda, e o painel mostra sua resposta. O pedido termina sem resposta às $time$.",
+    "message": "$person$ enviou este pedido de teste de $host$ para verificar que a instância alcança este aplicativo. Nada é executado e nenhum arquivo é lido: responda, e o painel mostra sua resposta. O pedido termina sem resposta às $time$.",
     "placeholders": {
       "host": {
         "content": "$1",

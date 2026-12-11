@@ -483,7 +483,7 @@
     "message": "Una solicitud de prueba"
   },
   "runui_testRequestIntro": {
-    "message": "$person$ envió esta prueba desde $host$ para comprobar que la instancia llega a esta aplicación. No se ejecuta nada ni se lee ningún archivo: respóndela y el panel mostrará tu respuesta. Si no la respondes, la solicitud caduca a las $time$.",
+    "message": "$person$ envió esta solicitud de prueba desde $host$ para comprobar que la instancia llega a esta aplicación. No se ejecuta nada ni se lee ningún archivo: respóndela y el panel mostrará tu respuesta. Si no la respondes, la solicitud caduca a las $time$.",
     "placeholders": {
       "host": {
         "content": "$1",

@@ -5,10 +5,9 @@
  * folder linked to the request's project on this machine, and the exact
  * command. Nothing runs before **Run**; **Not now** declines it, or refuses it with the checks that failed. The shell
  * takes the command and the request token from this app's server, never from this window. **Run**, **Not now** and
- * closing the dialog answer the request shown, and only once it has been shown, unchanged, in the visible and focused
- * window for `ARM_AFTER_MS`, so a click or a key that brings the window to the front, or lands as another request takes
- * the place of the one shown, answers nothing. Once the shell is told to run a request, the modal emits `start`: the
- * host decides what shows the run.
+ * closing the dialog answer the request shown, and only once `useAnswerArming` armed it, so a click or a key that
+ * brings the window to the front, or lands as another request takes the place of the one shown, answers nothing. Once
+ * the shell is told to run a request, the modal emits `start`: the host decides what shows the run.
  *
  * A request that names an environment says so in the title, and its checks and command show its key
  * (`PIWI_ENVIRONMENT`). A protected one's run keeps to the tests carrying one of its required tags, and **Run** stays
@@ -67,45 +66,17 @@ const found = ref<({ requestId: string } & FolderSearch) | null>(null);
 /** The place of the found folder being linked. */
 const linkingFound = ref<number | null>(null);
 
-/** How long a request is shown, unchanged, in the visible and focused window before it can be answered. */
-const ARM_AFTER_MS = 1000;
-const armed = ref(false);
-/** Whether the window is in front: counted from mount, so the arm never runs in the server render. */
-const inFront = ref(false);
-const readFront = () => (inFront.value = document.visibilityState === 'visible' && document.hasFocus());
-let armTimer: ReturnType<typeof setTimeout> | null = null;
 /** What the person is asked: the request, its command, whether it runs, and the environment it is for. */
 const asked = computed(() =>
   current.value
     ? `${current.value.id}\n${current.value.command}\n${current.value.runnable}\n${current.value.environment?.key ?? ''}`
     : null,
 );
-const shown = computed(() => (inFront.value ? asked.value : null));
+const { armed } = useAnswerArming(asked);
 /** Whether the person ticked the box naming the protected environment of the request shown, as it is shown now. */
 const confirmedProtected = ref(false);
-watch(
-  shown,
-  (value) => {
-    armed.value = false;
-    if (armTimer) clearTimeout(armTimer);
-    armTimer = value ? setTimeout(() => (armed.value = true), ARM_AFTER_MS) : null;
-  },
-  { immediate: true },
-);
 // A request or a command shown anew is confirmed anew; the window coming to the front keeps the answer.
 watch(asked, () => (confirmedProtected.value = false));
-onMounted(() => {
-  readFront();
-  window.addEventListener('focus', readFront);
-  window.addEventListener('blur', readFront);
-  document.addEventListener('visibilitychange', readFront);
-});
-onBeforeUnmount(() => {
-  if (armTimer) clearTimeout(armTimer);
-  window.removeEventListener('focus', readFront);
-  window.removeEventListener('blur', readFront);
-  document.removeEventListener('visibilitychange', readFront);
-});
 
 const open = computed({
   get: () => !!current.value,

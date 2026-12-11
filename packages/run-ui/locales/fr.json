@@ -483,7 +483,7 @@
     "message": "Une demande de test"
   },
   "runui_testRequestIntro": {
-    "message": "$person$ a envoyé ce test depuis $host$ pour vérifier que l’instance joint cette application. Rien ne s’exécute et aucun fichier n’est lu : répondez, et le tableau de bord affiche votre réponse. Sans réponse, la demande prend fin à $time$.",
+    "message": "$person$ a envoyé cette demande de test depuis $host$ pour vérifier que l’instance joint cette application. Rien ne s’exécute et aucun fichier n’est lu : répondez, et le tableau de bord affiche votre réponse. Sans réponse, la demande prend fin à $time$.",
     "placeholders": {
       "host": {
         "content": "$1",
