@@ -271,6 +271,8 @@ test.describe('Desktop repro request', () => {
       job: {
         commit: 'b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0',
         good: 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',
+        branch: 'fix/cart',
+        baseBranch: 'main',
         tests: [{ filePath: 'tests/cart.spec.ts', title: 'applies the coupon', line: 12, projectName: 'chromium' }],
         browser: 'chromium',
         clusterId: 214,
@@ -305,6 +307,9 @@ test.describe('Desktop repro request', () => {
           projectId: String(projectId),
           good: 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0',
           bad: 'b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0',
+          // The steps record the failing run's branch, and the branch it targets.
+          branch: 'fix/cart',
+          baseBranch: 'main',
           browser: 'chromium',
           // By file and title, so the test still matches at a commit where its line differs.
           args: [
