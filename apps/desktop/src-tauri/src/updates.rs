@@ -31,8 +31,9 @@
 // (`runner.updater.conf.json`), so each install takes its own kind of package.
 // A release's update files are uploaded after the release is listed, Runner's
 // last: when the manifest is missing, lacks this platform or names an older
-// version while GitHub lists a newer release, the tray says the newer version
-// is being published instead of failing or calling the installed one the latest.
+// version while GitHub lists a newer release published within
+// `PUBLISHING_WINDOW`, the tray says the newer version is being published.
+// Past that window it says what the check found.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -195,9 +196,46 @@ async fn fetch_release_page(
 
 /// The version of the newest release GitHub lists, which can be listed before
 /// its update files are uploaded.
-async fn newest_release() -> Result<Version, String> {
+/// How long after a release is published its update files may still be on their way.
+const PUBLISHING_WINDOW_SECS: i64 = 6 * 60 * 60;
+
+/// The newest release's version, when it was published within `PUBLISHING_WINDOW_SECS`.
+async fn newest_release_publishing() -> Result<Option<Version>, String> {
     let release: GithubRelease = github_json(&github_client()?, &format!("{RELEASES_API}/latest")).await?;
-    release_version(&release).ok_or_else(|| format!("the newest release is tagged {}", release.tag_name))
+    let version =
+        release_version(&release).ok_or_else(|| format!("the newest release is tagged {}", release.tag_name))?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let recent = release
+        .published_at
+        .as_deref()
+        .and_then(github_time_secs)
+        .is_some_and(|at| (0..PUBLISHING_WINDOW_SECS).contains(&(now - at)));
+    Ok(recent.then_some(version))
+}
+
+/// Seconds since the Unix epoch of a GitHub timestamp, `2026-11-05T10:00:00Z`.
+fn github_time_secs(at: &str) -> Option<i64> {
+    let b = at.as_bytes();
+    if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z'
+    {
+        return None;
+    }
+    let num = |from: usize, to: usize| at.get(from..to)?.parse::<i64>().ok();
+    let (y, m, d) = (num(0, 4)?, num(5, 7)?, num(8, 10)?);
+    let (hh, mm, ss) = (num(11, 13)?, num(14, 16)?, num(17, 19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || hh > 23 || mm > 59 || ss > 60 {
+        return None;
+    }
+    // Days from 1970-01-01 to the civil date (Howard Hinnant's days_from_civil).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(days * 86_400 + hh * 3_600 + mm * 60 + ss)
 }
 
 async fn github_json<T: serde::de::DeserializeOwned>(
@@ -554,7 +592,7 @@ pub fn check_from_tray(app: &AppHandle, restore_tooltip: fn(&AppHandle)) {
     tauri::async_runtime::spawn(async move {
         let installed = app.package_info().version.to_string();
         let found = find_update(&app).await;
-        let newest = if files_may_be_missing(&found) { newest_release().await.ok() } else { None };
+        let newest = if files_may_be_missing(&found) { newest_release_publishing().await.ok().flatten() } else { None };
         let answer = tray_answer(found.map_err(|e| e.to_string()), &installed, newest);
         let done = || app.state::<TrayUpdateBusy>().0.store(false, Ordering::SeqCst);
         let words = crate::shell_words::shell_words(&app);
@@ -693,7 +731,7 @@ pub fn desktop_restart_app(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::{
-        files_may_be_missing, select_releases, tray_answer, GithubRelease, TrayAnswer, UpdateStatus,
+        files_may_be_missing, github_time_secs, select_releases, tray_answer, GithubRelease, TrayAnswer, UpdateStatus,
     };
 
     fn status(state: &'static str, version: Option<&str>) -> UpdateStatus {
@@ -769,6 +807,16 @@ mod tests {
         assert!(!files_may_be_missing(&Ok(status("available", Some("0.70.0")))));
         assert!(!files_may_be_missing(&Ok(status("unsupported", None))));
         assert!(!files_may_be_missing(&Err(Error::UnsupportedOs)));
+    }
+
+    #[test]
+    fn reads_the_time_github_publishes_a_release_at() {
+        assert_eq!(github_time_secs("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(github_time_secs("2000-03-01T00:00:00Z"), Some(951_868_800));
+        assert_eq!(github_time_secs("2026-11-05T10:00:00Z"), Some(1_793_872_800));
+        assert_eq!(github_time_secs("2026-11-05T10:00:00+01:00"), None);
+        assert_eq!(github_time_secs("2026-13-05T10:00:00Z"), None);
+        assert_eq!(github_time_secs(""), None);
     }
     use semver::Version;
 
