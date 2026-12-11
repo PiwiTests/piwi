@@ -416,6 +416,15 @@
       }
     }
   },
+  "shell_updatePublishing": {
+    "message": "Une version plus récente, la $version$, est en cours de publication. Réessayez dans quelques minutes.",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "0.84.0"
+      }
+    }
+  },
   "shell_updateTitle": {
     "message": "Mettre à jour $app$",
     "placeholders": {

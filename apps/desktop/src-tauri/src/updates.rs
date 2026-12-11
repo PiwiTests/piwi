@@ -29,6 +29,10 @@
 // check and asks in native dialogs (`check_from_tray`), then installs and
 // restarts. It reads one manifest, `latest-runner.json`, keyed by installer
 // (`runner.updater.conf.json`), so each install takes its own kind of package.
+// A release's update files are uploaded after the release is listed, Runner's
+// last: when the manifest is missing, lacks this platform or names an older
+// version while GitHub lists a newer release, the tray says the newer version
+// is being published instead of failing or calling the installed one the latest.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -124,6 +128,19 @@ struct GithubRelease {
     body: Option<String>,
 }
 
+/// The version a release is tagged with (`v0.67.0`), none for a draft, a
+/// prerelease or another tag.
+fn release_version(release: &GithubRelease) -> Option<Version> {
+    if release.draft || release.prerelease {
+        return None;
+    }
+    release
+        .tag_name
+        .strip_prefix('v')
+        .and_then(|v| Version::parse(v).ok())
+        .filter(|v| v.pre.is_empty())
+}
+
 /// The releases of one API page newer than `installed` and up to `offered`
 /// (drafts, prereleases and tags that are not `v<semver>` left out), and
 /// whether the page ends at the installed version or an older one, so no
@@ -137,15 +154,7 @@ fn select_releases(
     let mut selected = Vec::new();
     let mut last = None;
     for release in page {
-        if release.draft || release.prerelease {
-            continue;
-        }
-        let Some(version) = release
-            .tag_name
-            .strip_prefix('v')
-            .and_then(|v| Version::parse(v).ok())
-            .filter(|v| v.pre.is_empty())
-        else {
+        let Some(version) = release_version(release) else {
             continue;
         };
         if version > *installed && version <= *offered {
@@ -162,14 +171,41 @@ fn select_releases(
     (selected, reached)
 }
 
+/// A client for GitHub's API. reqwest is built with rustls and no crypto
+/// provider of its own; this installs ring's, the one the updater uses, unless
+/// one is already set.
+fn github_client() -> Result<reqwest::Client, String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    reqwest::Client::builder()
+        .timeout(NOTES_TIMEOUT)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
 async fn fetch_release_page(
     client: &reqwest::Client,
     page: usize,
 ) -> Result<Vec<GithubRelease>, String> {
+    github_json(
+        client,
+        &format!("{RELEASES_API}?per_page={RELEASES_PER_PAGE}&page={page}"),
+    )
+    .await
+}
+
+/// The version of the newest release GitHub lists, which can be listed before
+/// its update files are uploaded.
+async fn newest_release() -> Result<Version, String> {
+    let release: GithubRelease = github_json(&github_client()?, &format!("{RELEASES_API}/latest")).await?;
+    release_version(&release).ok_or_else(|| format!("the newest release is tagged {}", release.tag_name))
+}
+
+async fn github_json<T: serde::de::DeserializeOwned>(
+    client: &reqwest::Client,
+    url: &str,
+) -> Result<T, String> {
     let response = client
-        .get(format!(
-            "{RELEASES_API}?per_page={RELEASES_PER_PAGE}&page={page}"
-        ))
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("User-Agent", "piwi-desktop")
@@ -191,13 +227,7 @@ async fn fetch_release_notes(
     installed: &Version,
     offered: &Version,
 ) -> Result<ReleaseNotes, String> {
-    // reqwest is built with rustls and no crypto provider of its own; this
-    // installs ring's, the one the updater uses, unless one is already set.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let client = reqwest::Client::builder()
-        .timeout(NOTES_TIMEOUT)
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = github_client()?;
     let mut releases = Vec::new();
     let mut complete = false;
     for page in 1..=MAX_RELEASE_PAGES {
@@ -379,9 +409,13 @@ pub async fn desktop_check_update(app: AppHandle) -> Result<UpdateStatus, String
     check(&app).await
 }
 
+async fn check(app: &AppHandle) -> Result<UpdateStatus, String> {
+    find_update(app).await.map_err(|e| e.to_string())
+}
+
 /// Ask the endpoint for a newer version and park a found one for
 /// `desktop_install_update`; with none newer, drop the one parked earlier.
-async fn check(app: &AppHandle) -> Result<UpdateStatus, String> {
+async fn find_update(app: &AppHandle) -> Result<UpdateStatus, tauri_plugin_updater::Error> {
     if !is_supported(app) {
         return Ok(UpdateStatus::bare("unsupported"));
     }
@@ -395,9 +429,8 @@ async fn check(app: &AppHandle) -> Result<UpdateStatus, String> {
             crate::shut_down(&hook_app, Some(SERVER_STOP_WAIT));
             hook_app.cleanup_before_exit();
         })
-        .build()
-        .map_err(|e| e.to_string())?;
-    match updater.check().await.map_err(|e| e.to_string())? {
+        .build()?;
+    match updater.check().await? {
         Some(update) => {
             let status = UpdateStatus::available(&update);
             remember_offered(app, &update.version);
@@ -466,16 +499,43 @@ enum TrayAnswer {
     Available { installed: String, offered: String },
     /// A build that cannot update itself.
     Unsupported,
+    /// A newer release whose update files are not all uploaded yet: its version.
+    Publishing(String),
+    /// The check failed: the reason.
+    Failed(String),
 }
 
-fn tray_answer(status: &UpdateStatus, installed: &str) -> TrayAnswer {
-    match (status.state, status.version.as_deref()) {
-        ("available", Some(offered)) => TrayAnswer::Available {
-            installed: installed.to_string(),
-            offered: offered.to_string(),
+/// Whether the check's answer may come from a release whose update files are
+/// not uploaded yet: no manifest, none for this platform, or nothing newer.
+fn files_may_be_missing(found: &Result<UpdateStatus, tauri_plugin_updater::Error>) -> bool {
+    use tauri_plugin_updater::Error;
+    match found {
+        Ok(status) => status.state == "uptodate",
+        Err(Error::ReleaseNotFound | Error::TargetNotFound(_) | Error::TargetsNotFound(_)) => true,
+        Err(_) => false,
+    }
+}
+
+/// What the tray says, from the check's answer and, when its files may be
+/// missing, the newest release GitHub lists.
+fn tray_answer(
+    found: Result<UpdateStatus, String>,
+    installed: &str,
+    newest: Option<Version>,
+) -> TrayAnswer {
+    let publishing = newest
+        .filter(|newest| Version::parse(installed).is_ok_and(|installed| *newest > installed))
+        .map(|newest| TrayAnswer::Publishing(newest.to_string()));
+    match found {
+        Ok(status) => match (status.state, status.version) {
+            ("available", Some(offered)) => TrayAnswer::Available {
+                installed: installed.to_string(),
+                offered,
+            },
+            ("unsupported", _) => TrayAnswer::Unsupported,
+            _ => publishing.unwrap_or_else(|| TrayAnswer::UpToDate(installed.to_string())),
         },
-        ("unsupported", _) => TrayAnswer::Unsupported,
-        _ => TrayAnswer::UpToDate(installed.to_string()),
+        Err(error) => publishing.unwrap_or(TrayAnswer::Failed(error)),
     }
 }
 
@@ -493,16 +553,21 @@ pub fn check_from_tray(app: &AppHandle, restore_tooltip: fn(&AppHandle)) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let installed = app.package_info().version.to_string();
-        let answer = check(&app).await.map(|status| tray_answer(&status, &installed));
+        let found = find_update(&app).await;
+        let newest = if files_may_be_missing(&found) { newest_release().await.ok() } else { None };
+        let answer = tray_answer(found.map_err(|e| e.to_string()), &installed, newest);
         let done = || app.state::<TrayUpdateBusy>().0.store(false, Ordering::SeqCst);
         let words = crate::shell_words::shell_words(&app);
         match answer {
-            Err(error) => {
+            TrayAnswer::Failed(error) => {
                 done();
-                let error = error.to_string();
                 tell(&app, MessageDialogKind::Error, &words.say("shell_updateCheckFailed", &[("error", &error)]));
             }
-            Ok(TrayAnswer::Unsupported) => {
+            TrayAnswer::Publishing(version) => {
+                done();
+                tell(&app, MessageDialogKind::Info, &words.say("shell_updatePublishing", &[("version", &version)]));
+            }
+            TrayAnswer::Unsupported => {
                 done();
                 tell(
                     &app,
@@ -510,7 +575,7 @@ pub fn check_from_tray(app: &AppHandle, restore_tooltip: fn(&AppHandle)) {
                     &words.say("shell_updateUnsupported", &[("app", APP), ("page", RELEASES_PAGE)]),
                 );
             }
-            Ok(TrayAnswer::UpToDate(version)) => {
+            TrayAnswer::UpToDate(version) => {
                 done();
                 tell(
                     &app,
@@ -518,7 +583,7 @@ pub fn check_from_tray(app: &AppHandle, restore_tooltip: fn(&AppHandle)) {
                     &words.say("shell_updateLatest", &[("app", APP), ("version", &version)]),
                 );
             }
-            Ok(TrayAnswer::Available { installed, offered }) => {
+            TrayAnswer::Available { installed, offered } => {
                 let handle = app.clone();
                 let available = words.say(
                     "shell_updateAvailable",
@@ -627,27 +692,83 @@ pub fn desktop_restart_app(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
-    use super::{select_releases, tray_answer, GithubRelease, TrayAnswer, UpdateStatus};
+    use super::{
+        files_may_be_missing, select_releases, tray_answer, GithubRelease, TrayAnswer, UpdateStatus,
+    };
 
-    #[test]
-    fn the_tray_says_what_the_check_found() {
-        let status = |state, version: Option<&str>| UpdateStatus {
+    fn status(state: &'static str, version: Option<&str>) -> UpdateStatus {
+        UpdateStatus {
             state,
             version: version.map(str::to_string),
             date: None,
-        };
+        }
+    }
+
+    #[test]
+    fn the_tray_says_what_the_check_found() {
         assert_eq!(
-            tray_answer(&status("available", Some("0.70.0")), "0.69.0"),
+            tray_answer(Ok(status("available", Some("0.70.0"))), "0.69.0", None),
             TrayAnswer::Available {
                 installed: "0.69.0".into(),
                 offered: "0.70.0".into()
             }
         );
         assert_eq!(
-            tray_answer(&status("uptodate", None), "0.69.0"),
+            tray_answer(Ok(status("uptodate", None)), "0.69.0", None),
             TrayAnswer::UpToDate("0.69.0".into())
         );
-        assert_eq!(tray_answer(&status("unsupported", None), "0.69.0"), TrayAnswer::Unsupported);
+        assert_eq!(
+            tray_answer(Ok(status("unsupported", None)), "0.69.0", None),
+            TrayAnswer::Unsupported
+        );
+        assert_eq!(
+            tray_answer(Err("offline".into()), "0.69.0", None),
+            TrayAnswer::Failed("offline".into())
+        );
+    }
+
+    #[test]
+    fn a_newer_release_without_its_update_files_is_being_published() {
+        let newest = |v: &str| Some(Version::parse(v).unwrap());
+        // The manifest is missing, or has no entry for this platform.
+        assert_eq!(
+            tray_answer(Err("no release JSON".into()), "0.69.0", newest("0.70.0")),
+            TrayAnswer::Publishing("0.70.0".into())
+        );
+        // The manifest still names the installed version.
+        assert_eq!(
+            tray_answer(Ok(status("uptodate", None)), "0.69.0", newest("0.70.0")),
+            TrayAnswer::Publishing("0.70.0".into())
+        );
+        // GitHub lists nothing newer: the check's own answer stands.
+        assert_eq!(
+            tray_answer(Ok(status("uptodate", None)), "0.70.0", newest("0.70.0")),
+            TrayAnswer::UpToDate("0.70.0".into())
+        );
+        assert_eq!(
+            tray_answer(Err("no release JSON".into()), "0.70.0", newest("0.69.0")),
+            TrayAnswer::Failed("no release JSON".into())
+        );
+        // A found update is offered whatever GitHub lists.
+        assert_eq!(
+            tray_answer(Ok(status("available", Some("0.70.0"))), "0.69.0", newest("0.71.0")),
+            TrayAnswer::Available {
+                installed: "0.69.0".into(),
+                offered: "0.70.0".into()
+            }
+        );
+    }
+
+    #[test]
+    fn only_missing_files_send_the_tray_to_the_releases() {
+        use tauri_plugin_updater::Error;
+        assert!(files_may_be_missing(&Ok(status("uptodate", None))));
+        assert!(files_may_be_missing(&Err(Error::ReleaseNotFound)));
+        assert!(files_may_be_missing(&Err(Error::TargetNotFound("linux-x86_64".into()))));
+        assert!(files_may_be_missing(&Err(Error::TargetsNotFound(vec!["linux-x86_64".into()]))));
+        assert!(!files_may_be_missing(&Ok(status("available", Some("0.70.0")))));
+        assert!(!files_may_be_missing(&Ok(status("unsupported", None))));
+        assert!(!files_may_be_missing(&Err(Error::UnsupportedOs)));
     }
     use semver::Version;
 

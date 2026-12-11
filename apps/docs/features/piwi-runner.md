@@ -27,8 +27,9 @@ updates…** in the system tray menu checks again; when one is found, **Install 
 signature, installs it the way it was installed (`.exe`, `.msi`, `.dmg`, `.AppImage`, `.deb` or `.rpm`) and starts
 the new version, after asking to stop the runs still going. Your connection and linked folders stay. **Settings → About**
 in its window shows the version installed and where the tray's update and log items are, with links to this page, the
-release notes and the page to report a problem. A new release's Piwi Runner files can reach the release a few minutes after the desktop app's; until then the check finds nothing new
-or fails, and the next one finds them. On a desktop that shows no tray icon, install a new version from the latest release over
+release notes and the page to report a problem. A new release's Piwi Runner files can reach the release a few minutes after the desktop app's; until then **Check for
+updates…** says the newer version is being published, to try again in a few minutes, and the startup check stays
+silent. On a desktop that shows no tray icon, install a new version from the latest release over
 the old one.
 
 ## Piwi Runner or the desktop app

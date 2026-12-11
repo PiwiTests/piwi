@@ -416,6 +416,15 @@
       }
     }
   },
+  "shell_updatePublishing": {
+    "message": "Eine neuere Version, $version$, wird gerade veröffentlicht. Versuchen Sie es in ein paar Minuten erneut.",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "0.84.0"
+      }
+    }
+  },
   "shell_updateTitle": {
     "message": "$app$ aktualisieren",
     "placeholders": {
