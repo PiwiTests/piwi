@@ -153,14 +153,15 @@ describe('findFixedBefore — the earlier diagnosis', () => {
     expect(match?.diagnosisFeedback).toBe('down');
   });
 
-  it('links the fix commit only when it is a plain revision', async () => {
+  it('links a plain fix commit on the project’s pinned repository, whatever host the run names', async () => {
     const { db, schema, open, findFixedBefore } = await setup();
+    await db.update(schema.projects).set({ repositoryUrl: 'https://github.com/acme/shop' });
     await db.insert(schema.testRuns).values({
       id: 1,
       projectId: 1,
       status: 'failed',
       startTime: new Date(),
-      metadata: { scm: { remoteUrl: 'https://github.com/acme/shop.git' } },
+      metadata: { scm: { remoteUrl: 'https://gitlab.attacker.test/acme/shop.git' } },
     });
     let [match] = await findFixedBefore(db, open);
     expect(match?.fixCommitUrl).toBe('https://github.com/acme/shop/commit/abc1234def');

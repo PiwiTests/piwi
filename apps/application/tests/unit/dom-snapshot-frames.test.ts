@@ -309,7 +309,7 @@ describe('inlineSnapshotAssets — child frames', () => {
       {
         status: 'ok',
         html: sanitized.html,
-        frameUrl: 'https://app.test/page',
+        frameUrl: `https://app.test/session/${hex}/page`,
         childFrameUrls: sanitized.childFrameUrls,
       },
       {
@@ -326,6 +326,7 @@ describe('inlineSnapshotAssets — child frames', () => {
     // The markup keeps the masked address, and the served result holds no recorded one.
     expect(inlined.html).not.toContain(hex);
     expect(inlined.childFrameUrls).toBeUndefined();
+    expect(inlined.frameUrl).toBeUndefined();
     expect(JSON.stringify(inlined)).not.toContain(hex);
   });
 
