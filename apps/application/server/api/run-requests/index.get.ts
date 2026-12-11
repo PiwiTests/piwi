@@ -9,7 +9,7 @@ defineRouteMeta({
     tags: ['Run requests'],
     summary: 'List your run requests',
     description:
-      'Answers the caller’s own run requests, newest first, at most 20: of one project with `projectId`, else of every project they can read. Each is read as `GET /api/run-requests/{id}` answers it. Anyone else’s requests are never listed.',
+      'Answers the caller’s own run requests, newest first, at most 20: of one project with `projectId`, else of every project they can read. Each is read as `GET /api/run-requests/{id}` answers it. Test requests (kind `test`, sent from **Connected apps**) are left out. Anyone else’s requests are never listed.',
     parameters: [{ name: 'projectId', in: 'query', required: false, schema: { type: 'integer' } }],
     'x-required-permission': 'signed-in',
     responses: {
