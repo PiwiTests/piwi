@@ -1,20 +1,22 @@
 import { randomBytes } from 'node:crypto';
 import { and, eq, gt, inArray, isNotNull, isNull, type SQL } from 'drizzle-orm';
 import type { H3Event } from 'h3';
-import { projects, runRequests, testRuns, users, type Project, type User } from '../database/schema';
+import { projects, runRequests, runTargets, testRuns, users, type Project, type User } from '../database/schema';
 import { getDatabase, type DbClient } from '../database';
 import { apiError } from './api-error';
 import { getUserAccessCached, isAuthEnabled } from './auth';
 import { hashToken } from './token-hash';
 import { isOptInCapabilityOn } from '#shared/handlers/capabilities';
 import { can } from '#shared/permissions';
+import { readRequestedRunClient, type RequestedRunClient } from '#shared/run-eligibility';
 import { REQUEST_TOKEN_PREFIX } from '@piwitests/core/run-request';
 
 /**
  * Request tokens: the credential **Run** gives the target that claimed a request, for the one run it starts. The
  * reporter presents it to `/api/test-runs/setup` or `/api/test-runs/start` in place of an API key; nothing else takes
  * it. It starts one run, of the request's project, with origin `request` and the request's id as its ref, owned by
- * the requester, and is spent as that run is stored. The run's own stream token takes over from there.
+ * the requester, the app that claimed the request named as its `piwiInteractive.client`, and is spent as that run is
+ * stored. The run's own stream token takes over from there.
  */
 
 export { REQUEST_TOKEN_LIFETIME_MS } from '@piwitests/editor/request-host';
@@ -32,6 +34,8 @@ export interface RequestTokenGrant {
   requester: User;
   /** The token's digest, which the spend matches. */
   digest: string;
+  /** The app that claimed the request, by its kind; null for a kind outside `REQUESTED_RUN_CLIENTS`. */
+  client: RequestedRunClient | null;
 }
 
 function presentedRequestToken(event: H3Event): string | null {
@@ -81,8 +85,14 @@ export async function checkRequestToken(
   const db = await getDatabase();
   const digest = hashToken(token);
   const [found] = await db
-    .select({ id: runRequests.id, projectId: runRequests.projectId, requesterId: runRequests.requesterId })
+    .select({
+      id: runRequests.id,
+      projectId: runRequests.projectId,
+      requesterId: runRequests.requesterId,
+      targetKind: runTargets.kind,
+    })
     .from(runRequests)
+    .leftJoin(runTargets, eq(runTargets.id, runRequests.targetId))
     .where(spendable(digest, now));
   if (!found) throw apiError({ statusCode: 401, message: INVALID });
   const [requester] = await db.select().from(users).where(eq(users.id, found.requesterId));
@@ -98,7 +108,13 @@ export async function checkRequestToken(
     });
   }
   event.context.access = access;
-  return { requestId: found.id, projectId: found.projectId, requester, digest };
+  return {
+    requestId: found.id,
+    projectId: found.projectId,
+    requester,
+    digest,
+    client: readRequestedRunClient(found.targetKind),
+  };
 }
 
 /**

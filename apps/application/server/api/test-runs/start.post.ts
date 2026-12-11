@@ -198,7 +198,7 @@ export default eventHandler(async (event) => {
 
     const streamToken = randomBytes(32).toString('hex');
     const sanitized = sanitizeMetadata(body.metadata || null);
-    const metadata = grant ? withRequestOrigin(sanitized, grant.requestId) : sanitized;
+    const metadata = grant ? withRequestOrigin(sanitized, grant.requestId, grant.client) : sanitized;
 
     const testRunResult = await db
       .insert(testRuns)

@@ -966,6 +966,18 @@
       }
     }
   },
+  "runui_pageCreateIssue": {
+    "message": "Criar ticket"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Criar um ticket sobre a execução #$id$ na instância dela",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
   "runui_requestsBytes": {
     "message": "$size$ B",
     "placeholders": {

@@ -1127,6 +1127,20 @@
       }
     }
   },
+  "runui_pageCreateIssue": {
+    "message": "Create issue",
+    "description": "Link beside a run's number and Open, for a run on a team instance: opens the run's page in the browser with its Create issue form open. As the dashboard's own button reads; a few words."
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Create an issue about run #$id$ on its instance",
+    "description": "Name screen readers give the Create issue link beside a run's number. $id$ is the run's number on the instance it reports to.",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
   "runui_requestsBytes": {
     "message": "$size$ B",
     "description": "Size of a response the test kept, under a thousand bytes, in the list Mock a request chooses from. Short unit symbol.",

@@ -53,12 +53,15 @@ my machine** on a run (its failed tests, or all), an execution and a test, with 
 checks live in `@piwitests/editor` (`request-host`, `request-run`), for Piwi Runner (PR 4). **Run** starts only the
 command and the folder the window showed, once the request has been shown unchanged for a second, and the run's workers
 reach no other server. Left for later: `piwi://connect` on the desktop app (the address is typed in the app; Piwi Runner
-answers `piwi-runner://connect` by coming to the front), the browsers check,
-**Create issue** on a requested run's progress (D17), and the target recorded on the run (D14's
-`piwiInteractive.client`); the Linux keychain is built but not yet tried on a Linux desktop. Since built: a request for
-the tests selected in a run's test list (`{ runId, executionIds }`, 1 to 200 final attempts of that run, resolved by
-the instance), and for one spec file (D3's `{ runId, filePath }`) from a file's group in that list and from an
-execution's run button. PR 4 is split in
+answers `piwi-runner://connect` by coming to the front) and the browsers check; the Linux keychain is built but not
+yet tried on a Linux desktop. Since built: a request for the tests selected in a run's test list
+(`{ runId, executionIds }`, 1 to 200 final attempts of that run, resolved by the instance), and for one spec file (D3's
+`{ runId, filePath }`) from a file's group in that list and from an execution's run button; **Create issue** on a
+requested run's progress (D17), in Piwi Runner and the desktop app, a link beside **Run #78 · Open** that opens the
+run's page with its Create issue open (`?issue=new`), since only the requester's own session may file about the run;
+and the target recorded on the run (D14): the server stamps `piwiInteractive.client` with the kind of the app that
+claimed the request (`desktop` or `runner`, read against that list), over whatever the reporter said, and the run's
+header says "a run request, in Piwi Runner on your machine". PR 4 is split in
 three after its spike (posted on #1163): 4a, the run target outside the dashboard's server, 4b, Piwi Runner, 4c, its
 releases. PR 4a is built: the desktop app's side of a request (the host it runs, the requests it holds, the device
 flow, what the shell starts) and the window's view of it are `@piwitests/editor/run-target` and `run-target-view`;
@@ -464,8 +467,8 @@ it. The person who asked sees the real browser on their screen and needs no rela
 ### D14. How a requested run counts, and who sees it (settled for who sees it)
 
 **Recommended.** A new origin kind, `request`, for every run started by a run request, whatever the target; the target
-is recorded beside it (`piwiInteractive.client`, as live-runs P3 records the steering tool; not recorded yet, it comes
-with PR 3).
+is recorded beside it (`piwiInteractive.client`, as live-runs P3 records the steering tool: the server stamps the kind of
+the app that claimed the request).
 
 - It sends no notification, no pull-request feedback and no `test.stuck`, makes no tracker write and does not make a
   cluster recur (the `editor` rule).

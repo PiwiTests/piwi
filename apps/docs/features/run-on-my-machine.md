@@ -84,7 +84,10 @@ the linked folder, and the exact command. Nothing runs until you click **Run**:
 in the app within 10 minutes ends.
 
 The app takes the command and a key for this one run from its own server, never from the page or the window. That key
-starts one run within 30 minutes and nothing else. The run shows in the app's Local runs while it goes on.
+starts one run within 30 minutes and nothing else. The run shows in the app's Local runs while it goes on, with **Run
+#78 · Open · Create issue** once it reported to the instance, which it keeps after the run ended: **Create issue** opens
+the run's page in the browser with its Create issue form open. Filing needs an issue tracker connected to the instance
+and the `issue:create` permission; without them, the page says why.
 
 ## Follow and stop
 
@@ -124,7 +127,8 @@ instance tells the others to drop it. An app can also ask for its requests inste
 A requested run shows to the person who asked for it, and to nobody else:
 
 - **Its own page** opens for you, and reads as not found for anyone else, as do its executions, attachments,
-  traces and reports.
+  traces and reports. Its header says where it ran: **Started from a run request, in Piwi Runner on your machine** (or
+  in the desktop app), from the app the instance gave the request to, never from what the run reported.
 - **The test's recent executions** list it for you, marked **On your machine**. The test's pass rate, flaky score and
   history leave it out.
 - **No list a project's members read** shows it: the project's runs, search, analytics, the MCP tools.

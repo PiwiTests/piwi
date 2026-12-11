@@ -34,7 +34,14 @@ import {
 } from '#shared/handlers/run-requests';
 import { isOptInCapabilityOn } from '#shared/handlers/capabilities';
 import { fillAttemptHistories, settleFinalAttempts } from '#shared/handlers/test-case-aggregates';
-import { isVisibleRun, runCommit, runOrigin, withRequestOrigin } from '#shared/run-eligibility';
+import {
+  isVisibleRun,
+  readRequestedRunClient,
+  runCommit,
+  type RequestedRunClient,
+  runOrigin,
+  withRequestOrigin,
+} from '#shared/run-eligibility';
 import type { AccessSummary } from '#shared/permissions';
 import { getDemoDb } from '../db.client';
 import { demoHttpError } from './http-error';
@@ -76,11 +83,19 @@ async function requestedLabel(db: DemoDb, environmentId: number | null): Promise
   return row?.key ?? null;
 }
 
-/** The run a request's tests started: private to its requester, as a requested run is, and running. */
-async function startRequestedRun(db: DemoDb, row: HeldRequest, startTime: Date): Promise<number> {
+/**
+ * The run a request's tests started: private to its requester, as a requested run is, running, and naming the app
+ * that claimed the request.
+ */
+async function startRequestedRun(
+  db: DemoDb,
+  row: HeldRequest,
+  startTime: Date,
+  client: RequestedRunClient | null,
+): Promise<number> {
   const source = row.source as RunRequestSource;
   const scm = { ...(source.branch && { branch: source.branch }), ...(source.commit && { commit: source.commit }) };
-  const metadata = withRequestOrigin(Object.keys(scm).length > 0 ? { scm } : null, row.id);
+  const metadata = withRequestOrigin(Object.keys(scm).length > 0 ? { scm } : null, row.id, client);
   const label = await requestedLabel(db, row.environmentId ?? null);
   const [run] = await db
     .insert(testRuns)
@@ -167,7 +182,10 @@ async function endRequestedRun(db: DemoDb, runId: number, row: HeldRequest, pass
 /** Move the requester's requests on as their seeded app would. */
 async function answerAsTheApp(requesterId: number, now = new Date()): Promise<void> {
   const db = await getDemoDb();
-  const [app] = await db.select({ id: runTargets.id }).from(runTargets).where(eq(runTargets.userId, requesterId));
+  const [app] = await db
+    .select({ id: runTargets.id, kind: runTargets.kind })
+    .from(runTargets)
+    .where(eq(runTargets.userId, requesterId));
   if (!app) return;
   const held = await db
     .select()
@@ -192,7 +210,7 @@ async function answerAsTheApp(requesterId: number, now = new Date()): Promise<vo
       now.getTime() >= ranAt.getTime() && (!row.stopRequestedAt || row.stopRequestedAt.getTime() > ranAt.getTime());
     if (state === row.state && (!ran || row.runId != null)) continue;
     let runId = row.runId;
-    if (ran && runId == null) runId = await startRequestedRun(db, row, ranAt);
+    if (ran && runId == null) runId = await startRequestedRun(db, row, ranAt, readRequestedRunClient(app.kind));
     if (runId != null && state === 'ended') {
       const endedAt =
         outcome === 'stopped'
