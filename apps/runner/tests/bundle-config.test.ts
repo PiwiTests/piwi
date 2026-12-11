@@ -41,7 +41,9 @@ describe("Piwi Runner's merged bundle config", () => {
     // It stops the sidecar the config bundles, before the installer and the uninstaller touch a file.
     const sidecar = path.posix.basename(runner.bundle.externalBin[0]);
     expect(hooks.split(`PIWI_STOP_SIDECAR "$INSTDIR" "${sidecar}"\n`)).toHaveLength(3);
-    expect(hooks).not.toMatch(/MUI_|PIWI_SAVE_PORT/);
+    // Its one Modern UI define is the function that refuses as the window opens: no page or setting of its own.
+    expect(hooks.match(/MUI_\w+/g)).toEqual(['MUI_CUSTOMFUNCTION_GUIINIT']);
+    expect(hooks).not.toMatch(/PIWI_SAVE_PORT/);
   });
 
   test("keeps none of the desktop app's upgrade ties: its MSI upgrade code and the packages it replaces", () => {
@@ -67,19 +69,30 @@ describe("Piwi Runner's merged bundle config", () => {
   test('each .exe installer refuses to install while the other app is installed, naming it', () => {
     const hooks = (config: Record<string, any>) =>
       fs.readFileSync(path.join(shell, config.bundle.windows.nsis.installerHooks), 'utf8');
-    const preinstall = (config: Record<string, any>) =>
-      /!macro NSIS_HOOK_PREINSTALL\n([\s\S]*?)!macroend/.exec(hooks(config))?.[1] ?? '';
-    for (const [own, other] of [
-      [desktop, runner],
-      [runner, desktop],
+    const body = (text: string, start: RegExp, end: string) => {
+      const from = text.search(start);
+      return from < 0 ? '' : text.slice(from, text.indexOf(end, from)).split('\n').slice(1).join('\n');
+    };
+    for (const [own, other, refusal] of [
+      [desktop, runner, 'PIWI_REFUSE_RUNNER'],
+      [runner, desktop, 'PIWI_REFUSE_DESKTOP'],
     ] as const) {
-      expect(hooks(own)).toContain('!include "${__FILEDIR__}\\refuse-beside.nsh"');
-      // The check comes first, before the template copies a file.
-      expect(preinstall(own).trim().split('\n')[0]).toMatch(
+      const text = hooks(own);
+      expect(text).toContain('!include "${__FILEDIR__}\\refuse-beside.nsh"');
+      expect(body(text, new RegExp(`^!macro ${refusal}$`, 'm'), '!macroend')).toMatch(
         new RegExp(
-          `^!insertmacro PIWI_REFUSE_BESIDE "${other.productName}" "${other.productName} is installed on this computer[^"]*${own.productName}[^"]*"$`,
+          `^\\s*!insertmacro PIWI_REFUSE_BESIDE "${other.productName}" "${other.productName} is installed on this computer[^"]*${own.productName}[^"]*"$`,
+          'm',
         ),
       );
+      // The check comes first as the window opens, before the reinstall page uninstalls anything, and first in the
+      // install section, before the template copies a file in a silent install.
+      const guiInit = /^!define MUI_CUSTOMFUNCTION_GUIINIT (\w+)$/m.exec(text)?.[1];
+      expect(guiInit).toBeTruthy();
+      for (const start of [new RegExp(`^Function ${guiInit}$`, 'm'), /^!macro NSIS_HOOK_PREINSTALL$/m]) {
+        const first = body(text, start, start.source.includes('Function') ? 'FunctionEnd' : '!macroend').trim();
+        expect(first.split('\n')[0]).toBe(`!insertmacro ${refusal}`);
+      }
     }
   });
 
