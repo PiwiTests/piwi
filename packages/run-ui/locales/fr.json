@@ -412,6 +412,12 @@
   "runui_requestLookAgain": {
     "message": "Chercher à nouveau"
   },
+  "runui_requestCheckAgain": {
+    "message": "Vérifier à nouveau"
+  },
+  "runui_requestCheckFailed": {
+    "message": "Impossible de vérifier à nouveau la demande"
+  },
   "runui_requestChooseFolder": {
     "message": "Choisir le dossier…"
   },
@@ -572,6 +578,22 @@
   },
   "runui_checkPlaywrightInstalled": {
     "message": "Playwright est installé."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Navigateurs non installés pour le Playwright du dossier : $browsers$. Lancez `$command$` dans le dossier, puis vérifiez à nouveau.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "Les navigateurs sont installés."
   },
   "runui_checkCommitDiffers": {
     "message": "Votre dossier est $here$ ; l’exécution d’où vous venez était $there$. Les tests sont choisis par leur titre.",

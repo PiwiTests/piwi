@@ -15,8 +15,10 @@ withDefaults(
     appName: string;
     /** List the linked folders here. */
     folders?: boolean;
+    /** The address to fill in, unsubmitted: a `piwi://connect` link's instance. */
+    suggestedAddress?: string | null;
   }>(),
-  { folders: true },
+  { folders: true, suggestedAddress: null },
 );
 
 const { connection, connected, busy, keeping, loadConnection, loadFolders, disconnect } = useDesktopTeamConnection();
@@ -56,7 +58,7 @@ watch(() => [connection.value.state, connection.value.linkedProjectIds.join(',')
     </div>
 
     <DesktopTeamSignIn v-if="connection.state === 'signing-in'" :app-name="appName" />
-    <DesktopTeamConnectForm v-else-if="!connected" />
+    <DesktopTeamConnectForm v-else-if="!connected" :suggested="suggestedAddress" />
     <template v-else>
       <div v-if="folders" class="space-y-1">
         <div class="text-muted">{{ t('runui_connectionLinkedFolders') }}</div>

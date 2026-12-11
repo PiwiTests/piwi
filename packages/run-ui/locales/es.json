@@ -412,6 +412,12 @@
   "runui_requestLookAgain": {
     "message": "Buscar de nuevo"
   },
+  "runui_requestCheckAgain": {
+    "message": "Comprobar de nuevo"
+  },
+  "runui_requestCheckFailed": {
+    "message": "No se pudo volver a comprobar la solicitud"
+  },
   "runui_requestChooseFolder": {
     "message": "Elegir la carpeta…"
   },
@@ -572,6 +578,22 @@
   },
   "runui_checkPlaywrightInstalled": {
     "message": "Playwright está instalado."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Navegadores no instalados para el Playwright de la carpeta: $browsers$. Ejecuta `$command$` en la carpeta y vuelve a comprobar.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "Los navegadores están instalados."
   },
   "runui_checkCommitDiffers": {
     "message": "Tu carpeta está $here$; la ejecución de la que vienes estaba $there$. Las pruebas se eligen por título.",

@@ -479,6 +479,14 @@
     "message": "Look again",
     "description": "Button: the app looks for the project's folder again."
   },
+  "runui_requestCheckAgain": {
+    "message": "Check again",
+    "description": "Button, under the checks when the browsers are missing: the app checks the request again, once they are installed."
+  },
+  "runui_requestCheckFailed": {
+    "message": "Could not check the request again",
+    "description": "Title of an error notification: checking the request again failed."
+  },
   "runui_requestChooseFolder": {
     "message": "Choose the folder…",
     "description": "Button: opens the system's folder picker."
@@ -664,6 +672,24 @@
   "runui_checkPlaywrightInstalled": {
     "message": "Playwright is installed.",
     "description": "A passed check of a run request: Playwright is installed in the folder."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Browsers not installed for the folder's Playwright: $browsers$. Run `$command$` in the folder, then check again.",
+    "description": "A failed check of a run request: the Playwright browsers the run's projects need are not installed. $browsers$ is their names, joined by commas; $command$ the command that installs them. Keep the command between backticks as it is.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "The browsers are installed.",
+    "description": "A passed check of a run request: the Playwright browsers the run's projects need are installed."
   },
   "runui_checkCommitDiffers": {
     "message": "Your folder is $here$; the run you came from was $there$. The tests are selected by title.",

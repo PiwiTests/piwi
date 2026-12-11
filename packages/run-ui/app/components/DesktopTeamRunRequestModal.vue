@@ -133,7 +133,10 @@ const runAllowed = computed(
   () => !!current.value?.runnable && (!protectedEnvironment.value || confirmedProtected.value),
 );
 
+/** The request the host is checking again, after **Check again**. */
+const checkingFor = ref<string | null>(null);
 const finding = computed(() => !!current.value && findingFor.value === current.value.id);
+const checking = computed(() => !!current.value && checkingFor.value === current.value.id);
 const linking = computed(() => !!current.value && linkingFor.value === current.value.id);
 
 /** The request's spec files, once each. */
@@ -244,6 +247,31 @@ async function chooseFolder(place: number | null = null) {
   }
 }
 
+/** Check the request again: the person installed the browsers it lacked. */
+async function checkAgain() {
+  const request = current.value;
+  if (!request || checkingFor.value) return;
+  checkingFor.value = request.id;
+  try {
+    add(
+      await $fetch<RunRequestPromptView>(`/api/desktop/run-target/requests/${request.id}/plan`, {
+        method: 'POST',
+        body: {},
+      }),
+    );
+  } catch (error) {
+    // Answered while it was checked: nothing is left to show.
+    if ((error as { statusCode?: number } | null)?.statusCode === 404) return;
+    toast.add({
+      title: t('runui_requestCheckFailed'),
+      description: errorMessage(error, t('runui_commonUnknownError')),
+      color: 'error',
+    });
+  } finally {
+    checkingFor.value = null;
+  }
+}
+
 async function answer(decision: 'run' | 'not-now', shownId = current.value?.id) {
   const request = current.value;
   if (!request || request.id !== shownId || starting.value || !armed.value) return;
@@ -319,6 +347,17 @@ async function answer(decision: 'run' | 'not-now', shownId = current.value?.id) 
             <span>{{ requestCheckWords(check, words) }}</span>
           </li>
         </ul>
+        <UButton
+          v-if="failed('browsers')"
+          icon="i-lucide-refresh-cw"
+          size="sm"
+          color="neutral"
+          variant="outline"
+          :loading="checking"
+          data-testid="team-run-request-check-again"
+          @click="checkAgain"
+          >{{ t('runui_requestCheckAgain') }}</UButton
+        >
 
         <div
           v-if="folderIssue"

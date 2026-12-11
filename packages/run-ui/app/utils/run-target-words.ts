@@ -135,6 +135,10 @@ export function requestCheckWords(
       return words.t('runui_checkPlaywrightMissing');
     case 'playwright-installed':
       return words.t('runui_checkPlaywrightInstalled');
+    case 'browsers-missing':
+      return words.t('runui_checkBrowsersMissing', { browsers: value('browsers'), command: value('command') });
+    case 'browsers-installed':
+      return words.t('runui_checkBrowsersInstalled');
     case 'commit-differs':
       return words.t('runui_checkCommitDiffers', {
         here: gitPlace(value('branch'), value('commit'), words) || words.t('runui_checkOutsideGit'),

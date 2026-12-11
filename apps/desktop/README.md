@@ -151,7 +151,9 @@ channel, so a per-user install pulls a per-user update.
     `app/utils/desktop-shortcuts.ts`), Ctrl+O through
     `desktop_pick_files_to_open`, which opens one picker at a time, in front of
     the window.
-13. A `piwi://open/<page>` link shows that dashboard page in the window
+13. A `piwi://open/<page>` link shows that dashboard page in the window, and
+    `piwi://connect?instance=<origin>` Settings → Team instance with the
+    origin filled in
     (`tauri-plugin-deep-link`, `plugins.deep-link` in `tauri.conf.json`). The
     `.msi` and `.exe` register the scheme as they install, and macOS reads it
     from the bundle once the app is in `/Applications`. On Linux the shell
@@ -167,8 +169,9 @@ channel, so a per-user install pulls a per-user update.
     included; while the session is not live, no page takes it. After that, a
     link goes to the window as `piwi:open-page` (`open_links`). A second launch
     hands its link to the running app through single-instance's `deep-link`
-    feature. Only the `open` host is read, so a link shows a page and never
-    acts, and a launch whose first argument is a link acts on no other argument
+    feature. Only the `open` and `connect` hosts are read, so a link shows a
+    page and never acts (a `connect` link's origin is checked by
+    `instance_origin`, and only fills in the address), and a launch whose first argument is a link acts on no other argument
     (`args_to_act_on`): Windows hands the link over as `"%1"`, which a quote in
     it can split.
 

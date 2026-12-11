@@ -52,8 +52,12 @@ my machine** on a run (its failed tests, or all), an execution and a test, with 
 **Run again**; the demo's seeded app answers the requests as they are read. The request host and the requested run's
 checks live in `@piwitests/editor` (`request-host`, `request-run`), for Piwi Runner (PR 4). **Run** starts only the
 command and the folder the window showed, once the request has been shown unchanged for a second, and the run's workers
-reach no other server. Left for later: `piwi://connect` on the desktop app (the address is typed in the app; Piwi Runner
-answers `piwi-runner://connect` by coming to the front), the browsers check, a request from the run page's selection of
+reach no other server. Built since: the desktop app answers `piwi://connect?instance=<origin>`, which the run
+dialog links when no app of the person's takes requests, by showing Settings → Team instance with the origin filled in
+and not submitted (Piwi Runner answers `piwi-runner://connect` by coming to the front, and its address is typed in its
+window); and the browsers check, read-only: the folder's Playwright reads its config for the browsers of the request's
+projects and their dependencies, and a missing one fails with the `playwright install` command and **Check again**.
+Left for later: **Install browsers**, a request from the run page's selection of
 tests, a request for one spec file (D3's `{ runId, filePath }`, which the instance takes and no page offers yet),
 **Create issue** on a requested run's progress (D17), and the target recorded on the run (D14's
 `piwiInteractive.client`); the Linux keychain is built but not yet tried on a Linux desktop. PR 4 is split in
@@ -413,7 +417,7 @@ both targets check the same things:
 | The folder is linked and exists | **Choose the folder** | |
 | The specs are in it | which are missing | |
 | Its Playwright is installed | "Run `npm install` in the folder" | |
-| The browsers of the chosen projects are installed | **Install browsers** (the target runs `playwright install <browser>` with the folder's Playwright, after the click) | |
+| The browsers of the chosen projects are installed | The `playwright install <browser>` command to run in the folder, and **Check again** (built); **Install browsers**, the target running it with the folder's Playwright after the click (later) | |
 | The branch and commit | | "Your folder is on `feat/cart` at `a1b2c3d`; the run you came from was on `main` at `9f8e7d6`" |
 | Uncommitted changes | | "Your folder has uncommitted changes" |
 

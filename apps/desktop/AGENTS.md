@@ -43,8 +43,10 @@ shell and are feature-equivalent.
   - A command that turns webview input into a path or a process takes only known values: digits-only project ids,
     hexadecimal request ids, skill slugs of lowercase letters, digits and dashes, the known IDE launcher names
     (`is_known_launcher`).
-- **A `piwi://` link only shows a page.** Anyone can send one, so the shell reads only `piwi://open/<page>`
-  (`link_page`), the page passes `desktopPagePath` again in the window and at the session bootstrap, and a launch whose
+- **A `piwi://` link only shows a page.** Anyone can send one, so the shell reads only `piwi://open/<page>` and
+  `piwi://connect?instance=<origin>` (`link_page`), which shows Settings → Team instance with the origin filled in,
+  never submitted, and carries no key (`connect_page`, the page reads the origin again: `connectLinkInstance`).
+  The page passes `desktopPagePath` again in the window and at the session bootstrap, and a launch whose
   first argument is a link acts on no other argument (`args_to_act_on`, unit-tested in `lib.rs`). A link that comes
   after the sidecar exits waits for the next dashboard page (`SessionWindows::hold_links`), never the dying one.
 - **Piwi Runner answers `piwi-runner://connect` and no other link.** It only brings the window forward (`is_connect_link`

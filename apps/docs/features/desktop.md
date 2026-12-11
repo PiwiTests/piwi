@@ -77,7 +77,10 @@ When the tests run as another user or in a container, **Settings → Desktop app
 address and token to configure by hand. Keep the token in `PIWI_API_KEY`.
 
 A dashboard link opened in your browser opens in the app, closing its tab. A `piwi://open/<page>` link opens its
-page there, starting the app if needed (macOS: from Applications; Linux: after one run).
+page there, starting the app if needed (macOS: from Applications; Linux: after one run). A
+`piwi://connect?instance=<address>` link opens **Settings → Team instance** with that address filled in, for
+[Run on my machine](/features/run-on-my-machine#connect-the-desktop-app): it connects nothing until you click
+**Connect** and allow the app on the instance's page.
 
 ## Projects from local folders
 

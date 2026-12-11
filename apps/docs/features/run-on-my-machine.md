@@ -38,6 +38,9 @@ Turned off or declined, the instance refuses every request for that project, and
 
 In Piwi Desktop, open **Settings → Team instance**, enter the instance's address and click
 **Connect**. The app opens the instance's page, which asks you to allow **Piwi Desktop** with the code the app shows.
+The run dialog's **Open it in Piwi Desktop** link does the first step for you: it opens that page with the instance's
+address filled in. The link connects nothing and carries no key; you still click **Connect**, and allow the app on the
+instance's page.
 Once allowed, the app keeps its key in the operating system's keychain (Keychain on macOS, Credential Manager on
 Windows, the Secret Service on Linux), never in a file, and holds its connection to the instance open while it runs.
 An app connects to one instance at a time. **Disconnect** removes the key from the keychain; the app stays listed in
@@ -62,6 +65,10 @@ the linked folder, and the exact command. Nothing runs until you click **Run**:
 
 - **The folder**: linked, with a Playwright config and `@playwright/test` installed, and every spec of the request
   inside it.
+- **The browsers**: the folder's Playwright reads its config and says whether the browsers of the request's projects,
+  and of the projects they depend on, are installed. A missing one names the command that installs it, such as
+  `npx playwright install firefox`; run it in the folder, then click **Check again**. A project that runs a browser of
+  the system (`channel: 'chrome'` or `'msedge'`) is not checked.
 - **The commit**: the run's branch and commit against the folder's. On another commit, or with uncommitted changes, the
   tests are picked by their titles (`--grep`) rather than by their lines, which may have moved.
 - **One run per folder**: while another run goes on in the folder, the request waits, and is checked again once it
