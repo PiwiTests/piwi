@@ -8,8 +8,15 @@
 import { RUN_REQUEST_LIMITS } from '@piwitests/core/run-request';
 import { retryProjects, type RetryCase } from '~/utils/retry-command';
 import type { RunWhat } from '~/composables/useRunPlace';
+import type { ShownEnvironment } from '~/composables/useCommandEnvironment';
 
-const props = defineProps<{ projectId: number; runId: number; machineRuns: boolean }>();
+const props = defineProps<{
+  projectId: number;
+  runId: number;
+  machineRuns: boolean;
+  /** The environment the list shows, which the request starts in as the list's commands do. */
+  shownEnvironment?: number | ShownEnvironment | null;
+}>();
 defineExpose({ open });
 
 const place = await useRunPlace({
@@ -17,6 +24,7 @@ const place = await useRunPlace({
   machine: await useRunOnMyMachine(props.projectId, props.machineRuns),
   whats: () => [],
   prefersCi: () => false,
+  shownEnvironment: () => props.shownEnvironment,
 });
 
 /** Opens the dialog on one spec file, with its tests of the run. */

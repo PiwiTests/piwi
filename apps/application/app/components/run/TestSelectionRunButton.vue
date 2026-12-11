@@ -9,6 +9,7 @@
 import { RUN_REQUEST_LIMITS } from '@piwitests/core/run-request';
 import { retryProjects, type RetryCase } from '~/utils/retry-command';
 import type { RunWhat } from '~/composables/useRunPlace';
+import type { ShownEnvironment } from '~/composables/useCommandEnvironment';
 
 const props = defineProps<{
   projectId: number;
@@ -18,6 +19,8 @@ const props = defineProps<{
   executionIds: number[];
   runId?: number | null;
   environmentId?: number | null;
+  /** The environment the list shows, which a request starts in as the list's commands do. */
+  shownEnvironment?: number | ShownEnvironment | null;
   /** Run on my machine is on for the run's project (the run's `machineRuns`). */
   machineRuns?: boolean;
 }>();
@@ -47,6 +50,7 @@ const place = await useRunPlace({
   machine: await useRunOnMyMachine(props.projectId, props.machineRuns ?? false),
   whats: () => [selectionWhat.value],
   prefersCi: () => false,
+  shownEnvironment: () => props.shownEnvironment,
   thisComputer: {
     projectLabel: () => props.projectLabel,
     sourceRunId: () => props.runId,

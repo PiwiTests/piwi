@@ -679,9 +679,13 @@ const selectedRetryCases = computed(() => {
 const { mode: retryMode, optionsFor: retryOptionsFor } = useRetryOptions();
 /** The Playwright projects the selected tests ran in, the ones the command can name. */
 const selectedProjects = computed(() => retryProjects(selectedRetryCases.value));
+/** The environment the list's run buttons and commands start in: the one shown, else the run's. */
+const listShownEnvironment = computed(() =>
+  props.shownEnvironment === undefined ? props.environmentId : props.shownEnvironment,
+);
 const { environmentId: selectionEnvironmentId } = useCommandEnvironment(
   () => props.projectKey,
-  () => (props.shownEnvironment === undefined ? props.environmentId : props.shownEnvironment),
+  () => listShownEnvironment.value,
   { listOnMount: props.shownEnvironment === undefined },
 );
 const selectionRunVariables = useProjectRunVariables(
@@ -936,9 +940,10 @@ defineExpose({ scrollToCase });
           :execution-ids="selectedExecutionIds"
           :run-id="runId"
           :environment-id="environmentId"
+          :shown-environment="listShownEnvironment"
           :machine-runs="machineRuns"
         />
-        <UPopover v-if="!desktopBridge" :content="KEEP_OPEN_ON_FOCUS_OUT">
+        <UPopover v-if="!desktopBridge || projectKey == null" :content="KEEP_OPEN_ON_FOCUS_OUT">
           <UButton
             size="xs"
             color="neutral"
@@ -1213,6 +1218,7 @@ defineExpose({ scrollToCase });
       :project-id="Number(projectKey)"
       :run-id="runId!"
       :machine-runs="!!machineRuns"
+      :shown-environment="listShownEnvironment"
     />
   </div>
 </template>
