@@ -14,6 +14,7 @@ import {
   mediaMatchesViewport,
   maskCssText,
   type DomSnapshotResult,
+  withoutFrameUrls,
 } from './dom-snapshot-render';
 import { bytesToBase64 } from './trace-insights';
 import { childFrames, childFrameTag, replaceChildFrames } from '#shared/snapshot-frames';
@@ -168,9 +169,9 @@ export async function inlineSnapshotAssets(
   result: DomSnapshotResult,
   snapshotAssets: SnapshotAssets,
 ): Promise<DomSnapshotResult> {
-  if (result.status !== 'ok' || !result.html) return result;
+  if (result.status !== 'ok' || !result.html) return withoutFrameUrls(result);
   const urlToRes = snapshotAssets.byUrl;
-  if (urlToRes.size === 0) return result;
+  if (urlToRes.size === 0) return withoutFrameUrls(result);
   const assets: AssetSource = {
     urlToRes,
     read: snapshotAssets.read,
@@ -181,7 +182,7 @@ export async function inlineSnapshotAssets(
     nextFrame: 0,
   };
   const html = await inlineDocumentAssets(result.html, result.frameUrl, result.viewport, assets);
-  return html === result.html ? result : { ...result, html };
+  return withoutFrameUrls(html === result.html ? result : { ...result, html });
 }
 
 /**

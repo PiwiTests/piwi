@@ -1088,7 +1088,10 @@ export interface DomSnapshotResult {
   viewport?: { width: number; height: number };
   /** The rendered frame's document URL — the base for resolving `<link href>` when inlining stylesheets. */
   frameUrl?: string;
-  /** Each child frame's address as recorded (`SanitizedSnapshot.childFrameUrls`), the base its references resolve against. */
+  /**
+   * Each child frame's address as recorded (`SanitizedSnapshot.childFrameUrls`), the base its references resolve
+   * against: unmasked, so it is for the inliner alone, and `withoutFrameUrls` drops it before a result is served.
+   */
   childFrameUrls?: (string | null)[];
   /**
    * The archive entry of the screencast frame of the rendered page nearest its moment, when the page holds a canvas
@@ -1218,6 +1221,13 @@ function renderStyledOrLean(
     onCanvas,
   });
   return lean ? sanitizeDomSnapshot(lean, capChars, options) : result;
+}
+
+/** A snapshot result without its recorded child frame addresses, which hold what masking hid. */
+export function withoutFrameUrls(result: DomSnapshotResult): DomSnapshotResult {
+  if (!result.childFrameUrls) return result;
+  const { childFrameUrls: _recorded, ...rest } = result;
+  return rest;
 }
 
 /**

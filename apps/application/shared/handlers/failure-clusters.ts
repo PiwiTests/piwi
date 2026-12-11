@@ -63,7 +63,7 @@ import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { readStepsOf } from '../../server/utils/execution-steps';
 import { resolveRunBranch } from '../../server/utils/run-branch';
 import { normalizeGitUrl } from '../../server/utils/scm/git-url';
-import { commitUrl } from '#shared/scm-urls';
+import { commitUrl, isPlainRevision } from '#shared/scm-urls';
 import type { RunMetadata } from '../../server/utils/run-json-types';
 import type { LocatorHealingResult } from '#shared/locator-healing.types';
 import {
@@ -104,13 +104,14 @@ export interface ClusterPatchFacts {
 
 /**
  * The page of a resolved cluster's fix commit on its repository's host, read from the run the fix landed in, or null
- * when the cluster is open, has no fix commit, or its run names no known host.
+ * when the cluster is open, has no fix commit, its commit is not a plain revision, or its run names no known host.
  */
 export async function clusterFixCommitUrl(
   db: DrizzleDB,
   cluster: { status: string | null; fixCommit: string | null; fixLandedRunId: number | null },
 ): Promise<string | null> {
   if (cluster.status !== 'resolved' || !cluster.fixCommit || cluster.fixLandedRunId == null) return null;
+  if (!isPlainRevision(cluster.fixCommit)) return null;
   const [run] = await db
     .select({ metadata: testRuns.metadata })
     .from(testRuns)

@@ -21,6 +21,7 @@ import {
   type DomSnapshotResult,
   type DomSnapshotSource,
   type SnapshotMoment,
+  withoutFrameUrls,
 } from './dom-snapshot-render';
 // The ARIA-snapshot fallback renderer lives in its own node-free module so the
 // browser demo can reuse it (the trace path above pulls in node-only zlib).
@@ -76,11 +77,11 @@ export async function getTraceDomSnapshot(
   };
   const result = extractDomSnapshot(events.parsed, capChars, view, options.at);
   if (options.framesAsText && !options.inlineStyles && result.html) {
-    return { ...result, html: childFramesAsText(result.html) };
+    return withoutFrameUrls({ ...result, html: childFramesAsText(result.html) });
   }
-  if (!options.inlineStyles) return result;
+  if (!options.inlineStyles) return withoutFrameUrls(result);
   const assets = storedTraceAssets(blobPath, events.resourcesByUrl);
-  let inlined = result;
+  let inlined = withoutFrameUrls(result);
   try {
     if (assets) inlined = await inlineSnapshotAssets(result, assets);
   } catch {

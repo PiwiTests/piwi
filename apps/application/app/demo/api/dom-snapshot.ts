@@ -19,6 +19,7 @@ import {
   type DomSnapshotResult,
   type DomSnapshotSource,
   type SnapshotMoment,
+  withoutFrameUrls,
 } from '~~/server/utils/dom-snapshot-render';
 import { childFramesAsText } from '#shared/snapshot-frames';
 import { archivePage } from '~~/server/utils/trace-archive';
@@ -101,7 +102,7 @@ async function loadTraceDomSnapshot(
   }
   const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, { childFrames: framesAsText }, at);
   if (result.status !== 'ok' || !result.html) return null;
-  return framesAsText ? { ...result, html: childFramesAsText(result.html) } : result;
+  return withoutFrameUrls(framesAsText ? { ...result, html: childFramesAsText(result.html) } : result);
 }
 
 /**

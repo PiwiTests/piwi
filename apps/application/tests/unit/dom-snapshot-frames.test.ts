@@ -323,8 +323,10 @@ describe('inlineSnapshotAssets — child frames', () => {
     const [frame] = childFrames(inlined.html!);
     expect(frame!.html).toContain('.child { color: red }');
     expect(childFrames(frame!.html)[0]!.html).toContain('.nested { color: blue }');
-    // The markup keeps the masked address.
+    // The markup keeps the masked address, and the served result holds no recorded one.
     expect(inlined.html).not.toContain(hex);
+    expect(inlined.childFrameUrls).toBeUndefined();
+    expect(JSON.stringify(inlined)).not.toContain(hex);
   });
 
   test('the CSS of every frame counts against one budget', async () => {

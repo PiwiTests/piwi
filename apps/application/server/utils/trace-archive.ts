@@ -29,6 +29,7 @@ import {
   withCanvasScreencast,
   type DomSnapshotResult,
   type SnapshotMoment,
+  withoutFrameUrls,
 } from './dom-snapshot-render';
 import { inlineSnapshotAssets } from './snapshot-assets';
 import type { TraceModel } from '~~/types/api';
@@ -157,7 +158,7 @@ export async function archivePage(
   if (!data) return { status: 'no-trace' };
   const view = { keepInlineImages: true, childFrames: true, canvases: true };
   const result = extractDomSnapshot(data, DOM_SNAPSHOT_CAP_CHARS, view, at);
-  let inlined = result;
+  let inlined = withoutFrameUrls(result);
   try {
     inlined = await inlineSnapshotAssets(result, {
       byUrl: archive.resourcesByUrl,
