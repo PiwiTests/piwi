@@ -14,6 +14,7 @@ import type { TestRunDetails, TestCaseResult, RunClusterMeta } from '~~/types/ap
 import type { RunInsightsResult } from '#shared/handlers/run-insights';
 import { deployedCommitSource as deployedSource, sameDeployedCommit } from '#shared/deployed-words';
 import { describeRunBaselineParts, type RunBaselinePart } from '#shared/run-baseline';
+import { SET_BY_RUN_VARIABLES } from '#shared/environment-snapshots';
 
 const props = defineProps<{
   testRun: TestRunDetails | null | undefined;
@@ -537,10 +538,16 @@ function clusterIssue(tc: TestCaseResult) {
                 <td class="px-3 py-2 font-mono text-xs">
                   <span v-if="entry.after" class="text-red-700 dark:text-red-400">{{ entry.after }}</span>
                   <span v-else class="text-muted">—</span>
+                  <span v-if="entry.afterFromRunVariables" class="block font-sans text-muted" data-run-variable-source>
+                    {{ SET_BY_RUN_VARIABLES }}
+                  </span>
                 </td>
                 <td class="px-3 py-2 font-mono text-xs">
                   <span v-if="entry.before" class="text-green-700 dark:text-green-400">{{ entry.before }}</span>
                   <span v-else class="text-muted">—</span>
+                  <span v-if="entry.beforeFromRunVariables" class="block font-sans text-muted" data-run-variable-source>
+                    {{ SET_BY_RUN_VARIABLES }}
+                  </span>
                 </td>
               </tr>
             </tbody>

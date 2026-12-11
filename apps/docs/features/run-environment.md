@@ -60,6 +60,13 @@ the server reported it.
   image and the browser version are listed as context.
 - **MCP**: `get_run` returns the run's `environments`.
 
+A run Piwi starts for the project ([desktop app, Run on my machine, the editors](./run-variables#where-they-apply))
+gets the project's [run variables](./run-variables). When they set `TZ`, `LANG`, `LC_ALL` or `LC_TIME`, the runner's
+time zone, `TZ` and locale variables read **set by the project's run variables** on the run page, in the Changes tab and
+in the State tab's diff, so a time zone that moved because of a setting is not mistaken for a new machine. The runner
+records only which of those four names the run variables held (`runVariableNames`), never a value, and the label alone
+is never a change.
+
 A run from an older reporter, or with collection off, shows nothing: it was never recorded, and is never read as a
 change. Host names are left out of exports and share links.
 

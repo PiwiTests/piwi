@@ -3,13 +3,17 @@ import {
   RUN_VARIABLE_LIMITS,
   bashQuote,
   isRefusedRunVariableName,
+  parseRunVariableNames,
   parseRunVariables,
   powerShellQuote,
   runVariableAssignments,
   runVariableNameProblem,
+  runVariableNamesValue,
   runVariableValueProblem,
   withRunVariables,
+  type RunVariable,
 } from '../src/run-variables';
+import { runnerRunVariableNames } from '../src/wire';
 
 function problemsOf(value: unknown): string[] {
   const parsed = parseRunVariables(value);
@@ -261,5 +265,33 @@ describe('withRunVariables', () => {
     expect(powerShellQuote('$(id)')).toBe(`'$(id)'`);
     expect(powerShellQuote('a’b')).toBe(`'a’’b'`);
     expect(powerShellQuote('')).toBe(`''`);
+  });
+});
+
+describe("the names of a run's variables", () => {
+  test('carries the names alone, and reads back each valid name once', () => {
+    const variables: RunVariable[] = [
+      { name: 'TENANT', value: 'acme' },
+      { name: 'TZ', value: 'UTC' },
+    ];
+    const value = runVariableNamesValue(variables);
+    expect(value).toBe('TENANT,TZ');
+    expect(parseRunVariableNames(value)).toEqual(['TENANT', 'TZ']);
+    expect(parseRunVariableNames(' TZ , tz,TZ,,LANG=fr,1X,LANG ')).toEqual(['TZ', 'LANG']);
+    expect(parseRunVariableNames(undefined)).toEqual([]);
+    expect(parseRunVariableNames('')).toEqual([]);
+  });
+
+  test('reads at most as many names as a run gets variables', () => {
+    const many = Array.from({ length: 50 }, (_, i) => `V${i}`).join(',');
+    expect(parseRunVariableNames(many)).toHaveLength(RUN_VARIABLE_LIMITS.merged);
+  });
+
+  test('keeps the variables the runner snapshot records, in its order', () => {
+    expect(runnerRunVariableNames(['TENANT', 'LC_TIME', 'TZ'])).toEqual(['TZ', 'LC_TIME']);
+    expect(runnerRunVariableNames(['TENANT'])).toBeNull();
+    expect(runnerRunVariableNames([])).toBeNull();
+    expect(runnerRunVariableNames('TZ')).toBeNull();
+    expect(runnerRunVariableNames([{ name: 'TZ' }, 'LANG'])).toEqual(['LANG']);
   });
 });

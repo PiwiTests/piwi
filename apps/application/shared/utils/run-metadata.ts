@@ -17,6 +17,10 @@ export interface MetaDiffEntry {
   after: string | null;
   /** Where the field belongs: the run, its runner, a browser or a server under test. Absent reads as `run`. */
   group?: EnvironmentGroup;
+  /** The baseline's project run variables set this runner field. */
+  beforeFromRunVariables?: boolean;
+  /** This run's project run variables set this runner field. */
+  afterFromRunVariables?: boolean;
 }
 
 /** What the run-level diff reads of a run beyond its metadata. */

@@ -62,6 +62,7 @@ and `local` otherwise. A launcher names itself through these environment variabl
 | `PIWI_ORIGIN` | `ci`, `ci-rerun`, `local`, `desktop`, `editor`, `preflight`, `bug`, `flake-lab`, `probe`, `bisect` or `reproduce` |
 | `PIWI_ORIGIN_REF` | Optional: what the run was launched for, such as a dispatch, a cluster or a bug report id (letters, digits and `._:/#@-`, up to 200 characters) |
 | `PIWI_RUN_REF` | Optional, with `PIWI_ORIGIN`: the launcher's name for the run itself, recorded as `piwiRunRef` (same characters as `PIWI_ORIGIN_REF`) |
+| `PIWI_RUN_VARIABLE_NAMES` | Optional: the names of the [run variables](/features/run-variables) the run started with, separated by commas; the runner snapshot records which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` it names as `runVariableNames` |
 
 Piwi's own launchers set them: the desktop app (`desktop`, and `reproduce` or `bisect` with the cluster id), the
 editors (`editor`, with a ref of their own on each test run, which they find the run by), `piwi preflight --run`

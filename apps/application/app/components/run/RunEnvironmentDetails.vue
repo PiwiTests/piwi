@@ -2,15 +2,18 @@
 /**
  * Where a run executed: each shard's runner, each project's browser and each server under test, field by field.
  * A compared field the shards disagree on is marked; a server that restarted during the run, or whose clock is off
- * the runner's, says so. Informational fields (host name, CPU) follow in the meta style.
+ * the runner's, says so. A runner field the project's run variables set (`TZ`, the locale variables) says so beside
+ * its value. Informational fields (host name, CPU) follow in the meta style.
  */
 import {
   BROWSER_FIELDS,
   RUNNER_FIELDS,
   SERVER_FIELDS,
+  SET_BY_RUN_VARIABLES,
   disagreeingFields,
   environmentValue,
   serverWarnings,
+  setByRunVariables,
   type EnvironmentField,
   type RunEnvironments,
 } from '#shared/environment-snapshots';
@@ -149,7 +152,14 @@ function rowsOf(block: Block, informational: boolean) {
                 {{ field.label }}<span v-if="block.differing.has(field.key)" class="text-highlighted"> · differs</span>
               </td>
               <td v-for="column in block.columns" :key="column.key" class="px-2 py-1.5 font-mono text-xs break-all">
-                {{ shownValue(column.snapshot, field.key) ?? '—' }}
+                {{ shownValue(column.snapshot, field.key) ?? '—'
+                }}<span
+                  v-if="setByRunVariables(column.snapshot, field.key)"
+                  class="font-sans text-muted"
+                  data-run-variable-source
+                >
+                  · {{ SET_BY_RUN_VARIABLES }}</span
+                >
               </td>
             </tr>
           </tbody>

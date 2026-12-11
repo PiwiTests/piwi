@@ -4,9 +4,10 @@
  * ones grouped by where they belong, titled only when more than one group changed, each with this execution's value
  * and the other's; then, in one line, the keys that vary naturally between runs. `thisLabel` and `otherLabel` name
  * the two sides. Shared by the environment diff card (against the last pass) and the comparison with the team's CI
- * (against the closest CI pass).
+ * (against the closest CI pass). A runner value the project's run variables set says so beside it.
  */
 import type { EnvironmentDiffEntry, EnvironmentGroup } from '#shared/environment-diff';
+import { SET_BY_RUN_VARIABLES } from '#shared/environment-snapshots';
 
 const props = defineProps<{
   entries: EnvironmentDiffEntry[];
@@ -53,12 +54,18 @@ const informational = computed(() => props.entries.filter((e) => e.informational
           <code class="rounded bg-red-50 px-1.5 py-0.5 text-red-700 dark:bg-red-950/30 dark:text-red-400 break-all">
             {{ entry.failing ?? '(unset)' }}
           </code>
+          <span v-if="entry.failingFromRunVariables" class="font-sans text-muted" data-run-variable-source>
+            {{ SET_BY_RUN_VARIABLES }}
+          </span>
           <UIcon name="i-lucide-arrow-left" class="size-3 shrink-0 text-gray-400" />
           <code
             class="rounded bg-green-50 px-1.5 py-0.5 text-green-700 dark:bg-green-950/30 dark:text-green-400 break-all"
           >
             {{ entry.baseline ?? '(unset)' }}
           </code>
+          <span v-if="entry.baselineFromRunVariables" class="font-sans text-muted" data-run-variable-source>
+            {{ SET_BY_RUN_VARIABLES }}
+          </span>
         </div>
       </div>
     </template>

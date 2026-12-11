@@ -56,6 +56,10 @@ again before it runs anything: a variable refused there runs nothing, rather tha
   set of values while the editor runs; until you allow them, Piwi runs nothing for the project. A run you start in a
   terminal is yours: Piwi sets nothing there.
 
+A run Piwi starts with run variables also gets `PIWI_RUN_VARIABLE_NAMES`, their names separated by commas and never
+their values. The reporter records which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` it names, so the run's
+[environment](./run-environment) labels the time zone and locale they set.
+
 A re-run in CI passes arguments only: a CI action picks its tenant with its fixed inputs, per
 [deployment environment](./ci-actions#what-an-action-has).
 

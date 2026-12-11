@@ -315,10 +315,36 @@ pub(crate) fn checked_run_variables_within(
     Ok(checked)
 }
 
+/// The variable a run gets beside its run variables: their names, comma-separated, never their values, which the
+/// reporter reads to say which of `TZ` and the locale variables the project set: core's `RUN_VARIABLE_NAMES_VARIABLE`.
+pub(crate) const NAMES_VARIABLE: &str = "PIWI_RUN_VARIABLE_NAMES";
+
+/// [`NAMES_VARIABLE`] set to the names of `variables`, in order; none for no variable.
+pub(crate) fn names_env(variables: &[(String, String)]) -> Option<(String, String)> {
+    if variables.is_empty() {
+        return None;
+    }
+    let names: Vec<&str> = variables.iter().map(|(name, _)| name.as_str()).collect();
+    Some((NAMES_VARIABLE.to_string(), names.join(",")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn names_the_variables_without_their_values() {
+        let variables = vec![
+            ("TENANT".to_string(), "acme".to_string()),
+            ("TZ".to_string(), "UTC".to_string()),
+        ];
+        assert_eq!(
+            names_env(&variables),
+            Some((NAMES_VARIABLE.to_string(), "TENANT,TZ".to_string()))
+        );
+        assert_eq!(names_env(&[]), None);
+    }
 
     #[test]
     fn takes_a_list_of_names_and_values_in_order() {

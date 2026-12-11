@@ -4,6 +4,7 @@ import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from '.
 import { readDotEnv } from './dotenv.js';
 import { detectCi } from '../support/ci.js';
 import { applyRequestedRunEnv, namesRequestedRun, readRequestedRun } from './requested-run.js';
+import { RUN_VARIABLE_NAMES_VARIABLE } from '@piwitests/core/run-variables';
 
 /**
  * Built-in option defaults, merged *under* any user-provided or env-derived
@@ -179,6 +180,13 @@ export const PIWI_ORIGIN_ENV = {
 
 // The CI job's Playwright arguments of a re-run dispatched from the dashboard, which `piwi rerun` reads.
 export { RERUN_ARGS_ENV } from '@piwitests/core/rerun-args';
+
+/**
+ * The names of the project's run variables, comma-separated, which the desktop app, Piwi Runner and the editor service
+ * set on the Playwright process beside the variables themselves. Not an option: the runner snapshot reads it once to
+ * name which of `TZ` and the locale variables the project set (`internal/collect/environment.ts`).
+ */
+export const PIWI_RUN_VARIABLE_NAMES_ENV = RUN_VARIABLE_NAMES_VARIABLE;
 
 /** The environment a launcher adds to the Playwright process it starts, naming itself as the run's origin. */
 export function originEnv(kind: string, ref?: string | number): Record<string, string> {
