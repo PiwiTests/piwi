@@ -21,7 +21,7 @@
 
 !define MUI_ABORTWARNING
 !define MUI_HEADERIMAGE_RIGHT
-!define MUI_CUSTOMFUNCTION_GUIINIT PiwiReadSavedPort
+!define MUI_CUSTOMFUNCTION_GUIINIT PiwiGuiInit
 
 ; Taken by the welcome page, the first page the template declares.
 !define MUI_WELCOMEPAGE_TITLE "Welcome to Piwi Desktop"
@@ -204,6 +204,16 @@ FunctionEnd
 
 !include "${__FILEDIR__}\refuse-beside.nsh"
 
+!macro PIWI_REFUSE_RUNNER
+  !insertmacro PIWI_REFUSE_BESIDE "Piwi Runner" "Piwi Runner is installed on this computer. Uninstall it first, then install Piwi Desktop: Piwi Desktop also runs the tests a team instance asks for."
+!macroend
+
+; As the window opens, before any page: the refusal, then the port.
+Function PiwiGuiInit
+  !insertmacro PIWI_REFUSE_RUNNER
+  Call PiwiReadSavedPort
+FunctionEnd
+
 ; ---------------------------------------------------------------------------
 ; The install of the former product name.
 ;
@@ -288,7 +298,7 @@ Var PiwiFormerDesktop
 ; Hooks.
 
 !macro NSIS_HOOK_PREINSTALL
-  !insertmacro PIWI_REFUSE_BESIDE "Piwi Runner" "Piwi Runner is installed on this computer. Uninstall it first, then install Piwi Desktop: Piwi Desktop also runs the tests a team instance asks for."
+  !insertmacro PIWI_REFUSE_RUNNER
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
   !insertmacro PIWI_STOP_SIDECAR "$INSTDIR" "piwi-desktop-node"
 !macroend

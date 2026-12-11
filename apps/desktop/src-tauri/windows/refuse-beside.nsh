@@ -1,28 +1,38 @@
 ; The other app that runs the tests a team instance asks for, refused beside
 ; this one: `!insertmacro PIWI_REFUSE_BESIDE "<name>" "<message>"` stops the
-; install, with `<message>`, while the app installed as `<name>` is on this
+; installer, with `<message>`, while the app installed as `<name>` is on this
 ; computer. Piwi Desktop refuses Piwi Runner, and Piwi Runner refuses Piwi
-; Desktop and its former name, Piwi Dashboard. Included by each app's installer
-; hooks (`installer-hooks.nsh`, `runner-installer-hooks.nsh`), in its
-; NSIS_HOOK_PREINSTALL.
+; Desktop and its former name, Piwi Dashboard. Each app's installer hooks
+; (`installer-hooks.nsh`, `runner-installer-hooks.nsh`) insert it in the
+; function the Modern UI calls as the window opens, before any page, so the
+; template's reinstall page never uninstalls anything first, and in
+; NSIS_HOOK_PREINSTALL, for a silent install, which opens no window.
 ;
 ; The other app counts as installed when its per-user .exe left its uninstall
 ; key (HKCU, named after the app), or its per-machine .msi left one (HKLM, a
 ; product code, with the app's name as DisplayName and the same publisher). An
-; update (`/UPDATE`, the updater's) of an app that is already installed is not
-; refused: it was installed beside the other before either installer checked.
-; The folder the template made for the files is removed when empty.
+; update (`/UPDATE`, the updater's) is not refused. The macro reads the command
+; line itself: the template declares `$UpdateMode` after the hooks file. In the
+; install section, the folder the template made for the files is removed when
+; empty.
 
 !macro PIWI_REFUSE_BESIDE name message
-  ${If} $UpdateMode <> 1
-    Push $0
-    Push $1
-    Push $2
+  Push $0
+  Push $1
+  Push $2
+  ClearErrors
+  ${GetOptions} $CMDLINE "/UPDATE" $0
+  ${If} ${Errors}
     StrCpy $2 ""
     ReadRegStr $0 HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\${name}" "UninstallString"
     ${If} $0 != ""
       StrCpy $2 1
     ${Else}
+      ; A 64-bit .msi writes its key in the 64-bit view, which a 32-bit
+      ; installer reads only once it asks for it.
+      ${If} ${RunningX64}
+        SetRegView 64
+      ${EndIf}
       StrCpy $0 0
       ${Do}
         EnumRegKey $1 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall" $0
@@ -38,6 +48,7 @@
         ${EndIf}
         StrCpy $2 ""
       ${Loop}
+      SetRegView default
     ${EndIf}
     ${If} $2 == 1
       DetailPrint "${name} is installed on this computer: not installing ${PRODUCTNAME}."
@@ -49,8 +60,8 @@
       RMDir $INSTDIR
       Abort "${name} is installed on this computer."
     ${EndIf}
-    Pop $2
-    Pop $1
-    Pop $0
   ${EndIf}
+  Pop $2
+  Pop $1
+  Pop $0
 !macroend
