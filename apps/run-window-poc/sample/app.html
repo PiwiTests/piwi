@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Sample shop</title>
+    <style>
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        font:
+          16px system-ui,
+          sans-serif;
+        margin: 0;
+        background: #f6f7fb;
+        color: #1d2433;
+      }
+      header {
+        background: #2d3a8c;
+        color: white;
+        padding: 14px 24px;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .spinner {
+        width: 20px;
+        height: 20px;
+        border: 3px solid #fff4;
+        border-top-color: white;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      #you {
+        margin: 16px 24px 0;
+        padding: 14px 18px;
+        border-radius: 10px;
+        background: #fff4d6;
+        border: 2px dashed #e0a800;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      #you button {
+        font-size: 17px;
+        padding: 10px 18px;
+        border: 0;
+        border-radius: 8px;
+        background: #2d3a8c;
+        color: white;
+      }
+      #count {
+        min-width: 56px;
+        padding: 8px 12px;
+        text-align: center;
+        font-size: 22px;
+        border-radius: 8px;
+        background: white;
+        box-shadow: 0 1px 3px #0003;
+      }
+      main {
+        padding: 16px 24px;
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        gap: 20px;
+      }
+      .card {
+        background: white;
+        border-radius: 10px;
+        padding: 18px;
+        box-shadow: 0 1px 3px #0002;
+      }
+      h2 {
+        margin: 0 0 12px;
+        font-size: 19px;
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 0;
+      }
+      label {
+        display: block;
+        margin: 10px 0 4px;
+      }
+      input,
+      select {
+        font-size: 16px;
+        padding: 7px;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      .bar {
+        height: 10px;
+        background: linear-gradient(90deg, #2d3a8c, #7a8cff);
+        border-radius: 5px;
+        animation: grow 3s ease-in-out infinite alternate;
+      }
+      @keyframes grow {
+        from {
+          width: 10%;
+        }
+        to {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="spinner"></div>
+      <strong>Sample shop</strong>
+    </header>
+    <div id="you" hidden>
+      <span id="ask"></span>
+      <button id="add" hidden>Add item</button>
+      <span id="count" data-testid="count" hidden>0</span>
+    </div>
+    <main>
+      <section class="card">
+        <h2>Products</h2>
+        <div class="row"><span>Mug · €12</span><button data-price="12" aria-label="Add Mug">Add</button></div>
+        <div class="row"><span>Shirt · €25</span><button data-price="25" aria-label="Add Shirt">Add</button></div>
+        <div class="row"><span>Cap · €18</span><button data-price="18" aria-label="Add Cap">Add</button></div>
+        <p>Cart: <strong id="items">0</strong> items, total <strong id="total">€0</strong></p>
+        <label for="code">Discount code</label>
+        <input id="code" autocomplete="off" />
+        <button id="apply">Apply</button>
+        <p id="discount" role="status" aria-label="discount"></p>
+      </section>
+      <form class="card" id="checkout">
+        <h2>Checkout</h2>
+        <label for="name">Name</label><input id="name" autocomplete="off" />
+        <label for="country">Country</label>
+        <select id="country">
+          <option>France</option>
+          <option>Germany</option>
+          <option>India</option>
+          <option>Japan</option>
+          <option>Brazil</option>
+        </select>
+        <p><button>Pay now</button></p>
+        <p id="done" role="status" aria-label="payment"></p>
+      </form>
+      <section class="card">
+        <h2>Activity</h2>
+        <div class="bar"></div>
+      </section>
+    </main>
+    <script>
+      let items = 0;
+      let total = 0;
+      for (const button of document.querySelectorAll('[data-price]')) {
+        button.onclick = () => {
+          items++;
+          total += Number(button.dataset.price);
+          document.querySelector('#items').textContent = items;
+          document.querySelector('#total').textContent = '€' + total;
+        };
+      }
+      // Answers after a short wait the first time, at once after that.
+      let applied = 0;
+      document.querySelector('#apply').onclick = () => {
+        const ok = document.querySelector('#code').value === 'WELCOME';
+        setTimeout(
+          () => (document.querySelector('#discount').textContent = ok ? '10% off' : 'Unknown code'),
+          applied++ ? 0 : 1500,
+        );
+      };
+      document.querySelector('#checkout').onsubmit = (event) => {
+        event.preventDefault();
+        const name = document.querySelector('#name').value;
+        const country = document.querySelector('#country').value;
+        document.querySelector('#done').textContent = `Thanks ${name}, paid from ${country}`;
+      };
+      const you = new URLSearchParams(location.search).get('you');
+      if (you) {
+        document.querySelector('#you').hidden = false;
+        const ask = document.querySelector('#ask');
+        if (you === 'add') {
+          ask.textContent = 'Waiting for you: turn on Control on this worker, then click Add item three times.';
+          document.querySelector('#add').hidden = document.querySelector('#count').hidden = false;
+          document.querySelector('#add').onclick = () => {
+            const count = document.querySelector('#count');
+            count.textContent = Number(count.textContent) + 1;
+          };
+        } else {
+          ask.textContent =
+            'Waiting for you: choose Japan as the country. The list does not show in the stream: use Pop out, or click it and use the arrow keys and Enter.';
+        }
+      }
+    </script>
+  </body>
+</html>

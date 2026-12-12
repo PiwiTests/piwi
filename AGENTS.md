@@ -31,6 +31,7 @@ A linked directory has a guide: read it before editing there.
 - [`apps/jetbrains/`](apps/jetbrains/AGENTS.md): the JetBrains plugin, the same client in Kotlin and Gradle (scope `ide`)
 - [`apps/docs/`](apps/docs/AGENTS.md): the VitePress documentation site, published to GitHub Pages
 - [`apps/showcase/`](apps/showcase/AGENTS.md): one story on every tool together, checked nightly and filmed
+- `apps/run-window-poc/`: a proof of concept, one window for a Playwright run with each worker's page live (README)
 - `packages/core/`: `@piwitests/core`, private, zero-dependency logic shared by the app and the reporter
 - `packages/picker-dom/`: `@piwitests/picker-dom`, the DOM picker overlay (reporter, dashboard, extension)
 - `packages/shards/`: `@piwitests/shards`, FSL, published, the balanced split of a sharded run's tests: the app
@@ -58,7 +59,7 @@ A linked directory has a guide: read it before editing there.
   name (published, or imported or bundled by another workspace), `integrations/*` for a framework adapter. Every JS
   workspace is listed in the root `package.json` `workspaces`. `apps/desktop`, `apps/docs` and `examples/sample-app`
   are **intentionally not workspaces** (own toolchains; the example must resolve `@piwitests/*` from npm), and
-  `apps/showcase` is scripts run on the root's `node_modules`, read by knip from the root.
+  `apps/showcase` and `apps/run-window-poc` are scripts run on the root's `node_modules`, read by knip from the root.
 - **Adding a workspace takes two entries in [`release-please-config.json`](release-please-config.json)**: its
   `package.json` `$.version`, _and_ its `package-lock.json` `$.packages['<dir>'].version`. release-please bumps only
   the root package natively; a missing lockfile entry leaves the workspace a release behind and makes `npm install`

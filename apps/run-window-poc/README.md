@@ -1,0 +1,102 @@
+# Run window: a proof of concept
+
+One window for a Playwright run: the test list on the left, each worker's page live in a tile, and a timeline of every
+attempt under them. You can take control of a worker's page while its test runs, and in headed mode bring that worker's
+real browser window on screen.
+
+This is an experiment to try the idea, not a feature of Piwi: nothing here is wired to the dashboard, the reporter
+package or the desktop app.
+
+## Try it
+
+You need the repository installed (`npm ci` at its root) and Playwright's Chromium:
+
+```bash
+npx playwright install chromium
+```
+
+Then, from the repository root:
+
+```bash
+node apps/run-window-poc/start.mjs
+```
+
+A window opens with the sample suite listed. Click **Run all**. Closing the window, or Ctrl+C in the terminal, stops
+everything.
+
+| Option          | Default | What it does                                                                                          |
+| --------------- | ------- | ----------------------------------------------------------------------------------------------------- |
+| `--headed`      | off     | Runs each worker's browser headed, its window placed off the screen, so **Pop out** can bring it back |
+| `--workers <n>` | `3`     | Playwright workers, one tile each                                                                     |
+| `--fps <n>`     | `15`    | The most frames a second each tile streams                                                            |
+| `--port <n>`    | `7600`  | The local port of the window's server (127.0.0.1 only)                                                |
+| `--no-window`   | off     | Opens no window: open the address it prints in a browser instead                                      |
+
+For example, headed with four workers:
+
+```bash
+node apps/run-window-poc/start.mjs --headed --workers 4
+```
+
+## What to try
+
+The sample suite (`sample/tests/`) runs against a small shop page (`sample/app.html`) and has 9 tests:
+
+- **cart** and **checkout**: they pass, except _Margaret pays from India_, which fails on purpose, and _applies the
+  WELCOME code_, which fails its first attempt and passes its retry (flaky).
+- **you**: two tests wait up to a minute for you. When one starts, click **Control** on its tile, then click **Add
+  item** three times in the tile, or choose Japan as the country: the open list does not show in the tile, so click
+  it and use the arrow keys and Enter, or pop the window out in headed mode.
+
+While it runs:
+
+- **▶** on a row runs that test alone; **Stop** ends the run.
+- Clicking a running test in the list highlights its tile; **⤢** widens a tile to the grid's full width.
+- **Control** sends your mouse, wheel and keys to that worker's page. **Shift+Esc** gives control back.
+- **Pop out** (headed mode only) moves the worker's real window next to the run window; **Send back** puts it off the
+  screen again. Every test that worker runs next opens there too.
+- Each tile's footer shows the frames a second it receives and their size.
+
+## How it works
+
+- `start.mjs` serves the window (`viewer/`) and a WebSocket on 127.0.0.1, lists the tests with `playwright test
+  --list`, and starts `playwright test` with `poc.config.mjs` when you click Run. Only the window's own page can open
+  its socket; the workers and the reporter need a token it makes at start.
+- `fixtures.mjs` is the `test` the sample tests import. For each test it streams the page with `page.screencast`,
+  paced by `FrameAcks` from `@piwitests/core/run-view` (the class Piwi's live view uses), and plays the window's input
+  through the Chrome DevTools Protocol (`Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`). Pop out is
+  `Browser.setWindowBounds`.
+- `reporter.mjs` sends the run's events (test begin, step, end) to the window.
+- The window draws each frame on a canvas and the attempts on the timeline.
+
+## Limits
+
+- **Chromium only**: input and pop out use the Chrome DevTools Protocol.
+- **Native popups are not in the stream**: an open `<select>` list, for one, is drawn by the browser outside the
+  page. Keys still reach it (arrows, Enter), and in headed mode Pop out shows it.
+- **Input races the test**: a click while a test acts on the page can change what the test sees. Control is meant for
+  a test that waits: a `page.pause()`, a breakpoint, a test that waits for a person.
+- **Headed windows off the screen** are tested only under Xvfb. Windows, macOS and some Linux window managers may pull
+  a window back onto the screen, and a new window may take focus.
+- **The sample suite only**: your own tests would need to import `test` from `fixtures.mjs` and run with this
+  config's reporter.
+
+## Cost
+
+Measured on 4 cores: 20 tests on 4 workers, headless, 1280×720 JPEG at quality 60.
+
+| Streaming     | Run CPU | Wall time |
+| ------------- | ------: | --------: |
+| Off           |    12 s |    21.5 s |
+| 15 fps a tile |    21 s |    22.1 s |
+| 5 fps a tile  |    16 s |    22.1 s |
+
+A frame is 17–18 KB, about 260 KB/s a tile at 15 fps. A click in the window shows its result in the tile 60–100 ms
+later at 15 fps. Painting 4 tiles at 15 fps costs the window's own browser about 9 s of CPU over the same run.
+
+## How it relates to Piwi's live view
+
+The frames come from the same place: Piwi's live view (`packages/reporter/src/internal/capture/page-view.ts`) also
+streams `page.screencast` paced by `FrameAcks`, and sends the frames to the dashboard, where anyone on the instance can
+watch a run in progress. This proof of concept keeps everything on your machine, adds input while a test runs (the
+live view's Interact works only at a stop), the real window on demand, and the timeline beside the tiles.

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Run window</title>
+    <link rel="stylesheet" href="/viewer.css" />
+  </head>
+  <body>
+    <header>
+      <strong>Run window</strong>
+      <span class="chip">proof of concept</span>
+      <button id="run-all" class="primary">Run all</button>
+      <button id="stop" disabled>Stop</button>
+      <span id="summary"></span>
+      <span id="mode" class="chip"></span>
+    </header>
+    <aside id="list"><p class="muted">Listing the tests…</p></aside>
+    <section id="grid"><p class="muted empty">Each worker's page shows here while the run goes on.</p></section>
+    <section id="time">
+      <div class="time-head">
+        <h3>Timeline</h3>
+        <span id="clock" class="muted"></span>
+      </div>
+      <div id="lanes"></div>
+    </section>
+    <script src="/viewer.js"></script>
+  </body>
+</html>

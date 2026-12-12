@@ -21,13 +21,21 @@ const config: KnipConfig = {
   ignoreBinaries: ['tasklist', 'import', 'Xvfb', 'ffprobe', 'ffmpeg', 'fc-match', 'mkfifo'],
   workspaces: {
     '.': {
-      // The JetBrains plugin and the showcase are not workspaces: their scripts are read from the root. The showcase's
-      // stage page loads its own script.
-      entry: ['scripts/*.mjs', 'apps/jetbrains/scripts/*.mjs', 'apps/showcase/*.mts', 'apps/showcase/stage/*.js'],
+      // The JetBrains plugin, the showcase and the run window proof of concept are not workspaces: their scripts are
+      // read from the root. The showcase's stage page and the proof of concept's viewer load their own scripts.
+      entry: [
+        'scripts/*.mjs',
+        'apps/jetbrains/scripts/*.mjs',
+        'apps/showcase/*.mts',
+        'apps/showcase/stage/*.js',
+        'apps/run-window-poc/*.{mjs,mts}',
+        'apps/run-window-poc/viewer/*.js',
+        'apps/run-window-poc/sample/tests/*.mjs',
+      ],
       // Not workspaces: built on their own toolchains (Tauri, VitePress) or resolved from the npm registry.
       ignore: ['apps/desktop/**', 'apps/docs/**', 'examples/sample-app/**'],
-      // The showcase runs Playwright from the workspaces' install.
-      ignoreDependencies: ['playwright'],
+      // The showcase and the run window proof of concept run Playwright (and `ws`) from the workspaces' install.
+      ignoreDependencies: ['playwright', '@playwright/test', 'ws'],
     },
     'apps/application': {
       entry: [
