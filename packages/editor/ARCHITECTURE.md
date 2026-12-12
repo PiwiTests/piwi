@@ -1245,7 +1245,9 @@ The worker refuses one at a stop that is ending, or whose page it cannot tell; s
 
 **Subscribe.** `subscribe` answers, then sends each live run as the client last heard it (`RunSessions.current`: the
 view last sent, a run the client heard nothing of yet left out), and from then on every `piwi/runSessionChanged` the
-client hears, so both show the same. Each run goes as a `session` with:
+client hears, so both show the same. With `recent` (Piwi Picker's), the live runs are followed by the runs that ended
+in the last minute (`HUB_RECENT_MS`), as each was sent last, oldest first, five at most and none of a ref that runs
+again, so a connection that came up just after a run ended hears how it ended. Each run goes as a `session` with:
 
 - the run's command line, kept by ref for the 50 latest commands the service built, cut at `MAX_HUB_COMMAND` with the
   cut marked;

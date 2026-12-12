@@ -46,9 +46,11 @@ export function normalizeGitUrl(remoteUrl: string | null | undefined): string | 
 
 /**
  * A git remote as a project's pinned repository: `https://host/owner/repo`,
- * with no credentials, port, `.git` suffix, query or trailing slash. SSH,
- * `ssh://` and `git://` remotes read over https. Null for anything that is not
- * a web host with an owner and a repository path (a local path, a bare host).
+ * with no credentials, `.git` suffix, query or trailing slash. An `http(s)`
+ * remote keeps its port (`https://gitlab.example.com:8443/team/app`); SSH,
+ * `ssh://` and `git://` remotes read over https on the host alone, their port
+ * being SSH's. Null for anything that is not a web host with an owner and a
+ * repository path (a local path, a bare host).
  */
 export function repositoryUrlFromRemote(remoteUrl: string | null | undefined): string | null {
   const normalized = normalizeGitUrl(remoteUrl);
@@ -59,18 +61,20 @@ export function repositoryUrlFromRemote(remoteUrl: string | null | undefined): s
     const path = parsed.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
     if (!path.includes('/')) return null;
     const protocol = parsed.protocol === 'http:' ? 'http:' : 'https:';
-    return `${protocol}//${parsed.hostname}/${path}`;
+    return `${protocol}//${parsed.host}/${path}`;
   } catch {
     return null;
   }
 }
 
-/** Whether two remotes name the same repository, whatever their form (https, SSH, case, credentials). */
+/** Whether two remotes name the same repository, whatever their form (https, SSH, port, case, credentials). */
 export function sameRepository(a: string | null | undefined, b: string | null | undefined): boolean {
-  const key = (url: string | null | undefined) =>
-    repositoryUrlFromRemote(url)
-      ?.replace(/^https?:/, '')
-      .toLowerCase();
+  const key = (url: string | null | undefined) => {
+    const repository = repositoryUrlFromRemote(url);
+    if (!repository) return null;
+    const parsed = new URL(repository);
+    return `${parsed.hostname}${parsed.pathname}`.toLowerCase();
+  };
   const left = key(a);
   return !!left && left === key(b);
 }

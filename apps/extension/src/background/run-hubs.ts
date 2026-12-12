@@ -95,6 +95,12 @@ export interface RunHubsDeps {
    * (`seen`). Left out, every run counts as seen.
    */
   looking?(): boolean;
+  /**
+   * The runs that ended and were seen, newest first, kept where a restart of the worker finds them (`heardKey`): a hub
+   * that sends one again as the connection subscribes (`recent`) leaves it seen. Left out, only the worker remembers.
+   */
+  readHeard?(): Promise<string[]>;
+  writeHeard?(keys: string[]): Promise<void>;
   now?(): number;
   timings?: HubTimings;
 }
@@ -119,6 +125,8 @@ const UNWATCHED_RETRIES = 4;
 const ENDED_KEPT_MS = 10 * 60_000;
 const ENDED_KEPT = 5;
 const UNSEEN_KEPT = 20;
+/** How many runs seen ending are remembered, newest first, for a hub that sends them again (`recent`). */
+const HEARD_KEPT = 20;
 /** How long `ready` waits for the hubs to answer `subscribe`. */
 const READY_MS = 3000;
 /** How often the hubs are found again while a Runs window is open. */
@@ -206,6 +214,9 @@ export class RunHubs {
   private readonly lanes = new Map<string, LaneWatch>();
   /** What each hub does beyond every hub, as it welcomed its connection last: kept while it is away. */
   private readonly features = new Map<string, HubFeature[]>();
+  /** The runs seen ending, newest first (`heardKey`): read once from `readHeard`, before the first connection. */
+  private heard: string[] = [];
+  private heardRead: Promise<void> | null = null;
   private readonly now: () => number;
 
   constructor(private readonly deps: RunHubsDeps) {
@@ -244,6 +255,7 @@ export class RunHubs {
   seen(): void {
     if (!this.ended.some((run) => run.unseen)) return;
     const at = this.now();
+    this.remember(this.ended.filter((run) => run.unseen).map((run) => heardKey(run.hub, run.session.ref)));
     this.ended = this.ended.map((run) => (run.unseen ? { ...run, unseen: false, at } : run));
     this.changed();
   }
@@ -327,6 +339,11 @@ export class RunHubs {
       return this.finding;
     }
     this.finding = (async () => {
+      this.heardRead ??= (this.deps.readHeard?.() ?? Promise.resolve([])).then(
+        (keys) => void (this.heard = [...new Set([...this.heard, ...keys])].slice(0, HEARD_KEPT)),
+        () => undefined,
+      );
+      await this.heardRead;
       do {
         this.findAgain = false;
         const [editor, desktop] = await Promise.all([
@@ -797,7 +814,7 @@ export class RunHubs {
           this.prune(hub.url, connection);
           this.changed();
         },
-        ended: (session) => this.keepEnded(hub.url, session, connection.sessions.get(session.ref)),
+        ended: (session) => this.heardEnded(hub.url, connection, session),
         code: ({ type: _type, warnings = [], ...code }) => {
           for (const listener of this.listeners) listener.code({ hub: hub.url, ...code, warnings });
         },
@@ -813,6 +830,27 @@ export class RunHubs {
   }
 
   /**
+   * A run a hub said ended. One this connection never heard live is one the hub sends as the connection subscribes
+   * (`recent`), which ended before: it takes the workers it had among the runs of the connection lost before, if it
+   * was one of them, and is left out when it was not and this side heard it end already (a run of its ref kept, or
+   * one seen ending, `heard`).
+   */
+  private heardEnded(hub: string, connection: HubConnection, session: HubSession): void {
+    const live = connection.sessions.get(session.ref);
+    const before = live ?? this.away.get(hub)?.sessions.find((run) => run.ref === session.ref);
+    const kept = this.ended.some((run) => run.hub === hub && run.session.ref === session.ref);
+    if (!before && (kept || this.heard.includes(heardKey(hub, session.ref)))) return;
+    this.keepEnded(hub, session, before);
+  }
+
+  /** Remembers runs seen ending, newest first, and keeps them where a restart of the worker finds them. */
+  private remember(keys: string[]): void {
+    if (keys.length === 0) return;
+    this.heard = [...new Set([...keys, ...this.heard])].slice(0, HEARD_KEPT);
+    void this.deps.writeHeard?.(this.heard).catch(() => undefined);
+  }
+
+  /**
    * An ended run keeps the workers it had last, so the window still names its tests; one that failed or timed out
    * while no Runs window had the focus is `unseen`.
    */
@@ -820,6 +858,7 @@ export class RunHubs {
     const workers = session.workers.length > 0 ? session.workers : (before?.workers ?? []);
     const status = session.progress?.status;
     const unseen = (status === 'failed' || status === 'timedout') && !(this.deps.looking?.() ?? true);
+    if (!unseen) this.remember([heardKey(hub, session.ref)]);
     this.ended = [
       { hub, desktop: this.desktopUrls.has(hub), session: { ...session, workers }, at: this.now(), unseen },
       ...this.ended.filter((run) => !(run.hub === hub && run.session.ref === session.ref)),
@@ -893,4 +932,9 @@ function findsAgain({ discovery, hubs }: { discovery: RunsDiscovery; hubs: LiveH
 function stopsAt(connection: HubConnection, view: RunsView): boolean {
   const worker = connection.sessions.get(view.ref)?.workers.find((w) => w.worker === view.worker);
   return worker?.state === 'stopped' && worker.stop?.since === view.since;
+}
+
+/** A run as the runs seen ending remember it: its hub and its ref. */
+function heardKey(hub: string, ref: string): string {
+  return `${hub} ${ref}`;
 }
