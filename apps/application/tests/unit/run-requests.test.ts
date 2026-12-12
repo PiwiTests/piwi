@@ -974,7 +974,7 @@ describe('a test request', () => {
     expect(await again()).toMatchObject({ ok: false, statusCode: 409 });
     await claimRequest(c, first.id, FEATURES);
     expect(await again()).toMatchObject({ ok: false, statusCode: 409 });
-    await answerRequest(c, first.id, { decision: 'works' });
+    expect(await answerRequest(c, first.id, { decision: 'run' })).toMatchObject({ ok: true });
     expect(await again()).toMatchObject({ ok: true });
   });
 
