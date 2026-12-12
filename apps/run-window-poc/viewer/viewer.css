@@ -353,3 +353,82 @@ header {
 .tile .list .group ~ [role='option'] {
   padding-left: 1.2em;
 }
+button.chip {
+  background: none;
+  cursor: pointer;
+}
+button.chip:hover {
+  color: var(--text);
+}
+#settings {
+  width: min(460px, 92vw);
+  padding: 18px 20px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+}
+#settings::backdrop {
+  background: #0009;
+}
+#settings h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+#settings fieldset {
+  margin: 0 0 12px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+#settings legend {
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+#settings .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+#settings .row > span:first-child {
+  width: 120px;
+}
+#settings .row.check > span {
+  width: auto;
+}
+#settings input[type='number'] {
+  width: 70px;
+  padding: 3px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+#settings input[type='range'] {
+  flex: 1;
+}
+#settings output {
+  width: 28px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+#settings .hint {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+#settings .hint.note {
+  color: var(--amber);
+}
+#settings menu {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}

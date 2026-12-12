@@ -29,6 +29,14 @@ const { values: options } = parseArgs({
   },
 });
 const port = Number(options.port);
+/** What the window's Settings change: the workers and headed mode from the next run, the frames at once. */
+const settings = readSettings({
+  workers: options.workers,
+  headed: options.headed,
+  fps: options.fps,
+  quality: options.quality,
+  still: true,
+});
 const origin = `http://127.0.0.1:${port}`;
 // Workers and the reporter name it; a page of another origin cannot read it, nor open the viewer's socket.
 const token = randomBytes(16).toString('hex');
@@ -71,7 +79,7 @@ sockets.on('connection', (socket, req) => {
     socket.send(
       JSON.stringify({
         type: 'hello',
-        options: viewerOptions(),
+        settings,
         tests: state.tests,
         listError: state.listError,
         run: state.run?.shown ?? null,
@@ -85,6 +93,7 @@ sockets.on('connection', (socket, req) => {
   if (role === 'worker') {
     const lane = Number(url.searchParams.get('lane'));
     workers.set(lane, socket);
+    socket.send(JSON.stringify(liveSettings()));
     socket.on('message', (raw, binary) => toViewers(binary ? raw : String(raw), binary));
     socket.on('close', () => workers.get(lane) === socket && workers.delete(lane));
   } else if (role === 'reporter') {
@@ -96,12 +105,20 @@ sockets.on('connection', (socket, req) => {
   }
 });
 
-function viewerOptions() {
+/** The settings a running worker takes at once. */
+function liveSettings() {
+  return { type: 'settings', fps: settings.fps, quality: settings.quality, still: settings.still };
+}
+
+/** Settings in their ranges, from the command line or the window. */
+function readSettings(given) {
+  const whole = (value, min, max) => Math.min(Math.max(Math.round(Number(value)) || min, min), max);
   return {
-    headed: options.headed,
-    workers: Number(options.workers),
-    fps: Number(options.fps),
-    quality: Number(options.quality),
+    workers: whole(given.workers, 1, 16),
+    headed: given.headed === true,
+    fps: whole(given.fps, 1, 30),
+    quality: whole(given.quality, 10, 100),
+    still: given.still !== false,
   };
 }
 
@@ -110,6 +127,12 @@ function onViewerMessage(message) {
   else if (message.type === 'stop') stopRun();
   else if (message.type === 'input' || message.type === 'popout')
     workers.get(message.lane)?.send(JSON.stringify(message));
+  else if (message.type === 'settings') {
+    Object.assign(settings, readSettings({ ...settings, ...message.settings }));
+    tell({ type: 'settings', settings });
+    const live = JSON.stringify(liveSettings());
+    for (const worker of workers.values()) if (worker.readyState === worker.OPEN) worker.send(live);
+  }
 }
 
 /** Runs Playwright with the run window's variables, Playwright's own output going to this terminal. */
@@ -121,9 +144,9 @@ function playwright(args, { capture = false } = {}) {
       POC_HOST: `ws://127.0.0.1:${port}`,
       POC_TOKEN: token,
       POC_PORT: String(port),
-      POC_FPS: options.fps,
-      POC_QUALITY: options.quality,
-      POC_HEADED: options.headed ? '1' : '0',
+      POC_FPS: String(settings.fps),
+      POC_QUALITY: String(settings.quality),
+      POC_HEADED: settings.headed ? '1' : '0',
     },
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : ['ignore', 'inherit', 'inherit'],
   });
@@ -154,7 +177,7 @@ async function listTests() {
 
 async function startRun(ids) {
   if (state.run) return;
-  const args = ['--workers', options.workers, '--reporter', `list,${join(here, 'reporter.mjs')}`];
+  const args = ['--workers', String(settings.workers), '--reporter', `list,${join(here, 'reporter.mjs')}`];
   let listDir = null;
   if (ids?.length) {
     const lines = state.tests.filter((test) => ids.includes(test.id)).map((test) => test.path.join(' › '));
@@ -163,7 +186,7 @@ async function startRun(ids) {
     args.push('--test-list', join(listDir, 'tests.txt'));
   }
   const child = playwright(args);
-  const shown = { startedAt: Date.now(), ids, events: [] };
+  const shown = { startedAt: Date.now(), ids, events: [], settings: { ...settings } };
   state.run = { child, shown };
   tell({ type: 'run-start', run: shown });
   child.on('close', (code) => {
@@ -221,7 +244,7 @@ server.on('error', (error) => {
 });
 server.listen(port, '127.0.0.1', async () => {
   console.log(
-    `Run window on ${origin}/  (${options.headed ? 'headed, windows off the screen' : 'headless'}, ${options.workers} workers, ${options.fps} fps, quality ${options.quality})`,
+    `Run window on ${origin}/  (${settings.headed ? 'headed' : 'headless'}, ${settings.workers} workers, ${settings.fps} fps, quality ${settings.quality}: change them in the window's Settings)`,
   );
   await listTests();
   if (!options['no-window']) window = await openWindow();

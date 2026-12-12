@@ -12,7 +12,8 @@
       <button id="run-all" class="primary">Run all</button>
       <button id="stop" disabled>Stop</button>
       <span id="summary"></span>
-      <span id="mode" class="chip"></span>
+      <button id="mode" class="chip" title="Settings"></button>
+      <button id="open-settings">⚙ Settings</button>
     </header>
     <aside id="list"><p class="muted">Listing the tests…</p></aside>
     <section id="grid"><p class="muted empty">Each worker's page shows here while the run goes on.</p></section>
@@ -23,6 +24,39 @@
       </div>
       <div id="lanes"></div>
     </section>
+    <dialog id="settings">
+      <form method="dialog">
+        <h2>Settings</h2>
+        <fieldset>
+          <legend>From the next run</legend>
+          <label class="row"
+            ><span>Workers</span><input name="workers" type="number" min="1" max="16" required
+          /></label>
+          <p class="hint">Playwright workers, a tile each.</p>
+          <label class="row check"><input name="headed" type="checkbox" /><span>Headed browsers</span></label>
+          <p class="hint">Real windows, placed off the screen: Pop out brings one next to this window.</p>
+          <p id="next-run" class="hint note" hidden>A run is going: these apply when you run again.</p>
+        </fieldset>
+        <fieldset>
+          <legend>At once, on every tile</legend>
+          <label class="row"
+            ><span>Frames a second</span><input name="fps" type="range" min="1" max="30" /><output></output
+          ></label>
+          <label class="row"
+            ><span>Image quality</span><input name="quality" type="range" min="10" max="100" step="5" /><output></output
+          ></label>
+          <p class="hint">The JPEG quality while the page changes: higher is sharper, for frames a little bigger.</p>
+          <label class="row check"
+            ><input name="still" type="checkbox" /><span>A lossless frame once the page stands still</span></label
+          >
+          <p class="hint">300 ms after the page last changed, so still text is exact.</p>
+        </fieldset>
+        <menu>
+          <button value="cancel" formnovalidate>Cancel</button>
+          <button value="apply" class="primary">Apply</button>
+        </menu>
+      </form>
+    </dialog>
     <script src="/viewer.js"></script>
   </body>
 </html>

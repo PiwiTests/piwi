@@ -24,20 +24,18 @@ node apps/run-window-poc/start.mjs
 A window opens with the sample suite listed. Click **Run all**. Closing the window, or Ctrl+C in the terminal, stops
 everything.
 
-| Option          | Default | What it does                                                                                          |
-| --------------- | ------- | ----------------------------------------------------------------------------------------------------- |
-| `--headed`      | off     | Runs each worker's browser headed, its window placed off the screen, so **Pop out** can bring it back |
-| `--workers <n>` | `3`     | Playwright workers, one tile each                                                                     |
-| `--fps <n>`     | `15`    | The most frames a second each tile streams                                                            |
-| `--quality <n>` | `85`    | The JPEG quality of the frames while the page changes                                                 |
-| `--port <n>`    | `7600`  | The local port of the window's server (127.0.0.1 only)                                                |
-| `--no-window`   | off     | Opens no window: open the address it prints in a browser instead                                      |
+**⚙ Settings** in the window's header changes, from the next run, the number of workers and whether their browsers
+are headed (real windows, placed off the screen, which **Pop out** brings back), and at once, on every tile, the frames
+a second, the image quality and the lossless frame of a still page. The command line gives the values it starts with:
 
-For example, headed with four workers:
-
-```bash
-node apps/run-window-poc/start.mjs --headed --workers 4
-```
+| Option          | Default | What it does                                                     |
+| --------------- | ------- | ---------------------------------------------------------------- |
+| `--headed`      | off     | Headed browsers                                                  |
+| `--workers <n>` | `3`     | Playwright workers, one tile each                                |
+| `--fps <n>`     | `15`    | The most frames a second each tile streams                       |
+| `--quality <n>` | `85`    | The JPEG quality of the frames while the page changes            |
+| `--port <n>`    | `7600`  | The local port of the window's server (127.0.0.1 only)           |
+| `--no-window`   | off     | Opens no window: open the address it prints in a browser instead |
 
 ## What to try
 
@@ -57,7 +55,7 @@ While it runs:
   - Drag, double-click or Ctrl+A select text; Ctrl+C (Cmd+C) copies the page's selection to your clipboard, and
     Ctrl+V (Cmd+V) types yours into the page.
   - A `<select>` opens its list in the tile: pick with the mouse, or the arrow keys, letters and Enter.
-- **Pop out** (headed mode only) moves the worker's real window next to the run window; **Send back** puts it off the
+- **Pop out** (headed browsers only) moves the worker's real window next to the run window; **Send back** puts it off the
   screen again. Every test that worker runs next opens there too.
 - Each tile's footer shows the frames a second it receives and their size.
 
@@ -94,7 +92,8 @@ While it runs:
 ## Image quality
 
 While the page changes, each tile gets JPEG frames at quality 85. Once the page has not changed for 300 ms, the worker
-sends one lossless PNG frame of it, so still text is exact. On 127.0.0.1 the size of a frame costs nothing that
+sends one lossless PNG frame of it, so still text is exact (the sample page moves for its first 3 seconds, then
+stands still). Settings changes both while the run goes on. On 127.0.0.1 the size of a frame costs nothing that
 matters: the CPU does, and these were the measures on a 1280×720 page (Chromium, 15 frames a second):
 
 | Frames          |   Size | Text PSNR | Browser CPU over 10 s |

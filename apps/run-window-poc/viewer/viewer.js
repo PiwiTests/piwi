@@ -15,7 +15,7 @@ const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
 /** The size of a popped-out worker window, in screen pixels: a 1280 × 720 page and Chromium's own bars. */
 const POPPED = { width: 1300, height: 860 };
 
-let options = { headed: false, workers: 0, fps: 0, quality: 0 };
+let settings = { headed: false, workers: 0, fps: 0, quality: 0, still: true };
 const tests = new Map();
 const lanes = new Map();
 let attempts = [];
@@ -35,9 +35,7 @@ $('#stop').addEventListener('click', () => send({ type: 'stop' }));
 function onMessage(message) {
   switch (message.type) {
     case 'hello':
-      options = message.options;
-      $('#mode').textContent =
-        `${options.headed ? 'headed' : 'headless'} · ${options.workers} workers · ${options.fps} fps · quality ${options.quality}`;
+      setSettings(message.settings);
       setTests(message.tests, message.listError);
       if (message.run) {
         startRun(message.run);
@@ -46,6 +44,9 @@ function onMessage(message) {
       break;
     case 'list':
       setTests(message.tests, message.listError);
+      break;
+    case 'settings':
+      setSettings(message.settings);
       break;
     case 'run-start':
       startRun(message.run);
@@ -94,6 +95,45 @@ function onMessage(message) {
   renderSummary();
 }
 
+function setSettings(next) {
+  settings = next;
+  $('#mode').textContent =
+    `${settings.headed ? 'headed' : 'headless'} · ${settings.workers} workers · ${settings.fps} fps · quality ${settings.quality}`;
+}
+
+const dialog = $('#settings');
+const form = $('form', dialog);
+const showValues = () => {
+  for (const range of form.querySelectorAll('input[type=range]')) range.nextElementSibling.value = range.value;
+};
+function openSettings() {
+  form.workers.value = settings.workers;
+  form.headed.checked = settings.headed;
+  form.fps.value = settings.fps;
+  form.quality.value = settings.quality;
+  form.still.checked = settings.still;
+  showValues();
+  $('#next-run').hidden = !run || !!run.endedAt;
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+$('#open-settings').addEventListener('click', openSettings);
+$('#mode').addEventListener('click', openSettings);
+form.addEventListener('input', showValues);
+dialog.addEventListener('close', () => {
+  if (dialog.returnValue !== 'apply') return;
+  send({
+    type: 'settings',
+    settings: {
+      workers: Number(form.workers.value),
+      headed: form.headed.checked,
+      fps: Number(form.fps.value),
+      quality: Number(form.quality.value),
+      still: form.still.checked,
+    },
+  });
+});
+
 function setTests(list, listError) {
   const known = new Map(tests);
   tests.clear();
@@ -102,7 +142,7 @@ function setTests(list, listError) {
 }
 
 function startRun(shown) {
-  run = { startedAt: shown.startedAt, endedAt: null };
+  run = { startedAt: shown.startedAt, endedAt: null, settings: shown.settings };
   attempts = [];
   for (const tile of lanes.values()) tile.el.remove();
   lanes.clear();
@@ -242,10 +282,11 @@ function tileOf(lane) {
   };
   const pop = $('.pop', el);
   pop.textContent = 'Pop out';
-  pop.disabled = !options.headed;
-  pop.title = options.headed
+  const headed = (run?.settings ?? settings).headed;
+  pop.disabled = !headed;
+  pop.title = headed
     ? "Bring this worker's real window next to this one"
-    : 'Start the run window with --headed to pop a worker out';
+    : 'Turn on Headed browsers in Settings and run again to pop a worker out';
   pop.addEventListener('click', () => {
     tile.popped = !tile.popped;
     pop.textContent = tile.popped ? 'Send back' : 'Pop out';

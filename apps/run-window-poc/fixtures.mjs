@@ -5,8 +5,8 @@ import { FrameAcks } from '@piwitests/core/run-view';
 
 const HOST = process.env.POC_HOST;
 const TOKEN = process.env.POC_TOKEN ?? '';
+/** Frames a second and their JPEG quality while the page changes, until the run window's Settings change them. */
 const FPS = Number(process.env.POC_FPS ?? 15);
-/** JPEG quality of the frames while the page changes. */
 const QUALITY = Number(process.env.POC_QUALITY ?? 85);
 /** How long the page stays unchanged before the run window gets one lossless frame of it. */
 const STILL_AFTER_MS = 300;
@@ -48,10 +48,18 @@ export const test = base.extend({
       });
       if (!open) return use(null);
       // `popped` is where the person put the lane's window: each next test's window opens there too.
-      const link = { lane, socket, popped: null, onMessage: null };
+      const link = {
+        lane,
+        socket,
+        popped: null,
+        settings: { fps: FPS, quality: QUALITY, still: true },
+        onMessage: null,
+      };
       socket.addEventListener('message', (event) => {
         const message = JSON.parse(event.data);
         if (message.type === 'popout') link.popped = message.back ? null : message.bounds;
+        if (message.type === 'settings')
+          link.settings = { fps: message.fps, quality: message.quality, still: message.still };
         link.onMessage?.(message);
       });
       await use(link);
@@ -97,33 +105,50 @@ export const test = base.extend({
         moving++;
         sendFrame(data, viewportWidth, viewportHeight, 'image/jpeg');
         clearTimeout(stillTimer);
-        if (cdp) stillTimer = setTimeout(() => void sendStill(), STILL_AFTER_MS);
+        if (cdp && runWindow.settings.still) stillTimer = setTimeout(() => void sendStill(), STILL_AFTER_MS);
       };
       const input = cdp ? controller(cdp, reply) : null;
+      // Paced at the source: Chromium paints no more frames than the run window shows. New settings restart it.
+      let acks = null;
+      let screencast = null;
+      const startScreencast = async () => {
+        const { fps, quality } = runWindow.settings;
+        const paced = (acks = new FrameAcks(1000 / fps));
+        screencast = await page.screencast.start({
+          size: { width: 1280, height: 720 },
+          quality,
+          onFrame: (frame) => {
+            onScreencastFrame(frame);
+            return paced.next();
+          },
+        });
+      };
+      const stopScreencast = async () => {
+        acks?.close();
+        await (screencast?.dispose ? screencast.dispose() : page.screencast.stop()).catch(() => {});
+      };
+      let restarts = Promise.resolve();
       runWindow.onMessage = (message) => {
         if (message.type === 'input') input?.push(message.event);
+        else if (message.type === 'settings')
+          restarts = restarts.then(async () => {
+            if (ended) return;
+            await stopScreencast();
+            if (!ended) await startScreencast();
+          });
         else if (message.type === 'popout' && cdp && HEADED)
           place(cdp, message.back ? OFF_SCREEN : message.bounds).catch((error) =>
             reply({ type: 'worker-error', message: String(error?.message ?? error) }),
           );
       };
-      // Paced at the source: Chromium paints no more frames than the run window shows.
-      const acks = new FrameAcks(1000 / FPS);
-      const screencast = await page.screencast.start({
-        size: { width: 1280, height: 720 },
-        quality: QUALITY,
-        onFrame: (frame) => {
-          onScreencastFrame(frame);
-          return acks.next();
-        },
-      });
+      await startScreencast();
       reply({ type: 'stream-start', headed: HEADED, input: !!cdp });
       await use();
       ended = true;
       clearTimeout(stillTimer);
       runWindow.onMessage = null;
-      acks.close();
-      await (screencast?.dispose ? screencast.dispose() : page.screencast.stop()).catch(() => {});
+      await restarts;
+      await stopScreencast();
       reply({ type: 'stream-end', frames });
       await cdp?.detach().catch(() => {});
     },
