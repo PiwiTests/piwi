@@ -334,10 +334,32 @@ describe('readableSentBy', () => {
     expect(readableSentBy('\u2066\u0000 ')).toBe('');
   });
 
+  test('reads a name of which no character shows as none', () => {
+    for (const name of [
+      '\u200b',
+      '\u2060',
+      '\u3164',
+      '\u115f',
+      '\u2800',
+      '\u00ad',
+      '\u0301',
+      '\ufe0f',
+      '\u200d',
+      '\u{e0041}',
+      '\ufff9',
+    ]) {
+      expect(readableSentBy(name)).toBe('');
+      expect(parseRunRequest({ id: ID, kind: 'test', projectId: null, sentBy: name }).ok).toBe(false);
+    }
+    expect(readableSentBy('\u3164Ada')).toBe('\u3164Ada');
+  });
+
   test('cuts a long name to 200 characters without splitting one', () => {
     expect(readableSentBy('a'.repeat(250))).toBe('a'.repeat(200));
     const cut = readableSentBy(`${'a'.repeat(199)}\u{1f469}`);
     expect(cut).toBe('a'.repeat(199));
+    expect(readableSentBy(`${'a'.repeat(197)}\u{1f1eb}\u{1f1f7}`)).toBe('a'.repeat(197));
+    expect(readableSentBy(`${'a'.repeat(198)}\u{1f469}\u200d\u{1f4bb}`)).toBe('a'.repeat(198));
     expect(parseRunRequest({ id: ID, kind: 'test', projectId: null, sentBy: readableSentBy('b'.repeat(300)) }).ok).toBe(
       true,
     );

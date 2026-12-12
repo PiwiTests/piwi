@@ -190,17 +190,38 @@ export const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_C
  */
 const SENDER_REFUSED = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
 
+/** A character that shows: neither a mark, a space, a format character, a default-ignorable one nor a blank braille cell. */
+const SHOWN_CHARACTER = /[^\p{M}\p{Z}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** `Intl.Segmenter`, where the runtime has it: core's library target predates its types. */
+const Segmenter = (
+  Intl as unknown as {
+    Segmenter?: new (
+      locale: undefined,
+      options: { granularity: 'grapheme' },
+    ) => { segment(text: string): Iterable<{ segment: string }> };
+  }
+).Segmenter;
+
+/** The characters a person sees as one (a flag, an emoji with its joiners, a letter with its marks), in order. */
+function shownCharacters(text: string): Iterable<string> {
+  if (!Segmenter) return text;
+  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (part) => part.segment);
+}
+
 /**
- * A person's name as a test request's `sentBy` carries it, or '' when nothing of it is left: the characters
- * `SENDER_REFUSED` names taken out, trimmed, and cut to `MAX_SENT_BY_CHARS` without splitting a character.
+ * A person's name as a test request's `sentBy` carries it, or '' when no character of it shows: the characters
+ * `SENDER_REFUSED` names taken out, trimmed, and cut to `MAX_SENT_BY_CHARS` without splitting a character a person
+ * sees as one.
  */
 export function readableSentBy(name: string): string {
   let kept = '';
-  for (const character of name.replace(SENDER_REFUSED, '').trim()) {
+  for (const character of shownCharacters(name.replace(SENDER_REFUSED, '').trim())) {
     if (kept.length + character.length > MAX_SENT_BY_CHARS) break;
     kept += character;
   }
-  return kept.trim();
+  kept = kept.trim();
+  return SHOWN_CHARACTER.test(kept) ? kept : '';
 }
 
 /** What a shell or a glob expands, and `:`, which Playwright reads as the start of a line number. */
