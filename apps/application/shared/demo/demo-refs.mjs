@@ -147,6 +147,8 @@ export const DEMO_TESTS = Object.freeze({
   discountCode: 9,
   /** "Table pagination works correctly", a flaky test whose fix the Flake Lab verified. */
   tablePagination: 35,
+  /** "Pull to refresh triggers reload", a flaky test that fails on CI's runner in UTC and passes on a laptop in Paris. */
+  pullToRefresh: 40,
   /** "updates the organization name", which "toggles dark mode" depends on. */
   updatesOrganizationName: 51,
   /** "toggles dark mode", an order-dependent flake whose path varies between runs. */

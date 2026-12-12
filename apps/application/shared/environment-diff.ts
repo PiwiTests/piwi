@@ -4,7 +4,9 @@ import {
   BROWSER_FIELDS,
   RUNNER_FIELDS,
   SERVER_FIELDS,
+  SET_BY_RUN_VARIABLES,
   environmentValue,
+  setByRunVariables,
   type EnvironmentField,
 } from './environment-snapshots';
 
@@ -142,6 +144,8 @@ export interface EnvironmentSnapshot {
   values: Record<string, string | null>;
   /** The keys whose value was inferred, not observed. */
   inferred: Set<string>;
+  /** The runner keys the run's run variables set (`setByRunVariables`); absent for none. */
+  fromRunVariables?: Set<string>;
 }
 
 export interface EnvironmentDiffEntry {
@@ -155,6 +159,9 @@ export interface EnvironmentDiffEntry {
   /** The failing side's value was inferred (the browser read nothing): labeled so in the UI. */
   failingInferred?: boolean;
   baselineInferred?: boolean;
+  /** The run's run variables set the failing side's value: labeled so, never a change on its own. */
+  failingFromRunVariables?: boolean;
+  baselineFromRunVariables?: boolean;
 }
 
 function str(value: string | number | boolean | null | undefined): string | null {
@@ -196,7 +203,11 @@ export function buildEnvironmentSnapshot(source: EnvironmentSnapshotSource): Env
     worker: str(shownWorkerNumber(source)),
     shardIndex: str(source.shardIndex),
   };
-  for (const field of RUNNER_FIELDS) values[`runner.${field.key}`] = environmentValue(source.runner, field.key);
+  const fromRunVariables = new Set<string>();
+  for (const field of RUNNER_FIELDS) {
+    values[`runner.${field.key}`] = environmentValue(source.runner, field.key);
+    if (setByRunVariables(source.runner, field.key)) fromRunVariables.add(`runner.${field.key}`);
+  }
   for (const field of OBSERVED_BROWSER_FIELDS) {
     values[`browser.${field.key}`] = environmentValue(source.observedBrowser, field.key);
   }
@@ -214,7 +225,7 @@ export function buildEnvironmentSnapshot(source: EnvironmentSnapshotSource): Env
       }
     }
   }
-  return { values, inferred };
+  return fromRunVariables.size > 0 ? { values, inferred, fromRunVariables } : { values, inferred };
 }
 
 /**
@@ -255,7 +266,11 @@ export function renderEnvironmentDiffMarkdown(result: {
     for (const e of inGroup) {
       const flag = e.informational ? ' (informational — varies naturally between runs)' : '';
       const inferredNote = e.failingInferred || e.baselineInferred ? ' (inferred, not observed)' : '';
-      lines.push(`- ${e.label}: ${e.failing ?? '(unset)'} ← was ${e.baseline ?? '(unset)'}${flag}${inferredNote}`);
+      const failingSource = e.failingFromRunVariables ? ` (${SET_BY_RUN_VARIABLES})` : '';
+      const baselineSource = e.baselineFromRunVariables ? ` (${SET_BY_RUN_VARIABLES})` : '';
+      lines.push(
+        `- ${e.label}: ${e.failing ?? '(unset)'}${failingSource} ← was ${e.baseline ?? '(unset)'}${baselineSource}${flag}${inferredNote}`,
+      );
     }
   }
   lines.push(...serverNotes);
@@ -312,6 +327,8 @@ export function computeEnvironmentDiff(
       ...(def.informational ? { informational: true } : {}),
       ...(fInferred ? { failingInferred: true } : {}),
       ...(pInferred ? { baselineInferred: true } : {}),
+      ...(failing.fromRunVariables?.has(def.key) ? { failingFromRunVariables: true } : {}),
+      ...(baseline.fromRunVariables?.has(def.key) ? { baselineFromRunVariables: true } : {}),
     });
   }
   // An inferred browser value whose declared or runner value changed too says the same thing twice.

@@ -1,6 +1,8 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm';
-import { testRunEnvironmentSnapshots } from '../../server/database/schema';
+import { testRunEnvironmentSnapshots, testRuns } from '../../server/database/schema';
 import type { DrizzleDB } from './db';
+import { CI_RUN_ORIGINS, eligibleRunSql, runOriginIn } from '../run-eligibility';
+import { TERMINAL_STATUSES } from './projects';
 import {
   RUN_ENVIRONMENT_ROWS_MAX,
   environmentDigest,
@@ -11,7 +13,7 @@ import {
   sanitizeEnvironmentSnapshots,
   type RunEnvironments,
 } from '#shared/environment-snapshots';
-import type { EnvironmentKind, WireEnvironmentSnapshot } from '#shared/types';
+import type { EnvironmentKind, WireEnvironmentSnapshot, WireRunnerEnvironment } from '#shared/types';
 
 /**
  * A run's environment snapshots, one row per run, kind and scope. A delivery replaces the row it names whole, in one
@@ -115,4 +117,50 @@ export async function loadRunsSnapshots(
     out.set(row.runId, list);
   }
   return out;
+}
+
+/** The most of a project's latest CI runs on a branch read for a runner snapshot. */
+const LATEST_CI_RUNS_READ = 20;
+
+/** A CI run's runner, as `loadLatestCiRunner` finds it. */
+export interface LatestCiRunner {
+  runId: number;
+  startTime: Date;
+  runner: WireRunnerEnvironment;
+}
+
+/**
+ * The runner snapshot of the project's latest CI run on `branch` (`CI_RUN_ORIGINS`, finished, eligible as a baseline):
+ * the newest of its last runs that recorded one, not imported, its first shard's for a sharded run; null when none did.
+ */
+export async function loadLatestCiRunner(
+  db: DrizzleDB,
+  projectId: number,
+  branch: string,
+): Promise<LatestCiRunner | null> {
+  const runs = await db
+    .select({ id: testRuns.id, startTime: testRuns.startTime })
+    .from(testRuns)
+    .where(
+      and(
+        eq(testRuns.projectId, projectId),
+        eq(testRuns.branch, branch),
+        runOriginIn(testRuns.origin, CI_RUN_ORIGINS),
+        inArray(testRuns.status, TERMINAL_STATUSES),
+        eligibleRunSql('baseline'),
+      ),
+    )
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
+    .limit(LATEST_CI_RUNS_READ);
+  if (runs.length === 0) return null;
+  const snapshots = await loadRunsSnapshots(
+    db,
+    runs.map((run) => run.id),
+    ['runner'],
+  );
+  for (const run of runs) {
+    const runner = groupEnvironments(snapshots.get(run.id) ?? []).runner.find((r) => !r.imported);
+    if (runner) return { runId: run.id, startTime: run.startTime, runner };
+  }
+  return null;
 }

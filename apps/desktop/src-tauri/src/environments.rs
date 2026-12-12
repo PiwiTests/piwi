@@ -99,9 +99,11 @@ pub(crate) struct RunSettings {
 }
 
 impl RunSettings {
-    /// The variables the process gets, in order: the run variables, then `PIWI_ENVIRONMENT` with the environment's key.
+    /// The variables the process gets, in order: the run variables, `PIWI_RUN_VARIABLE_NAMES` with their names when
+    /// there are any ([`crate::run_variables::names_env`]), then `PIWI_ENVIRONMENT` with the environment's key.
     pub(crate) fn envs(&self) -> Vec<(String, String)> {
         let mut envs = self.variables.clone();
+        envs.extend(crate::run_variables::names_env(&self.variables));
         if let Some(environment) = &self.environment {
             envs.push((ENVIRONMENT_VARIABLE.to_string(), environment.key.clone()));
         }
@@ -895,6 +897,7 @@ mod tests {
             settings.envs(),
             vec![
                 ("TEST_ENV".to_string(), "production".to_string()),
+                ("PIWI_RUN_VARIABLE_NAMES".to_string(), "TEST_ENV".to_string()),
                 ("PIWI_ENVIRONMENT".to_string(), "production".to_string())
             ]
         );

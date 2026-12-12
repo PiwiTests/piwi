@@ -31,6 +31,8 @@ responsibilities.
      `internalCall`, attached as `piwi-environment` (`internal/capture/browser-environment.ts`), and the two
      `GET /__piwi/environment` requests to each instrumented origin, as a test first reaches it and as the last test ends
      (`internal/collect/run-environments.ts`), unless `collectEnvironmentInfo` is off (`tests/environment-collect.spec.ts`);
+     and the runner snapshot's `runVariableNames`, which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` are among the names a
+     target passes in `PIWI_RUN_VARIABLE_NAMES` (`internal/collect/environment.ts`), never a value;
    - `piwi-*` attachment names (`internal/capture/attachments.ts`), temp files in `os.tmpdir()` (the private ones
      in `%LOCALAPPDATA%\piwi\tmp` on Windows, `privateTempDir`), `[Piwi Dashboard]`-prefixed log output, the
      `::notice` lines on GitHub Actions (`ci-output.ts`), and outside CI the OSC 8 link and OSC 9;4 progress

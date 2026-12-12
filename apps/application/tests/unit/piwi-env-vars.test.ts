@@ -240,6 +240,9 @@ describe('PIWI_ENV_VARS registry', () => {
       'PIWI_SHARE_LIVE',
       // Read by the reporter as the run's branch; the run page's help names it for a run that recorded none.
       'PIWI_BRANCH',
+      // Set to the names of a run's run variables by the apps that start it and read by the reporter, which records
+      // the time zone and locale ones in the runner snapshot; the app reads the snapshot.
+      'PIWI_RUN_VARIABLE_NAMES',
     ]);
     const realMissing = missing.filter((v) => !knownFalsePositives.has(v));
     expect(realMissing.sort()).toEqual([]);

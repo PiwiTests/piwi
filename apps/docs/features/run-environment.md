@@ -60,6 +60,13 @@ the server reported it.
   image and the browser version are listed as context.
 - **MCP**: `get_run` returns the run's `environments`.
 
+A run Piwi starts for the project ([desktop app, Run on my machine, the editors](./run-variables#where-they-apply))
+gets the [run variables](./run-variables) of the project and of the environment it runs on. When they set `TZ`, `LANG`,
+`LC_ALL` or `LC_TIME`, the runner's time zone, `TZ` and locale variables read **set by run variables** on the run page,
+in the Changes tab and in the State tab's diff, so a time zone that moved because of a setting is not mistaken for a new machine. The runner
+records only which of those four names the run variables held (`runVariableNames`), never a value, and the label alone
+is never a change.
+
 A run from an older reporter, or with collection off, shows nothing: it was never recorded, and is never read as a
 change. Host names are left out of exports and share links.
 
@@ -84,6 +91,16 @@ $env:TZ='UTC'; $env:LANG='en_US.UTF-8'; npx playwright test
 On Windows, `LANG` changes the locale of neither Node.js nor the browser, and a browser may not follow `TZ`, so the
 PowerShell command reproduces neither reliably: set `use.timezoneId` and `use.locale` in the Playwright config
 instead.
+
+To run every test Piwi starts for the project in CI's time zone or locale, make them [run variables](./run-variables).
+When a flaky test's failures share CI's time zone or locale and its passes another, the suspect on the **Flakiness**
+tab has **Use CI's time zone** (or **Use CI's locale**); so does a requested run's runner time zone or locale in the
+**Changes** tab. The value is the one the runner of the project's latest CI run on the default branch recorded, and the
+button shows only to a member who can manage the project, while the run variables do not already hold it. It saves
+nothing: it says what `TZ` or `LANG` does, names the `use.timezoneId` or `use.locale` line a browser on Windows needs
+and the environments whose own run variables set it over the project's, and opens the run variables setting with the
+variable filled in, for you to save.
+
 [Fails on CI, passes locally](/recipes/fails-on-ci) walks through it from the run page to the fix.
 
 ## Try it in the demo
