@@ -613,8 +613,8 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
   test('the choice list walks none of the page for a shadow root the page adds without a modal dialog, its scan aside', async ({
     page,
   }) => {
-    // The scan for shadow roots attached late runs once a second: the clock stays short of it.
-    await page.clock.install();
+    // The scan for shadow roots attached late runs once a second: the paused clock stays short of it.
+    await page.clock.install({ time: 0 });
     await page.setContent(`<!doctype html><script>
       // Counts the walks of the whole document.
       window.walks = 0;
@@ -624,6 +624,7 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
         return own.call(this, selector);
       };
     </script>`);
+    await page.clock.pauseAt(1000);
     await page.evaluate(showPickerChoices, CHOICES);
     await page.evaluate(() => {
       (window as any).walks = 0;
