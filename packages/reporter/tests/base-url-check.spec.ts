@@ -292,9 +292,22 @@ describe('baseUrlTargets', () => {
     expect(baseUrlTargets({ projects: shared }, PW, {}, undefined, false, gridOut)).toMatchObject([
       { url: 'https://api.example.test', projects: ['api'], remoteBrowser: false },
     ]);
-    // A walk past its bounds rules out nothing.
+    // The project whose walk runs past its bounds is not ruled out.
     const gaveUp = { gaveUp: false, leavesEmpty: () => ((gaveUp.gaveUp = true), true) };
     expect([...ruledOutProjects(projects, PW, undefined, false, gaveUp)]).toEqual([]);
+    // A walk past its bounds on a project whose base URL is checked keeps those ruled out before it.
+    const down = { name: 'e2e', use: e2e.use };
+    const early = [down, api];
+    const earlyReader = {
+      gaveUp: false,
+      leavesEmpty(project: object) {
+        const { name } = project as { name: string };
+        if (name === 'api') this.gaveUp = true;
+        return name === 'e2e';
+      },
+    };
+    const earlyOut = ruledOutProjects(early, PW, undefined, false, earlyReader);
+    expect([...earlyOut].map((project) => project.name)).toEqual(['e2e']);
     // A walk that runs past its bounds on a project sharing a kept project's base URL keeps those ruled out before it.
     const alone = { name: 'e2e', use: e2e.use };
     const late = [alone, api, apiAgain];

@@ -11,7 +11,7 @@
  * A project is ruled out only when no file can match. The walk leaves out, as Playwright does, the files in a
  * `node_modules` folder and those reached through a link, and keeps the ones Playwright's `.gitignore` rules leave
  * out; a `.js` file that names a source map counts as a match, since Playwright matches the filters against the
- * sources the map names. Past `MAX_WALK_ENTRIES` entries or `MAX_WALK_MS` of walking, no project is ruled out.
+ * sources the map names. Past `MAX_WALK_ENTRIES` entries or `MAX_WALK_MS` of walking, no project asked from then on is ruled out.
  *
  * Nothing is ruled out unless the whole command line reads one way: the `test` command first, then only options of
  * Playwright's table (`ARITY`), each taking its value as written, no `--` and no short options run together. Nor in
@@ -191,7 +191,7 @@ function namesSourceMap(file: string): boolean {
 export interface FileFilterReader {
   /** Whether `project` holds no test file the filters match, for certain; false when it cannot tell. */
   leavesEmpty(project: FileFilterProject): boolean;
-  /** Whether a walk went past `MAX_WALK_ENTRIES` or `MAX_WALK_MS`: no project counts as ruled out then. */
+  /** Whether a walk went past `MAX_WALK_ENTRIES` or `MAX_WALK_MS`: no project asked from then on counts as ruled out. */
   readonly gaveUp: boolean;
 }
 

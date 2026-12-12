@@ -210,9 +210,9 @@ function probedUrl(project: ProjectLike): string | null {
  * The projects the run selects that its file filters leave with no test file (`reader`). The reader is asked only of
  * a selected project with a base URL to check, or with `whole` one it brings in has. Those with a base URL no project
  * kept for certain checks already go first; one that shares a kept project's is asked after them, since a failure names
- * it and its remote browser adds a note, though it changes no check. One ruled out may leave a project it depends on
- * top-level, which is asked in turn. Once the reader gave up, the projects ruled out before the first of those that
- * change no check, none if there were none.
+ * it and its remote browser adds a note. One ruled out may leave a project it depends on top-level, which is asked in
+ * turn. Once the reader gives up, the projects ruled out before the walk that ran out stay
+ * ruled out, and no other project is asked.
  */
 export function ruledOutProjects<T extends ProjectLike>(
   projects: T[],
@@ -225,7 +225,6 @@ export function ruledOutProjects<T extends ProjectLike>(
   const asked = new Set<T>();
   const roots = new Set(selectedProjects(projects, [...argv, '--no-deps'], filtered));
   const bringsIn = (project: T): T[] => (whole ? selectedProjects(projects, argv, [project]) : [project]);
-  let beforeNaming: Set<T> | null = null;
   for (;;) {
     const chosen = whole
       ? selectedProjects(projects, argv, filtered, out)
@@ -240,15 +239,13 @@ export function ruledOutProjects<T extends ProjectLike>(
     }
     const open = chosen.filter((project) => roots.has(project) && !asked.has(project));
     const urls = (project: T) => bringsIn(project).flatMap((brought) => probedUrl(brought) ?? []);
-    let next = open.find((project) => urls(project).some((url) => !certain.has(url)));
-    if (!next) {
-      next = open.find((project) => urls(project).length > 0);
-      if (next) beforeNaming ??= new Set(out);
-    }
+    const next =
+      open.find((project) => urls(project).some((url) => !certain.has(url))) ??
+      open.find((project) => urls(project).length > 0);
     if (!next) return out;
     asked.add(next);
-    if (reader.leavesEmpty(next)) out.add(next);
-    if (reader.gaveUp) return beforeNaming ?? new Set();
+    if (reader.leavesEmpty(next) && !reader.gaveUp) out.add(next);
+    if (reader.gaveUp) return out;
   }
 }
 
