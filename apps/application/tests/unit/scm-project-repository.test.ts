@@ -70,6 +70,20 @@ describe('a repository URL as a project pins it', () => {
     expect(sameRepository('git@git.bitbucket.org:acme/shop.git', 'https://bitbucket.org/acme/shop')).toBe(false);
   });
 
+  test('keeps the port of an http(s) remote, never an SSH one', () => {
+    expect(repositoryUrlFromRemote('https://gitlab.corp.example:8443/team/app.git')).toBe(
+      'https://gitlab.corp.example:8443/team/app',
+    );
+    expect(repositoryUrlFromRemote('http://git.lan:8080/team/app')).toBe('http://git.lan:8080/team/app');
+    expect(repositoryUrlFromRemote('ssh://git@gitlab.corp.example:2222/team/app.git')).toBe(
+      'https://gitlab.corp.example/team/app',
+    );
+    expect(repositoryUrlFromRemote('https://github.com:443/acme/shop')).toBe('https://github.com/acme/shop');
+    expect(
+      sameRepository('ssh://git@gitlab.corp.example:2222/team/app.git', 'https://gitlab.corp.example:8443/team/app'),
+    ).toBe(true);
+  });
+
   test('tells the same repository apart from another, whatever the form', () => {
     expect(sameRepository('git@github.com:Acme/Shop.git', 'https://github.com/acme/shop')).toBe(true);
     expect(sameRepository('https://github.com/acme/shop', 'https://github.com/acme/payments-private')).toBe(false);
@@ -240,6 +254,41 @@ describe('the backfill migration', () => {
       .where(eq(schema.projects.id, 2));
     for (const statement of file.split('--> statement-breakpoint')) await db.run(sql.raw(statement));
     expect(await readProjectRepositoryUrl(db as never, 2)).toBe('https://github.com/acme/kept');
+  });
+});
+
+describe('the migration that drops stored ports', () => {
+  test('drops the port of each pinned repository, and leaves the rest as they are', async () => {
+    const stored: Record<number, string | null> = {
+      1: 'https://gitlab.corp.example:2222/team/app',
+      2: 'http://git.lan:8080/team/app',
+      3: 'https://github.com/acme/shop',
+      4: null,
+      5: 'https://[2001:db8::5]:8443/team/app',
+      6: 'https://[::1]/team/app',
+    };
+    await db.delete(schema.testRuns);
+    await db.delete(schema.projects);
+    for (const [id, repositoryUrl] of Object.entries(stored)) {
+      await db.insert(schema.projects).values({ id: Number(id), name: `p${id}`, repositoryUrl });
+    }
+
+    const file = readdirMigration('project_repository_url_without_port');
+    for (const statement of file.split('--> statement-breakpoint')) await db.run(sql.raw(statement));
+
+    const pinned = Object.fromEntries(
+      (await db.select({ id: schema.projects.id, url: schema.projects.repositoryUrl }).from(schema.projects)).map(
+        (row) => [row.id, row.url],
+      ),
+    );
+    expect(pinned).toEqual({
+      1: 'https://gitlab.corp.example/team/app',
+      2: 'http://git.lan/team/app',
+      3: 'https://github.com/acme/shop',
+      4: null,
+      5: 'https://[2001:db8::5]:8443/team/app',
+      6: 'https://[::1]/team/app',
+    });
   });
 });
 

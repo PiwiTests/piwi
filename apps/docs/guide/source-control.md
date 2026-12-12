@@ -90,7 +90,10 @@ as a public page, without a token.
 Supported hosts are `github.com`, `gitlab.com`, `bitbucket.org` and self-hosted GitLab. A remote on a host's SSH
 alias (`ssh.github.com`, `ssh.bitbucket.org`, `altssh.bitbucket.org`) names the same repository as on the host. List
 each self-hosted GitLab host in [`PIWI_SCM_GITLAB_HOSTS`](/reference/configuration#integrations): Piwi sends a token
-only to a host you named. A run without a remote URL has nothing to diff.
+only to a host you named. An `http` or `https` remote's port stays in the field, so commit links open on it
+(`https://gitlab.example.com:8443/team/app`); an SSH remote's port is SSH's, and never reaches a link. A pinned
+repository without a port links without one: a project admin adds the port in the field. API calls go to the host's
+standard port. A run without a remote URL has nothing to diff.
 
 ### Scopes
 
