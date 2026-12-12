@@ -820,7 +820,8 @@ badge across the worker's restarts. A run that ends failed or timed out while no
 counted among the failed, whether or not its hub answers, until a Runs window takes the focus (`seen`): it stays in the
 window that long, past the ten minutes and the five runs an ended run is kept, then ten minutes more. It lives in the
 worker alone, so a restart of the worker forgets it; a run that ended in the minute before a connection came up is
-heard as it subscribes (see "A connection per hub").
+heard as it subscribes (see "A connection per hub"), and one seen ending already, which the secret area remembers
+(`heard`, the last twenty), is left out.
 
 ### Pairing with an editor
 

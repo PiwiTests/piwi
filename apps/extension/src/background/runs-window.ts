@@ -71,6 +71,11 @@ export const runHubs = new RunHubs({
     const answer = await fetchDesktopHubs(desktop);
     return 'hubs' in answer ? { discovery: 'found', hubs: answer.hubs } : { discovery: answer.failure, hubs: [] };
   },
+  readHeard: async () => {
+    const keys: unknown = await secretArea().get('heard');
+    return Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : [];
+  },
+  writeHeard: (keys) => secretArea().set('heard', keys),
   looking: () => lookedAt(),
 });
 

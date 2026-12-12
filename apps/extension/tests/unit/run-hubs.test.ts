@@ -552,6 +552,34 @@ describe('a hub’s connection', () => {
     expect(hubs.state().runs[0]!.session.workers).toEqual([RUNNING]);
   });
 
+  it('leaves seen a run that failed and was seen, which the hub sends again once the worker restarted', async () => {
+    let heard: string[] = [];
+    const over = {
+      looking: () => false,
+      readHeard: async () => heard,
+      writeHeard: async (keys: string[]) => {
+        heard = keys;
+      },
+    };
+    const failed = session([], {
+      ref: 'a',
+      ended: true,
+      progress: { total: 2, done: 2, failed: 1, flaky: 0, skipped: 0, status: 'failed', failure: null },
+    });
+    const first = setup(over);
+    await first.hubs.find();
+    await welcome(first.sockets[0]!, [failed]);
+    expect(first.hubs.state().runs.map((run) => !!run.unseen)).toEqual([true]);
+    first.hubs.seen();
+    await settle();
+    expect(heard).toEqual([`${HUB.url} a`]);
+    // A new worker reads the runs seen before its first connection: the hub's `recent` run stays out of the badge.
+    const second = setup(over);
+    await second.hubs.find();
+    await welcome(second.sockets[0]!, [failed]);
+    expect(second.hubs.state().runs).toEqual([]);
+  });
+
   it('keeps a run unseen past the ten minutes and the newer runs that end, then ten minutes once seen', async () => {
     const { hubs, sockets } = setup({ looking: () => false });
     await hubs.find();
