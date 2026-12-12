@@ -20,6 +20,8 @@ const tests = new Map();
 const lanes = new Map();
 let attempts = [];
 let run = null;
+/** The worker shown big, the others as thumbnails beside it; null shows every worker the same size. */
+let focused = null;
 
 const socket = new WebSocket(`ws://${location.host}/?role=viewer`);
 socket.binaryType = 'arraybuffer';
@@ -157,6 +159,7 @@ function startRun(shown) {
   attempts = [];
   for (const tile of lanes.values()) tile.el.remove();
   lanes.clear();
+  layout();
   $('#grid').innerHTML = '<p class="muted empty">Starting the workers…</p>';
   $('#run-all').disabled = true;
   $('#stop').disabled = false;
@@ -241,6 +244,7 @@ $('#list').addEventListener('click', (event) => {
   if (!row) return;
   const test = tests.get(row.dataset.id);
   if (event.target.closest('.go')) send({ type: 'run', ids: [row.dataset.id] });
+  else if (test?.status === 'running' && focused !== null && lanes.has(test.lane)) setFocus(test.lane);
   else if (test?.status === 'running') {
     const tile = lanes.get(test.lane);
     tile?.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -269,7 +273,7 @@ function tileOf(lane) {
   el.dataset.lane = lane;
   el.innerHTML = `<div class="bar"><span class="name">Worker ${lane + 1}</span><span class="test"></span><span class="retry"></span>
     <button class="ctl" title="Send your mouse and keys to this page (Shift+Esc to stop)">Control</button>
-    <button class="pop"></button><button class="big" title="Expand">⤢</button></div>
+    <button class="pop"></button><button class="big"></button></div>
     <div class="step"> </div>
     <div class="screen"><canvas tabindex="0"></canvas><span class="tip" hidden></span><span class="note" hidden>Your input reaches the page while the test runs · Shift+Esc to stop</span></div>
     <div class="foot">Waiting for frames…</div>`;
@@ -307,10 +311,41 @@ function tileOf(lane) {
     send({ type: 'popout', lane, back: !tile.popped, bounds: tile.popped ? popBounds(lane) : undefined });
   });
   $('.ctl', el).addEventListener('click', () => setControl(tile, !tile.control));
-  $('.big', el).addEventListener('click', () => el.classList.toggle('big'));
+  $('.big', el).addEventListener('click', () => setFocus(focused === lane ? null : lane));
+  // A thumbnail takes no input: a click on it shows that worker big.
+  el.addEventListener('click', (event) => {
+    if (el.classList.contains('thumb') && !event.target.closest('button')) setFocus(lane);
+  });
   wireInput(tile);
   lanes.set(lane, tile);
+  layout();
   return tile;
+}
+
+function setFocus(lane) {
+  focused = lane;
+  layout();
+}
+
+/**
+ * Every worker the same size in a grid, or, while one is focused, that one big and the others as thumbnails in a
+ * column beside it. The tiles stay where they are in the page: the grid places them, so no frame is lost.
+ */
+function layout() {
+  const big = focused !== null && lanes.has(focused);
+  const grid = $('#grid');
+  grid.classList.toggle('focused', big);
+  grid.style.setProperty('--thumbs', String(Math.max(1, lanes.size - 1)));
+  for (const tile of lanes.values()) {
+    const isBig = big && tile.lane === focused;
+    const isThumb = big && !isBig;
+    tile.el.classList.toggle('big', isBig);
+    tile.el.classList.toggle('thumb', isThumb);
+    if (isThumb && tile.control) setControl(tile, false);
+    const button = $('.big', tile.el);
+    button.textContent = isBig ? '⤡' : '⤢';
+    button.title = isBig ? 'Show every worker the same size' : 'Show this worker big, the others beside it';
+  }
 }
 
 function setControl(tile, on) {

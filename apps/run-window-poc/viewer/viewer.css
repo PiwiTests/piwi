@@ -153,6 +153,50 @@ header {
   gap: 12px;
   align-content: start;
   overflow: auto;
+  /* The focused worker's tile sizes itself to the grid's height. */
+  container-type: size;
+}
+/* One worker big, the others as thumbnails in a column on its left: a row each, then a row that takes the rest. */
+#grid.focused {
+  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-rows: repeat(var(--thumbs), max-content) 1fr;
+}
+#grid.focused .tile {
+  grid-column: 1;
+}
+#grid.focused .tile.big {
+  --chrome: 84px;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  align-self: start;
+  position: sticky;
+  top: 0;
+  /* As wide as its column, and no taller than the grid: the page keeps its shape. */
+  width: min(100%, calc((100cqh - 24px - var(--chrome)) * 16 / 9));
+}
+.tile.thumb {
+  cursor: pointer;
+}
+.tile.thumb:hover {
+  border-color: var(--muted);
+}
+.tile.thumb .ctl,
+.tile.thumb .pop,
+.tile.thumb .retry,
+.tile.thumb .step,
+.tile.thumb .note,
+.tile.thumb .foot {
+  display: none;
+}
+.tile.thumb .bar {
+  padding: 4px 8px;
+  gap: 6px;
+}
+.tile.thumb .big {
+  padding: 1px 7px;
+}
+.tile.thumb canvas {
+  cursor: pointer;
 }
 #grid .empty {
   grid-column: 1 / -1;
@@ -165,9 +209,6 @@ header {
   border-radius: 8px;
   overflow: hidden;
   position: relative;
-}
-.tile.big {
-  grid-column: 1 / -1;
 }
 .tile.control {
   border-color: var(--blue);

@@ -64,7 +64,10 @@ The sample suite (`sample/tests/`) runs against a small shop page (`sample/app.h
 While it runs:
 
 - **▶** on a row runs that test alone (with `--test-list`); **Stop** ends the run.
-- Clicking a running test in the list highlights its tile; **⤢** widens a tile to the grid's full width.
+- Clicking a running test in the list highlights its tile.
+- **⤢** shows one worker big, with the others as thumbnails in a column beside it: a click on a thumbnail (or a running
+  test in the list) shows that worker big instead, and **⤡** goes back to every worker the same size. The choice stays
+  for the next runs.
 - **Control** sends your mouse, wheel and keys to that worker's page, and shows the page's cursor. **Shift+Esc**
   gives control back. Under Control:
   - Drag, double-click or Ctrl+A select text; Ctrl+C (Cmd+C) copies the page's selection to your clipboard, and
