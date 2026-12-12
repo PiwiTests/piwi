@@ -101,7 +101,7 @@ describe('collectRunnerEnvironment', () => {
     expect(prettyName('NAME=x')).toBeNull();
   });
 
-  it('names the time zone and locale variables the project’s run variables set, never their values', () => {
+  it('names the time zone and locale variables the run variables set, never their values', () => {
     const snapshot = collectRunnerEnvironment(
       { TZ: 'UTC', LANG: 'en_US.UTF-8', TENANT: 'acme', PIWI_RUN_VARIABLE_NAMES: 'TENANT,LANG,TZ' },
       null,

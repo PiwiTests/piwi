@@ -316,7 +316,7 @@ pub(crate) fn checked_run_variables_within(
 }
 
 /// The variable a run gets beside its run variables: their names, comma-separated, never their values, which the
-/// reporter reads to say which of `TZ` and the locale variables the project set: core's `RUN_VARIABLE_NAMES_VARIABLE`.
+/// reporter reads to say which of `TZ` and the locale variables they set: core's `RUN_VARIABLE_NAMES_VARIABLE`.
 pub(crate) const NAMES_VARIABLE: &str = "PIWI_RUN_VARIABLE_NAMES";
 
 /// [`NAMES_VARIABLE`] set to the names of `variables`, in order; none for no variable.

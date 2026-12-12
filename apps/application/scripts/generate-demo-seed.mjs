@@ -10518,7 +10518,7 @@ const LAPTOP_REPEATS = 25;
     environment: apiNewest.environment,
     runner: demoDeveloperMachine(),
     timeZone: 'Europe/Paris',
-    extra: { requester_id: DEFAULT_DEMO_USER.id },
+    extra: { requester_id: DEFAULT_DEMO_USER.id, reporter_id: null },
   });
   requested.metadata = {
     ...requested.metadata,
