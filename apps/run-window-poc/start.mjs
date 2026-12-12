@@ -1,25 +1,28 @@
-// The run window: serves the viewer and the sample app, starts runs of the suite, and relays between them.
+// The run window: serves the viewer and the sample app, starts runs of a suite (the sample, or yours with --config),
+// and shows each worker's page from the run window's side, through the DevTools port its Chromium serves.
 //
-//   node apps/run-window-poc/start.mjs [--headed] [--workers 3] [--fps 15] [--port 7600] [--no-window]
+//   node apps/run-window-poc/start.mjs [--config <playwright config>] [--headed] [--workers 3] [--fps 15] [--port 7600]
 //
-//   viewer   -> here    : run, stop                       (JSON)
-//   viewer   -> worker  : input, popout                   (JSON, routed by lane)
+//   viewer   -> here    : run, stop, settings, input and popout for a lane (JSON)
+//   worker   -> here    : POST /lane, the DevTools port of the lane's Chromium
 //   reporter -> viewers : each attempt's begin and end, the call each test is in (JSON)
-//   worker   -> viewers : frames (binary: u32 header length, JSON header, JPEG), stream start and end (JSON)
+//   here     -> viewers : frames (binary: u32 header length, JSON header, image), lists, menus, cursor (JSON)
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { WebSocketServer } from 'ws';
+import { watchLane } from './lanes.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { values: options } = parseArgs({
   options: {
+    config: { type: 'string' },
     headed: { type: 'boolean', default: false },
     workers: { type: 'string', default: '3' },
     fps: { type: 'string', default: '15' },
@@ -41,8 +44,9 @@ const settings = readSettings({
 const origin = `http://127.0.0.1:${port}`;
 // Workers and the reporter name it; a page of another origin cannot read it, nor open the viewer's socket.
 const token = randomBytes(16).toString('hex');
-const playwrightCli = createRequire(import.meta.url).resolve('@playwright/test/cli');
-const config = join(here, 'poc.config.mjs');
+/** The suite's config, and its own Playwright: the one its config and tests import. */
+const config = options.config ? resolve(options.config) : join(here, 'poc.config.mjs');
+const playwrightCli = suitePlaywright();
 
 const FILES = {
   '/': ['viewer/index.html', 'text/html'],
@@ -52,16 +56,38 @@ const FILES = {
 };
 
 const viewers = new Set();
-const workers = new Map();
+const lanes = new Map();
 const state = { tests: [], listError: null, run: null };
+/** The run window's side of the lanes (see lanes.mjs). */
+const host = {
+  settings,
+  headed: settings.headed,
+  popped: new Map(),
+  laneTests: new Map(),
+  testOf: (lane) => host.laneTests.get(lane) ?? null,
+  toViewers,
+};
 
-function toViewers(data, binary = false) {
-  for (const viewer of viewers) if (viewer.readyState === viewer.OPEN) viewer.send(data, { binary });
+/** Sends to each viewer; one that has more than `maxBuffered` bytes waiting skips this one. */
+function toViewers(data, binary = false, maxBuffered = Infinity) {
+  for (const viewer of viewers)
+    if (viewer.readyState === viewer.OPEN && viewer.bufferedAmount <= maxBuffered) viewer.send(data, { binary });
 }
 const tell = (message) => toViewers(JSON.stringify(message));
 
 const server = http.createServer((req, res) => {
-  const file = FILES[new URL(req.url, origin).pathname];
+  const url = new URL(req.url, origin);
+  // A worker names the DevTools port of its lane's Chromium: the run window shows that browser's pages from now on.
+  if (req.method === 'POST' && url.pathname === '/lane') {
+    const lane = Number(url.searchParams.get('lane'));
+    const port = Number(url.searchParams.get('port'));
+    if (url.searchParams.get('token') !== token || !Number.isInteger(lane) || !Number.isInteger(port))
+      return void res.writeHead(403).end();
+    lanes.get(lane)?.close();
+    if (state.run) lanes.set(lane, watchLane(lane, port, host));
+    return void res.writeHead(204).end();
+  }
+  const file = FILES[url.pathname];
   if (!file) {
     res.writeHead(404).end();
     return;
@@ -80,6 +106,7 @@ sockets.on('connection', (socket, req) => {
     socket.send(
       JSON.stringify({
         type: 'hello',
+        suite: options.config ? basename(config) : 'sample suite',
         settings,
         tests: state.tests,
         listError: state.listError,
@@ -91,25 +118,15 @@ sockets.on('connection', (socket, req) => {
     return;
   }
   if (url.searchParams.get('token') !== token) return socket.close(1008, 'token');
-  if (role === 'worker') {
-    const lane = Number(url.searchParams.get('lane'));
-    workers.set(lane, socket);
-    socket.send(JSON.stringify(liveSettings()));
-    socket.on('message', (raw, binary) => toViewers(binary ? raw : String(raw), binary));
-    socket.on('close', () => workers.get(lane) === socket && workers.delete(lane));
-  } else if (role === 'reporter') {
+  if (role === 'reporter') {
     socket.on('message', (raw) => {
       const message = JSON.parse(String(raw));
+      if (message.type === 'begin') host.laneTests.set(message.lane, message.id);
       state.run?.shown.events.push(message);
       tell(message);
     });
   }
 });
-
-/** The settings a running worker takes at once. */
-function liveSettings() {
-  return { type: 'settings', fps: settings.fps, quality: settings.quality, still: settings.still };
-}
 
 /** Settings in their ranges, from the command line or the window. */
 function readSettings(given) {
@@ -127,73 +144,114 @@ function readSettings(given) {
 function onViewerMessage(message) {
   if (message.type === 'run') void startRun(message.ids ?? null);
   else if (message.type === 'stop') stopRun();
-  else if (message.type === 'input' || message.type === 'popout')
-    workers.get(message.lane)?.send(JSON.stringify(message));
-  else if (message.type === 'settings') {
+  else if (message.type === 'input') lanes.get(message.lane)?.handle(message);
+  else if (message.type === 'popout') {
+    // Where the person put the lane's window: the next worker's windows in that lane open there too.
+    if (message.back) host.popped.delete(message.lane);
+    else host.popped.set(message.lane, message.bounds);
+    lanes.get(message.lane)?.handle(message);
+  } else if (message.type === 'settings') {
+    const quality = settings.quality;
     Object.assign(settings, readSettings({ ...settings, ...message.settings }));
     tell({ type: 'settings', settings });
-    const live = JSON.stringify(liveSettings());
-    for (const worker of workers.values()) if (worker.readyState === worker.OPEN) worker.send(live);
+    if (settings.quality !== quality) for (const lane of lanes.values()) lane.restart();
   }
 }
 
-/** Runs Playwright with the run window's variables, Playwright's own output going to this terminal. */
-function playwright(args, { capture = false } = {}) {
-  return spawn(process.execPath, [playwrightCli, 'test', '-c', config, ...args], {
-    cwd: here,
+/** The `@playwright/test` command line the suite's config resolves, else the run window's. */
+function suitePlaywright() {
+  for (const from of [config, fileURLToPath(import.meta.url)]) {
+    try {
+      return join(dirname(createRequire(from).resolve('@playwright/test/package.json')), 'cli.js');
+    } catch {
+      // Not installed where the config is: the run window's own Playwright runs it.
+    }
+  }
+  throw new Error('No @playwright/test found');
+}
+
+/**
+ * Runs the suite's Playwright on the run window's copy of its config, Playwright's own output going to this terminal.
+ * The copy goes beside the config, so that its paths resolve as they do for it, and is removed when the command ends.
+ */
+function runPlaywright(args, { env = {}, quiet = false } = {}) {
+  const dir = dirname(config);
+  const wrapper = join(dir, `.run-window-${port}-${randomBytes(3).toString('hex')}.config.mjs`);
+  writeFileSync(
+    wrapper,
+    [
+      `// The run window's copy of ${basename(config)} for one Playwright command, removed when it ends.`,
+      `import loaded from ${JSON.stringify(`./${basename(config)}`)};`,
+      `import { wrapConfig } from ${JSON.stringify(pathToFileURL(join(here, 'run-config.mjs')).href)};`,
+      '',
+      'export default await wrapConfig(loaded);',
+      '',
+    ].join('\n'),
+  );
+  wrappers.add(wrapper);
+  const child = spawn(process.execPath, [playwrightCli, 'test', '-c', wrapper, ...args], {
+    cwd: dir,
     env: {
       ...process.env,
       POC_HOST: `ws://127.0.0.1:${port}`,
       POC_TOKEN: token,
       POC_PORT: String(port),
-      POC_FPS: String(settings.fps),
-      POC_QUALITY: String(settings.quality),
       POC_HEADED: settings.headed ? '1' : '0',
       POC_SCROLLBARS: settings.scrollbars ? '1' : '0',
+      // The HTML report would wait on its own server at the end of the run.
+      PLAYWRIGHT_HTML_OPEN: 'never',
+      ...env,
     },
-    stdio: capture ? ['ignore', 'pipe', 'inherit'] : ['ignore', 'inherit', 'inherit'],
+    stdio: ['ignore', quiet ? 'ignore' : 'inherit', 'inherit'],
   });
+  child.on('close', () => {
+    rmSync(wrapper, { force: true });
+    wrappers.delete(wrapper);
+  });
+  return child;
 }
+const wrappers = new Set();
+process.on('exit', () => wrappers.forEach((wrapper) => rmSync(wrapper, { force: true })));
 
-/** The suite's tests, as `--list` reads them: each with what `--test-list` takes to run it alone. */
+/** The suite's tests, as `--list` reads them: each with the `--test-list` line that runs it alone. */
 async function listTests() {
-  const child = playwright(['--list', '--reporter=json'], { capture: true });
-  let out = '';
-  child.stdout.on('data', (chunk) => (out += chunk));
-  await new Promise((resolve) => child.on('close', resolve));
+  const dir = mkdtempSync(join(tmpdir(), 'run-window-'));
+  const file = join(dir, 'tests.json');
+  const child = runPlaywright(['--list', '--reporter', join(here, 'reporter.mjs')], {
+    env: { POC_LIST_FILE: file },
+    quiet: true,
+  });
+  const code = await new Promise((resolve) => child.on('close', resolve));
   try {
-    const report = JSON.parse(out);
-    const tests = [];
-    const walk = (suite, path) => {
-      for (const spec of suite.specs ?? [])
-        tests.push({ id: spec.id, title: spec.title, file: spec.file, line: spec.line, path: [...path, spec.title] });
-      for (const child of suite.suites ?? []) walk(child, child.title ? [...path, child.title] : path);
-    };
-    for (const file of report.suites ?? []) walk(file, [file.title]);
-    state.tests = tests;
-    state.listError = report.errors?.[0]?.message ?? null;
+    state.tests = JSON.parse(readFileSync(file, 'utf8'));
+    state.listError = null;
   } catch {
-    state.listError = 'Playwright did not list the tests: see the terminal.';
+    state.listError = `Playwright did not list the tests (exit code ${code}): see the terminal.`;
   }
+  rmSync(dir, { recursive: true, force: true });
   tell({ type: 'list', tests: state.tests, listError: state.listError });
 }
 
 async function startRun(ids) {
   if (state.run) return;
-  const args = ['--workers', String(settings.workers), '--reporter', `list,${join(here, 'reporter.mjs')}`];
+  const args = ['--workers', String(settings.workers)];
   let listDir = null;
   if (ids?.length) {
-    const lines = state.tests.filter((test) => ids.includes(test.id)).map((test) => test.path.join(' › '));
+    const lines = state.tests.filter((test) => ids.includes(test.id)).map((test) => test.testList);
     listDir = mkdtempSync(join(tmpdir(), 'run-window-'));
     writeFileSync(join(listDir, 'tests.txt'), `${lines.join('\n')}\n`);
     args.push('--test-list', join(listDir, 'tests.txt'));
   }
-  const child = playwright(args);
+  host.headed = settings.headed;
+  host.laneTests.clear();
   const shown = { startedAt: Date.now(), ids, events: [], settings: { ...settings } };
-  state.run = { child, shown };
+  state.run = { child: null, shown };
+  const child = (state.run.child = runPlaywright(args));
   tell({ type: 'run-start', run: shown });
   child.on('close', (code) => {
     if (listDir) rmSync(listDir, { recursive: true, force: true });
+    for (const lane of lanes.values()) lane.close();
+    lanes.clear();
     state.run = null;
     tell({ type: 'run-end', code, at: Date.now() });
   });
@@ -212,6 +270,9 @@ async function openWindow() {
   try {
     const { chromium } = await import('playwright');
     const profile = mkdtempSync(join(tmpdir(), 'run-window-profile-'));
+    // Chromium offers to translate a page in another language than its own: never in the run window.
+    mkdirSync(join(profile, 'Default'));
+    writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({ translate: { enabled: false } }));
     const context = await chromium.launchPersistentContext(profile, {
       headless: false,
       viewport: null,
@@ -247,7 +308,7 @@ server.on('error', (error) => {
 });
 server.listen(port, '127.0.0.1', async () => {
   console.log(
-    `Run window on ${origin}/  (${settings.headed ? 'headed' : 'headless'}, ${settings.workers} workers, ${settings.fps} fps, quality ${settings.quality}: change them in the window's Settings)`,
+    `Run window on ${origin}/ for ${options.config ? config : 'the sample suite'}  (${settings.headed ? 'headed' : 'headless'}, ${settings.workers} workers, ${settings.fps} fps, quality ${settings.quality}: change them in the window's Settings)`,
   );
   await listTests();
   if (!options['no-window']) window = await openWindow();

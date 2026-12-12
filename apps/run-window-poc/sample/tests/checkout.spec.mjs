@@ -1,4 +1,4 @@
-import { test, expect } from '../../fixtures.mjs';
+import { test, expect } from '@playwright/test';
 
 const people = [
   ['Ada', 'France'],

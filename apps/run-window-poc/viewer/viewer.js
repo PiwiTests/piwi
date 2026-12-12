@@ -35,6 +35,8 @@ $('#stop').addEventListener('click', () => send({ type: 'stop' }));
 function onMessage(message) {
   switch (message.type) {
     case 'hello':
+      $('#suite').textContent = message.suite;
+      $('#suite').title = `Runs ${message.suite}`;
       setSettings(message.settings);
       setTests(message.tests, message.listError);
       if (message.run) {

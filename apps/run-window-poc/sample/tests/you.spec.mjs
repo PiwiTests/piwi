@@ -1,4 +1,4 @@
-import { test, expect } from '../../fixtures.mjs';
+import { test, expect } from '@playwright/test';
 
 // These two wait for a person in the run window, a minute at most.
 test.describe(() => {

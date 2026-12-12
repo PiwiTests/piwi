@@ -1,4 +1,4 @@
-import { test, expect } from '../../fixtures.mjs';
+import { test, expect } from '@playwright/test';
 
 test('adds a mug and a cap', async ({ page }) => {
   await page.goto('app.html');

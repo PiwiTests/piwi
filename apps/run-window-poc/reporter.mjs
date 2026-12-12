@@ -1,11 +1,18 @@
 // The run's side of the run window, in Playwright's runner process: which tests run, each attempt's begin and end, and
-// the call each test is in (its Playwright calls and `test.step`s, not those of fixtures and hooks).
+// the call each test is in (its Playwright calls and `test.step`s, not those of fixtures and hooks). With `--list`, the
+// suite's tests, written to the file POC_LIST_FILE names.
+import { writeFileSync } from 'node:fs';
+import { relative } from 'node:path';
+
+const LIST_FILE = process.env.POC_LIST_FILE;
+
 export default class RunWindowReporter {
   constructor() {
     this.queue = [];
-    this.socket = process.env.POC_HOST
-      ? new WebSocket(`${process.env.POC_HOST}/?role=reporter&token=${process.env.POC_TOKEN ?? ''}`)
-      : null;
+    this.socket =
+      process.env.POC_HOST && !LIST_FILE
+        ? new WebSocket(`${process.env.POC_HOST}/?role=reporter&token=${process.env.POC_TOKEN ?? ''}`)
+        : null;
     this.open = this.socket
       ? new Promise((resolve) => {
           this.socket.addEventListener('open', () => resolve(true), { once: true });
@@ -22,8 +29,9 @@ export default class RunWindowReporter {
     else this.queue.push(text);
   }
 
-  onBegin(_config, suite) {
-    this.send({ type: 'begin-run', ids: suite.allTests().map((test) => test.id) });
+  onBegin(config, suite) {
+    if (LIST_FILE) writeFileSync(LIST_FILE, JSON.stringify(listed(config, suite)));
+    else this.send({ type: 'begin-run', ids: suite.allTests().map((test) => test.id) });
   }
 
   onTestBegin(test, result) {
@@ -69,4 +77,27 @@ export default class RunWindowReporter {
   printsToStdio() {
     return false;
   }
+}
+
+/**
+ * Each test with what the run window shows of it, and the line of a `--test-list` file that runs it alone: its project,
+ * its file from the config's root and its titles.
+ */
+function listed(config, suite) {
+  const projects = new Set(suite.allTests().map((test) => test.parent.project()?.name ?? ''));
+  return suite.allTests().map((test) => {
+    const project = test.parent.project()?.name ?? '';
+    const file = relative(config.rootDir, test.location.file).replaceAll('\\', '/');
+    const titles = [];
+    for (let parent = test.parent; parent?.type === 'describe'; parent = parent.parent)
+      if (parent.title) titles.unshift(parent.title);
+    titles.push(test.title);
+    return {
+      id: test.id,
+      title: test.title,
+      file: projects.size > 1 ? `${file} [${project}]` : file,
+      line: test.location.line,
+      testList: [...(project ? [`[${project}]`] : []), file, ...titles].join(' › '),
+    };
+  });
 }
