@@ -3096,7 +3096,7 @@ dependencies = [
 
 [[package]]
 name = "piwi-desktop"
-version = "0.83.1"
+version = "0.84.0"
 dependencies = [
  "auto-launch",
  "dunce",

@@ -17,8 +17,8 @@
     "coverage:setup": "node scripts/coverage-setup.mjs"
   },
   "devDependencies": {
-    "@piwitests/instrumentation-nitro": "0.83.1",
-    "@piwitests/reporter": "0.83.1",
+    "@piwitests/instrumentation-nitro": "0.84.0",
+    "@piwitests/reporter": "0.84.0",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.1.1",
     "@vitest/coverage-v8": "^4.1.12",
