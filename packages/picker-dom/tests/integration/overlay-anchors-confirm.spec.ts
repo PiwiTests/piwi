@@ -610,9 +610,11 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
     });
   }
 
-  test('the choice list walks none of the page for a shadow root the page adds without a modal dialog', async ({
+  test('the choice list walks none of the page for a shadow root the page adds without a modal dialog, its scan aside', async ({
     page,
   }) => {
+    // The scan for shadow roots attached late runs once a second: the paused clock stays short of it.
+    await page.clock.install({ time: 0 });
     await page.setContent(`<!doctype html><script>
       // Counts the walks of the whole document.
       window.walks = 0;
@@ -622,6 +624,7 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
         return own.call(this, selector);
       };
     </script>`);
+    await page.clock.pauseAt(1000);
     await page.evaluate(showPickerChoices, CHOICES);
     await page.evaluate(() => {
       (window as any).walks = 0;
@@ -633,8 +636,10 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
     });
     // A change the watch sees after them: their records are read by then.
     await page.evaluate(() => document.body.appendChild(document.createElement('p')));
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await page.clock.runFor(50);
     expect(await page.evaluate(() => (window as any).walks)).toBe(0);
+    await page.clock.runFor(1000);
+    expect(await page.evaluate(() => (window as any).walks)).toBe(1);
     expect(await parentOf(page, '#__piwi_picker_choices')).toBe('body');
   });
 
@@ -654,9 +659,9 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
   });
 
   test('the choice list leaves one it went into as it closes, whatever showed it the dialog', async ({ page }) => {
-    // The page keeps the focus events to itself: the list learns of the dialog from another change.
+    // The page keeps the focus events to itself, and nothing else changes: the list finds the dialog by its scan.
     await page.setContent(
-      `<!doctype html>${LATE_COMPONENT}<details id="more"><summary>More</summary></details><x-modal id="m"></x-modal>` +
+      `<!doctype html>${LATE_COMPONENT}<x-modal id="m"></x-modal>` +
         `<script>addEventListener('focusin', (e) => e.stopImmediatePropagation(), true)</script>`,
     );
     await page.evaluate(showPickerChoices, CHOICES);
@@ -664,7 +669,6 @@ test.describe('a modal dialog in a web component’s shadow root', () => {
       (window as any).defineModal();
       (document.getElementById('m') as any).open();
     });
-    await page.evaluate(() => ((document.getElementById('more') as HTMLDetailsElement).open = true));
     await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('m-dialog');
     await toggle(page, 'm', 'close');
     await expect.poll(() => parentOf(page, '#__piwi_picker_choices')).toBe('body');

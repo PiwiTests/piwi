@@ -178,26 +178,22 @@ test.describe('surfaces over a page’s modal dialog', () => {
     await expect.poll(() => shownIn(page)).toBe('html');
   });
 
-  test('the pick results go into a modal dialog of a custom element defined late once an `open` changes', async ({
+  test('the pick results go into a modal dialog of a custom element defined late on a page that keeps its focus events', async ({
     context,
   }) => {
     await openShadowRoots(context);
     await stubChromeI18n(context, 'en');
-    const page = await openPage(
-      context,
-      LATE_MODAL_PAGE.replace('</body>', '<details id="more"><summary>More</summary></details></body>'),
-    );
+    const page = await openPage(context, LATE_MODAL_PAGE);
     await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).showModal());
     await pickInDialog(page);
     await page.evaluate(() => (document.getElementById('d') as HTMLDialogElement).close());
     await expect.poll(() => shownIn(page)).toBe('html');
-    // The page keeps the focus events to itself: the surfaces learn of the dialog from another change.
+    // The page keeps the focus events to itself, and nothing else changes: the surfaces find the dialog by their scan.
     await page.evaluate(() => {
       addEventListener('focusin', (e) => e.stopImmediatePropagation(), true);
       (window as unknown as { defineModal(): void }).defineModal();
       (document.getElementById('m') as unknown as { open(): void }).open();
     });
-    await page.evaluate(() => ((document.getElementById('more') as HTMLDetailsElement).open = true));
     await expect.poll(() => shownIn(page)).toBe('late');
     await page.evaluate(() => (document.getElementById('m') as unknown as { close(): void }).close());
     await expect.poll(() => shownIn(page)).toBe('html');

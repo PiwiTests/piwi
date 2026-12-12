@@ -32,8 +32,10 @@ import {
   laneCalled,
   lanePage,
   laneSawPage,
+  laneStopped,
   laneTestBegan,
   laneTestEnded,
+  laneWentOn,
   subscribeLane,
 } from '../src/internal/capture/lane-feed.js';
 import { jpegCodec } from '../src/internal/capture/live-mask.js';
@@ -494,6 +496,49 @@ describe("the worker's live view connection", () => {
       await waitFor(() => first.length > 2);
       later.resend();
       expect(second.length).toBeGreaterThan(1);
+    } finally {
+      await later?.close();
+      await lane.close();
+      await laneTestEnded();
+      heavy.close();
+    }
+  });
+
+  it('keeps why no image goes as the worker stops on the same page, for the viewers there and one that comes later', async () => {
+    const heavy = fakePage(Buffer.alloc(4096, 1));
+    laneSawPage(heavy.page);
+    laneTestBegan('lane-refused-stop');
+    const sink = (refused: Array<{ why: string | undefined; stop: number | null }>) => ({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 50,
+      fps: 10,
+      maxFrameBytes: 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: () => false,
+      send: () => undefined,
+      refuse: (why: string | undefined, at: { stop: number | null }) => void refused.push({ why, stop: at.stop }),
+    });
+    const first: Array<{ why: string | undefined; stop: number | null }> = [];
+    const lane = subscribeLane(sink(first));
+    let later: ReturnType<typeof subscribeLane> | null = null;
+    try {
+      await waitFor(() => {
+        heavy.paint('x'.repeat(2048));
+        return first.length > 0;
+      });
+      laneStopped(7, heavy.page);
+      expect(first[first.length - 1]).toEqual({ why: undefined, stop: 7 });
+      const second: Array<{ why: string | undefined; stop: number | null }> = [];
+      later = subscribeLane(sink(second));
+      later.resend();
+      expect(second).toEqual([
+        { why: undefined, stop: 7 },
+        { why: undefined, stop: 7 },
+      ]);
+      laneWentOn(7);
+      expect(first[first.length - 1]).toEqual({ why: undefined, stop: null });
     } finally {
       await later?.close();
       await lane.close();

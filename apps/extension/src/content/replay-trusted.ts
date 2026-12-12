@@ -2,6 +2,7 @@ import { actionPoint, boxInTopViewport, type FallbackReason, type InputOp, type 
 import { t } from '../shared/i18n.js';
 import { DomModel } from '@piwitests/locator-engine/aria';
 import { parentOf } from './hover-reveal.js';
+import { deepActiveElement } from './page-modals.js';
 import { OWN_HOST_IDS } from './record-ui.js';
 import { optionFor, WHOLE_VALUE_TYPES } from './replay-actions.js';
 import { quoted, wait } from './replay-core.js';
@@ -332,9 +333,12 @@ export async function trustedPress(
   else await send(ops);
 }
 
-/** The element a key with no element goes to, through the frames of this origin; null in a frame of another. */
+/**
+ * The element a key with no element goes to, through open shadow roots and the frames of this origin; null in a frame
+ * of another.
+ */
 function focusedElement(): Element | null {
-  let focused: Element | null = document.activeElement ?? document.documentElement;
+  let focused: Element | null = deepActiveElement() ?? document.documentElement;
   // By tag: a frame's elements come from its own window, which `instanceof` does not know.
   while (focused && (focused.tagName === 'IFRAME' || focused.tagName === 'FRAME')) {
     let inner: Document | null = null;
@@ -344,7 +348,7 @@ function focusedElement(): Element | null {
       inner = null;
     }
     if (!inner) return null;
-    focused = inner.activeElement ?? inner.documentElement;
+    focused = deepActiveElement(inner) ?? inner.documentElement;
   }
   return focused;
 }

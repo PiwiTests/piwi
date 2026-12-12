@@ -239,11 +239,20 @@ function tellPage(): void {
 
 /**
  * The view goes on showing the same page as the worker stops or goes on: the latest frame it gave, which a still page
- * paints no other after, names where the lane stands now, and goes to every sink again.
+ * paints no other after, or why none goes, which the view does not say again, names where the lane stands now, and
+ * goes to every sink again.
  */
 function restamp(): void {
   const kept = source?.latest;
-  if (!source || !kept || 'refused' in kept || kept.test !== (test?.id ?? null)) return;
+  if (!source || !kept) return;
+  if ('refused' in kept) {
+    if (kept.at.test !== (test?.id ?? null)) return;
+    const restamped = { refused: kept.refused, at: laneAt() };
+    source.latest = restamped;
+    for (const subscriber of subscribers) give(subscriber, restamped);
+    return;
+  }
+  if (kept.test !== (test?.id ?? null)) return;
   const framed: LaneFrame = { ...kept, stop: stop?.id ?? null };
   source.latest = framed;
   for (const subscriber of subscribers) subscriber.pacer.offer(framed);

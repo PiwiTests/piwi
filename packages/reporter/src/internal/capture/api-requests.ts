@@ -222,8 +222,11 @@ export function apiCallEntry(call: ApiCall, baseURL: string | null): Record<stri
 
 /** Start and duration from Playwright's timing (1.62 and later): to the response end from the request start. */
 function responseTiming(response: APIResponse): { startTime: number; duration: number } | null {
-  if (typeof response.timing !== 'function') return null;
-  const timing = response.timing();
+  const timed = response as APIResponse & {
+    timing?: () => { startTime: number; requestStart: number; responseEnd: number };
+  };
+  if (typeof timed.timing !== 'function') return null;
+  const timing = timed.timing();
   if (!(timing.startTime > 0) || !(timing.responseEnd >= 0)) return null;
   return {
     startTime: timing.startTime,
