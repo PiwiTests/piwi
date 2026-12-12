@@ -297,9 +297,10 @@ test('a run that failed with no Runs window open keeps the badge and the Runs ti
     await expect(popup.locator('#runs-hint')).toHaveText('1 test failed');
     await expect(popup.locator('#runs')).toHaveAttribute('data-state', 'failed');
     await popup.close();
-    // The Runs window, brought to the front, shows the run: the badge lets go of it.
+    // The Runs window, brought to the front, shows the run: the badge lets go of it. The runs of the tests before,
+    // which ended in the minute before the extension reached the hub, show beside it.
     const runs = await openRuns(context, extensionId);
-    await expect(runs.locator('.run.ended')).toHaveCount(1);
+    await expect(runs.locator('.run.ended:has(.run-ended.failed)')).toHaveCount(1);
     await runs.evaluate(async () => {
       const { id } = await chrome.windows.getCurrent();
       await chrome.windows.update(id!, { focused: true });
@@ -308,6 +309,48 @@ test('a run that failed with no Runs window open keeps the badge and the Runs ti
     await expect(runs).toHaveTitle('Runs · Piwi Picker');
   } finally {
     await context.close();
+  }
+});
+
+test('a run that failed just before the extension reached the hub keeps the badge red as one that failed unseen', async () => {
+  // An editor of its own, where no run of another test ended.
+  const own = await startEditor();
+  try {
+    const run = await startRun(own, 'pays');
+    const main = runMain(own, run.channel, run.ref, 2);
+    try {
+      await waitFor(() => (own.svc.latest(run.ref)?.workers[0]?.state === 'running' ? true : undefined));
+      main.send({ type: 'run-end', status: 'failed', failure: null, done: 2, failed: 1, flaky: 0, skipped: 0 });
+      await waitFor(() => (own.svc.latest(run.ref)?.progress?.status === 'failed' ? true : undefined));
+    } finally {
+      main.socket.destroy();
+      await own.svc.client.sendNotification('piwi/commandEnded', { ref: run.ref, exitCode: 1 });
+      run.worker.socket.destroy();
+    }
+    await waitFor(() => (own.svc.latest(run.ref)?.ended ? true : undefined));
+    // Paired once the run ended: the hub tells the run as the connection subscribes.
+    const { context, worker, extensionId } = await pairedExtension(own);
+    try {
+      const badge = () =>
+        worker.evaluate(async () => ({
+          text: await chrome.action.getBadgeText({}),
+          color: await chrome.action.getBadgeBackgroundColor({}),
+        }));
+      await expect.poll(async () => (await badge()).text).toBe('1');
+      expect((await badge()).color).toEqual([185, 28, 28, 255]);
+      const runs = await openRuns(context, extensionId);
+      await expect(runs.locator('.run.ended')).toHaveCount(1);
+      await expect(runs.locator('.run-ended')).toHaveText('The run failed.');
+      await runs.evaluate(async () => {
+        const { id } = await chrome.windows.getCurrent();
+        await chrome.windows.update(id!, { focused: true });
+      });
+      await expect.poll(async () => (await badge()).text).toBe('');
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await own.close();
   }
 });
 
@@ -574,7 +617,7 @@ test('a run says how far it is and how it ended, as its own process says', async
       await endRun(run);
     }
     // The run that ended says how, with its first failure, its error as the tip.
-    const ended = runs.locator('.run.ended', { has: runs.locator('.run-progress') });
+    const ended = runs.locator('.run.ended', { has: runs.locator('.run-number') });
     await expect(ended.locator('.run-progress')).toHaveText('3 of 3 tests · 1 failed · 1 flaky');
     await expect(ended.locator('.run-ended')).toHaveText('The run failed. First failure: cart › pays');
     await expect(ended.locator('.first-failure')).toHaveAttribute('title', 'expect(locator).toBeVisible() failed');
@@ -2801,7 +2844,8 @@ test.describe('the desktop app’s runs', () => {
       ]);
       run.begin('pays');
       try {
-        const card = runs.getByRole('region', { name: path.basename(editor.dir) });
+        // The editor's runs that ended in the minute before show beside it.
+        const card = liveRun(runs);
         await expect(card.getByText('Desktop app', { exact: true })).toBeVisible();
         await expect(card.locator('.command')).toHaveText('npx playwright test tests/cart.spec.ts --headed');
         await expect(card.getByText('cart › pays')).toBeVisible();

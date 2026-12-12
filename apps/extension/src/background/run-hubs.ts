@@ -797,7 +797,7 @@ export class RunHubs {
           this.prune(hub.url, connection);
           this.changed();
         },
-        ended: (session) => this.keepEnded(hub.url, session, connection.sessions.get(session.ref)),
+        ended: (session) => this.heardEnded(hub.url, connection, session),
         code: ({ type: _type, warnings = [], ...code }) => {
           for (const listener of this.listeners) listener.code({ hub: hub.url, ...code, warnings });
         },
@@ -810,6 +810,19 @@ export class RunHubs {
       this.deps.timings,
     );
     this.connections.set(hub.url, connection);
+  }
+
+  /**
+   * A run a hub said ended. One the hub sends as the connection subscribes (`recent`) ended before: it takes the
+   * workers it had among the runs of the connection lost before, if it was one of them, and is left out when it was
+   * not and a run of its ref is kept, which this side heard end already.
+   */
+  private heardEnded(hub: string, connection: HubConnection, session: HubSession): void {
+    const before =
+      connection.sessions.get(session.ref) ?? this.away.get(hub)?.sessions.find((run) => run.ref === session.ref);
+    const kept = this.ended.some((run) => run.hub === hub && run.session.ref === session.ref);
+    if (!connection.heardRuns && !before && kept) return;
+    this.keepEnded(hub, session, before);
   }
 
   /**

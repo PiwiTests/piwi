@@ -1418,6 +1418,67 @@ describe('what the hub sends', () => {
   });
 });
 
+describe('the runs that ended just before a connection subscribed', () => {
+  test('are sent after the live runs to a connection that asks, oldest first, none of a ref that runs again', async () => {
+    const progress = {
+      total: 2,
+      done: 2,
+      failed: 1,
+      flaky: 0,
+      skipped: 0,
+      status: 'failed' as const,
+      failure: { title: 'cart › pays', error: null },
+    };
+    let live: RunSession[] = [];
+    const sessions = {
+      current: () => live,
+      intentsOf: () => [],
+      stopIntentsOf: () => [],
+      presenceFor: () => null,
+      presentOn: () => undefined,
+      unwatchAll: () => {},
+    } as unknown as RunSessions;
+    const own = (await ownHub(() => ({ command: null, label: null, project: null }), undefined, undefined, {
+      sessions,
+      recentMs: 400,
+      keepaliveMs: 50,
+    }))!;
+    const ended = (ref: string): RunSession => ({ ref, root: '/work/shop', workers: [], ended: true, progress });
+    own.push(ended('ed-1'));
+    own.push(ended('ed-2'));
+    own.push(ended('ed-3'));
+    live = [{ ref: 'ed-3', root: '/work/shop', workers: [], ended: false }];
+    const subscribe = async (command: Record<string, unknown>) => {
+      const socket = new WebSocket(own.url, { origin: ORIGIN });
+      const heard: HubMessage[] = [];
+      socket.on('message', (data) => void heard.push(readWhole(data)));
+      await new Promise((resolve) => socket.on('open', resolve));
+      socket.send(JSON.stringify({ type: 'hello', token: own.token }));
+      await waitFor(() => heard.find((m) => m.type === 'welcome'));
+      socket.send(JSON.stringify({ type: 'subscribe', id: 1, ...command }));
+      await waitFor(() => heard.find((m) => m.type === 'answer'));
+      // A keepalive comes after whatever the answer brings.
+      await waitFor(() => heard.slice(heard.findIndex((m) => m.type === 'answer')).find((m) => m.type === 'keepalive'));
+      socket.close();
+      return heard.flatMap((m) => (m.type === 'session' ? [[m.session.ref, m.session.ended]] : []));
+    };
+    try {
+      expect(await subscribe({ recent: true })).toEqual([
+        ['ed-3', false],
+        ['ed-1', true],
+        ['ed-2', true],
+      ]);
+      // A connection that does not ask hears the live runs alone.
+      expect(await subscribe({})).toEqual([['ed-3', false]]);
+      // Past the time they are kept, none.
+      await new Promise((resolve) => setTimeout(resolve, 450));
+      expect(await subscribe({ recent: true })).toEqual([['ed-3', false]]);
+    } finally {
+      own.close();
+    }
+  });
+});
+
 /** A live hub as an editor's discovery file names it. */
 function liveHub(port: number, client = 'Visual Studio Code'): LiveHub {
   return {

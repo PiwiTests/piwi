@@ -11,7 +11,8 @@
  * set, checked field by field and answered once, an answer whose sentence a surface may say in its own words with its
  * code (`HubAnswer.code`); nothing it asks evaluates code or reaches an instance, and none names
  * a file: `openTrace` starts the project's own Playwright on the one its worker names, once it passed the checks.
- * A subscribed connection hears every run as the editor does, and counts as a surface that answers stops: while one
+ * A subscribed connection hears every run as the editor does (first those live as it subscribes and, when it asks,
+ * `recent`, those that ended in the last `HUB_RECENT_MS`), and counts as a surface that answers stops: while one
  * is, a stop no pause bar shows waits for it; one that only observes (`observe`: the desktop app's server, reading the
  * runs for its own surfaces) does not, and is refused every command but the reads (`OBSERVER_COMMANDS`). A failure no pause bar shows waits only in a run whose Hold failures is
  * on, which any connection turns over (`hold`); `follow`, a Runs window open, holds nothing. The code actions it starts at a stop (Assert, Assert a region,
@@ -48,6 +49,7 @@ import {
   HUB_HELLO_MS,
   HUB_KEEPALIVE_MS,
   HUB_PATH,
+  HUB_RECENT_MS,
   MAX_HUB_CLIENT,
   MAX_HUB_COMMAND,
   MAX_HUB_FRAME,
@@ -96,6 +98,8 @@ const MAX_VIEW_BUFFERED = 1024 * 1024;
 const MAX_VIEW_PACERS = 32;
 /** How often the hub reads the other live hubs while a WebSocket connection is subscribed. */
 export const PEERS_MS = 5_000;
+/** The runs that ended a `subscribe` with `recent` hears, at most. */
+const MAX_RECENT = 5;
 
 /** What a run session's view lacks for the Runs page: the command, the folder's label and the project. */
 export interface HubRunInfo {
@@ -172,6 +176,8 @@ export interface RunHubOptions {
   keepaliveMs?: number;
   helloMs?: number;
   peersMs?: number;
+  /** How long a run that ended is sent to a `subscribe` with `recent`: `HUB_RECENT_MS` by default. */
+  recentMs?: number;
 }
 
 /** How a peer the host joined hears the hub (`join`), whatever carries the messages. */
@@ -284,6 +290,8 @@ function textOf(data: RawData): string {
 
 export class RunHub {
   private readonly connections = new Set<Connection>();
+  /** The runs that ended, as each was sent last, newest first: `MAX_RECENT` at most, of the last `recentMs`. */
+  private recent: Array<{ session: HubSession; at: number }> = [];
   private readonly keepalive: ReturnType<typeof setInterval>;
   private readonly peerTimer: ReturnType<typeof setInterval> | null;
 
@@ -353,14 +361,28 @@ export class RunHub {
     }
   }
 
-  /** A run changed: every subscribed connection hears it, with what each stop takes from it. */
+  /**
+   * A run changed: every subscribed connection hears it, with what each stop takes from it. A run that ended is kept
+   * for the connections that subscribe with `recent` later.
+   */
   push(session: RunSession): void {
     let view: HubSession | null = null;
+    if (session.ended) {
+      view = this.view(session);
+      const others = this.recentRuns().filter((run) => run.session.ref !== session.ref);
+      this.recent = [{ session: view, at: Date.now() }, ...others].slice(0, MAX_RECENT);
+    }
     for (const connection of this.connections) {
       if (!connection.subscribed) continue;
       view ??= this.view(session);
       this.send(connection, { type: 'session', session: this.forViewer(view, connection) });
     }
+  }
+
+  /** The runs that ended within the last `recentMs`, newest first. */
+  private recentRuns(): Array<{ session: HubSession; at: number }> {
+    const since = Date.now() - (this.options.recentMs ?? HUB_RECENT_MS);
+    return this.recent.filter((run) => run.at >= since);
   }
 
   /**
@@ -659,6 +681,13 @@ export class RunHub {
           reply({ ok: true, message: live.length === 1 ? 'Following 1 run.' : `Following ${live.length} runs.` });
           for (const session of live) {
             this.send(connection, { type: 'session', session: this.forViewer(this.view(session), connection) });
+          }
+          if (command.recent) {
+            // Oldest first, as they ended; none of a ref that runs again now.
+            for (const { session } of this.recentRuns().reverse()) {
+              if (live.some((run) => run.ref === session.ref)) continue;
+              this.send(connection, { type: 'session', session: this.forViewer(session, connection) });
+            }
           }
           if (connection.ws) this.tellPeers([connection]);
           if (this.options.sharesWindow) {

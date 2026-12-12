@@ -439,7 +439,8 @@ describe('a hub’s connection', () => {
     socket.open();
     expect(socket.sent).toEqual([{ type: 'hello', token: HUB.token }]);
     await welcome(socket, [session([RUNNING])]);
-    expect(socket.sent[1]).toEqual({ type: 'subscribe', id: 1 });
+    // With the runs that ended in the last minute, which a connection that came up since never heard live.
+    expect(socket.sent[1]).toEqual({ type: 'subscribe', id: 1, recent: true });
     expect(hubs.connected()).toBe(true);
     expect(hubs.state().runs).toEqual([{ hub: HUB.url, session: session([RUNNING]) }]);
 
@@ -519,6 +520,36 @@ describe('a hub’s connection', () => {
     sockets[0]!.hear({ type: 'session', session: session([RUNNING], { ref: 'c' }) });
     end('c', 'timedout');
     expect(hubs.state().runs.find((run) => run.session.ref === 'c')?.unseen).toBeUndefined();
+  });
+
+  it('keeps a run that failed just before the connection came up unseen, and none it heard end already', async () => {
+    const { hubs, sockets } = setup({ looking: () => false });
+    await hubs.find();
+    const failed = (ref: string) =>
+      session([], {
+        ref,
+        ended: true,
+        progress: { total: 2, done: 2, failed: 1, flaky: 0, skipped: 0, status: 'failed', failure: null },
+      });
+    const runs = () => hubs.state().runs.map((run) => [run.session.ref, run.session.ended, !!run.unseen]);
+    // The hub sends the run that ended before it was subscribed to after the live ones: it counts as one that ended now.
+    await welcome(sockets[0]!, [session([RUNNING], { ref: 'b' }), failed('a')]);
+    expect(runs()).toEqual([
+      ['b', false, false],
+      ['a', true, true],
+    ]);
+    hubs.seen();
+    // Connected again, the hub sends it once more, with a run that ended while the connection was lost.
+    sockets[0]!.hangUp(1006);
+    await vi.advanceTimersByTimeAsync(1000);
+    await until(() => sockets.length === 2);
+    await welcome(sockets[1]!, [failed('a'), failed('b')]);
+    // The one seen stays seen, and is shown once; the one lost with the connection keeps the test it ran last.
+    expect(runs()).toEqual([
+      ['b', true, true],
+      ['a', true, false],
+    ]);
+    expect(hubs.state().runs[0]!.session.workers).toEqual([RUNNING]);
   });
 
   it('keeps a run unseen past the ten minutes and the newer runs that end, then ten minutes once seen', async () => {

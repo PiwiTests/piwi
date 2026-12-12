@@ -44,6 +44,8 @@ export const HUB_PATH = '/piwi/hub';
 export const HUB_KEEPALIVE_MS = 20_000;
 /** How long the hub waits for `hello`. */
 export const HUB_HELLO_MS = 5_000;
+/** How long after a run ended a `subscribe` with `recent` still hears it. */
+export const HUB_RECENT_MS = 60_000;
 /** The longest frame the hub reads, in bytes: a longer one closes the connection (1009). */
 export const MAX_HUB_FRAME = 64 * 1024;
 /** The commands a connection may have waiting for their answer at once: one more is refused. */
@@ -443,9 +445,11 @@ export type HubCommand =
   /**
    * Hear every run of the editor: one `session` for each live now, after the answer, then each change. With `observe`,
    * as the desktop app's server reads an editor's runs for its own surfaces, it answers no stop: a stop no pause bar
-   * shows does not wait for it.
+   * shows does not wait for it. With `recent`, the runs that ended in the last `HUB_RECENT_MS` follow the live ones,
+   * each as its last `session` (`ended`), none of a ref that runs now: a connection that came up just after a run
+   * ended hears how it ended. A hub that predates `recent` sends the live runs alone.
    */
-  | { type: 'subscribe'; id: number; observe?: true }
+  | { type: 'subscribe'; id: number; observe?: true; recent?: true }
   /**
    * Whether a person watches the runs through this connection now (`on`): a Runs window is open, which each run names
    * in its `presence` (a hub with the `presence` feature). It holds no failure: a hub with the `hold` feature holds
@@ -898,8 +902,14 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
   const { id } = value;
   const invalid = (message: string): ParsedHubCommand => ({ type: 'invalid', id, message });
   if (typeof value.type !== 'string' || !value.type) return invalid('A command needs a type.');
-  if (value.type === 'subscribe')
-    return value.observe === true ? { type: 'subscribe', id, observe: true } : { type: 'subscribe', id };
+  if (value.type === 'subscribe') {
+    return {
+      type: 'subscribe',
+      id,
+      ...(value.observe === true ? { observe: true as const } : {}),
+      ...(value.recent === true ? { recent: true as const } : {}),
+    };
+  }
   if (value.type === 'follow') {
     return typeof value.on === 'boolean' ? { type: 'follow', id, on: value.on } : invalid('on must be true or false.');
   }
