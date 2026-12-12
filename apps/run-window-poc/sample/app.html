@@ -72,6 +72,13 @@
         grid-template-columns: 1fr 1fr 1fr;
         gap: 20px;
       }
+      #reviews {
+        grid-column: 1 / -1;
+      }
+      #reviews article {
+        padding: 10px 0;
+        border-top: 1px solid #e3e6ef;
+      }
       .card {
         background: white;
         border-radius: 10px;
@@ -118,7 +125,7 @@
       }
     </style>
   </head>
-  <body class="loading">
+  <body class="loading" id="top">
     <header>
       <div class="spinner"></div>
       <strong>Sample shop</strong>
@@ -157,6 +164,35 @@
       <section class="card">
         <h2>Activity</h2>
         <div class="bar"></div>
+      </section>
+      <section class="card" id="reviews">
+        <h2>Reviews</h2>
+        <p title="Each review comes from a buyer of the item">Six reviews, newest first.</p>
+        <article>
+          <strong>Ada</strong> · ★★★★★
+          <p>The mug keeps coffee warm through a long review of failing tests.</p>
+        </article>
+        <article>
+          <strong>Grace</strong> · ★★★★☆
+          <p>The cap fits. The shipping took a day longer than the page said.</p>
+        </article>
+        <article>
+          <strong>Linus</strong> · ★★★☆☆
+          <p>A good shirt, though the size chart runs small.</p>
+        </article>
+        <article>
+          <strong>Margaret</strong> · ★★★★★
+          <p>Bought three mugs: one for each flaky test we fixed this week.</p>
+        </article>
+        <article>
+          <strong>Katherine</strong> · ★★★★☆
+          <p>Solid. The checkout remembered my country.</p>
+        </article>
+        <article>
+          <strong>Barbara</strong> · ★★★★★
+          <p>The discount code worked the second time I tried it.</p>
+        </article>
+        <p><a href="#top" title="Scrolls back to the products">Back to the top</a></p>
       </section>
     </main>
     <script>

@@ -321,7 +321,7 @@ header {
 .seg.interrupted {
   background: var(--red);
 }
-.tile .list {
+.tile .popup {
   position: absolute;
   z-index: 2;
   overflow-y: auto;
@@ -334,24 +334,44 @@ header {
   font-family: system-ui, sans-serif;
   color-scheme: light;
 }
-.tile .list [role='option'] {
+.tile .popup [data-index] {
   padding: 0.15em 0.6em;
   white-space: nowrap;
   cursor: default;
 }
-.tile .list [aria-selected='true'] {
+.tile .popup.menu [data-index] {
+  padding: 0.3em 1.6em 0.3em 1em;
+}
+.tile .popup .on {
   background: #1a66d9;
   color: #fff;
 }
-.tile .list [aria-disabled='true'] {
+.tile .popup [aria-disabled='true'] {
   color: #9aa0ad;
 }
-.tile .list .group {
+.tile .popup hr {
+  margin: 3px 0;
+  border: 0;
+  border-top: 1px solid #d5d8de;
+}
+.tile .popup .group {
   padding: 0.2em 0.6em 0.1em;
   font-weight: 600;
 }
-.tile .list .group ~ [role='option'] {
+.tile .popup .group ~ [role='option'] {
   padding-left: 1.2em;
+}
+.tile .tip {
+  position: absolute;
+  z-index: 3;
+  max-width: 60%;
+  padding: 2px 6px;
+  background: #fff;
+  color: #111;
+  border: 1px solid #8a8f9c;
+  box-shadow: 0 2px 6px #0006;
+  font-size: 12px;
+  pointer-events: none;
 }
 button.chip {
   background: none;

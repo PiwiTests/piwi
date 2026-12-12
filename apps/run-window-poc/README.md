@@ -24,9 +24,10 @@ node apps/run-window-poc/start.mjs
 A window opens with the sample suite listed. Click **Run all**. Closing the window, or Ctrl+C in the terminal, stops
 everything.
 
-**⚙ Settings** in the window's header changes, from the next run, the number of workers and whether their browsers
-are headed (real windows, placed off the screen, which **Pop out** brings back), and at once, on every tile, the frames
-a second, the image quality and the lossless frame of a still page. The command line gives the values it starts with:
+**⚙ Settings** in the window's header changes, from the next run, the number of workers, whether their browsers
+are headed (real windows, placed off the screen, which **Pop out** brings back) and whether headless browsers show
+their scrollbars, and at once, on every tile, the frames a second, the image quality and the lossless frame of a still
+page. The command line gives the values it starts with:
 
 | Option          | Default | What it does                                                     |
 | --------------- | ------- | ---------------------------------------------------------------- |
@@ -55,6 +56,9 @@ While it runs:
   - Drag, double-click or Ctrl+A select text; Ctrl+C (Cmd+C) copies the page's selection to your clipboard, and
     Ctrl+V (Cmd+V) types yours into the page.
   - A `<select>` opens its list in the tile: pick with the mouse, or the arrow keys, letters and Enter.
+  - A right-click (or the context menu key) opens the browser's menu in the tile: Back, Forward, Reload, Copy,
+    Paste, Select all, and Copy link address over a link. A page that shows a menu of its own keeps it.
+  - The wheel scrolls the page, and a `title` shows as a tooltip after a moment still.
 - **Pop out** (headed browsers only) moves the worker's real window next to the run window; **Send back** puts it off the
   screen again. Every test that worker runs next opens there too.
 - Each tile's footer shows the frames a second it receives and their size.
@@ -73,8 +77,12 @@ While it runs:
 - A `<select>` list is drawn by the browser outside the page, where no frame shows it: a press on a `<select>` (or
   Space, Alt+Down, F4 on a focused one) opens the window's own list instead, from the options the worker reads, and
   your choice sets the option and fires `input` and `change`, as Playwright's `selectOption` does.
-- The page's cursor is not in the frames either: after each move the worker reads the CSS `cursor` at the point
-  (for `auto`, a text cursor over text and text fields).
+- The browser's context menu is drawn outside the page too: on a right-click the worker watches the page's
+  `contextmenu` event, and when no listener prevented it (no menu of the page's own), the window draws the menu.
+- The page's cursor and tooltip are not in the frames either: after each move the worker reads the CSS `cursor` at
+  the point (for `auto`, a text cursor over text and text fields) and the closest `title`.
+- Headless Chromium hides scrollbars (Playwright passes `--hide-scrollbars`): the Scrollbars setting leaves that
+  option out of the launch, so they show, taking their width from the page as in a headed browser.
 
 ## Limits
 
@@ -82,6 +90,7 @@ While it runs:
 - **Other native popups are not in the stream**: date, time and color pickers and `<datalist>` suggestions are
   drawn outside the page. Keys still reach them, and in headed mode Pop out shows them. A `<select>` inside an
   `<iframe>` opens the browser's list, not the window's.
+- **Dialogs** (`alert`, `confirm`, `prompt`) are not shown: Playwright dismisses them unless the test handles them.
 - **Input races the test**: a click while a test acts on the page can change what the test sees. Control is meant for
   a test that waits: a `page.pause()`, a breakpoint, a test that waits for a person.
 - **Headed windows off the screen** are tested only under Xvfb. Windows, macOS and some Linux window managers may pull

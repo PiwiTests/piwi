@@ -94,6 +94,7 @@ export const test = base.extend({
       let stillTimer = null;
       let ended = false;
       const sendStill = async () => {
+        if (!runWindow.settings.still) return;
         const at = moving;
         const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }).catch(() => null);
         if (shot && !ended && at === moving) sendFrame(Buffer.from(shot.data, 'base64'), last.w, last.h, 'image/png');
@@ -159,15 +160,16 @@ export const test = base.extend({
 /**
  * The run window's input on one test's page, played in order, in CSS pixels of its viewport. A press or a key that
  * would open a `<select>` list opens the run window's own list instead: Chromium draws that list outside the page, so
- * no screencast shows it. Copy reads the page's selected text for the person's clipboard; paste types theirs. After a
- * move or a release with no button held, the run window gets the cursor the page shows at the point.
+ * no screencast shows it, and so does a right-click (or the context menu key) the page does not take for a menu of its
+ * own: the run window draws the browser's menu. Copy reads the page's selected text for the person's clipboard; paste
+ * types theirs. After a move or a release with no button held, the run window gets the page's cursor and tooltip there.
  */
 function controller(cdp, reply) {
   let queue = Promise.resolve();
   let list = null;
   let heldUp = false;
   let heldKey = null;
-  let cursor = null;
+  let pointer = { cursor: null, title: null };
 
   async function openList(expression) {
     const { result } = await cdp.send('Runtime.evaluate', { expression });
@@ -183,12 +185,29 @@ function controller(cdp, reply) {
     return true;
   }
 
+  /**
+   * Watches for the page's next `contextmenu` event: when the page lets it through (no menu of its own), the run window
+   * draws the browser's menu where it was asked for. The listener is in place once this returns; the event, later.
+   */
+  async function watchMenu() {
+    const { result } = await cdp.send('Runtime.evaluate', { expression: `(${nextContextMenu})()` });
+    if (!result.objectId) return;
+    const watched = cdp.send('Runtime.awaitPromise', { promiseObjectId: result.objectId, returnByValue: true });
+    Promise.all([watched, cdp.send('Page.getNavigationHistory')])
+      .then(([{ result: menu }, { currentIndex, entries }]) => {
+        if (!menu.value || menu.value.prevented) return;
+        reply({ type: 'menu-open', ...menu.value, back: currentIndex > 0, forward: currentIndex < entries.length - 1 });
+      })
+      .catch(() => {});
+  }
+
   async function play(event) {
     const modifiers = event.modifiers ?? 0;
     if (event.kind === 'mouse') {
       if (event.action === 'down' && event.button === 'left' && !modifiers) {
         if (await openList(`(${selectAt})(${Number(event.x)}, ${Number(event.y)})`)) return void (heldUp = true);
       }
+      if (event.action === 'down' && event.button === 'right') await watchMenu();
       if (event.action === 'up' && heldUp) return void (heldUp = false);
       await cdp.send('Input.dispatchMouseEvent', {
         type: MOUSE_ACTIONS[event.action],
@@ -201,10 +220,12 @@ function controller(cdp, reply) {
       });
       if (event.action !== 'down' && !event.buttons) {
         const { result } = await cdp.send('Runtime.evaluate', {
-          expression: `(${cursorAt})(${Number(event.x)}, ${Number(event.y)})`,
+          expression: `(${pointerAt})(${Number(event.x)}, ${Number(event.y)})`,
           returnByValue: true,
         });
-        if (result.value && result.value !== cursor) reply({ type: 'cursor', cursor: (cursor = result.value) });
+        const next = result.value;
+        if (next && (next.cursor !== pointer.cursor || next.title !== pointer.title))
+          reply({ type: 'pointer', ...(pointer = next) });
       }
     } else if (event.kind === 'wheel') {
       await cdp.send('Input.dispatchMouseEvent', {
@@ -219,6 +240,8 @@ function controller(cdp, reply) {
       if (event.action === 'down' && opensList(event) && (await openList(`(${focusedSelect})()`)))
         return void (heldKey = event.code);
       if (event.action === 'up' && heldKey === event.code) return void (heldKey = null);
+      if (event.action === 'down' && (event.key === 'ContextMenu' || (event.key === 'F10' && modifiers === 8)))
+        await watchMenu();
       await key(event);
     } else if (event.kind === 'pick' && list) {
       await cdp.send('Runtime.callFunctionOn', {
@@ -234,6 +257,15 @@ function controller(cdp, reply) {
       if (result.value) reply({ type: 'clipboard', text: result.value });
     } else if (event.kind === 'paste') {
       await cdp.send('Input.insertText', { text: String(event.text) });
+    } else if (event.kind === 'menu') {
+      if (event.action === 'reload') await cdp.send('Page.reload');
+      else if (event.action === 'selectAll')
+        await cdp.send('Runtime.evaluate', { expression: "document.execCommand('selectAll')" });
+      else if (event.action === 'back' || event.action === 'forward') {
+        const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
+        const entry = entries[currentIndex + (event.action === 'back' ? -1 : 1)];
+        if (entry) await cdp.send('Page.navigateToHistoryEntry', { entryId: entry.id });
+      }
     }
   }
 
@@ -322,29 +354,68 @@ function chooseOption(index) {
   this.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** The cursor the page shows at a point: its CSS `cursor`, and for `auto`, a text cursor over text or a text field. */
-function cursorAt(x, y) {
+/**
+ * The cursor and the tooltip the page shows at a point: the CSS `cursor` (for `auto`, a text cursor over text or a
+ * text field) and the `title` of the element or its closest ancestor that has one, through open shadow roots.
+ */
+function pointerAt(x, y) {
   let element = document.elementFromPoint(x, y);
   while (element?.shadowRoot) {
     const inner = element.shadowRoot.elementFromPoint(x, y);
     if (!inner || inner === element) break;
     element = inner;
   }
-  if (!element) return 'default';
+  if (!element) return { cursor: 'default', title: '' };
+  let titled = element;
+  while (titled && !titled.title) titled = titled.parentElement ?? titled.getRootNode().host;
+  const title = titled?.title ?? '';
   const style = getComputedStyle(element);
-  if (style.cursor !== 'auto') return style.cursor;
-  if (element.isContentEditable || element instanceof HTMLTextAreaElement) return 'text';
+  if (style.cursor !== 'auto') return { cursor: style.cursor, title };
+  if (element.isContentEditable || element instanceof HTMLTextAreaElement) return { cursor: 'text', title };
   if (element instanceof HTMLInputElement) {
-    return ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(element.type) ? 'text' : 'default';
+    const typed = ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(element.type);
+    return { cursor: typed ? 'text' : 'default', title };
   }
-  if (style.userSelect === 'none') return 'default';
+  if (style.userSelect === 'none') return { cursor: 'default', title };
   // Over the glyphs of a text node, not only near one: the caret's range finds the closest text even off it.
   const caret = document.caretRangeFromPoint(x, y);
-  if (caret?.startContainer.nodeType !== Node.TEXT_NODE || !caret.startContainer.textContent.trim()) return 'default';
+  const node = caret?.startContainer;
+  if (node?.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) return { cursor: 'default', title };
   const text = document.createRange();
-  text.selectNodeContents(caret.startContainer);
+  text.selectNodeContents(node);
   const over = [...text.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
-  return over ? 'text' : 'default';
+  return { cursor: over ? 'text' : 'default', title };
+}
+
+/**
+ * The page's next `contextmenu` event, once its own listeners have run: whether one prevented it (a menu of the page's
+ * own), and what the browser's menu offers there. Null if none comes within 10 seconds.
+ */
+function nextContextMenu() {
+  return new Promise((resolve) => {
+    const done = (value) => {
+      removeEventListener('contextmenu', listen, true);
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => done(null), 10_000);
+    function listen(event) {
+      const target = event.composedPath()[0];
+      const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : null;
+      const fieldSelection = typeof field?.selectionStart === 'number' && field.selectionStart !== field.selectionEnd;
+      setTimeout(() =>
+        done({
+          prevented: event.defaultPrevented,
+          x: event.clientX,
+          y: event.clientY,
+          link: target.closest?.('a[href]')?.href ?? '',
+          selection: fieldSelection || (getSelection()?.toString() ?? '') !== '',
+          editable: !!target.isContentEditable || (!!field && !field.readOnly && !field.disabled),
+        }),
+      );
+    }
+    addEventListener('contextmenu', listen, true);
+  });
 }
 
 /** The page's selected text: in the focused field if it has a selection (never a password), else the document's. */

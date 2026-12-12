@@ -36,6 +36,7 @@ const settings = readSettings({
   fps: options.fps,
   quality: options.quality,
   still: true,
+  scrollbars: true,
 });
 const origin = `http://127.0.0.1:${port}`;
 // Workers and the reporter name it; a page of another origin cannot read it, nor open the viewer's socket.
@@ -119,6 +120,7 @@ function readSettings(given) {
     fps: whole(given.fps, 1, 30),
     quality: whole(given.quality, 10, 100),
     still: given.still !== false,
+    scrollbars: given.scrollbars !== false,
   };
 }
 
@@ -147,6 +149,7 @@ function playwright(args, { capture = false } = {}) {
       POC_FPS: String(settings.fps),
       POC_QUALITY: String(settings.quality),
       POC_HEADED: settings.headed ? '1' : '0',
+      POC_SCROLLBARS: settings.scrollbars ? '1' : '0',
     },
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : ['ignore', 'inherit', 'inherit'],
   });
