@@ -1,6 +1,7 @@
 // A Playwright config as the run window runs it, changed in each process that loads it: in a worker, its Chromium
 // serves DevTools on a free port the run window is told, so the run window can show and drive its pages. The tests,
 // their fixtures and the rest of the config stay as they are.
+import http from 'node:http';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 
@@ -66,8 +67,27 @@ async function register(lane) {
       server.close(() => resolve(port));
     });
   });
-  await fetch(`${HOST.replace(/^ws/, 'http')}/lane?token=${TOKEN}&lane=${lane}&port=${port}`, {
-    method: 'POST',
-  }).catch(() => {});
+  await post(`/lane?lane=${lane}&port=${port}`);
+  // The worker's own CPU, now and each second, for the run window to show beside its browser's.
+  const report = () => {
+    const { user, system } = process.cpuUsage();
+    void post(`/usage?lane=${lane}&pid=${process.pid}&cpu=${user + system}`);
+  };
+  report();
+  setInterval(report, 1000).unref();
   return port;
+}
+
+/** A POST to the run window, with no connection kept open after it: the worker exits when its work is done. */
+function post(path) {
+  return new Promise((resolve) => {
+    const request = http.request(`${HOST.replace(/^ws/, 'http')}${path}&token=${TOKEN}`, {
+      method: 'POST',
+      agent: false,
+    });
+    request.on('response', (response) => response.resume().on('end', resolve));
+    request.on('error', resolve);
+    request.setTimeout(2000, () => request.destroy());
+    request.end();
+  });
 }

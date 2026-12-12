@@ -79,7 +79,10 @@ While it runs:
 - **Pop out** (headed browsers only) moves the worker's real window next to the run window; **Send back** puts it off the
   screen again. Every test that worker runs next opens there too.
 - A test that opens a popup or a second page shows its newest page; when that page closes, the one before it.
-- Each tile's footer shows the frames a second it receives and their size.
+- Each tile's footer shows the frames a second it receives and their size, and what the worker costs the machine:
+  CPU in percent of one core and memory, its Node process and its browser's together. Its tooltip splits them into
+  the worker, the browser process, the pages, the GPU process and Chromium's other services; the header adds up every
+  worker.
 
 ## How it works
 
@@ -100,6 +103,10 @@ Protocol.
   shows. It plays the window's input on the page (`Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`) and moves a
   headed window (`Browser.setWindowBounds`). None of it shows among the test's steps or in its trace.
 - `reporter.mjs` sends the run's events (test begin, step, end) to the window, and writes the list for `--list`.
+- `usage.mjs` measures each worker once a second: the browser lists its processes with their CPU time
+  (`SystemInfo.getProcessInfo`), the worker posts its own (`process.cpuUsage()`), and the system gives each process's
+  memory: PSS on Linux (`/proc/<pid>/smaps_rollup`), resident memory elsewhere (`ps`, `tasklist`). On Linux it adds
+  the browser's zygotes, which Chromium leaves out of its list.
 - The window draws each frame on a canvas and the attempts on the timeline.
 - A `<select>` list is drawn by the browser outside the page, where no frame shows it: a press on a `<select>` (or
   Space, Alt+Down, F4 on a focused one) opens the window's own list instead, from the options read in the page, and
@@ -130,6 +137,9 @@ Protocol.
   a window back onto the screen, and a new window may take focus.
 - **A DevTools port per worker**: while a run lasts, each worker's Chromium serves DevTools on a free port of
   127.0.0.1, as `--remote-debugging-port` always does. Any program on your machine can connect to it in that time.
+- **What a worker costs is its Node process and its browser's**: the worker's other processes (the `ffmpeg` that
+  records videos, a server or a second browser a test starts) are not counted, nor are Playwright's runner and the run
+  window. Memory outside Linux is resident memory, which counts what several processes share once for each of them.
 - **The config copy**: Playwright reads a config from a file, so `--config` writes one beside yours for the length of
   each command. A run the window cannot end (killed with SIGKILL) leaves it there.
 

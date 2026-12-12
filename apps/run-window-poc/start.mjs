@@ -18,6 +18,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { watchLane } from './lanes.mjs';
+import { laneUsage, memoryOf, MEMORY_MEASURE } from './usage.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { values: options } = parseArgs({
@@ -57,6 +58,8 @@ const FILES = {
 
 const viewers = new Set();
 const lanes = new Map();
+/** Each lane's usage of the machine (see usage.mjs). */
+const usage = new Map();
 const state = { tests: [], listError: null, run: null };
 /** The run window's side of the lanes (see lanes.mjs). */
 const host = {
@@ -85,6 +88,15 @@ const server = http.createServer((req, res) => {
       return void res.writeHead(403).end();
     lanes.get(lane)?.close();
     if (state.run) lanes.set(lane, watchLane(lane, port, host));
+    if (state.run) usage.set(lane, laneUsage());
+    return void res.writeHead(204).end();
+  }
+  // A worker's own CPU, in microseconds: its browser's comes from the browser.
+  if (req.method === 'POST' && url.pathname === '/usage') {
+    if (url.searchParams.get('token') !== token) return void res.writeHead(403).end();
+    const lane = Number(url.searchParams.get('lane'));
+    const pid = Number(url.searchParams.get('pid'));
+    usage.get(lane)?.report(pid, Number(url.searchParams.get('cpu')), Date.now());
     return void res.writeHead(204).end();
   }
   const file = FILES[url.pathname];
@@ -107,6 +119,7 @@ sockets.on('connection', (socket, req) => {
       JSON.stringify({
         type: 'hello',
         suite: options.config ? basename(config) : 'sample suite',
+        memoryMeasure: MEMORY_MEASURE,
         settings,
         tests: state.tests,
         listError: state.listError,
@@ -127,6 +140,35 @@ sockets.on('connection', (socket, req) => {
     });
   }
 });
+
+/**
+ * Each second of a run, every lane's CPU and memory to the viewers: its browser's processes as the browser lists them,
+ * its worker's process as the worker reports it, and the memory of each from the system in one go.
+ */
+async function sampleUsage() {
+  const sampled = [...usage.entries()];
+  const processes = await Promise.all(
+    sampled.map(async ([lane, laneUsage]) => laneUsage.processes(await lanes.get(lane)?.processes())),
+  );
+  const pids = sampled.flatMap(([, lane], index) => [
+    ...(lane.pid ? [lane.pid] : []),
+    ...(processes[index] ?? []).map((process) => process.id),
+  ]);
+  const memory = await memoryOf(pids);
+  const at = Date.now();
+  sampled.forEach(([lane, laneUsage], index) => {
+    if (usage.get(lane) === laneUsage)
+      tell({ type: 'usage', lane, usage: laneUsage.sample(processes[index], memory, at) });
+  });
+}
+let sampling = false;
+setInterval(() => {
+  if (sampling || !usage.size) return;
+  sampling = true;
+  void sampleUsage()
+    .catch((error) => console.error('Measuring the workers failed:', error))
+    .finally(() => (sampling = false));
+}, 1000).unref();
 
 /** Settings in their ranges, from the command line or the window. */
 function readSettings(given) {
@@ -252,6 +294,7 @@ async function startRun(ids) {
     if (listDir) rmSync(listDir, { recursive: true, force: true });
     for (const lane of lanes.values()) lane.close();
     lanes.clear();
+    usage.clear();
     state.run = null;
     tell({ type: 'run-end', code, at: Date.now() });
   });

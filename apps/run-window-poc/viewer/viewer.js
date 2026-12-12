@@ -22,6 +22,8 @@ let attempts = [];
 let run = null;
 /** The worker shown big, the others as thumbnails beside it; null shows every worker the same size. */
 let focused = null;
+/** How the server's system measures memory, for the usage tooltips. */
+let memoryMeasure = '';
 
 const socket = new WebSocket(`ws://${location.host}/?role=viewer`);
 socket.binaryType = 'arraybuffer';
@@ -37,6 +39,7 @@ $('#stop').addEventListener('click', () => send({ type: 'stop' }));
 function onMessage(message) {
   switch (message.type) {
     case 'hello':
+      memoryMeasure = message.memoryMeasure;
       $('#suite').textContent = message.suite;
       $('#suite').title = `Runs ${message.suite}`;
       setSettings(message.settings);
@@ -96,6 +99,13 @@ function onMessage(message) {
     case 'clipboard':
       navigator.clipboard.writeText(message.text).catch((error) => console.warn('Could not copy:', error.message));
       break;
+    case 'usage': {
+      const tile = lanes.get(message.lane);
+      if (!tile) break;
+      tile.usage = message.usage;
+      showUsage(tile);
+      break;
+    }
     case 'stream-end':
       if (lanes.get(message.lane)) closePopup(lanes.get(message.lane));
       break;
@@ -160,6 +170,7 @@ function startRun(shown) {
   for (const tile of lanes.values()) tile.el.remove();
   lanes.clear();
   layout();
+  renderUsage();
   $('#grid').innerHTML = '<p class="muted empty">Starting the workers…</p>';
   $('#run-all').disabled = true;
   $('#stop').disabled = false;
@@ -176,6 +187,8 @@ function endRun(at) {
   for (const tile of lanes.values()) {
     setIdle(tile);
     setControl(tile, false);
+    tile.usage = null;
+    showUsage(tile);
   }
   $('#run-all').disabled = false;
   $('#stop').disabled = true;
@@ -276,7 +289,7 @@ function tileOf(lane) {
     <button class="pop"></button><button class="big"></button></div>
     <div class="step"> </div>
     <div class="screen"><canvas tabindex="0"></canvas><span class="tip" hidden></span><span class="note" hidden>Your input reaches the page while the test runs · Shift+Esc to stop</span></div>
-    <div class="foot">Waiting for frames…</div>`;
+    <div class="foot"><span class="stream">Waiting for frames…</span><span class="use"></span></div>`;
   const after = [...lanes.values()].filter((t) => t.lane < lane).sort((a, b) => b.lane - a.lane)[0];
   if (after) after.el.after(el);
   else $('#grid').prepend(el);
@@ -695,11 +708,43 @@ setInterval(() => {
     tile.frames = tile.frames.filter(([at]) => now - at < 2000);
     const kilobytes = tile.frames.reduce((sum, [, bytes]) => sum + bytes, 0) / 2 / 1024;
     const size = tile.header ? ` · page ${tile.header.w} × ${tile.header.h}` : '';
-    $('.foot', tile.el).textContent =
+    $('.foot .stream', tile.el).textContent =
       `${(tile.frames.length / 2).toFixed(1)} fps · ${kilobytes.toFixed(0)} KB/s${size}`;
   }
   if (run && !run.endedAt) renderTimeline();
 }, 250);
+
+const percent = (cpu) => `${Math.round(cpu)}%`;
+const bytes = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : `${Math.round(n / 1024 ** 2)} MB`);
+
+/** A worker's CPU and memory in its tile, each part of it in the tooltip. */
+function showUsage(tile) {
+  const use = $('.use', tile.el);
+  const usage = tile.usage;
+  use.textContent = usage ? `CPU ${percent(usage.cpu)} · ${bytes(usage.memory)}` : '';
+  use.title = usage
+    ? [
+        ...usage.parts.map(
+          (part) =>
+            `${part.name}${part.count > 1 ? ` (${part.count} processes)` : ''}: CPU ${percent(part.cpu)} · ${bytes(part.memory)}`,
+        ),
+        '',
+        'CPU in percent of one core, over the last second.',
+        memoryMeasure,
+      ].join('\n')
+    : '';
+  renderUsage();
+}
+
+/** Every worker's CPU and memory together, in the header. */
+function renderUsage() {
+  const shown = [...lanes.values()].map((tile) => tile.usage).filter(Boolean);
+  const cpu = shown.reduce((sum, usage) => sum + usage.cpu, 0);
+  const memory = shown.reduce((sum, usage) => sum + usage.memory, 0);
+  $('#usage').textContent = shown.length ? `Workers: CPU ${percent(cpu)} · ${bytes(memory)}` : '';
+  const workers = shown.length === 1 ? '1 worker' : `${shown.length} workers`;
+  $('#usage').title = shown.length ? `${workers}. CPU in percent of one core. ${memoryMeasure}` : '';
+}
 
 function renderTimeline() {
   if (!run) return;

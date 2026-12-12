@@ -83,6 +83,11 @@ export function watchLane(lane, port, host) {
   })();
 
   return {
+    /** The browser's processes, each with its id, its type and the CPU seconds it has used; null without a browser. */
+    async processes() {
+      const info = await browser?.send('SystemInfo.getProcessInfo').catch(() => null);
+      return info?.processInfo ?? null;
+    },
     handle(message) {
       if (message.type === 'input') shown?.input.push(message.event);
       else if (message.type === 'popout' && host.headed && shown)

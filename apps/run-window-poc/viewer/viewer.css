@@ -150,6 +150,8 @@ header {
   padding: 12px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+  /* Each row as tall as its tiles: more rows than fit scroll the grid. */
+  grid-auto-rows: max-content;
   gap: 12px;
   align-content: start;
   overflow: auto;
@@ -185,8 +187,11 @@ header {
 .tile.thumb .retry,
 .tile.thumb .step,
 .tile.thumb .note,
-.tile.thumb .foot {
+.tile.thumb .foot .stream {
   display: none;
+}
+.tile.thumb .foot {
+  padding: 2px 8px 4px;
 }
 .tile.thumb .bar {
   padding: 4px 8px;
@@ -280,10 +285,21 @@ header {
   opacity: 0.35;
 }
 .tile .foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
   padding: 4px 10px;
   color: var(--muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+.tile .foot .use {
+  white-space: nowrap;
+  cursor: help;
+}
+#usage {
+  font-variant-numeric: tabular-nums;
+  cursor: help;
 }
 
 #time {
