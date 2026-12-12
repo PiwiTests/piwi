@@ -109,6 +109,7 @@ import {
   type SetupInfo,
 } from '../internal/support/setup-file.js';
 import {
+  keepPrivateFileLive,
   privateTempDir,
   readPrivateFile,
   sweepStalePrivateFiles,
@@ -409,6 +410,8 @@ export class PiwiDashboardReporter {
   private resourcesFile: string | null = null;
   /** The file of each test's retry rules the workers read (`writeTestRetries`), while the run lasts. */
   private testRetriesFile: string | null = null;
+  /** Marks `testRetriesFile` in use each hour, so another run's sweep leaves it however long the run lasts. */
+  private testRetriesLive: ReturnType<typeof setInterval> | null = null;
   /** Samples the run's processes and the machine from `onBegin` to `onEnd`. */
   private sampler: RunSampler | null = null;
   /** Posts what the sampler and the censuses add while someone has the run open on the dashboard. */
@@ -851,6 +854,8 @@ export class PiwiDashboardReporter {
       writePrivateFile(file, JSON.stringify(testRetryRules(tests)));
       process.env[PIWI_TEST_RETRIES_ENV] = file;
       this.testRetriesFile = file;
+      this.testRetriesLive = setInterval(() => keepPrivateFileLive(file), 60 * 60 * 1000);
+      this.testRetriesLive.unref();
     } catch (error) {
       this.logger.debug(`Test retries not written: ${errorMessage(error)}`);
     }
@@ -858,6 +863,8 @@ export class PiwiDashboardReporter {
 
   /** Remove the file `writeTestRetries` wrote, and its variable, once the run's workers are done. */
   private removeTestRetries(): void {
+    if (this.testRetriesLive) clearInterval(this.testRetriesLive);
+    this.testRetriesLive = null;
     if (!this.testRetriesFile) return;
     fs.rmSync(this.testRetriesFile, { force: true });
     if (process.env[PIWI_TEST_RETRIES_ENV] === this.testRetriesFile) delete process.env[PIWI_TEST_RETRIES_ENV];
