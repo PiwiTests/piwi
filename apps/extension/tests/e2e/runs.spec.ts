@@ -279,6 +279,15 @@ test('a run that failed with no Runs window open keeps the badge and the Runs ti
         text: await chrome.action.getBadgeText({}),
         color: await chrome.action.getBadgeBackgroundColor({}),
       }));
+    // The run starts and ends at once: the worker hears of it only once its connection to the editor's hub is up.
+    const before = await context.newPage();
+    await before.goto(`chrome-extension://${extensionId}/popup.html`);
+    await expect
+      .poll(() =>
+        before.evaluate(async () => (await chrome.runtime.sendMessage({ type: 'piwi-runs-summary' })).connected),
+      )
+      .toBe(true);
+    await before.close();
     const run = await startRun(editor, 'pays');
     const main = runMain(editor, run.channel, run.ref, 2);
     try {

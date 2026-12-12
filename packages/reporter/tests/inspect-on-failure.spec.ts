@@ -1,13 +1,19 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   environmentalSkipReason,
+  failureOverlayArmed,
   inspectionGateFromTestInfo,
   retriesForFailure,
   shouldInspectOnFailure,
+  testRetryRules,
   type InspectionGate,
 } from '../src/internal/capture/inspect-on-failure.js';
-import { resolveOptions, applyOptionsToEnv, PIWI_ENV_KEYS } from '../src/internal/config/env.js';
-import { withoutCi } from './_helpers.js';
+import { resolveOptions, applyOptionsToEnv, PIWI_ENV_KEYS, PIWI_TEST_RETRIES_ENV } from '../src/internal/config/env.js';
+import { fakeConfig, fakeSuite, withoutCi } from './_helpers.js';
+import { PiwiDashboardReporter } from '../src/public/reporter.js';
 
 /** A gate that passes every check — each test flips exactly one field. */
 function openGate(overrides: Partial<InspectionGate> = {}): InspectionGate {
@@ -112,6 +118,57 @@ describe('retriesForFailure', () => {
     };
     expect(inspectionGateFromTestInfo(testInfo as never, 'true').retries).toBe(1);
   });
+
+  it('reads the test’s own rules, as the reporter wrote them, over its project’s', () => {
+    const tests = [
+      { id: 'configured', retries: 2, _retries: [{ count: 2 }] },
+      { id: 'conditional', retries: 3, _retries: [{ count: 1 }, { count: 3, condition: /Target crashed/i }] },
+      { id: 'none', retries: 0, _retries: [{ count: 0 }] },
+      { id: 'older', retries: 1 },
+    ];
+    const written = testRetryRules(tests as never);
+    expect(written).toEqual({
+      configured: [{ count: 2 }],
+      conditional: [{ count: 1 }, { count: 3, condition: { source: 'Target crashed', flags: 'i' } }],
+      none: [{ count: 0 }],
+      older: [{ count: 1 }],
+    });
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-retries-'));
+    const file = path.join(dir, 'retries.json');
+    fs.writeFileSync(file, JSON.stringify(written), { mode: 0o600 });
+    const gate = (testId: string, message: string, project = 0) =>
+      inspectionGateFromTestInfo(
+        {
+          testId,
+          status: 'failed',
+          expectedStatus: 'passed',
+          retry: 0,
+          errors: [{ message }],
+          project: { use: { headless: false }, retries: project },
+        } as never,
+        'true',
+      ).retries;
+    process.env[PIWI_TEST_RETRIES_ENV] = file;
+    try {
+      expect(gate('configured', 'timeout')).toBe(2);
+      expect(gate('none', 'timeout', 2)).toBe(0);
+      expect(gate('conditional', 'page.click: target crashed')).toBe(3);
+      expect(gate('conditional', 'timeout')).toBe(1);
+      expect(gate('unlisted', 'timeout', 2)).toBe(2);
+    } finally {
+      delete process.env[PIWI_TEST_RETRIES_ENV];
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('failureOverlayArmed', () => {
+  it('is on with either flag, outside CI', () => {
+    expect(failureOverlayArmed({ PIWI_INSPECT_ON_FAIL: 'true' })).toBe(true);
+    expect(failureOverlayArmed({ PIWI_PICK_LOCATOR_ON_FAIL: 'true' })).toBe(true);
+    expect(failureOverlayArmed({ PIWI_INSPECT_ON_FAIL: 'true', CI: 'true' })).toBe(false);
+    expect(failureOverlayArmed({})).toBe(false);
+  });
 });
 
 describe('environmentalSkipReason', () => {
@@ -175,6 +232,37 @@ describe('inspectOnFailure option plumbing', () => {
     } finally {
       if (saved === undefined) delete process.env.PIWI_INSPECT_ON_FAIL;
       else process.env.PIWI_INSPECT_ON_FAIL = saved;
+    }
+  });
+});
+
+describe("the reporter's handoff of each test's retry rules to the workers", () => {
+  it('writes them in onBegin while a failure-time overlay is armed, and removes them in onEnd', async () => {
+    const saved = { ...process.env };
+    withoutCi(process.env);
+    process.env.PIWI_INSPECT_ON_FAIL = 'true';
+    delete process.env.PIWI_DASHBOARD_URL;
+    delete process.env[PIWI_TEST_RETRIES_ENV];
+    try {
+      const tests = [{ id: 'configured', retries: 2, _retries: [{ count: 2 }] }];
+      const reporter = new PiwiDashboardReporter({ captureResources: false });
+      reporter.onBegin(fakeConfig(), { ...fakeSuite(), allTests: () => tests });
+      const file = process.env[PIWI_TEST_RETRIES_ENV];
+      expect(file).toBeTruthy();
+      expect(JSON.parse(fs.readFileSync(file!, 'utf8'))).toEqual({ configured: [{ count: 2 }] });
+      await reporter.onEnd({ status: 'passed' } as never);
+      expect(fs.existsSync(file!)).toBe(false);
+      expect(process.env[PIWI_TEST_RETRIES_ENV]).toBeUndefined();
+
+      delete process.env.PIWI_INSPECT_ON_FAIL;
+      new PiwiDashboardReporter({ captureResources: false }).onBegin(fakeConfig(), {
+        ...fakeSuite(),
+        allTests: () => tests,
+      });
+      expect(process.env[PIWI_TEST_RETRIES_ENV]).toBeUndefined();
+    } finally {
+      for (const name of Object.keys(process.env)) if (!(name in saved)) delete process.env[name];
+      Object.assign(process.env, saved);
     }
   });
 });

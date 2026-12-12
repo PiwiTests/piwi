@@ -32,6 +32,10 @@ export interface FixtureTest {
     expectedStatus?: 'passed' | 'failed';
     /** Attach a `trace` (zip), `screenshot` (png) or `error-context` (markdown). */
     attachments?: Array<{ name: string; contentType: string; body: string }>;
+    /** Attachments Playwright keeps in the report itself, as base64: those a test attached with a `body`. */
+    inlineAttachments?: Array<{ name: string; contentType: string; body: string }>;
+    /** A click on this locator, as Playwright reports the call: in the step's subtitle and its `locator` param. */
+    clickLocator?: string;
     /** What the attempt wrote to stdout, chunk by chunk (`onStdIO`): text, or bytes Playwright writes as base64. */
     stdout?: Array<string | { base64: string }>;
     /** What the attempt wrote to stderr, as `stdout`. */
@@ -154,12 +158,45 @@ export function buildBlobReport(options: FixtureOptions): Buffer {
         },
       });
 
-      const attachments = (attempt.attachments ?? []).map((attachment) => {
+      if (attempt.clickLocator) {
+        const clickId = `${resultId}-click`;
+        lines.push({
+          method: 'onStepBegin',
+          params: {
+            testId: test.testId,
+            resultId,
+            step: {
+              id: clickId,
+              title: 'Click',
+              subtitle: attempt.clickLocator,
+              category: 'pw:api',
+              params: { locator: attempt.clickLocator },
+              startTime: startTime + retry * 100 + 10,
+              location: { file, line: test.line ?? 3, column: test.column ?? 5 },
+            },
+          },
+        });
+        lines.push({
+          method: 'onStepEnd',
+          params: { testId: test.testId, resultId, step: { id: clickId, duration: 5 } },
+        });
+      }
+
+      const attachments: Array<{ name: string; contentType: string; path?: string; base64?: string }> = (
+        attempt.attachments ?? []
+      ).map((attachment) => {
         const extension = attachment.contentType === 'text/markdown' ? 'markdown' : 'bin';
         const path = `resources/fixture-${resourceIndex++}.${extension}`;
         resources.push({ name: path, data: Buffer.from(attachment.body, 'utf-8') });
         return { name: attachment.name, contentType: attachment.contentType, path };
       });
+      for (const attachment of attempt.inlineAttachments ?? []) {
+        attachments.push({
+          name: attachment.name,
+          contentType: attachment.contentType,
+          base64: Buffer.from(attachment.body, 'utf-8').toString('base64'),
+        });
+      }
 
       for (const chunk of attempt.stdout ?? [])
         lines.push(stdioEvent('stdout', chunk, { testId: test.testId, resultId }));

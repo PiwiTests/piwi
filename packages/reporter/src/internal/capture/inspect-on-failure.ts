@@ -1,5 +1,8 @@
 import type { TestInfo } from '@playwright/test';
+import type { TestCase } from '@playwright/test/reporter';
+import { PIWI_ENV_KEYS, PIWI_TEST_RETRIES_ENV } from '../config/env.js';
 import { detectCi } from '../support/ci.js';
+import { readPrivateFile } from '../support/private-file.js';
 
 /**
  * Shared gate for Piwi's failure-time overlay. Both `inspectOnFailure`
@@ -28,7 +31,7 @@ export interface InspectionGate {
   headless: unknown;
   /** Zero-based attempt index (`testInfo.retry`). */
   retry: number;
-  /** The retries the project gives this failure (`retriesForFailure`). */
+  /** The retries the test gives this failure (`retriesForFailure`): its own rules, else its project's. */
   retries: number;
 }
 
@@ -52,6 +55,71 @@ export function retriesForFailure(
     if (applies) retries = Math.max(retries, rule.count);
   }
   return retries;
+}
+
+/** Whether a failure-time overlay may open in this run: one of the two flags is on, outside CI. */
+export function failureOverlayArmed(env: NodeJS.ProcessEnv): boolean {
+  if (detectCi(env)) return false;
+  return env[PIWI_ENV_KEYS.inspectOnFailure] === 'true' || env[PIWI_ENV_KEYS.pickLocatorOnFailure] === 'true';
+}
+
+/** The name every file of `PIWI_TEST_RETRIES` starts with, in the private temporary folder. */
+export const TEST_RETRIES_PREFIX = 'piwi-test-retries-';
+
+/** A retry rule of a test as the reporter writes it for the workers: its count, and its condition's pattern. */
+export interface WrittenRetryRule {
+  count: number;
+  condition?: { source: string; flags: string };
+}
+
+/**
+ * Each test's own retry rules, by test id, as Playwright's loader gives them: those of its nearest
+ * `test.describe.configure({ retries })`, else its project's. Before Playwright 1.66 a test has a count alone.
+ */
+export function testRetryRules(tests: readonly TestCase[]): Record<string, WrittenRetryRule[]> {
+  const out: Record<string, WrittenRetryRule[]> = {};
+  for (const test of tests) {
+    const own = (test as TestCase & { _retries?: unknown })._retries;
+    const rules = Array.isArray(own)
+      ? (own as Array<{ count?: unknown; condition?: unknown }>)
+      : [{ count: test.retries }];
+    out[test.id] = rules
+      .filter((rule) => typeof rule?.count === 'number')
+      .map((rule) =>
+        rule.condition instanceof RegExp
+          ? { count: rule.count as number, condition: { source: rule.condition.source, flags: rule.condition.flags } }
+          : { count: rule.count as number },
+      );
+  }
+  return out;
+}
+
+/** The rules of the `PIWI_TEST_RETRIES` file, read once per worker; null when it cannot be read. */
+let written: { file: string; rules: Record<string, WrittenRetryRule[]> | null } | undefined;
+
+/** The test's own retry rules, as `testRetryRules` wrote them for the workers, or null when none were written. */
+function ownRetryRules(testId: string): Array<{ count: number; condition?: RegExp }> | null {
+  const file = process.env[PIWI_TEST_RETRIES_ENV];
+  if (!file) return null;
+  if (written?.file !== file) {
+    written = { file, rules: null };
+    try {
+      const read = readPrivateFile(file);
+      if (read && 'text' in read) written.rules = JSON.parse(read.text) as Record<string, WrittenRetryRule[]>;
+    } catch {
+      /* the project's rules decide */
+    }
+  }
+  const rules = written.rules?.[testId];
+  if (!Array.isArray(rules)) return null;
+  try {
+    return rules.map((rule) => ({
+      count: rule.count,
+      ...(rule.condition ? { condition: new RegExp(rule.condition.source, rule.condition.flags) } : {}),
+    }));
+  } catch {
+    return null;
+  }
 }
 
 /** Decide whether the failing page should be handed to the Inspector. */
@@ -94,7 +162,9 @@ export function inspectionGateFromTestInfo(
   enabled: string | undefined = process.env.PIWI_INSPECT_ON_FAIL,
 ): InspectionGate {
   const use = (testInfo.project?.use ?? {}) as { headless?: unknown };
-  // The project's retry rules, as Playwright 1.66 and later keep them on the worker's project.
+  const errors = testInfo.errors ?? [];
+  const own = ownRetryRules(testInfo.testId);
+  // Without the test's own rules, the project's, as Playwright 1.66 and later keep them on the worker's project.
   const rules = (testInfo as { _projectInternal?: { retries?: unknown } })._projectInternal?.retries;
   return {
     enabled,
@@ -103,6 +173,6 @@ export function inspectionGateFromTestInfo(
     expectedStatus: testInfo.expectedStatus,
     headless: use.headless,
     retry: testInfo.retry,
-    retries: retriesForFailure(rules, testInfo.project?.retries ?? 0, testInfo.errors ?? []),
+    retries: own ? retriesForFailure(own, 0, errors) : retriesForFailure(rules, testInfo.project?.retries ?? 0, errors),
   };
 }

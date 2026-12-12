@@ -10,7 +10,8 @@ import { playwrightAtLeast, startServer, withoutCi, type FakeServer } from './_h
 
 /**
  * A real Playwright run through the built package's capture fixtures, in a project whose `use` says nothing of
- * `locateOnlyVisible`: one file turns it on with `test.use`, one leaves it off. Playwright reports each call of the
+ * `locateOnlyVisible`: one file turns it on with `test.use`, one leaves it off; and one file in a project whose `use`
+ * turns it on. Playwright reports each call of the
  * first with `visible()` links the test never wrote; the fixtures say its context finds only visible elements
  * (`piwi-context-options`), and the reporter stores its calls' locators as the test wrote them: as read here from what
  * the run's own reporter gets, and as the Piwi reporter of the run sends them to a fake dashboard.
@@ -112,11 +113,16 @@ module.exports = defineConfig({
     ['./dump-reporter.cjs', { outputFile: 'results.json' }],
   ],
   use: { headless: true },
+  projects: [
+    { name: 'default', testIgnore: /project-on/ },
+    { name: 'on', testMatch: /project-on/, use: { locateOnlyVisible: true } },
+  ],
 });
 `,
     );
     write('tests/only-visible.spec.cjs', SPEC(true));
     write('tests/all.spec.cjs', SPEC(false));
+    write('tests/project-on.spec.cjs', SPEC(false));
 
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const name of Object.keys(env)) if (name === 'PWDEBUG' || name.startsWith('PIWI_')) delete env[name];
@@ -178,6 +184,19 @@ module.exports = defineConfig({
     const { onlyVisible, locators } = storedLocators('all.spec.cjs');
     expect(onlyVisible).toBe(false);
     expect(tests.find((t) => t.file === 'all.spec.cjs')?.attachments).toEqual([]);
+    expect(locators).toEqual([
+      "getByRole('button', { name: 'Save' })",
+      "getByRole('listitem').nth(1)",
+      "getByRole('listitem').visible()",
+    ]);
+  });
+
+  it("writes that the context finds only visible elements when the project's use turns it on", () => {
+    const { onlyVisible, locators } = storedLocators('project-on.spec.cjs');
+    expect(onlyVisible).toBe(true);
+    expect(tests.find((t) => t.file === 'project-on.spec.cjs')?.attachments).toEqual([
+      { name: 'piwi-context-options', contentType: 'application/json', body: '{"locateOnlyVisible":true}' },
+    ]);
     expect(locators).toEqual([
       "getByRole('button', { name: 'Save' })",
       "getByRole('listitem').nth(1)",
