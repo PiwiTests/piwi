@@ -151,7 +151,9 @@ channel, so a per-user install pulls a per-user update.
     `app/utils/desktop-shortcuts.ts`), Ctrl+O through
     `desktop_pick_files_to_open`, which opens one picker at a time, in front of
     the window.
-13. A `piwi://open/<page>` link shows that dashboard page in the window
+13. A `piwi://open/<page>` link shows that dashboard page in the window, and
+    `piwi://connect?instance=<origin>` Settings → Team instance with the
+    origin filled in
     (`tauri-plugin-deep-link`, `plugins.deep-link` in `tauri.conf.json`). The
     `.msi` and `.exe` register the scheme as they install, and macOS reads it
     from the bundle once the app is in `/Applications`. On Linux the shell
@@ -167,8 +169,9 @@ channel, so a per-user install pulls a per-user update.
     included; while the session is not live, no page takes it. After that, a
     link goes to the window as `piwi:open-page` (`open_links`). A second launch
     hands its link to the running app through single-instance's `deep-link`
-    feature. Only the `open` host is read, so a link shows a page and never
-    acts, and a launch whose first argument is a link acts on no other argument
+    feature. Only the `open` and `connect` hosts are read, so a link shows a
+    page and never acts (a `connect` link's origin is checked by
+    `instance_origin`, and only fills in the address), and a launch whose first argument is a link acts on no other argument
     (`args_to_act_on`): Windows hands the link over as `"%1"`, which a quote in
     it can split.
 
@@ -244,7 +247,11 @@ The `.exe` (NSIS) and the `.msi` (WiX) show the Piwi artwork:
 `src-tauri/windows/*.bmp`, rendered from the logos in
 `apps/application/public/` by `npm run installer-art` (run it again after a
 logo changes; it needs the repository root's `npm ci`). Both installers carry
-the app icon.
+the app icon. The same script draws Piwi Runner's own art from
+`apps/runner/app-icon.svg`: the `runner-*.bmp` its `.exe` and `.msi` show, and
+the background of its `.dmg` window (`src-tauri/macos/runner-dmg-background.png`),
+which `runner.conf.json` names. The bundler lays out a dmg's window only when
+`TAURI_BUNDLER_DMG_IGNORE_CI` is `true` on CI, which Runner's release build sets.
 
 The `.exe`'s welcome page asks for the port the dashboard listens on
 (`src-tauri/windows/installer-hooks.nsh`), filled with the one the app will use.
@@ -344,6 +351,25 @@ running, it holds the bundled native modules (sharp's libvips DLLs) and the
 installer fails with "Error opening file for writing". Builds up to 0.37 lacked
 that hook, so the NSIS installer also stops a sidecar still running from its
 install folder (`src-tauri/windows/installer-hooks.nsh`) before copying files.
+
+### Piwi Desktop or Piwi Runner, never both
+
+Both apps take the runs a team instance asks for, so a machine has one or the
+other. Each installer that can check refuses while the other app is installed:
+
+- **`.exe`**: `PIWI_REFUSE_BESIDE` (`src-tauri/windows/refuse-beside.nsh`),
+  first in each app's `NSIS_HOOK_PREINSTALL`, looks for the other app's per-user
+  uninstall key (HKCU, named after its product) and for an uninstall key under
+  HKLM whose `DisplayName` is the other product and `Publisher` ours (its `.msi`),
+  then shows a message naming the app to uninstall and aborts, removing the
+  install folder if it is still empty. An `/UPDATE` run is never refused, so an
+  install made beside the other before the check keeps updating.
+- **`.deb` / `.rpm`**: `piwi-desktop` and `piwi-runner` each list the other in
+  `Conflicts` (`bundle.linux.*.conflicts`), with no `Replaces` or `Obsoletes`:
+  `dpkg` and `rpm` refuse, `apt` and `dnf` offer to remove the other package.
+- **`.msi`**: not checked; the docs ask for the other app to be uninstalled
+  first.
+- **`.dmg` / AppImage**: no installer step.
 
 ### From Piwi Dashboard to Piwi Desktop
 

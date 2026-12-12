@@ -11,6 +11,7 @@ import {
   subscribeRunTargetShell,
   subscribeRunTargetWindow,
   waitingRunRequests,
+  waitingTestRequests,
   type ShellRunTargetCommand,
 } from './run-target';
 import type { RunTargetMessage } from './run-target-view';
@@ -91,6 +92,7 @@ export function openWindowStream(send: (message: RunTargetMessage) => void): () 
   const unsubscribe = subscribeRunTargetWindow(send);
   send({ type: 'run-target', connection: runTargetConnection() });
   for (const request of waitingRunRequests()) send({ type: 'run-request', request });
+  for (const request of waitingTestRequests()) send({ type: 'test-request', request });
   return unsubscribe;
 }
 

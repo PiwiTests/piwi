@@ -28,14 +28,16 @@ import type { DrizzleDB } from './db';
 
 /**
  * The requester's side of run requests, which the server and the demo share: the tests a request runs, resolved from
- * the stored executions, what the requester's page reads of a request, the requester's own list, and a stop.
+ * the stored executions, what the requester's page reads of a request, the requester's own list, a stop, and a test
+ * request to one of the requester's apps.
  */
 
 /** What a request names its tests from, before the instance resolves them. */
 export type RunRequestSourceInput =
   | { executionId: number }
   | { runId: number; tests: 'failed' | 'all' }
-  | { runId: number; filePath: string };
+  | { runId: number; filePath: string }
+  | { runId: number; executionIds: number[] };
 
 export type ResolvedRequestTests =
   | {
@@ -51,8 +53,8 @@ export type ResolvedRequestTests =
 
 /**
  * The tests a request runs, read from the stored executions, never from the browser: an execution, the failed or
- * all tests of a run (final attempts only, one per test and Playwright project), or the tests of one spec file of a
- * run. A test the parser refuses, or one stored without a line (which would select its whole file), is left out and
+ * all tests of a run (final attempts only, one per test and Playwright project), the tests of one spec file of a
+ * run, or executions of a run picked on its page (an id of another run's names nothing). A test the parser refuses, or one stored without a line (which would select its whole file), is left out and
  * counted. Also answers what the request came from (the run, and its branch and commit when they pass the parser) and
  * the Playwright projects the tests ran in, which bound the request's `project` option.
  */
@@ -74,6 +76,7 @@ export async function resolveRequestTests(db: DrizzleDB, input: RunRequestSource
     runId = input.runId;
     conditions.push(eq(testRunsCases.testRunId, runId));
     if ('filePath' in input) conditions.push(eq(testCases.filePath, input.filePath));
+    else if ('executionIds' in input) conditions.push(inArray(testRunsCases.id, input.executionIds));
     else if (input.tests === 'failed') conditions.push(inArray(testRunsCases.status, [...FAILED_STATUS_KEYS]));
   }
 
@@ -170,8 +173,9 @@ export function effectiveState(row: Pick<RunRequestRow, 'state' | 'expiresAt'>, 
 export interface RunRequestView {
   id: string;
   kind: string;
-  projectId: number;
-  /** The project's label, else its name; null once the project is gone. */
+  /** Null for a test request, which names no project. */
+  projectId: number | null;
+  /** The project's label, else its name; null once the project is gone, and for a test request. */
   projectName: string | null;
   tests: RunRequestTest[];
   options: RunRequestOptions;
@@ -193,7 +197,7 @@ export interface RunRequestView {
 
 export async function runRequestView(db: DrizzleDB, row: RunRequestRow, now = new Date()): Promise<RunRequestView> {
   const targets = await targetsOf(db, row.targetId == null ? [] : [row.targetId]);
-  return viewOf(row, targets, await projectNamesOf(db, [row.projectId]), now);
+  return viewOf(row, targets, await projectNamesOf(db, row.projectId === null ? [] : [row.projectId]), now);
 }
 
 type TargetSummary = NonNullable<RunRequestView['target']>;
@@ -227,7 +231,7 @@ function viewOf(
     id: row.id,
     kind: row.kind,
     projectId: row.projectId,
-    projectName: names.get(row.projectId) ?? null,
+    projectName: row.projectId === null ? null : (names.get(row.projectId) ?? null),
     tests: row.tests as RunRequestTest[],
     options: row.options as RunRequestOptions,
     source: row.source as RunRequestSource,
@@ -248,8 +252,9 @@ function viewOf(
 export const OWN_REQUESTS_LIMIT = 20;
 
 /**
- * The requester's own requests, newest first: the last `OWN_REQUESTS_LIMIT` of a project, or of every project they
- * can read. A request of a project they can no longer read is left out.
+ * The requester's own requests to run tests, newest first: the last `OWN_REQUESTS_LIMIT` of a project, or of every
+ * project they can read. A request of a project they can no longer read is left out, and so is a test request, which
+ * **Connected apps** follows.
  */
 export async function listOwnRequests(
   db: DrizzleDB,
@@ -259,7 +264,7 @@ export async function listOwnRequests(
   now = new Date(),
 ): Promise<RunRequestView[]> {
   if (projectId !== undefined && !can(access, 'project:read', projectId)) return [];
-  const conditions = [eq(runRequests.requesterId, requesterId)];
+  const conditions = [eq(runRequests.requesterId, requesterId), eq(runRequests.kind, 'run')];
   if (projectId !== undefined) conditions.push(eq(runRequests.projectId, projectId));
   else {
     const scope = projectScopeFor(access, 'project:read');
@@ -276,13 +281,15 @@ export async function listOwnRequests(
     .limit(OWN_REQUESTS_LIMIT);
   const targetIds = [...new Set(readable.flatMap((row) => (row.targetId == null ? [] : [row.targetId])))];
   const targets = await targetsOf(db, targetIds);
-  const names = await projectNamesOf(db, [...new Set(readable.map((row) => row.projectId))]);
+  const names = await projectNamesOf(db, [
+    ...new Set(readable.flatMap((row) => (row.projectId === null ? [] : [row.projectId]))),
+  ]);
   return readable.map((row) => viewOf(row, targets, names, now));
 }
 
 /**
  * A requester's own request, or null: another person's request is answered as missing, and so is one of a project
- * the requester can no longer read.
+ * the requester can no longer read. A test request names no project: it is its requester's whatever they read.
  */
 export async function findOwnRequest(
   db: DrizzleDB,
@@ -294,7 +301,7 @@ export async function findOwnRequest(
     .select()
     .from(runRequests)
     .where(and(eq(runRequests.id, id), eq(runRequests.requesterId, requesterId)));
-  return row && can(access, 'project:read', row.projectId) ? row : null;
+  return row && (row.projectId === null || can(access, 'project:read', row.projectId)) ? row : null;
 }
 
 /** The states of a request a target holds: claimed, or its run once the person clicked **Run**. */
@@ -352,6 +359,7 @@ export const runRequestBodySchema = z.object({
     z.object({ executionId: id }).strict(),
     z.object({ runId: id, tests: z.enum(['failed', 'all']) }).strict(),
     z.object({ runId: id, filePath: z.string().min(1).max(500) }).strict(),
+    z.object({ runId: id, executionIds: z.array(id).min(1).max(RUN_REQUEST_LIMITS.tests.max) }).strict(),
   ]),
   options: z.unknown().optional(),
   targetId: id.optional(),
@@ -447,20 +455,89 @@ export async function createRunRequest(db: DrizzleDB, input: CreateRunRequestInp
       updatedAt: now,
     })
     .returning();
-  let stored = row!;
-  if ((await countWaitingRequests(db, input.requesterId, now)) > MAX_WAITING_REQUESTS) {
-    const refused = await db
-      .delete(runRequests)
-      .where(and(eq(runRequests.id, stored.id), eq(runRequests.state, 'waiting')))
-      .returning({ id: runRequests.id });
-    if (refused.length) {
-      return {
-        ok: false,
-        statusCode: 429,
-        message: `${MAX_WAITING_REQUESTS} of your requests are already waiting for a claim: stop one, or wait for them`,
-      };
-    }
-    stored = (await db.select().from(runRequests).where(eq(runRequests.id, stored.id)))[0] ?? stored;
+  const kept = await keepUnderWaitingCap(db, row!, now);
+  return kept.ok ? { ...kept, skipped: resolved.skipped } : kept;
+}
+
+/**
+ * Keep a request just stored only while the requester holds at most `MAX_WAITING_REQUESTS` waiting ones, counted once
+ * it is stored, so requests made at the same moment never pass the cap together; a request claimed before its
+ * refusal deletes it stands, and is answered as made.
+ */
+async function keepUnderWaitingCap(
+  db: DrizzleDB,
+  stored: RunRequestRow,
+  now: Date,
+): Promise<{ ok: true; row: RunRequestRow } | { ok: false; statusCode: 429; message: string }> {
+  if ((await countWaitingRequests(db, stored.requesterId, now)) <= MAX_WAITING_REQUESTS)
+    return { ok: true, row: stored };
+  const refused = await db
+    .delete(runRequests)
+    .where(and(eq(runRequests.id, stored.id), eq(runRequests.state, 'waiting')))
+    .returning({ id: runRequests.id });
+  if (refused.length) {
+    return {
+      ok: false,
+      statusCode: 429,
+      message: `${MAX_WAITING_REQUESTS} of your requests are already waiting for a claim: stop one, or wait for them`,
+    };
   }
-  return { ok: true, row: stored, skipped: resolved.skipped };
+  return { ok: true, row: (await db.select().from(runRequests).where(eq(runRequests.id, stored.id)))[0] ?? stored };
+}
+
+/** The body of `POST /api/run-requests/test`: the requester's app to send the test request to. */
+export const testRequestBodySchema = z.object({ targetId: id }).strict();
+
+export type CreateTestRequestResult =
+  | { ok: true; row: RunRequestRow }
+  | { ok: false; statusCode: 404 | 409 | 422 | 429; message: string };
+
+/**
+ * Store a test request for one of the requester's own apps (`targetId`): no project, no test, the default options and
+ * an empty source, checked by the one parser. It waits for a claim as long as any request, counts in the requester's
+ * cap of waiting requests, and only that app is offered it, one test request at a time.
+ */
+export async function createTestRequest(
+  db: DrizzleDB,
+  input: { id: string; requesterId: number; targetId: number; now?: Date },
+): Promise<CreateTestRequestResult> {
+  const now = input.now ?? new Date();
+  const [target] = await db
+    .select({ id: runTargets.id })
+    .from(runTargets)
+    .where(and(eq(runTargets.id, input.targetId), eq(runTargets.userId, input.requesterId)));
+  if (!target) return { ok: false, statusCode: 404, message: 'No connected app of yours has this id' };
+  const [open] = await db
+    .select({ id: runRequests.id })
+    .from(runRequests)
+    .where(
+      and(
+        eq(runRequests.targetId, target.id),
+        eq(runRequests.kind, 'test'),
+        inArray(runRequests.state, ['waiting', ...ACTIVE_STATES]),
+      ),
+    )
+    .limit(1);
+  if (open) return { ok: false, statusCode: 409, message: 'A test request to this app has not ended yet' };
+  // The name is read again at each offer, from the requester: it only has to pass the parser here.
+  const request = parseRunRequest({ id: input.id, kind: 'test', projectId: null, sentBy: 'requester' });
+  if (!request.ok) return { ok: false, statusCode: 422, message: request.problems.join(' ') };
+  const [row] = await db
+    .insert(runRequests)
+    .values({
+      id: request.value.id,
+      projectId: null,
+      requesterId: input.requesterId,
+      targetId: target.id,
+      kind: request.value.kind,
+      tests: request.value.tests,
+      options: request.value.options,
+      source: request.value.source,
+      state: 'waiting',
+      expiresAt: new Date(now.getTime() + RUN_REQUEST_LIMITS.lifetimeMs),
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+  return keepUnderWaitingCap(db, row!, now);
 }

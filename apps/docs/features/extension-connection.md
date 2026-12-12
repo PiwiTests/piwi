@@ -26,7 +26,7 @@ The tab closes, the settings say **Connected as** your name, and the instance's 
 Piwi instance**.
 
 Allowing creates an API key for your account, named after the browser, with your instance role and project roles. It is
-listed under **Settings → Account → [Connected apps](/features/run-on-my-machine#connected-apps)**, where you revoke
+listed under **Settings → Account → [Connected apps](/features/connected-apps)**, where you revoke
 it; the browser is then disconnected at its next request. **Deny**, or ten minutes without an answer, creates nothing.
 
 With [authentication](/operate/authentication) off, **Allow** only confirms the connection: there is no account to

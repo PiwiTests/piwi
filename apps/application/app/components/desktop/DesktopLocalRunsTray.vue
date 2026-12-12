@@ -32,9 +32,12 @@
  * reported resolves to another environment; its Run again reads the environment again and, for a protected one, asks
  * the person to confirm again (`DesktopEnvironmentQuestion`, mounted with the app). A run can move to a separate window of the app, whole
  * (`separate`, `DesktopRunOutputWindows`). Opening the tray marks every run that ended as seen (`markSeen`), and `g`
- * then `t` opens or closes it.
+ * then `t` opens or closes it. A requested run that ended keeps its number and page on the team instance that asked,
+ * with **Create issue** there (`DesktopRunPageLink`), as its live view showed them.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
+import type { RunPage } from '@piwitests/core/run-channel';
+import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
 import type { DesktopRunsPanel } from '#components';
 import {
   localRunCompareTo,
@@ -71,6 +74,16 @@ function runOf(session: HubSession): LocalRun | undefined {
 /** The hub's live runs of a run of the tray: those of its steps' names. */
 function sessionsOf(run: LocalRun): HubSession[] {
   return liveSessions.value.filter((session) => run.hubRefs.includes(desktopRunOf(session.ref)));
+}
+
+/** The page on its team instance of a requested run that ended, as its own process last named it to the hub. */
+function endedPageOf(run: LocalRun): RunPage | null {
+  if (run.kind !== 'request' || run.status === 'running') return null;
+  for (const name of run.hubRefs) {
+    const page = hub.state.endedPages[name] ?? hub.state.endedPages[`${name}${UNATTENDED_RUN_SUFFIX}`];
+    if (page) return page;
+  }
+  return null;
 }
 
 const editorRuns = useDesktopEditorRuns();
@@ -563,6 +576,7 @@ const groups = computed(() => [
             Compare with run #{{ run.sourceRunId }}
           </UButton>
         </div>
+        <DesktopRunPageLink v-if="endedPageOf(run)" :page="endedPageOf(run)!" />
         <DesktopEditorRunNote v-if="editorRunsOf(run).length" :runs="editorRunsOf(run)" />
         <DesktopRunSession
           v-for="session in separate[run.key] ? [] : sessionsOf(run)"

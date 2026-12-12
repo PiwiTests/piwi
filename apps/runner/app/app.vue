@@ -102,5 +102,6 @@ onMounted(async () => {
       </main>
     </div>
     <DesktopTeamRunRequestModal @start="start" />
+    <DesktopTeamTestRequestModal />
   </UApp>
 </template>

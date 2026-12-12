@@ -127,6 +127,9 @@ jobs:
           # Linux AppImage bundling runs linuxdeploy, a self-mounting AppImage; GitHub runners have no libfuse2, so it
           # extracts and runs instead. No-op on Windows/macOS.
           APPIMAGE_EXTRACT_AND_RUN: 1
+          # The bundler skips the Finder script that lays out the dmg's window when CI is set, and with it the
+          # background runner.conf.json names (macos/runner-dmg-background.png); this runs it.
+          TAURI_BUNDLER_DMG_IGNORE_CI: ${{ runner.os == 'macOS' && 'true' || '' }}
         with:
           projectPath: apps/desktop
           # Retries the build, whose bundler downloads WiX, NSIS and linuxdeploy.

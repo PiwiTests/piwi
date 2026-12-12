@@ -432,11 +432,22 @@ fn desktop_take_pending_open_files(app: tauri::AppHandle) -> Vec<String> {
 /// installers (`plugins.deep-link` in `tauri.conf.json`).
 const LINK_SCHEME: &str = "piwi";
 
-/// The app-relative page (path and query) a `piwi://open/<page>` link shows,
-/// `None` for any other URL. The page and the session bootstrap check it again
-/// (`desktopPagePath`), so it never leaves the dashboard.
+/// The dashboard page where the person connects the app to a team instance.
+const TEAM_INSTANCE_PAGE: &str = "/settings/team-instance";
+
+/// The app-relative page (path and query) a link shows, `None` for any other
+/// URL: `piwi://open/<page>` shows `<page>`, and `piwi://connect` the team
+/// instance's settings ([`connect_page`]). The page and the session bootstrap
+/// check it again (`desktopPagePath`), so it never leaves the dashboard.
 fn link_page(url: &tauri::Url) -> Option<String> {
-    if url.scheme() != LINK_SCHEME || !url.host_str().is_some_and(|host| host.eq_ignore_ascii_case("open")) {
+    if url.scheme() != LINK_SCHEME {
+        return None;
+    }
+    let host = url.host_str()?;
+    if host.eq_ignore_ascii_case("connect") {
+        return connect_page(url);
+    }
+    if !host.eq_ignore_ascii_case("open") {
         return None;
     }
     let path = if url.path().is_empty() { "/" } else { url.path() };
@@ -447,6 +458,54 @@ fn link_page(url: &tauri::Url) -> Option<String> {
         Some(query) => format!("{path}?{query}"),
         None => path.to_string(),
     })
+}
+
+/// The page a `piwi://connect?instance=<origin>` link shows: the team
+/// instance's settings with the address filled in (`connect`), which the person
+/// checks and connects to through the device flow. The link connects nothing
+/// and carries no key. Without `instance`, the page with an empty address;
+/// `None` for a link whose `instance` is not an origin ([`instance_origin`]),
+/// that names it twice, or that has a path, a port or credentials of its own.
+fn connect_page(url: &tauri::Url) -> Option<String> {
+    if !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return None;
+    }
+    if !matches!(url.path(), "" | "/") {
+        return None;
+    }
+    let mut instances = url.query_pairs().filter(|(name, _)| name == "instance").map(|(_, value)| value);
+    let Some(instance) = instances.next() else {
+        return Some(TEAM_INSTANCE_PAGE.to_string());
+    };
+    if instances.next().is_some() {
+        return None;
+    }
+    let origin = instance_origin(&instance)?;
+    let mut page = tauri::Url::parse("http://page.invalid").expect("a valid URL");
+    page.set_path(TEAM_INSTANCE_PAGE);
+    page.query_pairs_mut().append_pair("connect", &origin);
+    Some(format!("{}?{}", page.path(), page.query().unwrap_or_default()))
+}
+
+/// The origin of a team instance's address: `http` or `https`, a host, no
+/// credentials, no path past `/`, no query and no fragment. `None` for any
+/// other text.
+fn instance_origin(text: &str) -> Option<String> {
+    if text.len() > 500 || text.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let url = tauri::Url::parse(text).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.host_str().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
+        || url.fragment().is_some()
+    {
+        return None;
+    }
+    Some(url.origin().ascii_serialization())
 }
 
 /// The page a link asked for while the dashboard page could not open it: the
@@ -4210,6 +4269,59 @@ mod tests {
         assert_eq!(page("piwi:open/settings"), None);
         assert_eq!(page("https://open/settings"), None);
         assert_eq!(page("file:///tmp/report.zip"), None);
+    }
+
+    #[test]
+    fn a_connect_link_fills_in_the_instance_and_connects_nothing() {
+        let page = |url: &str| link_page(&url.parse().unwrap());
+        let filled = |origin: &str| {
+            format!("/settings/team-instance?connect={}", origin.replace(':', "%3A").replace('/', "%2F"))
+        };
+        assert_eq!(
+            page("piwi://connect?instance=https://piwi.acme.com").as_deref(),
+            Some(filled("https://piwi.acme.com").as_str())
+        );
+        assert_eq!(
+            page("piwi://CONNECT/?instance=https%3A%2F%2FPiwi.Acme.com%2F").as_deref(),
+            Some(filled("https://piwi.acme.com").as_str())
+        );
+        assert_eq!(
+            page("piwi://connect?instance=http://10.0.0.7:7494&other=1").as_deref(),
+            Some(filled("http://10.0.0.7:7494").as_str())
+        );
+        // The default port is dropped, as the origin writes it.
+        assert_eq!(
+            page("piwi://connect?instance=https://piwi.acme.com:443").as_deref(),
+            Some(filled("https://piwi.acme.com").as_str())
+        );
+        // Without an instance: the page, with nothing filled in.
+        assert_eq!(page("piwi://connect").as_deref(), Some("/settings/team-instance"));
+        assert_eq!(page("piwi://connect?key=pdk_x").as_deref(), Some("/settings/team-instance"));
+        // An instance that is not an origin opens nothing.
+        for refused in [
+            "piwi://connect?instance=javascript:alert(1)",
+            "piwi://connect?instance=file:///etc/passwd",
+            "piwi://connect?instance=ftp://piwi.acme.com",
+            "piwi://connect?instance=https://dana:secret@piwi.acme.com",
+            "piwi://connect?instance=https://dana@piwi.acme.com",
+            "piwi://connect?instance=https://piwi.acme.com/settings",
+            "piwi://connect?instance=https://piwi.acme.com/?next=/x",
+            "piwi://connect?instance=https://piwi.acme.com/%23x",
+            "piwi://connect?instance=https://piwi.acme.com%23x",
+            "piwi://connect?instance=https://piwi.acme.com%0A",
+            "piwi://connect?instance=%20https://piwi.acme.com",
+            "piwi://connect?instance=piwi.acme.com",
+            "piwi://connect?instance=",
+            "piwi://connect?instance=https://a.example&instance=https://b.example",
+        ] {
+            assert_eq!(page(refused), None, "{refused}");
+        }
+        // The link itself: no path, port or credentials.
+        assert_eq!(page("piwi://connect/settings?instance=https://piwi.acme.com"), None);
+        assert_eq!(page("piwi://connect:80?instance=https://piwi.acme.com"), None);
+        assert_eq!(page("piwi://dana@connect?instance=https://piwi.acme.com"), None);
+        assert_eq!(page("piwi://connect.evil.example?instance=https://piwi.acme.com"), None);
+        assert_eq!(page("piwi-runner://connect?instance=https://piwi.acme.com"), None);
     }
 
     #[test]

@@ -205,7 +205,7 @@ export default eventHandler(async (event) => {
     await cancelInstanceRuns(db, project.id, instanceId);
 
     const setupToken = randomBytes(32).toString('hex');
-    const metadata = grant ? withRequestOrigin(reportedMetadata, grant.requestId) : reportedMetadata;
+    const metadata = grant ? withRequestOrigin(reportedMetadata, grant.requestId, grant.client) : reportedMetadata;
 
     const testRunResult = await db
       .insert(testRuns)

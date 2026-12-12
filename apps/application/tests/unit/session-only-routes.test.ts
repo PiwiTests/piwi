@@ -83,6 +83,7 @@ vi.mock('../../server/utils/project-access', async (original) => ({
   resolveRunProjectId: async () => 1,
 }));
 vi.mock('../../server/utils/run-requests', () => ({
+  limitRunRequestRate: () => {},
   newRunRequestId: () => '0123456789abcdef0123456789abcdef',
   requireMachineRunsOn: async () => {},
   requireSignInForRunRequests: () => {},
@@ -93,6 +94,10 @@ vi.mock('#shared/handlers/run-requests', async (importOriginal) => ({
   createRunRequest: async () => {
     state.acted.push('run-request');
     return { ok: true, row: { id: '0123456789abcdef0123456789abcdef' }, skipped: 0 };
+  },
+  createTestRequest: async () => {
+    state.acted.push('test-request');
+    return { ok: true, row: { id: '0123456789abcdef0123456789abcdef', state: 'ended' } };
   },
 }));
 vi.mock('../../server/utils/public-base-url', () => ({ publicBaseUrl: () => 'http://localhost' }));
@@ -233,6 +238,12 @@ const ROUTES: Array<{ name: string; handler: Handler; event: FakeEvent; acts: st
     event: { body: { source: { runId: 1, tests: 'failed' } } },
     acts: 'run-request',
     contributor: true,
+  },
+  {
+    name: 'POST /api/run-requests/test',
+    handler: await loadRoute('../../server/api/run-requests/test.post'),
+    event: { body: { targetId: 3 } },
+    acts: 'test-request',
   },
 ];
 

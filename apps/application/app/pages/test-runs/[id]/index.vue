@@ -1722,6 +1722,7 @@ const moreMenuItems = computed(() => {
               :run-id="Number(runId)"
               :environment-id="testRun?.environmentId ?? null"
               :shown-environment="shownEnvironment"
+              :machine-runs="testRun?.machineRuns ?? false"
               class="flex-1 min-h-0"
               @quarantine-changed="reloadQuarantine"
               @watch="chooseWorker"

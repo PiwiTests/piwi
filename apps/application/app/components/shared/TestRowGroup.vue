@@ -8,7 +8,8 @@
  * It covers three groupings: by cluster (the cluster name,
  * its triage status and an *Open cluster* link), by file (the path as an
  * open-in-IDE link with the per-file status tallies) and a plain *Passed (N)*
- * group. The caller owns the open/closed state and passes it back as `open`.
+ * group. The caller owns the open/closed state and passes it back as `open`, and its `actions` slot holds what the
+ * caller offers on the group, a click on it leaving the group as it is.
  */
 interface GroupStats {
   passed: number;
@@ -143,6 +144,9 @@ const visibleStats = computed(() => {
         {{ stat.count }}<span class="max-sm:sr-only"> {{ stat.label }}</span>
       </span>
     </div>
+
+    <!-- What the list offers on the group: a spec file's run on my machine. -->
+    <span v-if="$slots.actions" class="shrink-0 inline-flex items-center" @click.stop><slot name="actions" /></span>
 
     <NuxtLink
       v-if="clusterId != null"

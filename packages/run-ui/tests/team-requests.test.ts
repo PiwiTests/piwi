@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import type { RunRequestPromptView } from '@piwitests/editor/run-target-view';
+import type { RunRequestPromptView, TestRequestPromptView } from '@piwitests/editor/run-target-view';
 
 const states = new Map<string, ReturnType<typeof ref>>();
 vi.stubGlobal('useState', (key: string, init: () => unknown) => {
@@ -13,6 +13,10 @@ const { useDesktopTeamRequests } = await import('../app/composables/useDesktopTe
 
 function request(id: string, command = 'npx playwright test'): RunRequestPromptView {
   return { id, command } as RunRequestPromptView;
+}
+
+function testRequest(id: string): TestRequestPromptView {
+  return { id, instance: 'https://piwi.example.com', sentBy: 'Ada Lovelace', answerBy: '2026-12-11T10:00:00.000Z' };
 }
 
 describe('useDesktopTeamRequests', () => {
@@ -47,6 +51,21 @@ describe('useDesktopTeamRequests', () => {
     add(request('b'));
     remove('a');
     expect(current.value?.id).toBe('b');
+  });
+
+  test('shows a test request once no run request is asked about, oldest first, and each once', () => {
+    const { add, addTest, remove, current, currentTest, tests } = useDesktopTeamRequests();
+    addTest(testRequest('t1'));
+    addTest(testRequest('t2'));
+    addTest(testRequest('t1'));
+    expect(tests.value.map((r) => r.id)).toEqual(['t1', 't2']);
+    expect(currentTest.value?.id).toBe('t1');
+    add(request('a'));
+    expect(current.value?.id).toBe('a');
+    expect(currentTest.value).toBeNull();
+    remove('a');
+    remove('t1');
+    expect(currentTest.value?.id).toBe('t2');
   });
 
   test('is shared by every caller', () => {

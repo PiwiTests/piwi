@@ -25,6 +25,13 @@ import { parseRunVariables, RUN_VARIABLE_LIMITS } from '@piwitests/core/run-vari
 import { instanceFetch } from './http';
 import type { RequestRunVariables } from './request-run';
 
+/**
+ * What this app does beyond a run request (`RUN_TARGET_FEATURES`), as its stream and list calls declare it: the
+ * instance offers a test request only to an app that declares `test-requests`. An instance that reads no `features`
+ * query ignores it.
+ */
+const FEATURES_QUERY = `features=${RUN_TARGET_FEATURES.join(',')}`;
+
 /** What the target's stream and its list say, in the instance's words. */
 type StreamEvent =
   | { type: 'snapshot'; requests: RunRequestOffer[]; stops: string[]; held?: unknown; projects?: unknown }
@@ -559,7 +566,7 @@ export class RequestHost {
     try {
       const listed = await this.call<{ requests?: unknown; stops?: unknown; held?: unknown; projects?: unknown }>(
         'GET',
-        '/api/run-targets/requests',
+        `/api/run-targets/requests?${FEATURES_QUERY}`,
       );
       if (this.stopped || asked !== this.listing) return;
       this.takeNames(listed.projects);
@@ -584,7 +591,7 @@ export class RequestHost {
       idle.unref?.();
     };
     const run = async (): Promise<{ status: number; message: string; keyGone: boolean } | null> => {
-      const response = await this.fetch(`${this.options.instance}/api/run-targets/stream`, {
+      const response = await this.fetch(`${this.options.instance}/api/run-targets/stream?${FEATURES_QUERY}`, {
         headers: { Authorization: `Bearer ${this.options.key}`, Accept: 'text/event-stream' },
         signal: controller.signal,
       });

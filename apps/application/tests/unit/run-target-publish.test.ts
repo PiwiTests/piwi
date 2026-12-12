@@ -57,6 +57,9 @@ const { resetRunTargetEvents, subscribeRunTarget } = await import('../../server/
 type Route = (event: H3Event) => Promise<unknown>;
 const route = async (path: string) => (await import(path)).default as Route;
 const createRequest = await route('../../server/api/run-requests/index.post');
+const createTestRequest = await route('../../server/api/run-requests/test.post');
+const { resetRateLimit } = await import('../../server/utils/rate-limit');
+const { NO_TEST_REQUESTS } = await import('../../server/utils/run-requests');
 const stopRequest = await route('../../server/api/run-requests/[id]/stop.post');
 const deleteKey = await route('../../server/api/users/[id]/api-keys/[keyId].delete');
 const deleteUser = await route('../../server/api/users/[id].delete');
@@ -80,11 +83,11 @@ function call(
 ) {
   state.caller = caller;
   const req = { headers, destroyed: false };
-  return handler({ context: {}, params, body, node: { req, res: {} } } as unknown as H3Event);
+  return handler({ context: {}, params, body, node: { req, res: { setHeader: () => {} } } } as unknown as H3Event);
 }
 
-/** A connected app of `owner`, with every event its stream would hear. */
-async function target(owner: User) {
+/** A connected app of `owner`, with every event its stream would hear, opened as an app that declared `features`. */
+async function target(owner: User, features: string[] = []) {
   const made = generateApiKey();
   const [key] = await db
     .insert(schema.apiKeys)
@@ -102,7 +105,7 @@ async function target(owner: User) {
     .values({ userId: owner.id, apiKeyId: key!.id, kind: 'desktop', deviceName: 'Piwi Desktop on LAPTOP-42 (macOS)' })
     .returning();
   const heard: { type: string; [key: string]: unknown }[] = [];
-  subscribeRunTarget(row!.id, (event) => heard.push(event));
+  subscribeRunTarget(row!.id, (event) => heard.push(event), features);
   return { key: made.plaintext, keyId: key!.id, targetId: row!.id, heard };
 }
 
@@ -198,6 +201,59 @@ describe('what a connected app hears from the routes', () => {
     expect(first.heard).toEqual([{ type: 'revoked' }]);
     expect(second.heard).toEqual([{ type: 'revoked' }]);
     expect(theirs.heard).toEqual([]);
+  });
+});
+
+describe('a test request sent from Connected apps', () => {
+  test('reaches the one app it names, on a stream that declared test requests', async () => {
+    const mine = await target(robin, ['test-requests']);
+    const other = await target(robin, ['test-requests']);
+    const made = (await call(createTestRequest, robin, {}, { targetId: mine.targetId })) as Record<string, unknown>;
+    expect(made).toMatchObject({ kind: 'test', projectId: null, state: 'waiting', detail: null });
+    expect(mine.heard).toEqual([
+      {
+        type: 'request',
+        projects: [],
+        request: expect.objectContaining({ id: made.id, kind: 'test', projectId: null, sentBy: 'Robin' }),
+      },
+    ]);
+    expect(other.heard).toEqual([]);
+  });
+
+  test('is never sent to an app that does not answer test requests, and says so at once', async () => {
+    const older = await target(robin);
+    const made = (await call(createTestRequest, robin, {}, { targetId: older.targetId })) as Record<string, unknown>;
+    expect(older.heard).toEqual([]);
+    expect(made).toMatchObject({ state: 'waiting', detail: NO_TEST_REQUESTS });
+  });
+
+  test('goes to the caller’s own apps alone', async () => {
+    const theirs = await target(sam, ['test-requests']);
+    await expect(call(createTestRequest, robin, {}, { targetId: theirs.targetId })).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(call(createTestRequest, robin, {}, {})).rejects.toMatchObject({ statusCode: 400 });
+    expect(theirs.heard).toEqual([]);
+  });
+
+  test('counts in the rate limit run requests share', async () => {
+    const mine = await target(sam, ['test-requests']);
+    const key = `run-requests:create:${sam.id}`;
+    resetRateLimit(key);
+    try {
+      for (let i = 0; i < 20; i++) {
+        await call(createTestRequest, sam, {}, { targetId: mine.targetId });
+        await db.update(schema.runRequests).set({ state: 'ended', outcome: 'passed' });
+      }
+      await expect(call(createTestRequest, sam, {}, { targetId: mine.targetId })).rejects.toMatchObject({
+        statusCode: 429,
+      });
+      await expect(call(createRequest, sam, {}, { source: { runId, tests: 'failed' } })).rejects.toMatchObject({
+        statusCode: 429,
+      });
+    } finally {
+      resetRateLimit(key);
+    }
   });
 });
 

@@ -89,6 +89,11 @@ const instanceAddress = computed(() => {
   if (!import.meta.client) return '';
   return new URL(config.app.baseURL || '/', window.location.origin).href.replace(/\/$/, '');
 });
+/** The link that opens Piwi Desktop's Settings → Team instance with this instance filled in; none under a path. */
+const connectLink = computed(() => {
+  const origin = connectLinkInstance(instanceAddress.value);
+  return origin ? `piwi://connect?instance=${encodeURIComponent(origin)}` : null;
+});
 </script>
 
 <template>
@@ -211,6 +216,13 @@ const instanceAddress = computed(() => {
                 <strong>Settings → Team instance</strong> and connect it to
                 <code class="text-xs">{{ instanceAddress }}</code
                 >.
+                <a
+                  v-if="connectLink"
+                  :href="connectLink"
+                  :class="SENTENCE_LINK_CLASS"
+                  data-testid="run-dialog-connect-link"
+                  >Open it in Piwi Desktop</a
+                >
                 <DocLink to="features/run-on-my-machine" no-icon :class="SENTENCE_LINK_CLASS">How it works</DocLink>
               </p>
             </div>

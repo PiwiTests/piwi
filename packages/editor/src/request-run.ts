@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { ENVIRONMENT_VARIABLE, requiredTagsGrepInvert, type EnvironmentForRun } from '@piwitests/core/environments';
-import { specFileArgument, specFilePattern, type RunRequest } from '@piwitests/core/run-request';
+import { specFileArgument, specFilePattern, type RunTestsRequest } from '@piwitests/core/run-request';
 import {
   bashQuote,
   powerShellQuote,
@@ -16,6 +16,7 @@ import {
   type RunVariable,
   type RunVariableShell,
 } from '@piwitests/core/run-variables';
+import { missingBrowsers, type BrowserNeed } from './request-browsers';
 import { currentBranch, hasUncommittedChanges, headCommit, playwrightConfigFile, repositoryRoot } from './workspace';
 
 /**
@@ -36,6 +37,8 @@ export type RequestCheckCode =
   | 'specs-found'
   | 'playwright-missing'
   | 'playwright-installed'
+  | 'browsers-missing'
+  | 'browsers-installed'
   | 'commit-differs'
   | 'commit-same'
   | 'changes-uncommitted'
@@ -46,7 +49,8 @@ export type RequestCheckCode =
  * be set (`problems`, the instance's English sentences) or how they are set (`variables`, as the shell writes them),
  * the environment the run is for (`environment`, its name; `key`; and a protected one's required tags, `tags`, joined
  * by `, `), the missing specs named and how many
- * more (`files`, `more`), the folder's branch and short commit and the run's (`branch`, `commit`, `sourceBranch`,
+ * more (`files`, `more`), the browsers not installed (`browsers`, joined by `, `) and the command that installs them
+ * (`command`), the folder's branch and short commit and the run's (`branch`, `commit`, `sourceBranch`,
  * `sourceCommit`, empty when unknown), and the longest command (`max`).
  */
 export type RequestCheckArgs = Readonly<Record<string, string | number>>;
@@ -61,6 +65,7 @@ export interface RequestCheck {
     | 'config'
     | 'specs'
     | 'playwright'
+    | 'browsers'
     | 'command'
     | 'commit'
     | 'changes';
@@ -102,6 +107,10 @@ export function requestCheckSentence(code: RequestCheckCode, args: RequestCheckA
       return 'Playwright is not installed in the folder: run `npm install` there.';
     case 'playwright-installed':
       return 'Playwright is installed.';
+    case 'browsers-missing':
+      return `Browsers not installed for the folder's Playwright: ${value('browsers')}. Run \`${value('command')}\` in the folder, then check again.`;
+    case 'browsers-installed':
+      return 'The browsers are installed.';
     case 'commit-differs': {
       const at = (branch: string, commit: string) =>
         [branch ? `on ${branch}` : null, commit ? `at ${commit}` : null].filter(Boolean).join(' ');
@@ -216,7 +225,7 @@ function sameCommit(a: string, b: string): boolean {
 }
 
 /** Whether a request's tests are picked by title: off its commit, with changes, or when a test has no line. */
-export function picksByTitle(request: RunRequest, offCommit: boolean): boolean {
+export function picksByTitle(request: RunTestsRequest, offCommit: boolean): boolean {
   return offCommit || request.tests.some((t) => !t.line);
 }
 
@@ -230,7 +239,7 @@ export function picksByTitle(request: RunRequest, offCommit: boolean): boolean {
  * `file:` URL.
  */
 export function requestedRunArgs(
-  request: RunRequest,
+  request: RunTestsRequest,
   folder: string,
   byTitle: boolean,
   windows = process.platform === 'win32',
@@ -253,10 +262,7 @@ export function requestedRunArgs(
     args.push(`--grep=(?:^| )(?:${titles.join('|')})(?: @\\S+)*$`);
   }
   const { options } = request;
-  const projects = options.project
-    ? [options.project]
-    : unique(request.tests.map((t) => t.projectName ?? '').filter(Boolean));
-  for (const project of projects) args.push(`--project=${project}`);
+  for (const project of requestedProjects(request)) args.push(`--project=${project}`);
   if (options.headed) args.push('--headed');
   if (options.trace) args.push(`--trace=${options.trace}`);
   // Each repetition reports its own result, as the editors' repeat does.
@@ -265,6 +271,44 @@ export function requestedRunArgs(
   if (environment?.protected) args.push(requiredTagsFilterArg(environment));
   return args;
 }
+
+/** The Playwright projects a request's run names: its option's, else its tests'; none runs every project. */
+function requestedProjects(request: RunTestsRequest): string[] {
+  if (request.options.project) return [request.options.project];
+  return [...new Set(request.tests.map((t) => t.projectName ?? '').filter(Boolean))];
+}
+
+/**
+ * The browsers check: whether the browsers the run's projects need are installed for the folder's Playwright
+ * (`browsersNeeded`), with the run's variables and environment, as the run reads its config. No row when Playwright
+ * could not tell, or every browser the run needs is a branded one it does not install.
+ */
+async function browsersCheck(
+  request: RunTestsRequest,
+  configFile: string,
+  variables: RunVariable[],
+  environment: EnvironmentForRun | null,
+  readNeeds: ReadBrowserNeeds,
+): Promise<RequestCheck | null> {
+  const env: Record<string, string> = Object.fromEntries(variables.map((v) => [v.name, v.value]));
+  if (environment) env[ENVIRONMENT_VARIABLE] = environment.key;
+  const needs = await readNeeds(configFile, requestedProjects(request), !!request.options.headed, env);
+  if (!needs || !needs.some((need) => need.installed !== null)) return null;
+  const missing = missingBrowsers(needs);
+  if (missing.length === 0) return check('browsers', 'ok', 'browsers-installed');
+  return check('browsers', 'fail', 'browsers-missing', {
+    browsers: missing.join(', '),
+    command: `npx playwright install ${missing.join(' ')}`,
+  });
+}
+
+/** Reads the browsers a run needs: `browsersNeeded`, or a test's stand-in. */
+export type ReadBrowserNeeds = (
+  configFile: string,
+  projects: string[],
+  headed: boolean,
+  env: Record<string, string>,
+) => Promise<BrowserNeed[] | null>;
 
 /**
  * The argument that keeps a run for a protected environment to the tests carrying one of its required tags:
@@ -313,13 +357,17 @@ export function requestedRunDisplay(
  * check, and so does a command past `REQUESTED_RUN_ARGS_MAX_CHARS`. `variables` are the run variables and the
  * environment as the target read them from the instance (`RequestRunVariables`): a problem fails the check, and the
  * command starts with them, `PIWI_ENVIRONMENT` set to the environment's key, a protected one's run kept to its
- * required tags.
+ * required tags. With `readNeeds`, once every other check of the folder passed, the folder's Playwright reads its
+ * config for the browsers the run's projects need, and a browser it does not find installed fails the check with the
+ * command that installs it. Reading the config runs the project's code: the caller passes `readNeeds` only once the
+ * person clicked **Run**.
  */
 export async function planRequestedRun(
-  request: RunRequest,
+  request: RunTestsRequest,
   folder: string | null,
   runningIn: string[] = [],
   variables: RequestRunVariables = { ok: true, value: [] },
+  readNeeds: ReadBrowserNeeds | null = null,
 ): Promise<RequestPlan> {
   const checks: RequestCheck[] = [];
   const environment = variables.ok ? (variables.environment ?? null) : null;
@@ -376,7 +424,8 @@ export async function planRequestedRun(
   }
   if (runningIn.some((other) => realFolder(other) === real)) checks.push(check('busy', 'fail', 'folder-busy'));
 
-  if (!playwrightConfigFile(real)) checks.push(check('config', 'fail', 'config-missing'));
+  const configFile = playwrightConfigFile(real);
+  if (!configFile) checks.push(check('config', 'fail', 'config-missing'));
 
   const missing = [...new Set(request.tests.map((t) => t.filePath))].filter((f) => !specInFolder(real, f));
   if (missing.length > 0) {
@@ -388,6 +437,11 @@ export async function planRequestedRun(
 
   if (!playwrightInstalled(real)) checks.push(check('playwright', 'fail', 'playwright-missing'));
   else checks.push(check('playwright', 'ok', 'playwright-installed'));
+
+  if (readNeeds && configFile && variables.ok && !checks.some((c) => c.level === 'fail')) {
+    const browsers = await browsersCheck(request, configFile, variables.value, environment, readNeeds);
+    if (browsers) checks.push(browsers);
+  }
 
   const root = await repositoryRoot(real);
   const [branch, commit, changed] = await Promise.all([

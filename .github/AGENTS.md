@@ -70,8 +70,10 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   `apps/application/tests/unit/ci-x-server.test.ts` checks the workflows and composite actions.
 - **The E2E shards split the suite from a timings file, named by `E2E_SHARD_TIMINGS`, never a `PIWI_*` variable**,
   which the suite's own reporter runs would inherit (`apps/application/playwright.config.ts`). `changes` freezes the
-  newest file main saved per backend (`timingsKey`), and `shard-timings` merges the records with `--check` and saves
-  the next file on pushes to main only.
+  newest file main saved per backend (`timingsKey`), `timings-file` restores it once and hands it to the shards and
+  `shard-timings` as an artifact (none restored, Playwright splits the suite), and `shard-timings` merges the records
+  with `--check` and saves the next file on pushes to main only. Never restore the cache in a shard: shards that read
+  different files split the suite differently.
 - **Bounded.** `timeout-minutes` on every job, about three times its usual duration.
 - **Actions pinned by commit.** Every `uses:` of an action outside this repository names the full commit SHA of a
   release, with its tag in a trailing comment: `uses: actions/checkout@<sha> # v7.0.1`. Dependabot moves the two

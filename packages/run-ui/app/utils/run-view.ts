@@ -342,3 +342,17 @@ export function desktopPickItem(
 export function isDesktopRunImage(data: unknown): data is string {
   return typeof data === 'string' && data.length > 0 && /^[A-Za-z0-9+/]+={0,2}$/.test(data);
 }
+
+/** The query a run's page on the instance reads to open its **Create issue** at once: `?issue=new`. */
+export const RUN_PAGE_ISSUE_QUERY = { issue: 'new' } as const;
+
+/** A run's page with its **Create issue** opened (`RUN_PAGE_ISSUE_QUERY`); null for an address that is not one. */
+export function runPageIssueUrl(pageUrl: string): string | null {
+  try {
+    const url = new URL(pageUrl);
+    for (const [key, value] of Object.entries(RUN_PAGE_ISSUE_QUERY)) url.searchParams.set(key, value);
+    return url.toString();
+  } catch {
+    return null;
+  }
+}

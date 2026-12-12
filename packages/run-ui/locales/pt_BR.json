@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Aguardando você autorizar em $host$. Esta janela continua sozinha assim que você autorizar.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Abrir a página de novo"
   },
@@ -412,6 +421,12 @@
   "runui_requestLookAgain": {
     "message": "Procurar de novo"
   },
+  "runui_requestCheckAgain": {
+    "message": "Verificar de novo"
+  },
+  "runui_requestCheckFailed": {
+    "message": "Não foi possível verificar a solicitação de novo"
+  },
   "runui_requestChooseFolder": {
     "message": "Escolher a pasta…"
   },
@@ -463,6 +478,32 @@
   },
   "runui_requestStartFailed": {
     "message": "Não foi possível iniciar a execução"
+  },
+  "runui_testRequestTitle": {
+    "message": "Um pedido de teste"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ enviou este pedido de teste de $host$ para verificar que a instância alcança este aplicativo. Nada é executado e nenhum arquivo é lido: responda, e o painel mostra sua resposta. O pedido termina sem resposta às $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Funciona"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "Não foi possível responder ao pedido de teste"
   },
   "runui_checkFolderNone": {
     "message": "Nenhuma pasta desta máquina está vinculada a este projeto."
@@ -572,6 +613,22 @@
   },
   "runui_checkPlaywrightInstalled": {
     "message": "O Playwright está instalado."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Navegadores não instalados para o Playwright da pasta: $browsers$. Execute `$command$` na pasta e verifique de novo.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "Os navegadores estão instalados."
   },
   "runui_checkCommitDiffers": {
     "message": "Sua pasta está $here$; a execução de onde você veio estava $there$. Os testes são selecionados pelo título.",
@@ -959,6 +1016,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Abrir a execução #$id$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Criar ticket"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Criar um ticket sobre a execução #$id$ na instância dela",
     "placeholders": {
       "id": {
         "content": "$1",

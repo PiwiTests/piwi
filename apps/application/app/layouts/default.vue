@@ -667,6 +667,9 @@ onMounted(async () => {
     <!-- Desktop shell: a team instance asks to run tests here, waiting for the person's Run -->
     <DesktopTeamRunRequestModal @start="localRuns.startTeamRequest" />
 
+    <!-- Desktop shell: a team instance sends a test request, waiting for the person's answer -->
+    <DesktopTeamTestRequestModal />
+
     <!-- The assistant's panel: opened from the sidebar's Ask Piwi and the command palette, kept across navigation -->
     <AssistantPanel />
   </UDashboardGroup>

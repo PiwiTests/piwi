@@ -80,6 +80,8 @@ const props = defineProps<{
   environmentId?: number | null;
   /** That environment's facts, with the run, so the selection's command starts on it without the project's list. */
   shownEnvironment?: ShownEnvironment | null;
+  /** Run on my machine is on for the run's project (the run's `machineRuns`): a selection and a file go to an app. */
+  machineRuns?: boolean;
 }>();
 
 const emit = defineEmits<{ 'quarantine-changed': []; watch: [worker: LiveWorkerState, testCase: TestCaseResult] }>();
@@ -604,9 +606,21 @@ const desktopBridge = ref(false);
 onMounted(() => {
   desktopBridge.value = !!tauriCore();
 });
+// A person whose apps take requests for the project sends a selection or a spec file to one of them, as
+// `useRunOnMyMachine` offers it: sign-in on, the capability on, `run:request`, never in the desktop window.
+const authEnabled = useRuntimeConfig().public.authEnabled;
+const canRequestRun = computed(
+  () =>
+    !!authEnabled &&
+    !!props.machineRuns &&
+    props.runId != null &&
+    props.projectKey != null &&
+    !desktopBridge.value &&
+    can('run:request', props.projectKey),
+);
 
 const selectionEnabled = computed(
-  () => (canQuarantine.value || canTriage.value || desktopBridge.value) && failedCount.value > 0,
+  () => (canQuarantine.value || canTriage.value || desktopBridge.value || canRequestRun.value) && failedCount.value > 0,
 );
 const selectedIds = ref<Set<number>>(new Set());
 
@@ -650,6 +664,7 @@ watch([selectableRows, selectionEnabled], () => {
 });
 
 const selectedTestCaseIds = computed(() => [...new Set(selectedRows.value.map((tc) => tc.testCaseId))]);
+const selectedExecutionIds = computed(() => selectedRows.value.map((tc) => tc.executionId));
 /** The lines several tests of the run share: tests declared in a loop, which a command names by their full titles. */
 const sharedLines = computed(() => runSharedLines(props.testCases));
 /** The selection as the cases a re-run names, one per test and project (tests made in a loop share a line). */
@@ -664,9 +679,13 @@ const selectedRetryCases = computed(() => {
 const { mode: retryMode, optionsFor: retryOptionsFor } = useRetryOptions();
 /** The Playwright projects the selected tests ran in, the ones the command can name. */
 const selectedProjects = computed(() => retryProjects(selectedRetryCases.value));
+/** The environment the list's run buttons and commands start in: the one shown, else the run's. */
+const listShownEnvironment = computed(() =>
+  props.shownEnvironment === undefined ? props.environmentId : props.shownEnvironment,
+);
 const { environmentId: selectionEnvironmentId } = useCommandEnvironment(
   () => props.projectKey,
-  () => (props.shownEnvironment === undefined ? props.environmentId : props.shownEnvironment),
+  () => listShownEnvironment.value,
   { listOnMount: props.shownEnvironment === undefined },
 );
 const selectionRunVariables = useProjectRunVariables(
@@ -682,6 +701,25 @@ const selectionCommand = computed(() =>
   ),
 );
 const { copy: copySelection } = useCopy();
+
+// ── A spec file on my machine, from its group ────────────────────────────────
+const fileRun = ref<{ open: (filePath: string, cases: RetryCase[]) => void } | null>(null);
+/** Each stored spec file's tests of the run, as a request names them, by path. */
+const fileCases = computed(() => {
+  const byFile = new Map<string, RetryCase[]>();
+  if (!canRequestRun.value) return byFile;
+  for (const tc of props.testCases) {
+    if (!tc.filePath) continue;
+    const list = byFile.get(tc.filePath) ?? [];
+    list.push(retryCaseOf(tc, sharedLines.value));
+    byFile.set(tc.filePath, list);
+  }
+  return byFile;
+});
+function openFileRun(filePath: string) {
+  const cases = fileCases.value.get(filePath);
+  if (cases) fileRun.value?.open(filePath, cases);
+}
 async function copySelectionCommand() {
   await selectionRunVariables.ready();
   if (selectionCommand.value) copySelection(selectionCommand.value, { toast: 'Retry command copied' });
@@ -895,14 +933,17 @@ defineExpose({ scrollToCase });
       <span class="text-sm font-medium" aria-live="polite">{{ selectedCount }} selected</span>
       <div class="flex flex-wrap items-center gap-2 ml-auto">
         <TestSelectionRunButton
-          v-if="desktopBridge && projectKey != null"
+          v-if="(desktopBridge || canRequestRun) && projectKey != null"
           :project-id="Number(projectKey)"
           :project-label="projectName"
           :cases="selectedRetryCases"
+          :execution-ids="selectedExecutionIds"
           :run-id="runId"
           :environment-id="environmentId"
+          :shown-environment="listShownEnvironment"
+          :machine-runs="machineRuns"
         />
-        <UPopover v-else :content="KEEP_OPEN_ON_FOCUS_OUT">
+        <UPopover v-if="!desktopBridge || projectKey == null" :content="KEEP_OPEN_ON_FOCUS_OUT">
           <UButton
             size="xs"
             color="neutral"
@@ -1063,7 +1104,7 @@ defineExpose({ scrollToCase });
                       showSuitePath,
                       item.tc.suitePath,
                     ]
-                  : [item.label, item.count, item.triageStatus]
+                  : [item.label, item.count, item.triageStatus, canRequestRun]
               "
               :data-index="index"
             >
@@ -1082,7 +1123,21 @@ defineExpose({ scrollToCase });
                 :project-key="projectKey"
                 :project-name="projectName"
                 @toggle="toggleGroup(item.key)"
-              />
+              >
+                <template v-if="item.filePath && fileCases.has(item.filePath)" #actions>
+                  <UButton
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    icon="i-lucide-play"
+                    :aria-label="`Run ${item.filePath} on my machine`"
+                    :title="`Run ${item.filePath} on my machine`"
+                    class="-my-1"
+                    data-testid="file-run-button"
+                    @click="openFileRun(item.filePath)"
+                  />
+                </template>
+              </TestRowGroup>
               <TestRow
                 v-else
                 :test-case="item.tc"
@@ -1156,5 +1211,14 @@ defineExpose({ scrollToCase });
         </div>
       </template>
     </UModal>
+
+    <TestFileRunDialog
+      v-if="canRequestRun"
+      ref="fileRun"
+      :project-id="Number(projectKey)"
+      :run-id="runId!"
+      :machine-runs="!!machineRuns"
+      :shown-environment="listShownEnvironment"
+    />
   </div>
 </template>

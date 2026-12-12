@@ -8,13 +8,13 @@
  * a stop goes on at once, unless Piwi Picker follows the runs.
  *
  * What it keeps: each live run as the hub last told it, how many tests of each run that ended were ended at a stop
- * (`endedAtStop`, as its own process counted them) and how far it came (`endedProgress`), what each code made at a
- * stop came to, the codes and the locators picked, to copy, the workers whose stop's **Watch** is on, and the lanes the
- * window watches (**Watch**: the page of a worker's running test, and of its stops). The frames of a stop's live view
- * go to whoever listens for that view (`onFrame`), and those of a lane to whoever listens for that lane
- * (`onLaneFrame`): none is reactive state, and only the latest one of each view and of each lane watched is kept,
- * in memory, until the view ends or the lane is no longer watched. Commands go to `POST /api/desktop/runs/commands`,
- * naming the stream (`viewer`); `show` says which runs hold their failures (**Hold failures**), so a failure
+ * (`endedAtStop`, as its own process counted them), how far it came (`endedProgress`) and its page (`endedPages`),
+ * what each code made at a stop came to, the codes and the locators picked, to copy, the workers whose stop's **Watch**
+ * is on, and the lanes the window watches (**Watch**: the page of a worker's running test, and of its stops). The
+ * frames of a stop's live view go to whoever listens for that view (`onFrame`), and those of a lane to whoever listens
+ * for that lane (`onLaneFrame`): none is reactive state, and only the latest one of each view and of each lane watched
+ * is kept, in memory, until the view ends or the lane is no longer watched. Commands go to
+ * `POST /api/desktop/runs/commands`, naming the stream (`viewer`); `show` says which runs hold their failures (**Hold failures**), so a failure
  * no pause bar shows is held in them, and is said again as the stream opens again; `watch` says which lanes the window
  * shows now: those watched that a listener shows while the window is not hidden, said again as the stream opens again.
  * Each time the window shows a lane again, its view goes up (`laneView`): a frame of an earlier view, the one kept
@@ -56,6 +56,7 @@ import {
   type HubSession,
   type HubWorker,
 } from '@piwitests/core/run-hub';
+import type { RunPage } from '@piwitests/core/run-channel';
 import type { StopCode } from '@piwitests/editor/run-host';
 import {
   isDesktopRunViewer,
@@ -115,6 +116,11 @@ interface HubState {
    * `MAX_ENDED_PROGRESS` runs that sent one.
    */
   endedProgress: Record<string, HubProgress>;
+  /**
+   * The page on its instance of each run that ended, by ref, as its own process last named it (`HubSession.page`): a
+   * host links a requested run's page once it ended. The latest `MAX_ENDED_PROGRESS` runs that named one.
+   */
+  endedPages: Record<string, RunPage>;
   /** What the latest code made at a worker's stop came to, by worker (`desktopWorkerKey`). */
   outcomes: Record<string, DesktopCodeOutcome>;
   kept: DesktopKept[];
@@ -177,6 +183,7 @@ const state = reactive<HubState>({
   roots: {},
   endedAtStop: {},
   endedProgress: {},
+  endedPages: {},
   outcomes: {},
   kept: [],
   epoch: 0,
@@ -493,6 +500,8 @@ function heardSession(session: HubSession): void {
     const endedAtStop = endedAtStopOf(session.progress);
     if (endedAtStop > 0) state.endedAtStop[session.ref] = endedAtStop;
     if (session.progress) keepEndedProgress(session.ref, session.progress);
+    const page = session.page ?? state.sessions[session.ref]?.page;
+    if (page) keepEnded(state.endedPages, session.ref, page);
     delete state.sessions[session.ref];
     forgetRun(session.ref);
     return;
@@ -526,10 +535,15 @@ function followTabs(session: HubSession): void {
 
 /** Keeps how far a run that ended came, the latest `MAX_ENDED_PROGRESS` alone. */
 function keepEndedProgress(ref: string, progress: HubProgress): void {
-  delete state.endedProgress[ref];
-  state.endedProgress[ref] = progress;
-  const refs = Object.keys(state.endedProgress);
-  for (const old of refs.slice(0, Math.max(0, refs.length - MAX_ENDED_PROGRESS))) delete state.endedProgress[old];
+  keepEnded(state.endedProgress, ref, progress);
+}
+
+/** Keeps a value of a run that ended under its ref, in a record of the latest `MAX_ENDED_PROGRESS` runs alone. */
+function keepEnded<T>(kept: Record<string, T>, ref: string, value: T): void {
+  delete kept[ref];
+  kept[ref] = value;
+  const refs = Object.keys(kept);
+  for (const old of refs.slice(0, Math.max(0, refs.length - MAX_ENDED_PROGRESS))) delete kept[old];
 }
 
 /** A run ended: what the window kept to watch it goes, its lanes' frames and refusals with them. */

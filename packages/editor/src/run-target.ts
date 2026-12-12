@@ -4,7 +4,8 @@
  * keychain, claims each request offered, checks it against the folder linked to its project on this machine and asks
  * the person in the window. After **Run**, the shell takes the request token and the command from here (`launchOf`),
  * starts the run and reports it started and ended; a stop from the dashboard goes to the shell on its notification
- * stream.
+ * stream. A test request is held apart: it is shown as a test, never checked against a folder, planned or run, and
+ * the person's **It works** or **Not now** is all the instance hears of it.
  *
  * Nothing is stored: the key and the folders come from the shell after each start (`useKeptKey`), the requests live
  * in memory while they are asked about or run. The window never reads the key nor a request token.
@@ -13,10 +14,11 @@ import * as os from 'node:os';
 import { realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import type {
-  RunRequest,
+  ConnectionTestRequest,
   RunRequestFolderHints,
   RunRequestOffer,
   RunRequestOutcome,
+  RunTestsRequest,
 } from '@piwitests/core/run-request';
 import { notRunning, READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { RUN_REQUEST_ID } from '@piwitests/core/run-request';
@@ -30,6 +32,7 @@ import {
   type RequestHostStatus,
 } from './request-host';
 import { setWireTool } from './http';
+import { browsersNeeded } from './request-browsers';
 import { planRequestedRun, requiredTagsFilterArg, type RequestPlan, type RequestRunVariables } from './request-run';
 import {
   runTargetErrorSentence,
@@ -37,6 +40,7 @@ import {
   type RunTargetConnectionView,
   type RunTargetErrorCode,
   type RunTargetMessage,
+  type TestRequestPromptView,
 } from './run-target-view';
 
 /** How long `useKeptKey` waits for the ends the shell hands it to be reported. */
@@ -47,7 +51,7 @@ const ANSWER_WITHIN_MS = 10 * 60 * 1000;
 
 /** A request the app claimed: asked about, then run. */
 interface HeldRequest {
-  request: RunRequest;
+  request: RunTestsRequest;
   plan: RequestPlan;
   answerBy: number;
   /** After **Run**: the request token, until the shell takes it, and whether the run started. */
@@ -63,11 +67,27 @@ interface HeldRequest {
    */
   approved: { args: string[]; folder: string; variables: RunVariable[]; environment: EnvironmentForRun | null } | null;
   launched: boolean;
+  /**
+   * The command the person clicked **Run** on, once its checks passed and its environment was confirmed: while the
+   * request's command stays this one, its checks read the folder's config for the browsers the run needs, which runs
+   * the project's code.
+   */
+  browsersFor: string | null;
   /** Whether the requester asked to stop it. */
   stopRequested: boolean;
   /** Whether **Run** is being answered to the instance now. */
   answering: boolean;
   /** Drops the request once nobody answered it, or once its token was never taken. */
+  expiry: ReturnType<typeof setTimeout> | null;
+}
+
+/** A test request the app claimed: shown until the person answers it, never run. */
+interface HeldTest {
+  request: ConnectionTestRequest;
+  answerBy: number;
+  /** Whether the answer is being sent to the instance now. */
+  answering: boolean;
+  /** Drops the test once nobody answered it. */
   expiry: ReturnType<typeof setTimeout> | null;
 }
 
@@ -107,6 +127,8 @@ const state: {
   /** The instance the shell linked `links` for: it keeps each instance's folders apart. */
   linksFor: string | null;
   held: Map<string, HeldRequest>;
+  /** The test requests the window asks about. */
+  tests: Map<string, HeldTest>;
   /** The requests being claimed and checked, and the stops heard for them meanwhile. */
   claiming: Set<string>;
   stoppedWhileClaiming: Set<string>;
@@ -130,6 +152,7 @@ const state: {
   links: new Map(),
   linksFor: null,
   held: new Map(),
+  tests: new Map(),
   claiming: new Set(),
   stoppedWhileClaiming: new Set(),
   adopted: new Set(),
@@ -207,6 +230,20 @@ function linksHere(): ReadonlyMap<number, string> {
 /** The requests the window still asks about, for a window that opens later. */
 export function waitingRunRequests(): RunRequestPromptView[] {
   return [...state.held.values()].filter((held) => !held.token && !held.launched).map(promptOf);
+}
+
+/** The test requests the window still asks about, for a window that opens later. */
+export function waitingTestRequests(): TestRequestPromptView[] {
+  return [...state.tests.values()].map(testPromptOf);
+}
+
+function testPromptOf(held: HeldTest): TestRequestPromptView {
+  return {
+    id: held.request.id,
+    instance: state.instance ?? '',
+    sentBy: held.request.sentBy,
+    answerBy: new Date(held.answerBy).toISOString(),
+  };
 }
 
 function promptOf(held: HeldRequest): RunRequestPromptView {
@@ -337,11 +374,12 @@ function platformName(): string {
 function stopHost(): void {
   state.host?.close();
   state.host = null;
-  for (const [id, held] of state.held) {
+  for (const [id, held] of [...state.held, ...state.tests]) {
     if (held.expiry) clearTimeout(held.expiry);
     tellWindow({ type: 'run-request-gone', id, reason: 'stopped' });
   }
   state.held.clear();
+  state.tests.clear();
   state.claiming.clear();
   state.stoppedWhileClaiming.clear();
 }
@@ -354,6 +392,15 @@ function drop(id: string, reason: 'answered' | 'expired' | 'stopped'): void {
   state.held.delete(id);
   tellWindow({ type: 'run-request-gone', id, reason });
   if (held.approved) void planWaiting();
+}
+
+/** Forget a held test request: its timer goes, and the window stops asking about it. */
+function dropTest(id: string, reason: 'answered' | 'expired' | 'stopped'): void {
+  const held = state.tests.get(id);
+  if (!held) return;
+  if (held.expiry) clearTimeout(held.expiry);
+  state.tests.delete(id);
+  tellWindow({ type: 'run-request-gone', id, reason });
 }
 
 /** Drop a held request `afterMs` from now unless its run started by then. */
@@ -381,7 +428,7 @@ function startHost(instance: string, key: string): void {
     onOffer: (offer) => void takeOffer(host, offer),
     onWithdrawn: () => {},
     onStop: (id) => void takeStop(host, id),
-    holds: (id) => state.held.has(id) || state.claiming.has(id) || state.adopted.has(id),
+    holds: (id) => state.held.has(id) || state.tests.has(id) || state.claiming.has(id) || state.adopted.has(id),
     onProjectNames: (projects) => {
       if (state.host !== host) return;
       const changed = projects.some(({ id, name }) => state.projectNames.get(id) !== name);
@@ -410,17 +457,24 @@ function startHost(instance: string, key: string): void {
 }
 
 async function takeOffer(host: RequestHost, offer: RunRequestOffer): Promise<void> {
-  if (state.host !== host || state.held.has(offer.id) || state.claiming.has(offer.id)) return;
+  if (state.host !== host || state.held.has(offer.id) || state.tests.has(offer.id) || state.claiming.has(offer.id)) {
+    return;
+  }
   state.claiming.add(offer.id);
   try {
-    let request: RunRequest;
+    let claimed: RunTestsRequest | ConnectionTestRequest;
     try {
-      request = await host.claim(offer.id);
+      claimed = await host.claim(offer.id);
     } catch {
       // Another of the person's apps claimed it, or it no longer waits.
       return;
     }
     if (state.host !== host) return;
+    if (claimed.kind === 'test') {
+      if (!state.stoppedWhileClaiming.has(claimed.id)) holdTest(claimed);
+      return;
+    }
+    const request = claimed;
     const variables = await host.runVariables(request.id);
     if (state.host !== host) return;
     let plan: RequestPlan;
@@ -445,6 +499,7 @@ async function takeOffer(host: RequestHost, offer: RunRequestOffer): Promise<voi
       token: null,
       approved: null,
       launched: false,
+      browsersFor: null,
       stopRequested: false,
       answering: false,
       expiry: null,
@@ -458,6 +513,17 @@ async function takeOffer(host: RequestHost, offer: RunRequestOffer): Promise<voi
   }
 }
 
+/** Show a claimed test request in the window, with no check and no plan: nothing of it runs. */
+function holdTest(request: ConnectionTestRequest): void {
+  const held: HeldTest = { request, answerBy: Date.now() + ANSWER_WITHIN_MS, answering: false, expiry: null };
+  state.tests.set(request.id, held);
+  held.expiry = setTimeout(() => {
+    if (state.tests.get(request.id) === held && !held.answering) dropTest(request.id, 'expired');
+  }, ANSWER_WITHIN_MS);
+  held.expiry.unref?.();
+  tellWindow({ type: 'test-request', request: testPromptOf(held) });
+}
+
 function errorText(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, 300);
 }
@@ -466,6 +532,10 @@ async function takeStop(host: RequestHost, id: string): Promise<void> {
   if (state.host !== host) return;
   if (state.claiming.has(id)) {
     state.stoppedWhileClaiming.add(id);
+    return;
+  }
+  if (state.tests.has(id)) {
+    dropTest(id, 'stopped');
     return;
   }
   const held = state.held.get(id);
@@ -838,6 +908,17 @@ function foldersRunning(except?: HeldRequest): string[] {
   ];
 }
 
+/**
+ * Plan a held request's run in `folder`, reading the browsers it needs only when its command is the one the person
+ * clicked **Run** on (`browsersFor`), both plans with the variables and the command held as it starts.
+ */
+async function planHeld(held: HeldRequest, folder: string | null): Promise<RequestPlan> {
+  const { variables, browsersFor } = held;
+  const plan = await planRequestedRun(held.request, folder, foldersRunning(held), variables);
+  if (!plan.runnable || browsersFor === null || plan.display !== browsersFor) return plan;
+  return planRequestedRun(held.request, folder, foldersRunning(held), variables, browsersNeeded);
+}
+
 /** Whether `held` is still held as `id` and waits for the person's answer: not being answered, nor run. */
 function unanswered(id: string, held: HeldRequest | undefined): held is HeldRequest {
   return !!held && state.held.get(id) === held && !held.answering && !held.token && !held.launched;
@@ -849,12 +930,7 @@ export async function planAgain(id: string): Promise<RunRequestPromptView | null
   if (!unanswered(id, held)) return null;
   await readVariablesAgain(held);
   if (!unanswered(id, held)) return null;
-  const plan = await planRequestedRun(
-    held.request,
-    linksHere().get(held.request.projectId) ?? null,
-    foldersRunning(held),
-    held.variables,
-  );
+  const plan = await planHeld(held, linksHere().get(held.request.projectId) ?? null);
   // Answered or gone while it was planned: the window shows it no more.
   if (!unanswered(id, held)) return null;
   held.plan = plan;
@@ -864,6 +940,7 @@ export async function planAgain(id: string): Promise<RunRequestPromptView | null
 /** Reads a held request's run variables again when the last read was not answered. */
 async function readVariablesAgain(held: HeldRequest): Promise<void> {
   if (held.variables.ok || !held.variables.unreadable || !state.host) return;
+  held.browsersFor = null;
   held.variables = await state.host.runVariables(held.request.id);
 }
 
@@ -881,14 +958,7 @@ async function planWaiting(): Promise<void> {
   // The variables each plan is made with: a plan whose request read them again meanwhile (at **Run**) is dropped.
   const planned = waiting.map(([, held]) => held.variables);
   const plans = await Promise.all(
-    waiting.map(([, held]) =>
-      planRequestedRun(
-        held.request,
-        linksHere().get(held.request.projectId) ?? null,
-        foldersRunning(held),
-        held.variables,
-      ).catch(() => null),
-    ),
+    waiting.map(([, held]) => planHeld(held, linksHere().get(held.request.projectId) ?? null).catch(() => null)),
   );
   if (turn !== planning) return;
   waiting.forEach(([id, held], i) => {
@@ -928,7 +998,9 @@ export async function answerRunRequest(
   try {
     if (decision === 'run') {
       const folder = linksHere().get(held.request.projectId) ?? null;
-      // Read again: a variable changed since the window showed the command changes the command.
+      // Read again: a variable changed since the window showed the command changes the command, and no plan reads the
+      // browsers until the command they give is checked and confirmed.
+      held.browsersFor = null;
       held.variables = await host.runVariables(id);
       // Stopped, dropped or disconnected while they were read: the window no longer shows it.
       if (state.held.get(id) !== held || held.stopRequested || state.host !== host) {
@@ -952,6 +1024,17 @@ export async function answerRunRequest(
       if (environment?.protected && confirmedEnvironment !== environment.key) {
         tellWindow({ type: 'run-request', request: promptOf(held) });
         return { ok: false, statusCode: 409, message: `Confirm the run for ${environment.name} first` };
+      }
+      // The command shown, checked and confirmed: only now does the folder's config run, for the browsers it needs.
+      held.browsersFor = held.plan.display;
+      held.plan = await planHeld(held, folder);
+      if (state.held.get(id) !== held || held.stopRequested || state.host !== host) {
+        if (state.held.get(id) === held && held.stopRequested) drop(id, 'stopped');
+        return { ok: false, statusCode: 409, message: 'This request was stopped' };
+      }
+      if (!held.plan.runnable || held.plan.display !== shownCommand) {
+        tellWindow({ type: 'run-request', request: promptOf(held) });
+        return { ok: false, statusCode: 409, message: 'A check failed: the run cannot start' };
       }
       // The shell keeps a protected environment's run to its required tags itself, from the environment it is handed.
       const filter = environment?.protected ? requiredTagsFilterArg(environment) : null;
@@ -990,6 +1073,42 @@ export async function answerRunRequest(
   }
   drop(id, 'answered');
   return { ok: true, launch: false };
+}
+
+/**
+ * The person's answer in the window to a test request: **It works** (`works`) tells the instance the request was
+ * answered, which ends it as passed, and **Not now** declines it. Nothing runs either way.
+ */
+export async function answerTestRequest(
+  id: string,
+  decision: 'works' | 'not-now',
+): Promise<{ ok: true } | { ok: false; statusCode: number; message: string }> {
+  const held = state.tests.get(id);
+  const host = state.host;
+  if (!held || !host || held.answering)
+    return { ok: false, statusCode: 404, message: 'This request is no longer asked about' };
+  held.answering = true;
+  try {
+    await host.answer(id, decision === 'works' ? { decision: 'run' } : { decision: 'not-now' });
+  } catch (error) {
+    dropTest(id, 'expired');
+    const status = error instanceof RequestHostError ? error.status : 502;
+    return { ok: false, statusCode: status === 409 ? 409 : 502, message: (error as Error).message };
+  } finally {
+    held.answering = false;
+  }
+  dropTest(id, 'answered');
+  return { ok: true };
+}
+
+/** Whether `id` names a test request the window asks about. */
+export function isHeldTestRequest(id: string): boolean {
+  return state.tests.has(id);
+}
+
+/** Whether this app holds the run request `id`, asking the person about it or with its run. */
+export function isHeldRunRequest(id: string): boolean {
+  return state.held.has(id);
 }
 
 /**

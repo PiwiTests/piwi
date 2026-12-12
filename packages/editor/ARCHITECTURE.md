@@ -1960,6 +1960,12 @@ holds no run of answers 404 (`tests/run-target-routes.test.ts`). The project nam
 requests and in its describe answer (`projects`) reach the window through `onProjectNames`; a request object never
 carries one, as the parser refuses fields it does not know.
 
+The stream and the list declare what the app does beyond a run request (`?features=`, `RUN_TARGET_FEATURES`), as the
+claim's body does, so the instance offers a test request (kind `test`) only to an app that answers one. `run-target.ts`
+holds a claimed test request apart from the run requests (`state.tests`): it reads no run variables, folder, plan or
+browsers for it, the window hears it as `test-request`, and `/answer` takes `works` or `not-now` for it, which the
+host answers to the instance as `run` (the instance ends it as passed) or `not-now`. Nothing launches from it.
+
 The target's key holds `run:receive`, and the desktop app's also `project:read`, which opens Compare with team instance:
 `compare` reads `GET /api/run-targets/projects/:id/test-comparison` for the project a linked folder belongs to
 (`compareWithTeam` in `src/run-target.ts`). A refusal there refuses that comparison alone, and its `data.errorCode`

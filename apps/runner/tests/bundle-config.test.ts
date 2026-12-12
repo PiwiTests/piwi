@@ -41,20 +41,70 @@ describe("Piwi Runner's merged bundle config", () => {
     // It stops the sidecar the config bundles, before the installer and the uninstaller touch a file.
     const sidecar = path.posix.basename(runner.bundle.externalBin[0]);
     expect(hooks.split(`PIWI_STOP_SIDECAR "$INSTDIR" "${sidecar}"\n`)).toHaveLength(3);
-    expect(hooks).not.toMatch(/MUI_|PIWI_SAVE_PORT/);
+    // Its one Modern UI define is the function that refuses as the window opens: no page or setting of its own.
+    expect(hooks.match(/MUI_\w+/g)).toEqual(['MUI_CUSTOMFUNCTION_GUIINIT']);
+    expect(hooks).not.toMatch(/PIWI_SAVE_PORT/);
   });
 
   test("keeps none of the desktop app's upgrade ties: its MSI upgrade code and the packages it replaces", () => {
     expect(desktop.bundle.windows.wix.upgradeCode).toBeTruthy();
     expect(runner.bundle.windows.wix).not.toHaveProperty('upgradeCode');
     expect(desktop.bundle.linux.deb.replaces).toEqual(['piwi-dashboard']);
-    for (const [format, keys] of [
-      ['deb', ['conflicts', 'replaces']],
-      ['rpm', ['conflicts', 'obsoletes']],
-    ] as const) {
-      expect(desktop.bundle.linux[format]).toMatchObject(Object.fromEntries(keys.map((k) => [k, ['piwi-dashboard']])));
-      for (const key of keys) expect(runner.bundle.linux?.[format] ?? {}).not.toHaveProperty(key);
+    expect(desktop.bundle.linux.rpm.obsoletes).toEqual(['piwi-dashboard']);
+    expect(runner.bundle.linux.deb).not.toHaveProperty('replaces');
+    expect(runner.bundle.linux.rpm).not.toHaveProperty('obsoletes');
+    for (const format of ['deb', 'rpm'] as const) {
+      expect(runner.bundle.linux[format].conflicts).not.toContain('piwi-dashboard');
     }
+  });
+
+  test('each package conflicts with the other app’s, named as Tauri names a package: the product, kebab-cased', () => {
+    const packageName = (product: string) => product.toLowerCase().replaceAll(' ', '-');
+    for (const format of ['deb', 'rpm'] as const) {
+      expect(desktop.bundle.linux[format].conflicts).toEqual(['piwi-dashboard', packageName(runner.productName)]);
+      expect(runner.bundle.linux[format].conflicts).toEqual([packageName(desktop.productName)]);
+    }
+  });
+
+  test('each .exe installer refuses to install while the other app is installed, naming it', () => {
+    const hooks = (config: Record<string, any>) =>
+      fs.readFileSync(path.join(shell, config.bundle.windows.nsis.installerHooks), 'utf8');
+    const body = (text: string, start: RegExp, end: string) => {
+      const from = text.search(start);
+      return from < 0 ? '' : text.slice(from, text.indexOf(end, from)).split('\n').slice(1).join('\n');
+    };
+    for (const [own, other, refusal] of [
+      [desktop, runner, 'PIWI_REFUSE_RUNNER'],
+      [runner, desktop, 'PIWI_REFUSE_DESKTOP'],
+    ] as const) {
+      const text = hooks(own);
+      expect(text).toContain('!include "${__FILEDIR__}\\refuse-beside.nsh"');
+      expect(body(text, new RegExp(`^!macro ${refusal}$`, 'm'), '!macroend')).toMatch(
+        new RegExp(
+          `^\\s*!insertmacro PIWI_REFUSE_BESIDE "${other.productName}" "${other.productName} is installed on this computer[^"]*${own.productName}[^"]*"$`,
+          'm',
+        ),
+      );
+      // The check comes first as the window opens, before the reinstall page uninstalls anything, and first in the
+      // install section, before the template copies a file in a silent install.
+      const guiInit = /^!define MUI_CUSTOMFUNCTION_GUIINIT (\w+)$/m.exec(text)?.[1];
+      expect(guiInit).toBeTruthy();
+      for (const start of [new RegExp(`^Function ${guiInit}$`, 'm'), /^!macro NSIS_HOOK_PREINSTALL$/m]) {
+        const first = body(text, start, start.source.includes('Function') ? 'FunctionEnd' : '!macroend').trim();
+        expect(first.split('\n')[0]).toBe(`!insertmacro ${refusal}`);
+      }
+    }
+  });
+
+  test('the refusal finds the other app’s .msi by the publisher Tauri gives both apps, never a template define', () => {
+    const refusal = fs.readFileSync(path.join(shell, 'windows', 'refuse-beside.nsh'), 'utf8');
+    const publisher = /^!define PIWI_PUBLISHER "([^"]+)"$/m.exec(refusal)?.[1];
+    for (const config of [desktop, runner]) {
+      expect(config.bundle.publisher).toBeUndefined();
+      expect(config.identifier.split('.')[1]).toBe(publisher);
+    }
+    const macro = refusal.slice(refusal.indexOf('!macro PIWI_REFUSE_BESIDE'));
+    expect(macro).not.toMatch(/\$\{(MANUFACTURER|PRODUCTNAME|BUNDLEID|MAINBINARYNAME)\}/);
   });
 
   test('answers piwi-runner links alone, and the desktop app keeps piwi', () => {
@@ -91,6 +141,25 @@ describe("Piwi Runner's own files", () => {
     expect(desktop.bundle.icon.some(own)).toBe(false);
     expect(own(runner.bundle.windows.nsis.installerIcon)).toBe(true);
     expect(own(runner.bundle.windows.nsis.uninstallerIcon)).toBe(true);
+  });
+
+  test("shows its own art on every installer, the files installer-art.mjs renders, never the desktop app's", () => {
+    const { nsis, wix } = runner.bundle.windows;
+    const art = [
+      nsis.headerImage,
+      nsis.uninstallerHeaderImage,
+      nsis.sidebarImage,
+      wix.bannerPath,
+      wix.dialogImagePath,
+      runner.bundle.macOS.dmg.background,
+    ];
+    const script = fs.readFileSync(path.join(shell, '..', 'scripts', 'installer-art.mjs'), 'utf8');
+    for (const file of art) {
+      expect(path.posix.basename(file)).toMatch(/^runner-/);
+      expect(fs.existsSync(path.join(shell, file)), file).toBe(true);
+      expect(script).toContain(`'${path.posix.basename(file)}'`);
+    }
+    expect(desktop.bundle.macOS.dmg).toBeUndefined();
   });
 });
 

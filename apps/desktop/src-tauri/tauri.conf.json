@@ -87,7 +87,8 @@
     "linux": {
       "deb": {
         "conflicts": [
-          "piwi-dashboard"
+          "piwi-dashboard",
+          "piwi-runner"
         ],
         "replaces": [
           "piwi-dashboard"
@@ -95,7 +96,8 @@
       },
       "rpm": {
         "conflicts": [
-          "piwi-dashboard"
+          "piwi-dashboard",
+          "piwi-runner"
         ],
         "obsoletes": [
           "piwi-dashboard"
