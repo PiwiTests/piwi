@@ -788,6 +788,7 @@ export async function getTestRunCase(
     fixCommit: failureCluster?.fixCommit ?? null,
     fixCommitUrl: failureCluster
       ? await clusterFixCommitUrl(db, {
+          projectId: testRun.projectId,
           status: failureCluster.status ?? null,
           fixCommit: failureCluster.fixCommit ?? null,
           fixLandedRunId: failureCluster.fixLandedRunId ?? null,

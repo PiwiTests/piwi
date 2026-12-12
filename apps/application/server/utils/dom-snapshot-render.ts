@@ -1086,7 +1086,10 @@ export interface DomSnapshotResult {
   action?: string;
   /** The recorded page viewport, for proportion-preserving scaled rendering. */
   viewport?: { width: number; height: number };
-  /** The rendered frame's document URL — the base for resolving `<link href>` when inlining stylesheets. */
+  /**
+   * The rendered frame's document URL, the base for resolving `<link href>` when inlining stylesheets: unmasked, so
+   * it is for the inliner alone, and `withoutFrameUrls` drops it before a result is served.
+   */
   frameUrl?: string;
   /**
    * Each child frame's address as recorded (`SanitizedSnapshot.childFrameUrls`), the base its references resolve
@@ -1223,10 +1226,10 @@ function renderStyledOrLean(
   return lean ? sanitizeDomSnapshot(lean, capChars, options) : result;
 }
 
-/** A snapshot result without its recorded child frame addresses, which hold what masking hid. */
+/** A snapshot result as it is served: without its frames' recorded addresses, which hold what masking hid. */
 export function withoutFrameUrls(result: DomSnapshotResult): DomSnapshotResult {
-  if (!result.childFrameUrls) return result;
-  const { childFrameUrls: _recorded, ...rest } = result;
+  if (result.frameUrl === undefined && !result.childFrameUrls) return result;
+  const { frameUrl: _page, childFrameUrls: _children, ...rest } = result;
   return rest;
 }
 

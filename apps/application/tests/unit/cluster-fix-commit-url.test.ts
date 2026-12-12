@@ -12,25 +12,45 @@ let close: () => Promise<void>;
 
 beforeAll(async () => {
   ({ db, close } = await openTempDb());
-  await db.insert(schema.projects).values({ id: 1, name: 'Alpha' });
-  await db.insert(schema.testRuns).values({
-    id: 7,
-    projectId: 1,
-    status: 'passed',
-    startTime: new Date(),
-    metadata: { scm: { remoteUrl: 'https://github.com/acme/app.git' } },
-  });
+  await db.insert(schema.projects).values([
+    { id: 1, name: 'Alpha', repositoryUrl: 'https://github.com/acme/app' },
+    { id: 2, name: 'Beta' },
+    { id: 3, name: 'Gamma', repositoryUrl: 'https://gitlab.corp.example:2222/team/app' },
+  ]);
+  await db.insert(schema.testRuns).values([
+    // The run names another host: the link keeps to the project's pinned repository.
+    {
+      id: 7,
+      projectId: 1,
+      status: 'passed',
+      startTime: new Date(),
+      metadata: { scm: { remoteUrl: 'https://gitlab.attacker.test/acme/app.git' } },
+    },
+    {
+      id: 8,
+      projectId: 2,
+      status: 'passed',
+      startTime: new Date(),
+      metadata: { scm: { remoteUrl: 'https://github.com/acme/beta.git' } },
+    },
+  ]);
 });
 
 afterAll(() => close());
 
 describe('the link to a resolved cluster’s fix commit', () => {
-  const resolved = { status: 'resolved', fixLandedRunId: 7 };
+  const resolved = { projectId: 1, status: 'resolved', fixLandedRunId: 7 };
 
-  test('names the commit on the host of the run the fix landed in', async () => {
+  test('names the commit on the project’s pinned repository, whatever host the run names', async () => {
     expect(await clusterFixCommitUrl(db, { ...resolved, fixCommit: 'abc1234def' })).toBe(
       'https://github.com/acme/app/commit/abc1234def',
     );
+  });
+
+  test('outlives the run that landed the fix, and opens on the pinned repository’s host without a port', async () => {
+    expect(
+      await clusterFixCommitUrl(db, { projectId: 3, status: 'resolved', fixLandedRunId: 404, fixCommit: 'abc1234def' }),
+    ).toBe('https://gitlab.corp.example/team/app/-/commit/abc1234def');
   });
 
   test('is left out for a commit that is not a plain revision', async () => {
@@ -39,7 +59,15 @@ describe('the link to a resolved cluster’s fix commit', () => {
     }
   });
 
+  test('is left out while the project has no pinned repository', async () => {
+    expect(
+      await clusterFixCommitUrl(db, { projectId: 2, status: 'resolved', fixLandedRunId: 8, fixCommit: 'abc1234def' }),
+    ).toBeNull();
+  });
+
   test('is left out for an open cluster', async () => {
-    expect(await clusterFixCommitUrl(db, { status: 'open', fixLandedRunId: 7, fixCommit: 'abc1234def' })).toBeNull();
+    expect(
+      await clusterFixCommitUrl(db, { projectId: 1, status: 'open', fixLandedRunId: 7, fixCommit: 'abc1234def' }),
+    ).toBeNull();
   });
 });
