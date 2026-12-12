@@ -107,7 +107,7 @@ const neighbors = computed(() => graph.value?.nodes.filter((n) => n.depth > 0) ?
  */
 const coveredFile = ref<{ path: string; query: Record<string, string> } | null>(null);
 watch(
-  () => [seed.value?.kind, seed.value?.key, isHidden('coverage'), capabilityState('coverage')] as const,
+  [() => seed.value?.kind, () => seed.value?.key, () => isHidden('coverage'), () => capabilityState('coverage')],
   async ([kind, key, hidden, coverage], _old, onCleanup) => {
     let stale = false;
     onCleanup(() => (stale = true));

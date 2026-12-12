@@ -34,11 +34,7 @@ async function load(clear: boolean) {
   }).catch(() => null);
   if (token === request) map.value = read;
 }
-watch(
-  () => [props.projectId, props.path, isHidden('test-map')] as const,
-  () => load(true),
-  { immediate: true },
-);
+watch([() => props.projectId, () => props.path, () => isHidden('test-map')], () => load(true), { immediate: true });
 
 const KIND_LABEL: Record<FileTestMapNode['kind'], string> = {
   page: 'Page',
