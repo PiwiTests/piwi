@@ -435,6 +435,15 @@ export const DEMO_EXAMPLES = [
     expect: { run: { id: DEMO_RUNS.dashboardCoverageRestart, project: 'web-dashboard' } },
   },
   {
+    id: 'run-environment-ci-time-zone',
+    doc: 'features/run-environment',
+    title: 'Mobile Safari › Pull to refresh triggers reload',
+    shows:
+      'Its failures all ran on CI’s runner in UTC, and 25 repeats on the developer’s laptop in Paris passed: the runner’s time zone is a suspect, and Use CI’s time zone beside it opens the run variables with TZ=UTC filled in.',
+    route: `/test-cases/${DEMO_TESTS.pullToRefresh}?tab=flakiness`,
+    expect: { testCase: { id: DEMO_TESTS.pullToRefresh, title: 'Pull to refresh triggers reload' } },
+  },
+  {
     id: 'branches-checkout',
     doc: 'features/branches',
     title: 'E2E Checkout › runs on main, and on its other branches',
@@ -679,6 +688,15 @@ export const DEMO_EXAMPLES = [
     shows: 'TENANT=acme, set on every run Piwi starts for the project and in every command it gives to copy.',
     route: '/projects/2?tab=settings&section=run-variables',
     expect: { project: { id: 2, name: 'api-integration' } },
+  },
+  {
+    id: 'run-variables-ci-time-zone',
+    doc: 'features/run-variables',
+    title: 'Mobile Safari › CI’s time zone, offered as a run variable',
+    shows:
+      'Pull to refresh fails on CI’s runner in UTC and passes on a laptop in Paris: Use CI’s time zone beside the suspect explains TZ and opens the project’s run variables with TZ=UTC filled in, saved only when you save.',
+    route: `/test-cases/${DEMO_TESTS.pullToRefresh}?tab=flakiness`,
+    expect: { testCase: { id: DEMO_TESTS.pullToRefresh, title: 'Pull to refresh triggers reload' } },
   },
   {
     id: 'backend-logs-login-500',

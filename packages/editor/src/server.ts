@@ -48,7 +48,12 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 import { renderSpec } from '@piwitests/core/codegen';
 import { codegenConfigOf } from '@piwitests/core/piwi-config';
 import { RECORD_CHANNEL_ENV } from '@piwitests/core/ide-recorder';
-import { runVariableAssignments, type RunVariable } from '@piwitests/core/run-variables';
+import {
+  RUN_VARIABLE_NAMES_VARIABLE,
+  runVariableAssignments,
+  runVariableNamesValue,
+  type RunVariable,
+} from '@piwitests/core/run-variables';
 import { ENVIRONMENT_VARIABLE, type EnvironmentForRun } from '@piwitests/core/environments';
 import {
   RUN_CHANNEL_ENV,
@@ -954,13 +959,17 @@ export function editorRunEnv(ref?: string): Record<string, string> {
 
 /**
  * A context's run variables as the environment of a command the service builds, before the service's own variables
- * (which a run variable never names), with `PIWI_ENVIRONMENT` set to the key of the environment chosen; or the words
- * why nothing runs: not read yet, refused by `parseRunVariables` or `parseEnvironmentForRun`, or not readable.
+ * (which a run variable never names), with their names in `PIWI_RUN_VARIABLE_NAMES` when there are any, which the
+ * reporter's runner snapshot reads, and `PIWI_ENVIRONMENT` set to the key of the environment chosen; or the words why
+ * nothing runs: not read yet, refused by `parseRunVariables` or `parseEnvironmentForRun`, or not readable.
  */
 export function runVariablesEnv(read: RunVariablesRead | null): Record<string, string> | string {
   if (!read) return 'The project’s run variables are not read yet, so Piwi runs nothing: try again in a moment.';
   if (!read.ok) return `The project’s run variables cannot be set, so Piwi runs nothing: ${read.problems.join(' ')}`;
-  const variables = Object.fromEntries(read.value.map((variable) => [variable.name, variable.value]));
+  const variables: Record<string, string> = Object.fromEntries(
+    read.value.map((variable) => [variable.name, variable.value]),
+  );
+  if (read.value.length > 0) variables[RUN_VARIABLE_NAMES_VARIABLE] = runVariableNamesValue(read.value);
   return read.environment ? { ...variables, [ENVIRONMENT_VARIABLE]: read.environment.key } : variables;
 }
 

@@ -208,9 +208,11 @@ function probedUrl(project: ProjectLike): string | null {
 
 /**
  * The projects the run selects that its file filters leave with no test file (`reader`). The reader is asked only of
- * a selected project whose base URL, or with `whole` that of a project it brings in, would be checked and no project
- * kept for certain checks already, so a project that changes nothing is never walked; one ruled out may leave a
- * project it depends on top-level, which is asked in turn. None once the reader gave up.
+ * a selected project with a base URL to check, or with `whole` one it brings in has. Those with a base URL no project
+ * kept for certain checks already go first; one that shares a kept project's is asked after them, since a failure names
+ * it and its remote browser adds a note. One ruled out may leave a project it depends on top-level, which is asked in
+ * turn. Once the reader gives up, the projects ruled out before the walk that ran out stay
+ * ruled out, and no other project is asked.
  */
 export function ruledOutProjects<T extends ProjectLike>(
   projects: T[],
@@ -235,19 +237,15 @@ export function ruledOutProjects<T extends ProjectLike>(
         if (url) certain.add(url);
       }
     }
-    const next = chosen.find(
-      (project) =>
-        roots.has(project) &&
-        !asked.has(project) &&
-        bringsIn(project).some((brought) => {
-          const url = probedUrl(brought);
-          return url !== null && !certain.has(url);
-        }),
-    );
+    const open = chosen.filter((project) => roots.has(project) && !asked.has(project));
+    const urls = (project: T) => bringsIn(project).flatMap((brought) => probedUrl(brought) ?? []);
+    const next =
+      open.find((project) => urls(project).some((url) => !certain.has(url))) ??
+      open.find((project) => urls(project).length > 0);
     if (!next) return out;
     asked.add(next);
-    if (reader.leavesEmpty(next)) out.add(next);
-    if (reader.gaveUp) return new Set();
+    if (reader.leavesEmpty(next) && !reader.gaveUp) out.add(next);
+    if (reader.gaveUp) return out;
   }
 }
 

@@ -775,6 +775,10 @@ What the package does to a user's run, process by process.
   seconds (`internal/streaming/live-resources.ts`).
 - `onBegin` writes `PIWI_RESOURCES_RESULTS` (see below) and, with coverage on,
   `PIWI_COVERAGE_BROWSER` / `PIWI_COVERAGE_SERVER` / `PIWI_COVERAGE_CSS` for the workers.
+  With `PIWI_INSPECT_ON_FAIL` or `PIWI_PICK_LOCATOR_ON_FAIL` on outside CI, it also writes
+  each test's retry rules to a private file named in `PIWI_TEST_RETRIES`, removed in
+  `onEnd`: the failure-time overlay waits for the last attempt those rules give, and a
+  worker's `testInfo` holds only its project's.
 - For a test that ran without the capture fixtures, `collectResources` reads the source
   files its browser, context and page steps point at, each once per run
   (`sourceLineReader`), for the names each call was made on and assigned to.
@@ -871,8 +875,9 @@ With `checkBaseUrl`, it then checks the base URLs of the projects the suite hold
 (`internal/support/base-url-check.ts`): the global setup, which runs before Playwright loads the tests, checks the
 top-level projects the run selects (`topLevelProjects`), but those the command line's file filters leave with no test
 file for certain (`ruledOutProjects`, over `internal/support/file-filter-projects.ts`: Playwright's own filter readers
-from `playwright/lib/util` over a bounded walk of each `testDir`, asked only of a project whose base URL no project kept
-checks already, and never while another global setup runs or the command line reads more than one way), and
+from `playwright/lib/util` over a bounded walk of each `testDir`, asked first of the projects whose base URL no project
+kept checks already, then of those that share one, for the failure's names and notes, and never while another global
+setup runs or the command line reads more than one way), and
 `preprocess` the dependency and teardown projects
 Playwright prepends to the suite for the projects that hold a test. The global setup checks those too where no Piwi
 reporter will (`reporterChecksDependencies`: no Piwi entry with the option on, Playwright's test MCP server, or a

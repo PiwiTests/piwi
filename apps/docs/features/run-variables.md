@@ -56,6 +56,10 @@ again before it runs anything: a variable refused there runs nothing, rather tha
   set of values while the editor runs; until you allow them, Piwi runs nothing for the project. A run you start in a
   terminal is yours: Piwi sets nothing there.
 
+A run Piwi starts with run variables also gets `PIWI_RUN_VARIABLE_NAMES`, their names separated by commas and never
+their values. The reporter records which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` it names, so the run's
+[environment](./run-environment) labels the time zone, `TZ` and locale variables they set.
+
 A re-run in CI passes arguments only: a CI action picks its tenant with its fixed inputs, per
 [deployment environment](./ci-actions#what-an-action-has).
 
@@ -66,6 +70,20 @@ own, with the same rules. A run Piwi starts for one gets the project's, then the
 value winning for a name both set, at most 20 together, and `PIWI_ENVIRONMENT` set to its key. The runs above and
 most copied commands offer the environment to pick ([where](./environments#choose-the-environment-of-a-run)); **None**,
 a fix plan's verify command and the reproduce recipe apply the project's alone.
+
+## CI's time zone and locale
+
+A test that fails on CI and passes on your machine often depends on the time zone or the locale. When a flaky test's
+failures share CI's and its passes another, its time zone or locale suspect on the
+[Flakiness tab](./flaky-tests#suspects) has **Use CI's time zone** or **Use CI's locale**, and so does a
+[requested run](./run-on-my-machine)'s runner time zone or locale in its **Changes** tab. The values come from the
+runner of the project's latest CI run on the default branch: `TZ` its time zone (`UTC`), `LANG` its `LC_ALL` or `LANG`,
+else its locale written as one (`en-US` gives `en_US.UTF-8`).
+
+The button shows to a member who can manage the project, and only while the run variables do not hold that value. It
+saves nothing: its dialog says what the variable does, names the value it replaces, and opens this setting with the
+variable filled in; **Save changes** applies it. On Windows a browser may follow neither `TZ` nor `LANG`, so the dialog
+also gives the Playwright config line that pins the browser (`use: { timezoneId: 'UTC' }`).
 
 ## Building and starting the app
 

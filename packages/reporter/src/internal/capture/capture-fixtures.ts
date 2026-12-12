@@ -3915,10 +3915,11 @@ async function flushSink(sink: CaptureSink, testInfo: TestInfo): Promise<void> {
     });
   }
 
-  // Whether the page's context finds only visible elements (Playwright 1.66+), when the project's `use` does not say
-  // so: the reporter reads the test's calls without the `visible()` Playwright adds to their locators.
+  // Whether the page's context finds only visible elements (Playwright 1.66+): the reporter reads the test's calls
+  // without the `visible()` Playwright adds to their locators. Written whenever it does, and whenever it differs from
+  // the project's `use`.
   const onlyVisible = page ? findsOnlyVisible(page) : null;
-  if (onlyVisible !== null && onlyVisible !== projectFindsOnlyVisible(testInfo.project?.use)) {
+  if (onlyVisible !== null && (onlyVisible || onlyVisible !== projectFindsOnlyVisible(testInfo.project?.use))) {
     await testInfo.attach(ATTACHMENT_NAMES.contextOptions, {
       contentType: 'application/json',
       body: Buffer.from(JSON.stringify({ locateOnlyVisible: onlyVisible })),

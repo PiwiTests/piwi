@@ -14,6 +14,7 @@ import type { TestRunDetails, TestCaseResult, RunClusterMeta } from '~~/types/ap
 import type { RunInsightsResult } from '#shared/handlers/run-insights';
 import { deployedCommitSource as deployedSource, sameDeployedCommit } from '#shared/deployed-words';
 import { describeRunBaselineParts, type RunBaselinePart } from '#shared/run-baseline';
+import { SET_BY_RUN_VARIABLES } from '#shared/environment-snapshots';
 
 const props = defineProps<{
   testRun: TestRunDetails | null | undefined;
@@ -191,6 +192,19 @@ const metadataGroups = computed(() => {
     }))
     .filter((g) => g.entries.length > 0);
 });
+
+/**
+ * The run variable a requested run's runner row offers CI's value of (`CiRunVariableButton`): `TZ` beside its time
+ * zone, `LANG` beside its locale. A requested run runs on a member's machine, which Piwi starts with the project's run
+ * variables.
+ */
+function ciRunVariableOf(key: string): 'TZ' | 'LANG' | null {
+  if (props.testRun?.origin !== 'request') return null;
+  const field = key.split('@')[0];
+  if (field === 'runner.timeZone') return 'TZ';
+  if (field === 'runner.locale') return 'LANG';
+  return null;
+}
 
 /** Both runs tested the same deployed commit. */
 const bothOnOneCommit = computed(() => {
@@ -533,14 +547,25 @@ function clusterIssue(tc: TestCaseResult) {
                 </th>
               </tr>
               <tr v-for="entry in g.entries" :key="entry.key" class="border-b last:border-b-0 border-default">
-                <td class="px-3 py-2 text-muted">{{ entry.label }}</td>
+                <td class="px-3 py-2 text-muted">
+                  {{ entry.label }}
+                  <div v-if="ciRunVariableOf(entry.key)" class="mt-1">
+                    <CiRunVariableButton :project-id="testRun?.projectId" :name="ciRunVariableOf(entry.key)!" />
+                  </div>
+                </td>
                 <td class="px-3 py-2 font-mono text-xs">
                   <span v-if="entry.after" class="text-red-700 dark:text-red-400">{{ entry.after }}</span>
                   <span v-else class="text-muted">—</span>
+                  <span v-if="entry.afterFromRunVariables" class="block font-sans text-muted" data-run-variable-source>
+                    {{ SET_BY_RUN_VARIABLES }}
+                  </span>
                 </td>
                 <td class="px-3 py-2 font-mono text-xs">
                   <span v-if="entry.before" class="text-green-700 dark:text-green-400">{{ entry.before }}</span>
                   <span v-else class="text-muted">—</span>
+                  <span v-if="entry.beforeFromRunVariables" class="block font-sans text-muted" data-run-variable-source>
+                    {{ SET_BY_RUN_VARIABLES }}
+                  </span>
                 </td>
               </tr>
             </tbody>

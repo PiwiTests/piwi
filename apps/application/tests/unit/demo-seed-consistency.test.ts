@@ -1927,6 +1927,7 @@ describe('the named seeded ids hold in the seed', () => {
     creditCard: 'should complete checkout with credit card',
     discountCode: 'should apply discount code',
     tablePagination: 'Table pagination works correctly',
+    pullToRefresh: 'Pull to refresh triggers reload',
     updatesOrganizationName: 'updates the organization name',
     darkMode: 'toggles dark mode',
   };

@@ -174,6 +174,30 @@ describe('environment snapshots in the diff', () => {
     expect(diff.find((e) => e.key === 'runner.hostname')?.informational).toBe(true);
   });
 
+  test("a runner time zone the project's run variables set says so, and is no change on its own", () => {
+    const failing = snapshot({ runner: { ...runner, tzVariable: 'UTC', runVariableNames: ['TZ'] } });
+    const baseline = snapshot({ runner: { ...runner, timeZone: 'Europe/Paris' } });
+    const diff = computeEnvironmentDiff(failing, baseline);
+    expect(diff.find((e) => e.key === 'runner.timeZone')).toMatchObject({
+      failing: 'UTC',
+      baseline: 'Europe/Paris',
+      failingFromRunVariables: true,
+    });
+    expect(diff.find((e) => e.key === 'runner.tzVariable')).toMatchObject({
+      failing: 'UTC',
+      baseline: 'unset',
+      failingFromRunVariables: true,
+    });
+    expect(diff.find((e) => e.key === 'runner.timeZone')?.baselineFromRunVariables).toBeUndefined();
+    // The same values, one side set by the project and the other by hand: no change.
+    const byHand = snapshot({ runner: { ...runner, tzVariable: 'UTC' } });
+    expect(computeEnvironmentDiff(failing, byHand)).toEqual([]);
+    // A locale variable labels its own row alone.
+    const locale = snapshot({ runner: { ...runner, langVariables: 'LANG=en_US.UTF-8', runVariableNames: ['LANG'] } });
+    expect([...(locale.fromRunVariables ?? [])]).toEqual(['runner.langVariables']);
+    expect(snapshot({ runner }).fromRunVariables).toBeUndefined();
+  });
+
   test('a run from an older reporter shows no runner change', () => {
     expect(computeEnvironmentDiff(snapshot({ runner }), snapshot())).toEqual([]);
     expect(computeEnvironmentDiff(snapshot(), snapshot({ runner }))).toEqual([]);

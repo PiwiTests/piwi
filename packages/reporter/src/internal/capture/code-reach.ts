@@ -838,8 +838,16 @@ const READ_WAIT_MS = 5000;
  * there on a Playwright whose DevTools calls take a timeout.
  */
 function readCoverage(page: Page, cdp: CDPSession): Promise<ScriptCoverage[]> {
+  // A Playwright whose DevTools calls take a timeout reads it from a third argument; an older one ignores it.
+  const timed = cdp as unknown as {
+    send(
+      method: 'Profiler.takePreciseCoverage',
+      params: undefined,
+      options: { timeout: number },
+    ): Promise<{ result: unknown }>;
+  };
   return internalCallWithin(page, READ_WAIT_MS, (options) =>
-    cdp.send('Profiler.takePreciseCoverage', undefined, options),
+    timed.send('Profiler.takePreciseCoverage', undefined, options),
   ).then(
     (answer) => answer.result as ScriptCoverage[],
     () => [],

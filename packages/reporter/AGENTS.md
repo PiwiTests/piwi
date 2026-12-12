@@ -25,11 +25,14 @@ responsibilities.
      Playwright's debugger or UI mode, nor with `PIWI_EDITOR=off`), with an editor's `PIWI_RECORD_CHANNEL`, and
      `PIWI_EDITOR_SEND` (the app's, or the pairing an editor's file names), unless the run names its own
      (`tests/terminal-run.spec.ts`); and outside CI `PIWI_STOP_NOTES` (`internal/support/stop-notes.ts`,
-     `tests/stop-text.spec.ts`);
+     `tests/stop-text.spec.ts`), and with a failure-time overlay armed `PIWI_TEST_RETRIES`, each test's retry rules,
+     removed in `onEnd` (`internal/capture/inspect-on-failure.ts`, `tests/inspect-on-failure.spec.ts`);
    - the one read of each worker's first page per project, on `about:blank` before the test navigates, through
      `internalCall`, attached as `piwi-environment` (`internal/capture/browser-environment.ts`), and the two
      `GET /__piwi/environment` requests to each instrumented origin, as a test first reaches it and as the last test ends
      (`internal/collect/run-environments.ts`), unless `collectEnvironmentInfo` is off (`tests/environment-collect.spec.ts`);
+     and the runner snapshot's `runVariableNames`, which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` are among the names a
+     target passes in `PIWI_RUN_VARIABLE_NAMES` (`internal/collect/environment.ts`), never a value;
    - `piwi-*` attachment names (`internal/capture/attachments.ts`), temp files in `os.tmpdir()` (the private ones
      in `%LOCALAPPDATA%\piwi\tmp` on Windows, `privateTempDir`), `[Piwi Dashboard]`-prefixed log output, the
      `::notice` lines on GitHub Actions (`ci-output.ts`), and outside CI the OSC 8 link and OSC 9;4 progress

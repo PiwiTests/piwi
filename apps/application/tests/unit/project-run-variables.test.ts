@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
 import * as schema from '../../server/database/schema.sqlite';
@@ -8,7 +9,7 @@ import { buildBisectScript, buildReproRecipe } from '../../shared/reproduce';
 
 delete process.env.PIWI_DATABASE_URL;
 const { getProject, updateProject, InvalidRunVariablesError } = await import('../../shared/handlers/projects');
-const { readProjectRunVariables } = await import('../../shared/handlers/run-variables');
+const { readCiRunVariables, readProjectRunVariables } = await import('../../shared/handlers/run-variables');
 
 const TENANT = { name: 'TENANT', value: 'acme' };
 
@@ -131,5 +132,58 @@ describe('the reproduce recipe and the bisect with run variables', () => {
       verifyCommand: 'npx playwright test',
     });
     expect(bisect.available && bisect.bash).toContain('git bisect run npx playwright test');
+  });
+});
+
+describe('CI’s time zone offered as a run variable', () => {
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+
+  /** A finished CI run on `branch` whose runner recorded `timeZone`. */
+  async function ciRun(id: number, projectId: number, branch: string, timeZone: string) {
+    await db.insert(schema.testRuns).values({
+      id,
+      projectId,
+      status: 'passed',
+      startTime: new Date(Date.UTC(2026, 0, 1, id)),
+      branch,
+      origin: 'ci',
+    });
+    const snapshot = { kind: 'runner', v: 1, timeZone, locale: 'en-US' };
+    await db.insert(schema.testRunEnvironmentSnapshots).values({
+      runId: id,
+      kind: 'runner',
+      scope: '',
+      snapshot,
+      digest: timeZone,
+      capturedAt: new Date(Date.UTC(2026, 0, 1, id)),
+    });
+  }
+
+  beforeAll(async () => {
+    db = drizzle(createClient({ url: ':memory:' }), { schema });
+    await migrateToLatest(db);
+    await db.insert(schema.projects).values([
+      { id: 1, name: 'master-ci' },
+      { id: 2, name: 'stored-default' },
+    ]);
+    await ciRun(1, 1, 'master', 'UTC');
+    await ciRun(2, 1, 'master', 'UTC');
+    await ciRun(3, 1, 'feature/x', 'Europe/Paris');
+    await db.update(schema.projects).set({ defaultBranch: 'develop' }).where(eq(schema.projects.id, 2));
+    await ciRun(4, 2, 'develop', 'Asia/Tokyo');
+    await ciRun(5, 2, 'master', 'UTC');
+    await ciRun(6, 2, 'master', 'UTC');
+  });
+
+  test('reads the CI runs on the branch most runs are on when the project stores no default branch', async () => {
+    const answer = await readCiRunVariables(db as never, 1);
+    expect(answer?.run).toMatchObject({ id: 2, branch: 'master' });
+    expect(answer?.offers.find((offer) => offer.name === 'TZ')?.value).toBe('UTC');
+  });
+
+  test('reads the stored default branch first', async () => {
+    const answer = await readCiRunVariables(db as never, 2);
+    expect(answer?.run).toMatchObject({ id: 4, branch: 'develop' });
+    expect(answer?.offers.find((offer) => offer.name === 'TZ')?.value).toBe('Asia/Tokyo');
   });
 });

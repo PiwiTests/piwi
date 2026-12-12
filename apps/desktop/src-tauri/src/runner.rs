@@ -1106,8 +1106,8 @@ pub(crate) fn emit_verdict(app: &AppHandle, payload: RunEventPayload) {
 }
 
 /// Spawn `playwright test <args>` with `cli`, the folder's Playwright, in
-/// `folder` with the bundled Node sidecar, the checked run variables and the
-/// environment's `PIWI_ENVIRONMENT` (`variables`, [`crate::environments::RunSettings::envs`])
+/// `folder` with the bundled Node sidecar, the checked run variables, their names and
+/// the environment's `PIWI_ENVIRONMENT` (`variables`, [`crate::environments::RunSettings::envs`])
 /// first, then `envs` beside the run's own (the hub's, the colors, the folder's
 /// `PATH`), which a run variable never names, and stream its output as
 /// `piwi:local-run` events. `on_exit` hears its

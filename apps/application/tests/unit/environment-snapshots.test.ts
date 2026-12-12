@@ -183,6 +183,45 @@ describe('run-level diff', () => {
   });
 });
 
+describe('the run variables a run started with', () => {
+  const fromRunVariables = { ...runner, tzVariable: 'UTC', langVariables: 'LANG=en_US.UTF-8' };
+
+  test('keeps the names of TZ and the locale variables alone, never a change on its own', () => {
+    const clean = sanitizeEnvironmentSnapshot({
+      ...fromRunVariables,
+      runVariableNames: ['TENANT', 'LANG', 'TZ', 'TZ', 42, 'x'.repeat(500)],
+    });
+    expect(clean).toMatchObject({ runVariableNames: ['TZ', 'LANG'] });
+    expect(sanitizeEnvironmentSnapshot({ ...runner, runVariableNames: ['TENANT'] })).not.toHaveProperty(
+      'runVariableNames',
+    );
+    expect(sanitizeEnvironmentSnapshot({ ...runner, runVariableNames: 'TZ' })).not.toHaveProperty('runVariableNames');
+    expect(environmentDigest(clean!)).toBe(environmentDigest(sanitizeEnvironmentSnapshot(fromRunVariables)!));
+    const same = computeMetadataDiff(null, null, null, null, {
+      before: { snapshots: [sanitizeEnvironmentSnapshot(fromRunVariables)!] },
+      after: { snapshots: [clean!] },
+    });
+    expect(same).toEqual([]);
+  });
+
+  test('says on which side the project set a time zone or locale that changed', () => {
+    const local = sanitizeEnvironmentSnapshot({
+      ...runner,
+      timeZone: 'Europe/Paris',
+      tzVariable: 'Europe/Paris',
+      runVariableNames: ['TZ'],
+    })!;
+    const diff = computeMetadataDiff(null, null, null, null, {
+      before: { snapshots: [sanitizeEnvironmentSnapshot(runner)!] },
+      after: { snapshots: [local] },
+    });
+    expect(diff.map((d) => [d.key, d.afterFromRunVariables ?? false, d.beforeFromRunVariables ?? false])).toEqual([
+      ['runner.timeZone', true, false],
+      ['runner.tzVariable', true, false],
+    ]);
+  });
+});
+
 describe('storage', () => {
   async function freshDb() {
     const db = drizzle(createClient({ url: ':memory:' }), { schema });

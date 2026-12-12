@@ -634,6 +634,7 @@ describe('the environment chosen for a context', () => {
     context.allowRunVariables(variables, 'staging');
     expect(ownCommandEnv(context, { ok: true, value: variables, environment: staging })).toEqual({
       TEST_ENV: 'staging',
+      PIWI_RUN_VARIABLE_NAMES: 'TEST_ENV',
       PIWI_ENVIRONMENT: 'staging',
     });
     // The same variables for another environment are another set.

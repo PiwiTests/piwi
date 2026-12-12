@@ -105,7 +105,7 @@ function idRefs(element: Element, ref: string | null): Element[] {
   if (!root) return [];
   const out: Element[] = [];
   try {
-    for (const id of ref.split(' ')) {
+    for (const id of ref.split(/[ \t\n\f\r]+/)) {
       if (!id) continue;
       const found = root.querySelector('#' + CSS.escape(id));
       if (found && !out.includes(found)) out.push(found);
@@ -450,9 +450,20 @@ function isFocusable(element: Element): boolean {
   return !isNativelyDisabled(element) && (isNativelyFocusable(element) || hasTabIndex(element));
 }
 
-/** The first valid token of the `role` attribute. */
+/**
+ * The elements naming `element`: those a script set in `ariaLabelledByElements`, else those its
+ * `aria-labelledby` ids point at; null when there are none.
+ */
+function labelledByElements(element: Element): Element[] | null {
+  const refs =
+    (element as Element & { ariaLabelledByElements?: readonly Element[] | null }).ariaLabelledByElements ||
+    idRefs(element, element.getAttribute('aria-labelledby'));
+  return refs?.length ? [...refs] : null;
+}
+
+/** The first valid token of the `role` attribute, in any letter case. */
 function explicitRole(element: Element): string | null {
-  for (const token of (element.getAttribute('role') || '').split(' ')) {
+  for (const token of (element.getAttribute('role') || '').toLowerCase().split(' ')) {
     const role = token.trim();
     if (VALID_ROLES.has(role)) return role;
   }
@@ -1049,9 +1060,7 @@ export class DomModel {
       }
     }
 
-    const labelledByAttr = element.getAttribute('aria-labelledby');
-    const labelledBy = labelledByAttr === null ? null : idRefs(element, labelledByAttr);
-    const labelledByRefs = labelledBy && labelledBy.length ? labelledBy : null;
+    const labelledByRefs = labelledByElements(element);
     if (!ctx.labelledBy && labelledByRefs) {
       const name = labelledByRefs
         .map((ref) =>
@@ -1095,7 +1104,7 @@ export class DomModel {
                 ? this.queryInAriaOwned(element, '*').find((e) => this.role(e) === 'listbox')
                 : element;
             selected = listbox
-              ? this.queryInAriaOwned(listbox, '[aria-selected="true"]').filter((e) => this.role(e) === 'option')
+              ? this.queryInAriaOwned(listbox, '[aria-selected="true" i]').filter((e) => this.role(e) === 'option')
               : [];
           }
           if (!selected.length && tag === 'INPUT') return (element as HTMLInputElement).value || '';
@@ -1461,11 +1470,8 @@ export class DomModel {
   }
 
   private computeLabels(element: Element): ElementText[] {
-    const ref = element.getAttribute('aria-labelledby');
-    if (ref !== null) {
-      const refs = idRefs(element, ref);
-      if (refs.length) return refs.map((label) => this.text(label));
-    }
+    const refs = labelledByElements(element);
+    if (refs) return refs.map((label) => this.text(label));
     const ariaLabel = element.getAttribute('aria-label');
     if (ariaLabel !== null && ariaLabel.trim()) {
       return [{ full: ariaLabel, normalized: normalizeWhiteSpace(ariaLabel), immediate: [ariaLabel] }];

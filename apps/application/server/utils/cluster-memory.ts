@@ -17,14 +17,13 @@
  * touch the open-cluster reconciliation in `cluster-reconcile.ts`.
  */
 import { and, desc, eq, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
-import { failureClusters, failureDiagnoses, testCases, testRuns, testRunsCases } from '../database/schema';
+import { failureClusters, failureDiagnoses, testCases, testRunsCases } from '../database/schema';
 import { extractErrorSignature, maskSelector } from '#shared/error-fingerprint';
 import { cosineSimilarity, parseEmbedding } from './cluster-similarity';
-import { normalizeGitUrl } from './scm/git-url';
+import { projectLinkRepositoryUrl } from './scm/link-repository';
 import { commitUrl, isPlainRevision } from '#shared/scm-urls';
 import { rankFixedBefore, type MemoryCandidate, type MemoryCluster } from '#shared/cluster-memory';
 import type { FixedBeforeMatch } from '#shared/fix-plan.types';
-import type { RunMetadata } from './run-json-types';
 import type { DrizzleDB } from '#shared/handlers/db';
 
 /** Candidates considered before scoring — bounds cost on a large resolved backlog. */
@@ -114,14 +113,6 @@ async function diagnosisByCluster(
   return out;
 }
 
-/** The repository URL for the project's commits, from a recent run's metadata. */
-async function resolveRepositoryUrl(db: DrizzleDB, runId: number | null): Promise<string | null> {
-  if (runId == null) return null;
-  const [run] = await db.select({ metadata: testRuns.metadata }).from(testRuns).where(eq(testRuns.id, runId)).limit(1);
-  const meta = (run?.metadata as RunMetadata | null) ?? null;
-  return normalizeGitUrl(meta?.scm?.remoteUrl ?? null);
-}
-
 /**
  * Find the resolved clusters an open cluster resembles, and how each was fixed.
  * Returns at most three, best match first, or an empty array when nothing
@@ -175,7 +166,7 @@ export async function findFixedBefore(db: DrizzleDB, cluster: ClusterRow): Promi
     db,
     ranked.map((r) => r.clusterId),
   );
-  const repositoryUrl = await resolveRepositoryUrl(db, cluster.lastSeenRunId);
+  const repositoryUrl = await projectLinkRepositoryUrl(db, cluster.projectId);
 
   return ranked.map((match) => {
     const row = byId.get(match.clusterId)!;

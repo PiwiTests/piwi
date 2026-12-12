@@ -1,3 +1,5 @@
+import { CONTEXT_OPTIONS_ATTACHMENT } from '@piwitests/core/step-analysis';
+
 /**
  * Names of the `testInfo` attachments the dashboard fixtures produce and the
  * reporter parses. Single source of truth — imported by the producer
@@ -29,7 +31,7 @@ export const ATTACHMENT_NAMES = {
   resources: 'piwi-resources',
   pauses: 'piwi-pauses',
   environment: 'piwi-environment',
-  contextOptions: 'piwi-context-options',
+  contextOptions: CONTEXT_OPTIONS_ATTACHMENT,
 } as const;
 
 /** Set of every internal attachment name — used to skip them when collecting user attachments. */

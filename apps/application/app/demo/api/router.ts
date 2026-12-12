@@ -289,6 +289,7 @@ import {
 } from '#shared/handlers/projects';
 import { parseProjectRunScope } from '#shared/project-run-scope';
 import { projectDefaultEnvironment } from '#shared/handlers/default-environment';
+import { readCiRunVariables } from '#shared/handlers/run-variables';
 import {
   copyEnvironments,
   createEnvironment,
@@ -4838,6 +4839,17 @@ const routes: RouteEntry[] = [
       });
       if (!settings.ok) throw demoHttpError(settings.statusCode, settings.message);
       return { runVariables: settings.runVariables, environment: settings.environment };
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/projects\/(\d+)\/ci-run-variables$/,
+    handler: async (m, _b, _q, ctx) => {
+      const projectId = +m[1]!;
+      await assertDemoEntityScope(ctx, 'project', projectId);
+      const answer = await readCiRunVariables(await getDemoDb(), projectId);
+      if (!answer) throw demoHttpError(404, 'Project not found');
+      return answer;
     },
   },
   {

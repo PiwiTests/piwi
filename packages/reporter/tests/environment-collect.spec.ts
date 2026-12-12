@@ -101,6 +101,21 @@ describe('collectRunnerEnvironment', () => {
     expect(prettyName('NAME=x')).toBeNull();
   });
 
+  it('names the time zone and locale variables the run variables set, never their values', () => {
+    const snapshot = collectRunnerEnvironment(
+      { TZ: 'UTC', LANG: 'en_US.UTF-8', TENANT: 'acme', PIWI_RUN_VARIABLE_NAMES: 'TENANT,LANG,TZ' },
+      null,
+      system(),
+    );
+    expect(snapshot.runVariableNames).toEqual(['TZ', 'LANG']);
+    expect(JSON.stringify(snapshot)).not.toContain('TENANT');
+    // A run whose run variables set none of them, a terminal run and a run of an older target record nothing.
+    expect(collectRunnerEnvironment({ PIWI_RUN_VARIABLE_NAMES: 'TENANT' }, null, system())).not.toHaveProperty(
+      'runVariableNames',
+    );
+    expect(collectRunnerEnvironment({ TZ: 'UTC' }, null, system())).not.toHaveProperty('runVariableNames');
+  });
+
   it('keeps only the locale variables that are set', () => {
     expect(langVariables({ LANG: 'fr_FR.UTF-8', LC_TIME: 'en_GB.UTF-8', LC_ALL: '' })).toBe(
       'LANG=fr_FR.UTF-8 LC_TIME=en_GB.UTF-8',

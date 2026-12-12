@@ -4,11 +4,8 @@
  * command line of its own (merge-reports, watch mode, an editor's test server) has an empty snapshot, which reads as
  * none: the process's arguments name its files and filters there.
  */
-export function runnerArgv(
-  config: { argv?: unknown } | null | undefined,
-  fallback: readonly string[] = process.argv,
-): string[] {
-  const argv = config?.argv;
+export function runnerArgv(config: object | null | undefined, fallback: readonly string[] = process.argv): string[] {
+  const argv = config && 'argv' in config ? config.argv : undefined;
   if (Array.isArray(argv) && argv.length > 0 && argv.every((arg) => typeof arg === 'string')) return argv as string[];
   return [...fallback];
 }

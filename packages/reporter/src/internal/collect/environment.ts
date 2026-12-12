@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { ENVIRONMENT_STRING_MAX, type WireRunnerEnvironment } from '@piwitests/core/wire';
+import { parseRunVariableNames } from '@piwitests/core/run-variables';
+import { ENVIRONMENT_STRING_MAX, runnerRunVariableNames, type WireRunnerEnvironment } from '@piwitests/core/wire';
+import { PIWI_RUN_VARIABLE_NAMES_ENV } from '../config/env.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -132,7 +134,8 @@ function attempt<T>(read: () => T): T | null {
 
 /**
  * The runner snapshot: where Playwright and this reporter run. Reads a closed list of fields; no environment variable
- * is copied whole. A field that cannot be read is null.
+ * is copied whole. A field that cannot be read is null. `runVariableNames` names which of `TZ` and the locale
+ * variables the run's run variables set, from the names the target that started the run passed; absent for none.
  */
 export function collectRunnerEnvironment(
   env: Env,
@@ -141,6 +144,7 @@ export function collectRunnerEnvironment(
 ): WireRunnerEnvironment {
   const intl = attempt(() => system.intl());
   const memory = attempt(() => system.totalMemory());
+  const fromRunVariables = runnerRunVariableNames(parseRunVariableNames(env[PIWI_RUN_VARIABLE_NAMES_ENV]));
   return {
     kind: 'runner',
     v: 1,
@@ -160,5 +164,6 @@ export function collectRunnerEnvironment(
     cores: attempt(() => system.cores()),
     memoryBytes: memory && memory > 0 ? memory : null,
     hostname: cut(attempt(() => system.hostname())),
+    ...(fromRunVariables ? { runVariableNames: fromRunVariables } : {}),
   };
 }
