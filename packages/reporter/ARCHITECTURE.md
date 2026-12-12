@@ -265,11 +265,11 @@ What the package does to a user's run, process by process.
   through an internal call, at its viewport scaled to fit 1280 by 800, JPEG quality 60,
   unless a client that came first, the test's video or its trace's images, set its own
   size and quality, which every later client gets; the view stops its own client alone,
-  and the video stays whole). One frame at a time waits for its acknowledgment, an
-  interval at most (`FrameAcks`), so a browser the view alone holds paints ten a second at
-  most; a frame that comes while one waits (another client acknowledged the one before)
-  is acknowledged at once, so none the view drops is held. Each goes as `frame` with the
-  viewport in CSS pixels; one like
+  and the video stays whole). Each frame waits for its acknowledgment until an interval
+  after the one before it (`FrameAcks`), across the frames Playwright keeps in flight
+  (about five on Chromium), so a browser the view alone holds paints ten a second at most;
+  a frame that comes while eight wait (another client acknowledges every frame) is
+  acknowledged at once. Each goes as `frame` with the viewport in CSS pixels; one like
   the frame before is dropped. One over 384 KB is dropped too, and an image of the page at
   quality 30 goes in its place, two a second at most; when that one is over 384 KB as well,
   the viewers hear once why no frame goes (`frame` with `refused`), until one goes again.

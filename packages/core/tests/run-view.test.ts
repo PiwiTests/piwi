@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   FrameAcks,
   LatestPacer,
+  MAX_HELD_FRAMES,
   MAX_VIEW_COORD,
   MAX_VIEW_EVENTS,
   MAX_VIEW_FRAME,
@@ -306,7 +307,33 @@ describe('the pace of the view', () => {
     for (const gap of gaps.slice(1)) expect(gap).toBe(100);
   });
 
-  test('holds one frame at a time, one interval at most, while another client acknowledges the others', async () => {
+  test('acknowledges one frame an interval while the browser keeps five in flight', async () => {
+    vi.useFakeTimers();
+    const acks = new FrameAcks(100);
+    // Playwright on Chromium: the browser paints a frame 16 ms after the one before while fewer than five wait.
+    let inFlight = 0;
+    let painted = 0;
+    let nextPaint = Date.now();
+    const end = Date.now() + 3000;
+    while (Date.now() < end) {
+      if (inFlight < 5 && Date.now() >= nextPaint) {
+        painted++;
+        nextPaint = Date.now() + 16;
+        const ack = acks.next();
+        if (ack) {
+          inFlight++;
+          void ack.then(() => inFlight--);
+        }
+      }
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    // Three seconds at ten a second, and the five the browser paints before the first acknowledgment.
+    expect(painted).toBeGreaterThanOrEqual(30);
+    expect(painted).toBeLessThanOrEqual(36);
+    acks.close();
+  });
+
+  test('holds a few frames, each a few intervals at most, while another client acknowledges every frame', async () => {
     vi.useFakeTimers();
     const acks = new FrameAcks(100);
     // A test's video acknowledges every frame at once: the browser paints at 60 a second whatever the view waits for.
@@ -324,28 +351,30 @@ describe('the pace of the view', () => {
         });
       }
       most = Math.max(most, waiting);
+      expect(acks.holding).toBe(waiting);
       await vi.advanceTimersByTimeAsync(1000 / 60);
     }
-    // Ten seconds of frames: one held at a time, each one interval at most, and none left once they stop.
-    expect(most).toBe(1);
-    expect(longest).toBeLessThanOrEqual(100);
-    await vi.advanceTimersByTimeAsync(100);
+    // Ten seconds of frames: never more than the most held, each that many intervals at most, none left once they stop.
+    expect(most).toBe(MAX_HELD_FRAMES);
+    expect(longest).toBeLessThanOrEqual(MAX_HELD_FRAMES * 100);
+    await vi.advanceTimersByTimeAsync(MAX_HELD_FRAMES * 100);
     expect(waiting).toBe(0);
-    expect(acks.holding).toBe(false);
+    expect(acks.holding).toBe(0);
   });
 
-  test('lets the frame waiting go as the view stops, and every later one at once', async () => {
+  test('lets the frames waiting go as the view stops, and every later one at once', async () => {
     vi.useFakeTimers();
     const acks = new FrameAcks(100);
     expect(acks.next()).toBeUndefined();
-    const held = acks.next();
-    expect(held).toBeInstanceOf(Promise);
-    let released = false;
-    void held!.then(() => (released = true));
+    const held = [acks.next(), acks.next(), acks.next()];
+    for (const ack of held) expect(ack).toBeInstanceOf(Promise);
+    expect(acks.holding).toBe(3);
+    let released = 0;
+    for (const ack of held) void ack!.then(() => released++);
     acks.close();
     await vi.advanceTimersByTimeAsync(0);
-    expect(released).toBe(true);
+    expect(released).toBe(3);
     expect(acks.next()).toBeUndefined();
-    expect(acks.holding).toBe(false);
+    expect(acks.holding).toBe(0);
   });
 });

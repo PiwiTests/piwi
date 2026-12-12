@@ -10,7 +10,7 @@ import { callMethod, internalCall } from './quiet-capture.js';
  * (`run-channel.ts`) and the run page's view on the team instance (`live-view.ts`). The size and quality a view asks
  * for apply unless another client of the page's one screencast came first (a test's video, its trace's images), whose
  * size and quality every later client gets; the view's end stops its own client alone, so that one stays whole. Its
- * frames are acknowledged at the view's pace (`FrameAcks`), one held at a time. Playwright gives a page one screencast
+ * frames are acknowledged at the view's pace (`FrameAcks`), one an interval. Playwright gives a page one screencast
  * client of its own: where the view cannot hold it (the test runs one itself, another view of the page holds it), an
  * image of the page every `shotMs`, its caret as the page shows it. Every image the view takes itself is at the size it
  * asks of the screencast: a screenshot that `screen` scales down as it paints it, the lighter one scaled here. A test
@@ -631,7 +631,7 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     shooting = true;
     void shoot();
   };
-  /** The view's acknowledgments: one frame each interval waits for its own, the others none. */
+  /** The view's acknowledgments: one an interval, across the frames Playwright keeps in flight. */
   const acks = new FrameAcks(interval);
   const holders = HOLDERS.get(page) ?? new Set<Holder>();
   HOLDERS.set(page, holders);

@@ -433,17 +433,24 @@ export class LatestPacer<T> {
   }
 }
 
+/** The most screencast frames a view holds unacknowledged: more than Playwright keeps in flight for one client. */
+export const MAX_HELD_FRAMES = 8;
+
+type HeldFrame = { timer: ReturnType<typeof setTimeout>; resolve: () => void };
+
 /**
- * When a view acknowledges its page's screencast frames: one each `intervalMs` at most, so a browser that waits for a
- * frame's acknowledgment before it paints the next one (Chromium, Firefox) paints no more for the view alone. `next()`
- * is what the screencast's `onFrame` returns for a frame: nothing, to acknowledge it at once, or a promise that settles
- * once it is acknowledged. One frame waits at a time, one interval at most: a frame that comes while one waits was
- * not waited for (another client of the page's screencast, a test's video or its trace's images, acknowledged the one
- * before at once), and is acknowledged at once, so no frame the view does not send is held.
+ * When a view acknowledges its page's screencast frames: one each `intervalMs` at most, so a browser that waits for
+ * frames' acknowledgments before it paints more (Chromium, Firefox) paints no more for the view alone. Playwright keeps
+ * several frames of a client in flight (about five on Chromium), so a frame that comes while others wait waits too,
+ * until an interval after the one before it: acknowledged at once, it would let the browser paint another. `next()` is
+ * what the screencast's `onFrame` returns for a frame: nothing, to acknowledge it at once, or a promise that settles
+ * once it is acknowledged. `MAX_HELD_FRAMES` wait at most: a frame that comes while that many wait was not waited for
+ * (another client of the page's screencast, a test's video or its trace's images, acknowledges each frame at once), and
+ * is acknowledged at once, so the frames held stay few whatever the browser paints.
  */
 export class FrameAcks {
   private due = -Infinity;
-  private waiting: { timer: ReturnType<typeof setTimeout>; resolve: () => void } | null = null;
+  private readonly waiting = new Set<HeldFrame>();
   private closed = false;
 
   constructor(
@@ -452,33 +459,33 @@ export class FrameAcks {
   ) {}
 
   next(): Promise<void> | undefined {
-    if (this.closed || this.waiting) return undefined;
+    if (this.closed || this.waiting.size >= MAX_HELD_FRAMES) return undefined;
     const now = this.now();
-    this.due = Math.min(Math.max(now, this.due + this.intervalMs), now + this.intervalMs);
+    // An interval after the frame before, which waits `waiting.size` intervals at most.
+    this.due = Math.min(Math.max(now, this.due + this.intervalMs), now + this.intervalMs * (this.waiting.size + 1));
     if (this.due <= now) return undefined;
+    const wait = this.due - now;
     return new Promise<void>((resolve) => {
-      const timer = setTimeout(() => this.release(), this.due - now);
-      (timer as { unref?: () => void }).unref?.();
-      this.waiting = { timer, resolve };
+      const held: HeldFrame = { timer: setTimeout(() => this.release(held), wait), resolve };
+      (held.timer as { unref?: () => void }).unref?.();
+      this.waiting.add(held);
     });
   }
 
-  /** Whether a frame waits for its acknowledgment. */
-  get holding(): boolean {
-    return this.waiting !== null;
+  /** How many frames wait for their acknowledgment. */
+  get holding(): number {
+    return this.waiting.size;
   }
 
-  /** The frame waiting is acknowledged now, and every later one at once. */
+  /** The frames waiting are acknowledged now, and every later one at once. */
   close(): void {
     this.closed = true;
-    this.release();
+    for (const held of this.waiting) this.release(held);
   }
 
-  private release(): void {
-    const waiting = this.waiting;
-    this.waiting = null;
-    if (!waiting) return;
-    clearTimeout(waiting.timer);
-    waiting.resolve();
+  private release(held: HeldFrame): void {
+    if (!this.waiting.delete(held)) return;
+    clearTimeout(held.timer);
+    held.resolve();
   }
 }
