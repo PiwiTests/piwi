@@ -6,7 +6,7 @@ export { projectFindsOnlyVisible };
 
 /**
  * Whether the context of a test's page found only visible elements: as the capture fixtures read it, which write
- * `piwi-context-options` when it differs from the project's `use`, else as the project's `use` says.
+ * `piwi-context-options` whenever it does or it differs from the project's `use`, else as the project's `use` says.
  */
 export function findsOnlyVisible(test: TestCase, attachments: TestResult['attachments'] | undefined): boolean {
   const body = findPiwiAttachment(attachments, ATTACHMENT_NAMES.contextOptions)?.body;
